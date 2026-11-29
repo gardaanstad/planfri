@@ -45,7 +45,6 @@ export function OverflowMenu({ actions }: { actions: OverflowAction[] }) {
           "transition-transform",
         )}
         aria-label="Flere valg"
-        data-tooltip="Flere valg"
         data-overflow-menu=""
       >
         <Ellipsis size={20} aria-hidden="true" />
