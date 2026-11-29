@@ -27,6 +27,8 @@ import { EditField, editState, useProjectEdit } from "./project-edit";
 const headerIconButton = cn(
   iconButton,
   "rounded-lg max-md:size-10 active:scale-100 pointer-fine:active:scale-[0.97]",
+  // Hover tints at once, as the rest of the desktop app; only the press eases.
+  "md:transition-transform",
 );
 
 const titleType = panelTitle;
