@@ -3,6 +3,8 @@
  *
  *   bun run hub                   run the hub, in a terminal of your own
  *   bun scripts/preview.ts        preview this worktree (T3's Preview button)
+ *   bun scripts/preview.ts start  start this worktree's dev server in the background,
+ *                                 leaving the hub alone (agents' SessionStart hook)
  *   bun scripts/preview.ts stop   stop this worktree's dev server
  *
  * Preview fails unless the hub is running. The hub owns port 3000 and proxies it, websockets included, to the dev server
@@ -11,10 +13,14 @@
  * terminal stops it. Open tabs never reload on their own: refresh them after a
  * switch, or once a starting server is up. They show the thread's name in
  * their title. The hub stops dev servers whose worktree has been removed.
+ *
+ * `start` returns at once: a detached process refreshes local.db, starts the
+ * server and requests the home page, so it is compiled by the time Preview
+ * finds the server running and only points the hub at it.
  */
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, openSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import type { ServerWebSocket } from "bun";
@@ -30,9 +36,11 @@ type Site = { dir: string; name: string; port: number; pgid?: number };
 const mode = process.argv[2] ?? "preview";
 if (mode === "hub") await hub();
 else if (mode === "stop") await stop();
+else if (mode === "start") start();
+else if (mode === "boot") await boot();
 else if (mode === "preview") await preview();
 else {
-  console.error(`Unknown mode "${mode}". Use preview, stop or hub.`);
+  console.error(`Unknown mode "${mode}". Use preview, start, stop or hub.`);
   process.exit(1);
 }
 
@@ -54,26 +62,14 @@ async function preview() {
   const dir = worktree();
   const name = displayName(dir);
   await ensureHub();
+  await waitForBoot(dir);
   refreshDevData(dir);
 
   let server = runningDevServer(dir);
-  const log = join(dir, ".next", "preview.log");
+  const log = logPath(dir);
   if (!server) {
-    const port = freePort(4100 + (createHash("sha1").update(dir).digest().readUInt16BE(0) % 900));
-    mkdirSync(join(dir, ".next"), { recursive: true });
-    seedDevCache(dir);
-    const out = openSync(log, "w");
-    const env = { ...process.env };
-    delete env.PORT;
-    const child = spawn(join(dir, "node_modules", ".bin", "next"), ["dev", "--port", String(port), "--hostname", "127.0.0.1"], {
-      cwd: dir,
-      env,
-      detached: true,
-      stdio: ["ignore", out, out],
-    });
-    child.unref();
-    server = { port, pgid: child.pid! };
-    console.log(`Starting ${name} on port ${port}.`);
+    server = startServer(dir);
+    console.log(`Starting ${name} on port ${server.port}.`);
   } else {
     console.log(`${name} is already running on port ${server.port}.`);
   }
@@ -102,6 +98,84 @@ async function preview() {
     if (!alive(pgid)) shutdown();
   }, 1000);
   await new Promise((resolve) => tail.on("exit", resolve));
+}
+
+/** Starts the dev server in the background unless it runs or is starting; returns at once. */
+function start() {
+  const dir = worktree();
+  if (!existsSync(join(dir, "node_modules", ".bin", "next"))) return console.log("Install dependencies first: `bun install`.");
+  const server = runningDevServer(dir);
+  if (server) return console.log(`The dev server is already running on port ${server.port}.`);
+  if (booting(dir)) return console.log("The dev server is starting.");
+  mkdirSync(join(dir, ".next"), { recursive: true });
+  const out = openSync(join(dir, ".next", "boot.log"), "w");
+  spawn(process.execPath, [import.meta.path, "boot"], { cwd: dir, detached: true, stdio: ["ignore", out, out] }).unref();
+  console.log(`Starting the dev server in the background; Preview will find it.`);
+}
+
+/** `start`'s detached half: refresh the data, start the server, then compile the home page. */
+async function boot() {
+  const dir = worktree();
+  if (booting(dir) || runningDevServer(dir)) return;
+  const marker = bootMarker(dir);
+  writeFileSync(marker, String(process.pid));
+  let server: { port: number; pgid: number } | null = null;
+  try {
+    refreshDevData(dir);
+    server = runningDevServer(dir) ?? startServer(dir);
+    // Hold the marker until Next has written its lock, so a Preview clicked
+    // meanwhile adopts this server instead of starting a second one.
+    for (let i = 0; i < 600 && alive(server.pgid) && !runningDevServer(dir); i++) await Bun.sleep(100);
+  } finally {
+    rmSync(marker, { force: true });
+  }
+  for (let i = 0; i < 1800 && alive(server.pgid); i++) {
+    const ok = await fetch(`http://127.0.0.1:${server.port}/`, { signal: AbortSignal.timeout(180_000) })
+      .then(() => true)
+      .catch(() => false);
+    if (ok) return console.log("Compiled the home page.");
+    await Bun.sleep(100);
+  }
+}
+
+function bootMarker(dir: string) {
+  return join(dir, ".next", "preview-boot.pid");
+}
+
+function booting(dir: string) {
+  try {
+    const pid = Number(readFileSync(bootMarker(dir), "utf8"));
+    return pid !== process.pid && alive(pid);
+  } catch {
+    return false;
+  }
+}
+
+async function waitForBoot(dir: string) {
+  if (!booting(dir)) return;
+  console.log("Waiting for the dev server an agent is starting…");
+  while (booting(dir)) await Bun.sleep(200);
+}
+
+function logPath(dir: string) {
+  return join(dir, ".next", "preview.log");
+}
+
+function startServer(dir: string) {
+  const port = freePort(4100 + (createHash("sha1").update(dir).digest().readUInt16BE(0) % 900));
+  mkdirSync(join(dir, ".next"), { recursive: true });
+  seedDevCache(dir);
+  const out = openSync(logPath(dir), "w");
+  const env = { ...process.env };
+  delete env.PORT;
+  const child = spawn(join(dir, "node_modules", ".bin", "next"), ["dev", "--port", String(port), "--hostname", "127.0.0.1"], {
+    cwd: dir,
+    env,
+    detached: true,
+    stdio: ["ignore", out, out],
+  });
+  child.unref();
+  return { port, pgid: child.pid! };
 }
 
 async function stop() {
@@ -198,7 +272,8 @@ async function hub() {
     if (up && active === site) ready = true;
   }, 300);
 
-  // Stop the servers of removed worktrees.
+  // Stop the servers of removed worktrees, including those started in the
+  // background (`start`) that the hub was never told about.
   setInterval(() => {
     for (const site of sites.values()) {
       if (existsSync(site.dir)) continue;
@@ -206,6 +281,10 @@ async function hub() {
       sites.delete(site.dir);
       console.log(`Stopped ${site.name}'s server: its worktree is gone.`);
       if (active?.dir === site.dir) active = null;
+    }
+    for (const { pid, dir } of orphanedDevServers()) {
+      killGroup(pid);
+      console.log(`Stopped the server of ${dir}: its worktree is gone.`);
     }
   }, 30_000);
 
@@ -384,6 +463,23 @@ function killGroup(pgid: number) {
       // Already gone.
     }
   }
+}
+
+/** `next dev` processes this script started whose working directory has been deleted. */
+function orphanedDevServers() {
+  const found: { pid: number; dir: string }[] = [];
+  for (const entry of readdirSync("/proc").filter((e) => /^\d+$/.test(e))) {
+    try {
+      const cwd = readlinkSync(`/proc/${entry}/cwd`);
+      if (!cwd.endsWith(" (deleted)")) continue;
+      const args = readFileSync(`/proc/${entry}/cmdline`, "utf8").split("\0");
+      const dir = cwd.slice(0, -" (deleted)".length);
+      if (args.includes(join(dir, "node_modules", ".bin", "next")) && args.includes("dev")) found.push({ pid: Number(entry), dir });
+    } catch {
+      // Gone, or not ours to read.
+    }
+  }
+  return found;
 }
 
 function listening(port: number) {

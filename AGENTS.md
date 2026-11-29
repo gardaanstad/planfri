@@ -8,6 +8,10 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 <!-- END:nextjs-agent-rules -->
 
+# Dev server
+
+Each session starts this worktree's dev server in the background with `bun scripts/preview.ts start` (Claude runs it from a SessionStart hook; other agents run it first thing), so it has compiled by the time the user previews. It leaves the hub on localhost:3000 alone; Preview finds the server and only switches to it. Running it again does nothing.
+
 # Testing
 
 `bun run test` runs the Playwright specs against a production build. Each worktree has its own port, database and build, so worktrees never block each other.
@@ -53,7 +57,7 @@ On exit 1, follow its last lines and rerun. For conflicts: resolve, `git add`, `
 On exit 0:
 
 1. Settle your T3 thread with `t3_thread_organize` (`action: "settle"`), if available.
-2. Remove your worktree and branch (last, since it deletes your working directory): `branch=$(git branch --show-current); wt=$(git rev-parse --show-toplevel); main=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)"); git -C "$main" worktree remove "$wt" && git -C "$main" branch -D "$branch"`
+2. Remove your worktree and branch (last, since it deletes your working directory): `branch=$(git branch --show-current); wt=$(git rev-parse --show-toplevel); main=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)"); bun scripts/preview.ts stop; git -C "$main" worktree remove "$wt" && git -C "$main" branch -D "$branch"`
 
 # Reporting
 
