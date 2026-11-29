@@ -1,0 +1,333 @@
+/**
+ * Raw input: a project's facts as one JSON object, pasted into the project
+ * editors to fill them in. The research skill (`.agents/skills/research`)
+ * writes it; its SKILL.md describes the format for the agent. In short:
+ *
+ * ```json
+ * {
+ *   "planfri": 1,
+ *   "title": "Sandbukta – Moss – Såstad",
+ *   "categories": ["Jernbane"],
+ *   "city": "Østfold",
+ *   "district": "Moss",
+ *   "status": "construction",
+ *   "timeline": { "proposed": "1996", "planned": "2014", "construction": "2019-06", "completed": "2029" },
+ *   "skip": [],
+ *   "events": [{ "date": "2019-03", "title": "Reguleringsplan vedtatt" }],
+ *   "description": "…\n\n(Fra Bane NOR)",
+ *   "developer": "Bane NOR",
+ *   "website": "https://www.banenor.no/…",
+ *   "shape": "line"
+ * }
+ * ```
+ *
+ * Every key is optional; what's left out leaves the form as it is. The
+ * reading is lenient: text around the object (a code fence, the agent's
+ * message) is ignored, Norwegian names work for statuses and phases, and
+ * dates may be typed as in the form (`3.2026`). What can't be used is left
+ * out with a warning, in Norwegian, for the editor to show.
+ */
+import {
+  type DatedPhase,
+  datedPhases,
+  isCategoryName,
+  isPost,
+  normalizeCategories,
+  type Project,
+  type ProjectUpdate,
+  skippablePhases,
+  type SkippablePhase,
+  type Status,
+  statuses,
+  statusOrder,
+  withEvents,
+} from "./data";
+
+type Phase = Status;
+
+const fold = (text: string) =>
+  text.trim().toLocaleLowerCase("nb").replace(/[\s_-]+/g, " ");
+
+/** Names a status or phase goes by, folded, beside its own id. */
+const phaseAliases: Record<Phase, string[]> = {
+  proposed: ["proposed", "foreslått", "forslag", "idé", "ide"],
+  planned: ["planned", "planlagt", "planlegging", "planstart", "plan"],
+  construction: [
+    "construction",
+    "under bygging",
+    "bygging",
+    "byggestart",
+    "under construction",
+  ],
+  completed: ["completed", "ferdig", "ferdigstilt", "ferdigår", "åpning", "done"],
+};
+
+function phaseOf(value: unknown): Phase | undefined {
+  if (typeof value !== "string") return undefined;
+  const name = fold(value);
+  return statusOrder.find((phase) => phaseAliases[phase].includes(name));
+}
+
+/** A year or a month as stored (`2024`, `2024-03`), from what's likely typed. */
+function monthOrYear(value: unknown): string | undefined {
+  const text = typeof value === "number" ? String(value) : value;
+  if (typeof text !== "string") return undefined;
+  const typed = text.trim();
+  if (/^\d{4}$/.test(typed)) return typed;
+  const stored = /^(\d{4})-(\d{1,2})(-\d{1,2})?$/.exec(typed);
+  const written = /^(\d{1,2})[./](\d{4})$/.exec(typed);
+  const [year, month] = stored
+    ? [stored[1], stored[2]]
+    : written
+      ? [written[2], written[1]]
+      : [];
+  if (!year || !month || Number(month) < 1 || Number(month) > 12)
+    return undefined;
+  return `${year}-${month.padStart(2, "0")}`;
+}
+
+/** `2024-03` as the form shows it: `03.2024`. */
+const typed = (date: string) => date.split("-").reverse().join(".");
+
+const text = (value: unknown, max: number) =>
+  typeof value === "string" ? value.trim().slice(0, max) : undefined;
+
+/** The JSON object in what was pasted, wherever it sits in the text. */
+function objectIn(pasted: string): Record<string, unknown> | undefined {
+  const start = pasted.indexOf("{");
+  const end = pasted.lastIndexOf("}");
+  if (start < 0 || end < start) return undefined;
+  try {
+    const value: unknown = JSON.parse(pasted.slice(start, end + 1));
+    return value && typeof value === "object" && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The form's fields, as the summary after filling names them. */
+export type RawInputField =
+  | "title"
+  | "categories"
+  | "place"
+  | "timeline"
+  | "description"
+  | "developer"
+  | "website";
+
+export type RawInputResult =
+  | {
+      patch: Partial<Project>;
+      /** The fields the patch fills, in form order. */
+      filled: RawInputField[];
+      warnings: string[];
+    }
+  | { error: string };
+
+const known = new Set([
+  "planfri",
+  "title",
+  "categories",
+  "category",
+  "city",
+  "place",
+  "district",
+  "status",
+  "timeline",
+  "phases",
+  "skip",
+  "skipped",
+  "events",
+  "description",
+  "developer",
+  "website",
+  "shape",
+]);
+
+/**
+ * What a paste fills in `draft` with: a patch of draft fields (dates as
+ * typed), the fields it fills, and what it had to leave out.
+ */
+export function readRawInput(pasted: string, draft: Project): RawInputResult {
+  const raw = objectIn(pasted);
+  if (!raw || !Object.keys(raw).some((key) => known.has(key)))
+    return { error: "Fant ingen prosjektdata i teksten" };
+  if (typeof raw.planfri === "number" && raw.planfri > 1)
+    return { error: "Formatet er nyere enn denne versjonen av Planfri" };
+  const patch: Partial<Project> = {};
+  const filled = new Set<RawInputField>();
+  const warnings: string[] = [];
+
+  const title = text(raw.title, 100);
+  if (title) {
+    patch.title = title;
+    filled.add("title");
+  }
+
+  const named = [raw.categories ?? raw.category]
+    .flat()
+    .filter((name): name is string => typeof name === "string")
+    .map((name) => name.trim());
+  if (named.length) {
+    const unknown = named.filter((name) => !isCategoryName(name));
+    for (const name of unknown)
+      warnings.push(`Kjenner ikke kategorien «${name}»`);
+    const categories = normalizeCategories(named);
+    if (categories.length) {
+      patch.categories = categories;
+      filled.add("categories");
+    }
+  }
+
+  const city = text(raw.city ?? raw.place, 80);
+  if (city) {
+    patch.city = city;
+    filled.add("place");
+  }
+  const district = text(raw.district, 80);
+  if (district !== undefined && (district || city)) {
+    patch.district = district === city ? "" : district;
+    filled.add("place");
+  }
+
+  if (raw.status !== undefined) {
+    const status = phaseOf(raw.status);
+    if (status) {
+      patch.status = status;
+      filled.add("timeline");
+    } else warnings.push(`Kjenner ikke statusen «${String(raw.status)}»`);
+  }
+
+  const timeline = raw.timeline ?? raw.phases;
+  if (timeline && typeof timeline === "object" && !Array.isArray(timeline)) {
+    const dates: Partial<Record<DatedPhase, string>> = {
+      ...draft.phaseDates,
+    };
+    for (const [key, value] of Object.entries(timeline)) {
+      const phase = phaseOf(key);
+      if (!phase) {
+        warnings.push(`Kjenner ikke fasen «${key}»`);
+        continue;
+      }
+      if (phase === "completed") {
+        if (value === null || value === "") patch.year = "";
+        else {
+          const year = /^\d{4}/.exec(String(value))?.[0];
+          if (year) patch.year = year;
+          else warnings.push(`Forstod ikke ferdigåret «${String(value)}»`);
+        }
+        continue;
+      }
+      const dated = phase as DatedPhase;
+      if (value === null || value === "") {
+        delete dates[dated];
+        continue;
+      }
+      const date = monthOrYear(value);
+      if (date) dates[dated] = typed(date);
+      else
+        warnings.push(
+          `Forstod ikke datoen «${String(value)}» for ${statuses[phase].label}`,
+        );
+    }
+    patch.phaseDates = Object.fromEntries(
+      datedPhases.filter((phase) => dates[phase]).map((phase) => [phase, dates[phase]]),
+    );
+    filled.add("timeline");
+  }
+
+  const skip = raw.skip ?? raw.skipped;
+  if (Array.isArray(skip)) {
+    const phases = skip.map((value) => {
+      const phase = phaseOf(value);
+      if (!phase || !(skippablePhases as readonly string[]).includes(phase))
+        warnings.push(`Kan ikke ta bort fasen «${String(value)}»`);
+      return phase;
+    });
+    patch.skippedPhases = skippablePhases.filter((phase: SkippablePhase) =>
+      phases.includes(phase),
+    );
+    filled.add("timeline");
+  }
+
+  if (Array.isArray(raw.events)) {
+    const events: ProjectUpdate[] = [];
+    for (const event of raw.events) {
+      const entry = event && typeof event === "object" ? event : {};
+      const name = text((entry as { title?: unknown }).title, 120);
+      const value = (entry as { date?: unknown }).date;
+      const date = monthOrYear(value);
+      if (!name) continue;
+      if (!date) {
+        warnings.push(`Hendelsen «${name}» mangler en dato den kan bruke`);
+        continue;
+      }
+      events.push({
+        id: `m-${crypto.randomUUID().slice(0, 8)}`,
+        title: name,
+        date: typed(date),
+      });
+    }
+    // Added to what's on the timeline, unless it's there already.
+    const current = draft.updates.filter((update) => !isPost(update));
+    const fresh = events.filter(
+      (event) =>
+        !current.some(
+          (other) =>
+            fold(other.title) === fold(event.title) &&
+            monthOrYear(other.date)?.slice(0, 4) === event.date.slice(-4),
+        ),
+    );
+    if (fresh.length) {
+      patch.updates = withEvents(draft, [...current, ...fresh]);
+      filled.add("timeline");
+    }
+  }
+
+  const description = text(raw.description, 5000);
+  if (description) {
+    patch.description = description;
+    filled.add("description");
+  }
+  const developer = text(raw.developer, 100);
+  if (developer) {
+    patch.developer = developer;
+    filled.add("developer");
+  }
+  const website = text(raw.website, 2000);
+  if (website) {
+    if (/^https:\/\/[^\s/]+\.[^\s]+$/.test(website)) {
+      patch.website = website;
+      filled.add("website");
+    } else warnings.push(`Lenken må være https: ${website}`);
+  }
+
+  // How it's drawn: only before anything is, so a drawing never changes.
+  if (raw.shape !== undefined && !draft.geometry.length) {
+    const shape = fold(String(raw.shape));
+    if (["line", "trasé", "trase", "linje"].includes(shape))
+      patch.geometryType = "line";
+    else if (["area", "område", "omrade"].includes(shape))
+      patch.geometryType = "area";
+    else warnings.push(`Kjenner ikke formen «${String(raw.shape)}»`);
+  }
+
+  if (!filled.size)
+    return { error: warnings[0] ?? "Teksten hadde ingenting å fylle ut" };
+  const order: RawInputField[] = [
+    "title",
+    "categories",
+    "place",
+    "timeline",
+    "description",
+    "developer",
+    "website",
+  ];
+  return {
+    patch,
+    filled: order.filter((field) => filled.has(field)),
+    warnings,
+  };
+}

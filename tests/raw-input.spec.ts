@@ -1,0 +1,154 @@
+import { expect, test } from "@playwright/test";
+import type { Project } from "../app/lib/data";
+import { readRawInput } from "../app/lib/raw-input";
+
+const blank: Project = {
+  id: "",
+  title: "",
+  description: "",
+  website: "",
+  city: "",
+  district: "",
+  categories: [],
+  status: "planned",
+  year: "",
+  developer: "",
+  center: [0, 0],
+  geometry: [],
+  geometryType: "line",
+  image: "",
+  comments: 0,
+  updated: "",
+  updates: [],
+};
+
+const research = {
+  planfri: 1,
+  title: "Sandbukta – Moss – Såstad",
+  categories: ["Jernbane"],
+  city: "Østfold",
+  district: "Moss",
+  status: "construction",
+  timeline: { proposed: null, planned: "2014", construction: "2019-06", completed: 2029 },
+  skip: ["proposed"],
+  events: [
+    { date: "2019-03", title: "Reguleringsplan vedtatt" },
+    { date: "snart", title: "Uten dato" },
+  ],
+  description: "Nytt dobbeltspor mellom Sandbukta og Såstad.\n\n(Fra Bane NOR)",
+  developer: "Bane NOR",
+  website: "https://www.banenor.no/prosjekter/moss",
+  shape: "line",
+  sources: ["https://www.banenor.no/prosjekter/moss"],
+};
+
+test("research fills every field it names, dates as the form types them", () => {
+  // As copied from the thread: the code fence and words around it too.
+  const pasted = `Her er prosjektet:\n\n\`\`\`json\n${JSON.stringify(research, null, 2)}\n\`\`\`\n`;
+  const result = readRawInput(pasted, blank);
+  if ("error" in result) throw new Error(result.error);
+  expect(result.filled).toEqual([
+    "title",
+    "categories",
+    "place",
+    "timeline",
+    "description",
+    "developer",
+    "website",
+  ]);
+  const { patch } = result;
+  expect(patch).toMatchObject({
+    geometryType: "line",
+    title: "Sandbukta – Moss – Såstad",
+    categories: ["Samferdsel", "Jernbane"],
+    city: "Østfold",
+    district: "Moss",
+    status: "construction",
+    year: "2029",
+    phaseDates: { planned: "2014", construction: "06.2019" },
+    skippedPhases: ["proposed"],
+    developer: "Bane NOR",
+    website: "https://www.banenor.no/prosjekter/moss",
+  });
+  expect(patch.description).toContain("(Fra Bane NOR)");
+  expect(patch.updates?.map(({ title, date }) => ({ title, date }))).toEqual([
+    { title: "Reguleringsplan vedtatt", date: "03.2019" },
+  ]);
+  expect(result.warnings).toEqual([
+    "Hendelsen «Uten dato» mangler en dato den kan bruke",
+  ]);
+});
+
+test("research leaves what it doesn't name, and adds only new events", () => {
+  const draft: Project = {
+    ...blank,
+    title: "Eget navn",
+    description: "Skrevet for hånd.",
+    phaseDates: { proposed: "1996" },
+    updates: [
+      { id: "post", title: "Nyhet", body: "Tekst", date: "2024-01-01T00:00:00Z" },
+      { id: "m-1", title: "Reguleringsplan vedtatt", date: "03.2019" },
+    ],
+  };
+  const result = readRawInput(
+    JSON.stringify({
+      timeline: { Byggestart: "6.2019" },
+      events: [
+        { date: "2019-03", title: "reguleringsplan vedtatt" },
+        { date: 2021, title: "Kontrakt signert" },
+      ],
+    }),
+    draft,
+  );
+  if ("error" in result) throw new Error(result.error);
+  expect(result.filled).toEqual(["timeline"]);
+  expect(result.patch.title).toBeUndefined();
+  expect(result.patch.description).toBeUndefined();
+  // Nothing drawn: it starts as research says; the drawing is never changed.
+  expect(readRawInput('{"shape": "trasé"}', blank)).toHaveProperty("error");
+  const drawn = readRawInput('{"title": "Ny", "shape": "line"}', {
+    ...blank,
+    geometryType: "area",
+    geometry: [[59, 10]],
+  });
+  expect(drawn).not.toHaveProperty("patch.geometryType");
+  expect(result.patch.phaseDates).toEqual({ proposed: "1996", construction: "06.2019" });
+  expect(result.patch.updates?.map((update) => update.title)).toEqual([
+    "Nyhet",
+    "Reguleringsplan vedtatt",
+    "Kontrakt signert",
+  ]);
+});
+
+test("research says what it couldn't use, in Norwegian names too", () => {
+  const result = readRawInput(
+    JSON.stringify({
+      status: "Under bygging",
+      categories: ["Bane", "Vei", "Energi"],
+      skip: ["Under bygging", "Ferdig"],
+      timeline: { start: "2020", planlagt: "13.2020" },
+      website: "http://example.no",
+    }),
+    blank,
+  );
+  if ("error" in result) throw new Error(result.error);
+  expect(result.patch.status).toBe("construction");
+  expect(result.patch.categories).toEqual(["Samferdsel", "Vei", "Annet"]);
+  expect(result.patch.skippedPhases).toEqual(["completed"]);
+  expect(result.patch.website).toBeUndefined();
+  expect(result.warnings).toEqual([
+    "Kjenner ikke kategorien «Bane»",
+    "Kjenner ikke fasen «start»",
+    "Forstod ikke datoen «13.2020» for Planlagt",
+    "Kan ikke ta bort fasen «Under bygging»",
+    "Lenken må være https: http://example.no",
+  ]);
+});
+
+test("text without project data fills nothing", () => {
+  for (const pasted of ["", "Dobbeltspor Moss", "{ ikke json", '{"sources": []}', "[1, 2]"])
+    expect(readRawInput(pasted, blank)).toHaveProperty("error");
+  expect(readRawInput('{"planfri": 2, "title": "Fra fremtiden"}', blank)).toEqual({
+    error: "Formatet er nyere enn denne versjonen av Planfri",
+  });
+});

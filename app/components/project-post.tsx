@@ -85,6 +85,7 @@ import PlacePicker from "./place-picker";
 import RelativeTime, { useNow } from "./relative-time";
 import PhaseTimeline from "./phase-timeline";
 import TimelineInput from "./timeline-input";
+import RawInput from "./raw-input";
 import { usePanelExpand } from "./panel";
 import Link from "next/link";
 import { profileHref } from "../lib/profiles";
@@ -288,6 +289,15 @@ function EditFacts() {
         />
       </EditField>
     </div>
+  );
+}
+
+/** Edit mode: the research skill's output, pasted over the fields. */
+function EditRawInput() {
+  const edit = useProjectEdit();
+  if (!edit) return null;
+  return (
+    <RawInput className="mb-3" draft={edit.draft} onFill={edit.change} />
   );
 }
 
@@ -1656,6 +1666,7 @@ export default function ProjectPost({
               {draft ? (
                 // Fields follow the description, where the map has room.
                 <div className="pb-6" data-project-header-hero="">
+                  {canModerate && <EditRawInput />}
                   <EditDescription />
                   <EditImages />
                   <EditFacts />

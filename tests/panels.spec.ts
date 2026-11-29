@@ -227,6 +227,92 @@ test.describe("login prompt", () => {
 
 test.describe("desktop panels", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
+
+  test("moderators fill a new project, or an edit, from pasted research", async ({
+    page,
+    context,
+  }) => {
+    await signIn(
+      context,
+      await member({ username: uniqueName(), email: "raw-input-moderator@example.test" }),
+    );
+    await page.goto("/");
+    await page
+      .getByRole("region", { name: "Prosjektliste" })
+      .getByRole("button", { name: "Legg til prosjekt", exact: true })
+      .click();
+    const editor = page.locator("[data-project-editor]");
+    await editor.getByRole("button", { name: "Lim inn rådata" }).click();
+    const research = {
+      planfri: 1,
+      title: "Dobbeltspor Testby",
+      categories: ["Jernbane", "Bane"],
+      city: "Østfold",
+      district: "Testby",
+      status: "construction",
+      timeline: { planned: "2014", construction: "2019-06", completed: "2029" },
+      skip: ["proposed"],
+      events: [{ date: "2019-03", title: "Reguleringsplan vedtatt" }],
+      description: "Nytt dobbeltspor gjennom Testby.\n\n(Fra Bane NOR)",
+      developer: "Bane NOR",
+      website: "https://www.banenor.no/testby",
+    };
+    // Pasting it, code fence and all, fills the form at once.
+    await editor.getByLabel("Rådata").evaluate((field, text) => {
+      const data = new DataTransfer();
+      data.setData("text/plain", text);
+      field.dispatchEvent(
+        new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
+      );
+    }, `\`\`\`json\n${JSON.stringify(research, null, 2)}\n\`\`\``);
+    await expect(editor.getByLabel("Rådata")).toHaveCount(0);
+    await expect(editor.getByLabel("Prosjektnavn")).toHaveValue("Dobbeltspor Testby");
+    await expect(editor.locator('[data-field="categories"]')).toContainText("Jernbane");
+    await expect(editor.getByLabel("Sted", { exact: true })).toHaveValue("Østfold");
+    await expect(editor.getByLabel("Område / bydel")).toHaveValue("Testby");
+    const timeline = editor.locator('[data-field="timeline"]');
+    await expect(timeline.getByRole("radio", { name: "Under bygging" })).toBeChecked();
+    await expect(timeline.getByRole("textbox", { name: "Foreslått dato" })).toHaveCount(0);
+    await expect(timeline.getByRole("textbox", { name: "Planstart" })).toHaveValue("2014");
+    await expect(timeline.getByRole("textbox", { name: "Byggestart" })).toHaveValue("06.2019");
+    await expect(timeline.getByRole("textbox", { name: "Ferdigår" })).toHaveValue("2029");
+    await expect(timeline.getByRole("textbox", { name: "Hendelse" })).toHaveValue(
+      "Reguleringsplan vedtatt",
+    );
+    await expect(editor.getByLabel("Beskrivelse")).toHaveValue(/\(Fra Bane NOR\)$/);
+    await expect(editor.getByLabel("Byggherre")).toHaveValue("Bane NOR");
+    await expect(editor.getByLabel("Prosjektlenke")).toHaveValue("https://www.banenor.no/testby");
+    // It says what it filled, what's left to do, and what it couldn't use.
+    const summary = editor.locator("[data-raw-input]");
+    await expect(summary).toContainText(
+      "Fylte ut prosjektnavn, kategori, sted, tidslinje, beskrivelse, byggherre og prosjektlenke. Gjenstår: kart.",
+    );
+    await expect(summary).toContainText("Kjenner ikke kategorien «Bane»");
+    await shot(page, "raw-input-filled");
+
+    // Text that isn't research says so, and fills nothing.
+    await editor.getByRole("button", { name: "Lim inn rådata" }).click();
+    await editor.getByLabel("Rådata").fill("Dobbeltspor Moss");
+    await editor.getByRole("button", { name: "Fyll ut" }).click();
+    await expect(editor.getByText("Fant ingen prosjektdata i teksten")).toBeVisible();
+    await editor.getByRole("button", { name: "Avbryt", exact: true }).first().click();
+    await expect(editor.getByLabel("Rådata")).toHaveCount(0);
+
+    // Editing a project, it fills what it names, each change marked.
+    await page.goto(projectPath);
+    await projectAction(page, "Rediger prosjekt");
+    await page.getByRole("button", { name: "Lim inn rådata" }).click();
+    await page
+      .getByLabel("Rådata")
+      .fill(JSON.stringify({ planfri: 1, developer: "Testbyggeren AS" }));
+    await page.getByRole("button", { name: "Fyll ut" }).click();
+    const developer = page.locator('[data-field="developer"]');
+    await expect(developer.getByRole("textbox", { name: "Byggherre" })).toHaveValue(
+      "Testbyggeren AS",
+    );
+    await expect(developer).toHaveAttribute("data-changed", "true");
+    await expect(page.locator("[data-field][data-changed]")).toHaveCount(1);
+  });
 });
 
 test.describe("map menu", () => {

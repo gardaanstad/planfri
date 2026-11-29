@@ -19,6 +19,7 @@ import CategoryPicker from "./category-picker";
 import PlacePicker from "./place-picker";
 import DrawingMap from "./drawing-map";
 import TimelineInput from "./timeline-input";
+import RawInput from "./raw-input";
 import { PanelHeader } from "./panel";
 import {
   actionBar,
@@ -221,6 +222,17 @@ export default function ProjectEditor({
         }}
       >
         <div className="flex flex-1 flex-col gap-5 px-4.5 pt-3 pb-8 md:px-gutter-scroll">
+          {/* Moderators can fill it in from the research skill's output. */}
+          {!suggest && (
+            <RawInput
+              className="-mt-1 -mb-2"
+              draft={draft}
+              onFill={(patch) => {
+                if (patch.city) autoCity.current = false;
+                change(patch);
+              }}
+            />
+          )}
           <Field
             id="title"
             label="Prosjektnavn"
