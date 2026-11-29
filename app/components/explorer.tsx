@@ -2410,26 +2410,38 @@ export default memo(function Explorer({
                   }
                 >
                   {emptyActions}
+                  {/* Nothing here at all: the way to add one sits under
+                      it, centred, in place of the list's end. */}
+                  {nothingHere && (
+                    <EmptyAction
+                      icon={<Plus size={16} aria-hidden="true" />}
+                      onClick={() => openEditorHere()}
+                    >
+                      {canModerate ? "Legg til prosjekt" : "Foreslå prosjekt"}
+                    </EmptyAction>
+                  )}
                 </EmptyState>
               </div>
             )
           }
         />
-        <div className="flex pt-3 md:mt-auto">
-          {/* Pulled out by its padding, border and the plus's own inset, so
+        {!nothingHere && (
+          <div className="flex pt-3 md:mt-auto">
+            {/* Pulled out by its padding, border and the plus's own inset, so
               the plus lines up with the rows' text. */}
-          <button
-            type="button"
-            className={cn(
-              quietAction,
-              "-ml-3 gap-1.5 text-muted hover:text-ink",
-            )}
-            onClick={() => openEditorHere()}
-          >
-            <Plus size={16} aria-hidden="true" />
-            {canModerate ? "Legg til prosjekt" : "Foreslå prosjekt"}
-          </button>
-        </div>
+            <button
+              type="button"
+              className={cn(
+                quietAction,
+                "-ml-3 gap-1.5 text-muted hover:text-ink",
+              )}
+              onClick={() => openEditorHere()}
+            >
+              <Plus size={16} aria-hidden="true" />
+              {canModerate ? "Legg til prosjekt" : "Foreslå prosjekt"}
+            </button>
+          </div>
+        )}
       </div>
       {!isMobile && (
         // More below: fades out over the last stretch of scrolling.
