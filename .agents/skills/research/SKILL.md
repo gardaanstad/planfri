@@ -24,19 +24,6 @@ session.
   with several contracts), pick the one that best matches, research that,
   and name the others in your notes so the user can ask for one instead.
   Ask first only when no choice is clearly best.
-- Check whether Planfri has it already, in this checkout's copy of
-  production (`local.db`, if it exists):
-
-  ```sh
-  sqlite3 local.db "select id, data from project where json_extract(data,'$.title') like '%Moss%'"
-  ```
-
-  Try a word or two of the name and the places it connects. If it's there,
-  say so with its title and id, compare the stored project with what you
-  find, and put only what's missing or wrong in the JSON: it is pasted in
-  edit mode, where every key you include changes that field. Leave out a
-  description when the project has one, unless it's clearly worse than a
-  quotable one.
 
 ## 2. Sources
 
@@ -56,9 +43,9 @@ is the authority on the format. All keys are optional except `planfri`.
 | Key | What to put |
 | --- | --- |
 | `planfri` | Always `1`, the format's version. |
-| `title` | The project's established name, at most 100 characters, in Planfri's style: rail and road sections by their ends (`Sandbukta – Moss – Såstad`, `E18 Lysaker - Ramstadsletta` with the road number first), named projects by name (`Fornebubanen`, `E39 Rogfast`). No "Nytt dobbeltspor" or "Prosjekt" prefixes. Look at existing titles in `local.db` for the style. |
+| `title` | The project's established name, at most 100 characters, in Planfri's style: rail and road sections by their ends (`Sandbukta – Moss – Såstad`, `E18 Lysaker - Ramstadsletta` with the road number first), named projects by name (`Fornebubanen`, `E39 Rogfast`). No "Nytt dobbeltspor" or "Prosjekt" prefixes. |
 | `categories` | Names from `categoryTree` in `app/lib/categories.ts`, the most specific that fit: subcategories (`Jernbane`, `Vei`, `T-bane`, `Sporvei`, `Kollektiv`, `Sykkel og gange`, `Bolig`, `Kraftproduksjon`, …), a main (`Samferdsel`, `Byutvikling`, `Annet`) only when no subcategory fits. Several only when the project substantially is several things (a station with a housing block). |
-| `city` | Planfri's place: `Oslo`, `Bergen`, `Trondheim` or `Stavanger` when it lies within that city, otherwise the county (`Østfold`, `Vestfold`, `Innlandet`, `Rogaland`, `Vestland`, …; 2024 counties, listed in `app/lib/places.ts`). Check how similar projects in `local.db` are placed and follow them. |
+| `city` | Planfri's place: `Oslo`, `Bergen`, `Trondheim` or `Stavanger` when it lies within that city, otherwise the county (`Østfold`, `Vestfold`, `Innlandet`, `Rogaland`, `Vestland`, …; 2024 counties, listed in `app/lib/places.ts`). |
 | `district` | Within a city, the bydel or area (`Bjørvika`, `Frogner`); otherwise the municipality (`Moss`, `Stange`), or for a line across several, its ends (`Sandvika - Hønefoss`). Leave it out rather than repeat `city`. |
 | `status` | The phase it's in now: `proposed` (an idea or study, no formal planning of its own yet), `planned` (formal planning, decided or financed, not built), `construction` (main construction has begun; preparatory works alone count only if the developer calls it byggestart), `completed` (open or in use). |
 | `timeline` | When each phase began, `"YYYY"` or `"YYYY-MM"`: `proposed` (first publicly proposed: a report, a plan, a political proposal), `planned` (formal planning began: planprogram, kommunedelplan or reguleringsplan started, or a KVU for it), `construction` (byggestart). `completed` is a year, `"YYYY"`: when it opened, or when the developer currently says it will. Only dates with a source; a month only when the source gives one. Leave out what you can't find, never estimate. A range ("2029–2030") takes its later year; vague ("late 2020s") is left out. Future dates are fine for phases not yet reached. |
@@ -75,8 +62,7 @@ The drawing itself (the map) is not part of the format: the user draws it.
 
 Reply in the user's language, short:
 
-1. One line naming the project you researched, its developer, and whether
-   it is new to Planfri or already there (title and id).
+1. One line naming the project you researched and its developer.
 2. The JSON, pretty-printed with two spaces, in a fenced `json` block:
    valid JSON (double quotes, `\n` in strings, no comments, no trailing
    commas), nothing else in the block, keys in the order of the table.
