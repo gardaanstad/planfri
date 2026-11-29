@@ -1721,8 +1721,11 @@ export default memo(function Explorer({
           placeholder="Søk prosjekt eller sted"
           aria-label="Søk etter prosjekt eller sted"
           onKeyDown={(event) => {
-            if (event.key === "Enter" && listedProjects.length === 1)
-              openPost(listedProjects[0].id, {}, true);
+            // Enter closes it, keeping what it found.
+            if (event.key !== "Enter") return;
+            event.preventDefault();
+            setSearchOpen(false);
+            searchButtonRef.current?.focus({ preventScroll: true });
           }}
         />
         {/* Empties it, then, empty, closes it. */}
@@ -1929,13 +1932,6 @@ export default memo(function Explorer({
         value: query,
         onChange: setQuery,
         focus: filterSheetOpen === "search",
-        onSubmit: () => {
-          // One hit opens; more show in the list, raised to show them.
-          if (listedProjects.length === 1)
-            openPost(listedProjects[0].id, {}, true);
-          else if (snapPoint === compactSnapPoint)
-            setSnapPoint(middleSnapPoint);
-        },
       }}
     />
   );

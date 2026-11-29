@@ -1310,14 +1310,11 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
         .getByRole("region", { name: "Prosjektliste", exact: true })
         .getByRole("heading", { name: "Ingen treff", exact: true }),
     ).toBeVisible();
+    // Enter only closes the sheet, even with one hit.
     await search.fill(project.title);
     await search.press("Enter");
     await expect(sheet).toBeHidden();
-    await expect(page).toHaveURL(atProject);
-    await expectDrawerHeight(page, 0.58, "project");
-    await page
-      .getByRole("button", { name: "Lukk prosjekt", exact: true })
-      .click();
+    await expect(page).not.toHaveURL(atProject);
     // The filters' button marks the search kept behind it.
     await expect(filterButton).toHaveAttribute("data-active");
     await page.emulateMedia({ reducedMotion: "reduce" });
@@ -1831,6 +1828,18 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await expect(search).toHaveValue("Bergen");
     await field.click({ position: { x: 200, y: 4 } });
     await expect(search).toBeFocused();
+    await page.locator("[data-list-count]").click({ position: { x: 4, y: 4 } });
+    await expect(search).toBeHidden();
+    // Enter closes it too, keeping the search, even with one hit.
+    await button.click();
+    await search.fill(project.title);
+    await search.press("Enter");
+    await expect(search).toBeHidden();
+    await expect(button).toBeFocused();
+    await expect(button).toHaveAttribute("data-active", "true");
+    await expect(page).not.toHaveURL(atProject);
+    await button.click();
+    await expect(search).toHaveValue(project.title);
     await page.locator("[data-list-count]").click({ position: { x: 4, y: 4 } });
     await expect(search).toBeHidden();
     // "/" opens it too; its ✕ empties it, then closes it.

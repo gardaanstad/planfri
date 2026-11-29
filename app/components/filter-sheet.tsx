@@ -36,8 +36,6 @@ export type FilterSection = {
 export type FilterSearch = {
   value: string;
   onChange: (value: string) => void;
-  /** On Enter, once the sheet has closed. */
-  onSubmit?: () => void;
   /** Focused as the sheet opens, rather than the sheet itself. */
   focus?: boolean;
 };
@@ -447,7 +445,7 @@ export default function FilterSheet({
             <div className="shrink-0 px-4 pb-2">
               <SearchField
                 search={search}
-                onSubmit={() => close(true, search.onSubmit)}
+                onSubmit={() => close(true)}
               />
             </div>
           )}
