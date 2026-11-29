@@ -12,17 +12,11 @@ import GoogleSignIn from "./google-sign-in";
 
 
 /**
- * Asks a guest to log in, saying why. A bottom sheet on phones, like the
- * filter menus; a small card over the page on desktop. Signing in returns
- * to the page it was asked from.
+ * Logs a guest in. A bottom sheet on phones, like the filter menus; a small
+ * card over the page on desktop. Signing in returns to the page it was
+ * asked from.
  */
-export default function LoginPrompt({
-  reason,
-  onClose,
-}: {
-  reason?: string;
-  onClose: () => void;
-}) {
+export default function LoginPrompt({ onClose }: { onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
   const trigger = useRef<Element | null>(null);
@@ -90,7 +84,6 @@ export default function LoginPrompt({
     <dialog
       ref={ref}
       aria-labelledby="login-prompt-title"
-      aria-describedby={reason ? "login-prompt-reason" : undefined}
       data-login-prompt=""
       tabIndex={-1}
       className={cn(
@@ -140,14 +133,6 @@ export default function LoginPrompt({
         >
           Logg inn
         </h2>
-        {reason && (
-          <p
-            id="login-prompt-reason"
-            className="mt-1.5 pr-8 text-sm leading-normal text-muted"
-          >
-            {reason}
-          </p>
-        )}
         <div className="mt-5" data-login-google="">
           <GoogleSignIn next={next} label="Logg inn med Google" />
         </div>

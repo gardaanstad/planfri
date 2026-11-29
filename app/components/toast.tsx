@@ -16,6 +16,8 @@ type Manager = {
 type Options = {
   /** Offers "Angre"; the toast closes as it runs. */
   undo?: () => void;
+  /** Offers another step, as `undo` does "Angre". */
+  action?: { label: string; run: () => void };
   error?: boolean;
   /** Names something rather than confirming it: no check mark. */
   info?: boolean;
@@ -32,20 +34,21 @@ let requestView = () => {};
 /** Shows a short confirmation, or an error, from anywhere on the client. */
 export function notify(
   message: string,
-  { undo, error, info }: Options = {},
+  { undo, action, error, info }: Options = {},
 ) {
   const id = `toast-${++nextId}`;
+  const offer = undo ? { label: "Angre", run: undo } : action;
   const show = (manager: Manager) =>
     manager.add({
       id,
       title: message,
       type: error ? "error" : info ? "info" : "success",
-      timeout: undo ? 8000 : error ? 7000 : info ? 3000 : 5000,
-      actionProps: undo && {
-        children: "Angre",
+      timeout: offer ? 8000 : error ? 7000 : info ? 3000 : 5000,
+      actionProps: offer && {
+        children: offer.label,
         onClick: () => {
           manager.close(id);
-          undo();
+          offer.run();
         },
       },
     });

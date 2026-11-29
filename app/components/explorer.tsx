@@ -662,6 +662,7 @@ export default memo(function Explorer({
     canModerate,
     setMemberView,
     requireLogin,
+    openLogin,
   } = useAuth();
   const {
     projects,
@@ -2632,7 +2633,7 @@ export default memo(function Explorer({
       data-login-button=""
       data-press=""
       data-tooltip="Logg inn"
-      onClick={() => requireLogin()}
+      onClick={() => openLogin()}
     >
       <span
         className={cn(

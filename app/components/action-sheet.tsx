@@ -7,7 +7,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { ChevronRight, LogIn } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { Radio } from "./choice-mark";
 import { cn } from "../lib/cn";
 import { reducedMotion, sheetLeave } from "../lib/media";
@@ -24,7 +24,7 @@ export type SheetAction = {
   label: string;
   icon: ReactNode;
   onSelect: () => void;
-  /** Greyed out for guests; choosing it asks them to log in. */
+  /** Greyed out for guests; choosing it tells them to log in. */
   locked?: boolean;
   pressed?: boolean;
   /** One choice of several, such as a map layer: a radio on the right. */
@@ -303,7 +303,6 @@ function SheetActions({
             {action.selected !== undefined && (
               <Radio chosen={action.selected} large />
             )}
-            {action.locked && <LogIn size={16} aria-hidden="true" />}
           </button>
           {action.aside && (
             <button

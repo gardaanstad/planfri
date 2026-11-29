@@ -96,7 +96,7 @@ export default function ProjectDiscussion({
   onSortChange?: (sort: DiscussionSort) => void;
   onNotify: (message: string) => void;
 }) {
-  const { user, requireLogin } = useAuth();
+  const { user, requireLogin, openLogin } = useAuth();
   const { votes, mutate } = useCommunity();
   const [draft, setDraft] = useState("");
   const [replyTo, setReplyTo] = useState<string | null>(null);
@@ -611,12 +611,11 @@ export default function ProjectDiscussion({
       <button
         type="button"
         className={cn(textLink, "font-medium text-ink")}
-        onClick={() =>
-          requireLogin("Du må være logget inn for å kommentere.", {
-            type: "comment",
-            projectId,
-          })
-        }
+        onClick={() => {
+          const intent = { type: "comment", projectId } as const;
+          if (user) requireLogin("Du må være logget inn for å kommentere.", intent);
+          else openLogin(intent);
+        }}
       >
         {user ? "Velg brukernavn" : "Logg inn"}
       </button>{" "}

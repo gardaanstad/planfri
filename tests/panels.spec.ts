@@ -206,26 +206,32 @@ test.describe("login prompt", () => {
     await expect(login).toBeFocused();
   });
 
-  test("actions that need an account say why", async ({ page }) => {
+  test("actions that need an account say why in a toast", async ({ page }) => {
     const prompt = page.getByRole("dialog", { name: "Logg inn" });
     await page.goto(projectPath);
     const post = page.locator("[data-project-post]");
     await expect(post).toBeVisible();
     await projectAction(page, "Lagre");
-    await expect(prompt).toContainText(
-      "Du må være logget inn for å lagre prosjekter.",
-    );
+    const toast = page
+      .locator(".toast")
+      .filter({ hasText: "Du må være logget inn for å lagre prosjekter." });
+    await expect(toast).toBeVisible();
+    await expect(prompt).toHaveCount(0);
     await expect(page).toHaveURL(new RegExp(projectPath));
-    await shot(page, "desktop-login-prompt");
+    await shot(page, "desktop-login-toast");
+    // The toast offers to log in.
+    await toast.getByRole("button", { name: "Logg inn", exact: true }).click();
+    await expect(prompt).toBeVisible();
     await prompt.getByRole("button", { name: "Lukk", exact: true }).click();
     await expect(prompt).toHaveCount(0);
 
+    // A link that says "Logg inn" logs in.
     await openDiscussion(page);
     await post
       .getByRole("button", { name: "Logg inn", exact: true })
       .first()
       .click();
-    await expect(prompt).toContainText("for å kommentere");
+    await expect(prompt).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(prompt).toHaveCount(0);
   });
@@ -436,8 +442,12 @@ test.describe("mobile panels", () => {
       .getByRole("dialog", { name: "Handlinger" })
       .getByRole("button", { name: "Lagre, krever innlogging" })
       .click();
+    await page
+      .locator(".toast")
+      .getByRole("button", { name: "Logg inn", exact: true })
+      .click();
     const prompt = page.getByRole("dialog", { name: "Logg inn" });
-    const sheet = await prompt.locator("> div").evaluate((element) => {
+    const sheet = await prompt.locator("> div:not([data-base-ui-portal])").evaluate((element) => {
       const rect = element.getBoundingClientRect();
       return { top: rect.top, left: rect.left };
     });
@@ -445,7 +455,7 @@ test.describe("mobile panels", () => {
     expect(Math.abs(heading.top - sheet.top - (heading.left - sheet.left))).toBeLessThanOrEqual(1.5);
   });
 
-  test("project actions are a sheet; locked ones ask to log in, with the reason", async ({ page }) => {
+  test("project actions are a sheet; locked ones say why in a toast", async ({ page }) => {
     await page.goto(projectPath);
     const drawer = page.locator('[data-panel-drawer="project"]');
     await expect(drawer.locator("[data-project-post]")).toBeVisible();
@@ -472,12 +482,15 @@ test.describe("mobile panels", () => {
     await shot(page, "mobile-actions-sheet");
     await save.click();
     await expect(actions).toHaveCount(0);
+    const toast = page
+      .locator(".toast")
+      .filter({ hasText: "Du må være logget inn for å lagre prosjekter." });
+    await expect(toast).toBeVisible();
     const prompt = page.getByRole("dialog", { name: "Logg inn" });
-    await expect(prompt).toContainText(
-      "Du må være logget inn for å lagre prosjekter.",
-    );
+    await expect(prompt).toHaveCount(0);
+    await toast.getByRole("button", { name: "Logg inn", exact: true }).click();
     // Along the bottom edge, like the filter menus.
-    const sheet = prompt.locator("> div");
+    const sheet = prompt.locator("> div:not([data-base-ui-portal])");
     await expect
       .poll(() =>
         sheet.evaluate(
@@ -719,9 +732,7 @@ test.describe("desktop headers", () => {
     await expect(items).toHaveText(["Lagre", "Foreslå endring", "Kopier lenke"]);
     await shot(page, "desktop-project-header-menu");
     await page.getByRole("menuitemcheckbox", { name: "Lagre" }).click();
-    await expect(page.getByRole("dialog", { name: "Logg inn" })).toContainText(
-      "lagre prosjekter",
-    );
+    await expect(page.locator(".toast")).toContainText("lagre prosjekter");
   });
 
   test("a menu button shows no tooltip while its menu is open", async ({
@@ -915,12 +926,11 @@ test.describe("desktop headers", () => {
 test.describe("flows stay in the explorer", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 
-  test("Forslag's link, signed out, asks to log in over the list", async ({
+  test("Forslag's link, signed out, says to log in over the list", async ({
     page,
   }) => {
     await page.goto("/forslag");
-    const prompt = page.getByRole("dialog", { name: "Logg inn" });
-    await expect(prompt).toContainText("se forslag");
+    await expect(page.locator(".toast")).toContainText("se forslag");
     await expect(page).toHaveURL(/:\d+\/(\?|$)/);
     await expect(
       page.getByRole("region", { name: "Prosjektliste", exact: true }),

@@ -11,6 +11,7 @@ import { authClient } from "../lib/auth-client";
 import { storeLoginIntent, type LoginIntent } from "../lib/login-intent";
 import { storeMemberView } from "../lib/member-view";
 import dynamic from "next/dynamic";
+import { notify } from "./toast";
 
 // Only once asked for, and then it is drawn with its sign-in button.
 const LoginPrompt = dynamic(() => import("./login-prompt"));
@@ -29,10 +30,13 @@ type AuthContext = {
   /** Development offers signing in as a moderator or a member. */
   devLogin: boolean;
   /**
-   * True for a member with a username. A guest is asked to log in, told
-   * why by `reason`; `intent` is picked up again after they return.
+   * True for a member with a username. A guest is told why not by a toast
+   * saying `reason`, which offers to log in; `intent` is picked up again
+   * if they do and return.
    */
-  requireLogin: (reason?: string, intent?: LoginIntent) => boolean;
+  requireLogin: (reason: string, intent?: LoginIntent) => boolean;
+  /** Asks to log in; `intent` is picked up again after they return. */
+  openLogin: (intent?: LoginIntent) => void;
 };
 const subscribeHydration = () => () => {};
 const clientHydrated = () => true;
@@ -62,8 +66,8 @@ export function AuthProvider({
   const user = hydrated
     ? (data?.user ?? (isPending && !error ? initialUser : null))
     : initialUser;
-  const [prompt, setPrompt] = useState<{ reason?: string } | null>(null);
-  const closePrompt = useCallback(() => setPrompt(null), []);
+  const [prompt, setPrompt] = useState(false);
+  const closePrompt = useCallback(() => setPrompt(false), []);
   const [memberView, setMemberViewState] = useState(initialMemberView);
   const setMemberView = useCallback((on: boolean) => {
     // The cookie first, so the server's next answers match.
@@ -71,10 +75,16 @@ export function AuthProvider({
     setMemberViewState(on);
   }, []);
   const moderator = !!user && user.id === initialUser?.id && isModerator;
-  function requireLogin(reason?: string, intent?: LoginIntent) {
+  function openLogin(intent?: LoginIntent) {
+    storeLoginIntent(intent);
+    setPrompt(true);
+  }
+  function requireLogin(reason: string, intent?: LoginIntent) {
     if (!user) {
-      storeLoginIntent(intent);
-      setPrompt({ reason });
+      notify(reason, {
+        info: true,
+        action: { label: "Logg inn", run: () => openLogin(intent) },
+      });
       return false;
     }
     // UsernamePrompt is over the page until a username is chosen.
@@ -96,10 +106,11 @@ export function AuthProvider({
         googleEnabled,
         devLogin,
         requireLogin,
+        openLogin,
       }}
     >
       {children}
-      {prompt && <LoginPrompt reason={prompt.reason} onClose={closePrompt} />}
+      {prompt && <LoginPrompt onClose={closePrompt} />}
     </Context.Provider>
   );
 }

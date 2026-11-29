@@ -638,9 +638,9 @@ test("a save intent survives login and profile settings update the public page",
 }) => {
   await page.goto(`/prosjekt/${project.id}`);
   await projectAction(page, "Lagre");
-  await expect(page.getByRole("dialog", { name: "Logg inn" })).toContainText(
-    "lagre prosjekter",
-  );
+  const toast = page.locator(".toast").filter({ hasText: "lagre prosjekter" });
+  await toast.getByRole("button", { name: "Logg inn", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Logg inn" })).toBeVisible();
   expect(
     await page.evaluate(() => sessionStorage.getItem("planfri-login-intent")),
   ).toBe(JSON.stringify({ type: "save", projectId: project.id }));

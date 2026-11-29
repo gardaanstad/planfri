@@ -1724,13 +1724,10 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     }).toPass();
     await expect(async () => {
       await missing.click();
-      await expect(page.getByRole("dialog", { name: "Logg inn" })).toBeVisible({
+      await expect(page.locator(".toast")).toContainText("foreslå prosjekter", {
         timeout: 1000,
       });
     }).toPass();
-    await expect(page.getByRole("dialog", { name: "Logg inn" })).toContainText(
-      "foreslå prosjekter",
-    );
   });
 
   test("the list fades under the header once scrolled, and at its end while there is more", async ({
