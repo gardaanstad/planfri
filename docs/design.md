@@ -411,7 +411,9 @@ plain fade. Headers stay readable over it; what's under them reads as
   what they cover and gone by 100, 85, 70 and 55%: the heaviest gone first,
   all gone by the far end (no hard line where text leaves the blur). Over
   them a wash of `surface` (lightening; darkening in the dark theme), 90% at
-  the edge, 75% just past halfway, out to nothing.
+  the edge, about 75% just past halfway, out to nothing. Every ramp is
+  eased, flat where it starts and stops thinning: a corner in a gradient
+  reads as a band.
 - **Under a header, not below it**: the blur starts at the header's top
   edge, strongest there, and thins out across the header and 32px
   (`edgeReach`) past it. A bottom edge is 48–64px tall.

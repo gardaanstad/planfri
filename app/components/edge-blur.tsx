@@ -30,27 +30,51 @@ import { cn } from "../lib/cn";
  */
 // The mobile photo post's bar first had this build, and every edge keeps it:
 // blur held across most of what it covers, each layer gone before the next
-// lighter one, all gone by the far end.
+// lighter one, all gone by the far end. Every ramp eases in and out, with
+// no corner where it starts or stops thinning: the eye sees one as a line.
+const stops = 12;
+const ease = (t: number) => t * t * (3 - 2 * t);
+const percent = (value: number) => `${+value.toFixed(2)}%`;
+
+/** Whole from the edge to `from`, eased out to nothing by `to` (in %). */
+function mask(direction: string, from: number, to: number) {
+  const ramp = Array.from({ length: stops + 1 }, (_, step) => {
+    const t = step / stops;
+    const alpha = 1 - ease(t);
+    return `rgb(0 0 0 / ${+alpha.toFixed(3)}) ${percent(from + (to - from) * t)}`;
+  });
+  return `linear-gradient(${direction}, ${ramp.join(", ")})`;
+}
+
+// Thick behind a header's ink (90% at the edge, still about 75% just past
+// halfway), flat at both ends.
+function wash(direction: string) {
+  const ramp = Array.from({ length: stops + 1 }, (_, step) => {
+    const t = step / stops;
+    const alpha = 90 * (1 - t ** 4) ** 1.5;
+    return `color-mix(in srgb, var(--color-surface) ${percent(alpha)}, transparent) ${percent(t * 100)}`;
+  });
+  return `linear-gradient(${direction}, ${ramp.join(", ")})`;
+}
+
+const radii = [
+  "backdrop-blur-[calc(1px*var(--edge-in))]",
+  "backdrop-blur-[calc(2px*var(--edge-in))]",
+  "backdrop-blur-[calc(4px*var(--edge-in))]",
+  "backdrop-blur-[calc(8px*var(--edge-in))]",
+];
+const reaches = [
+  [70, 100],
+  [50, 85],
+  [30, 70],
+  [10, 55],
+] as const;
+const directions = { top: "to bottom", bottom: "to top" };
 const layers = {
-  top: [
-    "backdrop-blur-[calc(1px*var(--edge-in))] [mask-image:linear-gradient(to_bottom,#000_70%,transparent)]",
-    "backdrop-blur-[calc(2px*var(--edge-in))] [mask-image:linear-gradient(to_bottom,#000_50%,transparent_85%)]",
-    "backdrop-blur-[calc(4px*var(--edge-in))] [mask-image:linear-gradient(to_bottom,#000_30%,transparent_70%)]",
-    "backdrop-blur-[calc(8px*var(--edge-in))] [mask-image:linear-gradient(to_bottom,#000_10%,transparent_55%)]",
-  ],
-  bottom: [
-    "backdrop-blur-[calc(1px*var(--edge-in))] [mask-image:linear-gradient(to_top,#000_70%,transparent)]",
-    "backdrop-blur-[calc(2px*var(--edge-in))] [mask-image:linear-gradient(to_top,#000_50%,transparent_85%)]",
-    "backdrop-blur-[calc(4px*var(--edge-in))] [mask-image:linear-gradient(to_top,#000_30%,transparent_70%)]",
-    "backdrop-blur-[calc(8px*var(--edge-in))] [mask-image:linear-gradient(to_top,#000_10%,transparent_55%)]",
-  ],
+  top: reaches.map(([from, to]) => mask(directions.top, from, to)),
+  bottom: reaches.map(([from, to]) => mask(directions.bottom, from, to)),
 };
-// A wash of the surface (lightening, or darkening in the dark theme), thick
-// behind a header's ink and fading out past it.
-const washes = {
-  top: "bg-linear-to-b from-surface/90 via-surface/75 via-55% to-surface/0",
-  bottom: "bg-linear-to-t from-surface/90 via-surface/75 via-55% to-surface/0",
-};
+const washes = { top: wash(directions.top), bottom: wash(directions.bottom) };
 
 /**
  * How far an edge's blur reaches past what it covers, and how much scroll
@@ -102,15 +126,16 @@ export function EdgeBlur({
       )}
       {...props}
     >
-      {layers[edge].map((layer) => (
-        <div key={layer} className={cn("absolute inset-0", corners, layer)} />
+      {layers[edge].map((layer, index) => (
+        <div
+          key={layer}
+          className={cn("absolute inset-0", corners, radii[index])}
+          style={{ maskImage: layer }}
+        />
       ))}
       <div
-        className={cn(
-          "absolute inset-0 opacity-(--edge-in)",
-          corners,
-          washes[edge],
-        )}
+        className={cn("absolute inset-0 opacity-(--edge-in)", corners)}
+        style={{ backgroundImage: washes[edge] }}
       />
     </div>
   );
