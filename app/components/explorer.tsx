@@ -28,7 +28,6 @@ import {
   PanelLeftClose,
   GalleryVertical,
   LayoutList,
-  LogIn,
   Map as MapIcon,
   MapPin,
   Plus,
@@ -2629,7 +2628,7 @@ export default memo(function Explorer({
     // Signed out, logging in is the header's one action: filled in the
     // logo's green, rather than outlined so it doesn't echo the filter pills,
     // with a body of its own beside the larger brand. The button keeps the row's
-    // 44px hit area around it. A narrow sidebar folds the label into its icon.
+    // 44px hit area around it.
     <button
       type="button"
       className={cn(
@@ -2644,7 +2643,6 @@ export default memo(function Explorer({
       aria-haspopup="dialog"
       data-login-button=""
       data-press=""
-      data-tooltip="Logg inn"
       onClick={() => openLogin()}
     >
       <span
@@ -2655,7 +2653,6 @@ export default memo(function Explorer({
           // its 12px sides match the room above and below its capitals.
           isMobile ? "text-ui" : "text-body",
           "md:group-hover/login:bg-[#1c4a39] md:dark:group-hover/login:bg-[#2d5045]",
-          "narrow:px-2",
           // The logo's corner: 23% of its size, 32px on desktop and 24px on
           // phones. A phone's also nests in the sheet's top right corner,
           // which wants the sheet's radius less the gap between them: 22px
@@ -2668,23 +2665,16 @@ export default memo(function Explorer({
         )}
         data-login-pill=""
       >
-        <span className="fold folded narrow:unfolded" aria-hidden="true">
-          <span>
-            <LogIn size={16} />
-          </span>
-        </span>
-        <span className="fold unfolded narrow:folded" data-tooltip-label="">
-          {/* Centred, a 15px label's baseline sits 2.25px above the 20px
-              brand's; a pixel down meets it halfway, the capitals still
-              close to centred in the pill. */}
-          <span
-            className={cn(
-              "whitespace-nowrap",
-              !isMobile && "inline-block translate-y-px",
-            )}
-          >
-            Logg inn
-          </span>
+        {/* Centred, a 15px label's baseline sits 2.25px above the 20px
+            brand's; a pixel down meets it halfway, the capitals still
+            close to centred in the pill. */}
+        <span
+          className={cn(
+            "whitespace-nowrap",
+            !isMobile && "inline-block translate-y-px",
+          )}
+        >
+          Logg inn
         </span>
       </span>
     </button>

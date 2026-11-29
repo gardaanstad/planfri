@@ -240,41 +240,6 @@
 }
 
 /*
- * What changes between the two widths folds rather than jumps: its width
- * closes as it fades, so its neighbours slide into the room, all on one
- * timing. A `fold` holds one child, and says how it starts: `unfolded
- * narrow:folded`, or `folded narrow:unfolded`. Folded, it is hidden from
- * focus and assistive tech too.
- */
-@utility fold {
-  display: grid;
-  transition-duration: 220ms;
-  transition-timing-function: var(--ease-out-soft);
-  & > * {
-    display: flex;
-    min-width: 0;
-    /* Clipped while it folds, but not its focus ring or hover wash. */
-    overflow: clip;
-    overflow-clip-margin: 6px;
-  }
-}
-@utility folded {
-  grid-template-columns: 0fr;
-  opacity: 0;
-  visibility: hidden;
-  /* Hidden only once it has faded. */
-  transition-property: grid-template-columns, opacity, visibility;
-}
-@utility unfolded {
-  grid-template-columns: 1fr;
-  opacity: 1;
-  /* Not `visible`: that would show it inside a hidden sidebar. Nor
-     transitioned, or it would linger there as the sidebar hides. */
-  visibility: inherit;
-  transition-property: grid-template-columns, opacity;
-}
-
-/*
  * Focus styles are for the keyboard, as the indicator in the base layer:
  * none after a pointer press, whatever the browser's own heuristics say.
  */

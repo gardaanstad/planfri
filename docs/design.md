@@ -47,8 +47,8 @@ the screen being truly small (dialogs, button stacking).
 
 - The **sidebar** (results list) sits beside the **map**. Its width is
   resizable and remembered. Below 450px it goes **narrow**: Kategori and
-  Status fold into one filter button, labels down to their icons. Things that change between widths **fold**
-  (`fold unfolded narrow:folded`), never jump.
+  Status fold into one filter button, labels down to their icons. Logg inn
+  keeps its name at every width.
 - **Panels** (a project, a profile, Lagret, Forslag, the editor) stack as
   layers over the list in the sidebar. They slide in from the left edge
   (`animate-panel-in`, 320ms) and slide back out on close. The list stays

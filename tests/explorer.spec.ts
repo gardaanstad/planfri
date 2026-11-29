@@ -2849,7 +2849,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await expect.poll(width).toBe(start);
   });
 
-  test("a narrow sidebar folds its controls away together, at one width", async ({
+  test("a narrow sidebar tightens its controls together, at one width", async ({
     page,
   }) => {
     await page.goto(oslo);
@@ -2862,7 +2862,11 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       name: "Bredde på prosjektlisten",
     });
     const login = header.getByRole("button", { name: "Logg inn", exact: true });
-    const loginLabel = login.locator("[data-tooltip-label]");
+    // The tabs close up as the sidebar turns narrow.
+    const narrow = () =>
+      page
+        .getByRole("navigation", { name: "Liste", exact: true })
+        .evaluate((nav) => getComputedStyle(nav).columnGap === "16px");
     const filterButton = filters.getByRole("button", {
       name: "Filtre",
       exact: true,
@@ -2872,27 +2876,27 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     });
     const place = filters.getByRole("button", { name: /^Sted: / });
     const searchButton = filters.getByRole("button", { name: "Åpne søk" });
-    const full = [loginLabel];
     // No menu of extras: dark mode is in the account menu.
     await expect(header.getByRole("button", { name: "Flere valg" })).toHaveCount(0);
     await expect(header.getByRole("switch", { name: "Mørk modus" })).toHaveCount(0);
     // The filter and search buttons show at every width.
     await expect(filterButton).toBeVisible();
     await expect(searchButton).toBeVisible();
-    // At its default width, everything shows.
-    for (const control of full) await expect(control).toBeVisible();
+    expect(await narrow()).toBe(false);
+    await expect(login).toHaveText("Logg inn");
     await shot(page, "sidebar-full");
-    // A step at a time, until the labels fold: everything changes with them.
+    // A step at a time, until it turns narrow.
     await handle.focus();
-    for (let step = 0; step < 20 && (await loginLabel.isVisible()); step++)
+    for (let step = 0; step < 20 && !(await narrow()); step++)
       await page.keyboard.press("ArrowLeft");
-    for (const control of full) await expect(control).toBeHidden();
-    await expect(login).toBeVisible();
+    expect(await narrow()).toBe(true);
+    // Logging in keeps its name at every width.
+    await expect(login).toHaveText("Logg inn");
     await expect(place).toBeVisible();
     await expect(searchButton).toBeVisible();
-    // One step back, everything is back.
+    // One step back, it is full again.
     await page.keyboard.press("ArrowRight");
-    for (const control of full) await expect(control).toBeVisible();
+    await expect.poll(narrow).toBe(false);
     // At its narrowest, nothing wraps, the place keeps its name, the search
     // keeps room to type, and the toggle stands in its place.
     await page.keyboard.press("Home");
