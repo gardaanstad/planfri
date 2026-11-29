@@ -12,11 +12,13 @@ import { PanelHeader, PanelHeaderButton, usePanelExpand } from "./panel";
 import { currentPath } from "./username-form";
 import { accountProfile } from "../lib/profiles";
 import { cn } from "../lib/cn";
-import { accountView } from "../lib/ui";
+import { accountView, underHeaderGap } from "../lib/ui";
 import { sheetScroll } from "@/app/lib/sheet-scroll";
 
-const scroll =
-  `min-h-0 flex-1 ${sheetScroll} px-4.5 pt-1 pb-8 scrollbar-thin md:px-gutter-scroll`;
+const scroll = cn(
+  `min-h-0 flex-1 ${sheetScroll} px-4.5 pb-8 scrollbar-thin md:px-gutter-scroll`,
+  underHeaderGap,
+);
 
 /**
  * One's own profile, which edits in place, or one's settings: a

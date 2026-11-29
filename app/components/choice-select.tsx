@@ -24,6 +24,7 @@ import { Radio } from "./choice-mark";
 import { useDropdownShield } from "./dropdown";
 import { notify, raiseToasts } from "./toast";
 import { sheetScroll } from "@/app/lib/sheet-scroll";
+import { EdgeBlur, edgeReach, setEdgeIn } from "./edge-blur";
 
 type Option = {
   value: string;
@@ -312,8 +313,8 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
   }, [open, grouped, menuAlign, showShield, hideShield]);
 
   /**
-   * The sheet's fades show there is more past either end: whole while a
-   * fade's height or more is left that way, gone at that end, and gone when
+   * The sheet's edges blur what runs on past them: in full while a blur's
+   * reach or more is left that way, gone at that end, and gone when
    * everything fits. Clamped, so a bounce past an end doesn't flash them.
    */
   function updateFade() {
@@ -321,17 +322,8 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
     if (!scroller) return;
     const below =
       scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
-    for (const [overlay, left] of [
-      [topFade.current, scroller.scrollTop],
-      [bottomFade.current, below],
-    ] as const) {
-      if (!overlay) continue;
-      const height =
-        parseFloat(
-          getComputedStyle(overlay).getPropertyValue("--fade-height"),
-        ) || 40;
-      overlay.style.opacity = String(Math.min(1, Math.max(0, left / height)));
-    }
+    setEdgeIn(topFade.current, scroller.scrollTop / edgeReach);
+    setEdgeIn(bottomFade.current, below / edgeReach);
   }
   const refreshFade = useEffectEvent(updateFade);
   // Opening, resizing and groups opening underneath all change what's left.
@@ -1275,7 +1267,7 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
           className={cn(
             "relative flex min-h-0 flex-col",
             sheet && [
-              "max-h-[55dvh] overflow-hidden rounded-t-sheet border-t border-border bg-surface shadow-bar",
+              "max-h-[55dvh] rounded-t-sheet border-t border-border bg-surface shadow-bar",
               "motion-safe:animate-sheet-in",
             ],
           )}
@@ -1290,7 +1282,9 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
               "flex min-h-0 flex-col overflow-y-auto",
               sheet ? sheetScroll : "overscroll-contain",
               sheet
-                ? "flex-1 gap-0.5 px-2 pb-[calc(10px+env(safe-area-inset-bottom))]"
+                ? // Not clipped round: the blur under the title, which covers
+                  // the corners, rounds itself (see `EdgeBlur`).
+                  "flex-1 gap-0.5 px-2 pb-[calc(10px+env(safe-area-inset-bottom))]"
                 : "gap-1 rounded-xl border border-border bg-surface p-1.5 shadow-[0_12px_40px_rgb(20_28_24/0.14),0_2px_6px_rgb(20_28_24/0.04)]",
             )}
             onScroll={sheet ? updateFade : undefined}
@@ -1299,14 +1293,17 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
             {sheet && (
               <div
                 data-swipe-handle
-                className="sticky top-0 z-1 -mx-2 flex shrink-0 touch-none flex-col items-center bg-surface px-4 pt-2 pb-2.5"
+                // No surface: the options pass under its blur, once scrolled.
+                className="sticky top-0 z-1 isolate -mx-2 flex shrink-0 touch-none flex-col items-center px-4 pt-2 pb-2.5"
               >
-                {/* Under the title: more above, once scrolled. */}
-                <div
+                <EdgeBlur
                   ref={topFade}
+                  edge="top"
                   data-slot="choice-fade"
                   data-edge="top"
-                  className="pointer-events-none absolute inset-x-0 top-full h-(--fade-height) bg-[linear-gradient(to_top,transparent,var(--color-surface))] opacity-0 [--fade-height:40px]"
+                  className="top-0 -z-1"
+                  corners="rounded-t-[21px]"
+                  style={{ bottom: -edgeReach }}
                 />
                 <SheetGrip />
                 <div className={cn(sheetTitleGap, "flex items-center self-stretch")}>
@@ -1360,14 +1357,14 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
             {optionList}
           </div>
           {sheet && (
-            // More below: fades out over the last stretch of scrolling. Over
-            // the bottom padding it is solid, so options pass under it there.
-            <div
+            // More below: blurs out over the last stretch of scrolling,
+            // deepest over the bottom padding.
+            <EdgeBlur
               ref={bottomFade}
-              aria-hidden="true"
+              edge="bottom"
               data-slot="choice-fade"
               data-edge="bottom"
-              className="pointer-events-none absolute inset-x-0 bottom-0 z-2 h-[calc(var(--fade-height)+10px+env(safe-area-inset-bottom))] bg-[linear-gradient(to_bottom,transparent,var(--color-surface)_var(--fade-height))] opacity-0 [--fade-height:40px]"
+              className="bottom-0 z-2 h-[calc(48px+env(safe-area-inset-bottom))]"
             />
           )}
         </div>

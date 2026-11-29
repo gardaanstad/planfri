@@ -40,6 +40,7 @@ import {
   fieldControl,
   secondaryButton,
   textLink,
+  underHeader,
 } from "../lib/ui";
 import { cn } from "../lib/cn";
 import { mobileQuery, useMediaQuery } from "../lib/media";
@@ -89,7 +90,10 @@ export default function AccountSettings({
       data-account-settings=""
       className={cn(
         variant === "panel" &&
-          `min-h-0 flex-1 ${sheetScroll} px-4.5 pb-8 scrollbar-thin md:px-gutter-scroll`,
+          [
+            `min-h-0 flex-1 ${sheetScroll} px-4.5 pb-8 scrollbar-thin md:px-gutter-scroll`,
+            underHeader,
+          ],
       )}
     >
       {variant === "page" && (

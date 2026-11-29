@@ -1101,7 +1101,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     ).toBeVisible();
   });
 
-  test("a sheet fades out at its end only while there is more below", async ({
+  test("a sheet blurs out at its end only while there is more below", async ({
     page,
   }) => {
     await page.goto("/");
@@ -1109,6 +1109,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
       name: "Filtrer prosjekter",
       exact: true,
     });
+    // How far an edge's blur has come in (see `EdgeBlur`).
     const opacity = (menu: Locator) =>
       menu.evaluate((element) =>
         Number(
@@ -1116,25 +1117,25 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
             element.parentElement!.querySelector(
               "[data-slot=choice-fade][data-edge=bottom]",
             )!,
-          ).opacity,
+          ).getPropertyValue("--edge-in"),
         ),
       );
-    // More below: a whole fade at the top, part of it near the end, none there.
+    // More below: a whole blur at the end, part of it near the end, none there.
     await filters.getByRole("button", { name: /^Sted/ }).click();
     const place = page.getByRole("listbox", { name: "Sted", exact: true });
     await expect(place).toBeVisible();
     await expect.poll(() => opacity(place)).toBe(1);
-    // Nothing above yet; scrolled, the top fades in under the title.
+    // Nothing above yet; scrolled, the top blurs in under the title.
     const topFade = (menu: Locator) =>
       menu.evaluate((element) =>
         Number(
           getComputedStyle(
             element.querySelector("[data-slot=choice-fade][data-edge=top]")!,
-          ).opacity,
+          ).getPropertyValue("--edge-in"),
         ),
       );
     await expect.poll(() => topFade(place)).toBe(0);
-    await place.evaluate((element) => (element.scrollTop = 20));
+    await place.evaluate((element) => (element.scrollTop = 16));
     await expect.poll(() => topFade(place)).toBeCloseTo(0.5, 1);
     await place.evaluate((element) => (element.scrollTop = 60));
     // Mid-list, both ends show more.
@@ -1142,14 +1143,14 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     await expect.poll(() => opacity(place)).toBe(1);
     await shot(page, "mobile-sheet-both-fades");
     await place.evaluate((element) => {
-      element.scrollTop = element.scrollHeight - element.clientHeight - 20;
+      element.scrollTop = element.scrollHeight - element.clientHeight - 16;
     });
     await expect.poll(() => opacity(place)).toBeCloseTo(0.5, 1);
     await place.evaluate((element) => {
       element.scrollTop = element.scrollHeight;
     });
     await expect.poll(() => opacity(place)).toBe(0);
-    // The last option is in full view, and the fade doesn't take its taps.
+    // The last option is in full view, and the blur doesn't take its taps.
     const last = place.getByRole("option").last();
     const reachable = await last.evaluate((element) => {
       const rect = element.getBoundingClientRect();
@@ -1730,26 +1731,27 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     }).toPass();
   });
 
-  test("the list fades under the header once scrolled, and at its end while there is more", async ({
+  test("the list blurs under the header once scrolled, and at its end while there is more", async ({
     page,
   }) => {
     await page.goto("/");
     const list = listRegion(page);
     await expect(list.getByRole("link", { name: / · / }).first()).toBeVisible();
+    // How far an edge's blur has come in (see `EdgeBlur`): the top is the
+    // header's, floating over the list.
     const fade = (edge: "top" | "bottom") =>
-      list.evaluate(
-        (element, edge) =>
-          Number(
-            getComputedStyle(
-              element.querySelector(`[data-list-fade=${edge}]`)!,
-            ).opacity,
-          ),
-        edge,
-      );
-    // At the top: more below only.
+      page
+        .locator(`[data-list-fade=${edge}]`)
+        .evaluate((element) =>
+          Number(getComputedStyle(element).getPropertyValue("--edge-in")),
+        );
+    // At the top: more below only, and the list starts below the header.
     await expect.poll(() => fade("top")).toBe(0);
     await expect.poll(() => fade("bottom")).toBe(1);
-    // A little way down, the top fades in part of the way.
+    const header = await page.locator("[data-explorer-header]").boundingBox();
+    const tabs = await list.getByRole("navigation", { name: "Liste" }).boundingBox();
+    expect(tabs!.y).toBeGreaterThanOrEqual(header!.y + header!.height - 1);
+    // A little way down, the top blurs in part of the way.
     await list.evaluate((element) => {
       element.scrollTop = 16;
       element.dispatchEvent(new Event("scroll"));
@@ -1759,9 +1761,9 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await expect.poll(() => fade("top")).toBe(1);
     await expect.poll(() => fade("bottom")).toBe(1);
     await shot(page, "desktop-list-both-fades");
-    // Near the end the bottom fades out, gone there.
+    // Near the end the bottom blurs out, gone there.
     await list.evaluate((element) => {
-      element.scrollTop = element.scrollHeight - element.clientHeight - 20;
+      element.scrollTop = element.scrollHeight - element.clientHeight - 16;
     });
     await expect.poll(() => fade("bottom")).toBeCloseTo(0.5, 1);
     await list.evaluate((element) => (element.scrollTop = element.scrollHeight));

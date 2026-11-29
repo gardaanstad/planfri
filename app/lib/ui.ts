@@ -214,6 +214,15 @@ export const panelTitleTop = { desktop: "pt-2.25", mobile: "pt-1.5" };
 export const panelTitleBottom = { desktop: "mb-1.25", mobile: "mb-1.5" };
 
 /**
+ * A scroller under a header floating over it (`useFloatingHeader`): it
+ * starts below the header and scrolls on under it, and what it scrolls to
+ * stops below it. `underHeaderGap` adds 4px of the scroller's own.
+ */
+export const underHeader = "pt-(--header-height) scroll-pt-(--header-height)";
+export const underHeaderGap =
+  "pt-[calc(var(--header-height,0px)+4px)] scroll-pt-(--header-height)";
+
+/**
  * Whether an element's focus came from the keyboard: visible to the browser,
  * and not just after a press (`data-pointer`, see layout.tsx).
  */

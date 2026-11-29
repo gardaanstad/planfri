@@ -24,6 +24,10 @@ list, project and menu sits over or beside it.
 - **Nothing jumps.** Things that change size fold, things that appear fade or
   slide, and a scrollbar appearing never shifts layout (`scrollbar-thin`
   keeps its gutter). With reduced motion, only opacity changes.
+- **Content runs under its edges.** Headers have no surface or rule of
+  their own: what scrolls passes under a progressive blur instead
+  (`EdgeBlur`), and where more runs on past an end, it blurs out there
+  rather than fading or stopping at a line. See [Edges](#edges).
 - **No dead strips.** Hit areas reach across the gaps between neighbouring
   rows and controls (`before:`/`after:` reaches), so a press between two rows
   lands on one of them. See [Gaps between targets](#gaps-between-targets).
@@ -56,6 +60,9 @@ the screen being truly small (dialogs, button stacking).
 - Escape, Back and ✕ close the panel on top.
 - A panel's own actions (save, suggest a change, share) sit in its ⋯ menu,
   beside ✕, so the title has the bar to itself.
+- The list's header (logo, account; stuck at the top of the list's sheet
+  on phones too) and every panel's header float over their scroll (`useFloatingHeader`); the list blurs out along its bottom
+  while there is more. See [Edges](#edges).
 - Drawing a project takes the **map area** beside the sidebar
   (`DrawSurfaceContext`), its tools in a small bar floating over the
   map's top.
@@ -106,16 +113,20 @@ A sheet is a non-modal drawer that holds a page and rests at set heights.
   whole page (a deep link, "Les mer", writing a comment), which takes it to
   `full`.
 - **Grip** (`SheetGrip`, the same as every drawer's), centred in a 20px
-  strip (`gripStrip`) that the content rises 12px under, the grip drawn over
-  it; only the grip's middle takes a press.
+  strip (`gripStrip`) that the content rises all the way under, to the
+  sheet's top edge, the grip drawn over it; only the grip's middle takes a
+  press. Nothing solid sits behind the grip: content scrolls up under it.
 - **Header** (`PanelHeader`): back (if any), the title, the panel's actions,
   close. Its ink stands as far below the sheet's top edge as it is in from
-  the sides: the title's capitals and the close glyph alike. It has no
-  surface of its own, since it reaches into the sheet's rounded corners;
-  nothing that does may paint one. Its bottom border shows only once content
-  has scrolled under it.
+  the sides: the title's capitals and the close glyph alike. It floats over
+  the content, with no surface or border of its own; content scrolling
+  under it blurs in behind it (see [Edges](#edges)), right up to the
+  sheet's top edge, its blur rounded to the sheet's corners.
+- A project led by its photo takes the photo to the sheet's edges, its ⋯
+  and ✕ on discs over it; scrolled past, the title docks into the header
+  and the blur comes in as the photo leaves.
 - Below full height, a swipe on the content moves the sheet; at full height
-  it scrolls. A fade along the bottom edge says there is more.
+  it scrolls. A blur along the screen's bottom edge says there is more.
 - Swiping below the lowest height closes it. Never a scrim: the map stays
   live.
 - Floating at `middle`, a sheet stands 8px clear of the screen edges and
@@ -146,7 +157,9 @@ components built on it).
   `ease-out-soft`); closes sliding back down before its action runs, so
   focus is back on the trigger.
 - Scrolls only if its content is taller than the screen allows; a swipe in
-  the scroller waits until it's at its top.
+  the scroller waits until it's at its top. Scrolled, options pass under
+  the grip and title through a blur, and blur out at the bottom while there
+  is more (see [Edges](#edges)).
 - **Editing its rows** (pinning places in "Sted"): holding a row enters an
   edit mode, as phones' own lists do. Each row that can be edited shows its
   control (a pin) at its end; a pinned row has a drag handle (three bars,
@@ -385,6 +398,37 @@ Shadows share the ink-green shadow colour; pick by role, not by look:
 `control` (map buttons), `overlay`, `popover` (menus), `float` (toasts,
 floating bars), `bar` (bottom sheets, cast upward), `card`, `panel`,
 `dialog`.
+
+### Edges
+
+Wherever content scrolls under something or runs on past an end, it passes
+under a **progressive blur** (`EdgeBlur`), never a solid bar, a rule or a
+plain fade. Headers stay readable over it; what's under them reads as
+"there's more", softly.
+
+- **Build**: the mobile photo post's bar, everywhere. Four stacked layers
+  blurring 1, 2, 4 and 8px, masked to hold across 70, 50, 30 and 10% of
+  what they cover and gone by 100, 85, 70 and 55%: the heaviest gone first,
+  all gone by the far end (no hard line where text leaves the blur). Over
+  them a wash of `surface` (lightening; darkening in the dark theme), 90% at
+  the edge, 75% just past halfway, out to nothing.
+- **Under a header, not below it**: the blur starts at the header's top
+  edge, strongest there, and thins out across the header and 32px
+  (`edgeReach`) past it. A bottom edge is 48–64px tall.
+- **Coming in**: by strength (`--edge-in`, 0–1), never by opacity, under
+  which a blur blurs nothing. It follows the scroll: in full once the reach
+  has scrolled under the edge, gone (not drawn) at the end it marks.
+- **Floating headers** (`useFloatingHeader`, `floatingHeader`): the header
+  stays in the flow and gives its height back below it; its scroller
+  (`underHeader`) starts its content below the header and lands whatever is
+  scrolled to below it too. A page rendered on the server stands exactly
+  where it will.
+- **Scrollbars** stay clear of it: it stops short of a `scrollbar-thin`
+  gutter (`--scrollbar-thin`), so the scrollbar runs whole and unblurred
+  beside it.
+- **Rounding**: nothing that holds a blur may clip round (`overflow-hidden`
+  with a radius, or `clip-path`): Chrome then drops its masks or its blur.
+  Round the blur itself (`corners`) and clip the scroller beside it.
 
 ## States
 

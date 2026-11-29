@@ -67,6 +67,7 @@ import {
   menuItem,
   secondaryButton,
   textButton,
+  underHeaderGap,
 } from "../lib/ui";
 import { Menu } from "@base-ui/react/menu";
 import { PanelHeader } from "./panel";
@@ -1126,7 +1127,10 @@ export default function SuggestionList({
     <Root
       className={
         embedded
-          ? `min-h-0 flex-1 ${sheetScroll} px-4.5 pt-1 pb-8 scrollbar-thin md:px-gutter-scroll`
+          ? cn(
+              `min-h-0 flex-1 ${sheetScroll} px-4.5 pb-8 scrollbar-thin md:px-gutter-scroll`,
+              underHeaderGap,
+            )
           : "min-h-dvh bg-canvas px-5 py-5 sm:px-10 sm:py-8 max-sm:px-3"
       }
       data-suggestion-list=""

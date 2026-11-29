@@ -11,6 +11,7 @@ import { projectPlaces } from "../lib/places";
 import type { MapView } from "../lib/explore-state";
 import { errorMessage } from "../lib/api-client";
 import { cn } from "../lib/cn";
+import { underHeader } from "../lib/ui";
 import { PanelHeader } from "./panel";
 import ProjectFields, { TitleField } from "./project-fields";
 import {
@@ -155,7 +156,7 @@ export default function ProjectEditor({
     <ProjectEditContext value={edit}>
       <PanelHeader title={suggest ? "Foreslå prosjekt" : "Nytt prosjekt"} />
       <div
-        className={`min-h-0 flex-1 ${sheetScroll} scrollbar-thin`}
+        className={cn(`min-h-0 flex-1 ${sheetScroll} scrollbar-thin`, underHeader)}
         data-project-editor=""
         data-drawer-scroll
       >

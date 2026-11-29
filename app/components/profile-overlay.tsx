@@ -8,6 +8,8 @@ import {
   type Profile,
 } from "../lib/profiles";
 import { apiRequest } from "../lib/api-client";
+import { cn } from "../lib/cn";
+import { underHeaderGap } from "../lib/ui";
 import { useAuth } from "./auth-provider";
 import { PanelHeader, PanelHeaderButton } from "./panel";
 import ProfileAvatar from "./profile-avatar";
@@ -80,7 +82,10 @@ export default function ProfileOverlay({
         }
       />
       <div
-        className={`min-h-0 flex-1 ${sheetScroll} px-4.5 pt-1 pb-8 scrollbar-thin md:px-gutter-scroll`}
+        className={cn(
+          `min-h-0 flex-1 ${sheetScroll} px-4.5 pb-8 scrollbar-thin md:px-gutter-scroll`,
+          underHeaderGap,
+        )}
         data-drawer-scroll
       >
         {profile ? (

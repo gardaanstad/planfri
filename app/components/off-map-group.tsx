@@ -3,7 +3,7 @@ import { EyeOff } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, type ReactNode } from "react";
 import { reducedMotion } from "../lib/media";
 
-// Shown, the heading stays this far below the list's top: clear of the fade
+// Shown, the heading stays this far below the list's top: clear of the blur
 // there, with a row or so above it to show where it is.
 const keep = 96;
 /** Sent to the heading (`data-off-map-heading`) to scroll the rows in. */
@@ -54,7 +54,9 @@ export default function OffMapGroup({
     if (shown >= Math.min(first * 1.5, rows.offsetHeight)) return;
     const below =
       scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
-    const above = top.top - Math.max(view.top, 0) - keep;
+    // Below a header floating over the list, too.
+    const covered = parseFloat(getComputedStyle(scroller).scrollPaddingTop) || 0;
+    const above = top.top - Math.max(view.top, 0) - covered - keep;
     scroller.scrollBy({
       top: Math.max(0, Math.min(below, above)),
       behavior: reducedMotion() ? "instant" : "smooth",

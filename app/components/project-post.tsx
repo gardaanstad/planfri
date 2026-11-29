@@ -70,6 +70,7 @@ import {
   secondaryButton,
   statusTone,
   textLink,
+  underHeader,
 } from "../lib/ui";
 import ProjectPostHeader, { ProjectTitle } from "./project-post-header";
 import Dialog from "./dialog";
@@ -1333,9 +1334,11 @@ export default function ProjectPost({
     const root = contentRef.current;
     const tabs = document.getElementById("project-sections");
     if (!root || !tabs || next === tab) return setTab(next);
+    // Pinned under the header floating over the scroll.
     const pinAt =
       tabs.getBoundingClientRect().top -
-      root.getBoundingClientRect().top +
+      root.getBoundingClientRect().top -
+      (parseFloat(getComputedStyle(root).scrollPaddingTop) || 0) +
       root.scrollTop;
     const pinned = root.scrollTop >= pinAt - 1;
     tabScroll.current[tab] = root.scrollTop;
@@ -1570,13 +1573,7 @@ export default function ProjectPost({
   const content = (
     <ProjectEditContext value={edit}>
       <article
-        className={cn(
-          "relative flex h-full min-h-0 flex-col",
-          // Phones: a leading photo runs to the sheet's top edge, so the post
-          // takes the sheet's corners, inside its border.
-          leadPhoto &&
-            "overflow-hidden rounded-t-[calc(var(--radius-sheet)-1px)]",
-        )}
+        className="relative flex h-full min-h-0 flex-col"
         data-project-post=""
       >
         <ProjectPostHeader
@@ -1592,10 +1589,16 @@ export default function ProjectPost({
           className={cn(
             "min-h-0 flex-1 scrollbar-thin",
             sheetScroll,
+            underHeader,
             // Editing, the dock keeps to the bottom edge, so no padding past it.
             draft
               ? "pb-(--drawer-keyboard-inset,0px)"
               : "pb-[calc(24px+var(--drawer-keyboard-inset,0px))]",
+            // Phones: a leading photo runs to the sheet's top edge, so the
+            // scroll takes the sheet's corners, inside its border. The
+            // scroll, not the post: the bar's blur over it must not be
+            // clipped round (see `EdgeBlur`).
+            leadPhoto && "rounded-t-[calc(var(--radius-sheet)-1px)]",
           )}
           data-project-scroll=""
           data-drawer-scroll

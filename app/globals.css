@@ -368,6 +368,15 @@
   inherits: false;
   initial-value: 0px;
 }
+/*
+ * How far an `EdgeBlur` has come in, 0 to 1 (see edge-blur.tsx): inherited
+ * from the header or sheet that sets it, and eased where a class sets it.
+ */
+@property --edge-in {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
 /* What of a drawer shows, for its `ScrollFade`, which inherits it. */
 @property --drawer-visible-bottom {
   syntax: "<length>";

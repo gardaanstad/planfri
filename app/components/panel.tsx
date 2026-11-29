@@ -26,6 +26,13 @@ import {
   type DrawerSnapPoint,
 } from "./drawer";
 import {
+  EdgeBlur,
+  edgeReach,
+  floatingHeader,
+  sheetEdgeCorners,
+  useFloatingHeader,
+} from "./edge-blur";
+import {
   controlButton,
   SidebarPanel,
   usePanelEscape,
@@ -59,13 +66,15 @@ export const panelDrawerInnerClasses =
 export const DrawerGrip = SheetGrip;
 
 /**
- * The strip a sheet's grip is centred in. The content rises under its lower
- * part, so a header's title and buttons stand as far below the sheet's top
- * edge as they are in from its sides, the grip drawn over them. Only the
- * grip's middle takes a press; beside it, presses go to the header.
+ * The strip a sheet's grip is centred in. The content rises under all of
+ * it, to the sheet's top edge, so what scrolls passes under the header's
+ * blur right up to that edge; the header pads its title and buttons down
+ * (`pt-2` more) so they stand as far below the edge as they are in from its
+ * sides, the grip drawn over them. Only the grip's middle takes a press;
+ * beside it, presses go to the header.
  */
 export const gripStrip =
-  "pointer-events-none relative z-30 -mb-3 flex h-5 w-full shrink-0 justify-center";
+  "pointer-events-none relative z-30 -mb-5 flex h-5 w-full shrink-0 justify-center";
 /** The part of `gripStrip` that takes a press or a drag. */
 export const gripTarget =
   "pointer-events-auto flex h-full w-24 touch-none cursor-grab items-center justify-center active:cursor-grabbing";
@@ -75,9 +84,8 @@ const gripBar = (
     aria-hidden="true"
     className={cn(
       gripStrip,
-      // A project led by its photo takes the sheet to its top edge, the grip
-      // drawn white on the photo until the bar turns solid over it.
-      "group-has-[[data-lead-gallery]]/drawer-popup:-mb-5",
+      // A project led by its photo: the grip is drawn white on the photo
+      // until the bar's blur comes in over it.
       "group-has-[[data-lead-gallery]]/drawer-popup:[&>span>span]:transition-[background-color,box-shadow] group-has-[[data-lead-gallery]]/drawer-popup:[&>span>span]:duration-240 group-has-[[data-lead-gallery]]/drawer-popup:[&>span>span]:ease-out-soft",
       "group-has-[[data-over-photo]]/drawer-popup:[&>span>span]:bg-white/85 group-has-[[data-over-photo]]/drawer-popup:[&>span>span]:shadow-[0_0_3px_rgb(0_0_0/0.3)]",
     )}
@@ -89,25 +97,30 @@ const gripBar = (
 );
 
 /**
- * Below its full height, a drawer runs past the screen's bottom edge; a fade
- * along that edge says there is more of it. It sits on the popup, held to
- * the screen edge against the drawer's offset and drag. Base UI's variables
- * don't inherit, so the popup copies them into one this takes by `inherit`:
- * passed down to all the popup holds, each frame of a drag restyled it all.
+ * Below its full height, a drawer runs past the screen's bottom edge; a
+ * blur along that edge says there is more of it. It sits on the popup, held
+ * to the screen edge against the drawer's offset and drag. Base UI's
+ * variables don't inherit, so the popup copies them into one this takes by
+ * `inherit`: passed down to all the popup holds, each frame of a drag
+ * restyled it all.
  *
- * The offset changes at once while the popup eases to it, so the fade eases
+ * The offset changes at once while the popup eases to it, so the blur eases
  * back by it in the popup's own time and curve, staying on the edge the whole
- * way. Under a finger both move with it, frame for frame.
+ * way. Under a finger both move with it, frame for frame. It comes and goes
+ * by its strength (`--edge-in`), not its opacity, under which it would blur
+ * nothing.
  */
 export function ScrollFade({ shown }: { shown: boolean }) {
   return (
-    <div
+    <EdgeBlur
+      edge="bottom"
+      shown
       data-scroll-fade={shown ? "" : undefined}
       className={cn(
-        "pointer-events-none absolute inset-x-0 bottom-0 z-10 h-16 bg-linear-to-t from-surface to-transparent",
+        "bottom-0 z-10 h-16",
         "[--drawer-visible-bottom:inherit] translate-y-[calc(-1*var(--drawer-visible-bottom))]",
-        "transition-[opacity,translate] duration-450 ease-[cubic-bezier(0.22,1,0.36,1)] group-data-swiping/drawer-popup:transition-opacity motion-reduce:transition-none",
-        shown ? "opacity-100" : "opacity-0",
+        "transition-[--edge-in,translate] duration-450 ease-[cubic-bezier(0.22,1,0.36,1)] group-data-swiping/drawer-popup:transition-[--edge-in] motion-reduce:transition-none",
+        shown ? "[--edge-in:1]" : "[--edge-in:0]",
       )}
     />
   );
@@ -368,8 +381,6 @@ type PanelFrame = {
   onClose: () => void;
   onBack?: () => void;
   closeLabel: string;
-  /** The content has scrolled under the header. */
-  scrolled: boolean;
 };
 const PanelFrameContext = createContext<PanelFrame | null>(null);
 
@@ -405,18 +416,27 @@ export function PanelHeader({
   const control = mobile
     ? cn(mobileControl, "size-10 active:scale-100")
     : controlButton;
+  const header = useRef<HTMLElement>(null);
+  useFloatingHeader(header);
   return (
     <header
+      ref={header}
       className={cn(
-        "z-20 flex shrink-0 items-start gap-2 border-b",
-        "transition-[border-color] duration-200 motion-reduce:transition-none",
-        frame.scrolled ? "border-border" : "border-transparent",
-        // On phones it rises under the grip into the sheet's rounded
-        // corners (see `gripStrip`), so it leaves the sheet's own surface.
-        mobile ? "px-4.5 pt-0 pb-1" : "bg-surface pt-2.5 pr-3 pb-1 pl-6",
+        // Over the content's scroll (`underHeader`), which passes under its
+        // blur; no surface or border of its own. On phones it rises under
+        // the grip into the sheet's rounded corners (see `gripStrip`).
+        floatingHeader,
+        "flex shrink-0 items-start gap-2",
+        mobile ? "px-4.5 pt-2 pb-1" : "pt-2.5 pr-3 pb-1 pl-6",
       )}
       data-panel-header=""
     >
+      <EdgeBlur
+        edge="top"
+        className="top-0 -z-1"
+        corners={mobile ? sheetEdgeCorners : undefined}
+        style={{ bottom: -edgeReach }}
+      />
       {onBack && (
         <button
           type="button"
@@ -525,34 +545,16 @@ export function Panel({
   children: ReactNode;
 }) {
   usePanelEscape(active, onClose);
-  const [scrolled, setScrolled] = useState(false);
-  const body = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const root = body.current;
-    if (!titled || !root) return;
-    // Scroll doesn't bubble, but it does pass ancestors on the way down.
-    // Only the content's own scroller counts, not menus inside it.
-    const onScroll = (event: Event) => {
-      const target = event.target;
-      if (target instanceof HTMLElement && target.hasAttribute("data-drawer-scroll"))
-        setScrolled(target.scrollTop > 0);
-    };
-    root.addEventListener("scroll", onScroll, { capture: true, passive: true });
-    return () =>
-      root.removeEventListener("scroll", onScroll, { capture: true });
-  }, [titled]);
   const frame: PanelFrame = {
     mobile,
     onClose,
     onBack,
     closeLabel,
-    scrolled,
   };
   if (titled) {
     const content = (
       <PanelFrameContext value={frame}>
         <div
-          ref={body}
           className="flex min-h-0 flex-1 flex-col"
           data-panel-body=""
         >
@@ -595,7 +597,7 @@ export function Panel({
       className="flex h-full min-h-0 flex-1 flex-col"
       data-sidebar-panel={name}
     >
-      <div className="-mt-1 flex h-11 shrink-0 items-center px-1.5">
+      <div className="mt-1 flex h-11 shrink-0 items-center px-1.5">
         {onBack && (
           <button
             type="button"

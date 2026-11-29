@@ -148,9 +148,18 @@ import {
   sortChoice,
   statusTone,
   textButton,
+  underHeader,
   unselectable,
 } from "../lib/ui";
 import { sheetScroll } from "@/app/lib/sheet-scroll";
+import {
+  EdgeBlur,
+  edgeReach,
+  floatingHeader,
+  setEdgeIn,
+  sheetEdgeCorners,
+  useFloatingHeader,
+} from "./edge-blur";
 
 const densityOptions = [
   { value: "compact", label: "Kompakt", Icon: LayoutList },
@@ -811,6 +820,9 @@ export default memo(function Explorer({
   const listContentRef = useRef<HTMLDivElement>(null);
   const listTopFade = useRef<HTMLDivElement>(null);
   const listBottomFade = useRef<HTMLDivElement>(null);
+  const explorerHeader = useRef<HTMLElement>(null);
+  // Desktop: the list scrolls on under the header, into its blur.
+  useFloatingHeader(explorerHeader, !isMobile);
   const rootRef = useRef<HTMLDivElement>(null);
 
   // The map is the place filter: the list holds what its view covers.
@@ -2245,29 +2257,23 @@ export default memo(function Explorer({
     />
   );
   /**
-   * On desktop the header stays put over the list, and fades along the
-   * list's edges show there is more past either end, as in the phone's
-   * sheets: whole once a fade's height or more is left that way, gone at
-   * that end. Clamped, so a bounce past an end doesn't flash them.
+   * The list's edges blur what runs on past them, as every sheet's do: in
+   * full once a blur's reach or more is left that way, gone at that end.
+   * On desktop the top is the header's (see `useFloatingHeader`), the bottom
+   * the list's own; on phones, the top is the header's, stuck at the
+   * sheet's top, and the drawer has the bottom.
    */
   function updateListFades() {
     const scroller = listRef.current;
     if (!scroller) return;
     const below =
       scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
-    for (const [overlay, left] of [
-      [listTopFade.current, scroller.scrollTop],
-      [listBottomFade.current, below],
-    ] as const) {
-      if (!overlay) continue;
-      const height = overlay.offsetHeight || 32;
-      overlay.style.opacity = String(Math.min(1, Math.max(0, left / height)));
-    }
+    setEdgeIn(listTopFade.current, scroller.scrollTop / edgeReach);
+    setEdgeIn(listBottomFade.current, below / edgeReach);
   }
   const refreshListFades = useEffectEvent(updateListFades);
   // Resizing, and rows coming and going, change what's left.
   useLayoutEffect(() => {
-    if (isMobile) return;
     refreshListFades();
     const observer = new ResizeObserver(() => refreshListFades());
     if (listRef.current) observer.observe(listRef.current);
@@ -2318,35 +2324,31 @@ export default memo(function Explorer({
     <section
       ref={listRef}
       data-drawer-scroll
-      className={`group/list min-h-0 min-w-0 flex-1 ${sheetScroll} bg-surface scrollbar-thin max-md:bg-transparent`}
-      aria-label="Prosjektliste"
-      onScroll={isMobile ? undefined : updateListFades}
-    >
-      {!isMobile && (
-        // Under the header: more above, once scrolled.
-        <div
-          aria-hidden="true"
-          className="pointer-events-none sticky top-0 z-10 h-0"
-        >
-          <div
-            ref={listTopFade}
-            data-list-fade="top"
-            className="h-8 bg-linear-to-b from-surface to-transparent opacity-0"
-          />
-        </div>
+      className={cn(
+        sheetScroll,
+        "group/list min-h-0 min-w-0 flex-1 bg-surface scrollbar-thin max-md:bg-transparent",
+        // Desktop: under the header floating over it. Phones: what it
+        // scrolls to stops below the header stuck at its top.
+        underHeader,
+        "max-md:scroll-pt-12",
       )}
+      aria-label="Prosjektliste"
+      onScroll={updateListFades}
+    >
       {header && (
-        <>
-          {/* Over the rows as they scroll under the screen's top, once the
-              header has scrolled away with them. */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none sticky top-0 z-10 h-0"
-          >
-            <div className="h-8 bg-linear-to-b from-surface to-transparent opacity-0 transition-opacity duration-150 group-data-scrolled/list:opacity-100 motion-reduce:transition-none" />
-          </div>
+        // Phones: the header stays at the sheet's top, as on desktop, the
+        // rows passing under its blur.
+        <div className="sticky top-0 z-20 isolate" data-list-header="">
+          <EdgeBlur
+            ref={listTopFade}
+            edge="top"
+            data-list-fade="top"
+            className="top-0 -z-1"
+            corners={sheetEdgeCorners}
+            style={{ bottom: -edgeReach }}
+          />
           {header}
-        </>
+        </div>
       )}
       <div
         ref={listContentRef}
@@ -2459,15 +2461,16 @@ export default memo(function Explorer({
         )}
       </div>
       {!isMobile && (
-        // More below: fades out over the last stretch of scrolling.
+        // More below: blurs out over the last stretch of scrolling.
         <div
           aria-hidden="true"
           className="pointer-events-none sticky bottom-0 z-10 h-0"
         >
-          <div
+          <EdgeBlur
             ref={listBottomFade}
+            edge="bottom"
             data-list-fade="bottom"
-            className="absolute inset-x-0 bottom-0 h-10 bg-linear-to-t from-surface to-transparent opacity-0"
+            className="bottom-0 h-12"
           />
         </div>
       )}
@@ -2862,7 +2865,7 @@ export default memo(function Explorer({
         aria-hidden={liveLayers.length > 0 || undefined}
       >
         {projectResults(
-          <div className="px-4.5 pb-0.5 max-xs:px-3.5">
+          <div className="px-4.5 pt-2 pb-0.5 max-xs:px-3.5">
             <div className="flex h-11 items-center justify-between">
               {brand}
               {profileButton}
@@ -3082,12 +3085,23 @@ export default memo(function Explorer({
               aria-hidden={liveLayers.length > 0 || undefined}
             >
               <header
+                ref={explorerHeader}
                 // The toggle's glyph and the log-in button or avatar meet
                 // the list's edges, 24px in, as a panel's back and close
-                // buttons do.
-                className="flex h-16 shrink-0 items-center gap-1.5 pr-6 pl-3"
+                // buttons do. It floats over the list, which scrolls on
+                // under its blur.
+                className={cn(
+                  floatingHeader,
+                  "flex h-16 shrink-0 items-center gap-1.5 pr-6 pl-3",
+                )}
                 data-explorer-header=""
               >
+                <EdgeBlur
+                  edge="top"
+                  data-list-fade="top"
+                  className="top-0 -z-1"
+                  style={{ bottom: -edgeReach }}
+                />
                 {/* The sidebar toggle stands here (see above). */}
                 <span
                   aria-hidden="true"

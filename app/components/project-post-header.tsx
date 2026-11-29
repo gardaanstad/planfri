@@ -20,6 +20,14 @@ import {
   wrapTitle,
 } from "../lib/ui";
 import ActionSheet, { type SheetAction } from "./action-sheet";
+import {
+  EdgeBlur,
+  edgeReach,
+  floatingHeader,
+  setEdgeIn,
+  sheetEdgeCorners,
+  useFloatingHeader,
+} from "./edge-blur";
 import { OverflowMenu, type OverflowAction } from "./header-overflow";
 import { useProjectEdit } from "./project-edit";
 import { TitleField } from "./project-fields";
@@ -38,7 +46,7 @@ const titleType = panelTitle;
  * own arrows' look. The buttons stand where a photo-less post's header has
  * them, which puts the discs 11px below the sheet's top and 12px in from its
  * side: circles there stay all but concentric with its 21px inner corner.
- * The disc fades as the bar's backdrop comes in (`--bar-in`, set by the
+ * The disc fades as the bar's blur comes in (`--bar-in`, set by the
  * scroll); the button never moves or resizes.
  */
 const floatingButton = (solid: boolean) =>
@@ -50,41 +58,6 @@ const floatingButton = (solid: boolean) =>
     "before:opacity-[calc(1-var(--bar-in,0))] before:scale-[calc(1-var(--bar-in,0)*0.1)]",
     !solid && "text-ink hover:bg-transparent hover:before:bg-surface",
   );
-
-/**
- * The bar's backdrop over the scroll: blur that deepens towards the top, in
- * layers that each blur more and reach less far down, under a wash of the
- * surface that fades out below the title. Both grow with `--bar-in` (0 over
- * the photo, 1 once it has scrolled away), the blur by its radius, since a
- * blurring layer may not sit in a translucent one. At 0 the layers are not
- * drawn at all: even blurring nothing, Chrome draws dark smudges past the
- * sheet's corners from them while the sheet floats in its clip.
- */
-const blurLayers = [
-  "backdrop-blur-[calc(1px*var(--bar-in))] [mask-image:linear-gradient(to_bottom,#000_70%,transparent)]",
-  "backdrop-blur-[calc(2px*var(--bar-in))] [mask-image:linear-gradient(to_bottom,#000_50%,transparent_85%)]",
-  "backdrop-blur-[calc(4px*var(--bar-in))] [mask-image:linear-gradient(to_bottom,#000_30%,transparent_70%)]",
-  "backdrop-blur-[calc(8px*var(--bar-in))] [mask-image:linear-gradient(to_bottom,#000_10%,transparent_55%)]",
-];
-
-/** How far the backdrop reaches past the bar's bottom, in px. */
-const backdropReach = 32;
-
-function BarBackdrop() {
-  return (
-    <div
-      aria-hidden="true"
-      // Past the bar's bottom, so the wash is still thick behind the title.
-      className="pointer-events-none absolute inset-x-0 top-0 -z-1 hidden group-data-backdrop/bar:block"
-      style={{ bottom: -backdropReach }}
-    >
-      {blurLayers.map((layer) => (
-        <div key={layer} className={cn("absolute inset-0", layer)} />
-      ))}
-      <div className="absolute inset-0 bg-linear-to-b from-surface/90 via-surface/75 via-55% to-surface/0 opacity-(--bar-in)" />
-    </div>
-  );
-}
 
 /**
  * A project's title under its photos, at the top of its scroll: the meta
@@ -137,7 +110,7 @@ type HeaderProps = {
   mobile?: boolean;
   /**
    * Phones: the photos lead the post, its title under them. The actions
-   * float over the photo, and the bar turns solid, with the title, once
+   * float over the photo, and the bar blurs in, with the title, once
    * that has scrolled under it.
    */
   photos?: boolean;
@@ -301,6 +274,10 @@ export default function ProjectPostHeader({
   const below = mobile && photos && !editing;
   const bar = useRef<HTMLElement>(null);
   const barTitle = useRef<HTMLParagraphElement>(null);
+  const backdrop = useRef<HTMLDivElement>(null);
+  // Without the photo, the bar floats over the scroll as every panel's
+  // header does; over it, it is placed over the photo (see below).
+  useFloatingHeader(bar, !below && (mobile ? "mobile" : "desktop"));
 
   // Over the photo, the title under it scrolls up into the bar and docks
   // there rather than vanishing under it and reappearing. Wrapped as the
@@ -329,10 +306,10 @@ export default function ProjectPostHeader({
       const photo = gallery?.getBoundingClientRect().bottom ?? -Infinity;
       const fade = Math.min(
         1,
-        Math.max(0, (box.bottom + backdropReach - photo) / (2 * backdropReach)),
+        Math.max(0, (box.bottom + edgeReach - photo) / (2 * edgeReach)),
       );
       header.style.setProperty("--bar-in", String(fade));
-      header.toggleAttribute("data-backdrop", fade > 0);
+      setEdgeIn(backdrop.current, fade);
       const inset = parseFloat(getComputedStyle(docked).paddingTop) || 0;
       // Where the bar's title's text rests.
       const rest = docked.offsetTop + inset;
@@ -348,7 +325,7 @@ export default function ProjectPostHeader({
       } else {
         delete source.dataset.dock;
         source.style.top = "";
-        const span = box.bottom + backdropReach - (box.top + rest);
+        const span = box.bottom + edgeReach - (box.top + rest);
         const offset = Math.max(0, text.top - (box.top + rest));
         const progress = Math.min(1, Math.max(0, 1 - offset / span));
         docked.style.opacity = String(progress);
@@ -382,7 +359,7 @@ export default function ProjectPostHeader({
     const gallery = below && root?.querySelector("[data-lead-gallery]");
     if (!root || !details) return;
     // Over the scroll, the bar hides what passes under it.
-    const covered = below ? (bar.current?.offsetHeight ?? 0) : 0;
+    const covered = bar.current?.offsetHeight ?? 0;
 
     const observer = new IntersectionObserver(
       (entries) => {
@@ -466,10 +443,6 @@ export default function ProjectPostHeader({
       <X size={20} />
     </button>
   );
-  const border = cn(
-    "transition-[border-color] duration-200 motion-reduce:transition-none",
-    compact ? "border-border" : "border-transparent",
-  );
 
   if (below)
     return (
@@ -477,11 +450,10 @@ export default function ProjectPostHeader({
         ref={bar}
         className={cn(
           // Over the top of the scroll, which the photo runs to the sheet's
-          // edges, laid out as a photo-less post's header under the grip. Its
-          // content starts at the sheet's top edge rather than 8px below it,
-          // hence `pt-2`. No surface or border: a backdrop the scroll brings
-          // in (see above).
-          "group/bar absolute inset-x-0 top-0 isolate z-20 flex items-start gap-2 px-4.5 pt-2 pb-1 [--bar-in:0]",
+          // edges, laid out as a photo-less post's header under the grip. No
+          // surface or border: a blur the scroll brings in
+          // as the photo leaves (see above).
+          "absolute inset-x-0 top-0 isolate z-20 flex items-start gap-2 px-4.5 pt-2 pb-1 [--bar-in:0]",
           !solid && "pointer-events-none",
         )}
         data-compact={compact}
@@ -489,7 +461,15 @@ export default function ProjectPostHeader({
         // The sheet's grip turns white over the photo; see panel.tsx.
         data-over-photo={solid ? undefined : ""}
       >
-        <BarBackdrop />
+        {/* Past the bar's bottom, so the wash is still thick behind the
+            title. */}
+        <EdgeBlur
+          ref={backdrop}
+          edge="top"
+          className="top-0 -z-1"
+          corners={sheetEdgeCorners}
+          style={{ bottom: -edgeReach }}
+        />
         {title}
         <div
           className={cn(
@@ -510,13 +490,21 @@ export default function ProjectPostHeader({
   if (mobile)
     return (
       <header
+        ref={bar}
         className={cn(
-          // No surface of its own: it rises into the sheet's rounded corners.
-          "z-20 flex shrink-0 items-start gap-2 border-b px-4.5 pt-0 pb-1",
-          border,
+          // Over the scroll, which passes under its blur; no surface of its
+          // own: it rises into the sheet's rounded corners.
+          floatingHeader,
+          "flex shrink-0 items-start gap-2 px-4.5 pt-2 pb-1",
         )}
         data-compact={compact}
       >
+        <EdgeBlur
+          edge="top"
+          className="top-0 -z-1"
+          corners={sheetEdgeCorners}
+          style={{ bottom: -edgeReach }}
+        />
         {title}
         {/* The close glyph stands as far in from the side as it is below the top. */}
         <div className="-mr-2.25 flex shrink-0 items-center">
@@ -526,14 +514,20 @@ export default function ProjectPostHeader({
       </header>
     );
 
-  // Desktop: a bar like every sidebar panel's, the close control where the
-  // others have it, level with the title's first line, and the project's
-  // menu before it.
+  // Desktop: a bar like every sidebar panel's, floating over the scroll, the
+  // close control where the others have it, level with the title's first
+  // line, and the project's menu before it.
   return (
     <header
-      className={cn("z-20 shrink-0 border-b bg-surface", border)}
+      ref={bar}
+      className={cn(floatingHeader, "shrink-0")}
       data-compact={compact}
     >
+      <EdgeBlur
+        edge="top"
+        className="top-0 -z-1"
+        style={{ bottom: -edgeReach }}
+      />
       <div
         // Controls centred 32px down, as on the list's header and every panel's.
         className="flex items-start gap-2 pt-2.5 pr-3 pb-1 pl-6"
