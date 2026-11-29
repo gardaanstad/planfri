@@ -804,7 +804,6 @@ for (const viewport of [
     ).toBeVisible();
     await expect(settings.getByRole("tab")).toHaveText([
       "Konto",
-      "Profil",
       "Visning",
     ]);
     await expect(
@@ -866,14 +865,11 @@ test("settings switch tabs, and their display choices take hold at once", async 
   // The arrows move along the tabs.
   await tab("Konto").focus();
   await page.keyboard.press("ArrowRight");
-  await expect(tab("Profil")).toBeFocused();
-  await expect(tab("Profil")).toHaveAttribute("aria-selected", "true");
+  await expect(tab("Visning")).toBeFocused();
+  await expect(tab("Visning")).toHaveAttribute("aria-selected", "true");
   await expect(page.getByText("Koblet til Google")).toBeHidden();
-  const panel = page.getByRole("tabpanel", { name: "Profil" });
-  await expect(panel.getByText(`@${person.username}`)).toBeVisible();
-  await expect(
-    panel.getByRole("textbox", { name: "Om deg", exact: true }),
-  ).toBeVisible();
+  await page.keyboard.press("ArrowLeft");
+  await expect(tab("Konto")).toHaveAttribute("aria-selected", "true");
 
   await tab("Visning").click();
   const display = page.getByRole("tabpanel", { name: "Visning" });
@@ -918,7 +914,7 @@ test("account settings contain account actions and deletion can be cancelled", a
   await expect(
     page.getByRole("heading", { name: "Innstillinger", exact: true }),
   ).toBeVisible();
-  // The profile waits behind its tab.
+  // The profile is edited on the profile, not here.
   await expect(
     page.getByRole("textbox", { name: "Om deg", exact: true }),
   ).toHaveCount(0);

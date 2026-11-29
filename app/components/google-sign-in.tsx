@@ -8,9 +8,13 @@ import { cn } from "../lib/cn";
 import { useAuth } from "./auth-provider";
 import DevSignIn from "./dev-sign-in";
 
-function GoogleMark() {
+export function GoogleMark({ className = "size-5" }: { className?: string }) {
   return (
-    <svg aria-hidden="true" viewBox="0 0 48 48" className="size-5 shrink-0">
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 48 48"
+      className={cn("shrink-0", className)}
+    >
       <path
         fill="#4285F4"
         d="M43.6 24.5c0-1.4-.1-2.7-.4-4H24v7.6h11a9.5 9.5 0 0 1-4.1 6.2v5h6.6c3.9-3.6 6.1-8.8 6.1-14.8Z"

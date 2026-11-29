@@ -10,15 +10,14 @@ import {
 } from "react";
 import {
   GalleryVertical,
-  IdCard,
   LayoutList,
   List as ListIcon,
   LogOut,
   Monitor,
   Moon,
   Palette,
-  ShieldCheck,
   Sun,
+  Trash2,
   UserRound,
   type LucideIcon,
 } from "lucide-react";
@@ -38,7 +37,6 @@ import {
 import {
   accountView,
   dangerButton,
-  dangerOutlineButton,
   fieldControl,
   secondaryButton,
   textLink,
@@ -49,8 +47,7 @@ import { chooseTheme, useThemeChoice, type ThemeChoice } from "./theme-toggle";
 import { SwitchTrack } from "./action-sheet";
 import { Radio } from "./choice-mark";
 import ProfileAvatar from "./profile-avatar";
-import ProfileEditor from "./profile-editor";
-import GoogleSignIn from "./google-sign-in";
+import GoogleSignIn, { GoogleMark } from "./google-sign-in";
 import SignOutPrompt from "./sign-out-prompt";
 import { currentPath } from "./username-form";
 import { storeLoginIntent } from "../lib/login-intent";
@@ -58,18 +55,17 @@ import { storeLoginIntent } from "../lib/login-intent";
 type User = typeof authClient.$Infer.Session.user;
 
 /** The settings' tabs, in order; they open on the account. */
-export type SettingsTab = "account" | "profile" | "display";
+export type SettingsTab = "account" | "display";
 
 const tabs: { id: SettingsTab; label: string; icon: LucideIcon }[] = [
   { id: "account", label: "Konto", icon: UserRound },
-  { id: "profile", label: "Profil", icon: IdCard },
   { id: "display", label: "Visning", icon: Palette },
 ];
 
 /**
  * One's settings, in tabs: the account (the Google account it signs in
- * with, logging out and, set apart at the end, deleting it), the profile
- * others see, and how the app looks in this browser. On its own page
+ * with, logging out and, set apart at the end, deleting it) and how the
+ * app looks in this browser. The profile is edited on the profile itself. On its own page
  * (`/konto`), or in the account panel under its header.
  */
 export default function AccountSettings({
@@ -153,8 +149,8 @@ export default function AccountSettings({
           </button>
         ))}
       </div>
-      {/* Every tab stays mounted, so a half-written bio survives a look
-          elsewhere; the one shown fades in. */}
+      {/* Every tab stays mounted, so a half-typed confirmation survives a
+          look elsewhere; the one shown fades in. */}
       <div className="pt-5">
         <TabBody id={`${id}-account`} shown={tab === "account"}>
           <AccountTab
@@ -162,9 +158,6 @@ export default function AccountSettings({
             embedded={variant !== "page"}
             onSignedOut={onSignedOut}
           />
-        </TabBody>
-        <TabBody id={`${id}-profile`} shown={tab === "profile"}>
-          <ProfileTab user={user} />
         </TabBody>
         <TabBody id={`${id}-display`} shown={tab === "display"}>
           <DisplayTab />
@@ -223,17 +216,39 @@ function SettingGroup({
 }
 
 /**
- * A setting's row: a list row's wash, bleeding past the text so its edge
- * never moves; 48px on phones, like a drawer's rows.
+ * A setting's row, bleeding past the text so a wash's edge never moves;
+ * 48px on phones, like a drawer's rows.
  */
-const settingRow = cn(
+const rowLayout = cn(
   "flex min-h-11 items-center gap-3 rounded-lg -mx-3 px-3 py-2 text-left text-body text-ink",
   "max-md:-mx-2 max-md:min-h-12 max-md:px-2",
-  "transition-colors duration-150 motion-reduce:transition-none",
-  "hover:bg-ink/[0.05] dark:hover:bg-surface-muted/65",
+);
+
+/** A pressable row: a list row's wash, at once under a fine pointer. */
+const settingRow = cn(
+  rowLayout,
+  "pointer-fine:hover:bg-ink/[0.05] dark:pointer-fine:hover:bg-surface-muted/65",
   "pointer-coarse:active:bg-surface-muted [-webkit-tap-highlight-color:transparent]",
   "focus-visible:-outline-offset-2",
 );
+
+/** A row's leading icon, 20px on phones as in a drawer. */
+function RowIcon({
+  icon: Icon,
+  className,
+}: {
+  icon: LucideIcon;
+  className?: string;
+}) {
+  const mobile = useMediaQuery(mobileQuery);
+  return (
+    <Icon
+      size={mobile ? 20 : 16}
+      className={cn("shrink-0 text-muted", className)}
+      aria-hidden="true"
+    />
+  );
+}
 
 function RowLabel({ label, detail }: { label: string; detail?: string }) {
   return (
@@ -265,7 +280,6 @@ function ChoiceRows<T extends string>({
     <div role="radiogroup" aria-label={label} className="flex flex-col">
       {options.map((option) => {
         const chosen = option.value === value;
-        const Icon = option.icon;
         return (
           <button
             key={option.value}
@@ -275,11 +289,7 @@ function ChoiceRows<T extends string>({
             className={cn(settingRow, chosen && "font-medium")}
             onClick={() => onChange(option.value)}
           >
-            <Icon
-              size={mobile ? 20 : 16}
-              className="shrink-0 text-muted"
-              aria-hidden="true"
-            />
+            <RowIcon icon={option.icon} />
             <RowLabel label={option.label} detail={option.detail} />
             <Radio chosen={chosen} large={mobile} />
           </button>
@@ -293,7 +303,7 @@ function ChoiceRows<T extends string>({
 function SwitchRow({
   label,
   detail,
-  icon: Icon,
+  icon,
   on,
   onChange,
 }: {
@@ -303,7 +313,6 @@ function SwitchRow({
   on: boolean;
   onChange: (on: boolean) => void;
 }) {
-  const mobile = useMediaQuery(mobileQuery);
   return (
     <div className="flex flex-col">
       <button
@@ -314,11 +323,7 @@ function SwitchRow({
         className={settingRow}
         onClick={() => onChange(!on)}
       >
-        <Icon
-          size={mobile ? 20 : 16}
-          className="shrink-0 text-muted"
-          aria-hidden="true"
-        />
+        <RowIcon icon={icon} />
         <RowLabel label={label} detail={detail} />
         <SwitchTrack on={on} />
       </button>
@@ -409,29 +414,6 @@ function DisplayTab() {
   );
 }
 
-/** What others see: the username, set once, then the editable profile. */
-function ProfileTab({ user }: { user: User }) {
-  return (
-    <div className="space-y-6">
-      <SettingGroup title="Brukernavn">
-        <div className="flex items-center gap-3 rounded-xl border border-border bg-surface-subtle px-3.5 py-3">
-          <ProfileAvatar
-            name={user.username!}
-            className="size-8 shrink-0 text-xs"
-          />
-          <div className="min-w-0">
-            <p className="text-sm font-medium wrap-anywhere">
-              @{user.username}
-            </p>
-            <p className="text-xs text-muted">Brukernavnet kan ikke endres.</p>
-          </div>
-        </div>
-      </SettingGroup>
-      <ProfileEditor key={user.id} user={user} />
-    </div>
-  );
-}
-
 const memberSince = new Intl.DateTimeFormat("nb-NO", {
   month: "long",
   year: "numeric",
@@ -492,19 +474,27 @@ function AccountTab({
 
   return (
     <>
-      <section aria-label="Innlogging">
-        <div className="flex items-center gap-3 rounded-xl border border-border bg-surface-subtle px-3.5 py-3">
-          <ShieldCheck
-            size={18}
-            className="shrink-0 text-accent"
-            aria-hidden="true"
-          />
-          <div className="min-w-0">
-            <p className="text-xs text-muted">Koblet til Google</p>
-            <p className="text-sm wrap-anywhere">{user.email}</p>
+      <SettingGroup title="Innlogging">
+        <div className="flex flex-col">
+          <div className={rowLayout}>
+            <GoogleMark className={mobile ? "size-5" : "size-4"} />
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="wrap-anywhere">{user.email}</span>
+              <span className="text-xs leading-5 text-muted">
+                Koblet til Google
+              </span>
+            </span>
           </div>
+          <button
+            type="button"
+            className={settingRow}
+            onClick={() => setSigningOut(true)}
+          >
+            <RowIcon icon={LogOut} />
+            <RowLabel label="Logg ut" />
+          </button>
         </div>
-        <p className="mt-2 text-xs leading-5 text-muted">
+        <p className="mt-3 text-xs leading-5 text-muted">
           {created && !Number.isNaN(created.getTime()) && (
             <>Medlem siden {memberSince.format(created)}. </>
           )}
@@ -513,43 +503,35 @@ function AccountTab({
             Personvern
           </Link>
         </p>
-        <button
-          type="button"
-          className={cn(secondaryButton, "mt-4 w-full")}
-          onClick={() => setSigningOut(true)}
-        >
-          <LogOut size={18} aria-hidden="true" />
-          Logg ut
-        </button>
-      </section>
+      </SettingGroup>
 
-      <section
-        aria-labelledby={`${id}-delete`}
-        className="mt-8 border-t border-border pt-6"
+      <SettingGroup
+        title="Slett konto"
+        description="Kontoen, profilen, kommentarene, stemmene og fulgte prosjekter slettes permanent. Svar fra andre beholdes."
+        className="mt-7 border-t border-border pt-6"
       >
-        <h2 id={`${id}-delete`} className="text-item text-ink">
-          Slett konto
-        </h2>
-        <p className="mt-1 text-ui leading-relaxed text-muted">
-          Kontoen, profilen, kommentarene, stemmene og fulgte prosjekter slettes
-          permanent. Svar fra andre beholdes.
-        </p>
         {!deleting ? (
-          <button
-            ref={deleteTrigger}
-            type="button"
-            className={cn(dangerOutlineButton, "mt-3 w-full")}
-            onClick={() => {
-              setDeleting(true);
-              setError(null);
-            }}
-          >
-            Slett kontoen min
-          </button>
+          <div className="flex flex-col">
+            <button
+              ref={deleteTrigger}
+              type="button"
+              className={cn(
+                settingRow,
+                "text-danger pointer-fine:hover:bg-danger-soft dark:pointer-fine:hover:bg-danger-soft",
+              )}
+              onClick={() => {
+                setDeleting(true);
+                setError(null);
+              }}
+            >
+              <RowIcon icon={Trash2} className="text-danger" />
+              <RowLabel label="Slett kontoen min" />
+            </button>
+          </div>
         ) : (
           <div
             className={cn(
-              "mt-3 rounded-xl border border-danger/20 bg-danger-soft p-4",
+              "mt-1 rounded-xl border border-danger/20 bg-danger-soft p-4",
               accountView,
             )}
           >
@@ -620,7 +602,7 @@ function AccountTab({
             </div>
           </div>
         )}
-      </section>
+      </SettingGroup>
 
       {signingOut && (
         <SignOutPrompt
