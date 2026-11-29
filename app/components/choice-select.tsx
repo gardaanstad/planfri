@@ -581,10 +581,16 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
         className={cn(
           // Above the rows' reach into the gaps around them.
           "absolute inset-y-0 z-2 my-auto flex items-center justify-center rounded-md -outline-offset-2",
-          sheet ? "right-1 size-10" : "right-1 size-7",
+          // On desktop, sized and tinted on hover as the search's clear is.
+          sheet ? "right-1 size-10" : "right-1.5 size-6.5",
           pinned ? "text-ink" : "text-muted",
           // At the most pinned, an unpinned one shows faint, as it can't be.
-          full ? "cursor-default" : !pinned && "hover:text-ink",
+          full
+            ? "cursor-default"
+            : [
+                !pinned && "hover:text-ink",
+                !sheet && "cursor-pointer hover:bg-ink/[0.05]",
+              ],
           sheet
             ? full && "opacity-40"
             : [
