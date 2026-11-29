@@ -25,6 +25,7 @@ import {
 } from "../lib/data";
 import { cn } from "../lib/cn";
 import {
+  heldTrack,
   phaseDate,
   phaseTrack,
   type TrackPlace,
@@ -80,11 +81,15 @@ export type TimelineEditing = {
 };
 
 // Labels hang from the line in rows: the phases' first, then milestones
-// that don't fit beside them, each a row further down.
+// that don't fit beside them a row further down, each row as tall as its
+// tallest label.
 const labelTop = 16;
 const rowHeight = 32;
 const rowGap = 6;
-const rowTop = (row: number) => labelTop + row * (rowHeight + rowGap);
+// Milestones are named in at most this many rows, beside the phases and
+// one below; the rest show as dots, named on hover and told in full in
+// Oppdateringer.
+const maxRows = 2;
 // Least room between two labels side by side, in px.
 const labelGap = 8;
 // Below the dot on the line, where a leader to a lower label starts.
@@ -99,11 +104,46 @@ type Layout = {
    * that dots close together each show.
    */
   nudges: Record<string, number>;
-  /** Each milestone's row, and how far its label shifts to stay inside. */
+  /**
+   * Each named milestone's row, and how far its label shifts to stay inside.
+   * One missing is a dot alone.
+   */
   labels: Record<string, { row: number; shift: number }>;
+  /** Where each row starts, from the line's top. */
+  rowTops: number[];
+  /** How far down the lowest label reaches. */
+  bottom: number;
   /** Placed by its milestone's dot, so it stays under it whatever the zoom. */
   leaders: { id: string; top: number; bottom: number }[];
 };
+
+/**
+ * Which events the line names first, most important first: where the
+ * project stands (the latest that has happened and the next to come), then
+ * the rest; among equals the shorter name, then the newer.
+ */
+function namingOrder(
+  events: { id: string; title: string; time?: number }[],
+  now: number | null,
+) {
+  let latest: string | undefined;
+  let next: string | undefined;
+  let latestTime = -Infinity;
+  let nextTime = Infinity;
+  if (now !== null)
+    for (const { id, time } of events) {
+      if (time === undefined) continue;
+      if (time <= now && time >= latestTime) [latest, latestTime] = [id, time];
+      if (time > now && time < nextTime) [next, nextTime] = [id, time];
+    }
+  const weight = ({ id, title }: { id: string; title: string }) =>
+    (id === latest ? 4 : 0) +
+    (id === next ? 3 : 0) -
+    Math.min(title.length, 80) / 60;
+  return [...events]
+    .sort((a, b) => weight(b) - weight(a) || (b.time ?? 0) - (a.time ?? 0))
+    .map(({ id }) => id);
+}
 
 /**
  * Where dots at `xs` show, at least `dotGap` apart: those too close spread
@@ -160,25 +200,34 @@ function spread(
 }
 
 /**
- * Spreads out milestones whose dots would meet, then sets each one's label
- * in the first row where it fits beside the others, kept within the line's
- * ends. One that can't sit by its dot hangs
- * from it by a leader, broken where it passes behind a label.
+ * Spreads out milestones whose dots would meet, then names them, the most
+ * important first (by `data-rank`), each in the first row where its label
+ * fits beside those named already, kept within the line's ends. One that
+ * can't sit by its dot hangs from it by a leader, broken where it passes
+ * behind a label. With `limit`, one that fits in none of the first
+ * `maxRows` rows stays a dot; editing, every milestone has its fields.
  */
-function measure(list: HTMLElement): Layout {
+function measure(list: HTMLElement, limit: boolean): Layout {
   const box = list.getBoundingClientRect();
-  type Box = { left: number; right: number; top: number; bottom: number };
-  const relative = (rect: DOMRect): Box => ({
-    left: rect.left - box.left,
-    right: rect.right - box.left,
-    top: rect.top - box.top,
-    bottom: rect.bottom - box.top,
+  type Box = {
+    left: number;
+    right: number;
+    row: number;
+    height: number;
+    lines: Line[];
+  };
+  const steps: Box[] = [
+    ...list.querySelectorAll<HTMLElement>("[data-step-label]"),
+  ].map((element) => {
+    const rect = element.getBoundingClientRect();
+    return {
+      left: rect.left - box.left,
+      right: rect.right - box.left,
+      row: 0,
+      height: rect.height,
+      lines: labelLines(element),
+    };
   });
-  const rows: Box[][] = [
-    [...list.querySelectorAll("[data-step-label]")].map((element) =>
-      relative(element.getBoundingClientRect()),
-    ),
-  ];
   // Where each dot's date puts it, less how far it was last moved.
   const dots = [
     ...list.querySelectorAll<HTMLElement>("[data-milestone-dot]"),
@@ -192,7 +241,7 @@ function measure(list: HTMLElement): Layout {
         Number(dot.dataset.nudge ?? 0),
     };
   });
-  const steps = [
+  const phaseDots = [
     ...list.querySelectorAll<HTMLElement>("[data-phase-dot]"),
   ].map((dot) => {
     const rect = dot.getBoundingClientRect();
@@ -202,20 +251,29 @@ function measure(list: HTMLElement): Layout {
       fixed: true,
     };
   });
-  const placed = spread([...steps, ...dots], box.width);
+  const placed = spread([...phaseDots, ...dots], box.width);
   const nudges = Object.fromEntries(
     dots.map(({ id, x }) => [id, Math.round(placed.get(id)! - x)]),
   );
   const milestones = [
     ...list.querySelectorAll<HTMLElement>("[data-milestone-label]"),
-  ].map((label) => {
-    const id = label.dataset.milestoneLabel!;
-    return { id, x: placed.get(id)!, width: label.offsetWidth };
-  });
-  milestones.sort((a, b) => a.x - b.x);
-  const layout: Layout = { nudges, labels: {}, leaders: [] };
-  const hanging: { id: string; x: number; row: number }[] = [];
-  for (const { id, x, width } of milestones) {
+  ]
+    .map((label) => {
+      const id = label.dataset.milestoneLabel!;
+      return {
+        id,
+        x: placed.get(id)!,
+        width: label.offsetWidth,
+        height: label.offsetHeight,
+        lines: labelLines(label),
+        rank: Number(label.dataset.rank ?? 0),
+      };
+    })
+    .sort((a, b) => (limit ? a.rank - b.rank : a.x - b.x));
+
+  const rows: Box[][] = [[...steps]];
+  const named: { id: string; x: number; shift: number; box: Box }[] = [];
+  for (const { id, x, width, height, lines } of milestones) {
     const centred = x - width / 2;
     const left = Math.min(Math.max(centred, 0), Math.max(box.width - width, 0));
     const right = left + width;
@@ -227,19 +285,48 @@ function measure(list: HTMLElement): Layout {
       )
     )
       row++;
-    const top = rowTop(row);
-    (rows[row] ??= []).push({ left, right, top, bottom: top + rowHeight });
-    layout.labels[id] = { row, shift: Math.round(left - centred) };
-    if (row) hanging.push({ id, x, row });
+    if (limit && row >= maxRows) continue;
+    const placedBox: Box = { left, right, row, height, lines };
+    (rows[row] ??= []).push(placedBox);
+    named.push({ id, x, shift: Math.round(left - centred), box: placedBox });
   }
-  // Once every label is placed, each leader runs down to its own, behind any
-  // it passes, those placed after it too.
-  for (const { id, x, row } of hanging) {
-    const top = rowTop(row);
-    const behind = rows
-      .slice(0, row)
-      .flat()
-      .filter((other) => x > other.left - 3 && x < other.right + 3)
+
+  // Each row as tall as its tallest label.
+  const boxes = rows.flat();
+  const rowTops = rows.map(() => labelTop);
+  rows.forEach((row, index) => {
+    if (index)
+      rowTops[index] =
+        rowTops[index - 1] +
+        Math.max(rowHeight, ...rows[index - 1].map(({ height }) => height)) +
+        rowGap;
+  });
+  const top = (other: Box) => rowTops[other.row];
+  const layout: Layout = {
+    nudges,
+    labels: {},
+    rowTops,
+    bottom: Math.max(
+      labelTop,
+      ...boxes.map((other) => top(other) + other.height),
+    ),
+    leaders: [],
+  };
+  for (const { id, x, shift, box: own } of named) {
+    layout.labels[id] = { row: own.row, shift };
+    if (!own.row) continue;
+    // Its leader runs down to it, behind any label it passes, those placed
+    // after it too: behind only the lines of it that it would cross, so it
+    // passes a name it can't clear but shows beside a shorter date.
+    const behind = boxes
+      .filter((other) => other.row < own.row)
+      .flatMap((other) =>
+        other.lines.flatMap((line) =>
+          x > other.left + line.left - 3 && x < other.left + line.right + 3
+            ? [{ top: top(other) + line.top, bottom: top(other) + line.bottom }]
+            : [],
+        ),
+      )
       .sort((a, b) => a.top - b.top);
     let from = leaderTop;
     for (const other of behind) {
@@ -247,9 +334,44 @@ function measure(list: HTMLElement): Layout {
         layout.leaders.push({ id, top: from, bottom: other.top - 2 });
       from = Math.max(from, other.bottom + 2);
     }
-    if (top - 2 > from) layout.leaders.push({ id, top: from, bottom: top - 2 });
+    if (top(own) - 2 > from)
+      layout.leaders.push({ id, top: from, bottom: top(own) - 2 });
   }
   return layout;
+}
+
+/** Where a line of a label sets, in px from the label's top left. */
+type Line = { left: number; right: number; top: number; bottom: number };
+
+/**
+ * The lines a label sets, a name and a date, each as wide as its text and
+ * as tall as its own box: a field, editing, as its box.
+ */
+function labelLines(label: HTMLElement): Line[] {
+  const rect = label.getBoundingClientRect();
+  const range = document.createRange();
+  const lines = [...label.children].flatMap((child) => {
+    const own = child.getBoundingClientRect();
+    if (!own.height) return [];
+    range.selectNodeContents(child);
+    const text = range.getBoundingClientRect();
+    const [left, right] =
+      child instanceof HTMLInputElement || !text.width
+        ? [own.left, own.right]
+        : [Math.max(text.left, own.left), Math.min(text.right, own.right)];
+    return [
+      {
+        left: left - rect.left,
+        right: right - rect.left,
+        top: own.top - rect.top,
+        bottom: own.bottom - rect.top,
+      },
+    ];
+  });
+  // Nothing to go by: the label as a whole.
+  return lines.length
+    ? lines
+    : [{ left: 0, right: rect.width, top: 0, bottom: rect.height }];
 }
 
 const sameLayout = (a: Layout, b: Layout) =>
@@ -335,8 +457,11 @@ export default function PhaseTimeline({
   const progress =
     track.active && now !== null ? trackProgress(track.active, now) : 0;
   const tone = statusTone[project.status];
+  // Placed as the line stands now: what has happened sits before the phase
+  // the project hasn't yet reached, however long ago that was due.
+  const held = heldTrack(track, current, now);
   const places: (TrackPlace | undefined)[] = times.map((time) =>
-    time === undefined ? undefined : trackPlace(track, time),
+    time === undefined ? undefined : trackPlace(held, time),
   );
   // Nothing dated to go by: they share the stretch under way, in order.
   const unplaced = places.flatMap((place, index) => (place ? [] : [index]));
@@ -358,7 +483,7 @@ export default function PhaseTimeline({
   const fit = useEffectEvent(() => {
     const list = listRef.current;
     if (!list) return;
-    const next = measure(list);
+    const next = measure(list, !edit);
     setLayout((layout) => (layout && sameLayout(layout, next) ? layout : next));
   });
   useLayoutEffect(() => {
@@ -387,14 +512,23 @@ export default function PhaseTimeline({
     shaped.current = shape;
     fit();
   }, [shape]);
-  const rows = Math.max(
-    0,
-    ...Object.values(layout?.labels ?? {}).map(({ row }) => row),
-  );
   const dated = Boolean(
     edit || milestones.length || texts.some(({ date }) => date),
   );
-  const height = rows ? rowTop(rows) + rowHeight : dated ? 48 : 32;
+  const height = Math.max(dated ? 48 : 32, layout?.bottom ?? 0);
+  const rowTop = (row: number) =>
+    layout?.rowTops[row] ?? labelTop + row * (rowHeight + rowGap);
+  // The order the line names its events in, most important first.
+  const ranks = new Map(
+    namingOrder(
+      milestones.flatMap((milestone, index) =>
+        isPost(milestone)
+          ? []
+          : [{ id: milestone.id, title: milestone.title, time: times[index] }],
+      ),
+      now,
+    ).map((id, rank) => [id, String(rank)]),
+  );
 
   const passedMilestone = (index: number) =>
     now !== null && times[index] !== undefined
@@ -678,11 +812,17 @@ export default function PhaseTimeline({
     const nudged = { "data-nudge": String(nudge) };
     const name = milestone.title.trim() || "hendelsen";
     const editor = editorOf(milestone);
+    const date = formatEventDate(milestone.date);
+    const tooltip = `${milestone.title} · ${date}`;
+    const linked = open && !edit && open.ids.has(milestone.id);
+    // An event with no room to be named: named on hover, as a post is, its
+    // label kept unseen to be measured.
+    const unnamed = Boolean(
+      !edit && layout && !(milestone.id in layout.labels),
+    );
     // Posts come often and close together: a dot each, named on hover, so
     // the labels stay for the events that shape the timeline.
     if (isPost(milestone)) {
-      const tooltip = `${milestone.title} · ${formatEventDate(milestone.date)}`;
-      const linked = open && !edit && open.ids.has(milestone.id);
       return (
         <Fragment key={milestone.id}>
           {dot(
@@ -729,81 +869,119 @@ export default function PhaseTimeline({
             { left },
             editor
               ? removing(name, () => editor.removeMilestone(milestone.id))
-              : opening(milestone.id),
-            { "data-milestone-dot": milestone.id, ...nudged },
+              : unnamed
+                ? linked
+                  ? {
+                      label: tooltip,
+                      tooltip,
+                      onClick: () => open.onOpen(milestone.id),
+                    }
+                  : undefined
+                : opening(milestone.id),
+            {
+              "data-milestone-dot": milestone.id,
+              ...nudged,
+              ...(unnamed && !linked ? { "data-tooltip": tooltip } : {}),
+            },
             // Over the phases' dots, should they meet.
             "z-2",
           )}
-          {hanging(
-            milestone.id,
-            {
-              className: cn(
-                "absolute z-1 text-center whitespace-nowrap",
-                // Unseen until it's been fitted in.
-                !fitted && "opacity-0",
-              ),
-              style: {
-                left,
-                top: rowTop(fitted?.row ?? 0),
-                transform: `translateX(calc(-50% + ${fitted?.shift ?? 0}px))`,
+          {unnamed && !linked && <span className="sr-only">{tooltip}</span>}
+          {unnamed ? (
+            <span
+              aria-hidden="true"
+              className="pointer-events-none invisible absolute top-0 left-0 w-max max-w-[12em] text-center"
+              data-milestone-label={milestone.id}
+              data-rank={ranks.get(milestone.id)}
+            >
+              <span className="line-clamp-2 text-balance">
+                {milestone.title}
+              </span>
+              <span className="block whitespace-nowrap">{date}</span>
+            </span>
+          ) : (
+            hanging(
+              milestone.id,
+              {
+                className: cn(
+                  "absolute z-1 text-center",
+                  edit ? "whitespace-nowrap" : "w-max max-w-[12em]",
+                  // Unseen until it's been fitted in.
+                  !fitted && "opacity-0",
+                ),
+                style: {
+                  left,
+                  top: rowTop(fitted?.row ?? 0),
+                  transform: `translateX(calc(-50% + ${fitted?.shift ?? 0}px))`,
+                },
+                "data-milestone-label": milestone.id,
+                "data-rank": ranks.get(milestone.id) ?? "0",
+                // Cut short after two lines: named in full on hover.
+                ...(!edit && milestone.title.length > 44
+                  ? { "data-tooltip": milestone.title }
+                  : {}),
               },
-              "data-milestone-label": milestone.id,
-            },
-            editor ? (
-              <>
-                <input
-                  className={cn(
-                    inlineInput,
-                    "mx-auto max-w-[16em] text-center",
-                    passed ? "text-ink-soft" : "text-muted",
-                  )}
-                  aria-label="Hendelse"
-                  placeholder="Hva skjer?"
-                  maxLength={80}
-                  size={Math.max(milestone.title.length, 9)}
-                  autoComplete="off"
-                  autoFocus={editor.focus === milestone.id}
-                  value={milestone.title}
-                  onChange={(event) =>
-                    editor.changeMilestone(milestone.id, {
-                      title: event.target.value,
-                    })
-                  }
-                />
-                <input
-                  className={cn(inlineInput, "mx-auto text-center text-muted")}
-                  aria-label={`Dato for ${name}`}
-                  aria-invalid={editor.milestoneInvalid(milestone) || undefined}
-                  inputMode="decimal"
-                  maxLength={7}
-                  size={Math.max(milestone.date.length, 4)}
-                  placeholder="dato"
-                  autoComplete="off"
-                  value={milestone.date}
-                  onChange={(event) =>
-                    editor.changeMilestone(milestone.id, {
-                      date: event.target.value,
-                    })
-                  }
-                />
-              </>
-            ) : (
-              <>
-                <span
-                  data-name=""
-                  className={cn(
-                    "block max-w-[16em] truncate decoration-border-strong underline-offset-2",
-                          passed ? "text-ink-soft" : "text-muted",
-                  )}
-                >
-                  {milestone.title}
-                </span>
-                <span className="block text-muted tabular-nums">
-                  <span className="sr-only">, </span>
-                  {formatEventDate(milestone.date)}
-                </span>
-              </>
-            ),
+              editor ? (
+                <>
+                  <input
+                    className={cn(
+                      inlineInput,
+                      "mx-auto max-w-[16em] text-center",
+                      passed ? "text-ink-soft" : "text-muted",
+                    )}
+                    aria-label="Hendelse"
+                    placeholder="Hva skjer?"
+                    maxLength={80}
+                    size={Math.max(milestone.title.length, 9)}
+                    autoComplete="off"
+                    autoFocus={editor.focus === milestone.id}
+                    value={milestone.title}
+                    onChange={(event) =>
+                      editor.changeMilestone(milestone.id, {
+                        title: event.target.value,
+                      })
+                    }
+                  />
+                  <input
+                    className={cn(
+                      inlineInput,
+                      "mx-auto text-center text-muted",
+                    )}
+                    aria-label={`Dato for ${name}`}
+                    aria-invalid={
+                      editor.milestoneInvalid(milestone) || undefined
+                    }
+                    inputMode="decimal"
+                    maxLength={7}
+                    size={Math.max(milestone.date.length, 4)}
+                    placeholder="dato"
+                    autoComplete="off"
+                    value={milestone.date}
+                    onChange={(event) =>
+                      editor.changeMilestone(milestone.id, {
+                        date: event.target.value,
+                      })
+                    }
+                  />
+                </>
+              ) : (
+                <>
+                  <span
+                    data-name=""
+                    className={cn(
+                      "line-clamp-2 text-balance wrap-break-word decoration-border-strong underline-offset-2",
+                      passed ? "text-ink-soft" : "text-muted",
+                    )}
+                  >
+                    {milestone.title}
+                  </span>
+                  <span className="block whitespace-nowrap text-muted tabular-nums">
+                    <span className="sr-only">, </span>
+                    {date}
+                  </span>
+                </>
+              ),
+            )
           )}
         </span>
       </Fragment>
@@ -841,9 +1019,11 @@ export default function PhaseTimeline({
               "absolute inset-x-0 top-1.25 h-0.5 -translate-y-1/2 overflow-hidden rounded-full",
               index === last && index === current
                 ? tone.dot
-                : index < current || reached(index) === 1
+                : index < current
                   ? "bg-ink-soft/55"
-                  : "bg-border",
+                  : reached(index) === 1
+                    ? tone.dot
+                    : "bg-border",
               // Never done: the line runs on and fades out.
               index === last &&
                 "rounded-r-none mask-[linear-gradient(to_right,black_15%,transparent)]",
@@ -853,8 +1033,9 @@ export default function PhaseTimeline({
               reached(index) < 1 &&
               !(index === last && index === current)
                 ? {
-                    // Passed as far as its latest event, then still ahead.
-                    background: `linear-gradient(to right, color-mix(in oklab, var(--color-ink-soft) 55%, transparent) ${reachAt}, var(--color-border) 0)`,
+                    // Passed as far as its latest event, in the colour of the
+                    // phase it's in, then still ahead.
+                    background: `linear-gradient(to right, var(--color-status-${project.status}) ${reachAt}, var(--color-border) 0)`,
                   }
                 : undefined
             }
@@ -903,7 +1084,7 @@ export default function PhaseTimeline({
                   1,
                   Math.max(0, (event.clientX - box.left) / (box.width || 1)),
                 );
-                const span = track.spans[index];
+                const span = held.spans[index];
                 edit.addMilestone(
                   span &&
                     typedMonth(span.start + fraction * (span.end - span.start)),

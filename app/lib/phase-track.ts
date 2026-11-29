@@ -245,3 +245,29 @@ export function trackProgress(
     Math.max(0, (now - active.start) / (active.end - active.start)),
   );
 }
+
+/**
+ * The line as it stands at `now`: a phase the project hasn't reached hasn't
+ * begun, however long ago it was due. The stretch it's in runs on a little
+ * past now, so everything that has happened sits on it, and those after it
+ * start no sooner, each keeping its length.
+ */
+export function heldTrack(
+  track: PhaseTrack,
+  current: number,
+  now: number | null,
+): PhaseTrack {
+  const span = track.spans[current];
+  if (now === null || !span || span.end > now) return track;
+  const spans = [...track.spans];
+  let end = now + Math.max(now - span.start, 0) / 20;
+  spans[current] = { start: span.start, end };
+  for (let index = current + 1; index < spans.length; index++) {
+    const later = spans[index];
+    if (!later || later.start >= end) break;
+    const start = end;
+    end = Math.max(later.end, start + (later.end - later.start));
+    spans[index] = { start, end };
+  }
+  return { ...track, spans };
+}

@@ -69,6 +69,7 @@ import {
   pillButton,
   secondaryButton,
   statusTone,
+  textLink,
 } from "../lib/ui";
 import DrawingMap from "./drawing-map";
 import ProjectPostHeader, { ProjectTitle } from "./project-post-header";
@@ -1520,32 +1521,57 @@ export default function ProjectPost({
             <ArrowUpRight size={14} aria-hidden="true" />
           </a>
         )}
-        <div className="mt-3.5 max-sm:mt-3">
-          <button
-            type="button"
+        {count === 0 && !open ? (
+          // Nothing said yet: a quiet line, not a row to open, so a run of
+          // updates without comments reads as their text alone.
+          <p
             className={cn(
-              commentsRow,
-              "bg-surface-subtle",
-              "[&>svg:last-child]:transition-transform [&>svg:last-child]:duration-240 motion-reduce:[&>svg:last-child]:transition-none",
-              "aria-expanded:[&>svg:last-child]:rotate-180",
+              "flex min-h-8 flex-wrap items-center gap-x-1.5 text-ui leading-normal text-muted max-md:min-h-7 max-md:text-xs",
+              "[&>svg]:mr-0.5 [&>svg]:shrink-0",
+              // Unseen until the comments are in, so it never says wrong.
+              !comments && "invisible",
             )}
-            data-comments-toggle=""
-            aria-expanded={open}
-            aria-controls={`update-comments-${update.id}`}
-            onClick={() => toggleComments(update.id)}
+            data-no-comments=""
           >
             <MessagesSquare size={16} aria-hidden="true" />
-            {/* Said as the notice in Kommentarer says it. */}
-            <span className="min-w-0 flex-1 tabular-nums">
-              {open
-                ? "Skjul kommentarer"
-                : count
-                  ? `${count} ${count === 1 ? "kommentar" : "kommentarer"}`
-                  : "Kommenter"}
-            </span>
-            <ChevronDown size={16} aria-hidden="true" />
-          </button>
-        </div>
+            Ingen kommentarer ennå.
+            <button
+              type="button"
+              className={cn(textLink, "font-medium text-ink")}
+              data-comments-toggle=""
+              aria-expanded={false}
+              aria-controls={`update-comments-${update.id}`}
+              onClick={() => writeFirstComment(update.id)}
+            >
+              Skriv den første
+            </button>
+          </p>
+        ) : (
+          <div className="mt-3.5 max-sm:mt-3">
+            <button
+              type="button"
+              className={cn(
+                commentsRow,
+                "bg-surface-subtle",
+                "[&>svg:last-child]:transition-transform [&>svg:last-child]:duration-240 motion-reduce:[&>svg:last-child]:transition-none",
+                "aria-expanded:[&>svg:last-child]:rotate-180",
+              )}
+              data-comments-toggle=""
+              aria-expanded={open}
+              aria-controls={`update-comments-${update.id}`}
+              onClick={() => toggleComments(update.id)}
+            >
+              <MessagesSquare size={16} aria-hidden="true" />
+              {/* Said as the notice in Kommentarer says it. */}
+              <span className="min-w-0 flex-1 tabular-nums">
+                {open
+                  ? "Skjul kommentarer"
+                  : `${count} ${count === 1 ? "kommentar" : "kommentarer"}`}
+              </span>
+              <ChevronDown size={16} aria-hidden="true" />
+            </button>
+          </div>
+        )}
         {/* An update's own comment section, unfolding below its actions. */}
         <div
           id={`update-comments-${update.id}`}
@@ -1590,6 +1616,18 @@ export default function ProjectPost({
       </>
     );
   };
+  /** Opens an update's comments with the composer ready, once logged in. */
+  function writeFirstComment(id: string) {
+    if (!requireLogin("Du må være logget inn for å kommentere.")) return;
+    flushSync(() => setOpenComments((open) => ({ ...open, [id]: true })));
+    requestAnimationFrame(() =>
+      document
+        .querySelector<HTMLTextAreaElement>(
+          `#update-comments-${CSS.escape(id)} textarea`,
+        )
+        ?.focus({ preventScroll: true }),
+    );
+  }
   function toggleComments(id: string) {
     setOpenComments((open) => ({ ...open, [id]: !open[id] }));
   }

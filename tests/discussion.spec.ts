@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Locator, test } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import type { Comment } from "../app/lib/data";
 import { seedProjects } from "../scripts/seed-data";
@@ -487,24 +487,173 @@ test("the timeline's line is passed as far as the latest event that has happened
   ).toHaveCount(0);
   // No leader crosses a label, whichever was placed first.
   await expect(phases.locator("[data-milestone-leader]").first()).toBeVisible();
-  const crossings = await phases.evaluate((list) => {
-    const labels = [
+  expect(await leaderCrossings(phases)).toBe(0);
+});
+
+/**
+ * How many leaders cross the text of a label's line, a name or a date:
+ * passing beside a line's text, inside the label's box, is fine.
+ */
+function leaderCrossings(phases: Locator) {
+  return phases.evaluate((list) => {
+    const range = document.createRange();
+    const lines = [
       ...list.querySelectorAll("[data-step-label], [data-milestone-label]"),
-    ].map((label) => label.getBoundingClientRect());
+    ]
+      // An event with no room to be named keeps its label unseen.
+      .filter((label) => getComputedStyle(label).visibility !== "hidden")
+      .flatMap((label) =>
+        [...label.children].map((child) => {
+          const own = child.getBoundingClientRect();
+          range.selectNodeContents(child);
+          const text = range.getBoundingClientRect();
+          return {
+            left: Math.max(text.left, own.left),
+            right: Math.min(text.right, own.right),
+            top: own.top,
+            bottom: own.bottom,
+          };
+        }),
+      );
     return [...list.querySelectorAll("[data-milestone-leader]")].filter(
       (leader) => {
         const line = leader.getBoundingClientRect();
-        return labels.some(
-          (label) =>
-            line.left < label.right &&
-            line.right > label.left &&
-            line.top < label.bottom &&
-            line.bottom > label.top,
+        return lines.some(
+          (text) =>
+            line.left < text.right &&
+            line.right > text.left &&
+            line.top < text.bottom &&
+            line.bottom > text.top,
         );
       },
     ).length;
   });
-  expect(crossings).toBe(0);
+}
+
+test("a leader hides behind only the line of a label it would cross, a name, and shows beside a shorter date", async ({
+  page,
+  request,
+}) => {
+  const moderator = await member({
+    username: uniqueName(),
+    email: "timeline-leader-moderator@example.test",
+  });
+  const id = `test-project-${randomUUID()}`;
+  const fresh = {
+    ...project,
+    id,
+    title: "Leder forbi datoen",
+    status: "planned" as const,
+    year: "2034",
+    phaseDates: { planned: "2018", construction: "2032" },
+    updates: [
+      {
+        id: "kontrakt",
+        title: "Kontrakt for hele utbyggingen signert",
+        date: "2033-01",
+      },
+    ],
+  };
+  expect(
+    (
+      await mutation(
+        request,
+        "/api/community",
+        { action: "project", project: fresh, create: true },
+        moderator,
+      )
+    ).ok(),
+  ).toBe(true);
+  await page.goto(`/prosjekt/${id}`);
+  const phases = page
+    .locator("[data-project-meta]")
+    .getByRole("list", { name: "Fase" });
+  // Too wide to sit beside Byggestart, it hangs below, its leader passing
+  // "Byggestart" but not "2032".
+  const leaders = phases.locator(
+    '[data-milestone="kontrakt"] [data-milestone-leader]',
+  );
+  await expect(leaders.first()).toBeVisible();
+  const date = await phases
+    .locator('[data-phase="construction"] [data-step-label] > :last-child')
+    .boundingBox();
+  const beside = await leaders.evaluateAll(
+    (segments, date) =>
+      segments.some((segment) => {
+        const box = segment.getBoundingClientRect();
+        const middle = date!.y + date!.height / 2;
+        return box.top < middle && box.bottom > middle;
+      }),
+    date,
+  );
+  expect(beside).toBe(true);
+  expect(await leaderCrossings(phases)).toBe(0);
+});
+
+test("on a crowded timeline, what has happened stays before a phase not yet reached, and the most important events are named in two rows at most", async ({
+  page,
+  request,
+}) => {
+  const moderator = await member({
+    username: uniqueName(),
+    email: "timeline-crowded-moderator@example.test",
+  });
+  const id = `test-project-${randomUUID()}`;
+  const months = ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10"];
+  const fresh = {
+    ...project,
+    id,
+    title: "Mange hendelser",
+    status: "planned" as const,
+    year: "2016",
+    // Byggestart long overdue: everything since happened while planning.
+    phaseDates: { planned: "2010", construction: "2012" },
+    updates: [
+      ...months.map((month) => ({
+        id: `hendelse-${month}`,
+        title: `Møte nummer ${month}`,
+        date: `2013-${month}`,
+      })),
+      { id: "vedtatt", title: "Plan vedtatt", date: "2013-11" },
+      { id: "siste", title: "Siste nytt", date: "2014-06" },
+    ],
+  };
+  expect(
+    (
+      await mutation(
+        request,
+        "/api/community",
+        { action: "project", project: fresh, create: true },
+        moderator,
+      )
+    ).ok(),
+  ).toBe(true);
+  await page.goto(`/prosjekt/${id}`);
+  const phases = page
+    .locator("[data-project-meta]")
+    .getByRole("list", { name: "Fase" });
+  await expect(
+    phases.locator('[data-phase="planned"] [data-milestone-dot]'),
+  ).toHaveCount(12);
+  await expect(
+    phases.locator('[data-phase="construction"] [data-milestone-dot]'),
+  ).toHaveCount(0);
+  // The latest is named, beside the phases or one row below; the rest wait
+  // as dots, named under the pointer.
+  const named = phases.locator("[data-milestone-label]:visible");
+  await expect(named.filter({ hasText: "Siste nytt" })).toHaveCount(1);
+  const tops = await phases.evaluate((list) => [
+    ...new Set(
+      [...list.querySelectorAll("[data-step-label], [data-milestone-label]")]
+        .filter((label) => getComputedStyle(label).visibility !== "hidden")
+        .map((label) => Math.round(label.getBoundingClientRect().top)),
+    ),
+  ]);
+  expect(tops.length).toBeLessThanOrEqual(2);
+  expect(await named.count()).toBeLessThan(12);
+  await expect(
+    phases.getByRole("button", { name: /^Møte nummer \d+ · / }).first(),
+  ).toBeVisible();
 });
 
 test("Oppdateringer tells the timeline's events and the phases reached, the next one first, and the line opens each", async ({
@@ -858,6 +1007,66 @@ test("moderators edit the reference page and publish sourced updates without new
     moderator,
   );
   expect(invalid.ok()).toBe(false);
+});
+
+test("an update nobody has commented on says so in a line that opens its composer", async ({
+  page,
+  context,
+  request,
+}) => {
+  const moderator = await member({
+    username: uniqueName(),
+    email: "first-comment-moderator@example.test",
+  });
+  const id = `test-project-${randomUUID()}`;
+  const fresh = {
+    ...project,
+    id,
+    title: "Uten kommentarer",
+    updates: [
+      {
+        id: `stille-${randomUUID()}`,
+        title: "Stille oppdatering",
+        body: "Ingen har sagt noe om denne ennå.",
+        date: "2026-01-10T12:00:00",
+      },
+    ],
+  };
+  expect(
+    (
+      await mutation(
+        request,
+        "/api/community",
+        { action: "project", project: fresh, create: true },
+        moderator,
+      )
+    ).ok(),
+  ).toBe(true);
+  await signIn(context, await member({ username: uniqueName() }));
+  await page.goto(`/prosjekt/${id}`);
+  await page.getByRole("button", { name: /^Oppdateringer/ }).click();
+  const timeline = page.getByRole("region", {
+    name: "Prosjektoppdateringer",
+    exact: true,
+  });
+  const entry = timeline
+    .locator("article")
+    .filter({ hasText: "Stille oppdatering" });
+  await expect(entry.locator("[data-no-comments]")).toHaveText(
+    /^Ingen kommentarer ennå\. ?Skriv den første$/,
+  );
+  await entry.getByRole("button", { name: "Skriv den første" }).click();
+  await expect(
+    entry.getByRole("textbox", {
+      name: "Kommenter oppdateringen",
+      exact: true,
+    }),
+  ).toBeFocused();
+  // Open, it closes as any update's comments do.
+  const toggle = entry.locator("[data-comments-toggle]");
+  await expect(toggle).toHaveText("Skjul kommentarer");
+  await toggle.click();
+  await expect(entry.locator("[data-no-comments]")).toBeVisible();
 });
 
 test("replies under an update stay in their thread there", async ({
