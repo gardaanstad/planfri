@@ -861,6 +861,10 @@ export default function ProjectMap({
   // Set while the map catches up with its container's new size and place.
   const syncing = useRef(false);
   const syncRef = useRef(() => {});
+  // Starts or ends a resize by hand (see `reach`).
+  const holdRef = useRef((on: boolean) => {
+    resizing.current = on;
+  });
   // Resizes, places and draws the base map at once.
   const refreshBase = useRef<() => boolean>(() => false);
   // The base map, and the style it was last given.
@@ -1047,7 +1051,7 @@ export default function ProjectMap({
     const element = container.current;
     let edge = element.getBoundingClientRect();
     const pane = map.getPane("mapPane")!;
-    syncRef.current = () => {
+    const fit = () => {
       const rect = element.getBoundingClientRect();
       if (!rect.width || !rect.height) return;
       const offset = L.point(rect.left - edge.left, rect.top - edge.top);
@@ -1067,6 +1071,30 @@ export default function ProjectMap({
       refreshBase.current();
       // Panning without a view reset, so tiles stay instead of reloading.
       map.fire("move").fire("moveend");
+    };
+    // While the panel beside is dragged, the container reaches under it to
+    // the window's left edge, so it keeps its size and place: the map isn't
+    // resized or redrawn on every frame, the panel only covers more or less
+    // of it. Left again once the drag ends.
+    const reach = () => {
+      const left = element.parentElement!.getBoundingClientRect().left;
+      element.style.left = `${-left}px`;
+      element.style.width = `calc(100% + ${left}px)`;
+    };
+    syncRef.current = () => {
+      if (resizing.current) reach();
+      else fit();
+    };
+    // Views are reported once the drag ends.
+    holdRef.current = (on) => {
+      resizing.current = true;
+      if (on) reach();
+      else {
+        element.style.left = "";
+        element.style.width = "";
+      }
+      fit();
+      resizing.current = on;
     };
     const sync = () => syncRef.current();
     const resize = new ResizeObserver(sync);
@@ -1140,6 +1168,7 @@ export default function ProjectMap({
       draggedOver.removeEventListener("focus", pressFocus, true);
       document.removeEventListener("mousemove", release, true);
       syncRef.current = () => {};
+      holdRef.current = () => {};
       mapRef.current = null;
       map.stop();
       map.remove();
@@ -1468,12 +1497,11 @@ export default function ProjectMap({
       showNorway: () => settled(() => showNorway(!reducedMotion())),
       boundsAbove,
       beginResize() {
-        resizing.current = true;
+        holdRef.current(true);
       },
       syncSize,
       endResize() {
-        syncSize();
-        resizing.current = false;
+        holdRef.current(false);
         report();
       },
       // Sweeping down the list leaves one card and enters the next many
