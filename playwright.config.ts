@@ -16,6 +16,9 @@ export default defineConfig({
   use: {
     baseURL: origin,
     browserName: "chromium",
+    // Headless Chromium on Linux snaps glyphs to the pixel grid, which wrecks
+    // IBM Plex's spacing in screenshots and its metrics everywhere else.
+    launchOptions: { args: ["--font-render-hinting=none"] },
     // Recording traces roughly doubles test time; rerun a failure with
     // `--trace on` to get one.
     trace: "off",

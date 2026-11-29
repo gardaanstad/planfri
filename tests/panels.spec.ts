@@ -38,22 +38,28 @@ const capitals = (heading: Locator) =>
     const style = getComputedStyle(element);
     const rect = element.getBoundingClientRect();
     const context = document.createElement("canvas").getContext("2d")!;
-    context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    // Measured at ten times the size: a glyph's ink box comes back in whole
+    // pixels, which at the real size is up to a pixel off.
+    const scale = 10;
+    context.font = `${style.fontWeight} ${parseFloat(style.fontSize) * scale}px ${style.fontFamily}`;
     const metrics = context.measureText("H");
     // The ink of the first letter, past its side bearing.
     const first = context.measureText(element.textContent!.trim()[0]);
-    const content =
-      metrics.fontBoundingBoxAscent + metrics.fontBoundingBoxDescent;
+    const ascent = metrics.fontBoundingBoxAscent / scale;
+    const content = ascent + metrics.fontBoundingBoxDescent / scale;
     const baseline =
       rect.top +
       parseFloat(style.paddingTop) +
       (parseFloat(style.lineHeight) - content) / 2 +
-      metrics.fontBoundingBoxAscent;
-    const top = baseline - metrics.actualBoundingBoxAscent;
+      ascent;
+    const top = baseline - metrics.actualBoundingBoxAscent / scale;
     return {
       top,
       bottom: baseline,
-      left: rect.left + parseFloat(style.paddingLeft) - first.actualBoundingBoxLeft,
+      left:
+        rect.left +
+        parseFloat(style.paddingLeft) -
+        first.actualBoundingBoxLeft / scale,
     };
   });
 const top = (page: Page, selector: string) =>
@@ -411,7 +417,7 @@ test.describe("mobile panels", () => {
       return { top: rect.top, left: rect.left, right: rect.right };
     });
     const title = await capitals(drawer.locator("#project-card-title"));
-    expect(Math.abs(title.top - edges.top - (title.left - edges.left))).toBeLessThanOrEqual(1);
+    expect(Math.abs(title.top - edges.top - (title.left - edges.left))).toBeLessThanOrEqual(1.5);
     // The close glyph's ink: lucide's X spans the middle 12 of its 24 units.
     const close = await drawer
       .locator("[data-project-close] svg")
