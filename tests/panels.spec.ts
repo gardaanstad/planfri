@@ -621,10 +621,15 @@ test.describe("mobile panels", () => {
     await expect(title).toHaveText(project.title);
     const box = (locator: Locator) =>
       locator.evaluate((element) => {
-        const { top, right, bottom } = element.getBoundingClientRect();
-        return { top, right, bottom };
+        const { top, left, right, bottom } = element.getBoundingClientRect();
+        return { top, left, right, bottom };
       });
     const photo = await box(gallery);
+    // It runs to the sheet's edges, inside its border.
+    const sheet = await box(page.locator('[data-panel-drawer="project"]'));
+    expect(photo.left).toBeCloseTo(sheet.left, 0);
+    expect(photo.right).toBeCloseTo(sheet.right, 0);
+    expect(photo.top - sheet.top).toBeLessThanOrEqual(1);
     const close = await box(post.locator("[data-project-close]"));
     // The buttons sit on the photo's corner.
     expect(close.top).toBeGreaterThan(photo.top);

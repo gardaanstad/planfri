@@ -71,7 +71,17 @@ export const gripTarget =
   "pointer-events-auto flex h-full w-24 touch-none cursor-grab items-center justify-center active:cursor-grabbing";
 
 const gripBar = (
-  <div aria-hidden="true" className={gripStrip}>
+  <div
+    aria-hidden="true"
+    className={cn(
+      gripStrip,
+      // A project led by its photo takes the sheet to its top edge, the grip
+      // drawn white on the photo until the bar turns solid over it.
+      "group-has-[[data-lead-gallery]]/drawer-popup:-mb-5",
+      "group-has-[[data-lead-gallery]]/drawer-popup:[&>span>span]:transition-[background-color,box-shadow] group-has-[[data-lead-gallery]]/drawer-popup:[&>span>span]:duration-240 group-has-[[data-lead-gallery]]/drawer-popup:[&>span>span]:ease-out-soft",
+      "group-has-[[data-over-photo]]/drawer-popup:[&>span>span]:bg-white/85 group-has-[[data-over-photo]]/drawer-popup:[&>span>span]:shadow-[0_0_3px_rgb(0_0_0/0.3)]",
+    )}
+  >
     <span className={gripTarget}>
       <DrawerGrip />
     </span>

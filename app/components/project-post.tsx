@@ -1676,10 +1676,18 @@ export default function ProjectPost({
     onShare: share,
     guest: !user,
   };
+  // Phones: the photo leads the post, out to the sheet's edges.
+  const leadPhoto = mobile && Boolean(gallery) && !draft;
   const content = (
     <ProjectEditContext value={edit}>
       <article
-        className="relative flex h-full min-h-0 flex-col"
+        className={cn(
+          "relative flex h-full min-h-0 flex-col",
+          // Phones: a leading photo runs to the sheet's top edge, so the post
+          // takes the sheet's corners, inside its border.
+          leadPhoto &&
+            "overflow-hidden rounded-t-[calc(var(--radius-sheet)-1px)]",
+        )}
         data-project-post=""
       >
         <ProjectPostHeader
@@ -1715,7 +1723,17 @@ export default function ProjectPost({
                       title under it. */}
                   {mobile && gallery && (
                     <>
-                      <div className="mt-2.5 mb-4" data-lead-gallery="">
+                      {/* Edge to edge, out of the section's padding, the
+                          sheet's grip and the actions over a shade at its
+                          top. */}
+                      <div
+                        className={cn(
+                          "relative -mx-4.5 -mt-0.5 mb-4",
+                          "[&_[role=group]]:rounded-none",
+                          "after:pointer-events-none after:absolute after:inset-x-0 after:top-0 after:h-20 after:bg-linear-to-b after:from-scrim/30 after:to-transparent",
+                        )}
+                        data-lead-gallery=""
+                      >
                         {gallery}
                       </div>
                       <ProjectTitle title={project.title} />

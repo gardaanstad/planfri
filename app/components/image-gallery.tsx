@@ -273,7 +273,9 @@ export default function ImageGallery({
           go={go}
           size={18}
           className={cn(
-            "size-8.5 bg-surface/88 text-ink shadow-control backdrop-blur-sm enabled:hover:bg-surface",
+            // No backdrop blur: on a phone the photo runs to the sheet's
+            // edges, and Chrome's spills past them while the sheet floats.
+            "size-8.5 bg-surface/92 text-ink shadow-control enabled:hover:bg-surface",
             "disabled:bg-surface/60 disabled:text-ink/30 disabled:shadow-none",
             "opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100",
           )}

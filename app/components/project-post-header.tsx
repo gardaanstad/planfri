@@ -34,16 +34,57 @@ const headerIconButton = cn(
 const titleType = panelTitle;
 
 /**
- * Phones, over the photo: the gallery's own arrows' look, a soft disc that
- * reads on any image; plain again once the bar turns solid.
+ * Phones, over the photo: a soft disc that reads on any image, the gallery's
+ * own arrows' look. The buttons stand where a photo-less post's header has
+ * them, which puts the discs 11px below the sheet's top and 12px in from its
+ * side: circles there stay all but concentric with its 21px inner corner.
+ * The disc fades as the bar's backdrop comes in (`--bar-in`, set by the
+ * scroll); the button never moves or resizes.
  */
 const floatingButton = (solid: boolean) =>
   cn(
-    "max-md:size-8.5 rounded-full transition-[background-color,box-shadow,color]",
-    solid
-      ? "text-muted shadow-none"
-      : "bg-surface/88 text-ink shadow-control backdrop-blur-sm hover:bg-surface",
+    "relative isolate transition-[color,background-color] duration-240 ease-out-soft",
+    // No backdrop blur: this close to the sheet's edge, Chrome's spills
+    // past it as dark smudges while the sheet floats in its clip.
+    "before:absolute before:inset-0.5 before:-z-1 before:rounded-full before:bg-surface/92 before:shadow-control",
+    "before:opacity-[calc(1-var(--bar-in,0))] before:scale-[calc(1-var(--bar-in,0)*0.1)]",
+    !solid && "text-ink hover:bg-transparent hover:before:bg-surface",
   );
+
+/**
+ * The bar's backdrop over the scroll: blur that deepens towards the top, in
+ * layers that each blur more and reach less far down, under a wash of the
+ * surface that fades out below the title. Both grow with `--bar-in` (0 over
+ * the photo, 1 once it has scrolled away), the blur by its radius, since a
+ * blurring layer may not sit in a translucent one. At 0 the layers are not
+ * drawn at all: even blurring nothing, Chrome draws dark smudges past the
+ * sheet's corners from them while the sheet floats in its clip.
+ */
+const blurLayers = [
+  "backdrop-blur-[calc(1px*var(--bar-in))] [mask-image:linear-gradient(to_bottom,#000_70%,transparent)]",
+  "backdrop-blur-[calc(2px*var(--bar-in))] [mask-image:linear-gradient(to_bottom,#000_50%,transparent_85%)]",
+  "backdrop-blur-[calc(4px*var(--bar-in))] [mask-image:linear-gradient(to_bottom,#000_30%,transparent_70%)]",
+  "backdrop-blur-[calc(8px*var(--bar-in))] [mask-image:linear-gradient(to_bottom,#000_10%,transparent_55%)]",
+];
+
+/** How far the backdrop reaches past the bar's bottom, in px. */
+const backdropReach = 32;
+
+function BarBackdrop() {
+  return (
+    <div
+      aria-hidden="true"
+      // Past the bar's bottom, so the wash is still thick behind the title.
+      className="pointer-events-none absolute inset-x-0 top-0 -z-1 hidden group-data-backdrop/bar:block"
+      style={{ bottom: -backdropReach }}
+    >
+      {blurLayers.map((layer) => (
+        <div key={layer} className={cn("absolute inset-0", layer)} />
+      ))}
+      <div className="absolute inset-0 bg-linear-to-b from-surface/90 via-surface/75 via-55% to-surface/0 opacity-(--bar-in)" />
+    </div>
+  );
+}
 
 /**
  * A project's title under its photos, at the top of its scroll: the meta
@@ -61,6 +102,9 @@ export function ProjectTitle({ title }: { title: string }) {
         // As far above the meta row as the bar's title, which has the bar's
         // bottom padding and the scroll's top padding below it too.
         "mb-3",
+        // Docking into the bar over the photo (see `ProjectPostHeader`):
+        // over the bar's backdrop, letting presses through to its buttons.
+        "data-dock:pointer-events-none data-dock:sticky data-dock:z-30",
       )}
     >
       {title}
@@ -240,6 +284,79 @@ export default function ProjectPostHeader({
   // Edit mode has the title in the bar, its photos among the fields.
   const below = mobile && photos && !editing;
   const bar = useRef<HTMLElement>(null);
+  const barTitle = useRef<HTMLParagraphElement>(null);
+
+  // Over the photo, the title under it scrolls up into the bar and docks
+  // there rather than vanishing under it and reappearing. Wrapped as the
+  // bar's is, it is the title itself that moves: sticky at the bar's title's
+  // place and drawn over the bar's backdrop, so the browser moves it with the
+  // scroll, never a frame behind. Once it is there the bar's own takes over,
+  // the two on the same spot, before the end of the intro would carry it
+  // off. Wrapped differently (a long title the buttons narrow), the two
+  // cross-fade over its way through the backdrop instead.
+  // The same scroll brings in the backdrop (`--bar-in`) as the photo leaves.
+  // An effect, not a layout effect: the scroll after the header gets its ref
+  // only after this runs.
+  useEffect(() => {
+    const root = scrollRootRef.current;
+    const header = bar.current;
+    const docked = barTitle.current;
+    const source = root?.querySelector<HTMLElement>("#project-card-title");
+    const gallery = root?.querySelector("[data-lead-gallery]");
+    if (!below || !root || !header || !docked || !source) return;
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const box = header.getBoundingClientRect();
+      // From when the photo's bottom enters the backdrop to as far past the
+      // bar's bottom.
+      const photo = gallery?.getBoundingClientRect().bottom ?? -Infinity;
+      const fade = Math.min(
+        1,
+        Math.max(0, (box.bottom + backdropReach - photo) / (2 * backdropReach)),
+      );
+      header.style.setProperty("--bar-in", String(fade));
+      header.toggleAttribute("data-backdrop", fade > 0);
+      const inset = parseFloat(getComputedStyle(docked).paddingTop) || 0;
+      // Where the bar's title's text rests.
+      const rest = docked.offsetTop + inset;
+      const text = source.getBoundingClientRect();
+      const alike = Math.abs(text.height - (docked.clientHeight - inset)) < 2;
+      if (alike) {
+        source.dataset.dock = "";
+        source.style.top = `${rest}px`;
+        const docks = text.top <= box.top + rest + 0.5;
+        docked.style.opacity = "1";
+        docked.style.visibility = docks ? "visible" : "hidden";
+        source.style.opacity = docks ? "0" : "";
+      } else {
+        delete source.dataset.dock;
+        source.style.top = "";
+        const span = box.bottom + backdropReach - (box.top + rest);
+        const offset = Math.max(0, text.top - (box.top + rest));
+        const progress = Math.min(1, Math.max(0, 1 - offset / span));
+        docked.style.opacity = String(progress);
+        docked.style.visibility = progress > 0 ? "visible" : "hidden";
+        source.style.opacity = String(1 - progress);
+      }
+    };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(update);
+    };
+    update();
+    root.addEventListener("scroll", schedule, { passive: true });
+    const resize = new ResizeObserver(schedule);
+    resize.observe(root);
+    resize.observe(source);
+    return () => {
+      cancelAnimationFrame(frame);
+      root.removeEventListener("scroll", schedule);
+      resize.disconnect();
+      delete source.dataset.dock;
+      source.style.top = "";
+      source.style.opacity = "";
+    };
+  }, [project.id, scrollRootRef, below]);
 
   useEffect(() => {
     const root = scrollRootRef.current;
@@ -275,13 +392,19 @@ export default function ProjectPostHeader({
 
   const title = below ? (
     // The title proper is under the photo; this one keeps it in view once
-    // that has scrolled away.
+    // that has scrolled away, set as a photo-less post's title is once
+    // scrolled past its intro.
     <p
+      ref={barTitle}
       aria-hidden="true"
       className={cn(
-        "m-0 min-w-0 flex-1 self-center truncate text-title font-semibold text-ink",
-        "transition-[opacity,visibility] duration-200 motion-reduce:transition-none",
-        !compact && "invisible opacity-0",
+        "m-0 min-w-0 flex-1 line-clamp-2 text-balance text-ink",
+        wrapTitle,
+        panelTitleTop.mobile,
+        panelTitleBottom.mobile,
+        titleType,
+        // Placed by the scroll (see above); hidden until then.
+        "invisible",
       )}
       data-bar-title=""
     >
@@ -358,18 +481,26 @@ export default function ProjectPostHeader({
       <header
         ref={bar}
         className={cn(
-          // Over the top of the scroll, its buttons on the photo's corner,
-          // as far in from it as the gallery's arrows.
-          "absolute inset-x-0 top-0 z-20 flex items-center gap-2 border-b pt-5.5 pr-7 pb-2 pl-4.5",
-          "transition-[background-color,border-color] duration-200 motion-reduce:transition-none",
-          solid ? "bg-surface" : "pointer-events-none",
-          border,
+          // Over the top of the scroll, which the photo runs to the sheet's
+          // edges, laid out as a photo-less post's header under the grip. Its
+          // content starts at the sheet's top edge rather than 8px below it,
+          // hence `pt-2`. No surface or border: a backdrop the scroll brings
+          // in (see above).
+          "group/bar absolute inset-x-0 top-0 isolate z-20 flex items-start gap-2 px-4.5 pt-2 pb-1 [--bar-in:0]",
+          !solid && "pointer-events-none",
         )}
         data-compact={compact}
         data-solid={solid}
+        // The sheet's grip turns white over the photo; see panel.tsx.
+        data-over-photo={solid ? undefined : ""}
       >
+        <BarBackdrop />
         {title}
-        <div className="pointer-events-auto flex shrink-0 items-center gap-2">
+        <div
+          className={cn(
+            "pointer-events-auto -mr-2.25 flex shrink-0 items-center",
+          )}
+        >
           {!edit && (
             <MobileActions
               {...actions}
