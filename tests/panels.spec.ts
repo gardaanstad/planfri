@@ -833,7 +833,7 @@ test.describe("desktop headers", () => {
     await expect(shape).toHaveCSS("opacity", "1");
   });
 
-  test("moderators delete a project from its menu, after asking", async ({
+  test("moderators delete a project from its edit menu, after asking", async ({
     page,
     context,
     request,
@@ -862,6 +862,16 @@ test.describe("desktop headers", () => {
     await page.goto(`/prosjekt/${id}`);
     const panel = page.locator("[data-project-post]");
     await expect(panel.locator("#project-card-title")).toHaveText(title);
+    // Deleting waits in edit mode's menu, not the project's own.
+    await panel
+      .locator("[data-project-actions]")
+      .getByRole("button", { name: "Flere valg" })
+      .click();
+    await expect(
+      page.getByRole("menuitem", { name: "Slett prosjekt" }),
+    ).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await projectAction(page, "Rediger prosjekt");
     await projectAction(page, "Slett prosjekt");
     const confirm = page.getByRole("dialog", { name: "Slette prosjektet?" });
     await expect(confirm).toContainText(title);

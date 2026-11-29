@@ -122,8 +122,10 @@ export type ProjectActionsProps = {
   onShare: () => void;
   /** Signed out: saving and suggesting ask to log in first. */
   guest?: boolean;
-  /** Moderators: deletes the project, after asking. Always in the menu. */
+  /** Moderators: deletes the project, after asking. In edit mode's menu. */
   onDelete?: () => void;
+  /** Edit mode: the menu holds only deleting, for moderators. */
+  editing?: boolean;
 };
 
 type HeaderProps = {
@@ -142,8 +144,9 @@ type HeaderProps = {
 };
 
 /**
- * Desktop: save, suggest a change, share and, for moderators, delete, in a
- * menu beside the close button, so the title has the bar to itself.
+ * Desktop: save, suggest a change and share in a menu beside the close
+ * button, so the title has the bar to itself. Editing, the menu holds
+ * deleting the project instead, for moderators.
  */
 function DesktopActions({
   onEdit,
@@ -153,7 +156,24 @@ function DesktopActions({
   onSave,
   onShare,
   onDelete,
+  editing = false,
 }: ProjectActionsProps) {
+  if (editing) {
+    if (!onDelete) return null;
+    return (
+      <OverflowMenu
+        actions={[
+          {
+            id: "delete",
+            label: "Slett prosjekt",
+            icon: <Trash2 size={16} />,
+            danger: true,
+            onSelect: onDelete,
+          },
+        ]}
+      />
+    );
+  }
   const menu: OverflowAction[] = [
     {
       id: "save",
@@ -178,22 +198,14 @@ function DesktopActions({
       icon: copied ? <Check size={16} /> : <Share2 size={16} />,
       onSelect: onShare,
     },
-    ...(onDelete
-      ? [
-          {
-            id: "delete",
-            label: "Slett prosjekt",
-            icon: <Trash2 size={16} />,
-            danger: true,
-            onSelect: onDelete,
-          },
-        ]
-      : []),
   ];
   return <OverflowMenu actions={menu} />;
 }
 
-/** Phones: one button opening a sheet with every action. */
+/**
+ * Phones: one button opening a sheet with every action; editing, with
+ * deleting the project, for moderators.
+ */
 function MobileActions({
   onEdit,
   suggest = false,
@@ -203,47 +215,51 @@ function MobileActions({
   onShare,
   guest = false,
   onDelete,
+  editing = false,
   buttonClassName = "text-muted",
 }: ProjectActionsProps & { buttonClassName?: string }) {
   const [open, setOpen] = useState(false);
-  const actions: SheetAction[] = [
-    {
-      id: "save",
-      label: saved ? "Fjern fra lagrede" : "Lagre",
-      icon: <Bookmark size={20} fill={saved ? "currentColor" : "none"} />,
-      onSelect: onSave,
-      locked: guest,
-      pressed: saved,
-    },
-    ...(onEdit
-      ? [
-          {
-            id: "edit",
-            label: suggest ? "Foreslå endring" : "Rediger prosjekt",
-            icon: <Pencil size={20} />,
-            onSelect: onEdit,
-            locked: guest && suggest,
-          },
-        ]
-      : []),
-    {
-      id: "share",
-      label: copied ? "Lenke kopiert" : "Kopier lenke",
-      icon: copied ? <Check size={20} /> : <Share2 size={20} />,
-      onSelect: onShare,
-    },
-    ...(onDelete
-      ? [
-          {
-            id: "delete",
-            label: "Slett prosjekt",
-            icon: <Trash2 size={20} />,
-            danger: true,
-            onSelect: onDelete,
-          },
-        ]
-      : []),
-  ];
+  const deleting: SheetAction[] = onDelete
+    ? [
+        {
+          id: "delete",
+          label: "Slett prosjekt",
+          icon: <Trash2 size={20} />,
+          danger: true,
+          onSelect: onDelete,
+        },
+      ]
+    : [];
+  if (editing && !deleting.length) return null;
+  const actions: SheetAction[] = editing
+    ? deleting
+    : [
+        {
+          id: "save",
+          label: saved ? "Fjern fra lagrede" : "Lagre",
+          icon: <Bookmark size={20} fill={saved ? "currentColor" : "none"} />,
+          onSelect: onSave,
+          locked: guest,
+          pressed: saved,
+        },
+        ...(onEdit
+          ? [
+              {
+                id: "edit",
+                label: suggest ? "Foreslå endring" : "Rediger prosjekt",
+                icon: <Pencil size={20} />,
+                onSelect: onEdit,
+                locked: guest && suggest,
+              },
+            ]
+          : []),
+        {
+          id: "share",
+          label: copied ? "Lenke kopiert" : "Kopier lenke",
+          icon: copied ? <Check size={20} /> : <Share2 size={20} />,
+          onSelect: onShare,
+        },
+      ];
   return (
     <>
       <button
@@ -525,7 +541,7 @@ export default function ProjectPostHeader({
         {title}
         {/* The close glyph stands as far in from the side as it is below the top. */}
         <div className="-mr-2.25 flex shrink-0 items-center">
-          {!edit && <MobileActions {...actions} />}
+          <MobileActions {...actions} editing={editing} />
           {close}
         </div>
       </header>
@@ -548,7 +564,7 @@ export default function ProjectPostHeader({
           className="flex shrink-0 items-center gap-0.5"
           data-project-actions=""
         >
-          {!edit && <DesktopActions {...actions} />}
+          <DesktopActions {...actions} editing={editing} />
           {close}
         </div>
       </div>
