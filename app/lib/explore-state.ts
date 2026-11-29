@@ -145,6 +145,42 @@ export function subscribeWelcome(callback: () => void) {
   };
 }
 
+const placeHintKey = "planfri-place-hint-dismissed";
+const placeHintEvent = "planfri-place-hint-dismissed";
+let placeHintFallback = false;
+
+/**
+ * Whether the phone's "Sted" sheet has stopped saying that holding a place
+ * edits the pinned ones: closed, or learned by doing it.
+ */
+export function storedPlaceHintDismissed() {
+  try {
+    return localStorage.getItem(placeHintKey) === "1";
+  } catch {
+    return placeHintFallback;
+  }
+}
+
+export function dismissPlaceHint() {
+  if (storedPlaceHintDismissed()) return;
+  placeHintFallback = true;
+  try {
+    localStorage.setItem(placeHintKey, "1");
+  } catch {
+    /* The fallback above holds it for this visit. */
+  }
+  window.dispatchEvent(new Event(placeHintEvent));
+}
+
+export function subscribePlaceHint(callback: () => void) {
+  window.addEventListener(placeHintEvent, callback);
+  window.addEventListener("storage", callback);
+  return () => {
+    window.removeEventListener(placeHintEvent, callback);
+    window.removeEventListener("storage", callback);
+  };
+}
+
 const suggestHintKey = "planfri-suggest-hint-dismissed";
 const suggestHintEvent = "planfri-suggest-hint-dismissed";
 const noProjectIds: string[] = [];

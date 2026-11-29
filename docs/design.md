@@ -147,6 +147,18 @@ components built on it).
   focus is back on the trigger.
 - Scrolls only if its content is taller than the screen allows; a swipe in
   the scroller waits until it's at its top.
+- **Editing its rows** (pinning places in "Sted"): holding a row enters an
+  edit mode, as phones' own lists do. Each row that can be edited shows its
+  control (a pin) at its end; a pinned row has a drag handle (three bars,
+  20px, muted) there instead, its pin just left of it; a tap on the row works its control, and
+  rows that can't be edited go muted. "Ferdig" (`text-body`, semibold,
+  accent) at the title's end, Escape or closing the drawer ends it. A
+  dragged row lifts (`bg-surface`, `shadow-float`) and the rows around it
+  glide out of its way.
+- **A tip** for something only a gesture reveals sits atop the drawer's
+  rows: one line in the list welcome's title style over
+  `accent-soft`, its ✕ centred on it. It folds away once closed or once the gesture
+  has been used, and doesn't come back.
 
 ### Desktop menus
 

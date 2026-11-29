@@ -3715,7 +3715,7 @@ test.describe("the place follows the map", () => {
       await expect(place("Bergen")).toBeVisible();
     });
 
-    test("holding a place in the sheet pins it to the top", async ({
+    test("holding a place in the sheet edits the pinned places", async ({
       page,
     }) => {
       await page.goto("/?kart=60.4400,5.3200,12");
@@ -3729,44 +3729,101 @@ test.describe("the place follows the map", () => {
         sheet.getByRole("option", { name, exact: true });
       const pin = (name: string) =>
         sheet.getByRole("button", { name: `Fest ${name}`, exact: true });
+      const handles = sheet.locator("[data-slot=choice-handle]");
+      const done = sheet.getByRole("button", { name: "Ferdig", exact: true });
+      const labels = () =>
+        sheet
+          .getByRole("option")
+          .evaluateAll((options) => options.map((o) => o.dataset.label));
       await expect(sheet).toBeVisible();
-      // Until pinned, a phone shows no pins.
+      // Until held, a phone shows no pins.
       await expect(sheet.locator("[data-slot=choice-pin]")).toHaveCount(0);
+      await expect(done).toHaveCount(0);
       await longPress(page, option("Trondheim"));
-      // The sheet stays, the place on top with its pin, and nothing chosen.
-      await expect(sheet.getByRole("option").first()).toHaveAttribute(
-        "data-label",
-        "Trondheim",
-      );
-      await expect(pin("Trondheim")).toHaveAttribute("aria-pressed", "true");
-      await expect(sheet.locator("[data-slot=choice-pin]")).toHaveCount(1);
+      // Held, every place shows its pin, and nothing is pinned or chosen.
+      await expect(done).toBeVisible();
+      await expect(pin("Trondheim")).toHaveAttribute("aria-pressed", "false");
+      await expect(pin("Bergen")).toBeVisible();
+      // Norge can't be pinned: a tap on it neither pins nor chooses.
+      await option("Norge").tap();
+      await expect(sheet).toBeVisible();
+      await expect(handles).toHaveCount(0);
       await expect(trigger).toHaveText("Bergen");
-      await expect(page.getByText("Trondheim er festet øverst")).toBeVisible();
-      await shot(page, "place-sheet-pins");
-      // A tap still chooses.
-      await option("Oslo").tap();
-      await expect(sheet).toBeHidden();
-      await expect(trigger).toHaveText("Oslo");
-      // Held again, it's unpinned; its pin is gone, as are the others.
-      await trigger.click();
-      await longPress(page, option("Trondheim"));
-      await expect(sheet.locator("[data-slot=choice-pin]")).toHaveCount(0);
-      await expect(page.getByText("Trondheim er løsnet")).toBeVisible();
-      // The toast's "Angre" puts it back, the sheet still open.
-      await page
-        .getByRole("dialog")
-        .filter({ hasText: "Trondheim er løsnet" })
-        .getByRole("button", { name: "Angre", exact: true })
-        .tap();
-      await expect(sheet).toBeVisible();
-      await expect(pin("Trondheim")).toHaveAttribute("aria-pressed", "true");
-      // Its pin unpins it too.
+      // A pin, or the row itself, pins; pinned, a place gets a handle.
       await pin("Trondheim").tap();
+      await option("Oslo").tap();
+      await expect(sheet).toBeVisible();
+      expect((await labels()).slice(0, 2)).toEqual(["Trondheim", "Oslo"]);
+      await expect(handles).toHaveCount(2);
+      await shot(page, "place-sheet-editing");
+      // Dragged by its handle, Oslo goes above Trondheim.
+      const handle = sheet.getByRole("button", { name: "Flytt Oslo", exact: true });
+      const from = await middleOf(handle);
+      await touchMove(page, from, { x: from.x, y: from.y - 60 }, { steps: 12 });
+      expect((await labels()).slice(0, 2)).toEqual(["Oslo", "Trondheim"]);
+      await expect(sheet).toBeVisible();
+      // "Ferdig" leaves the pins as they are, and taps choose again.
+      await done.tap();
       await expect(sheet.locator("[data-slot=choice-pin]")).toHaveCount(0);
+      await expect(done).toHaveCount(0);
+      await option("Trondheim").tap();
+      await expect(sheet).toBeHidden();
+      await expect(trigger).toHaveText("Trondheim");
+      // The order stays; closing the sheet while editing ends it too.
+      await trigger.click();
+      expect((await labels()).slice(0, 2)).toEqual(["Oslo", "Trondheim"]);
+      await longPress(page, option("Bergen"));
+      await expect(done).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(done).toHaveCount(0);
       await expect(sheet).toBeVisible();
     });
 
-    test("a scroll that starts on a place doesn't pin it", async ({ page }) => {
+    test("the place sheet says how to pin places until its tip is closed", async ({
+      page,
+    }) => {
+      await page.goto("/?kart=60.4400,5.3200,12");
+      await page.evaluate(() =>
+        localStorage.removeItem("planfri-place-hint-dismissed"),
+      );
+      await page.reload();
+      const trigger = page
+        .locator("[data-explorer-drawer]")
+        .getByRole("region", { name: "Filtrer prosjekter", exact: true })
+        .getByRole("button", { name: /^Sted/ });
+      await trigger.click();
+      const sheet = page.getByRole("listbox", { name: "Sted", exact: true });
+      const tip = sheet.locator("[data-slot=choice-hint]");
+      await expect(tip).toHaveText("Hold på et sted for å feste og ordne");
+      // One line, its ✕ centred on it.
+      expect(await tip.locator("p").evaluate((p) => (p as HTMLElement).offsetHeight)).toBe(22);
+      const [text, close] = await Promise.all([
+        tip.locator("p").boundingBox(),
+        tip.getByRole("button", { name: "Lukk tipset" }).boundingBox(),
+      ]);
+      expect(
+        Math.abs(text!.y + text!.height / 2 - (close!.y + close!.height / 2)),
+      ).toBeLessThan(1);
+      await shot(page, "place-sheet-tip");
+      // Learned by holding a place, it goes for good.
+      await longPress(page, sheet.getByRole("option", { name: "Oslo", exact: true }));
+      await expect(tip).toHaveCount(0);
+      await page.reload();
+      await trigger.click();
+      await expect(sheet).toBeVisible();
+      await expect(sheet.locator("[data-slot=choice-hint]")).toHaveCount(0);
+      // Closed, too.
+      await page.evaluate(() =>
+        localStorage.removeItem("planfri-place-hint-dismissed"),
+      );
+      await page.reload();
+      await trigger.click();
+      await sheet.getByRole("button", { name: "Lukk tipset" }).tap();
+      await expect(sheet.locator("[data-slot=choice-hint]")).toHaveCount(0);
+      await expect(sheet).toBeVisible();
+    });
+
+    test("a scroll that starts on a place doesn't edit the pins", async ({ page }) => {
       await page.goto("/?kart=60.4400,5.3200,12");
       await page
         .locator("[data-explorer-drawer]")
@@ -3776,6 +3833,7 @@ test.describe("the place follows the map", () => {
       const sheet = page.getByRole("listbox", { name: "Sted", exact: true });
       const from = await middleOf(sheet.getByRole("option", { name: "Bergen", exact: true }));
       await touchMove(page, from, { x: from.x, y: from.y - 60 }, { steps: 40 });
+      await expect(sheet.locator("[data-slot=choice-done]")).toHaveCount(0);
       await expect(sheet.locator("[data-slot=choice-pin]")).toHaveCount(0);
     });
 

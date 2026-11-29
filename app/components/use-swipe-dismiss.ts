@@ -36,7 +36,8 @@ const clamp = (value: number, min: number, max: number) =>
  * Drags a bottom sheet down by touch, from anywhere on it. Inside its list a
  * drag waits until the list is at its top, so one gesture can scroll back up
  * and carry on into closing it. Never moves it up; sideways moves and taps
- * pass through. `--sheet-progress` (0 to 1) on `backdrop` follows the drag,
+ * pass through, as do touches on a control with a drag of its own
+ * (`data-swipe-ignore`). `--sheet-progress` (0 to 1) on `backdrop` follows the drag,
  * for its scrim.
  */
 export function useSwipeDismiss({
@@ -90,7 +91,9 @@ export function useSwipeDismiss({
     };
 
     const onStart = (event: TouchEvent) => {
-      if (leaving || event.touches.length !== 1) {
+      // A control with a drag of its own (`data-swipe-ignore`) keeps it.
+      const own = (event.target as Element).closest?.("[data-swipe-ignore]");
+      if (leaving || event.touches.length !== 1 || own) {
         start = null;
         return;
       }

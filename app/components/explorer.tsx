@@ -49,6 +49,7 @@ import {
   defaultDensity,
   defaultSort,
   defaultStatus,
+  dismissPlaceHint,
   maxPinnedPlaces,
   noPinnedPlaces,
   parseExploreState,
@@ -61,11 +62,13 @@ import {
   storedLegend,
   storeLegend,
   storedPinnedPlaces,
+  storedPlaceHintDismissed,
   storePinnedPlaces,
   subscribeCollapsed,
   subscribeDensity,
   subscribeLegend,
   subscribePinnedPlaces,
+  subscribePlaceHint,
   type ListDensity,
   type MapView,
 } from "../lib/explore-state";
@@ -264,9 +267,15 @@ type PlaceSelectProps = Omit<
   "pins"
 >;
 
+const placeHint = {
+  text: "Hold på et sted for å feste og ordne",
+  onDismiss: dismissPlaceHint,
+};
+
 /**
  * "Sted", with the places pinned in this browser at its top, set apart by a
- * line. It keeps its own store, so pinning redraws just the menu.
+ * line, and on phones a note on how to pin them until it's closed. It keeps
+ * its own stores, so pinning redraws just the menu.
  */
 function PlaceSelect({ options, ...props }: PlaceSelectProps) {
   const pinned = useSyncExternalStore(
@@ -293,13 +302,19 @@ function PlaceSelect({ options, ...props }: PlaceSelectProps) {
     }
     return [...first, ...rest];
   }, [options, pinned]);
+  const hintDismissed = useSyncExternalStore(
+    subscribePlaceHint,
+    storedPlaceHintDismissed,
+    () => true,
+  );
   const pins = useMemo(
     () => ({
       values: pinned,
       max: maxPinnedPlaces,
       onChange: storePinnedPlaces,
+      hint: hintDismissed ? undefined : placeHint,
     }),
-    [pinned],
+    [pinned, hintDismissed],
   );
   return <ChoiceSelect {...props} options={ordered} pins={pins} />;
 }
