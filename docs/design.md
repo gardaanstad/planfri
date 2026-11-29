@@ -100,8 +100,8 @@ A sheet is a non-modal drawer that holds a page and rests at set heights.
   header and phase timeline) when the map is touched; a tap on a folded
   sheet unfolds it a step.
 - **Full height only** for pages that stand on their own: Lagret, Forslag,
-  the editor, and a project opened from the list, which covers the list it
-  came from.
+  Innstillinger, the editor, and a project opened from the list, which
+  covers the list it came from.
 - A sheet with a middle height opens there, unless the user asked for the
   whole page (a deep link, "Les mer", writing a comment), which takes it to
   `full`.
@@ -128,8 +128,7 @@ components built on it).
 
 - **Titled when it chooses or asks**: a choice ("Kartlag", "Sorter",
   "Filtrer prosjekter"), a
-  question ("Logg ut?", "Slette kommentaren?") or a form
-  ("Kontoinnstillinger"). The title is an `h2` under the grip, left-aligned
+  question ("Logg ut?", "Slette kommentaren?") or a short form. The title is an `h2` under the grip, left-aligned
   (`sheetTitle`: `text-heading`, full ink), passed as `BottomSheet`'s
   `title`. Its capitals stand as far below the top edge as they are in from
   the side (`sheetTitleGap` from the grip).
@@ -223,7 +222,7 @@ once. Never build a heading from `text-* font-semibold`.
 
 | Role            | Size / leading | Tracking | Weight | For                                    |
 | --------------- | -------------- | -------- | ------ | -------------------------------------- |
-| `text-display`  | 26px / 1.16    | −0.02em  | 600    | A page's or panel's title: a project, Lagret, Forslag, Kontoinnstillinger (`panelTitle`; 24px on phones) |
+| `text-display`  | 26px / 1.16    | −0.02em  | 600    | A page's or panel's title: a project, Lagret, Forslag, Innstillinger (`panelTitle`; 24px on phones) |
 | `text-title`    | 20px / 1.3     | −0.015em | 600    | A dialog's title, a profile's name     |
 | `text-heading`  | 18px / 1.35    | −0.01em  | 600    | A section or entry inside a page; a drawer's title |
 | `text-item`     | 16px / 1.35    | −0.005em | 600    | A row's or card's title; a compact bar's question; an entry's title on phones |
@@ -412,6 +411,10 @@ variant); never use `@media (hover)` by hand.
   drawers alike. Never a check.
 - **A state an action toggles** (saving): the icon fills and the label
   says what pressing does next ("Lagre", "Fjern fra lagrede"); no mark.
+- **Settings rows** (Innstillinger): a list row's wash and bleed, 44px
+  (48px on phones), a muted icon, the label in `text-body` with an optional
+  `text-xs muted` line under it, then a radio or switch at the end, as
+  above. Groups are named in `text-item`.
 - **Segmented control** (list view): pressed segment raised to
   `bg-surface` with `shadow-xs`, label in `ink`.
 - **Tabs**: `text-sm font-medium muted`; the current one in `ink` with a

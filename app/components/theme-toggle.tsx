@@ -35,9 +35,8 @@ function syncThemeColor(chosen: Theme | undefined) {
 
 // Switched at once: a cross-fade would cover the page with a snapshot that
 // takes no hover or press until it ends.
-function setTheme(theme: Theme) {
+function applyTheme(chosen: Theme | undefined) {
   const root = document.documentElement;
-  const chosen = theme === systemTheme() ? undefined : theme;
   if (chosen) root.dataset.theme = chosen;
   else delete root.dataset.theme;
   document.cookie = chosen
@@ -47,9 +46,33 @@ function setTheme(theme: Theme) {
   listeners.forEach((listener) => listener());
 }
 
-/** Switches between light and dark. */
+/**
+ * Switches between light and dark. Switching to what the system shows
+ * follows the system again.
+ */
 export function toggleTheme() {
-  setTheme(currentTheme() === "dark" ? "light" : "dark");
+  const theme = currentTheme() === "dark" ? "light" : "dark";
+  applyTheme(theme === systemTheme() ? undefined : theme);
+}
+
+/** A theme picked in settings, or the system's. */
+export type ThemeChoice = Theme | "system";
+
+const currentChoice = (): ThemeChoice =>
+  parseTheme(document.documentElement.dataset.theme) ?? "system";
+
+/** Settings: light or dark kept even when the system shows the same. */
+export function chooseTheme(choice: ThemeChoice) {
+  applyTheme(choice === "system" ? undefined : choice);
+}
+
+/** What settings show as picked; the system's on the server. */
+export function useThemeChoice() {
+  return useSyncExternalStore<ThemeChoice>(
+    subscribeTheme,
+    currentChoice,
+    () => "system",
+  );
 }
 
 /** Brings theme-color in line with a theme chosen on an earlier visit. */

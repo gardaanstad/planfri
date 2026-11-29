@@ -523,9 +523,6 @@ const mobileDrawerInnerClasses = [
 // `usePreloadPanels`), or at once when the URL opens one: server-rendered,
 // a panel's code comes with the page.
 const AccountPanel = dynamic(() => import("./account-panel"));
-const AccountSettingsSheet = dynamic(() =>
-  import("./account-settings").then((m) => m.AccountSettingsSheet),
-);
 const SignOutPrompt = dynamic(() => import("./sign-out-prompt"));
 const ProjectEditor = dynamic(() => import("./project-editor"));
 const SavedProjects = dynamic(() => import("./saved-projects"));
@@ -774,8 +771,6 @@ export default memo(function Explorer({
     initialProfile || null,
   );
   const [modal, setModal] = useState<"profile" | null>(null);
-  // Phones: account settings, in a sheet of their own.
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [signOutOpen, setSignOutOpen] = useState(false);
   // Phones: a profile's drawer, and one's own, rests at the middle height or
   // the full one; swiped down from the middle, it closes. One the page was
@@ -2520,11 +2515,11 @@ export default memo(function Explorer({
     });
   }
   function openProfile(start: "profile" | "settings" = "profile") {
-    // Phones: settings are a sheet over whatever is open.
-    if (start === "settings" && isMobile) return setSettingsOpen(true);
     rememberTrigger("account");
     setAccountStart(({ n }) => ({ view: start, n: n + 1 }));
-    if (modal !== "profile") setAccountSnap(middleSnapPoint);
+    // Phones: settings stand on their own, at the full height only.
+    if (start === "settings") setAccountSnap(1);
+    else if (modal !== "profile") setAccountSnap(middleSnapPoint);
     setModal("profile");
   }
   /** The account menu opens the saved projects. */
@@ -2567,7 +2562,6 @@ export default memo(function Explorer({
   };
   function signedOut(everywhere = false) {
     setSignOutOpen(false);
-    setSettingsOpen(false);
     setModal(null);
     setSavedOnly(false);
     if (suggestionsOpen) closeSuggestions();
@@ -2737,7 +2731,7 @@ export default memo(function Explorer({
   const layerTitles: Record<Layer, string> = {
     project: post?.title || "Prosjektet finnes ikke",
     profile: `Profilen til ${panelProfileName ?? ""}`,
-    account: "Din profil",
+    account: accountStart.view === "settings" ? "Innstillinger" : "Din profil",
     saved: "Lagret",
     suggestions: "Forslag",
     editor: canModerate ? "Nytt prosjekt" : "Foreslå prosjekt",
@@ -2917,11 +2911,13 @@ export default memo(function Explorer({
         onChange: setProfileSnap,
       };
     if (layer === "account")
-      return {
-        points: projectSnapPoints,
-        point: accountSnap,
-        onChange: setAccountSnap,
-      };
+      return accountStart.view === "settings"
+        ? undefined
+        : {
+            points: projectSnapPoints,
+            point: accountSnap,
+            onChange: setAccountSnap,
+          };
     if (layer !== "project" || postSnap?.id !== panelPostId) return undefined;
     return {
       points: isFolded(postSnap.point)
@@ -3374,13 +3370,6 @@ export default memo(function Explorer({
           </SheetLayer>
         )}
         {panelShell}
-        {settingsOpen && user?.username && (
-          <AccountSettingsSheet
-            user={user}
-            onClose={() => setSettingsOpen(false)}
-            onSignedOut={() => signedOut()}
-          />
-        )}
         {signOutOpen && (
           <SignOutPrompt
             mobile={isMobile}

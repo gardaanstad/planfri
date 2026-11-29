@@ -1,8 +1,9 @@
 /**
  * Light or dark. The system decides until someone picks the other one; that
  * choice is kept in a cookie, so the server renders `data-theme` on <html>
- * and the page never paints in the wrong colours. Picking what the system
- * already shows clears it, so the page follows the system again.
+ * and the page never paints in the wrong colours. The menu's switch to what
+ * the system already shows clears it, so the page follows the system again;
+ * settings may also keep a theme that matches the system, or clear it.
  */
 export type Theme = "light" | "dark";
 

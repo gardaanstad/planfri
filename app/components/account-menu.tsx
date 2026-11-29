@@ -94,7 +94,7 @@ export default function AccountMenu({
         onSelect: onProfile,
         aside: {
           id: "settings",
-          label: "Kontoinnstillinger",
+          label: "Innstillinger",
           icon: <Settings size={20} />,
           onSelect: onSettings,
         },
@@ -220,8 +220,8 @@ export default function AccountMenu({
           </Menu.Item>
           <Menu.Item
             className={cn(item, "w-9 justify-center px-0 py-0 pointer-coarse:w-11")}
-            aria-label="Kontoinnstillinger"
-            data-tooltip="Kontoinnstillinger"
+            aria-label="Innstillinger"
+            data-tooltip="Innstillinger"
             onClick={() => run(onSettings)}
           >
             <Settings size={16} aria-hidden="true" />

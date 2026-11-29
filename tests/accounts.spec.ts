@@ -722,7 +722,7 @@ for (const viewport of [
         .toBe(true);
     await settle();
     // The profile is the profile: shortcuts and settings live in the menu.
-    for (const name of [/^Lagret/, /^Forslag/, /^Kontoinnstillinger/])
+    for (const name of [/^Lagret/, /^Forslag/, /^Innstillinger/])
       await expect(panel.getByRole("button", { name })).toHaveCount(0);
     await expect(page).toHaveURL(/:\d+\/(\?|$)/);
     // Named in the panel's header, like any other panel.
@@ -795,17 +795,21 @@ for (const viewport of [
         .click();
     await expect(panel).toHaveCount(0);
     await trigger.click();
-    await accountMenuItem(page, "Kontoinnstillinger").click();
-    // A panel on desktop; on phones, a sheet like the menu it came from.
-    const settings =
-      viewport.width >= 800
-        ? panel
-        : page.getByRole("dialog", { name: "Kontoinnstillinger" });
+    await accountMenuItem(page, "Innstillinger").click();
+    // In the account's panel, opening on the account's tab.
+    const settings = panel;
     await expect(settings.getByText("Koblet til Google")).toBeVisible();
     await expect(
-      settings.getByRole("heading", { name: "Kontoinnstillinger" }),
+      settings.getByRole("heading", { name: "Innstillinger" }),
     ).toBeVisible();
-    await expect(settings.getByRole("tab")).toHaveCount(0);
+    await expect(settings.getByRole("tab")).toHaveText([
+      "Konto",
+      "Profil",
+      "Visning",
+    ]);
+    await expect(
+      settings.getByRole("tab", { name: "Konto", exact: true }),
+    ).toHaveAttribute("aria-selected", "true");
     await expect(
       settings.getByRole("button", { name: "Tilbake", exact: true }),
     ).toHaveCount(0);
@@ -814,7 +818,6 @@ for (const viewport of [
       settings.getByRole("button", { name: /andre enheter/ }),
     ).toHaveCount(0);
     if (viewport.width >= 800) await expect.poll(bounds).toEqual(before);
-    else await expect(panel).toHaveCount(0);
     await shot(page, `account-settings-${viewport.width}`);
     if (viewport.width >= 800) {
       const close = page.getByRole("button", { name: "Lukk", exact: true });
@@ -849,6 +852,62 @@ for (const viewport of [
   });
 }
 
+test("settings switch tabs, and their display choices take hold at once", async ({
+  page,
+  context,
+}) => {
+  const person = await member({ username: uniqueName("tabs") });
+  await signIn(context, person);
+  await page.goto("/konto");
+  const tab = (name: string) => page.getByRole("tab", { name, exact: true });
+  await expect(tab("Konto")).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByText("Koblet til Google")).toBeVisible();
+
+  // The arrows move along the tabs.
+  await tab("Konto").focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(tab("Profil")).toBeFocused();
+  await expect(tab("Profil")).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByText("Koblet til Google")).toBeHidden();
+  const panel = page.getByRole("tabpanel", { name: "Profil" });
+  await expect(panel.getByText(`@${person.username}`)).toBeVisible();
+  await expect(
+    panel.getByRole("textbox", { name: "Om deg", exact: true }),
+  ).toBeVisible();
+
+  await tab("Visning").click();
+  const display = page.getByRole("tabpanel", { name: "Visning" });
+  const theme = display.getByRole("radiogroup", { name: "Tema" });
+  await expect(theme.getByRole("radio", { name: /^Som enheten/ })).toBeChecked();
+  await theme.getByRole("radio", { name: "Mørk", exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(theme.getByRole("radio", { name: "Mørk", exact: true })).toBeChecked();
+  // Light is kept even where the system shows it too.
+  await theme.getByRole("radio", { name: "Lys", exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await theme.getByRole("radio", { name: /^Som enheten/ }).click();
+  await expect(page.locator("html")).not.toHaveAttribute("data-theme");
+
+  const list = display.getByRole("radiogroup", { name: "Prosjektlisten" });
+  await expect(list.getByRole("radio", { name: /^Kompakt/ })).toBeChecked();
+  await list.getByRole("radio", { name: /^Utvidet/ }).click();
+  await expect(list.getByRole("radio", { name: /^Utvidet/ })).toBeChecked();
+  expect(
+    await page.evaluate(() => localStorage.getItem("planfri-list-density")),
+  ).toBe("expanded");
+
+  const legend = display.getByRole("switch", { name: "Tegnforklaring" });
+  await expect(legend).not.toBeChecked();
+  await legend.click();
+  await expect(legend).toBeChecked();
+  await shot(page, "settings-display");
+  // Kept in this browser, as the list and the map read them.
+  await page.reload();
+  await tab("Visning").click();
+  await expect(list.getByRole("radio", { name: /^Utvidet/ })).toBeChecked();
+  await expect(legend).toBeChecked();
+});
+
 test("account settings contain account actions and deletion can be cancelled", async ({
   page,
   context,
@@ -856,7 +915,10 @@ test("account settings contain account actions and deletion can be cancelled", a
   const person = await member({ username: uniqueName() });
   await signIn(context, person);
   await page.goto("/konto");
-  await expect(page.getByRole("tab")).toHaveCount(0);
+  await expect(
+    page.getByRole("heading", { name: "Innstillinger", exact: true }),
+  ).toBeVisible();
+  // The profile waits behind its tab.
   await expect(
     page.getByRole("textbox", { name: "Om deg", exact: true }),
   ).toHaveCount(0);

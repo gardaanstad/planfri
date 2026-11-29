@@ -18,7 +18,7 @@ const scroll =
   "min-h-0 flex-1 overflow-y-auto overscroll-contain px-4.5 pt-1 pb-8 scrollbar-thin md:px-gutter-scroll";
 
 /**
- * One's own profile, which edits in place, or the account's settings: a
+ * One's own profile, which edits in place, or one's settings: a
  * panel like any other, its header naming the view. Render it in a titled
  * `Panel`.
  */
@@ -143,7 +143,7 @@ export default function AccountPanel({
             </div>
           </div>
           <div className={shown("settings")}>
-            <PanelHeader title="Kontoinnstillinger" />
+            <PanelHeader title="Innstillinger" />
             <AccountSettings
               key={user.id}
               user={user}

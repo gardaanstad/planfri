@@ -448,7 +448,7 @@ test.describe("mobile panels", () => {
     await expect(projectDrawer).toHaveCount(0);
   });
 
-  test("profiles rest at the middle or full height; settings and logging out are sheets", async ({
+  test("profiles rest at the middle or full height, settings at the full one; logging out is a sheet", async ({
     page,
     context,
   }) => {
@@ -475,14 +475,18 @@ test.describe("mobile panels", () => {
     await account.getByRole("button", { name: "Lukk", exact: true }).click();
     await expect(account).toHaveCount(0);
 
-    // Settings are a sheet from the menu, as the menu is.
+    // Settings stand on their own: the account's drawer, at the full height
+    // only.
     await page.getByRole("button", { name: "Konto", exact: true }).click();
-    await accountMenuItem(page, "Kontoinnstillinger").click();
-    const settings = page.getByRole("dialog", { name: "Kontoinnstillinger" });
+    await accountMenuItem(page, "Innstillinger").click();
+    const settings = account;
     await expect(
-      settings.getByRole("heading", { name: "Kontoinnstillinger" }),
+      settings
+        .locator("[data-panel-header]")
+        .getByRole("heading", { name: "Innstillinger" }),
     ).toBeVisible();
-    await expect(account).toHaveCount(0);
+    await expect(settings).not.toHaveAttribute("data-snap");
+    await expect.poll(() => top(page, selector)).toBeLessThan(60);
     await shot(page, "mobile-account-settings");
     // Logging out asks how: here, or on every device.
     await settings.getByRole("button", { name: "Logg ut", exact: true }).click();
@@ -847,10 +851,10 @@ test.describe("flows stay in the explorer", () => {
     // Settings open from the menu in the account panel, in place.
     await page.goto("/?kart=59.9100,10.7500,13");
     await page.getByRole("button", { name: "Konto", exact: true }).click();
-    await accountMenuItem(page, "Kontoinnstillinger").click();
+    await accountMenuItem(page, "Innstillinger").click();
     const account = page.locator('[data-sidebar-panel="account"]');
     await expect(
-      account.getByRole("heading", { name: "Kontoinnstillinger" }),
+      account.getByRole("heading", { name: "Innstillinger" }),
     ).toBeVisible();
     await expect(page).not.toHaveURL(/\/konto/);
     await account.getByRole("button", { name: "Logg ut", exact: true }).click();
@@ -891,14 +895,14 @@ test.describe("account menu", () => {
     // Members have no moderator's view to leave; dark mode is the one switch.
     await expect(menu.getByRole("menuitemcheckbox")).toHaveText(["Mørk modus"]);
     await expect(
-      menu.getByRole("menuitem", { name: "Kontoinnstillinger" }),
+      menu.getByRole("menuitem", { name: "Innstillinger" }),
     ).toBeVisible();
     await shot(page, "account-menu");
 
-    await menu.getByRole("menuitem", { name: "Kontoinnstillinger" }).click();
+    await menu.getByRole("menuitem", { name: "Innstillinger" }).click();
     const account = page.locator('[data-sidebar-panel="account"]');
     await expect(
-      account.getByRole("heading", { name: "Kontoinnstillinger" }),
+      account.getByRole("heading", { name: "Innstillinger" }),
     ).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(account).toHaveCount(0);
