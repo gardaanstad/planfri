@@ -63,6 +63,19 @@ export function dismiss(id: string) {
   else waiting = waiting.filter((toast) => toast.id !== id);
 }
 
+/**
+ * Puts the toasts back over a popover opened after them (a menu's phone
+ * sheet), since the top layer stacks by order of opening.
+ */
+export function raiseToasts() {
+  const viewport = document.querySelector<HTMLElement>(
+    ".toast-viewport:popover-open",
+  );
+  if (!viewport) return;
+  viewport.hidePopover();
+  viewport.showPopover();
+}
+
 /** Called by the toasts' view once it listens; shows what waited. */
 export function attachToasts(next: Manager) {
   manager = next;

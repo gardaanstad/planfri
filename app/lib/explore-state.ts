@@ -349,36 +349,3 @@ export function subscribePinnedPlaces(callback: () => void) {
     window.removeEventListener("storage", callback);
   };
 }
-
-const phonePinsKey = "planfri-place-pins-shown";
-const phonePinsEvent = "planfri-place-pins-shown";
-let phonePinsFallback = false;
-
-/** Whether phones show the pins in "Sted"; hover shows them elsewhere. */
-export function storedPhonePins() {
-  try {
-    return localStorage.getItem(phonePinsKey) === "1";
-  } catch {
-    return phonePinsFallback;
-  }
-}
-
-export function storePhonePins(shown: boolean) {
-  phonePinsFallback = shown;
-  try {
-    if (shown) localStorage.setItem(phonePinsKey, "1");
-    else localStorage.removeItem(phonePinsKey);
-  } catch {
-    /* The fallback above holds it. */
-  }
-  window.dispatchEvent(new Event(phonePinsEvent));
-}
-
-export function subscribePhonePins(callback: () => void) {
-  window.addEventListener(phonePinsEvent, callback);
-  window.addEventListener("storage", callback);
-  return () => {
-    window.removeEventListener(phonePinsEvent, callback);
-    window.removeEventListener("storage", callback);
-  };
-}

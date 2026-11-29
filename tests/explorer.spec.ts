@@ -15,6 +15,7 @@ import {
   mutation,
   openOwnProfile,
   openSaved,
+  longPress,
   middleOf,
   shot,
   signIn,
@@ -3657,9 +3658,58 @@ test.describe("the place follows the map", () => {
       await expect(place("Bergen")).toBeVisible();
     });
 
-    test("pins show in the sheet once turned on beside its title", async ({
+    test("holding a place in the sheet pins it to the top", async ({
       page,
     }) => {
+      await page.goto("/?kart=60.4400,5.3200,12");
+      const trigger = page
+        .locator("[data-explorer-drawer]")
+        .getByRole("region", { name: "Filtrer prosjekter", exact: true })
+        .getByRole("button", { name: /^Sted/ });
+      await trigger.click();
+      const sheet = page.getByRole("listbox", { name: "Sted", exact: true });
+      const option = (name: string) =>
+        sheet.getByRole("option", { name, exact: true });
+      const pin = (name: string) =>
+        sheet.getByRole("button", { name: `Fest ${name}`, exact: true });
+      await expect(sheet).toBeVisible();
+      // Until pinned, a phone shows no pins.
+      await expect(sheet.locator("[data-slot=choice-pin]")).toHaveCount(0);
+      await longPress(page, option("Trondheim"));
+      // The sheet stays, the place on top with its pin, and nothing chosen.
+      await expect(sheet.getByRole("option").first()).toHaveAttribute(
+        "data-label",
+        "Trondheim",
+      );
+      await expect(pin("Trondheim")).toHaveAttribute("aria-pressed", "true");
+      await expect(sheet.locator("[data-slot=choice-pin]")).toHaveCount(1);
+      await expect(trigger).toHaveText("Bergen");
+      await expect(page.getByText("Trondheim er festet øverst")).toBeVisible();
+      await shot(page, "place-sheet-pins");
+      // A tap still chooses.
+      await option("Oslo").tap();
+      await expect(sheet).toBeHidden();
+      await expect(trigger).toHaveText("Oslo");
+      // Held again, it's unpinned; its pin is gone, as are the others.
+      await trigger.click();
+      await longPress(page, option("Trondheim"));
+      await expect(sheet.locator("[data-slot=choice-pin]")).toHaveCount(0);
+      await expect(page.getByText("Trondheim er løsnet")).toBeVisible();
+      // The toast's "Angre" puts it back, the sheet still open.
+      await page
+        .getByRole("dialog")
+        .filter({ hasText: "Trondheim er løsnet" })
+        .getByRole("button", { name: "Angre", exact: true })
+        .tap();
+      await expect(sheet).toBeVisible();
+      await expect(pin("Trondheim")).toHaveAttribute("aria-pressed", "true");
+      // Its pin unpins it too.
+      await pin("Trondheim").tap();
+      await expect(sheet.locator("[data-slot=choice-pin]")).toHaveCount(0);
+      await expect(sheet).toBeVisible();
+    });
+
+    test("a scroll that starts on a place doesn't pin it", async ({ page }) => {
       await page.goto("/?kart=60.4400,5.3200,12");
       await page
         .locator("[data-explorer-drawer]")
@@ -3667,30 +3717,9 @@ test.describe("the place follows the map", () => {
         .getByRole("button", { name: /^Sted/ })
         .click();
       const sheet = page.getByRole("listbox", { name: "Sted", exact: true });
-      const pin = (name: string) =>
-        sheet.getByRole("button", { name: `Fest ${name}`, exact: true });
-      await expect(sheet).toBeVisible();
-      await expect(pin("Trondheim")).toHaveCount(0);
-      const pins = page.getByRole("button", { name: "Fest steder til toppen" });
-      await expect(pins).toHaveText("Fest");
-      await pins.click();
-      await expect(pins).toHaveText("Ferdig");
-      // The sheet stays, now with its pins.
-      await expect(pin("Trondheim")).toBeVisible();
-      await pin("Trondheim").click();
-      await expect(pin("Trondheim")).toHaveAttribute("aria-pressed", "true");
-      await expect(sheet.getByRole("option").first()).toHaveAttribute(
-        "data-label",
-        "Trondheim",
-      );
-      await shot(page, "place-sheet-pins");
-      // Turned off, the pins go; the pinned place stays on top.
-      await pins.click();
-      await expect(pin("Trondheim")).toHaveCount(0);
-      await expect(sheet.getByRole("option").first()).toHaveAttribute(
-        "data-label",
-        "Trondheim",
-      );
+      const from = await middleOf(sheet.getByRole("option", { name: "Bergen", exact: true }));
+      await touchMove(page, from, { x: from.x, y: from.y - 60 }, { steps: 40 });
+      await expect(sheet.locator("[data-slot=choice-pin]")).toHaveCount(0);
     });
 
     test("the compact drawer names the place while the map is still moving", async ({

@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
 import { flushSync } from "react-dom";
@@ -20,6 +21,7 @@ import { useSwipeDismiss } from "./use-swipe-dismiss";
 import { SheetGrip, sheetTitle, sheetTitleGap } from "./action-sheet";
 import { Radio } from "./choice-mark";
 import { useDropdownShield } from "./dropdown";
+import { notify, raiseToasts } from "./toast";
 
 type Option = {
   value: string;
@@ -85,17 +87,14 @@ type ChoiceSelectBase = {
   goTo?: boolean;
   /**
    * Options kept at hand: a pinnable option shows a pin on hover, and stays
-   * marked once pinned. Where pinned options sit is up to `options`.
+   * marked once pinned. Phones have no hover: there an option is pinned by
+   * holding it, and only pinned ones show their pin. Where pinned options
+   * sit is up to `options`.
    */
   pins?: {
     values: readonly string[];
     max: number;
     onChange: (values: string[]) => void;
-    /**
-     * Phones have no hover: there the pins show only once this, in a menu
-     * beside the sheet's title, is on.
-     */
-    phoneToggle?: { label: string; on: boolean; onChange: (on: boolean) => void };
   };
 };
 
@@ -242,6 +241,7 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
     if (!asSheet) showShield();
     // The top layer keeps menus clear of the drawer's clipped content.
     popup.showPopover();
+    raiseToasts();
     const positionMenu = () => {
       if (!root.current) return;
       if (asSheet) {
@@ -281,9 +281,15 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
     positionMenu();
     focusSelectedOption();
     const dismiss = (event: PointerEvent) => {
-      if (!root.current?.contains(event.target as Node)) setOpen(false);
+      const target = event.target as Element;
+      if (!root.current?.contains(target) && !inToasts(target)) setOpen(false);
+    };
+    // A toast's "Angre" (for a pin) leaves it open, and focus where it was.
+    const keepFocus = (event: MouseEvent) => {
+      if (inToasts(event.target as Element)) event.preventDefault();
     };
     document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("mousedown", keepFocus, true);
     window.addEventListener("resize", positionMenu);
     window.addEventListener("scroll", positionMenu, true);
     return () => {
@@ -291,6 +297,7 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
       hideShield();
       popup.removeAttribute("style");
       document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("mousedown", keepFocus, true);
       window.removeEventListener("resize", positionMenu);
       window.removeEventListener("scroll", positionMenu, true);
     };
@@ -472,7 +479,68 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
     />
   );
 
-  const pinsShown = !sheet || !pins?.phoneToggle || pins.phoneToggle.on;
+  /**
+   * Holding a pinnable option in the phone's sheet pins or unpins it. The
+   * finger is still down as the rows move, so whatever click follows the
+   * hold is swallowed, wherever it lands.
+   */
+  const hold = useRef<{
+    timer: number;
+    x: number;
+    y: number;
+    abort: AbortController;
+  } | null>(null);
+
+  function cancelHold() {
+    if (!hold.current) return;
+    window.clearTimeout(hold.current.timer);
+    hold.current.abort.abort();
+    hold.current = null;
+  }
+
+  function startHold(event: ReactPointerEvent, option: Option) {
+    cancelHold();
+    if (!event.isPrimary || event.button !== 0) return;
+    const abort = new AbortController();
+    const cancel = () => cancelHold();
+    window.addEventListener("pointerup", cancel, { signal: abort.signal });
+    window.addEventListener("pointercancel", cancel, { signal: abort.signal });
+    window.addEventListener(
+      "pointermove",
+      (move) => {
+        const start = hold.current;
+        if (start && Math.hypot(move.clientX - start.x, move.clientY - start.y) > holdSlop)
+          cancelHold();
+      },
+      { signal: abort.signal },
+    );
+    hold.current = {
+      x: event.clientX,
+      y: event.clientY,
+      abort,
+      timer: window.setTimeout(() => {
+        cancelHold();
+        swallowNextClick();
+        holdPin(option);
+      }, holdMs),
+    };
+  }
+
+  function holdPin(option: Option) {
+    if (!pins) return;
+    const before = [...pins.values];
+    const pinned = before.includes(option.value);
+    if (!pinned && before.length >= pins.max) {
+      notify(`Du kan feste opptil ${pins.max}. Løsne en først.`, { info: true });
+      return;
+    }
+    navigator.vibrate?.(10);
+    togglePin(option.value, false);
+    notify(
+      pinned ? `${option.label} er løsnet` : `${option.label} er festet øverst`,
+      { undo: () => pins.onChange(before) },
+    );
+  }
 
   function togglePin(value: string, keyboard: boolean) {
     if (!pins) return;
@@ -536,9 +604,12 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
   }
 
   function renderOption(option: Option) {
-    const pinnable = !!pins && !!option.pinnable && pinsShown;
-    const button = renderOptionButton(option, pinnable);
-    if (!pinnable) return button;
+    const pinnable = !!pins && !!option.pinnable;
+    // On phones, only a pinned option shows its pin.
+    const pinShown =
+      pinnable && (!sheet || pins.values.includes(option.value));
+    const button = renderOptionButton(option, pinnable, pinShown);
+    if (!pinShown) return button;
     return (
       <div
         key={option.value}
@@ -553,7 +624,12 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
     );
   }
 
-  function renderOptionButton(option: Option, pinnable: boolean) {
+  function renderOptionButton(
+    option: Option,
+    pinnable: boolean,
+    pinShown: boolean,
+  ) {
+    const holdable = sheet && pinnable;
     // A narrowed parent isn't chosen itself; its open group shows the picks.
     const open = marked.has(option.value);
     const chosen = open && !narrowed(option);
@@ -583,13 +659,19 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
                   ? "[[data-slot=choice-group][data-open=true]+[data-slot=choice-group]>&]:before:-top-[5px]"
                   : reachPastGroup,
                 // Over its pin, the row still reads as hovered.
-                pinnable && "group-hover/row:bg-surface-muted",
+                pinShown && "group-hover/row:bg-surface-muted",
               ],
+          // Held for pinning, without the phone's own callout.
+          holdable && "[-webkit-touch-callout:none]",
           // Clear of the pin at its end.
-          pinnable && (sheet ? "pr-12" : "pr-9"),
+          pinShown && (sheet ? "pr-12" : "pr-9"),
           // Grouped: an open main reads as chosen, narrowed or not.
           grouped && open && "font-medium",
         )}
+        onPointerDown={
+          holdable ? (event) => startHold(event, option) : undefined
+        }
+        onContextMenu={holdable ? (event) => event.preventDefault() : undefined}
         onClick={() => {
           if (props.multiple) {
             toggle(option.value);
@@ -870,7 +952,9 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
       }}
       onBlur={(event) => {
         if (pressing.current || refocus.current) return;
-        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+        const next = event.relatedTarget;
+        if (!event.currentTarget.contains(next) && !inToasts(next))
+          setOpen(false);
       }}
       onKeyDown={(event) => {
         // Escape in the sheet's own menu closes just that.
@@ -1027,9 +1111,6 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
                   >
                     {label}
                   </span>
-                  {pins?.phoneToggle && (
-                    <PinToggle toggle={pins.phoneToggle} />
-                  )}
                 </div>
               </div>
             )}
@@ -1232,6 +1313,35 @@ function GroupOutline({ runs }: { runs: Run[] }) {
   );
 }
 
+/** Whether `node` is in a toast, which a press leaves the menu open for. */
+const inToasts = (node: Element | null) =>
+  !!node?.closest?.(".toast-viewport");
+
+/** How long an option is held to pin it, and how far the finger may stray. */
+const holdMs = 500;
+const holdSlop = 10;
+
+/**
+ * Swallows the click that ends a hold, if one comes: the row has moved from
+ * under the finger, so it would land on another. The next press clears it.
+ */
+function swallowNextClick() {
+  const abort = new AbortController();
+  window.addEventListener(
+    "click",
+    (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      abort.abort();
+    },
+    { capture: true, signal: abort.signal },
+  );
+  window.addEventListener("pointerdown", () => abort.abort(), {
+    capture: true,
+    signal: abort.signal,
+  });
+}
+
 /**
  * A pushpin, upright and symmetrical: a straight body flaring to its
  * foot and a needle. Filled, it marks what's pinned.
@@ -1256,35 +1366,5 @@ function PinIcon({ size, filled }: { size: number; filled: boolean }) {
       />
       <path d="M12 13.5V21" />
     </svg>
-  );
-}
-
-/**
- * The phone sheet's switch for pinning, beside its title, named for what
- * it does: "Fest" shows the pins beside the options, "Ferdig" hides them.
- */
-function PinToggle({
-  toggle,
-}: {
-  toggle: { label: string; on: boolean; onChange: (on: boolean) => void };
-}) {
-  return (
-    <button
-      type="button"
-      className="-my-2.5 -mr-2 ml-auto inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl px-3 text-ui font-medium text-muted active:bg-ink/[0.05] aria-pressed:text-ink"
-      aria-label={toggle.label}
-      aria-pressed={toggle.on}
-      data-pin-toggle=""
-      onClick={() => toggle.onChange(!toggle.on)}
-    >
-      {toggle.on ? (
-        "Ferdig"
-      ) : (
-        <>
-          <PinIcon size={16} filled={false} />
-          Fest
-        </>
-      )}
-    </button>
   );
 }

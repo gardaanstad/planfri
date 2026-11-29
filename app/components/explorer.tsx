@@ -61,14 +61,11 @@ import {
   storedDensity,
   storedLegend,
   storeLegend,
-  storedPhonePins,
   storedPinnedPlaces,
-  storePhonePins,
   storePinnedPlaces,
   subscribeCollapsed,
   subscribeDensity,
   subscribeLegend,
-  subscribePhonePins,
   subscribePinnedPlaces,
   type ListDensity,
   type MapView,
@@ -278,11 +275,6 @@ function PlaceSelect({ options, ...props }: PlaceSelectProps) {
     storedPinnedPlaces,
     () => noPinnedPlaces,
   );
-  const phonePins = useSyncExternalStore(
-    subscribePhonePins,
-    storedPhonePins,
-    () => false,
-  );
   const ordered = useMemo(() => {
     const byValue = new Map(options.map((option) => [option.value, option]));
     const first = pinned.flatMap((name) => {
@@ -307,13 +299,8 @@ function PlaceSelect({ options, ...props }: PlaceSelectProps) {
       values: pinned,
       max: maxPinnedPlaces,
       onChange: storePinnedPlaces,
-      phoneToggle: {
-        label: "Fest steder til toppen",
-        on: phonePins,
-        onChange: storePhonePins,
-      },
     }),
-    [pinned, phonePins],
+    [pinned],
   );
   return <ChoiceSelect {...props} options={ordered} pins={pins} />;
 }
