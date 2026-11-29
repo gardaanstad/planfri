@@ -115,7 +115,7 @@ export default memo(function ProjectCard({
   commentCount: number;
   density: CardDensity;
   saved: boolean;
-  /** In the place the map is on but out of its view: muted until hovered. */
+  /** In the place the map is on but out of its view. */
   offMap?: boolean;
   /** What is new since the user last opened it, for projects they have. */
   news?: ProjectNews;
@@ -204,8 +204,6 @@ export default memo(function ProjectCard({
         "hover:before:bg-ink/[0.05] dark:hover:before:bg-surface-muted/65",
         "pointer-coarse:active:before:bg-ink/[0.05] dark:pointer-coarse:active:before:bg-surface-muted/65",
         offMap && [
-          "opacity-60 transition-opacity duration-120 hover:opacity-100 focus-within:opacity-100",
-          "dark:opacity-50 dark:hover:opacity-100 dark:focus-within:opacity-100",
           // Out of sight, these rows skip paint and hit tests: a place can
           // list many more of them than the map shows. The margin keeps the
           // hover wash, which bleeds past the row, from being clipped.

@@ -1654,7 +1654,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     expect(page.url()).toBe(url);
   });
 
-  test("the place's projects out of view follow the list's, muted until hovered", async ({
+  test("the place's projects out of view follow the list's, under their own heading, at full strength", async ({
     page,
   }) => {
     await page.goto("/?kart=59.9100,10.7500,14");
@@ -1663,7 +1663,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await expect(
       list.getByRole("list", { name: "Utenfor kartet i Oslo" }),
     ).toBeVisible();
-    const muted = list.locator("[data-off-map]");
+    const outOfView = list.locator("[data-off-map]");
     // Once the map has settled on what it shows.
     let visible = 0;
     await expect(async () => {
@@ -1677,18 +1677,15 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       expect(visible).toBeGreaterThan(0);
       const count = await cards.count();
       expect(count).toBeGreaterThan(visible);
-      expect(await muted.count()).toBe(count - visible);
+      expect(await outOfView.count()).toBe(count - visible);
     }).toPass();
-    // Every muted card comes after the visible ones.
+    // Every card out of view comes after the visible ones.
     await expect(cards.nth(visible)).toHaveAttribute("data-off-map", "true");
     await expect(cards.nth(visible - 1)).not.toHaveAttribute("data-off-map");
     await expect(
       list.getByText("Ikke synlige på kartet", { exact: true }),
     ).toBeVisible();
-    const first = muted.first();
-    await expect(first).toHaveCSS("opacity", "0.6");
-    await first.hover();
-    await expect(first).toHaveCSS("opacity", "1");
+    await expect(outOfView.first()).toHaveCSS("opacity", "1");
   });
 
   test("zoomed in where no project is, the place around the view still lists its projects", async ({
@@ -2276,7 +2273,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await page.mouse.down();
     await page.mouse.move(view.x + view.width - 760, y - 300, { steps: 12 });
     // Still held, and the list has already moved it out of view. The view
-    // is still in Oslo, so it follows the rows in view, muted.
+    // is still in Oslo, so it follows the rows in view.
     const muted = listRegion(page)
       .locator("[data-off-map]")
       .filter({
@@ -3866,7 +3863,7 @@ test.describe("desktop sidebar panels", () => {
 });
 
 test.describe("the list holds what the uncovered map shows", () => {
-  // Listed as in view: the place's projects out of it follow, muted.
+  // Listed as in view: the place's projects out of it follow.
   const listed = (page: Page, title: string) =>
     page
       .getByRole("region", { name: "Prosjektliste", exact: true })
