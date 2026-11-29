@@ -399,13 +399,16 @@ variant); never use `@media (hover)` by hand.
   shown, filled when chosen; the chosen row in `font-medium`.
 - **Multiple choice** (category, status): a check at the row's end, shown
   only when chosen; chosen rows in `font-medium`.
-- **The category filter** (`CategoryFilter`): a chosen main becomes a
-  card outlined in `border`, holding its subcategories as bare chips that
-  wash `surface-muted` under the pointer. A chosen chip fills with
-  `inverse`, a check before its label; the whole main reads as such a chip
-  the card's width, a check at its end where an unchosen main has a
-  chevron. An unchosen main hovers as a menu row does, and rounds into a
-  pill as it opens. Narrowed to some chips, the main row is plain.
+- **The category filter** (`CategoryFilter`): each main is a row with its
+  project count at the end, hovering as a menu row does; the row adds or
+  removes the whole main. A chosen main is `font-medium` and becomes a card
+  outlined in `border`, its row rounding into a pill, holding "Alle" and
+  its subcategories as chips outlined in `border-strong` that wash
+  `surface-muted` under the pointer. A chosen chip is set as a filter pill
+  is: an `ink` border, `font-medium`, over a pressed view's `ink/[0.08]`
+  wash; "Alle" is chosen until other chips narrow the main. No checks. The
+  chips line up with the row's icon; each of the card's corners is round
+  about what it holds (the row's pill above, the chips below).
 - **On/off settings** (dark mode, moderator mode, map overlays, hiding
   projects): a switch (`SwitchTrack`) at the row's end, in menus and
   drawers alike. Never a check.

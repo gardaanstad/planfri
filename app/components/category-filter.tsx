@@ -1,7 +1,6 @@
 "use client";
 
 import { memo, type KeyboardEvent } from "react";
-import { Check, ChevronRight } from "lucide-react";
 import { categoryTree, type MainCategory } from "../lib/data";
 import { cn } from "../lib/cn";
 import CategoryIcon from "./category-icon";
@@ -12,21 +11,33 @@ type Node = (typeof categoryTree)[number];
 const ease =
   "duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none";
 
+/** Under the pointer, as menu rows are. */
+const chipWash =
+  "hover:bg-surface-muted focus-visible:bg-surface-muted active:bg-surface-muted";
+
+/** Chosen: a set filter pill's ink border, over a pressed view's wash. */
+const chipChosen =
+  "bg-ink/[0.08] hover:bg-ink/[0.12] focus-visible:bg-ink/[0.12] active:bg-ink/[0.12]";
+
 /**
  * The filter's categories, in its sheet (phones) or popover: each main
- * category a row; chosen, it becomes an outlined card with its
- * subcategories as chips under it. The whole main reads as a chosen chip the card's width, with a
- * check; choosing chips narrows it to them, and the row turns plain while
- * the chips fill. Choosing a narrowed main widens it back to all of it, and
- * once more clears it.
+ * category a row with how many projects it holds; chosen, it becomes an
+ * outlined card with its subcategories as chips under it, "Alle" first.
+ * The main row adds or removes the whole category. Inside, "Alle" is chosen
+ * until chips narrow it; it widens it back, as unchoosing the last chip
+ * does. A chosen chip is set as a filter pill is: a firmer border, a wash
+ * and medium weight.
  */
 export default memo(function CategoryFilter({
   value,
   onChange,
+  counts,
   compact = false,
 }: {
   value: string[];
   onChange: (value: string[]) => void;
+  /** Per main category, the projects the list would show with it. */
+  counts?: ReadonlyMap<string, number>;
   /** Desktop: sized for a pointer, in the interface's text size. */
   compact?: boolean;
 }) {
@@ -37,14 +48,53 @@ export default memo(function CategoryFilter({
   function toggleMain(node: Node) {
     const subs = new Set<string>(node.subcategories);
     if (!chosen.has(node.name)) onChange([...value, node.name]);
-    else if (narrowed(node))
-      onChange(value.filter((item) => !subs.has(item)));
     else onChange(value.filter((item) => item !== node.name && !subs.has(item)));
+  }
+
+  function widen(node: Node) {
+    const subs = new Set<string>(node.subcategories);
+    if (narrowed(node)) onChange(value.filter((item) => !subs.has(item)));
   }
 
   function toggleSub(main: MainCategory, sub: string) {
     if (chosen.has(sub)) onChange(value.filter((item) => item !== sub));
     else onChange([...value, ...(chosen.has(main) ? [] : [main]), sub]);
+  }
+
+  function chip(label: string, on: boolean, onClick: () => void) {
+    return (
+      <button
+        key={label}
+        type="button"
+        role="option"
+        aria-selected={on}
+        data-label={label}
+        tabIndex={-1}
+        className={cn(
+          // Outlined, as the app's pills; hover is at once.
+          "relative inline-flex items-center rounded-full border whitespace-nowrap text-ink -outline-offset-2",
+          compact ? "h-7.5 px-2.5 text-ui" : "h-9 px-3 text-sm",
+          // Reaches 44px on a coarse pointer.
+          "pointer-coarse:after:absolute pointer-coarse:after:-inset-y-1 pointer-coarse:after:inset-x-0",
+          on
+            ? cn("border-ink font-medium", chipChosen)
+            : cn("border-border-strong", chipWash),
+        )}
+        onClick={onClick}
+      >
+        {/* Sized for its label in medium weight, so a chip keeps its
+            width, and the chips their places, as it's chosen. */}
+        <span className="grid text-center">
+          <span className="col-start-1 row-start-1">{label}</span>
+          <span
+            aria-hidden="true"
+            className="invisible col-start-1 row-start-1 font-medium"
+          >
+            {label}
+          </span>
+        </span>
+      </button>
+    );
   }
 
   /** Arrows, Home and End move between the options shown. */
@@ -81,7 +131,7 @@ export default memo(function CategoryFilter({
     >
       {categoryTree.map((node, index) => {
         const open = chosen.has(node.name);
-        const whole = open && !narrowed(node);
+        const count = counts?.get(node.name) ?? 0;
         return (
           <div
             key={node.name}
@@ -91,22 +141,26 @@ export default memo(function CategoryFilter({
             data-open={open}
             className={cn(
               // Outlined while chosen; a plain row, the same size, while not.
+              // Each corner round about what it holds: the row's pill at the
+              // top, the last chips at the bottom.
               "flex flex-col border p-1 transition-[border-color] motion-reduce:transition-none",
               ease,
-              compact ? "rounded-[22px]" : "rounded-[26px]",
+              compact
+                ? "rounded-t-[23px] rounded-b-[27px] pointer-coarse:rounded-t-[27px]"
+                : "rounded-t-[27px] rounded-b-[31px]",
               open ? "border-border" : "border-transparent",
             )}
           >
             <button
               type="button"
               role="option"
-              aria-selected={whole}
+              aria-selected={open}
               data-label={node.name}
               tabIndex={index === 0 ? 0 : -1}
               className={cn(
                 // A rectangle to hover, as menu rows are; a pill once open.
-                // Only its shape eases; hover and fill are there at once.
-                "flex w-full items-center text-left font-medium -outline-offset-2",
+                // Only its shape eases; hover is there at once.
+                "flex w-full items-center text-left text-ink -outline-offset-2",
                 "transition-[border-radius] motion-reduce:transition-none",
                 ease,
                 // Half its height: a pill, as a radius that can ease.
@@ -118,48 +172,20 @@ export default memo(function CategoryFilter({
                 compact
                   ? "min-h-9 gap-2 px-1.75 text-ui pointer-coarse:min-h-11"
                   : "min-h-11 gap-3 px-2 text-body",
-                whole
-                  ? // A chosen chip, the card's width.
-                    "bg-inverse text-on-inverse hover:bg-inverse/88 focus-visible:bg-inverse/88 active:bg-inverse/88"
-                  : "hover:bg-surface-muted focus-visible:bg-surface-muted active:bg-surface-muted",
+                // Chosen reads in medium weight, as a choice menu's rows do.
+                open && "font-medium",
+                chipWash,
               )}
               onClick={() => toggleMain(node)}
             >
               <CategoryIcon
                 category={node.name}
                 size={compact ? 16 : 20}
-                className={cn(
-                  "shrink-0",
-                  whole ? "text-on-inverse/75" : open ? "text-ink" : "text-muted",
-                )}
+                className={cn("shrink-0", open ? "text-ink" : "text-muted")}
               />
               <span className="min-w-0 truncate">{node.name}</span>
-              {/* The chevron turns into the check as the whole main is
-                  chosen; a narrowed main has neither. */}
-              <span
-                aria-hidden="true"
-                className={cn(
-                  "relative ml-auto shrink-0",
-                  compact ? "size-4" : "size-4.5",
-                )}
-              >
-                <ChevronRight
-                  size={compact ? 16 : 18}
-                  className={cn(
-                    "absolute inset-0 text-muted transition-[opacity,rotate,scale] motion-reduce:transition-none",
-                    ease,
-                    open && "scale-60 rotate-90 opacity-0",
-                  )}
-                />
-                <Check
-                  size={compact ? 16 : 18}
-                  strokeWidth={2.5}
-                  className={cn(
-                    "absolute inset-0 transition-[opacity,rotate,scale] motion-reduce:transition-none",
-                    ease,
-                    !whole && "scale-60 -rotate-20 opacity-0",
-                  )}
-                />
+              <span className="ml-auto shrink-0 pl-2 text-xs font-normal text-muted tabular-nums">
+                {count}
               </span>
             </button>
             {/* Rows ease from 0fr to 1fr, so the card opens smoothly. */}
@@ -174,48 +200,18 @@ export default memo(function CategoryFilter({
               inert={!open}
             >
               <div className="min-h-0 overflow-hidden">
+                {/* In from the card's edge as the icon above, and as far
+                    up from its bottom. */}
                 <div
                   className={cn(
-                    "flex flex-wrap gap-1.5 px-1",
-                    compact ? "pt-1.5 pb-1" : "pt-2 pb-1",
+                    "flex flex-wrap gap-1.5",
+                    compact ? "px-1.75 pt-1.5 pb-1.75" : "p-2",
                   )}
                 >
-                  {node.subcategories.map((sub) => {
-                    const on = chosen.has(sub);
-                    return (
-                      <button
-                        key={sub}
-                        type="button"
-                        role="option"
-                        aria-selected={on}
-                        data-label={sub}
-                        tabIndex={-1}
-                        className={cn(
-                          // Bare until hovered or chosen; hover is at once.
-                          "relative inline-flex items-center gap-1 rounded-full whitespace-nowrap -outline-offset-2",
-                          compact
-                            ? "h-7.5 px-2.75 text-ui"
-                            : "h-9 px-3.25 text-sm",
-                          // Reaches 44px on a coarse pointer.
-                          "pointer-coarse:after:absolute pointer-coarse:after:-inset-y-1 pointer-coarse:after:inset-x-0",
-                          on
-                            ? "bg-inverse font-medium text-on-inverse hover:bg-inverse/88 active:bg-inverse/88"
-                            : "text-ink hover:bg-surface-muted focus-visible:bg-surface-muted active:bg-surface-muted",
-                        )}
-                        onClick={() => toggleSub(node.name, sub)}
-                      >
-                        {on && (
-                          <Check
-                            size={compact ? 12 : 14}
-                            strokeWidth={2.75}
-                            aria-hidden="true"
-                            className="-ml-0.5 shrink-0"
-                          />
-                        )}
-                        {sub}
-                      </button>
-                    );
-                  })}
+                  {chip("Alle", open && !narrowed(node), () => widen(node))}
+                  {node.subcategories.map((sub) =>
+                    chip(sub, chosen.has(sub), () => toggleSub(node.name, sub)),
+                  )}
                 </div>
               </div>
             </div>

@@ -1048,6 +1048,7 @@ export default memo(function Explorer({
     listed: listedProjects,
     offMap: offMapProjects,
     outsideHits,
+    categoryCounts,
   } = useProjectList({
     projects,
     activity,
@@ -1904,6 +1905,7 @@ export default memo(function Explorer({
           compact={!isMobile}
           value={category}
           onChange={setCategory}
+          counts={categoryCounts}
         />
       ),
     },

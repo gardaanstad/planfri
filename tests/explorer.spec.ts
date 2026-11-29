@@ -1262,8 +1262,11 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
       sheet.getByRole("listbox", { name: "Kategori", exact: true }),
     ).toBeHidden();
     await categoryRow.click();
+    // A main's name is followed by how many projects it holds.
     await sheet
-      .getByRole("option", { name: project.categories[0], exact: true })
+      .getByRole("option", {
+        name: new RegExp(`^${project.categories[0]} \\d+$`),
+      })
       .click();
     await expect(categoryRow).toContainText(project.categories[0]);
     await page.keyboard.press("Escape");
@@ -2143,18 +2146,37 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     const mainOption = categoryMenu.getByRole("option", {
       name: new RegExp(`^${main}`),
     });
+    // Each main says how many projects it holds.
+    await expect(mainOption).toHaveAccessibleName(new RegExp(`^${main} \\d+$`));
     await mainOption.click();
     await expect(mainOption).toHaveAttribute("aria-selected", "true");
     await expect(subOption).toBeVisible();
-    // A subcategory narrows the main: it's no longer all of it.
+    // All of it, until a subcategory narrows it.
+    const group = categoryMenu.getByRole("group", { name: main });
+    const all = group.getByRole("option", { name: "Alle", exact: true });
+    await expect(all).toHaveAttribute("aria-selected", "true");
+    // A chip keeps its size, and its neighbours their places, as it's chosen.
+    const before = await subOption.boundingBox();
     await subOption.click();
-    await expect(mainOption).toHaveAttribute("aria-selected", "false");
-    await expect(subOption).toBeVisible();
-    // Unchoosing its last subcategory widens it back to all of the main,
-    // still open.
-    await subOption.click();
+    await expect(subOption).toHaveAttribute("aria-selected", "true");
+    await expect(subOption).toHaveCSS("font-weight", "500");
+    expect(await subOption.boundingBox()).toEqual(before);
+    await expect(all).toHaveAttribute("aria-selected", "false");
     await expect(mainOption).toHaveAttribute("aria-selected", "true");
+    await expect(
+      page
+        .locator("[data-filter-popover]")
+        .getByRole("button", { name: /^Kategori/ }),
+    ).toContainText(sub);
+    // "Alle" widens it back to all of the main, still open.
+    await all.click();
+    await expect(all).toHaveAttribute("aria-selected", "true");
+    await expect(subOption).toHaveAttribute("aria-selected", "false");
     await expect(subOption).toBeVisible();
+    // So does unchoosing its last subcategory.
+    await subOption.click();
+    await subOption.click();
+    await expect(all).toHaveAttribute("aria-selected", "true");
     await expect(page).toHaveURL(new RegExp(`kategori=${main}(&|$)`));
     await subOption.click();
     await expect(subOption).toHaveAttribute("aria-selected", "true");

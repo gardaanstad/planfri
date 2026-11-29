@@ -1,6 +1,7 @@
 "use client";
 import { useMemo } from "react";
 import {
+  mainCategoryOf,
   matchesCategories,
   projectAddedAt,
   projectInBounds,
@@ -77,11 +78,28 @@ export function useProjectList({
         : matching,
     [matching, needle],
   );
-  const [listed, offMap] = useMemo(() => {
-    const inPlace = (project: Project) =>
+  // Whether a project is in the list's area: the map's view, or the place.
+  const inArea = useMemo(
+    () => (project: Project) =>
       bounds
         ? projectInBounds(project, bounds)
-        : !place || placeHas(placesOf.get(project.id), place);
+        : !place || placeHas(placesOf.get(project.id), place),
+    [bounds, place, placesOf],
+  );
+  // How many the list would show for each main category: every filter but
+  // the category's own.
+  const categoryCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const project of projects) {
+      if (status.length && !status.includes(project.status)) continue;
+      if (needle && !searchText(project).includes(needle)) continue;
+      if (!inArea(project)) continue;
+      for (const main of new Set(project.categories.map(mainCategoryOf)))
+        counts.set(main, (counts.get(main) ?? 0) + 1);
+    }
+    return counts;
+  }, [inArea, needle, projects, status]);
+  const [listed, offMap] = useMemo(() => {
     // "Aktuelt" ranks by discussion over the past week, then by latest update.
     const compare = (a: Project, b: Project) =>
       sort === "title"
@@ -93,12 +111,12 @@ export function useProjectList({
     const shown: Project[] = [];
     const rest: Project[] = [];
     for (const project of searchHits) {
-      if (inPlace(project)) shown.push(project);
+      if (inArea(project)) shown.push(project);
       else if (bounds && nearby && placeHas(placesOf.get(project.id), nearby))
         rest.push(project);
     }
     return [shown.sort(compare), rest.sort(compare)];
-  }, [activity, bounds, nearby, place, placesOf, searchHits, sort]);
+  }, [activity, bounds, inArea, nearby, placesOf, searchHits, sort]);
   return {
     placesOf,
     matching,
@@ -110,5 +128,8 @@ export function useProjectList({
     offMap,
     /** Matches, or search hits, the map's view leaves out of the list. */
     outsideHits: bounds ? searchHits.length - listed.length : 0,
+    /** Per main category, the projects the list would show if it were the
+     * only one chosen. */
+    categoryCounts,
   };
 }

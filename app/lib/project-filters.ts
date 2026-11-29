@@ -1,12 +1,33 @@
-import { categoryLabels, type Point, type Project } from "./data";
+import {
+  categoryTree,
+  normalizeCategories,
+  type Point,
+  type Project,
+} from "./data";
 
+/**
+ * What a category filter reads as, in a line: each main chosen, as all of
+ * it ("Byutvikling"), its one subcategory ("Bolig"), or how many it's
+ * narrowed to ("Byutvikling (2)"); past two of those, how many there are.
+ */
 export function categorySummary(values: string[]) {
-  const labels = categoryLabels(values);
-  return labels.length === 0
+  const kept = normalizeCategories(values);
+  const parts = categoryTree.flatMap((node) => {
+    if (!kept.includes(node.name)) return [];
+    const subs = node.subcategories.filter((sub) => kept.includes(sub));
+    return [
+      subs.length === 0
+        ? node.name
+        : subs.length === 1
+          ? subs[0]
+          : `${node.name} (${subs.length})`,
+    ];
+  });
+  return parts.length === 0
     ? "Alle kategorier"
-    : labels.length === 1
-      ? labels[0]
-      : `${labels.length} kategorier`;
+    : parts.length <= 2
+      ? parts.join(", ")
+      : `${parts.length} kategorier`;
 }
 /** What a search matches a project on, lowercased. */
 export const searchText = (project: Project) =>

@@ -7,6 +7,7 @@ import {
 } from "../app/lib/categories";
 import { projectFields } from "../app/lib/community-rules";
 import { parseExploreState } from "../app/lib/explore-state";
+import { categorySummary } from "../app/lib/project-filters";
 
 test("names are unique across the tree", () => {
   expect(new Set(categories).size).toBe(categories.length);
@@ -52,4 +53,19 @@ test("retired names read as what they became", () => {
     "Overvann",
   ]);
   expect(fields.safeParse(["Romfart"]).success).toBe(false);
+});
+
+test("a filter's summary names each main, or what narrows it", () => {
+  expect(categorySummary([])).toBe("Alle kategorier");
+  expect(categorySummary(["Byutvikling"])).toBe("Byutvikling");
+  expect(categorySummary(["Byutvikling", "Bolig"])).toBe("Bolig");
+  expect(categorySummary(["Byutvikling", "Bolig", "Skole"])).toBe(
+    "Byutvikling (2)",
+  );
+  expect(categorySummary(["Samferdsel", "Byutvikling", "Bolig"])).toBe(
+    "Samferdsel, Bolig",
+  );
+  expect(categorySummary(["Samferdsel", "Byutvikling", "Annet"])).toBe(
+    "3 kategorier",
+  );
 });
