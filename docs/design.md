@@ -476,6 +476,16 @@ variant); never use `@media (hover)` by hand.
 - **List rows** (compact): `text-item` title, a `text-xs muted` meta line
   with place and status dot, stats at the end. **Cards** (expanded) add a
   two-line `text-sm ink-soft` excerpt and photos.
+- **Photo viewer** (the gallery's lightbox): neutral `black/90`, not the
+  scrim's green, so nothing tints the photo; blurred behind. One centred
+  column: a 3:2 frame as large as fits, the photo in it sized to itself with
+  `rounded-xl` corners, and its bars against the frame's edges. Above, the
+  caption (`text-body`) and credit (`text-xs`) beside a round close; right
+  under it, ‹ "2 / 3" › centred, bare. Nothing sits on the photo, and the bar
+  above is as tall as the longest caption so the photo never moves.
+  Photos swipe past with a 24px gap. On a phone, a drag down takes the
+  photo with it and closes past 110px (or a quick flick); its touches never
+  reach the sheet underneath.
 - **Empty states** (`EmptyState`): centred, a `text-body font-medium`
   title, a `text-ui muted` line, then text-link actions.
 - **Badges**: count badges are 18px accent pills, `text-2xs` semibold,

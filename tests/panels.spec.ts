@@ -1163,3 +1163,123 @@ test.describe("mobile project actions, signed in", () => {
     expect(await top()).toBeCloseTo(before, 0);
   });
 });
+
+/**
+ * Opens an update's three photos in the viewer and checks its controls stand
+ * in a bar below the photo, never over it.
+ */
+async function viewPhotos(page: Page, name: string) {
+  await page.goto(projectPath);
+  await page.getByRole("button", { name: /^Oppdateringer/ }).click();
+  const gallery = page.getByRole("group", {
+    name: "Bilder til Nye byrom tar form",
+  });
+  await gallery.getByRole("button").first().click();
+  const viewer = page.getByRole("dialog", {
+    name: "Bilder til Nye byrom tar form",
+  });
+  await expect(viewer).toBeVisible();
+  const previous = viewer.getByRole("button", { name: "Forrige bilde" });
+  const next = viewer.getByRole("button", { name: "Neste bilde" });
+  await expect(viewer.getByText("1 / 3")).toBeVisible();
+  await expect(previous).toBeDisabled();
+  const photo = viewer.locator(
+    'img[alt="Nye sitteplasser og grønt mot fjorden"]',
+  );
+  await expect(photo).toBeVisible();
+  const bottom = (await photo.boundingBox())!;
+  for (const control of [previous, next])
+    expect((await control.boundingBox())!.y).toBeGreaterThanOrEqual(
+      bottom.y + bottom.height,
+    );
+  const bar = viewer.locator("[data-lightbox-bar]").first();
+  // A one-line caption stands level with the close button.
+  const middle = async (locator: Locator) => {
+    const box = (await locator.boundingBox())!;
+    return box.y + box.height / 2;
+  };
+  expect(
+    Math.abs(
+      (await middle(
+        viewer.getByText("Nye sitteplasser og grønt mot fjorden"),
+      )) - (await middle(viewer.getByRole("button", { name: "Lukk" }))),
+    ),
+  ).toBeLessThan(1.5);
+  const height = (await bar.boundingBox())!.height;
+  await shot(page, `${name}-photo-viewer`);
+  await next.click();
+  await expect(viewer.getByText("2 / 3")).toBeVisible();
+  await expect(viewer.getByText("Havnepromenaden i Bispevika")).toBeVisible();
+  // The longest caption sizes the bar above, so the photo stays put.
+  expect((await bar.boundingBox())!.height).toBe(height);
+  await shot(page, `${name}-photo-viewer-credit`);
+  await next.click();
+  await expect(viewer.getByText("3 / 3")).toBeVisible();
+  await expect(next).toBeDisabled();
+  await viewer.getByRole("button", { name: "Lukk" }).click();
+  await expect(viewer).toHaveCount(0);
+}
+
+test.describe("photo viewer", () => {
+  test("on desktop, its controls sit in a bar below the photo", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await viewPhotos(page, "desktop");
+  });
+
+  test.describe("on phones", () => {
+    test.use({
+      viewport: devices["iPhone 13"].viewport,
+      userAgent: devices["iPhone 13"].userAgent,
+      hasTouch: true,
+      isMobile: true,
+    });
+
+    test("its controls sit in a bar below the photo", async ({ page }) => {
+      await viewPhotos(page, "mobile");
+    });
+
+    test("a drag down closes it, and the sheet under it stays", async ({
+      page,
+    }) => {
+      await page.goto(projectPath);
+      const sheet = page.locator('[data-panel-drawer="project"]');
+      await page.getByRole("button", { name: /^Oppdateringer/ }).click();
+      await page
+        .getByRole("group", { name: "Bilder til Nye byrom tar form" })
+        .getByRole("button")
+        .first()
+        .click();
+      const viewer = page.getByRole("dialog", {
+        name: "Bilder til Nye byrom tar form",
+      });
+      await expect(viewer).toBeVisible();
+      const before = (await sheet.boundingBox())!;
+      const photo = viewer.locator(
+        'img[alt="Nye sitteplasser og grønt mot fjorden"]',
+      );
+      const box = (await photo.boundingBox())!;
+      const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      // A short drag springs back.
+      await touchMove(
+        page,
+        middle,
+        { x: middle.x, y: middle.y + 40 },
+        {
+          steps: 10,
+          stepMs: 40,
+        },
+      );
+      await expect(viewer).toBeVisible();
+      expect((await sheet.boundingBox())!.y).toBe(before.y);
+      // Photos pass with a gap between them.
+      const strip = viewer.locator("img").nth(1);
+      const next = (await strip.boundingBox())!;
+      expect(next.x - (box.x + box.width)).toBeGreaterThanOrEqual(20);
+      await touchMove(page, middle, { x: middle.x, y: middle.y + 260 });
+      await expect(viewer).toHaveCount(0);
+      expect((await sheet.boundingBox())!.y).toBe(before.y);
+    });
+  });
+});

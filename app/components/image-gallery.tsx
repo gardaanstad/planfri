@@ -41,13 +41,16 @@ function useSlides(count: number, start = 0, snappy = false) {
       if (!strip || next < 0 || next >= count) return;
       const active = document.activeElement;
       const end = next === 0 ? "prev" : next === count - 1 ? "next" : null;
+      // The arrows sit anywhere in the gallery, not only beside the strip.
+      const gallery = strip.closest("[data-slides]");
       if (
         end &&
+        gallery &&
         active instanceof HTMLElement &&
         active.dataset.arrow === end &&
-        strip.parentElement?.contains(active)
+        gallery.contains(active)
       )
-        strip.parentElement
+        gallery
           .querySelector<HTMLElement>(
             `[data-arrow="${end === "prev" ? "next" : "prev"}"]`,
           )
@@ -108,23 +111,19 @@ function Arrows({
   go,
   className,
   size,
-  prevClassName = "left-2.5",
-  nextClassName = "right-2.5",
 }: {
   index: number;
   count: number;
   go: (index: number) => void;
   className: string;
   size: number;
-  prevClassName?: string;
-  nextClassName?: string;
 }) {
   if (count < 2) return null;
   return (
     <>
       <button
         type="button"
-        className={cn(arrow, className, prevClassName)}
+        className={cn(arrow, className, "left-2.5")}
         aria-label="Forrige bilde"
         data-arrow="prev"
         disabled={index === 0}
@@ -135,7 +134,7 @@ function Arrows({
       </button>
       <button
         type="button"
-        className={cn(arrow, className, nextClassName)}
+        className={cn(arrow, className, "right-2.5")}
         aria-label="Neste bilde"
         data-arrow="next"
         disabled={index === count - 1}
@@ -210,6 +209,7 @@ export default function ImageGallery({
           className,
         )}
         role="group"
+        data-slides
         aria-roledescription={many ? "bildegalleri" : undefined}
         aria-label={label}
       >
@@ -328,18 +328,13 @@ function Truncated({ text, className }: { text: string; className: string }) {
   );
 }
 
-/** Whether a click on a contained image landed in its letterbox. */
-function outsideImage(event: React.MouseEvent, image: HTMLImageElement) {
-  const box = image.getBoundingClientRect();
-  const { naturalWidth: w, naturalHeight: h } = image;
-  if (!w || !h) return false;
-  const scale = Math.min(box.width / w, box.height / h);
-  const x = (box.width - w * scale) / 2;
-  const y = (box.height - h * scale) / 2;
-  const px = event.clientX - box.left;
-  const py = event.clientY - box.top;
-  return px < x || px > box.width - x || py < y || py > box.height - y;
-}
+/** The lightbox's round buttons, washed white over the scrim. */
+const roundButton = cn(
+  "relative inline-flex size-9 shrink-0 items-center justify-center rounded-full text-white",
+  "transition-[background-color,opacity,transform] duration-150 enabled:hover:bg-white/15",
+  "enabled:active:scale-[0.97] disabled:cursor-default disabled:opacity-35",
+  "pointer-coarse:size-11 motion-reduce:transition-none motion-reduce:active:scale-100",
+);
 
 function useModal(ref: RefObject<HTMLDialogElement | null>) {
   useLayoutEffect(() => {
@@ -354,6 +349,29 @@ function useModal(ref: RefObject<HTMLDialogElement | null>) {
   }, [ref]);
 }
 
+/**
+ * The bars' height as `--bars` on the column, so the photo takes what's left
+ * of the screen and the bars stay against its edges.
+ */
+function useBarRoom(column: RefObject<HTMLDivElement | null>) {
+  useLayoutEffect(() => {
+    const element = column.current;
+    if (!element) return;
+    const bars = Array.from(
+      element.querySelectorAll<HTMLElement>("[data-lightbox-bar]"),
+    );
+    const measure = () =>
+      element.style.setProperty(
+        "--bars",
+        `${bars.reduce((sum, bar) => sum + bar.offsetHeight, 0)}px`,
+      );
+    measure();
+    const observer = new ResizeObserver(measure);
+    bars.forEach((bar) => observer.observe(bar));
+    return () => observer.disconnect();
+  }, [column]);
+}
+
 function Lightbox({
   images,
   start,
@@ -366,8 +384,10 @@ function Lightbox({
   onClose: (index: number) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const column = useRef<HTMLDivElement>(null);
   const { ref, index, go, scroll } = useSlides(images.length, start, true);
   useModal(dialog);
+  useBarRoom(column);
   // Opens on the pressed image, without scrolling past the ones before it.
   useLayoutEffect(() => {
     const strip = ref.current;
@@ -389,27 +409,100 @@ function Lightbox({
   }, [ref]);
 
   const close = () => onClose(index);
-  const control =
-    "bg-white/15 text-white backdrop-blur-md enabled:hover:bg-white/25 focus-visible:outline-white/70";
+
+  // On a phone, a drag down takes the photo with it and, far or fast
+  // enough, closes. Touches stay here, away from any sheet underneath.
+  const pull = useRef<{
+    x: number;
+    y: number;
+    at: number;
+    axis: "x" | "y" | null;
+    by: number;
+  } | null>(null);
+  const place = (by: number, settle: boolean) => {
+    const element = column.current;
+    const shade = dialog.current;
+    if (!element || !shade) return;
+    const transition = settle
+      ? "transform 220ms var(--ease-out-soft), opacity 220ms ease-out, background-color 220ms ease-out"
+      : "";
+    element.style.transition = shade.style.transition = transition;
+    element.style.transform = by ? `translateY(${by}px)` : "";
+    shade.style.backgroundColor = by
+      ? `rgb(0 0 0 / ${0.9 * Math.max(0, 1 - Math.abs(by) / 400)})`
+      : "";
+  };
+  const touches = {
+    onTouchStart: (event: React.TouchEvent) => {
+      event.stopPropagation();
+      const touch = event.touches[0];
+      pull.current =
+        event.touches.length === 1 && touch
+          ? {
+              x: touch.clientX,
+              y: touch.clientY,
+              at: event.timeStamp,
+              axis: null,
+              by: 0,
+            }
+          : null;
+    },
+    onTouchMove: (event: React.TouchEvent) => {
+      event.stopPropagation();
+      const state = pull.current;
+      const touch = event.touches[0];
+      if (!state || !touch || event.touches.length > 1) return;
+      const dx = touch.clientX - state.x;
+      const dy = touch.clientY - state.y;
+      if (!state.axis) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) < 8) return;
+        state.axis = Math.abs(dy) > Math.abs(dx) ? "y" : "x";
+      }
+      if (state.axis !== "y") return;
+      // Up, it only gives a little.
+      state.by = dy > 0 ? dy : dy / 4;
+      place(state.by, false);
+    },
+    onTouchEnd: (event: React.TouchEvent) => {
+      event.stopPropagation();
+      const state = pull.current;
+      pull.current = null;
+      if (state?.axis !== "y") return;
+      const speed = state.by / Math.max(1, event.timeStamp - state.at);
+      if (state.by > 110 || (state.by > 40 && speed > 0.5)) {
+        if (reducedMotion()) return close();
+        place(state.by + window.innerHeight * 0.35, true);
+        if (column.current) column.current.style.opacity = "0";
+        window.setTimeout(close, 200);
+      } else place(0, !reducedMotion());
+    },
+  };
+  const many = images.length > 1;
+  const captioned = images.some((image) => image.alt || image.credit);
+  // Each photo's shape once loaded: wider than the frame fills its width,
+  // narrower its height, so small photos grow to it too.
+  const [tall, setTall] = useState<Record<number, boolean>>({});
   return (
     <dialog
       ref={dialog}
       className={cn(
-        "fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none overflow-hidden bg-transparent p-0 text-white select-none",
-        "backdrop:bg-scrim/55 backdrop:backdrop-blur-[3px] motion-safe:animate-lightbox-in",
+        "fixed inset-0 m-0 flex h-dvh max-h-none w-screen max-w-none touch-none items-center justify-center overflow-hidden p-0 text-white select-none",
+        // Neutral, not the scrim's green: nothing tints the photo.
+        "bg-black/90 backdrop-blur-xl backdrop:bg-transparent motion-safe:animate-lightbox-in",
       )}
+      data-slides
       aria-label={label}
       aria-modal="true"
       aria-roledescription="bildevisning"
       // Kept from the project dialog or drawer this may sit in.
       onPointerDown={(event) => event.stopPropagation()}
+      {...touches}
+      onTouchCancel={touches.onTouchEnd}
       onClick={(event) => {
         event.stopPropagation();
-        // Anywhere but the picture or a control closes.
+        // A press around the photo closes; on it, or in its bars, doesn't.
         const target = event.target as HTMLElement;
-        if (target.closest("button")) return;
-        if (target instanceof HTMLImageElement && !outsideImage(event, target))
-          return;
+        if (target.closest("button, img, [data-lightbox-bar]")) return;
         close();
       }}
       onCancel={(event) => {
@@ -441,82 +534,140 @@ function Lightbox({
         }
       }}
     >
-      <div className="flex h-full items-center justify-center">
-        {/* A 3:2 frame, as large as fits beside the arrows and between the bars. */}
-        <div className="flex w-[min(880px,calc(100vw-176px),(100dvh-200px)*1.5)] flex-col max-md:w-[min(calc(100vw-24px),(100dvh-150px)*1.5)]">
-          <div className="flex h-12 items-center justify-between">
-            <span className="pl-1 text-ui font-medium text-white/85 tabular-nums">
-              {images.length > 1 && `${index + 1} / ${images.length}`}
+      {/* A 3:2 frame as large as fits with its bars, which keep to its edges. */}
+      <div
+        ref={column}
+        className={cn(
+          "flex flex-col [--bars:120px]",
+          "w-[min(1120px,calc(100vw-96px),calc((100dvh-var(--bars)-48px)*1.5))]",
+          "max-md:w-[min(calc(100vw-16px),calc((100dvh-var(--bars)-env(safe-area-inset-top)-env(safe-area-inset-bottom)-32px)*1.5))]",
+        )}
+      >
+        <div
+          className="flex items-center gap-4 pb-3 pl-1 max-md:pl-2.5"
+          data-lightbox-bar
+        >
+          {/* Every caption in one cell, so the bar is as tall as the longest,
+              the photo never moves as they change, and each stands centred on the
+              close button. */}
+          <div className="grid min-w-0 flex-1">
+            {captioned &&
+              images.map((image, i) => (
+                <div
+                  key={`${image.src}-${i}`}
+                  className={cn(
+                    "col-start-1 row-start-1 flex min-w-0 flex-col justify-center gap-0.5",
+                    i !== index && "invisible",
+                  )}
+                >
+                  {image.alt && (
+                    <p className="line-clamp-3 text-body leading-snug text-pretty text-white/95">
+                      {image.alt}
+                    </p>
+                  )}
+                  {image.credit && (
+                    <Truncated
+                      text={image.credit}
+                      className="text-xs text-white/55"
+                    />
+                  )}
+                </div>
+              ))}
+          </div>
+          <button
+            type="button"
+            className={cn(
+              roundButton,
+              "-mr-1.5 after:absolute after:-inset-1 max-md:mr-0",
+            )}
+            aria-label="Lukk"
+            data-tooltip="Lukk"
+            onClick={close}
+          >
+            <X size={20} aria-hidden="true" />
+          </button>
+        </div>
+        {/* The strip reaches past the frame, so photos pass with a gap. */}
+        <div className="relative aspect-3/2">
+          <div
+            ref={ref}
+            className={cn(
+              track,
+              "absolute inset-y-0 -inset-x-3 touch-pan-x focus-visible:outline-none",
+            )}
+            {...scroll}
+            tabIndex={-1}
+          >
+            {images.map((image, i) => (
+              <div
+                key={`${image.src}-${i}`}
+                className={cn(slide, "flex items-center justify-center px-3")}
+                aria-hidden={i !== index}
+              >
+                <Image
+                  src={image.src}
+                  alt={image.alt || ""}
+                  width={1500}
+                  height={1000}
+                  sizes="(max-width: 768px) 100vw, 1120px"
+                  loading={Math.abs(i - index) <= 1 ? "eager" : "lazy"}
+                  // Sized to the photo itself, so its corners round.
+                  className={cn(
+                    "rounded-xl",
+                    tall[i] ? "h-full w-auto" : "h-auto w-full",
+                  )}
+                  onLoad={(event) => {
+                    const { naturalWidth: w, naturalHeight: h } =
+                      event.currentTarget;
+                    if (w && h)
+                      setTall((all) => ({ ...all, [i]: w / h < 1.5 }));
+                  }}
+                  draggable={false}
+                />
+              </div>
+            ))}
+          </div>
+        </div>
+        {many && (
+          <div
+            className="flex items-center justify-center gap-1 pt-2"
+            data-lightbox-bar
+          >
+            <button
+              type="button"
+              className={roundButton}
+              aria-label="Forrige bilde"
+              data-tooltip="Forrige bilde"
+              data-arrow="prev"
+              disabled={index === 0}
+              onMouseDown={noSelect}
+              onClick={() => go(index - 1)}
+            >
+              <ChevronLeft size={20} aria-hidden="true" />
+            </button>
+            <span
+              className="min-w-12 text-center text-ui font-medium text-white/70 tabular-nums"
+              aria-hidden="true"
+            >
+              {index + 1} / {images.length}
+            </span>
+            <span className="sr-only" aria-live="polite">
+              Bilde {index + 1} av {images.length}
             </span>
             <button
               type="button"
-              className={cn(
-                "inline-flex size-9 items-center justify-center rounded-full transition-colors duration-150",
-                control,
-              )}
-              aria-label="Lukk"
-              onClick={close}
+              className={roundButton}
+              aria-label="Neste bilde"
+              data-tooltip="Neste bilde"
+              data-arrow="next"
+              disabled={index === images.length - 1}
+              onMouseDown={noSelect}
+              onClick={() => go(index + 1)}
             >
-              <X size={18} aria-hidden="true" />
+              <ChevronRight size={20} aria-hidden="true" />
             </button>
           </div>
-          <div className="relative aspect-3/2">
-            <div
-              ref={ref}
-              className={cn(track, "focus-visible:outline-none")}
-              {...scroll}
-              tabIndex={-1}
-            >
-              {images.map((image, i) => (
-                <div
-                  key={`${image.src}-${i}`}
-                  className={slide}
-                  aria-hidden={i !== index}
-                >
-                  <Image
-                    src={image.src}
-                    alt={image.alt || ""}
-                    fill
-                    sizes="(max-width: 768px) 100vw, 880px"
-                    loading={Math.abs(i - index) <= 1 ? "eager" : "lazy"}
-                    className="rounded-lg object-contain"
-                    draggable={false}
-                  />
-                </div>
-              ))}
-            </div>
-            <Arrows
-              index={index}
-              count={images.length}
-              go={go}
-              size={20}
-              className={cn(
-                "size-10 max-md:size-9",
-                control,
-                "disabled:bg-white/8 disabled:text-white/30",
-              )}
-              prevClassName="-left-16 max-md:left-2"
-              nextClassName="-right-16 max-md:right-2"
-            />
-          </div>
-          {/* Caption on the left, credit on the right; both keep to one line. */}
-          <div className="flex min-h-12 items-center gap-4 px-1 py-2.5 text-ui leading-normal">
-            {images[index]?.alt && (
-              <Truncated
-                key={`alt-${index}`}
-                text={images[index].alt}
-                className="text-white/90"
-              />
-            )}
-            {images[index]?.credit && (
-              <Truncated
-                key={`credit-${index}`}
-                text={images[index].credit}
-                className="ml-auto max-w-1/2 shrink-0 text-xs text-white/60"
-              />
-            )}
-          </div>
-        </div>
+        )}
       </div>
     </dialog>
   );
