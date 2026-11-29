@@ -151,7 +151,7 @@ export default function AccountSettings({
         ))}
       </div>
       {/* Every tab stays mounted, so a half-typed confirmation survives a
-          look elsewhere; the one shown fades in. */}
+          look elsewhere. */}
       <div className="pt-5">
         <TabBody id={`${id}-account`} shown={tab === "account"}>
           <AccountTab
@@ -183,7 +183,6 @@ function TabBody({
       role="tabpanel"
       aria-labelledby={`${id}-tab`}
       hidden={!shown}
-      className={accountView}
     >
       {children}
     </div>
