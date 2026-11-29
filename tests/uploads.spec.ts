@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { seedProjects } from "../scripts/seed-data";
-import { cookieHeaders, member, mutation, origin, png, projectAction, shot, signIn, uniqueName } from "./support";
+import { cookieHeaders, member, mutation, origin, png, projectAction, shot, signIn, uniqueName, offset } from "./support";
 
 
 test("only real images are stored; members' photos stay private", async ({
@@ -108,11 +108,11 @@ test("moderators add photos while creating a project; without one it shows no im
       await expect(dialog.getByRole("img", { name: "Bilde 2" })).toBeVisible();
       await expect(dialog.getByLabel("Beskrivelse")).toHaveValue("Et testprosjekt.");
     }
-    await dialog.getByText("Legg inn koordinater").click();
-    for (const point of ["59.91, 10.75", "59.92, 10.76", "59.91, 10.77"]) {
-      await dialog.getByLabel("Breddegrad, lengdegrad").fill(point);
-      await dialog.getByRole("button", { name: "Legg til punkt" }).click();
-    }
+    // On desktop, drawn on the explorer's map beside the form.
+    const surface = page.locator("[data-draw-surface-map] .leaflet-container");
+    for (const [x, y] of [[-60, 0], [0, -60], [60, 0]])
+      await surface.click({ position: await offset(surface, x, y) });
+    await expect(page.locator("[data-draw-tools]")).toContainText("3 punkter");
     await dialog.getByRole("button", { name: "Legg til prosjekt" }).click();
     await expect(page.getByText("Prosjektet er lagt til")).toBeVisible();
   }
@@ -175,10 +175,10 @@ test("moderators add photos while editing a project and choose the cover", async
   await expect(bar).toContainText("1 endring");
   await photos.getByRole("button", { name: "Bruk bilde 2 som forside" }).click();
   await shot(page, "edit-photos");
-  await bar.getByRole("button", { name: "Lagre", exact: true }).click();
+  await bar.getByRole("button", { name: "1 endring", exact: true }).click();
   await expect(bar).toContainText("1 bilde");
   await expect(bar).toContainText("2 bilder");
-  await bar.getByRole("button", { name: "Bekreft og lagre", exact: true }).click();
+  await bar.getByRole("button", { name: "Lagre", exact: true }).click();
   await expect(page.getByText("Endringen er lagret")).toBeVisible();
 
   const data = await (await request.get("/api/community")).json();

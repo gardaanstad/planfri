@@ -142,7 +142,7 @@ export default function PlacePicker({
         aria-activedescendant={open && active >= 0 ? optionId(active) : undefined}
         autoComplete="off"
         maxLength={80}
-        placeholder="Skriv eller velg et sted"
+        placeholder={inputProps.placeholder ?? "Skriv eller velg et sted"}
         value={value}
         onChange={(event) => {
           onChange(event.target.value);

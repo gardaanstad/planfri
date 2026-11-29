@@ -20,6 +20,7 @@ export const correctionKeys = [
   "year",
   "phaseDates",
   "skippedPhases",
+  "nowAt",
   "updates",
   "categories",
   "city",
@@ -130,6 +131,7 @@ export function applyChanges(
     if (next.image !== current.image) next.imageSource = undefined;
   }
   if ("website" in changes) next.website = changes.website || undefined;
+  if ("nowAt" in changes) next.nowAt = changes.nowAt || undefined;
   if ("updates" in changes)
     next.updates = withEvents(current, changes.updates ?? []);
   if (changes.city !== undefined || changes.district !== undefined)

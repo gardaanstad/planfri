@@ -8,8 +8,8 @@ import { fieldControl, textButton } from "../lib/ui";
 import {
   fields,
   invalidFields,
-  primaryBarButton,
-  quietBarButton,
+  primaryDockButton,
+  quietDockButton,
 } from "./project-edit";
 
 /** Each filled field as the summary names it. */
@@ -134,7 +134,7 @@ export default function RawInput({
             </p>
             <button
               type="button"
-              className={quietBarButton}
+              className={quietDockButton}
               onClick={() => {
                 setOpen(false);
                 setValue("");
@@ -145,7 +145,7 @@ export default function RawInput({
             </button>
             <button
               type="button"
-              className={primaryBarButton}
+              className={primaryDockButton}
               disabled={!value.trim()}
               onClick={() => fill(value)}
             >

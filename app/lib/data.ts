@@ -63,6 +63,12 @@ export type Project = {
    * no planning of its own, or (as a joke, mostly) never done.
    */
   skippedPhases?: SkippablePhase[];
+  /**
+   * Where its timeline stands now, when set by hand: an event or post's id, or
+   * `phase` for the start of the phase it's in. Unset, it's the latest
+   * event that has happened in that phase or after, else the phase.
+   */
+  nowAt?: string;
   updated: string;
   /** Set by the server when a moderator adds the project. */
   created?: string;

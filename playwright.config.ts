@@ -66,6 +66,7 @@ export default defineConfig({
           "moderator@example.test",
           "discussion-moderator@example.test",
           "timeline-moderator@example.test",
+          "timeline-now-moderator@example.test",
           "timeline-line-moderator@example.test",
           "timeline-entries-moderator@example.test",
           "timeline-crowded-moderator@example.test",

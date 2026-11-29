@@ -71,7 +71,6 @@ import {
   statusTone,
   textLink,
 } from "../lib/ui";
-import DrawingMap from "./drawing-map";
 import ProjectPostHeader, { ProjectTitle } from "./project-post-header";
 import Dialog from "./dialog";
 import ActionSheet from "./action-sheet";
@@ -81,12 +80,9 @@ import {
   commentHome,
   type DiscussionSort,
 } from "../lib/discussion";
-import CategoryPicker from "./category-picker";
-import PlacePicker from "./place-picker";
 import RelativeTime, { useNow } from "./relative-time";
 import PhaseTimeline from "./phase-timeline";
-import TimelineInput from "./timeline-input";
-import RawInput from "./raw-input";
+import ProjectFields from "./project-fields";
 import { usePanelExpand } from "./panel";
 import Link from "next/link";
 import { profileHref } from "../lib/profiles";
@@ -95,9 +91,6 @@ import {
   changedFields,
   changesToSave,
   EditBar,
-  EditField,
-  editInput,
-  editState,
   type EditStage,
   type FieldId,
   fields,
@@ -215,136 +208,29 @@ function Credit({ username }: { username: string }) {
   );
 }
 
-/** Edit mode: every fact as a field, then the outline on a small map. */
-function EditFacts() {
+/** Edit mode: every part but the title, which is edited in the header. */
+function EditFields() {
   const edit = useProjectEdit();
+  const { canModerate } = useAuth();
   if (!edit) return null;
-  const { draft, change } = edit;
+  const { draft, original, change } = edit;
   return (
-    // Short fields pair up; place, link and map take the full width.
-    <div className="mt-5 grid grid-cols-2 gap-4 max-xs:grid-cols-1">
-      <EditField id="timeline" wide>
-        <TimelineInput
-          draft={draft}
-          change={change}
-          idPrefix={`edit-${draft.id}`}
-        />
-      </EditField>
-      <EditField id="categories" wide>
-        <CategoryPicker
-          triggerClassName={cn(
-            editState,
-            "min-h-9 rounded-lg border-border-strong px-2.5 pointer-coarse:min-h-11 max-sm:text-base",
-          )}
-          value={draft.categories}
-          onChange={(categories) => change({ categories })}
-        />
-      </EditField>
-      <EditField id="developer" wide>
-        <input
-          className={editInput}
-          aria-label="Byggherre"
-          placeholder={unknownDeveloper}
-          maxLength={100}
-          value={draft.developer}
-          onChange={(event) => change({ developer: event.target.value })}
-        />
-      </EditField>
-      <EditField id="place" wide>
-        <div className="grid grid-cols-2 gap-1.5">
-          <PlacePicker
-            className={editInput}
-            aria-label="Sted"
-            value={draft.city}
-            onChange={(city) => change({ city })}
-          />
-          <input
-            className={editInput}
-            aria-label="Område / bydel"
-            placeholder="Bydel"
-            maxLength={80}
-            value={draft.district}
-            onChange={(event) => change({ district: event.target.value })}
-          />
-        </div>
-      </EditField>
-      <EditField id="website" wide>
-        <input
-          className={editInput}
-          aria-label="Prosjektlenke"
-          type="url"
-          maxLength={2000}
-          placeholder="https://…"
-          value={draft.website || ""}
-          onChange={(event) => change({ website: event.target.value })}
-        />
-      </EditField>
-      <EditField id="geometry" wide>
-        <DrawingMap
-          city={draft.city.trim() || draft.city}
-          compact
-          frameClassName={editState}
-          points={draft.geometry}
-          shape={draft.geometryType}
-          onShapeChange={(geometryType) => change({ geometryType })}
-          onPointsChange={(geometry) => change({ geometry })}
-        />
-      </EditField>
-    </div>
-  );
-}
-
-/** Edit mode: the research skill's output, pasted over the fields. */
-function EditRawInput() {
-  const edit = useProjectEdit();
-  if (!edit) return null;
-  return (
-    <RawInput className="mb-3" draft={edit.draft} onFill={edit.change} />
-  );
-}
-
-function EditDescription() {
-  const edit = useProjectEdit();
-  if (!edit) return null;
-  return (
-    <EditField id="description">
-      <textarea
-        className={cn(
-          editInput,
-          "field-sizing-content min-h-32 resize-none px-3 py-2 text-body leading-[1.65] max-sm:text-base",
-        )}
-        aria-label="Beskrivelse"
-        maxLength={10000}
-        value={edit.draft.description}
-        onChange={(event) => edit.change({ description: event.target.value })}
-      />
-    </EditField>
-  );
-}
-
-/** Edit mode: the project's own photos, cover first. */
-function EditImages() {
-  const edit = useProjectEdit();
-  if (!edit) return null;
-  const { original, change, onUploading } = edit;
-  return (
-    <EditField id="images" className="mt-5">
-      <ImagePicker
-        cover
-        max={21}
-        pasteScope="[data-project-post]"
-        value={ownPhotos(edit.draft).map((photo) => photo.src)}
-        onChange={(update) =>
+    <ProjectFields
+      idPrefix={`edit-${draft.id}`}
+      rawInput={canModerate}
+      photos={{
+        value: ownPhotos(draft).map((photo) => photo.src),
+        onChange: (update) =>
           change((draft) =>
             arrangePhotos(
               original,
               update(ownPhotos(draft).map((photo) => photo.src)),
             ),
-          )
-        }
-        onBusy={onUploading}
-      />
-    </EditField>
+          ),
+        max: 21,
+        pasteScope: "[data-project-post]",
+      }}
+    />
   );
 }
 
@@ -1265,6 +1151,7 @@ export default function ProjectPost({
       ),
     uploading,
     onUploading: setUploading,
+    showErrors: true,
     revert: (id: FieldId) => {
       const saved = toDraft(project);
       setDraft(
@@ -1350,6 +1237,7 @@ export default function ProjectPost({
           changes: {
             ...changes,
             ...("website" in changes && { website: changes.website ?? "" }),
+            ...("nowAt" in changes && { nowAt: changes.nowAt ?? "" }),
             ...("images" in changes && { images: changes.images ?? [] }),
             // Phases all back on the timeline travel as an empty list.
             ...("skippedPhases" in changes &&
@@ -1701,7 +1589,14 @@ export default function ProjectPost({
         />
         <div
           ref={contentRef}
-          className={`min-h-0 flex-1 ${sheetScroll} pb-[calc(24px+var(--drawer-keyboard-inset,0px))] scrollbar-thin`}
+          className={cn(
+            "min-h-0 flex-1 scrollbar-thin",
+            sheetScroll,
+            // Editing, the dock keeps to the bottom edge, so no padding past it.
+            draft
+              ? "pb-(--drawer-keyboard-inset,0px)"
+              : "pb-[calc(24px+var(--drawer-keyboard-inset,0px))]",
+          )}
           data-project-scroll=""
           data-drawer-scroll
         >
@@ -1712,11 +1607,8 @@ export default function ProjectPost({
             >
               {draft ? (
                 // Fields follow the description, where the map has room.
-                <div className="pb-6" data-project-header-hero="">
-                  {canModerate && <EditRawInput />}
-                  <EditDescription />
-                  <EditImages />
-                  <EditFacts />
+                <div className="pt-3 pb-2" data-project-header-hero="">
+                  <EditFields />
                 </div>
               ) : (
                 <>

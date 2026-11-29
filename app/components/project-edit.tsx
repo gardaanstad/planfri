@@ -1,6 +1,6 @@
 "use client";
-import { createContext, useContext, type ReactNode } from "react";
-import { AlertCircle, ArrowRight, RotateCcw } from "lucide-react";
+import { createContext, useContext, useId, type ReactNode } from "react";
+import { AlertCircle, ArrowRight, Check, ChevronUp, RotateCcw } from "lucide-react";
 import {
   categoryLabels,
   centroid,
@@ -20,7 +20,7 @@ import {
 } from "../lib/data";
 import { cn } from "../lib/cn";
 import { reducedMotion } from "../lib/media";
-import { controlBase, fieldControl, primaryButton } from "../lib/ui";
+import { controlBase, primaryButton } from "../lib/ui";
 
 export type FieldId =
   | "title"
@@ -80,7 +80,7 @@ export const fields: Record<
   },
   timeline: {
     label: "Tidslinje",
-    keys: ["status", "year", "phaseDates", "skippedPhases", "updates"],
+    keys: ["status", "year", "phaseDates", "skippedPhases", "nowAt", "updates"],
     show: (p) =>
       [
         statuses[p.status].label,
@@ -94,6 +94,13 @@ export const fields: Record<
           `${p.status === "completed" ? "Ferdigstilt" : "Ferdig"} ${finishYear(p)}`,
         p.skippedPhases?.length &&
           `Uten ${p.skippedPhases.map((phase) => skippedNames[phase]).join(" og ")}`,
+        p.nowAt &&
+          `Nå ved ${
+            p.nowAt === "phase"
+              ? statuses[p.status].label.toLowerCase()
+              : (p.updates.find((update) => update.id === p.nowAt)?.title ??
+                "–")
+          }`,
         ...timelineEvents(p).map(
           (event) => `${event.title} ${formatPhaseDate(event.date)}`,
         ),
@@ -229,6 +236,7 @@ export function finalize(project: Project): Project {
       phase !== project.status && project.skippedPhases?.includes(phase),
   );
   const dates = { ...project.phaseDates };
+  const updates = finalUpdates(project);
   for (const phase of skipped) if (phase !== "completed") delete dates[phase];
   return {
     ...project,
@@ -243,7 +251,13 @@ export function finalize(project: Project): Project {
         : project.year.trim(),
     phaseDates: mapDates(dates, storedDate),
     skippedPhases: skipped.length ? skipped : undefined,
-    updates: finalUpdates(project),
+    updates,
+    // "Nå" by hand stays only while what it's by does.
+    nowAt:
+      project.nowAt === "phase" ||
+      updates.some((update) => update.id === project.nowAt)
+        ? project.nowAt
+        : undefined,
     developer: project.developer.trim() || unknownDeveloper,
     website: project.website?.trim() || undefined,
   };
@@ -271,7 +285,10 @@ export function invalidFields(draft: Project) {
 
 /** Scrolls a field into view and puts the cursor in it. */
 export function focusField(id: FieldId, root: ParentNode = document) {
-  const field = root.querySelector(`[data-field="${id}"]`);
+  // The drawing's tools stand over the explorer's map, outside the form.
+  const field =
+    root.querySelector(`[data-field="${id}"]`) ??
+    document.querySelector(`[data-field="${id}"]`);
   if (!field) return;
   field.scrollIntoView({
     block: "center",
@@ -297,11 +314,10 @@ export function changesToSave(draft: Project, changed: FieldId[]) {
   if (changed.includes("geometry")) patch.center = centroid(next.geometry);
   return patch;
 }
-
 type ProjectEdit = {
   draft: Project;
   original: Project;
-  /** `changedFields(draft, original)`, computed once per render. */
+  /** `changedFields(draft, original)`, computed once per render; none for a new project. */
   changed: FieldId[];
   /** A patch, or one worked out from the latest draft. */
   change: (
@@ -311,23 +327,34 @@ type ProjectEdit = {
   /** Photos still uploading hold back saving. */
   uploading: boolean;
   onUploading: (uploading: boolean) => void;
+  /** Whether fields say what's wrong: a new project waits until saving is tried. */
+  showErrors: boolean;
 };
 export const ProjectEditContext = createContext<ProjectEdit | null>(null);
 /** The open edit session, or null outside edit mode. */
 export const useProjectEdit = () => useContext(ProjectEditContext);
 
-/** Tints a control inside a changed or invalid `EditField`. */
-export const editState = cn(
-  "in-data-changed:border-accent/60 in-data-changed:bg-accent/5",
-  "in-data-invalid:border-danger",
+/**
+ * The rail in the gutter beside an editable part, the one mark of editing:
+ * a hairline under the pointer, ink while focused, accent once changed,
+ * danger when it can't be saved. Fields themselves have no box, so a
+ * project being written reads as the page it will be.
+ */
+export const rail = cn(
+  "relative before:pointer-events-none before:absolute before:inset-y-1 before:-left-3 before:w-0.5 before:rounded-full max-md:before:-left-2.5",
+  "before:bg-transparent before:transition-colors before:duration-150 motion-reduce:before:transition-none",
+  "hover:before:bg-border-strong focus-within:before:bg-ink/40!",
+  "data-changed:before:bg-accent! data-invalid:before:bg-danger!",
 );
 
-export const editInput = cn(
-  fieldControl,
-  editState,
-  "min-h-9 rounded-lg px-2.5 text-ui font-normal",
-  "pointer-coarse:min-h-11 pointer-coarse:text-base max-sm:text-base",
+/** A field with no box of its own, on the page as the text it holds. */
+export const bareField = cn(
+  "block w-full min-w-0 border-0 bg-transparent p-0 text-ink outline-none",
+  "placeholder:text-muted/75 aria-invalid:placeholder:text-danger/60",
 );
+
+/** A fact row's field: reading size, 16px on phones so iOS doesn't zoom. */
+export const factInput = cn(bareField, "min-h-11 text-body max-md:text-base");
 
 function RevertButton({ id, className }: { id: FieldId; className?: string }) {
   const edit = useProjectEdit();
@@ -335,9 +362,9 @@ function RevertButton({ id, className }: { id: FieldId; className?: string }) {
     <button
       type="button"
       className={cn(
-        "inline-flex size-7 shrink-0 items-center justify-center rounded-md text-accent",
+        "relative inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-accent",
         "transition-colors hover:bg-accent/10 hover:text-accent-strong motion-reduce:transition-none",
-        "pointer-coarse:size-9",
+        "after:absolute after:-inset-1.5 pointer-coarse:size-9",
         className,
       )}
       aria-label={`Tilbakestill ${fields[id].label.toLowerCase()}`}
@@ -345,106 +372,239 @@ function RevertButton({ id, className }: { id: FieldId; className?: string }) {
       data-revert=""
       onClick={() => edit?.revert(id)}
     >
-      <RotateCcw size={14} aria-hidden="true" />
+      <RotateCcw size={16} aria-hidden="true" />
     </button>
   );
 }
 
+function useFieldState(id: FieldId) {
+  const edit = useProjectEdit();
+  if (!edit) return null;
+  return {
+    changed: edit.changed.includes(id),
+    error: edit.showErrors ? fieldError(edit.draft, id) : undefined,
+  };
+}
+
+function FieldError({ id, error }: { id: FieldId; error?: string }) {
+  if (!error) return null;
+  return (
+    <p
+      id={`field-${id}-error`}
+      className="mt-1 mb-1.5 flex items-center gap-1 text-xs leading-normal text-danger [&>svg]:shrink-0"
+    >
+      <AlertCircle size={14} aria-hidden="true" />
+      {error}
+    </p>
+  );
+}
+
 /**
- * One editable part. Changed fields are tinted with a revert button; fields
- * that can't be saved say why.
+ * One editable part on its rail. Without a label (the title) the revert
+ * sits beside the control; with one, a section's heading leads it.
  */
 export function EditField({
   id,
   label,
-  inline = false,
-  wide = false,
+  optional = false,
   className,
   children,
 }: {
   id: FieldId;
-  /** Overrides the field's label (e.g. "Ferdigstilt"). */
+  /** A section heading over it; none for the title. */
   label?: string;
-  /** No label row; the revert button sits beside the control. */
-  inline?: boolean;
-  /** Spans both columns of the fact grid. */
-  wide?: boolean;
+  optional?: boolean;
   className?: string;
   children: ReactNode;
 }) {
-  const edit = useProjectEdit();
-  if (!edit) return null;
-  const changed = edit.changed.includes(id);
-  const error = fieldError(edit.draft, id);
+  const state = useFieldState(id);
+  if (!state) return null;
+  const { changed, error } = state;
   return (
     <div
-      className={cn(wide && "col-span-full", className)}
+      className={cn(rail, className)}
       data-field={id}
       data-changed={changed || undefined}
       data-invalid={error ? true : undefined}
-      data-wide={wide || undefined}
     >
-      {inline ? (
-        <div className="flex items-start gap-1">
-          <div className="min-w-0 flex-1">{children}</div>
-          {changed && <RevertButton id={id} />}
-        </div>
-      ) : (
+      {label ? (
         <>
-          <div className="mb-0.5 flex min-h-7 items-center gap-1.5 text-xs leading-normal font-medium text-muted">
-            <span className={cn(changed && "text-ink")}>
-              {label ?? fields[id].label}
-            </span>
-            {changed && (
-              <>
-                <small className="text-2xs font-semibold text-accent">
-                  Endret
-                </small>
-                <RevertButton id={id} className="-my-1 -mr-1.75 ml-auto" />
-              </>
+          <div className="mb-2 flex min-h-8 items-center gap-2">
+            <h3 className="text-item">{label}</h3>
+            {changed ? (
+              <span className="text-xs font-medium text-accent">Endret</span>
+            ) : (
+              optional && <span className="text-xs text-muted">Valgfritt</span>
             )}
+            {changed && <RevertButton id={id} className="-mr-1.5 ml-auto" />}
           </div>
           {children}
         </>
+      ) : (
+        <div className="flex items-start gap-1">
+          <div className="min-w-0 flex-1">{children}</div>
+          {changed && <RevertButton id={id} className="mt-1" />}
+        </div>
       )}
+      <FieldError id={id} error={error} />
+    </div>
+  );
+}
+
+/**
+ * A fact as a row: its icon and name, then the value written in place,
+ * hairlines between rows. Changed, it ends in a revert.
+ */
+export function FactRow({
+  id,
+  label,
+  icon,
+  children,
+}: {
+  id: FieldId;
+  label: string;
+  icon: ReactNode;
+  children: ReactNode;
+}) {
+  const state = useFieldState(id);
+  if (!state) return null;
+  const { changed, error } = state;
+  return (
+    <div
+      className={cn(
+        rail,
+        "grid grid-cols-[7.5rem_minmax(0,1fr)_auto] items-center gap-x-3 border-b border-border max-xs:grid-cols-[6.25rem_minmax(0,1fr)_auto]",
+        "transition-colors duration-150 motion-reduce:transition-none",
+      )}
+      data-field={id}
+      data-changed={changed || undefined}
+      data-invalid={error ? true : undefined}
+    >
+      <span
+        className={cn(
+          "flex min-h-11 items-center gap-2 self-start text-ui text-muted [&>svg]:shrink-0",
+          changed && "text-ink",
+          error && "text-danger",
+        )}
+        aria-hidden="true"
+      >
+        {icon}
+        {label}
+      </span>
+      <div className="min-w-0">{children}</div>
+      <div className="flex min-h-11 items-center self-start">
+        {changed && <RevertButton id={id} className="-mr-1.5" />}
+      </div>
       {error && (
-        <p className="mt-1 text-xs leading-normal text-danger">{error}</p>
+        <div className="col-start-2 col-end-4 -mt-1">
+          <FieldError id={id} error={error} />
+        </div>
       )}
     </div>
   );
 }
 
-const barButton = cn(
+/** What's wrong with a field, once it's time to say. */
+export const useFieldError = (id: FieldId) => useFieldState(id)?.error;
+
+/** Props tying a field to its error, once there is one to show. */
+export function useInvalidProps(id: FieldId) {
+  const state = useFieldState(id);
+  return state?.error
+    ? { "aria-invalid": true, "aria-describedby": `field-${id}-error` }
+    : {};
+}
+
+const plainList = (items: string[]) =>
+  items.length > 1
+    ? `${items.slice(0, -1).join(", ")} og ${items.at(-1)}`
+    : (items[0] ?? "");
+
+const dockButton = cn(
   controlBase,
-  "min-h-9 rounded-lg px-3.5 text-ui pointer-coarse:min-h-11",
+  "min-h-10 shrink-0 rounded-xl px-4 text-sm whitespace-nowrap pointer-coarse:min-h-11",
 );
-export const primaryBarButton = cn(primaryButton, barButton);
-export const quietBarButton = cn(
-  barButton,
-  "border border-transparent font-medium text-muted hover:bg-ink/[0.05] hover:text-ink",
+export const primaryDockButton = cn(primaryButton, dockButton);
+export const quietDockButton = cn(
+  dockButton,
+  "border border-transparent px-3 font-medium text-muted hover:bg-ink/[0.05] hover:text-ink",
 );
-export const dangerBarButton = cn(
-  barButton,
+const dangerDockButton = cn(
+  dockButton,
   "border border-danger bg-danger text-on-danger hover:border-danger-strong hover:bg-danger-strong",
 );
-/** The bar pinned under a form: status on the left, actions on the right. */
-export const actionBar = cn(
-  "sticky bottom-0 z-30 border-t border-border bg-surface px-6 pt-3 pb-[calc(12px+env(safe-area-inset-bottom))] shadow-bar max-md:px-4.5",
-);
-export const barRow =
-  "flex min-h-9 items-center gap-1.5 pointer-coarse:min-h-11";
-const barStatus = "mr-auto min-w-0 truncate text-ui font-medium text-ink";
 /** A status that jumps to the first field needing attention. */
-export const barProblem = cn(
-  "mr-auto inline-flex min-h-9 min-w-0 items-center gap-1.5 rounded-lg px-2 -ml-2 text-ui font-medium text-danger",
+const dockProblem = cn(
+  "inline-flex min-h-10 min-w-0 items-center gap-2 rounded-xl px-2.5 text-ui font-medium text-danger",
   "hover:bg-danger-soft pointer-coarse:min-h-11 [&>svg]:shrink-0",
 );
+
+/**
+ * Floats over the end of a form, out of the page's way: a card with what
+ * there is to say on the left and the actions on the right, its tray of
+ * changes unfolding above them.
+ */
+function Dock({
+  label,
+  stage,
+  tray,
+  trayId,
+  children,
+}: {
+  label: string;
+  stage: string;
+  tray?: ReactNode;
+  trayId?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      className={cn(
+        "pointer-events-none sticky bottom-0 z-30 mt-auto px-3 pt-8 pb-[calc(12px+env(safe-area-inset-bottom))] md:px-4",
+        // The page fades out under it rather than meeting an edge.
+        "bg-linear-to-t from-surface from-40% to-transparent",
+      )}
+      data-base-ui-swipe-ignore
+    >
+      <div
+        className="pointer-events-auto mx-auto max-w-xl overflow-hidden rounded-2xl border border-border bg-surface shadow-float dark:border-border-strong"
+        role="region"
+        aria-label={label}
+        data-stage={stage}
+        data-edit-dock=""
+      >
+        {trayId && (
+          <div
+            id={trayId}
+            className={cn(
+              "grid grid-rows-[0fr] opacity-0 transition-[grid-template-rows,opacity] duration-250 ease-out-soft motion-reduce:transition-none",
+              tray && "grid-rows-[1fr] opacity-100",
+            )}
+            inert={!tray}
+          >
+            <div className="min-h-0 overflow-hidden">
+              {tray && <div className="border-b border-border">{tray}</div>}
+            </div>
+          </div>
+        )}
+        <div
+          key={stage}
+          className="flex min-h-14 items-center gap-1 py-2 pr-2 pl-2 motion-safe:animate-preview-in pointer-coarse:min-h-15"
+        >
+          {children}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export type EditStage = "edit" | "review" | "discard";
 
 /**
- * Pinned to the bottom while editing: the change count, then a review of
- * every change before anything is saved, or a check before discarding.
+ * Floats under a project being edited: how many changes, Forkast and Lagre.
+ * The count opens a tray listing each change, old beside new, to adjust or
+ * revert. A moderator's Lagre saves at once; a member's Send opens the tray
+ * for a note to the moderators, and sends from there.
  */
 export function EditBar({
   stage,
@@ -463,119 +623,107 @@ export function EditBar({
   suggestion?: { note: string; onNote: (note: string) => void };
 }) {
   const edit = useProjectEdit();
+  const trayId = useId();
   if (!edit) return null;
   const { changed } = edit;
   const invalid = invalidFields(edit.draft);
   const count = plural(changed.length, "endring", "endringer");
   const reviewing = stage === "review" && changed.length > 0;
-  return (
-    <div
-      className={actionBar}
-      role="region"
-      aria-label="Redigering"
-      data-stage={reviewing ? "review" : stage}
-      data-base-ui-swipe-ignore
-    >
-      {reviewing ? (
-        <div className="motion-safe:animate-preview-in">
-          <h2 className="flex min-h-8 items-center text-item">
-            {suggestion ? "Foreslå" : "Lagre"} {count}?
-          </h2>
-          <ul
-            className="mt-1.5 mb-3 max-h-[min(42dvh,320px)] divide-y divide-border overflow-y-auto overscroll-contain rounded-xl border border-border [scrollbar-width:thin]"
-            aria-label="Endringer"
-          >
-            {changed.map((id) => (
-              <li key={id} className="flex items-center gap-2 py-2 pr-1.5 pl-3">
-                <div className="min-w-0 flex-1">
-                  {/* Opens the field to adjust it further. */}
-                  <button
-                    type="button"
-                    className="-mx-1 rounded px-1 text-xs leading-normal font-medium text-muted hover:text-ink hover:underline hover:underline-offset-2"
-                    onClick={() => {
-                      onStage("edit");
-                      requestAnimationFrame(() => focusField(id));
-                    }}
-                  >
-                    {fields[id].label}
-                  </button>
-                  <p className="flex flex-wrap items-baseline gap-x-1.5 text-ui leading-snug wrap-anywhere">
-                    <del className="text-muted decoration-muted/60">
-                      {fields[id].show(edit.original)}
-                    </del>
-                    <ArrowRight
-                      size={12}
-                      className="shrink-0 self-center text-muted"
-                      aria-label="til"
-                    />
-                    <ins className="font-medium text-ink no-underline">
-                      {fields[id].show(finalize(edit.draft))}
-                    </ins>
-                  </p>
-                </div>
-                <RevertButton id={id} />
-              </li>
-            ))}
-          </ul>
-          {suggestion && (
-            <textarea
-              className={cn(
-                fieldControl,
-                "mb-3 block field-sizing-content min-h-16 max-h-40 resize-none rounded-lg px-3 py-2 text-ui max-sm:text-base",
-              )}
-              aria-label="Merknad"
-              placeholder="Merknad til moderator (valgfritt)"
-              maxLength={500}
-              rows={2}
-              value={suggestion.note}
-              onChange={(event) => suggestion.onNote(event.target.value)}
-            />
-          )}
-          <div className={barRow}>
-            <button
-              type="button"
-              className={cn(quietBarButton, "-ml-3.5 mr-auto")}
-              onClick={() => onStage("edit")}
-            >
-              Tilbake
-            </button>
-            <button
-              type="button"
-              className={primaryBarButton}
-              disabled={saving}
-              onClick={onConfirm}
-            >
-              {suggestion
-                ? saving
-                  ? "Sender …"
-                  : "Send forslag"
-                : saving
-                  ? "Lagrer …"
-                  : "Bekreft og lagre"}
-            </button>
-          </div>
+  const blocked = invalid.length > 0 || edit.uploading;
+
+  const tray = reviewing && (
+    <div className="px-2 pt-2 pb-2.5">
+      {suggestion && (
+        <div className="px-2.5 pt-1.5 pb-2">
+          <h2 className="text-item">Foreslå {count}</h2>
+          <p className="mt-0.5 text-xs leading-normal text-muted">
+            En moderator ser over før noe endres.
+          </p>
         </div>
-      ) : stage === "discard" ? (
-        <div className={barRow}>
-          <p className={barStatus}>Forkaste {count}?</p>
+      )}
+      <ul
+        className="max-h-[min(40dvh,320px)] overflow-y-auto overscroll-contain scrollbar-thin"
+        aria-label="Endringer"
+      >
+        {changed.map((id) => (
+          <li key={id} className="flex items-start gap-1 rounded-xl py-1.5 pr-1 pl-2.5 hover:bg-ink/[0.03]">
+            <button
+              type="button"
+              className="min-w-0 flex-1 rounded-lg py-0.5 text-left"
+              aria-label={`Gå til ${fields[id].label.toLowerCase()}`}
+              onClick={() => {
+                onStage("edit");
+                requestAnimationFrame(() => focusField(id));
+              }}
+            >
+              <span className="block text-xs leading-normal font-medium text-muted">
+                {fields[id].label}
+              </span>
+              <span className="mt-0.5 flex flex-col gap-0.5 text-ui leading-snug wrap-anywhere">
+                <del className="text-muted decoration-muted/50">
+                  {fields[id].show(edit.original)}
+                </del>
+                <ins className="flex items-baseline gap-1.5 font-medium text-ink no-underline">
+                  <ArrowRight
+                    size={12}
+                    className="shrink-0 translate-y-px self-center text-accent"
+                    aria-label="til"
+                  />
+                  <span className="min-w-0">{fields[id].show(finalize(edit.draft))}</span>
+                </ins>
+              </span>
+            </button>
+            <RevertButton id={id} />
+          </li>
+        ))}
+      </ul>
+      {suggestion && (
+        <textarea
+          className={cn(
+            "mx-0.5 mt-2 block field-sizing-content max-h-40 min-h-11 w-[calc(100%-4px)] resize-none rounded-xl bg-surface-muted px-3 py-2.5 text-ui text-ink outline-none max-sm:text-base",
+            "placeholder:text-muted focus:ring-3 focus:ring-accent/12",
+          )}
+          aria-label="Merknad"
+          placeholder="Merknad til moderator (valgfritt)"
+          maxLength={500}
+          rows={1}
+          value={suggestion.note}
+          onChange={(event) => suggestion.onNote(event.target.value)}
+        />
+      )}
+    </div>
+  );
+
+  return (
+    <Dock
+      label="Redigering"
+      stage={reviewing ? "review" : stage}
+      tray={tray}
+      trayId={trayId}
+    >
+      {stage === "discard" ? (
+        <>
+          <p className="mr-auto min-w-0 truncate pl-2 text-sm font-medium text-ink">
+            Forkaste {count}?
+          </p>
           <button
             type="button"
-            className={quietBarButton}
+            className={quietDockButton}
             onClick={() => onStage("edit")}
           >
-            Fortsett
+            Behold
           </button>
-          <button type="button" className={dangerBarButton} onClick={onDiscard}>
+          <button type="button" className={dangerDockButton} onClick={onDiscard}>
             Forkast
           </button>
-        </div>
+        </>
       ) : (
-        <div className={barRow}>
+        <>
           <div className="mr-auto flex min-w-0" role="status">
             {invalid.length ? (
               <button
                 type="button"
-                className={barProblem}
+                className={dockProblem}
                 onClick={() => focusField(invalid[0])}
               >
                 <AlertCircle size={16} aria-hidden="true" />
@@ -583,29 +731,210 @@ export function EditBar({
                   {plural(invalid.length, "felt", "felter")} må rettes
                 </span>
               </button>
+            ) : changed.length ? (
+              <button
+                type="button"
+                className="group inline-flex min-h-10 min-w-0 items-center gap-2 rounded-xl pr-2.5 pl-1.5 text-sm font-medium text-ink hover:bg-ink/[0.05] pointer-coarse:min-h-11"
+                aria-expanded={reviewing}
+                aria-controls={trayId}
+                onClick={() => onStage(reviewing ? "edit" : "review")}
+              >
+                <span
+                  key={changed.length}
+                  className="inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-accent text-xs font-semibold text-on-accent tabular-nums motion-safe:animate-preview-in"
+                >
+                  {changed.length}
+                </span>{" "}
+                <span className="truncate">
+                  {changed.length === 1 ? "endring" : "endringer"}
+                </span>
+                <ChevronUp
+                  size={16}
+                  className="shrink-0 text-muted transition-transform duration-250 ease-out-soft group-aria-expanded:rotate-180 motion-reduce:transition-none"
+                  aria-hidden="true"
+                />
+              </button>
             ) : (
-              <p className={cn(barStatus, !changed.length && "text-muted")}>
-                {changed.length ? count : "Ingen endringer"}
+              <p className="truncate pl-2 text-sm text-muted">Ingen endringer</p>
+            )}
+          </div>
+          {changed.length ? (
+            <button
+              type="button"
+              className={quietDockButton}
+              onClick={() => onStage("discard")}
+            >
+              Forkast
+            </button>
+          ) : (
+            <button type="button" className={quietDockButton} onClick={onDiscard}>
+              Avbryt
+            </button>
+          )}
+          <button
+            type="button"
+            className={primaryDockButton}
+            disabled={!changed.length || blocked || saving}
+            onClick={() =>
+              suggestion && !reviewing ? onStage("review") : onConfirm()
+            }
+          >
+            {suggestion
+              ? saving
+                ? "Sender …"
+                : reviewing
+                  ? "Send forslag"
+                  : "Send"
+              : saving
+                ? "Lagrer …"
+                : "Lagre"}
+          </button>
+        </>
+      )}
+    </Dock>
+  );
+}
+
+/** What a new project can't be without, in the order the ring fills. */
+const required: FieldId[] = ["title", "categories", "place", "geometry"];
+
+/** How much of what's required is in place, as a ring that closes. */
+function ProgressRing({ done, total }: { done: number; total: number }) {
+  const complete = done === total;
+  const r = 9;
+  const length = 2 * Math.PI * r;
+  return (
+    <span className="relative inline-flex size-6 shrink-0 items-center justify-center" aria-hidden="true">
+      <svg viewBox="0 0 24 24" className="absolute inset-0 -rotate-90">
+        <circle cx="12" cy="12" r={r} fill="none" strokeWidth="2.5" className="stroke-ink/10" />
+        <circle
+          cx="12"
+          cy="12"
+          r={r}
+          fill="none"
+          strokeWidth="2.5"
+          strokeLinecap="round"
+          className="stroke-accent transition-[stroke-dashoffset] duration-450 ease-out-soft motion-reduce:transition-none"
+          strokeDasharray={length}
+          strokeDashoffset={length * (1 - done / total)}
+        />
+      </svg>
+      <span
+        className={cn(
+          "inline-flex size-6 scale-50 items-center justify-center rounded-full bg-accent text-on-accent opacity-0",
+          "transition-[opacity,transform] duration-250 ease-out-soft motion-reduce:transition-none",
+          complete && "scale-100 opacity-100",
+        )}
+      >
+        <Check size={14} strokeWidth={2.75} />
+      </span>
+    </span>
+  );
+}
+
+/**
+ * Floats under a new project: a ring of what's required filling in, what's
+ * still to do (pressed, it goes there), Avbryt and the one action.
+ */
+export function CreateBar({
+  discarding,
+  saving,
+  saveError,
+  suggest,
+  onFocusField,
+  onKeep,
+  onDiscard,
+  onCancel,
+}: {
+  discarding: boolean;
+  saving: boolean;
+  saveError: string;
+  suggest: boolean;
+  onFocusField: (id: FieldId) => void;
+  onKeep: () => void;
+  onDiscard: () => void;
+  onCancel: () => void;
+}) {
+  const edit = useProjectEdit();
+  if (!edit) return null;
+  const invalid = invalidFields(edit.draft);
+  const missing = required.filter((id) => invalid.includes(id));
+  const other = invalid.filter((id) => !required.includes(id));
+  return (
+    <Dock label="Nytt prosjekt" stage={discarding ? "discard" : "edit"}>
+      {discarding ? (
+        <>
+          <p className="mr-auto min-w-0 truncate pl-2 text-sm font-medium text-ink">
+            Forkaste utkastet?
+          </p>
+          <button type="button" className={quietDockButton} onClick={onKeep}>
+            Behold
+          </button>
+          <button type="button" className={dangerDockButton} onClick={onDiscard}>
+            Forkast
+          </button>
+        </>
+      ) : (
+        <>
+          <div className="mr-auto flex min-w-0" role="status">
+            {saveError ? (
+              <p className="flex min-w-0 items-center gap-2 pl-2 text-ui font-medium text-danger [&>svg]:shrink-0">
+                <AlertCircle size={16} aria-hidden="true" />
+                <span className="truncate">{saveError}</span>
+              </p>
+            ) : missing.length ? (
+              <button
+                type="button"
+                className="inline-flex min-h-10 min-w-0 items-center gap-2.5 rounded-xl pr-2.5 pl-1.5 text-ui hover:bg-ink/[0.05] pointer-coarse:min-h-11"
+                onClick={() => onFocusField(missing[0])}
+              >
+                <ProgressRing done={required.length - missing.length} total={required.length} />
+                <span className="line-clamp-2 min-w-0 text-left leading-snug text-muted">
+                  Gjenstår{" "}
+                  <span className="font-medium text-ink">
+                    {plainList(missing.map((id) => fields[id].label.toLowerCase()))}
+                  </span>
+                </span>
+              </button>
+            ) : other.length ? (
+              <button
+                type="button"
+                className={dockProblem}
+                onClick={() => onFocusField(other[0])}
+              >
+                <AlertCircle size={16} aria-hidden="true" />
+                <span className="truncate">
+                  {plural(other.length, "felt", "felter")} må rettes
+                </span>
+              </button>
+            ) : (
+              <p className="flex min-w-0 items-center gap-2.5 pl-1.5 text-ui font-medium text-ink">
+                <ProgressRing done={required.length} total={required.length} />
+                <span className="truncate">
+                  {suggest ? "Klar til å sendes" : "Klar til å legges ut"}
+                </span>
               </p>
             )}
           </div>
-          <button
-            type="button"
-            className={quietBarButton}
-            onClick={() => (changed.length ? onStage("discard") : onDiscard())}
-          >
+          {/* Phones close it from the header's ✕; the status needs the room. */}
+          <button type="button" className={cn(quietDockButton, "max-md:hidden")} onClick={onCancel}>
             Avbryt
           </button>
           <button
-            type="button"
-            className={primaryBarButton}
-            disabled={!changed.length || invalid.length > 0 || edit.uploading}
-            onClick={() => onStage("review")}
+            type="submit"
+            className={primaryDockButton}
+            disabled={saving || edit.uploading}
           >
-            {suggestion ? "Send" : "Lagre"}
+            {saving
+              ? suggest
+                ? "Sender …"
+                : "Lagrer …"
+              : suggest
+                ? "Send forslag"
+                : "Legg til prosjekt"}
           </button>
-        </div>
+        </>
       )}
-    </div>
+    </Dock>
   );
 }

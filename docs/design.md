@@ -518,6 +518,40 @@ variant); never use `@media (hover)` by hand.
   Photos swipe past with a 24px gap. On a phone, a drag down takes the
   photo with it and closes past 110px (or a quick flick); its touches never
   reach the sheet underneath.
+- **Editing a project** (new, or in place in its post): written as the
+  page it will become, never a boxed form. One component lays out both
+  (`ProjectFields`, with `TitleField`):
+  - **Fields have no box.** The title is a bare field in the title's own
+    type; the description reads as body text; facts are **rows** (a 16px
+    muted icon and name in a fixed column, the value written in place,
+    hairlines between). Map, timeline, description and photos are sections
+    under a `text-item` heading, "Valgfritt" beside the optional ones.
+  - **The rail** (`rail`) is the one mark of editing: a 2px line in the
+    gutter beside a part. A hairline under the pointer, `ink/40` while
+    focused, `accent` once changed, `danger` when it can't be saved. A
+    changed part also ends in a revert (↺, "Tilbakestill …"); a section
+    says "Endret" by its heading. Errors sit under the value with an
+    alert icon.
+  - **The dock** floats over the end of the scroll, 12px clear of the
+    edges (`max-w-xl`, `rounded-2xl`, `shadow-float`), the page fading out
+    under it. Status on the left, actions on the right, the primary last.
+    Editing, the status is the change count as an accent number; pressed,
+    it unfolds a tray above with each change, old struck through over new,
+    to revert or go to. "Lagre" saves at once; a member's "Send" opens the
+    tray for a note and sends from there. "Forkast" (and ✕ or Escape)
+    asks in the dock itself: "Forkaste N endringer?", Behold / Forkast.
+    New, the status is a ring filling with what's required ("Gjenstår
+    kart"), pressed to go there, closing to a check when it's all in.
+  - On desktop the drawing has no section in the form: its tools and the
+    point count (in `danger` when it can't be saved) float over the
+    explorer's map. Phones keep the small map as a section. Points are
+    only ever drawn, never typed.
+  - **"Nå" on the timeline** stands over the latest event or post that has
+    happened in the phase it's in or after, else over the phase. Put by
+    hand on an event, a post or a phase (`nowAt`), the line is solid that
+    far and no further. Unchosen, an event offers it as a dot-sized dashed
+    ring above its dot, so close neighbours never cover each other.
+  - ⌘/Ctrl+Enter saves a new project from anywhere in it.
 - **Empty states** (`EmptyState`): centred, a `text-body font-medium`
   title, a `text-ui muted` line, then text-link actions.
 - **Badges**: count badges are 18px accent pills, `text-2xs` semibold,

@@ -117,7 +117,7 @@ export default function TimelineInput({
 
   const skipped = skippablePhases.filter((phase) => !phases.includes(phase));
   return (
-    <div className="rounded-xl border border-border-strong px-3.5 pt-2.5 pb-2.5">
+    <div>
       <PhaseTimeline
         project={preview(draft)}
         label="Tidslinje"
@@ -134,7 +134,7 @@ export default function TimelineInput({
                 ? { year: text }
                 : { phaseDates: { ...draft.phaseDates, [phase]: text } },
             ),
-          setStatus: (status) => change({ status }),
+          setNow: (status, nowAt) => change({ status, nowAt }),
           remove: (phase) => setSkipped(phase as SkippablePhase, true),
           milestones,
           milestoneInvalid: (milestone) => unclear(milestone.date),

@@ -58,7 +58,11 @@ export type TimelineEditing = {
   undatable: (phase: Status) => boolean;
   invalid: (phase: Status) => boolean;
   setValue: (phase: Status, text: string) => void;
-  setStatus: (phase: Status) => void;
+  /**
+   * Puts "Nå" on a phase or an event: the phase it's in, and where on the
+   * line it stands (`nowAt`, see `Project`), unset to follow the events.
+   */
+  setNow: (phase: Status, nowAt?: string) => void;
   /** Takes a phase off the line; none for Under bygging. */
   remove: (phase: Status) => void;
   /**
@@ -453,9 +457,18 @@ export default function PhaseTimeline({
     times.filter((time) => time !== undefined),
   );
   const stretches = track.open ? phases : phases.slice(0, last);
+  // "Nå" set by hand: on an event or post, or the phase's own start.
+  const pinIndex =
+    project.nowAt && project.nowAt !== "phase"
+      ? milestones.findIndex((milestone) => milestone.id === project.nowAt)
+      : -1;
+  const pinned = project.nowAt === "phase" || pinIndex >= 0;
   // Unknown until the reader's clock is, so the fill grows in on hydration.
+  // Set by hand, the line is passed as far as "Nå" and no further.
   const progress =
-    track.active && now !== null ? trackProgress(track.active, now) : 0;
+    !pinned && track.active && now !== null
+      ? trackProgress(track.active, now)
+      : 0;
   const tone = statusTone[project.status];
   // Placed as the line stands now: what has happened sits before the phase
   // the project hasn't yet reached, however long ago that was due.
@@ -530,14 +543,33 @@ export default function PhaseTimeline({
     ).map((id, rank) => [id, String(rank)]),
   );
 
-  const passedMilestone = (index: number) =>
-    now !== null && times[index] !== undefined
+  // Where "Nå" was put by hand, on the line.
+  const pin: TrackPlace | undefined =
+    project.nowAt === "phase"
+      ? { index: current, fraction: 0 }
+      : pinIndex >= 0
+        ? places[pinIndex]
+        : undefined;
+  const passedMilestone = (index: number) => {
+    const place = places[index]!;
+    if (pin)
+      return (
+        place.index < pin.index ||
+        (place.index === pin.index && place.fraction <= pin.fraction)
+      );
+    return now !== null && times[index] !== undefined
       ? times[index]! <= now
-      : places[index]!.index < current;
+      : place.index < current;
+  };
 
   // Events that have happened past the phase it's in: the line counts as
-  // passed as far as the latest of them.
-  const reach = milestones.reduce<(TrackPlace & { id: string }) | undefined>(
+  // passed as far as the latest of them, where "Nå" stands unless it's put
+  // elsewhere by hand. Put on an event, as far as that one.
+  const reach: (TrackPlace & { id: string }) | undefined = pinned
+    ? pin && pinIndex >= 0 && pin.index >= current
+      ? { ...pin, id: milestones[pinIndex]!.id }
+      : undefined
+    : milestones.reduce<(TrackPlace & { id: string }) | undefined>(
     (furthest, { id }, index) => {
       const place = places[index]!;
       if (place.index < current || !passedMilestone(index)) return furthest;
@@ -549,6 +581,28 @@ export default function PhaseTimeline({
     },
     undefined,
   );
+  /**
+   * Whether an event or post that has happened would take "Nå" from a
+   * phase: one on the line from it on. Those held before a phase not yet
+   * reached may move into it once it is, so for a later phase, any.
+   */
+  const eventsFrom = (index: number) =>
+    now !== null &&
+    milestones.some(
+      (_, order) =>
+        (index > current || places[order]!.index >= index) &&
+        times[order] !== undefined &&
+        times[order]! <= now,
+    );
+  /** "Nå" pill classes: set in the phase's tone, else dashed until hovered. */
+  const nowPill = (checked: boolean, idle: string) =>
+    cn(
+      "rounded-full border px-1.5 text-2xs leading-4 font-semibold transition-opacity",
+      "peer-focus-visible:opacity-100 peer-focus-visible:ring-2 peer-focus-visible:ring-accent",
+      checked
+        ? tone.badge
+        : ["border-dashed border-border-strong bg-surface text-muted opacity-0", idle],
+    );
   /** How much of a stretch from the phase it's in on is passed, from 0 to 1. */
   const reached = (index: number) =>
     !reach || index < current || index > reach.index
@@ -702,8 +756,9 @@ export default function PhaseTimeline({
               align,
             )}
             data-tooltip={
-              index === current ? undefined : "Prosjektet er her nå"
+              index === current && !reach ? undefined : "Prosjektet er her nå"
             }
+            data-now={index === current && !reach ? "" : undefined}
           >
             <input
               type="radio"
@@ -712,20 +767,18 @@ export default function PhaseTimeline({
               name={`${edit.idPrefix}-status`}
               value={status}
               aria-label={statusNames[status]}
-              checked={index === current}
-              onChange={() => edit.setStatus(status)}
+              checked={index === current && !reach}
+              // Pinned to the phase when events that have happened from it on
+              // would otherwise take "Nå"; else left to follow them.
+              onChange={() =>
+                edit.setNow(status, eventsFrom(index) ? "phase" : undefined)
+              }
             />
             <span
               aria-hidden="true"
-              className={cn(
-                "rounded-full border px-1.5 text-2xs leading-4 font-semibold transition-opacity",
-                "peer-focus-visible:opacity-100 peer-focus-visible:ring-2 peer-focus-visible:ring-accent",
-                index === current
-                  ? statusTone[status].badge
-                  : [
-                      "border-dashed border-border-strong text-muted opacity-0",
-                      "group-hover/now:opacity-100 group-hover/stretch:opacity-100 pointer-coarse:opacity-45",
-                    ],
+              className={nowPill(
+                index === current && !reach,
+                "group-hover/now:opacity-100 group-hover/stretch:opacity-100 pointer-coarse:opacity-45",
               )}
             >
               Nå
@@ -802,6 +855,64 @@ export default function PhaseTimeline({
     );
   };
 
+  /**
+   * Editing, "Nå" over an event or post: puts the project in the phase it
+   * falls in, the line passed as far as it.
+   */
+  const nowLabel = (
+    milestone: ProjectUpdate,
+    place: TrackPlace,
+    left: string,
+    name: string,
+  ) => {
+    if (!edit) return null;
+    const checked = reach?.id === milestone.id;
+    const radio = (
+      <input
+        type="radio"
+        className="peer absolute inset-0 z-1 m-0 cursor-pointer appearance-none opacity-0"
+        name={`${edit.idPrefix}-status`}
+        value={milestone.id}
+        aria-label={`Nå: ${name}`}
+        checked={checked}
+        onChange={() =>
+          edit.setNow(phases[Math.min(place.index, last)]!, milestone.id)
+        }
+      />
+    );
+    // Chosen, the pill; else a ring the size of a dot, so neighbours that
+    // close never cover each other, over the chosen pill should they meet.
+    return checked ? (
+      // Already chosen, it lets presses through to what it covers.
+      <label
+        className="pointer-events-none absolute -top-6 z-3 flex -translate-x-1/2 [&>input]:pointer-events-none"
+        style={{ left }}
+        data-now=""
+      >
+        {radio}
+        <span aria-hidden="true" className={nowPill(true, "")}>
+          Nå
+        </span>
+      </label>
+    ) : (
+      <label
+        className="group/now absolute -top-5 z-4 flex size-3 -translate-x-1/2 cursor-pointer items-center justify-center pointer-coarse:size-5"
+        style={{ left }}
+        data-tooltip="Prosjektet er her nå"
+      >
+        {radio}
+        <span
+          aria-hidden="true"
+          className={cn(
+            "size-2.5 rounded-full border border-dashed border-border-strong bg-surface opacity-0 transition-opacity",
+            "group-hover/now:border-solid group-hover/now:border-ink-soft group-hover/now:opacity-100 group-hover/stretch:opacity-100 pointer-coarse:opacity-45",
+            "peer-focus-visible:opacity-100 peer-focus-visible:ring-2 peer-focus-visible:ring-accent",
+          )}
+        />
+      </label>
+    );
+  };
+
   const milestone = (milestone: ProjectUpdate, index: number) => {
     const place = places[index]!;
     const fitted = layout?.labels[milestone.id];
@@ -825,6 +936,7 @@ export default function PhaseTimeline({
     if (isPost(milestone)) {
       return (
         <Fragment key={milestone.id}>
+          {nowLabel(milestone, place, left, milestone.title)}
           {dot(
             passed ? "passed" : "ahead",
             { left },
@@ -864,6 +976,7 @@ export default function PhaseTimeline({
                 />
               ),
           )}
+          {nowLabel(milestone, place, left, name)}
           {dot(
             passed ? "passed" : "ahead",
             { left },

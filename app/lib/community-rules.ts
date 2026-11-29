@@ -70,6 +70,7 @@ export const projectFields = z.object({
     .strict()
     .optional(),
   skippedPhases: z.array(z.enum(skippablePhases)).max(3).optional(),
+  nowAt: z.string().min(1).max(80).optional(),
   updated: z.string().min(1).max(40),
   comments: z.number().int().nonnegative(),
   developer: z.string().max(200),

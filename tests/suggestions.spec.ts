@@ -5,7 +5,7 @@ import { seedProjects } from "../scripts/seed-data";
 import type { SuggestionLists } from "../app/lib/suggestions";
 import { eq } from "drizzle-orm";
 import { project as projectTable } from "../app/lib/db/schema";
-import { cookieHeaders, db, member, mutation, origin, png, projectAction, signIn, uniqueName } from "./support";
+import { cookieHeaders, db, member, mutation, origin, png, projectAction, signIn, uniqueName, offset } from "./support";
 
 type Account = Awaited<ReturnType<typeof member>>;
 
@@ -343,7 +343,7 @@ test("members suggest corrections and tips; moderators review a diff, approve, a
   const bar = page.getByRole("region", { name: "Redigering", exact: true });
   await expect(bar).toContainText("3 endringer");
   await bar.getByRole("button", { name: "Send", exact: true }).click();
-  await expect(bar).toContainText("Foreslå 3 endringer?");
+  await expect(bar).toContainText("Foreslå 3 endringer");
   await bar.getByRole("textbox", { name: "Merknad" }).fill("Se kunngjøringen.");
   await bar.getByRole("button", { name: "Send forslag", exact: true }).click();
   await expect(page.getByText("Forslaget er sendt")).toBeVisible();
@@ -568,11 +568,11 @@ test("members suggest new projects; moderators edit and publish them", async ({
         .evaluate((img: HTMLImageElement) => img.naturalWidth),
     )
     .toBeGreaterThan(0);
-  await dialog.getByText("Legg inn koordinater").click();
-  for (const point of ["59.91, 10.75", "59.92, 10.76", "59.91, 10.77"]) {
-    await dialog.getByLabel("Breddegrad, lengdegrad").fill(point);
-    await dialog.getByRole("button", { name: "Legg til punkt" }).click();
-  }
+  // On desktop, drawn on the explorer's map beside the form.
+  const surface = page.locator("[data-draw-surface-map] .leaflet-container");
+  for (const [x, y] of [[-60, 0], [0, -60], [60, 0]])
+    await surface.click({ position: await offset(surface, x, y) });
+  await expect(page.locator("[data-draw-tools]")).toContainText("3 punkter");
   await dialog.getByRole("button", { name: "Send forslag" }).click();
   await expect(page.getByText("Forslaget er sendt")).toBeVisible();
   // Nothing is published yet.

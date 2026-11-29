@@ -13,7 +13,6 @@ import {
 import type { Project } from "../lib/data";
 import { cn } from "../lib/cn";
 import {
-  fieldControl,
   iconButton,
   panelTitle,
   panelTitleBottom,
@@ -22,7 +21,8 @@ import {
 } from "../lib/ui";
 import ActionSheet, { type SheetAction } from "./action-sheet";
 import { OverflowMenu, type OverflowAction } from "./header-overflow";
-import { EditField, editState, useProjectEdit } from "./project-edit";
+import { useProjectEdit } from "./project-edit";
+import { TitleField } from "./project-fields";
 
 const headerIconButton = cn(
   iconButton,
@@ -427,34 +427,13 @@ export default function ProjectPostHeader({
       {project.title}
     </p>
   ) : edit ? (
-    <EditField
-      id="title"
-      inline
+    <TitleField
       className={cn(
         "min-w-0 flex-1 pb-1",
         mobile ? panelTitleTop.mobile : panelTitleTop.desktop,
       )}
-    >
-      {/* Same type as the heading, with the field's padding outside the text. */}
-      <textarea
-        className={cn(
-          fieldControl,
-          editState,
-          "-mx-2.5 -my-1.5 field-sizing-content min-h-0 w-[calc(100%+20px)] resize-none rounded-lg px-[9px] py-[5px]",
-          titleType,
-        )}
-        aria-label="Prosjektnavn"
-        maxLength={160}
-        rows={1}
-        value={edit.draft.title}
-        onChange={(event) =>
-          edit.change({ title: event.target.value.replace(/\n/g, " ") })
-        }
-        onKeyDown={(event) => {
-          if (event.key === "Enter") event.preventDefault();
-        }}
-      />
-    </EditField>
+      titleClassName={titleType}
+    />
   ) : (
     <h1
       id="project-card-title"

@@ -1,0 +1,254 @@
+"use client";
+import { use } from "react";
+import { Building2, Link2, MapPin, Shapes } from "lucide-react";
+import { DrawSurfaceContext } from "./draw-surface";
+import type { Point, Project } from "../lib/data";
+import { unknownDeveloper } from "../lib/data";
+import type { MapView } from "../lib/explore-state";
+import { cn } from "../lib/cn";
+import CategoryPicker from "./category-picker";
+import DrawingMap from "./drawing-map";
+import ImagePicker from "./image-picker";
+import PlacePicker from "./place-picker";
+import RawInput from "./raw-input";
+import TimelineInput from "./timeline-input";
+import {
+  bareField,
+  EditField,
+  factInput,
+  FactRow,
+  useFieldError,
+  useInvalidProps,
+  useProjectEdit,
+} from "./project-edit";
+
+/**
+ * A project's name, written as its heading: no box, the title's own type,
+ * Enter going nowhere since a title is one line.
+ */
+export function TitleField({
+  className,
+  autoFocus,
+  titleClassName,
+}: {
+  className?: string;
+  autoFocus?: boolean;
+  /** The heading's type and leading, so the field reads as the title. */
+  titleClassName: string;
+}) {
+  const edit = useProjectEdit();
+  const invalid = useInvalidProps("title");
+  if (!edit) return null;
+  return (
+    <EditField id="title" className={className}>
+      <textarea
+        {...invalid}
+        className={cn(
+          bareField,
+          "field-sizing-content min-h-0 resize-none",
+          titleClassName,
+        )}
+        aria-label="Prosjektnavn"
+        placeholder="Prosjektnavn"
+        maxLength={160}
+        rows={1}
+        autoFocus={autoFocus}
+        autoComplete="off"
+        value={edit.draft.title}
+        onChange={(event) =>
+          edit.change({ title: event.target.value.replace(/\n/g, " ") })
+        }
+        onKeyDown={(event) => {
+          if (event.key === "Enter") event.preventDefault();
+        }}
+      />
+    </EditField>
+  );
+}
+
+/**
+ * Every part of a project but its title, the same for a new project and an
+ * edit: the facts as rows, then the map, the timeline, the text and photos
+ * as sections, each on its rail (see `rail`).
+ */
+export default function ProjectFields({
+  idPrefix,
+  photos,
+  onGeometry,
+  onCity,
+  onFill,
+  view,
+  rawInput = false,
+  autoFocusDescription = false,
+}: {
+  idPrefix: string;
+  photos: {
+    value: string[];
+    onChange: (update: (current: string[]) => string[]) => void;
+    max?: number;
+    pasteScope: string;
+  };
+  /** In place of setting the geometry, such as to name the place by it. */
+  onGeometry?: (points: Point[]) => void;
+  onCity?: (city: string) => void;
+  /** Before pasted research fills the fields. */
+  onFill?: (patch: Partial<Project>) => void;
+  /** Where the drawing map opens, in place of the place's preset view. */
+  view?: MapView;
+  /** Moderators can fill it in from the research skill's output. */
+  rawInput?: boolean;
+  autoFocusDescription?: boolean;
+}) {
+  const edit = useProjectEdit();
+  const placeInvalid = useInvalidProps("place");
+  const websiteInvalid = useInvalidProps("website");
+  const geometryError = useFieldError("geometry");
+  // Desktop: drawn on the explorer's map area (see `DrawSurfaceContext`).
+  const surface = use(DrawSurfaceContext);
+  if (!edit) return null;
+  const { draft, change } = edit;
+  const set = (patch: Partial<Project>) => change(patch);
+  return (
+    <div className="flex flex-col gap-7">
+      {rawInput && (
+        <RawInput
+          className="-mt-2 -mb-4"
+          draft={draft}
+          onFill={(patch) => {
+            onFill?.(patch);
+            change(patch);
+          }}
+        />
+      )}
+      <div className="border-t border-border" role="group" aria-label="Fakta">
+        <FactRow id="categories" label="Kategori" icon={<Shapes size={16} />}>
+          <CategoryPicker
+            className="[&_[data-slot=choice-menu]]:-left-2"
+            triggerClassName={cn(
+              "min-h-11 rounded-none border-transparent bg-transparent px-0 text-body max-md:text-base",
+              "md:hover:border-transparent md:hover:bg-transparent md:aria-expanded:border-transparent",
+              "[&>svg:last-child]:text-muted",
+              edit.showErrors && !draft.categories.length && "text-danger/70",
+            )}
+            value={draft.categories}
+            onChange={(categories) => set({ categories })}
+          />
+        </FactRow>
+        <FactRow id="place" label="Sted" icon={<MapPin size={16} />}>
+          <div className="flex min-w-0 items-center">
+            <div className="min-w-0 flex-1">
+              <PlacePicker
+                {...placeInvalid}
+                className={factInput}
+                aria-label="Sted"
+                placeholder="By eller kommune"
+                value={draft.city}
+                onChange={(city) => (onCity ? onCity(city) : set({ city }))}
+              />
+            </div>
+            <span
+              className="mx-2.5 h-5 w-px shrink-0 bg-border"
+              aria-hidden="true"
+            />
+            <input
+              className={cn(factInput, "flex-1")}
+              aria-label="Område / bydel"
+              placeholder="Bydel"
+              maxLength={80}
+              value={draft.district}
+              onChange={(event) => set({ district: event.target.value })}
+            />
+          </div>
+        </FactRow>
+        <FactRow
+          id="developer"
+          label="Byggherre"
+          icon={<Building2 size={16} />}
+        >
+          <input
+            className={factInput}
+            aria-label="Byggherre"
+            placeholder={unknownDeveloper}
+            maxLength={100}
+            value={draft.developer}
+            onChange={(event) => set({ developer: event.target.value })}
+          />
+        </FactRow>
+        <FactRow id="website" label="Lenke" icon={<Link2 size={16} />}>
+          <input
+            {...websiteInvalid}
+            className={factInput}
+            aria-label="Prosjektlenke"
+            type="url"
+            inputMode="url"
+            maxLength={2000}
+            placeholder="https://…"
+            value={draft.website || ""}
+            onChange={(event) => set({ website: event.target.value })}
+          />
+        </FactRow>
+      </div>
+      {surface ? (
+        // Drawn on the explorer's map beside the form, its tools and what's
+        // wrong over the map: nothing of it here.
+        <DrawingMap
+          city={draft.city.trim() || "Oslo"}
+          points={draft.geometry}
+          shape={draft.geometryType}
+          onPointsChange={(geometry) =>
+            onGeometry ? onGeometry(geometry) : set({ geometry })
+          }
+          onShapeChange={(geometryType) => set({ geometryType })}
+          view={view}
+          error={geometryError}
+          field="geometry"
+        />
+      ) : (
+        <EditField id="geometry" label="Kart">
+          <DrawingMap
+            city={draft.city.trim() || "Oslo"}
+            points={draft.geometry}
+            shape={draft.geometryType}
+            onPointsChange={(geometry) =>
+              onGeometry ? onGeometry(geometry) : set({ geometry })
+            }
+            onShapeChange={(geometryType) => set({ geometryType })}
+            view={view}
+          />
+        </EditField>
+      )}
+      <EditField id="timeline" label="Tidslinje">
+        <TimelineInput
+          draft={draft}
+          change={set}
+          idPrefix={`${idPrefix}-timeline`}
+          showErrors={edit.showErrors}
+        />
+      </EditField>
+      <EditField id="description" label="Beskrivelse" optional>
+        <textarea
+          className={cn(
+            bareField,
+            "field-sizing-content min-h-24 resize-none text-body leading-[1.65] text-ink-soft max-md:text-base",
+          )}
+          aria-label="Beskrivelse"
+          placeholder="Hva bygges, hvor, og hvorfor?"
+          maxLength={10000}
+          autoFocus={autoFocusDescription}
+          value={draft.description}
+          onChange={(event) => set({ description: event.target.value })}
+        />
+      </EditField>
+      <EditField id="images" label="Bilder" optional>
+        <ImagePicker
+          cover
+          max={photos.max}
+          pasteScope={photos.pasteScope}
+          value={photos.value}
+          onChange={photos.onChange}
+          onBusy={edit.onUploading}
+        />
+      </EditField>
+    </div>
+  );
+}

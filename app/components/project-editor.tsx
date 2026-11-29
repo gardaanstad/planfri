@@ -4,43 +4,23 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  type ReactNode,
   type RefObject,
 } from "react";
-import { AlertCircle } from "lucide-react";
 import { centroid, type Point, type Project } from "../lib/data";
 import { projectPlaces } from "../lib/places";
 import type { MapView } from "../lib/explore-state";
 import { errorMessage } from "../lib/api-client";
 import { cn } from "../lib/cn";
-import { fieldControl } from "../lib/ui";
-import ImagePicker from "./image-picker";
-import CategoryPicker from "./category-picker";
-import PlacePicker from "./place-picker";
-import DrawingMap from "./drawing-map";
-import TimelineInput from "./timeline-input";
-import RawInput from "./raw-input";
 import { PanelHeader } from "./panel";
+import ProjectFields, { TitleField } from "./project-fields";
 import {
-  actionBar,
-  barProblem,
-  barRow,
-  dangerBarButton,
-  type FieldId,
-  fields,
+  CreateBar,
   finalize,
   focusField,
   invalidFields,
-  primaryBarButton,
-  quietBarButton,
+  ProjectEditContext,
 } from "./project-edit";
 import { sheetScroll } from "@/app/lib/sheet-scroll";
-
-const input = cn(
-  fieldControl,
-  "min-h-10 rounded-lg px-3 text-ui pointer-coarse:min-h-11 max-sm:text-base",
-  "aria-invalid:border-danger aria-invalid:focus:border-danger aria-invalid:focus:ring-danger/12",
-);
 
 const blank: Project = {
   id: "",
@@ -62,54 +42,11 @@ const blank: Project = {
   updates: [],
 };
 
-/** A labelled control; its error shows once saving has been tried. */
-function Field({
-  id,
-  label,
-  control,
-  optional = false,
-  error,
-  className,
-  children,
-}: {
-  /** Where "fix this" jumps to: a field id, or any name for the rest. */
-  id: string;
-  label: string;
-  /** The labelled control's id; groups without one get a plain heading. */
-  control?: string;
-  optional?: boolean;
-  error?: string;
-  className?: string;
-  children: ReactNode;
-}) {
-  const Label = control ? "label" : "span";
-  return (
-    <div className={className} data-field={id}>
-      <Label
-        htmlFor={control}
-        className="mb-1.5 flex items-baseline gap-1.5 text-xs leading-normal font-medium text-ink"
-      >
-        {label}
-        {optional && <span className="font-normal text-muted">Valgfritt</span>}
-      </Label>
-      {children}
-      {error && (
-        <p
-          id={control && `${control}-error`}
-          className="mt-1.5 flex items-center gap-1 text-xs leading-normal text-danger [&>svg]:shrink-0"
-        >
-          <AlertCircle size={14} aria-hidden="true" />
-          {error}
-        </p>
-      )}
-    </div>
-  );
-}
-
 /**
- * A new project, or a member's suggestion of one: a panel in the explorer.
- * Closing it with something written asks first; the panel's close button
- * goes through `closeRef`.
+ * A new project, or a member's suggestion of one: a panel in the explorer,
+ * written as the page it will become (see `ProjectFields`), with what's
+ * still needed and the action floating under it. Closing it with something
+ * written asks first; the panel's close button goes through `closeRef`.
  */
 export default function ProjectEditor({
   onClose,
@@ -143,8 +80,13 @@ export default function ProjectEditor({
   const [discarding, setDiscarding] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   const ids = useId();
-  const change = (patch: Partial<Project>) =>
-    setDraft((current) => ({ ...current, ...patch }));
+  const change = (
+    patch: Partial<Project> | ((draft: Project) => Partial<Project>),
+  ) =>
+    setDraft((current) => ({
+      ...current,
+      ...(typeof patch === "function" ? patch(current) : patch),
+    }));
   // Until a place is picked, the drawing names it.
   const autoCity = useRef(!start.city);
   function drawn(geometry: Point[]) {
@@ -155,15 +97,6 @@ export default function ProjectEditor({
     }
     change(patch);
   }
-  const invalid = attempted ? invalidFields(draft) : [];
-  const error = (id: FieldId) =>
-    invalid.includes(id) ? fields[id].error?.(finalize(draft)) : undefined;
-  /** Props tying a control to its label and error. */
-  const control = (id: FieldId) => ({
-    id: `${ids}-${id}`,
-    "aria-invalid": error(id) ? true : undefined,
-    "aria-describedby": error(id) ? `${ids}-${id}-error` : undefined,
-  });
 
   async function save() {
     if (saving || uploading) return;
@@ -197,7 +130,8 @@ export default function ProjectEditor({
   const written = () =>
     images.length > 0 || JSON.stringify(draft) !== JSON.stringify(start);
   function close() {
-    if (written()) setDiscarding(true);
+    if (discarding) setDiscarding(false);
+    else if (written()) setDiscarding(true);
     else onClose();
   }
   useLayoutEffect(() => {
@@ -205,242 +139,82 @@ export default function ProjectEditor({
     if (dirtyRef) dirtyRef.current = written;
   });
 
+  const edit = {
+    draft,
+    original: start,
+    // A new project has nothing to compare with.
+    changed: [],
+    change,
+    revert: () => {},
+    uploading,
+    onUploading: setUploading,
+    showErrors: attempted,
+  };
+
   return (
-    <>
-    <PanelHeader title={suggest ? "Foreslå prosjekt" : "Nytt prosjekt"} />
-    <div
-      className={`min-h-0 flex-1 ${sheetScroll} scrollbar-thin`}
-      data-project-editor=""
-      data-drawer-scroll
-    >
-      <form
-        ref={form}
-        noValidate
-        className="flex min-h-full flex-col"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void save();
-        }}
+    <ProjectEditContext value={edit}>
+      <PanelHeader title={suggest ? "Foreslå prosjekt" : "Nytt prosjekt"} />
+      <div
+        className={`min-h-0 flex-1 ${sheetScroll} scrollbar-thin`}
+        data-project-editor=""
+        data-drawer-scroll
       >
-        <div className="flex flex-1 flex-col gap-5 px-4.5 pt-3 pb-8 md:px-gutter-scroll">
-          {/* Moderators can fill it in from the research skill's output. */}
-          {!suggest && (
-            <RawInput
-              className="-mt-1 -mb-2"
-              draft={draft}
+        <form
+          ref={form}
+          noValidate
+          className="flex min-h-full flex-col"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void save();
+          }}
+          onKeyDown={(event) => {
+            // ⌘/Ctrl+Enter from anywhere in it, as in the composers.
+            if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey))
+              return;
+            event.preventDefault();
+            void save();
+          }}
+        >
+          <div className="flex flex-1 flex-col gap-6 px-4.5 pt-2 pb-4 md:px-gutter-scroll">
+            <TitleField
+              autoFocus={!start.title}
+              titleClassName={cn("text-title", "max-md:text-[1.25rem]")}
+            />
+            <ProjectFields
+              idPrefix={ids}
+              rawInput={!suggest}
+              view={view}
+              autoFocusDescription={Boolean(start.title) && !start.description}
+              onGeometry={drawn}
               onFill={(patch) => {
                 if (patch.city) autoCity.current = false;
-                change(patch);
+              }}
+              onCity={(city) => {
+                autoCity.current = false;
+                change({ city });
+              }}
+              photos={{
+                value: images,
+                onChange: setImages,
+                pasteScope: "[data-project-editor]",
               }}
             />
-          )}
-          <Field
-            id="title"
-            label="Prosjektnavn"
-            control={`${ids}-title`}
-            error={error("title")}
-          >
-            <input
-              {...control("title")}
-              className={input}
-              maxLength={100}
-              autoFocus={!start.title}
-              autoComplete="off"
-              value={draft.title}
-              onChange={(event) => change({ title: event.target.value })}
-            />
-          </Field>
-          <Field id="categories" label="Kategori" error={error("categories")}>
-            <CategoryPicker
-              triggerClassName={cn(
-                "min-h-10 rounded-lg border-border-strong px-3 pointer-coarse:min-h-11 max-sm:text-base",
-                error("categories") && "border-danger",
-              )}
-              value={draft.categories}
-              onChange={(categories) => change({ categories })}
-            />
-          </Field>
-          <Field id="geometry" label="Kart" error={error("geometry")}>
-            <DrawingMap
-              city={draft.city.trim() || "Oslo"}
-              points={draft.geometry}
-              shape={draft.geometryType}
-              onPointsChange={drawn}
-              onShapeChange={(geometryType) => change({ geometryType })}
-              view={view}
-              frameClassName={error("geometry") && "border-danger"}
-            />
-          </Field>
-          <div className="grid grid-cols-2 gap-3">
-            <Field
-              id="place"
-              label="Sted"
-              control={`${ids}-place`}
-              error={error("place")}
-            >
-              <PlacePicker
-                {...control("place")}
-                className={input}
-                value={draft.city}
-                onChange={(city) => {
-                  autoCity.current = false;
-                  change({ city });
-                }}
-              />
-            </Field>
-            <Field
-              id="district"
-              label="Område / bydel"
-              control={`${ids}-district`}
-              optional
-            >
-              <input
-                id={`${ids}-district`}
-                className={input}
-                maxLength={80}
-                placeholder="F.eks. Bjørvika"
-                value={draft.district}
-                onChange={(event) => change({ district: event.target.value })}
-              />
-            </Field>
           </div>
-          <Field id="timeline" label="Tidslinje" error={error("timeline")}>
-            <TimelineInput
-              draft={draft}
-              change={change}
-              idPrefix={`${ids}-timeline`}
-              showErrors={attempted}
-            />
-          </Field>
-          {/* The rest is optional. */}
-          <Field
-            id="description"
-            label="Beskrivelse"
-            control={`${ids}-description`}
-            error={error("description")}
-            optional
-          >
-            <textarea
-              {...control("description")}
-              className={cn(
-                input,
-                "block field-sizing-content min-h-28 resize-none py-2.5 leading-relaxed",
-              )}
-              maxLength={5000}
-              autoFocus={Boolean(start.title) && !start.description}
-              value={draft.description}
-              onChange={(event) => change({ description: event.target.value })}
-            />
-          </Field>
-          <Field id="images" label="Bilder" optional>
-            <ImagePicker
-              cover
-              pasteScope="[data-project-editor]"
-              value={images}
-              onChange={setImages}
-              onBusy={setUploading}
-            />
-          </Field>
-          <Field
-            id="developer"
-            label="Byggherre"
-            control={`${ids}-developer`}
-            optional
-          >
-            <input
-              {...control("developer")}
-              className={input}
-              maxLength={100}
-              value={draft.developer}
-              onChange={(event) => change({ developer: event.target.value })}
-            />
-          </Field>
-          <Field
-            id="website"
-            label="Prosjektlenke"
-            control={`${ids}-website`}
-            optional
-            error={error("website")}
-          >
-            <input
-              {...control("website")}
-              className={input}
-              type="url"
-              inputMode="url"
-              maxLength={2000}
-              placeholder="https://…"
-              value={draft.website}
-              onChange={(event) => change({ website: event.target.value })}
-            />
-          </Field>
-        </div>
-        <div className={actionBar} data-base-ui-swipe-ignore>
-          {discarding ? (
-            <div className={barRow}>
-              <p className="mr-auto min-w-0 truncate text-ui font-medium text-ink">
-                Forkaste utkastet?
-              </p>
-              <button
-                type="button"
-                className={quietBarButton}
-                onClick={() => setDiscarding(false)}
-              >
-                Fortsett
-              </button>
-              <button
-                type="button"
-                className={dangerBarButton}
-                onClick={onClose}
-              >
-                Forkast
-              </button>
-            </div>
-          ) : (
-            <div className={barRow}>
-              <div className="mr-auto flex min-w-0" role="status">
-                {saveError ? (
-                  <p className="truncate text-ui font-medium text-danger">
-                    {saveError}
-                  </p>
-                ) : (
-                  invalid.length > 0 && (
-                    <button
-                      type="button"
-                      className={barProblem}
-                      onClick={() =>
-                        form.current && focusField(invalid[0], form.current)
-                      }
-                    >
-                      <AlertCircle size={16} aria-hidden="true" />
-                      <span className="truncate">
-                        {invalid.length}{" "}
-                        {invalid.length === 1 ? "felt" : "felter"} må rettes
-                      </span>
-                    </button>
-                  )
-                )}
-              </div>
-              <button type="button" className={quietBarButton} onClick={close}>
-                Avbryt
-              </button>
-              <button
-                type="submit"
-                className={primaryBarButton}
-                disabled={saving || uploading}
-              >
-                {saving
-                  ? suggest
-                    ? "Sender …"
-                    : "Lagrer …"
-                  : suggest
-                    ? "Send forslag"
-                    : "Legg til prosjekt"}
-              </button>
-            </div>
-          )}
-        </div>
-      </form>
-    </div>
-    </>
+          <CreateBar
+            discarding={discarding}
+            saving={saving}
+            saveError={saveError}
+            suggest={suggest}
+            onFocusField={(id) => {
+              setAttempted(true);
+              if (form.current) focusField(id, form.current);
+            }}
+            onKeep={() => setDiscarding(false)}
+            onDiscard={onClose}
+            onCancel={close}
+          />
+        </form>
+      </div>
+    </ProjectEditContext>
   );
 }

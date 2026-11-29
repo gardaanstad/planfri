@@ -353,12 +353,10 @@ test("moderators set a project's phase, dates and milestones on its timeline, wi
   await shot(page, "timeline-editor");
   const bar = page.getByRole("region", { name: "Redigering", exact: true });
   await expect(bar).toContainText("1 endring");
-  await bar.getByRole("button", { name: "Lagre", exact: true }).click();
+  await bar.getByRole("button", { name: "1 endring", exact: true }).click();
   await expect(bar).toContainText("Uten Foreslått");
   await expect(bar).toContainText("Plan vedtatt juni 2022");
-  await bar
-    .getByRole("button", { name: "Bekreft og lagre", exact: true })
-    .click();
+  await bar.getByRole("button", { name: "Lagre", exact: true }).click();
   await expect(bar).toHaveCount(0);
   const phases = page
     .locator("[data-project-meta]")
@@ -421,11 +419,9 @@ test("moderators set a project's phase, dates and milestones on its timeline, wi
   await expect(
     editor.locator("[data-phase=construction] [data-phase-tail]"),
   ).toBeVisible();
-  await bar.getByRole("button", { name: "Lagre", exact: true }).click();
+  await bar.getByRole("button", { name: "1 endring", exact: true }).click();
   await expect(bar).toContainText("Uten Planlagt og Ferdig");
-  await bar
-    .getByRole("button", { name: "Bekreft og lagre", exact: true })
-    .click();
+  await bar.getByRole("button", { name: "Lagre", exact: true }).click();
   await expect(phases.getByRole("listitem")).toHaveText([
     /^Foreslått/,
     "Byggestart, apr. 2024",
@@ -434,6 +430,73 @@ test("moderators set a project's phase, dates and milestones on its timeline, wi
     "Plan vedtatt, juni 2022",
   ]);
   await expect(phases).toHaveAttribute("data-phase-strip", "construction");
+});
+
+test("Nå stands at the latest event that has happened, or where a moderator puts it, and the line is passed only that far", async ({
+  page,
+  context,
+  request,
+}) => {
+  const moderator = await member({
+    username: uniqueName(),
+    email: "timeline-now-moderator@example.test",
+  });
+  const id = `test-project-${randomUUID()}`;
+  const fresh = {
+    ...project,
+    id,
+    title: "Test av Nå",
+    status: "construction" as const,
+    year: "2040",
+    phaseDates: { planned: "2020", construction: "2024-01" },
+    updates: [
+      { id: "now-dig", title: "Graving", date: "2024-06" },
+      { id: "now-tunnel", title: "Gjennomslag", date: "2025-01" },
+    ],
+  };
+  expect(
+    (
+      await mutation(
+        request,
+        "/api/community",
+        { action: "project", project: fresh, create: true },
+        moderator,
+      )
+    ).ok(),
+  ).toBe(true);
+  await signIn(context, moderator);
+  await page.goto(`/prosjekt/${id}`);
+  const strip = page
+    .locator("[data-project-meta]")
+    .locator("[data-phase=construction] [data-phase-reached]");
+  const passed = async () => Number(await strip.getAttribute("data-phase-reached"));
+  const following = await passed();
+  await projectAction(page, "Rediger prosjekt");
+  const timeline = page.locator('[data-field="timeline"]');
+  // By default, over the latest event that has happened.
+  await expect(timeline.getByRole("radio", { name: "Nå: Gjennomslag" })).toBeChecked();
+  await expect(timeline.getByRole("radio", { name: "Under bygging" })).not.toBeChecked();
+  // Put back on an earlier one, the line is passed as far as that and no further.
+  await timeline.getByRole("radio", { name: "Nå: Graving" }).check();
+  const bar = page.getByRole("region", { name: "Redigering", exact: true });
+  await expect(bar).toContainText("1 endring");
+  await bar.getByRole("button", { name: "Lagre", exact: true }).click();
+  await expect(bar).toHaveCount(0);
+  await expect.poll(passed).toBeLessThan(following);
+  await expect(
+    page.locator("[data-project-meta] [data-phase-progress]"),
+  ).toHaveAttribute("data-phase-progress", "0.000");
+  const data = await (await request.get("/api/community")).json();
+  expect(
+    data.projects.find((item: { id: string }) => item.id === id).nowAt,
+  ).toBe("now-dig");
+  // On the phase itself, the line stops at its start.
+  await projectAction(page, "Rediger prosjekt");
+  await expect(timeline.getByRole("radio", { name: "Nå: Graving" })).toBeChecked();
+  await timeline.getByRole("radio", { name: "Under bygging" }).check();
+  await expect(
+    timeline.locator("[data-phase=construction] [data-phase-reached]"),
+  ).toHaveCount(0);
 });
 
 test("the timeline's line is passed as far as the latest event that has happened, and leaders break behind every label", async ({
@@ -862,8 +925,8 @@ test("moderators edit the reference page and publish sourced updates without new
   await expect(
     page.getByRole("heading", { name: "Ingen kommentarer ennå" }),
   ).toBeVisible();
-  // Edit mode: everything is editable in place, changes are marked and
-  // reviewed before anything is saved.
+  // Edit mode: everything is editable in place, and changes are marked and
+  // counted in the dock, which lists them on request.
   await projectAction(page, "Rediger prosjekt");
   const bar = page.getByRole("region", { name: "Redigering", exact: true });
   await expect(bar).toContainText("Ingen endringer");
@@ -936,13 +999,12 @@ test("moderators edit the reference page and publish sourced updates without new
     page.getByRole("button", { name: "Fjern alle punkter", exact: true }),
   ).toBeFocused();
   await expect(bar).toContainText("3 endringer");
-  await bar.getByRole("button", { name: "Lagre", exact: true }).click();
+  // The count opens the changes, old beside new.
+  await bar.getByRole("button", { name: "3 endringer", exact: true }).click();
   const review = bar.getByRole("list", { name: "Endringer", exact: true });
   await expect(review.getByRole("listitem")).toHaveCount(3);
   await expect(review).toContainText("Omdøpt prosjekt");
-  await bar
-    .getByRole("button", { name: "Bekreft og lagre", exact: true })
-    .click();
+  await bar.getByRole("button", { name: "Lagre", exact: true }).click();
   await expect(page.getByText("3 endringer er lagret")).toBeVisible();
   await expect(bar).toHaveCount(0);
   await expect(

@@ -160,6 +160,11 @@ export const uniqueName = (prefix = "test") =>
   `${prefix}_${randomUUID().slice(0, 8)}`;
 
 type Point = { x: number; y: number };
+/** A point offset from the middle of an element, in its own coordinates. */
+export async function offset(target: Locator, x: number, y: number) {
+  const box = (await target.boundingBox())!;
+  return { x: box.width / 2 + x, y: box.height / 2 + y };
+}
 /** The middle of a visible element, in page coordinates. */
 export async function middleOf(target: Locator): Promise<Point> {
   const box = await target.boundingBox();

@@ -11,6 +11,7 @@ const correctionFields = projectFields
     year: true,
     phaseDates: true,
     skippedPhases: true,
+    nowAt: true,
     updates: true,
     categories: true,
     city: true,
@@ -22,7 +23,11 @@ const correctionFields = projectFields
     image: true,
     images: true,
   })
-  .extend({ website: z.union([sourceUrl, z.literal("")]) })
+  // Empty: the link removed; the timeline's "Nå" back to where it falls.
+  .extend({
+    website: z.union([sourceUrl, z.literal("")]),
+    nowAt: z.union([z.string().min(1).max(80), z.literal("")]),
+  })
   .partial()
   .strict();
 
