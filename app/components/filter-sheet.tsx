@@ -22,6 +22,7 @@ import {
 import { useSwipeDismiss } from "./use-swipe-dismiss";
 import { useDropdownShield } from "./dropdown";
 import { unselectable } from "../lib/ui";
+import { sheetScroll } from "@/app/lib/sheet-scroll";
 
 export type FilterSection = {
   id: string;
@@ -226,7 +227,7 @@ function FilterRows({
               if (open && scroller) scroller.current = element;
             }}
             className={cn(
-              "min-h-0 overflow-y-auto overscroll-contain",
+              `min-h-0 ${sheetScroll}`,
               compact ? "pt-0.5 pb-1.5" : "pt-1.5",
             )}
           >

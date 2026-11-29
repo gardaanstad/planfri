@@ -110,6 +110,7 @@ import ImageGallery from "./image-gallery";
 import ImagePicker from "./image-picker";
 import styles from "./project-post.module.css";
 import { takeLoginIntent } from "../lib/login-intent";
+import { sheetScroll } from "@/app/lib/sheet-scroll";
 
 const cover =
   "relative aspect-3/2 w-full overflow-hidden rounded-xl bg-surface-muted";
@@ -1700,7 +1701,7 @@ export default function ProjectPost({
         />
         <div
           ref={contentRef}
-          className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-[calc(24px+var(--drawer-keyboard-inset,0px))] scrollbar-thin"
+          className={`min-h-0 flex-1 ${sheetScroll} pb-[calc(24px+var(--drawer-keyboard-inset,0px))] scrollbar-thin`}
           data-project-scroll=""
           data-drawer-scroll
         >

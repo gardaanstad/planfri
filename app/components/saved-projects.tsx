@@ -11,6 +11,7 @@ import ChoiceSelect from "./choice-select";
 import EmptyState from "./empty-state";
 import { PanelHeader } from "./panel";
 import ProjectCard from "./project-card";
+import { sheetScroll } from "@/app/lib/sheet-scroll";
 
 const time = (date?: string) => (date ? Date.parse(date) || 0 : 0);
 
@@ -79,7 +80,7 @@ export default function SavedProjects({
         }
       />
       <div
-        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4.5 pb-8 scrollbar-thin md:px-gutter-scroll"
+        className={`min-h-0 flex-1 ${sheetScroll} px-4.5 pb-8 scrollbar-thin md:px-gutter-scroll`}
         data-saved-scroll=""
         data-drawer-scroll
       >

@@ -34,6 +34,7 @@ import {
   primaryBarButton,
   quietBarButton,
 } from "./project-edit";
+import { sheetScroll } from "@/app/lib/sheet-scroll";
 
 const input = cn(
   fieldControl,
@@ -208,7 +209,7 @@ export default function ProjectEditor({
     <>
     <PanelHeader title={suggest ? "Foreslå prosjekt" : "Nytt prosjekt"} />
     <div
-      className="min-h-0 flex-1 overflow-y-auto overscroll-contain scrollbar-thin"
+      className={`min-h-0 flex-1 ${sheetScroll} scrollbar-thin`}
       data-project-editor=""
       data-drawer-scroll
     >

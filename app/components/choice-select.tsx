@@ -23,6 +23,7 @@ import { SheetGrip, sheetTitle, sheetTitleGap } from "./action-sheet";
 import { Radio } from "./choice-mark";
 import { useDropdownShield } from "./dropdown";
 import { notify, raiseToasts } from "./toast";
+import { sheetScroll } from "@/app/lib/sheet-scroll";
 
 type Option = {
   value: string;
@@ -1287,7 +1288,7 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
             aria-label={label}
             className={cn(
               "flex min-h-0 flex-col overflow-y-auto",
-              sheet ? "overscroll-none" : "overscroll-contain",
+              sheet ? sheetScroll : "overscroll-contain",
               sheet
                 ? "flex-1 gap-0.5 px-2 pb-[calc(10px+env(safe-area-inset-bottom))]"
                 : "gap-1 rounded-xl border border-border bg-surface p-1.5 shadow-[0_12px_40px_rgb(20_28_24/0.14),0_2px_6px_rgb(20_28_24/0.04)]",

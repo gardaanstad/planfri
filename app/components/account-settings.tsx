@@ -51,6 +51,7 @@ import GoogleSignIn, { GoogleMark } from "./google-sign-in";
 import SignOutPrompt from "./sign-out-prompt";
 import { currentPath } from "./username-form";
 import { storeLoginIntent } from "../lib/login-intent";
+import { sheetScroll } from "@/app/lib/sheet-scroll";
 
 type User = typeof authClient.$Infer.Session.user;
 
@@ -88,7 +89,7 @@ export default function AccountSettings({
       data-account-settings=""
       className={cn(
         variant === "panel" &&
-          "min-h-0 flex-1 overflow-y-auto overscroll-contain px-4.5 pb-8 scrollbar-thin md:px-gutter-scroll",
+          `min-h-0 flex-1 ${sheetScroll} px-4.5 pb-8 scrollbar-thin md:px-gutter-scroll`,
       )}
     >
       {variant === "page" && (

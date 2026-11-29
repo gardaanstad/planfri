@@ -150,6 +150,7 @@ import {
   textButton,
   unselectable,
 } from "../lib/ui";
+import { sheetScroll } from "@/app/lib/sheet-scroll";
 
 const densityOptions = [
   { value: "compact", label: "Kompakt", Icon: LayoutList },
@@ -2317,7 +2318,7 @@ export default memo(function Explorer({
     <section
       ref={listRef}
       data-drawer-scroll
-      className="group/list min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain bg-surface scrollbar-thin max-md:bg-transparent"
+      className={`group/list min-h-0 min-w-0 flex-1 ${sheetScroll} bg-surface scrollbar-thin max-md:bg-transparent`}
       aria-label="Prosjektliste"
       onScroll={isMobile ? undefined : updateListFades}
     >

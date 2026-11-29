@@ -75,6 +75,7 @@ import ProfileAvatar from "./profile-avatar";
 import { fields, type FieldId } from "./project-edit";
 import RelativeTime from "./relative-time";
 import { notify } from "./toast";
+import { sheetScroll } from "@/app/lib/sheet-scroll";
 
 const ProjectMap = dynamic(() => import("./project-map"), { ssr: false });
 const openLink =
@@ -1125,7 +1126,7 @@ export default function SuggestionList({
     <Root
       className={
         embedded
-          ? "min-h-0 flex-1 overflow-y-auto overscroll-contain px-4.5 pt-1 pb-8 scrollbar-thin md:px-gutter-scroll"
+          ? `min-h-0 flex-1 ${sheetScroll} px-4.5 pt-1 pb-8 scrollbar-thin md:px-gutter-scroll`
           : "min-h-dvh bg-canvas px-5 py-5 sm:px-10 sm:py-8 max-sm:px-3"
       }
       data-suggestion-list=""
