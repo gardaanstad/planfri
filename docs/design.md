@@ -26,7 +26,7 @@ list, project and menu sits over or beside it.
   keeps its gutter). With reduced motion, only opacity changes.
 - **No dead strips.** Hit areas reach across the gaps between neighbouring
   rows and controls (`before:`/`after:` reaches), so a press between two rows
-  lands on one of them.
+  lands on one of them. See [Gaps between targets](#gaps-between-targets).
 
 ## Layout
 
@@ -297,6 +297,26 @@ shadows do in light mode. Every new colour needs a dark value in the
   44px on a coarse pointer (`pointer-coarse:min-h-11`).
 - Smaller visible controls (32px composer buttons, 28px chips) get a reach
   (`after:` inset) or a `pointer-coarse:` size so the target is still 44px.
+
+### Gaps between targets
+
+Any run of sibling targets (menu and list rows, tabs, segmented or icon-button
+groups) has no dead space between its members: the pointer hovering or
+pressing anywhere in the run is on one of them.
+
+- Keep the visible spacing (`gap-*`, `space-y-*`) and give each member a
+  transparent `relative` + `after:absolute` (or `before:`) reach that covers
+  **half the gap** on each side that has a neighbour, and nothing on the
+  outer ends, so the run doesn't swallow presses meant for what's beside it.
+  For a 20px `gap-5`, `after:-right-2.5` on one, `after:-left-2.5` on the
+  next; repeat any responsive gap (`narrow:gap-4` → `narrow:after:-right-2`).
+- Don't widen the target with padding when that would move what's drawn on
+  it: a tab's underline, a row's wash, a chip's border.
+- The reach is part of the element, so `hover:`, `active:` and the tooltip
+  follow it with no extra code. Focus outlines stay on the element.
+- Examples: the place picker's rows, `ChoiceSelect`'s rows, the list's tabs
+  (Prosjekter / Nytt), the project's tabs (Oppdateringer / Kommentarer) and
+  the density switch (Kompakt / Utvidet).
 
 ### Controls
 

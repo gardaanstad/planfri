@@ -1859,6 +1859,57 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await expect(button).not.toHaveAttribute("data-active");
   });
 
+  test("no strip between neighbouring tabs or views is dead to the pointer", async ({
+    page,
+  }) => {
+    // Every point across the gap between two neighbours hits one of them.
+    async function noDeadGap(first: Locator, second: Locator) {
+      const [a, b] = await Promise.all([first.boundingBox(), second.boundingBox()]);
+      const y = Math.round(a!.y + a!.height / 2);
+      const hits = await page.evaluate(
+        ({ from, to, y }) => {
+          const tags: string[] = [];
+          for (let x = from; x <= to; x++) {
+            const hit = document.elementFromPoint(x, y)?.closest("button");
+            tags.push(hit?.dataset.gapProbe ?? `none at ${x}`);
+          }
+          return tags;
+        },
+        { from: Math.ceil(a!.x + a!.width), to: Math.floor(b!.x), y },
+      );
+      expect(hits.length).toBeGreaterThan(1);
+      expect(hits.filter((hit) => hit.startsWith("none"))).toEqual([]);
+    }
+    async function probe(first: Locator, second: Locator) {
+      await first.evaluate((element) => (element.dataset.gapProbe = "first"));
+      await second.evaluate((element) => (element.dataset.gapProbe = "second"));
+      await noDeadGap(first, second);
+    }
+    await page.goto("/");
+    await probe(
+      page.locator("[data-explorer-layer] [data-list-tab=projects]"),
+      page.locator("[data-explorer-layer] [data-list-tab=feed]"),
+    );
+    const views = page.getByRole("group", { name: "Visning" });
+    await probe(
+      views.getByRole("button", { name: "Kompakt" }),
+      views.getByRole("button", { name: "Utvidet" }),
+    );
+    // The reach is the tab's own: hovering the gap inks it as the chosen one.
+    const projects = page.locator("[data-explorer-layer] [data-list-tab=projects]");
+    const feed = page.locator("[data-explorer-layer] [data-list-tab=feed]");
+    const ink = await projects.evaluate((element) => getComputedStyle(element).color);
+    const box = (await feed.boundingBox())!;
+    await expect(feed).not.toHaveCSS("color", ink);
+    await page.mouse.move(box.x - 2, box.y + box.height / 2);
+    await expect(feed).toHaveCSS("color", ink);
+
+    await page.goto(`/prosjekt/${seedProjects[0].id}`);
+    const tabs = page.locator("#project-sections").getByRole("button");
+    await expect(tabs.first()).toBeVisible();
+    await probe(tabs.nth(0), tabs.nth(1));
+  });
+
   test("the list switches between expanded cards and compact rows", async ({
     page,
   }) => {

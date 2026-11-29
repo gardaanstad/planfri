@@ -1709,12 +1709,17 @@ export default function ProjectPost({
               aria-label="Prosjektinnhold"
             >
               <div className="flex items-center gap-6">
-                {tabs.map(({ id, label, icon: Icon }) => (
+                {tabs.map(({ id, label, icon: Icon }, index) => (
                   <button
                     type="button"
                     key={id}
                     className={cn(
-                      "-mb-px flex min-h-11 items-center justify-center gap-1.75 border-b-2 border-transparent",
+                      "relative -mb-px flex min-h-11 items-center justify-center gap-1.75 border-b-2 border-transparent",
+                      // Each reaches halfway across the gap to its
+                      // neighbours, so none is dead.
+                      "after:absolute after:inset-y-0",
+                      index > 0 ? "after:-left-3" : "after:left-0",
+                      index < tabs.length - 1 ? "after:-right-3" : "after:right-0",
                       "text-sm leading-normal font-medium whitespace-nowrap text-muted",
                       "hover:text-ink",
                       "aria-pressed:border-ink aria-pressed:text-ink max-xs:[&>svg]:hidden",

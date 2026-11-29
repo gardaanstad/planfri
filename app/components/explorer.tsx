@@ -2000,7 +2000,12 @@ export default memo(function Explorer({
             key={value}
             type="button"
             className={cn(
-              "inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-muted",
+              "relative inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-muted",
+              // Each reaches halfway across the 4px to the other.
+              "after:absolute after:inset-y-0",
+              value === "compact"
+                ? "after:left-0 after:-right-0.5"
+                : "after:-left-0.5 after:right-0",
               // Hover tints at once, as the sort beside it.
               "hover:bg-ink/[0.05] hover:text-ink",
               "aria-pressed:bg-ink/[0.08] aria-pressed:text-ink",
@@ -2268,6 +2273,11 @@ export default memo(function Explorer({
         "text-sm leading-normal font-medium whitespace-nowrap text-muted",
         "hover:text-ink",
         "aria-pressed:border-ink aria-pressed:text-ink",
+        // Each reaches halfway across the gap to the other, so none is dead.
+        "after:absolute after:inset-y-0",
+        id === "projects"
+          ? "after:left-0 after:-right-2.5 narrow:after:-right-2"
+          : "after:-left-2.5 after:right-0 narrow:after:-left-2",
       )}
       aria-pressed={tab === id}
       aria-label={
