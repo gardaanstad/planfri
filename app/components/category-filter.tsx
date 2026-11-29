@@ -12,32 +12,34 @@ const ease =
   "duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none";
 
 /** Under the pointer, as menu rows are. */
-const chipWash =
+const rowWash =
   "hover:bg-surface-muted focus-visible:bg-surface-muted active:bg-surface-muted";
+
+// A chip's press washes only for a fine pointer: a tap lets go before its
+// choice paints, so the wash would blink off for a frame first.
+const chipWash =
+  "hover:bg-surface-muted focus-visible:bg-surface-muted pointer-fine:active:bg-surface-muted";
 
 /** Chosen: a set filter pill's ink border, over a pressed view's wash. */
 const chipChosen =
-  "bg-ink/[0.08] hover:bg-ink/[0.12] focus-visible:bg-ink/[0.12] active:bg-ink/[0.12]";
+  "bg-ink/[0.08] hover:bg-ink/[0.12] focus-visible:bg-ink/[0.12] pointer-fine:active:bg-ink/[0.12]";
 
 /**
  * The filter's categories, in its sheet (phones) or popover: each main
- * category a row with how many projects it holds; chosen, it becomes an
+ * category a row; chosen, it becomes an
  * outlined card with its subcategories as chips under it, "Alle" first.
  * The main row adds or removes the whole category. Inside, "Alle" is chosen
  * until chips narrow it; it widens it back, as unchoosing the last chip
- * does. A chosen chip is set as a filter pill is: a firmer border, a wash
+ * does, and while chosen it removes the category, as the row does. A chosen chip is set as a filter pill is: a firmer border, a wash
  * and medium weight.
  */
 export default memo(function CategoryFilter({
   value,
   onChange,
-  counts,
   compact = false,
 }: {
   value: string[];
   onChange: (value: string[]) => void;
-  /** Per main category, the projects the list would show with it. */
-  counts?: ReadonlyMap<string, number>;
   /** Desktop: sized for a pointer, in the interface's text size. */
   compact?: boolean;
 }) {
@@ -51,9 +53,11 @@ export default memo(function CategoryFilter({
     else onChange(value.filter((item) => item !== node.name && !subs.has(item)));
   }
 
-  function widen(node: Node) {
+  /** Narrowed, back to all of it; otherwise off, as the row does. */
+  function all(node: Node) {
     const subs = new Set<string>(node.subcategories);
     if (narrowed(node)) onChange(value.filter((item) => !subs.has(item)));
+    else toggleMain(node);
   }
 
   function toggleSub(main: MainCategory, sub: string) {
@@ -131,7 +135,6 @@ export default memo(function CategoryFilter({
     >
       {categoryTree.map((node, index) => {
         const open = chosen.has(node.name);
-        const count = counts?.get(node.name) ?? 0;
         return (
           <div
             key={node.name}
@@ -174,7 +177,7 @@ export default memo(function CategoryFilter({
                   : "min-h-11 gap-3 px-2 text-body",
                 // Chosen reads in medium weight, as a choice menu's rows do.
                 open && "font-medium",
-                chipWash,
+                rowWash,
               )}
               onClick={() => toggleMain(node)}
             >
@@ -184,9 +187,6 @@ export default memo(function CategoryFilter({
                 className={cn("shrink-0", open ? "text-ink" : "text-muted")}
               />
               <span className="min-w-0 truncate">{node.name}</span>
-              <span className="ml-auto shrink-0 pl-2 text-xs font-normal text-muted tabular-nums">
-                {count}
-              </span>
             </button>
             {/* Rows ease from 0fr to 1fr, so the card opens smoothly. */}
             <div
@@ -208,7 +208,7 @@ export default memo(function CategoryFilter({
                     compact ? "px-1.75 pt-1.5 pb-1.75" : "p-2",
                   )}
                 >
-                  {chip("Alle", open && !narrowed(node), () => widen(node))}
+                  {chip("Alle", open && !narrowed(node), () => all(node))}
                   {node.subcategories.map((sub) =>
                     chip(sub, chosen.has(sub), () => toggleSub(node.name, sub)),
                   )}

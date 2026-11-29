@@ -1263,11 +1263,8 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
       sheet.getByRole("listbox", { name: "Kategori", exact: true }),
     ).toBeHidden();
     await categoryRow.click();
-    // A main's name is followed by how many projects it holds.
     await sheet
-      .getByRole("option", {
-        name: new RegExp(`^${project.categories[0]} \\d+$`),
-      })
+      .getByRole("option", { name: project.categories[0], exact: true })
       .click();
     await expect(categoryRow).toContainText(project.categories[0]);
     await page.keyboard.press("Escape");
@@ -2153,8 +2150,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     const mainOption = categoryMenu.getByRole("option", {
       name: new RegExp(`^${main}`),
     });
-    // Each main says how many projects it holds.
-    await expect(mainOption).toHaveAccessibleName(new RegExp(`^${main} \\d+$`));
+    await expect(mainOption).toHaveAccessibleName(main);
     await mainOption.click();
     await expect(mainOption).toHaveAttribute("aria-selected", "true");
     await expect(subOption).toBeVisible();
@@ -2202,7 +2198,10 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     for (const seed of listed) expect(seed.categories).toContain(sub);
     await openFilter(page, "Kategori");
     await subOption.click();
-    await mainOption.click();
+    // "Alle", already chosen, takes the main off, as its row does.
+    await all.click();
+    await expect(mainOption).toHaveAttribute("aria-selected", "false");
+    await expect(subOption).toBeHidden();
     await page.keyboard.press("Escape");
     await expect(page).not.toHaveURL(/kategori=/);
     await page.getByRole("button", { name: /^Sorter prosjekter:/ }).click();

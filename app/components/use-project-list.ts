@@ -1,7 +1,6 @@
 "use client";
 import { useMemo } from "react";
 import {
-  mainCategoryOf,
   matchesCategories,
   projectAddedAt,
   projectInBounds,
@@ -86,19 +85,6 @@ export function useProjectList({
         : !place || placeHas(placesOf.get(project.id), place),
     [bounds, place, placesOf],
   );
-  // How many the list would show for each main category: every filter but
-  // the category's own.
-  const categoryCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const project of projects) {
-      if (status.length && !status.includes(project.status)) continue;
-      if (needle && !searchText(project).includes(needle)) continue;
-      if (!inArea(project)) continue;
-      for (const main of new Set(project.categories.map(mainCategoryOf)))
-        counts.set(main, (counts.get(main) ?? 0) + 1);
-    }
-    return counts;
-  }, [inArea, needle, projects, status]);
   const [listed, offMap] = useMemo(() => {
     // "Aktuelt" ranks by discussion over the past week, then by latest update.
     const compare = (a: Project, b: Project) =>
@@ -128,8 +114,5 @@ export function useProjectList({
     offMap,
     /** Matches, or search hits, the map's view leaves out of the list. */
     outsideHits: bounds ? searchHits.length - listed.length : 0,
-    /** Per main category, the projects the list would show if it were the
-     * only one chosen. */
-    categoryCounts,
   };
 }

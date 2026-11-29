@@ -399,14 +399,16 @@ variant); never use `@media (hover)` by hand.
   shown, filled when chosen; the chosen row in `font-medium`.
 - **Multiple choice** (category, status): a check at the row's end, shown
   only when chosen; chosen rows in `font-medium`.
-- **The category filter** (`CategoryFilter`): each main is a row with its
-  project count at the end, hovering as a menu row does; the row adds or
+- **The category filter** (`CategoryFilter`): each main is a row,
+  hovering as a menu row does; the row adds or
   removes the whole main. A chosen main is `font-medium` and becomes a card
   outlined in `border`, its row rounding into a pill, holding "Alle" and
   its subcategories as chips outlined in `border-strong` that wash
   `surface-muted` under the pointer. A chosen chip is set as a filter pill
   is: an `ink` border, `font-medium`, over a pressed view's `ink/[0.08]`
-  wash; "Alle" is chosen until other chips narrow the main. No checks. The
+  wash; "Alle" is chosen until other chips narrow the main, and pressed while
+  chosen removes the main. A chip's press wash is for a fine pointer only,
+  so a tap goes straight to its chosen look. No checks. The
   chips line up with the row's icon; each of the card's corners is round
   about what it holds (the row's pill above, the chips below).
 - **On/off settings** (dark mode, moderator mode, map overlays, hiding
