@@ -3229,7 +3229,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await page.getByRole("button", { name: "Gatekart", exact: true }).click();
     await expect(basemap).toHaveAttribute("data-map-style", "streets");
     await expect(basemap).toHaveAttribute("data-basemap", "idle", { timeout: 20_000 });
-    await page.getByRole("button", { name: "Kartlag", exact: true }).click();
+    // The menu stays open while layers are compared.
     await page.getByRole("button", { name: "OpenStreetMap", exact: true }).click();
     await expect(basemap).toHaveAttribute("data-map-style", "osm");
     await expect(basemap).toHaveAttribute("data-basemap", "idle", { timeout: 20_000 });

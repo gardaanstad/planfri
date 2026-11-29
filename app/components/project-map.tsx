@@ -313,10 +313,9 @@ const layerOptions: ReadonlyArray<{
   },
 ];
 
-// Rows as in the other menus: a tint on hover, a radio by each layer.
+// Rows as in the other menus: a tint at once on hover, a radio by each layer.
 const layerOptionButton = cn(
   "flex min-h-11 w-full items-center gap-2.5 rounded-lg px-1.5 py-1 text-left text-ui text-ink -outline-offset-2",
-  "transition-colors duration-150 motion-reduce:transition-none",
   "hover:bg-surface-muted focus-visible:bg-surface-muted aria-pressed:font-medium",
 );
 // A map layer's preview, or an overlay's icon in the same frame.
@@ -370,10 +369,21 @@ export type MapOverlay = {
  * What the map's colours and lines mean: a status each, its line as the map
  * draws it (proposed dotted, planned dashed, the rest solid).
  */
-function MapLegend() {
+function MapLegend({ offset }: { offset?: { top?: number; left?: number } }) {
   return (
     <div
-      className="pointer-events-auto flex flex-col gap-1.5 rounded-xl border border-border bg-surface px-3 py-2.5 text-xs leading-4 text-ink-soft shadow-popover"
+      // In the map's top-left corner, as far in as the controls are from
+      // the right; clear of the corner tab or a panel over the map.
+      className={cn(
+        "absolute top-4.5 left-4.5 z-600 flex flex-col gap-1.5 rounded-xl border border-border bg-surface px-3 py-2.5 text-xs leading-4 text-ink-soft shadow-popover",
+        "max-lg:top-3.75 max-lg:left-3.75 max-sm:top-[calc(12px+env(safe-area-inset-top))] max-sm:left-3",
+      )}
+      style={
+        offset && {
+          marginTop: offset.top,
+          marginLeft: offset.left,
+        }
+      }
       role="group"
       aria-label="Tegnforklaring"
       data-map-legend=""
@@ -779,8 +789,10 @@ type Props = {
   onContextMenu?: (at: MapContextMenuAt) => void;
   /** Switchable layers in the layer menu; the button shows when one is on. */
   overlays?: MapOverlay[];
-  /** What the statuses' colours and lines mean, over the layer button. */
+  /** What the statuses' colours and lines mean, in the top-left corner. */
   legend?: boolean;
+  /** How far the legend steps in, past what lies over the map's corner. */
+  legendOffset?: { top?: number; left?: number };
 };
 export default function ProjectMap({
   projects = noProjects,
@@ -806,6 +818,7 @@ export default function ProjectMap({
   osm,
   overlays = noOverlays,
   legend = false,
+  legendOffset,
   onContextMenu,
 }: Props) {
   const container = useRef<HTMLDivElement>(null);
@@ -2380,11 +2393,8 @@ export default function ProjectMap({
               key={value}
               className={layerOptionButton}
               aria-pressed={layer === value}
-              onClick={() => {
-                setLayer(value);
-                setLayersOpen(false);
-                layerButton.current?.focus();
-              }}
+              // The menu stays open, so layers can be compared.
+              onClick={() => setLayer(value)}
             >
               <span className={cn(layerThumb, swatch)} aria-hidden="true" />
               {label}
@@ -2416,7 +2426,6 @@ export default function ProjectMap({
           )}
         </div>
       )}
-      {legend && !compact && !draw && <MapLegend />}
       {layersOpen && !compact && mobile && (
         <ActionSheet
           label="Kartlag"
@@ -2432,7 +2441,10 @@ export default function ProjectMap({
         // No press effect: the menu opening is the response.
         className={cn(
           mapIconButton,
-          "relative active:scale-100 aria-expanded:bg-surface-muted",
+          // Hover tints at once on desktop; phones show no open state, the
+          // sheet covering the button.
+          "relative active:scale-100 md:transition-transform",
+          !mobile && "aria-expanded:bg-surface-muted",
         )}
         aria-label="Kartlag"
         aria-haspopup={mobile ? "dialog" : undefined}
@@ -2455,7 +2467,7 @@ export default function ProjectMap({
           type="button"
           className={cn(
             mapIconButton,
-            "rounded-none border-0 shadow-none hover:bg-surface-muted",
+            "rounded-none border-0 shadow-none hover:bg-surface-muted md:transition-transform",
           )}
           aria-label="Zoom inn"
           data-tooltip="Zoom inn"
@@ -2470,7 +2482,7 @@ export default function ProjectMap({
           type="button"
           className={cn(
             mapIconButton,
-            "rounded-none border-0 shadow-none hover:bg-surface-muted",
+            "rounded-none border-0 shadow-none hover:bg-surface-muted md:transition-transform",
           )}
           aria-label="Zoom ut"
           data-tooltip="Zoom ut"
@@ -2538,6 +2550,7 @@ export default function ProjectMap({
         role="region"
         aria-label={draw ? "Tegn prosjektområdet på kartet" : "Prosjektkart"}
       />
+      {legend && !compact && !draw && <MapLegend offset={legendOffset} />}
       {controlsContainer === undefined
         ? controls
         : controlsContainer &&

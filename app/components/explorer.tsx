@@ -3178,6 +3178,15 @@ export default memo(function Explorer({
               osm={osm.layer}
               onContextMenu={isMobile ? undefined : setMapMenu}
               legend={legendShown}
+              // Collapsed, the corner tab or a panel lies over the map's
+              // top-left corner.
+              legendOffset={
+                isMobile || sidebarMode !== "collapsed"
+                  ? undefined
+                  : liveLayers.length > 0
+                    ? { left: sidebarWidth() }
+                    : { top: 64 }
+              }
               overlays={mapOverlays}
             />
             <MapContextMenu
