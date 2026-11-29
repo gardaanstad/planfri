@@ -3,8 +3,9 @@
  *
  *   bun run hub                   run the hub, in a terminal of your own
  *   bun scripts/preview.ts        preview this worktree (T3's Preview button)
- *   bun scripts/preview.ts start  start this worktree's dev server in the background,
- *                                 leaving the hub alone (agents' SessionStart hook)
+ *   bun scripts/preview.ts start  start this worktree's dev server in the background, or
+ *                                 have it compile the latest edits, leaving the hub alone
+ *                                 (agents' SessionStart and Stop hooks, `bun run check`)
  *   bun scripts/preview.ts stop   stop this worktree's dev server
  *
  * Preview fails unless the hub is running. The hub owns port 3000 and proxies it, websockets included, to the dev server
@@ -16,7 +17,8 @@
  *
  * `start` returns at once: a detached process refreshes local.db, starts the
  * server and requests the home page, so it is compiled by the time Preview
- * finds the server running and only points the hub at it.
+ * finds the server running and only points the hub at it. Run again while the
+ * server runs, it requests the home page again, compiling what changed.
  */
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -100,34 +102,39 @@ async function preview() {
   await new Promise((resolve) => tail.on("exit", resolve));
 }
 
-/** Starts the dev server in the background unless it runs or is starting; returns at once. */
+/**
+ * Starts the dev server in the background, or has a running one compile the
+ * latest edits; returns at once. Agents run it when a session begins, at the
+ * end of each turn and from `bun run check`.
+ */
 function start() {
   const dir = worktree();
   if (!existsSync(join(dir, "node_modules", ".bin", "next"))) return console.log("Install dependencies first: `bun install`.");
-  const server = runningDevServer(dir);
-  if (server) return console.log(`The dev server is already running on port ${server.port}.`);
   if (booting(dir)) return console.log("The dev server is starting.");
+  const server = runningDevServer(dir);
   mkdirSync(join(dir, ".next"), { recursive: true });
   const out = openSync(join(dir, ".next", "boot.log"), "w");
   spawn(process.execPath, [import.meta.path, "boot"], { cwd: dir, detached: true, stdio: ["ignore", out, out] }).unref();
-  console.log(`Starting the dev server in the background; Preview will find it.`);
+  console.log(server ? `Compiling the latest edits on port ${server.port}.` : `Starting the dev server in the background; Preview will find it.`);
 }
 
-/** `start`'s detached half: refresh the data, start the server, then compile the home page. */
+/** `start`'s detached half: refresh the data, start the server unless it runs, then compile the home page. */
 async function boot() {
   const dir = worktree();
-  if (booting(dir) || runningDevServer(dir)) return;
-  const marker = bootMarker(dir);
-  writeFileSync(marker, String(process.pid));
-  let server: { port: number; pgid: number } | null = null;
-  try {
-    refreshDevData(dir);
-    server = runningDevServer(dir) ?? startServer(dir);
-    // Hold the marker until Next has written its lock, so a Preview clicked
-    // meanwhile adopts this server instead of starting a second one.
-    for (let i = 0; i < 600 && alive(server.pgid) && !runningDevServer(dir); i++) await Bun.sleep(100);
-  } finally {
-    rmSync(marker, { force: true });
+  if (booting(dir)) return;
+  let server = runningDevServer(dir);
+  if (!server) {
+    const marker = bootMarker(dir);
+    writeFileSync(marker, String(process.pid));
+    try {
+      refreshDevData(dir);
+      server = runningDevServer(dir) ?? startServer(dir);
+      // Hold the marker until Next has written its lock, so a Preview clicked
+      // meanwhile adopts this server instead of starting a second one.
+      for (let i = 0; i < 600 && alive(server.pgid) && !runningDevServer(dir); i++) await Bun.sleep(100);
+    } finally {
+      rmSync(marker, { force: true });
+    }
   }
   for (let i = 0; i < 1800 && alive(server.pgid); i++) {
     const ok = await fetch(`http://127.0.0.1:${server.port}/`, { signal: AbortSignal.timeout(180_000) })

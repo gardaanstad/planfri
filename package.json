@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "bun scripts/sample.ts --if-stale; bun scripts/seed-dev-cache.ts && next dev",
     "build": "next build",
+    "check": "bun scripts/check.ts",
     "start": "next start",
     "lint": "eslint",
     "setup": "bun scripts/setup.ts && bun run db:migrate && bun run db:sample",

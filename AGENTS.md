@@ -10,13 +10,13 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 # Dev server
 
-Each session starts this worktree's dev server in the background with `bun scripts/preview.ts start` (Claude runs it from a SessionStart hook; other agents run it first thing), so it has compiled by the time the user previews. It leaves the hub on localhost:3000 alone; Preview finds the server and only switches to it. Running it again does nothing.
+Each session starts this worktree's dev server in the background with `bun scripts/preview.ts start` (Claude runs it from a SessionStart hook; other agents run it first thing), so it has compiled by the time the user previews. It leaves the hub on localhost:3000 alone; Preview finds the server and only switches to it. Run again while the server runs, it has it compile the latest edits; Claude's Stop hook and `bun run check` do that at the end of each turn.
 
 # Testing
 
-`bun run test` runs the Playwright specs against a production build. Each worktree has its own port, database and build, so worktrees never block each other.
+While iterating, the user previews your work between turns, so a turn ends as soon as the change is ready to look at. End each turn that changed code with `bun run check` (about 10 s): it has the dev server compile your edits, lints the changed files, typechecks, and lists the spec lines that mention text you removed or changed (labels, names, `data-*` attributes). Fix what it reports; where a listed spec asserts on something you changed on purpose, update the spec, without running it. Don't run specs, the full `bun run lint` or `bun run typecheck` while iterating.
 
-Before committing, run `bun run lint`, `bun run typecheck`, and the specs for what you changed: `bun run test tests/explorer.spec.ts -g "<test name>"`. Grep `tests/` for the text, roles or `data-*` attributes you touched to find them.
+Before landing (see Landing), run `bun run lint`, `bun run typecheck`, and the specs for what the branch changed: `bun run test tests/explorer.spec.ts -g "<test name>"`. Grep `tests/` for the text, roles or `data-*` attributes you touched to find them. `bun run test` runs the Playwright specs against a production build. Each worktree has its own port, database and build, so worktrees never block each other.
 
 - `explorer.spec.ts`: list, map, filters, search, sort, place, sidebar and mobile drawer
 - `panels.spec.ts`: project panels, headers and actions, login prompt, account panel, Forslag
@@ -30,7 +30,7 @@ Before committing, run `bun run lint`, `bun run typecheck`, and the specs for wh
 - `raw-input.spec.ts`: reading pasted research into the project form (no browser)
 - `categories.spec.ts`: the category tree and retired names (no browser)
 
-Run the full suite, in the background, only when asked or when you touch shared ground: `explorer.tsx`, panels and drawers, `app/layout.tsx`, global CSS, auth, the schema or migrations, `scripts/seed-data.ts`, or the test setup (`playwright.config.ts`, `tests/support.ts`, `scripts/test-db.ts`). If an unrelated spec fails, rerun it alone; if it then passes, it's flaky. Mention it, don't fix it here.
+Before landing, run the full suite instead, in the background, when the branch touches shared ground (or when asked): `explorer.tsx`, panels and drawers, `app/layout.tsx`, global CSS, auth, the schema or migrations, `scripts/seed-data.ts`, or the test setup (`playwright.config.ts`, `tests/support.ts`, `scripts/test-db.ts`). If an unrelated spec fails, rerun it alone; if it then passes, it's flaky. Mention it, don't fix it here.
 
 Writing specs:
 
@@ -48,9 +48,9 @@ Headless Chromium on Linux hints fonts to the pixel grid, which wrecks the type'
 
 # Landing
 
-Land only when asked. Otherwise stop after the checks and leave the work uncommitted.
+Land only when asked. Otherwise stop after `bun run check` and leave the work uncommitted.
 
-To land: commit, then run `scripts/land.sh` from your worktree. It rebases on `origin/main`, queues behind other agents, reruns lint and typecheck if main moved, and pushes. Never push anything yourself, and never merge main into your branch.
+To land: run the pre-landing checks (see Testing) and fix what fails, commit, then run `scripts/land.sh` from your worktree. It rebases on `origin/main`, queues behind other agents, reruns lint and typecheck if main moved, and pushes. Never push anything yourself, and never merge main into your branch.
 
 On exit 1, follow its last lines and rerun. For conflicts: resolve, `git add`, `GIT_EDITOR=true git rebase --continue`, rerun.
 

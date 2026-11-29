@@ -1,0 +1,118 @@
+/**
+ * The quick check agents run at the end of each turn, in place of specs:
+ *
+ *   bun run check
+ *
+ * 1. Has the dev server compile the latest edits (preview.ts start), so
+ *    Preview is ready by the time the user clicks it.
+ * 2. Lints the files changed on this branch (cached), and typechecks the
+ *    project (incremental), side by side.
+ * 3. Lists the spec lines that mention text this branch removed or changed:
+ *    labels, roles' names, `data-*` attributes. Those specs may need updating;
+ *    they are not run here.
+ *
+ * Exits 1 if lint or typecheck fails. The full lint, typecheck and specs run
+ * once, before landing.
+ */
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const dir = spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).stdout.trim() || process.cwd();
+const git = (...args: string[]) => spawnSync("git", args, { cwd: dir, encoding: "utf8" }).stdout;
+
+spawnSync("bun", [join(dir, "scripts", "preview.ts"), "start"], { cwd: dir, stdio: "ignore" });
+
+const base = git("merge-base", "HEAD", "origin/main").trim() || "HEAD";
+const changed = [
+  ...new Set([...git("diff", "--name-only", base).split("\n"), ...git("ls-files", "--others", "--exclude-standard").split("\n")]),
+].filter((file) => file && existsSync(join(dir, file)));
+const lintable = changed.filter((file) => /\.(m?[jt]sx?)$/.test(file));
+
+function run(name: string, command: string[]) {
+  return new Promise<{ name: string; ok: boolean; output: string }>((resolve) => {
+    const child = spawn(command[0], command.slice(1), { cwd: dir });
+    let output = "";
+    child.stdout.on("data", (chunk) => (output += chunk));
+    child.stderr.on("data", (chunk) => (output += chunk));
+    child.on("close", (code) => resolve({ name, ok: code === 0, output: output.trim() }));
+  });
+}
+
+const bin = (name: string) => join(dir, "node_modules", ".bin", name);
+const results = await Promise.all([
+  lintable.length
+    ? run("lint", [bin("eslint"), "--cache", "--cache-location", ".next/eslintcache", ...lintable])
+    : Promise.resolve({ name: "lint", ok: true, output: "" }),
+  run("typecheck", ["sh", "-c", `"${bin("next")}" typegen >/dev/null && "${bin("tsc")}" --noEmit`]),
+]);
+
+for (const { name, ok, output } of results) {
+  console.log(ok ? `✓ ${name}${name === "lint" ? ` (${lintable.length} changed files)` : ""}` : `✗ ${name}\n${output}\n`);
+}
+
+// Text that left the code: quoted strings, JSX text and data-* attributes on
+// removed lines that no longer appear anywhere outside tests/.
+const diff = git("diff", "--unified=0", base, "--", ".", ":!tests") + untrackedAsAdded();
+const removed = new Set<string>();
+const added = new Set<string>();
+for (const line of diff.split("\n")) {
+  if (line.startsWith("---") || line.startsWith("+++")) continue;
+  const target = line.startsWith("-") ? removed : line.startsWith("+") ? added : null;
+  if (!target) continue;
+  for (const token of tokens(line.slice(1))) target.add(token);
+}
+const gone = [...removed].filter(
+  (token) => !added.has(token) && spawnSync("git", ["grep", "-q", "-F", "--untracked", token, "--", ".", ":!tests"], { cwd: dir }).status !== 0,
+);
+
+function untrackedAsAdded() {
+  return git("ls-files", "--others", "--exclude-standard")
+    .split("\n")
+    .filter((file) => file && !file.startsWith("tests/") && existsSync(join(dir, file)))
+    .map((file) => {
+      try {
+        return readFileSync(join(dir, file), "utf8").split("\n").map((l) => `+${l}`).join("\n");
+      } catch {
+        return "";
+      }
+    })
+    .join("\n");
+}
+
+function tokens(line: string) {
+  const found: string[] = [];
+  for (const match of line.matchAll(/"([^"\\\n]{3,80})"|'([^'\\\n]{3,80})'|`([^`$\\\n]{3,80})`/g)) {
+    found.push(match[1] ?? match[2] ?? match[3]);
+  }
+  for (const match of line.matchAll(/>([^<>{}\n]*[\p{L}][^<>{}\n]*)</gu)) found.push(match[1].trim());
+  for (const match of line.matchAll(/\bdata-[a-z][a-z-]*/g)) found.push(match[0]);
+  // Specs look for words people read (labels start with a capital) and data-*
+  // attributes; skip module paths, class lists and plain identifiers.
+  return found.filter((t) => /^data-/.test(t) || (t.length >= 3 && !/^[./@]/.test(t) && /\p{Lu}|[æøåÆØÅ]/u.test(t)));
+}
+
+const specs = readdirSync(join(dir, "tests")).filter((file) => file.endsWith(".ts"));
+const hits = new Map<string, string[]>();
+for (const spec of specs) {
+  const lines = readFileSync(join(dir, "tests", spec), "utf8").split("\n");
+  lines.forEach((line, i) => {
+    const token = gone.find((t) => line.includes(t));
+    if (!token) return;
+    const list = hits.get(spec) ?? [];
+    list.push(`  tests/${spec}:${i + 1}  "${token}"  ${line.trim().slice(0, 120)}`);
+    hits.set(spec, list);
+  });
+}
+
+if (hits.size) {
+  console.log("\nSpecs that mention text this branch removed or changed; update them if the change was deliberate:");
+  for (const list of hits.values()) {
+    console.log(list.slice(0, 15).join("\n"));
+    if (list.length > 15) console.log(`  … and ${list.length - 15} more`);
+  }
+} else {
+  console.log("✓ no spec mentions text this branch removed or changed");
+}
+
+process.exit(results.every((r) => r.ok) ? 0 : 1);
