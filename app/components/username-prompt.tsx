@@ -4,6 +4,7 @@ import { authClient } from "../lib/auth-client";
 import { useBackgroundPush } from "../lib/background-push";
 import { navigateWithFreshSession } from "../lib/auth-navigation";
 import { cn } from "../lib/cn";
+import { trackKeyboard } from "../lib/media";
 import { textButton } from "../lib/ui";
 import { useAuth } from "./auth-provider";
 import UsernameForm, { currentPath } from "./username-form";
@@ -30,17 +31,9 @@ function Prompt() {
     dialog?.showModal();
     dialog?.querySelector<HTMLInputElement>("input")?.focus();
     // Phones: the sheet rides above the on-screen keyboard.
-    const viewport = window.visualViewport;
-    const lift = () => {
-      if (!dialog || !viewport) return;
-      const covered = window.innerHeight - viewport.height - viewport.offsetTop;
-      dialog.style.setProperty("--keyboard", `${Math.max(0, covered)}px`);
-    };
-    viewport?.addEventListener("resize", lift);
-    viewport?.addEventListener("scroll", lift);
+    const untrack = dialog ? trackKeyboard(dialog) : undefined;
     return () => {
-      viewport?.removeEventListener("resize", lift);
-      viewport?.removeEventListener("scroll", lift);
+      untrack?.();
       open.current = false;
       dialog?.close();
     };

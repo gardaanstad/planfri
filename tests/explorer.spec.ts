@@ -1217,15 +1217,15 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     await expectMenuFits(sheet.locator(":scope > div"));
     const categoryRow = sheet.getByRole("button", { name: /^Kategori/ });
     const statusRow = sheet.getByRole("button", { name: /^Status/ });
-    // Titled as the sort sheet is, it opens on its categories, which read as
-    // nothing while none is chosen.
+    // Titled as the sort sheet is, it opens with its sections closed, the
+    // categories reading as nothing while none is chosen.
     await expect(sheet.locator("[data-slot=filter-title]")).toHaveText(
       "Filtrer prosjekter",
     );
-    await expect(categoryRow).toHaveAttribute("aria-expanded", "true");
+    await expect(categoryRow).toHaveAttribute("aria-expanded", "false");
     await expect(
       sheet.getByRole("listbox", { name: "Kategori", exact: true }),
-    ).toBeVisible();
+    ).toBeHidden();
     await expect(categoryRow).toHaveText("Kategori");
     await expect(statusRow).toHaveAttribute("aria-expanded", "false");
     // A row opens its options; the other row stays.
@@ -2186,8 +2186,8 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await expect(reset).toBeHidden();
     // Main categories first; a chosen one opens its subcategories.
     const [main, sub] = project.categories;
-    // Opened again, it opens on its categories, not where it was left, and
-    // offers the reset.
+    // Opened again, it opens with its sections closed, not where it was
+    // left, and offers the reset.
     await filterButton.click();
     await expect(
       page.locator("[data-filter-popover]").getByRole("button", {
@@ -2198,8 +2198,8 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await expect(
       page
         .locator("[data-filter-popover]")
-        .getByRole("button", { name: /^Kategori/ }),
-    ).toHaveAttribute("aria-expanded", "true");
+        .getByRole("button", { name: /^Status/ }),
+    ).toHaveAttribute("aria-expanded", "false");
     await page.keyboard.press("Escape");
     // The whole name: Byutvikling, not Byutviklingsområde.
     const optionName = (name: string) => new RegExp(`^${name}(?![\\p{L}])`, "u");

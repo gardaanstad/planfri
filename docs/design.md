@@ -653,8 +653,14 @@ variant); never use `@media (hover)` by hand.
   floating pill (`bg-surface`, `border`, `shadow-float`). The update
   composer grows out of its pill. The title in the header clamps to two
   lines once scrolled past the intro.
-- **Filter sheet** (`FilterSheet`): its sections fold, each a row with its
-  name and a summary of what's set at the end.
+- **Filter sheet** (`FilterSheet`, and `FilterPopover` on desktop): its
+  sections fold, each a row with its name and a summary of what's set at
+  the end, all closed as it opens. Options open by growing from nothing and
+  close by shrinking away, inside the sheet or popover, which follows; a
+  line under the open options fades with them, its room always kept. On
+  phones the sheet rides above the on-screen keyboard (`trackKeyboard`).
+  On desktop the category rows sit snug as a menu's, a chosen card a
+  little apart from the next.
 - **Account menu**: its first row is split, "Din profil" with an
   Innstillinger icon button beside it.
 - **Innstillinger**: the Visning tab holds theme, list view and the map

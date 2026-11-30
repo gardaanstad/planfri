@@ -50,7 +50,8 @@ export default memo(function CategoryFilter({
   function toggleMain(node: Node) {
     const subs = new Set<string>(node.subcategories);
     if (!chosen.has(node.name)) onChange([...value, node.name]);
-    else onChange(value.filter((item) => item !== node.name && !subs.has(item)));
+    else
+      onChange(value.filter((item) => item !== node.name && !subs.has(item)));
   }
 
   /** Narrowed, back to all of it; otherwise off, as the row does. */
@@ -127,10 +128,7 @@ export default memo(function CategoryFilter({
       aria-label="Kategori"
       aria-multiselectable
       data-category-filter=""
-      className={cn(
-        "flex flex-col",
-        compact ? "gap-0.5 px-1.5" : "gap-1 px-2 pb-1",
-      )}
+      className={cn("flex flex-col", compact ? "px-1.5" : "gap-1 px-2 pb-1")}
       onKeyDown={navigate}
     >
       {categoryTree.map((node, index) => {
@@ -146,11 +144,16 @@ export default memo(function CategoryFilter({
               // Outlined while chosen; a plain row, the same size, while not.
               // Each corner round about what it holds: the row's pill at the
               // top, the last chips at the bottom.
-              "flex flex-col border p-1 transition-[border-color] motion-reduce:transition-none",
+              "flex flex-col border transition-[border-color,margin] motion-reduce:transition-none",
               ease,
               compact
-                ? "rounded-t-[23px] rounded-b-[27px] pointer-coarse:rounded-t-[27px]"
-                : "rounded-t-[27px] rounded-b-[31px]",
+                ? // Snug while a row, so they sit as a menu's rows do; a
+                  // card stands a little apart from the next.
+                  cn(
+                    "rounded-t-[21px] rounded-b-[25px] p-0.5 pointer-coarse:rounded-t-[25px]",
+                    open && "my-0.5",
+                  )
+                : "rounded-t-[27px] rounded-b-[31px] p-1",
               open ? "border-border" : "border-transparent",
             )}
           >
@@ -164,6 +167,28 @@ export default memo(function CategoryFilter({
                 // A rectangle to hover, as menu rows are; a pill once open.
                 // Only its shape eases; hover is there at once.
                 "flex w-full items-center text-left text-ink -outline-offset-2",
+                // Reaching halfway to the rows beside it, past the card's
+                // border and padding, so no strip between rows is dead;
+                // further above an open card, across its margin, and at
+                // the ends to the section rows above and below.
+                "relative before:absolute before:-inset-x-px",
+                compact
+                  ? cn(
+                      index === 0
+                        ? "before:-top-[3px]"
+                        : open
+                          ? "before:-top-[5px]"
+                          : "before:-top-[3px]",
+                      index < categoryTree.length - 1
+                        ? "before:-bottom-[3px]"
+                        : "before:-bottom-[9px]",
+                    )
+                  : cn(
+                      index === 0 ? "before:-top-[9px]" : "before:-top-[7px]",
+                      index < categoryTree.length - 1
+                        ? "before:-bottom-[7px]"
+                        : "before:-bottom-[9px]",
+                    ),
                 "transition-[border-radius] motion-reduce:transition-none",
                 ease,
                 // Half its height: a pill, as a radius that can ease.
@@ -173,7 +198,7 @@ export default memo(function CategoryFilter({
                     : "rounded-[22px]"
                   : "rounded-lg",
                 compact
-                  ? "min-h-9 gap-2 px-1.75 text-ui pointer-coarse:min-h-11"
+                  ? "min-h-9 gap-2 px-2 text-ui pointer-coarse:min-h-11"
                   : "min-h-11 gap-3 px-2 text-body",
                 // Chosen reads in medium weight, as a choice menu's rows do.
                 open && "font-medium",
@@ -205,7 +230,7 @@ export default memo(function CategoryFilter({
                 <div
                   className={cn(
                     "flex flex-wrap gap-1.5",
-                    compact ? "px-1.75 pt-1.5 pb-1.75" : "p-2",
+                    compact ? "px-2 pt-1.5 pb-1.75" : "p-2",
                   )}
                 >
                   {chip("Alle", open && !narrowed(node), () => all(node))}

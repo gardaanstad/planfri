@@ -10,7 +10,7 @@ import {
 import { flushSync } from "react-dom";
 import { ChevronDown, Search, X } from "lucide-react";
 import { cn } from "../lib/cn";
-import { reducedMotion, sheetLeave } from "../lib/media";
+import { reducedMotion, sheetLeave, trackKeyboard } from "../lib/media";
 import { useBackgroundPush } from "../lib/background-push";
 import {
   SheetGrip,
@@ -41,103 +41,103 @@ export type FilterSearch = {
   focus?: boolean;
 };
 
-// Rows and options move in the sheets' own easing.
+// Options fold in the sheets' own easing.
 const fold = { duration: 300, easing: "cubic-bezier(0.22, 1, 0.36, 1)" };
 
 /**
- * Which section is open, and the motion between them: each row moves from
- * where it was to where it is, the options fading in or out. `panel` holds
- * the rows, and its own move is undone first (a sheet resting on the bottom
- * edge grows upwards); `body` is the box inside it that clips them.
+ * Which section is open, all of them closed to begin with, and the motion
+ * between them: the options opening grow from nothing to their height and
+ * fade in, those closing shrink away and fade out, so the rows under them,
+ * and the box around them, follow. `panel` holds the rows.
  */
-function useFold(initial: string | null) {
+function useFold() {
   const panel = useRef<HTMLDivElement>(null);
-  const body = useRef<HTMLDivElement>(null);
-  const [active, setActive] = useState<string | null>(initial);
-  // The options folding away, kept in view (out of the flow, at the height
-  // they had) while the rows after them cover them.
-  const [leaving, setLeaving] = useState<{ id: string; height: number } | null>(
-    null,
-  );
+  const [active, setActive] = useState<string | null>(null);
+  // The options folding away, kept in view until they have.
+  const [leaving, setLeaving] = useState<string | null>(null);
 
   function toggle(id: string) {
     const next = active === id ? null : id;
     const box = panel.current;
-    const inner = body.current;
-    if (!box || !inner || reducedMotion()) {
+    if (!box || reducedMotion()) {
       setLeaving(null);
       setActive(next);
       return;
     }
-    // Where everything is now, mid-move or not.
-    const groups = [
-      ...box.querySelectorAll<HTMLElement>("[data-filter-group]"),
+    const options = () => [
+      ...box.querySelectorAll<HTMLElement>("[data-filter-options]"),
     ];
-    const boxBefore = box.getBoundingClientRect().top;
-    const before = groups.map((group) => group.getBoundingClientRect().top);
-    const options = active
-      ? box.querySelector<HTMLElement>(
-          `[data-filter-options="${CSS.escape(active)}"]`,
-        )
-      : null;
-    const gone =
-      active && active !== next && options
-        ? { id: active, height: options.offsetHeight }
-        : null;
+    // Where each is now, mid-move or not.
+    const from = new Map(
+      options().map((element) => [
+        element.dataset.filterOptions,
+        element.hidden
+          ? { height: 0, opacity: 0 }
+          : {
+              height: element.offsetHeight,
+              opacity: Number(getComputedStyle(element).opacity),
+            },
+      ]),
+    );
     for (const animation of box.getAnimations({ subtree: true }))
       if (animation.id === "fold") animation.cancel();
+    for (const element of options())
+      (element.firstElementChild as HTMLElement | null)?.style.removeProperty(
+        "overflow-y",
+      );
+    const going =
+      active && active !== next
+        ? active
+        : leaving && leaving !== next
+          ? leaving
+          : null;
     flushSync(() => {
       setActive(next);
-      setLeaving(gone);
+      setLeaving(going);
     });
-    // Then each moves from where it was to where it is.
-    const dy = boxBefore - box.getBoundingClientRect().top;
-    const after = groups.map((group) => group.getBoundingClientRect().top);
-    inner.style.overflow = "visible";
-    const move = box.animate(
-      [{ transform: `translateY(${dy}px)` }, { transform: "none" }],
-      { ...fold, id: "fold" },
-    );
-    groups.forEach((group, index) => {
-      const offset = before[index] - after[index] - dy;
-      if (Math.abs(offset) < 0.5) return;
-      group.animate(
-        [{ transform: `translateY(${offset}px)` }, { transform: "none" }],
-        { ...fold, id: "fold" },
+    // Then each moves to where it goes.
+    const moves = options().flatMap((element) => {
+      if (element.hidden) return [];
+      const start = from.get(element.dataset.filterOptions)!;
+      const opening = element.dataset.filterOptions === next;
+      const end = opening ? element.offsetHeight : 0;
+      if (Math.abs(start.height - end) < 0.5) return [];
+      // Clipped while it moves: no scrollbar for the moment it is short.
+      const scroller = element.firstElementChild as HTMLElement | null;
+      if (scroller) scroller.style.overflowY = "hidden";
+      const move = element.animate(
+        [
+          { height: `${start.height}px`, opacity: start.opacity },
+          { height: `${end}px`, opacity: opening ? 1 : 0 },
+        ],
+        // Closing, it stays folded until it is hidden, not back at its
+        // height for the frame between.
+        { ...fold, id: "fold", fill: opening ? "none" : "forwards" },
       );
+      // Cut short, the next move has already let it be.
+      move.finished.then(
+        () => scroller?.style.removeProperty("overflow-y"),
+        () => {},
+      );
+      return [move];
     });
-    const opened = next
-      ? box.querySelector<HTMLElement>(
-          `[data-filter-options="${CSS.escape(next)}"]`,
-        )
-      : null;
-    opened?.animate([{ opacity: 0 }, { opacity: 1 }], { ...fold, id: "fold" });
-    if (gone && options)
-      options.animate([{ opacity: 1 }, { opacity: 0 }], {
-        ...fold,
-        duration: 200,
-        fill: "forwards",
-        id: "fold",
-      });
-    move.finished.then(
+    Promise.all(moves.map((move) => move.finished)).then(
       () => {
-        inner.style.overflow = "";
-        for (const animation of box.getAnimations({ subtree: true }))
-          if (animation.id === "fold") animation.cancel();
-        setLeaving(null);
+        flushSync(() => setLeaving(null));
+        for (const move of moves) move.cancel();
       },
       // Cut short by the next move, which carries on from here.
       () => {},
     );
   }
 
-  // Straight to `id`, without motion: as the menu opens.
-  function reset(id: string | null) {
+  // All closed, without motion: as the menu opens.
+  function reset() {
     setLeaving(null);
-    setActive(id);
+    setActive(null);
   }
 
-  return { panel, body, active, leaving, toggle, reset };
+  return { panel, active, leaving, toggle, reset };
 }
 
 /** The sections' rows, each opening onto its options under it. */
@@ -151,7 +151,7 @@ function FilterRows({
 }: {
   sections: FilterSection[];
   active: string | null;
-  leaving: { id: string; height: number } | null;
+  leaving: string | null;
   onToggle: (id: string) => void;
   /** Set to the open section's scrolling options. */
   scroller?: RefObject<HTMLDivElement | null>;
@@ -160,18 +160,22 @@ function FilterRows({
 }) {
   return sections.map((section, index) => {
     const open = active === section.id;
-    const going = leaving?.id === section.id;
+    const going = leaving === section.id;
+    const previous = sections[index - 1]?.id;
     return (
       <div
         key={section.id}
-        // Later rows cover the options folding away above them.
         className={cn(
-          "relative flex min-h-0 flex-col bg-surface",
-          open ? "shrink" : "shrink-0",
+          "flex min-h-0 flex-col",
+          open || going ? "shrink" : "shrink-0",
+          // A line under the open options before it, fading as they fold;
+          // its room stays, so nothing moves as it comes and goes. Clear
+          // of it, so a row's tint doesn't touch it.
           index > 0 &&
-            sections[index - 1].id === active &&
-            // Clear of the line, so its tint doesn't touch it.
-            "border-t border-border pt-1",
+            cn(
+              "border-t pt-1 transition-[border-color] duration-300 motion-reduce:transition-none",
+              previous === active ? "border-border" : "border-transparent",
+            ),
         )}
         data-filter-group={section.id}
         data-open={open || undefined}
@@ -185,6 +189,10 @@ function FilterRows({
             data-press=""
             className={cn(
               "flex w-full items-center rounded-lg text-left -outline-offset-2",
+              // Reaching up across the line and its room, to the options or
+              // row above, and down to the options under it.
+              "relative before:absolute before:inset-x-0 before:-bottom-0.5",
+              index > 0 ? "before:-top-[5px]" : "before:top-0",
               "pointer-coarse:active:bg-ink/[0.05] dark:pointer-coarse:active:bg-surface-muted/65",
               compact
                 ? // In line with the options' labels, inside their border.
@@ -200,7 +208,7 @@ function FilterRows({
             >
               {section.label}
             </span>
-            <span className="ml-auto flex min-w-0 items-center gap-2 truncate text-ui text-muted">
+            <span className="ml-auto min-w-0 truncate text-ui text-muted">
               {section.summary}
             </span>
             <ChevronDown
@@ -217,11 +225,7 @@ function FilterRows({
           data-filter-options={section.id}
           hidden={!open && !going}
           inert={!open}
-          className={cn(
-            "flex min-h-0 flex-col",
-            going && "absolute inset-x-0 top-full",
-          )}
-          style={going ? { height: leaving.height } : undefined}
+          className="flex min-h-0 flex-col overflow-hidden"
         >
           <div
             ref={(element) => {
@@ -312,14 +316,8 @@ export default function FilterSheet({
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  // It opens on its first section.
-  const {
-    panel: sheet,
-    body,
-    active,
-    leaving,
-    toggle,
-  } = useFold(sections[0]?.id ?? null);
+  // It opens with its sections closed.
+  const { panel: sheet, active, leaving, toggle } = useFold();
   // The open section's options, which scroll; a drag waits for their top.
   const scroller = useRef<HTMLDivElement | null>(null);
   const trigger = useRef<Element | null>(null);
@@ -332,6 +330,8 @@ export default function FilterSheet({
     const dialog = ref.current;
     trigger.current = document.activeElement;
     dialog?.showModal();
+    // It rides above the on-screen keyboard, the search's or the system's.
+    const untrack = dialog ? trackKeyboard(dialog) : undefined;
     if (focusSearch)
       dialog
         ?.querySelector<HTMLElement>("#project-search")
@@ -339,7 +339,10 @@ export default function FilterSheet({
     else if (openedByKeyboard(trigger.current))
       dialog?.querySelector<HTMLElement>("[data-filter-section]")?.focus();
     else dialog?.focus();
-    return () => dialog?.close();
+    return () => {
+      untrack?.();
+      dialog?.close();
+    };
   }, [focusSearch]);
 
   useSwipeDismiss({
@@ -385,7 +388,7 @@ export default function FilterSheet({
       data-base-ui-swipe-ignore=""
       tabIndex={-1}
       className={cn(
-        "m-auto mb-0 w-full max-w-none overflow-visible border-0 bg-transparent p-0 text-ink outline-none",
+        "m-auto mb-(--keyboard,0px) w-full max-w-none overflow-visible border-0 bg-transparent p-0 text-ink outline-none",
         sheetBackdrop,
         unselectable,
       )}
@@ -398,17 +401,18 @@ export default function FilterSheet({
       }}
     >
       {/* Moves as one with what it holds; the surface under it fills the
-          gap below while it is shorter than it was. */}
+          gap below as it springs in or is dragged. */}
       <div ref={sheet} className="relative isolate">
         <div
           aria-hidden="true"
           className="absolute inset-x-0 top-full -z-10 h-dvh bg-surface"
         />
         <div
-          ref={body}
           className={cn(
-            "flex max-h-[min(85dvh,640px)] flex-col overflow-hidden rounded-t-sheet border-t border-border bg-surface shadow-bar",
-            "pb-[calc(10px+env(safe-area-inset-bottom))] motion-safe:animate-sheet-in",
+            // Short of the top, over the keyboard too.
+            "flex max-h-[min(85dvh,calc(100dvh-var(--keyboard,0px)-24px),640px)] flex-col overflow-hidden rounded-t-sheet border-t border-border bg-surface shadow-bar",
+            // The home bar's inset, until the keyboard covers it.
+            "pb-[calc(10px+max(0px,env(safe-area-inset-bottom)-var(--keyboard,0px)))] motion-safe:animate-sheet-in",
           )}
         >
           {/* The handle and title, as the choice sheets have them. */}
@@ -417,7 +421,9 @@ export default function FilterSheet({
             className="flex shrink-0 touch-none flex-col items-center px-4 pt-2 pb-2.5"
           >
             <SheetGrip />
-            <div className={cn(sheetTitleGap, "flex items-center self-stretch")}>
+            <div
+              className={cn(sheetTitleGap, "flex items-center self-stretch")}
+            >
               <span
                 aria-hidden="true"
                 data-slot="filter-title"
@@ -445,10 +451,7 @@ export default function FilterSheet({
           </div>
           {search && (
             <div className="shrink-0 px-4 pb-2">
-              <SearchField
-                search={search}
-                onSubmit={() => close(true)}
-              />
+              <SearchField search={search} onSubmit={() => close(true)} />
             </div>
           )}
           <FilterRows
@@ -489,12 +492,11 @@ export function FilterPopover({
   onReset?: () => void;
   onOpenChange?: (open: boolean) => void;
 }) {
-  const first = sections[0]?.id ?? null;
-  const { panel: ref, body, active, leaving, toggle, reset } = useFold(first);
-  // Each time it opens, it opens on its first section.
-  const opening = useRef(() => reset(first));
+  const { panel: ref, active, leaving, toggle, reset } = useFold();
+  // Each time it opens, it opens with its sections closed.
+  const opening = useRef(reset);
   useLayoutEffect(() => {
-    opening.current = () => reset(first);
+    opening.current = reset;
   });
   const changed = useRef(onOpenChange);
   useLayoutEffect(() => {
@@ -572,10 +574,7 @@ export function FilterPopover({
           "fixed inset-auto top-0 left-0 m-0 w-80 flex-col overflow-visible border-0 bg-transparent p-0 text-ink open:flex",
         )}
       >
-        <div
-          ref={body}
-          className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-surface py-1.5 shadow-popover"
-        >
+        <div className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-surface py-1.5 shadow-popover">
           {/* It names itself, as the menus do, and offers the reset at the
               line's end while there is something to undo; the line stays,
               so nothing moves as it comes and goes. */}

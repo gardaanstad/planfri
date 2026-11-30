@@ -30,3 +30,24 @@ export const sheetLeave = {
   easing: "cubic-bezier(0.3, 0, 0.8, 0.4)",
   fill: "forwards",
 } as const;
+
+/**
+ * Phones: keeps `--keyboard` on `element` at the height the on-screen
+ * keyboard covers, so a sheet resting on the bottom edge can ride above it.
+ * Returns the cleanup.
+ */
+export function trackKeyboard(element: HTMLElement) {
+  const viewport = window.visualViewport;
+  if (!viewport) return () => {};
+  const lift = () => {
+    const covered = window.innerHeight - viewport.height - viewport.offsetTop;
+    element.style.setProperty("--keyboard", `${Math.max(0, covered)}px`);
+  };
+  lift();
+  viewport.addEventListener("resize", lift);
+  viewport.addEventListener("scroll", lift);
+  return () => {
+    viewport.removeEventListener("resize", lift);
+    viewport.removeEventListener("scroll", lift);
+  };
+}
