@@ -15,10 +15,14 @@ a wrong date or invented text ends up on the site. Never fill a gap from
 memory or by guessing: every value needs a source you opened in this
 session.
 
+Work on your own, in few rounds: no subagents, no deep-research skill, and
+nothing from this repository to read beyond this file. One round of
+searches, then one `read` of the pages that matter, covers most projects.
+
 ## 1. Identify the project
 
-- Search the web (several searches at once: the name, the developer's
-  project page, Wikipedia, recent news). Work out which project is meant
+- Search the web, all at once in one turn: the name, the developer's
+  project page, Wikipedia, recent news. Work out which project is meant
   and its established name.
 - If the words fit several projects (a corridor split into stages, a road
   with several contracts), pick the one that best matches, research that,
@@ -26,6 +30,21 @@ session.
   Ask first only when no choice is clearly best.
 
 ## 2. Sources
+
+Read pages with the repository's reader, every URL in one call:
+
+```sh
+bun scripts/research.ts read <url> <url> … [--links]
+```
+
+It fetches them at once and prints each page's text as it stands (menus
+and footers left out, Wikipedia as plain text), so dates and the
+description can be copied straight from it. `--links` adds the page's
+subpages with their names; a developer's `Framdrift`, `Historikk` or
+`Om prosjektet` often holds the dates, so read those in the next call.
+Use WebFetch only for what the reader reports as not read (a page drawn
+by JavaScript, a PDF), and for a description only if it gives the text
+verbatim.
 
 Prefer, in order: the developer's own project page (Bane NOR, Statens
 vegvesen, Nye Veier, Sporveien, Ruter, Bybanen Utbygging, the municipality
@@ -35,17 +54,22 @@ Wikipedia, then news (NRK, local papers). Open the pages; don't rely on
 search snippets for dates or quotes. When sources disagree, prefer the
 developer's newest statement, and say so in the notes.
 
+Search again only for a field still missing that likely has an answer (a
+byggestart, a vedtak); once the developer's page and Wikipedia are read,
+one more round is plenty. A key left out is better than a long hunt.
+
 ## 3. Fields
 
-Read `app/lib/raw-input.ts` (the parser) if anything below is unclear; it
-is the authority on the format. All keys are optional except `planfri`.
+All keys are optional except `planfri`. The parser, `readRawInput` in
+`app/lib/raw-input.ts`, is the authority, but there's no need to read it:
+`check` (section 4) runs it on your answer.
 
 | Key | What to put |
 | --- | --- |
 | `planfri` | Always `1`, the format's version. |
 | `title` | The project's established name, at most 100 characters, in Planfri's style: rail and road sections by their ends (`Sandbukta – Moss – Såstad`, `E18 Lysaker - Ramstadsletta` with the road number first), named projects by name (`Fornebubanen`, `E39 Rogfast`). No "Nytt dobbeltspor" or "Prosjekt" prefixes. |
-| `categories` | Names from `categoryTree` in `app/lib/categories.ts`, the most specific that fit: subcategories (`Jernbane`, `Vei`, `T-bane`, `Sporvei`, `Kollektiv`, `Sykkel og gange`, `Bolig`, `Kraftproduksjon`, …), a main (`Samferdsel`, `Byutvikling`, `Annet`) only when no subcategory fits. Several only when the project substantially is several things (a station with a housing block). |
-| `city` | Planfri's place: `Oslo`, `Bergen`, `Trondheim` or `Stavanger` when it lies within that city, otherwise the county (`Østfold`, `Vestfold`, `Innlandet`, `Rogaland`, `Vestland`, …; 2024 counties, listed in `app/lib/places.ts`). |
+| `categories` | The most specific names that fit, from the list below: a subcategory, a main only when none of its subcategories fits. Several only when the project substantially is several things (a station with a housing block). |
+| `city` | Planfri's place: `Oslo`, `Bergen`, `Trondheim` or `Stavanger` when it lies within that city, otherwise its county, from the list below. |
 | `district` | Within a city, the bydel or area (`Bjørvika`, `Frogner`); otherwise the municipality (`Moss`, `Stange`), or for a line across several, its ends (`Sandvika - Hønefoss`). Leave it out rather than repeat `city`. |
 | `status` | The phase it's in now: `proposed` (an idea or study, no formal planning of its own yet), `planned` (formal planning, decided or financed, not built), `construction` (main construction has begun; preparatory works alone count only if the developer calls it byggestart), `completed` (open or in use). |
 | `timeline` | When each phase began, `"YYYY"` or `"YYYY-MM"`: `proposed` (first publicly proposed: a report, a plan, a political proposal), `planned` (formal planning began: planprogram, kommunedelplan or reguleringsplan started, or a KVU for it), `construction` (byggestart). `completed` is a year, `"YYYY"`: when it opened, or when the developer currently says it will. Only dates with a source; a month only when the source gives one. Leave out what you can't find, never estimate. A range ("2029–2030") takes its later year; vague ("late 2020s") is left out. Future dates are fine for phases not yet reached. |
@@ -58,7 +82,36 @@ is the authority on the format. All keys are optional except `planfri`.
 
 The drawing itself (the map) is not part of the format: the user draws it.
 
-## 4. Answer
+Categories (main: subcategories):
+
+- `Samferdsel`: `Vei`, `Jernbane`, `T-bane`, `Sporvei`, `Kollektiv`,
+  `Sykkel og gange`, `Havn`, `Luftfart`
+- `Byutvikling`: `Byutviklingsområde`, `Bolig`, `Næring`,
+  `Byrom og park`, `Skole`, `Helse`, `Kultur og idrett`, `Forvaltning`
+- `Annet`: `Kraftproduksjon`, `Strømnett`, `Fjernvarme`, `CO₂-lagring`,
+  `Drikkevann`, `Avløp`, `Overvann`
+
+Counties (since 2024; Oslo is a city): `Akershus`, `Østfold`, `Buskerud`,
+`Vestfold`, `Telemark`, `Agder`, `Rogaland`, `Vestland`,
+`Møre og Romsdal`, `Trøndelag`, `Innlandet`, `Nordland`, `Troms`,
+`Finnmark`.
+
+## 4. Check
+
+Before answering, write the JSON to a file in your scratchpad (or pipe
+it) and run:
+
+```sh
+bun scripts/research.ts check <file>
+```
+
+It reads it as Planfri's editor will, and lists what Planfri can't use
+and what breaks the rules above, among them a description that isn't word
+for word in a page `read` fetched. Fix what it lists and run it again.
+A description that came through WebFetch can't be found there; check that
+one against the page yourself.
+
+## 5. Answer
 
 Reply in the user's language, short:
 
@@ -105,4 +158,5 @@ facts to reuse):
 
 The format is read by `readRawInput` in `app/lib/raw-input.ts`, covered by
 `tests/raw-input.spec.ts`. Changing one means changing the other, and this
-file.
+file, and `scripts/research.ts` where it checks a rule. The spec also
+checks the lists of categories and counties here against the code.

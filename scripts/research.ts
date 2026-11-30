@@ -1,0 +1,443 @@
+/**
+ * Tools for the research skill (`.agents/skills/research`), so it reads
+ * pages in one step and checks its answer without reading the parser.
+ *
+ *   bun scripts/research.ts read <url>... [--links] [--max <chars>]
+ *   bun scripts/research.ts check [file]      (the answer; stdin without a file)
+ *
+ * `read` fetches every URL at once and prints each page's text, verbatim
+ * (scripts, menus, headers and footers left out; a page's <main> or
+ * <article> when it has one), so a quote can be copied from it as it stands.
+ * Wikipedia articles come from its API as plain text. `--links` adds the
+ * page's links on the same site (to find a project's subpages). Pages are
+ * kept in the system's temp folder for `check`.
+ *
+ * `check` reads the answer as Planfri's editor will (`readRawInput`), and
+ * prints what it fills and what it can't use, then what breaks the skill's
+ * rules: key order, a description not found word for word in a page `read`
+ * fetched, events out of order, a skipped phase that is the status.
+ */
+import { createHash } from "node:crypto";
+import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Project } from "../app/lib/data";
+import { readRawInput } from "../app/lib/raw-input";
+
+const pagesDir = join(tmpdir(), "planfri-research");
+const agent = "Mozilla/5.0 (compatible; PlanfriResearch/1.0)";
+
+const entities: Record<string, string> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  nbsp: " ",
+  shy: "",
+  ndash: "–",
+  mdash: "—",
+  laquo: "«",
+  raquo: "»",
+  hellip: "…",
+  rsquo: "’",
+  lsquo: "‘",
+  rdquo: "”",
+  ldquo: "“",
+  aring: "å",
+  Aring: "Å",
+  aelig: "æ",
+  AElig: "Æ",
+  oslash: "ø",
+  Oslash: "Ø",
+  eacute: "é",
+  egrave: "è",
+  aacute: "á",
+  oacute: "ó",
+  uuml: "ü",
+  ouml: "ö",
+  auml: "ä",
+  Ouml: "Ö",
+  Auml: "Ä",
+  sect: "§",
+  copy: "©",
+  deg: "°",
+  euro: "€",
+  middot: "·",
+  bull: "•",
+  times: "×",
+  minus: "−",
+  frac12: "½",
+  sup2: "²",
+  sup3: "³",
+  rarr: "→",
+  thinsp: " ",
+  ensp: " ",
+  emsp: " ",
+  zwj: "",
+  zwnj: "",
+  lrm: "",
+  rlm: "",
+  sbquo: "‚",
+  bdquo: "„",
+};
+const decode = (text: string) =>
+  text.replace(/\u00ad/g, "").replace(/&(#x[\da-f]+|#\d+|\w+);/gi, (whole, name: string) =>
+    name[0] === "#"
+      ? String.fromCodePoint(
+          name[1] === "x" || name[1] === "X"
+            ? parseInt(name.slice(2), 16)
+            : Number(name.slice(1)),
+        )
+      : (entities[name] ?? whole),
+  );
+
+const skipped =
+  "script, style, noscript, svg, template, iframe, nav, header, footer, form, aside, button, select, dialog, [aria-hidden=true], [hidden], .visually-hidden, .sr-only, [role=navigation], [role=banner], [role=contentinfo]";
+const blocks = new Set(
+  "p div section article main li ul ol h1 h2 h3 h4 h5 h6 br tr table blockquote figure figcaption dd dt dl hr pre".split(
+    " ",
+  ),
+);
+
+type Page = { url: string; title: string; text: string; links: string[] };
+
+/** A page's readable text, its main part when it marks one. */
+async function htmlText(html: string, url: string): Promise<Page> {
+  let skipDepth = 0;
+  let mainDepth = 0;
+  let title = "";
+  let inTitle = false;
+  const all: string[] = [];
+  const main: string[] = [];
+  const links = new Map<string, string>();
+  let link: { href: string; text: string } | undefined;
+  const host = new URL(url).host;
+  const push = (text: string) => {
+    if (skipDepth) return;
+    all.push(text);
+    if (mainDepth) main.push(text);
+  };
+  // An element takes one end-tag handler, so the selectors only mark it and
+  // the last handler, for every element, sets the one that undoes the marks.
+  let skips = false;
+  let isMain = false;
+  const rewriter = new HTMLRewriter()
+    .on(skipped, {
+      element() {
+        skips = true;
+      },
+    })
+    .on("main, article, [role=main]", {
+      element() {
+        isMain = true;
+      },
+    })
+    .on("*", {
+      element(el) {
+        const [skip, inMain] = [skips, isMain];
+        skips = isMain = false;
+        const tag = el.tagName;
+        const block = blocks.has(tag);
+        if (block) push("\n\n");
+        // Void and self-closed elements have no end, nor anything inside.
+        if (!el.canHaveContent || el.selfClosing) return;
+        if (tag === "title") inTitle = true;
+        const href = tag === "a" && el.getAttribute("href");
+        if (href)
+          try {
+            const target = new URL(decode(href), url);
+            target.hash = "";
+            if (target.host === host && target.href !== url)
+              link = { href: target.href, text: "" };
+          } catch {}
+        if (skip) skipDepth++;
+        if (inMain) mainDepth++;
+        if (/^h\d$/.test(tag)) push("#".repeat(Number(tag[1])) + " ");
+        if (tag === "li") push("- ");
+        el.onEndTag(() => {
+          if (tag === "title") inTitle = false;
+          if (tag === "a" && link) {
+            const text = decode(link.text).replace(/\s+/g, " ").trim();
+            if (!links.get(link.href)) links.set(link.href, text);
+            link = undefined;
+          }
+          if (skip) skipDepth--;
+          if (inMain) mainDepth--;
+          if (block) push("\n\n");
+        });
+      },
+      text(chunk) {
+        if (inTitle) title += chunk.text;
+        if (link) link.text += chunk.text;
+        if (!inTitle) push(chunk.text);
+      },
+    });
+  await rewriter.transform(new Response(html)).text();
+  const tidy = (parts: string[]) =>
+    decode(parts.join(""))
+      .replace(/[ \t\r\f\v ]+/g, " ")
+      .replace(/ *\n */g, "\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .replace(/^(#+|-) *\n+/gm, "$1 ")
+      .replace(/\n#+ ?\n/g, "\n")
+      .trim();
+  const mainText = tidy(main);
+  const allText = tidy(all);
+  return {
+    url,
+    title: decode(title).trim(),
+    text: mainText.length > 400 ? mainText : allText,
+    // The page's own subpages, or, when it has none, every link on the site.
+    links: (() => {
+      const all = [...links].map(([href, text]) => (text ? `${text}: ${href}` : href));
+      const under = [...links.keys()].filter((href) =>
+        href.startsWith(url.replace(/\/?$/, "/")),
+      );
+      return under.length
+        ? under.map((href) => (links.get(href) ? `${links.get(href)}: ${href}` : href))
+        : all;
+    })(),
+  };
+}
+
+/** A Wikipedia article as plain text, from its API. */
+async function wikipedia(url: URL): Promise<Page | undefined> {
+  const name = /^\/wiki\/(.+)$/.exec(url.pathname)?.[1];
+  if (!name) return undefined;
+  const api = new URL(`https://${url.host}/w/api.php`);
+  api.search = new URLSearchParams({
+    action: "query",
+    prop: "extracts",
+    explaintext: "1",
+    redirects: "1",
+    format: "json",
+    titles: decodeURIComponent(name).replace(/_/g, " "),
+  }).toString();
+  const response = await fetch(api, { headers: { "user-agent": agent } });
+  if (!response.ok) return undefined;
+  const data = (await response.json()) as {
+    query?: { pages?: Record<string, { title?: string; extract?: string }> };
+  };
+  const page = Object.values(data.query?.pages ?? {})[0];
+  if (!page?.extract) return undefined;
+  return {
+    url: url.href,
+    title: page.title ?? "",
+    text: decode(page.extract).replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").replace(/\n(=+) (.+?) =+/g, (_, level: string, heading: string) =>
+      `\n${"#".repeat(level.length)} ${heading}`,
+    ),
+    links: [],
+  };
+}
+
+async function read(url: string): Promise<Page | { url: string; error: string }> {
+  try {
+    const parsed = new URL(url);
+    if (parsed.host.endsWith("wikipedia.org")) {
+      const page = await wikipedia(parsed);
+      if (page) return page;
+    }
+    const response = await fetch(parsed, {
+      headers: { "user-agent": agent, "accept-language": "nb,no;q=0.9,en;q=0.5" },
+      signal: AbortSignal.timeout(20_000),
+      redirect: "follow",
+    });
+    if (!response.ok) return { url, error: `HTTP ${response.status}` };
+    const type = response.headers.get("content-type") ?? "";
+    if (type.includes("pdf"))
+      return { url, error: "a PDF; open it another way if it's needed" };
+    if (!type.includes("html") && !type.includes("text"))
+      return { url, error: `not a web page (${type})` };
+    const page = await htmlText(await response.text(), response.url || url);
+    if (page.text.length < 200)
+      return {
+        url,
+        error:
+          "almost no text; the page is likely drawn by JavaScript, open it another way",
+      };
+    return { ...page, url };
+  } catch (error) {
+    return { url, error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+const fold = (text: string) =>
+  text
+    .replace(/[ \s]+/g, " ")
+    .replace(/[‘’]/g, "'")
+    .replace(/[“”«»]/g, '"')
+    .trim();
+
+async function readCommand(args: string[]) {
+  const withLinks = args.includes("--links");
+  const maxAt = args.indexOf("--max");
+  const max = maxAt >= 0 ? Number(args[maxAt + 1]) : 15_000;
+  const urls = args.filter(
+    (arg, i) => !arg.startsWith("--") && !(maxAt >= 0 && i === maxAt + 1),
+  );
+  if (!urls.length) {
+    console.error("Usage: bun scripts/research.ts read <url>... [--links] [--max <chars>]");
+    process.exit(1);
+  }
+  mkdirSync(pagesDir, { recursive: true });
+  const pages = await Promise.all(urls.map(read));
+  for (const page of pages) {
+    console.log(`\n======== ${page.url}`);
+    if ("error" in page) {
+      console.log(`(not read: ${page.error})`);
+      continue;
+    }
+    const hash = createHash("sha1").update(page.url).digest("hex").slice(0, 12);
+    writeFileSync(join(pagesDir, `${hash}.txt`), `${page.url}\n${page.text}`);
+    if (page.title) console.log(`Title: ${page.title}\n`);
+    console.log(
+      page.text.length > max
+        ? `${page.text.slice(0, max)}\n\n[… ${page.text.length - max} more characters; --max ${page.text.length} shows all]`
+        : page.text,
+    );
+    if (withLinks && page.links.length)
+      console.log(`\nLinks:\n${page.links.join("\n")}`);
+  }
+}
+
+const keyOrder = [
+  "planfri",
+  "title",
+  "categories",
+  "city",
+  "district",
+  "status",
+  "timeline",
+  "skip",
+  "events",
+  "description",
+  "developer",
+  "website",
+  "shape",
+];
+const phaseOrder = ["proposed", "planned", "construction", "completed"];
+
+const blank: Project = {
+  id: "",
+  title: "",
+  description: "",
+  website: "",
+  city: "",
+  district: "",
+  categories: [],
+  status: "planned",
+  year: "",
+  developer: "",
+  center: [0, 0],
+  geometry: [],
+  geometryType: "line",
+  image: "",
+  comments: 0,
+  updated: "",
+  updates: [],
+};
+
+async function checkCommand(args: string[]) {
+  const pasted = args[0] ? readFileSync(args[0], "utf8") : await Bun.stdin.text();
+  const problems: string[] = [];
+  const result = readRawInput(pasted, blank);
+  if ("error" in result) {
+    console.log(`Planfri can't read it: ${result.error}`);
+    process.exit(1);
+  }
+  console.log(`Fills: ${result.filled.join(", ")}`);
+  for (const warning of result.warnings) problems.push(`Planfri: ${warning}`);
+
+  const start = pasted.indexOf("{");
+  const raw = JSON.parse(pasted.slice(start, pasted.lastIndexOf("}") + 1)) as Record<
+    string,
+    unknown
+  >;
+  const keys = Object.keys(raw);
+  for (const key of keys)
+    if (!keyOrder.includes(key)) problems.push(`Unknown key "${key}"`);
+  const ordered = keys.filter((key) => keyOrder.includes(key));
+  const expected = [...ordered].sort((a, b) => keyOrder.indexOf(a) - keyOrder.indexOf(b));
+  if (ordered.join() !== expected.join())
+    problems.push(`Keys out of order; expected ${expected.join(", ")}`);
+  if (raw.planfri !== 1) problems.push(`"planfri" must be 1`);
+  if (!Array.isArray(raw.skip)) problems.push(`"skip" is missing; use [] when none`);
+  else {
+    if (raw.skip.includes(raw.status))
+      problems.push(`"skip" holds the status, "${String(raw.status)}"`);
+    if (raw.skip.includes("completed")) problems.push(`"skip" never holds "completed"`);
+  }
+  const timeline = (raw.timeline ?? {}) as Record<string, unknown>;
+  const dated = phaseOrder
+    .filter((phase) => typeof timeline[phase] === "string")
+    .map((phase) => [phase, String(timeline[phase]).slice(0, phase === "completed" ? 4 : 7)]);
+  for (let i = 1; i < dated.length; i++)
+    if (dated[i][1] < dated[i - 1][1])
+      problems.push(`Timeline: ${dated[i][0]} (${dated[i][1]}) is before ${dated[i - 1][0]}`);
+  if (typeof timeline.completed === "string" && !/^\d{4}$/.test(timeline.completed))
+    problems.push(`Timeline: "completed" is a year, "YYYY"`);
+  if (Array.isArray(raw.events)) {
+    if (raw.events.length > 8) problems.push(`${raw.events.length} events; at most 8`);
+    const dates = raw.events.map((event: { date?: unknown }) => String(event?.date ?? ""));
+    if (dates.some((date, i) => i && date < dates[i - 1]))
+      problems.push("Events aren't oldest first");
+    for (const event of raw.events as { title?: unknown }[]) {
+      const title = String(event?.title ?? "");
+      if (/^(byggestart|åpning|åpnet|ferdigstilt)$/i.test(title.trim()))
+        problems.push(`Event "${title}" repeats a phase's start`);
+      if (/\.$/.test(title)) problems.push(`Event "${title}" ends with a full stop`);
+      if (title.length > 60) problems.push(`Event "${title}" is long (${title.length})`);
+    }
+  }
+
+  if (typeof raw.description === "string") {
+    const paragraphs = raw.description.split("\n\n");
+    const source = paragraphs.pop() ?? "";
+    if (!/^\(Fra .+\)$/.test(source))
+      problems.push(`The description doesn't end with its source, "(Fra …)"`);
+    const pages = existsDir(pagesDir)
+      ? readdirSync(pagesDir)
+          .map((name) => join(pagesDir, name))
+          .filter((path) => Date.now() - statSync(path).mtimeMs < 86_400_000)
+          .map((path) => {
+            const [url, ...text] = readFileSync(path, "utf8").split("\n");
+            return { url, text: fold(text.join("\n")) };
+          })
+      : [];
+    const found = paragraphs.map((paragraph) =>
+      pages.find((page) => page.text.includes(fold(paragraph))),
+    );
+    found.forEach((page, i) => {
+      if (!page)
+        problems.push(
+          `Description paragraph ${i + 1} isn't word for word in any page read today: "${paragraphs[i].slice(0, 80)}…"`,
+        );
+    });
+    const from = [...new Set(found.filter((page) => page).map((page) => page!.url))];
+    if (from.length) console.log(`Description from: ${from.join(", ")}`);
+    if (from.length > 1) problems.push("The description quotes more than one page");
+  }
+
+  if (problems.length) {
+    console.log(`\n${problems.map((problem) => `- ${problem}`).join("\n")}`);
+    process.exit(1);
+  }
+  console.log("No problems found.");
+}
+
+function existsDir(path: string) {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+const [command, ...rest] = process.argv.slice(2);
+if (command === "read") await readCommand(rest);
+else if (command === "check") await checkCommand(rest);
+else {
+  console.error("Usage: bun scripts/research.ts read <url>... | check [file]");
+  process.exit(1);
+}

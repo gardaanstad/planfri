@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
-import type { Project } from "../app/lib/data";
+import { categoryTree, type Project } from "../app/lib/data";
+import { places } from "../app/lib/places";
 import { readRawInput } from "../app/lib/raw-input";
 
 const blank: Project = {
@@ -151,4 +153,21 @@ test("text without project data fills nothing", () => {
   expect(readRawInput('{"planfri": 2, "title": "Fra fremtiden"}', blank)).toEqual({
     error: "Formatet er nyere enn denne versjonen av Planfri",
   });
+});
+
+test("the research skill lists every category and county, and nothing else", () => {
+  const skill = readFileSync(".agents/skills/research/SKILL.md", "utf8");
+  const listed = (heading: string) => {
+    // The paragraph or list after the heading, up to the next blank line.
+    const start = skill.indexOf(heading) + heading.length;
+    const from = start + (skill.slice(start).length - skill.slice(start).trimStart().length);
+    const section = skill.slice(from, skill.indexOf("\n\n", from));
+    return [...section.matchAll(/`([^`]+)`/g)].map((match) => match[1]);
+  };
+  expect(listed("Categories (main: subcategories):")).toEqual(
+    categoryTree.flatMap((node) => [node.name, ...node.subcategories]),
+  );
+  expect(listed("Counties (since 2024")).toEqual(
+    places.filter((place) => place.kind === "county").map((place) => place.name),
+  );
 });
