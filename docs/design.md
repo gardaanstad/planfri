@@ -50,7 +50,8 @@ the screen being truly small (dialogs, button stacking).
 ### Desktop
 
 - The **sidebar** (results list) sits beside the **map**. Its width is
-  resizable and remembered. Below 450px it goes **narrow**: Kategori and
+  resizable and remembered; the 12px grab strip lies over the map, just
+  outside the edge, so it never covers the list's scrollbar. Below 450px it goes **narrow**: Kategori and
   Status fold into one filter button, labels down to their icons. Logg inn
   keeps its name at every width.
 - The sidebar **collapses** with the toggle beside the logo ("Skjul
@@ -472,7 +473,9 @@ plain fade. Headers stay readable over it; what's under them reads as
   once.
 - **Scrollbars** stay clear of it: it stops short of a `scrollbar-thin`
   gutter (`--scrollbar-thin`), so the scrollbar runs whole and unblurred
-  beside it.
+  beside it. Where scrollbars overlay (no gutter, as in Firefox and Zen), it
+  stops 8px short of the edge with a fine pointer anyway; on touch it runs
+  to the edge.
 - **Rounding**: nothing that holds a blur may clip round (`overflow-hidden`
   with a radius, or `clip-path`): Chrome then drops its masks or its blur.
   Round the blur itself (`corners`) and clip the scroller beside it.

@@ -139,9 +139,11 @@ export default function PanelResizer({
       tabIndex={0}
       data-panel-resizer=""
       className={cn(
-        "group/resizer absolute inset-y-0 -right-1.5 z-30 flex w-3 cursor-col-resize touch-none justify-center outline-none",
-        // A hairline that thickens on hover, focus and drag.
-        "before:h-full before:w-0.5 before:bg-transparent before:transition-colors before:duration-150",
+        // The grab area lies wholly over the map, so it never covers the
+        // list's scrollbar, however thin the browser draws it.
+        "group/resizer absolute inset-y-0 -right-3 z-30 flex w-3 cursor-col-resize touch-none justify-start outline-none",
+        // A hairline on the panel's edge that thickens on hover, focus and drag.
+        "before:-ml-px before:h-full before:w-0.5 before:bg-transparent before:transition-colors before:duration-150",
         "hover:before:bg-accent/45 focus-visible:before:w-[3px] focus-visible:before:bg-accent",
         "[[data-resizing]_&]:before:bg-accent",
       )}

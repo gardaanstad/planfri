@@ -154,8 +154,11 @@ export function EdgeBlur({
       data-in={shown ? "" : undefined}
       className={cn(
         // Short of the scrollbar's gutter (`scrollbar-thin`), so the
-        // scrollbar stands clear of it, whole; none where it overlays.
-        "pointer-events-none absolute left-0 right-[var(--scrollbar-thin,0px)] hidden data-in:block",
+        // scrollbar stands clear of it, whole. Where scrollbars overlay
+        // (no gutter), a mouse still gets one, which a blur over it would
+        // cover (Firefox): it stops short of its width there too. Touch
+        // scrollbars only flash while scrolling, so it runs to the edge.
+        "pointer-events-none absolute left-0 right-[var(--scrollbar-thin,0px)] pointer-fine:right-[max(var(--scrollbar-thin,0px),0.5rem)] hidden data-in:block",
         className,
       )}
       {...props}
