@@ -177,14 +177,17 @@ components built on it).
   the scroller waits until it's at its top. Scrolled, options pass under
   the grip and title through a blur, and blur out at the bottom while there
   is more (see [Edges](#edges)).
-- **Editing its rows** (pinning places in "Sted"): holding a row enters an
-  edit mode, as phones' own lists do. Each row that can be edited shows its
-  control (a pin) at its end; a pinned row has a drag handle (three bars,
-  20px, muted) there instead, its pin just left of it; a tap on the row works its control, and
-  rows that can't be edited go muted. "Ferdig" (`text-body`, semibold,
-  accent) at the title's end, Escape or closing the drawer ends it. A
-  dragged row lifts (`bg-surface`, `shadow-float`) and the rows around it
-  glide out of its way.
+- **Editing its rows** (pinning places in "Sted"): a switch row ("Rediger
+  listen") is held at the bottom of the drawer, styled as "Mørk modus" is
+  in the account drawer (a 20px muted icon, `text-body`, `SwitchTrack`),
+  with no surface or divider: the rows scroll on under it through the
+  bottom blur. Switched on, each row that can be edited shows its control
+  (a pin, filled once pinned) at its end; a tap on the row works its
+  control, and rows that can't be edited go muted. Switching it off,
+  Escape or closing the drawer ends it. On desktop there is no edit mode:
+  hovering a pinnable row (or focusing it from the keyboard) shows its pin
+  at the row's end (26px, tinted on hover), its tooltip "Fest …" or
+  "Løsne …". Up to five can be pinned.
 - **A tip** for something only a gesture reveals sits atop the drawer's
   rows: one line in the list welcome's title style over
   `accent-soft`, its ✕ centred on it. It folds away once closed or once the gesture

@@ -9,17 +9,20 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
-  type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
 import { flushSync } from "react-dom";
-import { ChevronDown, Menu, Pin, X } from "lucide-react";
+import { ChevronDown, Pencil, Pin } from "lucide-react";
 import { cn } from "../lib/cn";
-import { foldAway, useFoldAway } from "../lib/use-fold-away";
 import { mobileQuery, reducedMotion, sheetLeave } from "../lib/media";
 import { useBackgroundPush } from "../lib/background-push";
 import { useSwipeDismiss } from "./use-swipe-dismiss";
-import { SheetGrip, sheetTitle, sheetTitleGap } from "./action-sheet";
+import {
+  SheetGrip,
+  SwitchTrack,
+  sheetTitle,
+  sheetTitleGap,
+} from "./action-sheet";
 import { Checkbox, Radio } from "./choice-mark";
 import { useDropdownShield } from "./dropdown";
 import { notify, raiseToasts } from "./toast";
@@ -89,18 +92,17 @@ type ChoiceSelectBase = {
    */
   goTo?: boolean;
   /**
-   * Options kept at hand: a pinnable option shows a pin on hover, and stays
-   * marked once pinned. Phones have no hover: there holding an option edits
-   * them, each pinnable option showing its pin and each pinned one a handle
-   * to drag it by, until "Ferdig". Where pinned options sit is up to
-   * `options`, pinned ones first, in `values`' order.
+   * Options kept at hand. On desktop a pinnable option shows a pin beside
+   * it on hover. Phones have no hover: there a switch named `editLabel`,
+   * held at the sheet's bottom, shows each pinnable option's pin, until
+   * it's switched off, Escape or the sheet closes. Where pinned options sit
+   * is up to `options`, pinned ones first, in `values`' order.
    */
   pins?: {
     values: readonly string[];
     max: number;
     onChange: (values: string[]) => void;
-    /** On phones, a note atop the sheet on how to edit them, until closed. */
-    hint?: { text: string; onDismiss: () => void };
+    editLabel: string;
   };
 };
 
@@ -471,56 +473,8 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
   );
 
   /**
-   * Holding a pinnable option in the phone's sheet starts editing the pins.
-   * The finger is still down as the pins and handles come in, so whatever
-   * click follows the hold is swallowed, wherever it lands.
-   */
-  const hold = useRef<{
-    timer: number;
-    x: number;
-    y: number;
-    abort: AbortController;
-  } | null>(null);
-
-  function cancelHold() {
-    if (!hold.current) return;
-    window.clearTimeout(hold.current.timer);
-    hold.current.abort.abort();
-    hold.current = null;
-  }
-
-  function startHold(event: ReactPointerEvent) {
-    cancelHold();
-    if (!event.isPrimary || event.button !== 0) return;
-    const abort = new AbortController();
-    const cancel = () => cancelHold();
-    window.addEventListener("pointerup", cancel, { signal: abort.signal });
-    window.addEventListener("pointercancel", cancel, { signal: abort.signal });
-    window.addEventListener(
-      "pointermove",
-      (move) => {
-        const start = hold.current;
-        if (start && Math.hypot(move.clientX - start.x, move.clientY - start.y) > holdSlop)
-          cancelHold();
-      },
-      { signal: abort.signal },
-    );
-    hold.current = {
-      x: event.clientX,
-      y: event.clientY,
-      abort,
-      timer: window.setTimeout(() => {
-        cancelHold();
-        swallowNextClick();
-        navigator.vibrate?.(10);
-        setEditing(true);
-      }, holdMs),
-    };
-  }
-
-  /**
-   * "Ferdig", or Escape: the pins and handles go, and focus on one of them
-   * (or on "Ferdig") goes to its row, or the first.
+   * Escape while editing: the pins go, and focus on one of them
+   * goes to its row, or the first.
    */
   function finishEditing() {
     const active = document.activeElement;
@@ -559,50 +513,51 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
   }
 
   /**
-   * The pin beside a pinnable option, shown on hover or focus, at once;
-   * filled once pinned. On phones it shows while editing, at the row's end,
-   * or left of the handle on a pinned one, on a grey square so it reads as
-   * something to press.
+   * The pin at a pinnable option's end; filled once pinned. On desktop it
+   * shows on the row's hover or keyboard focus, at once, its tooltip saying
+   * what a press does. On phones it shows while editing, on a grey square so
+   * it reads as something to press.
    */
   function renderPin(option: Option) {
     const pinned = pins!.values.includes(option.value);
     const full = !pinned && pins!.values.length >= pins!.max;
+    const name = `${pinned ? "Løsne" : "Fest"} ${option.label}`;
     return (
       <button
         type="button"
         data-slot="choice-pin"
         data-value={option.value}
         tabIndex={-1}
-        aria-label={`Fest ${option.label}`}
-        aria-pressed={pinned}
+        aria-label={name}
         aria-disabled={full || undefined}
+        // At the most pinned, it says why it can't, rather than its name.
+        data-tooltip={
+          sheet ? undefined : full ? `Du kan feste opptil ${pins!.max}` : name
+        }
         className={cn(
           // Above the rows' reach into the gaps around them.
-          "group/pin absolute inset-y-0 z-2 my-auto flex items-center justify-center rounded-md -outline-offset-2",
-          // On desktop, sized and tinted on hover as the search's clear is.
+          "group/pin absolute inset-y-0 z-2 my-auto flex items-center justify-center -outline-offset-2",
           sheet
             ? cn(
-                pinned ? "right-11" : "right-1",
-                "size-10 rounded-lg [-webkit-tap-highlight-color:transparent] transition-opacity duration-150 starting:opacity-0 motion-reduce:transition-none",
+                "right-1 size-10 rounded-lg",
+                "[-webkit-tap-highlight-color:transparent] transition-opacity duration-150 starting:opacity-0 motion-reduce:transition-none",
               )
-            : "right-1.5 size-6.5",
-          !sheet && (pinned ? "text-ink" : "text-muted"),
+            : // Sized and tinted on hover as the search's clear is.
+              ["right-1.5 size-6.5 rounded-md", pinned ? "text-ink" : "text-muted"],
           // At the most pinned, an unpinned one shows faint, as it can't be.
           full
             ? "cursor-default"
-            : [
-                !sheet && [
-                  !pinned && "hover:text-ink",
-                  "cursor-pointer hover:bg-ink/[0.05]",
-                ],
+            : !sheet && [
+                !pinned && "hover:text-ink",
+                "cursor-pointer hover:bg-ink/[0.05]",
               ],
           sheet
             ? full && "opacity-40"
             : [
                 "opacity-0",
                 full
-                  ? "group-hover/row:opacity-40 group-focus-within/row:opacity-40"
-                  : "group-hover/row:opacity-100 group-focus-within/row:opacity-100",
+                  ? "group-hover/row:opacity-40 group-has-focus-visible/row:opacity-40"
+                  : "group-hover/row:opacity-100 group-has-focus-visible/row:opacity-100",
               ],
         )}
         // Kept off the button, so focus stays in the list as rows move.
@@ -630,7 +585,6 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
     const pinnable = !!pins && !!option.pinnable;
     // On phones, pins show only while editing.
     const pinShown = pinnable && (!sheet || editing);
-    const pinned = pinShown && pins.values.includes(option.value);
     const button = renderOptionButton(option, pinnable, pinShown);
     if (!pinShown) return button;
     return (
@@ -640,165 +594,11 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
         data-slot="choice-row"
         data-label={option.label}
         data-value={option.value}
-        data-pinned={pinned || undefined}
-        className={cn(
-          "group/row relative flex shrink-0 rounded-lg",
-          // Lifted off the list while dragged by its handle.
-          "data-dragging:z-3 data-dragging:bg-surface data-dragging:shadow-float",
-        )}
+        className="group/row relative flex shrink-0 rounded-lg"
       >
         {button}
         {renderPin(option)}
-        {sheet && pinned && renderHandle(option)}
       </div>
-    );
-  }
-
-  /**
-   * Dragging a pinned option by its handle: it follows the finger within the
-   * pinned ones, and they make room for it where it would land.
-   */
-  const drag = useRef<{
-    value: string;
-    rows: HTMLElement[];
-    index: number;
-    target: number;
-    startY: number;
-    tops: number[];
-    heights: number[];
-    /** How far the others move to make room: its height and a gap. */
-    room: number;
-    offset: number;
-  } | null>(null);
-
-  function startDrag(event: ReactPointerEvent<HTMLElement>, value: string) {
-    if (!event.isPrimary || event.button !== 0 || !list.current) return;
-    const rows = [
-      ...list.current.querySelectorAll<HTMLElement>(
-        '[data-slot="choice-row"][data-pinned]',
-      ),
-    ];
-    const index = rows.findIndex((row) => row.dataset.value === value);
-    if (index < 0) return;
-    event.preventDefault();
-    event.currentTarget.setPointerCapture(event.pointerId);
-    const tops = rows.map((row) => row.offsetTop);
-    const heights = rows.map((row) => row.offsetHeight);
-    const gap = rows.length > 1 ? tops[1] - tops[0] - heights[0] : 0;
-    drag.current = {
-      value,
-      rows,
-      index,
-      target: index,
-      startY: event.clientY,
-      tops,
-      heights,
-      room: heights[index] + gap,
-      offset: 0,
-    };
-    rows[index].dataset.dragging = "";
-    navigator.vibrate?.(10);
-  }
-
-  function moveDrag(event: ReactPointerEvent) {
-    const current = drag.current;
-    if (!current) return;
-    const { rows, index, tops, heights, room } = current;
-    const last = rows.length - 1;
-    // Kept among the pinned ones.
-    const offset = Math.min(
-      tops[last] + heights[last] - tops[index] - heights[index],
-      Math.max(tops[0] - tops[index], event.clientY - current.startY),
-    );
-    current.offset = offset;
-    rows[index].style.translate = `0 ${offset}px`;
-    const middle = tops[index] + heights[index] / 2 + offset;
-    const target = rows.filter(
-      (_, i) => i !== index && tops[i] + heights[i] / 2 < middle,
-    ).length;
-    if (target === current.target) return;
-    current.target = target;
-    const ease = reducedMotion() ? "" : `translate 200ms ${moveEase}`;
-    rows.forEach((row, i) => {
-      if (i === index) return;
-      const shift =
-        i > index && i <= target ? -room : i < index && i >= target ? room : 0;
-      row.style.transition = ease;
-      row.style.translate = shift ? `0 ${shift}px` : "";
-    });
-  }
-
-  function endDrag() {
-    const current = drag.current;
-    if (!current || !pins) return;
-    drag.current = null;
-    const { rows, index, target, value, offset } = current;
-    const dragged = rows[index];
-    const from = dragged.offsetTop + offset;
-    // Put in its place, then settled there from where the finger left it.
-    flushSync(() => {
-      if (target !== index) moveIn(value, target);
-    });
-    for (const row of rows) {
-      row.style.removeProperty("translate");
-      row.style.removeProperty("transition");
-    }
-    delete dragged.dataset.dragging;
-    const by = from - dragged.offsetTop;
-    if (by && !reducedMotion())
-      dragged.animate(
-        [{ translate: `0 ${by}px` }, { translate: "0 0" }],
-        { duration: 200, easing: moveEase },
-      );
-  }
-
-  /** Puts a pinned option at `to` among the pinned, its handle keeping focus. */
-  function moveIn(value: string, to: number) {
-    if (!pins) return;
-    const rest = pins.values.filter((item) => item !== value);
-    const clamped = Math.max(0, Math.min(rest.length, to));
-    if (pins.values[clamped] === value) return;
-    if (document.activeElement?.closest?.('[data-slot="choice-handle"]'))
-      refocus.current = { slot: "choice-handle", value };
-    pins.onChange([...rest.slice(0, clamped), value, ...rest.slice(clamped)]);
-  }
-
-  /**
-   * The handle a pinned option is dragged by, at the row's end while
-   * editing. From the keyboard, the arrows move it.
-   */
-  function renderHandle(option: Option) {
-    const position = pins!.values.indexOf(option.value);
-    return (
-      <button
-        type="button"
-        data-slot="choice-handle"
-        data-value={option.value}
-        // Its drag is its own, not the sheet's.
-        data-swipe-ignore=""
-        tabIndex={-1}
-        aria-label={`Flytt ${option.label}`}
-        className={cn(
-          "absolute inset-y-0 right-1 z-2 my-auto flex size-10 cursor-grab touch-none items-center justify-center rounded-md text-muted -outline-offset-2 active:cursor-grabbing",
-          "transition-opacity duration-150 starting:opacity-0 motion-reduce:transition-none",
-        )}
-        onPointerDown={(event) => startDrag(event, option.value)}
-        onPointerMove={moveDrag}
-        onPointerUp={endDrag}
-        onPointerCancel={endDrag}
-        onLostPointerCapture={endDrag}
-        onContextMenu={(event) => event.preventDefault()}
-        onKeyDown={(event) => {
-          const step =
-            event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
-          if (!step) return;
-          event.preventDefault();
-          event.stopPropagation();
-          moveIn(option.value, position + step);
-        }}
-      >
-        <Menu size={20} aria-hidden="true" />
-      </button>
     );
   }
 
@@ -807,7 +607,6 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
     pinnable: boolean,
     pinShown: boolean,
   ) {
-    const holdable = sheet && pinnable && !editing;
     // While editing on a phone, a row is its pin's bigger target; one that
     // can't be pinned stands aside, muted.
     const editingRow = sheet && editing;
@@ -842,18 +641,16 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
                 // Over its pin, the row still reads as hovered.
                 pinShown && "group-hover/row:bg-surface-muted",
               ],
-          // Held for pinning, without the phone's own callout.
-          holdable && "[-webkit-touch-callout:none]",
-          // Clear of the pin at its end, and on phones the handles beyond.
-          pinShown &&
-            (!sheet ? "pr-9" : pins!.values.includes(option.value) ? "pr-23" : "pr-12"),
-          editingRow && !pinnable && "text-muted active:bg-transparent",
+          // Clear of the pin at its end.
+          pinShown && (sheet ? "pr-12" : "pr-9"),
+          editingRow &&
+            !pinnable &&
+            "text-muted active:bg-transparent",
           // Grouped: an open main reads as chosen, narrowed or not.
           grouped && open && "font-medium",
         )}
-        onPointerDown={holdable ? startHold : undefined}
         onContextMenu={
-          holdable || editingRow ? (event) => event.preventDefault() : undefined
+          editingRow ? (event) => event.preventDefault() : undefined
         }
         onClick={() => {
           if (editingRow) {
@@ -995,21 +792,68 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
     );
   }
 
+  /**
+   * The switch that edits the pins, held at the sheet's bottom as the
+   * options scroll on under it: a drawer's switch row, as "Mørk modus" is,
+   * with no surface of its own; the options blur out under it while there
+   * are more below.
+   */
+  function renderEditBar() {
+    return (
+      <div
+        data-slot="choice-edit-bar"
+        className={cn(
+          // Above the rows, their pins and a dragged one.
+          "sticky bottom-0 z-4 isolate mt-auto -mx-2 shrink-0 px-2 pt-1 pb-[calc(6px+env(safe-area-inset-bottom))]",
+        )}
+      >
+        <EdgeBlur
+          ref={bottomFade}
+          edge="bottom"
+          data-slot="choice-fade"
+          data-edge="bottom"
+          className="bottom-0 -z-1"
+          style={{ top: -edgeReach }}
+        />
+        <div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={editing}
+            data-slot="choice-edit"
+            data-label={pins!.editLabel}
+            tabIndex={-1}
+            className={cn(
+              "flex min-h-12 w-full items-center gap-3 rounded-lg px-3 text-left text-body text-ink -outline-offset-2 focus-visible:bg-surface-muted",
+              "transition-colors duration-150 motion-reduce:transition-none [-webkit-tap-highlight-color:transparent]",
+              "active:bg-ink/[0.05] dark:active:bg-surface-muted/65",
+            )}
+            onClick={() => setEditing(!editing)}
+          >
+            <Pencil size={20} aria-hidden="true" className="shrink-0 text-muted" />
+            <span className="flex-1">{pins!.editLabel}</span>
+            <SwitchTrack on={editing} />
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   /** Arrows, Home, End and type-ahead move between the options shown. */
   function navigate(event: KeyboardEvent<HTMLDivElement>) {
     // Options under a closed group are out of reach.
     const items = [
       ...event.currentTarget.querySelectorAll<HTMLButtonElement>(
-        '[role="option"], [data-slot="choice-more"]',
+        '[role="option"], [data-slot="choice-more"], [data-slot="choice-edit"]',
       ),
     ].filter((item) => !item.closest("[inert]"));
     const active = document.activeElement as HTMLElement | null;
-    // Across a row, to its pin and handle and back.
+    // Across a row, to its pin and back.
     const row = active?.closest('[data-slot="choice-row"]');
     const across = row
       ? [
           ...row.querySelectorAll<HTMLElement>(
-            '[data-slot="choice-option"], [data-slot="choice-pin"], [data-slot="choice-handle"]',
+            '[data-slot="choice-option"], [data-slot="choice-pin"]',
           ),
         ]
       : [];
@@ -1275,7 +1119,11 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
               sheet
                 ? // Not clipped round: the blur under the title, which covers
                   // the corners, rounds itself (see `EdgeBlur`).
-                  "flex-1 gap-0.5 px-2 pb-[calc(10px+env(safe-area-inset-bottom))]"
+                  cn(
+                    "flex-1 gap-0.5 px-2",
+                    // The edit switch holds the bottom, safe area and all.
+                    !pins && "pb-[calc(10px+env(safe-area-inset-bottom))]",
+                  )
                 : "gap-1 rounded-xl border border-border bg-surface p-1.5 shadow-[0_12px_40px_rgb(20_28_24/0.14),0_2px_6px_rgb(20_28_24/0.04)]",
             )}
             onScroll={sheet ? updateFade : undefined}
@@ -1285,7 +1133,7 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
               <div
                 data-swipe-handle
                 // No surface: the options pass under its blur, once scrolled.
-                className="sticky top-0 z-1 isolate -mx-2 flex shrink-0 touch-none flex-col items-center px-4 pt-2 pb-2.5"
+                className="sticky top-0 z-4 isolate -mx-2 flex shrink-0 touch-none flex-col items-center px-4 pt-2 pb-2.5"
               >
                 <EdgeBlur
                   ref={topFade}
@@ -1297,7 +1145,7 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
                   style={{ bottom: -edgeReach }}
                 />
                 <SheetGrip />
-                <div className={cn(sheetTitleGap, "flex items-center self-stretch")}>
+                <div className={cn(sheetTitleGap, "flex self-stretch")}>
                   {/* Above the options' 15px: larger, heavier and in full ink. */}
                   <span
                     aria-hidden="true"
@@ -1306,35 +1154,8 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
                   >
                     {label}
                   </span>
-                  {editing && (
-                    // Out of the title's line height, so it doesn't grow.
-                    <button
-                      type="button"
-                      data-slot="choice-done"
-                      className={cn(
-                        "-my-2 -mr-1 ml-auto flex min-h-10 items-center rounded-lg px-3 text-body font-semibold text-accent -outline-offset-2",
-                        "transition-[opacity,background-color] duration-150 starting:opacity-0 active:bg-ink/[0.05] dark:active:bg-surface-muted/65 motion-reduce:transition-none",
-                        "[-webkit-tap-highlight-color:transparent]",
-                      )}
-                      onClick={finishEditing}
-                    >
-                      Ferdig
-                    </button>
-                  )}
                 </div>
               </div>
-            )}
-            {sheet && pins?.hint && (
-              <PinHint
-                {...pins.hint}
-                learned={editing}
-                // Its close goes as it folds; focus stays in the list.
-                onLeave={() =>
-                  list.current
-                    ?.querySelector<HTMLElement>('[data-slot="choice-option"]')
-                    ?.focus({ preventScroll: true })
-                }
-              />
             )}
             {!sheet && menuTitle && (
               <span
@@ -1346,8 +1167,9 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
               </span>
             )}
             {optionList}
+            {sheet && pins && renderEditBar()}
           </div>
-          {sheet && (
+          {sheet && !pins && (
             // More below: blurs out over the last stretch of scrolling,
             // deepest over the bottom padding.
             <EdgeBlur
@@ -1384,8 +1206,6 @@ const overlaps = (a: Run, b: Run) => a[0] <= b[1] && b[0] <= a[1];
 type Frame = Pick<CSSStyleDeclaration, "top" | "left" | "width" | "height">;
 
 const moveMs = 250;
-/** Rows moving out of a dragged one's way, and it into place. */
-const moveEase = "cubic-bezier(0.22, 1, 0.36, 1)";
 const fadeMs = 200;
 const ease = "cubic-bezier(0.22, 1, 0.36, 1)";
 const transition = [
@@ -1541,31 +1361,6 @@ function GroupOutline({ runs }: { runs: Run[] }) {
 const inToasts = (node: Element | null) =>
   !!node?.closest?.(".toast-viewport");
 
-/** How long an option is held to edit the pins, and how far the finger may stray. */
-const holdMs = 500;
-const holdSlop = 10;
-
-/**
- * Swallows the click that ends a hold, if one comes: the row has moved from
- * under the finger, so it would land on another. The next press clears it.
- */
-function swallowNextClick() {
-  const abort = new AbortController();
-  window.addEventListener(
-    "click",
-    (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      abort.abort();
-    },
-    { capture: true, signal: abort.signal },
-  );
-  window.addEventListener("pointerdown", () => abort.abort(), {
-    capture: true,
-    signal: abort.signal,
-  });
-}
-
 /**
  * A pushpin (Lucide's), tilted as phones' pinned chats are; filled, it marks
  * what's pinned.
@@ -1581,57 +1376,3 @@ function PinIcon({ size, filled }: { size: number; filled: boolean }) {
   );
 }
 
-/**
- * A one-line note atop a phone's sheet on how to edit the pins, styled like
- * the list's welcome title over the accent's soft tint, until closed or
- * learned by holding a place. Either way it folds away.
- */
-function PinHint({
-  text,
-  onDismiss,
-  learned,
-  onLeave,
-}: {
-  text: string;
-  onDismiss: () => void;
-  learned: boolean;
-  onLeave: () => void;
-}) {
-  const [closing, close] = useFoldAway(onDismiss);
-  useLayoutEffect(() => {
-    if (learned) close();
-  });
-  return (
-    <div
-      className={cn(foldAway.base, closing ? foldAway.closed : foldAway.open)}
-      inert={closing}
-      data-slot="choice-hint"
-    >
-      <div className="min-h-0 overflow-hidden">
-        {/* A row's height, its one line and its ✕ centred in it. */}
-        <div
-          role="note"
-          className="mb-1.5 flex min-h-12 items-center gap-2 rounded-lg bg-accent-soft py-1 pr-1 pl-3"
-        >
-          <p className="min-w-0 flex-1 text-body leading-5.5 font-medium text-pretty text-ink">
-            {text}
-          </p>
-          <button
-            type="button"
-            className={cn(
-              "flex size-10 shrink-0 items-center justify-center rounded-lg text-muted -outline-offset-2",
-              "[-webkit-tap-highlight-color:transparent] active:bg-ink/[0.06] active:text-ink",
-            )}
-            aria-label="Lukk tipset"
-            onClick={() => {
-              onLeave();
-              close();
-            }}
-          >
-            <X size={18} aria-hidden="true" />
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}

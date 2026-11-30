@@ -208,24 +208,6 @@ export async function touchMove(
     await session.detach();
   }
 }
-/** Holds a finger on the middle of `target`, still, for `ms`. */
-export async function longPress(page: Page, target: Locator, ms = 700) {
-  const point = await middleOf(target);
-  const session = await page.context().newCDPSession(page);
-  try {
-    await session.send("Input.dispatchTouchEvent", {
-      type: "touchStart",
-      touchPoints: [point],
-    });
-    await page.waitForTimeout(ms);
-    await session.send("Input.dispatchTouchEvent", {
-      type: "touchEnd",
-      touchPoints: [],
-    });
-  } finally {
-    await session.detach();
-  }
-}
 /** Drags a finger from the middle of `target` to near the screen's bottom. */
 export async function swipeDown(page: Page, target: Locator) {
   const from = await middleOf(target);
