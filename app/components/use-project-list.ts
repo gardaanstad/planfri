@@ -11,6 +11,12 @@ import type { ProjectActivity } from "../lib/community";
 import { inPlace as placeHas, projectPlaces } from "../lib/places";
 import { searchText } from "../lib/project-filters";
 
+// Dates are ISO strings, which order as plain strings: far quicker than
+// `localeCompare`, which without a locale costs as much as the rest of the
+// list's first render on a slow phone.
+const newestFirst = (a: string, b: string) => (a < b ? 1 : a > b ? -1 : 0);
+const byTitle = new Intl.Collator("nb").compare;
+
 /**
  * The explorer's projects through its filters: those on the map, and those
  * in the list, sorted. Each step is memoized on its own inputs, so moving the
@@ -89,11 +95,11 @@ export function useProjectList({
     // "Aktuelt" ranks by discussion over the past week, then by latest update.
     const compare = (a: Project, b: Project) =>
       sort === "title"
-        ? a.title.localeCompare(b.title, "nb")
+        ? byTitle(a.title, b.title)
         : sort === "added"
-          ? projectAddedAt(b).localeCompare(projectAddedAt(a))
+          ? newestFirst(projectAddedAt(a), projectAddedAt(b))
           : (activity[b.id]?.recent ?? 0) - (activity[a.id]?.recent ?? 0) ||
-            b.updated.localeCompare(a.updated);
+            newestFirst(a.updated, b.updated);
     const shown: Project[] = [];
     const rest: Project[] = [];
     for (const project of searchHits) {

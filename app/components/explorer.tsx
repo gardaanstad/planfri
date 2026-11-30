@@ -551,10 +551,15 @@ const panelModules = [
   () => import("./login-prompt"),
 ];
 let panelsPreloaded = false;
+// Settled once the map is up (`onMapReady`), so the panels' code doesn't
+// compete with the map's for the network and the main thread.
+let mapUp: () => void = () => {};
+const mapIsUp = new Promise<void>((resolve) => (mapUp = resolve));
 /**
  * Loads the panels' code one at a time when the browser is idle, from the
- * first input or a while after the page has loaded, so opening one later
- * doesn't wait on the network and the first paint doesn't wait on them.
+ * first input or a while after the page and the map have loaded, so opening
+ * one later doesn't wait on the network and the first paint doesn't wait on
+ * them.
  */
 function usePreloadPanels() {
   useEffect(() => {
@@ -589,8 +594,20 @@ function usePreloadPanels() {
     const start = () => (timer = setTimeout(begin, 4000));
     for (const type of intents)
       window.addEventListener(type, begin, { passive: true });
-    if (document.readyState === "complete") start();
-    else window.addEventListener("load", start, { once: true });
+    const loaded =
+      document.readyState === "complete"
+        ? Promise.resolve()
+        : new Promise((resolve) =>
+            window.addEventListener("load", resolve, { once: true }),
+          );
+    // A map that never comes up holds them back a while at most.
+    const mapOrLate = Promise.race([
+      mapIsUp,
+      loaded.then(() => new Promise((resolve) => setTimeout(resolve, 10000))),
+    ]);
+    void Promise.all([loaded, mapOrLate]).then(() => {
+      if (!started) start();
+    });
   }, []);
 }
 const ProjectMap = dynamic(() => import("./project-map"), {
@@ -1269,6 +1286,7 @@ export default memo(function Explorer({
   );
   function onMapReady(api: MapApi) {
     mapApi.current = api;
+    mapUp();
     // Phones: the first view came before the map could say what of it the
     // folded list leaves in sight (see `listBoundsOf`).
     if (isMobile && mapViewRef.current) onMapView(mapViewRef.current);
