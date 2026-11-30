@@ -17,7 +17,11 @@ export type ProjectImage = {
 export type ProjectUpdate = {
   id: string;
   title: string;
-  /** What happened, in full. None for an event only named on the timeline. */
+  /**
+   * What happened, in full. A post always has it; an event, dated by a year
+   * or a month, may have it too, told in Oppdateringer while the timeline
+   * names it.
+   */
   body?: string;
   /**
    * A post's is the moment it was published; an event's, a year or a month
@@ -26,6 +30,7 @@ export type ProjectUpdate = {
   date: string;
   images?: ProjectImage[];
   origin?: boolean;
+  /** Where what it says is from. */
   sourceUrl?: string;
   /** Username of the member whose tip this was. Added on read, never stored. */
   via?: string;
@@ -34,6 +39,7 @@ export type ProjectUpdate = {
 export const datedPhases = ["proposed", "planned", "construction"] as const;
 export type DatedPhase = (typeof datedPhases)[number];
 export type PhaseDates = Partial<Record<DatedPhase, string>>;
+export type PhaseSources = Partial<Record<Status, string>>;
 export type Project = {
   id: string;
   title: string;
@@ -49,6 +55,8 @@ export type Project = {
   imageCredit?: string;
   imageSource?: string;
   description: string;
+  /** The page the description is from. */
+  descriptionSource?: string;
   website?: string;
   example?: boolean;
   center: Point;
@@ -63,6 +71,8 @@ export type Project = {
    * no planning of its own, or (as a joke, mostly) never done.
    */
   skippedPhases?: SkippablePhase[];
+  /** Where each phase's date is from; "Ferdig"'s backs `year`. */
+  phaseSources?: PhaseSources;
   /**
    * Where its timeline stands now, when set by hand: an event or post's id, or
    * `phase` for the start of the phase it's in. Unset, it's the latest
@@ -107,8 +117,13 @@ export function hasPhoto(project: Pick<Project, "image">) {
 function isOriginUpdate(update: ProjectUpdate, projectId: string) {
   return update.origin === true || update.id === `${projectId}-origin`;
 }
-/** Told in full, rather than only named on the timeline. */
-export const isPost = (update: ProjectUpdate) => Boolean(update.body);
+/**
+ * News told in full and dated by the moment it was published, rather than
+ * an event on the timeline dated by its year or month (as stored, `2019-03`,
+ * or typed, `3.2019`), which may be told in full too.
+ */
+export const isPost = (update: ProjectUpdate) =>
+  Boolean(update.body) && /^\d{4}-\d{2}-\d{2}/.test(update.date);
 /**
  * Every event on the project's timeline, posts included, oldest first;
  * historical "Om prosjektet" entries excluded.

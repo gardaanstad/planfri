@@ -34,14 +34,23 @@ const research = {
   timeline: { proposed: null, planned: "2014", construction: "2019-06", completed: 2029 },
   skip: ["proposed"],
   events: [
-    { date: "2019-03", title: "Reguleringsplan vedtatt" },
+    {
+      date: "2019-03",
+      title: "Reguleringsplan vedtatt",
+      body: "Moss bystyre vedtok planen.",
+      source: "https://www.moss.kommune.no/plan",
+    },
     { date: "snart", title: "Uten dato" },
   ],
   description: "Nytt dobbeltspor mellom Sandbukta og Såstad.\n\n(Fra Bane NOR)",
   developer: "Bane NOR",
   website: "https://www.banenor.no/prosjekter/moss",
   shape: "line",
-  sources: ["https://www.banenor.no/prosjekter/moss"],
+  sources: {
+    planned: "https://www.banenor.no/historikk",
+    Byggestart: "https://www.nrk.no/byggestart",
+    description: "https://www.banenor.no/prosjekter/moss",
+  },
 };
 
 test("research fills every field it names, dates as the form types them", () => {
@@ -71,10 +80,27 @@ test("research fills every field it names, dates as the form types them", () => 
     skippedPhases: ["proposed"],
     developer: "Bane NOR",
     website: "https://www.banenor.no/prosjekter/moss",
+    descriptionSource: "https://www.banenor.no/prosjekter/moss",
+    phaseSources: {
+      planned: "https://www.banenor.no/historikk",
+      construction: "https://www.nrk.no/byggestart",
+    },
   });
   expect(patch.description).toContain("(Fra Bane NOR)");
-  expect(patch.updates?.map(({ title, date }) => ({ title, date }))).toEqual([
-    { title: "Reguleringsplan vedtatt", date: "03.2019" },
+  expect(
+    patch.updates?.map(({ title, date, body, sourceUrl }) => ({
+      title,
+      date,
+      body,
+      sourceUrl,
+    })),
+  ).toEqual([
+    {
+      title: "Reguleringsplan vedtatt",
+      date: "03.2019",
+      body: "Moss bystyre vedtok planen.",
+      sourceUrl: "https://www.moss.kommune.no/plan",
+    },
   ]);
   expect(result.warnings).toEqual([
     "Hendelsen «Uten dato» mangler en dato den kan bruke",
@@ -96,8 +122,13 @@ test("research leaves what it doesn't name, and adds only new events", () => {
     JSON.stringify({
       timeline: { Byggestart: "6.2019" },
       events: [
-        { date: "2019-03", title: "reguleringsplan vedtatt" },
-        { date: 2021, title: "Kontrakt signert" },
+        {
+          date: "2019-03",
+          title: "reguleringsplan vedtatt",
+          description: "Vedtatt i bystyret.",
+          sourceUrl: "https://example.no/vedtak",
+        },
+        { date: 2021, title: "Kontrakt signert", source: "http://example.no" },
       ],
     }),
     draft,
@@ -120,6 +151,16 @@ test("research leaves what it doesn't name, and adds only new events", () => {
     "Reguleringsplan vedtatt",
     "Kontrakt signert",
   ]);
+  // One there already gets the text and source it lacked, keeping its name.
+  expect(result.patch.updates?.[1]).toMatchObject({
+    id: "m-1",
+    body: "Vedtatt i bystyret.",
+    sourceUrl: "https://example.no/vedtak",
+  });
+  expect(result.patch.updates?.[2]?.sourceUrl).toBeUndefined();
+  expect(result.warnings).toEqual([
+    "Kilden til «Kontrakt signert» må være en https-lenke: http://example.no",
+  ]);
 });
 
 test("research says what it couldn't use, in Norwegian names too", () => {
@@ -130,6 +171,7 @@ test("research says what it couldn't use, in Norwegian names too", () => {
       skip: ["Under bygging", "Ferdig"],
       timeline: { start: "2020", planlagt: "13.2020" },
       website: "http://example.no",
+      sources: { åpning: "https://example.no", tidspunkt: "https://example.no" },
     }),
     blank,
   );
@@ -143,8 +185,10 @@ test("research says what it couldn't use, in Norwegian names too", () => {
     "Kjenner ikke fasen «start»",
     "Forstod ikke datoen «13.2020» for Planlagt",
     "Kan ikke ta bort fasen «Under bygging»",
+    "Vet ikke hva kilden «tidspunkt» gjelder",
     "Lenken må være https: http://example.no",
   ]);
+  expect(result.patch.phaseSources).toEqual({ completed: "https://example.no" });
 });
 
 test("text without project data fills nothing", () => {

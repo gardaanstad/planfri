@@ -102,6 +102,7 @@ export default function ProjectFields({
   const edit = useProjectEdit();
   const placeInvalid = useInvalidProps("place");
   const websiteInvalid = useInvalidProps("website");
+  const descriptionInvalid = useInvalidProps("description");
   const geometryError = useFieldError("geometry");
   // Desktop: drawn on the explorer's map area (see `DrawSurfaceContext`).
   const surface = use(DrawSurfaceContext);
@@ -238,6 +239,22 @@ export default function ProjectFields({
           value={draft.description}
           onChange={(event) => set({ description: event.target.value })}
         />
+        <label className="mt-2 flex items-center gap-2 border-t border-border text-muted">
+          <Link2 size={14} aria-hidden="true" className="shrink-0" />
+          <input
+            {...descriptionInvalid}
+            className={cn(factInput, "text-ui max-md:text-base")}
+            aria-label="Tekstens kilde"
+            type="url"
+            inputMode="url"
+            maxLength={2000}
+            placeholder="Kilde (valgfritt): https://…"
+            value={draft.descriptionSource || ""}
+            onChange={(event) =>
+              set({ descriptionSource: event.target.value })
+            }
+          />
+        </label>
       </EditField>
       <EditField id="images" label="Bilder" optional>
         <ImagePicker

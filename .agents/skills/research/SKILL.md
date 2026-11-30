@@ -41,7 +41,9 @@ It fetches them at once and prints each page's text as it stands (menus
 and footers left out, Wikipedia as plain text), so dates and the
 description can be copied straight from it. `--links` adds the page's
 subpages with their names; a developer's `Framdrift`, `Historikk` or
-`Om prosjektet` often holds the dates, so read those in the next call.
+`Om prosjektet` often holds the dates, so read those in the next call,
+with the pages behind each event (a vedtak, a press release, a news story)
+that you'll name as its source.
 Use WebFetch only for what the reader reports as not read (a page drawn
 by JavaScript, a PDF), and for a description only if it gives the text
 verbatim.
@@ -74,7 +76,8 @@ All keys are optional except `planfri`. The parser, `readRawInput` in
 | `status` | The phase it's in now: `proposed` (an idea or study, no formal planning of its own yet), `planned` (formal planning, decided or financed, not built), `construction` (main construction has begun; preparatory works alone count only if the developer calls it byggestart), `completed` (open or in use). |
 | `timeline` | When each phase began, `"YYYY"` or `"YYYY-MM"`: `proposed` (first publicly proposed: a report, a plan, a political proposal), `planned` (formal planning began: planprogram, kommunedelplan or reguleringsplan started, or a KVU for it), `construction` (byggestart). `completed` is a year, `"YYYY"`: when it opened, or when the developer currently says it will. Only dates with a source; a month only when the source gives one. Leave out what you can't find, never estimate. A range ("2029–2030") takes its later year; vague ("late 2020s") is left out. Future dates are fine for phases not yet reached. |
 | `skip` | The phases the project never had, so they're left off its timeline; always include the key, `[]` when none. `proposed`: when there was no proposal stage of its own (a developer's own building, a rehabilitation or upgrade, a part of a larger already-planned programme), or when you found no sign of one. `planned`: only for upgrades and maintenance that went straight to construction without a planning process of their own. Never `completed`; if the project is cancelled or shelved, say so in the notes instead (Planfri has no status for it). Never skip the phase in `status`. |
-| `events` | 0–8 milestones the phases don't already cover, each `{ "date": "YYYY" or "YYYY-MM", "title": "…" }`, oldest first: decisions and turning points like `KVU lagt fram`, `Kommunedelplan vedtatt`, `Reguleringsplan vedtatt`, `Stortinget vedtok finansiering`, `Kontrakt signert med Implenia`, `Tunnelgjennombrudd`, `Første del åpnet`, `Prosjektet utsatt`. Titles in Norwegian Bokmål, sentence case, at most about 50 characters, no full stop, no date in the title. Never a phase's start again (no `Byggestart`, `Åpning`), and only with a sourced date. |
+| `events` | 0–8 milestones the phases don't already cover, each `{ "date": "YYYY" or "YYYY-MM", "title": "…", "body": "…", "source": "https://…" }`, oldest first: decisions and turning points like `KVU lagt fram`, `Kommunedelplan vedtatt`, `Reguleringsplan vedtatt`, `Stortinget vedtok finansiering`, `Kontrakt signert med Implenia`, `Tunnelgjennombrudd`, `Første del åpnet`, `Prosjektet utsatt`. Titles in Norwegian Bokmål, sentence case, at most about 50 characters, no full stop, no date in the title. Never a phase's start again (no `Byggestart`, `Åpning`), and only with a sourced date. `source` is the page that dates it, always given: the most specific one (the vedtak, the press release, the news story), not the project's front page when a better one exists. `body`, when the source tells what happened, is **a verbatim quote** from that page, in Norwegian, of one to three sentences (who decided what, the sum, the contractor), copied exactly as for the description, without a `(Fra …)` line; Planfri shows it under the event's title in Oppdateringer, with the source linked. Leave `body` out when the page only names the event, or says nothing a reader would want beyond the title. |
+| `sources` | Where each phase's date and the description are from: `{ "proposed": url, "planned": url, "construction": url, "completed": url, "description": url }`, each the `https://` page you read it on, the most specific one that says it. Every phase dated in `timeline` takes one (the same page may back several); a phase not dated takes none. `description` is the page the description quotes. Planfri links each from its phase in Oppdateringer and from the description's `(Fra …)`. |
 | `description` | **Never write it yourself.** A verbatim quote, in Norwegian, of one to three paragraphs from one source that describes the project: preferably the developer's project page, otherwise Wikipedia. Copy the text exactly as it stands (you may stop at a paragraph or sentence end, and leave out paragraphs, but not change, merge, translate or shorten sentences). Paragraphs are separated by `\n\n`. End with the source as its own paragraph: `\n\n(Fra Bane NOR)`, `(Fra Statens vegvesen)`, `(Fra Wikipedia)`, `(Fra Oslo kommune)`. If no such text is found, or only in another language, **leave the key out** and say so in the notes. |
 | `developer` | The byggherre as commonly named: `Bane NOR`, `Statens vegvesen`, `Nye Veier`, `Sporveien`, `Oslo kommune`, `Bybanen Utbygging`. A joint project takes the one leading it. |
 | `website` | The project's own page at the developer, `https://` only. Not news articles or Wikipedia. Leave it out if there's none. |
@@ -106,10 +109,11 @@ bun scripts/research.ts check <file>
 ```
 
 It reads it as Planfri's editor will, and lists what Planfri can't use
-and what breaks the rules above, among them a description that isn't word
-for word in a page `read` fetched. Fix what it lists and run it again.
-A description that came through WebFetch can't be found there; check that
-one against the page yourself.
+and what breaks the rules above, among them a source that isn't a page
+`read` fetched, and a description or an event's `body` that isn't word for
+word in the page it names as its source. Fix what it lists and run it
+again. A page that came through WebFetch can't be found there; check
+quotes from that one against the page yourself, and say so in the notes.
 
 ## 5. Answer
 
@@ -123,7 +127,8 @@ Reply in the user's language, short:
    why, conflicts between sources and what you chose, other projects the
    words could have meant, anything Planfri can't hold (cancelled, merged).
 4. Sources: the pages you used, each with what it gave
-   (`banenor.no/…: phases, events, description`).
+   (`banenor.no/…: phases, events, description`). The JSON already links
+   each value to its page; this list is for the user to review them.
 
 Example of the block, for a made-up project (the shape of an answer, not
 facts to reuse):
@@ -144,9 +149,25 @@ facts to reuse):
   },
   "skip": [],
   "events": [
-    { "date": "2019-03", "title": "Reguleringsplan vedtatt" },
-    { "date": "2020-11", "title": "Kontrakt signert med Eksempel AS" }
+    {
+      "date": "2019-03",
+      "title": "Reguleringsplan vedtatt",
+      "body": "Bystyret vedtok reguleringsplanen for dobbeltsporet 14. mars, ordrett fra kilden.",
+      "source": "https://www.nordby.kommune.no/politikk/vedtak-dobbeltspor/"
+    },
+    {
+      "date": "2020-11",
+      "title": "Kontrakt signert med Eksempel AS",
+      "source": "https://www.banenor.no/nyheter/kontrakt-nordby-sorby/"
+    }
   ],
+  "sources": {
+    "proposed": "https://no.wikipedia.org/wiki/Nordbybanen",
+    "planned": "https://www.banenor.no/prosjekter/alle-prosjekter/nordby-sorby/historikk/",
+    "construction": "https://www.banenor.no/nyheter/byggestart-nordby-sorby/",
+    "completed": "https://www.banenor.no/prosjekter/alle-prosjekter/nordby-sorby/",
+    "description": "https://www.banenor.no/prosjekter/alle-prosjekter/nordby-sorby/"
+  },
   "description": "Første avsnitt, ordrett fra kilden.\n\nAndre avsnitt, ordrett.\n\n(Fra Bane NOR)",
   "developer": "Bane NOR",
   "website": "https://www.banenor.no/prosjekter/alle-prosjekter/nordby-sorby/",

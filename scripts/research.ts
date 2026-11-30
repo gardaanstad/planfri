@@ -14,7 +14,8 @@
  *
  * `check` reads the answer as Planfri's editor will (`readRawInput`), and
  * prints what it fills and what it can't use, then what breaks the skill's
- * rules: key order, a description not found word for word in a page `read`
+ * rules: key order, a description or an event's text not found word for
+ * word in the page it names as its source, a source that isn't a page `read`
  * fetched, events out of order, a skipped phase that is the status.
  */
 import { createHash } from "node:crypto";
@@ -311,6 +312,7 @@ const keyOrder = [
   "timeline",
   "skip",
   "events",
+  "sources",
   "description",
   "developer",
   "website",
@@ -368,6 +370,25 @@ async function checkCommand(args: string[]) {
       problems.push(`"skip" holds the status, "${String(raw.status)}"`);
     if (raw.skip.includes("completed")) problems.push(`"skip" never holds "completed"`);
   }
+  // The pages `read` fetched today, by address.
+  const pages = existsDir(pagesDir)
+    ? readdirSync(pagesDir)
+        .map((name) => join(pagesDir, name))
+        .filter((path) => Date.now() - statSync(path).mtimeMs < 86_400_000)
+        .map((path) => {
+          const [url, ...text] = readFileSync(path, "utf8").split("\n");
+          return { url, text: fold(text.join("\n")) };
+        })
+    : [];
+  const pageAt = (url: string) =>
+    pages.find((page) => address(page.url) === address(url));
+  const sourced = (what: string, url: unknown) => {
+    if (typeof url !== "string" || !url) return undefined;
+    const page = pageAt(url);
+    if (!page) problems.push(`The source for ${what} isn't a page read today: ${url}`);
+    return page;
+  };
+
   const timeline = (raw.timeline ?? {}) as Record<string, unknown>;
   const dated = phaseOrder
     .filter((phase) => typeof timeline[phase] === "string")
@@ -382,13 +403,38 @@ async function checkCommand(args: string[]) {
     const dates = raw.events.map((event: { date?: unknown }) => String(event?.date ?? ""));
     if (dates.some((date, i) => i && date < dates[i - 1]))
       problems.push("Events aren't oldest first");
-    for (const event of raw.events as { title?: unknown }[]) {
+    for (const event of raw.events as Record<string, unknown>[]) {
       const title = String(event?.title ?? "");
       if (/^(byggestart|åpning|åpnet|ferdigstilt)$/i.test(title.trim()))
         problems.push(`Event "${title}" repeats a phase's start`);
       if (/\.$/.test(title)) problems.push(`Event "${title}" ends with a full stop`);
       if (title.length > 60) problems.push(`Event "${title}" is long (${title.length})`);
+      for (const key of Object.keys(event ?? {}))
+        if (!["date", "title", "body", "source"].includes(key))
+          problems.push(`Event "${title}" has an unknown key "${key}"`);
+      if (event?.source === undefined) problems.push(`Event "${title}" has no source`);
+      const page = sourced(`event "${title}"`, event?.source);
+      if (typeof event?.body === "string") {
+        if (event.source === undefined)
+          problems.push(`Event "${title}" has a body but no source to quote`);
+        else if (page && !page.text.includes(fold(event.body)))
+          problems.push(
+            `Event "${title}": its body isn't word for word in its source: "${event.body.slice(0, 80)}…"`,
+          );
+      }
     }
+  }
+
+  const sources = (raw.sources ?? {}) as Record<string, unknown>;
+  for (const key of Object.keys(sources))
+    if (key !== "description" && !phaseOrder.includes(key))
+      problems.push(`"sources" has an unknown key "${key}"; use a phase or "description"`);
+  for (const phase of phaseOrder) {
+    if (sources[phase] !== undefined && timeline[phase] === undefined)
+      problems.push(`"sources" names ${phase}, which the timeline doesn't date`);
+    if (typeof timeline[phase] === "string" && sources[phase] === undefined)
+      problems.push(`Timeline: ${phase} has no source in "sources"`);
+    sourced(`${phase}`, sources[phase]);
   }
 
   if (typeof raw.description === "string") {
@@ -396,15 +442,9 @@ async function checkCommand(args: string[]) {
     const source = paragraphs.pop() ?? "";
     if (!/^\(Fra .+\)$/.test(source))
       problems.push(`The description doesn't end with its source, "(Fra …)"`);
-    const pages = existsDir(pagesDir)
-      ? readdirSync(pagesDir)
-          .map((name) => join(pagesDir, name))
-          .filter((path) => Date.now() - statSync(path).mtimeMs < 86_400_000)
-          .map((path) => {
-            const [url, ...text] = readFileSync(path, "utf8").split("\n");
-            return { url, text: fold(text.join("\n")) };
-          })
-      : [];
+    if (sources.description === undefined)
+      problems.push(`The description has no page in "sources"`);
+    const quoted = sourced("the description", sources.description);
     const found = paragraphs.map((paragraph) =>
       pages.find((page) => page.text.includes(fold(paragraph))),
     );
@@ -417,6 +457,8 @@ async function checkCommand(args: string[]) {
     const from = [...new Set(found.filter((page) => page).map((page) => page!.url))];
     if (from.length) console.log(`Description from: ${from.join(", ")}`);
     if (from.length > 1) problems.push("The description quotes more than one page");
+    if (quoted && !paragraphs.every((paragraph) => quoted.text.includes(fold(paragraph))))
+      problems.push(`The description isn't word for word in its source, ${quoted.url}`);
   }
 
   if (problems.length) {
@@ -424,6 +466,16 @@ async function checkCommand(args: string[]) {
     process.exit(1);
   }
   console.log("No problems found.");
+}
+
+/** An address as it compares: no fragment, `www.` or closing slash. */
+function address(url: string) {
+  try {
+    const parsed = new URL(url);
+    return `${parsed.host.replace(/^www\./, "")}${parsed.pathname.replace(/\/$/, "")}${parsed.search}`;
+  } catch {
+    return url;
+  }
 }
 
 function existsDir(path: string) {

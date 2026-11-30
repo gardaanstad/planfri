@@ -9,11 +9,14 @@ import {
   formatPhaseDate,
   isPost,
   type PhaseDates,
+  type PhaseSources,
   ownPhotos,
+  projectPhases,
   projectPlace,
   skippablePhases,
   type SkippablePhase,
   statuses,
+  type Status,
   type Project,
   unknownDeveloper,
   withEvents,
@@ -36,6 +39,9 @@ export type FieldId =
 
 const plural = (count: number, one: string, many: string) =>
   `${count} ${count === 1 ? one : many}`;
+
+/** A link as the site takes one: https, to a named host. */
+export const httpsLink = (url: string) => /^https:\/\/[^\s/]+\.[^\s]+$/.test(url);
 
 const minimumPoints = (project: Project) =>
   project.geometryType === "area" ? 3 : 2;
@@ -65,11 +71,20 @@ export const fields: Record<
   },
   description: {
     label: "Beskrivelse",
-    keys: ["description"],
+    keys: ["description", "descriptionSource"],
     show: (p) =>
-      p.description.length > 90
-        ? `${p.description.slice(0, 90).trimEnd()} …`
-        : p.description || "–",
+      [
+        p.description.length > 90
+          ? `${p.description.slice(0, 90).trimEnd()} …`
+          : p.description || "–",
+        p.descriptionSource && `Kilde: ${p.descriptionSource}`,
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    error: (p) =>
+      !p.descriptionSource || httpsLink(p.descriptionSource)
+        ? undefined
+        : "Bruk en https-lenke som kilde",
   },
   images: {
     label: "Bilder",
@@ -81,7 +96,15 @@ export const fields: Record<
   },
   timeline: {
     label: "Tidslinje",
-    keys: ["status", "year", "phaseDates", "skippedPhases", "nowAt", "updates"],
+    keys: [
+      "status",
+      "year",
+      "phaseDates",
+      "skippedPhases",
+      "phaseSources",
+      "nowAt",
+      "updates",
+    ],
     show: (p) =>
       [
         statuses[p.status].label,
@@ -102,8 +125,21 @@ export const fields: Record<
               : (p.updates.find((update) => update.id === p.nowAt)?.title ??
                 "–")
           }`,
-        ...timelineEvents(p).map(
-          (event) => `${event.title} ${formatPhaseDate(event.date)}`,
+        ...timelineEvents(p).map((event) =>
+          [
+            `${event.title} ${formatPhaseDate(event.date)}`,
+            event.body &&
+              (event.body.length > 60
+                ? `«${event.body.slice(0, 60).trimEnd()} …»`
+                : `«${event.body}»`),
+            event.sourceUrl && `kilde ${event.sourceUrl}`,
+          ]
+            .filter(Boolean)
+            .join(", "),
+        ),
+        ...Object.entries(p.phaseSources ?? {}).map(
+          ([phase, url]) =>
+            `Kilde for ${statuses[phase as Status].label.toLowerCase()}: ${url}`,
         ),
       ]
         .filter(Boolean)
@@ -115,7 +151,12 @@ export const fields: Record<
         ? "Bruk år, eller måned.år"
         : !/^(\d{4})?$/.test(p.year)
           ? "Bruk fire sifre for året den er ferdig"
-          : undefined,
+          : ![
+                ...Object.values(p.phaseSources ?? {}),
+                ...timelineEvents(p).map((event) => event.sourceUrl),
+              ].every((url) => !url || httpsLink(url))
+            ? "Bruk https-lenker som kilder"
+            : undefined,
   },
   categories: {
     label: "Kategori",
@@ -139,9 +180,7 @@ export const fields: Record<
     keys: ["website"],
     show: (p) => p.website || "–",
     error: (p) =>
-      !p.website || /^https:\/\/[^\s/]+\.[^\s]+$/.test(p.website)
-        ? undefined
-        : "Bruk en https-lenke",
+      !p.website || httpsLink(p.website) ? undefined : "Bruk en https-lenke",
   },
   geometry: {
     label: "Kart",
@@ -217,6 +256,8 @@ function finalUpdates(project: Project) {
       ...event,
       title: event.title.trim(),
       date: storedDate(event.date),
+      body: event.body?.trim() || undefined,
+      sourceUrl: event.sourceUrl?.trim() || undefined,
     }))
     .filter((event) => event.title)
     // Unclear dates sort last; the field says what's wrong with them.
@@ -239,10 +280,18 @@ export function finalize(project: Project): Project {
   const dates = { ...project.phaseDates };
   const updates = finalUpdates(project);
   for (const phase of skipped) if (phase !== "completed") delete dates[phase];
+  // Sources for the phases on the line, trimmed; none left reads as none.
+  const onLine = projectPhases({ ...project, skippedPhases: skipped });
+  const sources: PhaseSources = {};
+  for (const phase of onLine) {
+    const url = project.phaseSources?.[phase]?.trim();
+    if (url) sources[phase] = url;
+  }
   return {
     ...project,
     title: project.title.trim(),
     description: project.description.trim(),
+    descriptionSource: project.descriptionSource?.trim() || undefined,
     city,
     district: project.district.trim() || city,
     // Only once it's more than a proposal does a project get a year.
@@ -252,6 +301,7 @@ export function finalize(project: Project): Project {
         : project.year.trim(),
     phaseDates: mapDates(dates, storedDate),
     skippedPhases: skipped.length ? skipped : undefined,
+    phaseSources: Object.keys(sources).length ? sources : undefined,
     updates,
     // "Nå" by hand stays only while what it's by does.
     nowAt:

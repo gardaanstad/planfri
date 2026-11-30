@@ -264,7 +264,18 @@ test.describe("desktop panels", () => {
       status: "construction",
       timeline: { planned: "2014", construction: "2019-06", completed: "2029" },
       skip: ["proposed"],
-      events: [{ date: "2019-03", title: "Reguleringsplan vedtatt" }],
+      events: [
+        {
+          date: "2019-03",
+          title: "Reguleringsplan vedtatt",
+          body: "Bystyret vedtok planen.",
+          source: "https://www.testby.kommune.no/vedtak",
+        },
+      ],
+      sources: {
+        construction: "https://www.banenor.no/testby/byggestart",
+        description: "https://www.banenor.no/testby",
+      },
       description: "Nytt dobbeltspor gjennom Testby.\n\n(Fra Bane NOR)",
       developer: "Bane NOR",
       website: "https://www.banenor.no/testby",
@@ -285,13 +296,33 @@ test.describe("desktop panels", () => {
     const timeline = editor.locator('[data-field="timeline"]');
     await expect(timeline.getByRole("radio", { name: "Under bygging" })).toBeChecked();
     await expect(timeline.getByRole("textbox", { name: "Foreslått dato" })).toHaveCount(0);
-    await expect(timeline.getByRole("textbox", { name: "Planstart" })).toHaveValue("2014");
-    await expect(timeline.getByRole("textbox", { name: "Byggestart" })).toHaveValue("06.2019");
-    await expect(timeline.getByRole("textbox", { name: "Ferdigår" })).toHaveValue("2029");
-    await expect(timeline.getByRole("textbox", { name: "Hendelse" })).toHaveValue(
-      "Reguleringsplan vedtatt",
-    );
+    await expect(
+      timeline.getByRole("textbox", { name: "Planstart", exact: true }),
+    ).toHaveValue("2014");
+    await expect(
+      timeline.getByRole("textbox", { name: "Byggestart", exact: true }),
+    ).toHaveValue("06.2019");
+    await expect(
+      timeline.getByRole("textbox", { name: "Ferdigår", exact: true }),
+    ).toHaveValue("2029");
+    await expect(
+      timeline.getByRole("textbox", { name: "Hendelse", exact: true }),
+    ).toHaveValue("Reguleringsplan vedtatt");
+    // Each event's text and source, and each phase's, under the timeline.
+    const details = timeline.getByRole("list", { name: "Kilder og detaljer" });
+    await expect(
+      details.getByRole("textbox", { name: "Tekst om Reguleringsplan vedtatt" }),
+    ).toHaveValue("Bystyret vedtok planen.");
+    await expect(
+      details.getByRole("textbox", { name: "Kilde for Reguleringsplan vedtatt" }),
+    ).toHaveValue("https://www.testby.kommune.no/vedtak");
+    await expect(
+      details.getByRole("textbox", { name: "Kilde for byggestart" }),
+    ).toHaveValue("https://www.banenor.no/testby/byggestart");
     await expect(editor.getByLabel("Beskrivelse")).toHaveValue(/\(Fra Bane NOR\)$/);
+    await expect(editor.getByLabel("Tekstens kilde")).toHaveValue(
+      "https://www.banenor.no/testby",
+    );
     await expect(editor.getByLabel("Byggherre")).toHaveValue("Bane NOR");
     await expect(editor.getByLabel("Prosjektlenke")).toHaveValue("https://www.banenor.no/testby");
     // It says what it filled, what's left to do, and what it couldn't use.

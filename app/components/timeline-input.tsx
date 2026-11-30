@@ -1,5 +1,5 @@
 "use client";
-import { Plus } from "lucide-react";
+import { ChevronDown, Link2, Plus } from "lucide-react";
 import { useState } from "react";
 import {
   type DatedPhase,
@@ -14,8 +14,15 @@ import {
   withEvents,
 } from "../lib/data";
 import { cn } from "../lib/cn";
+import { phaseLabels as stepLabels } from "../lib/project-timeline";
 import PhaseTimeline from "./phase-timeline";
-import { finalize, storedDate, validDate } from "./project-edit";
+import {
+  bareField,
+  finalize,
+  httpsLink,
+  storedDate,
+  validDate,
+} from "./project-edit";
 
 const validYear = (year: string) => /^\d{4}$/.test(year);
 
@@ -40,6 +47,12 @@ function preview(draft: Project): Project {
   };
 }
 
+/** A source's or an event text's field in the details, reading size on phones. */
+const detailField = cn(
+  bareField,
+  "min-h-9 text-ui leading-normal max-md:text-base",
+);
+
 /** This month, as typed: `11.2026`. */
 function thisMonth() {
   const now = new Date();
@@ -59,7 +72,9 @@ const chip = cn(
  * typed where they read, "Nå" above the step it's at, and a step's dot to
  * take it off the line. Events go on the line too, by their dates; what
  * was taken off waits below to be put back. Posts show among them as they
- * are, since editing the timeline never changes one.
+ * are, since editing the timeline never changes one. Below, under "Kilder
+ * og detaljer", each phase takes the link its date is from, and each event
+ * a text telling it in full and its source.
  */
 export default function TimelineInput({
   draft,
@@ -74,6 +89,8 @@ export default function TimelineInput({
   showErrors?: boolean;
 }) {
   const [added, setAdded] = useState<string>();
+  // Open while anything's filled in, until it's closed or opened by hand.
+  const [details, setDetails] = useState<boolean>();
   // Each event's last clear date, to hold it in place while it's retyped.
   const [held, setHeld] = useState<Record<string, string>>({});
   const phases = projectPhases(draft);
@@ -118,6 +135,42 @@ export default function TimelineInput({
   };
 
   const skipped = skippablePhases.filter((phase) => !phases.includes(phase));
+  const detailed =
+    Object.values(draft.phaseSources ?? {}).some(Boolean) ||
+    milestones.some((milestone) => milestone.body || milestone.sourceUrl);
+  const detailsOpen = details ?? detailed;
+  const detailsId = `${idPrefix}-details`;
+  // Events in the order of their dates; unclear ones last, as saved.
+  const dated = milestones
+    .map((milestone) => {
+      const date = storedDate(milestone.date);
+      return { milestone, date: validDate(date) ? date : "9999" };
+    })
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .map(({ milestone }) => milestone);
+  const sourceField = (
+    label: string,
+    url: string | undefined,
+    set: (url: string) => void,
+  ) => (
+    <label className="flex items-center gap-2 text-muted">
+      <Link2 size={14} aria-hidden="true" className="shrink-0" />
+      <input
+        className={detailField}
+        aria-label={`Kilde for ${label}`}
+        aria-invalid={
+          (showErrors && Boolean(url?.trim()) && !httpsLink(url!.trim())) ||
+          undefined
+        }
+        type="url"
+        inputMode="url"
+        maxLength={2000}
+        placeholder="Kilde: https://…"
+        value={url ?? ""}
+        onChange={(event) => set(event.target.value)}
+      />
+    </label>
+  );
   return (
     <div>
       <PhaseTimeline
@@ -185,10 +238,100 @@ export default function TimelineInput({
           <Plus size={12} aria-hidden="true" />
           Hendelse
         </button>
+        <button
+          type="button"
+          className={cn(chip, "border-solid aria-expanded:[&>svg]:rotate-180")}
+          aria-expanded={detailsOpen}
+          aria-controls={detailsId}
+          onClick={() => setDetails(!detailsOpen)}
+        >
+          Kilder og detaljer
+          <ChevronDown
+            size={12}
+            aria-hidden="true"
+            className="transition-transform"
+          />
+        </button>
         <p className="ml-auto text-2xs leading-4 text-muted">
           År, eller måned og år som 3.2026
         </p>
       </div>
+      {detailsOpen && (
+        <ul
+          id={detailsId}
+          className="mt-3 divide-y divide-border border-y border-border"
+          aria-label="Kilder og detaljer"
+          data-timeline-details=""
+        >
+          {phases.map((phase) => {
+            const date = value(phase).trim();
+            const label = stepLabels[phase];
+            return (
+              <li key={phase} className="py-2">
+                <p className="text-ui leading-normal font-medium text-ink">
+                  {label}
+                  {date && (
+                    <span className="font-normal text-muted"> · {date}</span>
+                  )}
+                </p>
+                {sourceField(
+                  label.toLowerCase(),
+                  draft.phaseSources?.[phase],
+                  (url) =>
+                    change({
+                      phaseSources: { ...draft.phaseSources, [phase]: url },
+                    }),
+                )}
+              </li>
+            );
+          })}
+          {dated.map((milestone) => {
+            const name = milestone.title.trim() || "hendelsen";
+            return (
+              <li key={milestone.id} className="py-2" data-event-details={milestone.id}>
+                <p className="text-ui leading-normal font-medium text-ink">
+                  {milestone.title.trim() || "Ny hendelse"}
+                  {milestone.date.trim() && (
+                    <span className="font-normal text-muted">
+                      {" "}
+                      · {milestone.date.trim()}
+                    </span>
+                  )}
+                </p>
+                <textarea
+                  className={cn(
+                    detailField,
+                    "field-sizing-content min-h-0 resize-none py-1 text-ink-soft",
+                  )}
+                  aria-label={`Tekst om ${name}`}
+                  placeholder="Hva skjedde? (valgfritt)"
+                  maxLength={5000}
+                  rows={1}
+                  value={milestone.body ?? ""}
+                  onChange={(event) =>
+                    setMilestones(
+                      milestones.map((other) =>
+                        other.id === milestone.id
+                          ? { ...other, body: event.target.value }
+                          : other,
+                      ),
+                    )
+                  }
+                />
+                {sourceField(name, milestone.sourceUrl, (url) =>
+                  setMilestones(
+                    milestones.map((other) =>
+                      other.id === milestone.id
+                        ? { ...other, sourceUrl: url }
+                        : other,
+                    ),
+                  ),
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </div>
   );
 }

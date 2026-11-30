@@ -151,8 +151,9 @@ const editTrigger = cn(
   "absolute -top-1.5 right-0 grid size-8 place-items-center rounded-md p-0 text-muted max-md:size-9 max-md:-top-2",
   "hover:bg-ink/[0.05] hover:text-ink",
 );
-/** An event's date when it's a year or a month rather than a moment. */
-const yearOrMonth = /^\d{4}(-\d{2})?$/;
+/** A link within reading text, its line quiet until pointed at. */
+const inlineLink =
+  "text-ink underline decoration-border-strong decoration-1 underline-offset-3 transition-[text-decoration-color] duration-150 hover:decoration-current";
 type Props = {
   project: Project;
   initialUpdateId?: string;
@@ -205,9 +206,8 @@ function EntryHeading({
           onEdit && "pr-9",
         )}
       >
-        {/* A post's moment, but the year or month of an event that has
-            since been told in full. */}
-        {update && isPost(update) && !yearOrMonth.test(update.date) ? (
+        {/* A post's moment; an event's year or month, told in full or not. */}
+        {update && isPost(update) ? (
           <RelativeTime date={update.date} withYear />
         ) : (
           date && formatPhaseDate(date)
@@ -428,7 +428,7 @@ function ProjectMeta({
                 href={project.website}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1 text-ink underline decoration-border-strong decoration-1 underline-offset-3 transition-[text-decoration-color] duration-150 hover:decoration-current"
+                className={cn("inline-flex items-center gap-1", inlineLink)}
               >
                 Nettside
                 <ArrowUpRight size={14} aria-hidden="true" className="shrink-0" />
@@ -528,6 +528,41 @@ function BelowTabs({
 
 /** The description's paragraphs; none when it's empty. */
 const paragraphs = (text: string) => text.split("\n\n").filter(Boolean);
+
+/**
+ * The description's paragraphs, linked to where it's from: its closing
+ * "(Fra Bane NOR)" names the source, or a "Kilde" line follows.
+ */
+function DescriptionText({ project }: { project: Project }) {
+  const parts = paragraphs(project.description);
+  const source = project.descriptionSource;
+  const credit = source && /^\(Fra (.+)\)$/.exec(parts.at(-1)?.trim() ?? "");
+  const link = (name: string) => (
+    <a
+      href={source}
+      target="_blank"
+      rel="noreferrer"
+      className={inlineLink}
+      data-description-source=""
+    >
+      {name}
+    </a>
+  );
+  return (
+    <>
+      {(credit ? parts.slice(0, -1) : parts).map((paragraph, index) => (
+        <p key={index}>{paragraph}</p>
+      ))}
+      {credit ? (
+        <p>
+          (Fra {link(credit[1]!)})
+        </p>
+      ) : (
+        source && <p>{link("Kilde")}</p>
+      )}
+    </>
+  );
+}
 
 /**
  * A few lines of the description, then "Les mer" (more lines on desktop, and
@@ -723,9 +758,7 @@ function ProjectIntro({ project }: { project: Project }) {
           data-photo={photo}
           data-overflows={overflows}
         >
-          {paragraphs(project.description).map((paragraph, index) => (
-            <p key={index}>{paragraph}</p>
-          ))}
+          <DescriptionText project={project} />
         </div>
       </div>
       {(overflows || open) && (
@@ -1121,7 +1154,7 @@ function UpdateComposer({
 /**
  * Moderators edit a published update, or an event on the timeline, in its
  * place: its title, text, source and photos. A post keeps its text; an event
- * given text becomes one, told in full.
+ * may be given text, told in full while it stays on the timeline.
  */
 function UpdateEditor({
   update,
@@ -1455,6 +1488,14 @@ export default function ProjectPost({
           changes: {
             ...changes,
             ...("website" in changes && { website: changes.website ?? "" }),
+            ...("descriptionSource" in changes && {
+              descriptionSource: changes.descriptionSource ?? "",
+            }),
+            // No sources left for the phases travel as none.
+            ...("phaseSources" in changes &&
+              project.phaseSources && {
+                phaseSources: changes.phaseSources ?? {},
+              }),
             ...("nowAt" in changes && { nowAt: changes.nowAt ?? "" }),
             ...("images" in changes && { images: changes.images ?? [] }),
             // Phases all back on the timeline travel as an empty list.
@@ -2008,8 +2049,22 @@ export default function ProjectPost({
                                     : undefined
                                 }
                               />
-                              {entry.kind === "event" &&
-                                updateDetails(entry.event)}
+                              {entry.kind === "event"
+                                ? updateDetails(entry.event)
+                                : project.phaseSources?.[entry.phase] && (
+                                    <a
+                                      className={sourceLink}
+                                      href={project.phaseSources[entry.phase]}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                    >
+                                      Les kilden
+                                      <ArrowUpRight
+                                        size={14}
+                                        aria-hidden="true"
+                                      />
+                                    </a>
+                                  )}
                             </>
                           )}
                         </article>

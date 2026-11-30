@@ -6,6 +6,8 @@ import {
   isCategoryName,
   normalizeCategories,
   skippablePhases,
+  statusOrder,
+  type Status,
 } from "./data";
 export const id = z.string().min(1).max(100);
 export const sourceUrl = z
@@ -51,6 +53,7 @@ export const projectFields = z.object({
   website: sourceUrl.optional(),
   example: z.boolean().optional(),
   description: z.string().trim().max(10_000),
+  descriptionSource: sourceUrl.optional(),
   center: point,
   geometry: z.array(point).min(2).max(2000),
   geometryType: z.enum(["area", "line"]),
@@ -70,6 +73,14 @@ export const projectFields = z.object({
     .strict()
     .optional(),
   skippedPhases: z.array(z.enum(skippablePhases)).max(3).optional(),
+  phaseSources: z
+    .object(
+      Object.fromEntries(
+        statusOrder.map((phase) => [phase, sourceUrl.optional()]),
+      ) as Record<Status, z.ZodOptional<typeof sourceUrl>>,
+    )
+    .strict()
+    .optional(),
   nowAt: z.string().min(1).max(80).optional(),
   updated: z.string().min(1).max(40),
   comments: z.number().int().nonnegative(),
@@ -79,8 +90,8 @@ export const projectFields = z.object({
       z.object({
         id,
         title: z.string().trim().min(1).max(200),
-        // None for an event only named on the timeline, dated by its year
-        // or month; a post is dated by the moment it was published.
+        // A post's, dated by the moment it was published; an event, dated
+        // by its year or month, may be told in full too or only named.
         body: z.string().trim().min(1).max(10_000).optional(),
         date: z.string().min(1).max(40),
         origin: z.boolean().optional(),

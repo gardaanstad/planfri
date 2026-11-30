@@ -16,10 +16,12 @@ export type SuggestionStatus = "pending" | "approved" | "rejected";
 export const correctionKeys = [
   "title",
   "description",
+  "descriptionSource",
   "status",
   "year",
   "phaseDates",
   "skippedPhases",
+  "phaseSources",
   "nowAt",
   "updates",
   "categories",
@@ -35,7 +37,7 @@ export const correctionKeys = [
 ] as const;
 export type CorrectionKey = (typeof correctionKeys)[number];
 /**
- * An empty website means the link is removed. `updates` carries the
+ * An empty website or description source means the link is removed. `updates` carries the
  * timeline's events alone; a correction never touches a post.
  */
 export type CorrectionChanges = Partial<Pick<Project, CorrectionKey>>;
@@ -131,6 +133,10 @@ export function applyChanges(
     if (next.image !== current.image) next.imageSource = undefined;
   }
   if ("website" in changes) next.website = changes.website || undefined;
+  if ("descriptionSource" in changes)
+    next.descriptionSource = changes.descriptionSource || undefined;
+  if ("phaseSources" in changes && !Object.keys(changes.phaseSources ?? {}).length)
+    next.phaseSources = undefined;
   if ("nowAt" in changes) next.nowAt = changes.nowAt || undefined;
   if ("updates" in changes)
     next.updates = withEvents(current, changes.updates ?? []);

@@ -13,13 +13,24 @@
  *   "status": "construction",
  *   "timeline": { "proposed": "1996", "planned": "2014", "construction": "2019-06", "completed": "2029" },
  *   "skip": [],
- *   "events": [{ "date": "2019-03", "title": "Reguleringsplan vedtatt" }],
+ *   "events": [
+ *     {
+ *       "date": "2019-03",
+ *       "title": "Reguleringsplan vedtatt",
+ *       "body": "Moss bystyre vedtok …",
+ *       "source": "https://www.moss.kommune.no/…"
+ *     }
+ *   ],
+ *   "sources": { "planned": "https://…", "construction": "https://…", "description": "https://…" },
  *   "description": "…\n\n(Fra Bane NOR)",
  *   "developer": "Bane NOR",
  *   "website": "https://www.banenor.no/…",
  *   "shape": "line"
  * }
  * ```
+ *
+ * An event's `body` tells it in full, under its title in Oppdateringer;
+ * `sources` names where each phase's date and the description are from.
  *
  * Every key is optional; what's left out leaves the form as it is. The
  * reading is lenient: text around the object (a code fence, the agent's
@@ -33,6 +44,7 @@ import {
   isCategoryName,
   isPost,
   normalizeCategories,
+  type PhaseSources,
   type Project,
   type ProjectUpdate,
   skippablePhases,
@@ -92,6 +104,17 @@ const typed = (date: string) => date.split("-").reverse().join(".");
 const text = (value: unknown, max: number) =>
   typeof value === "string" ? value.trim().slice(0, max) : undefined;
 
+const httpsLink = (url: string) => /^https:\/\/[^\s/]+\.[^\s]+$/.test(url);
+
+/** The first of `keys` that `entry` has, as text. */
+const first = (entry: object, keys: string[], max: number) => {
+  for (const key of keys) {
+    const value = text((entry as Record<string, unknown>)[key], max);
+    if (value) return value;
+  }
+  return undefined;
+};
+
 /** The JSON object in what was pasted, wherever it sits in the text. */
 function objectIn(pasted: string): Record<string, unknown> | undefined {
   const start = pasted.indexOf("{");
@@ -140,6 +163,7 @@ const known = new Set([
   "skip",
   "skipped",
   "events",
+  "sources",
   "description",
   "developer",
   "website",
@@ -264,24 +288,73 @@ export function readRawInput(pasted: string, draft: Project): RawInputResult {
         warnings.push(`Hendelsen «${name}» mangler en dato den kan bruke`);
         continue;
       }
+      const body = first(entry, ["body", "description", "text"], 5000);
+      const source = first(entry, ["source", "sourceUrl", "url"], 2000);
+      if (source && !httpsLink(source))
+        warnings.push(`Kilden til «${name}» må være en https-lenke: ${source}`);
       events.push({
         id: `m-${crypto.randomUUID().slice(0, 8)}`,
         title: name,
         date: typed(date),
+        ...(body && { body }),
+        ...(source && httpsLink(source) && { sourceUrl: source }),
       });
     }
-    // Added to what's on the timeline, unless it's there already.
+    // Added to what's on the timeline; one there already gets the text and
+    // source it lacks.
     const current = draft.updates.filter((update) => !isPost(update));
+    const same = (a: ProjectUpdate, b: ProjectUpdate) =>
+      fold(a.title) === fold(b.title) &&
+      monthOrYear(a.date)?.slice(0, 4) === monthOrYear(b.date)?.slice(0, 4);
+    let changed = false;
+    const merged = current.map((other) => {
+      const match = events.find((event) => same(event, other));
+      if (!match) return other;
+      const body = other.body?.trim() ? other.body : match.body;
+      const sourceUrl = other.sourceUrl?.trim()
+        ? other.sourceUrl
+        : match.sourceUrl;
+      if (body === other.body && sourceUrl === other.sourceUrl) return other;
+      changed = true;
+      return { ...other, body, sourceUrl };
+    });
     const fresh = events.filter(
-      (event) =>
-        !current.some(
-          (other) =>
-            fold(other.title) === fold(event.title) &&
-            monthOrYear(other.date)?.slice(0, 4) === event.date.slice(-4),
-        ),
+      (event) => !current.some((other) => same(event, other)),
     );
-    if (fresh.length) {
-      patch.updates = withEvents(draft, [...current, ...fresh]);
+    if (fresh.length || changed) {
+      patch.updates = withEvents(draft, [...merged, ...fresh]);
+      filled.add("timeline");
+    }
+  }
+
+  const sources = raw.sources;
+  if (sources && typeof sources === "object" && !Array.isArray(sources)) {
+    const phaseSources: PhaseSources = { ...draft.phaseSources };
+    let phased = false;
+    for (const [key, value] of Object.entries(sources)) {
+      const url = text(value, 2000);
+      if (!url) continue;
+      const about = ["description", "beskrivelse"].includes(fold(key))
+        ? "description"
+        : phaseOf(key);
+      if (!about) {
+        warnings.push(`Vet ikke hva kilden «${key}» gjelder`);
+        continue;
+      }
+      if (!httpsLink(url)) {
+        warnings.push(`Kilden må være en https-lenke: ${url}`);
+        continue;
+      }
+      if (about === "description") {
+        patch.descriptionSource = url;
+        filled.add("description");
+      } else {
+        phaseSources[about] = url;
+        phased = true;
+      }
+    }
+    if (phased) {
+      patch.phaseSources = phaseSources;
       filled.add("timeline");
     }
   }
@@ -298,7 +371,7 @@ export function readRawInput(pasted: string, draft: Project): RawInputResult {
   }
   const website = text(raw.website, 2000);
   if (website) {
-    if (/^https:\/\/[^\s/]+\.[^\s]+$/.test(website)) {
+    if (httpsLink(website)) {
       patch.website = website;
       filled.add("website");
     } else warnings.push(`Lenken må være https: ${website}`);
