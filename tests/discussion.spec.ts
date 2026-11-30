@@ -1041,7 +1041,7 @@ test("moderators edit the reference page and publish sourced updates without new
     .getByRole("button", { name: "Publiser oppdatering", exact: true })
     .click();
   await expect(
-    page.getByRole("link", { name: "Les kilden", exact: true }),
+    page.getByRole("link", { name: "Kilde", exact: true }),
   ).toHaveAttribute("href", "https://example.org/decision");
   await expect(
     page.getByRole("heading", { name: "Planen er vedtatt", exact: true }),
@@ -1072,7 +1072,7 @@ test("moderators edit the reference page and publish sourced updates without new
   ).toBeVisible();
   await expect(page.getByText("Kommunestyret stemte for.")).toBeVisible();
   await expect(
-    page.getByRole("link", { name: "Les kilden", exact: true }),
+    page.getByRole("link", { name: "Kilde", exact: true }),
   ).toHaveAttribute("href", "https://example.org/vote");
   await page.getByRole("button", { name: /^Kommentarer/ }).click();
   await expect(

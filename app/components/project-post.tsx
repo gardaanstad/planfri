@@ -132,13 +132,22 @@ const commentsRow = cn(
   "hover:bg-surface-muted pointer-coarse:active:bg-ink/[0.05] dark:pointer-coarse:active:bg-surface-muted/65",
   "[&>svg]:shrink-0 [&>svg]:text-muted",
 );
-/** An update's source, a plain link after its text and photos. */
+/** An update's source, a link closing its text's last line. */
 const sourceLink = cn(
-  "relative inline-flex min-h-8.5 items-center gap-1 text-ui font-medium text-ink underline-offset-4 max-md:min-h-10",
-  // 44px tall to touch, past what's drawn.
-  "after:absolute after:inset-x-0 after:-inset-y-1.25 max-md:after:-inset-y-0.5",
-  "hover:underline [&>svg]:shrink-0 [&>svg]:text-muted",
+  "relative inline-flex items-center gap-0.5 font-medium whitespace-nowrap text-ink underline decoration-border-strong decoration-1 underline-offset-3 transition-[text-decoration-color] duration-150 hover:decoration-current",
+  // Taller to touch than the line it sits in.
+  "after:absolute after:-inset-x-1 after:-inset-y-2",
+  "[&>svg]:shrink-0 [&>svg]:text-muted",
 );
+/** The source link, for the end of an entry's text. */
+function SourceLink({ href }: { href: string }) {
+  return (
+    <a className={sourceLink} href={href} target="_blank" rel="noreferrer">
+      Kilde
+      <ArrowUpRight size={14} aria-hidden="true" />
+    </a>
+  );
+}
 const composerTool = cn(
   "relative inline-flex min-h-8 items-center gap-1.5 rounded-full px-2.5 text-xs leading-normal font-medium text-muted",
   // 44px tall to touch, and over half the gaps between them.
@@ -222,7 +231,7 @@ function EntryHeading({
       <h3
         className={cn(
           "mt-1 text-heading max-md:mt-0.5 max-md:text-item",
-          update?.body && "mb-2.5 max-md:mb-2",
+          (update?.body || update?.sourceUrl) && "mb-2 max-md:mb-1.5",
           onEdit && "pr-9",
         )}
       >
@@ -1642,16 +1651,27 @@ export default function ProjectPost({
       setUpdateSorts((sorts) => ({ ...sorts, [update.id]: next }));
     return (
       <>
-        {update.body?.split("\n\n").map((paragraph, index) => (
-          <p
-            key={index}
-            className="mb-4 text-body leading-[1.65] whitespace-pre-wrap wrap-anywhere text-ink-soft max-md:mb-3"
-          >
-            {paragraph}
-          </p>
-        ))}
+        {(() => {
+          const parts = update.body?.split("\n\n").filter(Boolean) ?? [];
+          if (!parts.length && !update.sourceUrl) return null;
+          return (
+            <div className="space-y-2.5 text-body leading-[1.6] wrap-anywhere text-ink-soft">
+              {(parts.length ? parts : [""]).map((paragraph, index, all) => (
+                <p key={index} className="whitespace-pre-wrap">
+                  {paragraph}
+                  {index === all.length - 1 && update.sourceUrl && (
+                    <>
+                      {paragraph && " "}
+                      <SourceLink href={update.sourceUrl} />
+                    </>
+                  )}
+                </p>
+              ))}
+            </div>
+          );
+        })()}
         {!!update.images?.length && (
-          <div className="mt-3.5 mb-0.5">
+          <div className="mt-3 max-md:mt-2.5">
             <ImageGallery
               images={update.images}
               label={`Bilder til ${update.title}`}
@@ -1660,23 +1680,12 @@ export default function ProjectPost({
             />
           </div>
         )}
-        {update.sourceUrl && (
-          <a
-            className={cn(sourceLink, "mt-1.5")}
-            href={update.sourceUrl}
-            target="_blank"
-            rel="noreferrer"
-          >
-            Les kilden
-            <ArrowUpRight size={14} aria-hidden="true" />
-          </a>
-        )}
         {count === 0 && !open ? (
           // Nothing said yet: a quiet line, not a row to open, so a run of
           // updates without comments reads as their text alone.
           <p
             className={cn(
-              "flex min-h-8 flex-wrap items-center gap-x-1.5 text-ui leading-normal text-muted max-md:min-h-7 max-md:text-xs",
+              "mt-1 flex min-h-8 flex-wrap items-center gap-x-1.5 text-ui leading-normal text-muted max-md:min-h-7 max-md:text-xs",
               "[&>svg]:mr-0.5 [&>svg]:shrink-0",
               // Unseen until the comments are in, so it never says wrong.
               !comments && "invisible",
@@ -1697,7 +1706,7 @@ export default function ProjectPost({
             </button>
           </p>
         ) : (
-          <div className="mt-3.5 max-md:mt-3">
+          <div className="mt-2.5">
             <button
               type="button"
               className={cn(
@@ -2052,18 +2061,11 @@ export default function ProjectPost({
                               {entry.kind === "event"
                                 ? updateDetails(entry.event)
                                 : project.phaseSources?.[entry.phase] && (
-                                    <a
-                                      className={sourceLink}
-                                      href={project.phaseSources[entry.phase]}
-                                      target="_blank"
-                                      rel="noreferrer"
-                                    >
-                                      Les kilden
-                                      <ArrowUpRight
-                                        size={14}
-                                        aria-hidden="true"
+                                    <p className="mt-1.5 text-body leading-[1.6] max-md:mt-1">
+                                      <SourceLink
+                                        href={project.phaseSources[entry.phase]!}
                                       />
-                                    </a>
+                                    </p>
                                   )}
                             </>
                           )}
