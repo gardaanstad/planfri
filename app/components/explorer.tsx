@@ -154,6 +154,7 @@ import type { SidebarMode } from "./sidebar-panel";
 import { DrawSurfaceContext } from "./draw-surface";
 import WelcomeRow from "./welcome-row";
 import {
+  overBlurInk,
   primaryButton,
   sortChoice,
   statusTone,
@@ -167,6 +168,7 @@ import {
   edgeReach,
   floatingHeader,
   setEdgeIn,
+  setOverBlur,
   sheetEdgeCorners,
   useFloatingHeader,
 } from "./edge-blur";
@@ -2310,6 +2312,7 @@ export default memo(function Explorer({
     const below =
       scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
     setEdgeIn(listTopFade.current, scroller.scrollTop / edgeReach);
+    setOverBlur(listTopFade.current, scroller);
     setEdgeIn(listBottomFade.current, below / edgeReach);
   }
   const refreshListFades = useEffectEvent(updateListFades);
@@ -2655,6 +2658,8 @@ export default memo(function Explorer({
     "hover:bg-ink/[0.05] hover:text-ink data-popup-open:bg-ink/[0.05]",
     // The avatar, not its hit area, meets the content's edge.
     "-mr-1",
+    // Over the header's blur, as the header's icon buttons.
+    overBlurInk,
   );
   const profileButton = user?.username ? (
     <AccountMenu
@@ -2665,7 +2670,14 @@ export default memo(function Explorer({
       triggerTooltip={isMobile || authPending ? undefined : `@${user.username}`}
       trigger={
         <span className="relative">
-          <ProfileAvatar name={user.username} className="size-9 text-sm" />
+          <ProfileAvatar
+            name={user.username}
+            // Lifted off the header's blur as the list scrolls under it.
+            className={cn(
+              "relative size-9 text-sm",
+              "after:absolute after:inset-0 after:rounded-full after:shadow-control after:opacity-(--over-blur)",
+            )}
+          />
           {(reviewed > 0 || (canModerate && suggestions > 0)) && (
             <span className={reviewedDot} />
           )}

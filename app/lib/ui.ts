@@ -130,10 +130,21 @@ export const mapIconButton = [
   "disabled:pointer-events-none disabled:opacity-45",
 ].join(" ");
 
+/**
+ * A muted control in a header: fades to ink, as the title, once content
+ * passes under the header's blur, whose wash would wash muted out (see
+ * `over-blur` in globals.css). Hovered or open, it's ink at once.
+ */
+export const overBlurInk = cn(
+  "over-blur:not-aria-pressed:text-[color-mix(in_oklab,var(--color-ink)_calc(var(--over-blur)*100%),var(--color-muted))]",
+  "hover:[--over-blur:1] data-popup-open:[--over-blur:1]",
+);
+
 export const iconButton = [
   "inline-flex size-11 shrink-0 items-center justify-center rounded-xl border border-transparent text-muted",
   "hover:bg-ink/[0.05] hover:text-ink",
   "aria-pressed:text-accent",
+  overBlurInk,
   "disabled:pointer-events-none disabled:opacity-45",
 ].join(" ");
 

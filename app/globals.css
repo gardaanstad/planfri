@@ -255,6 +255,22 @@
 @custom-variant focus-visible (&:focus-visible:not(:root[data-pointer] *));
 
 /*
+ * In a header (or anything else) over a top blur (`EdgeBlur`): as images
+ * scroll under it, what stands over it sits on a busy wash rather than a
+ * plain surface, so its icon buttons turn from muted to ink and an avatar
+ * lifts with a shadow. Both follow `--over-blur`, which the scroll sets on
+ * the header (`setOverBlur`), so they come in step by step with it; a
+ * hover sets it on the button itself, at once.
+ */
+@custom-variant over-blur (&:where(:has(> [data-edge-blur="top"]) *));
+
+@property --over-blur {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+
+/*
  * Dark mode: the system's, or the one picked with the toggle (`data-theme`
  * on <html>, see lib/theme.ts). `dark:` utilities follow the same rule.
  */
@@ -423,6 +439,7 @@
 }
 
 @layer base {
+
   /* Native controls, scrollbars and form fields follow the palette. */
   :root {
     color-scheme: light dark;

@@ -100,6 +100,40 @@ export function setEdgeIn(element: HTMLElement | null | undefined, amount: numbe
   element.toggleAttribute("data-in", clamped > 0);
 }
 
+/**
+ * Sets `--over-blur` (0–1) on what holds a top blur, a header, for what
+ * stands over it to darken and lift by (see `over-blur` in globals.css): 0
+ * at the top of the scroll, 1 once the first image in it reaches the
+ * header's bottom, about to pass under its buttons, in step with the
+ * scroll between. Over images the wash alone would wash out muted icons
+ * and an avatar's edge; over text the header's own stay clear. With no
+ * image, or one at the top already, it takes the blur's own reach.
+ */
+export function setOverBlur(
+  blur: HTMLElement | null | undefined,
+  scroller: Element,
+) {
+  const header = blur?.parentElement;
+  if (!header) return;
+  const scrolled = scroller.scrollTop;
+  const bottom = header.getBoundingClientRect().bottom;
+  // The first image drawn, past the header's own (a logo) and those not
+  // shown (a card's hidden photos).
+  let gap = 0;
+  for (const image of scroller.querySelectorAll("img")) {
+    if (header.contains(image)) continue;
+    const box = image.getBoundingClientRect();
+    if (box.height === 0) continue;
+    gap = box.top - bottom;
+    break;
+  }
+  const amount = scrolled / Math.max(edgeReach, scrolled + gap);
+  header.style.setProperty(
+    "--over-blur",
+    String(Math.min(1, Math.max(0, amount))),
+  );
+}
+
 export function EdgeBlur({
   edge,
   shown,
@@ -160,8 +194,10 @@ export function useFloatingHeader(
     const blur = node.querySelector<HTMLElement>(":scope > [data-edge-blur]");
     const measure = () =>
       frame.style.setProperty("--header-height", `${node.offsetHeight}px`);
-    const follow = (scroller: Element) =>
+    const follow = (scroller: Element) => {
       setEdgeIn(blur, scroller.scrollTop / edgeReach);
+      setOverBlur(blur, scroller);
+    };
     // Scroll doesn't bubble, but it does pass ancestors on the way down.
     // Only the content's own scroller counts, not menus inside it.
     const onScroll = (event: Event) => {
@@ -181,6 +217,7 @@ export function useFloatingHeader(
       resize.disconnect();
       frame.removeEventListener("scroll", onScroll, { capture: true });
       frame.style.removeProperty("--header-height");
+      node.style.removeProperty("--over-blur");
     };
   }, [header, layout]);
 }

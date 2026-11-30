@@ -463,6 +463,13 @@ plain fade. Headers stay readable over it; what's under them reads as
   (`underHeader`) starts its content below the header and lands whatever is
   scrolled to below it too. A page rendered on the server stands exactly
   where it will.
+- **What stands over it**: as the scroll brings images under a header's
+  blur, its icon buttons go from `muted` to `ink`, as its title, and an
+  avatar takes on a `shadow-control`, so neither sinks into the wash. In
+  step with the scroll, not over time: none at the top, in full once the
+  first image reaches the header's bottom (`setOverBlur`, `--over-blur`;
+  `overBlurInk`, which `iconButton` has built in). A hover still inks at
+  once.
 - **Scrollbars** stay clear of it: it stops short of a `scrollbar-thin`
   gutter (`--scrollbar-thin`), so the scrollbar runs whole and unblurred
   beside it.
