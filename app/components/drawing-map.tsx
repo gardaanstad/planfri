@@ -6,6 +6,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { createPortal } from "react-dom";
 import dynamic from "next/dynamic";
@@ -13,6 +14,7 @@ import {
   AlertCircle,
   ArrowLeftRight,
   Check,
+  Magnet,
   Maximize2,
   Minimize2,
   Pentagon,
@@ -21,7 +23,13 @@ import {
   Undo2,
 } from "lucide-react";
 import type { Point } from "../lib/data";
-import type { MapView } from "../lib/explore-state";
+import {
+  storeDrawSnap,
+  storedDrawSnap,
+  subscribeDrawSnap,
+  type MapView,
+} from "../lib/explore-state";
+import type { SnapStatus } from "../lib/osm-snap-source";
 import { cn } from "../lib/cn";
 import { controlBase, iconButton } from "../lib/ui";
 import { DrawSurfaceContext } from "./draw-surface";
@@ -42,10 +50,18 @@ const smallButton = cn(
   "min-h-8 rounded-lg px-3 text-xs pointer-coarse:min-h-10",
 );
 
+// What the snapping toggle says beside its name, as snapping stands.
+const snapNotes: Record<SnapStatus, string> = {
+  ready: "hold Alt for å tegne fritt",
+  loading: "henter kartdata …",
+  far: "zoom inn for å feste",
+  error: "fikk ikke hentet kartdata",
+};
+
 /**
  * The map a project's outline is drawn on, with its tools around it rather
- * than over it: area or route, which end of a route to extend, undo and clear
- * above; the point count below. Clearing asks first
+ * than over it: area or route, snapping to OpenStreetMap, which end of a
+ * route to extend, undo and clear above; the point count below. Clearing asks first
  * and can be undone. It can take the whole screen for detailed drawing,
  * tools and all; Escape or "Ferdig" brings it back. On desktop, in the
  * explorer, the map is the explorer's own map area instead (see
@@ -83,6 +99,9 @@ export default function DrawingMap({
   const [confirmClear, setConfirmClear] = useState(false);
   const [extendStart, setExtendStart] = useState(false);
   const [maximized, setMaximized] = useState(false);
+  // Points snap to OpenStreetMap's lines and outlines, kept in this browser.
+  const snap = useSyncExternalStore(subscribeDrawSnap, storedDrawSnap, () => true);
+  const [snapStatus, setSnapStatus] = useState<SnapStatus>("loading");
   // Desktop: drawn on the explorer's map area, beside the form.
   const surface = use(DrawSurfaceContext);
   const keepClear = useRef<HTMLButtonElement>(null);
@@ -137,6 +156,8 @@ export default function DrawingMap({
       geometryType={shape}
       onPointsChange={change}
       extendFromStart={fromStart}
+      snap={snap}
+      onSnapStatus={setSnapStatus}
     />
   );
   const onKeyDown = (event: React.KeyboardEvent) => {
@@ -237,6 +258,33 @@ export default function DrawingMap({
             </button>
           </div>
           <div className="ml-auto flex items-center gap-0.5">
+            <button
+              type="button"
+              className={cn(
+                toolButton,
+                "aria-pressed:bg-ink/[0.06] aria-pressed:data-[idle]:text-muted",
+              )}
+              aria-pressed={snap}
+              data-idle={
+                snap && (snapStatus === "far" || snapStatus === "error")
+                  ? ""
+                  : undefined
+              }
+              onClick={() => storeDrawSnap(!snap)}
+              aria-label="Fest til kartet"
+              data-tooltip={
+                snap ? `Fest til kartet · ${snapNotes[snapStatus]}` : "Fest til kartet"
+              }
+            >
+              <Magnet
+                size={18}
+                aria-hidden="true"
+                className={cn(
+                  snap && snapStatus === "loading" && "motion-safe:animate-pulse",
+                )}
+              />
+            </button>
+            <span className="mx-1 h-5 w-px bg-border pointer-coarse:mx-0 pointer-coarse:bg-transparent" aria-hidden="true" />
             {route && (
               <>
                 <button

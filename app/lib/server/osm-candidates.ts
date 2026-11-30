@@ -3,7 +3,7 @@ import { eq, inArray } from "drizzle-orm";
 import { getDb } from "../db/client";
 import { externalCache, osmDismissal } from "../db/schema";
 import { buildOsmCandidates, type OverpassWay } from "../osm-build";
-import type { OsmCandidate, OsmFeed } from "../osm-candidates";
+import type { OsmCandidate, OsmFeed, OsmLine } from "../osm-candidates";
 import { HttpError } from "./http";
 
 // Bump when osm-build.ts changes what it makes, so old candidates go.
@@ -101,6 +101,18 @@ async function feed(
 /** The candidates as last read from OSM; none before the first read. */
 export async function readOsmFeed(): Promise<OsmFeed> {
   return feed(await readCache());
+}
+
+/**
+ * Every line under construction or proposed as last read, for drawings to
+ * snap to: the base map draws them, but its vector tiles leave railways
+ * under construction and anything proposed out. Public, as OSM is.
+ */
+export async function readOsmLines(): Promise<OsmLine[]> {
+  const cached = await readCache();
+  return (cached?.candidates ?? []).flatMap(({ kind, mode, lines }) =>
+    lines.map((points) => ({ kind, mode, points })),
+  );
 }
 
 // One read of OSM at a time per server instance.

@@ -73,6 +73,7 @@ export default defineConfig({
           "timeline-leader-moderator@example.test",
           "first-comment-moderator@example.test",
           "drawing-moderator@example.test",
+          "snapping-moderator@example.test",
           "upload-moderator@example.test",
           "upload-api-moderator@example.test",
           "upload-edit-moderator@example.test",

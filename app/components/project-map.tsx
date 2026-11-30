@@ -50,6 +50,19 @@ import {
   osmModeLabels,
   osmStatusLabels,
 } from "../lib/osm-candidates";
+import {
+  allFamilies,
+  lengthOf,
+  lineFamilies,
+  pixel,
+  simplifyWorld,
+  toLatLng,
+  toWorld,
+  type SnapNetwork,
+  type Spot,
+  type XY,
+} from "../lib/osm-snap";
+import { snapSource, type SnapStatus } from "../lib/osm-snap-source";
 import { cn } from "../lib/cn";
 import { extentPoints, placeExtent } from "../lib/places";
 import { mobileQuery, reducedMotion, useMediaQuery } from "../lib/media";
@@ -394,6 +407,22 @@ const midpointIcon = L.divIcon({
   className: "draw-midpoint",
   iconSize: [22, 22],
 });
+// Where the next point snaps to: a ring on a line, a square on a corner.
+const snapIcon = L.divIcon({ className: "draw-snap", iconSize: [18, 18] });
+const snapCornerIcon = L.divIcon({
+  className: "draw-snap draw-snap-corner",
+  iconSize: [18, 18],
+});
+// Snapping reaches this far from the pointer, and corners a little less.
+const snapReach = { fine: 12, coarse: 22 };
+
+/** A Leaflet view's corners in world coordinates (see osm-snap.ts). */
+function worldView(bounds: L.LatLngBounds): [XY, XY] {
+  return [
+    toWorld([bounds.getNorth(), bounds.getWest()]),
+    toWorld([bounds.getSouth(), bounds.getEast()]),
+  ];
+}
 
 /**
  * OpenStreetMap candidates, for moderators: drawn beneath the projects, so
@@ -868,6 +897,13 @@ type Props = {
   /** A route grows from its first point instead of its last. */
   extendFromStart?: boolean;
   /**
+   * Points snap to OpenStreetMap's lines and outlines, and a point placed
+   * further along a line follows it there; Alt held draws freely.
+   */
+  snap?: boolean;
+  /** Whether what snapping needs for the view is there yet. */
+  onSnapStatus?: (status: SnapStatus) => void;
+  /**
    * Where the zoom and layer controls go instead of over the map, such as a
    * slot on the mobile drawer so they move with it. `null` holds them back
    * until that slot exists.
@@ -904,6 +940,8 @@ export default function ProjectMap({
   geometryType = "area",
   onPointsChange,
   extendFromStart = false,
+  snap = false,
+  onSnapStatus,
   controlsContainer,
   osm,
   overlays = noOverlays,
@@ -2420,6 +2458,32 @@ export default function ProjectMap({
     osmStyle.current(previous);
     osmStyle.current(osmSelectedId);
   }, [osmSelectedId]);
+  // Snapping loads its lines for the view as the map moves.
+  const snapStatus = useRef(onSnapStatus);
+  useEffect(() => {
+    snapStatus.current = onSnapStatus;
+  }, [onSnapStatus]);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map || !draw || !snap) return;
+    const source = snapSource();
+    const outlines = geometryType === "area";
+    const report = () =>
+      snapStatus.current?.(
+        source.status(worldView(map.getBounds()), map.getZoom(), outlines),
+      );
+    const load = () => {
+      source.load(worldView(map.getBounds().pad(0.1)), map.getZoom(), outlines);
+      report();
+    };
+    load();
+    map.on("moveend", load);
+    const unsubscribe = source.subscribe(report);
+    return () => {
+      map.off("moveend", load);
+      unsubscribe();
+    };
+  }, [ready, draw, snap, geometryType]);
   useEffect(() => {
     const map = mapRef.current;
     if (!ready || !map || !draw) return;
@@ -2431,8 +2495,9 @@ export default function ProjectMap({
     const route = !area && points.length > 1;
     const fromStart = route && extendFromStart;
     const end = fromStart ? 0 : points.length - 1;
-    const extended = (point: Point) =>
-      fromStart ? [point, ...points] : [...points, point];
+    // New points in order away from the end they extend.
+    const extended = (added: Point[]) =>
+      fromStart ? [...added.toReversed(), ...points] : [...points, ...added];
     const outline = (list: Point[]) =>
       area && list.length > 2
         ? L.polygon(list, { ...drawStroke, fillOpacity: 0.18, weight: 2.5 })
@@ -2454,6 +2519,80 @@ export default function ProjectMap({
     }).addTo(group);
     const midpoints = L.layerGroup().addTo(group);
     const hover = window.matchMedia("(hover: hover)").matches;
+
+    // Snapping to OpenStreetMap: off while Alt is held, for a free point.
+    let free = false;
+    const families = area ? allFamilies : lineFamilies;
+    const network = (): SnapNetwork | null =>
+      snap && !free ? snapSource().network(map.getZoom()) : null;
+    const unit = () => pixel(map.getZoom());
+    const ring = L.marker([0, 0], {
+      icon: snapIcon,
+      interactive: false,
+      keyboard: false,
+      zIndexOffset: 2000,
+    });
+    const showSnap = (spot: Spot | null) => {
+      if (!spot) {
+        ring.remove();
+        return;
+      }
+      const icon = spot.node === undefined ? snapIcon : snapCornerIcon;
+      if (ring.options.icon !== icon) ring.setIcon(icon);
+      ring.setLatLng(toLatLng(spot.at)).addTo(group);
+    };
+    const snapTo = (net: SnapNetwork, latlng: L.LatLng, prefer?: Spot | null) =>
+      net.nearest(
+        toWorld(toPoint(latlng)),
+        (hover ? snapReach.fine : snapReach.coarse) * unit(),
+        { families, prefer },
+      );
+    // Where the drawing goes on from, when that lies on a line.
+    const anchor = points[end];
+    const anchorSpot = (net: SnapNetwork) =>
+      anchor
+        ? net.nearest(toWorld(anchor), 2 * unit(), { families, cornerRadius: 2 * unit() })
+        : null;
+    /**
+     * The points a click at `latlng` adds, away from the end: the snapped
+     * spot, and before it the way along the line from the end, when both
+     * lie on one and it doesn't go a long way round.
+     */
+    const placed = (latlng: L.LatLng): { added: Point[]; spot: Spot | null } => {
+      const net = network();
+      if (!net) return { added: [toPoint(latlng)], spot: null };
+      const from = anchorSpot(net);
+      const spot = snapTo(net, latlng, from);
+      if (!spot) return { added: [toPoint(latlng)], spot: null };
+      if (from) {
+        const straight = lengthOf([from.at, spot.at]);
+        const path =
+          straight > 4 * unit()
+            ? net.route(from, spot, straight * 1.7 + 30 * unit())
+            : null;
+        if (path)
+          return {
+            added: simplifyWorld([from.at, ...path], unit() / 2)
+              .slice(1)
+              .map(toLatLng),
+            spot,
+          };
+      }
+      return { added: [toLatLng(spot.at)], spot };
+    };
+    // A handle being dragged lands on the line under it.
+    const snapHandle = (marker: L.Marker) => {
+      const net = network();
+      const spot = net && snapTo(net, marker.getLatLng());
+      if (spot) marker.setLatLng(toLatLng(spot.at));
+      showSnap(spot);
+    };
+    const snappedPoint = (latlng: L.LatLng) => {
+      const net = network();
+      const spot = net && snapTo(net, latlng);
+      return spot ? toLatLng(spot.at) : toPoint(latlng);
+    };
+
     // Set while a handle is dragged, so the preview stays out of the way.
     let editing = false;
     const startEditing = () => {
@@ -2486,7 +2625,10 @@ export default function ProjectMap({
           ghost.remove();
           vertex.closeTooltip();
         })
-        .on("drag", () => reshape(moved()))
+        .on("drag", () => {
+          snapHandle(vertex);
+          reshape(moved());
+        })
         .on("dragend", () => commit(moved()))
         .on("click", () => commit(points.filter((_, i) => i !== index)));
     });
@@ -2539,9 +2681,14 @@ export default function ProjectMap({
     const ghostInserted = () => inserted(ghostSide, toPoint(ghost.getLatLng()));
     ghost
       .on("dragstart", startEditing)
-      .on("drag", () => reshape(ghostInserted()))
+      .on("drag", () => {
+        snapHandle(ghost);
+        reshape(ghostInserted());
+      })
       .on("dragend", () => commit(ghostInserted()))
-      .on("click", () => commit(ghostInserted()));
+      .on("click", () =>
+        commit(inserted(ghostSide, snappedPoint(ghost.getLatLng()))),
+      );
     // Touch has no hover, so each side gets a fixed handle at its middle.
     if (!hover)
       for (let side = 0; side < sides; side++) {
@@ -2553,24 +2700,31 @@ export default function ProjectMap({
           autoPan: true,
           keyboard: false,
         }).addTo(midpoints);
-        const placed = () => inserted(side, toPoint(handle.getLatLng()));
+        const placedHandle = () => inserted(side, toPoint(handle.getLatLng()));
         handle
           .on("dragstart", startEditing)
-          .on("drag", () => reshape(placed()))
-          .on("dragend", () => commit(placed()))
-          .on("click", () => commit(placed()));
+          .on("drag", () => {
+            snapHandle(handle);
+            reshape(placedHandle());
+          })
+          .on("dragend", () => commit(placedHandle()))
+          .on("click", () => commit(placedHandle()));
       }
     // A tap on a side adds a point there; anywhere else extends the outline.
     const add = (event: L.LeafletMouseEvent) => {
+      free = event.originalEvent.altKey;
       const spot = near(event.containerPoint);
       commit(
         spot
-          ? inserted(spot.side, toPoint(spot.latlng))
-          : extended(toPoint(event.latlng)),
+          ? inserted(spot.side, snappedPoint(spot.latlng))
+          : extended(placed(event.latlng).added),
       );
     };
     const element = map.getContainer();
+    let pointer: MouseEvent | null = null;
     const track = (event: MouseEvent) => {
+      pointer = event;
+      free = event.altKey;
       if (editing) return;
       const cursor = map.mouseEventToContainerPoint(event);
       const onVertex =
@@ -2580,31 +2734,59 @@ export default function ProjectMap({
         ghostSide = spot.side;
         ghost.setLatLng(spot.latlng).addTo(group);
       } else ghost.remove();
+      if (onVertex || spot) {
+        preview.setLatLngs([]);
+        showSnap(null);
+        return;
+      }
+      const next = placed(map.containerPointToLatLng(cursor));
+      showSnap(next.spot);
       const last = points.at(fromStart ? 0 : -1);
-      const latlng = map.containerPointToLatLng(cursor);
       preview.setLatLngs(
-        onVertex || spot || !last
+        !last
           ? []
           : area && points.length > 1
-            ? [last, latlng, points[0]]
-            : [last, latlng],
+            ? [last, ...next.added, points[0]]
+            : [last, ...next.added],
       );
     };
     const leave = () => {
+      pointer = null;
       if (editing) return;
       preview.setLatLngs([]);
       ghost.remove();
+      showSnap(null);
+    };
+    // Pressing or letting go of Alt shows at once where a click lands.
+    const key = (event: KeyboardEvent) => {
+      if (event.key !== "Alt") return;
+      free = event.type === "keydown";
+      if (!pointer) return;
+      // Alone, Alt would move focus to the browser's menu.
+      event.preventDefault();
+      track(pointer);
     };
     map.on("click", add);
     element.addEventListener("mousemove", track);
     element.addEventListener("mouseleave", leave);
+    window.addEventListener("keydown", key);
+    window.addEventListener("keyup", key);
+    // New lines in view while the pointer rests: show what it snaps to.
+    const unsubscribe = snap
+      ? snapSource().subscribe(() => {
+          if (pointer && !editing) track(pointer);
+        })
+      : () => {};
     return () => {
       map.off("click", add);
       element.removeEventListener("mousemove", track);
       element.removeEventListener("mouseleave", leave);
+      window.removeEventListener("keydown", key);
+      window.removeEventListener("keyup", key);
+      unsubscribe();
       group.remove();
     };
-  }, [points, ready, draw, geometryType, extendFromStart]);
+  }, [points, ready, draw, geometryType, extendFromStart, snap]);
   const layerActions: SheetAction[] = [
     ...layerOptions.map(({ value, label, swatch }) => ({
       id: value,

@@ -42,6 +42,8 @@ export type OsmCandidate = {
   lines: Point[][];
   ways: number[];
 };
+/** A track or carriageway of a candidate, for drawings to snap to. */
+export type OsmLine = { kind: OsmKind; mode: OsmMode; points: Point[] };
 export type OsmFeed = {
   candidates: OsmCandidate[];
   /** When OSM was last read; null before the first read. */

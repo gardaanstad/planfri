@@ -331,6 +331,32 @@
   cursor: grabbing;
 }
 
+/* Where the next point snaps to on OpenStreetMap: a ring on a line, a
+   square on a corner (a junction, an end, a building's corner). */
+.draw-snap {
+  pointer-events: none;
+}
+
+.draw-snap::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--map-draw);
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 1.5px var(--map-halo),
+    inset 0 0 0 1.5px var(--map-halo);
+}
+
+.draw-snap-corner::after {
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+}
+
 @media (pointer: coarse) {
   .draw-vertex::after {
     width: 16px;

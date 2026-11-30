@@ -292,6 +292,39 @@ export function subscribeProjectsHidden(callback: () => void) {
   };
 }
 
+const drawSnapKey = "planfri-draw-snap-off";
+const drawSnapEvent = "planfri-draw-snap";
+let drawSnapFallback = true;
+
+/** Whether drawings snap to OpenStreetMap, kept in this browser; on at first. */
+export function storedDrawSnap() {
+  try {
+    return localStorage.getItem(drawSnapKey) !== "1";
+  } catch {
+    return drawSnapFallback;
+  }
+}
+
+export function storeDrawSnap(on: boolean) {
+  drawSnapFallback = on;
+  try {
+    if (on) localStorage.removeItem(drawSnapKey);
+    else localStorage.setItem(drawSnapKey, "1");
+  } catch {
+    /* The fallback above holds it. */
+  }
+  window.dispatchEvent(new Event(drawSnapEvent));
+}
+
+export function subscribeDrawSnap(callback: () => void) {
+  window.addEventListener(drawSnapEvent, callback);
+  window.addEventListener("storage", callback);
+  return () => {
+    window.removeEventListener(drawSnapEvent, callback);
+    window.removeEventListener("storage", callback);
+  };
+}
+
 const collapsedKey = "planfri-sidebar-collapsed";
 const collapsedEvent = "planfri-sidebar-collapsed";
 // Without browser storage, collapsing still lasts for this visit.

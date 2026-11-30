@@ -26,6 +26,7 @@ Before landing (see Landing), run `bun run lint`, `bun run typecheck`, and the s
 - `suggestions.spec.ts`: suggestions and moderation
 - `uploads.spec.ts`: photo uploads
 - `osm-candidates.spec.ts`: OpenStreetMap candidates
+- `osm-snap.spec.ts`: snapping drawings to OpenStreetMap (network partly without a browser)
 - `diff.spec.ts`: suggestion diff (no browser)
 - `raw-input.spec.ts`: reading pasted research into the project form (no browser)
 - `categories.spec.ts`: the category tree and retired names (no browser)
