@@ -14,6 +14,7 @@ import { flushSync } from "react-dom";
 import {
   ArrowUp,
   ArrowUpRight,
+  Check,
   ImagePlus,
   Megaphone,
   ChevronDown,
@@ -21,6 +22,7 @@ import {
   MessageCircle,
   LoaderCircle,
   MessagesSquare,
+  Pencil,
   Plus,
   Trash2,
   X,
@@ -144,6 +146,13 @@ const composerTool = cn(
   "hover:bg-ink/[0.05] hover:text-ink focus-within:bg-ink/[0.05] focus-within:text-ink",
   "aria-expanded:bg-ink/[0.05] aria-expanded:text-ink",
 );
+/** A moderator's way into editing an update, at its top right. */
+const editTrigger = cn(
+  "absolute -top-1.5 right-0 grid size-8 place-items-center rounded-md p-0 text-muted max-md:size-9 max-md:-top-2",
+  "hover:bg-ink/[0.05] hover:text-ink",
+);
+/** An event's date when it's a year or a month rather than a moment. */
+const yearOrMonth = /^\d{4}(-\d{2})?$/;
 type Props = {
   project: Project;
   initialUpdateId?: string;
@@ -166,13 +175,39 @@ type Props = {
  * An entry's date and name in Oppdateringer: a post's day, or how long ago
  * while recent, and an event's or a phase's month or year.
  */
-function EntryHeading({ entry }: { entry: TimelineEntry }) {
+function EntryHeading({
+  entry,
+  onEdit,
+}: {
+  entry: TimelineEntry;
+  /** Moderators: opens the event's editor in its place. */
+  onEdit?: () => void;
+}) {
   const update = entry.kind === "event" ? entry.event : undefined;
   const date = entry.kind === "event" ? entry.event.date : entry.date;
   return (
     <>
-      <p className="text-xs leading-normal text-muted first-letter:uppercase">
-        {update && isPost(update) ? (
+      {onEdit && (
+        <button
+          type="button"
+          className={editTrigger}
+          aria-label="Rediger oppdatering"
+          data-tooltip="Rediger oppdatering"
+          data-edit-update=""
+          onClick={onEdit}
+        >
+          <Pencil size={15} aria-hidden="true" />
+        </button>
+      )}
+      <p
+        className={cn(
+          "text-xs leading-normal text-muted first-letter:uppercase",
+          onEdit && "pr-9",
+        )}
+      >
+        {/* A post's moment, but the year or month of an event that has
+            since been told in full. */}
+        {update && isPost(update) && !yearOrMonth.test(update.date) ? (
           <RelativeTime date={update.date} withYear />
         ) : (
           date && formatPhaseDate(date)
@@ -188,6 +223,7 @@ function EntryHeading({ entry }: { entry: TimelineEntry }) {
         className={cn(
           "mt-1 text-heading max-md:mt-0.5 max-md:text-item",
           update?.body && "mb-2.5 max-md:mb-2",
+          onEdit && "pr-9",
         )}
       >
         {entry.kind === "event" ? entry.event.title : phaseLabels[entry.phase]}
@@ -1082,6 +1118,152 @@ function UpdateComposer({
   );
 }
 
+/**
+ * Moderators edit a published update, or an event on the timeline, in its
+ * place: its title, text, source and photos. A post keeps its text; an event
+ * given text becomes one, told in full.
+ */
+function UpdateEditor({
+  update,
+  onSave,
+  onCancel,
+}: {
+  update: ProjectUpdate;
+  onSave: (update: ProjectUpdate) => Promise<void>;
+  onCancel: () => void;
+}) {
+  const post = isPost(update);
+  const [title, setTitle] = useState(update.title);
+  const [body, setBody] = useState(update.body ?? "");
+  const [source, setSource] = useState(update.sourceUrl ?? "");
+  const [images, setImages] = useState(
+    () => update.images?.map((image) => image.src) ?? [],
+  );
+  const [picking, setPicking] = useState(images.length > 0);
+  const [uploading, setUploading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const titleRef = useRef<HTMLInputElement>(null);
+  useEffect(() => titleRef.current?.focus({ preventScroll: true }), []);
+  const pickerId = `update-images-${update.id}`;
+  const ready = Boolean(title.trim() && (!post || body.trim()));
+  async function save(event?: React.FormEvent) {
+    event?.preventDefault();
+    if (saving || uploading || !ready) return;
+    setSaving(true);
+    try {
+      // Photos already there keep their caption and credit.
+      const known = new Map(update.images?.map((image) => [image.src, image]));
+      await onSave({
+        ...update,
+        title: title.trim(),
+        body: body.trim() || undefined,
+        sourceUrl: source.trim() || undefined,
+        images: images.length
+          ? images.map((src) => known.get(src) ?? { src })
+          : undefined,
+      });
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <form
+      className={cn(
+        composer,
+        "flex-col items-stretch gap-0 rounded-2xl motion-safe:animate-menu-enter",
+      )}
+      aria-label={`Rediger ${update.title}`}
+      data-update-editor=""
+      onSubmit={save}
+      onKeyDown={(event) => {
+        if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+          event.preventDefault();
+          void save();
+        }
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          onCancel();
+        }
+      }}
+    >
+      <input
+        ref={titleRef}
+        className={cn(composerField, "font-semibold")}
+        aria-label="Overskrift"
+        placeholder="Overskrift"
+        required
+        maxLength={200}
+        value={title}
+        onChange={(event) => setTitle(event.target.value)}
+      />
+      <textarea
+        className={cn(
+          composerField,
+          "block max-h-100 min-h-[calc(3lh+10px)] flex-none resize-none field-sizing-content",
+        )}
+        aria-label={post ? "Oppdatering" : "Beskrivelse (valgfritt)"}
+        placeholder={post ? "Hva har skjedd?" : "Beskrivelse (valgfritt)"}
+        required={post}
+        maxLength={5000}
+        rows={3}
+        value={body}
+        onChange={(event) => setBody(event.target.value)}
+      />
+      <input
+        type="url"
+        aria-label="Kildelenke (valgfritt)"
+        placeholder="Kildelenke (valgfritt)"
+        pattern="https://.*"
+        maxLength={2000}
+        className={composerField}
+        value={source}
+        onChange={(event) => setSource(event.target.value)}
+      />
+      {picking && (
+        <ImagePicker
+          id={pickerId}
+          className="px-2 pt-1 pb-2"
+          value={images}
+          onChange={setImages}
+          onBusy={setUploading}
+          max={10}
+        />
+      )}
+      <div className="mt-1 flex items-center gap-1 border-t border-border pt-1">
+        <button
+          type="button"
+          className={composerTool}
+          aria-expanded={picking}
+          aria-controls={pickerId}
+          onClick={() => setPicking(!picking)}
+        >
+          <ImagePlus size={16} aria-hidden="true" />
+          Bilder
+          {images.length > 0 && (
+            <small className="text-2xs tabular-nums">{images.length}</small>
+          )}
+        </button>
+        <button
+          type="button"
+          className={cn(composerTool, "ml-auto")}
+          onClick={onCancel}
+        >
+          Avbryt
+        </button>
+        <button
+          type="submit"
+          className={composerSend}
+          disabled={saving || uploading || !ready}
+          aria-label="Lagre oppdateringen"
+        >
+          <Check size={16} />
+        </button>
+      </div>
+    </form>
+  );
+}
+
 export default function ProjectPost({
   project,
   initialUpdateId,
@@ -1136,6 +1318,32 @@ export default function ProjectPost({
       setOpenComments((open) => ({ ...open, [linkedHome]: true }));
   }
   const [highlightId, setHighlightId] = useState(initialUpdateId || "");
+  // The update a moderator is editing in place.
+  const [editingUpdate, setEditingUpdate] = useState<string>();
+  function stopEditingUpdate(id: string) {
+    setEditingUpdate(undefined);
+    requestAnimationFrame(() =>
+      document
+        .querySelector<HTMLElement>(
+          `#update-${CSS.escape(id)} [data-edit-update]`,
+        )
+        ?.focus({ preventScroll: true }),
+    );
+  }
+  async function saveUpdate(next: ProjectUpdate) {
+    try {
+      await onUpdate({
+        ...project,
+        updates: project.updates.map((update) =>
+          update.id === next.id ? next : update,
+        ),
+      });
+      stopEditingUpdate(next.id);
+      onNotify("Oppdateringen er lagret");
+    } catch (error) {
+      onNotify(errorMessage(error, "Kunne ikke lagre oppdateringen."));
+    }
+  }
   const [copied, setCopied] = useState(false);
   // Edit mode works on a draft; only the changed fields are saved.
   const [draft, setDraft] = useState<Project | null>(null);
@@ -1783,9 +1991,27 @@ export default function ProjectPost({
                           }
                           data-highlighted={highlightId === entry.id}
                         >
-                          <EntryHeading entry={entry} />
                           {entry.kind === "event" &&
-                            updateDetails(entry.event)}
+                          editingUpdate === entry.id ? (
+                            <UpdateEditor
+                              update={entry.event}
+                              onSave={saveUpdate}
+                              onCancel={() => stopEditingUpdate(entry.id)}
+                            />
+                          ) : (
+                            <>
+                              <EntryHeading
+                                entry={entry}
+                                onEdit={
+                                  canModerate && entry.kind === "event"
+                                    ? () => setEditingUpdate(entry.id)
+                                    : undefined
+                                }
+                              />
+                              {entry.kind === "event" &&
+                                updateDetails(entry.event)}
+                            </>
+                          )}
                         </article>
                       ))}
                     </div>

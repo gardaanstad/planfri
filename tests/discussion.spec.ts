@@ -1046,6 +1046,34 @@ test("moderators edit the reference page and publish sourced updates without new
   await expect(
     page.getByRole("heading", { name: "Planen er vedtatt", exact: true }),
   ).toBeVisible();
+  // Moderators edit a published update in its place.
+  await page
+    .getByRole("article")
+    .filter({ has: page.getByRole("heading", { name: "Planen er vedtatt" }) })
+    .getByRole("button", { name: "Rediger oppdatering", exact: true })
+    .click();
+  const editor = page.getByRole("form", { name: "Rediger Planen er vedtatt" });
+  await editor
+    .getByRole("textbox", { name: "Overskrift", exact: true })
+    .fill("Planen er endelig vedtatt");
+  await editor
+    .getByRole("textbox", { name: "Oppdatering", exact: true })
+    .fill("Kommunestyret stemte for.");
+  await editor
+    .getByRole("textbox", { name: "Kildelenke (valgfritt)", exact: true })
+    .fill("https://example.org/vote");
+  await editor
+    .getByRole("button", { name: "Lagre oppdateringen", exact: true })
+    .click();
+  await expect(page.getByText("Oppdateringen er lagret")).toBeVisible();
+  await expect(editor).toHaveCount(0);
+  await expect(
+    page.getByRole("heading", { name: "Planen er endelig vedtatt" }),
+  ).toBeVisible();
+  await expect(page.getByText("Kommunestyret stemte for.")).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Les kilden", exact: true }),
+  ).toHaveAttribute("href", "https://example.org/vote");
   await page.getByRole("button", { name: /^Kommentarer/ }).click();
   await expect(
     page.getByRole("textbox", { name: "Kommenter prosjektet" }),
