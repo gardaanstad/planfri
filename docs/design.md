@@ -621,6 +621,17 @@ variant); never use `@media (hover)` by hand.
   (expanded) add a two-line `text-sm ink-soft` excerpt, photos and the
   comment, update and save actions. Hovering a row or card, or focusing it
   from the keyboard, highlights its project on the map.
+- **Nytt**: no count row; one row per project, at what last happened on
+  it. "Siden sist" (projects opened before with unread news) comes first,
+  then "I dag", "I går", "Siste uke", "Siste måned", "Tidligere", each under
+  the list's centred group heading (as "Ikke synlige på kartet"). A row
+  has the project's name and time in `text-xs muted` on top; an update or
+  a new project its icon, its title on up to two lines and the list's 4:3
+  thumbnail (the update's own photo, else the cover); comments the
+  writer's avatar (20px) by name and time. Every row presses to the
+  dividers; grouped comments each press on their own. Opening the tab
+  clears its unread dot, which comes back only with news newer than the
+  last visit.
 - **Project page**: "Les mer" / "Vis mindre" (and phones' "Skjul
   kommentarer") stick to the bottom while their spot is below, as a
   floating pill (`bg-surface`, `border`, `shadow-float`). The update

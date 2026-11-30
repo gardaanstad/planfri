@@ -113,6 +113,41 @@ export function storeMapView(view: MapView) {
   }
 }
 
+const feedVisitKey = "planfri-feed-visit";
+const feedVisitEvent = "planfri-feed-visit";
+let feedVisitFallback = 0;
+
+/**
+ * The newest news there was when "Nytt" was last open in this browser, as
+ * a time; its tab's dot is for news newer than that.
+ */
+export function storedFeedVisit() {
+  try {
+    return Number(localStorage.getItem(feedVisitKey)) || feedVisitFallback;
+  } catch {
+    return feedVisitFallback;
+  }
+}
+
+export function storeFeedVisit(time: number) {
+  feedVisitFallback = time;
+  try {
+    localStorage.setItem(feedVisitKey, String(time));
+  } catch {
+    /* The fallback above holds it for this visit. */
+  }
+  window.dispatchEvent(new Event(feedVisitEvent));
+}
+
+export function subscribeFeedVisit(callback: () => void) {
+  window.addEventListener(feedVisitEvent, callback);
+  window.addEventListener("storage", callback);
+  return () => {
+    window.removeEventListener(feedVisitEvent, callback);
+    window.removeEventListener("storage", callback);
+  };
+}
+
 const welcomeKey = "planfri-welcome-dismissed";
 const welcomeEvent = "planfri-welcome-dismissed";
 let welcomeFallback = false;

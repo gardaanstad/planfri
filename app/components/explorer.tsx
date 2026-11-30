@@ -59,13 +59,16 @@ import {
   storedCollapsed,
   storeDensity,
   storedDensity,
+  storedFeedVisit,
   storedLegend,
+  storeFeedVisit,
   storeLegend,
   storedPinnedPlaces,
   storedPlaceHintDismissed,
   storePinnedPlaces,
   subscribeCollapsed,
   subscribeDensity,
+  subscribeFeedVisit,
   subscribeLegend,
   subscribePinnedPlaces,
   subscribePlaceHint,
@@ -93,13 +96,20 @@ import { useCommunity } from "./community-provider";
 import AccountMenu from "./account-menu";
 import { BrandMark } from "./brand-mark";
 import ProfileAvatar from "./profile-avatar";
+import { useNow } from "./relative-time";
 import ChoiceSelect from "./choice-select";
 import FilterSheet, { FilterPopover, type FilterSection } from "./filter-sheet";
 import CategoryFilter from "./category-filter";
 import { useOsmModeStored, useOsmReview } from "./osm-review";
 import ProjectPost from "./project-post";
 import ProjectCard, { type CardTarget } from "./project-card";
-import { FeedRow, feedEntries, type FeedTarget } from "./activity-feed";
+import {
+  FeedHeading,
+  FeedRow,
+  feedEntries,
+  feedSections,
+  type FeedTarget,
+} from "./activity-feed";
 import { useListMotion } from "./use-list-motion";
 import PanelResizer from "./panel-resizer";
 import { useUnread } from "./unread-provider";
@@ -2115,28 +2125,45 @@ export default memo(function Explorer({
     [place, placesOf, searchHits],
   );
   const feedProjects = feedOn ? placeProjects : noProjects;
-  // "Nytt" gets a dot while any of them has news the user hasn't read.
+  // The newest news when "Nytt" was last open; unknown until read from
+  // this browser, so the dot never shows only to go.
+  const feedVisit = useSyncExternalStore(
+    subscribeFeedVisit,
+    storedFeedVisit,
+    () => null,
+  );
+  // Open, "Nytt" has been seen up to its newest news, the dot gone.
+  useEffect(() => {
+    if (!feedOn || feedVisit === null) return;
+    let newest = feedVisit;
+    for (const item of news.values())
+      newest = Math.max(newest, Date.parse(item.latest ?? "") || 0);
+    if (newest > feedVisit) storeFeedVisit(newest);
+  }, [feedOn, feedVisit, news]);
+  // "Nytt" gets a dot while any of them has unread news that came after it
+  // was last open.
   const feedUnread = useMemo(
     () =>
+      feedVisit !== null &&
+      !feedOn &&
       placeProjects.some((project) => {
         const item = news.get(project.id);
-        return item ? unreadCount(item) > 0 : false;
+        return (
+          !!item &&
+          unreadCount(item) > 0 &&
+          (Date.parse(item.latest ?? "") || 0) > feedVisit
+        );
       }),
-    [news, placeProjects],
+    [feedOn, feedVisit, news, placeProjects],
   );
-  const feedLabel = `Nytt fra ${placeProjects.length} ${placeProjects.length === 1 ? "prosjekt" : "prosjekter"} i ${place || "Norge"}`;
   const inPlaceLabel = `${inPlace} i ${countPlace}`;
   const projectsWord = (count: number) =>
     count === 1 ? "prosjekt" : "prosjekter";
-  // What the list holds, in words: the news; a search's hits; what's on
+  // What the list holds, in words: a search's hits; what's on
   // the map, then, when the place it's on has more out of view, how many
   // there, which shows them below.
   const hitsLabel = shown === 0 ? "Ingen treff" : `${shown} treff`;
-  const listCount = feedOn ? (
-    <span className="min-w-0 truncate" role="status" aria-label={feedLabel}>
-      {feedLabel}
-    </span>
-  ) : searching ? (
+  const listCount = searching ? (
     <span role="status" aria-label={hitsLabel}>
       {hitsLabel}
     </span>
@@ -2218,6 +2245,11 @@ export default memo(function Explorer({
   const feed = useMemo(
     () => (feedOn ? feedEntries(feedProjects, activity) : []),
     [activity, feedOn, feedProjects],
+  );
+  const now = useNow();
+  const sections = useMemo(
+    () => feedSections(feed, news, now),
+    [feed, news, now],
   );
   // A row opens at what it shows, over the map like a card.
   const openFeedRow = useCallback((id: string, target: FeedTarget) => {
@@ -2386,34 +2418,42 @@ export default memo(function Explorer({
             end; on desktop, a way back from the filters before them (on
             phones, that is in the filter sheet). Ruled below, its text
             centred between the rules, so the first row has a line above it
-            too. Gone when "Ingen prosjekter her" says it all. */}
-        {!nothingHere && (
+            too. Gone when "Ingen prosjekter her" says it all, and in
+            "Nytt", whose rows speak for themselves. */}
+        {!nothingHere && !feedOn && (
           <div
             className="flex min-h-11 items-center justify-between gap-x-2 border-b border-border py-1 text-ui text-muted tabular-nums max-md:py-0"
             data-list-count=""
           >
             {listCount}
-            {!feedOn && (
-              <div className="flex shrink-0 items-center gap-1.5 max-md:gap-0">
-                {/* "Nytt" has its own order, and rows of its own. */}
-                {!feedOn && sortFilter}
-                {!feedOn && (isMobile ? densityMenu : densitySwitch)}
-              </div>
-            )}
+            <div className="flex shrink-0 items-center gap-1.5 max-md:gap-0">
+              {sortFilter}
+              {isMobile ? densityMenu : densitySwitch}
+            </div>
           </div>
         )}
         {feedOn && feedProjects.length > 0 && (
-          <ol aria-label="Nytt">
-            {feed.map((entry) => (
-              <FeedRow
-                key={entry.project.id}
-                entry={entry}
-                news={news.get(entry.project.id)}
-                onOpen={openFeedRow}
-                onHover={hoverCard}
-              />
+          <div>
+            {sections.map(({ key, label, entries }, index) => (
+              <section
+                key={key}
+                aria-labelledby={label ? `feed-${index}` : undefined}
+              >
+                {label && <FeedHeading id={`feed-${index}`} label={label} />}
+                <ol aria-label={label || "Nytt"}>
+                  {entries.map((entry) => (
+                    <FeedRow
+                      key={entry.project.id}
+                      entry={entry}
+                      news={news.get(entry.project.id)}
+                      onOpen={openFeedRow}
+                      onHover={hoverCard}
+                    />
+                  ))}
+                </ol>
+              </section>
             ))}
-          </ol>
+          </div>
         )}
         <ListRows
           items={listItems}

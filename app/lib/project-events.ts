@@ -12,6 +12,8 @@ export type ProjectEvent =
       updateId: string;
       title: string;
       body: string;
+      /** Its first photo. */
+      image?: string;
     }
   | {
       kind: "comment";
@@ -40,6 +42,7 @@ export function latestEvent(
       updateId: update.id,
       title: update.title,
       body: update.body ?? "",
+      image: update.images?.[0]?.src,
     });
   const comments = activity?.latest ?? [];
   if (comments.length)

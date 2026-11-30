@@ -1527,11 +1527,6 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
         timeout: 1000,
       });
     }).toPass();
-    await expect(
-      page.getByRole("status", {
-        name: /^Nytt fra [1-9]\d* prosjekter i Oslo og Bærum$/,
-      }),
-    ).toBeVisible();
     const rows = listRegion(page).locator("[data-feed-id]");
     for (const title of ["Sandvika sentrum", "Fornebubanen"])
       await expect(rows.filter({ hasText: title }).first()).toBeVisible();
@@ -1556,11 +1551,8 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       page.getByRole("button", { name: /^Sorter prosjekter:/ }),
     ).toHaveCount(0);
     await expect(page.getByRole("group", { name: "Visning" })).toHaveCount(0);
-    await expect(
-      page.getByRole("status", {
-        name: /^Nytt fra \d+ prosjekte?r? i .+$/,
-      }),
-    ).toBeVisible();
+    // The rows speak for themselves; no count above them.
+    await expect(page.locator("[data-list-count]")).toHaveCount(0);
     const rows = listRegion(page).locator("[data-feed-id]");
     await expect(rows.first()).toBeVisible();
     await expect(listRegion(page).locator("[data-card-id]")).toHaveCount(0);
@@ -1631,11 +1623,9 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
         timeout: 1000,
       });
     }).toPass();
-    await expect(
-      page.getByRole("status", {
-        name: new RegExp(`^Nytt fra ${count} prosjekte?r? i Oslo$`),
-      }),
-    ).toBeVisible();
+    await expect(listRegion(page).locator("[data-feed-id]")).toHaveCount(
+      count,
+    );
     await expect(inOslo).toHaveCount(0);
     await page
       .getByRole("navigation", { name: "Liste" })
