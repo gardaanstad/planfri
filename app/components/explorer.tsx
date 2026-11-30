@@ -30,6 +30,7 @@ import {
   LayoutList,
   Map as MapIcon,
   MapPin,
+  Shapes,
   Plus,
   Search,
   SearchX,
@@ -60,14 +61,17 @@ import {
   storedDensity,
   storedFeedVisit,
   storedLegend,
+  storedProjectsHidden,
   storeFeedVisit,
   storeLegend,
+  storeProjectsHidden,
   storedPinnedPlaces,
   storePinnedPlaces,
   subscribeCollapsed,
   subscribeDensity,
   subscribeFeedVisit,
   subscribeLegend,
+  subscribeProjectsHidden,
   subscribePinnedPlaces,
   type ListDensity,
   type MapView,
@@ -767,6 +771,12 @@ export default memo(function Explorer({
     storedLegend,
     () => false,
   );
+  // Projects on the map, on until switched off.
+  const projectsHidden = useSyncExternalStore(
+    subscribeProjectsHidden,
+    storedProjectsHidden,
+    () => false,
+  );
   const collapsedPref = useSyncExternalStore(
     subscribeCollapsed,
     storedCollapsed,
@@ -889,9 +899,17 @@ export default memo(function Explorer({
     },
   });
 
-  // The layer menu's switches: the legend, and moderators' OSM mode.
+  // The layer menu's switches: projects, the legend, and moderators' OSM
+  // mode.
   const mapOverlays = useMemo(
     () => [
+      {
+        label: "Prosjekter",
+        icon: <Shapes size={18} />,
+        on: !projectsHidden,
+        onToggle: () => storeProjectsHidden(!projectsHidden),
+        quiet: true,
+      },
       {
         label: "Tegnforklaring",
         icon: <ListIcon size={18} />,
@@ -910,7 +928,7 @@ export default memo(function Explorer({
           ]
         : []),
     ],
-    [legendShown, osm.allowed, osm.on, osm.toggle],
+    [projectsHidden, legendShown, osm.allowed, osm.on, osm.toggle],
   );
 
   const openSearch = useCallback(() => {
@@ -1097,6 +1115,15 @@ export default memo(function Explorer({
     place: "",
     nearby: listBounds && !searching ? place : "",
   });
+  // Projects switched off in the layer menu: only the open one stays on the
+  // map, so it still shows where it lies.
+  const shownMapProjects = useMemo(
+    () =>
+      projectsHidden
+        ? mapProjects.filter((project) => project.id === selectedId)
+        : mapProjects,
+    [projectsHidden, mapProjects, selectedId],
+  );
 
   // The project and profile panels keep theirs while sliding away.
   const [panelPostId, setPanelPostId] = useState(postId);
@@ -3260,7 +3287,9 @@ export default memo(function Explorer({
               data-draw-surface=""
             />
             <ProjectMap
-              projects={osm.on && osm.hideProjects ? noProjects : mapProjects}
+              projects={
+                osm.on && osm.hideProjects ? noProjects : shownMapProjects
+              }
               initialView={initial.view}
               onViewChange={onMapView}
               onReady={onMapReady}

@@ -259,6 +259,39 @@ export function subscribeLegend(callback: () => void) {
   };
 }
 
+const projectsHiddenKey = "planfri-map-projects-hidden";
+const projectsHiddenEvent = "planfri-map-projects-hidden";
+let projectsHiddenFallback = false;
+
+/** Whether the map leaves projects out, kept in this browser; shown at first. */
+export function storedProjectsHidden() {
+  try {
+    return localStorage.getItem(projectsHiddenKey) === "1";
+  } catch {
+    return projectsHiddenFallback;
+  }
+}
+
+export function storeProjectsHidden(hidden: boolean) {
+  projectsHiddenFallback = hidden;
+  try {
+    if (hidden) localStorage.setItem(projectsHiddenKey, "1");
+    else localStorage.removeItem(projectsHiddenKey);
+  } catch {
+    /* The fallback above holds it. */
+  }
+  window.dispatchEvent(new Event(projectsHiddenEvent));
+}
+
+export function subscribeProjectsHidden(callback: () => void) {
+  window.addEventListener(projectsHiddenEvent, callback);
+  window.addEventListener("storage", callback);
+  return () => {
+    window.removeEventListener(projectsHiddenEvent, callback);
+    window.removeEventListener("storage", callback);
+  };
+}
+
 const collapsedKey = "planfri-sidebar-collapsed";
 const collapsedEvent = "planfri-sidebar-collapsed";
 // Without browser storage, collapsing still lasts for this visit.
