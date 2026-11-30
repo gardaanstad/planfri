@@ -138,6 +138,7 @@ export function SidebarPanel({
             className={controlButton}
             onClick={onClose}
             aria-label={closeLabel}
+            data-tooltip={closeLabel}
             data-sidebar-close=""
           >
             <X size={20} />

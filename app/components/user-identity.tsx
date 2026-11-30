@@ -152,7 +152,7 @@ export default function UserIdentity({
 
   return (
     <div
-      className="grid max-w-full min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 max-sm:gap-x-1.5"
+      className="grid max-w-full min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 max-md:gap-x-1.5"
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) close();
       }}
@@ -180,7 +180,7 @@ export default function UserIdentity({
         <ProfileAvatar
           name={profile.username}
           tone={profile.tone}
-          className="size-7 text-xs max-sm:size-6 max-sm:text-2xs"
+          className="size-7 text-xs max-md:size-6 max-md:text-2xs"
         />
       </a>
       <div
@@ -220,7 +220,7 @@ export default function UserIdentity({
           )}
         </div>
         {children && (
-          <div className="col-start-2 min-w-0 max-sm:col-span-2 max-sm:col-start-1">
+          <div className="col-start-2 min-w-0 max-md:col-span-2 max-md:col-start-1">
             {children}
           </div>
         )}

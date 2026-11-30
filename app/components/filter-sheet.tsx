@@ -184,7 +184,8 @@ function FilterRows({
             aria-expanded={open}
             data-press=""
             className={cn(
-              "flex w-full items-center rounded-lg text-left -outline-offset-2 active:bg-surface-muted",
+              "flex w-full items-center rounded-lg text-left -outline-offset-2",
+              "pointer-coarse:active:bg-ink/[0.05] dark:pointer-coarse:active:bg-surface-muted/65",
               compact
                 ? // In line with the options' labels, inside their border.
                   "min-h-9 gap-2 px-2.75 hover:bg-surface-muted focus-visible:bg-surface-muted"
@@ -194,7 +195,7 @@ function FilterRows({
           >
             <span
               className={
-                compact ? "text-ui font-semibold" : "text-body font-semibold"
+                compact ? "text-ui font-medium" : "text-body font-medium"
               }
             >
               {section.label}
@@ -239,7 +240,7 @@ function FilterRows({
   });
 }
 
-/** The sheet's search field, in the drawers' pill. */
+/** The sheet's search field, a field like the others. */
 function SearchField({
   search,
   onSubmit,
@@ -251,13 +252,13 @@ function SearchField({
   return (
     <div
       className={cn(
-        "flex h-11 items-center gap-2 rounded-full border border-border bg-surface pl-3.5 text-muted",
-        "transition-[border-color,box-shadow] duration-150 focus-within:border-accent/50 focus-within:ring-3 focus-within:ring-accent/10 motion-reduce:transition-none",
+        "flex h-11 items-center gap-2 rounded-xl border border-border-strong bg-surface pl-3.5 text-muted",
+        "transition-[border-color,box-shadow] duration-150 focus-within:border-accent/55 focus-within:ring-3 focus-within:ring-accent/12 motion-reduce:transition-none",
         !search.value && "pr-3.5",
       )}
       data-search-field=""
     >
-      <Search className="shrink-0" size={17} aria-hidden="true" />
+      <Search className="shrink-0" size={18} aria-hidden="true" />
       <input
         ref={input}
         className="h-full min-w-0 flex-1 border-0 bg-transparent p-0 text-base text-ink outline-none shadow-none placeholder:truncate placeholder:text-sm placeholder:text-muted"
@@ -277,7 +278,7 @@ function SearchField({
       {search.value && (
         <button
           type="button"
-          className="flex size-11 shrink-0 items-center justify-center rounded-full text-muted [-webkit-tap-highlight-color:transparent]"
+          className="flex size-11 shrink-0 items-center justify-center rounded-xl text-muted [-webkit-tap-highlight-color:transparent]"
           aria-label="Tøm søk"
           data-press=""
           onClick={() => {
@@ -573,7 +574,7 @@ export function FilterPopover({
       >
         <div
           ref={body}
-          className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-surface py-1.5 shadow-[0_12px_40px_rgb(20_28_24/0.14),0_2px_6px_rgb(20_28_24/0.04)]"
+          className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-surface py-1.5 shadow-popover"
         >
           {/* It names itself, as the menus do, and offers the reset at the
               line's end while there is something to undo; the line stays,

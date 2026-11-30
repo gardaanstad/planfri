@@ -7,7 +7,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, X } from "lucide-react";
 import { Radio } from "./choice-mark";
 import { cn } from "../lib/cn";
 import { reducedMotion, sheetLeave } from "../lib/media";
@@ -29,7 +29,7 @@ export type SheetAction = {
   pressed?: boolean;
   /** One choice of several, such as a map layer: a radio on the right. */
   selected?: boolean;
-  /** Destructive or leaving, such as deleting or logging out: in the danger colour. */
+  /** Destroys something, such as deleting: in the danger colour. */
   danger?: boolean;
   /** Opens a page: a chevron after the label. */
   opens?: boolean;
@@ -221,23 +221,45 @@ export function BottomSheet({
   );
 }
 
-/** Phones: a modal list of actions in a `BottomSheet`. */
+/** The wash under a row while a finger is on it, as list rows' hover. */
+const rowPress =
+  "pointer-coarse:active:bg-ink/[0.05] dark:pointer-coarse:active:bg-surface-muted/65";
+
+/**
+ * Phones: a modal list of actions in a `BottomSheet`. A drawer that asks a
+ * question ends in `cancel`: a neutral "Avbryt" that only closes it.
+ */
 export default function ActionSheet({
   label,
   title,
   actions,
+  cancel = false,
   onClose,
 }: {
   label: string;
   /** Shown above the actions, as the filter sheets name theirs. */
   title?: string;
   actions: SheetAction[];
+  /** Ends with "Avbryt", divided from the actions. */
+  cancel?: boolean;
   onClose: () => void;
 }) {
   const list = useRef<HTMLUListElement>(null);
+  const all: SheetAction[] = cancel
+    ? [
+        ...actions,
+        {
+          id: "cancel",
+          label: "Avbryt",
+          icon: <X size={20} />,
+          onSelect: () => {},
+          divided: true,
+        },
+      ]
+    : actions;
   return (
     <BottomSheet label={label} title={title} scroller={list} onClose={onClose}>
-      <SheetActions actions={actions} list={list} />
+      <SheetActions actions={all} list={list} />
     </BottomSheet>
   );
 }
@@ -272,7 +294,8 @@ function SheetActions({
             aria-checked={action.checked}
             className={cn(
               "flex min-h-12 w-full items-center gap-3 rounded-lg px-3 text-left text-body -outline-offset-2",
-              "transition-colors duration-150 active:bg-surface-muted motion-reduce:transition-none",
+              "transition-colors duration-150 motion-reduce:transition-none",
+              rowPress,
               "[&>svg]:shrink-0 [&>svg]:text-muted",
               action.locked && "text-muted [&>svg]:text-muted/60",
               action.danger && "text-danger [&>svg]:text-danger",
@@ -311,7 +334,8 @@ function SheetActions({
               aria-label={action.aside.label}
               className={cn(
                 "flex size-12 shrink-0 items-center justify-center rounded-lg text-muted -outline-offset-2",
-                "transition-colors duration-150 active:bg-surface-muted motion-reduce:transition-none",
+                "transition-colors duration-150 motion-reduce:transition-none",
+                rowPress,
               )}
               onClick={() => close(action.aside!.onSelect)}
             >

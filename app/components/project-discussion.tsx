@@ -19,6 +19,7 @@ import { useAuth } from "./auth-provider";
 import { takeLoginIntent } from "../lib/login-intent";
 import { useCommunity } from "./community-provider";
 import { cn } from "../lib/cn";
+import { mobileQuery } from "../lib/media";
 import { errorMessage } from "../lib/api-client";
 import {
   composer,
@@ -33,13 +34,13 @@ import CommentMenu from "./comment-menu";
 import EmptyState from "./empty-state";
 import styles from "./project-discussion.module.css";
 
+// 32px (36px on phones) as drawn, reaching 44px: up and down over the gaps
+// to the count and their neighbours (see each button).
 const voteButton = cn(
-  "grid size-8 place-items-center rounded-md p-0 text-muted max-sm:size-9",
+  "relative grid size-8 place-items-center rounded-md p-0 text-muted max-md:size-9",
+  "after:absolute after:-inset-y-1.5 max-md:after:-inset-y-1",
   "transition-colors hover:bg-ink/[0.05] hover:not-aria-pressed:text-ink",
-  "[&[aria-pressed=true]>svg]:stroke-[2.8]",
 );
-/** On a phone, where the replies' line is hidden, a tap on the name's line folds a thread. */
-const phoneQuery = "(width < 40rem)";
 
 const sortOptions = [
   { value: "relevant", label: "Aktuelt" },
@@ -197,7 +198,9 @@ export default function ProjectDiscussion({
     return () => document.removeEventListener("click", close);
   }, [replyTo, idPrefix]);
   function toggleMinimized(event: React.MouseEvent, id: string) {
-    if (!window.matchMedia(phoneQuery).matches) return;
+    // On a phone, where the replies' line is hidden, a tap on the name's
+    // line folds a thread.
+    if (!window.matchMedia(mobileQuery).matches) return;
     // The name keeps its own tap, as does a selection.
     if (
       (event.target as Element).closest("a, button") ||
@@ -303,6 +306,7 @@ export default function ProjectDiscussion({
   }
   function renderComment(comment: Comment, depth = 0): React.ReactNode {
     const vote = votes[comment.id] || 0;
+    const own = user?.username === comment.author;
     const replyFormId = `${idPrefix}reply-${comment.id}`;
     const replies = repliesOf.get(comment.id) ?? [];
     const folded = collapsed.has(comment.id);
@@ -326,10 +330,10 @@ export default function ProjectDiscussion({
           data-minimized={shut || undefined}
         >
           {comment.deleted ? (
-            <div className="flex min-h-7 items-center gap-2 max-sm:min-h-6 max-sm:gap-1.5">
+            <div className="flex min-h-7 items-center gap-2 max-md:min-h-6 max-md:gap-1.5">
               <span
                 aria-hidden="true"
-                className="size-7 shrink-0 rounded-full border border-dashed border-border-strong max-sm:size-6"
+                className="size-7 shrink-0 rounded-full border border-dashed border-border-strong max-md:size-6"
               />
               <p className="text-ui text-muted italic">Slettet kommentar</p>
             </div>
@@ -357,7 +361,7 @@ export default function ProjectDiscussion({
               >
                 <div className={styles.fold} inert={shut}>
                   <div className={styles.clip}>
-                    <p className="wrap-anywhere whitespace-pre-wrap text-body leading-normal text-ink-soft max-sm:mt-1">
+                    <p className="wrap-anywhere whitespace-pre-wrap text-body leading-normal text-ink-soft max-md:mt-1">
                       {comment.text
                         .split(/(https?:\/\/[^\s<>]+)/g)
                         .map((part, index) =>
@@ -381,7 +385,7 @@ export default function ProjectDiscussion({
               </UserIdentity>
               <div className={styles.fold} inert={shut}>
                 <div className={styles.clip}>
-                  <div className="mt-0.5 ml-7 flex items-center gap-1 text-xs text-muted max-sm:-mr-1.5 max-sm:ml-0 max-sm:justify-end">
+                  <div className="mt-0.5 ml-7 flex items-center gap-1 text-xs text-muted max-md:-mr-1.5 max-md:ml-0 max-md:justify-end">
                     <div
                       className="flex items-center gap-0 text-muted"
                       role="group"
@@ -390,7 +394,12 @@ export default function ProjectDiscussion({
                     >
                       <button
                         type="button"
-                        className={cn(voteButton, "aria-pressed:text-accent")}
+                        className={cn(
+                          voteButton,
+                          "aria-pressed:text-accent",
+                          // Over half the count; on phones the reply is left of it.
+                          "after:left-0 after:-right-2.25 max-md:after:-left-0.5",
+                        )}
                         aria-label={`Stem opp kommentaren fra ${comment.author}`}
                         aria-pressed={vote === 1}
                         onClick={() =>
@@ -412,7 +421,12 @@ export default function ProjectDiscussion({
                       </span>
                       <button
                         type="button"
-                        className={cn(voteButton, "aria-pressed:text-danger")}
+                        className={cn(
+                          voteButton,
+                          "aria-pressed:text-danger",
+                          "after:-left-2.25",
+                          own ? "after:-right-0.5" : "after:right-0 md:after:-right-0.5",
+                        )}
                         aria-label={`Stem ned kommentaren fra ${comment.author}`}
                         aria-pressed={vote === -1}
                         onClick={() =>
@@ -425,8 +439,14 @@ export default function ProjectDiscussion({
                     <button
                       type="button"
                       className={cn(
-                        "inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-muted",
-                        "transition-colors hover:bg-ink/[0.05] hover:text-ink max-sm:order-first max-sm:h-9",
+                        "relative inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-muted",
+                        "after:absolute after:-inset-y-1.5 max-md:after:-inset-y-1",
+                        // Half the gaps to its neighbours: votes and menu here,
+                        // the votes on phones, where it comes first.
+                        own
+                          ? "after:-right-0.5 after:left-0 md:after:-left-0.5"
+                          : "after:right-0 after:left-0 md:after:-left-0.5 max-md:after:-right-0.5",
+                        "transition-colors hover:bg-ink/[0.05] hover:text-ink max-md:order-first max-md:h-9",
                       )}
                       ref={(element) => {
                         if (element)
@@ -452,7 +472,7 @@ export default function ProjectDiscussion({
                       <MessageCircle size={14} />
                       Svar
                     </button>
-                    {user?.username === comment.author && (
+                    {own && (
                       <CommentMenu
                         hasReplies={replies.length > 0}
                         onDelete={() => removeComment(comment.id)}
@@ -464,7 +484,7 @@ export default function ProjectDiscussion({
                       id={replyFormId}
                       className={cn(
                         composer,
-                        "mt-1 mb-0.5 ml-9 motion-safe:animate-menu-enter max-sm:ml-0",
+                        "mt-1 mb-0.5 ml-9 motion-safe:animate-menu-enter max-md:ml-0",
                       )}
                       onSubmit={(e) => {
                         e.preventDefault();
@@ -509,7 +529,8 @@ export default function ProjectDiscussion({
                       <button
                         type="button"
                         className={cn(
-                          "grid size-8 shrink-0 place-items-center rounded-full text-muted",
+                          "relative grid size-8 shrink-0 place-items-center rounded-full text-muted",
+                          "after:absolute after:-inset-y-1.5 after:-left-0.75 after:-right-0.75",
                           "transition-colors hover:bg-ink/[0.05] hover:text-ink",
                         )}
                         aria-label="Avbryt"
@@ -527,7 +548,7 @@ export default function ProjectDiscussion({
                         disabled={sending || !replyText.trim()}
                         aria-label="Send svar"
                       >
-                        <ArrowUp size={16} strokeWidth={2.25} />
+                        <ArrowUp size={16} />
                       </button>
                     </form>
                   )}
@@ -604,7 +625,7 @@ export default function ProjectDiscussion({
         // less the thread's own 8px; under an update, as far as below its
         // actions.
         thread.length > 0 &&
-          (scoped ? "pb-1.5 max-sm:pb-1" : "pb-2.5 md:pb-3"),
+          (scoped ? "pb-1.5 max-md:pb-1" : "pb-2.5 md:pb-3"),
       )}
       data-login-to-comment=""
     >
@@ -626,7 +647,7 @@ export default function ProjectDiscussion({
   return (
     <section
       aria-label={scoped ? "Kommentarer til oppdateringen" : "Kommentarer"}
-      className={cn(scoped && "pt-3.5 max-sm:pt-3")}
+      className={cn(scoped && "pt-3.5 max-md:pt-3")}
       data-scoped={scoped || undefined}
     >
       {!scoped && notice}
@@ -677,7 +698,7 @@ export default function ProjectDiscussion({
             disabled={sending || !draft.trim()}
             aria-label="Send kommentar"
           >
-            <ArrowUp size={16} strokeWidth={2.25} />
+            <ArrowUp size={16} />
           </button>
         </form>
       )}

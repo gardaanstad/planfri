@@ -11,7 +11,7 @@ import { projectPlaces } from "../lib/places";
 import type { MapView } from "../lib/explore-state";
 import { errorMessage } from "../lib/api-client";
 import { cn } from "../lib/cn";
-import { underHeader } from "../lib/ui";
+import { panelTitle, underHeader } from "../lib/ui";
 import { PanelHeader } from "./panel";
 import ProjectFields, { TitleField } from "./project-fields";
 import {
@@ -179,7 +179,7 @@ export default function ProjectEditor({
           <div className="flex flex-1 flex-col gap-6 px-4.5 pt-2 pb-4 md:px-gutter-scroll">
             <TitleField
               autoFocus={!start.title}
-              titleClassName={cn("text-title", "max-md:text-[1.25rem]")}
+              titleClassName={panelTitle}
             />
             <ProjectFields
               idPrefix={ids}

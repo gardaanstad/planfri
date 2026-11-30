@@ -8,6 +8,7 @@ import {
   discussionThreads,
 } from "../app/lib/discussion";
 import {
+  expectDropdown,
   member,
   mutation,
   openDiscussion,
@@ -1402,4 +1403,34 @@ test("the menu on your own comment deletes it, from a dropdown or a phone's shee
     .getByRole("button", { name: "Slett", exact: true })
     .click();
   await expect(single).toHaveCount(0);
+});
+
+test("the menu on your own comment is a dropdown on desktop", async ({
+  page,
+  context,
+  request,
+}) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const author = await member({ username: uniqueName() });
+  await signIn(context, author);
+  const text = `Egen ${randomUUID()}`;
+  const id = await postComment(request, author, text);
+  await page.goto(path);
+  await openDiscussion(page);
+  const discussion = page.getByRole("region", {
+    name: "Kommentarer",
+    exact: true,
+  });
+  const own = discussion.locator(`[data-comment-id="${id}"]`);
+  const trigger = own
+    .getByRole("button", { name: "Valg for kommentaren" })
+    .first();
+  await trigger.scrollIntoViewIfNeeded();
+  await expectDropdown(
+    page,
+    trigger,
+    page.getByRole("menu", { name: "Valg for kommentaren" }),
+    // The comment's words, above the menu that opens under its actions.
+    own.getByText(text),
+  );
 });

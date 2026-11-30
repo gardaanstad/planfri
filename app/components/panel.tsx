@@ -374,7 +374,18 @@ export function PanelShell({ children }: { children: ReactNode }) {
   );
 }
 
-const mobileControl = cn(iconButton, "rounded-lg");
+const mobileControl = cn(
+  iconButton,
+  "rounded-lg pointer-coarse:active:bg-ink/[0.05] dark:pointer-coarse:active:bg-surface-muted/65",
+);
+/**
+ * A phone header's buttons: drawn at 40px, which the title's line is set
+ * by, and reaching 44px.
+ */
+const mobileHeaderControl = cn(
+  mobileControl,
+  "relative size-10 active:scale-100 after:absolute after:-inset-0.5",
+);
 
 type PanelFrame = {
   mobile: boolean;
@@ -413,9 +424,7 @@ export function PanelHeader({
   if (!frame) throw new Error("PanelHeader must be used within a Panel.");
   const { mobile, onClose, closeLabel } = frame;
   const onBack = back ?? frame.onBack;
-  const control = mobile
-    ? cn(mobileControl, "size-10 active:scale-100")
-    : controlButton;
+  const control = mobile ? mobileHeaderControl : controlButton;
   const header = useRef<HTMLElement>(null);
   useFloatingHeader(header);
   return (
@@ -485,6 +494,7 @@ export function PanelHeader({
           className={control}
           onClick={onClose}
           aria-label={closeLabel}
+          data-tooltip={mobile ? undefined : closeLabel}
           data-sidebar-close=""
         >
           <X size={20} />
@@ -504,9 +514,7 @@ export function PanelHeaderButton({
     <button
       type="button"
       className={cn(
-        frame?.mobile
-          ? cn(mobileControl, "size-10 active:scale-100")
-          : controlButton,
+        frame?.mobile ? mobileHeaderControl : controlButton,
         className,
       )}
       {...props}

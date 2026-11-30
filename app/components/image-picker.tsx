@@ -126,7 +126,7 @@ export default function ImagePicker({
             />
             <button
               type="button"
-              className="absolute top-1.5 right-1.5 grid size-7 place-items-center rounded-full bg-scrim/60 text-white transition-colors hover:bg-scrim/80"
+              className="absolute top-1.5 right-1.5 grid size-7 place-items-center rounded-full bg-scrim/60 text-white transition-colors hover:bg-scrim/80 after:absolute after:-inset-2"
               aria-label={`Fjern bilde ${index + 1}`}
               onClick={() =>
                 onChange((current) => current.filter((item) => item !== src))
@@ -142,7 +142,7 @@ export default function ImagePicker({
               ) : (
                 <button
                   type="button"
-                  className="absolute top-1.5 left-1.5 grid size-7 place-items-center rounded-full bg-scrim/60 text-white transition-colors hover:bg-scrim/80"
+                  className="absolute top-1.5 left-1.5 grid size-7 place-items-center rounded-full bg-scrim/60 text-white transition-colors hover:bg-scrim/80 after:absolute after:-inset-2"
                   aria-label={`Bruk bilde ${index + 1} som forside`}
                   data-tooltip="Bruk som forside"
                   onClick={() =>
@@ -162,7 +162,11 @@ export default function ImagePicker({
             key={`pending-${index}`}
             className={cn(tile, "grid place-items-center bg-surface-muted text-muted")}
           >
-            <LoaderCircle size={18} className="animate-spin" aria-hidden="true" />
+            <LoaderCircle
+              size={18}
+              className="animate-spin motion-reduce:animate-none"
+              aria-hidden="true"
+            />
             <span className="sr-only">Laster opp …</span>
           </li>
         ))}
@@ -173,7 +177,7 @@ export default function ImagePicker({
               className={cn(
                 "flex size-full cursor-pointer flex-col items-center justify-center gap-1 rounded-lg",
                 "border border-dashed border-border-strong text-xs font-medium text-muted",
-                "transition-colors duration-120 hover:border-accent/50 hover:text-accent",
+                "transition-colors duration-150 hover:border-accent/50 hover:text-accent",
                 "focus-within:border-accent focus-within:text-accent",
               )}
             >

@@ -276,6 +276,8 @@ export default function ImageGallery({
             // No backdrop blur: on a phone the photo runs to the sheet's
             // edges, and Chrome's spills past them while the sheet floats.
             "size-8.5 bg-surface/92 text-ink shadow-control enabled:hover:bg-surface",
+            // 44px to touch around the 34px disc.
+            "after:absolute after:-inset-1.25",
             "disabled:bg-surface/60 disabled:text-ink/30 disabled:shadow-none",
             "opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100",
           )}
@@ -334,8 +336,10 @@ function Truncated({ text, className }: { text: string; className: string }) {
 const roundButton = cn(
   "relative inline-flex size-9 shrink-0 items-center justify-center rounded-full text-white",
   "transition-[background-color,opacity,transform] duration-150 enabled:hover:bg-white/15",
-  "enabled:active:scale-[0.97] disabled:cursor-default disabled:opacity-35",
-  "pointer-coarse:size-11 motion-reduce:transition-none motion-reduce:active:scale-100",
+  "enabled:active:scale-[0.97] disabled:cursor-default disabled:opacity-45",
+  // 36px as drawn and 44px to touch on a fine pointer; 44px drawn on a coarse one.
+  "after:absolute after:-inset-1 pointer-coarse:size-11 pointer-coarse:after:inset-0",
+  "motion-reduce:transition-none motion-reduce:active:scale-100",
 );
 
 function useModal(ref: RefObject<HTMLDialogElement | null>) {
@@ -580,7 +584,7 @@ function Lightbox({
             type="button"
             className={cn(
               roundButton,
-              "-mr-1.5 after:absolute after:-inset-1 max-md:mr-0",
+              "-mr-1.5 max-md:mr-0",
             )}
             aria-label="Lukk"
             data-tooltip="Lukk"

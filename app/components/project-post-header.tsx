@@ -37,6 +37,10 @@ const headerIconButton = cn(
   "rounded-lg max-md:size-10 active:scale-100 pointer-fine:active:scale-[0.97]",
   // Hover tints at once, as the rest of the desktop app; only the press eases.
   "md:transition-transform",
+  // Phones: 40px as drawn, 44px to touch: 2px above and below, and the 4px
+  // across on the run's outer sides (see each button), none between them.
+  "relative max-md:after:absolute max-md:after:-inset-y-0.5 max-md:after:inset-x-0",
+  "pointer-coarse:active:bg-ink/[0.05] dark:pointer-coarse:active:bg-surface-muted/65",
 );
 
 const titleType = panelTitle;
@@ -56,7 +60,12 @@ const floatingButton = (solid: boolean) =>
     // past it as dark smudges while the sheet floats in its clip.
     "before:absolute before:inset-0.5 before:-z-1 before:rounded-full before:bg-surface/92 before:shadow-control",
     "before:opacity-[calc(1-var(--bar-in,0))] before:scale-[calc(1-var(--bar-in,0)*0.1)]",
-    !solid && "text-ink hover:bg-transparent hover:before:bg-surface",
+    // A press darkens the disc rather than washing the square behind it.
+    !solid && [
+      "text-ink hover:bg-transparent hover:before:bg-surface",
+      "pointer-coarse:active:bg-transparent dark:pointer-coarse:active:bg-transparent",
+      "pointer-coarse:active:before:bg-surface-muted",
+    ],
   );
 
 /**
@@ -237,7 +246,7 @@ function MobileActions({
     <>
       <button
         type="button"
-        className={cn(headerIconButton, buttonClassName)}
+        className={cn(headerIconButton, "max-md:after:-left-1", buttonClassName)}
         aria-label="Handlinger"
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -436,9 +445,15 @@ export default function ProjectPostHeader({
     <button
       type="button"
       data-project-close=""
-      className={cn(headerIconButton, below && floatingButton(solid))}
+      className={cn(
+        headerIconButton,
+        // Alone, when there's no menu, on both sides.
+        "max-md:after:-right-1 max-md:first:after:-left-1",
+        below && floatingButton(solid),
+      )}
       onClick={onClose}
       aria-label="Lukk prosjekt"
+      data-tooltip={mobile ? undefined : "Lukk prosjekt"}
     >
       <X size={20} />
     </button>

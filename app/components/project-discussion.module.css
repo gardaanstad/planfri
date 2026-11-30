@@ -15,7 +15,7 @@
       padding-top: 8px;
     }
 
-    @variant max-sm {
+    @variant max-md {
       padding-left: 14px;
 
       & & & {
@@ -31,7 +31,7 @@
     left: 6px;
     color: var(--color-border-strong);
     cursor: pointer;
-    transition: color 120ms;
+    transition: color 150ms;
 
     &::before {
       content: "";
@@ -40,7 +40,7 @@
       border-left: 1.5px solid currentColor;
     }
 
-    @variant max-sm {
+    @variant max-md {
       display: none;
     }
 

@@ -1732,11 +1732,12 @@ export default memo(function Explorer({
     >
       <div
         className={cn(
-          "flex h-9 min-w-0 flex-1 cursor-text items-center gap-2 rounded-lg border border-border bg-surface pr-1 pl-2.5 text-muted",
-          "transition-[border-color,color] duration-150 focus-within:border-ink/35 focus-within:text-ink motion-reduce:transition-none",
+          "flex h-9 min-w-0 flex-1 cursor-text items-center gap-2 rounded-lg border border-border-strong bg-surface pr-1 pl-2.5 text-muted",
+          "transition-[border-color,box-shadow,color] duration-150 motion-reduce:transition-none",
+          "focus-within:border-accent/55 focus-within:text-ink focus-within:ring-3 focus-within:ring-accent/12",
         )}
       >
-        <Search className="shrink-0" size={15} aria-hidden="true" />
+        <Search className="shrink-0" size={16} aria-hidden="true" />
         <input
           ref={searchRef}
           className="h-full min-w-0 flex-1 border-0 bg-transparent p-0 text-ui text-ink outline-none shadow-none placeholder:truncate placeholder:text-muted"
@@ -1755,19 +1756,23 @@ export default memo(function Explorer({
             searchButtonRef.current?.focus({ preventScroll: true });
           }}
         />
-        {/* Empties it, then, empty, closes it. */}
+        {/* Empties it, then, empty, closes it. Its 26px reaches the
+            field's height, and 44px on a coarse pointer. */}
         <button
           type="button"
-          className="flex size-6.5 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted hover:bg-ink/[0.05] hover:text-ink"
+          className={cn(
+            "relative flex size-6.5 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted hover:bg-ink/[0.05] hover:text-ink",
+            "after:absolute after:-inset-x-0.5 after:-inset-y-[5px] pointer-coarse:after:-inset-[9px]",
+          )}
           aria-label={query ? "Tøm søk" : "Lukk søk"}
-          data-tooltip={query ? "Tøm" : "Lukk"}
+          data-tooltip={query ? "Tøm søk" : "Lukk søk"}
           onClick={() => {
             if (!query) return closeSearch();
             setQuery("");
             searchRef.current?.focus({ preventScroll: true });
           }}
         >
-          <X size={15} aria-hidden="true" />
+          <X size={16} aria-hidden="true" />
         </button>
       </div>
     </div>
@@ -1780,11 +1785,12 @@ export default memo(function Explorer({
       ref={searchButtonRef}
       type="button"
       className={cn(
-        "relative flex size-9 shrink-0 items-center justify-center rounded-lg text-muted",
+        // 36px on a fine pointer, 44px on a coarse one.
+        "relative flex size-9 shrink-0 items-center justify-center rounded-lg text-muted pointer-coarse:size-11",
         "hover:bg-ink/[0.05] hover:text-ink",
         searchSet && "text-ink",
       )}
-      aria-label="Åpne søk"
+      aria-label="Søk"
       aria-expanded={searchOpen}
       aria-controls="project-search-field"
       data-active={searchSet || undefined}
@@ -1796,7 +1802,7 @@ export default memo(function Explorer({
       {searchSet && (
         <span
           aria-hidden="true"
-          className="absolute top-1.5 right-1 size-2 rounded-full border-[1.5px] border-surface bg-accent box-content"
+          className="absolute top-1.5 right-1 size-2 rounded-full border-[1.5px] border-surface bg-accent box-content pointer-coarse:top-2.5 pointer-coarse:right-2"
         />
       )}
     </button>
@@ -1815,7 +1821,7 @@ export default memo(function Explorer({
         "relative flex shrink-0 items-center justify-center text-muted",
         isMobile
           ? "size-11 rounded-full [-webkit-tap-highlight-color:transparent]"
-          : "size-9 rounded-lg hover:bg-ink/[0.05] hover:text-ink",
+          : "size-9 rounded-lg hover:bg-ink/[0.05] hover:text-ink pointer-coarse:size-11",
         filtersSet && "text-ink",
       )}
       aria-label={isMobile ? "Søk og filtre" : "Filtre"}
@@ -1830,7 +1836,7 @@ export default memo(function Explorer({
     >
       {isMobile ? (
         <span className="relative" aria-hidden="true">
-          <SlidersHorizontal size={19} />
+          <SlidersHorizontal size={20} />
           {/* The magnifier sits in the corner, cut out of the sliders. */}
           <span className="absolute -right-0.75 -bottom-0.75 flex rounded-full bg-surface p-px">
             <Search size={11} strokeWidth={2.75} />
@@ -1844,7 +1850,9 @@ export default memo(function Explorer({
           aria-hidden="true"
           className={cn(
             "absolute size-2 rounded-full border-[1.5px] border-surface bg-accent box-content",
-            isMobile ? "top-2.5 right-2" : "top-1.5 right-1",
+            isMobile
+              ? "top-2.5 right-2"
+              : "top-1.5 right-1 pointer-coarse:top-2.5 pointer-coarse:right-2",
           )}
         />
       )}
@@ -2028,7 +2036,8 @@ export default memo(function Explorer({
             key={value}
             type="button"
             className={cn(
-              "relative inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-muted",
+              // 36px on a fine pointer, 44px on a coarse one.
+              "relative inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-muted pointer-coarse:size-11",
               // Each reaches halfway across the 4px to the other.
               "after:absolute after:inset-y-0",
               value === "compact"
@@ -2638,7 +2647,7 @@ export default memo(function Explorer({
       aria-haspopup="dialog"
       aria-expanded={modal === "profile"}
       data-press=""
-      data-tooltip={isMobile || authPending ? undefined : "Velg brukernavn"}
+      data-tooltip={isMobile || authPending ? undefined : "Din profil"}
       onClick={() => openProfile()}
     >
       <User size={18} />
@@ -2666,12 +2675,12 @@ export default memo(function Explorer({
     >
       <span
         className={cn(
-          // The logo's own background, light and dark (see `BrandMark`).
-          "inline-flex items-center bg-[#245b46] px-3 font-semibold text-white dark:bg-[#25423a]",
+          // The logo's own tile (see `BrandMark`).
+          "inline-flex items-center bg-brand px-3 font-medium text-on-brand",
           // Desktop's label is a step larger, nearer the brand beside it;
           // its 12px sides match the room above and below its capitals.
           isMobile ? "text-ui" : "text-body",
-          "md:group-hover/login:bg-[#1c4a39] md:dark:group-hover/login:bg-[#2d5045]",
+          "md:group-hover/login:bg-brand-strong",
           // The logo's corner: 23% of its size, 32px on desktop and 24px on
           // phones. A phone's also nests in the sheet's top right corner,
           // which wants the sheet's radius less the gap between them: 22px

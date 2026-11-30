@@ -1,5 +1,11 @@
 "use client";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
@@ -48,7 +54,8 @@ import { extentPoints, placeExtent } from "../lib/places";
 import { mobileQuery, reducedMotion, useMediaQuery } from "../lib/media";
 import ActionSheet, { SwitchTrack, type SheetAction } from "./action-sheet";
 import { Radio } from "./choice-mark";
-import { mapIconButton } from "../lib/ui";
+import { useDropdownShield } from "./dropdown";
+import { iconButton, mapIconButton } from "../lib/ui";
 
 type MapLayer = "standard" | "streets" | "osm";
 
@@ -902,18 +909,42 @@ export default function ProjectMap({
   const layerButton = useRef<HTMLButtonElement>(null);
   // Phones choose a layer from a sheet; the sheet minds its own focus.
   const mobile = useMediaQuery(mobileQuery);
+  // Desktop: a dropdown as the others are (see dropdown.tsx). A clear layer
+  // takes the pointer from all but the menu and its button, and a press on
+  // it only closes the menu.
+  const {
+    shield: layerShield,
+    show: showLayerShield,
+    hide: hideLayerShield,
+  } = useDropdownShield(layerButton, () => setLayersOpen(false));
+  useLayoutEffect(() => {
+    const popup = layerMenu.current;
+    if (!layersOpen || mobile || !popup) return;
+    // The layer first, so the menu lands over it in the top layer.
+    showLayerShield();
+    popup.showPopover();
+    // Above its button, their right edges lined up, as the controls stack.
+    const place = () => {
+      const button = layerButton.current?.getBoundingClientRect();
+      if (!button) return;
+      popup.style.right = `${Math.round(window.innerWidth - button.right)}px`;
+      popup.style.bottom = `${Math.round(window.innerHeight - button.top + 8)}px`;
+    };
+    place();
+    popup
+      .querySelector<HTMLButtonElement>('[aria-pressed="true"]')
+      ?.focus({ preventScroll: true });
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => {
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+      if (popup.matches(":popover-open")) popup.hidePopover();
+      hideLayerShield();
+    };
+  }, [layersOpen, mobile, showLayerShield, hideLayerShield]);
   useEffect(() => {
     if (!layersOpen || mobile) return;
-    layerMenu.current
-      ?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')
-      ?.focus();
-    const dismiss = (event: PointerEvent) => {
-      if (
-        !layerMenu.current?.contains(event.target as Node) &&
-        !layerButton.current?.contains(event.target as Node)
-      )
-        setLayersOpen(false);
-    };
     const escape = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
@@ -922,12 +953,8 @@ export default function ProjectMap({
         layerButton.current?.focus();
       }
     };
-    document.addEventListener("pointerdown", dismiss);
     window.addEventListener("keydown", escape, true);
-    return () => {
-      document.removeEventListener("pointerdown", dismiss);
-      window.removeEventListener("keydown", escape, true);
-    };
+    return () => window.removeEventListener("keydown", escape, true);
   }, [layersOpen, mobile]);
   useEffect(() => {
     handlers.current = {
@@ -2391,16 +2418,21 @@ export default function ProjectMap({
           : "bottom-10 max-sm:bottom-8",
       )}
     >
+      {layersOpen && !compact && !mobile && layerShield}
       {layersOpen && !compact && !mobile && (
         <div
-          className="flex w-60 flex-col gap-0.5 rounded-xl border border-border bg-surface p-1.5 text-ui shadow-popover"
+          // In the top layer, over the shield; placed by its button. No
+          // motion: it's there as the mouse goes down. It stays open as
+          // layers are chosen, so they can be compared.
+          popover="manual"
+          className="fixed inset-auto m-0 flex w-60 flex-col gap-0.5 overflow-visible rounded-xl border border-border bg-surface p-1.5 text-ui text-ink shadow-popover"
           ref={layerMenu}
           id="map-layer-options"
           role="group"
           aria-label="Kartlag"
           onBlur={(event) => {
             // Safari moves focus nowhere on a press, not to the pressed
-            // option; presses outside close the menu in `dismiss`.
+            // option; presses outside land on the shield.
             if (
               event.relatedTarget &&
               !event.currentTarget.contains(event.relatedTarget) &&
@@ -2479,12 +2511,14 @@ export default function ProjectMap({
         aria-expanded={layersOpen}
         aria-controls={layersOpen && !mobile ? "map-layer-options" : undefined}
         data-tooltip="Kartlag"
+        // Opens and closes as the mouse goes down, as the other dropdowns.
+        data-press=""
         onClick={() => setLayersOpen(!layersOpen)}
       >
         <Layers size={20} aria-hidden="true" />
         {overlays.some((overlay) => overlay.on && !overlay.quiet) && (
           <span
-            className="absolute top-1.5 right-1.5 size-2.5 rounded-full border-2 border-surface bg-ink"
+            className="absolute top-1.5 right-1.5 size-2.5 rounded-full border-2 border-surface bg-accent"
             data-overlay-on=""
             aria-hidden="true"
           />
@@ -2533,10 +2567,12 @@ export default function ProjectMap({
       // On a drawer, a press here is not a swipe of it.
       data-base-ui-swipe-ignore=""
     >
+      {/* Its 40px reaches 44px. */}
       <button
         type="button"
-        className="grid size-10 place-items-center text-muted hover:text-ink"
+        className="relative grid size-10 place-items-center text-muted after:absolute after:-inset-0.5 hover:text-ink"
         aria-label="Kartkilder"
+        data-tooltip="Kartkilder"
         aria-expanded={creditsOpen}
         aria-controls={creditsOpen ? "map-credits" : undefined}
         onClick={() => setCreditsOpen(!creditsOpen)}
@@ -2591,17 +2627,18 @@ export default function ProjectMap({
           )}
       {mapMessage && (
         <div
-          className="absolute top-18.75 left-1/2 z-650 flex w-max max-w-[85%] -translate-x-1/2 items-center gap-2.5 rounded-md border border-border bg-surface px-3.5 py-3 text-2xs shadow-popover max-sm:top-16 max-sm:max-w-[calc(100%-28px)] max-sm:text-xs"
+          className="absolute top-18.75 left-1/2 z-650 flex w-max max-w-[85%] -translate-x-1/2 items-center gap-2.5 rounded-md border border-border bg-surface px-3.5 py-3 text-xs shadow-popover max-sm:top-16 max-sm:max-w-[calc(100%-28px)]"
           role="status"
         >
           {mapMessage}
           <button
             type="button"
-            className={cn(mapIconButton, "-mr-2 size-11 shadow-none")}
+            className={cn(iconButton, "-my-2 -mr-2")}
             aria-label="Lukk kartmelding"
+            data-tooltip="Lukk kartmelding"
             onClick={() => setMapMessage("")}
           >
-            <X size={14} aria-hidden="true" />
+            <X size={16} aria-hidden="true" />
           </button>
         </div>
       )}

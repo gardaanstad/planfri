@@ -127,16 +127,21 @@ const stickyToggle = cn(
  */
 const commentsRow = cn(
   "flex min-h-11 w-full items-center gap-2 rounded-xl px-3.5 text-left text-ui font-medium text-ink",
-  "hover:bg-surface-muted pointer-coarse:active:bg-surface-muted [&>svg]:shrink-0 [&>svg]:text-muted",
+  "hover:bg-surface-muted pointer-coarse:active:bg-ink/[0.05] dark:pointer-coarse:active:bg-surface-muted/65",
+  "[&>svg]:shrink-0 [&>svg]:text-muted",
 );
 /** An update's source, a plain link after its text and photos. */
 const sourceLink = cn(
-  "inline-flex min-h-8.5 items-center gap-1 text-ui font-medium text-ink underline-offset-4",
-  "hover:underline [&>svg]:shrink-0 [&>svg]:text-muted max-sm:min-h-10",
+  "relative inline-flex min-h-8.5 items-center gap-1 text-ui font-medium text-ink underline-offset-4 max-md:min-h-10",
+  // 44px tall to touch, past what's drawn.
+  "after:absolute after:inset-x-0 after:-inset-y-1.25 max-md:after:-inset-y-0.5",
+  "hover:underline [&>svg]:shrink-0 [&>svg]:text-muted",
 );
 const composerTool = cn(
-  "inline-flex min-h-8 items-center gap-1.5 rounded-full px-2.5 text-xs leading-normal font-medium text-muted",
-  "transition-colors duration-120 hover:bg-ink/[0.05] hover:text-ink focus-within:bg-ink/[0.05] focus-within:text-ink",
+  "relative inline-flex min-h-8 items-center gap-1.5 rounded-full px-2.5 text-xs leading-normal font-medium text-muted",
+  // 44px tall to touch, and over half the gaps between them.
+  "after:absolute after:-inset-y-1.5 after:-inset-x-0.5 first:after:left-0",
+  "transition-colors duration-150 hover:bg-ink/[0.05] hover:text-ink focus-within:bg-ink/[0.05] focus-within:text-ink",
   "aria-expanded:bg-ink/[0.05] aria-expanded:text-ink",
 );
 type Props = {
@@ -181,8 +186,8 @@ function EntryHeading({ entry }: { entry: TimelineEntry }) {
       </p>
       <h3
         className={cn(
-          "mt-1 text-heading max-sm:mt-0.5 max-sm:text-item",
-          update?.body && "mb-2.5 max-sm:mb-2",
+          "mt-1 text-heading max-md:mt-0.5 max-md:text-item",
+          update?.body && "mb-2.5 max-md:mb-2",
         )}
       >
         {entry.kind === "event" ? entry.event.title : phaseLabels[entry.phase]}
@@ -237,12 +242,16 @@ function EditFields() {
 
 function CommentsLoading() {
   return (
-    <p role="status" className="flex min-h-32 items-center justify-center text-muted">
+    <p
+      role="status"
+      className="flex min-h-32 items-center justify-center gap-2 text-sm text-muted"
+    >
       <LoaderCircle
-        size={20}
+        size={18}
         className="animate-spin motion-reduce:animate-none"
-        aria-label="Henter kommentarer"
+        aria-hidden="true"
       />
+      Henter kommentarer …
     </p>
   );
 }
@@ -383,7 +392,7 @@ function ProjectMeta({
                 href={project.website}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1 text-ink underline decoration-border-strong decoration-1 underline-offset-3 transition-[text-decoration-color] duration-120 hover:decoration-current"
+                className="inline-flex items-center gap-1 text-ink underline decoration-border-strong decoration-1 underline-offset-3 transition-[text-decoration-color] duration-150 hover:decoration-current"
               >
                 Nettside
                 <ArrowUpRight size={14} aria-hidden="true" className="shrink-0" />
@@ -437,7 +446,7 @@ function SuggestChangeHint({
             Ser du noe som er feil eller mangler?{" "}
             <button
               type="button"
-              className="relative font-medium text-ink underline decoration-border-strong decoration-1 underline-offset-3 transition-[text-decoration-color] duration-120 hover:decoration-current pointer-coarse:after:absolute pointer-coarse:after:-inset-2"
+              className="relative font-medium text-ink underline decoration-border-strong decoration-1 underline-offset-3 transition-[text-decoration-color] duration-150 hover:decoration-current pointer-coarse:after:absolute pointer-coarse:after:-inset-2"
               onClick={onSuggest}
             >
               Foreslå endring
@@ -445,7 +454,7 @@ function SuggestChangeHint({
           </p>
           <button
             type="button"
-            className="-my-1.5 -mr-1.5 inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted hover:bg-ink/[0.06] hover:text-ink pointer-coarse:size-9"
+            className="-my-1.5 -mr-1.5 inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted hover:bg-ink/[0.06] hover:text-ink pointer-coarse:size-9 relative pointer-coarse:after:absolute pointer-coarse:after:-inset-1"
             aria-label="Skjul forslag om endring"
             data-tooltip="Skjul"
             data-press=""
@@ -903,7 +912,7 @@ function UpdateComposer({
       disabled={publishing || uploading || !ready}
       aria-label={tip ? "Send tips" : "Publiser oppdatering"}
     >
-      <ArrowUp size={16} strokeWidth={2.25} />
+      <ArrowUp size={16} />
     </button>
   );
   function start(event: React.MouseEvent<HTMLButtonElement>) {
@@ -1387,7 +1396,7 @@ export default function ProjectPost({
         {update.body?.split("\n\n").map((paragraph, index) => (
           <p
             key={index}
-            className="mb-4 text-body leading-[1.65] whitespace-pre-wrap wrap-anywhere text-ink-soft max-sm:mb-3"
+            className="mb-4 text-body leading-[1.65] whitespace-pre-wrap wrap-anywhere text-ink-soft max-md:mb-3"
           >
             {paragraph}
           </p>
@@ -1398,7 +1407,7 @@ export default function ProjectPost({
               images={update.images}
               label={`Bilder til ${update.title}`}
               sizes="(max-width: 640px) 100vw, 720px"
-              className="aspect-2/1 max-sm:aspect-3/2"
+              className="aspect-2/1 max-md:aspect-3/2"
             />
           </div>
         )}
@@ -1439,7 +1448,7 @@ export default function ProjectPost({
             </button>
           </p>
         ) : (
-          <div className="mt-3.5 max-sm:mt-3">
+          <div className="mt-3.5 max-md:mt-3">
             <button
               type="button"
               className={cn(
@@ -1805,11 +1814,12 @@ export default function ProjectPost({
         <ActionSheet
           label="Slette prosjektet?"
           title="Slette prosjektet?"
+          cancel
           actions={[
             {
               id: "delete-project",
               label: "Slett prosjekt",
-              detail: `«${project.title}» forsvinner for alle. Dette kan ikke angres.`,
+              detail: `«${project.title}» forsvinner for alle, med oppdateringer, kommentarer og forslag. Dette kan ikke angres.`,
               icon: <Trash2 size={20} />,
               danger: true,
               onSelect: () => void deleteProject(),

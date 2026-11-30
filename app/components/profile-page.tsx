@@ -12,31 +12,7 @@ import { authorComments } from "../lib/community";
 import { useAuth } from "./auth-provider";
 import { iconButton } from "../lib/ui";
 import ProfileAvatar from "./profile-avatar";
-import ProfileEditor from "./profile-editor";
-import Dialog from "./dialog";
 import EmptyState from "./empty-state";
-
-export function ProfileEditDialog({ onClose }: { onClose: () => void }) {
-  const { user } = useAuth();
-  if (!user?.username) return null;
-  return (
-    <Dialog
-      title="Rediger profil"
-      onClose={onClose}
-      className="max-h-[calc(100dvh-32px)] overflow-hidden rounded-panel border-border shadow-panel"
-    >
-      <div className="flex max-h-[min(520px,calc(100dvh-48px))] flex-col">
-        {/* Centred on the dialog's close button. */}
-        <h2 className="flex h-19 shrink-0 items-center px-6 pr-18 text-title max-sm:h-17">
-          Rediger profil
-        </h2>
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pb-6 scrollbar-thin">
-          <ProfileEditor user={user} onSaved={onClose} />
-        </div>
-      </div>
-    </Dialog>
-  );
-}
 
 export function ProfileContent({
   profile: initialProfile,
@@ -124,7 +100,7 @@ export function ProfileContent({
       <section className="mt-5" aria-labelledby={`${id}-contributions`}>
         <h2
           id={`${id}-contributions`}
-          className="border-b border-border pb-2 text-body font-semibold"
+          className="border-b border-border pb-2 text-item"
         >
           Kommentarer
         </h2>

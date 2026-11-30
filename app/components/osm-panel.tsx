@@ -245,7 +245,7 @@ export function OsmPanel({
               type="button"
               className={smallIcon}
               aria-label="Slå av nye veier og baner"
-              data-tooltip="Slå av"
+              data-tooltip="Slå av nye veier og baner"
               onClick={review.toggle}
             >
               <X size={18} aria-hidden="true" />

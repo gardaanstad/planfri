@@ -104,7 +104,7 @@ function Toasts({ top }: { top: boolean }) {
         <Toast.Title className="min-w-0 flex-1 py-2 text-ui leading-snug font-medium text-pretty" />
         <Toast.Action
           className={cn(
-            "inline-flex min-h-10 shrink-0 items-center rounded-lg px-3 text-ui font-semibold text-on-inverse",
+            "inline-flex min-h-10 shrink-0 items-center rounded-lg px-3 text-ui font-medium text-on-inverse",
             "transition-colors duration-150 hover:bg-on-inverse/12 active:bg-on-inverse/18",
             "focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-on-inverse",
             "motion-reduce:transition-none",
@@ -113,7 +113,9 @@ function Toasts({ top }: { top: boolean }) {
         <Toast.Close
           aria-label="Lukk melding"
           className={cn(
-            "-ml-1 inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-on-inverse/65",
+            "relative -ml-1 inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-on-inverse/65",
+            // A finger's reach, inside the toast's height.
+            "pointer-coarse:after:absolute pointer-coarse:after:-inset-1.5",
             "transition-colors duration-150 hover:bg-on-inverse/12 hover:text-on-inverse",
             "focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-on-inverse",
             "motion-reduce:transition-none",

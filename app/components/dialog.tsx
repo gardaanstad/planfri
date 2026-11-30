@@ -135,6 +135,7 @@ export default function Dialog({
           type="button"
           className={closeButtonStyles}
           aria-label="Lukk"
+          data-tooltip="Lukk"
           onClick={onClose}
         >
           <X size={20} />

@@ -16,6 +16,7 @@ import {
   cookieHeaders,
   db,
   accountMenuItem,
+  expectDropdown,
   member,
   mutation,
   openDiscussion,
@@ -661,18 +662,21 @@ test("a save intent survives login and profile settings update the public page",
   await page
     .getByRole("button", { name: "Rediger profil", exact: true })
     .click();
-  const editor = page.getByRole("dialog", {
-    name: "Rediger profil",
-    exact: true,
-  });
+  // It edits in place, as from the account panel.
+  const editor = page.locator("[data-profile-overlay]");
+  await expect(
+    editor.getByRole("heading", { name: "Rediger profil", exact: true }),
+  ).toBeFocused();
   await editor.getByLabel("Om deg").fill("Jeg vil ha flere trær i gata.");
   await editor.getByLabel("Sted", { exact: false }).fill("Tøyen, Oslo");
   await expect(
     editor.getByRole("button", { name: "Tilbake", exact: true }),
-  ).toHaveCount(0);
+  ).toBeVisible();
   // Saving closes the editor, back on the profile.
   await editor.getByRole("button", { name: "Lagre profil" }).click();
-  await expect(editor).toHaveCount(0);
+  await expect(
+    editor.getByRole("heading", { name: "Rediger profil", exact: true }),
+  ).toHaveCount(0);
   await expect(page.getByText("Jeg vil ha flere trær i gata.")).toBeVisible();
   await expect(page.getByText("Tøyen, Oslo")).toBeVisible();
   await expect(page.getByText("Eksempelprofil")).toHaveCount(0);
@@ -992,4 +996,16 @@ test("a profile's comment opens at its place in the project", async ({
       '#update-u-fasader [data-update-comments] [data-comment-id="c4"] [data-highlighted]',
     ),
   ).toBeInViewport();
+});
+
+test("the desktop account menu is a dropdown", async ({ page, context }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await signIn(context, await member({ username: uniqueName() }));
+  await page.goto("/");
+  await expectDropdown(
+    page,
+    page.getByRole("button", { name: "Konto", exact: true }),
+    page.getByRole("menu", { name: "Konto" }),
+    page.getByRole("link", { name: "Planfri hjem" }),
+  );
 });

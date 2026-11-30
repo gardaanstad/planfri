@@ -1486,6 +1486,28 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await expect(page).not.toHaveURL(url);
   });
 
+  test("the map's layer menu is a dropdown, and stays open as layers are chosen", async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.goto(oslo);
+    const trigger = page.getByRole("button", { name: "Kartlag", exact: true });
+    const popup = page.getByRole("group", { name: "Kartlag" });
+    await expectDropdown(
+      page,
+      trigger,
+      popup,
+      // Under the layer button, clear of the menu above it.
+      page.getByRole("button", { name: "Zoom inn", exact: true }),
+    );
+    // Choosing a layer leaves it open, so layers can be compared.
+    await trigger.click();
+    const streets = popup.getByRole("button", { name: "Gatekart", exact: true });
+    await streets.click();
+    await expect(streets).toHaveAttribute("aria-pressed", "true");
+    await expect(popup).toBeVisible();
+  });
+
   test("Nytt in two places the map shows lists the news of both", async ({
     page,
   }) => {
@@ -1706,7 +1728,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       name: "Foreslå prosjekt",
     });
     // With too few rows to fill the list, it stays at the bottom.
-    await page.getByRole("button", { name: "Åpne søk" }).click();
+    await page.getByRole("button", { name: "Søk", exact: true }).click();
     await page
       .getByRole("textbox", { name: "Søk etter prosjekt eller sted" })
       .fill("zzzzqqq");
@@ -1783,7 +1805,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     const search = filters.getByRole("textbox", {
       name: "Søk etter prosjekt eller sted",
     });
-    const button = filters.getByRole("button", { name: "Åpne søk" });
+    const button = filters.getByRole("button", { name: "Søk", exact: true });
     const place = filters.getByRole("button", { name: /^Sted/ });
     const tabs = page.getByRole("navigation", { name: "Liste" });
     // A button between the tabs and the filters, the place after them.
@@ -2091,9 +2113,13 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await expect(
       page.locator("[data-filter-popover]").getByRole("button", { name: /^Status/ }),
     ).toHaveCSS("transition-duration", "0s");
-    // Several can be chosen, and each chosen one is checked.
+    // Several can be chosen: every row shows its box, each chosen one
+    // checked.
     await expect(menu).toHaveAttribute("aria-multiselectable", "true");
     await expect(menu.getByRole("option", { selected: true })).toHaveCount(4);
+    await expect(
+      menu.getByRole("option").locator("[data-slot=choice-checkbox]"),
+    ).toHaveCount(await menu.getByRole("option").count());
     await expect(
       menu.getByRole("option", { selected: true }).locator("svg.lucide-check"),
     ).toHaveCount(4);
@@ -2302,7 +2328,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     const search = page.getByRole("textbox", {
       name: "Søk etter prosjekt eller sted",
     });
-    await page.getByRole("button", { name: "Åpne søk" }).click();
+    await page.getByRole("button", { name: "Søk", exact: true }).click();
     await search.fill("Bergen");
     await expect(card(page, "Bybanen til Åsane")).toBeVisible();
     await expect.poll(() => mapParam(page)).toMatch(/^60\./);
@@ -2877,7 +2903,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       name: "Søk etter prosjekt eller sted",
     });
     const place = filters.getByRole("button", { name: /^Sted: / });
-    const searchButton = filters.getByRole("button", { name: "Åpne søk" });
+    const searchButton = filters.getByRole("button", { name: "Søk", exact: true });
     // No menu of extras: dark mode is in the account menu.
     await expect(header.getByRole("button", { name: "Flere valg" })).toHaveCount(0);
     await expect(header.getByRole("switch", { name: "Mørk modus" })).toHaveCount(0);
@@ -4223,7 +4249,7 @@ test("search, filters, saving and menus act as the mouse goes down", async ({
   // The search button opens the field, which takes focus and keeps it past
   // the release.
   const field = page.getByLabel("Søk etter prosjekt eller sted");
-  await press(filters.getByRole("button", { name: "Åpne søk" }));
+  await press(filters.getByRole("button", { name: "Søk", exact: true }));
   await expect(field).toBeFocused();
   await page.mouse.up();
   await expect(field).toBeFocused();

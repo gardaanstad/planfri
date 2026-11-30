@@ -56,7 +56,7 @@ export default function CommentMenu({
           <Menu.Trigger
             className={trigger}
             aria-label={label}
-            data-tooltip="Flere valg"
+            data-tooltip={label}
             data-comment-menu=""
           >
             <Ellipsis size={16} aria-hidden="true" />
@@ -91,6 +91,7 @@ export default function CommentMenu({
         <ActionSheet
           label="Slette kommentaren?"
           title="Slette kommentaren?"
+          cancel
           actions={[
             {
               id: "confirm-delete",

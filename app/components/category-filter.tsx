@@ -11,9 +11,9 @@ type Node = (typeof categoryTree)[number];
 const ease =
   "duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none";
 
-/** Under the pointer, as menu rows are. */
+/** Under the pointer, as menu rows are; pressed by touch, as list rows. */
 const rowWash =
-  "hover:bg-surface-muted focus-visible:bg-surface-muted active:bg-surface-muted";
+  "hover:bg-surface-muted focus-visible:bg-surface-muted pointer-coarse:active:bg-ink/[0.05] dark:pointer-coarse:active:bg-surface-muted/65";
 
 // A chip's press washes only for a fine pointer: a tap lets go before its
 // choice paints, so the wash would blink off for a frame first.

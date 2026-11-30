@@ -4,35 +4,85 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { safeReturnPath } from "../lib/account-rules";
 import { cn } from "../lib/cn";
-import { reducedMotion, sheetLeave } from "../lib/media";
+import { mobileQuery, reducedMotion, useMediaQuery } from "../lib/media";
 import { useBackgroundPush } from "../lib/background-push";
-import { iconButton } from "../lib/ui";
-import { SheetGrip, openedByKeyboard } from "./action-sheet";
+import { iconButton, textLink } from "../lib/ui";
+import { BottomSheet, openedByKeyboard } from "./action-sheet";
 import GoogleSignIn from "./google-sign-in";
 
-
 /**
- * Logs a guest in. A bottom sheet on phones, like the filter menus; a small
- * card over the page on desktop. Signing in returns to the page it was
- * asked from.
+ * Logs a guest in. A drawer on phones, swiped closed like the others; a
+ * small card over the page on desktop. Signing in returns to the page it
+ * was asked from.
  */
 export default function LoginPrompt({ onClose }: { onClose: () => void }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const sheet = useRef<HTMLDivElement>(null);
-  const trigger = useRef<Element | null>(null);
-  const closing = useRef(false);
-  const releasePush = useBackgroundPush(true);
+  const mobile = useMediaQuery(mobileQuery);
   const [next] = useState(() =>
     safeReturnPath(
       window.location.pathname + window.location.search + window.location.hash,
     ),
   );
 
+  // Signing in happens elsewhere; a session change closes the prompt.
+  useEffect(() => {
+    const onShow = (event: PageTransitionEvent) => {
+      if (event.persisted) onClose();
+    };
+    window.addEventListener("pageshow", onShow);
+    return () => window.removeEventListener("pageshow", onShow);
+  }, [onClose]);
+
+  return mobile ? (
+    <SheetPrompt next={next} onClose={onClose} />
+  ) : (
+    <CardPrompt next={next} onClose={onClose} />
+  );
+}
+
+function Content({ next }: { next: string }) {
+  return (
+    <>
+      <div data-login-google="">
+        <GoogleSignIn next={next} label="Logg inn med Google" />
+      </div>
+      <p className="mt-3 text-center text-xs leading-5 text-muted">
+        E-posten din vises aldri.{" "}
+        <Link href="/personvern" className={cn(textLink, "hover:text-ink")}>
+          Personvern
+        </Link>
+      </p>
+    </>
+  );
+}
+
+function SheetPrompt({ next, onClose }: { next: string; onClose: () => void }) {
+  const body = useRef<HTMLDivElement>(null);
+  return (
+    <BottomSheet
+      label="Logg inn"
+      title="Logg inn"
+      scroller={body}
+      onClose={onClose}
+    >
+      <div ref={body} data-login-prompt="" className="px-3 pt-1 pb-2">
+        <Content next={next} />
+      </div>
+    </BottomSheet>
+  );
+}
+
+function CardPrompt({ next, onClose }: { next: string; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const card = useRef<HTMLDivElement>(null);
+  const trigger = useRef<Element | null>(null);
+  const closing = useRef(false);
+  const releasePush = useBackgroundPush(true);
+
   useLayoutEffect(() => {
     const dialog = ref.current;
     trigger.current = document.activeElement;
     dialog?.showModal();
-    // A tap leaves focus on the prompt itself, so nothing looks chosen.
+    // A click leaves focus on the prompt itself, so nothing looks chosen.
     if (openedByKeyboard(trigger.current))
       dialog?.querySelector<HTMLElement>("[data-login-google] button")?.focus();
     else dialog?.focus();
@@ -46,22 +96,17 @@ export default function LoginPrompt({ onClose }: { onClose: () => void }) {
 
   function close() {
     const dialog = ref.current;
-    const panel = sheet.current;
+    const panel = card.current;
     if (closing.current) return;
     closing.current = true;
     releasePush();
     if (!dialog || !panel || reducedMotion()) return onClose();
-    const mobile = getComputedStyle(panel).getPropertyValue("--sheet") === "1";
-    const options = mobile
-      ? sheetLeave
-      : { duration: 140, easing: "ease-in", fill: "forwards" as const };
+    const options = { duration: 140, easing: "ease-in", fill: "forwards" as const };
     const out = panel.animate(
-      mobile
-        ? [{ transform: "none" }, { transform: "translateY(100%)" }]
-        : [
-            { opacity: 1, transform: "none" },
-            { opacity: 0, transform: "translateY(6px) scale(0.98)" },
-          ],
+      [
+        { opacity: 1, transform: "none" },
+        { opacity: 0, transform: "translateY(6px) scale(0.98)" },
+      ],
       options,
     );
     dialog.animate([{ opacity: 1 }, { opacity: 0 }], {
@@ -71,15 +116,6 @@ export default function LoginPrompt({ onClose }: { onClose: () => void }) {
     out.finished.then(onClose, onClose);
   }
 
-  // Signing in happens elsewhere; a session change closes the prompt.
-  useEffect(() => {
-    const onShow = (event: PageTransitionEvent) => {
-      if (event.persisted) onClose();
-    };
-    window.addEventListener("pageshow", onShow);
-    return () => window.removeEventListener("pageshow", onShow);
-  }, [onClose]);
-
   return (
     <dialog
       ref={ref}
@@ -87,11 +123,8 @@ export default function LoginPrompt({ onClose }: { onClose: () => void }) {
       data-login-prompt=""
       tabIndex={-1}
       className={cn(
-        "m-auto overflow-visible border-0 bg-transparent p-0 text-ink outline-none",
-        "backdrop:bg-scrim/25 motion-safe:backdrop:animate-backdrop-in",
-        // Phones: a sheet along the bottom edge.
-        "max-md:mb-0 max-md:w-full max-md:max-w-none",
-        "md:w-[380px] md:max-w-[calc(100vw-32px)] md:backdrop:bg-scrim/33 md:backdrop:backdrop-blur-[4px]",
+        "m-auto w-[380px] max-w-[calc(100vw-32px)] overflow-visible border-0 bg-transparent p-0 text-ink outline-none",
+        "backdrop:bg-scrim/33 backdrop:backdrop-blur-[4px] motion-safe:backdrop:animate-backdrop-in",
       )}
       onCancel={(event) => {
         event.preventDefault();
@@ -102,46 +135,24 @@ export default function LoginPrompt({ onClose }: { onClose: () => void }) {
       }}
     >
       <div
-        ref={sheet}
-        className={cn(
-          "relative bg-surface",
-          "max-md:rounded-t-sheet max-md:border-t max-md:border-border max-md:px-4.5 max-md:pb-[calc(16px+env(safe-area-inset-bottom))] max-md:shadow-bar max-md:[--sheet:1] max-md:motion-safe:animate-sheet-in",
-          "md:rounded-dialog md:border md:border-border md:p-6 md:shadow-dialog md:motion-safe:animate-dialog-enter",
-        )}
+        ref={card}
+        className="relative rounded-dialog border border-border bg-surface p-6 shadow-dialog motion-safe:animate-dialog-enter"
       >
-        <div
-          aria-hidden="true"
-          className="flex justify-center pt-2 md:hidden"
-        >
-          <SheetGrip />
-        </div>
         <button
           type="button"
-          className={cn(
-            iconButton,
-            // Phones close it as every sheet: a swipe, the scrim or Escape.
-            "absolute top-2 right-2 rounded-lg max-md:hidden",
-          )}
+          className={cn(iconButton, "absolute top-2 right-2")}
           aria-label="Lukk"
+          data-tooltip="Lukk"
           onClick={close}
         >
           <X size={20} />
         </button>
-        <h2
-          id="login-prompt-title"
-          className="text-title md:pr-10"
-        >
+        <h2 id="login-prompt-title" className="text-title pr-10">
           Logg inn
         </h2>
-        <div className="mt-5" data-login-google="">
-          <GoogleSignIn next={next} label="Logg inn med Google" />
+        <div className="mt-5">
+          <Content next={next} />
         </div>
-        <p className="mt-3 text-center text-xs leading-5 text-muted">
-          E-posten din vises aldri.{" "}
-          <Link href="/personvern" className="underline hover:text-ink">
-            Personvern
-          </Link>
-        </p>
       </div>
     </dialog>
   );

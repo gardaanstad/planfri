@@ -13,14 +13,14 @@ import {
   type ReactNode,
 } from "react";
 import { flushSync } from "react-dom";
-import { Check, ChevronDown, Menu, Pin, X } from "lucide-react";
+import { ChevronDown, Menu, Pin, X } from "lucide-react";
 import { cn } from "../lib/cn";
 import { foldAway, useFoldAway } from "../lib/use-fold-away";
 import { mobileQuery, reducedMotion, sheetLeave } from "../lib/media";
 import { useBackgroundPush } from "../lib/background-push";
 import { useSwipeDismiss } from "./use-swipe-dismiss";
 import { SheetGrip, sheetTitle, sheetTitleGap } from "./action-sheet";
-import { Radio } from "./choice-mark";
+import { Checkbox, Radio } from "./choice-mark";
 import { useDropdownShield } from "./dropdown";
 import { notify, raiseToasts } from "./toast";
 import { sheetScroll } from "@/app/lib/sheet-scroll";
@@ -465,18 +465,9 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
     <Radio chosen={chosen} large={sheet} className={cn(alone && "ml-auto")} />
   );
 
-  /** Checks a chosen row where several can be chosen. */
-  const check = (chosen: boolean, size: number, alone: boolean) => (
-    <Check
-      size={size}
-      strokeWidth={2.25}
-      aria-hidden="true"
-      className={cn(
-        "shrink-0 transition-opacity duration-150 motion-reduce:transition-none",
-        alone && "ml-auto",
-        !chosen && "opacity-0",
-      )}
-    />
+  /** A box on every row where several can be chosen, checked once chosen. */
+  const check = (chosen: boolean, alone: boolean) => (
+    <Checkbox chosen={chosen} large={sheet} className={cn(alone && "ml-auto")} />
   );
 
   /**
@@ -841,7 +832,7 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
           // Chosen reads in medium weight; hover tints every row alike.
           "focus-visible:bg-surface-muted aria-selected:font-medium",
           sheet
-            ? "min-h-12! gap-3 px-3 text-body active:bg-surface-muted"
+            ? "min-h-12! gap-3 px-3 text-body active:bg-ink/[0.05] dark:active:bg-surface-muted/65"
             : [
                 "min-h-9 gap-2 px-2.5 py-1.5 text-ui hover:bg-surface-muted",
                 reachBordered,
@@ -896,7 +887,7 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
         {!goTo &&
           !editingRow &&
           (grouped || multiple
-            ? check(chosen, sheet ? 18 : 15, option.count === undefined)
+            ? check(chosen, option.count === undefined)
             : radio(chosen, option.count === undefined))}
       </button>
     );
@@ -923,7 +914,7 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
           "focus-visible:bg-surface-muted",
           "aria-selected:font-medium",
           sheet
-            ? "ml-6 min-h-11 w-auto gap-3 pr-2 pl-3.25 text-ui active:bg-surface-muted"
+            ? "ml-6 min-h-11 w-auto gap-3 pr-2 pl-3.25 text-ui active:bg-ink/[0.05] dark:active:bg-surface-muted/65"
             : [
                 "ml-5.5 min-h-8 w-auto gap-2 pr-1.75 pl-2.25 text-ui hover:bg-surface-muted",
                 // Across the rows' gaps, and the list's padding at its ends.
@@ -939,7 +930,7 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
             {option.count}
           </span>
         )}
-        {check(chosen, sheet ? 17 : 14, option.count === undefined)}
+        {check(chosen, option.count === undefined)}
       </button>
     );
   }
@@ -1073,7 +1064,7 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
               "flex w-full shrink-0 items-center rounded-lg border border-transparent text-left text-muted -outline-offset-2",
               "hover:text-ink focus-visible:bg-surface-muted focus-visible:text-ink",
               sheet
-                ? "min-h-12 gap-3 px-3 text-body active:bg-surface-muted"
+                ? "min-h-12 gap-3 px-3 text-body active:bg-ink/[0.05] dark:active:bg-surface-muted/65"
                 : [
                     "min-h-9 gap-2 px-2.5 py-1.5 text-ui hover:bg-surface-muted",
                     // Open, across the whole gap: the extra rows are clipped.
@@ -1322,7 +1313,7 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
                       data-slot="choice-done"
                       className={cn(
                         "-my-2 -mr-1 ml-auto flex min-h-10 items-center rounded-lg px-3 text-body font-semibold text-accent -outline-offset-2",
-                        "transition-[opacity,background-color] duration-150 starting:opacity-0 active:bg-surface-muted motion-reduce:transition-none",
+                        "transition-[opacity,background-color] duration-150 starting:opacity-0 active:bg-ink/[0.05] dark:active:bg-surface-muted/65 motion-reduce:transition-none",
                         "[-webkit-tap-highlight-color:transparent]",
                       )}
                       onClick={finishEditing}

@@ -130,14 +130,19 @@ export default function AccountSettings({
           document.getElementById(`${id}-${tabs[next].id}-tab`)?.focus();
         }}
       >
-        {tabs.map(({ id: tabId, label, icon: Icon }) => (
+        {tabs.map(({ id: tabId, label, icon: Icon }, index) => (
           <button
             type="button"
             role="tab"
             key={tabId}
             id={`${id}-${tabId}-tab`}
             className={cn(
-              "-mb-px flex min-h-11 items-center justify-center gap-1.75 border-b-2 border-transparent",
+              "relative -mb-px flex min-h-11 items-center justify-center gap-1.75 border-b-2 border-transparent",
+              // Each reaches halfway across the gap to its neighbours, so
+              // none is dead.
+              "after:absolute after:inset-y-0",
+              index > 0 ? "after:-left-3" : "after:left-0",
+              index < tabs.length - 1 ? "after:-right-3" : "after:right-0",
               "text-sm leading-normal font-medium whitespace-nowrap text-muted",
               "hover:text-ink",
               "aria-selected:border-ink aria-selected:text-ink max-xs:[&>svg]:hidden",
@@ -232,7 +237,7 @@ const rowLayout = cn(
 const settingRow = cn(
   rowLayout,
   "pointer-fine:hover:bg-ink/[0.05] dark:pointer-fine:hover:bg-surface-muted/65",
-  "pointer-coarse:active:bg-surface-muted [-webkit-tap-highlight-color:transparent]",
+  "pointer-coarse:active:bg-ink/[0.05] dark:pointer-coarse:active:bg-surface-muted/65 [-webkit-tap-highlight-color:transparent]",
   "focus-visible:-outline-offset-2",
 );
 
@@ -543,7 +548,7 @@ function AccountTab({
               htmlFor={`${id}-confirmation`}
               className="block text-ui leading-6"
             >
-              Skriv <strong className="wrap-anywhere">{user.username}</strong>{" "}
+              Skriv <span className="font-medium wrap-anywhere">{user.username}</span>{" "}
               for å bekrefte.
             </label>
             <input

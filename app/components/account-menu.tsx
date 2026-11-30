@@ -19,7 +19,6 @@ import { DropdownPopup } from "./dropdown";
 import {
   countBadge,
   menuItem as item,
-  menuItemDanger,
   menuSeparator as separator,
 } from "../lib/ui";
 
@@ -154,7 +153,6 @@ export default function AccountMenu({
         id: "sign-out",
         label: "Logg ut",
         icon: <LogOut size={20} />,
-        danger: true,
         onSelect: onSignOut,
         divided: true,
       },
@@ -279,9 +277,7 @@ export default function AccountMenu({
           <SwitchTrack on={dark} />
         </Menu.CheckboxItem>
         <Menu.Separator className={separator} />
-        <Menu.Item
-          className={cn(item, menuItemDanger)}
-          onClick={() => run(onSignOut)}
+        <Menu.Item className={item} onClick={() => run(onSignOut)}
         >
           <LogOut size={16} aria-hidden="true" />
           Logg ut

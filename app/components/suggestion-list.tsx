@@ -80,7 +80,9 @@ import { sheetScroll } from "@/app/lib/sheet-scroll";
 
 const ProjectMap = dynamic(() => import("./project-map"), { ssr: false });
 const openLink =
-  "inline-flex min-h-8 items-center gap-1 text-ui font-medium text-accent hover:underline hover:underline-offset-4";
+  "relative inline-flex min-h-8 items-center gap-1 text-ui font-medium text-accent hover:underline hover:underline-offset-4 after:absolute after:inset-x-0 after:-inset-y-1.5";
+/** 36px buttons reaching 44px to touch, above and below. */
+const tallReach = "relative after:absolute after:inset-x-0 after:-inset-y-1";
 // Loading marks reviews as seen, so a remount mid-load (as in development's
 // strict mode) shares the one request rather than finding nothing new.
 let loading: Promise<SuggestionLists> | null = null;
@@ -103,7 +105,7 @@ type Overrides = { title?: string; description?: string; text?: string };
 const fieldOrder = Object.keys(fields) as FieldId[];
 const input = cn(
   fieldControl,
-  "min-h-10 rounded-lg px-2.5 text-ui max-sm:text-base",
+  "min-h-10 rounded-lg px-2.5 text-ui max-md:text-base",
 );
 const fieldLabel = "block text-xs font-medium text-muted";
 /** Removed and added text, styled like a code review. */
@@ -127,7 +129,7 @@ function KindIcon({ kind }: { kind: SuggestionKind }) {
       data-kind={kind}
       data-tooltip={kindLabels[kind]}
     >
-      <Icon size={16} strokeWidth={2.1} aria-hidden="true" />
+      <Icon size={16} aria-hidden="true" />
       <span className="sr-only">{kindLabels[kind]}</span>
     </span>
   );
@@ -147,7 +149,7 @@ function StatusBadge({ status }: { status: SuggestionStatus }) {
   return (
     <span
       className={cn(
-        "inline-flex h-6 shrink-0 items-center gap-1.5 text-xs font-semibold",
+        "inline-flex h-6 shrink-0 items-center gap-1.5 text-xs font-medium",
         statusChip[status],
       )}
     >
@@ -434,7 +436,7 @@ function FieldMenu({
       <Menu.Trigger
         className={cn(
           "-my-1 -mr-1.5 grid size-7 place-items-center rounded-md text-muted",
-          "opacity-0 transition-opacity duration-120 group-hover/field:opacity-100 focus-visible:opacity-100",
+          "opacity-0 transition-opacity duration-150 group-hover/field:opacity-100 focus-visible:opacity-100",
           "hover:bg-ink/[0.05] hover:text-ink data-popup-open:bg-ink/[0.05] data-popup-open:opacity-100",
           "pointer-coarse:opacity-100 motion-reduce:transition-none",
         )}
@@ -497,7 +499,7 @@ function CorrectionBody({
             <div className="mb-1.5 flex min-h-6 items-center gap-2">
               <h3
                 className={cn(
-                  "text-xs font-semibold text-ink",
+                  "text-xs font-medium text-ink",
                   out && "text-muted line-through decoration-muted/60",
                 )}
               >
@@ -508,7 +510,7 @@ function CorrectionBody({
               )}
               {stale(field) && (
                 <span
-                  className="inline-flex items-center gap-1 text-2xs font-semibold text-warning"
+                  className="inline-flex items-center gap-1 text-2xs font-medium text-warning"
                   data-tooltip="Endret etter at forslaget ble sendt"
                 >
                   <TriangleAlert size={12} aria-hidden="true" />
@@ -554,7 +556,7 @@ function CorrectionBody({
 
 function PreviewMap({ project }: { project: Project }) {
   return (
-    <div className="h-52 overflow-hidden rounded-lg border border-border max-sm:h-44">
+    <div className="h-52 overflow-hidden rounded-lg border border-border max-md:h-44">
       <ProjectMap projects={[project]} city={project.city} compact frame />
     </div>
   );
@@ -611,7 +613,7 @@ function ProjectBody({
         </p>
       )}
       <PreviewMap project={project} />
-      <dl className="grid grid-cols-[104px_minmax(0,1fr)] text-ui leading-normal max-sm:grid-cols-[88px_minmax(0,1fr)]">
+      <dl className="grid grid-cols-[104px_minmax(0,1fr)] text-ui leading-normal max-md:grid-cols-[88px_minmax(0,1fr)]">
         {facts.map((id) => (
           <div key={id} className="contents">
             <dt className="border-t border-border py-1.5 text-muted">
@@ -652,7 +654,7 @@ function TipBody({
         <label className={fieldLabel}>
           Overskrift
           <input
-            className={cn(input, "mt-1 font-semibold")}
+            className={cn(input, "mt-1 font-medium")}
             maxLength={200}
             value={overrides.title ?? tipTitle(data.text)}
             onChange={(event) =>
@@ -715,7 +717,9 @@ function Note({ author, note }: { author: string; note: string }) {
 }
 
 const iconAction = cn(
-  "grid size-9 shrink-0 place-items-center rounded-full border",
+  // 36px as drawn, 44px to touch: half the 8px gap between the two, and as
+  // much at the row's end and before them, where nothing else is.
+  "relative grid size-9 shrink-0 place-items-center rounded-full border after:absolute after:-inset-1",
   "transition-[color,background-color,border-color,transform] duration-150",
   "active:scale-[0.97] disabled:pointer-events-none disabled:opacity-45",
   "motion-reduce:transition-none motion-reduce:active:scale-100",
@@ -807,7 +811,7 @@ function SuggestionRow({
     >
       <button
         type="button"
-        className="flex w-full items-center gap-3 px-4 py-3 text-left outline-offset-[-2px] max-sm:px-3.5"
+        className="flex w-full items-center gap-3 px-4 py-3 text-left outline-offset-[-2px] max-md:px-3.5"
         aria-expanded={expanded}
         aria-controls={bodyId}
         onClick={onToggle}
@@ -823,7 +827,7 @@ function SuggestionRow({
             )}
             <span
               id={`${bodyId}-title`}
-              className="min-w-0 truncate text-sm font-semibold text-ink"
+              className="min-w-0 truncate text-item text-ink"
             >
               {suggestion.title}
             </span>
@@ -865,7 +869,7 @@ function SuggestionRow({
       >
         <div className="min-h-0 overflow-hidden">
           {mounted && (
-            <div className="space-y-4 px-4 pb-4 pl-15 max-sm:px-3.5">
+            <div className="space-y-4 px-4 pb-4 pl-15 max-md:px-3.5">
               {suggestion.kind === "project" && (
                 <ProjectBody
                   project={suggestion.data.project}
@@ -923,14 +927,14 @@ function SuggestionRow({
                   <div className="ml-auto flex gap-2">
                     <button
                       type="button"
-                      className={cn(secondaryButton, "min-h-9 rounded-lg px-3 text-ui")}
+                      className={cn(secondaryButton, tallReach, "min-h-9 rounded-lg px-3 text-ui")}
                       onClick={() => setRejecting(false)}
                     >
                       Avbryt
                     </button>
                     <button
                       type="button"
-                      className={cn(dangerButton, "min-h-9 rounded-lg px-3 text-ui")}
+                      className={cn(dangerButton, tallReach, "min-h-9 rounded-lg px-3 text-ui")}
                       disabled={busy}
                       onClick={reject}
                     >
@@ -946,7 +950,7 @@ function SuggestionRow({
                 {queue && suggestion.kind !== "correction" && (
                   <button
                     type="button"
-                    className={cn(textButton, "min-h-8 px-1.5 text-ui")}
+                    className={cn(textButton, "min-h-8 px-1.5 text-ui", tallReach, "after:-inset-y-1.5")}
                     aria-pressed={editing}
                     onClick={() => setEditing(!editing)}
                   >
@@ -987,13 +991,13 @@ function SuggestionRow({
                       disabled={busy}
                       onClick={() => setRejecting(!rejecting)}
                     >
-                      <X size={18} strokeWidth={2.25} aria-hidden="true" />
+                      <X size={18} aria-hidden="true" />
                     </button>
                     <button
                       type="button"
                       className={cn(
                         iconAction,
-                        "border-status-completed bg-status-completed text-on-accent hover:border-status-completed-ink hover:bg-status-completed-ink",
+                        "border-accent bg-accent text-on-accent hover:border-accent-strong hover:bg-accent-strong",
                       )}
                       aria-label="Godkjenn"
                       data-tooltip="Godkjenn"
@@ -1003,7 +1007,7 @@ function SuggestionRow({
                       }
                       onClick={approve}
                     >
-                      <Check size={18} strokeWidth={2.5} aria-hidden="true" />
+                      <Check size={18} aria-hidden="true" />
                     </button>
                   </div>
                 )}

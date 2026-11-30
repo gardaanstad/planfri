@@ -83,11 +83,15 @@ export default function GoogleSignIn({
         disabled={pending || !googleEnabled}
         onClick={() => void signIn()}
         className={cn(
-          "flex min-h-13 w-full items-center justify-center gap-3 rounded-xl border border-border-strong bg-surface px-5 text-sm font-semibold text-ink transition-colors duration-150 motion-reduce:transition-none hover:border-accent/50 hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-60",
+          "flex min-h-13 w-full items-center justify-center gap-3 rounded-xl border border-border-strong bg-surface px-5 text-sm font-medium text-ink transition-colors duration-150 motion-reduce:transition-none hover:border-accent/50 hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-45",
         )}
       >
         {pending ? (
-          <LoaderCircle className="size-5 animate-spin motion-reduce:animate-none" />
+          <LoaderCircle
+            size={18}
+            className="animate-spin text-muted motion-reduce:animate-none"
+            aria-hidden="true"
+          />
         ) : (
           <GoogleMark />
         )}

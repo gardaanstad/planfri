@@ -52,7 +52,7 @@ export const menuItem = cn(
   "[&>svg:first-child]:shrink-0 [&>svg:first-child]:text-muted",
 );
 
-/** Destructive, in a menu or on its own: the row and its icon in danger. */
+/** Destroys something, in a menu or on its own: the row and its icon in danger. */
 export const menuItemDanger = "text-danger [&>svg:first-child]:text-danger";
 
 /**
@@ -113,7 +113,7 @@ export const dangerOutlineButton = [
 
 export const textButton = [
   controlBase,
-  "min-h-10 rounded-lg border border-transparent px-2 text-accent",
+  "min-h-11 rounded-lg border border-transparent px-2 text-accent",
   "hover:text-accent-strong hover:underline hover:underline-offset-4",
 ].join(" ");
 
@@ -146,7 +146,7 @@ export const fieldControl = [
   "min-h-11 w-full rounded-xl border border-border-strong bg-surface px-3 text-base text-ink outline-none",
   "placeholder:text-muted/80",
   "focus:border-accent/55 focus:ring-3 focus:ring-accent/12",
-  "disabled:cursor-not-allowed disabled:bg-surface-muted disabled:text-muted disabled:opacity-70",
+  "disabled:cursor-not-allowed disabled:bg-surface-muted disabled:text-muted disabled:opacity-45",
 ].join(" ");
 
 export const avatarTone = {

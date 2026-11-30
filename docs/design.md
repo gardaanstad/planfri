@@ -53,13 +53,22 @@ the screen being truly small (dialogs, button stacking).
   resizable and remembered. Below 450px it goes **narrow**: Kategori and
   Status fold into one filter button, labels down to their icons. Logg inn
   keeps its name at every width.
+- The sidebar **collapses** with the toggle beside the logo ("Skjul
+  prosjektlisten" / "Vis prosjektlisten"), leaving the map; collapsed,
+  panels still open at their normal width, over the map's left edge.
+- The list header's **toolbar buttons** (search, filters, the Kompakt /
+  Utvidet pair) are 36px squares, `rounded-lg`, rising to 44px on a coarse
+  pointer.
 - **Panels** (a project, a profile, Lagret, Forslag, the editor) stack as
   layers over the list in the sidebar. They slide in from the left edge
   (`animate-panel-in`, 320ms) and slide back out on close. The list stays
   mounted underneath, scroll position kept.
 - Escape, Back and ✕ close the panel on top.
 - A panel's own actions (save, suggest a change, share) sit in its ⋯ menu,
-  beside ✕, so the title has the bar to itself.
+  beside ✕, so the title has the bar to itself. A panel whose only action
+  is editing (a profile) shows a pencil button beside ✕ instead.
+- One's own profile edits in place in its panel: a "Rediger profil" view
+  with back, wherever the profile was opened from.
 - The list's header (logo, account; stuck at the top of the list's sheet
   on phones too) and every panel's header float over their scroll (`useFloatingHeader`); the list blurs out along its bottom
   while there is more. See [Edges](#edges).
@@ -106,6 +115,8 @@ A sheet is a non-modal drawer that holds a page and rests at set heights.
   down to its header (the list to its filters at 124px, a project to its
   header and phase timeline) when the map is touched; a tap on a folded
   sheet unfolds it a step.
+- Below full height, a wheel or trackpad scroll on a sheet unfolds it a
+  step, as a tap on a folded one does.
 - **Full height only** for pages that stand on their own: Lagret, Forslag,
   Innstillinger, the editor, and a project opened from the list, which
   covers the list it came from.
@@ -147,12 +158,17 @@ components built on it).
   (a project's ⋯, the account avatar, a comment's ⋯).
 - **Grip** (`SheetGrip`): 36×4px, `ink/15`, darkening under a pointer. No
   close button on phones: it closes by a swipe down, a tap on the scrim,
-  Escape, or choosing a row.
+  Escape, or choosing a row. A drawer that must be answered (choosing a
+  username) has no grip and doesn't close.
+- **Short forms** on phones (login) are drawers built on `BottomSheet`,
+  swiping closed like every drawer.
 - **Scrim**: `scrim/25`, fading in; the page behind is pushed back.
 - **Rows** (`ActionSheet`): 48px tall (`min-h-12`), `text-body`, a 20px
   muted icon on the left, 12px gap. Destructive rows are in `danger`, icon
   too. A group divides from the one above with a hairline. Guests see
   locked rows muted, with a login icon at the end.
+- A drawer that **asks a question** ends with a neutral "Avbryt" row,
+  divided from the action above (`ActionSheet`'s cancel option).
 - Opens with a slide from the bottom (`animate-sheet-in`, 320ms,
   `ease-out-soft`); closes sliding back down before its action runs, so
   focus is back on the trigger.
@@ -191,7 +207,9 @@ behaves one way:
   closes what it opened.
 
 `expectDropdown` in `tests/support.ts` checks all of this; a new dropdown
-gets a spec calling it.
+gets a spec calling it. The map's Kartlag menu alone stays open while
+layers are chosen, so they can be compared; otherwise it follows every
+rule here.
 
 - **Popup** (`menuPopup`): `rounded-xl border bg-surface p-1.5 text-ui
   shadow-popover`. 208px wide at least; `min-w-60` for menus with long rows
@@ -199,15 +217,20 @@ gets a spec calling it.
 - **Rows** (`menuItem`, `menuItemDanger`): 36px (44px on a coarse
   pointer), `rounded-lg px-2.5 py-1.5`, 10px gap, a 16px muted icon.
   Highlight is `bg-surface-muted`, the same for hover and keyboard.
-  Rows take the pointer cursor, like buttons. A row that destroys or leaves
-  (Slett prosjekt, Logg ut) is `menuItemDanger`; a row that opens a page may
-  end its label in a chevron (Din profil).
+  Rows take the pointer cursor, like buttons. A row that destroys (Slett
+  prosjekt, Slett) is `menuItemDanger`; Logg
+  ut is neutral, since it can be undone. A row that opens a page may end its
+  label in a chevron (Din profil).
 - **Separators** (`menuSeparator`): a hairline out to the popup's edges.
 - **Counts** (`countBadge`) at a row's end.
 - A menu may name itself in a first row (`text-body font-semibold`), smaller
   than a phone drawer's title.
 - Menus open on press (`data-press` or Base UI's own), close on choosing,
   Escape, a press outside or a second press on the trigger.
+- **The map's context menu** (`MapContextMenu`): right-clicking the map
+  opens a menu at the pointer, to start a project there ("Legg til
+  prosjekt her" / "Foreslå prosjekt her") or open the spot in Google Maps
+  ("Åpne Google Maps her").
 
 ### Dialogs
 
@@ -218,6 +241,8 @@ gets a spec calling it.
   `scrim/33` with a 4px blur.
 - Inside: 20px padding, a `text-title` heading, a `text-ui` muted line
   under it, then the buttons.
+- A ✕ at the top right (tooltip "Lukk"), except on a confirmation, which
+  closes by its buttons.
 - Buttons are right-aligned, cancel first: `secondaryButton` "Avbryt", then
   `primaryButton` or `dangerButton`. On small screens they stack, the action
   on top.
@@ -227,13 +252,23 @@ gets a spec calling it.
 ### Toasts and tooltips
 
 - **Toasts** use the inverse colours, `rounded-2xl`, `shadow-float`,
-  `text-ui font-medium`. One action at most (usually "Angre"), plus close.
-  They stack with the newest in front and fan out on hover. Bottom centre on
-  desktop, top on phones; swipe away.
+  `text-ui`. A success leads with a check on an `on-inverse` disc, an error
+  with an alert icon, an info toast with nothing. One action at most
+  (usually "Angre", `font-medium`), plus close. They stack with the newest
+  in front and fan out on hover. Bottom centre on desktop, top on phones;
+  swipe away.
+- Feedback a control's own label can give stays there instead of a toast
+  ("Kopier lenke" turns to "Lenke kopiert").
 - **Tooltips** (`data-tooltip`, `TooltipLayer`) name icon-only controls and
   explain compact stats. Inverse colours, `rounded-md`, `text-xs` medium,
-  `animate-tooltip-in` (90ms). Desktop only. Anything a phone can't hover
-  says what it is in words instead.
+  `animate-tooltip-in` (90ms). They show after 200ms; explanatory ones
+  (`data-tooltip-delay="long"`: a clipped card title, a stat) after 600ms;
+  moving to another tooltipped control within 500ms skips the delay.
+- Every icon-only control's tooltip is the same text as its `aria-label`,
+  ✕ included.
+- Tooltips are desktop only. Anything a phone can't hover says what it is
+  in words instead, except a count beside an icon that names itself
+  (comments, updates, votes): its accessible name says it.
 
 ## Typography
 
@@ -296,6 +331,7 @@ Tailwind's palette (`text-white` only on photos, over `scrim`).
 | `ink` / `ink-soft` / `muted` | Titles / reading text / metadata             |
 | `accent` / `-strong` / `-soft` | Primary action, links, unread; its hover; its tint |
 | `danger` / `-strong` / `-soft` | Destructive actions; their hover; their tint |
+| `brand` / `-strong` / `on-brand`, `brand-*` | The logo (`BrandMark`, with the mark's own `brand-*`) and the "Logg inn" pill only |
 | `warning`                  | Caution text                                   |
 | `border` / `border-strong` | Hairlines and dividers / outlined controls and fields |
 | `focus`                    | Keyboard focus ring                            |
@@ -351,7 +387,7 @@ pressing anywhere in the run is on one of them.
 | `secondaryButton`     | Outlined `border-strong`, transparent                   |
 | `dangerButton`        | Filled danger: the confirming step of a destructive action |
 | `dangerOutlineButton` | Outlined danger: the first step, which asks before it acts |
-| `textButton`          | Accent text, underlines on hover                        |
+| `textButton`          | Accent text, 44px, underlines on hover                  |
 | `textLink`            | Inline link in text: faint underline that darkens       |
 | `pillButton`          | Outlined pill, 36px, `text-ui`: a project's actions, beside filter pills |
 | `iconButton`          | 44px, borderless, muted icon                            |
@@ -373,7 +409,8 @@ Lucide, default stroke, on an even scale:
 | 24   | Empty states, illustrations                            |
 
 A glyph inside a mark smaller than 16px (a checkbox's tick, a badge's
-icon) is sized to fit its mark instead.
+icon) is sized to fit its mark instead, and may take a heavier stroke to
+read.
 
 Icons in rows are `muted` and `shrink-0`; an icon takes the row's colour
 only when the row is destructive (`danger`).
@@ -387,9 +424,10 @@ only when the row is destructive (`danger`).
 | `rounded-lg` 8px       | Rows, menu items, header and toolbar buttons |
 | `rounded-xl` 12px      | Buttons, fields and choice triggers, icon buttons, menus, photos, cards' hover wash |
 | `rounded-2xl` 16px     | Toasts                                     |
+| `rounded-[20px]`       | The composer, concentric with its 32px round send |
 | `rounded-dialog` 18px  | Dialogs, and the cards standing in for them on desktop |
 | `rounded-sheet` 22px   | Every sheet and drawer from a phone's bottom edge |
-| `rounded-panel` 24px   | Floating panels                            |
+| `rounded-panel` 24px   | Floating panels; standalone pages' card    |
 | `rounded-full`         | Pills, chips, avatars, dots, badges, the composer's send |
 
 ### Elevation
@@ -461,9 +499,10 @@ variant); never use `@media (hover)` by hand.
 - **Buttons with a fill or border**: move down 1px (`active:translate-y-px`).
 - **Icon buttons**: scale to 0.97 (never further) (`active:scale-[0.97]`), on a fine pointer
   only in panel headers.
-- **Touch rows and controls**: wash to `bg-surface-muted` on `active:`;
-  that's what a touch gets instead of hover. Turn off the browser's tap
-  highlight where a custom one shows.
+- **Touch rows and controls**: wash to `ink/[0.05]` (`surface-muted/65` in
+  dark) while pressed, the list rows' hover wash; that's what a touch gets
+  instead of hover. Panel header buttons on phones too. Turn off the
+  browser's tap highlight where a custom one shows.
 - **A control that opens a menu** has no press effect: the menu opening is
   the response, and its open state (`aria-expanded`/`data-popup-open`:
   `bg-ink/[0.05]`, icon in `ink`) stays while it's open.
@@ -475,8 +514,10 @@ variant); never use `@media (hover)` by hand.
 
 - **Single choice** (sort, layer): a radio at the row's end, ring always
   shown, filled when chosen; the chosen row in `font-medium`.
-- **Multiple choice** (category, status): a check at the row's end, shown
-  only when chosen; chosen rows in `font-medium`.
+- **Multiple choice** (status): a checkbox (`Checkbox`, beside `Radio` in
+  `choice-mark.tsx`) at the row's end, always shown: an empty `rounded-sm`
+  box in `border-strong` unchosen, filled accent with a check chosen;
+  chosen rows in `font-medium`.
 - **The category filter** (`CategoryFilter`): each main is a row,
   hovering as a menu row does; the row adds or
   removes the whole main. A chosen main is `font-medium` and becomes a card
@@ -492,19 +533,26 @@ variant); never use `@media (hover)` by hand.
 - **On/off settings** (dark mode, moderator mode, map overlays, hiding
   projects): a switch (`SwitchTrack`) at the row's end, in menus and
   drawers alike. Never a check.
-- **A state an action toggles** (saving): the icon fills and the label
-  says what pressing does next ("Lagre", "Fjern fra lagrede"); no mark.
+- **A state an action toggles** (saving): in menus and sheets the label
+  says what pressing does next ("Lagre", "Fjern fra lagrede"); no mark. On a
+  card, the save toggle may name its state ("Lagret", accent, icon filled),
+  its tooltip saying what pressing does.
 - **Settings rows** (Innstillinger): a list row's wash and bleed, 44px
   (48px on phones), a muted icon, the label in `text-body` with an optional
   `text-xs muted` line under it, then a radio or switch at the end, as
   above. Groups are named in `text-item`.
-- **Segmented control** (list view): pressed segment raised to
-  `bg-surface` with `shadow-xs`, label in `ink`.
+- **The view switch** (list view): on desktop a pair of 36px icon buttons
+  (Kompakt / Utvidet) after the sort, a hairline rule between; the chosen
+  one washed `ink/[0.08]`, its icon in `ink`. On phones, a `ChoiceSelect`
+  in the count row.
 - **Tabs**: `text-sm font-medium muted`; the current one in `ink` with a
   2px `ink` underline on the tab bar's hairline.
 - **Icon toggles** (save, vote up): the icon in `accent` when pressed;
   vote down in `danger`.
 - **A set filter**: its pill gets a firmer border and medium weight.
+- **A set control**: an icon button whose filter, search or map overlay is
+  set carries an 8px accent dot at its corner, cut out of the surface by a
+  ring.
 - **Unread**: a 6px accent dot, with a count in accent ("• 2 nye").
 
 ### Focus
@@ -524,6 +572,16 @@ variant); never use `@media (hover)` by hand.
 - Locked for guests: the control still shows, muted; using it asks them to
   log in (`LoginPrompt`) rather than doing nothing.
 
+### Loading and busy
+
+- **Loading**: a `LoaderCircle` at 18px, `muted`, spinning (with reduced
+  motion too), beside a `text-sm muted` line ending " …" ("Henter profilen
+  …"); centred when it stands for a whole page.
+- **The map** while it loads: a pulsing building icon over `surface-muted`,
+  with "Laster kartet …".
+- **A busy button** keeps its place and says what's happening ("Sletter …",
+  "Logger ut …").
+
 ## Motion
 
 | What                          | Duration | Easing              |
@@ -538,6 +596,12 @@ variant); never use `@media (hover)` by hand.
 | Sheet between heights         | 450ms    | Base UI's drawer    |
 | Page push back / return       | 500 / 520ms | `--push-ease` / `ease-out-soft` |
 | Theme cross-fade              | 360ms    | `ease-out-soft`     |
+| Account view, dock stage (`preview-in`): fade, 7px rise | 180ms | ease-out |
+| Toast stack: transform / opacity | 420 / 260ms | `ease-out-soft` / default |
+| Lightbox fade; a drawer's scrim | 160ms; 200ms | default        |
+| Photo-led header's discs and grip giving way to the bar | 240ms | `ease-out-soft` |
+| A linked comment's highlight fading out | 2.4s | default        |
+| The logo's rail and road, while hovered | loops | (still with reduced motion) |
 
 - Hover tints change at once where a wash would lag behind the pointer
   (menu rows, sort); only colour eases.
@@ -551,9 +615,28 @@ variant); never use `@media (hover)` by hand.
 - **Count row**: the list's count ("N synlige prosjekter · P i sted"), the
   reset link and the sort at its end (`sortChoice`: muted, borderless,
   chevron on the content edge). The same row heads comments and Lagret.
-- **List rows** (compact): `text-item` title, a `text-xs muted` meta line
-  with place and status dot, stats at the end. **Cards** (expanded) add a
-  two-line `text-sm ink-soft` excerpt and photos.
+- **List rows** (compact): a `text-xs muted` place line, the `text-item`
+  title (up to three lines, two in a narrow sidebar), then status and
+  stats; a 4:3 thumbnail at the end when there's a photo. **Cards**
+  (expanded) add a two-line `text-sm ink-soft` excerpt, photos and the
+  comment, update and save actions. Hovering a row or card, or focusing it
+  from the keyboard, highlights its project on the map.
+- **Project page**: "Les mer" / "Vis mindre" (and phones' "Skjul
+  kommentarer") stick to the bottom while their spot is below, as a
+  floating pill (`bg-surface`, `border`, `shadow-float`). The update
+  composer grows out of its pill. The title in the header clamps to two
+  lines once scrolled past the intro.
+- **Filter sheet** (`FilterSheet`): its sections fold, each a row with its
+  name and a summary of what's set at the end.
+- **Account menu**: its first row is split, "Din profil" with an
+  Innstillinger icon button beside it.
+- **Innstillinger**: the Visning tab holds theme, list view and the map
+  legend ("Tegnforklaring"). Deleting the account asks in place, in a
+  `danger-soft` box, for the username to be typed before "Slett konto
+  permanent" acts.
+- **Standalone pages** (/logg-inn, /konto, /personvern; `AuthShell`): a
+  centred card (`rounded-panel`, `shadow-card`) on `canvas`, under the logo
+  and name as the header sets them.
 - **Photo viewer** (the gallery's lightbox): neutral `black/90`, not the
   scrim's green, so nothing tints the photo; blurred behind. One centred
   column: a 3:2 frame as large as fits, the photo in it sized to itself with
@@ -579,8 +662,8 @@ variant); never use `@media (hover)` by hand.
     says "Endret" by its heading. Errors sit under the value with an
     alert icon.
   - **The dock** floats over the end of the scroll, 12px clear of the
-    edges (`max-w-xl`, `rounded-2xl`, `shadow-float`), the page fading out
-    under it. Status on the left, actions on the right, the primary last.
+    edges (`max-w-xl`, `rounded-2xl`, `shadow-float`), the page blurring
+    out under it (a bottom `EdgeBlur`). Status on the left, actions on the right, the primary last.
     Editing, the status is the change count as an accent number; pressed,
     it unfolds a tray above with each change, old struck through over new,
     to revert or go to. "Lagre" saves at once; a member's "Send" opens the
@@ -612,5 +695,6 @@ variant); never use `@media (hover)` by hand.
   confirming button repeats the verb ("Slett"), never "OK" or "Ja".
 - Say what will happen, briefly, under the question ("Svarene blir
   stående.").
+- Busy labels are the verb in progress, a space, then "…" ("Sletter …").
 - Every icon-only control has an `aria-label`, and on desktop the same text
   as its tooltip.

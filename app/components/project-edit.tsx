@@ -19,6 +19,7 @@ import {
   withEvents,
 } from "../lib/data";
 import { cn } from "../lib/cn";
+import { EdgeBlur } from "./edge-blur";
 import { reducedMotion } from "../lib/media";
 import { controlBase, primaryButton } from "../lib/ui";
 
@@ -561,13 +562,20 @@ function Dock({
     <div
       className={cn(
         "pointer-events-none sticky bottom-0 z-30 mt-auto px-3 pt-8 pb-[calc(12px+env(safe-area-inset-bottom))] md:px-4",
-        // The page fades out under it rather than meeting an edge.
-        "bg-linear-to-t from-surface from-40% to-transparent",
       )}
       data-base-ui-swipe-ignore
     >
+      {/* The page passes under a blur at the bottom edge, as under a
+          header: from the dock's foot to the gap above it, so the dock
+          stands clear of the text running on behind it. Inside the
+          scroller, so already clear of its scrollbar. */}
+      <EdgeBlur
+        edge="bottom"
+        shown
+        className="inset-y-0 right-0 [--edge-in:1]"
+      />
       <div
-        className="pointer-events-auto mx-auto max-w-xl overflow-hidden rounded-2xl border border-border bg-surface shadow-float dark:border-border-strong"
+        className="pointer-events-auto relative mx-auto max-w-xl overflow-hidden rounded-2xl border border-border bg-surface shadow-float dark:border-border-strong"
         role="region"
         aria-label={label}
         data-stage={stage}
@@ -680,7 +688,7 @@ export function EditBar({
       {suggestion && (
         <textarea
           className={cn(
-            "mx-0.5 mt-2 block field-sizing-content max-h-40 min-h-11 w-[calc(100%-4px)] resize-none rounded-xl bg-surface-muted px-3 py-2.5 text-ui text-ink outline-none max-sm:text-base",
+            "mx-0.5 mt-2 block field-sizing-content max-h-40 min-h-11 w-[calc(100%-4px)] resize-none rounded-xl bg-surface-muted px-3 py-2.5 text-ui text-ink outline-none max-md:text-base",
             "placeholder:text-muted focus:ring-3 focus:ring-accent/12",
           )}
           aria-label="Merknad"
@@ -826,7 +834,7 @@ function ProgressRing({ done, total }: { done: number; total: number }) {
           complete && "scale-100 opacity-100",
         )}
       >
-        <Check size={14} strokeWidth={2.75} />
+        <Check size={14} />
       </span>
     </span>
   );

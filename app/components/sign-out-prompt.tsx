@@ -54,6 +54,7 @@ export default function SignOutPrompt({
       <ActionSheet
         label="Logg ut"
         title="Logg ut?"
+        cancel
         actions={[
           {
             id: "sign-out",

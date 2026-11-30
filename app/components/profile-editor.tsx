@@ -72,7 +72,7 @@ export default function ProfileEditor({
       >
         <fieldset disabled={!!busy} className="space-y-4">
           <div>
-            <label htmlFor={`${id}-bio`} className="text-sm font-semibold">
+            <label htmlFor={`${id}-bio`} className="text-sm font-medium">
               Om deg
             </label>
             <textarea
@@ -100,7 +100,7 @@ export default function ProfileEditor({
             </p>
           </div>
           <div>
-            <label htmlFor={`${id}-location`} className="text-sm font-semibold">
+            <label htmlFor={`${id}-location`} className="text-sm font-medium">
               Sted
             </label>
             <input
@@ -123,7 +123,7 @@ export default function ProfileEditor({
           >
             {busy && (
               <LoaderCircle
-                size={16}
+                size={18}
                 className="animate-spin motion-reduce:animate-none"
                 aria-hidden="true"
               />
