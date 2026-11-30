@@ -36,7 +36,7 @@ import { loadLocalSamples, type SampleComment } from "./local-samples";
  *
  *   bun run db:sample [production.db] [--worktrees] [--if-stale]
  *
- * The production file defaults to ~/planfri-prod.db (`turso db export`).
+ * The production file defaults to ~/planfri-prod.db (`bun run db:pull`).
  * `--worktrees` writes to every git worktree's local.db whose migrations
  * match this checkout's, each with its own local samples. `--if-stale`, run
  * by `bun dev` and Preview, does nothing while the database already holds
@@ -314,7 +314,7 @@ for (const { dir, url } of targets) {
         );
       } else {
         console.log(
-          `No production database at ${source}; keeping the projects copied earlier. Download one with turso db export.`,
+          `No production database at ${source}; keeping the projects copied earlier. Download one with bun run db:pull.`,
         );
       }
     }

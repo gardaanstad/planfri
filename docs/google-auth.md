@@ -45,7 +45,7 @@ bun run setup
 bun dev
 ```
 
-`setup` creates `.env.local` with a cryptographically random session secret if the file does not already exist. It also runs migrations and copies production's projects from `~/planfri-prod.db` if you have downloaded it (see `db:sample` in the README). Sample data is only written to local SQLite files. The local database is `local.db`, which is gitignored. Restart the development server after changing environment variables.
+`setup` creates `.env.local` with a cryptographically random session secret if the file does not already exist. It also runs migrations and copies production's projects from `~/planfri-prod.db` if you have downloaded it (see `db:pull` and `db:sample` in the README). Sample data is only written to local SQLite files. The local database is `local.db`, which is gitignored. Restart the development server after changing environment variables.
 
 The UI remains browsable without Google credentials and explains that sign-in is unavailable. The secret and database still need to be initialized with `setup`.
 

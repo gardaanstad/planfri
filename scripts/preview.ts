@@ -52,9 +52,12 @@ else {
 /**
  * Migrates the worktree's local.db and refills its sample data if the
  * production copy or sample files changed, or something replaced the rows.
- * Skipped in checkouts whose db:sample predates --if-stale.
+ * Skipped in checkouts whose db:sample predates --if-stale. Also starts a
+ * background download of production when the copy is half a day old.
  */
 function refreshDevData(dir: string) {
+  const pull = join(dir, "scripts", "pull-prod.ts");
+  if (existsSync(pull)) spawnSync("bun", [pull, "--background"], { cwd: dir, stdio: "inherit" });
   const script = join(dir, "scripts", "sample.ts");
   if (!existsSync(script) || !readFileSync(script, "utf8").includes("--if-stale")) return;
   spawnSync("bun", [script, "--if-stale"], { cwd: dir, stdio: "inherit" });

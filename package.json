@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "bun scripts/sample.ts --if-stale; bun scripts/seed-dev-cache.ts && next dev",
+    "dev": "bun scripts/pull-prod.ts --background; bun scripts/sample.ts --if-stale; bun scripts/seed-dev-cache.ts && next dev",
     "build": "next build",
     "check": "bun scripts/check.ts",
     "start": "next start",
@@ -12,6 +12,7 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "bun scripts/migrate.ts",
     "db:sample": "bun scripts/sample.ts",
+    "db:pull": "bun scripts/pull-prod.ts",
     "hub": "bun scripts/preview.ts hub",
     "test": "playwright test",
     "typecheck": "next typegen && tsc --noEmit"
