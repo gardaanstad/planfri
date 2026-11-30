@@ -3078,27 +3078,30 @@ export default memo(function Explorer({
             data-sidebar-mode={sidebarMode}
           >
             {(sidebarMode === "collapsed" || modeFrom === "collapsed") && (
-              // Where the header has them, so neither the toggle nor the logo
-              // moves: a tab in the corner of the page, its shadow fading with
-              // the list.
+              // A card floating over the map, bordered and shadowed as the
+              // map's own controls are, behind the toggle and the logo (see
+              // below), which stand where the header has them; its 8px inset
+              // and 48px height fit them. Its edge fades with the list.
+              // Rounded 14px, the logo's corner plus the room around it.
               <div
                 className={cn(
-                  "absolute top-0 left-0 z-30 flex h-16 items-center gap-1.5 rounded-br-2xl bg-surface pr-6",
+                  "absolute top-2 left-2 z-30 flex h-12 items-center gap-1.5 rounded-[14px] border bg-surface pr-4",
                   // Without the toggle, the logo gets the same room each side.
-                  osmFocus ? "pl-6" : "pl-3",
-                  "transition-shadow duration-320 ease-out-soft starting:shadow-none",
-                  sidebarMode === "collapsed" &&
-                    "shadow-[2px_2px_16px_rgb(20_28_24/0.12)]",
+                  osmFocus ? "pl-[15px]" : "pl-[3px]",
+                  "transition-[box-shadow,border-color] duration-320 ease-out-soft starting:border-transparent starting:shadow-none",
+                  sidebarMode === "collapsed"
+                    ? "border-border shadow-control"
+                    : "border-transparent",
                 )}
+                aria-hidden="true"
                 data-sidebar-tab=""
               >
-                {/* The sidebar toggle stands here (see below). */}
-                <span
-                  hidden={osmFocus}
-                  aria-hidden="true"
-                  className="size-11 shrink-0"
-                />
-                {brand}
+                {/* Room for the toggle and the logo, sized as they are. */}
+                <span hidden={osmFocus} className="size-11 shrink-0" />
+                <span className="invisible flex items-center gap-2 text-xl font-bold tracking-[-0.025em] whitespace-nowrap">
+                  <span className="size-8" />
+                  Planfri
+                </span>
               </div>
             )}
             {/*
@@ -3113,6 +3116,22 @@ export default memo(function Explorer({
               data-explorer-toggle=""
             >
               {sidebarToggle}
+            </div>
+            {/*
+              The logo, beside the toggle and drawn once for the header and
+              the corner card alike, so it never shifts as one hands over to
+              the other. Panels cover it, and leave it inert as the list.
+            */}
+            <div
+              className={cn(
+                "absolute top-2.5 z-[35]",
+                osmFocus ? "left-6" : "left-[62px]",
+              )}
+              inert={liveLayers.length > 0}
+              aria-hidden={liveLayers.length > 0 || undefined}
+              data-explorer-brand=""
+            >
+              {brand}
             </div>
             {/* The base layer: stays mounted under panels, so it keeps its scroll. */}
             <CoveredLayer
@@ -3152,7 +3171,7 @@ export default memo(function Explorer({
                   className="size-11 shrink-0"
                   data-toggle-slot=""
                 />
-                <div data-explorer-brand="">{brand}</div>
+                {/* The logo stands here (see above). */}
                 <nav
                   className="ml-auto flex items-center"
                   aria-label="Konto"

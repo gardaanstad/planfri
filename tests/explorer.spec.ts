@@ -3130,7 +3130,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       name: "Vis prosjektlisten",
       exact: true,
     });
-    const logo = page.locator("[data-sidebar-tab]").getByRole("link", {
+    const logo = page.locator("[data-explorer-brand]").getByRole("link", {
       name: "Planfri hjem",
       exact: true,
     });

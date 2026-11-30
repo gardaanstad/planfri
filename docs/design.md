@@ -56,7 +56,10 @@ the screen being truly small (dialogs, button stacking).
   keeps its name at every width.
 - The sidebar **collapses** with the toggle beside the logo ("Skjul
   prosjektlisten" / "Vis prosjektlisten"), leaving the map; collapsed,
-  panels still open at their normal width, over the map's left edge.
+  panels still open at their normal width, over the map's left edge. The
+  toggle and logo then sit on a card floating 8px in from the corner,
+  bordered and shadowed as the map's controls are, `rounded-[14px]`; they
+  stay exactly where the header had them.
 - The list header's **toolbar buttons** (search, filters, the Kompakt /
   Utvidet pair) are 36px squares, `rounded-lg`, rising to 44px on a coarse
   pointer.
