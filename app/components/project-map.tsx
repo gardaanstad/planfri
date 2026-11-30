@@ -742,7 +742,10 @@ type GlLayerInternals = {
   _transitionEnd: () => void;
   _resizeContainer: () => void;
   _update: () => void;
+  _throttledUpdate: () => void;
+  _zoomStart: (event: L.LeafletEvent) => void;
   _zooming?: boolean;
+  _container: HTMLElement;
 };
 /**
  * Playwright runs set NEXT_PUBLIC_BASEMAP=off: drawing vector tiles with
@@ -1306,11 +1309,12 @@ export default function ProjectMap({
     basemapShown.current = true;
     void code.then(({ maplibreGL }) => {
       if (removed) return;
+      // Drawn with a margin around the view, so panning shows map, not blank.
+      const margin = 0.15;
       // The style follows below, so a theme change restyles this map in place.
       const base = maplibreGL({
         attributionControl: { customAttribution: mapAttribution },
-        // Draws a margin around the view, so panning shows map, not blank.
-        padding: 0.15,
+        padding: margin,
       } as L.LeafletMaplibreGLOptions) as L.MaplibreGL & GlLayerInternals;
       // The bridge follows a resize a frame later and lets MapLibre redraw
       // after another: for a frame or two the base map sat in the wrong place
@@ -1332,6 +1336,61 @@ export default function ProjectMap({
         if (!refresh()) transitionEnd.call(base);
       };
       refreshBase.current = refresh;
+      // Panning, the canvas drawn with its margin slides along with the map,
+      // as tiles do, instead of MapLibre redrawing all of it every 32 ms:
+      // that redraw was most of each frame's work. It's drawn afresh once
+      // the view comes within half the margin of its edge, before a zoom,
+      // and once the map settles.
+      const fresh = () => {
+        const at = L.DomUtil.getPosition(base._container);
+        const view = map.containerPointToLayerPoint([0, 0]);
+        const size = map.getSize();
+        const near = size.multiplyBy(margin / 2);
+        const drawn = base.getSize();
+        const glZoom = base.getMaplibreMap()?.getZoom();
+        return (
+          glZoom !== undefined &&
+          Math.abs(glZoom + 1 - map.getZoom()) < 1e-6 &&
+          view.x - at.x >= near.x &&
+          view.y - at.y >= near.y &&
+          at.x + drawn.x - view.x - size.x >= near.x &&
+          at.y + drawn.y - view.y - size.y >= near.y
+        );
+      };
+      const current = () => {
+        const at = L.DomUtil.getPosition(base._container);
+        const view = map
+          .containerPointToLayerPoint([0, 0])
+          .subtract(map.getSize().multiplyBy(margin));
+        return (
+          at.x === Math.round(view.x) &&
+          at.y === Math.round(view.y) &&
+          base.getMaplibreMap()?.getZoom() === map.getZoom() - 1
+        );
+      };
+      base._throttledUpdate = L.Util.throttle(
+        () => {
+          if (base._zooming || !fresh()) base._update();
+        },
+        32,
+        base,
+      );
+      const zoomStart = base._zoomStart;
+      base._zoomStart = function (event) {
+        // Zooming scales the canvas from where the view is now.
+        if (!base._zooming && !current()) base._update();
+        zoomStart.call(base, event);
+      };
+      // A zoom's end has drawn the view already; the bridge's second jump
+      // there, a frame later, drew it all again.
+      base._transitionEnd = function () {
+        if (!base._zooming && current()) return;
+        transitionEnd.call(base);
+      };
+      const settleBase = () => {
+        if (!base._zooming && !current()) base._update();
+      };
+      map.on("moveend", settleBase);
       base.addTo(map);
       let failures = 0;
       const gl = base.getMaplibreMap();
@@ -1355,6 +1414,7 @@ export default function ProjectMap({
       remove = () => {
         refreshBase.current = () => false;
         glRef.current = null;
+        map.off("moveend", settleBase);
         base.remove();
       };
     });
