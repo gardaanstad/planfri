@@ -125,6 +125,11 @@ function fly(leaflet: L.Map, target: L.LatLng, zoom: number, duration: number) {
   map._moveStart(true, false);
   frame();
 }
+// Leaflet clips each shape to the view whenever the map settles, so a
+// clipped line starts somewhere new and its dashes and stripes restart
+// there, jumping along it. Drawn whole, a shape starts at its first point
+// at every redraw and its pattern stays put.
+L.Polyline.mergeOptions({ noClip: true });
 const dashes: Partial<Record<Status, { area: string; line: string }>> = {
   // Round caps add the stroke width to each dash: short dashes, wide gaps.
   proposed: { area: "3, 9", line: "3, 12" },
