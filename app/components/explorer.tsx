@@ -610,7 +610,12 @@ function usePreloadPanels() {
     });
   }, []);
 }
-const ProjectMap = dynamic(() => import("./project-map"), {
+// The map only renders once the page has hydrated; its code is fetched
+// meanwhile, as soon as this module runs in the browser, so it's ready then.
+let mapCode: Promise<typeof import("./project-map")> | null = null;
+const loadMap = () => (mapCode ??= import("./project-map"));
+if (typeof window !== "undefined") void loadMap();
+const ProjectMap = dynamic(() => loadMap(), {
   ssr: false,
   loading: () => (
     <div className="absolute inset-0 z-[700] flex flex-col items-center justify-center gap-[15px] bg-surface-muted text-ui text-muted">

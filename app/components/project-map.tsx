@@ -756,6 +756,11 @@ type GlLayerInternals = {
  */
 let basemapCode: Promise<typeof import("@maplibre/maplibre-gl-leaflet")> | null = null;
 const loadBasemap = () => (basemapCode ??= import("@maplibre/maplibre-gl-leaflet"));
+/** Resolves once the next frame has been painted. */
+const afterPaint = () =>
+  new Promise<void>((resolve) =>
+    requestAnimationFrame(() => setTimeout(resolve)),
+  );
 function basemapEnabled() {
   if (process.env.NEXT_PUBLIC_BASEMAP !== "off") return true;
   try {
@@ -764,6 +769,24 @@ function basemapEnabled() {
     return false;
   }
 }
+/**
+ * The overview's style and the tile index it names, asked for as this module
+ * first runs: MapLibre only asks once its own code is in and the map is up,
+ * and then finds both in the browser's cache instead of waiting on two round
+ * trips in a row before the first tile.
+ */
+function warmBasemap() {
+  const style = mapStyles.standard;
+  if (typeof style !== "string") return;
+  const get = (url: string) => fetch(url).then((response) => response.json());
+  get(style)
+    .then((spec: maplibregl.StyleSpecification) => {
+      for (const source of Object.values(spec.sources))
+        if ("url" in source && source.url) void get(source.url).catch(() => {});
+    })
+    .catch(() => {});
+}
+if (typeof window !== "undefined" && basemapEnabled()) warmBasemap();
 // Stable defaults, so drawing maps don't rebuild their layers on each render.
 /** The layers drawn for one project. */
 type DrawnProject = {
@@ -938,6 +961,13 @@ export default function ProjectMap({
   // Restyles one candidate for the current selection.
   const osmStyle = useRef<(id: string | null) => void>(() => {});
   const [ready, setReady] = useState(false);
+  // The base map's code starts downloading as the map first commits, before
+  // Leaflet and the projects are set up, rather than once they are.
+  useLayoutEffect(() => {
+    if (basemapEnabled()) void loadBasemap();
+  }, []);
+  // Whether a base map was made before; see below.
+  const basemapShown = useRef(false);
   // Counts base maps made, so the style follows each one.
   const [glCount, setGlCount] = useState(0);
   const [layersOpen, setLayersOpen] = useState(false);
@@ -1267,7 +1297,14 @@ export default function ProjectMap({
     let removed = false;
     let remove = () => {};
     idle(false);
-    void loadBasemap().then(({ maplibreGL }) => {
+    // The first base map waits for a paint, so the projects show without
+    // waiting on MapLibre setting up; a later one, for another layer,
+    // replaces the last at once.
+    const code = basemapShown.current
+      ? loadBasemap()
+      : loadBasemap().then((loaded) => afterPaint().then(() => loaded));
+    basemapShown.current = true;
+    void code.then(({ maplibreGL }) => {
       if (removed) return;
       // The style follows below, so a theme change restyles this map in place.
       const base = maplibreGL({
