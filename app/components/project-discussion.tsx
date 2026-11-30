@@ -39,7 +39,7 @@ import styles from "./project-discussion.module.css";
 const voteButton = cn(
   "relative grid size-8 place-items-center rounded-md p-0 text-muted max-md:size-9",
   "after:absolute after:-inset-y-1.5 max-md:after:-inset-y-1",
-  "transition-colors hover:bg-ink/[0.05] hover:not-aria-pressed:text-ink",
+  "hover:bg-ink/[0.05] hover:not-aria-pressed:text-ink",
 );
 
 const sortOptions = [
@@ -446,7 +446,7 @@ export default function ProjectDiscussion({
                         own
                           ? "after:-right-0.5 after:left-0 md:after:-left-0.5"
                           : "after:right-0 after:left-0 md:after:-left-0.5 max-md:after:-right-0.5",
-                        "transition-colors hover:bg-ink/[0.05] hover:text-ink max-md:order-first max-md:h-9",
+                        "hover:bg-ink/[0.05] hover:text-ink max-md:order-first max-md:h-9",
                       )}
                       ref={(element) => {
                         if (element)
@@ -531,7 +531,7 @@ export default function ProjectDiscussion({
                         className={cn(
                           "relative grid size-8 shrink-0 place-items-center rounded-full text-muted",
                           "after:absolute after:-inset-y-1.5 after:-left-0.75 after:-right-0.75",
-                          "transition-colors hover:bg-ink/[0.05] hover:text-ink",
+                          "hover:bg-ink/[0.05] hover:text-ink",
                         )}
                         aria-label="Avbryt"
                         onClick={() => {
@@ -582,7 +582,7 @@ export default function ProjectDiscussion({
                     type="button"
                     className={cn(
                       "inline-flex h-8 items-center gap-1 rounded-full border border-border-strong px-3 text-xs font-medium text-muted",
-                      "transition-colors hover:border-muted hover:text-ink",
+                      "hover:border-muted hover:text-ink",
                     )}
                     aria-expanded={false}
                     onClick={() => toggleReplies(comment.id)}

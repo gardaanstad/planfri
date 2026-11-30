@@ -20,7 +20,7 @@ const track = cn(
 const slide = "relative h-full w-full shrink-0 snap-center snap-always";
 const arrow = cn(
   "absolute top-1/2 z-1 inline-flex -translate-y-1/2 items-center justify-center rounded-full",
-  "transition-[opacity,background-color,color,scale] duration-150 enabled:active:scale-95 motion-reduce:transition-none",
+  "transition-opacity duration-150 motion-reduce:transition-none",
   "disabled:cursor-default",
 );
 
@@ -335,11 +335,10 @@ function Truncated({ text, className }: { text: string; className: string }) {
 /** The lightbox's round buttons, washed white over the scrim. */
 const roundButton = cn(
   "relative inline-flex size-9 shrink-0 items-center justify-center rounded-full text-white",
-  "transition-[background-color,opacity,transform] duration-150 enabled:hover:bg-white/15",
-  "enabled:active:scale-[0.97] disabled:cursor-default disabled:opacity-45",
+  "enabled:hover:bg-white/15",
+  "disabled:cursor-default disabled:opacity-45",
   // 36px as drawn and 44px to touch on a fine pointer; 44px drawn on a coarse one.
   "after:absolute after:-inset-1 pointer-coarse:size-11 pointer-coarse:after:inset-0",
-  "motion-reduce:transition-none motion-reduce:active:scale-100",
 );
 
 function useModal(ref: RefObject<HTMLDialogElement | null>) {

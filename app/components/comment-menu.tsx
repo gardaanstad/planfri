@@ -16,7 +16,7 @@ import Dialog from "./dialog";
 
 const trigger = cn(
   "grid size-8 place-items-center rounded-md p-0 text-muted max-sm:size-9",
-  "transition-colors hover:bg-ink/[0.05] hover:text-ink",
+  "hover:bg-ink/[0.05] hover:text-ink",
   "data-popup-open:bg-ink/[0.05] data-popup-open:text-ink aria-expanded:bg-ink/[0.05] aria-expanded:text-ink",
 );
 

@@ -16,9 +16,7 @@ const dialogStyles = [
 const closeButtonStyles = cn(
   "absolute top-[17px] right-[17px] z-10 inline-flex size-11 items-center justify-center",
   "rounded-xl border-0 bg-transparent p-0 text-muted",
-  "transition-[color,background-color,transform] duration-150",
   "hover:bg-ink/[0.05] hover:text-ink",
-  "active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100",
   "max-sm:top-3 max-sm:right-3",
 );
 

@@ -265,7 +265,7 @@ export default function UserIdentity({
           onClick={go}
           className={cn(
             "mt-3 flex min-h-9 items-center justify-center gap-1.5 rounded-lg bg-surface-muted text-ui font-medium text-ink",
-            "transition-colors duration-150 hover:bg-ink/[0.08] motion-reduce:transition-none",
+            "hover:bg-ink/[0.08]",
           )}
         >
           Gå til profil

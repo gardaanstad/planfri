@@ -496,9 +496,9 @@ variant); never use `@media (hover)` by hand.
 
 ### Press
 
-- **Buttons with a fill or border**: move down 1px (`active:translate-y-px`).
-- **Icon buttons**: scale to 0.97 (never further) (`active:scale-[0.97]`), on a fine pointer
-  only in panel headers.
+- **No motion on press**: buttons don't scale, shift or ease; a press on a
+  fine pointer shows only the hover state that's already there, and what it
+  opens is there at once (the filter button is the model).
 - **Touch rows and controls**: wash to `ink/[0.05]` (`surface-muted/65` in
   dark) while pressed, the list rows' hover wash; that's what a touch gets
   instead of hover. Panel header buttons on phones too. Turn off the
@@ -586,7 +586,7 @@ variant); never use `@media (hover)` by hand.
 
 | What                          | Duration | Easing              |
 | ----------------------------- | -------- | ------------------- |
-| Colour, border, wash changes  | 150ms    | default             |
+| Colour, border, wash changes (not hover) | 150ms | default |
 | Menu enter                    | 140ms    | ease-out            |
 | Tooltip enter                 | 90ms     | ease-out            |
 | Dialog enter, content fade    | 180ms    | ease-out            |
@@ -603,8 +603,8 @@ variant); never use `@media (hover)` by hand.
 | A linked comment's highlight fading out | 2.4s | default        |
 | The logo's rail and road, while hovered | loops | (still with reduced motion) |
 
-- Hover tints change at once where a wash would lag behind the pointer
-  (menu rows, sort); only colour eases.
+- Hover tints change at once, on buttons, rows and menus alike: a wash
+  that eases lags behind the pointer.
 - Reduced motion: no slides, scales or translations; opacity fades only.
   Every transition has `motion-reduce:transition-none` or a reduced-motion
   branch.

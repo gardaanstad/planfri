@@ -2501,9 +2501,8 @@ export default function ProjectMap({
         // No press effect: the menu opening is the response.
         className={cn(
           mapIconButton,
-          // Hover tints at once on desktop; phones show no open state, the
-          // sheet covering the button.
-          "relative active:scale-100 md:transition-transform",
+          // Phones show no open state, the sheet covering the button.
+          "relative",
           !mobile && "aria-expanded:bg-surface-muted",
         )}
         aria-label="Kartlag"
@@ -2529,7 +2528,7 @@ export default function ProjectMap({
           type="button"
           className={cn(
             mapIconButton,
-            "rounded-none border-0 shadow-none hover:bg-surface-muted md:transition-transform",
+            "rounded-none border-0 shadow-none hover:bg-surface-muted",
           )}
           aria-label="Zoom inn"
           data-tooltip="Zoom inn"
@@ -2544,7 +2543,7 @@ export default function ProjectMap({
           type="button"
           className={cn(
             mapIconButton,
-            "rounded-none border-0 shadow-none hover:bg-surface-muted md:transition-transform",
+            "rounded-none border-0 shadow-none hover:bg-surface-muted",
           )}
           aria-label="Zoom ut"
           data-tooltip="Zoom ut"

@@ -34,9 +34,7 @@ import { TitleField } from "./project-fields";
 
 const headerIconButton = cn(
   iconButton,
-  "rounded-lg max-md:size-10 active:scale-100 pointer-fine:active:scale-[0.97]",
-  // Hover tints at once, as the rest of the desktop app; only the press eases.
-  "md:transition-transform",
+  "rounded-lg max-md:size-10",
   // Phones: 40px as drawn, 44px to touch: 2px above and below, and the 4px
   // across on the run's outer sides (see each button), none between them.
   "relative max-md:after:absolute max-md:after:-inset-y-0.5 max-md:after:inset-x-0",

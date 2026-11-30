@@ -2,9 +2,8 @@ import { cn } from "./cn";
 
 export const controlBase = [
   "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4",
-  "text-sm font-medium transition-[color,border-color,background-color,box-shadow,opacity,transform] duration-150",
+  "text-sm font-medium",
   "disabled:pointer-events-none disabled:opacity-45",
-  "active:translate-y-px motion-reduce:transition-none motion-reduce:active:translate-y-0",
 ].join(" ");
 
 /**
@@ -13,7 +12,7 @@ export const controlBase = [
  */
 export const pillButton = [
   "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-border-strong px-3.5 text-ui font-medium text-ink",
-  "transition-[color,background-color,border-color,transform] duration-150 hover:bg-surface-muted motion-reduce:transition-none",
+  "hover:bg-surface-muted",
   "[&>svg]:shrink-0",
 ].join(" ");
 
@@ -127,19 +126,15 @@ export const accountView =
 /** A square control over the map: zoom, layers, modes. */
 export const mapIconButton = [
   "inline-flex size-11 shrink-0 items-center justify-center rounded-md border border-border bg-surface text-ink shadow-control",
-  "transition-[color,background-color,opacity,transform] duration-150",
   "hover:bg-surface-muted hover:text-ink aria-pressed:bg-surface-muted aria-pressed:text-ink",
-  "disabled:pointer-events-none disabled:opacity-45 active:scale-[0.97]",
-  "motion-reduce:transition-none motion-reduce:active:scale-100",
+  "disabled:pointer-events-none disabled:opacity-45",
 ].join(" ");
 
 export const iconButton = [
   "inline-flex size-11 shrink-0 items-center justify-center rounded-xl border border-transparent text-muted",
-  "transition-[color,background-color,opacity,transform] duration-150",
   "hover:bg-ink/[0.05] hover:text-ink",
   "aria-pressed:text-accent",
-  "disabled:pointer-events-none disabled:opacity-45 active:scale-[0.97]",
-  "motion-reduce:transition-none motion-reduce:active:scale-100",
+  "disabled:pointer-events-none disabled:opacity-45",
 ].join(" ");
 
 export const fieldControl = [

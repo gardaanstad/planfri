@@ -720,9 +720,7 @@ const iconAction = cn(
   // 36px as drawn, 44px to touch: half the 8px gap between the two, and as
   // much at the row's end and before them, where nothing else is.
   "relative grid size-9 shrink-0 place-items-center rounded-full border after:absolute after:-inset-1",
-  "transition-[color,background-color,border-color,transform] duration-150",
-  "active:scale-[0.97] disabled:pointer-events-none disabled:opacity-45",
-  "motion-reduce:transition-none motion-reduce:active:scale-100",
+  "disabled:pointer-events-none disabled:opacity-45",
 );
 
 function SuggestionRow({
@@ -799,7 +797,6 @@ function SuggestionRow({
   return (
     <article
       className={cn(
-        "transition-colors duration-150 motion-reduce:transition-none",
         !expanded && [
             "hover:bg-ink/[0.05] pointer-coarse:active:bg-ink/[0.05]",
             "dark:hover:bg-surface-muted/65 dark:pointer-coarse:active:bg-surface-muted/65",
@@ -1159,7 +1156,7 @@ export default function SuggestionList({
                 className={cn(
                   "-mb-px flex min-h-11 items-center gap-1.75 border-b-2 border-transparent",
                   "text-sm font-medium whitespace-nowrap text-muted",
-                  "transition-colors duration-150 hover:text-ink motion-reduce:transition-none",
+                  "hover:text-ink",
                   "aria-pressed:border-ink aria-pressed:text-ink",
                 )}
                 aria-pressed={tab === id}

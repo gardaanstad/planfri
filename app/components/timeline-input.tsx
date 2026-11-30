@@ -48,7 +48,7 @@ function thisMonth() {
 
 const chip = cn(
   "inline-flex min-h-7 items-center gap-1 rounded-full border border-dashed border-border-strong px-2.5 text-2xs font-medium text-muted",
-  "transition-colors hover:border-ink-soft hover:text-ink motion-reduce:transition-none",
+  "hover:border-ink-soft hover:text-ink",
   // 36px drawn to touch, reaching 44px above and below.
   "relative pointer-coarse:min-h-9",
   "pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-1",

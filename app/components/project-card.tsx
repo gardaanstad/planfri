@@ -61,7 +61,7 @@ const meta = "flex min-w-0 items-center text-xs leading-4.5 text-muted";
 // No fill, so nothing shifts off the text edge; the hit area reaches past it.
 const action = cn(
   "relative z-1 inline-flex h-6 items-center gap-1.5 text-ui font-medium text-muted tabular-nums",
-  "transition-colors duration-150 hover:text-ink motion-reduce:transition-none [&>svg]:shrink-0",
+  "hover:text-ink [&>svg]:shrink-0",
   "after:absolute after:-inset-x-1.5 after:-inset-y-1.5 after:rounded-lg focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-focus",
 );
 // The hover wash and the card link reach 12px past the text sideways and

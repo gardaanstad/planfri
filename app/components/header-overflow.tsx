@@ -41,8 +41,6 @@ export function OverflowMenu({ actions }: { actions: OverflowAction[] }) {
         className={cn(
           iconButton,
           "relative rounded-lg text-muted hover:text-ink data-popup-open:bg-ink/[0.05] data-popup-open:text-ink",
-          // Hover tints at once; only the press eases.
-          "transition-transform",
         )}
         aria-label="Flere valg"
         data-overflow-menu=""

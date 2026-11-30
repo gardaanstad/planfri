@@ -384,7 +384,7 @@ const mobileControl = cn(
  */
 const mobileHeaderControl = cn(
   mobileControl,
-  "relative size-10 active:scale-100 after:absolute after:-inset-0.5",
+  "relative size-10 after:absolute after:-inset-0.5",
 );
 
 type PanelFrame = {

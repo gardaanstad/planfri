@@ -64,7 +64,7 @@ export function animatePanelBack(element: HTMLElement, exit: Animation) {
 
 export const controlButton = cn(
   iconButton,
-  "rounded-lg active:scale-100 pointer-fine:active:scale-[0.97]",
+  "rounded-lg",
 );
 
 /**

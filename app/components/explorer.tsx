@@ -2652,7 +2652,7 @@ export default memo(function Explorer({
   }
   const profileButtonClass = cn(
     "inline-flex size-11 shrink-0 items-center justify-center rounded-full bg-transparent text-xs font-semibold text-muted",
-    "hover:bg-ink/[0.05] hover:text-ink active:scale-[0.97] data-popup-open:bg-ink/[0.05] motion-reduce:transition-none motion-reduce:active:scale-100",
+    "hover:bg-ink/[0.05] hover:text-ink data-popup-open:bg-ink/[0.05]",
     // The avatar, not its hit area, meets the content's edge.
     "-mr-1",
   );
@@ -2701,7 +2701,6 @@ export default memo(function Explorer({
       type="button"
       className={cn(
         "group/login inline-flex h-11 shrink-0 items-center justify-center",
-        "active:scale-[0.97] motion-reduce:active:scale-100",
         // On phones it nests in the sheet's top right corner: as far in
         // from the right edge (18px or 14px of padding) as down from the
         // top (see the pill below).
@@ -2753,10 +2752,7 @@ export default memo(function Explorer({
       // The 44px hit area holds a wash the logo's size and corner (see
       // `BrandMark`), as tall as the log-in button too. It shows at once on
       // hover, as the log-in button's does.
-      className={cn(
-        "group/toggle inline-flex size-11 shrink-0 items-center justify-center text-muted hover:text-ink",
-        "transition-transform duration-150 active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100",
-      )}
+      className="group/toggle inline-flex size-11 shrink-0 items-center justify-center text-muted hover:text-ink"
       aria-label={
         sidebarMode === "collapsed"
           ? "Vis prosjektlisten"
@@ -3354,7 +3350,7 @@ export default memo(function Explorer({
                             type="button"
                             data-base-ui-swipe-ignore=""
                             aria-label="Ingen treff med filtrene, nullstill filtre"
-                            className="pointer-events-auto absolute bottom-[19px] left-1/2 flex h-9 max-w-[calc(100%-7rem)] -translate-x-1/2 animate-panel-fade-in items-center gap-2 rounded-full border border-border bg-surface px-3.5 text-ui font-medium whitespace-nowrap text-ink shadow-popover transition-colors duration-150 hover:bg-surface-muted active:bg-surface-muted motion-reduce:transition-none"
+                            className="pointer-events-auto absolute bottom-[19px] left-1/2 flex h-9 max-w-[calc(100%-7rem)] -translate-x-1/2 animate-panel-fade-in items-center gap-2 rounded-full border border-border bg-surface px-3.5 text-ui font-medium whitespace-nowrap text-ink shadow-popover hover:bg-surface-muted active:bg-surface-muted"
                             onClick={resetFilters}
                           >
                             <SearchX
@@ -3422,7 +3418,7 @@ export default memo(function Explorer({
                         className={cn(
                           gripTarget,
                           "group/handle p-0",
-                          "transition-[color,opacity] duration-150 hover:text-accent active:scale-[0.99] motion-reduce:transition-none motion-reduce:active:scale-100",
+                          "transition-opacity duration-150 hover:text-accent motion-reduce:transition-none",
                           "group-data-panel-open/drawer-popup:opacity-0",
                         )}
                         aria-label={

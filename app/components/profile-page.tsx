@@ -130,7 +130,7 @@ export function ProfileContent({
                     }}
                     className={cn(
                       "-mx-2.5 my-1 block rounded-lg px-2.5 py-2",
-                      "transition-colors duration-150 hover:bg-ink/[0.05] pointer-coarse:active:bg-ink/[0.05] dark:hover:bg-surface-muted/65 dark:pointer-coarse:active:bg-surface-muted/65 motion-reduce:transition-none",
+                      "hover:bg-ink/[0.05] pointer-coarse:active:bg-ink/[0.05] dark:hover:bg-surface-muted/65 dark:pointer-coarse:active:bg-surface-muted/65",
                     )}
                   >
                     <span className="flex min-w-0 items-baseline gap-2">

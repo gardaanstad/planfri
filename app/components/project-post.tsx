@@ -141,7 +141,7 @@ const composerTool = cn(
   "relative inline-flex min-h-8 items-center gap-1.5 rounded-full px-2.5 text-xs leading-normal font-medium text-muted",
   // 44px tall to touch, and over half the gaps between them.
   "after:absolute after:-inset-y-1.5 after:-inset-x-0.5 first:after:left-0",
-  "transition-colors duration-150 hover:bg-ink/[0.05] hover:text-ink focus-within:bg-ink/[0.05] focus-within:text-ink",
+  "hover:bg-ink/[0.05] hover:text-ink focus-within:bg-ink/[0.05] focus-within:text-ink",
   "aria-expanded:bg-ink/[0.05] aria-expanded:text-ink",
 );
 type Props = {
