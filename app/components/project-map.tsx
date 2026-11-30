@@ -25,6 +25,7 @@ import {
   categoryLabels,
   finishYear,
   cities,
+  isDistrict,
   dotZoomOf,
   lineMidpoint,
   norwayBounds,
@@ -163,7 +164,16 @@ const railCasing = (selected: boolean) => ({
 });
 const lineMode = (project: Project) =>
   project.geometryType === "line" ? transportMode(project.categories) : null;
+// A district (Byutviklingsområde) covers many projects, so it draws as a
+// boundary: a thin line and a soft band inside it, never a fill or dashes.
+const districtWeight = (selected: boolean) => (selected ? 2 : 1.25);
+const districtBand = (selected: boolean) => ({
+  weight: selected ? 20 : 14,
+  opacity: selected ? 0.3 : 0.2,
+});
 const projectStyle = (project: Project, selected: boolean) => {
+  if (isDistrict(project))
+    return { weight: districtWeight(selected), fillOpacity: 0 };
   const base = shapeStyle(project.geometryType === "line", selected);
   const mode = lineMode(project);
   if (mode === "road")
@@ -253,6 +263,40 @@ function dotSvg(map: L.Map) {
     }
   };
   return renderer;
+}
+/**
+ * Districts draw in a pane under every other project, so a project inside
+ * one still takes the click. Each district's band is clipped to its own
+ * outline, so it shades the inside of the boundary only.
+ */
+function districtSvg(map: L.Map) {
+  const pane =
+    map.getPane("projectDistricts") ??
+    map.createPane("projectDistricts", map.getPane("overlayPane"));
+  // In the overlay pane so its styles apply, beneath the projects' drawing.
+  pane.style.zIndex = "-1";
+  const renderer = L.svg({ pane: "projectDistricts" });
+  let next = 0;
+  const clipInside = (band: L.Path, outline: SVGElement) => {
+    const svg = outline.ownerSVGElement;
+    const element = band.getElement();
+    if (!svg || !element) return;
+    const ns = "http://www.w3.org/2000/svg";
+    const defs =
+      svg.querySelector(":scope > defs") ??
+      svg.insertBefore(document.createElementNS(ns, "defs"), svg.firstChild);
+    const id = `district-${++next}`;
+    outline.id = `${id}-outline`;
+    const clip = document.createElementNS(ns, "clipPath");
+    clip.id = `${id}-clip`;
+    const use = document.createElementNS(ns, "use");
+    use.setAttribute("href", `#${outline.id}`);
+    clip.append(use);
+    defs.append(clip);
+    element.setAttribute("clip-path", `url(#${clip.id})`);
+    band.on("remove", () => clip.remove());
+  };
+  return { renderer, clipInside };
 }
 // Below this zoom nearby projects group together.
 const clusterZoom = 11;
@@ -729,7 +773,15 @@ type DrawnProject = {
   casing?: L.Polyline;
   /** Roads only: the white stretches inside the band. */
   stripes?: L.Polyline;
-  hit?: L.Polyline;
+  /** Districts only: the soft band inside the boundary. */
+  band?: L.Polygon;
+  /**
+   * Districts only: an invisible band to hit inside the boundary, reaching
+   * as far past the soft band as the hit band reaches outside the line.
+   */
+  reach?: L.Polygon;
+  /** Lines and districts: an invisible, wider band to hit. */
+  hit?: L.Polyline | L.Polygon;
   dot: L.CircleMarker;
   /** An alignment's extent, which decides whether it can join a group. */
   bounds?: L.LatLngBounds;
@@ -1561,6 +1613,7 @@ export default function ProjectMap({
     const group = L.layerGroup().addTo(map);
     const dots = L.layerGroup().addTo(map);
     const dotRenderer = dotSvg(map);
+    const districts = districtSvg(map);
     const clusters = L.layerGroup().addTo(map);
     const drawn = drawnRef.current;
     // Thin and dashed alignments get an invisible, wider band to hit: a
@@ -1577,6 +1630,7 @@ export default function ProjectMap({
       const color = statuses[project.status].color;
       const selected = project.id === selectedRef.current;
       const line = project.geometryType === "line";
+      const district = isDistrict(project);
       const mode = lineMode(project);
       // Proposed projects step back; see project-map.css.
       const faded = project.status === "proposed" ? " is-proposed" : "";
@@ -1587,6 +1641,13 @@ export default function ProjectMap({
         fillColor: color,
         dashArray: dashes[project.status]?.area,
         ...projectStyle(project, selected),
+        ...(district && {
+          className: `project-district${faded}`,
+          renderer: districts.renderer,
+          dashArray: undefined,
+          fill: false,
+          lineJoin: "round" as const,
+        }),
       };
       // A casing in the base map's tone keeps thin alignments crisp. Rails
       // show it only when they stand out, so the map shows between their
@@ -1632,26 +1693,65 @@ export default function ProjectMap({
         select(project, shape);
       });
       const element = shape.getElement();
-      let hit: L.Polyline | undefined;
-      if (line && element instanceof SVGElement) {
+      let band: L.Polygon | undefined;
+      if (district && element instanceof SVGElement) {
+        band = L.polygon(project.geometry, {
+          className: `district-band${faded}`,
+          renderer: districts.renderer,
+          color,
+          fill: false,
+          lineJoin: "round",
+          interactive: false,
+          ...districtBand(selected),
+        }).addTo(group);
+        districts.clipInside(band, element);
+      }
+      let hit: L.Polyline | L.Polygon | undefined;
+      let reach: L.Polygon | undefined;
+      if ((line || district) && element instanceof SVGElement) {
         // The band takes the pointer; the drawn line keeps focus and styling.
         element.style.pointerEvents = "none";
-        hit = L.polyline(project.geometry, {
+        const hitOptions = {
           className: "project-hit",
           opacity: 0,
           weight: hitWeight,
-          lineCap: "round",
-          lineJoin: "round",
+          lineCap: "round" as const,
+          lineJoin: "round" as const,
           bubblingMouseEvents: false,
-        })
-          .addTo(group)
-          .on("click", (event) => {
-            L.DomEvent.stopPropagation(event);
-            select(project, shape);
-          })
-          .on("mouseover", () => element.classList.add("is-hovered"))
-          .on("mouseout", () => element.classList.remove("is-hovered"))
-          .bindTooltip(projectTooltip(project), tooltipOptions);
+        };
+        const target = district
+          ? L.polygon(project.geometry, {
+              ...hitOptions,
+              renderer: districts.renderer,
+              fill: false,
+            })
+          : L.polyline(project.geometry, hitOptions);
+        hit = target.addTo(group);
+        // Clipped to the inside, so twice the width it reaches in.
+        reach = district
+          ? L.polygon(project.geometry, {
+              ...hitOptions,
+              renderer: districts.renderer,
+              fill: false,
+              weight: 2 * districtBand(false).weight + hitWeight,
+            }).addTo(group)
+          : undefined;
+        if (reach) districts.clipInside(reach, element);
+        for (const layer of reach ? [reach, target] : [target])
+          layer
+            .on("click", (event) => {
+              L.DomEvent.stopPropagation(event);
+              select(project, shape);
+            })
+            .on("mouseover", () => {
+              element.classList.add("is-hovered");
+              band?.getElement()?.classList.add("is-hovered");
+            })
+            .on("mouseout", () => {
+              element.classList.remove("is-hovered");
+              band?.getElement()?.classList.remove("is-hovered");
+            })
+            .bindTooltip(projectTooltip(project), tooltipOptions);
       }
       if (element && !draw) {
         element.setAttribute("tabindex", "0");
@@ -1670,7 +1770,8 @@ export default function ProjectMap({
           }
         });
       }
-      if (!line) shape.bindTooltip(projectTooltip(project), tooltipOptions);
+      if (!line && !district)
+        shape.bindTooltip(projectTooltip(project), tooltipOptions);
       // Zoomed out, areas are a few pixels wide and alignments a scribble.
       const dot = L.circleMarker(
         line ? lineMidpoint(project.geometry) : project.center,
@@ -1721,6 +1822,8 @@ export default function ProjectMap({
         shape,
         casing,
         stripes,
+        band,
+        reach,
         hit,
         dot,
         bounds: line ? L.latLngBounds(project.geometry) : undefined,
@@ -1738,8 +1841,8 @@ export default function ProjectMap({
         anchor: map.project(line ? dot.getLatLng() : project.center, 0),
       };
     };
-    const remove = ({ shape, casing, stripes, hit, dot }: DrawnProject) => {
-      for (const layer of [casing, shape, stripes, hit])
+    const remove = ({ shape, casing, stripes, band, reach, hit, dot }: DrawnProject) => {
+      for (const layer of [casing, band, shape, stripes, reach, hit])
         if (layer) group.removeLayer(layer);
       dots.removeLayer(dot);
     };
@@ -1853,7 +1956,17 @@ export default function ProjectMap({
           clusters.removeLayer(marker);
           groupMarkers.delete(key);
         }
-      for (const { project, shape, casing, stripes, hit, dot, length } of drawn.values()) {
+      for (const {
+        project,
+        shape,
+        casing,
+        stripes,
+        band,
+        reach,
+        hit,
+        dot,
+        length,
+      } of drawn.values()) {
         if (length !== undefined) {
           // A CSS dash pattern outlasts the attribute Leaflet restyles.
           const element = shape.getElement();
@@ -1865,7 +1978,7 @@ export default function ProjectMap({
         const dotted = zoom < dotZoomOf(project);
         // A project shows as its shape or its dot, never both.
         const shown = ungrouped && !dotted;
-        for (const layer of [shape, casing, stripes, hit]) {
+        for (const layer of [shape, casing, stripes, band, reach, hit]) {
           const element = layer?.getElement();
           if (element instanceof SVGElement)
             element.style.display = shown ? "" : "none";
@@ -1902,11 +2015,11 @@ export default function ProjectMap({
     const style = (id: string | null) => {
       const entry = id ? drawn.get(id) : undefined;
       if (!id || !entry) return;
-      const { project, shape, casing, stripes, hit, dot } = entry;
+      const { project, shape, casing, stripes, band, reach, hit, dot } = entry;
       const isSelected = id === selectedRef.current;
       const emphasized = isSelected || id === highlightedRef.current;
       // The open project stays at full strength; the rest step back.
-      for (const layer of [shape, casing, stripes, dot])
+      for (const layer of [shape, casing, stripes, band, dot])
         layer?.getElement()?.classList.toggle("is-selected", isSelected);
       const shapeOptions = projectStyle(project, emphasized);
       shape.setStyle(shapeOptions);
@@ -1916,6 +2029,7 @@ export default function ProjectMap({
           : { weight: shapeOptions.weight + 4 },
       );
       stripes?.setStyle(roadStripes(emphasized, project));
+      band?.setStyle(districtBand(emphasized));
       dot.setRadius(dotRadius(emphasized));
       const group = groupOf.get(id);
       // Inside a group, the group lights up in its place.
@@ -1929,8 +2043,10 @@ export default function ProjectMap({
       const element = shape.getElement();
       const wasFocused = element === document.activeElement;
       casing?.bringToFront();
+      band?.bringToFront();
       shape.bringToFront();
       stripes?.bringToFront();
+      reach?.bringToFront();
       hit?.bringToFront();
       if (wasFocused && element instanceof SVGElement)
         element.focus({ preventScroll: true });
@@ -2035,10 +2151,12 @@ export default function ProjectMap({
       // New shapes land on top; the rest move to stack as if drawn afresh.
       if (added && kept) {
         const focused = document.activeElement;
-        for (const { casing, shape, stripes, hit } of order) {
+        for (const { casing, shape, stripes, band, reach, hit } of order) {
           casing?.bringToFront();
+          band?.bringToFront();
           shape.bringToFront();
           stripes?.bringToFront();
+          reach?.bringToFront();
           hit?.bringToFront();
         }
         if (focused instanceof SVGElement && focused !== document.activeElement)
@@ -2092,7 +2210,7 @@ export default function ProjectMap({
     // pressed. Hovering the shape again brings it back.
     const opened = selectedId ? drawnRef.current.get(selectedId) : undefined;
     if (opened)
-      for (const layer of [opened.shape, opened.hit, opened.dot])
+      for (const layer of [opened.shape, opened.reach, opened.hit, opened.dot])
         layer?.closeTooltip();
     // The open project leaves its group, and a closed one may rejoin it.
     clusterRef.current();

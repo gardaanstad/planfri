@@ -345,6 +345,12 @@ Tailwind's palette (`text-white` only on photos, over `scrim`).
 Status colours are mirrored in `statuses` (`lib/data.ts`) for Leaflet;
 change both together. Use `statusTone` for status dots, fills and badges.
 
+On the map a project's area fills in its status colour. A
+Byutviklingsområde, a whole district such as Ensjøbyen, instead draws as a
+boundary: a thin line in its status colour with a soft band inside it, no
+fill and no dashes, beneath every other project so those inside it still
+take the click.
+
 Dark mode: canvas and surface are pure black; borders do the lifting that
 shadows do in light mode. Every new colour needs a dark value in the
 `@variant dark` block.

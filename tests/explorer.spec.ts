@@ -2201,21 +2201,19 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
         .getByRole("button", { name: /^Kategori/ }),
     ).toHaveAttribute("aria-expanded", "true");
     await page.keyboard.press("Escape");
+    // The whole name: Byutvikling, not Byutviklingsområde.
+    const optionName = (name: string) => new RegExp(`^${name}(?![\\p{L}])`, "u");
     const categoryMenu = await openFilter(page, "Kategori");
     // Every main category shows; none waits under "Vis flere".
     for (const name of ["Samferdsel", "Byutvikling", "Annet"])
       await expect(
-        categoryMenu.getByRole("option", { name: new RegExp(`^${name}`) }),
+        categoryMenu.getByRole("option", { name: optionName(name) }),
       ).toBeVisible();
     await expect(categoryMenu.getByRole("button", { name: "Vis flere" })).toHaveCount(0);
     await shot(page, "category-menu");
-    const subOption = categoryMenu.getByRole("option", {
-      name: new RegExp(`^${sub}`),
-    });
+    const subOption = categoryMenu.getByRole("option", { name: optionName(sub) });
     await expect(subOption).toBeHidden();
-    const mainOption = categoryMenu.getByRole("option", {
-      name: new RegExp(`^${main}`),
-    });
+    const mainOption = categoryMenu.getByRole("option", { name: optionName(main) });
     await expect(mainOption).toHaveAccessibleName(main);
     await mainOption.click();
     await expect(mainOption).toHaveAttribute("aria-selected", "true");

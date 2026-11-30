@@ -108,6 +108,13 @@
   }
 }
 
+/* A hovered district's band deepens a little; its outline firms up. */
+@media (hover: hover) and (pointer: fine) {
+  [data-project-map] .district-band.is-hovered {
+    stroke-opacity: 0.3;
+  }
+}
+
 /* Proposed projects sit lighter than those decided on, until opened. */
 [data-project-map] .is-proposed:not(.is-selected) {
   opacity: 0.6;

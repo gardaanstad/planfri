@@ -33,6 +33,7 @@ export const categoryTree = [
   {
     name: "Byutvikling",
     subcategories: [
+      "Byutviklingsområde",
       "Bolig",
       "Næring",
       "Byrom og park",
@@ -150,3 +151,14 @@ export function transportMode(
   if (categories.includes("Vei")) return "road";
   return null;
 }
+
+/**
+ * A whole district under development, such as Ensjøbyen or Løren, rather
+ * than one building or street. Its area draws as a boundary beneath the
+ * projects within it.
+ */
+export const districtCategory = "Byutviklingsområde";
+export const isDistrict = (project: {
+  geometryType: "area" | "line";
+  categories: readonly string[];
+}) => project.geometryType === "area" && project.categories.includes(districtCategory);
