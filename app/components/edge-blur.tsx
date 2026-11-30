@@ -96,8 +96,19 @@ export const sheetEdgeCorners = "rounded-t-[calc(var(--radius-sheet)-1px)]";
 export function setEdgeIn(element: HTMLElement | null | undefined, amount: number) {
   if (!element) return;
   const clamped = Math.min(1, Math.max(0, amount));
-  element.style.setProperty("--edge-in", String(clamped));
-  element.toggleAttribute("data-in", clamped > 0);
+  setVariable(element, "--edge-in", String(clamped));
+  if (element.hasAttribute("data-in") !== clamped > 0)
+    element.toggleAttribute("data-in", clamped > 0);
+}
+
+/**
+ * Sets a custom property unless it already has that value: scroll handlers
+ * set them on every event, and each write restyles the layers under it,
+ * blurs and all, even when nothing changed (at rest past an edge's reach).
+ */
+function setVariable(element: HTMLElement, name: string, value: string) {
+  if (element.style.getPropertyValue(name) !== value)
+    element.style.setProperty(name, value);
 }
 
 /**
@@ -128,10 +139,7 @@ export function setOverBlur(
     break;
   }
   const amount = scrolled / Math.max(edgeReach, scrolled + gap);
-  header.style.setProperty(
-    "--over-blur",
-    String(Math.min(1, Math.max(0, amount))),
-  );
+  setVariable(header, "--over-blur", String(Math.min(1, Math.max(0, amount))));
 }
 
 export function EdgeBlur({

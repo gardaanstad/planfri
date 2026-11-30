@@ -18,9 +18,12 @@ const plexSans = IBM_Plex_Sans({
   subsets: ["latin"],
 });
 
+// Only the project editor's raw input and suggestion diffs use it, so it
+// loads when they show rather than with every page.
 const geistMono = Geist_Mono({
   variable: "--font-geist-mono",
   subsets: ["latin"],
+  preload: false,
 });
 
 export const metadata: Metadata = {

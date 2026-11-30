@@ -1,4 +1,4 @@
-import { Fragment, memo, type MouseEvent } from "react";
+import { Fragment, memo, useState, type MouseEvent } from "react";
 import Image from "next/image";
 import { Bookmark, MapPin, Megaphone, MessageCircle } from "lucide-react";
 import {
@@ -15,7 +15,7 @@ import type { CardDensity } from "../lib/explore-state";
 import { type ProjectNews, unreadCount, unreadSummary } from "../lib/unread";
 import { cn } from "../lib/cn";
 import { keyboardFocused, statusTone, wrapTitle } from "../lib/ui";
-import ImageGallery, { thumbSizes } from "./image-gallery";
+import ImageGallery, { thumbSize } from "./image-gallery";
 
 /** Where the project is. */
 function Place({ project }: { project: Project }) {
@@ -106,6 +106,7 @@ export default memo(function ProjectCard({
   density,
   saved,
   offMap = false,
+  first = false,
   news,
   onOpen,
   onSave,
@@ -117,6 +118,11 @@ export default memo(function ProjectCard({
   saved: boolean;
   /** In the place the map is on but out of its view. */
   offMap?: boolean;
+  /**
+   * Among the first rows, in sight as the page loads: its thumbnail is
+   * fetched ahead of the scripts rather than after them.
+   */
+  first?: boolean;
   /** What is new since the user last opened it, for projects they have. */
   news?: ProjectNews;
   onOpen: (id: string, section?: Section) => void;
@@ -127,6 +133,8 @@ export default memo(function ProjectCard({
   const updates = projectPosts(project);
   const expanded = density === "expanded";
   const fresh = news && unreadCount(news) > 0 ? news : undefined;
+  const [photosMounted, setPhotosMounted] = useState(expanded);
+  if (expanded && !photosMounted) setPhotosMounted(true);
   const title = (
     <h2
       className={cn(
@@ -241,8 +249,10 @@ export default memo(function ProjectCard({
         data-press=""
         onClick={() => onOpen(project.id)}
       />
-      {/* The photos of both views stay mounted, hidden in the other, so
-          switching shows them as they were rather than loading them anew. */}
+      {/* The photos of both views stay mounted once shown, hidden in the
+          other, so switching shows them as they were rather than loading
+          them anew. The expanded view's mount the first time it shows: the
+          compact list's first HTML goes without them. */}
       {expanded && (
         <Fragment key="head">
           {/* Where, then where it stands. */}
@@ -290,12 +300,14 @@ export default memo(function ProjectCard({
           </div>
         </div>
       )}
-      <Photos
-        key="photos"
-        project={project}
-        onOpen={onOpen}
-        hidden={!expanded}
-      />
+      {photosMounted && (
+        <Photos
+          key="photos"
+          project={project}
+          onOpen={onOpen}
+          hidden={!expanded}
+        />
+      )}
       {expanded && (
         <div key="actions" className="mt-3 flex items-center gap-4">
           {/* Shown with none too, as a way into the discussion. */}
@@ -383,14 +395,13 @@ export default memo(function ProjectCard({
           <Image
             src={project.image}
             alt=""
-            fill
-            sizes={thumbSizes}
+            {...thumbSize}
             // Small, so loaded while hidden too, ready for the compact view;
             // painted with the frame it shows in, not a frame after.
             loading="eager"
-            fetchPriority="low"
+            fetchPriority={first && !expanded ? "high" : "low"}
             decoding="sync"
-            className="object-cover"
+            className="size-full object-cover"
           />
         </div>
       )}

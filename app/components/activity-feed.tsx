@@ -12,7 +12,7 @@ import { type ProjectNews, unreadCount, unreadSummary } from "../lib/unread";
 import { cn } from "../lib/cn";
 import { keyboardFocused } from "../lib/ui";
 import { getProfile } from "../lib/profiles";
-import { thumbSizes } from "./image-gallery";
+import { thumbSize } from "./image-gallery";
 import ProfileAvatar from "./profile-avatar";
 import RelativeTime from "./relative-time";
 
@@ -378,10 +378,9 @@ export const FeedRow = memo(function FeedRow({
             <Image
               src={photo}
               alt=""
-              fill
-              sizes={thumbSizes}
+              {...thumbSize}
               fetchPriority="low"
-              className="object-cover"
+              className="size-full object-cover"
             />
           </div>
         )}

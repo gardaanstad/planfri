@@ -179,6 +179,14 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
       0,
     );
   const [open, setOpen] = useState(false);
+  // The menu mounts once it may be wanted: a pointer coming over the
+  // trigger, or focus reaching it. The first HTML goes without the menus
+  // and their options, yet one is in place, closed, before it first opens.
+  const [armed, setArmed] = useState(false);
+  if (open && !armed) setArmed(true);
+  const arm = () => {
+    if (!armed) setArmed(true);
+  };
   // Editing the pins, on a phone's sheet; closing it ends that.
   const [editing, setEditing] = useState(false);
   const primary = options.filter((option) => !option.more);
@@ -977,6 +985,8 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
       ref={root}
       data-slot="choice-select"
       className={cn("group/choice relative min-w-0 shrink-0", className)}
+      onPointerEnter={arm}
+      onFocus={arm}
       onPointerDown={() => {
         pressing.current = true;
         const release = () => (pressing.current = false);
@@ -1068,120 +1078,122 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
       </button>
       {shield}
       {/* Anchored menu; on phones, a scrim holding a bottom sheet. */}
-      <div
-        ref={menu}
-        popover="manual"
-        data-base-ui-swipe-ignore
-        data-slot="choice-menu"
-        className={cn(
-          "pointer-events-none invisible fixed inset-auto z-900 m-0 flex h-auto min-w-0 flex-col overflow-visible border-0 bg-transparent p-0 text-ink",
-          "data-[open=true]:pointer-events-auto data-[open=true]:visible",
-          sheet
-            ? "justify-end overscroll-contain bg-[color-mix(in_srgb,var(--color-scrim)_calc(25%*(1-var(--sheet-progress))),transparent)] motion-safe:animate-scrim-in"
-            : [
-                "max-w-[calc(100vw-28px)] origin-top -translate-y-1.25 scale-[0.98] opacity-0 transition-[opacity,transform,visibility] duration-200 ease-out motion-reduce:transition-none",
-                "data-[open=true]:translate-y-0 data-[open=true]:scale-100 data-[open=true]:opacity-100 data-[side=top]:origin-bottom",
-              ],
-        )}
-        data-open={open}
-        data-sheet={sheet}
-        inert={!open}
-        aria-hidden={!open}
-        // A tap on the scrim would hand focus to the drawer behind it, after
-        // the press, closing the sheet at once; its click closes it instead.
-        onMouseDown={(event) => {
-          if (sheet && event.target === event.currentTarget)
-            event.preventDefault();
-        }}
-        onClick={(event) => {
-          if (event.target === event.currentTarget) close();
-        }}
-      >
+      {armed && (
         <div
-          ref={sheetPanel}
+          ref={menu}
+          popover="manual"
+          data-base-ui-swipe-ignore
+          data-slot="choice-menu"
           className={cn(
-            "relative flex min-h-0 flex-col",
-            sheet && [
-              "max-h-[55dvh] rounded-t-sheet border-t border-border bg-surface shadow-bar",
-              "motion-safe:animate-sheet-in",
-            ],
+            "pointer-events-none invisible fixed inset-auto z-900 m-0 flex h-auto min-w-0 flex-col overflow-visible border-0 bg-transparent p-0 text-ink",
+            "data-[open=true]:pointer-events-auto data-[open=true]:visible",
+            sheet
+              ? "justify-end overscroll-contain bg-[color-mix(in_srgb,var(--color-scrim)_calc(25%*(1-var(--sheet-progress))),transparent)] motion-safe:animate-scrim-in"
+              : [
+                  "max-w-[calc(100vw-28px)] origin-top -translate-y-1.25 scale-[0.98] opacity-0 transition-[opacity,transform,visibility] duration-200 ease-out motion-reduce:transition-none",
+                  "data-[open=true]:translate-y-0 data-[open=true]:scale-100 data-[open=true]:opacity-100 data-[side=top]:origin-bottom",
+                ],
           )}
+          data-open={open}
+          data-sheet={sheet}
+          inert={!open}
+          aria-hidden={!open}
+          // A tap on the scrim would hand focus to the drawer behind it, after
+          // the press, closing the sheet at once; its click closes it instead.
+          onMouseDown={(event) => {
+            if (sheet && event.target === event.currentTarget)
+              event.preventDefault();
+          }}
+          onClick={(event) => {
+            if (event.target === event.currentTarget) close();
+          }}
         >
           <div
-            ref={list}
-            id={id}
-            role="listbox"
-            aria-multiselectable={multiple || undefined}
-            aria-label={label}
+            ref={sheetPanel}
             className={cn(
-              "flex min-h-0 flex-col overflow-y-auto",
-              sheet ? sheetScroll : "overscroll-contain",
-              sheet
-                ? // Not clipped round: the blur under the title, which covers
-                  // the corners, rounds itself (see `EdgeBlur`).
-                  cn(
-                    "flex-1 gap-0.5 px-2",
-                    // The edit switch holds the bottom, safe area and all.
-                    !pins && "pb-[calc(10px+env(safe-area-inset-bottom))]",
-                  )
-                : "gap-1 rounded-xl border border-border bg-surface p-1.5 shadow-[0_12px_40px_rgb(20_28_24/0.14),0_2px_6px_rgb(20_28_24/0.04)]",
+              "relative flex min-h-0 flex-col",
+              sheet && [
+                "max-h-[55dvh] rounded-t-sheet border-t border-border bg-surface shadow-bar",
+                "motion-safe:animate-sheet-in",
+              ],
             )}
-            onScroll={sheet ? updateFade : undefined}
-            onKeyDown={navigate}
           >
-            {sheet && (
-              <div
-                data-swipe-handle
-                // No surface: the options pass under its blur, once scrolled.
-                className="sticky top-0 z-4 isolate -mx-2 flex shrink-0 touch-none flex-col items-center px-4 pt-2 pb-2.5"
-              >
-                <EdgeBlur
-                  ref={topFade}
-                  edge="top"
-                  data-slot="choice-fade"
-                  data-edge="top"
-                  className="top-0 -z-1"
-                  corners="rounded-t-[21px]"
-                  style={{ bottom: -edgeReach }}
-                />
-                <SheetGrip />
-                <div className={cn(sheetTitleGap, "flex self-stretch")}>
-                  {/* Above the options' 15px: larger, heavier and in full ink. */}
-                  <span
-                    aria-hidden="true"
-                    data-slot="choice-title"
-                    className={cn(sheetTitle, "px-1")}
-                  >
-                    {label}
-                  </span>
+            <div
+              ref={list}
+              id={id}
+              role="listbox"
+              aria-multiselectable={multiple || undefined}
+              aria-label={label}
+              className={cn(
+                "flex min-h-0 flex-col overflow-y-auto",
+                sheet ? sheetScroll : "overscroll-contain",
+                sheet
+                  ? // Not clipped round: the blur under the title, which covers
+                    // the corners, rounds itself (see `EdgeBlur`).
+                    cn(
+                      "flex-1 gap-0.5 px-2",
+                      // The edit switch holds the bottom, safe area and all.
+                      !pins && "pb-[calc(10px+env(safe-area-inset-bottom))]",
+                    )
+                  : "gap-1 rounded-xl border border-border bg-surface p-1.5 shadow-[0_12px_40px_rgb(20_28_24/0.14),0_2px_6px_rgb(20_28_24/0.04)]",
+              )}
+              onScroll={sheet ? updateFade : undefined}
+              onKeyDown={navigate}
+            >
+              {sheet && (
+                <div
+                  data-swipe-handle
+                  // No surface: the options pass under its blur, once scrolled.
+                  className="sticky top-0 z-4 isolate -mx-2 flex shrink-0 touch-none flex-col items-center px-4 pt-2 pb-2.5"
+                >
+                  <EdgeBlur
+                    ref={topFade}
+                    edge="top"
+                    data-slot="choice-fade"
+                    data-edge="top"
+                    className="top-0 -z-1"
+                    corners="rounded-t-[21px]"
+                    style={{ bottom: -edgeReach }}
+                  />
+                  <SheetGrip />
+                  <div className={cn(sheetTitleGap, "flex self-stretch")}>
+                    {/* Above the options' 15px: larger, heavier and in full ink. */}
+                    <span
+                      aria-hidden="true"
+                      data-slot="choice-title"
+                      className={cn(sheetTitle, "px-1")}
+                    >
+                      {label}
+                    </span>
+                  </div>
                 </div>
-              </div>
+              )}
+              {!sheet && menuTitle && (
+                <span
+                  aria-hidden="true"
+                  data-slot="choice-title"
+                  className="px-2.5 pt-1.5 pb-0.5 text-body leading-5 font-semibold text-ink"
+                >
+                  {label}
+                </span>
+              )}
+              {optionList}
+              {sheet && pins && renderEditBar()}
+            </div>
+            {sheet && !pins && (
+              // More below: blurs out over the last stretch of scrolling,
+              // deepest over the bottom padding.
+              <EdgeBlur
+                ref={bottomFade}
+                edge="bottom"
+                data-slot="choice-fade"
+                data-edge="bottom"
+                className="bottom-0 z-2 h-[calc(48px+env(safe-area-inset-bottom))]"
+              />
             )}
-            {!sheet && menuTitle && (
-              <span
-                aria-hidden="true"
-                data-slot="choice-title"
-                className="px-2.5 pt-1.5 pb-0.5 text-body leading-5 font-semibold text-ink"
-              >
-                {label}
-              </span>
-            )}
-            {optionList}
-            {sheet && pins && renderEditBar()}
           </div>
-          {sheet && !pins && (
-            // More below: blurs out over the last stretch of scrolling,
-            // deepest over the bottom padding.
-            <EdgeBlur
-              ref={bottomFade}
-              edge="bottom"
-              data-slot="choice-fade"
-              data-edge="bottom"
-              className="bottom-0 z-2 h-[calc(48px+env(safe-area-inset-bottom))]"
-            />
-          )}
         </div>
-      </div>
+      )}
     </div>
   );
 });

@@ -11,7 +11,12 @@ import {
   user,
   vote,
 } from "../db/schema";
-import { projectEvents, type Comment, type Project } from "../data";
+import {
+  projectEvents,
+  type Comment,
+  type Point,
+  type Project,
+} from "../data";
 import type {
   CommentList,
   CommunityData,
@@ -106,6 +111,22 @@ async function readActivity(projectId?: string) {
 const latestLength = 200;
 const latestShown = 3;
 
+/** Degrees to six decimals, about 10 cm: past what the map can show. */
+const degrees = (value: number) => Math.round(value * 1e6) / 1e6;
+const shortPoint = ([lat, lng]: Point): Point => [degrees(lat), degrees(lng)];
+
+/**
+ * A project with its coordinates rounded: drawn shapes are stored to the
+ * last bit, and every page's first HTML carries every project's shape.
+ */
+function shortCoordinates(data: Project): Project {
+  return {
+    ...data,
+    center: shortPoint(data.center),
+    geometry: data.geometry.map(shortPoint),
+  };
+}
+
 /**
  * Everything the explorer shows. `suggestions` counts pending suggestions:
  * the whole queue for moderators, the viewer's own for everyone else.
@@ -155,7 +176,9 @@ export async function readCommunity(
       readCredits(),
     ]);
   return {
-    projects: projects.map((row) => credit(row.data, credits)),
+    projects: projects.map((row) =>
+      credit(shortCoordinates(row.data), credits),
+    ),
     activity,
     saved: saved.map((row) => row.projectId),
     votes: Object.fromEntries(votes.map((row) => [row.commentId, row.value])),

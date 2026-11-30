@@ -148,17 +148,19 @@ function Arrows({
 }
 
 /**
- * The list's thumbnail of a project's cover. A gallery opening with that
- * cover shows the thumbnail under it, so the photo is there at once.
+ * The list's thumbnail of a project's cover, 88 × 66. A gallery opening with
+ * that cover shows the thumbnail under it, so the photo is there at once.
+ * A fixed size rather than `fill`, so its srcset names two files (1x, 2x),
+ * not every width there is: the list has dozens of them in its first HTML.
  */
-export const thumbSizes = "88px";
+export const thumbSize = { width: 88, height: 66 } as const;
 
 /**
  * The thumbnail's `<img>` props, the same `getImageProps` gives the list's
  * `Image`: the browser picks the file it already has.
  */
 function thumbProps(src: string) {
-  return getImageProps({ src, alt: "", fill: true, sizes: thumbSizes }).props;
+  return getImageProps({ src, alt: "", ...thumbSize }).props;
 }
 
 /** Inline gallery: one image at a time, opening the lightbox on press. */
@@ -240,7 +242,7 @@ export default function ImageGallery({
                   {...thumbProps(image.src)}
                   aria-hidden="true"
                   decoding="sync"
-                  className="object-cover"
+                  className="absolute inset-0 size-full object-cover"
                 />
               )}
               <Image

@@ -425,7 +425,8 @@ function ListRows({
 }: {
   items: ListRow[];
   scroller: RefObject<HTMLElement | null>;
-  renderCard: (row: ListRow) => ReactNode;
+  /** With the row's place in its list. */
+  renderCard: (row: ListRow, index: number) => ReactNode;
   /** Kept moving out of sight, as in "Nytt", which shows its own rows. */
   hidden: boolean;
   offMapLabel: string;
@@ -2295,7 +2296,7 @@ export default memo(function Explorer({
   const nothingHere =
     !filtersChanged &&
     (feedOn ? feedProjects.length === 0 : listItems.length === 0);
-  const renderCard = ({ project, offMap }: ListRow) => (
+  const renderCard = ({ project, offMap }: ListRow, index: number) => (
     <ProjectCard
       key={project.id}
       project={project}
@@ -2303,6 +2304,7 @@ export default memo(function Explorer({
       density={density}
       saved={savedIds.has(project.id)}
       offMap={offMap}
+      first={!offMap && index < 4}
       news={news.get(project.id)}
       onOpen={openListCard}
       onSave={saveCard}

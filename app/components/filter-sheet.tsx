@@ -493,10 +493,16 @@ export function FilterPopover({
   onOpenChange?: (open: boolean) => void;
 }) {
   const { panel: ref, active, leaving, toggle, reset } = useFold();
+  // Its rows render the first time it opens, then stay: the first HTML goes
+  // without them.
+  const [opened, setOpened] = useState(false);
   // Each time it opens, it opens with its sections closed.
   const opening = useRef(reset);
   useLayoutEffect(() => {
-    opening.current = reset;
+    opening.current = () => {
+      setOpened(true);
+      reset();
+    };
   });
   const changed = useRef(onOpenChange);
   useLayoutEffect(() => {
@@ -603,13 +609,15 @@ export function FilterPopover({
               </button>
             )}
           </div>
-          <FilterRows
-            sections={sections}
-            active={active}
-            leaving={leaving}
-            onToggle={toggle}
-            compact
-          />
+          {opened && (
+            <FilterRows
+              sections={sections}
+              active={active}
+              leaving={leaving}
+              onToggle={toggle}
+              compact
+            />
+          )}
         </div>
       </div>
     </>
