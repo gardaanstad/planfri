@@ -198,10 +198,11 @@ export default function AccountMenu({
       <DropdownPopup aria-label="Konto" className="min-w-60">
         <div className="flex gap-1">
           <Menu.Item
-            // Reaches across the gap to settings, so none is dead.
+            // Reaches across the gap to settings, and with it, down over the
+            // separator below the pair, so none is dead.
             className={cn(
               item,
-              "relative min-w-0 flex-1 before:absolute before:inset-y-0 before:left-0 before:-right-1",
+              "min-w-0 flex-1 after:-right-1 after:-bottom-1.75",
             )}
             onClick={() => run(onProfile)}
           >
@@ -217,7 +218,10 @@ export default function AccountMenu({
             />
           </Menu.Item>
           <Menu.Item
-            className={cn(item, "w-9 justify-center px-0 py-0 pointer-coarse:w-11")}
+            className={cn(
+              item,
+              "w-9 justify-center px-0 py-0 after:-bottom-1.75 pointer-coarse:w-11",
+            )}
             aria-label="Innstillinger"
             data-tooltip="Innstillinger"
             onClick={() => run(onSettings)}

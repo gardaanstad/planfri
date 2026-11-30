@@ -44,9 +44,14 @@ export const unselectable =
 export const menuPopup =
   "min-w-52 rounded-xl border border-border bg-surface p-1.5 text-ui shadow-popover outline-none";
 
-/** A row in `menuPopup`: the same wash for hover and the keyboard. */
+/**
+ * A row in `menuPopup`: the same wash for hover and the keyboard. Beside a
+ * `menuSeparator` it reaches over half the separator's space (6px margins
+ * and its 1px line), so a press there lands on a row.
+ */
 export const menuItem = cn(
-  "flex min-h-9 items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-ink outline-none select-none",
+  "relative flex min-h-9 items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-ink outline-none select-none",
+  "after:absolute after:inset-0 [&:has(+[role=separator])]:after:-bottom-1.75 [[role=separator]+&]:after:-top-1.5",
   "pointer-fine:data-highlighted:bg-surface-muted focus-visible:bg-surface-muted pointer-coarse:min-h-11",
   "[&>svg:first-child]:shrink-0 [&>svg:first-child]:text-muted",
 );

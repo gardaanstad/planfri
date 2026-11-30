@@ -223,6 +223,8 @@ rule here.
   ut is neutral, since it can be undone. A row that opens a page may end its
   label in a chevron (Din profil).
 - **Separators** (`menuSeparator`): a hairline out to the popup's edges.
+  The rows on either side reach over half its space each (`menuItem`), so
+  no press between groups is dead.
 - **Counts** (`countBadge`) at a row's end.
 - A menu may name itself in a first row (`text-body font-semibold`), smaller
   than a phone drawer's title.
