@@ -674,8 +674,7 @@ variant); never use `@media (hover)` by hand.
     hairlines between). Map, timeline, description and photos are sections
     under a `text-item` heading, "Valgfritt" beside the optional ones.
   - **The rail** (`rail`) is the one mark of editing: a 2px line in the
-    gutter beside a part. A hairline under the pointer, `ink/40` while
-    focused, `accent` once changed, `danger` when it can't be saved. A
+    gutter beside a part: `ink/40` while focused, `accent` once changed, `danger` when it can't be saved. A
     changed part also ends in a revert (↺, "Tilbakestill …"); a section
     says "Endret" by its heading. Errors sit under the value with an
     alert icon.

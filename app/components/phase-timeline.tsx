@@ -1183,6 +1183,7 @@ export default function PhaseTimeline({
               aria-hidden="true"
               className="group/add absolute inset-x-0 top-0 h-3 cursor-pointer outline-none pointer-coarse:h-4"
               data-tooltip="Legg til hendelse her"
+              data-tooltip-follow=""
               data-add-milestone={status}
               onPointerMove={(event) => {
                 const box = event.currentTarget.getBoundingClientRect();

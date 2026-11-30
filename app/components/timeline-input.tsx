@@ -164,15 +164,6 @@ export default function TimelineInput({
         }}
       />
       <div className="mt-3 flex flex-wrap items-center gap-1.5">
-        <button
-          type="button"
-          className={chip}
-          aria-label="Legg til hendelse"
-          onClick={() => addMilestone()}
-        >
-          <Plus size={12} aria-hidden="true" />
-          Hendelse
-        </button>
         {skipped.map((phase) => (
           <button
             key={phase}
@@ -185,6 +176,15 @@ export default function TimelineInput({
             {phaseLabels[phase]}
           </button>
         ))}
+        <button
+          type="button"
+          className={chip}
+          aria-label="Legg til hendelse"
+          onClick={() => addMilestone()}
+        >
+          <Plus size={12} aria-hidden="true" />
+          Hendelse
+        </button>
         <p className="ml-auto text-2xs leading-4 text-muted">
           År, eller måned og år som 3.2026
         </p>

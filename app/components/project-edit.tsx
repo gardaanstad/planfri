@@ -337,14 +337,14 @@ export const useProjectEdit = () => useContext(ProjectEditContext);
 
 /**
  * The rail in the gutter beside an editable part, the one mark of editing:
- * a hairline under the pointer, ink while focused, accent once changed,
+ * ink while focused, accent once changed,
  * danger when it can't be saved. Fields themselves have no box, so a
  * project being written reads as the page it will be.
  */
 export const rail = cn(
   "relative before:pointer-events-none before:absolute before:inset-y-1 before:-left-3 before:w-0.5 before:rounded-full max-md:before:-left-2.5",
   "before:bg-transparent before:transition-colors before:duration-150 motion-reduce:before:transition-none",
-  "hover:before:bg-border-strong focus-within:before:bg-ink/40!",
+  "focus-within:before:bg-ink/40!",
   "data-changed:before:bg-accent! data-invalid:before:bg-danger!",
 );
 

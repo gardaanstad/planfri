@@ -27,6 +27,8 @@ export default function TooltipLayer() {
     let target: HTMLElement | null = null;
     let timer = 0;
     let hiddenAt = 0;
+    // Where the pointer is across, for a tooltip that follows it.
+    let pointerX = 0;
     const isOpen = () => tip.matches(":popover-open");
 
     function place(element: HTMLElement) {
@@ -36,8 +38,13 @@ export default function TooltipLayer() {
         element.dataset.tooltipSide === "bottom" ||
         anchor.top - box.height - gap < edge;
       const top = below ? anchor.bottom + gap : anchor.top - box.height - gap;
+      // `data-tooltip-follow` keeps it over the pointer along the element.
+      const middle =
+        element.dataset.tooltipFollow === undefined
+          ? anchor.left + anchor.width / 2
+          : Math.min(Math.max(pointerX, anchor.left), anchor.right);
       const left = Math.min(
-        Math.max(anchor.left + anchor.width / 2 - box.width / 2, edge),
+        Math.max(middle - box.width / 2, edge),
         window.innerWidth - box.width - edge,
       );
       tip!.style.translate = `${Math.round(left)}px ${Math.round(top)}px`;
@@ -97,6 +104,7 @@ export default function TooltipLayer() {
         : null;
     const over = (event: PointerEvent) => {
       if (event.pointerType === "touch") return;
+      pointerX = event.clientX;
       const element = tooltipped(event.target);
       if (element === target) return;
       if (element) show(element);
@@ -109,11 +117,18 @@ export default function TooltipLayer() {
     const key = (event: KeyboardEvent) => {
       if (event.key === "Escape") hide();
     };
+    const move = (event: PointerEvent) => {
+      if (event.pointerType === "touch") return;
+      pointerX = event.clientX;
+      if (target?.dataset.tooltipFollow !== undefined && isOpen())
+        place(target);
+    };
     const leave = (event: PointerEvent) => {
       if (!event.relatedTarget) hide();
     };
 
     document.addEventListener("pointerover", over);
+    document.addEventListener("pointermove", move, { passive: true });
     document.addEventListener("pointerout", leave);
     document.addEventListener("pointerdown", hide, true);
     document.addEventListener("focusin", focus);
@@ -124,6 +139,7 @@ export default function TooltipLayer() {
     return () => {
       window.clearTimeout(timer);
       document.removeEventListener("pointerover", over);
+      document.removeEventListener("pointermove", move);
       document.removeEventListener("pointerout", leave);
       document.removeEventListener("pointerdown", hide, true);
       document.removeEventListener("focusin", focus);

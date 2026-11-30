@@ -9,7 +9,7 @@ import {
   useState,
   type InputHTMLAttributes,
 } from "react";
-import { MapPin, Plus } from "lucide-react";
+import { Plus } from "lucide-react";
 import { cn } from "../lib/cn";
 import { mainCities } from "../lib/places";
 import { useCommunity } from "./community-provider";
@@ -210,7 +210,6 @@ export default function PlacePicker({
               className={optionClass(index)}
               onClick={() => pick(place)}
             >
-              <MapPin size={16} aria-hidden="true" className="shrink-0 text-muted" />
               <span className="min-w-0 truncate">{place}</span>
             </div>
           </Fragment>
