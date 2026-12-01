@@ -1,3 +1,6 @@
+import { formatEventDate, type Project, type ProjectUpdate } from "./data";
+import { formatDay } from "./consultations";
+
 /**
  * Small text diffs for reviewing suggestions: paragraphs first, then words
  * within changed paragraphs. Longest-common-subsequence over tokens, with
@@ -226,4 +229,58 @@ export function overlayPaths(
     });
     return `M${points.join("L")}${shape.geometryType === "area" ? "Z" : ""}`;
   });
+}
+
+/** A consultation in a correction: as it was and as it would be, in words. */
+export type ConsultationChange = {
+  id: string;
+  /** Unset when it's new. */
+  before?: string;
+  /** Unset when it's removed. */
+  after?: string;
+};
+
+/** A consultation (høring) told in one line, every part of it named. */
+export function describeConsultation(update: ProjectUpdate) {
+  const { consultation } = update;
+  if (!consultation) return "";
+  const opened = /^\d{4}-\d{2}-\d{2}$/.test(update.date)
+    ? formatDay(update.date)
+    : formatEventDate(update.date);
+  return [
+    `${update.title}`,
+    `åpnet ${opened}`,
+    `frist ${consultation.deadline ? formatDay(consultation.deadline) : "–"}`,
+    consultation.by,
+    update.sourceUrl,
+    update.body &&
+      (update.body.length > 80
+        ? `«${update.body.slice(0, 80).trimEnd()} …»`
+        : `«${update.body}»`),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/**
+ * The consultations a change adds, removes or alters, by id, each told in
+ * full on both sides, so a review reads them one by one rather than inside
+ * the whole timeline's line.
+ */
+export function consultationChanges(
+  before: Pick<Project, "updates">,
+  after: Pick<Project, "updates">,
+): ConsultationChange[] {
+  const told = (project: Pick<Project, "updates">) =>
+    new Map(
+      project.updates
+        .filter((update) => update.consultation)
+        .map((update) => [update.id, describeConsultation(update)]),
+    );
+  const was = told(before);
+  const now = told(after);
+  const ids = [...new Set([...was.keys(), ...now.keys()])];
+  return ids
+    .filter((id) => was.get(id) !== now.get(id))
+    .map((id) => ({ id, before: was.get(id), after: now.get(id) }));
 }

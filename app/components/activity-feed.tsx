@@ -1,6 +1,7 @@
 import { memo, type ReactNode } from "react";
 import Image from "next/image";
-import { Megaphone, Plus, type LucideIcon } from "lucide-react";
+import { Megaphone, Plus, ScrollText, type LucideIcon } from "lucide-react";
+import { formatDay } from "../lib/consultations";
 import { hasPhoto, type Project } from "../lib/data";
 import type { ProjectActivity } from "../lib/community";
 import {
@@ -208,11 +209,16 @@ export const FeedRow = memo(function FeedRow({
   const photo =
     event.kind === "update"
       ? (event.image ?? cover)
-      : event.kind === "added"
+      : event.kind === "added" || event.kind === "consultation"
         ? cover
         : undefined;
+  // The deadline's year only when it isn't the year it opened.
+  const deadline =
+    event.kind === "consultation"
+      ? `Frist ${formatDay(event.deadline, event.date)}`
+      : "";
   const target: FeedTarget =
-    event.kind === "update"
+    event.kind === "update" || event.kind === "consultation"
       ? { updateId: event.updateId }
       : event.kind === "comment"
         ? { commentId: event.comments[0].id }
@@ -220,6 +226,8 @@ export const FeedRow = memo(function FeedRow({
   const label =
     event.kind === "update"
       ? `${project.title}: oppdatering, ${event.title}`
+      : event.kind === "consultation"
+        ? `${project.title}: høring, ${event.title}. ${deadline}`
       : event.kind === "comment"
         ? `${project.title}: ${event.comments.length + event.more} ${event.comments.length + event.more === 1 ? "ny kommentar" : "nye kommentarer"}, sist fra ${event.comments[0].author}`
         : `Nytt prosjekt: ${project.title}`;
@@ -286,6 +294,12 @@ export const FeedRow = memo(function FeedRow({
                 head={event.title}
               >
                 {firstParagraph(event.body)}
+              </Entry>
+            </div>
+          ) : event.kind === "consultation" ? (
+            <div aria-hidden="true">
+              <Entry icon={ScrollText} head={`Høring: ${event.title}`}>
+                {deadline}
               </Entry>
             </div>
           ) : event.kind === "comment" ? (

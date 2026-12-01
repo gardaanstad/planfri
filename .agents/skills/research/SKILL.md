@@ -77,6 +77,7 @@ All keys are optional except `planfri`. The parser, `readRawInput` in
 | `timeline` | When each phase began, `"YYYY"` or `"YYYY-MM"`: `proposed` (first publicly proposed: a report, a plan, a political proposal), `planned` (formal planning began: planprogram, kommunedelplan or reguleringsplan started, or a KVU for it), `construction` (byggestart). `completed` is a year, `"YYYY"`: when it opened, or when the developer currently says it will. Only dates with a source; a month only when the source gives one. Leave out what you can't find, never estimate. A range ("2029–2030") takes its later year; vague ("late 2020s") is left out. Future dates are fine for phases not yet reached. |
 | `skip` | The phases the project never had, so they're left off its timeline; always include the key, `[]` when none. `proposed`: when there was no proposal stage of its own (a developer's own building, a rehabilitation or upgrade, a part of a larger already-planned programme), or when you found no sign of one. `planned`: only for upgrades and maintenance that went straight to construction without a planning process of their own. Never `completed`; if the project is cancelled or shelved, say so in the notes instead (Planfri has no status for it). Never skip the phase in `status`. |
 | `events` | 0–8 milestones the phases don't already cover, each `{ "date": "YYYY" or "YYYY-MM", "title": "…", "body": "…", "source": "https://…" }`, oldest first: decisions and turning points like `KVU lagt fram`, `Kommunedelplan vedtatt`, `Reguleringsplan vedtatt`, `Stortinget vedtok finansiering`, `Kontrakt signert med Implenia`, `Tunnelgjennombrudd`, `Første del åpnet`, `Prosjektet utsatt`. Titles in Norwegian Bokmål, sentence case, at most about 50 characters, no full stop, no date in the title. Never a phase's start again (no `Byggestart`, `Åpning`), and only with a sourced date. `source` is the page that dates it, always given: the most specific one (the vedtak, the press release, the news story), not the project's front page when a better one exists. `body`, when the source tells what happened, is **a verbatim quote** from that page, in Norwegian, of one to three sentences (who decided what, the sum, the contractor), copied exactly as for the description, without a `(Fra …)` line; Planfri shows it under the event's title in Oppdateringer, with the source linked. Leave `body` out when the page only names the event, or says nothing a reader would want beyond the title. |
+| `consultations` | Public consultations (høringer) on the project that are open now or closed within the past year: a planprogram, a reguleringsplan, a konsekvensutredning, a kommunedelplan or a KVU sent på høring or lagt ut til offentlig ettersyn. Each `{ "title": "…", "opened": "YYYY-MM-DD", "deadline": "YYYY-MM-DD", "by": "…", "url": "https://…", "body": "…" }`, oldest first. `title` names what is consulted on, as the consulting body does, in sentence case without a full stop (`Planprogram for Fornebubanen`, `Detaljregulering av Sandbukta stasjon`). `opened` is the day it was sent on høring (`"YYYY-MM"` when only the month is given; leave it out when unknown). `deadline` is the høringsfrist, always a day; a consultation without one stated is left out. `by` is who is consulting (`Oslo kommune`, `Statens vegvesen`, `Plan- og bygningsetaten`). `url` is the page where one reads the documents and sends input (the municipality's høring page, the plan register's case, the developer's page about it), `https://`, a page you read. `body`, as for events, is an optional verbatim quote of one or two sentences from that page saying what it is about. Look for them on the developer's project page (`Høring`, `Medvirkning`, `Si din mening`), the municipality's høringer and plan register, and recent news; give the deadline in your notes too, with how many days are left. |
 | `sources` | Where each phase's date and the description are from: `{ "proposed": url, "planned": url, "construction": url, "completed": url, "description": url }`, each the `https://` page you read it on, the most specific one that says it. Every phase dated in `timeline` takes one (the same page may back several); a phase not dated takes none. `description` is the page the description quotes. Planfri links each from its phase in Oppdateringer and from the description's `(Fra …)`. |
 | `description` | **Never write it yourself.** A verbatim quote, in Norwegian, of one to three paragraphs from one source that describes the project: preferably the developer's project page, otherwise Wikipedia. Copy the text exactly as it stands (you may stop at a paragraph or sentence end, and leave out paragraphs, but not change, merge, translate or shorten sentences). Paragraphs are separated by `\n\n`. End with the source as its own paragraph: `\n\n(Fra Bane NOR)`, `(Fra Statens vegvesen)`, `(Fra Wikipedia)`, `(Fra Oslo kommune)`. If no such text is found, or only in another language, **leave the key out** and say so in the notes. |
 | `developer` | The byggherre as commonly named: `Bane NOR`, `Statens vegvesen`, `Nye Veier`, `Sporveien`, `Oslo kommune`, `Bybanen Utbygging`. A joint project takes the one leading it. |
@@ -120,7 +121,9 @@ quotes from that one against the page yourself, and say so in the notes.
 
 Reply in the user's language, short:
 
-1. One line naming the project you researched and its developer.
+1. One line naming the project you researched and its developer, and,
+   when it has one, its open consultation and the deadline
+   ("Planprogrammet er på høring til 15. januar 2027").
 2. The JSON, pretty-printed with two spaces, in a fenced `json` block:
    valid JSON (double quotes, `\n` in strings, no comments, no trailing
    commas), nothing else in the block, keys in the order of the table.
@@ -160,6 +163,15 @@ facts to reuse):
       "date": "2020-11",
       "title": "Kontrakt signert med Eksempel AS",
       "source": "https://www.banenor.no/nyheter/kontrakt-nordby-sorby/"
+    }
+  ],
+  "consultations": [
+    {
+      "title": "Detaljregulering av Sørby stasjon",
+      "opened": "2026-11-20",
+      "deadline": "2027-01-15",
+      "by": "Sørby kommune",
+      "url": "https://www.sorby.kommune.no/horinger/sorby-stasjon/"
     }
   ],
   "sources": {

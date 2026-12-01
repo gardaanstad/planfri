@@ -1,5 +1,6 @@
 "use client";
 import { Check, ChevronDown, Link2, Plus } from "lucide-react";
+import { osloDay } from "../lib/consultations";
 import { useState } from "react";
 import {
   type DatedPhase,
@@ -21,7 +22,9 @@ import {
   finalize,
   httpsLink,
   storedDate,
+  typedDate,
   validDate,
+  validEventDate,
 } from "./project-edit";
 
 const validYear = (year: string) => /^\d{4}$/.test(year);
@@ -52,6 +55,15 @@ const detailField = cn(
   bareField,
   "min-h-9 text-ui leading-normal max-md:text-base",
 );
+
+/** An event's typed date as stored, and whether that can be saved. */
+function eventDate(milestone: ProjectUpdate) {
+  const date = storedDate(milestone.date);
+  return { date, valid: validEventDate({ ...milestone, date }) };
+}
+
+/** Today in Norway, as typed: `1.12.2026`. */
+const today = () => typedDate(osloDay(Date.now()));
 
 /** This month, as typed: `11.2026`. */
 function thisMonth() {
@@ -100,6 +112,8 @@ export default function TimelineInput({
     phase === "completed"
       ? draft.year
       : (draft.phaseDates?.[phase as DatedPhase] ?? "");
+  const unclearEvent = (milestone: ProjectUpdate) =>
+    showErrors && Boolean(milestone.date.trim()) && !eventDate(milestone).valid;
   const unclear = (typed: string, year = false) =>
     showErrors &&
     Boolean(typed.trim()) &&
@@ -133,18 +147,43 @@ export default function TimelineInput({
     setAdded(id);
     setMilestones([...milestones, { id, title: "", date }]);
   };
+  // A consultation opens today, as far as anyone knows yet; its deadline
+  // and link wait under "Kilder og detaljer", opened for them.
+  const addConsultation = () => {
+    const id = `m-${crypto.randomUUID().slice(0, 8)}`;
+    setAdded(id);
+    setDetails(true);
+    setMilestones([
+      ...milestones,
+      {
+        id,
+        title: "",
+        date: today(),
+        consultation: { deadline: "" },
+      },
+    ]);
+  };
+  const changeOne = (id: string, patch: Partial<ProjectUpdate>) =>
+    setMilestones(
+      milestones.map((other) =>
+        other.id === id ? { ...other, ...patch } : other,
+      ),
+    );
 
   const skipped = skippablePhases.filter((phase) => !phases.includes(phase));
   const detailed =
     Object.values(draft.phaseSources ?? {}).some(Boolean) ||
-    milestones.some((milestone) => milestone.body || milestone.sourceUrl);
+    milestones.some(
+      (milestone) =>
+        milestone.body || milestone.sourceUrl || milestone.consultation,
+    );
   const detailsOpen = details ?? detailed;
   const detailsId = `${idPrefix}-details`;
   // Events in the order of their dates; unclear ones last, as saved.
   const dated = milestones
     .map((milestone) => {
-      const date = storedDate(milestone.date);
-      return { milestone, date: validDate(date) ? date : "9999" };
+      const { date, valid } = eventDate(milestone);
+      return { milestone, date: valid ? date : "9999" };
     })
     .sort((a, b) => a.date.localeCompare(b.date))
     .map(({ milestone }) => milestone);
@@ -152,6 +191,7 @@ export default function TimelineInput({
     label: string,
     url: string | undefined,
     set: (url: string) => void,
+    placeholder?: string,
   ) => (
     <label className="flex items-center gap-2 text-muted">
       <Link2 size={14} aria-hidden="true" className="shrink-0" />
@@ -165,7 +205,7 @@ export default function TimelineInput({
         type="url"
         inputMode="url"
         maxLength={2000}
-        placeholder="Kilde: https://…"
+        placeholder={placeholder || "Kilde: https://…"}
         value={url ?? ""}
         onChange={(event) => set(event.target.value)}
       />
@@ -192,16 +232,16 @@ export default function TimelineInput({
           setNow: (status, nowAt) => change({ status, nowAt }),
           remove: (phase) => setSkipped(phase as SkippablePhase, true),
           milestones,
-          milestoneInvalid: (milestone) => unclear(milestone.date),
+          milestoneInvalid: unclearEvent,
           placedBy: (milestone) => {
-            const date = storedDate(milestone.date);
-            return validDate(date) ? date : held[milestone.id];
+            const { date, valid } = eventDate(milestone);
+            return valid ? date : held[milestone.id];
           },
           changeMilestone: (id, patch) => {
             const before = milestones.find((milestone) => milestone.id === id);
-            const date = before && storedDate(before.date);
-            if (patch.date !== undefined && date && validDate(date))
-              setHeld((held) => ({ ...held, [id]: date }));
+            const date = before && eventDate(before);
+            if (patch.date !== undefined && date?.valid)
+              setHeld((held) => ({ ...held, [id]: date.date }));
             setMilestones(
               milestones.map((milestone) =>
                 milestone.id === id ? { ...milestone, ...patch } : milestone,
@@ -255,6 +295,16 @@ export default function TimelineInput({
         </button>
         <button
           type="button"
+          className={chip}
+          aria-label="Legg til høring"
+          data-tooltip="En offentlig høring, med frist og lenke"
+          onClick={addConsultation}
+        >
+          <Plus size={12} aria-hidden="true" />
+          Høring
+        </button>
+        <button
+          type="button"
           className={cn(chip, "border-solid aria-expanded:[&>svg]:rotate-180")}
           aria-expanded={detailsOpen}
           aria-controls={detailsId}
@@ -301,11 +351,17 @@ export default function TimelineInput({
             );
           })}
           {dated.map((milestone) => {
-            const name = milestone.title.trim() || "hendelsen";
+            const consultation = milestone.consultation;
+            const name =
+              milestone.title.trim() || (consultation ? "høringen" : "hendelsen");
             return (
               <li key={milestone.id} className="py-2" data-event-details={milestone.id}>
                 <p className="text-ui leading-normal font-medium text-ink">
-                  {milestone.title.trim() || "Ny hendelse"}
+                  {consultation && (
+                    <span className="font-normal text-muted">Høring: </span>
+                  )}
+                  {milestone.title.trim() ||
+                    (consultation ? "Ny høring" : "Ny hendelse")}
                   {milestone.date.trim() && (
                     <span className="font-normal text-muted">
                       {" "}
@@ -319,28 +375,62 @@ export default function TimelineInput({
                     "field-sizing-content min-h-0 resize-none py-1 text-ink-soft",
                   )}
                   aria-label={`Tekst om ${name}`}
-                  placeholder="Hva skjedde? (valgfritt)"
+                  placeholder={
+                    consultation
+                      ? "Hva gjelder høringen? (valgfritt)"
+                      : "Hva skjedde? (valgfritt)"
+                  }
                   maxLength={5000}
                   rows={1}
                   value={milestone.body ?? ""}
                   onChange={(event) =>
-                    setMilestones(
-                      milestones.map((other) =>
-                        other.id === milestone.id
-                          ? { ...other, body: event.target.value }
-                          : other,
-                      ),
-                    )
+                    changeOne(milestone.id, { body: event.target.value })
                   }
                 />
-                {sourceField(name, milestone.sourceUrl, (url) =>
-                  setMilestones(
-                    milestones.map((other) =>
-                      other.id === milestone.id
-                        ? { ...other, sourceUrl: url }
-                        : other,
-                    ),
-                  ),
+                {consultation && (
+                  <div className="flex flex-wrap items-center gap-x-4">
+                    <label className="flex items-center gap-2 text-ui text-muted">
+                      Frist
+                      <input
+                        className={cn(detailField, "w-auto")}
+                        type="date"
+                        aria-label={`Høringsfrist for ${name}`}
+                        aria-invalid={
+                          (showErrors && !consultation.deadline) || undefined
+                        }
+                        value={consultation.deadline}
+                        onChange={(event) =>
+                          changeOne(milestone.id, {
+                            consultation: {
+                              ...consultation,
+                              deadline: event.target.value,
+                            },
+                          })
+                        }
+                      />
+                    </label>
+                    <input
+                      className={cn(detailField, "min-w-40 flex-1")}
+                      aria-label={`Hvem har ${name} på høring`}
+                      placeholder="Hvem? (f.eks. Oslo kommune)"
+                      maxLength={200}
+                      value={consultation.by ?? ""}
+                      onChange={(event) =>
+                        changeOne(milestone.id, {
+                          consultation: {
+                            ...consultation,
+                            by: event.target.value,
+                          },
+                        })
+                      }
+                    />
+                  </div>
+                )}
+                {sourceField(
+                  name,
+                  milestone.sourceUrl,
+                  (url) => changeOne(milestone.id, { sourceUrl: url }),
+                  consultation && "Lenke til høringen: https://…",
                 )}
               </li>
             );

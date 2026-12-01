@@ -312,6 +312,7 @@ const keyOrder = [
   "timeline",
   "skip",
   "events",
+  "consultations",
   "sources",
   "description",
   "developer",
@@ -423,6 +424,23 @@ async function checkCommand(args: string[]) {
             `Event "${title}": its body isn't word for word in its source: "${event.body.slice(0, 80)}…"`,
           );
       }
+    }
+  }
+
+  if (Array.isArray(raw.consultations)) {
+    for (const item of raw.consultations as Record<string, unknown>[]) {
+      const title = String(item?.title ?? "");
+      for (const key of Object.keys(item ?? {}))
+        if (!["title", "opened", "deadline", "by", "url", "body"].includes(key))
+          problems.push(`Consultation "${title}" has an unknown key "${key}"`);
+      if (typeof item?.deadline !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(item.deadline))
+        problems.push(`Consultation "${title}": "deadline" is a day, "YYYY-MM-DD"`);
+      if (item?.url === undefined) problems.push(`Consultation "${title}" has no url`);
+      const page = sourced(`consultation "${title}"`, item?.url);
+      if (typeof item?.body === "string" && page && !page.text.includes(fold(item.body)))
+        problems.push(
+          `Consultation "${title}": its body isn't word for word in its page: "${item.body.slice(0, 80)}…"`,
+        );
     }
   }
 

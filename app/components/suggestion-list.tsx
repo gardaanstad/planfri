@@ -39,6 +39,7 @@ import {
   geometryChange,
   overlayPaths,
   type DiffPart,
+  consultationChanges,
 } from "../lib/diff";
 import {
   categoryLabels,
@@ -389,6 +390,48 @@ function PhotoDiff({ before, after }: { before: Project; after: Project }) {
   );
 }
 
+/**
+ * The timeline's change: its phases and events in one line, as other
+ * fields are; then each consultation added, changed or removed on a line
+ * of its own, since what's in one (a deadline, a link) is what matters.
+ */
+function TimelineDiff({ before, after }: { before: Project; after: Project }) {
+  const plain = (project: Project) =>
+    fields.timeline.show({
+      ...project,
+      updates: project.updates.filter((update) => !update.consultation),
+    });
+  const changes = consultationChanges(before, after);
+  return (
+    <div className="space-y-2">
+      {(plain(before) !== plain(after) || !changes.length) && (
+        <ValueChange before={plain(before)} after={plain(after)} />
+      )}
+      {changes.map((change) => (
+        <div
+          key={change.id}
+          className="flex min-w-0 items-start gap-2 text-ui"
+          data-consultation-diff={
+            !change.before ? "added" : !change.after ? "removed" : "changed"
+          }
+        >
+          <span className="shrink-0 pt-0.5 text-xs font-medium text-muted">
+            Høring
+          </span>
+          {change.after ? (
+            <ValueChange before={change.before ?? "–"} after={change.after} />
+          ) : (
+            <span className="flex min-w-0 flex-wrap items-center gap-1.5 wrap-anywhere">
+              <del className={cn(chip, removed, "px-1.75")}>{change.before}</del>
+              <span className="text-xs text-muted">fjernet</span>
+            </span>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 const changedIds = (changes: CorrectionChanges) =>
   fieldOrder.filter((id) =>
     fields[id].keys.some((key) => key !== "center" && key in changes),
@@ -544,6 +587,8 @@ function CorrectionBody({
                 <GeometryDiff before={before} after={after} />
               ) : field === "images" ? (
                 <PhotoDiff before={before} after={after} />
+              ) : field === "timeline" ? (
+                <TimelineDiff before={before} after={after} />
               ) : (
                 <ValueChange before={value(before)} after={value(after)} />
               )}

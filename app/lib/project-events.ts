@@ -1,9 +1,15 @@
 import { projectPosts, type Project, projectAddedAt } from "./data";
 import type { LatestComment, ProjectActivity } from "./community";
+import {
+  consultationStart,
+  isConsultation,
+  osloDay,
+} from "./consultations";
 
 /**
- * What last happened on a project: an update, its newest comments (those
- * within a week of the newest, grouped), or its arrival.
+ * What last happened on a project: an update, a consultation opening, its
+ * newest comments (those within a week of the newest, grouped), or its
+ * arrival.
  */
 export type ProjectEvent =
   | {
@@ -21,6 +27,14 @@ export type ProjectEvent =
       comments: LatestComment[];
       /** More within that week than are shown. */
       more: number;
+    }
+  | {
+      kind: "consultation";
+      /** The day it opened. */
+      date: string;
+      updateId: string;
+      title: string;
+      deadline: string;
     }
   | { kind: "added"; date: string };
 
@@ -43,6 +57,21 @@ export function latestEvent(
       title: update.title,
       body: update.body ?? "",
       image: update.images?.[0]?.src,
+    });
+  // The newest consultation to have opened, by the day it did.
+  const today = osloDay(Date.now());
+  const consultation = project.updates
+    .filter(isConsultation)
+    .map((update) => ({ update, start: consultationStart(update) }))
+    .filter(({ start }) => start <= today)
+    .sort((a, b) => b.start.localeCompare(a.start))[0];
+  if (consultation)
+    events.push({
+      kind: "consultation",
+      date: consultation.start,
+      updateId: consultation.update.id,
+      title: consultation.update.title,
+      deadline: consultation.update.consultation.deadline,
     });
   const comments = activity?.latest ?? [];
   if (comments.length)

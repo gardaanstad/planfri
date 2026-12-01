@@ -21,6 +21,16 @@
  *       "source": "https://www.moss.kommune.no/…"
  *     }
  *   ],
+ *   "consultations": [
+ *     {
+ *       "title": "Planprogram for Fornebubanen",
+ *       "opened": "2026-11-20",
+ *       "deadline": "2027-01-15",
+ *       "by": "Oslo kommune",
+ *       "url": "https://www.oslo.kommune.no/…",
+ *       "body": "…"
+ *     }
+ *   ],
  *   "sources": { "planned": "https://…", "construction": "https://…", "description": "https://…" },
  *   "description": "…\n\n(Fra Bane NOR)",
  *   "developer": "Bane NOR",
@@ -32,6 +42,8 @@
  *
  * An event's `body` tells it in full, under its title in Oppdateringer;
  * `sources` names where each phase's date and the description are from.
+ * A consultation (høring) is an event that opened on a day (or in a month)
+ * and takes input until its `deadline`, a day, at `url`.
  *
  * Every key is optional; what's left out leaves the form as it is. The
  * reading is lenient: text around the object (a code fence, the agent's
@@ -56,6 +68,7 @@ import {
   statusOrder,
   withEvents,
 } from "./data";
+import { isDay, osloDay } from "./consultations";
 
 type Phase = Status;
 
@@ -98,6 +111,22 @@ function monthOrYear(value: unknown): string | undefined {
   if (!year || !month || Number(month) < 1 || Number(month) > 12)
     return undefined;
   return `${year}-${month.padStart(2, "0")}`;
+}
+
+/** A day as stored (`2027-01-15`), from what's likely typed (`15.1.2027`). */
+function day(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const typed = value.trim();
+  const stored = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(typed);
+  const written = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(typed);
+  const [year, month, date] = stored
+    ? [stored[1], stored[2], stored[3]]
+    : written
+      ? [written[3], written[2], written[1]]
+      : [];
+  if (!year) return undefined;
+  const result = `${year}-${month!.padStart(2, "0")}-${date!.padStart(2, "0")}`;
+  return isDay(result) ? result : undefined;
 }
 
 /** `2024-03` as the form shows it: `03.2024`. */
@@ -166,6 +195,7 @@ const known = new Set([
   "skip",
   "skipped",
   "events",
+  "consultations",
   "sources",
   "description",
   "developer",
@@ -336,6 +366,82 @@ export function readRawInput(pasted: string, draft: Project): RawInputResult {
     );
     if (fresh.length || changed) {
       patch.updates = withEvents(draft, [...merged, ...fresh]);
+      filled.add("timeline");
+    }
+  }
+
+  if (Array.isArray(raw.consultations)) {
+    const current = (patch.updates ?? draft.updates).filter(
+      (update) => !isPost(update),
+    );
+    let changed = false;
+    for (const item of raw.consultations) {
+      const entry = item && typeof item === "object" ? item : {};
+      const name = first(entry, ["title", "name"], 120);
+      if (!name) continue;
+      const deadline = day(
+        (entry as Record<string, unknown>).deadline ??
+          (entry as Record<string, unknown>).frist,
+      );
+      if (!deadline) {
+        warnings.push(`Høringen «${name}» mangler en frist den kan bruke`);
+        continue;
+      }
+      const openedValue =
+        (entry as Record<string, unknown>).opened ??
+        (entry as Record<string, unknown>).date;
+      // Opened on a day, else in a month or a year; unknown, on the day
+      // it's read.
+      const opened =
+        day(openedValue) ??
+        monthOrYear(openedValue) ??
+        osloDay(Date.now());
+      if (opened.slice(0, 10) > deadline) {
+        warnings.push(`Fristen for «${name}» kommer før høringen åpnet`);
+        continue;
+      }
+      const url = first(entry, ["url", "source", "sourceUrl"], 2000);
+      if (!url || !httpsLink(url))
+        warnings.push(
+          url
+            ? `Lenken til høringen «${name}» må være https: ${url}`
+            : `Høringen «${name}» mangler lenke`,
+        );
+      const body = first(entry, ["body", "description", "text"], 5000);
+      const by = first(entry, ["by", "authority", "consultingBody"], 200);
+      const sourceUrl = url && httpsLink(url) ? url : undefined;
+      const match = current.findIndex(
+        (other) =>
+          other.consultation &&
+          (fold(other.title) === fold(name) ||
+            (sourceUrl && other.sourceUrl === sourceUrl)),
+      );
+      const fresh: ProjectUpdate = {
+        id:
+          match >= 0
+            ? current[match].id
+            : `m-${crypto.randomUUID().slice(0, 8)}`,
+        title: match >= 0 ? current[match].title : name,
+        date: typed(opened),
+        ...((body ?? (match >= 0 && current[match].body)) && {
+          body: body ?? current[match].body,
+        }),
+        ...((sourceUrl ?? (match >= 0 && current[match].sourceUrl)) && {
+          sourceUrl: sourceUrl ?? current[match].sourceUrl,
+        }),
+        consultation: {
+          deadline,
+          ...((by ?? (match >= 0 && current[match].consultation?.by)) && {
+            by: by ?? current[match].consultation?.by,
+          }),
+        },
+      };
+      if (match >= 0) current[match] = { ...current[match], ...fresh };
+      else current.push(fresh);
+      changed = true;
+    }
+    if (changed) {
+      patch.updates = withEvents(draft, current);
       filled.add("timeline");
     }
   }

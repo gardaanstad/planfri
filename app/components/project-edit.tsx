@@ -7,6 +7,7 @@ import {
   datedPhases,
   finishYear,
   formatBudget,
+  formatEventDate,
   formatPhaseDate,
   isPost,
   type PhaseDates,
@@ -21,8 +22,10 @@ import {
   type Status,
   type Project,
   unknownDeveloper,
+  type ProjectUpdate,
   withEvents,
 } from "../lib/data";
+import { consultationSummary, isDay } from "../lib/consultations";
 import { cn } from "../lib/cn";
 import { EdgeBlur } from "./edge-blur";
 import { reducedMotion } from "../lib/media";
@@ -138,7 +141,17 @@ export const fields: Record<
                 "–")
           }`,
         ...timelineEvents(p).map((event) =>
-          [
+          event.consultation ? [
+            consultationSummary(event),
+            `åpnet ${formatEventDate(event.date)}`,
+            event.body &&
+              (event.body.length > 60
+                ? `«${event.body.slice(0, 60).trimEnd()} …»`
+                : `«${event.body}»`),
+            event.sourceUrl && `lenke ${event.sourceUrl}`,
+          ]
+            .filter(Boolean)
+            .join(", ") : [
             `${event.title} ${formatPhaseDate(event.date)}`,
             event.body &&
               (event.body.length > 60
@@ -159,7 +172,7 @@ export const fields: Record<
     error: (p) =>
       !datedPhases.every((phase) =>
         validDate(p.phaseDates?.[phase] ?? "0000"),
-      ) || !timelineEvents(p).every((event) => validDate(event.date))
+      ) || !timelineEvents(p).every(validEventDate)
         ? "Bruk år, eller måned.år"
         : !/^(\d{4})?$/.test(p.year)
           ? "Bruk fire sifre for året den er ferdig"
@@ -168,7 +181,7 @@ export const fields: Record<
                 ...timelineEvents(p).map((event) => event.sourceUrl),
               ].every((url) => !url || httpsLink(url))
             ? "Bruk https-lenker som kilder"
-            : undefined,
+            : consultationError(timelineEvents(p)),
   },
   categories: {
     label: "Kategori",
@@ -237,6 +250,23 @@ export const phaseNames: Record<(typeof datedPhases)[number], string> = {
 export const validDate = (date: string) =>
   /^\d{4}(-(0[1-9]|1[0-2]))?$/.test(date);
 
+/** An event's date as stored: a year or a month, or a consultation's day. */
+export const validEventDate = (event: ProjectUpdate) =>
+  validDate(event.date) || (Boolean(event.consultation) && isDay(event.date));
+
+/** What's wrong with the consultations among `events`, if anything. */
+function consultationError(events: ProjectUpdate[]) {
+  for (const event of events) {
+    if (!event.consultation) continue;
+    const deadline = event.consultation.deadline;
+    if (!isDay(deadline)) return `Velg en høringsfrist for «${event.title}»`;
+    if (!event.sourceUrl) return `Legg til lenken til høringen «${event.title}»`;
+    if (validEventDate(event) && deadline < event.date.slice(0, 10))
+      return `Fristen for «${event.title}» kommer før høringen åpnet`;
+  }
+  return undefined;
+}
+
 /** `2024-03` as typed in a field: `03.2024`. */
 export const typedDate = (date: string) => date.split("-").reverse().join(".");
 
@@ -245,6 +275,10 @@ export function storedDate(text: string) {
   const typed = text.trim();
   const month = /^(\d{1,2})[./-](\d{4})$/.exec(typed);
   if (month) return `${month[2]}-${month[1].padStart(2, "0")}`;
+  // A consultation's day: `15.1.2027`.
+  const day = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(typed);
+  if (day)
+    return `${day[3]}-${day[2].padStart(2, "0")}-${day[1].padStart(2, "0")}`;
   return typed;
 }
 
@@ -282,13 +316,19 @@ function finalUpdates(project: Project) {
       date: storedDate(event.date),
       body: event.body?.trim() || undefined,
       sourceUrl: event.sourceUrl?.trim() || undefined,
+      ...(event.consultation && {
+        consultation: {
+          deadline: event.consultation.deadline,
+          by: event.consultation.by?.trim() || undefined,
+        },
+      }),
     }))
     .filter((event) => event.title)
     // Unclear dates sort last; the field says what's wrong with them.
     .sort((a, b) =>
-      validDate(a.date) && validDate(b.date)
+      validEventDate(a) && validEventDate(b)
         ? a.date.localeCompare(b.date)
-        : Number(!validDate(a.date)) - Number(!validDate(b.date)),
+        : Number(!validEventDate(a)) - Number(!validEventDate(b)),
     );
   return withEvents(project, named);
 }

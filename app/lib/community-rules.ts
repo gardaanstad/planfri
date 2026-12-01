@@ -39,6 +39,8 @@ const photo = z.object({
 /** Whole kroner, up to 10 000 mrd. */
 export const budget = z.number().int().min(100_000).max(1e13);
 const phaseDate = /^\d{4}(-(0[1-9]|1[0-2]))?$/;
+/** A consultation's day: when it opened, or its deadline. */
+const consultationDay = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 export const projectFields = z.object({
   id,
   title: z.string().trim().min(3).max(160),
@@ -108,10 +110,30 @@ export const projectFields = z.object({
         origin: z.boolean().optional(),
         sourceUrl: sourceUrl.optional(),
         images: z.array(photo).max(10).optional(),
+        // A public consultation, open from its date through its deadline.
+        consultation: z
+          .object({
+            deadline: z.string().regex(consultationDay),
+            by: z.string().trim().max(200).optional(),
+          })
+          .strict()
+          .optional(),
       })
       .refine(
-        (update) => update.body || phaseDate.test(update.date),
+        (update) =>
+          update.body ||
+          phaseDate.test(update.date) ||
+          (update.consultation && consultationDay.test(update.date)),
         "En hendelse dateres med år, eller måned og år.",
+      )
+      .refine(
+        (update) =>
+          !update.consultation ||
+          (update.sourceUrl &&
+            (phaseDate.test(update.date) ||
+              consultationDay.test(update.date)) &&
+            update.consultation.deadline >= update.date.slice(0, 10)),
+        "En høring trenger en lenke, og fristen kan ikke komme før den åpnet.",
       ),
     )
     .max(500),

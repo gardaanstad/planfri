@@ -55,6 +55,16 @@ export type ProjectUpdate = {
   sourceUrl?: string;
   /** Username of the member whose tip this was. Added on read, never stored. */
   via?: string;
+  /**
+   * Set when it's a public consultation (høring): its date is when it
+   * opened, its source where to read and answer. See `lib/consultations.ts`.
+   */
+  consultation?: {
+    /** Høringsfrist, the last day to answer: `2027-01-15`. */
+    deadline: string;
+    /** Who is consulting: the municipality, say. */
+    by?: string;
+  };
 };
 /** The phases with a start date of their own; "Ferdig" has `year`. */
 export const datedPhases = ["proposed", "planned", "construction"] as const;
@@ -154,7 +164,9 @@ function isOriginUpdate(update: ProjectUpdate, projectId: string) {
  * or typed, `3.2019`), which may be told in full too.
  */
 export const isPost = (update: ProjectUpdate) =>
-  Boolean(update.body) && /^\d{4}-\d{2}-\d{2}/.test(update.date);
+  Boolean(update.body) &&
+  !update.consultation &&
+  /^\d{4}-\d{2}-\d{2}/.test(update.date);
 /**
  * Every event on the project's timeline, posts included, oldest first;
  * historical "Om prosjektet" entries excluded.

@@ -93,6 +93,8 @@ export default defineConfig({
           "osm-filter-moderator@example.test",
           "osm-hide-moderator@example.test",
           "raw-input-moderator@example.test",
+          "consultation-moderator@example.test",
+          "consultation-review-moderator@example.test",
         ].join(","),
     },
   },

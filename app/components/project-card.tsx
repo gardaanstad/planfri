@@ -16,6 +16,7 @@ import { type ProjectNews, unreadCount, unreadSummary } from "../lib/unread";
 import { cn } from "../lib/cn";
 import { keyboardFocused, statusTone, wrapTitle } from "../lib/ui";
 import ImageGallery, { thumbSize } from "./image-gallery";
+import { ConsultationChip } from "./consultation";
 
 /** Where the project is. */
 function Place({ project }: { project: Project }) {
@@ -258,7 +259,10 @@ export default memo(function ProjectCard({
           {/* Where, then where it stands. */}
           <p className={cn(meta, "gap-1")}>
             <Place project={project} />
-            <span className="ml-auto flex shrink-0 pl-2">{status}</span>
+            <span className="ml-auto flex shrink-0 items-center gap-2 pl-2">
+              <ConsultationChip project={project} />
+              {status}
+            </span>
           </p>
           {title}
           {project.description && (
@@ -283,6 +287,7 @@ export default memo(function ProjectCard({
             onClick={() => onOpen(project.id)}
           >
             {status}
+            <ConsultationChip project={project} />
             {commentCount > 0 && (
               <span className={cardStat} data-tooltip={commentLabel}>
                 <MessageCircle size={14} aria-hidden="true" />

@@ -37,7 +37,7 @@ import {
   arrangePhotos,
   creditPhoto,
   photoCredit,
-  formatPhaseDate,
+  formatEventDate,
   isPost,
   type Project,
   projectEvents,
@@ -88,6 +88,7 @@ import {
 } from "../lib/discussion";
 import RelativeTime, { useNow } from "./relative-time";
 import PhaseTimeline from "./phase-timeline";
+import { ConsultationLine, ConsultationNotice } from "./consultation";
 import ProjectFields from "./project-fields";
 import { usePanelExpand } from "./panel";
 import Link from "next/link";
@@ -227,7 +228,7 @@ function EntryHeading({
         {update && isPost(update) ? (
           <RelativeTime date={update.date} withYear />
         ) : (
-          date && formatPhaseDate(date)
+          date && formatEventDate(date)
         )}
         {update?.via && (
           <>
@@ -245,7 +246,8 @@ function EntryHeading({
       <h3
         className={cn(
           "mt-1 text-heading max-md:mt-0.5 max-md:text-item",
-          (update?.body || update?.sourceUrl) && "mb-2 max-md:mb-1.5",
+          (update?.body || update?.sourceUrl || update?.consultation) &&
+            "mb-2 max-md:mb-1.5",
           onEdit && "pr-9",
         )}
       >
@@ -1215,6 +1217,10 @@ function UpdateEditor({
   const [title, setTitle] = useState(update.title);
   const [body, setBody] = useState(update.body ?? "");
   const [source, setSource] = useState(update.sourceUrl ?? "");
+  // A consultation's deadline and who holds it; its link is the source.
+  const consultation = update.consultation;
+  const [deadline, setDeadline] = useState(consultation?.deadline ?? "");
+  const [by, setBy] = useState(consultation?.by ?? "");
   const [images, setImages] = useState(
     () => update.images?.map((image) => image.src) ?? [],
   );
@@ -1225,7 +1231,12 @@ function UpdateEditor({
   const titleRef = useRef<HTMLInputElement>(null);
   useEffect(() => titleRef.current?.focus({ preventScroll: true }), []);
   const pickerId = `update-images-${update.id}`;
-  const ready = Boolean(title.trim() && (!post || body.trim()));
+  const ready = Boolean(
+    title.trim() &&
+      (!post || body.trim()) &&
+      (!consultation ||
+        (deadline >= update.date.slice(0, 10) && source.trim())),
+  );
   async function save(event?: React.FormEvent) {
     event?.preventDefault();
     if (saving || uploading || !ready) return;
@@ -1244,6 +1255,9 @@ function UpdateEditor({
               return { ...photo, ...(alt && { alt }) };
             })
           : undefined,
+        ...(consultation && {
+          consultation: { deadline, by: by.trim() || undefined },
+        }),
       });
     } finally {
       setSaving(false);
@@ -1293,10 +1307,35 @@ function UpdateEditor({
         value={body}
         onChange={(event) => setBody(event.target.value)}
       />
+      {consultation && (
+        <div className="flex flex-wrap items-center gap-x-2">
+          <label className={cn(composerField, "flex w-auto flex-none items-center gap-2 text-muted")}>
+            Frist
+            <input
+              type="date"
+              className="bg-transparent text-ink outline-none"
+              aria-label="Høringsfrist"
+              required
+              min={update.date.length === 10 ? update.date : undefined}
+              value={deadline}
+              onChange={(event) => setDeadline(event.target.value)}
+            />
+          </label>
+          <input
+            className={cn(composerField, "min-w-40 flex-1")}
+            aria-label="Hvem har den på høring"
+            placeholder="Hvem? (f.eks. Oslo kommune)"
+            maxLength={200}
+            value={by}
+            onChange={(event) => setBy(event.target.value)}
+          />
+        </div>
+      )}
       <input
         type="url"
-        aria-label="Kildelenke (valgfritt)"
-        placeholder="Kildelenke (valgfritt)"
+        aria-label={consultation ? "Lenke til høringen" : "Kildelenke (valgfritt)"}
+        placeholder={consultation ? "Lenke til høringen: https://…" : "Kildelenke (valgfritt)"}
+        required={Boolean(consultation)}
         pattern="https://.*"
         maxLength={2000}
         className={composerField}
@@ -1724,6 +1763,7 @@ export default function ProjectPost({
       setUpdateSorts((sorts) => ({ ...sorts, [update.id]: next }));
     return (
       <>
+        <ConsultationLine update={update} />
         {(() => {
           const parts = update.body?.split("\n\n").filter(Boolean) ?? [];
           if (!parts.length && !update.sourceUrl) return null;
@@ -1957,6 +1997,7 @@ export default function ProjectPost({
                     )}
                   </ProjectMeta>
                   <ProjectIntro project={project} />
+                  <ConsultationNotice project={project} />
                   {/* Members correct the page from here; moderators edit
                       from the menu. */}
                   {!canModerate && (

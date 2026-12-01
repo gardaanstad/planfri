@@ -171,6 +171,71 @@ test("research leaves what it doesn't name, and adds only new events", () => {
   ]);
 });
 
+test("research adds consultations with their deadlines, and updates one it knows", () => {
+  const draft: Project = {
+    ...blank,
+    updates: [
+      {
+        id: "m-h",
+        title: "Planprogram på høring",
+        date: "01.11.2026",
+        consultation: { deadline: "2026-12-01" },
+      },
+    ],
+  };
+  const result = readRawInput(
+    JSON.stringify({
+      planfri: 1,
+      consultations: [
+        {
+          title: "planprogram på høring",
+          opened: "2026-11-01",
+          deadline: "15.1.2027",
+          by: "Oslo kommune",
+          url: "https://www.oslo.kommune.no/horing",
+        },
+        {
+          title: "Detaljregulering av stasjonen",
+          opened: "2026-11",
+          deadline: "2027-02-01",
+          url: "https://example.no/regulering",
+          body: "Planforslaget er lagt ut til offentlig ettersyn.",
+        },
+        { title: "Uten frist", url: "https://example.no/x" },
+        { title: "Uten lenke", opened: "2026-11-20", deadline: "2027-01-10" },
+      ],
+    }),
+    draft,
+  );
+  if ("error" in result) throw new Error(result.error);
+  expect(result.filled).toEqual(["timeline"]);
+  expect(result.patch.updates).toEqual([
+    {
+      id: "m-h",
+      title: "Planprogram på høring",
+      date: "01.11.2026",
+      sourceUrl: "https://www.oslo.kommune.no/horing",
+      consultation: { deadline: "2027-01-15", by: "Oslo kommune" },
+    },
+    expect.objectContaining({
+      title: "Detaljregulering av stasjonen",
+      date: "11.2026",
+      body: "Planforslaget er lagt ut til offentlig ettersyn.",
+      sourceUrl: "https://example.no/regulering",
+      consultation: { deadline: "2027-02-01" },
+    }),
+    expect.objectContaining({
+      title: "Uten lenke",
+      date: "20.11.2026",
+      consultation: { deadline: "2027-01-10" },
+    }),
+  ]);
+  expect(result.warnings).toEqual([
+    "Høringen «Uten frist» mangler en frist den kan bruke",
+    "Høringen «Uten lenke» mangler lenke",
+  ]);
+});
+
 test("research says what it couldn't use, in Norwegian names too", () => {
   const result = readRawInput(
     JSON.stringify({

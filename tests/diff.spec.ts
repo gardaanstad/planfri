@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import {
+  consultationChanges,
   diffParagraphs,
   diffSequences,
   diffWords,
@@ -134,4 +135,36 @@ test("geometry: summary and a shared overlay frame", async () => {
   // Every point fits inside the frame.
   for (const n of `${line}${area}`.match(/[\d.]+/g)!.map(Number))
     expect(n).toBeLessThanOrEqual(320);
+});
+
+test("consultations: each added, changed or removed one on its own", () => {
+  const one = {
+    id: "a",
+    title: "Planprogram på høring",
+    date: "2026-11-20",
+    sourceUrl: "https://example.org/a",
+    consultation: { deadline: "2027-01-15", by: "Oslo kommune" },
+  };
+  const other = { ...one, id: "b", title: "KU på høring" };
+  const event = { id: "e", title: "Vedtatt", date: "2026-03" };
+  const changes = consultationChanges(
+    { updates: [one, other, event] },
+    {
+      updates: [
+        { ...one, consultation: { deadline: "2027-02-01", by: "Oslo kommune" } },
+        { ...event, title: "Vedtatt i bystyret" },
+        { ...other, id: "c", title: "Ny høring" },
+      ],
+    },
+  );
+  expect(changes.map(({ id, before, after }) => [id, !!before, !!after])).toEqual([
+    ["a", true, true],
+    ["b", true, false],
+    ["c", false, true],
+  ]);
+  expect(changes[0].before).toContain("frist 15. januar 2027");
+  expect(changes[0].after).toContain("frist 1. februar 2027");
+  expect(changes[0].after).toBe(
+    "Planprogram på høring · åpnet 20. november 2026 · frist 1. februar 2027 · Oslo kommune · https://example.org/a",
+  );
 });
