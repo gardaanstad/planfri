@@ -17,6 +17,7 @@ import {
   Building2,
   Info,
   Layers,
+  LoaderCircle,
   Minus,
   Plus,
   X,
@@ -1145,6 +1146,8 @@ export default function ProjectMap({
   const [layersOpen, setLayersOpen] = useState(false);
   const [layer, setLayer] = useState<MapLayer>(draw ? "osm" : "standard");
   const [mapMessage, setMapMessage] = useState("");
+  // Whether the live vehicles of the area in view are still on their way.
+  const [vehiclesLoading, setVehiclesLoading] = useState(false);
   // On a drawer the map's credits ride with the controls, folded behind a
   // button once the map is moved. They show in full until then.
   const docked = controlsContainer !== undefined;
@@ -2025,11 +2028,13 @@ export default function ProjectMap({
         transitVehicle.current = vehicle && transitLines.has(vehicle.line) ? vehicle.line : null;
         transitRemark.current();
       },
+      onLoading: setVehiclesLoading,
     });
     vehicles.current = shown;
     transitRemark.current();
     return () => {
       shown.stop();
+      setVehiclesLoading(false);
       vehicles.current = null;
       vehicleOpen.current = false;
       transitVehicle.current = null;
@@ -3611,6 +3616,20 @@ export default function ProjectMap({
           >
             <X size={16} aria-hidden="true" />
           </button>
+        </div>
+      )}
+      {vehiclesLoading && !mapMessage && (
+        <div
+          className="pointer-events-none absolute top-18.75 left-1/2 z-650 flex -translate-x-1/2 animate-backdrop-in items-center gap-2 rounded-full border border-border bg-surface py-1.5 pr-3 pl-2.5 text-xs text-muted shadow-popover max-sm:top-16"
+          role="status"
+          data-vehicles-loading=""
+        >
+          <LoaderCircle
+            className="animate-spin"
+            size={14}
+            aria-hidden="true"
+          />
+          Henter kjøretøy …
         </div>
       )}
       {!ready && (

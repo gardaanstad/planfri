@@ -121,14 +121,19 @@ type Shown = Drawn & { vehicle: Vehicle; heard: number };
 
 /**
  * Shows vehicles on the map until `stop`. `lines` gives each line its
- * colour; `onPick` hears a vehicle's card open (or close, with null). The
+ * colour; `onPick` hears a vehicle's card open (or close, with null);
+ * `onLoading`, whether the vehicles of the area just followed are still
+ * to come. The
  * map passes on the pointer: `hover` and `press` take a point on its
  * container and say whether a vehicle is there.
  */
 export function showVehicles(
   map: L.Map,
   lines: Map<string, TransitLine>,
-  { onPick }: { onPick?: (vehicle: Vehicle | null) => void } = {},
+  {
+    onPick,
+    onLoading,
+  }: { onPick?: (vehicle: Vehicle | null) => void; onLoading?: (loading: boolean) => void } = {},
 ) {
   const moving = reducedMotion() ? 0 : glide;
   const coarse = window.matchMedia("(pointer: coarse)").matches;
@@ -290,7 +295,7 @@ export function showVehicles(
     for (const vehicle of vehicles) pending.push(vehicle);
     // The first reports of an area come in several parts at once.
     flushing ??= setTimeout(flush, 30);
-  });
+  }, onLoading);
 
   /** Follows the view, with some to spare, and buses close enough in. */
   const follow = () => {

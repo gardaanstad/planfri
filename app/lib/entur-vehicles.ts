@@ -67,6 +67,8 @@ const maxAge = "PT5M";
 const bufferTime = 3000;
 /** How often the area is read again where no socket connects. */
 const every = 8000;
+/** An area that has sent nothing by now is taken as empty: Entur sends nothing for one. */
+const settle = bufferTime + 7000;
 
 const fields = `vehicleId mode line { lineRef publicCode presentation { colour } }
   location { latitude longitude } bearing lastUpdatedEpochSecond delay
@@ -141,10 +143,14 @@ export async function readVehicles(area: VehicleArea, buses: boolean, signal?: A
 /**
  * Follows the vehicles in an area: `onVehicles` hears those there when the
  * area is followed, then whichever report again, a batch every few seconds.
- * `follow` moves to another area, with buses or without, or stops with
- * null; `stop` ends it all.
+ * `onLoading` hears whether a newly followed area's vehicles are still to
+ * come. `follow` moves to another area, with buses or without, or stops
+ * with null; `stop` ends it all.
  */
-export function followVehicles(onVehicles: (vehicles: Vehicle[]) => void) {
+export function followVehicles(
+  onVehicles: (vehicles: Vehicle[]) => void,
+  onLoading?: (loading: boolean) => void,
+) {
   let want: { area: VehicleArea; buses: boolean } | null = null;
   let socket: WebSocket | null = null;
   // Entur has taken the connection: subscriptions can go out.
@@ -158,6 +164,19 @@ export function followVehicles(onVehicles: (vehicles: Vehicle[]) => void) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let controller: AbortController | null = null;
   let stopped = false;
+  let loading = false;
+  let settling: ReturnType<typeof setTimeout> | undefined;
+  const load = (next: boolean) => {
+    clearTimeout(settling);
+    if (next) settling = setTimeout(() => load(false), settle);
+    if (next === loading) return;
+    loading = next;
+    onLoading?.(next);
+  };
+  const heard = (vehicles: Vehicle[]) => {
+    onVehicles(vehicles);
+    if (loading) load(false);
+  };
 
   const send = (message: object) => socket?.send(JSON.stringify(message));
   const subscribe = () => {
@@ -185,7 +204,7 @@ export function followVehicles(onVehicles: (vehicles: Vehicle[]) => void) {
     if (stopped || !want) return;
     controller = new AbortController();
     try {
-      onVehicles(await readVehicles(want.area, want.buses, controller.signal));
+      heard(await readVehicles(want.area, want.buses, controller.signal));
     } catch (error) {
       if ((error as Error).name === "AbortError") return;
       // Vehicles are a nicety: try again next round.
@@ -219,7 +238,7 @@ export function followVehicles(onVehicles: (vehicles: Vehicle[]) => void) {
         subscribe();
       } else if (message.type === "next" && ids.includes(message.id ?? "")) {
         const vehicles = message.payload?.data?.vehicles;
-        if (Array.isArray(vehicles)) onVehicles(vehicles.flatMap(parse));
+        if (Array.isArray(vehicles)) heard(vehicles.flatMap(parse));
       } else if (message.type === "ping") {
         ws.send(JSON.stringify({ type: "pong" }));
       }
@@ -239,6 +258,7 @@ export function followVehicles(onVehicles: (vehicles: Vehicle[]) => void) {
   return {
     follow(area: VehicleArea | null, buses: boolean) {
       want = area ? { area, buses } : null;
+      load(Boolean(want));
       if (!want) {
         clearTimeout(timer);
         controller?.abort();
@@ -251,6 +271,7 @@ export function followVehicles(onVehicles: (vehicles: Vehicle[]) => void) {
       stopped = true;
       want = null;
       clearTimeout(timer);
+      clearTimeout(settling);
       controller?.abort();
       disconnect();
     },
