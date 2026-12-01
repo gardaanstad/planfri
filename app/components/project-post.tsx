@@ -457,7 +457,10 @@ function ProjectMeta({
       {/* Each separator hangs in the space before its item, and the row is
           clipped at its start, so a line that wraps never begins with one. */}
       <div className="@container -mt-1 -ml-1 overflow-x-clip pl-1">
-        <p className="-ml-4 flex flex-wrap items-center gap-y-1 text-ui leading-normal text-muted max-md:text-xs [&>*]:inline-flex [&>*]:min-w-0 [&>*]:items-center [&>*]:before:w-4 [&>*]:before:shrink-0 [&>*]:before:text-center [&>*]:before:content-['·']">
+        <div
+          className="-ml-4 flex flex-wrap items-center gap-y-1 text-ui leading-normal text-muted max-md:text-xs [&>*]:inline-flex [&>*]:min-w-0 [&>*]:items-center [&>*]:before:w-4 [&>*]:before:shrink-0 [&>*]:before:text-center [&>*]:before:content-['·']"
+          data-meta-row=""
+        >
           <span>{projectPlace(project)}</span>
           {developer && (
             <span data-tooltip="Byggherre">
@@ -505,7 +508,7 @@ function ProjectMeta({
               )}
             </span>
           )}
-        </p>
+        </div>
       </div>
       {children}
       <PhaseTimeline

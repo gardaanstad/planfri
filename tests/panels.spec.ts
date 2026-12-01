@@ -77,7 +77,7 @@ const titleGaps = async (post: Locator) => {
   await expect(post.locator("[data-project-meta]")).toBeVisible();
   return post.evaluate((element) => {
     const title = element.querySelector<HTMLElement>("#project-card-title")!;
-    const meta = element.querySelector("[data-project-meta] p")!;
+    const meta = element.querySelector("[data-meta-row]")!;
     element.querySelector("[data-project-scroll]")!.scrollTop = 0;
     const measure = () => {
       const range = document.createRange();
@@ -843,7 +843,7 @@ test.describe("desktop headers", () => {
     // The title in the bar, beside its buttons.
     expect(await post.locator("header #project-card-title").count()).toBe(1);
     expect(await top(gallery)).toBeGreaterThan(
-      await top(post.locator("[data-project-meta] p").first()),
+      await top(post.locator("[data-meta-row]").first()),
     );
     expect(await top(post.locator("[data-phase-strip]"))).toBeGreaterThan(
       await top(gallery),
@@ -1436,7 +1436,10 @@ test.describe("programmes", () => {
         description: "Et program i flere delstrekninger.",
         programme: true,
         sections: [id("section-1"), id("section-3"), id("section-2")],
+        // A line made a programme keeps its type but no drawing; opening it
+        // must not try to draw it.
         geometry: [],
+        geometryType: "line",
         center: [70.05, 24.05],
         budget: undefined,
         updates: [],

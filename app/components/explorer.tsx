@@ -1292,11 +1292,17 @@ export default memo(function Explorer({
               (!projectsHidden && isOpening(project)),
           )
         : mapProjects;
-    const open =
-      selectedId && !shown.some((project) => project.id === selectedId)
-        ? projects.find((project) => project.id === selectedId)
-        : undefined;
-    return open ? [...shown, open] : shown;
+    // A programme has no drawing of its own: its sections stand for it.
+    const open = projects.find((project) => project.id === selectedId);
+    const kept = open?.programme
+      ? projects.filter((project) => openSections.includes(project.id))
+      : open
+        ? [open]
+        : [];
+    const missing = kept.filter(
+      (project) => !shown.some((other) => other.id === project.id),
+    );
+    return missing.length ? [...shown, ...missing] : shown;
   }, [projectsHidden, openingOnly, mapProjects, projects, selectedId, openSections]);
 
   // The project and profile panels keep theirs while sliding away.
