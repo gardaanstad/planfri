@@ -1,0 +1,172 @@
+/**
+ * Builds the map's transit layer into public/transit (see
+ * app/lib/transit-build.ts): Entur's lines with their stops and routes on a
+ * weekday and a Saturday, OpenStreetMap's route colours and railway tracks.
+ *
+ *   bun scripts/transit.ts            (reuses downloads under 12 hours old)
+ *   bun scripts/transit.ts --fresh    (downloads everything again)
+ *   bun scripts/transit.ts --date 2027-01-13   (the weekday to read)
+ *
+ * Run it after a timetable change (mid-December, mid-August) and commit
+ * what it writes. Downloads are kept in the system's temp folder.
+ */
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  buildTransit,
+  type EnturLine,
+  type OsmRoute,
+  type OsmTrack,
+} from "../app/lib/transit-build";
+import { transitFiles } from "../app/lib/transit";
+
+const args = process.argv.slice(2);
+const fresh = args.includes("--fresh");
+const dateArg = args[args.indexOf("--date") + 1];
+const cacheDir = join(tmpdir(), "planfri-transit");
+mkdirSync(cacheDir, { recursive: true });
+
+const enturUrl = "https://api.entur.io/journey-planner/v3/graphql";
+// Entur asks every client to name itself.
+const clientName = process.env.ENTUR_CLIENT_NAME || "planfri-transitbuild";
+const userAgent = process.env.OVERPASS_USER_AGENT || "Planfri/1.0 (transit map build)";
+const overpassServers = [
+  process.env.OSM_OVERPASS_URL,
+  "https://overpass-api.de/api/interpreter",
+  "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+  "https://overpass.private.coffee/api/interpreter",
+].filter((url): url is string => Boolean(url));
+const modes = ["rail", "metro", "tram", "water", "funicular", "cableway"];
+
+/** The next day of the week (0 Sunday) at least a week out, as YYYY-MM-DD. */
+function nextDay(weekday: number, from = new Date()) {
+  const day = new Date(Date.UTC(from.getFullYear(), from.getMonth(), from.getDate() + 7));
+  while (day.getUTCDay() !== weekday) day.setUTCDate(day.getUTCDate() + 1);
+  return day.toISOString().slice(0, 10);
+}
+const weekday = dateArg && /^\d{4}-\d{2}-\d{2}$/.test(dateArg) ? dateArg : nextDay(3);
+const saturday = nextDay(6, new Date(`${weekday}T12:00:00Z`));
+
+async function cached<T>(name: string, read: () => Promise<T>): Promise<T> {
+  const file = join(cacheDir, name);
+  if (!fresh && existsSync(file) && Date.now() - statSync(file).mtimeMs < 12 * 3600_000)
+    return JSON.parse(readFileSync(file, "utf8")) as T;
+  const data = await read();
+  writeFileSync(file, JSON.stringify(data));
+  return data;
+}
+
+class TooBig extends Error {}
+async function entur<T>(query: string): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    const response = await fetch(enturUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "ET-Client-Name": clientName },
+      body: JSON.stringify({ query }),
+    });
+    const text = await response.text();
+    if (text.includes("TooBigBody")) throw new TooBig();
+    try {
+      const body = JSON.parse(text) as { data?: T; errors?: unknown };
+      if (body.data) return body.data;
+    } catch {
+      /* Retried below. */
+    }
+    if (attempt >= 3) throw new Error(`Entur: ${text.slice(0, 300)}`);
+    await Bun.sleep(2000 * (attempt + 1));
+  }
+}
+
+const lineFields = `id publicCode name transportMode transportSubmode
+  presentation { colour textColour }
+  journeyPatterns {
+    id
+    weekday: serviceJourneysForDate(date: "${weekday}") { id }
+    saturday: serviceJourneysForDate(date: "${saturday}") { id }
+    pointsOnLink { points }
+    quays { latitude longitude stopPlace { id name latitude longitude parent { id name } } }
+  }`;
+
+async function readLines(): Promise<EnturLine[]> {
+  const { lines } = await entur<{ lines: { id: string }[] }>(
+    `{ lines(transportModes: [${modes.join(",")}]) { id } }`,
+  );
+  console.log(`Entur: ${lines.length} lines (${weekday}, ${saturday})`);
+  const out: EnturLine[] = [];
+  // Lines with many departures answer too big together; halve until they fit.
+  async function read(ids: string[]): Promise<EnturLine[]> {
+    try {
+      const data = await entur<{ lines: EnturLine[] }>(
+        `{ lines(ids: [${ids.map((id) => JSON.stringify(id)).join(",")}]) { ${lineFields} } }`,
+      );
+      return data.lines;
+    } catch (error) {
+      if (!(error instanceof TooBig) || ids.length === 1) {
+        console.warn(`Skipped ${ids.join(", ")}:`, error instanceof Error ? error.message : error);
+        return [];
+      }
+      const half = Math.ceil(ids.length / 2);
+      return [...(await read(ids.slice(0, half))), ...(await read(ids.slice(half)))];
+    }
+  }
+  const ids = lines.map((line) => line.id);
+  for (let i = 0; i < ids.length; i += 8) {
+    out.push(...(await read(ids.slice(i, i + 8))));
+    process.stdout.write(`\r  ${Math.min(i + 8, ids.length)}/${ids.length}`);
+  }
+  process.stdout.write("\n");
+  return out;
+}
+
+async function overpass<T>(query: string): Promise<T[]> {
+  let failure: unknown;
+  for (const server of overpassServers) {
+    try {
+      const response = await fetch(server, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          "User-Agent": userAgent,
+        },
+        body: new URLSearchParams({ data: query }),
+        signal: AbortSignal.timeout(300_000),
+      });
+      if (!response.ok) throw new Error(`Overpass ${response.status}`);
+      const body = (await response.json()) as { elements?: T[]; remark?: string };
+      if (!Array.isArray(body.elements) || body.remark?.includes("error"))
+        throw new Error(body.remark || "Overpass returned no elements");
+      return body.elements;
+    } catch (error) {
+      failure = error;
+      console.warn(`Overpass ${server}:`, error instanceof Error ? error.message : error);
+    }
+  }
+  throw failure;
+}
+
+// Route relations for their colours; tracks to redraw straight stretches,
+// over Norway and the lines running on into Sweden.
+const routeQuery = `[out:json][timeout:200];
+area["ISO3166-1"="NO"][admin_level=2]->.no;
+rel["type"="route"]["route"~"^(train|subway|tram|light_rail|funicular|aerialway)$"](area.no);
+out tags bb;`;
+const trackQuery = `[out:json][timeout:280];
+way["railway"~"^(rail|narrow_gauge|light_rail|subway|tram)$"]["service"!~"^(yard|siding|spur)$"](57.5,4.0,71.5,31.5);
+out body geom;`;
+
+const lines = await cached(`entur-${weekday}.json`, readLines);
+const routes = await cached("osm-routes.json", () => overpass<OsmRoute>(routeQuery));
+console.log(`OSM: ${routes.length} routes`);
+const tracks = await cached("osm-tracks.json", () => overpass<OsmTrack>(trackQuery));
+console.log(`OSM: ${tracks.length} tracks`);
+
+const { network, index, report } = buildTransit({ lines, routes, tracks });
+for (const line of report) console.log(line);
+const out = join(process.cwd(), "public");
+mkdirSync(join(out, "transit"), { recursive: true });
+writeFileSync(join(out, transitFiles.network), JSON.stringify(network));
+writeFileSync(join(out, transitFiles.lines), JSON.stringify(index));
+console.log(
+  `Wrote ${transitFiles.network} (${Math.round(JSON.stringify(network).length / 1024)} kB) and ${transitFiles.lines}.`,
+);

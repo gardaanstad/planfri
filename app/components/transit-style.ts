@@ -1,0 +1,496 @@
+/**
+ * The transit layer's look, as MapLibre layers added to the base map's
+ * style (see transit.ts for the data). Drawn by the base map, under the
+ * projects, so it follows every pan and zoom at no cost to them.
+ *
+ * Each corridor draws as a casing as wide as its strands, then one line per
+ * strand, offset from the middle by its slot. Stations are pills turned
+ * across their corridor, as long as it is wide; names and line badges are
+ * placed by MapLibre around the base map's own labels, which give way.
+ *
+ * Zooms here are the explorer's (Leaflet's); the base map's are one less.
+ */
+import type maplibregl from "maplibre-gl";
+import { textOn, type TransitMode, transitFiles } from "../lib/transit";
+
+type Expression = maplibregl.ExpressionSpecification;
+type Layer = maplibregl.LayerSpecification;
+export type TransitTone = "light" | "dark";
+
+export const transitSource = "transit";
+const source = transitSource;
+export const transitStationLayer = "transit-stations";
+export const transitLabelLayer = "transit-labels";
+
+type Ladder = [zoom: number, px: number][];
+/** A strand's width by zoom. */
+const widths: Record<TransitMode, Ladder> = {
+  rail: [[8, 1.2], [10, 1.6], [12, 2.5], [14, 3.7], [16, 5.2], [19, 8]],
+  metro: [[10, 1.4], [12, 2.4], [14, 3.7], [16, 5.2], [19, 8]],
+  tram: [[11, 1.2], [13, 2], [15, 3.2], [17, 4.4], [19, 6]],
+  ferry: [[9, 1], [11, 1.5], [14, 2], [17, 2.8]],
+  cable: [[11, 1.2], [14, 2], [17, 3]],
+};
+/** From one strand's middle to the next. */
+const spacing = (mode: TransitMode): Ladder =>
+  widths[mode].map(([zoom, px]) => [zoom, px + Math.max(0.8, px * 0.22)]);
+/** Where each mode starts to draw. */
+const minZoom: Record<TransitMode, number> = {
+  rail: 8,
+  metro: 10,
+  tram: 11.5,
+  ferry: 9,
+  cable: 11.5,
+};
+/** Strand layers each mode needs: its corridors' most strands. */
+const slots: Record<TransitMode, number> = {
+  rail: 8,
+  metro: 6,
+  tram: 8,
+  ferry: 3,
+  cable: 2,
+};
+/** Drawing order, bottom up. */
+const modes: TransitMode[] = ["ferry", "rail", "metro", "tram", "cable"];
+
+const gl = (zoom: number) => zoom - 1;
+function ramp(ladder: Ladder, value: (px: number) => Expression | number = (px) => px) {
+  return [
+    "interpolate",
+    ["exponential", 1.3],
+    ["zoom"],
+    ...ladder.flatMap(([zoom, px]) => [gl(zoom), value(px)]),
+  ] as unknown as Expression;
+}
+const get = (key: string): Expression => ["get", key];
+/** A feature's shift from its corridor's middle, in strands (see transit-build.ts). */
+const shift: Expression = ["coalesce", ["get", "o"], 0];
+const is = (key: string, value: string): Expression => ["==", get(key), value];
+/** From the zoom the feature names (`z`), in steps of whole base-map zooms. */
+const fromZoom: Expression = [">=", ["zoom"], ["-", get("z"), 1]];
+/** A value per mode, in the same zoom ladder for all. */
+function byMode(pick: (mode: TransitMode) => Ladder, value: (px: number) => Expression | number = (px) => px) {
+  const zooms = [...new Set(modes.flatMap((mode) => pick(mode).map(([zoom]) => zoom)))].sort((a, b) => a - b);
+  const at = (mode: TransitMode, zoom: number) => {
+    const ladder = pick(mode);
+    if (zoom <= ladder[0][0]) return ladder[0][1];
+    for (let i = 1; i < ladder.length; i++) {
+      const [z1, v1] = ladder[i - 1];
+      const [z2, v2] = ladder[i];
+      if (zoom <= z2) return v1 + ((v2 - v1) * (zoom - z1)) / (z2 - z1);
+    }
+    return ladder[ladder.length - 1][1];
+  };
+  return [
+    "interpolate",
+    ["linear"],
+    ["zoom"],
+    ...zooms.flatMap((zoom) => [
+      gl(zoom),
+      ["match", get("m"), ...modes.flatMap((mode) => [mode, value(at(mode, zoom))]), value(at("rail", zoom))],
+    ]),
+  ] as unknown as Expression;
+}
+
+// The page's ink and accent (globals.css), for the base map's tone.
+const palette: Record<
+  TransitTone,
+  { casing: string; overview: string; ink: string; halo: string; accent: string }
+> = {
+  light: {
+    casing: "#ffffff",
+    overview: "#6f7b85",
+    ink: "#1c2420",
+    halo: "rgba(255,255,255,0.96)",
+    accent: "#1f5a43",
+  },
+  dark: {
+    casing: "#050505",
+    overview: "#8a949c",
+    ink: "#e6ebe8",
+    halo: "rgba(0,0,0,0.9)",
+    accent: "#5fb38c",
+  },
+};
+
+/**
+ * Marks set as feature state (transit-state.ts), which repaint without
+ * re-reading the network: `picked` on the picked station's pills; `dim` on
+ * everything while lines are brought out, and on what shows them `lit`,
+ * the slots they run in as bits (any for stations and names).
+ */
+const faded = 0.16;
+const dim: Expression = ["boolean", ["feature-state", "dim"], false];
+const lit = (slot: number): Expression => [
+  "==",
+  ["%", ["floor", ["/", ["number", ["feature-state", "lit"], 0], 2 ** slot]], 2],
+  1,
+];
+const litAny: Expression = [">", ["number", ["feature-state", "lit"], 0], 0];
+const strandOpacity = (slot: number): Expression => ["case", dim, ["case", lit(slot), 1, faded], 1];
+const markOpacity: Expression = ["case", dim, ["case", litAny, 1, faded * 2], 1];
+
+/** The layers drawing corridors, strands and casings: what the pointer finds lines on. */
+export const transitCorridorLayers = (): string[] =>
+  modes.flatMap((mode) => [
+    `transit-${mode}-casing`,
+    ...Array.from({ length: slots[mode] }, (_, slot) => `transit-${mode}-${slot}`),
+  ]);
+
+/** The layers, bottom up: lines go under the base map's labels, the rest on top. */
+function transitLayers(tone: TransitTone) {
+  const colors = palette[tone];
+  const lines: Layer[] = [
+    // Zoomed out, railways are one quiet line each.
+    {
+      id: "transit-overview",
+      type: "line",
+      source,
+      maxzoom: gl(minZoom.rail),
+      filter: ["all", is("k", "e"), is("m", "rail")],
+      layout: { "line-join": "round", "line-cap": "round" },
+      paint: {
+        "line-color": colors.overview,
+        "line-width": ramp([[4, 0.8], [6, 1.1], [8, 1.5]]),
+        "line-opacity": 0.9,
+      },
+    },
+  ];
+  for (const mode of modes) {
+    const width = widths[mode];
+    const space = spacing(mode);
+    const filter: Expression = ["all", is("k", "e"), is("m", mode)];
+    const dashed = mode === "ferry" || mode === "cable";
+    lines.push({
+      id: `transit-${mode}-casing`,
+      type: "line",
+      source,
+      minzoom: gl(minZoom[mode]),
+      filter,
+      layout: { "line-join": "round", "line-cap": "round" },
+      paint: {
+        "line-color": colors.casing,
+        // Its strands' middle, and their span with a margin either side.
+        "line-offset": ramp(space, (s) => ["*", shift, s]),
+        "line-width": [
+          "interpolate",
+          ["exponential", 1.3],
+          ["zoom"],
+          ...space.flatMap(([zoom, s], i) => [
+            gl(zoom),
+            ["+", ["*", ["-", get("n"), 1], s], width[i][1] + (dashed ? 1.5 : 2.4)],
+          ]),
+        ] as unknown as Expression,
+        "line-opacity": dashed ? 0.55 : 1,
+      },
+    });
+    for (let i = 0; i < slots[mode]; i++)
+      lines.push({
+        id: `transit-${mode}-${i}`,
+        type: "line",
+        source,
+        minzoom: gl(minZoom[mode]),
+        filter: [...filter, [">", get("n"), i]] as Expression,
+        layout: { "line-join": "round", "line-cap": dashed ? "butt" : "round" },
+        paint: {
+          "line-color": get(`c${i}`),
+          "line-width": ramp(width),
+          // Slot i of n, from the middle, and the bundle's own shift.
+          "line-offset": ramp(space, (s) => [
+            "*",
+            ["+", ["-", i, ["/", ["-", get("n"), 1], 2]], shift],
+            s,
+          ]),
+          "line-opacity": strandOpacity(i),
+          ...(dashed ? { "line-dasharray": mode === "ferry" ? [2.5, 2] : [1, 1.5] } : {}),
+        },
+      });
+  }
+  const symbols: Layer[] = [
+    {
+      // A halo, the picked station's pill grown: turned and placed as the
+      // pill is, and only shown on it.
+      id: "transit-picked",
+      type: "symbol",
+      source,
+      filter: ["all", is("k", "s"), fromZoom],
+      layout: {
+        ...pillLayout(tone, "transit-halo"),
+        "icon-allow-overlap": true,
+        "icon-ignore-placement": true,
+      },
+      paint: {
+        "icon-opacity": ["case", ["boolean", ["feature-state", "picked"], false], 1, 0],
+        "icon-opacity-transition": { duration: 0 },
+      },
+    },
+    {
+      id: "transit-badges",
+      type: "symbol",
+      source,
+      filter: [
+        "all",
+        is("k", "e"),
+        ["has", "b"],
+        [
+          ">=",
+          ["zoom"],
+          ["match", get("m"), "rail", gl(12), "metro", gl(12), gl(14)],
+        ],
+      ] as Expression,
+      layout: {
+        "symbol-placement": "line",
+        "symbol-spacing": 520,
+        "icon-image": ["concat", "transit-badge:", tone, ":", get("b")],
+        "icon-rotation-alignment": "viewport",
+        "icon-padding": 8,
+        "icon-size": ["interpolate", ["linear"], ["zoom"], gl(12), 0.9, gl(16), 1],
+      },
+      paint: { "icon-opacity": ["case", dim, faded, 1] },
+    },
+    {
+      id: transitLabelLayer,
+      type: "symbol",
+      source,
+      filter: ["all", is("k", "t"), fromZoom],
+      layout: {
+        "text-field": get("name"),
+        "text-font": [
+          "case",
+          [">=", get("r"), 3],
+          ["literal", ["Noto Sans Bold"]],
+          ["literal", ["Noto Sans Regular"]],
+        ],
+        "text-size": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          gl(9),
+          ["match", get("r"), 4, 12.5, 3, 11.5, 10.5],
+          gl(15),
+          ["match", get("r"), 4, 14, 3, 13, 12],
+        ],
+        "text-variable-anchor": ["left", "right", "top", "bottom"],
+        // Clear of the station's pill, however long.
+        "text-radial-offset": byMode(spacing, (s) => [
+          "+",
+          ["/", ["*", ["+", ["-", ["min", get("n"), 8], 1], 1.5], s], 2 * 12],
+          0.35,
+        ]),
+        "text-justify": "auto",
+        "text-max-width": 9,
+        "text-padding": 3,
+        "symbol-sort-key": ["-", 10, get("r")],
+      },
+      paint: {
+        "text-color": colors.ink,
+        "text-halo-color": colors.halo,
+        // A crisp, solid halo: a blurred one softens the letters' edges.
+        "text-halo-width": 1.6,
+        "text-halo-blur": 0,
+        "text-opacity": markOpacity,
+      },
+    },
+    // Last, so placed first: the names find room around the stations.
+    {
+      id: transitStationLayer,
+      type: "symbol",
+      source,
+      filter: ["all", is("k", "s"), fromZoom],
+      layout: {
+        ...pillLayout(tone, "transit-pill"),
+        "icon-allow-overlap": true,
+        "symbol-sort-key": get("r"),
+      },
+      paint: { "icon-opacity": markOpacity },
+    },
+  ];
+  return { lines, symbols };
+}
+
+/**
+ * A station's pill: across its strands, as long as they are wide, turned
+ * to its corridor and moved with the bundle's shift there.
+ */
+function pillLayout(tone: TransitTone, image: string): maplibregl.SymbolLayerSpecification["layout"] {
+  return {
+    "icon-image": ["concat", `${image}:`, tone, ":", ["to-string", ["min", get("n"), 8]]],
+    "icon-size": byMode(spacing, (s) => s / pillUnit),
+    "icon-rotate": get("a"),
+    "icon-rotation-alignment": "map",
+    "icon-pitch-alignment": "map",
+    // Along the pill, which runs across the corridor: one strand's shift
+    // is a slot, `pillUnit` before icon-size scales it.
+    "icon-offset": [
+      "interpolate",
+      ["linear"],
+      shift,
+      -8,
+      ["literal", [-8 * pillUnit, 0]],
+      8,
+      ["literal", [8 * pillUnit, 0]],
+    ],
+  };
+}
+
+/**
+ * The style with the transit layer in it: its source, lines over every
+ * road, rail, bridge and building of the base map (under its boundaries
+ * and labels), and its own symbols above everything. The styles put labels
+ * between their layers too (Dark names water before its roads), so it's
+ * the last layer drawn as a shape that counts, not the first label.
+ */
+export function withTransit(
+  style: maplibregl.StyleSpecification,
+  tone: TransitTone,
+): maplibregl.StyleSpecification {
+  const { lines, symbols } = transitLayers(tone);
+  const lastShape = style.layers.findLastIndex(
+    (layer) => layer.type !== "symbol" && !layer.id.startsWith("boundary"),
+  );
+  const at = lastShape + 1;
+  // The base map's own railways step back: the layer draws them, and what
+  // it leaves out (sidings, freight) stays as a hint.
+  const base = style.layers.map((layer) =>
+    layer.type === "line" && /rail/.test(layer.id)
+      ? ({ ...layer, paint: { ...layer.paint, "line-opacity": 0.35 } } as Layer)
+      : layer,
+  );
+  return {
+    ...style,
+    // The raster map has no fonts of its own.
+    glyphs: style.glyphs ?? "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
+    sources: {
+      ...style.sources,
+      [source]: {
+        type: "geojson",
+        data: transitFiles.network,
+        // Offset strands reach past their tile.
+        buffer: 96,
+        tolerance: 0.3,
+      },
+    },
+    layers: [...base.slice(0, at), ...lines, ...base.slice(at), ...symbols],
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Images, drawn when the map first asks for them.
+
+/** The pill's slot spacing, in image pixels; icon-size scales it to the map's. */
+const pillUnit = 10;
+const ratio = 2;
+
+function canvas(width: number, height: number) {
+  const element = document.createElement("canvas");
+  element.width = Math.ceil(width * ratio);
+  element.height = Math.ceil(height * ratio);
+  const context = element.getContext("2d");
+  context?.scale(ratio, ratio);
+  return context;
+}
+
+/** The page's own typeface, as loaded by Next.js. */
+function pageFont() {
+  return getComputedStyle(document.body).fontFamily || "sans-serif";
+}
+
+function pill(map: maplibregl.Map, id: string, tone: TransitTone, n: number) {
+  // Thicker than a strand, as long as the strands are wide.
+  const thick = pillUnit * 1.5;
+  const length = (n - 1) * pillUnit + thick;
+  const border = 2.2;
+  const pad = 1;
+  const context = canvas(length + pad * 2, thick + pad * 2);
+  if (!context) return;
+  context.beginPath();
+  context.roundRect(pad + border / 2, pad + border / 2, length - border, thick - border, (thick - border) / 2);
+  context.fillStyle = tone === "light" ? "#ffffff" : "#161816";
+  context.fill();
+  context.lineWidth = border;
+  context.strokeStyle = tone === "light" ? "#2a302c" : "#e2e6e3";
+  context.stroke();
+  map.addImage(id, context.getImageData(0, 0, context.canvas.width, context.canvas.height), {
+    pixelRatio: ratio,
+  });
+}
+
+function badge(map: maplibregl.Map, id: string, tone: TransitTone, spec: string) {
+  const chips = spec.split(",").map((part) => {
+    const [code, color] = part.split("~");
+    return { code, color: `#${color}` };
+  });
+  const font = `600 10.5px ${pageFont()}`;
+  const measure = canvas(1, 1);
+  if (!measure) return;
+  measure.font = font;
+  const height = 15;
+  const gap = 2;
+  const pad = 1.5;
+  const widths = chips.map(({ code }) => Math.max(height, Math.ceil(measure.measureText(code).width) + 9));
+  const width = widths.reduce((sum, w) => sum + w, 0) + gap * (chips.length - 1) + pad * 2;
+  const context = canvas(width, height + pad * 2);
+  if (!context) return;
+  // A backing so the chips read over the strands.
+  context.beginPath();
+  context.roundRect(0, 0, width, height + pad * 2, 5);
+  context.fillStyle = tone === "light" ? "#ffffff" : "#050505";
+  context.fill();
+  context.font = font;
+  context.textAlign = "center";
+  context.textBaseline = "middle";
+  let x = pad;
+  chips.forEach(({ code, color }, i) => {
+    context.beginPath();
+    context.roundRect(x, pad, widths[i], height, 4);
+    context.fillStyle = color;
+    context.fill();
+    context.fillStyle = textOn(color);
+    context.fillText(code, x + widths[i] / 2, pad + height / 2 + 0.5);
+    x += widths[i] + gap;
+  });
+  map.addImage(id, context.getImageData(0, 0, context.canvas.width, context.canvas.height), {
+    pixelRatio: ratio,
+  });
+}
+
+/** The picked station's halo: its pill grown, in the accent, behind it. */
+function halo(map: maplibregl.Map, id: string, tone: TransitTone, n: number) {
+  const grow = 9;
+  const thick = pillUnit * 1.5 + grow * 2;
+  const length = (n - 1) * pillUnit + thick;
+  const border = 3;
+  const pad = 1;
+  const context = canvas(length + pad * 2, thick + pad * 2);
+  if (!context) return;
+  const accent = palette[tone].accent;
+  context.beginPath();
+  context.roundRect(pad + border / 2, pad + border / 2, length - border, thick - border, (thick - border) / 2);
+  context.globalAlpha = 0.2;
+  context.fillStyle = accent;
+  context.fill();
+  context.globalAlpha = 1;
+  context.lineWidth = border;
+  context.strokeStyle = accent;
+  context.stroke();
+  map.addImage(id, context.getImageData(0, 0, context.canvas.width, context.canvas.height), {
+    pixelRatio: ratio,
+  });
+}
+
+/** Draws a transit image the map asks for; false if it isn't one. */
+export function addTransitImage(map: maplibregl.Map, id: string) {
+  if (map.hasImage(id)) return true;
+  const [kind, tone, ...more] = id.split(":");
+  const rest = more.join(":");
+  if (tone !== "light" && tone !== "dark") return false;
+  if (kind === "transit-pill" || kind === "transit-halo") {
+    (kind === "transit-pill" ? pill : halo)(map, id, tone, Math.max(1, Math.min(8, Number(rest) || 1)));
+    return true;
+  }
+  if (kind === "transit-badge" && rest) {
+    badge(map, id, tone, rest);
+    return true;
+  }
+  return false;
+}

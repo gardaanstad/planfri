@@ -1,0 +1,538 @@
+import { expect, test, type Page } from "@playwright/test";
+import { frequency } from "../app/lib/entur";
+import {
+  buildTransit,
+  type EnturLine,
+  type EnturStopPlace,
+  type OsmRoute,
+} from "../app/lib/transit-build";
+
+type LatLon = [number, number];
+
+/** Google's encoded polyline, as Entur writes `pointsOnLink`. */
+function encode(points: LatLon[]) {
+  let out = "";
+  let last = [0, 0];
+  const value = (n: number) => {
+    let v = n < 0 ? ~(n << 1) : n << 1;
+    while (v >= 0x20) {
+      out += String.fromCharCode((0x20 | (v & 0x1f)) + 63);
+      v >>= 5;
+    }
+    out += String.fromCharCode(v + 63);
+  };
+  for (const [lat, lon] of points) {
+    const next = [Math.round(lat * 1e5), Math.round(lon * 1e5)];
+    value(next[0] - last[0]);
+    value(next[1] - last[1]);
+    last = next;
+  }
+  return out;
+}
+
+/** Points every ~50 m from one place to the next, through each. */
+function route(...corners: LatLon[]): LatLon[] {
+  const points: LatLon[] = [corners[0]];
+  for (let i = 1; i < corners.length; i++) {
+    const [a, b] = [corners[i - 1], corners[i]];
+    const metres = Math.hypot((b[0] - a[0]) * 111_000, (b[1] - a[1]) * 55_000);
+    const steps = Math.max(1, Math.round(metres / 50));
+    for (let k = 1; k <= steps; k++)
+      points.push([a[0] + ((b[0] - a[0]) * k) / steps, a[1] + ((b[1] - a[1]) * k) / steps]);
+  }
+  return points;
+}
+
+/** The route moved `metres` north: the other track. */
+const shifted = (points: LatLon[], metres: number) =>
+  points.map(([lat, lon]): LatLon => [lat + metres / 111_000, lon]);
+
+const place = (id: string, name: string, [latitude, longitude]: LatLon): EnturStopPlace => ({
+  id,
+  name,
+  latitude,
+  longitude,
+  parent: null,
+});
+
+/** A line running one pattern, each way, ten times a day unless `daily` says. */
+function line(
+  id: string,
+  code: string,
+  mode: string,
+  colour: string | null,
+  stops: EnturStopPlace[],
+  path: LatLon[],
+  back = path,
+  daily = 10,
+): EnturLine {
+  const runs = Array.from({ length: daily }, (_, i) => ({ id: `${id}:${i}` }));
+  const pattern = (places: EnturStopPlace[], points: LatLon[], suffix: string) => ({
+    id: `${id}:${suffix}`,
+    weekday: runs,
+    saturday: [],
+    pointsOnLink: { points: encode(points) },
+    quays: places.map((stopPlace) => ({ stopPlace })),
+  });
+  return {
+    id,
+    publicCode: code,
+    name: code,
+    transportMode: mode,
+    presentation: colour ? { colour, textColour: "FFFFFF" } : null,
+    journeyPatterns: [
+      pattern(stops, path, "out"),
+      pattern([...stops].reverse(), [...back].reverse(), "in"),
+    ],
+  };
+}
+
+// A straight line east through three stations in Oslo, about 1 km apart.
+const west: LatLon = [59.92, 10.7];
+const middle: LatLon = [59.92, 10.718];
+const east: LatLon = [59.92, 10.736];
+const stations = [
+  place("NSR:StopPlace:1", "Vest stasjon", west),
+  place("NSR:StopPlace:2", "Midt", middle),
+  place("NSR:StopPlace:3", "Øst", east),
+];
+const strands = (network: ReturnType<typeof buildTransit>["network"]) =>
+  network.features.filter((feature) => feature.properties.k === "e");
+
+test("lines on a double track draw as one corridor, side by side", () => {
+  const track = route(west, middle, east);
+  const { network, index } = buildTransit({
+    lines: [
+      // Each runs out on one track and back on the other, 8 m apart.
+      line("TST:Line:A", "A", "rail", "8DC63F", stations, track, shifted(track, 8)),
+      line("TST:Line:B", "B", "rail", "DF2027", stations, shifted(track, 8), track),
+    ],
+    routes: [],
+  });
+  const corridors = strands(network);
+  expect(corridors).toHaveLength(1);
+  const [corridor] = corridors;
+  expect(corridor.properties.n).toBe(2);
+  expect([corridor.properties.c0, corridor.properties.c1].sort()).toEqual(["#8dc63f", "#df2027"]);
+  // A badge names both.
+  expect(corridor.properties.b).toBe("A~8dc63f,B~df2027");
+  // Each station sits on it, a pill across both strands.
+  const placed = network.features.filter((feature) => feature.properties.k === "s");
+  expect(placed.map((feature) => feature.properties.name).sort()).toEqual(["Midt", "Vest", "Øst"]);
+  for (const station of placed) {
+    expect(station.properties.n).toBe(2);
+    // Across a corridor running east–west: turned to its bearing, 90° or
+    // 270°, the same for a pill.
+    expect(Math.abs((Number(station.properties.a) % 180) - 90)).toBeLessThan(10);
+    const [lon, lat] = station.geometry.coordinates as [number, number];
+    expect(Math.abs(lat - 59.92)).toBeLessThan(0.0002);
+    expect(lon).toBeGreaterThan(10.69);
+  }
+  expect(index.lines.map((entry) => entry.code)).toEqual(["A", "B"]);
+});
+
+test("a line takes its colour from OpenStreetMap, nearby and of its mode", () => {
+  const track = route(west, middle, east);
+  const routes: OsmRoute[] = [
+    {
+      id: 1,
+      tags: { type: "route", route: "subway", ref: "1", colour: "#0073db" },
+      bounds: { minlat: 59.9, minlon: 10.6, maxlat: 59.95, maxlon: 10.8 },
+    },
+    // Another network's line 1, far away.
+    {
+      id: 2,
+      tags: { type: "route", route: "subway", ref: "1", colour: "#ff00ff" },
+      bounds: { minlat: 63.4, minlon: 10.3, maxlat: 63.5, maxlon: 10.5 },
+    },
+    // A tram 2 here, not a metro.
+    {
+      id: 3,
+      tags: { type: "route", route: "tram", ref: "2", colour: "#00ff00" },
+      bounds: { minlat: 59.9, minlon: 10.6, maxlat: 59.95, maxlon: 10.8 },
+    },
+  ];
+  const { index } = buildTransit({
+    lines: [
+      line("TST:Line:1", "1", "metro", "EC700C", stations, track),
+      line("TST:Line:2", "2", "metro", "EC700C", stations, shifted(track, 30)),
+    ],
+    routes,
+  });
+  const colors = Object.fromEntries(index.lines.map((entry) => [entry.code, entry.color]));
+  expect(colors).toEqual({ "1": "#0073db", "2": "#ec700c" });
+});
+
+test("at a fork, each line keeps to the side it leaves by", () => {
+  const north: LatLon = [59.928, 10.75];
+  const south: LatLon = [59.912, 10.75];
+  const fork = route(west, middle);
+  const { network } = buildTransit({
+    lines: [
+      line(
+        "TST:Line:N",
+        "N",
+        "rail",
+        "0054A6",
+        [stations[0], stations[1], place("NSR:StopPlace:4", "Nord", north)],
+        [...fork, ...route(middle, north).slice(1)],
+      ),
+      line(
+        "TST:Line:S",
+        "S",
+        "rail",
+        "DF2027",
+        [stations[0], stations[1], place("NSR:StopPlace:5", "Sør", south)],
+        [...fork, ...route(middle, south).slice(1)],
+      ),
+    ],
+    routes: [],
+  });
+  const shared = strands(network).find((feature) => feature.properties.n === 2)!;
+  expect(shared).toBeTruthy();
+  const points = shared.geometry.coordinates as [number, number][];
+  const eastward = points[points.length - 1][0] > points[0][0];
+  // Slot 0 is the left, along the line's direction: north going east.
+  expect(shared.properties.c0).toBe(eastward ? "#0054a6" : "#df2027");
+});
+
+test("a branch leaves its bundle from its strand's place, then eases to the middle", () => {
+  const north: LatLon = [59.928, 10.75];
+  const south: LatLon = [59.912, 10.75];
+  const fork = route(west, middle);
+  const { network } = buildTransit({
+    lines: [
+      line("TST:Line:N", "N", "rail", "0054A6", [stations[0], stations[1], place("NSR:StopPlace:4", "Nord", north)], [...fork, ...route(middle, north).slice(1)]),
+      line("TST:Line:S", "S", "rail", "DF2027", [stations[0], stations[1], place("NSR:StopPlace:5", "Sør", south)], [...fork, ...route(middle, south).slice(1)]),
+    ],
+    routes: [],
+  });
+  const near = ([lon, lat]: [number, number]) =>
+    Math.abs(lat - middle[0]) < 0.0003 && Math.abs(lon - middle[1]) < 0.0006;
+  const shiftAtFork = (color: string) => {
+    const pieces = strands(network).filter((feature) => feature.properties.c0 === color && feature.properties.n === 1);
+    const at = pieces.find((piece) => {
+      const points = piece.geometry.coordinates as [number, number][];
+      return near(points[0]) || near(points[points.length - 1]);
+    })!;
+    const points = at.geometry.coordinates as [number, number][];
+    // Along the branch, away from the fork, its left is the low side.
+    const leaving = near(points[0]) ? 1 : -1;
+    // The piece reaching furthest from the fork: the bundle's middle again.
+    const reach = (piece: (typeof pieces)[number]) =>
+      Math.max(
+        ...(piece.geometry.coordinates as [number, number][]).map(([lon, lat]) =>
+          Math.hypot(lat - middle[0], (lon - middle[1]) / 2),
+        ),
+      );
+    const far = pieces.reduce((best, piece) => (reach(piece) > reach(best) ? piece : best));
+    return { across: leaving * Number(at.properties.o ?? 0), far: Number(far?.properties.o ?? 0) };
+  };
+  // The northern line ran on the bundle's left going east, and leaves to
+  // the left; the southern on the right. Each starts half a strand out.
+  expect(shiftAtFork("#0054a6")).toEqual({ across: -0.5, far: 0 });
+  expect(shiftAtFork("#df2027")).toEqual({ across: 0.5, far: 0 });
+});
+
+test("a branch leaves a junction along the trunk, as track leaves a switch, then curves away", () => {
+  const north: LatLon = [59.928, 10.75];
+  const { network } = buildTransit({
+    lines: [
+      line("TST:Line:T", "T", "rail", "8DC63F", stations, route(west, middle, east)),
+      line("TST:Line:N", "N", "rail", "0054A6", [stations[0], stations[1], place("NSR:StopPlace:4", "Nord", north)], [...route(west, middle), ...route(middle, north).slice(1)]),
+    ],
+    routes: [],
+  });
+  // The junction: where the shared corridor ends, east of the west station.
+  const shared = strands(network).find((feature) => feature.properties.n === 2)!;
+  const ends = shared.geometry.coordinates as [number, number][];
+  const junction = ends[0][0] > ends[ends.length - 1][0] ? ends[0] : ends[ends.length - 1];
+  // The branch's points, from the junction out.
+  const pieces = strands(network).filter((feature) => feature.properties.c0 === "#0054a6" && feature.properties.n === 1);
+  const points = pieces.flatMap((piece) => piece.geometry.coordinates as [number, number][]);
+  const from = (p: [number, number]) => Math.hypot(p[1] - junction[1], (p[0] - junction[0]) / 2);
+  points.sort((a, b) => from(a) - from(b));
+  expect(from(points[0])).toBeLessThan(0.00001);
+  // Degrees north of east, east–west distances shrunk to true metres.
+  const bearing = (from: [number, number], to: [number, number]) =>
+    (Math.atan2(to[1] - from[1], (to[0] - from[0]) * 0.5) * 180) / Math.PI;
+  // The trunk's own heading as it reaches the junction.
+  const before = ends[0] === junction ? ends[1] : ends[ends.length - 2];
+  const trunk = bearing(before, junction);
+  // The branch's first few dozen metres carry on along it; then it turns
+  // north-east, to its own course.
+  const start = points.find((p) => from(p) > 0.0004)!;
+  expect(Math.abs(bearing(points[0], start) - trunk)).toBeLessThan(6);
+  expect(bearing(points[0], points[points.length - 1])).toBeGreaterThan(trunk + 10);
+});
+
+test("a rare line is left out where a busier one runs, and drawn where it runs alone", () => {
+  const track = route(west, middle, east);
+  const away: LatLon = [59.935, 10.736];
+  const { network, report } = buildTransit({
+    lines: [
+      line("TST:Line:B", "B", "rail", "8DC63F", stations, track),
+      // A train a day each way, on the same track.
+      line("TST:Line:R", "R", "rail", "44C8F5", stations, shifted(track, 5), shifted(track, 5), 1),
+      // Another, on a branch of its own.
+      line("TST:Line:Q", "Q", "rail", "F58220", [stations[2], place("NSR:StopPlace:6", "Borte", away)], route(east, away), route(east, away), 1),
+    ],
+    routes: [],
+  });
+  const colors = strands(network).flatMap((feature) =>
+    Array.from({ length: Number(feature.properties.n) }, (_, i) => feature.properties[`c${i}`]),
+  );
+  expect(colors).toContain("#8dc63f");
+  expect(colors).not.toContain("#44c8f5");
+  expect(colors).toContain("#f58220");
+  expect(report).toContain("1 rare lines left out where busier ones run");
+});
+
+test("frequencies read as a timetable would put them", () => {
+  const day = 12 * 60;
+  // Every 15 minutes from 7 to 19.
+  expect(frequency({ count: 48, span: 705 }, day)).toBe("hvert 15. min");
+  // Every 7½ minutes rounds to the nearest a timetable keeps.
+  expect(frequency({ count: 96, span: 712 }, day)).toBe("hvert 8. min");
+  expect(frequency({ count: 12, span: 660 }, day)).toBe("hver time");
+  expect(frequency({ count: 6, span: 600 }, day)).toBe("annenhver time");
+  // Only now and then, or only in the rush hours: counted.
+  expect(frequency({ count: 2, span: 400 }, day)).toBe("2 avganger");
+  expect(frequency({ count: 8, span: 180 }, day)).toBe("8 avganger");
+});
+
+test("a line passing a station without stopping still runs through it", () => {
+  const track = route(west, middle, east);
+  const { network } = buildTransit({
+    lines: [
+      line("TST:Line:L", "L", "rail", "8DC63F", stations, track),
+      // The express stops only at the ends, on a track 40 m off.
+      line("TST:Line:X", "X", "rail", "44C8F5", [stations[0], stations[2]], shifted(track, 40)),
+    ],
+    routes: [],
+  });
+  const corridors = strands(network);
+  expect(corridors).toHaveLength(1);
+  expect(corridors[0].properties.n).toBe(2);
+  const middleStation = network.features.find(
+    (feature) => feature.properties.k === "s" && feature.properties.name === "Midt",
+  )!;
+  expect(middleStation.properties.n).toBe(2);
+});
+
+// The live layer, with Entur answered from fixtures.
+const now = Date.now();
+const at = (minutes: number) => new Date(now + minutes * 60_000).toISOString();
+const departures = {
+  data: {
+    stopPlace: {
+      id: "NSR:StopPlace:6488",
+      name: "Grønland",
+      estimatedCalls: [
+        {
+          realtime: true,
+          cancellation: false,
+          aimedDepartureTime: at(2),
+          expectedDepartureTime: at(4),
+          destinationDisplay: { frontText: "Vestli" },
+          quay: { publicCode: "1" },
+          serviceJourney: {
+            id: "RUT:ServiceJourney:1",
+            line: { id: "RUT:Line:5", publicCode: "5", transportMode: "metro", presentation: { colour: "EC700C" } },
+          },
+        },
+        {
+          realtime: false,
+          cancellation: true,
+          aimedDepartureTime: at(6),
+          expectedDepartureTime: at(6),
+          destinationDisplay: { frontText: "Kolsås" },
+          quay: { publicCode: "2" },
+          serviceJourney: {
+            id: "RUT:ServiceJourney:2",
+            line: { id: "RUT:Line:3", publicCode: "3", transportMode: "metro", presentation: { colour: "EC700C" } },
+          },
+        },
+        {
+          realtime: true,
+          cancellation: false,
+          aimedDepartureTime: at(40),
+          expectedDepartureTime: at(40),
+          destinationDisplay: { frontText: "Bergkrystallen" },
+          quay: { publicCode: "1" },
+          serviceJourney: {
+            id: "RUT:ServiceJourney:3",
+            line: { id: "RUT:Line:4", publicCode: "4", transportMode: "metro", presentation: { colour: "EC700C" } },
+          },
+        },
+      ],
+    },
+  },
+};
+// A weekday's departures from Grønland, 7 to 19: line 5 every 15 minutes
+// each way, line 3 every 7½ east (most to Mortensrud, some turning at
+// Helsfyr), and line 4 twice.
+const grønland = "NSR:StopPlace:6488";
+const tøyen = "NSR:StopPlace:6505";
+const jernbanetorget = "NSR:StopPlace:3990";
+const patterns: Record<string, string[]> = {
+  "5E": [jernbanetorget, grønland, tøyen],
+  "5W": [tøyen, grønland, jernbanetorget],
+  "3M": [jernbanetorget, grønland, tøyen],
+  "3H": [jernbanetorget, grønland, tøyen],
+  "4E": [grønland, tøyen],
+};
+function calls(pattern: string, line: string, destination: string, count: number, every: number, from = 0) {
+  return Array.from({ length: count }, (_, i) => ({
+    aimedDepartureTime: new Date(Date.UTC(2026, 11, 2, 6, from + i * every)).toISOString(),
+    destinationDisplay: { frontText: destination },
+    quay: { stopPlace: { id: grønland } },
+    serviceJourney: {
+      id: `RUT:ServiceJourney:${pattern}-${i}`,
+      journeyPattern: { id: `RUT:JourneyPattern:${pattern}` },
+      line: { id: `RUT:Line:${line}`, publicCode: line, transportMode: "metro", presentation: { colour: "EC700C" } },
+    },
+  }));
+}
+const day = {
+  data: {
+    stopPlace: {
+      estimatedCalls: [
+        ...calls("5E", "5", "Vestli", 48, 15),
+        ...calls("5W", "5", "Sognsvann", 48, 15),
+        ...calls("3M", "3", "Mortensrud", 49, 15),
+        ...calls("3H", "3", "Helsfyr", 47, 15, 7),
+        ...calls("4E", "4", "Bergkrystallen", 2, 300),
+      ],
+    },
+  },
+};
+async function entur(page: Page) {
+  await page.route("https://api.entur.io/journey-planner/v3/graphql", (route) => {
+    const query = String(route.request().postDataJSON()?.query ?? "");
+    // The stops of one trip of each pattern, asked for by alias.
+    if (query.includes("serviceJourney(id")) {
+      const data: Record<string, unknown> = {};
+      for (const [, alias, trip] of query.matchAll(/(t\d+): serviceJourney\(id: "([^"]+)"\)/g)) {
+        const pattern = trip.replace("RUT:ServiceJourney:", "").replace(/-\d+$/, "");
+        data[alias] = { quays: patterns[pattern].map((id) => ({ stopPlace: { id } })) };
+      }
+      return route.fulfill({ json: { data } });
+    }
+    return route.fulfill({ json: query.includes("startTime") ? day : departures });
+  });
+  // A train of line 5 east of Grønland, a little late.
+  await page.route("https://api.entur.io/realtime/v2/vehicles/graphql", (route) =>
+    route.fulfill({
+      json: {
+        data: {
+          vehicles: [
+            {
+              vehicleId: "RUT:Vehicle:1",
+              mode: "METRO",
+              line: { lineRef: "RUT:Line:5", publicCode: "5" },
+              location: { latitude: 59.9128, longitude: 10.7672 },
+              bearing: 90,
+              lastUpdated: new Date().toISOString(),
+              delay: 120,
+              destinationName: "Vestli",
+              originName: "Sognsvann",
+              occupancyStatus: "MANY_SEATS_AVAILABLE",
+            },
+          ],
+        },
+      },
+    }),
+  );
+}
+
+test("the transit layer turns on from the layer menu, and a station shows its departures", async ({
+  page,
+}) => {
+  // Drawn by the base map, which specs leave out unless they ask.
+  await page.addInitScript(() => localStorage.setItem("planfri:basemap", "on"));
+  await entur(page);
+  // Centred on Grønland's station.
+  await page.goto("/?kart=59.91279,10.76017,15");
+  const map = page.locator("[data-project-map]");
+  await expect(map).toHaveAttribute("data-basemap", "idle", { timeout: 20_000 });
+  await page.getByRole("button", { name: "Kartlag", exact: true }).click();
+  const toggle = page.getByRole("switch", { name: "Kollektivtransport" });
+  await expect(toggle).toHaveAttribute("aria-checked", "false");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-checked", "true");
+  await page.keyboard.press("Escape");
+  await expect(map).toHaveAttribute("data-transit", "");
+  await expect(page.locator("[data-overlay-on]")).toBeVisible();
+  await expect(map).toHaveAttribute("data-transit-network", "loaded", { timeout: 20_000 });
+  await expect(map).toHaveAttribute("data-basemap", "idle", { timeout: 20_000 });
+  // Entur is credited.
+  await expect(page.locator(".leaflet-control-attribution")).toContainText("Rutedata Entur");
+
+  // A press on the station opens its board.
+  const view = (await page.locator(".leaflet-container").boundingBox())!;
+  await page.mouse.click(view.x + view.width / 2, view.y + view.height / 2);
+  const board = page.getByRole("region", { name: "Avganger fra Grønland" });
+  await expect(board).toBeVisible();
+  const rows = board.locator("[data-departure]");
+  await expect(rows).toHaveCount(3);
+  // Late: the expected time, the timetable's struck through.
+  await expect(rows.nth(0)).toContainText("Vestli");
+  await expect(rows.nth(0)).toContainText("4 min");
+  await expect(rows.nth(0).locator("s")).toBeVisible();
+  await expect(rows.nth(0)).toContainText("Plattform 1");
+  await expect(rows.nth(1)).toContainText("Innstilt");
+  // Further out, the time of day.
+  await expect(rows.nth(2)).toContainText(/\d{2}:\d{2}/);
+
+  // Every line from here and how often it leaves, on a weekday: one row a
+  // direction, trains turning short counted with the rest going that way.
+  await board.getByRole("tab", { name: "Linjer" }).click();
+  await expect(board.getByRole("tab", { name: "Linjer" })).toHaveAttribute("aria-selected", "true");
+  const services = board.locator("[data-line-service]");
+  await expect(services).toHaveCount(4);
+  await expect(services.nth(0)).toContainText("Mortensrud");
+  await expect(services.nth(0)).toContainText("også Helsfyr");
+  await expect(services.nth(0)).toContainText("hvert 8. min");
+  await expect(services.nth(1)).toContainText("Bergkrystallen");
+  await expect(services.nth(1)).toContainText("2 avganger");
+  await expect(services.nth(2)).toContainText("Sognsvann");
+  await expect(services.nth(2)).toContainText("hvert 15. min");
+  await expect(services.nth(3)).toContainText("Vestli");
+  await expect(board).toContainText("hverdager kl. 7–19");
+  // A press keeps the line out on the map, a second lets it go.
+  const line = services.nth(2).getByRole("button");
+  await line.click();
+  await expect(line).toHaveAttribute("aria-pressed", "true");
+  await line.click();
+  await expect(line).toHaveAttribute("aria-pressed", "false");
+  await board.getByRole("tab", { name: "Avganger" }).click();
+  await expect(rows).toHaveCount(3);
+  // Escape closes it, as does ✕.
+  await page.keyboard.press("Escape");
+  await expect(board).toBeHidden();
+  await page.mouse.click(view.x + view.width / 2, view.y + view.height / 2);
+  await expect(board).toBeVisible();
+  await board.getByRole("button", { name: "Lukk avganger", exact: true }).click();
+  await expect(board).toBeHidden();
+
+  // A vehicle opens its card on a press: where it's going, how late, how full.
+  await page.locator('[data-vehicle="RUT:Vehicle:1"] .transit-vehicle-dot').click();
+  const vehicle = page.getByRole("group", { name: "T-bane 5 mot Vestli" });
+  await expect(vehicle).toBeVisible();
+  await expect(vehicle).toContainText("mot Vestli");
+  await expect(vehicle).toContainText("fra Sognsvann");
+  await expect(vehicle).toContainText("2 min forsinket");
+  await expect(vehicle).toContainText("God plass");
+  await vehicle.getByRole("button", { name: "Lukk", exact: true }).click();
+  await expect(vehicle).toBeHidden();
+
+  // Kept on in this browser.
+  await page.reload();
+  await expect(map).toHaveAttribute("data-transit", "");
+  await page.getByRole("button", { name: "Kartlag", exact: true }).click();
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-checked", "false");
+  await expect(map).not.toHaveAttribute("data-transit", "");
+  await expect(page.locator("[data-overlay-on]")).toHaveCount(0);
+});

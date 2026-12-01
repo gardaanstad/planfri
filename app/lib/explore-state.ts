@@ -325,6 +325,39 @@ export function subscribeDrawSnap(callback: () => void) {
   };
 }
 
+const transitKey = "planfri-map-transit";
+const transitEvent = "planfri-map-transit";
+let transitFallback = false;
+
+/** Whether the map's transit layer is on, kept in this browser; off at first. */
+export function storedTransit() {
+  try {
+    return localStorage.getItem(transitKey) === "1";
+  } catch {
+    return transitFallback;
+  }
+}
+
+export function storeTransit(on: boolean) {
+  transitFallback = on;
+  try {
+    if (on) localStorage.setItem(transitKey, "1");
+    else localStorage.removeItem(transitKey);
+  } catch {
+    /* The fallback above holds it. */
+  }
+  window.dispatchEvent(new Event(transitEvent));
+}
+
+export function subscribeTransit(callback: () => void) {
+  window.addEventListener(transitEvent, callback);
+  window.addEventListener("storage", callback);
+  return () => {
+    window.removeEventListener(transitEvent, callback);
+    window.removeEventListener("storage", callback);
+  };
+}
+
 const collapsedKey = "planfri-sidebar-collapsed";
 const collapsedEvent = "planfri-sidebar-collapsed";
 // Without browser storage, collapsing still lasts for this visit.

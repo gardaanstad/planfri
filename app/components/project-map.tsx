@@ -70,6 +70,17 @@ import ActionSheet, { SwitchTrack, type SheetAction } from "./action-sheet";
 import { Radio } from "./choice-mark";
 import { useDropdownShield } from "./dropdown";
 import { iconButton, mapIconButton } from "../lib/ui";
+import type { TransitLine, TransitMode } from "../lib/transit";
+import type { TransitMarks } from "./transit-state";
+
+/**
+ * The transit layer's map code (its style, marks, vehicles and tooltips),
+ * loaded only once the layer is turned on: the map costs nothing more
+ * while it's off.
+ */
+type TransitKit = typeof import("./transit-map");
+let transitCode: Promise<TransitKit> | null = null;
+const loadTransitKit = () => (transitCode ??= import("./transit-map"));
 
 type MapLayer = "standard" | "streets" | "osm";
 
@@ -441,6 +452,26 @@ export type OsmLayer = {
   selectedId: string | null;
   onSelect: (id: string | null) => void;
 };
+/** A station on the transit layer, as a press on the map picks it. */
+export type TransitStation = {
+  /** The stop place departures are read for: a station's multimodal parent. */
+  id: string;
+  name: string;
+  mode: TransitMode;
+  point: Point;
+};
+/** The transit layer: Entur's trains, metros, trams and boats over the map. */
+export type TransitLayer = {
+  /** Lines by id, for vehicles' colours, once loaded. */
+  lines: Map<string, TransitLine> | null;
+  selectedId: string | null;
+  onSelect: (station: TransitStation | null) => void;
+  /** What shows the picked station, over the map: the map moves it clear. */
+  cover?: () => Element | null;
+  /** Lines to bring out, the others fading back. */
+  highlight?: string[] | null;
+};
+
 /** A switchable layer in the layer menu, such as the OSM mode. */
 export type MapOverlay = {
   label: string;
@@ -605,6 +636,9 @@ const osmStyle: maplibregl.StyleSpecification = {
     },
   },
   layers: [{ id: "osm", type: "raster", source: "osm" }],
+  // For the transit layer's names; set from the start so turning it on
+  // changes the style in place.
+  glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
 };
 const mapStyles: Record<MapLayer, string | maplibregl.StyleSpecification> = {
   standard: "https://tiles.openfreemap.org/styles/dark",
@@ -770,6 +804,8 @@ function localize(
 }
 const mapAttribution =
   '<a href="https://openfreemap.org" target="_blank" rel="noreferrer">OpenFreeMap</a> &copy; <a href="https://www.openmaptiles.org/" target="_blank" rel="noreferrer">OpenMapTiles</a> &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>';
+const enturCredit =
+  'Rutedata <a href="https://entur.no" target="_blank" rel="noreferrer">Entur</a>';
 // The parts of the MapLibre bridge that follow the map's size.
 type GlLayerInternals = {
   _resize: () => void;
@@ -911,6 +947,8 @@ type Props = {
   controlsContainer?: HTMLElement | null;
   /** Moderators' OpenStreetMap mode. */
   osm?: OsmLayer;
+  /** The transit layer, while it's on. */
+  transit?: TransitLayer;
   /** A right click on the map: the point under it, and where on screen. */
   onContextMenu?: (at: MapContextMenuAt) => void;
   /** Switchable layers in the layer menu; the button shows when one is on. */
@@ -944,6 +982,7 @@ export default function ProjectMap({
   onSnapStatus,
   controlsContainer,
   osm,
+  transit,
   overlays = noOverlays,
   legend = false,
   legendOffset,
@@ -1001,7 +1040,54 @@ export default function ProjectMap({
   const glStyle = useRef<{
     style: string | maplibregl.StyleSpecification;
     tone: BaseTone;
+    transit: boolean;
   } | null>(null);
+  // Drawing maps and previews have no transit layer.
+  const transitOn = Boolean(transit) && !draw && !compact && !frame;
+  // Its code, once it's first turned on.
+  const [kit, setKit] = useState<TransitKit | null>(null);
+  const kitRef = useRef<TransitKit | null>(null);
+  useEffect(() => {
+    kitRef.current = kit;
+    if (!transitOn || kit) return;
+    let live = true;
+    loadTransitKit()
+      .then((loaded) => {
+        if (live) setKit(loaded);
+      })
+      .catch(() => {
+        /* Retried the next time the layer is turned on. */
+        transitCode = null;
+      });
+    return () => {
+      live = false;
+    };
+  }, [transitOn, kit]);
+  const attributionRef = useRef<L.Control.Attribution | null>(null);
+  const transitSelect = useRef(transit?.onSelect);
+  const transitCover = useRef(transit?.cover);
+  // A station just picked, to keep clear of what shows it.
+  const transitPicked = useRef<Point | null>(null);
+  const transitSelected = useRef(transit?.selectedId ?? null);
+  // Lines brought out, by who asks, the first that asks winning: the
+  // card, an open vehicle's card, the pointer on a line, a line pressed.
+  const transitHighlight = useRef<string[] | null>(transit?.highlight ?? null);
+  const transitVehicle = useRef<string | null>(null);
+  const transitHovered = useRef<string[] | null>(null);
+  const transitPressed = useRef<string[] | null>(null);
+  const transitLinesRef = useRef(transit?.lines ?? null);
+  const vehicleHover = useRef<(over: boolean) => void>(() => {});
+  const vehiclePicked = useRef(() => {});
+  // Sets the marks on the map as they stand now; a no-op until it can.
+  const transitRemark = useRef(() => {});
+  const transitMarks = (): TransitMarks => ({
+    picked: transitSelected.current,
+    highlight:
+      transitHighlight.current ??
+      (transitVehicle.current ? [transitVehicle.current] : null) ??
+      transitHovered.current ??
+      transitPressed.current,
+  });
   const osmSelect = useRef(osm?.onSelect);
   const osmSelected = useRef(osm?.selectedId ?? null);
   // Restyles one candidate for the current selection.
@@ -1125,7 +1211,7 @@ export default function ProjectMap({
       // The container is watched instead (below), which also sees panels.
       trackResize: false,
     }).setView(cities.Oslo.center, 13);
-    L.control
+    attributionRef.current = L.control
       .attribution({ position: "bottomright", prefix: false })
       .addTo(map);
     // Previews are too small for a scale bar; it would cover place labels.
@@ -1439,12 +1525,19 @@ export default function ProjectMap({
       const gl = base.getMaplibreMap();
       glRef.current = gl;
       glStyle.current = null;
-      gl.on("styleimagemissing", ({ id }: { id: string }) => addShield(gl, id));
+      gl.on("styleimagemissing", ({ id }: { id: string }) => {
+        if (!kitRef.current?.addTransitImage(gl, id)) addShield(gl, id);
+      });
       gl.on("error", () => {
         if (++failures > 4)
           setMapMessage("Kartet kunne ikke lastes. Prøv et annet kartlag.");
       });
       gl.on("dataloading", () => idle(false));
+      // Whether the transit layer's network is in; for tests.
+      gl.on("sourcedata", (event: maplibregl.MapSourceDataEvent) => {
+        if (event.sourceId === "transit" && event.isSourceLoaded)
+          root?.setAttribute("data-transit-network", "loaded");
+      });
       gl.on("movestart", () => idle(false));
       gl.on("idle", () => idle(true));
       // Only after failures, so loading tiles doesn't touch React state.
@@ -1471,14 +1564,389 @@ export default function ProjectMap({
   useEffect(() => {
     const gl = glRef.current;
     const last = glStyle.current;
-    if (!ready || !gl || (last?.style === baseStyle && last.tone === baseTone)) return;
+    if (
+      !ready ||
+      !gl ||
+      (last?.style === baseStyle && last.tone === baseTone && last.transit === transitOn)
+    )
+      return;
+    // The layer's style comes with its code.
+    if (transitOn && !kit) return;
     const standard = layer === "standard";
+    if (!transitOn)
+      gl.getContainer().closest("[data-project-map]")?.removeAttribute("data-transit-network");
     gl.setStyle(baseStyle, {
       diff: last !== null,
-      transformStyle: (_, next) => localize(next, standard, baseTone),
+      transformStyle: (_, next) => {
+        const local = localize(next, standard, baseTone);
+        return transitOn && kit ? kit.withTransit(local, baseTone) : local;
+      },
     });
-    glStyle.current = { style: baseStyle, tone: baseTone };
-  }, [ready, layer, baseStyle, baseTone, glCount]);
+    glStyle.current = { style: baseStyle, tone: baseTone, transit: transitOn };
+  }, [ready, layer, baseStyle, baseTone, glCount, transitOn, kit]);
+  // Marks on the map (the picked station, lines brought out), as feature
+  // state: it repaints without re-reading the network. A network read
+  // afresh, as the base map's style is rebuilt, starts unmarked.
+  const vehicles = useRef<ReturnType<TransitKit["showVehicles"]> | null>(null);
+  useEffect(() => {
+    const gl = glRef.current;
+    if (!ready || !gl || !transitOn || !kit) return;
+    let marker: ReturnType<TransitKit["transitMarker"]> | null = null;
+    let cancelled = false;
+    const remark = () => {
+      const marks = transitMarks();
+      marker?.apply(marks);
+      vehicles.current?.fade(marks.highlight);
+    };
+    transitRemark.current = remark;
+    kit
+      .loadNetworkIndex()
+      .then((index) => {
+        if (cancelled) return;
+        marker = kit.transitMarker(gl, index);
+        remark();
+      })
+      .catch(() => {
+        /* Unmarked: the layer still draws. */
+      });
+    const fresh = (event: maplibregl.MapSourceDataEvent) => {
+      if (event.sourceId !== kit.transitSource || event.sourceDataType !== "metadata") return;
+      marker?.reset();
+      remark();
+    };
+    gl.on("sourcedata", fresh);
+    return () => {
+      cancelled = true;
+      gl.off("sourcedata", fresh);
+      transitRemark.current = () => {};
+    };
+  }, [ready, transitOn, glCount, kit]);
+  // The transit layer under the pointer: a press on a station picks it, a
+  // press on a line names its lines and brings them out, as hovering one
+  // does; the pointer shows what can be pressed. It's all drawn by the base
+  // map, so it's found there. Vehicles, drawn over it, come first.
+  useEffect(() => {
+    transitSelect.current = transit?.onSelect;
+    transitCover.current = transit?.cover;
+    transitLinesRef.current = transit?.lines ?? null;
+  });
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map || !transitOn || !kit) return;
+    const { linesTooltip, stationTooltip, transitLabelLayer, transitStationLayer } = kit;
+    const element = map.getContainer();
+    const coarse = window.matchMedia("(pointer: coarse)").matches;
+    const corridorLayers = kit.transitCorridorLayers();
+    const around = (latlng: L.LatLng, reach: number) => {
+      const gl = glRef.current;
+      if (!gl) return null;
+      const at = gl.project([latlng.lng, latlng.lat]);
+      return {
+        gl,
+        at,
+        box: [
+          [at.x - reach, at.y - reach],
+          [at.x + reach, at.y + reach],
+        ] as [[number, number], [number, number]],
+      };
+    };
+    const pick = (latlng: L.LatLng): TransitStation | null => {
+      const near = around(latlng, coarse ? 18 : 10);
+      if (!near?.gl.getLayer(transitStationLayer)) return null;
+      const { gl, at, box } = near;
+      const found = gl.queryRenderedFeatures(box, { layers: [transitStationLayer, transitLabelLayer] });
+      let best: (typeof found)[number] | null = null;
+      let nearest = Infinity;
+      for (const feature of found) {
+        if (feature.geometry.type !== "Point") continue;
+        const [lng, lat] = feature.geometry.coordinates;
+        const spot = gl.project([lng, lat]);
+        const away = Math.hypot(spot.x - at.x, spot.y - at.y);
+        if (away < nearest) {
+          nearest = away;
+          best = feature;
+        }
+      }
+      if (!best || best.geometry.type !== "Point") return null;
+      const [lng, lat] = best.geometry.coordinates;
+      const properties = best.properties as { p: string; name: string; m: TransitMode };
+      return { id: properties.p, name: properties.name, mode: properties.m, point: [lat, lng] };
+    };
+    // Every line of the corridor under the pointer, strand by strand: a
+    // bundle is named whole, whichever of its strands the pointer is on.
+    const corridorAt = (latlng: L.LatLng): string[] | null => {
+      const near = around(latlng, coarse ? 10 : 4);
+      if (!near) return null;
+      const layers = corridorLayers.filter((id) => near.gl.getLayer(id));
+      if (!layers.length) return null;
+      for (const feature of near.gl.queryRenderedFeatures(near.box, { layers })) {
+        const properties = feature.properties ?? {};
+        const ids = Array.from({ length: Number(properties.n) || 0 }, (_, slot) =>
+          String(properties[`l${slot}`] ?? "").split("|").filter(Boolean),
+        ).flat();
+        if (ids.length) return [...new Set(ids)];
+      }
+      return null;
+    };
+    // Whether the map shows the station's name near it.
+    const named = (station: TransitStation) => {
+      const gl = glRef.current;
+      if (!gl?.getLayer(transitLabelLayer)) return false;
+      const at = gl.project([station.point[1], station.point[0]]);
+      return gl
+        .queryRenderedFeatures(
+          [
+            [at.x - 160, at.y - 60],
+            [at.x + 160, at.y + 60],
+          ],
+          { layers: [transitLabelLayer] },
+        )
+        .some((feature) => feature.properties?.p === station.id);
+    };
+    // What a tooltip names: the lines of a corridor, or a station the map
+    // leaves unnamed. Hovered wins over pressed; while the map moves,
+    // neither shows.
+    type Named = { key: string; at: L.LatLng; content: () => HTMLElement; lines: string[] | null };
+    const linesAt = (ids: string[], at: L.LatLng): Named => ({
+      key: `lines:${ids.join()}`,
+      at,
+      content: () => linesTooltip(ids, transitLinesRef.current),
+      lines: ids,
+    });
+    let hovered: Named | null = null;
+    let pressed: Named | null = null;
+    let moving = false;
+    const tip = L.tooltip({ className: "transit-tip", direction: "top", offset: [0, -12], opacity: 1 });
+    let tipFor = "";
+    const settle = () => {
+      const shown = moving ? null : (hovered ?? pressed);
+      if (shown) {
+        if (shown.key !== tipFor) tip.setContent(shown.content());
+        tipFor = shown.key;
+        tip.setLatLng(shown.at);
+        if (!map.hasLayer(tip)) tip.addTo(map);
+      } else {
+        tipFor = "";
+        tip.remove();
+      }
+      const lines = (hovered?.lines ?? null)?.join() ?? "";
+      const kept = (pressed?.lines ?? null)?.join() ?? "";
+      if (lines !== (transitHovered.current?.join() ?? "") || kept !== (transitPressed.current?.join() ?? "")) {
+        transitHovered.current = hovered?.lines ?? null;
+        transitPressed.current = pressed?.lines ?? null;
+        transitRemark.current();
+      }
+    };
+    const hoverOn = (next: Named | null) => {
+      if (next?.key === hovered?.key && next && hovered) {
+        // The same lines: the tooltip follows the pointer along them.
+        hovered = next;
+        if (!moving) tip.setLatLng(next.at);
+        return;
+      }
+      hovered = next;
+      settle();
+    };
+    const press = (next: Named | null) => {
+      pressed = next;
+      settle();
+    };
+    // Projects and vehicles lie over the layer: what's under them is theirs.
+    const over = (target: EventTarget | null) =>
+      Boolean(
+        (target as Element | null)?.closest?.(
+          ".leaflet-overlay-pane .leaflet-interactive, .leaflet-marker-pane .leaflet-interactive, .transit-vehicle-icon",
+        ),
+      );
+    const click = (event: L.LeafletMouseEvent) => {
+      vehicles.current?.close();
+      if (over(event.originalEvent?.target ?? null)) return press(null);
+      const station = pick(event.latlng);
+      transitPicked.current = station?.point ?? null;
+      if (station) {
+        press(null);
+        transitSelect.current?.(station);
+        return;
+      }
+      // Touch has no hover: a tap on a line names it, and keeps it named.
+      const ids = coarse ? corridorAt(event.latlng) : null;
+      if (ids) return press(linesAt(ids, event.latlng));
+      press(null);
+      if (transitSelected.current) transitSelect.current?.(null);
+    };
+    let frame = 0;
+    let pointer: L.LatLng | null = null;
+    // Read off the map's element, as Leaflet keeps moves over a project
+    // or vehicle to itself.
+    const hover = (event: PointerEvent) => {
+      if (event.pointerType !== "mouse") return;
+      pointer = over(event.target) ? null : map.mouseEventToLatLng(event);
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        if (!pointer || moving || element.hasAttribute("data-dragging")) {
+          element.classList.remove("is-over-station");
+          return hoverOn(null);
+        }
+        const station = pick(pointer);
+        // Only stations take a press; lines just name themselves.
+        element.classList.toggle("is-over-station", Boolean(station));
+        if (station) {
+          const at = L.latLng(station.point[0], station.point[1]);
+          return hoverOn(
+            named(station)
+              ? null
+              : { key: `station:${station.id}`, at, content: () => stationTooltip(station), lines: null },
+          );
+        }
+        const ids = corridorAt(pointer);
+        hoverOn(ids ? linesAt(ids, pointer) : null);
+      });
+    };
+    const leave = () => {
+      // A check already waiting for the next frame would find the line
+      // under the last place the pointer was, and bring it back.
+      cancelAnimationFrame(frame);
+      frame = 0;
+      pointer = null;
+      element.classList.remove("is-over-station");
+      hoverOn(null);
+    };
+    // Tooltips go while the map pans or zooms, and the pressed one comes
+    // back once it rests.
+    const moveStart = () => {
+      moving = true;
+      cancelAnimationFrame(frame);
+      frame = 0;
+      hovered = null;
+      settle();
+    };
+    const moveEnd = () => {
+      moving = false;
+      settle();
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || (!pressed && !transitVehicle.current)) return;
+      press(null);
+      vehicles.current?.close();
+    };
+    // A vehicle under the pointer takes it: the lines beneath go quiet.
+    vehicleHover.current = (onVehicle) => {
+      if (onVehicle) leave();
+    };
+    // A vehicle's card opening takes over from a pressed line.
+    vehiclePicked.current = () => press(null);
+    map.on("click", click);
+    map.on("movestart", moveStart);
+    map.on("moveend", moveEnd);
+    window.addEventListener("keydown", escape);
+    if (!coarse) {
+      element.addEventListener("pointermove", hover, { passive: true });
+      element.addEventListener("pointerleave", leave);
+    }
+    return () => {
+      cancelAnimationFrame(frame);
+      vehicleHover.current = () => {};
+      vehiclePicked.current = () => {};
+      transitHovered.current = null;
+      transitPressed.current = null;
+      tip.remove();
+      element.classList.remove("is-over-station");
+      map.off("click", click);
+      map.off("movestart", moveStart);
+      map.off("moveend", moveEnd);
+      window.removeEventListener("keydown", escape);
+      element.removeEventListener("pointermove", hover);
+      element.removeEventListener("pointerleave", leave);
+    };
+  }, [ready, transitOn, kit]);
+  // The picked station's halo, outside React.
+  const transitSelectedId = transit?.selectedId ?? null;
+  useEffect(() => {
+    transitSelected.current = transitSelectedId;
+    transitRemark.current();
+    // A station picked under what shows it moves out beside it, or below
+    // it where there's no room beside (phones), once it has its full size:
+    // it's watched for a few seconds, until its departures are in.
+    const map = mapRef.current;
+    const point = transitPicked.current;
+    transitPicked.current = null;
+    if (!map || !point || !transitSelectedId) return;
+    const until = performance.now() + 5000;
+    let watching: ResizeObserver | null = null;
+    const reveal = (cover: Element) => {
+      if (performance.now() > until) return watching?.disconnect();
+      // Its full size once its departures are in.
+      if (cover.getAttribute("aria-busy") === "true") return;
+      const box = cover.getBoundingClientRect();
+      const view = map.getContainer().getBoundingClientRect();
+      const at = map.latLngToContainerPoint(point).add([view.left, view.top]);
+      const margin = 32;
+      if (
+        at.x < box.left - margin ||
+        at.x > box.right + margin ||
+        at.y < box.top - margin ||
+        at.y > box.bottom + margin
+      )
+        return;
+      watching?.disconnect();
+      const beside = box.left - view.left > 160;
+      map.panBy(
+        beside ? [at.x - (box.left - margin), 0] : [0, at.y - (box.bottom + margin)],
+        { animate: !reducedMotion(), duration: 0.35 },
+      );
+    };
+    let frame = requestAnimationFrame(function find() {
+      const cover = transitCover.current?.();
+      if (!cover) {
+        if (performance.now() < until) frame = requestAnimationFrame(find);
+        return;
+      }
+      watching = new ResizeObserver(() => reveal(cover));
+      watching.observe(cover);
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      watching?.disconnect();
+    };
+  }, [transitSelectedId]);
+  // A line hovered or kept in the card stands out, outside React.
+  const highlightKey = transit?.highlight?.join() ?? "";
+  useEffect(() => {
+    transitHighlight.current = highlightKey ? highlightKey.split(",") : null;
+    transitRemark.current();
+  }, [highlightKey]);
+  // Entur is credited while its data shows.
+  useEffect(() => {
+    const attribution = attributionRef.current;
+    if (!ready || !attribution || !transitOn) return;
+    attribution.addAttribution(enturCredit);
+    return () => {
+      attribution.removeAttribution(enturCredit);
+    };
+  }, [ready, transitOn]);
+  // Live vehicles, once the lines that colour them are in.
+  const transitLines = transit?.lines ?? null;
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map || !transitOn || !transitLines || !kit) return;
+    const shown = kit.showVehicles(map, transitLines, {
+      onHover: (over) => vehicleHover.current(over),
+      // An open vehicle brings its line out.
+      onPick: (vehicle) => {
+        transitVehicle.current = vehicle?.line ?? null;
+        if (vehicle) vehiclePicked.current();
+        transitRemark.current();
+      },
+    });
+    vehicles.current = shown;
+    transitRemark.current();
+    return () => {
+      shown.stop();
+      vehicles.current = null;
+      transitVehicle.current = null;
+    };
+  }, [ready, transitOn, transitLines, kit]);
   useEffect(() => {
     projectsRef.current = projects;
   }, [projects]);
@@ -2988,7 +3456,9 @@ export default function ProjectMap({
           // Short of the controls; narrow phones wrap it.
           className="absolute top-1/2 left-full -translate-y-1/2 rounded-sm bg-surface/80 px-1.5 py-0.5 text-[9px] leading-tight w-max max-w-[calc(100vw-7.5rem)] text-muted [&_a]:text-muted"
           dangerouslySetInnerHTML={{
-            __html: layer === "osm" ? osmAttribution : mapAttribution,
+            __html:
+              (layer === "osm" ? osmAttribution : mapAttribution) +
+              (transitOn ? ` · ${enturCredit}` : ""),
           }}
         />
       )}
@@ -3001,6 +3471,7 @@ export default function ProjectMap({
       data-project-map=""
       data-selection={!draw && selectedId ? "" : undefined}
       data-osm-selection={!draw && osm?.selectedId ? "" : undefined}
+      data-transit={transitOn ? "" : undefined}
       data-drawing={draw ? "true" : undefined}
       data-map-style={layer}
       data-credits={docked ? "docked" : undefined}

@@ -1,0 +1,155 @@
+/*
+ * The transit layer's own map styles, loaded with its code (transit-map.ts).
+ * Leaflet renders these elements outside React, so they're global, scoped to
+ * [data-project-map], as in project-map.css.
+ */
+/*
+ * The transit layer's live vehicles (transit-vehicles.ts): a dot in its
+ * line's colour, an arrow for where it heads, its line's code zoomed in.
+ * New positions glide there; zooming and panning place them at once.
+ */
+[data-project-map] .transit-vehicle-icon {
+  background: none;
+  border: 0;
+}
+
+[data-project-map] .leaflet-transit-pane.is-gliding .transit-vehicle-icon {
+  transition: transform 1.4s linear;
+}
+
+[data-project-map] .leaflet-zoom-anim .leaflet-transit-pane .transit-vehicle-icon {
+  transition: transform 0.25s cubic-bezier(0, 0, 0.25, 1);
+}
+
+[data-project-map] .transit-vehicle-icon[data-faded] {
+  opacity: 0.25;
+}
+
+[data-project-map] .transit-vehicle {
+  position: absolute;
+  left: 0;
+  top: 0;
+  cursor: default;
+}
+
+[data-project-map] .transit-vehicle-dot {
+  position: absolute;
+  left: -6px;
+  top: -6px;
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  background: var(--vehicle);
+  border: 2px solid var(--map-halo);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.18), 0 1px 3px rgb(0 0 0 / 0.25);
+}
+
+/* A small wedge just outside the dot, turned to the vehicle's bearing. */
+[data-project-map] .transit-vehicle-arrow {
+  display: none;
+  position: absolute;
+  left: -5px;
+  top: -5px;
+  width: 10px;
+  height: 10px;
+  transform: rotate(var(--bearing)) translateY(-8px);
+}
+
+[data-project-map] [data-heading] .transit-vehicle-arrow {
+  display: block;
+}
+
+[data-project-map] .transit-vehicle-arrow::before {
+  content: "";
+  position: absolute;
+  left: 1px;
+  top: 0;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-bottom: 6px solid var(--vehicle);
+  filter: drop-shadow(0 0 1px var(--map-halo)) drop-shadow(0 0 1px var(--map-halo));
+}
+
+[data-project-map] .transit-vehicle-code {
+  display: none;
+  position: absolute;
+  left: 9px;
+  top: -8px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 5px;
+  background: var(--vehicle);
+  color: var(--vehicle-ink);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 16px;
+  white-space: nowrap;
+  box-shadow: 0 0 0 1.5px var(--map-halo);
+}
+
+[data-project-map] .leaflet-transit-pane[data-codes] .transit-vehicle-code:not(:empty) {
+  display: block;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-project-map] .leaflet-transit-pane.is-gliding .transit-vehicle-icon {
+    transition: none;
+  }
+}
+
+/* Over a transit station, which a press opens. */
+[data-project-map] .leaflet-container.is-over-station {
+  cursor: pointer;
+}
+
+/*
+ * A vehicle's card, opened by a press on it: inside its marker, so it
+ * rides along as the vehicle glides, above it.
+ */
+[data-project-map] .transit-vehicle-card {
+  display: none;
+  position: absolute;
+  bottom: 14px;
+  left: 0;
+  width: max-content;
+  min-width: 200px;
+  max-width: 280px;
+  padding: 10px 12px;
+  transform: translateX(-50%);
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-popover);
+  color: var(--color-ink);
+  font-family: inherit;
+  cursor: auto;
+  white-space: normal;
+}
+
+[data-project-map] [data-open] .transit-vehicle-card {
+  display: block;
+}
+
+/* The open vehicle stands out, its code beside it at any zoom. */
+[data-project-map] [data-open] .transit-vehicle-dot {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--vehicle) 35%, transparent), 0 1px 3px rgb(0 0 0 / 0.25);
+}
+
+/*
+ * The lines under the pointer, or pressed: their codes and names. As the
+ * projects' tooltips, but shown on touch too, where a press opens it.
+ */
+[data-project-map] .transit-tip {
+  background: var(--color-surface) !important;
+  border: 1px solid var(--color-border) !important;
+  border-radius: 8px !important;
+  box-shadow: var(--shadow-popover) !important;
+  color: var(--color-ink) !important;
+  font-family: inherit;
+  padding: 8px 10px !important;
+  white-space: normal;
+}
+
+[data-project-map] .transit-tip.leaflet-tooltip-top::before {
+  border-top-color: var(--color-surface);
+}

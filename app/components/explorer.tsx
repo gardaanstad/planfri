@@ -23,6 +23,7 @@ import Link from "next/link";
 import {
   ArrowDownUp,
   Construction,
+  TramFront,
   List as ListIcon,
   PanelLeft,
   PanelLeftClose,
@@ -102,6 +103,7 @@ import ChoiceSelect from "./choice-select";
 import FilterSheet, { FilterPopover, type FilterSection } from "./filter-sheet";
 import CategoryFilter from "./category-filter";
 import { useOsmModeStored, useOsmReview } from "./osm-review";
+import { useTransit } from "./use-transit";
 import ProjectPost from "./project-post";
 import ProjectCard, { type CardTarget } from "./project-card";
 import {
@@ -545,6 +547,8 @@ const ProfileOverlay = dynamic(() => import("./profile-overlay"));
 const SuggestionList = dynamic(() => import("./suggestion-list"));
 // Moderators' OSM mode, only while it is on.
 const OsmPanel = dynamic(() => import("./osm-panel").then((m) => m.OsmPanel));
+// A transit station's departures, once one is picked.
+const TransitPanel = dynamic(() => import("./transit-panel").then((m) => m.TransitPanel));
 const panelModules = [
   () => import("./saved-projects"),
   () => import("./profile-overlay"),
@@ -899,8 +903,17 @@ export default memo(function Explorer({
     },
   });
 
-  // The layer menu's switches: projects, the legend, and moderators' OSM
-  // mode.
+  // Trains, metros, trams and boats over the map, with live departures. On
+  // phones a station's departures fold the sheets down, as a hand on the
+  // map does, to leave the map room for them.
+  const transit = useTransit(() => {
+    if (!isMobile) return;
+    foldPost();
+    if (!topLayer && snapPoint === middleSnapPoint) setSnapPoint(compactSnapPoint);
+  });
+
+  // The layer menu's switches: projects, the legend, transit, and
+  // moderators' OSM mode.
   const mapOverlays = useMemo(
     () => [
       {
@@ -917,6 +930,12 @@ export default memo(function Explorer({
         onToggle: () => storeLegend(!legendShown),
         quiet: true,
       },
+      {
+        label: "Kollektivtransport",
+        icon: <TramFront size={18} />,
+        on: transit.on,
+        onToggle: transit.toggle,
+      },
       ...(osm.allowed
         ? [
             {
@@ -928,7 +947,7 @@ export default memo(function Explorer({
           ]
         : []),
     ],
-    [projectsHidden, legendShown, osm.allowed, osm.on, osm.toggle],
+    [projectsHidden, legendShown, transit.on, transit.toggle, osm.allowed, osm.on, osm.toggle],
   );
 
   const openSearch = useCallback(() => {
@@ -3313,6 +3332,7 @@ export default memo(function Explorer({
               selectedId={selectedId}
               onSelect={(id) => (id ? openPost(id, {}, true) : onMapTap())}
               osm={osm.layer}
+              transit={transit.layer}
               onContextMenu={isMobile ? undefined : setMapMenu}
               legend={legendShown}
               // Collapsed, the corner tab or a panel lies over the map's
@@ -3341,6 +3361,20 @@ export default memo(function Explorer({
                 });
               }}
             />
+            {transit.station && (
+              <TransitPanel
+                // A new station starts a new board.
+                key={transit.station.id}
+                station={transit.station}
+                lines={transit.lines}
+                view={transit.view}
+                onView={transit.setView}
+                onHighlight={transit.setHighlight}
+                keyboard={liveLayers.length === 0}
+                onClose={transit.close}
+                className="absolute top-3 right-3 z-[660] max-md:top-[calc(12px+env(safe-area-inset-top))] max-md:right-17 max-md:left-3 max-md:w-auto"
+              />
+            )}
             {osm.on && (
               <OsmPanel
                 review={osm}

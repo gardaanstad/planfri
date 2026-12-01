@@ -359,6 +359,30 @@ boundary: a thin line in its status colour with a soft band inside it, no
 fill and no dashes, beneath every other project so those inside it still
 take the click.
 
+The transit layer is context, so it stays under the projects and takes no
+accent: lines in their operators' colours over the base map's roads and
+under its labels, a white pill (dark in the dark theme) across a station's
+strands, names in `ink` with a halo. Only a picked station is marked, with
+an `accent` halo in its pill's shape, and a line brought out (hovered on
+the map, tapped on a phone, or from a station's card) leaves the rest at a sixth of
+their strength. A corridor under the pointer is named in a tooltip as a
+project's is: a badge and its route for every line on it, by code; a
+station whose name the map leaves out, by its name and mode. Lines keep the
+map's own cursor (only stations take a press's hand), and no tooltip shows
+while the map moves. A vehicle's card opens on it
+with a press, `rounded-xl` with the card's border and `shadow-popover`,
+over the projects while open. Projects take the pointer before vehicles,
+and vehicles before lines. Its card floats over the
+map's top right (the top on phones, clear of the map controls) as
+`OsmPanel`'s bar does: a `text-item` name, a `text-xs muted` line of modes
+and what the list shows, then tabs (Avganger, Linjer) on a hairline. Rows
+are a line badge, the destination with its platform (or "også …" for
+other ends) under it, and the time or frequency at the end in
+`font-medium` (late: the timetable's time struck through under it;
+cancelled: "Innstilt" in `danger`); a line row washes as list rows do and
+stays washed (`ink/[0.08]`) while kept out. The list blurs out at its foot
+while more run on.
+
 Dark mode: canvas and surface are pure black; borders do the lifting that
 shadows do in light mode. Every new colour needs a dark value in the
 `@variant dark` block.
