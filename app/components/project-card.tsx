@@ -1,6 +1,6 @@
 import { Fragment, memo, useState, type MouseEvent } from "react";
 import Image from "next/image";
-import { Bookmark, MapPin, Megaphone, MessageCircle } from "lucide-react";
+import { Bookmark, Layers, MapPin, Megaphone, MessageCircle } from "lucide-react";
 import {
   finishYear,
   formatDate,
@@ -190,6 +190,17 @@ export default memo(function ProjectCard({
       {finishYear(project) && <span>· {finishYear(project)}</span>}
     </span>
   );
+  // A programme's mark: how many sections it's made of.
+  const sectionCount = project.programme ? (project.sections?.length ?? 0) : 0;
+  const programmeMark = project.programme && (
+    <span
+      className="relative z-1 inline-flex shrink-0 items-center gap-1.25 whitespace-nowrap tabular-nums"
+      data-programme-mark=""
+    >
+      <Layers size={14} aria-hidden="true" />
+      {sectionCount === 1 ? "1 delstrekning" : `${sectionCount} delstrekninger`}
+    </span>
+  );
   const commentWord = commentCount === 1 ? "kommentar" : "kommentarer";
   const commentLabel =
     commentCount === 0 ? "Ingen kommentarer" : `${commentCount} ${commentWord}`;
@@ -288,6 +299,7 @@ export default memo(function ProjectCard({
           >
             {status}
             <ConsultationChip project={project} />
+            {programmeMark}
             {commentCount > 0 && (
               <span className={cardStat} data-tooltip={commentLabel}>
                 <MessageCircle size={14} aria-hidden="true" />
@@ -315,6 +327,9 @@ export default memo(function ProjectCard({
       )}
       {expanded && (
         <div key="actions" className="mt-3 flex items-center gap-4">
+          {programmeMark && (
+            <span className="text-ui text-muted">{programmeMark}</span>
+          )}
           {/* Shown with none too, as a way into the discussion. */}
           <button
             type="button"

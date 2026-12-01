@@ -304,6 +304,7 @@ async function readCommand(args: string[]) {
 
 const keyOrder = [
   "planfri",
+  "programme",
   "title",
   "categories",
   "city",
@@ -318,6 +319,9 @@ const keyOrder = [
   "developer",
   "budget",
   "website",
+  "partOf",
+  "sections",
+  "related",
   "shape",
 ];
 const phaseOrder = ["proposed", "planned", "construction", "completed"];
@@ -351,7 +355,10 @@ async function checkCommand(args: string[]) {
     process.exit(1);
   }
   console.log(`Fills: ${result.filled.join(", ")}`);
-  for (const warning of result.warnings) problems.push(`Planfri: ${warning}`);
+  // Programmes and related projects are matched in the editor, against
+  // the projects on Planfri, which this check doesn't have.
+  for (const warning of result.warnings)
+    if (!warning.startsWith("Fant ikke")) problems.push(`Planfri: ${warning}`);
 
   const start = pasted.indexOf("{");
   const raw = JSON.parse(pasted.slice(start, pasted.lastIndexOf("}") + 1)) as Record<

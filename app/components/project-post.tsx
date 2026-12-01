@@ -89,6 +89,7 @@ import {
 import RelativeTime, { useNow } from "./relative-time";
 import PhaseTimeline from "./phase-timeline";
 import { ConsultationLine, ConsultationNotice } from "./consultation";
+import ProjectRelations, { PartOf } from "./project-relations";
 import ProjectFields from "./project-fields";
 import { usePanelExpand } from "./panel";
 import Link from "next/link";
@@ -449,6 +450,7 @@ function ProjectMeta({
     project.developer !== unknownDeveloper ? project.developer : "";
   return (
     <div className="mb-3" data-project-meta="">
+      <PartOf project={project} />
       {/* Each separator hangs in the space before its item, and the row is
           clipped at its start, so a line that wraps never begins with one. */}
       <div className="-mt-1 -ml-1 overflow-x-clip pl-1">
@@ -1407,8 +1409,9 @@ export default function ProjectPost({
   const tabScroll = useRef<Record<string, number>>({});
   const { user, canModerate, requireLogin } = useAuth();
   const { mutate, suggest } = useCommunity();
-  const onUpdate = (next: Project) =>
-    mutate({ action: "project", project: next, create: false });
+  // `membership`: which programme it's in, or a programme's sections, too.
+  const onUpdate = (next: Project, membership = false) =>
+    mutate({ action: "project", project: next, create: false, membership });
   const [discussionSort, setDiscussionSort] =
     useState<DiscussionSort>("relevant");
   // Each update's comments keep an order of their own.
@@ -1565,7 +1568,10 @@ export default function ProjectPost({
     try {
       const changes = changesToSave(draft, changed);
       if (canModerate) {
-        await onUpdate(applyChanges(project, changes, { trusted: true }));
+        await onUpdate(
+          applyChanges(project, changes, { trusted: true }),
+          "partOf" in changes || "sections" in changes,
+        );
         stopEditing();
         onNotify(
           changed.length === 1
@@ -1591,6 +1597,9 @@ export default function ProjectPost({
                 phaseSources: changes.phaseSources ?? {},
               }),
             ...("nowAt" in changes && { nowAt: changes.nowAt ?? "" }),
+            // Out of a programme travels as empty, no related as none.
+            ...("partOf" in changes && { partOf: changes.partOf ?? "" }),
+            ...("related" in changes && { related: changes.related ?? [] }),
             // Taken off the shelf travels as false.
             ...("shelved" in changes && { shelved: changes.shelved ?? false }),
             ...("images" in changes && { images: changes.images ?? [] }),
@@ -1998,6 +2007,7 @@ export default function ProjectPost({
                   </ProjectMeta>
                   <ProjectIntro project={project} />
                   <ConsultationNotice project={project} />
+                  <ProjectRelations project={project} />
                   {/* Members correct the page from here; moderators edit
                       from the menu. */}
                   {!canModerate && (

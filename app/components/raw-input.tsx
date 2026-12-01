@@ -8,6 +8,7 @@ import {
   type RawInputField,
 } from "../lib/raw-input";
 import { cn } from "../lib/cn";
+import { useCommunity } from "./community-provider";
 import { fieldControl, pillButton } from "../lib/ui";
 import {
   fields,
@@ -26,6 +27,9 @@ const names: Record<RawInputField, string> = {
   developer: "byggherre",
   budget: "budsjett",
   website: "prosjektlenke",
+  partOf: "program",
+  sections: "delstrekninger",
+  related: "relaterte prosjekter",
 };
 
 /** Raw inputs taking pastes, latest last; a paste with no field focused goes to it. */
@@ -59,6 +63,7 @@ export default function RawInput({
 }) {
   const ids = useId();
   const rootRef = useRef<HTMLDivElement>(null);
+  const { projects } = useCommunity();
   const [open, setOpen] = useState(false);
   const [value, setValue] = useState("");
   const [error, setError] = useState("");
@@ -70,7 +75,7 @@ export default function RawInput({
 
   /** Whether the text filled the form. */
   function fill(text: string) {
-    const read = readRawInput(text, draft);
+    const read = readRawInput(text, draft, projects);
     if ("error" in read) {
       setError(read.error);
       return false;

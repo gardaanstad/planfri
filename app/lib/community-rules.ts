@@ -67,7 +67,8 @@ export const projectFields = z.object({
   description: z.string().trim().max(10_000),
   descriptionSource: sourceUrl.optional(),
   center: point,
-  geometry: z.array(point).min(2).max(2000),
+  // A programme has none; its sections are drawn.
+  geometry: z.array(point).max(2000),
   geometryType: z.enum(["area", "line"]),
   year: z.string().max(30),
   phaseDates: z
@@ -98,6 +99,10 @@ export const projectFields = z.object({
   comments: z.number().int().nonnegative(),
   developer: z.string().max(200),
   budget: budget.optional(),
+  programme: z.boolean().optional(),
+  partOf: id.optional(),
+  related: z.array(id).max(30).optional(),
+  sections: z.array(id).max(200).optional(),
   updates: z
     .array(
       z.object({
@@ -138,10 +143,25 @@ export const projectFields = z.object({
     )
     .max(500),
 });
-export const projectSchema = projectFields.refine(
-  (p) => p.geometryType !== "area" || p.geometry.length >= 3,
-  "Et område trenger minst tre punkter.",
-);
+export const projectSchema = projectFields
+  .refine(
+    (p) =>
+      p.programme ||
+      p.geometry.length >= (p.geometryType === "area" ? 3 : 2),
+    "Tegn prosjektet i kartet.",
+  )
+  .refine(
+    (p) => !p.programme || !p.partOf,
+    "Et program kan ikke være del av et annet.",
+  )
+  .refine(
+    (p) => p.partOf !== p.id && !p.related?.includes(p.id),
+    "Et prosjekt kan ikke henge sammen med seg selv.",
+  )
+  .refine(
+    (p) => p.programme || !p.sections?.length,
+    "Bare et program har delstrekninger.",
+  );
 export const mutationSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("comment"),
@@ -168,6 +188,8 @@ export const mutationSchema = z.discriminatedUnion("action", [
     action: z.literal("project"),
     project: projectSchema,
     create: z.boolean(),
+    /** Its `partOf`, or a programme's `sections`, are to be saved too. */
+    membership: z.boolean().optional(),
   }),
   z.object({
     action: z.literal("delete-project"),

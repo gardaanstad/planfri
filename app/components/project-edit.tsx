@@ -28,6 +28,7 @@ import {
 import { consultationSummary, isDay } from "../lib/consultations";
 import { cn } from "../lib/cn";
 import { EdgeBlur } from "./edge-blur";
+import { useCommunity } from "./community-provider";
 import { reducedMotion } from "../lib/media";
 import { controlBase, primaryButton } from "../lib/ui";
 
@@ -41,6 +42,9 @@ export type FieldId =
   | "developer"
   | "budget"
   | "website"
+  | "partOf"
+  | "sections"
+  | "related"
   | "geometry";
 
 const plural = (count: number, one: string, many: string) =>
@@ -65,7 +69,8 @@ export const fields: Record<
   {
     label: string;
     keys: (keyof Project)[];
-    show: (project: Project) => string;
+    /** `title` names another project by its id, where one is shown. */
+    show: (project: Project, title?: (id: string) => string) => string;
     error?: (project: Project) => string | undefined;
   }
 > = {
@@ -219,13 +224,31 @@ export const fields: Record<
     error: (p) =>
       !p.website || httpsLink(p.website) ? undefined : "Bruk en https-lenke",
   },
+  partOf: {
+    label: "Del av",
+    keys: ["partOf"],
+    show: (p, title = (id) => id) => (p.partOf ? title(p.partOf) : "–"),
+  },
+  sections: {
+    label: "Delstrekninger",
+    keys: ["sections"],
+    show: (p, title = (id) => id) =>
+      p.sections?.length ? p.sections.map(title).join(", ") : "–",
+  },
+  related: {
+    label: "Henger sammen med",
+    keys: ["related"],
+    show: (p, title = (id) => id) =>
+      p.related?.length ? p.related.map(title).join(", ") : "–",
+  },
   geometry: {
     label: "Kart",
     keys: ["geometry", "geometryType"],
     show: (p) =>
       `${p.geometryType === "area" ? "Område" : "Trasé"} · ${p.geometry.length} punkter`,
+    // A programme is drawn by its sections.
     error: (p) =>
-      p.geometry.length >= minimumPoints(p)
+      p.programme || p.geometry.length >= minimumPoints(p)
         ? undefined
         : `Minst ${minimumPoints(p)} punkter`,
   },
@@ -376,6 +399,10 @@ export function finalize(project: Project): Project {
         : undefined,
     developer: project.developer.trim() || unknownDeveloper,
     website: project.website?.trim() || undefined,
+    // A programme is no section of another; only a programme has sections.
+    partOf: (!project.programme && project.partOf) || undefined,
+    sections: project.programme ? (project.sections ?? []) : undefined,
+    related: project.related?.length ? project.related : undefined,
   };
 }
 
@@ -447,6 +474,11 @@ type ProjectEdit = {
   showErrors: boolean;
 };
 export const ProjectEditContext = createContext<ProjectEdit | null>(null);
+/** Names a project by its id: its title, or the id when it's gone. */
+export function useProjectTitle() {
+  const { projects } = useCommunity();
+  return (id: string) => projects.find((project) => project.id === id)?.title ?? id;
+}
 /** The open edit session, or null outside edit mode. */
 export const useProjectEdit = () => useContext(ProjectEditContext);
 
@@ -747,6 +779,7 @@ export function EditBar({
 }) {
   const edit = useProjectEdit();
   const trayId = useId();
+  const title = useProjectTitle();
   if (!edit) return null;
   const { changed } = edit;
   const invalid = invalidFields(edit.draft);
@@ -784,7 +817,7 @@ export function EditBar({
               </span>
               <span className="mt-0.5 flex flex-col gap-0.5 text-ui leading-snug wrap-anywhere">
                 <del className="text-muted decoration-muted/50">
-                  {fields[id].show(edit.original)}
+                  {fields[id].show(edit.original, title)}
                 </del>
                 <ins className="flex items-baseline gap-1.5 font-medium text-ink no-underline">
                   <ArrowRight
@@ -792,7 +825,7 @@ export function EditBar({
                     className="shrink-0 translate-y-px self-center text-accent"
                     aria-label="til"
                   />
-                  <span className="min-w-0">{fields[id].show(finalize(edit.draft))}</span>
+                  <span className="min-w-0">{fields[id].show(finalize(edit.draft), title)}</span>
                 </ins>
               </span>
             </button>

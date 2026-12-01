@@ -308,3 +308,61 @@ test("the research skill lists every category and county, and nothing else", () 
     places.filter((place) => place.kind === "county").map((place) => place.name),
   );
 });
+
+test("names the programme a project is a section of, and projects related to it, by title", () => {
+  const programme = { ...blank, id: "p-ic", title: "InterCity Vestfoldbanen", programme: true };
+  const station = { ...blank, id: "p-station", title: "Ny Moss stasjon" };
+  const other = { ...blank, id: "p-other", title: "Fornebubanen" };
+  const projects = [programme, station, other];
+  const result = readRawInput(
+    JSON.stringify({
+      planfri: 1,
+      partOf: "intercity vestfoldbanen",
+      related: ["Ny Moss stasjon", "p-other", "Finnes ikke"],
+    }),
+    blank,
+    projects,
+  );
+  if ("error" in result) throw new Error(result.error);
+  expect(result.patch.partOf).toBe("p-ic");
+  expect(result.patch.related).toEqual(["p-station", "p-other"]);
+  expect(result.filled).toEqual(["partOf", "related"]);
+  expect(result.warnings).toEqual(["Fant ikke prosjektet «Finnes ikke» på Planfri"]);
+  // Only a programme can hold sections.
+  const notOne = readRawInput('{"partOf": "Fornebubanen", "title": "Ny"}', blank, projects);
+  if ("error" in notOne) throw new Error(notOne.error);
+  expect(notOne.patch.partOf).toBeUndefined();
+  expect(notOne.warnings).toEqual(["«Fornebubanen» er ikke et program"]);
+  // A new project can be a programme; an existing one can't become one.
+  const whole = readRawInput('{"title": "E39 Ferjefri", "programme": true}', blank, projects);
+  if ("error" in whole) throw new Error(whole.error);
+  expect(whole.patch.programme).toBe(true);
+  const existing = readRawInput('{"title": "X y z", "programme": true}', { ...blank, id: "p-x" });
+  if ("error" in existing) throw new Error(existing.error);
+  expect(existing.patch.programme).toBeUndefined();
+});
+
+test("a programme names its sections in order, by title", () => {
+  const a = { ...blank, id: "p-a", title: "Drammen – Kobbervikdalen" };
+  const b = { ...blank, id: "p-b", title: "Holm – Holmestrand – Nykirke" };
+  const whole = { ...blank, id: "p-ic", title: "InterCity", programme: true };
+  const projects = [a, b, whole];
+  const result = readRawInput(
+    JSON.stringify({
+      planfri: 1,
+      programme: true,
+      title: "InterCity Vestfoldbanen",
+      sections: ["Holm – Holmestrand – Nykirke", "drammen – kobbervikdalen", "InterCity"],
+    }),
+    blank,
+    projects,
+  );
+  if ("error" in result) throw new Error(result.error);
+  expect(result.patch.sections).toEqual(["p-b", "p-a"]);
+  expect(result.warnings).toEqual(["«InterCity» kan ikke være en delstrekning"]);
+  // A project that isn't a programme has none.
+  const plain = readRawInput('{"title": "Ny", "sections": ["Drammen – Kobbervikdalen"]}', blank, projects);
+  if ("error" in plain) throw new Error(plain.error);
+  expect(plain.patch.sections).toBeUndefined();
+  expect(plain.warnings).toEqual(["Bare et program har delstrekninger"]);
+});

@@ -6,8 +6,9 @@ import {
   type Page,
 } from "@playwright/test";
 import { randomUUID } from "node:crypto";
+import type { APIRequestContext } from "@playwright/test";
 import { seedProjects } from "../scripts/seed-data";
-import { projectPhotos } from "../app/lib/data";
+import { projectPhotos, type Project } from "../app/lib/data";
 import {
   accountMenuItem,
   expectDropdown,
@@ -1361,5 +1362,337 @@ test.describe("photo viewer", () => {
       await expect(viewer).toHaveCount(0);
       expect((await sheet.boundingBox())!.y).toBe(before.y);
     });
+  });
+});
+
+test.describe("programmes", () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  /** A line in Finnmark, clear of the seed's projects. */
+  const stretch = (index: number): Project["geometry"] => [
+    [70.0 + index * 0.05, 24.0],
+    [70.05 + index * 0.05, 24.05],
+  ];
+  /** A programme, three sections at different phases and a related project. */
+  async function createProgramme(request: APIRequestContext, email: string) {
+    const moderator = await member({ username: uniqueName(), email });
+    const tag = randomUUID().slice(0, 6);
+    const id = (name: string) => `test-${name}-${tag}`;
+    const section = (index: number, overrides: Partial<Project>): Project => ({
+      ...project,
+      id: id(`section-${index}`),
+      title: `Strekning ${index} ${tag}`,
+      geometry: stretch(index),
+      geometryType: "line",
+      center: stretch(index)[0],
+      budget: undefined,
+      related: undefined,
+      updates: [],
+      ...overrides,
+    });
+    const projects: Project[] = [
+      section(1, {
+        status: "completed",
+        phaseDates: { planned: "2010", construction: "2014" },
+        year: "2018",
+        budget: 2_000_000_000,
+      }),
+      section(2, {
+        status: "construction",
+        phaseDates: { planned: "2015", construction: "2021" },
+        year: "2027",
+        budget: 3_500_000_000,
+      }),
+      section(3, {
+        status: "planned",
+        phaseDates: { planned: "2019" },
+        year: "2032",
+      }),
+      // Related from its own side; the section shows it too.
+      {
+        ...project,
+        id: id("station"),
+        title: `Stasjonen ${tag}`,
+        geometry: stretch(4),
+        geometryType: "line",
+        center: stretch(4)[0],
+        related: [id("section-1")],
+        budget: undefined,
+        updates: [],
+      },
+      // In no programme yet.
+      section(4, { status: "proposed", year: "", phaseDates: { proposed: "2020" } }),
+      // It lists its sections in its own order, not by when each began.
+      {
+        ...project,
+        id: id("programme"),
+        title: `Programmet ${tag}`,
+        description: "Et program i flere delstrekninger.",
+        programme: true,
+        sections: [id("section-1"), id("section-3"), id("section-2")],
+        geometry: [],
+        center: [70.05, 24.05],
+        budget: undefined,
+        updates: [],
+      },
+    ];
+    for (const item of projects)
+      expect(
+        (
+          await mutation(
+            request,
+            "/api/community",
+            { action: "project", project: item, create: true, membership: true },
+            moderator,
+          )
+        ).ok(),
+      ).toBe(true);
+    return { moderator, tag, id };
+  }
+
+  test("a programme lists its sections over one time axis, adds up their budgets, and opens each", async ({
+    page,
+    request,
+  }) => {
+    const { tag, id } = await createProgramme(
+      request,
+      "programme-moderator@example.test",
+    );
+    await page.goto(`/prosjekt/${id("programme")}`);
+    const post = page.locator("[data-project-post]");
+    const sections = post.locator("[data-programme-sections]");
+    await expect(sections.getByRole("heading", { name: "3 delstrekninger" })).toBeVisible();
+    // In the programme's order.
+    await expect(
+      sections.getByRole("list", { name: "Delstrekninger" }).getByRole("link"),
+    ).toHaveText([
+      new RegExp(`Strekning 1 ${tag}.*Ferdigstilt.*2010–2018`),
+      new RegExp(`Strekning 3 ${tag}.*Planlagt.*2019–2032`),
+      new RegExp(`Strekning 2 ${tag}.*Under bygging.*2015–2027`),
+    ]);
+    await expect(sections.locator("[data-programme-budget]")).toContainText(
+      "5,5 mrd. kr",
+    );
+    await expect(sections.locator("[data-programme-budget]")).toContainText(
+      "1 delstrekning uten budsjett",
+    );
+    await expect(sections.locator("[data-programme-span]")).toContainText("2010–2032");
+    // Each phase a bar on the shared axis; the finished section ends in a dot.
+    await expect(
+      sections.locator(`[data-project-link="${id("section-2")}"] [data-phase="construction"]`).first(),
+    ).toBeVisible();
+    // Where it stands, from its sections: under construction until 2032.
+    await expect(post.locator("[data-project-meta]")).toBeVisible();
+    // Opened, its sections are selected on the map, the rest step back.
+    const map = page.locator("[data-project-map]");
+    await expect(map).toHaveAttribute("data-selection", "");
+    await expect
+      .poll(() => map.locator(".leaflet-overlay-pane .is-selected").count())
+      .toBeGreaterThanOrEqual(3);
+    await shot(page, "programme");
+    // A section opens in its place.
+    await sections.getByRole("link", { name: new RegExp(`Strekning 2 ${tag}`) }).click();
+    await expect(page).toHaveURL(new RegExp(`/prosjekt/${id("section-2")}`));
+    await expect(
+      page.getByRole("heading", { level: 1, name: `Strekning 2 ${tag}` }),
+    ).toBeVisible();
+
+    // The list shows the programme as a row of its own, with its count.
+    await page.goto(`/?q=${encodeURIComponent(`Programmet ${tag}`)}`);
+    await expect(
+      page.locator(`[data-card-id="${id("programme")}"] [data-programme-mark]`),
+    ).toHaveText("3 delstrekninger");
+  });
+
+  test("a section names its programme and siblings, and related projects show on both sides", async ({
+    page,
+    request,
+  }) => {
+    const { tag, id } = await createProgramme(
+      request,
+      "programme-editor-moderator@example.test",
+    );
+    await page.goto(`/prosjekt/${id("section-1")}`);
+    const post = page.locator("[data-project-post]");
+    await expect(post.locator("[data-part-of]")).toHaveText(
+      `Del av Programmet ${tag}`,
+    );
+    await expect(
+      post.locator("[data-sibling-sections]").getByRole("link"),
+    ).toHaveText([
+      new RegExp(`Strekning 3 ${tag}`),
+      new RegExp(`Strekning 2 ${tag}`),
+    ]);
+    // Named on the station's side, shown on the section's.
+    await expect(
+      post.locator("[data-related-projects]").getByRole("link"),
+    ).toHaveText([new RegExp(`Stasjonen ${tag}`)]);
+    await post.locator("[data-related-projects]").getByRole("link").click();
+    await expect(page).toHaveURL(new RegExp(`/prosjekt/${id("station")}`));
+    await expect(
+      post.locator("[data-related-projects]").getByRole("link"),
+    ).toHaveText([new RegExp(`Strekning 1 ${tag}`)]);
+    // "Del av" leads to the programme.
+    await page.goto(`/prosjekt/${id("section-3")}`);
+    await post.locator("[data-part-of]").getByRole("link").click();
+    await expect(page).toHaveURL(new RegExp(`/prosjekt/${id("programme")}`));
+    await expect(post.locator("[data-programme-sections]")).toBeVisible();
+  });
+
+  test("moderators add several sections from the programme's form, reorder them and take one out, and its page follows", async ({
+    page,
+    context,
+    request,
+  }) => {
+    const { moderator, tag, id } = await createProgramme(
+      request,
+      "programme-sections-moderator@example.test",
+    );
+    await signIn(context, moderator);
+    await page.goto(`/prosjekt/${id("programme")}`);
+    await projectAction(page, "Rediger prosjekt");
+    const field = page.locator('[data-field="sections"]');
+    const rows = field.getByRole("list", { name: "Delstrekninger" }).getByRole("listitem");
+    await expect(rows).toHaveText([
+      new RegExp(`Strekning 1 ${tag}`),
+      new RegExp(`Strekning 3 ${tag}`),
+      new RegExp(`Strekning 2 ${tag}`),
+    ]);
+    // Several at once: the list stays open while they're picked.
+    await field.getByRole("combobox", { name: "Legg til delstrekninger" }).fill(tag);
+    const options = page.getByRole("listbox", { name: "Legg til delstrekninger" });
+    await options.getByRole("option", { name: new RegExp(`Strekning 4 ${tag}`) }).click();
+    await options.getByRole("option", { name: new RegExp(`Stasjonen ${tag}`) }).click();
+    await expect(rows).toHaveCount(5);
+    await page.keyboard.press("Escape");
+    // The keyboard moves a section a step at a time from its grip.
+    await field.getByRole("button", { name: `Flytt Stasjonen ${tag}` }).focus();
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("ArrowUp");
+    await expect(
+      field.getByRole("button", { name: `Flytt Stasjonen ${tag}` }),
+    ).toBeFocused();
+    await expect(rows).toHaveText([
+      new RegExp(`Strekning 1 ${tag}`),
+      new RegExp(`Strekning 3 ${tag}`),
+      new RegExp(`Stasjonen ${tag}`),
+      new RegExp(`Strekning 2 ${tag}`),
+      new RegExp(`Strekning 4 ${tag}`),
+    ]);
+    // Dragged by its grip to the top.
+    const grip = field.getByRole("button", { name: `Flytt Strekning 4 ${tag}` });
+    // Clear of the dock floating over the form's foot.
+    await grip.evaluate((element) => element.scrollIntoView({ block: "center" }));
+    const from = (await grip.boundingBox())!;
+    const top = (await rows.first().boundingBox())!;
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(from.x + from.width / 2, top.y + 4, { steps: 12 });
+    await page.mouse.up();
+    await expect(rows).toHaveText([
+      new RegExp(`Strekning 4 ${tag}`),
+      new RegExp(`Strekning 1 ${tag}`),
+      new RegExp(`Strekning 3 ${tag}`),
+      new RegExp(`Stasjonen ${tag}`),
+      new RegExp(`Strekning 2 ${tag}`),
+    ]);
+    await field.getByRole("button", { name: `Fjern Strekning 3 ${tag}` }).click();
+    await expect(rows).toHaveCount(4);
+    await page.locator("[data-edit-dock]").getByRole("button", { name: "Lagre" }).click();
+    await expect(page.getByText("Endringen er lagret")).toBeVisible();
+    // The page, and a section's siblings, follow the order.
+    const post = page.locator("[data-project-post]");
+    await expect(
+      post.locator("[data-programme-sections]").getByRole("list").getByRole("link"),
+    ).toHaveText([
+      new RegExp(`Strekning 4 ${tag}`),
+      new RegExp(`Strekning 1 ${tag}`),
+      new RegExp(`Stasjonen ${tag}`),
+      new RegExp(`Strekning 2 ${tag}`),
+    ]);
+    await post.locator("[data-programme-sections]").getByRole("link", { name: new RegExp(`Strekning 2 ${tag}`) }).click();
+    await expect(post.locator("[data-sibling-sections]").getByRole("link")).toHaveText([
+      new RegExp(`Strekning 4 ${tag}`),
+      new RegExp(`Strekning 1 ${tag}`),
+      new RegExp(`Stasjonen ${tag}`),
+    ]);
+    // The one taken out is in no programme now.
+    await page.goto(`/prosjekt/${id("section-3")}`);
+    await expect(post.getByRole("heading", { level: 1 })).toHaveText(`Strekning 3 ${tag}`);
+    await expect(post.locator("[data-part-of]")).toHaveCount(0);
+  });
+
+  test("moderators put a project in a programme and link related ones in the form, and create a programme", async ({
+    page,
+    context,
+    request,
+  }) => {
+    const { moderator, tag, id } = await createProgramme(
+      request,
+      "programme-form-moderator@example.test",
+    );
+    // The station joins the programme, and hangs together with section 3.
+    await signIn(context, moderator);
+    await page.goto(`/prosjekt/${id("station")}`);
+    await projectAction(page, "Rediger prosjekt");
+    const partOf = page.locator('[data-field="partOf"]');
+    await partOf.getByRole("combobox", { name: "Del av" }).fill(`Programmet ${tag}`);
+    await page
+      .getByRole("listbox", { name: "Del av" })
+      .getByRole("option", { name: new RegExp(`Programmet ${tag}`) })
+      .click();
+    await expect(partOf.locator(`[data-picked="${id("programme")}"]`)).toBeVisible();
+    const related = page.locator('[data-field="related"]');
+    await related
+      .getByRole("combobox", { name: "Henger sammen med" })
+      .fill(`Strekning 3 ${tag}`);
+    await page.keyboard.press("Enter");
+    await expect(related.locator(`[data-picked="${id("section-3")}"]`)).toBeVisible();
+    await page.locator("[data-edit-dock]").getByRole("button", { name: "Lagre" }).click();
+    await expect(page.getByText("2 endringer er lagret")).toBeVisible();
+    const post = page.locator("[data-project-post]");
+    await expect(post.locator("[data-part-of]")).toHaveText(`Del av Programmet ${tag}`);
+    await expect(
+      post.locator("[data-related-projects]").getByRole("link"),
+    ).toHaveText([new RegExp(`Strekning 1 ${tag}`), new RegExp(`Strekning 3 ${tag}`)]);
+    // It joins the programme's list at the end.
+    await post.locator("[data-part-of]").getByRole("link").click();
+    await expect(
+      post.locator("[data-programme-sections]").getByRole("list").getByRole("link"),
+    ).toHaveText([
+      new RegExp(`Strekning 1 ${tag}`),
+      new RegExp(`Strekning 3 ${tag}`),
+      new RegExp(`Strekning 2 ${tag}`),
+      new RegExp(`Stasjonen ${tag}`),
+    ]);
+
+    // A new programme has no drawing or timeline of its own.
+    await page.goto("/");
+    await page
+      .getByRole("region", { name: "Prosjektliste" })
+      .getByRole("button", { name: "Legg til prosjekt", exact: true })
+      .click();
+    const form = page.locator("[data-project-editor]");
+    await form.getByRole("radio", { name: "Program" }).click();
+    await expect(form.locator("[data-programme-note]")).toBeVisible();
+    await expect(form.locator('[data-field="timeline"]')).toHaveCount(0);
+    await expect(form.locator('[data-field="partOf"]')).toHaveCount(0);
+    await expect(page.locator("[data-draw-tools]")).toHaveCount(0);
+    const title = `Nytt program ${tag}`;
+    await form.getByLabel("Prosjektnavn").fill(title);
+    await form.getByRole("button", { name: "Kategori", exact: true }).click();
+    const categoryMenu = page.getByRole("listbox", { name: "Kategori", exact: true });
+    await categoryMenu.getByRole("option", { name: "Samferdsel", exact: true }).click();
+    await page.keyboard.press("Escape");
+    await form.getByRole("combobox", { name: "Sted" }).fill("Finnmark");
+    await page.keyboard.press("Escape");
+    await form.getByRole("button", { name: "Legg til prosjekt" }).click();
+    await expect(page.getByText("Prosjektet er lagt til")).toBeVisible();
+    await expect(
+      page.getByRole("heading", { level: 1, name: title }),
+    ).toBeVisible();
+    await expect(page.locator("[data-project-relations]")).toContainText(
+      "Ingen delstrekninger ennå",
+    );
   });
 });

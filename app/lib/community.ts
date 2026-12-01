@@ -49,7 +49,12 @@ export type MutationResult =
     }
   | { action: "vote"; commentId: string; value: number; votes: number }
   | { action: "save"; projectId: string; saved: boolean }
-  | { action: "project"; project: Project }
+  | {
+      action: "project";
+      project: Project;
+      /** Programmes the save changed too: a section gained or lost. */
+      also?: Project[];
+    }
   | { action: "delete-project"; projectId: string };
 
 /** A list of comments: one project's discussion, or one member's comments. */

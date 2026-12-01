@@ -36,9 +36,16 @@
  *   "developer": "Bane NOR",
  *   "budget": "4,2 mrd.",
  *   "website": "https://www.banenor.no/…",
- *   "shape": "line"
+ *   "shape": "line",
+ *   "partOf": "InterCity Vestfoldbanen",
+ *   "related": ["Ny Moss stasjon"]
  * }
  * ```
+ *
+ * `partOf` names the programme the project is a section of, and `related`
+ * projects it hangs together with, by title (or id) as they're on Planfri;
+ * `"programme": true` makes the new project a programme of its own, and a
+ * programme's `sections` name its sections in order, along the route.
  *
  * An event's `body` tells it in full, under its title in Oppdateringer;
  * `sources` names where each phase's date and the description are from.
@@ -170,7 +177,10 @@ export type RawInputField =
   | "description"
   | "developer"
   | "budget"
-  | "website";
+  | "website"
+  | "partOf"
+  | "sections"
+  | "related";
 
 export type RawInputResult =
   | {
@@ -202,6 +212,10 @@ const known = new Set([
   "budget",
   "website",
   "shape",
+  "partOf",
+  "programme",
+  "sections",
+  "related",
 ]);
 
 /**
@@ -217,7 +231,12 @@ export function isRawInput(pasted: string) {
  * What a paste fills in `draft` with: a patch of draft fields (dates as
  * typed), the fields it fills, and what it had to leave out.
  */
-export function readRawInput(pasted: string, draft: Project): RawInputResult {
+export function readRawInput(
+  pasted: string,
+  draft: Project,
+  /** The projects on Planfri, which `partOf` and `related` name. */
+  projects: Project[] = [],
+): RawInputResult {
   const raw = objectIn(pasted);
   if (!raw || !Object.keys(raw).some((key) => known.has(key)))
     return { error: "Fant ingen prosjektdata i teksten" };
@@ -519,7 +538,62 @@ export function readRawInput(pasted: string, draft: Project): RawInputResult {
     else warnings.push(`Kjenner ikke formen «${String(raw.shape)}»`);
   }
 
-  if (!filled.size)
+  // A new project only: a programme, made of sections.
+  if (raw.programme === true && !draft.id) {
+    patch.programme = true;
+    patch.partOf = undefined;
+  }
+  // Other projects, by title or id.
+  const find = (name: string) =>
+    projects.find((project) => project.id === name) ??
+    projects.find((project) => fold(project.title) === fold(name));
+  const partOf = text(raw.partOf, 200);
+  if (partOf && !patch.programme && !draft.programme) {
+    const whole = find(partOf);
+    if (whole?.programme && whole.id !== draft.id) {
+      patch.partOf = whole.id;
+      filled.add("partOf");
+    } else if (whole)
+      warnings.push(`«${whole.title}» er ikke et program`);
+    else warnings.push(`Fant ikke programmet «${partOf}» på Planfri`);
+  }
+  // A programme's sections, in order: they replace what it lists.
+  if (Array.isArray(raw.sections)) {
+    if (!(patch.programme ?? draft.programme))
+      warnings.push("Bare et program har delstrekninger");
+    else {
+      const sections: string[] = [];
+      for (const value of raw.sections) {
+        const name = text(value, 200);
+        if (!name) continue;
+        const section = find(name);
+        if (!section) warnings.push(`Fant ikke prosjektet «${name}» på Planfri`);
+        else if (section.programme || section.id === draft.id)
+          warnings.push(`«${section.title}» kan ikke være en delstrekning`);
+        else if (!sections.includes(section.id)) sections.push(section.id);
+      }
+      if (sections.length) {
+        patch.sections = sections;
+        filled.add("sections");
+      }
+    }
+  }
+  if (Array.isArray(raw.related)) {
+    const related = new Set(draft.related);
+    for (const value of raw.related) {
+      const name = text(value, 200);
+      if (!name) continue;
+      const other = find(name);
+      if (other && other.id !== draft.id) related.add(other.id);
+      else if (!other) warnings.push(`Fant ikke prosjektet «${name}» på Planfri`);
+    }
+    if (related.size > (draft.related?.length ?? 0)) {
+      patch.related = [...related];
+      filled.add("related");
+    }
+  }
+
+  if (!filled.size && !patch.programme)
     return { error: warnings[0] ?? "Teksten hadde ingenting å fylle ut" };
   const order: RawInputField[] = [
     "title",
@@ -530,6 +604,9 @@ export function readRawInput(pasted: string, draft: Project): RawInputResult {
     "developer",
     "budget",
     "website",
+    "partOf",
+    "sections",
+    "related",
   ];
   return {
     patch,

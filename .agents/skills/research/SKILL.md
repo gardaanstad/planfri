@@ -27,6 +27,7 @@ searches, then one `read` of the pages that matter, covers most projects.
 - If the words fit several projects (a corridor split into stages, a road
   with several contracts), pick the one that best matches, research that,
   and name the others in your notes so the user can ask for one instead.
+  A stage of a larger programme names that programme in `partOf`.
   Ask first only when no choice is clearly best.
 
 ## 2. Sources
@@ -69,6 +70,7 @@ All keys are optional except `planfri`. The parser, `readRawInput` in
 | Key | What to put |
 | --- | --- |
 | `planfri` | Always `1`, the format's version. |
+| `programme` | `true` only when the user asked for a programme as a whole (InterCity Vestfoldbanen, E39 Ferjefri): it's made as a programme, with no timeline or drawing of its own, and lists its `sections`. Leave it out otherwise. |
 | `title` | The project's established name, at most 100 characters, in Planfri's style: rail and road sections by their ends (`Sandbukta – Moss – Såstad`, `E18 Lysaker - Ramstadsletta` with the road number first), named projects by name (`Fornebubanen`, `E39 Rogfast`). No "Nytt dobbeltspor" or "Prosjekt" prefixes. |
 | `categories` | The most specific names that fit, from the list below: a subcategory, a main only when none of its subcategories fits. Several only when the project substantially is several things (a station with a housing block). |
 | `city` | Planfri's place: `Oslo`, `Bergen`, `Trondheim` or `Stavanger` when it lies within that city, otherwise its county, from the list below. |
@@ -83,6 +85,9 @@ All keys are optional except `planfri`. The parser, `readRawInput` in
 | `developer` | The byggherre as commonly named: `Bane NOR`, `Statens vegvesen`, `Nye Veier`, `Sporveien`, `Oslo kommune`, `Bybanen Utbygging`. A joint project takes the one leading it. |
 | `budget` | What it's budgeted to cost, in Norwegian kroner, as the form takes it: `"4,2 mrd."`, `"850 mill."`. The developer's latest kostnadsramme or styringsramme, else the sum Stortinget or the council granted; say in the notes which, from which year, and where you read it. Leave it out when no source gives one, never estimate or convert currency. |
 | `website` | The project's own page at the developer, `https://` only. Not news articles or Wikipedia. Leave it out if there's none. |
+| `partOf` | The programme the project is a section of, when it is one: the larger whole the developer runs it under, such as `InterCity Vestfoldbanen`, `E39 Ferjefri` or a Nye Veier stretch. Its name as the developer gives it; Planfri matches it to a programme by title, and says when it has none by that name, so the user can create it first. Leave it out for a project that stands alone. |
+| `sections` | Only when the user asked for a programme (the whole, not a stretch of it): its sections in order along the route, by their established names, e.g. `["Drammen – Kobbervikdalen", "Holm – Holmestrand – Nykirke"]`, and `"programme": true` before `title`. Planfri matches each to a project already on the site; one it doesn't have is reported, to be researched and added on its own. |
+| `related` | Other projects it hangs together with but isn't part of, by their established names, e.g. a new station built for a new line: `["Ny Moss stasjon"]`. At most a few, each one a source names. Leave it out when none. |
 | `shape` | How it will be drawn: `"line"` for anything along a route (roads, railways, metro and tram lines, cycle routes, tunnels, bridges, power lines), `"area"` for buildings, sites and districts. Ignored once something is drawn. |
 
 The drawing itself (the map) is not part of the format: the user draws it.
@@ -185,6 +190,7 @@ facts to reuse):
   "developer": "Bane NOR",
   "budget": "4,2 mrd.",
   "website": "https://www.banenor.no/prosjekter/alle-prosjekter/nordby-sorby/",
+  "partOf": "InterCity Nordbanen",
   "shape": "line"
 }
 ```

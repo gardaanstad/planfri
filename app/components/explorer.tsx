@@ -146,7 +146,9 @@ import {
   visibleBottomClasses,
 } from "./panel";
 import { takeLoginIntent } from "../lib/login-intent";
-import { categorySummary, projectPoints } from "../lib/project-filters";
+import { categorySummary } from "../lib/project-filters";
+import { framePoints, sectionsOf } from "../lib/programmes";
+import { openProjectEvent } from "../lib/project-overlay";
 import { useProjectList } from "./use-project-list";
 import { usePanelLayers, type Layer } from "./use-panel-layers";
 import { panelWidth, useSidebarMode } from "./use-sidebar-mode";
@@ -1139,7 +1141,7 @@ export default memo(function Explorer({
     const project = projects.find((item) => item.id === id);
     // Collapsed, the panel lies over the map's left edge.
     if (frame && project)
-      mapApi.current?.fit(projectPoints(project), {
+      mapApi.current?.fit(framePoints(project, projects), {
         left: sidebarMode === "collapsed" ? sidebarWidth() : 0,
       });
   }
@@ -1268,15 +1270,25 @@ export default memo(function Explorer({
     () => (openingOnly ? yearOffMap.filter(isOpening) : yearOffMap),
     [openingOnly, yearOffMap],
   );
-  // Projects switched off in the layer menu: only the open one stays on the
-  // map, so it still shows where it lies, in Tidsreise even in a year it
-  // isn't there.
+  // An open programme's sections are selected with it.
+  const openSections = useMemo(
+    () =>
+      sectionsOf(
+        projects.find((project) => project.id === selectedId),
+        projects,
+      ).map((section) => section.id),
+    [projects, selectedId],
+  );
+  // Projects switched off in the layer menu: only the open one (and an open
+  // programme's sections) stays on the map, so it still shows where it lies,
+  // in Tidsreise even in a year it isn't there.
   const shownMapProjects = useMemo(() => {
     const shown =
       projectsHidden || openingOnly
         ? mapProjects.filter(
             (project) =>
               project.id === selectedId ||
+              openSections.includes(project.id) ||
               (!projectsHidden && isOpening(project)),
           )
         : mapProjects;
@@ -1285,7 +1297,7 @@ export default memo(function Explorer({
         ? projects.find((project) => project.id === selectedId)
         : undefined;
     return open ? [...shown, open] : shown;
-  }, [projectsHidden, openingOnly, mapProjects, projects, selectedId]);
+  }, [projectsHidden, openingOnly, mapProjects, projects, selectedId, openSections]);
 
   // The project and profile panels keep theirs while sliding away.
   const [panelPostId, setPanelPostId] = useState(postId);
@@ -1567,7 +1579,10 @@ export default memo(function Explorer({
   }
   /** Frames projects on the part of the map the mobile drawer leaves open. */
   function fitProjects(list: Project[], bottom?: number) {
-    mapApi.current?.fit(list.flatMap(projectPoints), { bottom, maxZoom: 14 });
+    mapApi.current?.fit(
+      list.flatMap((project) => framePoints(project, projects)),
+      { bottom, maxZoom: 14 },
+    );
   }
   // A search frames its hits once the typing pauses, so a place's name
   // takes the map there; an open project keeps the map on itself.
@@ -1615,6 +1630,14 @@ export default memo(function Explorer({
   useLayoutEffect(() => {
     window.addEventListener(openProfileEvent, onOpenProfile);
     return () => window.removeEventListener(openProfileEvent, onOpenProfile);
+  }, []);
+  // A project opened from another, such as a programme's section.
+  const onOpenProject = useEffectEvent((event: Event) =>
+    openPost((event as CustomEvent<string>).detail),
+  );
+  useLayoutEffect(() => {
+    window.addEventListener(openProjectEvent, onOpenProject);
+    return () => window.removeEventListener(openProjectEvent, onOpenProject);
   }, []);
   // Forslag's link, opened without an account: the list, and why not.
   const askForSuggestions = useEffectEvent(() => {
@@ -1756,7 +1779,7 @@ export default memo(function Explorer({
       raiseBehindPost.current = folded && listUnderFolded.current;
       listStaysFolded.current = folded && (!postId || listStaysFolded.current);
       mapInset.current = middleMapInset();
-      if (project) mapApi.current?.center(projectPoints(project));
+      if (project) mapApi.current?.center(framePoints(project, projects));
     }
     projectTriggerRef.current =
       document.activeElement instanceof HTMLElement ||
@@ -3214,7 +3237,13 @@ export default memo(function Explorer({
                 dirtyRef={editorDirty}
                 onClose={() => setEditorOpen(false)}
                 onSave={async (project) => {
-                  await mutate({ action: "project", project, create: true });
+                  // With the programme it's in, or a programme's sections.
+                  await mutate({
+                    action: "project",
+                    project,
+                    create: true,
+                    membership: true,
+                  });
                   setQuery("");
                   setStatus(defaultStatus);
                   setCategory([]);
@@ -3638,6 +3667,7 @@ export default memo(function Explorer({
                   : undefined
               }
               selectedId={selectedId}
+              selectedGroup={openSections}
               onSelect={(id) => (id ? openPost(id, {}, true) : onMapTap())}
               osm={osm.layer}
               transit={transit.layer}

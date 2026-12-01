@@ -284,3 +284,29 @@ export function consultationChanges(
     .filter((id) => was.get(id) !== now.get(id))
     .map((id) => ({ id, before: was.get(id), after: now.get(id) }));
 }
+
+/**
+ * A list's change as what it keeps, gains and loses, in the order each
+ * side has them: a project's related projects, say.
+ */
+export function diffLists<T>(before: readonly T[], after: readonly T[]) {
+  return {
+    kept: after.filter((item) => before.includes(item)),
+    added: after.filter((item) => !before.includes(item)),
+    removed: before.filter((item) => !after.includes(item)),
+  };
+}
+
+/**
+ * An ordered list's change: what it gains and loses, and which of what it
+ * keeps moved, as few as tell the new order (those off the longest run kept
+ * in step). A programme's sections, say.
+ */
+export function diffOrder<T>(before: readonly T[], after: readonly T[]) {
+  const { kept, added, removed } = diffLists(before, after);
+  const was = before.filter((item) => kept.includes(item));
+  const moved = diffSequences(was, kept)
+    .filter((op) => op.type === "add")
+    .map((op) => op.item);
+  return { added, removed, moved };
+}

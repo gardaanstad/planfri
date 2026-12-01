@@ -64,6 +64,10 @@ export default defineConfig({
       MODERATOR_EMAILS:
         [
           "moderator@example.test",
+          "programme-moderator@example.test",
+          "programme-editor-moderator@example.test",
+          "programme-form-moderator@example.test",
+          "programme-sections-moderator@example.test",
           "discussion-moderator@example.test",
           "timeline-moderator@example.test",
           "timeline-now-moderator@example.test",

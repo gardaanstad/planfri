@@ -959,6 +959,13 @@ const noProjects: Project[] = [];
 const noPoints: Point[] = [];
 const noSelect = () => {};
 const noOverlays: MapOverlay[] = [];
+const noIds: string[] = [];
+/** The open project, or one drawn selected with it. */
+const isSelected = (
+  selected: { current: string | null },
+  group: { current: Set<string> },
+  id: string,
+) => id === selected.current || group.current.has(id);
 
 type Props = {
   projects?: Project[];
@@ -988,6 +995,11 @@ type Props = {
   /** Something else sits above the drawer for now: the credits fold away. */
   foldCredits?: boolean;
   selectedId?: string | null;
+  /**
+   * Drawn selected along with the open project, standing out as it does:
+   * an open programme's sections.
+   */
+  selectedGroup?: string[];
   onSelect?: (id: string | null) => void;
   draw?: boolean;
   /** Small inline map: no layer menu. */
@@ -1042,6 +1054,7 @@ export default function ProjectMap({
   leftInset,
   foldCredits = false,
   selectedId = null,
+  selectedGroup = noIds,
   onSelect = noSelect,
   draw = false,
   compact = false,
@@ -1089,6 +1102,7 @@ export default function ProjectMap({
   const preview = frame;
   const startView = useRef(initialView);
   const selectedRef = useRef(selectedId);
+  const groupRef = useRef(new Set(selectedGroup));
   const highlightedRef = useRef<string | null>(null);
   const handlers = useRef<{
     onSelect: (id: string | null) => void;
@@ -2374,7 +2388,7 @@ export default function ProjectMap({
     };
     const add = (project: Project): DrawnProject => {
       const color = statuses[project.status].color;
-      const selected = project.id === selectedRef.current;
+      const selected = isSelected(selectedRef, groupRef, project.id);
       const line = project.geometryType === "line";
       const district = isDistrict(project);
       const mode = lineMode(project);
@@ -2546,10 +2560,7 @@ export default function ProjectMap({
       dot.on("add", () => {
         const element = dot.getElement();
         if (!(element instanceof SVGElement)) return;
-        element.classList.toggle(
-          "is-selected",
-          project.id === selectedRef.current,
-        );
+        element.classList.toggle("is-selected", isSelected(selectedRef, groupRef, project.id));
         // The shape is hidden while it's a dot, so the dot takes focus.
         if (!draw) {
           element.setAttribute("tabindex", "0");
@@ -2600,7 +2611,7 @@ export default function ProjectMap({
     const eligible = ({ project, bounds }: DrawnProject, zoom: number) => {
       // The open project stands on its own; a hovered one lights up its
       // group instead.
-      if (project.id === selectedRef.current) return false;
+      if (isSelected(selectedRef, groupRef, project.id)) return false;
       return !(
         bounds &&
         zoom >= dotZoomOf(project) &&
@@ -2767,11 +2778,11 @@ export default function ProjectMap({
       const entry = id ? drawn.get(id) : undefined;
       if (!id || !entry) return;
       const { project, shape, casing, stripes, band, reach, hit, dot } = entry;
-      const isSelected = id === selectedRef.current;
-      const emphasized = isSelected || id === highlightedRef.current;
+      const selected = isSelected(selectedRef, groupRef, id);
+      const emphasized = selected || id === highlightedRef.current;
       // The open project stays at full strength; the rest step back.
       for (const layer of [shape, casing, stripes, band, dot])
-        layer?.getElement()?.classList.toggle("is-selected", isSelected);
+        layer?.getElement()?.classList.toggle("is-selected", selected);
       const shapeOptions = projectStyle(project, emphasized);
       shape.setStyle(shapeOptions);
       casing?.setStyle(
@@ -2917,6 +2928,7 @@ export default function ProjectMap({
       // A project open as the map draws, as on a project's own page, is
       // marked selected like one opened later.
       style(selectedRef.current);
+      for (const id of groupRef.current) style(id);
       style(highlightedRef.current);
       placeHint();
     };
@@ -2967,6 +2979,21 @@ export default function ProjectMap({
     clusterRef.current();
     styleRef.current(previous, selectedId);
   }, [selectedId]);
+  const groupKey = selectedGroup.join(" ");
+  useEffect(() => {
+    const previous = groupRef.current;
+    const next = new Set(groupKey ? groupKey.split(" ") : []);
+    groupRef.current = next;
+    if (!previous.size && !next.size) return;
+    for (const id of next) {
+      const entry = drawnRef.current.get(id);
+      if (entry)
+        for (const layer of [entry.shape, entry.reach, entry.hit, entry.dot])
+          layer?.closeTooltip();
+    }
+    clusterRef.current();
+    styleRef.current(...previous, ...next);
+  }, [groupKey]);
   useEffect(() => {
     osmSelect.current = osm?.onSelect;
   });
@@ -3618,7 +3645,7 @@ export default function ProjectMap({
       // Leaflet's pane z-indices stay inside, below the page's own layers.
       className="relative isolate h-full w-full overflow-hidden bg-surface-muted"
       data-project-map=""
-      data-selection={!draw && selectedId ? "" : undefined}
+      data-selection={!draw && (selectedId || selectedGroup.length) ? "" : undefined}
       data-osm-selection={!draw && osm?.selectedId ? "" : undefined}
       data-transit={transitOn ? "" : undefined}
       data-drawing={draw ? "true" : undefined}

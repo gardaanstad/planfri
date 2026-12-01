@@ -10,6 +10,7 @@ import {
 import type { ProjectActivity } from "../lib/community";
 import { inPlace as placeHas, projectPlaces } from "../lib/places";
 import { searchText } from "../lib/project-filters";
+import { sectionsOf } from "../lib/programmes";
 
 // Dates are ISO strings, which order as plain strings: far quicker than
 // `localeCompare`, which without a locale costs as much as the rest of the
@@ -70,9 +71,16 @@ export function useProjectList({
       ),
     [category, projects, status],
   );
+  // Programmes aren't drawn: their sections are. An open programme's
+  // sections stay on the map with it, as an open project does.
   const mapProjects = useMemo(() => {
     const open = projects.find((project) => project.id === selectedId);
-    return open && !matching.includes(open) ? [...matching, open] : matching;
+    const drawn = matching.some((project) => project.programme)
+      ? matching.filter((project) => !project.programme)
+      : matching;
+    const kept = open?.programme ? sectionsOf(open, projects) : open ? [open] : [];
+    const missing = kept.filter((project) => !drawn.includes(project));
+    return missing.length ? [...drawn, ...missing] : drawn;
   }, [matching, projects, selectedId]);
   const needle = query.trim().toLocaleLowerCase("nb");
   // Search narrows the list, not the map; it can find places outside the view.
@@ -83,14 +91,28 @@ export function useProjectList({
         : matching,
     [matching, needle],
   );
+  // Each programme's sections, found once per read.
+  const sectionLists = useMemo(
+    () =>
+      new Map(
+        projects
+          .filter((project) => project.programme)
+          .map((project) => [project.id, sectionsOf(project, projects)]),
+      ),
+    [projects],
+  );
   // Whether a project is in the list's area: the map's view, or the place.
-  const inArea = useMemo(
-    () => (project: Project) =>
+  // A programme is wherever any of its sections is.
+  const inArea = useMemo(() => {
+    const inside = (project: Project) =>
       bounds
         ? projectInBounds(project, bounds)
-        : !place || placeHas(placesOf.get(project.id), place),
-    [bounds, place, placesOf],
-  );
+        : !place || placeHas(placesOf.get(project.id), place);
+    return (project: Project): boolean => {
+      const sections = sectionLists.get(project.id);
+      return sections?.length ? sections.some(inside) : inside(project);
+    };
+  }, [bounds, place, placesOf, sectionLists]);
   const [listed, offMap] = useMemo(() => {
     // "Aktuelt" ranks by discussion over the past week, then by latest update.
     const compare = (a: Project, b: Project) =>

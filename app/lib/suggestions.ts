@@ -30,6 +30,9 @@ export const correctionKeys = [
   "district",
   "developer",
   "budget",
+  "partOf",
+  "related",
+  "sections",
   "website",
   "geometry",
   "geometryType",
@@ -47,7 +50,8 @@ export const photoKeys = ["image", "images", ...coverCreditKeys] as const;
 export type CorrectionKey = (typeof correctionKeys)[number];
 /**
  * An empty website or description source means the link is removed, and a
- * budget of 0 that the budget is. `updates` carries the timeline's events
+ * budget of 0 that the budget is, an empty `partOf` that it's no longer
+ * part of a programme. `updates` carries the timeline's events
  * alone; a correction never touches a post.
  */
 export type CorrectionChanges = Partial<Pick<Project, CorrectionKey>>;
@@ -171,6 +175,9 @@ export function applyChanges(
   if ("phaseSources" in changes && !Object.keys(changes.phaseSources ?? {}).length)
     next.phaseSources = undefined;
   if ("nowAt" in changes) next.nowAt = changes.nowAt || undefined;
+  if ("partOf" in changes) next.partOf = changes.partOf || undefined;
+  if ("related" in changes)
+    next.related = changes.related?.length ? changes.related : undefined;
   if ("updates" in changes)
     next.updates = withEvents(current, changes.updates ?? []);
   if (changes.city !== undefined || changes.district !== undefined)

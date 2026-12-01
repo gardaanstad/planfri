@@ -43,10 +43,14 @@ export function POST(request: Request) {
       case "project":
         if (!moderates(member, request.headers))
           throw new HttpError(403, "Bare moderatorer kan endre prosjekter.");
-        result = {
-          action: "project",
-          project: await saveProject(body.project, body.create),
-        };
+        {
+          const [project, ...also] = await saveProject(
+            body.project,
+            body.create,
+            body.membership,
+          );
+          result = { action: "project", project, also };
+        }
         break;
       case "delete-project":
         if (!moderates(member, request.headers))

@@ -35,6 +35,10 @@ const correctionFields = projectFields
     website: z.union([sourceUrl, z.literal("")]),
     descriptionSource: z.union([sourceUrl, z.literal("")]),
     nowAt: z.union([z.string().min(1).max(80), z.literal("")]),
+    // Empty: no longer part of a programme.
+    partOf: z.union([id, z.literal("")]),
+    related: z.array(id).max(30),
+    sections: z.array(id).max(200),
   })
   .partial()
   .strict();

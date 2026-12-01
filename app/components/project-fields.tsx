@@ -1,6 +1,14 @@
 "use client";
 import { use, useState } from "react";
-import { Banknote, Building2, Link2, MapPin, Shapes } from "lucide-react";
+import {
+  Banknote,
+  Building2,
+  Layers,
+  Link2,
+  MapPin,
+  Shapes,
+  Waypoints,
+} from "lucide-react";
 import { DrawSurfaceContext } from "./draw-surface";
 import type { Point, Project } from "../lib/data";
 import { formatBudget, parseBudget, unknownDeveloper } from "../lib/data";
@@ -11,6 +19,8 @@ import DrawingMap from "./drawing-map";
 import ImagePicker from "./image-picker";
 import type { PhotoCredits } from "./photo-credit";
 import PlacePicker from "./place-picker";
+import ProjectPicker from "./project-picker";
+import SectionsInput from "./sections-input";
 import RawInput from "./raw-input";
 import TimelineInput from "./timeline-input";
 import {
@@ -229,6 +239,37 @@ export default function ProjectFields({
             onChange={(budget) => set({ budget })}
           />
         </FactRow>
+        {/* A programme is part of none. */}
+        {!draft.programme && (
+          <FactRow id="partOf" label="Del av" icon={<Layers size={16} />}>
+            <ProjectPicker
+              className={factInput}
+              label="Del av"
+              placeholder="Søk etter et program"
+              emptyText="Ingen program funnet"
+              value={draft.partOf ? [draft.partOf] : []}
+              onChange={([partOf]) => set({ partOf })}
+              candidates={(project) =>
+                Boolean(project.programme) && project.id !== draft.id
+              }
+            />
+          </FactRow>
+        )}
+        <FactRow
+          id="related"
+          label="Henger sammen med"
+          icon={<Waypoints size={16} />}
+        >
+          <ProjectPicker
+            multiple
+            className={factInput}
+            label="Henger sammen med"
+            placeholder="Søk etter prosjekter"
+            value={draft.related ?? []}
+            onChange={(related) => set({ related })}
+            candidates={(project) => project.id !== draft.id}
+          />
+        </FactRow>
         <FactRow id="website" label="Lenke" icon={<Link2 size={16} />}>
           <input
             {...websiteInvalid}
@@ -243,7 +284,19 @@ export default function ProjectFields({
           />
         </FactRow>
       </div>
-      {surface ? (
+      {draft.programme ? (
+        <EditField id="sections" label="Delstrekninger">
+          <p className="mb-2 text-ui leading-normal text-muted" data-programme-note="">
+            Et program tegnes ikke selv: det får sted på kartet, status og
+            årstall fra delstrekningene, i rekkefølgen her.
+          </p>
+          <SectionsInput
+            programmeId={draft.id || `${idPrefix}-new`}
+            value={draft.sections ?? []}
+            onChange={(sections) => set({ sections })}
+          />
+        </EditField>
+      ) : surface ? (
         // Drawn on the explorer's map beside the form, its tools and what's
         // wrong over the map: nothing of it here.
         <DrawingMap
@@ -272,14 +325,16 @@ export default function ProjectFields({
           />
         </EditField>
       )}
-      <EditField id="timeline" label="Tidslinje">
-        <TimelineInput
-          draft={draft}
-          change={set}
-          idPrefix={`${idPrefix}-timeline`}
-          showErrors={edit.showErrors}
-        />
-      </EditField>
+      {!draft.programme && (
+        <EditField id="timeline" label="Tidslinje">
+          <TimelineInput
+            draft={draft}
+            change={set}
+            idPrefix={`${idPrefix}-timeline`}
+            showErrors={edit.showErrors}
+          />
+        </EditField>
+      )}
       <EditField id="description" label="Beskrivelse" optional>
         <textarea
           className={cn(

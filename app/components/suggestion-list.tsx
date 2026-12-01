@@ -33,6 +33,8 @@ import { apiRequest, errorMessage } from "../lib/api-client";
 import { cn } from "../lib/cn";
 import { DropdownPopup } from "./dropdown";
 import {
+  diffLists,
+  diffOrder,
   diffParagraphs,
   diffWords,
   formatDistance,
@@ -74,7 +76,8 @@ import { Menu } from "@base-ui/react/menu";
 import { PanelHeader } from "./panel";
 import BackLink from "./back-link";
 import ProfileAvatar from "./profile-avatar";
-import { fields, type FieldId } from "./project-edit";
+import { fields, useProjectTitle, type FieldId } from "./project-edit";
+import { useCommunity } from "./community-provider";
 import RelativeTime from "./relative-time";
 import { notify } from "./toast";
 import { useCommunity } from "./community-provider";
@@ -317,6 +320,66 @@ function ValueChange({ before, after }: { before: string; after: string }) {
   );
 }
 
+/** Projects linked or unlinked, by title: those added, then those removed. */
+function ListChange({ before, after }: { before: string[]; after: string[] }) {
+  const { added: gained, removed: lost } = diffLists(before, after);
+  return (
+    <span className="flex min-w-0 flex-wrap items-center gap-1.5 wrap-anywhere">
+      {gained.map((item) => (
+        <ins key={`+${item}`} className={cn(chip, added, "px-1.75")}>
+          {item}
+        </ins>
+      ))}
+      {lost.map((item) => (
+        <del key={`-${item}`} className={cn(chip, removed, "px-1.75")}>
+          {item}
+        </del>
+      ))}
+    </span>
+  );
+}
+
+/**
+ * A programme's sections, by title: those added, those taken out, and those
+ * moved, each with where it now stands.
+ */
+function OrderChange({ before, after }: { before: string[]; after: string[] }) {
+  const { added: gained, removed: lost, moved } = diffOrder(before, after);
+  const place = (item: string) => `${after.indexOf(item) + 1}. ${item}`;
+  return (
+    <span className="flex min-w-0 flex-col gap-1.5 wrap-anywhere" data-order-change="">
+      {gained.length > 0 && (
+        <span className="flex flex-wrap items-center gap-1.5" data-added="">
+          {gained.map((item) => (
+            <ins key={item} className={cn(chip, added, "px-1.75")}>
+              {place(item)}
+            </ins>
+          ))}
+        </span>
+      )}
+      {lost.length > 0 && (
+        <span className="flex flex-wrap items-center gap-1.5" data-removed="">
+          {lost.map((item) => (
+            <del key={item} className={cn(chip, removed, "px-1.75")}>
+              {item}
+            </del>
+          ))}
+        </span>
+      )}
+      {moved.length > 0 && (
+        <span className="flex flex-wrap items-center gap-1.5" data-moved="">
+          <span className="text-xs text-muted">Flyttet</span>
+          {moved.map((item) => (
+            <span key={item} className={cn(chip, "bg-surface-muted px-1.75 text-ink")}>
+              {place(item)}
+            </span>
+          ))}
+        </span>
+      )}
+    </span>
+  );
+}
+
 /** Pending photos are private, so they bypass the image optimizer. */
 function Photos({ srcs }: { srcs: string[] }) {
   if (!srcs.length) return null;
@@ -512,7 +575,12 @@ function CorrectionBody({
   excluded: FieldId[];
   onExclude: (field: FieldId, excluded: boolean) => void;
 }) {
-  const { project, data } = suggestion;
+  const { data } = suggestion;
+  const title = useProjectTitle();
+  // As read in the explorer, with the programme it's in.
+  const { projects } = useCommunity();
+  const project =
+    projects.find((item) => item.id === suggestion.project?.id) ?? suggestion.project;
   if (!project) return null;
   // The queue compares with the project as it is now; elsewhere, with how it
   // was when the suggestion was sent.
@@ -531,7 +599,7 @@ function CorrectionBody({
   return (
     <ul className="divide-y divide-border" aria-label="Endringer">
       {changedIds(data.changes).map((field) => {
-        const value = (p: Project) => fields[field].show(p);
+        const value = (p: Project) => fields[field].show(p, title);
         const out = excluded.includes(field);
         return (
           <li
@@ -589,6 +657,16 @@ function CorrectionBody({
                 <PhotoDiff before={before} after={after} />
               ) : field === "timeline" ? (
                 <TimelineDiff before={before} after={after} />
+              ) : field === "sections" ? (
+                <OrderChange
+                  before={(before.sections ?? []).map(title)}
+                  after={(after.sections ?? []).map(title)}
+                />
+              ) : field === "related" ? (
+                <ListChange
+                  before={(before.related ?? []).map(title)}
+                  after={(after.related ?? []).map(title)}
+                />
               ) : (
                 <ValueChange before={value(before)} after={value(after)} />
               )}
@@ -601,6 +679,8 @@ function CorrectionBody({
 }
 
 function PreviewMap({ project }: { project: Project }) {
+  // A programme has no drawing of its own.
+  if (project.programme) return null;
   return (
     <div className="h-52 overflow-hidden rounded-lg border border-border max-md:h-44">
       <ProjectMap projects={[project]} city={project.city} compact frame />
@@ -619,14 +699,20 @@ function ProjectBody({
   overrides: Overrides;
   onChange: (overrides: Overrides) => void;
 }) {
-  const facts: FieldId[] = [
-    "timeline",
-    "place",
-    "developer",
-    "budget",
-    "website",
-    "geometry",
-  ];
+  const title = useProjectTitle();
+  // A programme has no timeline or drawing of its own, and is part of none.
+  const facts: FieldId[] = project.programme
+    ? ["place", "developer", "budget", "website", "sections", "related"]
+    : [
+        "timeline",
+        "place",
+        "developer",
+        "budget",
+        "website",
+        "partOf",
+        "related",
+        "geometry",
+      ];
   return (
     <div className="space-y-4">
       {editing ? (
@@ -661,13 +747,20 @@ function ProjectBody({
       )}
       <PreviewMap project={project} />
       <dl className="grid grid-cols-[104px_minmax(0,1fr)] text-ui leading-normal max-md:grid-cols-[88px_minmax(0,1fr)]">
-        {facts.map((id) => (
+        {facts
+          // Links to other projects only when there are some.
+          .filter(
+            (id) =>
+              (id !== "partOf" && id !== "related" && id !== "sections") ||
+              fields[id].show(project) !== "–",
+          )
+          .map((id) => (
           <div key={id} className="contents">
             <dt className="border-t border-border py-1.5 text-muted">
               {fields[id].label}
             </dt>
             <dd className="border-t border-border py-1.5 pl-3 font-medium wrap-anywhere">
-              {fields[id].show(project)}
+              {fields[id].show(project, title)}
             </dd>
           </div>
         ))}

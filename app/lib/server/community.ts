@@ -25,6 +25,7 @@ import type {
   ProjectActivity,
 } from "../community";
 import { HttpError } from "./http";
+import { membershipChanges } from "../programmes";
 import { credit, readCredits } from "./credits";
 import { serverNow } from "./clock";
 import { countUnseenAlerts, dropCommentAlerts, replyAlert } from "./alerts";
@@ -300,27 +301,81 @@ export async function findProject(id: string) {
   return row.data;
 }
 
-/** Edit and creation times always come from the server. */
-export async function saveProject(data: Project, create: boolean) {
+/**
+ * Saves a project, and with `membership` which programme it's a section of
+ * (`partOf`) or, for a programme, which sections it lists and in what order
+ * (`sections`). Membership is stored in programmes' lists alone, so one save
+ * can change several projects: this one, and the programmes gaining or
+ * losing a section. They're written together in one batch, and each is
+ * returned, this one first. Without `membership`, a project's membership
+ * stays as stored, whatever `partOf` and `sections` say.
+ *
+ * Edit and creation times always come from the server.
+ */
+export async function saveProject(
+  data: Project,
+  create: boolean,
+  membership = false,
+): Promise<Project[]> {
   const db = getDb();
   const now = serverNow().toISOString();
+  const existing = create ? undefined : await findProject(data.id);
   if (create) {
-    const [inserted] = await db
-      .insert(project)
-      .values({ id: data.id, data: { ...data, updated: now, created: now } })
-      .onConflictDoNothing()
-      .returning();
-    if (!inserted) throw new HttpError(409, "Prosjektet finnes allerede.");
-    return credit(inserted.data, await readCredits());
+    const [taken] = await db
+      .select({ id: project.id })
+      .from(project)
+      .where(eq(project.id, data.id));
+    if (taken) throw new HttpError(409, "Prosjektet finnes allerede.");
   }
-  const existing = await findProject(data.id);
-  const [updated] = await db
-    .update(project)
-    .set({ data: { ...data, updated: now, created: existing.created } })
-    .where(eq(project.id, data.id))
-    .returning({ data: project.data });
-  if (!updated) throw new HttpError(404, "Prosjektet finnes ikke.");
-  return credit(updated.data, await readCredits());
+  // Every programme, as stored: those a save may change.
+  const programmes = (
+    await db
+      .select({ data: project.data })
+      .from(project)
+      .where(sql`json_extract(${project.data}, '$.programme') = 1`)
+  ).map((row) => row.data);
+  const stored: Project = {
+    ...data,
+    partOf: undefined,
+    sections: data.programme ? (existing?.sections ?? []) : undefined,
+    updated: now,
+    created: create ? now : existing?.created,
+  };
+  let changed: Project[] = [];
+  if (membership) {
+    if (data.programme) {
+      const ids = [...new Set(data.sections ?? [])];
+      const found = ids.length
+        ? await db
+            .select({ id: project.id, data: project.data })
+            .from(project)
+            .where(inArray(project.id, ids))
+        : [];
+      if (
+        found.length !== ids.length ||
+        found.some((row) => row.data.programme || row.id === data.id)
+      )
+        throw new HttpError(400, "Bare prosjekter som finnes kan være delstrekninger.");
+      stored.sections = ids;
+    } else if (
+      data.partOf &&
+      !programmes.some((programme) => programme.id === data.partOf)
+    )
+      throw new HttpError(400, "Programmet finnes ikke.");
+    changed = membershipChanges({ ...stored, partOf: data.partOf }, programmes).map(
+      (programme) => ({ ...programme, updated: now }),
+    );
+  }
+  const write = (item: Project) =>
+    db.update(project).set({ data: item }).where(eq(project.id, item.id));
+  await db.batch([
+    create
+      ? db.insert(project).values({ id: stored.id, data: stored })
+      : write(stored),
+    ...changed.map(write),
+  ]);
+  const credits = await readCredits();
+  return [stored, ...changed].map((item) => credit(item, credits));
 }
 
 /**

@@ -6,8 +6,8 @@ import {
   useState,
   type RefObject,
 } from "react";
-import { centroid, type Point, type Project, withPhotos } from "../lib/data";
-import { projectPlaces } from "../lib/places";
+import { centroid, norwayBounds, type Point, type Project, withPhotos } from "../lib/data";
+import { extentPoints, placeExtent, projectPlaces } from "../lib/places";
 import type { MapView } from "../lib/explore-state";
 import { errorMessage } from "../lib/api-client";
 import { cn } from "../lib/cn";
@@ -115,7 +115,16 @@ export default function ProjectEditor({
       await onSave({
         ...project,
         id: `prosjekt-${crypto.randomUUID().slice(0, 8)}`,
-        center: centroid(project.geometry),
+        // A programme stands where its sections do; until it has any, in
+        // its place.
+        center: project.programme
+          ? centroid(
+              (() => {
+                const extent = placeExtent(project.city);
+                return extent ? extentPoints(extent) : norwayBounds;
+              })(),
+            )
+          : centroid(project.geometry),
         ...withPhotos(project, credits.photos(images, project.title)),
         updated: new Date().toISOString(),
       });
@@ -174,6 +183,15 @@ export default function ProjectEditor({
           }}
         >
           <div className="flex flex-1 flex-col gap-6 px-4.5 pt-2 pb-4 md:px-gutter-scroll">
+            <KindChoice
+              programme={Boolean(draft.programme)}
+              onChange={(programme) =>
+                change({
+                  programme: programme || undefined,
+                  partOf: programme ? undefined : draft.partOf,
+                })
+              }
+            />
             <TitleField
               autoFocus={!start.title}
               titleClassName={panelTitle}
@@ -215,5 +233,51 @@ export default function ProjectEditor({
         </form>
       </div>
     </ProjectEditContext>
+  );
+}
+
+/**
+ * A project, or a programme made of sections (InterCity, E39 without
+ * ferries): two options side by side, the chosen one filled.
+ */
+function KindChoice({
+  programme,
+  onChange,
+}: {
+  programme: boolean;
+  onChange: (programme: boolean) => void;
+}) {
+  const option = (on: boolean) =>
+    cn(
+      "inline-flex min-h-8 flex-1 items-center justify-center rounded-md px-3 text-ui font-medium text-muted",
+      "hover:text-ink pointer-coarse:min-h-10",
+      on && "bg-surface text-ink shadow-xs",
+    );
+  return (
+    <div
+      className="-mb-2 flex max-w-72 gap-0.5 rounded-lg bg-surface-muted p-0.5"
+      role="radiogroup"
+      aria-label="Type"
+      data-kind-choice=""
+    >
+      <button
+        type="button"
+        role="radio"
+        aria-checked={!programme}
+        className={option(!programme)}
+        onClick={() => onChange(false)}
+      >
+        Prosjekt
+      </button>
+      <button
+        type="button"
+        role="radio"
+        aria-checked={programme}
+        className={option(programme)}
+        onClick={() => onChange(true)}
+      >
+        Program
+      </button>
+    </div>
   );
 }

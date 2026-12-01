@@ -233,7 +233,8 @@ async function apply(
         })),
       ),
     };
-    await saveProject(projectSchema.parse(next) as Project, true);
+    // A new project brings its programme, or a programme its sections.
+    await saveProject(projectSchema.parse(next) as Project, true, true);
     await publishUploads(projectImages(next));
     await getDb()
       .update(suggestion)
@@ -263,7 +264,13 @@ async function apply(
     if (!Object.keys(changes).length)
       throw new HttpError(400, "Velg minst én endring.");
     const next = applyChanges(current, changes, { credit });
-    await saveProject(projectSchema.parse(next) as Project, false);
+    // Moved into or out of a programme, or a programme's sections changed:
+    // every programme concerned changes with it, in one batch.
+    await saveProject(
+      projectSchema.parse(next) as Project,
+      false,
+      "partOf" in changes || "sections" in changes,
+    );
     await publishUploads(projectImages(next));
     await record(row, { ...data, applied: Object.keys(changes) as CorrectionKey[] });
     return;

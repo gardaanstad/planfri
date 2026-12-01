@@ -22,6 +22,7 @@ import {
 } from "../lib/community";
 import type { CommunityMutation } from "../lib/community-rules";
 import type { Comment, Project } from "../lib/data";
+import { withProgrammes } from "../lib/programmes";
 import type { SuggestionInput, SuggestionMutation } from "../lib/suggestions";
 
 type CommentLists = Partial<Record<CommentList, Comment[]>>;
@@ -271,12 +272,12 @@ export function CommunityProvider({
           return reloadWatched((list) => list.startsWith("author:"));
         case "project":
           return update((data) => {
-            const index = data.projects.findIndex(
-              (item) => item.id === result.project.id,
-            );
             const projects = [...data.projects];
-            if (index < 0) projects.push(result.project);
-            else projects[index] = result.project;
+            for (const saved of [result.project, ...(result.also ?? [])]) {
+              const index = projects.findIndex((item) => item.id === saved.id);
+              if (index < 0) projects.push(saved);
+              else projects[index] = saved;
+            }
             return { ...data, projects };
           });
         case "delete-project":
@@ -416,9 +417,15 @@ export function CommunityProvider({
         : items;
     return next;
   }, [comments, pendingVotes, personal, state.data.votes]);
+  // Programmes read where they stand off their sections.
+  const projects = useMemo(
+    () => withProgrammes(state.data.projects),
+    [state.data.projects],
+  );
   const value = useMemo(
     () => ({
       ...state.data,
+      projects,
       comments: shownComments,
       saved: personal ? saved : [],
       votes: personal ? votes : {},
@@ -433,6 +440,7 @@ export function CommunityProvider({
     }),
     [
       state.data,
+      projects,
       shownComments,
       personal,
       saved,

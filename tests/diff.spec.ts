@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
 import {
   consultationChanges,
+  diffLists,
+  diffOrder,
   diffParagraphs,
   diffSequences,
   diffWords,
@@ -167,4 +169,21 @@ test("consultations: each added, changed or removed one on its own", () => {
   expect(changes[0].after).toBe(
     "Planprogram på høring · åpnet 20. november 2026 · frist 1. februar 2027 · Oslo kommune · https://example.org/a",
   );
+});
+
+test("lists: what is kept, gained and lost", () => {
+  expect(diffLists(["a", "b", "c"], ["c", "d", "a"])).toEqual({
+    kept: ["c", "a"],
+    added: ["d"],
+    removed: ["b"],
+  });
+});
+
+test("order: what is gained, lost and moved, as few moves as tell the new order", () => {
+  expect(diffOrder(["a", "b", "c", "d"], ["d", "a", "c", "e"])).toEqual({
+    added: ["e"],
+    removed: ["b"],
+    moved: ["d"],
+  });
+  expect(diffOrder(["a", "b"], ["a", "b"])).toEqual({ added: [], removed: [], moved: [] });
 });

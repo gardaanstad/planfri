@@ -128,6 +128,23 @@ export type Project = {
   /** Its events and posts, in no particular order. */
   updates: ProjectUpdate[];
   /**
+   * A programme: a whole made of sections, such as InterCity on
+   * Vestfoldbanen. It has no drawing of its own; see `app/lib/programmes.ts`.
+   */
+  programme?: boolean;
+  /**
+   * The programme this project is a section of. Read off the programme's
+   * `sections`, never stored; set in a draft, saving moves it there.
+   */
+  partOf?: string;
+  /** Projects it hangs together with, shown on both sides. */
+  related?: string[];
+  /**
+   * A programme's sections, in order (along the route, say): which projects
+   * are its sections is stored here and nowhere else.
+   */
+  sections?: string[];
+  /**
    * Usernames of members whose approved suggestions created or corrected
    * the project. Added on read from approved suggestions, never stored.
    */
