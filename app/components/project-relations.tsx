@@ -1,8 +1,9 @@
 "use client";
-import type { CSSProperties } from "react";
+import { type CSSProperties, useEffect, useRef } from "react";
 import { Layers } from "lucide-react";
 import {
   datedPhases,
+  dateTime,
   finishYear,
   formatBudget,
   projectHref,
@@ -18,9 +19,9 @@ import {
   relatedOf,
   sectionsOf,
 } from "../lib/programmes";
-import { openProject } from "../lib/project-overlay";
+import { highlightProject, openProject } from "../lib/project-overlay";
 import { cn } from "../lib/cn";
-import { statusTone } from "../lib/ui";
+import { keyboardFocused, statusTone } from "../lib/ui";
 import { useCommunity } from "./community-provider";
 import { openInPlace } from "./project-card";
 import { useNow } from "./relative-time";
@@ -40,7 +41,10 @@ const rowLink = cn(
 const plural = (count: number, one: string, many: string) =>
   `${count} ${count === 1 ? one : many}`;
 
-/** Opens the project in the explorer; a modifier key opens its page. */
+/**
+ * Opens the project in the explorer; a modifier key opens its page. Pointed
+ * at with a mouse, or focused from the keyboard, it lights up on the map.
+ */
 function ProjectLink({
   project,
   className,
@@ -51,12 +55,35 @@ function ProjectLink({
   className?: string;
   children: React.ReactNode;
 } & Omit<React.ComponentProps<"a">, "href" | "onClick">) {
+  const hovering = useRef(false);
+  const hover = (on: boolean) => {
+    if (hovering.current === on) return;
+    hovering.current = on;
+    highlightProject(project.id, on);
+  };
+  // Gone while pointed at, as when it opens: the map lets go of it too.
+  useEffect(
+    () => () => {
+      if (hovering.current) highlightProject(project.id, false);
+    },
+    [project.id],
+  );
   return (
     <a
       {...props}
       href={projectHref(project.id)}
       className={className}
       onClick={(event) => openInPlace(event, () => openProject(project.id))}
+      onPointerEnter={(event) => {
+        if (event.pointerType === "mouse") hover(true);
+      }}
+      onPointerLeave={(event) => {
+        if (event.pointerType === "mouse") hover(false);
+      }}
+      onFocus={(event) => {
+        if (keyboardFocused(event.currentTarget)) hover(true);
+      }}
+      onBlur={() => hover(false)}
     >
       {children}
     </a>
@@ -141,7 +168,7 @@ function LinkList({
 
 const year = (time: number) => new Date(time).getUTCFullYear();
 
-/** Year ticks along the axis: a round step, five ticks at most. */
+/** Round years between two times: a step giving five or so. */
 function yearTicks(from: number, to: number) {
   const first = year(from) + 1;
   const last = year(to);
@@ -150,6 +177,24 @@ function yearTicks(from: number, to: number) {
   for (let at = Math.ceil(first / step) * step; at <= last; at += step)
     ticks.push(at);
   return ticks;
+}
+
+/** "Planlegges 2017–2018", "Under bygging siden 2018", "… 2018–2033 (ventet)". */
+function spanLabel(name: string, start: number, end: number, now: number, running: boolean) {
+  if (running) return `${name} siden ${year(start)}`;
+  const years =
+    year(start) === year(end) ? `${year(start)}` : `${year(start)}–${year(end)}`;
+  return `${name} ${years}${end > now ? " (ventet)" : ""}`;
+}
+
+/**
+ * When a section is done, beside its status: "ferdig 2027" while it's due,
+ * the year alone once it is.
+ */
+function doneWhen(section: Project) {
+  const year = finishYear(section);
+  if (!year) return "";
+  return section.status === "completed" ? year : `ferdig ${year}`;
 }
 
 const phaseNames: Record<Status, string> = {
@@ -175,25 +220,43 @@ function ProgrammeSections({
   // the programme's last change stands in for today.
   const now = useNow() ?? Date.parse(programme.updated);
   const totals = programmeTotals(sections);
-  const timelines = sections.map((section) => phaseSpans(section, now));
-  const times = timelines.flatMap(({ spans, done }) => [
+  const timelines = sections.map((section) => {
+    const { spans, done } = phaseSpans(section, now);
+    const finish = finishYear(section);
+    // When it's due, if it isn't done yet: a ring where it should finish.
+    const due =
+      section.status !== "completed" && finish ? dateTime(finish) : undefined;
+    return { spans, done, due };
+  });
+  const times = timelines.flatMap(({ spans, done, due }) => [
     ...spans.flatMap((span) => [span.from, span.to]),
-    ...(done === undefined ? [] : [done]),
+    ...[done, due].filter((time) => time !== undefined),
   ]);
   const charted = times.length > 0;
   const from = Math.min(...times, now);
-  const to = Math.max(...times, now);
+  // A little room past the last year, so a ring there isn't cut in half.
+  const latest = Math.max(...times, now);
+  const to = latest + (latest - from) * 0.02;
   const range = to - from || 1;
   const at = (time: number) => `${((time - from) / range) * 100}%`;
-  const phasesShown = new Set(
-    timelines.flatMap(({ spans, done }) => [
-      ...spans.map((span) => span.phase),
-      ...(done === undefined ? [] : ["completed" as const]),
-    ]),
-  );
-  const ahead = timelines.some(({ spans }) => spans.some((span) => span.to > now));
+  const share = (time: number) => (time - from) / range;
+  // Along the bottom: the first and last years at the ends, today where it
+  // falls, and round years in between where they have room.
+  const todayAt = share(now);
+  const showToday = todayAt > 0.1 && todayAt < 0.88;
+  const ticks = yearTicks(from, latest).filter((tick) => {
+    const place = share(Date.UTC(tick, 0, 1));
+    return (
+      place > 0.1 &&
+      place < 0.88 &&
+      tick !== year(latest) &&
+      (!showToday || Math.abs(place - todayAt) > 0.12)
+    );
+  });
+  // With sections undated, the last year given isn't when it's all done.
+  const openEnded = totals.undated > 0;
   const span =
-    totals.first && totals.last
+    totals.first && totals.last && !openEnded
       ? `${totals.first}–${totals.last}`
       : totals.first
         ? `Fra ${totals.first}`
@@ -226,24 +289,28 @@ function ProgrammeSections({
         <div data-programme-span="">
           <dt className="text-xs text-muted">Fra start til ferdig</dt>
           <dd className="text-body font-medium text-ink tabular-nums">{span}</dd>
-          {totals.undated > 0 && totals.last && (
+          {openEnded && (
             <dd className="text-xs text-muted">
-              {plural(totals.undated, "delstrekning", "delstrekninger")} uten ferdigår
+              {totals.undated === sections.length
+                ? "Ingen har ferdigår"
+                : `${plural(totals.undated, "delstrekning", "delstrekninger")} uten ferdigår${
+                    totals.last ? `, resten ferdig innen ${totals.last}` : ""
+                  }`}
             </dd>
           )}
         </div>
       </dl>
       <ol className="isolate mt-3" aria-label="Delstrekninger">
         {sections.map((section, index) => {
-          const { spans, done } = timelines[index];
-          const years = yearSpan(section);
+          const { spans, done, due } = timelines[index];
+          const when = doneWhen(section);
           return (
             <li key={section.id}>
               <ProjectLink
                 project={section}
                 className={rowLink}
                 data-project-link={section.id}
-                aria-label={[section.title, statuses[section.status].label, years]
+                aria-label={[section.title, statuses[section.status].label, when]
                   .filter(Boolean)
                   .join(", ")}
               >
@@ -256,8 +323,7 @@ function ProgrammeSections({
                       className={cn("size-2 shrink-0 rounded-full", statusTone[section.status].dot)}
                       aria-hidden="true"
                     />
-                    {statuses[section.status].label}
-                    {years && <span>· {years}</span>}
+                    {[statuses[section.status].label, when].filter(Boolean).join(" · ")}
                   </span>
                 </span>
                 {charted && (
@@ -266,6 +332,13 @@ function ProgrammeSections({
                     aria-hidden="true"
                   >
                     {spans.flatMap(({ phase, from: start, to: end }) => {
+                      const label = spanLabel(
+                        phaseNames[phase],
+                        start,
+                        end,
+                        now,
+                        phase === section.status && end === Math.max(now, start),
+                      );
                       // What lies ahead is lighter than what has been.
                       const parts =
                         start < now && end > now
@@ -279,6 +352,8 @@ function ProgrammeSections({
                           key={`${phase}-${part.start}`}
                           className={cn(
                             "absolute inset-y-0 rounded-[3px] border-x border-surface",
+                            // Easier to point at than the bar is tall.
+                            "before:absolute before:-inset-y-1.5 before:inset-x-0",
                             statusTone[phase].dot,
                             part.future && "opacity-40",
                           )}
@@ -287,6 +362,8 @@ function ProgrammeSections({
                             width: `calc(${at(part.end)} - ${at(part.start)})`,
                           }}
                           data-phase={phase}
+                          data-tooltip={label}
+                          data-tooltip-follow=""
                         />
                       ));
                     })}
@@ -298,10 +375,19 @@ function ProgrammeSections({
                         )}
                         style={{ left: at(done) }}
                         data-phase="completed"
+                        data-tooltip={`Ferdigstilt ${year(done)}`}
+                      />
+                    )}
+                    {due !== undefined && (
+                      <span
+                        className="absolute top-1/2 size-2.5 -translate-1/2 rounded-full border-2 border-status-completed bg-surface"
+                        style={{ left: at(due) }}
+                        data-phase-due=""
+                        data-tooltip={`Ventet ferdig ${year(due)}`}
                       />
                     )}
                     <span
-                      className="absolute -inset-y-1 w-px bg-ink/35"
+                      className="pointer-events-none absolute -inset-y-1 w-px bg-ink/35"
                       style={{ left: at(now) } as CSSProperties}
                     />
                   </span>
@@ -312,32 +398,32 @@ function ProgrammeSections({
         })}
       </ol>
       {charted && (
-        <div aria-hidden="true">
-          <div className="relative mt-1 h-4 text-2xs leading-4 text-muted tabular-nums">
-            {yearTicks(from, to).map((tick) => (
-              <span
-                key={tick}
-                className="absolute -translate-x-1/2"
-                style={{ left: at(Date.UTC(tick, 0, 1)) }}
-              >
-                {tick}
-              </span>
-            ))}
-          </div>
-          <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
-            {(Object.keys(phaseNames) as Status[])
-              .filter((phase) => phasesShown.has(phase))
-              .map((phase) => (
-                <span key={phase} className="inline-flex items-center gap-1.5">
-                  <i className={cn("size-2 rounded-full", statusTone[phase].dot)} />
-                  {phaseNames[phase]}
-                </span>
-              ))}
-            <span className="inline-flex items-center gap-1.5">
-              <i className="h-2.5 w-px bg-ink/35" />I dag
+        <div
+          className="relative mt-1 h-4 text-2xs leading-4 text-muted tabular-nums"
+          aria-hidden="true"
+          data-programme-axis=""
+        >
+          <span className="absolute left-0">{year(from)}</span>
+          {ticks.map((tick) => (
+            <span
+              key={tick}
+              className="absolute -translate-x-1/2"
+              style={{ left: at(Date.UTC(tick, 0, 1)) }}
+            >
+              {tick}
             </span>
-            {ahead && <span>Lysere: planlagt fram i tid</span>}
-          </p>
+          ))}
+          {showToday && (
+            <span
+              className="absolute -translate-x-1/2 font-medium text-ink-soft"
+              style={{ left: at(now) }}
+            >
+              I dag
+            </span>
+          )}
+          {year(latest) !== year(from) && (
+            <span className="absolute right-0">{year(latest)}</span>
+          )}
         </div>
       )}
     </section>

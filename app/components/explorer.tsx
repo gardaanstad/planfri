@@ -148,7 +148,7 @@ import {
 import { takeLoginIntent } from "../lib/login-intent";
 import { categorySummary } from "../lib/project-filters";
 import { framePoints, sectionsOf } from "../lib/programmes";
-import { openProjectEvent } from "../lib/project-overlay";
+import { highlightProjectEvent, openProjectEvent } from "../lib/project-overlay";
 import { useProjectList } from "./use-project-list";
 import { usePanelLayers, type Layer } from "./use-panel-layers";
 import { panelWidth, useSidebarMode } from "./use-sidebar-mode";
@@ -2559,6 +2559,16 @@ export default memo(function Explorer({
     hoveredId.current = next;
     mapApi.current?.highlight(next);
   }, []);
+  // A project pointed at in a panel, such as a programme's section.
+  useEffect(() => {
+    const onHighlight = (event: Event) => {
+      const { id, hovering } = (event as CustomEvent<{ id: string; hovering: boolean }>)
+        .detail;
+      hoverCard(id, hovering);
+    };
+    window.addEventListener(highlightProjectEvent, onHighlight);
+    return () => window.removeEventListener(highlightProjectEvent, onHighlight);
+  }, [hoverCard]);
   // Below what's in view, the rest of the place it's on, muted. Which side
   // a row is on travels with it through the list's motion, so it changes
   // sides in the swap, measured, not a render ahead of it: split by the
