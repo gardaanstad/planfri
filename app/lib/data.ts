@@ -6,8 +6,29 @@ export type Point = [number, number];
 export type ProjectImage = {
   src: string;
   alt?: string;
+} & PhotoCredit;
+/**
+ * Where a photo is from, each part optional: who took or published it, when,
+ * and the page it was found on.
+ */
+export type PhotoCredit = {
+  /** A name: a photographer, an agency, a member (`@username`). */
   credit?: string;
+  /** When it was taken or published: `2024`, `2024-03` or `2024-03-12`. */
+  date?: string;
+  /** The page it's from, https. */
+  source?: string;
 };
+export const photoCreditKeys = ["credit", "date", "source"] as const;
+/** Its credit alone, without empty parts; undefined when it has none. */
+export function photoCredit(photo: PhotoCredit): PhotoCredit | undefined {
+  const credit: PhotoCredit = {};
+  for (const key of photoCreditKeys) {
+    const value = photo[key]?.trim();
+    if (value) credit[key] = value;
+  }
+  return Object.keys(credit).length ? credit : undefined;
+}
 /**
  * Something that happened on a project's way, or will: a plan approved, say.
  * Every one is a point on the project's timeline, by its date. Told in full
@@ -58,7 +79,9 @@ export type Project = {
   image: string;
   /** Further photos added with the project, after the cover. */
   images?: ProjectImage[];
+  /** The cover's credit, as `PhotoCredit` has it for the others. */
   imageCredit?: string;
+  imageDate?: string;
   imageSource?: string;
   description: string;
   /** The page the description is from. */
@@ -159,11 +182,24 @@ export function withEvents(
     ...updates.filter((update) => !isPost(update)),
   ];
 }
+/** The cover as a photo, with its credit; none when the project has no photo. */
+function coverPhoto(project: Project): ProjectImage[] {
+  if (!hasPhoto(project)) return [];
+  return [
+    {
+      src: project.image,
+      alt: project.title,
+      ...photoCredit({
+        credit: project.imageCredit,
+        date: project.imageDate,
+        source: project.imageSource,
+      }),
+    },
+  ];
+}
 /** The project's own photos first, then every distinct photo from its updates. */
 export function projectPhotos(project: Project): ProjectImage[] {
-  const photos: ProjectImage[] = hasPhoto(project)
-    ? [{ src: project.image, alt: project.title, credit: project.imageCredit }]
-    : [];
+  const photos = coverPhoto(project);
   const more = [
     ...(project.images ?? []),
     ...projectPosts(project).flatMap((update) => update.images ?? []),
@@ -174,39 +210,65 @@ export function projectPhotos(project: Project): ProjectImage[] {
 }
 /** The project's own photos, cover first; update photos are left out. */
 export function ownPhotos(project: Project): ProjectImage[] {
-  return [
-    ...(hasPhoto(project)
-      ? [{ src: project.image, alt: project.title, credit: project.imageCredit }]
-      : []),
-    ...(project.images ?? []),
-  ];
+  return [...coverPhoto(project), ...(project.images ?? [])];
+}
+/**
+ * The project's photos as `photos` has them, in order: the first is the
+ * cover, its credit in the cover's fields.
+ */
+export function withPhotos(
+  project: Project,
+  photos: ProjectImage[],
+): Pick<
+  Project,
+  "image" | "images" | "imageCredit" | "imageDate" | "imageSource"
+> {
+  const [cover, ...more] = photos;
+  const credit = cover && photoCredit(cover);
+  const images = more.map(({ src, alt, ...rest }) => ({
+    src,
+    ...(alt && { alt }),
+    ...photoCredit(rest),
+  }));
+  return {
+    // A project without photos keeps its old category tile, if it had one.
+    image: cover?.src ?? (hasPhoto(project) ? "" : project.image),
+    images: images.length ? images : undefined,
+    imageCredit: credit?.credit,
+    imageDate: credit?.date,
+    imageSource: credit?.source,
+  };
 }
 /**
  * The cover and further photos for `srcs` in order, reusing what `project`
  * already knows about each photo. New ones get `credit`.
  */
-export function arrangePhotos(
-  project: Project,
-  srcs: string[],
-  credit?: string,
-): Pick<Project, "image" | "images"> {
+export function arrangePhotos(project: Project, srcs: string[], credit?: string) {
   const known = new Map(projectPhotos(project).map((photo) => [photo.src, photo]));
-  const stored = new Map((project.images ?? []).map((photo) => [photo.src, photo]));
-  const [cover, ...more] = srcs;
-  const images = more.map(
-    (src) =>
-      stored.get(src) ?? {
-        src,
-        alt: known.get(src)?.alt ?? project.title,
-        credit: known.get(src) ? known.get(src)?.credit : credit,
-      },
+  return withPhotos(
+    project,
+    srcs.map(
+      (src) =>
+        known.get(src) ?? { src, alt: project.title, ...(credit && { credit }) },
+    ),
   );
-  return {
-    // A project without photos keeps its old category tile, if it had one.
-    image: cover ?? (hasPhoto(project) ? "" : project.image),
-    images: images.length ? images : undefined,
-  };
 }
+/** Sets one of the project's own photos' credit, wherever it is kept. */
+export function creditPhoto(
+  project: Project,
+  src: string,
+  credit: PhotoCredit,
+) {
+  return withPhotos(
+    project,
+    ownPhotos(project).map((photo) =>
+      photo.src === src
+        ? { src, ...(photo.alt && { alt: photo.alt }), ...photoCredit(credit) }
+        : photo,
+    ),
+  );
+}
+
 export function projectHref(id: string) {
   return `/prosjekt/${encodeURIComponent(id)}`;
 }
@@ -530,6 +592,10 @@ export function dateTime(date: string) {
 }
 /** An event's date: a post's day, or an event's month or year. */
 export function formatEventDate(date: string) {
+  return date.length > 7 ? formatDateYear(date) : formatPhaseDate(date);
+}
+/** A photo's date: a year, a month or a day. */
+export function formatPhotoDate(date: string) {
   return date.length > 7 ? formatDateYear(date) : formatPhaseDate(date);
 }
 /** A phase date: `2024`, or `2024-03` as "mars 2024". */

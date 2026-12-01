@@ -6,7 +6,7 @@ import {
   useState,
   type RefObject,
 } from "react";
-import { centroid, type Point, type Project } from "../lib/data";
+import { centroid, type Point, type Project, withPhotos } from "../lib/data";
 import { projectPlaces } from "../lib/places";
 import type { MapView } from "../lib/explore-state";
 import { errorMessage } from "../lib/api-client";
@@ -14,6 +14,7 @@ import { cn } from "../lib/cn";
 import { panelTitle, underHeader } from "../lib/ui";
 import { PanelHeader } from "./panel";
 import ProjectFields, { TitleField } from "./project-fields";
+import { usePhotoCredits } from "./photo-credit";
 import {
   CreateBar,
   finalize,
@@ -72,6 +73,7 @@ export default function ProjectEditor({
   const [start] = useState(() => ({ ...blank, ...initial }));
   const [draft, setDraft] = useState(start);
   const [images, setImages] = useState<string[]>([]);
+  const credits = usePhotoCredits();
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
@@ -107,7 +109,6 @@ export default function ProjectEditor({
       return;
     }
     const project = finalize(draft);
-    const [cover = "", ...more] = images;
     setSaving(true);
     setSaveError("");
     try {
@@ -115,10 +116,7 @@ export default function ProjectEditor({
         ...project,
         id: `prosjekt-${crypto.randomUUID().slice(0, 8)}`,
         center: centroid(project.geometry),
-        image: cover,
-        images: more.length
-          ? more.map((src) => ({ src, alt: project.title }))
-          : undefined,
+        ...withPhotos(project, credits.photos(images, project.title)),
         updated: new Date().toISOString(),
       });
     } catch (failure) {
@@ -197,6 +195,7 @@ export default function ProjectEditor({
                 value: images,
                 onChange: setImages,
                 pasteScope: "[data-project-editor]",
+                credits,
               }}
             />
           </div>

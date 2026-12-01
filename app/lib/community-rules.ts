@@ -24,10 +24,16 @@ export const image = z
   .regex(
     /^(\/images\/[a-z0-9-]+\.(jpg|png|webp)|\/api\/uploads\/[a-f0-9]{32})$/,
   );
+/** When a photo was taken or published: a year, a month or a day. */
+const photoDate = z
+  .string()
+  .regex(/^\d{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?)?$/);
 const photo = z.object({
   src: image,
   alt: z.string().max(300).optional(),
   credit: z.string().max(300).optional(),
+  date: photoDate.optional(),
+  source: sourceUrl.optional(),
 });
 /** A year or a month: `2027`, `2027-03`. */
 /** Whole kroner, up to 10 000 mrd. */
@@ -49,6 +55,7 @@ export const projectFields = z.object({
   image: z.union([image, z.literal("")]),
   images: z.array(photo).max(20).optional(),
   imageCredit: z.string().max(300).optional(),
+  imageDate: photoDate.optional(),
   imageSource: z
     .url()
     .refine((url) => url.startsWith("https://"))

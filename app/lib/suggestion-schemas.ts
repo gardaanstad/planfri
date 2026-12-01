@@ -24,6 +24,9 @@ const correctionFields = projectFields
     center: true,
     image: true,
     images: true,
+    imageCredit: true,
+    imageDate: true,
+    imageSource: true,
   })
   // Empty: the link removed; the timeline's "Nå" back to where it falls.
   // A budget of 0: removed.

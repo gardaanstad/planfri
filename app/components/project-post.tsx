@@ -35,6 +35,8 @@ import {
 import { foldAway, useFoldAway } from "../lib/use-fold-away";
 import {
   arrangePhotos,
+  creditPhoto,
+  photoCredit,
   formatPhaseDate,
   isPost,
   type Project,
@@ -105,6 +107,7 @@ import {
 import EmptyState, { EmptyAction } from "./empty-state";
 import ImageGallery from "./image-gallery";
 import ImagePicker from "./image-picker";
+import { usePhotoCredits } from "./photo-credit";
 import styles from "./project-post.module.css";
 import { takeLoginIntent } from "../lib/login-intent";
 
@@ -274,21 +277,34 @@ function EditFields() {
   const { canModerate } = useAuth();
   if (!edit) return null;
   const { draft, original, change } = edit;
+  const photos = ownPhotos(draft);
   return (
     <ProjectFields
       idPrefix={`edit-${draft.id}`}
       rawInput={canModerate}
       photos={{
-        value: ownPhotos(draft).map((photo) => photo.src),
+        value: photos.map((photo) => photo.src),
         onChange: (update) =>
           change((draft) =>
             arrangePhotos(
-              original,
+              draft,
               update(ownPhotos(draft).map((photo) => photo.src)),
             ),
           ),
         max: 21,
         pasteScope: "[data-project-post]",
+        credits: {
+          of: (src) => {
+            const photo = photos.find((photo) => photo.src === src);
+            return photo && photoCredit(photo);
+          },
+          set: (src, credit) =>
+            change((draft) => creditPhoto(draft, src, credit ?? {})),
+          // A member credits the photos they add; the others are the project's.
+          editable: (src) =>
+            canModerate ||
+            !ownPhotos(original).some((photo) => photo.src === src),
+        },
       }}
     />
   );
@@ -911,6 +927,7 @@ function UpdateComposer({
   const [source, setSource] = useState("");
   const [status, setStatus] = useState<Status>(project.status);
   const [images, setImages] = useState<string[]>([]);
+  const credits = usePhotoCredits();
   const [picking, setPicking] = useState(false);
   const [uploading, setUploading] = useState(false);
   const titleRef = useRef<HTMLInputElement>(null);
@@ -927,6 +944,7 @@ function UpdateComposer({
     setBody("");
     setSource("");
     setImages([]);
+    credits.clear();
     setStatus(project.status);
   }
   useEffect(() => {
@@ -977,7 +995,7 @@ function UpdateComposer({
             body: body.trim(),
             date,
             sourceUrl: source.trim() || undefined,
-            images: images.map((src) => ({ src })),
+            images: credits.photos(images),
           },
           ...project.updates,
         ],
@@ -1126,6 +1144,8 @@ function UpdateComposer({
               onChange={setImages}
               onBusy={setUploading}
               max={tip ? 1 : 10}
+              // A tip's photo is credited to the member who sent it.
+              credits={tip ? undefined : credits}
             />
           )}
           <div className="mt-1 flex items-center gap-1 border-t border-border pt-1">
@@ -1196,6 +1216,7 @@ function UpdateEditor({
   const [images, setImages] = useState(
     () => update.images?.map((image) => image.src) ?? [],
   );
+  const credits = usePhotoCredits(update.images);
   const [picking, setPicking] = useState(images.length > 0);
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -1208,7 +1229,7 @@ function UpdateEditor({
     if (saving || uploading || !ready) return;
     setSaving(true);
     try {
-      // Photos already there keep their caption and credit.
+      // Photos already there keep their caption.
       const known = new Map(update.images?.map((image) => [image.src, image]));
       await onSave({
         ...update,
@@ -1216,7 +1237,10 @@ function UpdateEditor({
         body: body.trim() || undefined,
         sourceUrl: source.trim() || undefined,
         images: images.length
-          ? images.map((src) => known.get(src) ?? { src })
+          ? credits.photos(images).map((photo) => {
+              const alt = known.get(photo.src)?.alt;
+              return { ...photo, ...(alt && { alt }) };
+            })
           : undefined,
       });
     } finally {
@@ -1285,6 +1309,7 @@ function UpdateEditor({
           onChange={setImages}
           onBusy={setUploading}
           max={10}
+          credits={credits}
         />
       )}
       <div className="mt-1 flex items-center gap-1 border-t border-border pt-1">
@@ -1495,7 +1520,7 @@ export default function ProjectPost({
     try {
       const changes = changesToSave(draft, changed);
       if (canModerate) {
-        await onUpdate(applyChanges(project, changes));
+        await onUpdate(applyChanges(project, changes, { trusted: true }));
         stopEditing();
         onNotify(
           changed.length === 1

@@ -14,13 +14,14 @@ import type { z } from "zod";
 import { getDb } from "../db/client";
 import { project, suggestion, user } from "../db/schema";
 import { projectSchema } from "../community-rules";
-import { isPost, type Project } from "../data";
+import { isPost, ownPhotos, type Project, withPhotos } from "../data";
 import {
   applyChanges,
   correctionKeys,
   type CorrectionChanges,
   correctionValue,
   type CorrectionKey,
+  photoKeys,
   type Suggestion,
   type SuggestionLists,
   tipTitle,
@@ -81,8 +82,6 @@ export async function submitSuggestion(userId: string, input: Submission) {
         updated: now,
         created: undefined,
         example: undefined,
-        imageCredit: undefined,
-        imageSource: undefined,
       };
       await requireOwnImages(projectImages(data), userId);
       await db
@@ -96,13 +95,17 @@ export async function submitSuggestion(userId: string, input: Submission) {
       // The timeline's events alone: a correction never touches a post.
       if (proposed.updates)
         proposed.updates = proposed.updates.filter((update) => !isPost(update));
-      if ("image" in proposed || "images" in proposed) {
-        // Credits and captions are the project's, never the member's.
+      if (photoKeys.some((key) => key in proposed)) {
+        // Photos the project has keep their captions and credits; the
+        // member credits only the ones they add.
         const next = applyChanges(current, proposed);
         proposed.image = next.image;
         // None left travels as an empty list, which storage keeps.
         if (next.images || current.images) proposed.images = next.images ?? [];
         else delete proposed.images;
+        proposed.imageCredit = next.imageCredit;
+        proposed.imageDate = next.imageDate;
+        proposed.imageSource = next.imageSource;
         await requireOwnImages(projectImages(next), userId);
       }
       const changes: CorrectionChanges = {};
@@ -114,6 +117,10 @@ export async function submitSuggestion(userId: string, input: Submission) {
           Object.assign(changes, { [key]: proposed[key] });
       // The centre follows the drawing and never changes on its own.
       delete changes.center;
+      // The photos and their credits travel together.
+      if (photoKeys.some((key) => key in changes))
+        for (const key of photoKeys)
+          if (key in proposed) Object.assign(changes, { [key]: proposed[key] });
       if (!Object.keys(changes).length)
         throw new HttpError(400, "Forslaget endrer ingenting.");
       projectSchema.parse(applyChanges(current, changes));
@@ -213,12 +220,18 @@ async function apply(
   const credit = author?.username ? `@${author.username}` : undefined;
   const data = row.data;
   if (row.kind === "project" && "project" in data) {
+    // Photos the member didn't name a source for are credited to them.
     const next: Project = {
       ...data.project,
       title: input.title ?? data.project.title,
       description: input.description ?? data.project.description,
-      imageCredit: data.project.image ? credit : undefined,
-      images: data.project.images?.map((photo) => ({ ...photo, credit })),
+      ...withPhotos(
+        data.project,
+        ownPhotos(data.project).map((photo) => ({
+          ...photo,
+          credit: photo.credit || credit,
+        })),
+      ),
     };
     await saveProject(projectSchema.parse(next) as Project, true);
     await publishUploads(projectImages(next));
@@ -240,14 +253,16 @@ async function apply(
       changes.geometry = data.changes.geometry ?? current.geometry;
       changes.geometryType = data.changes.geometryType ?? current.geometryType;
     }
-    // So do the cover and the further photos.
-    if ("image" in changes || "images" in changes) {
+    // So do the cover, the further photos and their credits.
+    if (photoKeys.some((key) => key in changes)) {
       changes.image = data.changes.image ?? current.image;
       changes.images = "images" in data.changes ? data.changes.images : current.images;
+      for (const key of ["imageCredit", "imageDate", "imageSource"] as const)
+        if (key in data.changes) changes[key] = data.changes[key];
     }
     if (!Object.keys(changes).length)
       throw new HttpError(400, "Velg minst én endring.");
-    const next = applyChanges(current, changes, credit);
+    const next = applyChanges(current, changes, { credit });
     await saveProject(projectSchema.parse(next) as Project, false);
     await publishUploads(projectImages(next));
     await record(row, { ...data, applied: Object.keys(changes) as CorrectionKey[] });

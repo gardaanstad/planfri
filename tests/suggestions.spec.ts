@@ -239,16 +239,21 @@ test("members suggest photos; approval credits and publishes them", async ({
       account,
     );
   const photo = await upload(person);
+  const another = await upload(person);
   // Someone else's private photo can't be suggested.
   const stranger = await member({ username: uniqueName() });
   expect((await submit({ image: photo }, stranger)).status()).toBe(400);
-  // Credits are the server's to give.
+  // Photos the project has keep their credits; the member credits only the
+  // ones they add, and is credited for those they don't name a source for.
   expect(
     (
       await submit(
         {
           image: photo,
-          images: [{ src: project.image, credit: "@noen_andre" }],
+          images: [
+            { src: project.image, credit: "@noen_andre" },
+            { src: another, credit: "Bane NOR", date: "2023" },
+          ],
         },
         person,
       )
@@ -273,7 +278,13 @@ test("members suggest photos; approval credits and publishes them", async ({
   expect(saved.imageCredit).toBe(`@${person.username}`);
   expect(saved.imageSource).toBeUndefined();
   expect(saved.images).toEqual([
-    { src: project.image, alt: project.title, credit: project.imageCredit },
+    {
+      src: project.image,
+      alt: project.title,
+      credit: project.imageCredit,
+      ...(project.imageSource && { source: project.imageSource }),
+    },
+    { src: another, alt: project.title, credit: "Bane NOR", date: "2023" },
   ]);
   expect((await request.get(photo)).status()).toBe(200);
 });

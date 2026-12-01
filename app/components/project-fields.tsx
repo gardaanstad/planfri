@@ -9,6 +9,7 @@ import { cn } from "../lib/cn";
 import CategoryPicker from "./category-picker";
 import DrawingMap from "./drawing-map";
 import ImagePicker from "./image-picker";
+import type { PhotoCredits } from "./photo-credit";
 import PlacePicker from "./place-picker";
 import RawInput from "./raw-input";
 import TimelineInput from "./timeline-input";
@@ -132,6 +133,7 @@ export default function ProjectFields({
     onChange: (update: (current: string[]) => string[]) => void;
     max?: number;
     pasteScope: string;
+    credits: PhotoCredits;
   };
   /** In place of setting the geometry, such as to name the place by it. */
   onGeometry?: (points: Point[]) => void;
@@ -316,6 +318,7 @@ export default function ProjectFields({
           value={photos.value}
           onChange={photos.onChange}
           onBusy={edit.onUploading}
+          credits={photos.credits}
         />
       </EditField>
     </div>

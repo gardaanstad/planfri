@@ -9,7 +9,8 @@ import {
 } from "react";
 import Image, { getImageProps } from "next/image";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
-import type { ProjectImage } from "../lib/data";
+import { photoCredit, type ProjectImage } from "../lib/data";
+import { CreditLine } from "./photo-credit";
 import { cn } from "../lib/cn";
 import { reducedMotion } from "../lib/media";
 
@@ -317,23 +318,6 @@ export default function ImageGallery({
 }
 
 /** One line of text that truncates, showing the rest in a tooltip on hover. */
-function Truncated({ text, className }: { text: string; className: string }) {
-  return (
-    <span
-      className={cn("min-w-0 truncate", className)}
-      // React's enter fires before the shared tooltip layer looks for this.
-      onPointerEnter={(event) => {
-        const element = event.currentTarget;
-        if (element.scrollWidth > element.clientWidth)
-          element.dataset.tooltip = text;
-        else delete element.dataset.tooltip;
-      }}
-    >
-      {text}
-    </span>
-  );
-}
-
 /** The lightbox's round buttons, washed white over the scrim. */
 const roundButton = cn(
   "relative inline-flex size-9 shrink-0 items-center justify-center rounded-full text-white",
@@ -485,7 +469,7 @@ function Lightbox({
     },
   };
   const many = images.length > 1;
-  const captioned = images.some((image) => image.alt || image.credit);
+  const captioned = images.some((image) => image.alt || photoCredit(image));
   // Each photo's shape once loaded: wider than the frame fills its width,
   // narrower its height, so small photos grow to it too.
   const [tall, setTall] = useState<Record<number, boolean>>({});
@@ -572,12 +556,10 @@ function Lightbox({
                       {image.alt}
                     </p>
                   )}
-                  {image.credit && (
-                    <Truncated
-                      text={image.credit}
-                      className="text-xs text-white/55"
-                    />
-                  )}
+                  <CreditLine
+                    credit={photoCredit(image)}
+                    className="text-xs text-white/55"
+                  />
                 </div>
               ))}
           </div>

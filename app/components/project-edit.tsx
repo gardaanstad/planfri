@@ -12,6 +12,7 @@ import {
   type PhaseDates,
   type PhaseSources,
   ownPhotos,
+  photoCredit,
   projectPhases,
   projectPlace,
   skippablePhases,
@@ -90,10 +91,17 @@ export const fields: Record<
   },
   images: {
     label: "Bilder",
-    keys: ["image", "images"],
+    keys: ["image", "images", "imageCredit", "imageDate", "imageSource"],
     show: (p) => {
-      const count = ownPhotos(p).length;
-      return count ? plural(count, "bilde", "bilder") : "–";
+      const photos = ownPhotos(p);
+      const credited = photos.filter((photo) => photoCredit(photo)).length;
+      if (!photos.length) return "–";
+      return [
+        plural(photos.length, "bilde", "bilder"),
+        credited && `${credited} kreditert`,
+      ]
+        .filter(Boolean)
+        .join(", ");
     },
   },
   timeline: {

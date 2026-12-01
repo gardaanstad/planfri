@@ -1,12 +1,12 @@
 import {
-  arrangePhotos,
   centroid,
-  hasPhoto,
   isPost,
   ownPhotos,
+  photoCredit,
   projectPhotos,
   type Project,
   withEvents,
+  withPhotos,
 } from "./data";
 
 export type SuggestionKind = "project" | "correction" | "update";
@@ -36,7 +36,14 @@ export const correctionKeys = [
   "center",
   "image",
   "images",
+  "imageCredit",
+  "imageDate",
+  "imageSource",
 ] as const;
+/** The cover's credit, kept apart from the other photos'. */
+const coverCreditKeys = ["imageCredit", "imageDate", "imageSource"] as const;
+/** The keys that carry the project's own photos, which travel together. */
+export const photoKeys = ["image", "images", ...coverCreditKeys] as const;
 export type CorrectionKey = (typeof correctionKeys)[number];
 /**
  * An empty website or description source means the link is removed, and a
@@ -117,23 +124,45 @@ export function correctionValue(project: Project, key: CorrectionKey) {
 }
 
 /**
- * Lays changes over a project the way a moderator's edit would save. Photos
- * keep what the project knows about them; new ones get `credit`.
+ * Lays changes over a project the way a moderator's edit would save. With
+ * `trusted`, a moderator's own, photos are credited as the changes have it;
+ * otherwise, a member's, photos the project has keep what it knows of them
+ * and new ones keep the member's credit, named `credit` when it names no one.
  */
 export function applyChanges(
   current: Project,
   changes: CorrectionChanges,
-  credit?: string,
+  { credit, trusted = false }: { credit?: string; trusted?: boolean } = {},
 ): Project {
   const next = { ...current, ...changes };
-  if ("image" in changes || "images" in changes) {
-    const srcs = ownPhotos(next).map((photo) => photo.src);
+  if (photoKeys.some((key) => key in changes)) {
+    // A new cover sent without a credit doesn't take the old cover's.
+    const stale =
+      next.image !== current.image &&
+      !coverCreditKeys.some((key) => key in changes);
+    const proposed = ownPhotos(
+      stale
+        ? { ...next, imageCredit: undefined, imageDate: undefined, imageSource: undefined }
+        : next,
+    );
     const known = new Map(projectPhotos(current).map((photo) => [photo.src, photo]));
-    Object.assign(next, arrangePhotos(current, srcs, credit));
-    const cover = known.get(next.image);
-    next.imageCredit = cover ? cover.credit : hasPhoto(next) ? credit : undefined;
-    // The source belongs to the cover it was given for.
-    if (next.image !== current.image) next.imageSource = undefined;
+    Object.assign(
+      next,
+      withPhotos(
+        current,
+        proposed.map((photo) => {
+          if (trusted) return photo;
+          const was = known.get(photo.src);
+          if (was) return { ...was, alt: was.alt ?? current.title };
+          const named = photo.credit?.trim() || credit;
+          return {
+            src: photo.src,
+            alt: current.title,
+            ...photoCredit({ ...photo, credit: named }),
+          };
+        }),
+      ),
+    );
   }
   if ("website" in changes) next.website = changes.website || undefined;
   if ("budget" in changes) next.budget = changes.budget || undefined;

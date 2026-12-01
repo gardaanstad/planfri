@@ -1,10 +1,11 @@
 "use client";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import Image from "next/image";
-import { ImagePlus, LoaderCircle, Star, X } from "lucide-react";
+import { Copyright, ImagePlus, LoaderCircle, Star, X } from "lucide-react";
 import { errorMessage } from "../lib/api-client";
 import { cn } from "../lib/cn";
 import { uploadImage } from "../lib/upload-image";
+import { creditText, PhotoCreditForm, type PhotoCredits } from "./photo-credit";
 
 const tile = "relative aspect-4/3 overflow-hidden rounded-lg";
 const accepted = ["image/jpeg", "image/png", "image/webp"];
@@ -26,7 +27,8 @@ function isTextField(element: Element) {
  * the uploaded URLs in order. Reports in-flight uploads through `onBusy`.
  * With `cover`, the first image is the cover and any other can take its place.
  * With `pasteScope`, images pasted anywhere inside the closest element matching
- * that selector are added too.
+ * that selector are added too. With `credits`, each photo says where it's
+ * from, set from a small form behind its credit on the tile.
  */
 export default function ImagePicker({
   value,
@@ -35,10 +37,12 @@ export default function ImagePicker({
   max = 10,
   cover = false,
   pasteScope,
+  credits,
   id,
   className,
 }: {
   id?: string;
+  credits?: PhotoCredits;
   pasteScope?: string;
   cover?: boolean;
   value: string[];
@@ -51,6 +55,7 @@ export default function ImagePicker({
   const rootRef = useRef<HTMLDivElement>(null);
   const [pending, setPending] = useState(0);
   const [error, setError] = useState("");
+  const [crediting, setCrediting] = useState<string | null>(null);
   const room = max - value.length - pending;
   const busy = pending > 0;
   useEffect(() => onBusy?.(busy), [busy, onBusy]);
@@ -134,9 +139,16 @@ export default function ImagePicker({
             >
               <X size={14} />
             </button>
+            {credits && (credits.editable?.(src) ?? true) && (
+              <CreditButton
+                index={index}
+                text={creditText(credits.of(src) ?? {})}
+                onClick={() => setCrediting(src)}
+              />
+            )}
             {cover &&
               (index === 0 ? (
-                <span className="absolute bottom-1.5 left-1.5 rounded-full bg-scrim/60 px-2 py-0.5 text-2xs font-semibold text-white">
+                <span className="absolute top-1.5 left-1.5 rounded-full bg-scrim/60 px-2 py-0.5 text-2xs font-semibold text-white">
                   Forside
                 </span>
               ) : (
@@ -203,6 +215,50 @@ export default function ImagePicker({
           {error}
         </p>
       )}
+      {credits && crediting && (
+        <PhotoCreditForm
+          src={crediting}
+          credit={credits.of(crediting)}
+          onSave={(credit) => credits.set(crediting, credit)}
+          onClose={() => setCrediting(null)}
+        />
+      )}
     </div>
+  );
+}
+
+/**
+ * A tile's credit, in a pill along its bottom: the name and date once
+ * given, a © asking for them until then.
+ */
+function CreditButton({
+  index,
+  text,
+  onClick,
+}: {
+  index: number;
+  text: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className={cn(
+        "absolute bottom-1.5 left-1.5 flex h-6 max-w-[calc(100%-12px)] items-center gap-1 rounded-full bg-scrim/60 text-2xs font-medium text-white",
+        "hover:bg-scrim/80 after:absolute after:-inset-2",
+        text ? "pr-2 pl-1.5" : "w-6 justify-center",
+      )}
+      aria-label={
+        text
+          ? `Kreditering for bilde ${index + 1}: ${text}`
+          : `Legg til kreditering for bilde ${index + 1}`
+      }
+      data-tooltip={text ? "Endre kreditering" : "Legg til kreditering"}
+      data-photo-credit-button=""
+      onClick={onClick}
+    >
+      <Copyright size={12} aria-hidden="true" className="shrink-0" />
+      {text && <span className="min-w-0 truncate">{text}</span>}
+    </button>
   );
 }

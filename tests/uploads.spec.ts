@@ -174,6 +174,25 @@ test("moderators add photos while editing a project and choose the cover", async
   const bar = page.getByRole("region", { name: "Redigering", exact: true });
   await expect(bar).toContainText("1 endring");
   await photos.getByRole("button", { name: "Bruk bilde 2 som forside" }).click();
+  // The new cover is credited from its tile.
+  await photos
+    .getByRole("button", { name: "Legg til kreditering for bilde 1" })
+    .click();
+  const form = page.getByRole("dialog", { name: "Kreditering" });
+  await form.getByLabel("Kilde").fill("Statens vegvesen");
+  await form.getByLabel("Dato").fill("13.2024");
+  await form.getByRole("button", { name: "Lagre" }).click();
+  await expect(form.getByText("Skriv år, måned.år eller dag.måned.år")).toBeVisible();
+  await form.getByLabel("Dato").fill("3.2024");
+  await form.getByLabel("Lenke").fill("https://vegvesen.no/foto");
+  await shot(page, "photo-credit");
+  await form.getByRole("button", { name: "Lagre" }).click();
+  await expect(form).toBeHidden();
+  await expect(
+    photos.getByRole("button", {
+      name: "Kreditering for bilde 1: Statens vegvesen · mars 2024",
+    }),
+  ).toBeVisible();
   await shot(page, "edit-photos");
   await bar.getByRole("button", { name: "1 endring", exact: true }).click();
   await expect(bar).toContainText("1 bilde");
@@ -184,10 +203,16 @@ test("moderators add photos while editing a project and choose the cover", async
   const data = await (await request.get("/api/community")).json();
   const saved = data.projects.find((item: { id: string }) => item.id === project.id);
   expect(saved.image).toMatch(/^\/api\/uploads\/[a-f0-9]{32}$/);
-  // The old cover moves along with its credit; its source stays behind.
-  expect(saved.imageCredit).toBeUndefined();
-  expect(saved.imageSource).toBeUndefined();
+  // The old cover moves along with its credit, the new one has its own.
+  expect(saved.imageCredit).toBe("Statens vegvesen");
+  expect(saved.imageDate).toBe("2024-03");
+  expect(saved.imageSource).toBe("https://vegvesen.no/foto");
   expect(saved.images).toEqual([
-    { src: "/images/park.jpg", alt: project.title, credit: "Fotograf" },
+    {
+      src: "/images/park.jpg",
+      alt: project.title,
+      credit: "Fotograf",
+      source: "https://example.org/foto",
+    },
   ]);
 });
