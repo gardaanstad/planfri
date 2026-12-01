@@ -38,6 +38,7 @@ import {
   transportMode,
   type ViewBounds,
 } from "../lib/data";
+import { isUncertain } from "../lib/time-travel";
 import {
   type MapView,
   storedMapView,
@@ -364,7 +365,8 @@ function projectTooltip(project: Project) {
   meta.className = "mt-0.5 block text-xs text-muted";
   meta.textContent = [
     categoryLabels(project.categories).join(", "),
-    statuses[project.status].label,
+    statuses[project.status].label +
+      (isUncertain(project) ? " (usikkert)" : ""),
     finishYear(project),
   ]
     .filter(Boolean)
@@ -524,7 +526,14 @@ export type MapOverlay = {
  * What the map's colours and lines mean: a status each, its line as the map
  * draws it (proposed dotted, planned dashed, the rest solid).
  */
-function MapLegend({ offset }: { offset?: { top?: number; left?: number } }) {
+function MapLegend({
+  offset,
+  uncertain,
+}: {
+  offset?: { top?: number; left?: number };
+  /** Tidsreise: projects whose status that year can't be told are faint. */
+  uncertain?: boolean;
+}) {
   return (
     <div
       // In the map's top-left corner, as far in as the controls are from
@@ -567,6 +576,29 @@ function MapLegend({ offset }: { offset?: { top?: number; left?: number } }) {
           {statuses[status].label}
         </span>
       ))}
+      {uncertain && (
+        <span className="flex items-center gap-2" data-legend-uncertain="">
+          <svg
+            width="26"
+            height="8"
+            viewBox="0 0 26 8"
+            aria-hidden="true"
+            className="shrink-0 opacity-35"
+            style={{ color: statuses.planned.color }}
+          >
+            <line
+              x1="3"
+              y1="4"
+              x2="23"
+              y2="4"
+              stroke="currentColor"
+              strokeWidth="3.5"
+              strokeLinecap="round"
+            />
+          </svg>
+          Usikker status
+        </span>
+      )}
     </div>
   );
 }
@@ -995,6 +1027,8 @@ type Props = {
   legend?: boolean;
   /** How far the legend steps in, past what lies over the map's corner. */
   legendOffset?: { top?: number; left?: number };
+  /** Tidsreise is on: the legend explains faint, uncertain projects. */
+  legendUncertain?: boolean;
 };
 export default function ProjectMap({
   projects = noProjects,
@@ -1025,6 +1059,7 @@ export default function ProjectMap({
   overlays = noOverlays,
   legend = false,
   legendOffset,
+  legendUncertain = false,
   onContextMenu,
 }: Props) {
   const container = useRef<HTMLDivElement>(null);
@@ -2344,12 +2379,13 @@ export default function ProjectMap({
       const district = isDistrict(project);
       const mode = lineMode(project);
       // Proposed projects step back, shelved ones further; see project-map.css.
+      // In Tidsreise, one whose status that year can't be told is faint.
       const faded =
-        project.status !== "proposed"
+        (project.status !== "proposed"
           ? ""
           : project.shelved
             ? " is-proposed is-shelved"
-            : " is-proposed";
+            : " is-proposed") + (isUncertain(project) ? " is-uncertain" : "");
       const options = {
         className: faded.trim() || undefined,
         color,
@@ -3599,7 +3635,9 @@ export default function ProjectMap({
         role="region"
         aria-label={draw ? "Tegn prosjektområdet på kartet" : "Prosjektkart"}
       />
-      {legend && !compact && !draw && <MapLegend offset={legendOffset} />}
+      {legend && !compact && !draw && (
+        <MapLegend offset={legendOffset} uncertain={legendUncertain} />
+      )}
       {controlsContainer === undefined
         ? controls
         : controlsContainer &&

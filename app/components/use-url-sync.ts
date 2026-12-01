@@ -42,11 +42,11 @@ export function useUrlSync({
     const search = searchFor();
     if (window.location.search !== search) replaceUrl(path + search);
   }, [searchFor]);
-  const { query, status, category, sort } = state;
+  const { query, status, category, sort, year } = state;
   useEffect(() => {
-    current.current = { query, status, category, sort };
+    current.current = { query, status, category, sort, year };
     syncUrl();
-  }, [query, status, category, sort, syncUrl]);
+  }, [query, status, category, sort, year, syncUrl]);
   useEffect(() => () => window.clearTimeout(timer.current), []);
   const syncSoon = useCallback(() => {
     window.clearTimeout(timer.current);

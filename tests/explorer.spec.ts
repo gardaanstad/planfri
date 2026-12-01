@@ -1510,6 +1510,129 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await expect(popup).toBeVisible();
   });
 
+  test("Tidsreise shows the map and list as they stand in a year, and keeps it in the URL", async ({
+    page,
+  }) => {
+    const now = new Date().getFullYear();
+    const year = () => new URL(page.url()).searchParams.get("ar");
+    await page.goto(oslo);
+    await page.getByRole("button", { name: "Kartlag", exact: true }).click();
+    const toggle = page.getByRole("switch", { name: "Tidsreise" });
+    await expect(toggle).not.toBeChecked();
+    await toggle.click();
+    await expect(toggle).toBeChecked();
+    await page.keyboard.press("Escape");
+    const bar = page.getByRole("group", { name: "Tidsreise" });
+    const slider = bar.getByRole("slider", { name: "År" });
+    // It starts at this year, with every project as it stands.
+    await expect(bar.locator("[data-year]")).toHaveText(String(now));
+    // The count under it says how many there are then, the year said once.
+    await expect(page.locator("[data-year-count]")).toHaveAttribute(
+      "aria-label",
+      new RegExp(` i ${now}$`),
+    );
+    await expect(page.locator("[data-year-count]")).not.toContainText(String(now));
+    await expect.poll(year).toBe(String(now));
+    const park = page.locator('[data-card-id="middelalderparken"]');
+    await expect(park).toContainText("Ferdigstilt");
+
+    // Rewound past when it was there, the park leaves the list and the map.
+    await slider.focus();
+    await page.keyboard.press("Home");
+    const first = Number(await slider.getAttribute("min"));
+    await expect(bar.locator("[data-year]")).toHaveText(String(first));
+    await expect.poll(year).toBe(String(first));
+    await expect(park).toHaveCount(0);
+    await expect(
+      page.locator('[data-project-id="middelalderparken"], [data-project-dot="middelalderparken"]'),
+    ).toHaveCount(0);
+
+    // A shared year opens on it, and on what's done that year.
+    await page.goto(`${oslo}&ar=2035`);
+    await expect(page.locator("[data-year-count]")).toHaveAttribute(
+      "aria-label",
+      / i 2035$/,
+    );
+    const quay = page.locator('[data-card-id="gronlikaia"]');
+    await expect(quay).toContainText("Ferdigstilt");
+    await expect(page.locator('[data-project-id="gronlikaia"]')).toHaveAttribute(
+      "aria-label",
+      "Grønlikaia, Ferdigstilt",
+    );
+    const opening = page.locator("[data-year-opening]");
+    await expect(opening).toHaveAccessibleName(/åpner i 2035$/);
+    await opening.click();
+    await expect(opening).toHaveAttribute("aria-pressed", "true");
+    await expect(quay).toBeVisible();
+    // Oslo Horisont is done by 2030: there, but not opening.
+    await expect(page.locator('[data-card-id="oslo-horisont"]')).toHaveCount(0);
+    await opening.click();
+    await expect(page.locator('[data-card-id="oslo-horisont"]')).toContainText(
+      "Ferdigstilt",
+    );
+
+    // Pressing the year goes back to this year.
+    await bar.locator("[data-year]").click();
+    await expect(bar.locator("[data-year]")).toHaveText(String(now));
+    await expect.poll(year).toBe(String(now));
+
+    // Off in the layer menu, the row is gone, the year leaves the URL and
+    // each project is as it stands.
+    await page.getByRole("button", { name: "Kartlag", exact: true }).click();
+    await page.getByRole("switch", { name: "Tidsreise" }).click();
+    await page.keyboard.press("Escape");
+    await expect(bar).toHaveCount(0);
+    await expect.poll(year).toBeNull();
+    await expect(quay).toContainText("Planlagt");
+  });
+
+  test("Tidsreise's row stays in sight with the phone's list folded down", async ({
+    browser,
+  }) => {
+    const context = await browser.newContext({
+      ...devices["iPhone 13"],
+      viewport: { width: 360, height: 740 },
+    });
+    const page = await context.newPage();
+    await page.goto(`${oslo}&ar=2035`);
+    const row = page.getByRole("group", { name: "Tidsreise" });
+    await expect(row).toBeVisible();
+    await expectDrawerHeight(page, 0.58);
+    await swipeDown(
+      page,
+      page.getByRole("button", { name: "Utvid prosjektlisten", exact: true }),
+    );
+    // Folded a row taller than without it.
+    await expect
+      .poll(() =>
+        page
+          .locator("[data-explorer-drawer]")
+          .evaluate((element) => window.innerHeight - element.getBoundingClientRect().top),
+      )
+      .toBeGreaterThan(160);
+    await expect
+      .poll(() =>
+        page
+          .locator("[data-explorer-drawer]")
+          .evaluate((element) => window.innerHeight - element.getBoundingClientRect().top),
+      )
+      .toBeLessThan(180);
+    // The whole row, down to its rule, above the screen's bottom.
+    const box = (await row.boundingBox())!;
+    expect(box.y + box.height).toBeLessThanOrEqual(740);
+    // Dragging the slider sets the year, not the sheet.
+    const slider = row.getByRole("slider", { name: "År" });
+    const track = (await slider.boundingBox())!;
+    await page.mouse.move(track.x + 10, track.y + track.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(track.x + track.width / 2, track.y + track.height / 2 - 30, { steps: 6 });
+    await page.mouse.up();
+    await expect(row.locator("[data-year]")).not.toHaveText("2035");
+    const after = (await row.boundingBox())!;
+    expect(Math.abs(after.y - box.y)).toBeLessThan(2);
+    await context.close();
+  });
+
   test("Nytt in two places the map shows lists the news of both", async ({
     page,
   }) => {

@@ -11,6 +11,8 @@ export type ExploreState = {
   view: MapView | null;
   /** A place a link frames the map on (`sted`), read but never written. */
   place?: string;
+  /** The year the map shows, while Tidsreise is on (`ar`). */
+  year?: number;
 };
 
 // Every status shows until filtered.
@@ -44,6 +46,11 @@ function parseView(value: string | null): MapView | null {
   return { center: [lat, lng], zoom };
 }
 
+function parseYear(value: string | null) {
+  const year = Number(value);
+  return value && /^\d{4}$/.test(value) ? year : undefined;
+}
+
 /** Filters and map position from the explorer's query string. */
 export function parseExploreState(
   params: Pick<URLSearchParams, "get">,
@@ -66,6 +73,7 @@ export function parseExploreState(
       : defaultSort,
     view: parseView(params.get("kart")),
     place: params.get("sted") ?? "",
+    year: parseYear(params.get("ar")),
   };
 }
 
@@ -82,6 +90,7 @@ export function exploreSearch(state: ExploreState) {
   if (state.category.length)
     params.set("kategori", normalizeCategories(state.category).join(","));
   if (state.sort !== defaultSort) params.set("sorter", state.sort);
+  if (state.year !== undefined) params.set("ar", String(state.year));
   if (state.view) {
     const [lat, lng] = state.view.center;
     params.set(
@@ -255,6 +264,39 @@ export function subscribeLegend(callback: () => void) {
   window.addEventListener("storage", callback);
   return () => {
     window.removeEventListener(legendEvent, callback);
+    window.removeEventListener("storage", callback);
+  };
+}
+
+const timeTravelKey = "planfri-map-time-travel";
+const timeTravelEvent = "planfri-map-time-travel";
+let timeTravelFallback = false;
+
+/** Whether the map's year slider (Tidsreise) is on, kept in this browser; off at first. */
+export function storedTimeTravel() {
+  try {
+    return localStorage.getItem(timeTravelKey) === "1";
+  } catch {
+    return timeTravelFallback;
+  }
+}
+
+export function storeTimeTravel(on: boolean) {
+  timeTravelFallback = on;
+  try {
+    if (on) localStorage.setItem(timeTravelKey, "1");
+    else localStorage.removeItem(timeTravelKey);
+  } catch {
+    /* The fallback above holds it. */
+  }
+  window.dispatchEvent(new Event(timeTravelEvent));
+}
+
+export function subscribeTimeTravel(callback: () => void) {
+  window.addEventListener(timeTravelEvent, callback);
+  window.addEventListener("storage", callback);
+  return () => {
+    window.removeEventListener(timeTravelEvent, callback);
     window.removeEventListener("storage", callback);
   };
 }

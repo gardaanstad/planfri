@@ -23,6 +23,7 @@ import Link from "next/link";
 import {
   ArrowDownUp,
   BusFront,
+  CalendarClock,
   Construction,
   Route,
   TramFront,
@@ -150,6 +151,9 @@ import { useProjectList } from "./use-project-list";
 import { usePanelLayers, type Layer } from "./use-panel-layers";
 import { panelWidth, useSidebarMode } from "./use-sidebar-mode";
 import { useUrlSync } from "./use-url-sync";
+import { useTimeTravel } from "./use-time-travel";
+import YearSlider from "./year-slider";
+import { isOpening } from "../lib/time-travel";
 import { replaceUrl, whenNextSettled } from "../lib/explore-history";
 import { routeParam } from "../lib/explore-route";
 import { cn } from "../lib/cn";
@@ -245,6 +249,17 @@ const listMapInset = (point: DrawerSnapPoint | null) =>
 // map above it, or takes the whole screen.
 const drawerSnapPoints: DrawerSnapPoint[] = [
   compactSnapPoint,
+  middleSnapPoint,
+  1,
+];
+// Tidsreise's row sits under the tabs, so the folded list grows by it and
+// the year stays in sight to scrub while watching the map. The fold is
+// still `compactSnapPoint` to the explorer; only the drawer is told the
+// taller height (`timeTravelFold`).
+const timeTravelRow = 49;
+const timeTravelFold = `${Number.parseInt(compactSnapPoint) + timeTravelRow}px`;
+const timeTravelSnapPoints: DrawerSnapPoint[] = [
+  timeTravelFold,
   middleSnapPoint,
   1,
 ];
@@ -788,6 +803,8 @@ export default memo(function Explorer({
     storedProjectsHidden,
     () => false,
   );
+  // Tidsreise: the map and list as they stood, or will stand, in a year.
+  const timeTravel = useTimeTravel({ projects, initialYear: initial.year });
   const collapsedPref = useSyncExternalStore(
     subscribeCollapsed,
     storedCollapsed,
@@ -963,6 +980,12 @@ export default memo(function Explorer({
         quiet: true,
       },
       {
+        label: "Tidsreise",
+        icon: <CalendarClock size={18} />,
+        on: timeTravel.on,
+        onToggle: timeTravel.toggle,
+      },
+      {
         label: "Kollektivtransport",
         icon: <TramFront size={18} />,
         on: transit.on,
@@ -1003,6 +1026,8 @@ export default memo(function Explorer({
     [
       projectsHidden,
       legendShown,
+      timeTravel.on,
+      timeTravel.toggle,
       transit.on,
       transit.toggle,
       transit.network,
@@ -1057,7 +1082,13 @@ export default memo(function Explorer({
   }, [searchOpen]);
 
   const { syncUrl, syncSoon, withSearch } = useUrlSync({
-    state: { query, status, category, sort },
+    state: {
+      query,
+      status,
+      category,
+      sort,
+      year: timeTravel.on ? timeTravel.year : undefined,
+    },
     view: () => mapViewRef.current ?? initial.view,
     paused: () => steppingBack.current,
   });
@@ -1184,11 +1215,12 @@ export default memo(function Explorer({
     mapProjects,
     needle,
     searchHits,
-    listed: listedProjects,
-    offMap: offMapProjects,
+    listed: yearListed,
+    offMap: yearOffMap,
     outsideHits,
   } = useProjectList({
-    projects,
+    // In Tidsreise, those there in the year, in their status then.
+    projects: timeTravel.projects,
     activity,
     query,
     status,
@@ -1199,15 +1231,34 @@ export default memo(function Explorer({
     place: "",
     nearby: listBounds && !searching ? place : "",
   });
-  // Projects switched off in the layer menu: only the open one stays on the
-  // map, so it still shows where it lies.
-  const shownMapProjects = useMemo(
-    () =>
-      projectsHidden
-        ? mapProjects.filter((project) => project.id === selectedId)
-        : mapProjects,
-    [projectsHidden, mapProjects, selectedId],
+  // Tidsreise's "N åpner i 2030" pressed: only what's done that year.
+  const openingOnly = timeTravel.openingOnly;
+  const listedProjects = useMemo(
+    () => (openingOnly ? yearListed.filter(isOpening) : yearListed),
+    [openingOnly, yearListed],
   );
+  const offMapProjects = useMemo(
+    () => (openingOnly ? yearOffMap.filter(isOpening) : yearOffMap),
+    [openingOnly, yearOffMap],
+  );
+  // Projects switched off in the layer menu: only the open one stays on the
+  // map, so it still shows where it lies, in Tidsreise even in a year it
+  // isn't there.
+  const shownMapProjects = useMemo(() => {
+    const shown =
+      projectsHidden || openingOnly
+        ? mapProjects.filter(
+            (project) =>
+              project.id === selectedId ||
+              (!projectsHidden && isOpening(project)),
+          )
+        : mapProjects;
+    const open =
+      selectedId && !shown.some((project) => project.id === selectedId)
+        ? projects.find((project) => project.id === selectedId)
+        : undefined;
+    return open ? [...shown, open] : shown;
+  }, [projectsHidden, openingOnly, mapProjects, projects, selectedId]);
 
   // The project and profile panels keep theirs while sliding away.
   const [panelPostId, setPanelPostId] = useState(postId);
@@ -1621,8 +1672,8 @@ export default memo(function Explorer({
       ? postFolded
       : postOverMap || stationOverMap || listAtMiddle
         ? middleMapInset()
-        : compactMapInset;
-  }, [postOverMap, stationOverMap, postFolded, listAtMiddle]);
+        : compactMapInset + (timeTravel.on ? timeTravelRow : 0);
+  }, [postOverMap, stationOverMap, postFolded, listAtMiddle, timeTravel.on]);
   const mobileMapInset = useCallback(() => mapInset.current, []);
   // A project closed before the list reached it, or while folded over it,
   // leaves the list at the middle height all the same.
@@ -2308,9 +2359,45 @@ export default memo(function Explorer({
   // the map, then, when the place it's on has more out of view, how many
   // there, which shows them below.
   const hitsLabel = shown === 0 ? "Ingen treff" : `${shown} treff`;
+  // Tidsreise: how many there are in the year, and how many are done in it,
+  // which pressed lists only those.
+  const opening = useMemo(
+    () => (timeTravel.on ? yearListed.filter(isOpening).length : 0),
+    [timeTravel.on, yearListed],
+  );
+  // The year is in the row above it; the count says how many there are then.
+  const yearCount = `${yearListed.length} ${projectsWord(yearListed.length)}`;
+  const yearLabel = `${yearCount} i ${timeTravel.year}`;
   const listCount = searching ? (
     <span role="status" aria-label={hitsLabel}>
       {hitsLabel}
+    </span>
+  ) : timeTravel.on ? (
+    <span className="flex min-w-0 items-center whitespace-nowrap">
+      <span role="status" aria-label={yearLabel} data-year-count="">
+        {yearCount}
+      </span>
+      {(opening > 0 || openingOnly) && (
+        <>
+          <span className="px-1.5" aria-hidden="true">
+            ·
+          </span>
+          <button
+            type="button"
+            className={cn(
+              "relative min-w-0 truncate underline-offset-3 hover:text-ink hover:underline",
+              openingOnly ? "font-medium text-ink underline" : "text-muted",
+              "pointer-coarse:after:absolute pointer-coarse:after:-inset-2",
+            )}
+            aria-pressed={openingOnly}
+            aria-label={`${opening} åpner i ${timeTravel.year}`}
+            data-year-opening=""
+            onClick={() => timeTravel.setOpeningOnly(!openingOnly)}
+          >
+            {`${opening} åpner`}
+          </button>
+        </>
+      )}
     </span>
   ) : outsideHits > 0 ? (
     <span className="flex min-w-0 items-center whitespace-nowrap">
@@ -2360,7 +2447,9 @@ export default memo(function Explorer({
       Nullstill filtre
     </EmptyAction>,
   ];
-  const nothingMatches = matching.length === 0 && !savedOnly;
+  // In Tidsreise a year may have none: that's no filter's doing.
+  const nothingMatches =
+    matching.length === 0 && !savedOnly && !timeTravel.on;
   // Stable, so memoized cards skip re-rendering when the list changes.
   const openLatest = useRef(openPost);
   useLayoutEffect(() => {
@@ -2560,6 +2649,18 @@ export default memo(function Explorer({
           </nav>
           {isMobile ? mobileFilters : desktopFilters}
         </div>
+        {/* Tidsreise: the year, right under the tabs, so on phones it
+            stays in sight with the list folded down (see
+            `timeTravelFold`). Off, it isn't there at all. */}
+        {timeTravel.on && (
+          <YearSlider
+            year={timeTravel.year}
+            min={timeTravel.range.min}
+            max={timeTravel.range.max}
+            nowYear={timeTravel.nowYear}
+            onChange={timeTravel.setYear}
+          />
+        )}
         {!feedOn && !searching && <WelcomeRow />}
         {/* What the list holds, with the projects' order and layout at its
             end; on desktop, a way back from the filters before them (on
@@ -3477,6 +3578,7 @@ export default memo(function Explorer({
               transit={transit.layer}
               onContextMenu={isMobile ? undefined : setMapMenu}
               legend={legendShown}
+              legendUncertain={timeTravel.on}
               // Collapsed, the corner tab or a panel lies over the map's
               // top-left corner.
               legendOffset={
@@ -3522,9 +3624,15 @@ export default memo(function Explorer({
               open
               modal={false}
               disablePointerDismissal
-              snapPoints={drawerSnapPoints}
+              snapPoints={
+                timeTravel.on ? timeTravelSnapPoints : drawerSnapPoints
+              }
               snapToSequentialPoints
-              snapPoint={snapPoint}
+              snapPoint={
+                timeTravel.on && snapPoint === compactSnapPoint
+                  ? timeTravelFold
+                  : snapPoint
+              }
               onSnapPointChange={(point, details) => {
                 // Reject dismissal before Base UI restores the previous snap point.
                 // The navigation drawer always settles at its compact height.
@@ -3533,7 +3641,7 @@ export default memo(function Explorer({
                   minimizeDrawer();
                   return;
                 }
-                if (point === compactSnapPoint) {
+                if (point === compactSnapPoint || point === timeTravelFold) {
                   minimizeDrawer();
                   return;
                 }
