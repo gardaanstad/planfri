@@ -2756,10 +2756,6 @@ export default memo(function Explorer({
             <div className="flex shrink-0 items-center gap-1.5 max-md:gap-0">
               {sortFilter}
               {isMobile ? densityMenu : densitySwitch}
-              <DataDownload
-                mobile={isMobile}
-                filters={{ query, status, category, bounds: searching ? null : listBounds }}
-              />
             </div>
           </div>
         )}
@@ -2823,7 +2819,7 @@ export default memo(function Explorer({
           }
         />
         {!nothingHere && (
-          <div className="flex pt-3 md:mt-auto">
+          <div className="flex items-center justify-between gap-x-3 pt-3 md:mt-auto">
             {/* Pulled out by its padding, border and the plus's own inset, so
               the plus lines up with the rows' text. */}
             <button
@@ -2837,6 +2833,13 @@ export default memo(function Explorer({
               <Plus size={16} aria-hidden="true" />
               {canModerate ? "Legg til prosjekt" : "Foreslå prosjekt"}
             </button>
+            {/* Out of the way at the list's end: what the list shows, to
+                download. Pulled out as the plus is, to end with the rows. */}
+            <DataDownload
+              mobile={isMobile}
+              className={cn(quietAction, "-mr-3 gap-1.5 text-muted hover:text-ink")}
+              filters={{ query, status, category, bounds: searching ? null : listBounds }}
+            />
           </div>
         )}
       </div>

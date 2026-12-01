@@ -14,12 +14,6 @@ import { menuItem, menuSeparator } from "../lib/ui";
 import ActionSheet from "./action-sheet";
 import { DropdownPopup } from "./dropdown";
 
-const trigger = cn(
-  // 36px on a fine pointer, 44px on a coarse one, as the view switch beside it.
-  "relative inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-muted pointer-coarse:size-11",
-  "hover:bg-ink/[0.05] hover:text-ink data-popup-open:bg-ink/[0.05] data-popup-open:text-ink",
-);
-
 const label = "Last ned data";
 const aboutHref = "/apne-data";
 
@@ -37,14 +31,17 @@ function download(format: OpenDataFormat, filters: Partial<OpenDataFilters>) {
 /**
  * "Last ned data": the projects the list shows (its search, filters and the
  * map's view) as GeoJSON or CSV, and the page about the open data. A menu on
- * desktop, a drawer on phones.
+ * desktop, a drawer on phones. It sits at the list's end, out of the way.
  */
 export default function DataDownload({
   filters,
   mobile,
+  className,
 }: {
   filters: Partial<OpenDataFilters>;
   mobile: boolean;
+  /** The trigger's look: it shows its icon and label. */
+  className: string;
 }) {
   const [open, setOpen] = useState(false);
   const router = useRouter();
@@ -53,14 +50,14 @@ export default function DataDownload({
       <>
         <button
           type="button"
-          className={trigger}
-          aria-label={label}
+          className={className}
           aria-haspopup="dialog"
           aria-expanded={open}
           data-data-download=""
           onClick={() => setOpen(true)}
         >
           <Download size={16} aria-hidden="true" />
+          <span className="narrow:sr-only">{label}</span>
         </button>
         {open && (
           <ActionSheet
@@ -97,12 +94,11 @@ export default function DataDownload({
   return (
     <Menu.Root>
       <Menu.Trigger
-        className={trigger}
-        aria-label={label}
-        data-tooltip={label}
+        className={cn(className, "data-popup-open:text-ink")}
         data-data-download=""
       >
         <Download size={16} aria-hidden="true" />
+        <span className="narrow:sr-only">{label}</span>
       </Menu.Trigger>
       <DropdownPopup className="min-w-60">
         <div className="px-2.5 pt-1 pb-1.5 text-body font-semibold">{label}</div>
