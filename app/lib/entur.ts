@@ -7,17 +7,19 @@
 import type { TransitMode } from "./transit";
 
 export const clientName = "planfri-web";
-const journeyPlanner = "https://api.entur.io/journey-planner/v3/graphql";
+export const journeyPlanner = "https://api.entur.io/journey-planner/v3/graphql";
 
+/** Asks one of Entur's GraphQL APIs, named as `client`. */
 export async function graphql<T>(
   url: string,
   query: string,
   variables: Record<string, unknown>,
   signal?: AbortSignal,
+  client = clientName,
 ): Promise<T> {
   const response = await fetch(url, {
     method: "POST",
-    headers: { "Content-Type": "application/json", "ET-Client-Name": clientName },
+    headers: { "Content-Type": "application/json", "ET-Client-Name": client },
     body: JSON.stringify({ query, variables }),
     signal,
   });

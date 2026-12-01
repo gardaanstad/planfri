@@ -10,7 +10,7 @@ import {
 import { flushSync } from "react-dom";
 import { ChevronDown, Search, X } from "lucide-react";
 import { cn } from "../lib/cn";
-import { reducedMotion, sheetLeave, trackKeyboard } from "../lib/media";
+import { reducedMotion, trackKeyboard } from "../lib/media";
 import { useBackgroundPush } from "../lib/background-push";
 import {
   SheetGrip,
@@ -18,6 +18,7 @@ import {
   openedByKeyboard,
   sheetTitle,
   sheetTitleGap,
+  slideSheetAway,
 } from "./action-sheet";
 import { useSwipeDismiss } from "./use-swipe-dismiss";
 import { useDropdownShield } from "./dropdown";
@@ -366,16 +367,8 @@ export default function FilterSheet({
       onClose();
       after?.();
     };
-    if (!dialog || !panel || !animate || reducedMotion()) return done();
-    const out = panel.animate(
-      [{ transform: "none" }, { transform: "translateY(100%)" }],
-      sheetLeave,
-    );
-    dialog.animate([{ opacity: 1 }, { opacity: 0 }], {
-      ...sheetLeave,
-      pseudoElement: "::backdrop",
-    });
-    out.finished.then(done, done);
+    if (!dialog || !panel || !animate) return done();
+    slideSheetAway(dialog, panel, done);
   }
 
   return (

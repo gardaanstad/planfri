@@ -109,3 +109,10 @@ export function moderates(
 ) {
   return isModerator(user) && !memberViewOn(headers.get("cookie"));
 }
+/** The signed-in member, if they act as a moderator now; else a 403. */
+export async function requireModerator(request: Request) {
+  const member = await requireUser(request);
+  if (!moderates(member, request.headers))
+    throw new HttpError(403, "Bare moderatorer har tilgang.");
+  return member;
+}

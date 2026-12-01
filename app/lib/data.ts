@@ -2,6 +2,7 @@ export type Status = "proposed" | "planned" | "construction" | "completed";
 // Categories live in their own module; see there for adding or changing one.
 export * from "./categories";
 import type { Category } from "./categories";
+import { insidePolygon } from "./geometry";
 export type Point = [number, number];
 export type ProjectImage = {
   src: string;
@@ -588,15 +589,7 @@ export function projectInBounds(project: Project, bounds: ViewBounds) {
     if (crosses(points[side], points[(side + 1) % points.length])) return true;
   if (line || points.length < 3) return false;
   // No corner or side in view: either the area holds all of it, or none.
-  const [x, y] = [(west + east) / 2, (south + north) / 2];
-  let within = false;
-  for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
-    const [xi, yi] = points[i];
-    const [xj, yj] = points[j];
-    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi)
-      within = !within;
-  }
-  return within;
+  return insidePolygon([(west + east) / 2, (south + north) / 2], points);
 }
 const nbMonthsShort = [
   "jan.",

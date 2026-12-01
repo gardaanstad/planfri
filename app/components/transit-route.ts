@@ -5,10 +5,9 @@
  * the vehicles in the line's colour.
  */
 import L from "leaflet";
-import { graphql } from "../lib/entur";
+import { graphql, journeyPlanner } from "../lib/entur";
 import { decodePolyline } from "../lib/transit-estimate";
 
-const journeyPlanner = "https://api.entur.io/journey-planner/v3/graphql";
 const query = `query ($id: ID!) { line(id: $id) { journeyPatterns { pointsOnLink { points } } } }`;
 type Answer = { line: { journeyPatterns: { pointsOnLink: { points: string | null } | null }[] } | null };
 

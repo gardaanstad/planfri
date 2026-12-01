@@ -1,6 +1,6 @@
 "use client";
 
-import { LoaderCircle, Pencil, UserRound } from "lucide-react";
+import { Pencil, UserRound } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "./auth-provider";
 import GoogleSignIn from "./google-sign-in";
@@ -12,12 +12,10 @@ import { PanelHeader, PanelHeaderButton, usePanelExpand } from "./panel";
 import { currentPath } from "./username-form";
 import { accountProfile } from "../lib/profiles";
 import { cn } from "../lib/cn";
-import { accountView, underHeaderGap } from "../lib/ui";
+import { LoadingState } from "./empty-state";
+import { accountView, underHeaderGap, panelScroll } from "../lib/ui";
 
-const scroll = cn(
-  `min-h-0 flex-1 overflow-y-auto overscroll-contain px-4.5 pb-8 scrollbar-thin md:px-gutter-scroll`,
-  underHeaderGap,
-);
+const scroll = cn(panelScroll, underHeaderGap);
 
 /**
  * One's own profile, which edits in place, or one's settings: a
@@ -74,17 +72,7 @@ export default function AccountPanel({
         <PanelHeader title="Logg inn" />
         <div data-drawer-scroll className={cn(scroll, "flex flex-col")}>
           {pending ? (
-            <p
-              role="status"
-              className="flex flex-1 items-center justify-center gap-2 text-sm text-muted"
-            >
-              <LoaderCircle
-                size={18}
-                className="animate-spin motion-reduce:animate-none"
-                aria-hidden="true"
-              />
-              Henter profilen din …
-            </p>
+            <LoadingState className="flex-1">Henter profilen din …</LoadingState>
           ) : (
             <div className="space-y-3">
               <span

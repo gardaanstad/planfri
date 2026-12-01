@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Children, type ComponentProps, type ReactNode } from "react";
+import { LoaderCircle } from "lucide-react";
 import { cn } from "../lib/cn";
 import { textLink } from "../lib/ui";
 
@@ -44,6 +45,41 @@ export default function EmptyState({
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * A spinner and what is being fetched ("Henter …"), centred where the list
+ * will be; `error`, once given, stands in its place.
+ */
+export function LoadingState({
+  children,
+  error,
+  className,
+}: {
+  children: ReactNode;
+  error?: ReactNode;
+  className?: string;
+}) {
+  return (
+    <p
+      role="status"
+      className={cn(
+        "flex items-center justify-center gap-2 text-sm text-muted",
+        className,
+      )}
+    >
+      {error || (
+        <>
+          <LoaderCircle
+            size={18}
+            className="animate-spin motion-reduce:animate-none"
+            aria-hidden="true"
+          />
+          {children}
+        </>
+      )}
+    </p>
   );
 }
 

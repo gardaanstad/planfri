@@ -32,7 +32,7 @@ import {
   sheetEdgeCorners,
   useFloatingHeader,
 } from "./edge-blur";
-import { OverflowMenu, type OverflowAction } from "./header-overflow";
+import { OverflowMenu } from "./header-overflow";
 import { useProjectEdit } from "./project-edit";
 import { TitleField } from "./project-fields";
 
@@ -134,152 +134,93 @@ type HeaderProps = {
 };
 
 /**
- * Desktop: save, suggest a change and share in a menu beside the close
- * button, so the title has the bar to itself. Editing, the menu holds
- * deleting the project instead, for moderators.
+ * The project's actions at `size`: save, suggest a change or edit, share,
+ * embed and its history. Editing, only deleting the project, for
+ * moderators.
  */
-function DesktopActions({
-  onEdit,
-  suggest = false,
-  copied,
-  saved,
-  onSave,
-  onShare,
-  onHistory,
-  onDelete,
-  editing = false,
-  onEmbed,
-}: ProjectActionsProps) {
-  if (editing) {
-    if (!onDelete) return null;
-    return (
-      <OverflowMenu
-        actions={[
+function projectActions(
+  {
+    onEdit,
+    suggest = false,
+    copied,
+    saved,
+    onSave,
+    onShare,
+    onHistory,
+    guest = false,
+    onDelete,
+    editing = false,
+    onEmbed,
+  }: ProjectActionsProps,
+  size: number,
+): SheetAction[] {
+  if (editing)
+    return onDelete
+      ? [
           {
             id: "delete",
             label: "Slett prosjekt",
-            icon: <Trash2 size={16} />,
+            icon: <Trash2 size={size} />,
             danger: true,
             onSelect: onDelete,
           },
-        ]}
-      />
-    );
-  }
-  const menu: OverflowAction[] = [
+        ]
+      : [];
+  const actions: (SheetAction | false | undefined)[] = [
     {
       id: "save",
       label: saved ? "Fjern fra lagrede" : "Lagre",
-      icon: <Bookmark size={16} fill={saved ? "currentColor" : "none"} />,
-      pressed: saved,
+      icon: <Bookmark size={size} fill={saved ? "currentColor" : "none"} />,
       onSelect: onSave,
+      locked: guest,
+      pressed: saved,
     },
-    ...(onEdit
-      ? [
-          {
-            id: "edit",
-            label: suggest ? "Foreslå endring" : "Rediger prosjekt",
-            icon: <Pencil size={16} />,
-            onSelect: onEdit,
-          },
-        ]
-      : []),
+    onEdit && {
+      id: "edit",
+      label: suggest ? "Foreslå endring" : "Rediger prosjekt",
+      icon: <Pencil size={size} />,
+      onSelect: onEdit,
+      locked: guest && suggest,
+    },
     {
       id: "share",
       label: copied ? "Lenke kopiert" : "Kopier lenke",
-      icon: copied ? <Check size={16} /> : <Share2 size={16} />,
+      icon: copied ? <Check size={size} /> : <Share2 size={size} />,
       onSelect: onShare,
     },
-    ...(onEmbed
-      ? [{ id: "embed", label: "Bygg inn", icon: <Code size={16} />, onSelect: onEmbed }]
-      : []),
-    ...(onHistory
-      ? [
-          {
-            id: "history",
-            label: "Endringer",
-            icon: <History size={16} />,
-            onSelect: onHistory,
-          },
-        ]
-      : []),
+    onEmbed && {
+      id: "embed",
+      label: "Bygg inn",
+      icon: <Code size={size} />,
+      onSelect: onEmbed,
+    },
+    onHistory && {
+      id: "history",
+      label: "Endringer",
+      icon: <History size={size} />,
+      onSelect: onHistory,
+    },
   ];
-  return <OverflowMenu actions={menu} />;
+  return actions.filter((action): action is SheetAction => !!action);
 }
 
 /**
- * Phones: one button opening a sheet with every action; editing, with
- * deleting the project, for moderators.
+ * Desktop: the actions in a menu beside the close button, so the title has
+ * the bar to itself.
  */
+function DesktopActions(props: ProjectActionsProps) {
+  const actions = projectActions(props, 16);
+  return actions.length ? <OverflowMenu actions={actions} /> : null;
+}
+
+/** Phones: one button opening a sheet with every action. */
 function MobileActions({
-  onEdit,
-  suggest = false,
-  copied,
-  saved,
-  onSave,
-  onShare,
-  onHistory,
-  guest = false,
-  onDelete,
-  editing = false,
-  onEmbed,
   buttonClassName = "text-muted",
+  ...props
 }: ProjectActionsProps & { buttonClassName?: string }) {
   const [open, setOpen] = useState(false);
-  const deleting: SheetAction[] = onDelete
-    ? [
-        {
-          id: "delete",
-          label: "Slett prosjekt",
-          icon: <Trash2 size={20} />,
-          danger: true,
-          onSelect: onDelete,
-        },
-      ]
-    : [];
-  if (editing && !deleting.length) return null;
-  const actions: SheetAction[] = editing
-    ? deleting
-    : [
-        {
-          id: "save",
-          label: saved ? "Fjern fra lagrede" : "Lagre",
-          icon: <Bookmark size={20} fill={saved ? "currentColor" : "none"} />,
-          onSelect: onSave,
-          locked: guest,
-          pressed: saved,
-        },
-        ...(onEdit
-          ? [
-              {
-                id: "edit",
-                label: suggest ? "Foreslå endring" : "Rediger prosjekt",
-                icon: <Pencil size={20} />,
-                onSelect: onEdit,
-                locked: guest && suggest,
-              },
-            ]
-          : []),
-        {
-          id: "share",
-          label: copied ? "Lenke kopiert" : "Kopier lenke",
-          icon: copied ? <Check size={20} /> : <Share2 size={20} />,
-          onSelect: onShare,
-        },
-        ...(onEmbed
-          ? [{ id: "embed", label: "Bygg inn", icon: <Code size={20} />, onSelect: onEmbed }]
-          : []),
-        ...(onHistory
-          ? [
-              {
-                id: "history",
-                label: "Endringer",
-                icon: <History size={20} />,
-                onSelect: onHistory,
-              },
-            ]
-          : []),
-      ];
+  const actions = projectActions(props, 20);
+  if (!actions.length) return null;
   return (
     <>
       <button

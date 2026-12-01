@@ -11,14 +11,13 @@ import {
 } from "react";
 import dynamic from "next/dynamic";
 import Image from "next/image";
-import EmptyState, { EmptyAction } from "./empty-state";
+import EmptyState, { EmptyAction, LoadingState } from "./empty-state";
 import {
   ArrowRight,
   ArrowUpRight,
   Check,
   ChevronDown,
   CircleSlash,
-  LoaderCircle,
   Ellipsis,
   Inbox,
   Lightbulb,
@@ -71,6 +70,7 @@ import {
   secondaryButton,
   textButton,
   underHeaderGap,
+  panelScroll,
 } from "../lib/ui";
 import { Menu } from "@base-ui/react/menu";
 import { PanelHeader } from "./panel";
@@ -1299,10 +1299,7 @@ export default function SuggestionList({
     <Root
       className={
         embedded
-          ? cn(
-              `min-h-0 flex-1 overflow-y-auto overscroll-contain px-4.5 pb-8 scrollbar-thin md:px-gutter-scroll`,
-              underHeaderGap,
-            )
+          ? cn(panelScroll, underHeaderGap)
           : "min-h-dvh bg-canvas px-5 py-5 sm:px-10 sm:py-8 max-sm:px-3"
       }
       data-suggestion-list=""
@@ -1356,21 +1353,9 @@ export default function SuggestionList({
         ) : (
         <div className="overflow-hidden rounded-xl border border-border bg-surface shadow-xs">
           {!lists ? (
-            <p
-              role="status"
-              className="flex min-h-40 items-center justify-center gap-2 text-sm text-muted"
-            >
-              {loadError || (
-                <>
-                  <LoaderCircle
-                    size={18}
-                    className="animate-spin motion-reduce:animate-none"
-                    aria-hidden="true"
-                  />
-                  Henter forslag …
-                </>
-              )}
-            </p>
+            <LoadingState className="min-h-40" error={loadError}>
+              Henter forslag …
+            </LoadingState>
           ) : items.length ? (
             <ul
               ref={listRef}

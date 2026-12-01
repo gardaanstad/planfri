@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { LoaderCircle, Pencil, UserRound } from "lucide-react";
+import { Pencil, UserRound } from "lucide-react";
 import {
   accountProfile,
   getSeedProfile,
@@ -9,9 +9,9 @@ import {
 } from "../lib/profiles";
 import { apiRequest } from "../lib/api-client";
 import { cn } from "../lib/cn";
-import { underHeaderGap } from "../lib/ui";
+import { underHeaderGap, panelScroll } from "../lib/ui";
 import { useAuth } from "./auth-provider";
-import EmptyState from "./empty-state";
+import EmptyState, { LoadingState } from "./empty-state";
 import { PanelHeader, PanelHeaderButton, usePanelExpand } from "./panel";
 import ProfileAvatar from "./profile-avatar";
 import ProfileEditor from "./profile-editor";
@@ -73,10 +73,7 @@ export default function ProfileOverlay({
   const profile =
     known || (loaded?.username === username ? loaded.profile : undefined);
 
-  const scroll = cn(
-    `min-h-0 flex-1 overflow-y-auto overscroll-contain px-4.5 pb-8 scrollbar-thin md:px-gutter-scroll`,
-    underHeaderGap,
-  );
+  const scroll = cn(panelScroll, underHeaderGap);
 
   if (editing && own && user)
     return (
@@ -145,17 +142,7 @@ export default function ProfileOverlay({
             title={`Fant ikke @${username}`}
           />
         ) : (
-          <p
-            role="status"
-            className="flex min-h-48 items-center justify-center gap-2 text-sm text-muted"
-          >
-            <LoaderCircle
-              size={18}
-              className="animate-spin text-muted motion-reduce:animate-none"
-              aria-hidden="true"
-            />
-            Henter profilen …
-          </p>
+          <LoadingState className="min-h-48">Henter profilen …</LoadingState>
         )}
       </div>
     </article>

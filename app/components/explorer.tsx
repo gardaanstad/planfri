@@ -2705,13 +2705,7 @@ export default memo(function Explorer({
             stays in sight with the list folded down (see
             `timeTravelFold`). Off, it isn't there at all. */}
         {timeTravel.on && (
-          <YearSlider
-            year={timeTravel.year}
-            min={timeTravel.range.min}
-            max={timeTravel.range.max}
-            nowYear={timeTravel.nowYear}
-            onChange={timeTravel.setYear}
-          />
+          <YearSlider {...timeTravel.slider} />
         )}
         {!feedOn && !searching && <WelcomeRow />}
         {/* What the list holds, with the projects' order and layout at its
@@ -3719,14 +3713,7 @@ export default memo(function Explorer({
                 }
                 data-year-slider-float=""
               >
-                <YearSlider
-                  floating
-                  year={timeTravel.year}
-                  min={timeTravel.range.min}
-                  max={timeTravel.range.max}
-                  nowYear={timeTravel.nowYear}
-                  onChange={timeTravel.setYear}
-                />
+                <YearSlider floating {...timeTravel.slider} />
               </div>
             )}
             {osm.on && (

@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, History, LoaderCircle } from "lucide-react";
+import { ChevronDown, History } from "lucide-react";
 import { apiRequest } from "../lib/api-client";
 import { cn } from "../lib/cn";
 import { isPost, type Project, type ProjectUpdate } from "../lib/data";
@@ -12,8 +12,8 @@ import {
 } from "../lib/history";
 import { profileHref } from "../lib/profiles";
 import { openProfile } from "../lib/profile-overlay";
-import { underHeaderGap } from "../lib/ui";
-import EmptyState from "./empty-state";
+import { underHeaderGap, panelScroll } from "../lib/ui";
+import EmptyState, { LoadingState } from "./empty-state";
 import { PanelHeader } from "./panel";
 import { changedFields, fields, type FieldId } from "./project-edit";
 import RelativeTime from "./relative-time";
@@ -234,25 +234,12 @@ export default function ProjectHistory({
     >
       <PanelHeader id="project-history-title" title="Endringer" headingRef={heading} />
       <div
-        className={cn(
-          "min-h-0 flex-1 overflow-y-auto overscroll-contain px-4.5 pb-8 scrollbar-thin md:px-gutter-scroll",
-          underHeaderGap,
-        )}
+        className={cn(panelScroll, underHeaderGap)}
         data-drawer-scroll
       >
         <p className="text-ui text-muted">{project.title}</p>
         {history === undefined ? (
-          <p
-            role="status"
-            className="flex min-h-48 items-center justify-center gap-2 text-sm text-muted"
-          >
-            <LoaderCircle
-              size={18}
-              className="animate-spin text-muted motion-reduce:animate-none"
-              aria-hidden="true"
-            />
-            Henter endringene …
-          </p>
+          <LoadingState className="min-h-48">Henter endringene …</LoadingState>
         ) : history === null ? (
           <EmptyState
             icon={<History size={24} />}

@@ -1,18 +1,11 @@
 "use client";
 
-import {
-  Fragment,
-  useId,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type InputHTMLAttributes,
-} from "react";
+import { Fragment, useMemo, useState, type InputHTMLAttributes } from "react";
 import { Plus } from "lucide-react";
 import { cn } from "../lib/cn";
 import { mainCities } from "../lib/places";
 import { useCommunity } from "./community-provider";
+import { comboboxMenu, comboboxOption, useCombobox } from "./use-combobox";
 
 const fold = (text: string) => text.trim().toLocaleLowerCase("nb");
 
@@ -33,13 +26,8 @@ export default function PlacePicker({
   className?: string;
 } & Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange">) {
   const { projects } = useCommunity();
-  const listId = useId();
-  const input = useRef<HTMLInputElement>(null);
-  const menu = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState(false);
   // Typed since opening: the list narrows to what's typed.
   const [typed, setTyped] = useState(false);
-  const [active, setActive] = useState(-1);
 
   const places = useMemo(() => {
     const others = new Set(
@@ -71,128 +59,41 @@ export default function PlacePicker({
       : "";
   const count = matches.length + (adding ? 1 : 0);
 
-  useLayoutEffect(() => {
-    const popup = menu.current;
-    const field = input.current;
-    if (!open || !popup || !field) return;
-    // The top layer keeps it clear of the panel's clipped, scrolled content.
-    popup.showPopover();
-    const place = () => {
-      const rect = field.getBoundingClientRect();
-      const gutter = 14;
-      const gap = 6;
-      const below = window.innerHeight - rect.bottom - gutter - gap;
-      const above = rect.top - gutter - gap;
-      const upward = below < 200 && above > below;
-      Object.assign(popup.style, {
-        left: `${rect.left}px`,
-        width: `${rect.width}px`,
-        maxHeight: `${Math.min(300, Math.max(80, upward ? above : below))}px`,
-        top: upward ? "auto" : `${rect.bottom + gap}px`,
-        bottom: upward ? `${window.innerHeight - rect.top + gap}px` : "auto",
-      });
-    };
-    place();
-    window.addEventListener("resize", place);
-    window.addEventListener("scroll", place, true);
-    return () => {
-      window.removeEventListener("resize", place);
-      window.removeEventListener("scroll", place, true);
-      if (popup.matches(":popover-open")) popup.hidePopover();
-    };
-  }, [open]);
-
-  // The active option stays in sight as the arrows move it.
-  useLayoutEffect(() => {
-    if (!open || active < 0) return;
-    menu.current
-      ?.querySelector(`[data-index="${active}"]`)
-      ?.scrollIntoView({ block: "nearest" });
-  }, [active, open]);
-
-  const close = () => {
-    setOpen(false);
-    setTyped(false);
-    setActive(-1);
-  };
+  const combobox = useCombobox({
+    count,
+    onChoose: (index) => pick(matches[index] ?? adding),
+    onClose: () => setTyped(false),
+  });
   const pick = (place: string) => {
     onChange(place);
-    close();
+    combobox.close();
   };
-  const optionId = (index: number) => `${listId}-${index}`;
   const optionClass = (index: number) =>
     cn(
-      "flex min-h-9 w-full shrink-0 cursor-default items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-ui text-ink",
-      "pointer-coarse:min-h-11 hover:bg-surface-muted",
-      "pointer-coarse:active:bg-ink/[0.05] dark:pointer-coarse:active:bg-surface-muted/65",
-      // Reaches halfway across the gaps, so none is dead to the pointer.
-      "relative before:absolute before:inset-x-0 before:-inset-y-0.5",
-      index === active && "bg-surface-muted",
+      comboboxOption(index === combobox.active),
+      "items-center gap-2 text-ui text-ink",
     );
 
   return (
     <div className="relative min-w-0">
       <input
         {...inputProps}
-        ref={input}
+        {...combobox.inputProps}
         className={className}
-        role="combobox"
-        aria-expanded={open}
-        aria-controls={listId}
-        aria-autocomplete="list"
-        aria-activedescendant={open && active >= 0 ? optionId(active) : undefined}
-        autoComplete="off"
         maxLength={80}
         placeholder={inputProps.placeholder ?? "Skriv eller velg et sted"}
         value={value}
         onChange={(event) => {
           onChange(event.target.value);
           setTyped(true);
-          setOpen(true);
-          setActive(event.target.value.trim() ? 0 : -1);
-        }}
-        onFocus={() => setOpen(true)}
-        onClick={() => setOpen(true)}
-        onBlur={close}
-        onKeyDown={(event) => {
-          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-            event.preventDefault();
-            if (!open) return setOpen(true);
-            if (!count) return;
-            const step = event.key === "ArrowDown" ? 1 : -1;
-            setActive(
-              active < 0
-                ? step > 0
-                  ? 0
-                  : count - 1
-                : (active + step + count) % count,
-            );
-          } else if (event.key === "Enter" && open) {
-            event.preventDefault();
-            if (active >= 0 && active < matches.length) pick(matches[active]);
-            else if (active >= 0 && adding) pick(adding);
-            else close();
-          } else if (event.key === "Escape" && open) {
-            event.preventDefault();
-            event.stopPropagation();
-            close();
-          }
+          combobox.typed(event.target.value);
         }}
       />
       <div
-        ref={menu}
-        id={listId}
-        popover="manual"
-        role="listbox"
+        {...combobox.menuProps}
         aria-label="Forslag til sted"
         data-slot="place-menu"
-        className={cn(
-          "fixed inset-auto z-900 m-0 flex-col gap-1 overflow-y-auto overscroll-contain rounded-xl border border-border bg-surface p-1.5 text-ink",
-          "shadow-[0_12px_40px_rgb(20_28_24/0.14),0_2px_6px_rgb(20_28_24/0.04)]",
-          open && count ? "flex" : "hidden",
-        )}
-        // Choosing keeps the field focused.
-        onPointerDown={(event) => event.preventDefault()}
+        className={comboboxMenu(combobox.open && count > 0)}
       >
         {matches.map((place, index) => (
           <Fragment key={place}>
@@ -203,10 +104,7 @@ export default function PlacePicker({
               />
             )}
             <div
-              id={optionId(index)}
-              data-index={index}
-              role="option"
-              aria-selected={index === active}
+              {...combobox.optionProps(index)}
               className={optionClass(index)}
               onClick={() => pick(place)}
             >
@@ -216,10 +114,7 @@ export default function PlacePicker({
         ))}
         {adding && (
           <div
-            id={optionId(matches.length)}
-            data-index={matches.length}
-            role="option"
-            aria-selected={active === matches.length}
+            {...combobox.optionProps(matches.length)}
             aria-label={`Legg til ${adding}`}
             data-slot="place-add"
             className={optionClass(matches.length)}

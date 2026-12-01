@@ -1,12 +1,5 @@
 import { z } from "zod";
-import {
-  api,
-  HttpError,
-  json,
-  moderates,
-  readBody,
-  requireUser,
-} from "@/app/lib/server/http";
+import { api, json, readBody, requireModerator } from "@/app/lib/server/http";
 import {
   dismissOsm,
   readOsmFeed,
@@ -15,13 +8,6 @@ import {
 
 // Reading OSM can take a couple of minutes when Overpass is busy.
 export const maxDuration = 300;
-
-async function requireModerator(request: Request) {
-  const member = await requireUser(request);
-  if (!moderates(member, request.headers))
-    throw new HttpError(403, "Bare moderatorer har tilgang.");
-  return member;
-}
 
 export function GET(request: Request) {
   return api(async () => {

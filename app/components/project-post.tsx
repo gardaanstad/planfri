@@ -20,7 +20,6 @@ import {
   ChevronDown,
   ChevronRight,
   MessageCircle,
-  LoaderCircle,
   MessagesSquare,
   Pencil,
   Plus,
@@ -119,7 +118,7 @@ import {
   toDraft,
   useProjectEdit,
 } from "./project-edit";
-import EmptyState, { EmptyAction } from "./empty-state";
+import EmptyState, { EmptyAction, LoadingState } from "./empty-state";
 import ImageGallery from "./image-gallery";
 import ImagePicker from "./image-picker";
 import { usePhotoCredits } from "./photo-credit";
@@ -328,21 +327,6 @@ function EditFields() {
   );
 }
 
-function CommentsLoading() {
-  return (
-    <p
-      role="status"
-      className="flex min-h-32 items-center justify-center gap-2 text-sm text-muted"
-    >
-      <LoaderCircle
-        size={18}
-        className="animate-spin motion-reduce:animate-none"
-        aria-hidden="true"
-      />
-      Henter kommentarer …
-    </p>
-  );
-}
 
 const stickyGap = 12;
 
@@ -1910,7 +1894,7 @@ export default function ProjectPost({
                   onNotify={onNotify}
                 />
               ) : (
-                <CommentsLoading />
+                <LoadingState className="min-h-32">Henter kommentarer …</LoadingState>
               ))}
             {update.id in openComments && (
               <CommentsDock
@@ -2163,7 +2147,7 @@ export default function ProjectPost({
                       onNotify={onNotify}
                     />
                   ) : (
-                    <CommentsLoading />
+                    <LoadingState className="min-h-32">Henter kommentarer …</LoadingState>
                   )}
                 </div>
                 <section

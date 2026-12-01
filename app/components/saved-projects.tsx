@@ -6,7 +6,7 @@ import type { Project } from "../lib/data";
 import type { CardDensity } from "../lib/explore-state";
 import { type ProjectNews, unreadCount } from "../lib/unread";
 import { cn } from "../lib/cn";
-import { sortChoice, underHeader } from "../lib/ui";
+import { sortChoice, underHeader, panelScroll } from "../lib/ui";
 import ChoiceSelect from "./choice-select";
 import EmptyState from "./empty-state";
 import { PanelHeader } from "./panel";
@@ -79,10 +79,7 @@ export default function SavedProjects({
         }
       />
       <div
-        className={cn(
-          `min-h-0 flex-1 overflow-y-auto overscroll-contain px-4.5 pb-8 scrollbar-thin md:px-gutter-scroll`,
-          underHeader,
-        )}
+        className={cn(panelScroll, underHeader)}
         data-saved-scroll=""
         data-drawer-scroll
       >

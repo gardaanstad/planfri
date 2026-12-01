@@ -1,5 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
+import { graphql, journeyPlanner } from "../entur";
 import type { Vehicle, VehicleArea, VehicleMode } from "../entur-vehicles";
 import {
   decodePolyline,
@@ -26,7 +27,6 @@ import {
 /** Entur's datasets for operators that report no positions. */
 const datasets = ["RUT"];
 const clientName = "planfri-server";
-const journeyPlanner = "https://api.entur.io/journey-planner/v3/graphql";
 /** How long the timetables are used before they're read again. */
 const fresh = 10_000;
 /** Where a vehicle is shown heading for: as far as it'll go in this long. */
@@ -56,19 +56,8 @@ const shapes = new Map<string, PatternShape>();
 let readAt = 0;
 let reading: Promise<void> | null = null;
 
-async function plan<T>(query: string): Promise<T> {
-  const response = await fetch(journeyPlanner, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "ET-Client-Name": clientName },
-    body: JSON.stringify({ query }),
-    cache: "no-store",
-    signal: AbortSignal.timeout(15_000),
-  });
-  if (!response.ok) throw new Error(`Entur ${response.status}`);
-  const body = (await response.json()) as { data?: T };
-  if (!body.data) throw new Error("Entur svarte ikke");
-  return body.data;
-}
+const plan = <T>(query: string) =>
+  graphql<T>(journeyPlanner, query, {}, AbortSignal.timeout(15_000), clientName);
 
 /** Runs `work` on each batch, a few at a time; a batch that fails is tried next round. */
 async function inBatches<T>(items: T[], size: number, work: (batch: T[]) => Promise<void>) {

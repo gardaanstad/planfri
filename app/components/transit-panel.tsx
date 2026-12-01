@@ -1,6 +1,6 @@
 "use client";
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
-import { ChevronDown, CloudOff, LoaderCircle, RefreshCw, TrainFront, TriangleAlert } from "lucide-react";
+import { ChevronDown, CloudOff, RefreshCw, TrainFront, TriangleAlert } from "lucide-react";
 import { cn } from "../lib/cn";
 import {
   type Departure,
@@ -25,8 +25,8 @@ import {
   transitModeColors,
   transitModeLabels,
 } from "../lib/transit";
-import { underHeader } from "../lib/ui";
-import EmptyState, { EmptyAction } from "./empty-state";
+import { underHeader, panelScroll } from "../lib/ui";
+import EmptyState, { EmptyAction, LoadingState } from "./empty-state";
 import { PanelHeader } from "./panel";
 import type { TransitSection, TransitStation } from "./project-map";
 
@@ -85,21 +85,6 @@ function Badge({ line, lines }: { line: Departure["line"]; lines: Map<string, Tr
   );
 }
 
-function Loading({ children }: { children: ReactNode }) {
-  return (
-    <p
-      role="status"
-      className="flex min-h-48 items-center justify-center gap-2 text-sm text-muted"
-    >
-      <LoaderCircle
-        size={18}
-        className="animate-spin text-muted motion-reduce:animate-none"
-        aria-hidden="true"
-      />
-      {children}
-    </p>
-  );
-}
 
 function Failed({ retry }: { retry: () => void }) {
   return (
@@ -112,6 +97,63 @@ function Failed({ retry }: { retry: () => void }) {
 }
 
 /** A row's parts: the badge, what it says, and the time or frequency at its end. */
+/**
+ * Runs `read` now and again `refreshEvery` after each run, until the
+ * returned stop; `onFail` when a read fails. For an effect to return.
+ */
+function poll(read: (signal: AbortSignal) => Promise<void>, onFail: () => void) {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const run = async () => {
+    try {
+      await read(controller.signal);
+    } catch (error) {
+      if ((error as Error).name === "AbortError") return;
+      onFail();
+    }
+    timer = setTimeout(run, refreshEvery);
+  };
+  void run();
+  return () => {
+    controller.abort();
+    clearTimeout(timer);
+  };
+}
+
+/** Brings `line` out on the map as it changes, and none once closed. */
+function useHighlight(line: string | null, onHighlight: (line: string | null) => void) {
+  const report = useEffectEvent(onHighlight);
+  useEffect(() => report(line), [line]);
+  useEffect(() => () => report(null), []);
+}
+
+/**
+ * A panel's scrolling body whose `rows` bring their lines out on hover:
+ * off a row, onto the panel's own space or out of it, the line goes.
+ */
+function HoverScroll({
+  rows,
+  onLeave,
+  children,
+}: {
+  rows: string;
+  onLeave: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      className={cn(panelScroll, underHeader)}
+      data-drawer-scroll
+      onPointerOver={(event) => {
+        if (!(event.target as Element).closest(rows)) onLeave();
+      }}
+      onPointerLeave={onLeave}
+    >
+      {children}
+    </div>
+  );
+}
+
 const rowBody = "flex min-h-14 w-full items-center gap-3 py-2 text-left";
 const rowEnd = "shrink-0 text-right text-body font-medium text-ink tabular-nums";
 /** A pressable row's wash, bleeding past the text so its edge never moves; pressed, it stays. */
@@ -309,26 +351,18 @@ function TripView({
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus({ preventScroll: true }), []);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const read = async () => {
-      try {
-        const next = await readTrip(ref, controller.signal);
-        setTrip({ ...next, key: departure.key });
-        setFailed(false);
-      } catch (error) {
-        if ((error as Error).name === "AbortError") return;
-        setFailed(true);
-      }
-      timer = setTimeout(read, refreshEvery);
-    };
-    void read();
-    return () => {
-      controller.abort();
-      clearTimeout(timer);
-    };
-  }, [ref, departure.key, attempt]);
+  useEffect(
+    () =>
+      poll(
+        async (signal) => {
+          const next = await readTrip(ref, signal);
+          setTrip({ ...next, key: departure.key });
+          setFailed(false);
+        },
+        () => setFailed(true),
+      ),
+    [ref, departure.key, attempt],
+  );
 
   const current = trip?.key === departure.key ? trip : null;
   const here = current?.stops[ref.position];
@@ -474,15 +508,9 @@ function TripView({
         headingRef={heading}
         onBack={onBack}
       />
-      <div
-        className={cn(
-          `min-h-0 flex-1 overflow-y-auto overscroll-contain px-4.5 pb-8 scrollbar-thin md:px-gutter-scroll`,
-          underHeader,
-        )}
-        data-drawer-scroll
-      >
+      <div className={cn(panelScroll, underHeader)} data-drawer-scroll>
         <p className="text-xs text-muted">{meta.join(" · ")}</p>
-        {!current && !failed && <Loading>Henter turen …</Loading>}
+        {!current && !failed && <LoadingState className="min-h-48">Henter turen …</LoadingState>}
         {failed && !current && <Failed retry={() => setAttempt((n) => n + 1)} />}
         {current && here && last && (
           <>
@@ -633,31 +661,19 @@ export function TransitPanel({
   const [trip, setTrip] = useState<Departure | null>(null);
   const opened = useRef<string | null>(null);
   const highlight = hovered ?? trip?.line.id ?? (view === "lines" ? kept : null);
-  const report = useEffectEvent((line: string | null) => onHighlight(line));
-  useEffect(() => report(highlight), [highlight]);
-  useEffect(() => () => report(null), []);
+  useHighlight(highlight, onHighlight);
 
   useEffect(() => {
     if (view !== "departures") return;
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const read = async () => {
-      try {
-        const next = await readDepartures(station.id, controller.signal);
+    return poll(
+      async (signal) => {
+        const next = await readDepartures(station.id, signal);
         setBoard({ id: station.id, departures: next.departures });
         setBoardFailed(false);
         setNow(Date.now());
-      } catch (error) {
-        if ((error as Error).name === "AbortError") return;
-        setBoardFailed(true);
-      }
-      timer = setTimeout(read, refreshEvery);
-    };
-    void read();
-    return () => {
-      controller.abort();
-      clearTimeout(timer);
-    };
+      },
+      () => setBoardFailed(true),
+    );
   }, [station.id, view, attempt]);
   // The day's lines change with the timetable, not by the minute: read once.
   const loaded = services?.id === station.id;
@@ -731,19 +747,7 @@ export function TransitPanel({
       data-transit-panel=""
     >
       <PanelHeader id={`${id}-title`} title={station.name} />
-      <div
-        className={cn(
-          `min-h-0 flex-1 overflow-y-auto overscroll-contain px-4.5 pb-8 scrollbar-thin md:px-gutter-scroll`,
-          underHeader,
-        )}
-        data-drawer-scroll
-        // Off a row, onto the panel's own space or out of it, the line goes.
-        onPointerOver={(event) => {
-          if (!(event.target as Element).closest("[data-departure], [data-line-service]"))
-            setHovered(null);
-        }}
-        onPointerLeave={() => setHovered(null)}
-      >
+      <HoverScroll rows="[data-departure], [data-line-service]" onLeave={() => setHovered(null)}>
         <p className="text-xs text-muted">
           {[...modes.map((mode) => modeNames[mode]), note].join(" · ")}
         </p>
@@ -787,7 +791,7 @@ export function TransitPanel({
         <div id={`${id}-${view}`} role="tabpanel" aria-labelledby={`${id}-${view}-tab`}>
           {view === "departures" ? (
             <>
-              {!upcoming && !boardFailed && <Loading>Henter avganger …</Loading>}
+              {!upcoming && !boardFailed && <LoadingState className="min-h-48">Henter avganger …</LoadingState>}
               {boardFailed && !upcoming && <Failed retry={retry} />}
               {upcoming && !upcoming.length && (
                 <EmptyState
@@ -813,7 +817,7 @@ export function TransitPanel({
             </>
           ) : (
             <>
-              {!listed && !servicesFailed && <Loading>Henter linjene …</Loading>}
+              {!listed && !servicesFailed && <LoadingState className="min-h-48">Henter linjene …</LoadingState>}
               {servicesFailed && !listed && <Failed retry={retry} />}
               {rows && !rows.length && (
                 <EmptyState
@@ -841,7 +845,7 @@ export function TransitPanel({
             </>
           )}
         </div>
-      </div>
+      </HoverScroll>
     </section>
   );
 }
@@ -871,9 +875,7 @@ export function TransitSectionPanel({
   const [kept, setKept] = useState<string | null>(null);
   const [hovered, setHovered] = useState<string | null>(null);
   const highlight = hovered ?? kept;
-  const report = useEffectEvent((line: string | null) => onHighlight(line));
-  useEffect(() => report(highlight), [highlight]);
-  useEffect(() => () => report(null), []);
+  useHighlight(highlight, onHighlight);
   // A new stretch is a new panel (keyed), so this reads once, and again
   // to retry.
   useEffect(() => {
@@ -915,25 +917,14 @@ export function TransitSectionPanel({
       data-transit-section=""
     >
       <PanelHeader id={`${id}-title`} title={title} />
-      <div
-        className={cn(
-          `min-h-0 flex-1 overflow-y-auto overscroll-contain px-4.5 pb-8 scrollbar-thin md:px-gutter-scroll`,
-          underHeader,
-        )}
-        data-drawer-scroll
-        // Off a row, onto the panel's own space or out of it, the line goes.
-        onPointerOver={(event) => {
-          if (!(event.target as Element).closest("[data-line-service]")) setHovered(null);
-        }}
-        onPointerLeave={() => setHovered(null)}
-      >
+      <HoverScroll rows="[data-line-service]" onLeave={() => setHovered(null)}>
         <p className="text-xs text-muted">
           {[
             ...modes.map((mode) => modeNames[mode]),
             `hverdager kl. ${services?.from ?? 7}–${services?.to ?? 19}`,
           ].join(" · ")}
         </p>
-        {!services && !failed && <Loading>Henter linjene …</Loading>}
+        {!services && !failed && <LoadingState className="min-h-48">Henter linjene …</LoadingState>}
         {failed && !services && <Failed retry={() => setAttempt((n) => n + 1)} />}
         {ways && !ways.length && (
           <EmptyState
@@ -969,7 +960,7 @@ export function TransitSectionPanel({
             {idle.map((line) => line.code || modeNames[line.mode]).join(", ")}
           </p>
         )}
-      </div>
+      </HoverScroll>
     </section>
   );
 }

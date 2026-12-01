@@ -5,11 +5,10 @@ import {
   Check,
   ChevronDown,
   CircleDashed,
-  LoaderCircle,
   Pencil,
   TriangleAlert,
 } from "lucide-react";
-import EmptyState from "./empty-state";
+import EmptyState, { LoadingState } from "./empty-state";
 import { apiRequest, errorMessage } from "../lib/api-client";
 import { cn } from "../lib/cn";
 import {
@@ -349,21 +348,9 @@ export default function CheckQueue({
   return (
     <div className="overflow-hidden rounded-xl border border-border bg-surface shadow-xs">
       {!rows ? (
-        <p
-          role="status"
-          className="flex min-h-40 items-center justify-center gap-2 text-sm text-muted"
-        >
-          {loadError || (
-            <>
-              <LoaderCircle
-                size={18}
-                className="animate-spin motion-reduce:animate-none"
-                aria-hidden="true"
-              />
-              Henter ettersyn …
-            </>
-          )}
-        </p>
+        <LoadingState className="min-h-40" error={loadError}>
+          Henter ettersyn …
+        </LoadingState>
       ) : rows.length ? (
         <ul
           className="list-none divide-y divide-border p-0"

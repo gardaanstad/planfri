@@ -10,6 +10,7 @@
  * build networks by hand; osm-snap-source.ts fills them from vector tiles.
  */
 import type { Point } from "./data";
+import { douglasPeucker } from "./geometry";
 
 /** What a line is: tracing never leaves the family it starts on. */
 export type SnapFamily = "rail" | "road" | "area";
@@ -52,29 +53,8 @@ function closest(p: XY, a: XY, b: XY): { at: XY; t: number } {
   return { at: [a[0] + t * dx, a[1] + t * dy], t };
 }
 /** Douglas–Peucker, ends kept. */
-export function simplifyWorld(line: XY[], tolerance: number): XY[] {
-  if (line.length < 3) return line;
-  const keep = new Uint8Array(line.length);
-  keep[0] = keep[line.length - 1] = 1;
-  const stack: [number, number][] = [[0, line.length - 1]];
-  while (stack.length) {
-    const [first, last] = stack.pop()!;
-    let worst = 0;
-    let index = 0;
-    for (let i = first + 1; i < last; i++) {
-      const d = span(line[i], closest(line[i], line[first], line[last]).at);
-      if (d > worst) {
-        worst = d;
-        index = i;
-      }
-    }
-    if (worst > tolerance) {
-      keep[index] = 1;
-      stack.push([first, index], [index, last]);
-    }
-  }
-  return line.filter((_, i) => keep[i]);
-}
+export const simplifyWorld = (line: XY[], tolerance: number) =>
+  douglasPeucker(line, tolerance, (point, a, b) => span(point, closest(point, a, b).at));
 
 /**
  * Where a point snapped: a node of the network (a junction, an end, a

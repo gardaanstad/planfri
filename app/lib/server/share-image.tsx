@@ -433,20 +433,11 @@ function ProjectMap({ projects }: { projects: SharedShape[] }) {
   };
   return (
     <div style={{ position: "absolute", top: 0, left: 0, width, height, display: "flex" }}>
-      <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} style={{ position: "absolute", top: 0, left: 0 }}>
-        {projects.map((project, index) => {
-          const color = statuses[project.status].color;
-          const points = (project.geometry.length ? project.geometry : [project.center]).map(place);
-          const d = points.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`).join(" ");
-          return points.length < 2 ? (
-            <circle key={index} cx={points[0][0]} cy={points[0][1]} r={6} fill={color} />
-          ) : project.geometryType === "line" ? (
-            <path key={index} d={d} fill="none" stroke={color} strokeWidth={6} strokeLinecap="round" strokeLinejoin="round" />
-          ) : (
-            <path key={index} d={`${d} Z`} fill={color} fillOpacity={0.4} stroke={color} strokeWidth={3} strokeLinejoin="round" />
-          );
-        })}
-      </svg>
+      <Shapes
+        shapes={projects}
+        place={(points) => points.map(place)}
+        size={{ dot: 6, line: 6, edge: 3, fill: 0.4 }}
+      />
       {/* The text side stays clear. */}
       <div
         style={{
@@ -499,10 +490,32 @@ const frame = { left: 716, top: 64, width: 420, height: 380 };
 
 /** The project's area or line, projected as the map draws it, in its status colour. */
 function Outline({ shapes }: { shapes: SharedShape[] }) {
-  const drawn = (shape: SharedShape) =>
-    shape.geometry.length ? shape.geometry : [shape.center];
   // One frame for them all, so a programme's sections keep their places.
-  const place = fitter(shapes.flatMap(drawn));
+  return (
+    <Shapes
+      shapes={shapes}
+      place={fitter(shapes.flatMap(drawn))}
+      size={{ dot: 22, line: 12, edge: 7, fill: 0.28 }}
+    />
+  );
+}
+
+const drawn = (shape: SharedShape) =>
+  shape.geometry.length ? shape.geometry : [shape.center];
+
+/**
+ * Each shape in its status colour, as `place` puts its points on the
+ * card: a line, an area, or a dot where it is only a point.
+ */
+function Shapes({
+  shapes,
+  place,
+  size,
+}: {
+  shapes: SharedShape[];
+  place: (points: Point[]) => Point[];
+  size: { dot: number; line: number; edge: number; fill: number };
+}) {
   return (
     <svg
       width={width}
@@ -517,14 +530,14 @@ function Outline({ shapes }: { shapes: SharedShape[] }) {
           .map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`)
           .join(" ");
         return points.length < 2 ? (
-          <circle key={index} cx={points[0][0]} cy={points[0][1]} r={22} fill={color} />
+          <circle key={index} cx={points[0][0]} cy={points[0][1]} r={size.dot} fill={color} />
         ) : shape.geometryType === "line" ? (
           <path
             key={index}
             d={path}
             fill="none"
             stroke={color}
-            strokeWidth={12}
+            strokeWidth={size.line}
             strokeLinecap="round"
             strokeLinejoin="round"
           />
@@ -533,9 +546,9 @@ function Outline({ shapes }: { shapes: SharedShape[] }) {
             key={index}
             d={`${path} Z`}
             fill={color}
-            fillOpacity={0.28}
+            fillOpacity={size.fill}
             stroke={color}
-            strokeWidth={7}
+            strokeWidth={size.edge}
             strokeLinejoin="round"
           />
         );

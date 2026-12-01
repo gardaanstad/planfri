@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 import { getDb } from "../db/client";
 import { alert, comment, project, user } from "../db/schema";
@@ -172,19 +172,18 @@ export async function markAlertsSeen(userId: string, until: string) {
     );
 }
 
-/** Marks one alert opened, or, without an id, all of them. */
-export async function markAlertsRead(userId: string, id?: string) {
+/** Marks opened, and so seen, the member's unread alerts `which` picks. */
+async function markRead(userId: string, which?: SQL) {
   const now = serverNow();
   await getDb()
     .update(alert)
     .set({ readAt: now, seenAt: sql`coalesce(${alert.seenAt}, ${now.getTime()})` })
-    .where(
-      and(
-        eq(alert.userId, userId),
-        isNull(alert.readAt),
-        id ? eq(alert.id, id) : undefined,
-      ),
-    );
+    .where(and(eq(alert.userId, userId), isNull(alert.readAt), which));
+}
+
+/** Marks one alert opened, or, without an id, all of them. */
+export async function markAlertsRead(userId: string, id?: string) {
+  await markRead(userId, id ? eq(alert.id, id) : undefined);
 }
 
 /**
@@ -197,16 +196,8 @@ export async function markProjectAlertsRead(
   projectId: string,
   until: number,
 ) {
-  const now = serverNow();
-  await getDb()
-    .update(alert)
-    .set({ readAt: now, seenAt: sql`coalesce(${alert.seenAt}, ${now.getTime()})` })
-    .where(
-      and(
-        eq(alert.userId, userId),
-        eq(alert.projectId, projectId),
-        isNull(alert.readAt),
-        sql`${alert.createdAt} <= ${until}`,
-      ),
-    );
+  await markRead(
+    userId,
+    and(eq(alert.projectId, projectId), sql`${alert.createdAt} <= ${until}`),
+  );
 }

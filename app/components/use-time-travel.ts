@@ -60,5 +60,7 @@ export function useTimeTravel({
     setOpeningOnly,
     /** The projects there in the year, each in its status then; all of them while off. */
     projects: shown,
+    /** YearSlider's props. */
+    slider: { year, min: range.min, max: range.max, nowYear, onChange: setYear },
   };
 }

@@ -1,6 +1,6 @@
 "use client";
 import { ArrowUpRight } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { cn } from "../lib/cn";
 import {
   type Drift,
@@ -11,6 +11,7 @@ import {
 import { profileHref } from "../lib/profiles";
 import { openProfile } from "../lib/profile-overlay";
 import { BottomSheet } from "./action-sheet";
+import { placePopover, useHideOnScroll } from "./anchored-popover";
 
 /** Where a figure is from: its page, the member's correction, or Planfri. */
 function FigureSource({ figure }: { figure: Figure<unknown> }) {
@@ -147,27 +148,7 @@ export default function DriftNote<T>({
     card.hidePopover();
     trigger.current?.focus({ preventScroll: true });
   }
-  // It stays where it opened, so a scroll or resize closes it.
-  useEffect(() => {
-    if (!open || mobile) return;
-    const hide = () => popover.current?.hidePopover();
-    const scroller = trigger.current?.closest("[data-project-scroll]");
-    scroller?.addEventListener("scroll", hide, { passive: true });
-    window.addEventListener("resize", hide);
-    return () => {
-      scroller?.removeEventListener("scroll", hide);
-      window.removeEventListener("resize", hide);
-    };
-  }, [open, mobile]);
-  function place() {
-    const anchor = trigger.current?.getBoundingClientRect();
-    const card = popover.current;
-    if (!anchor || !card) return;
-    const box = card.getBoundingClientRect();
-    card.style.left = `${Math.max(12, Math.min(anchor.left, window.innerWidth - box.width - 12))}px`;
-    const below = anchor.bottom + box.height + 8 < window.innerHeight - 12;
-    card.style.top = `${Math.max(12, below ? anchor.bottom + 6 : anchor.top - box.height - 6)}px`;
-  }
+  useHideOnScroll(open && !mobile, trigger, popover);
   return (
     <>
       <button
@@ -189,11 +170,11 @@ export default function DriftNote<T>({
         onClick={() => {
           if (mobile) return setOpen(true);
           const card = popover.current;
-          if (!card) return;
+          if (!card || !trigger.current) return;
           if (card.matches(":popover-open")) card.hidePopover();
           else {
             card.showPopover();
-            place();
+            placePopover(card, trigger.current, 6);
           }
         }}
       >

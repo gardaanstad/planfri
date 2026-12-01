@@ -1,13 +1,13 @@
 "use client";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
-import { Bell, LoaderCircle } from "lucide-react";
+import { Bell } from "lucide-react";
 import { apiRequest } from "../lib/api-client";
 import { alertKind, type Alert, type AlertPage } from "../lib/alerts";
 import { cn } from "../lib/cn";
-import { keyboardFocused, textButton, underHeader } from "../lib/ui";
+import { keyboardFocused, textButton, underHeader, panelScroll } from "../lib/ui";
 import { Entry, wash, type FeedTarget } from "./activity-feed";
 import { useCommunity } from "./community-provider";
-import EmptyState from "./empty-state";
+import EmptyState, { LoadingState } from "./empty-state";
 import { PanelHeader } from "./panel";
 
 type Loaded = { alerts: Alert[]; more?: string };
@@ -128,24 +128,11 @@ export default function AlertList({
     >
       <PanelHeader id="alerts-title" title="Varsler" />
       <div
-        className={cn(
-          "min-h-0 flex-1 overflow-y-auto overscroll-contain px-4.5 pb-8 scrollbar-thin md:px-gutter-scroll",
-          underHeader,
-        )}
+        className={cn(panelScroll, underHeader)}
         data-drawer-scroll
       >
         {state === null ? (
-          <p
-            role="status"
-            className="flex items-center justify-center gap-2 py-10 text-sm text-muted"
-          >
-            <LoaderCircle
-              size={18}
-              className="animate-spin motion-reduce:animate-none"
-              aria-hidden="true"
-            />
-            Henter varslene …
-          </p>
+          <LoadingState className="py-10">Henter varslene …</LoadingState>
         ) : state === "error" ? (
           <EmptyState
             level={2}

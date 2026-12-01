@@ -24,6 +24,7 @@ import { openProfile } from "../lib/profile-overlay";
 
 import ProfileAvatar from "./profile-avatar";
 import { useAuth } from "./auth-provider";
+import { placePopover, useHideOnScroll } from "./anchored-popover";
 
 /**
  * Avatar beside the name, with `meta` (such as a date) after it on the same
@@ -88,14 +89,7 @@ export default function UserIdentity({
     const preview = previewRef.current;
     if (!trigger || !preview) return;
     preview.showPopover();
-    const anchor = trigger.getBoundingClientRect();
-    const card = preview.getBoundingClientRect();
-    preview.style.left = `${Math.max(12, Math.min(anchor.left, window.innerWidth - card.width - 12))}px`;
-    const top =
-      anchor.bottom + card.height + 8 < window.innerHeight - 12
-        ? anchor.bottom + 8
-        : anchor.top - card.height - 8;
-    preview.style.top = `${Math.max(12, top)}px`;
+    placePopover(preview, trigger, 8);
   }
 
   function dismiss() {
@@ -112,18 +106,7 @@ export default function UserIdentity({
     [],
   );
 
-  useEffect(() => {
-    if (!open) return;
-    const preview = previewRef.current;
-    const scroller = triggerRef.current?.closest("[data-project-scroll]");
-    const hide = () => preview?.hidePopover();
-    scroller?.addEventListener("scroll", hide, { passive: true });
-    window.addEventListener("resize", hide);
-    return () => {
-      scroller?.removeEventListener("scroll", hide);
-      window.removeEventListener("resize", hide);
-    };
-  }, [open]);
+  useHideOnScroll(open, triggerRef, previewRef);
 
   // Plain clicks open the profile over the current view.
   function go(event: MouseEvent) {

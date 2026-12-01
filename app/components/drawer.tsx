@@ -67,6 +67,19 @@ function SheetLayer({ children }: { children: React.ReactNode }) {
   );
 }
 
+/**
+ * Where Base UI's drawer has `popup` now: how far down from the top of its
+ * height it rests at its snap point, and how far a swipe has moved it.
+ */
+function drawerMotion(popup: HTMLElement) {
+  const style = popup.style;
+  const read = (name: string) => Number.parseFloat(style.getPropertyValue(name)) || 0;
+  return {
+    offset: read("--drawer-snap-point-offset"),
+    movement: read("--drawer-swipe-movement-y"),
+  };
+}
+
 // The popup's own transition time.
 const drawerDuration = 450;
 
@@ -105,13 +118,7 @@ function useDrawerMotion(
       content.style.setProperty("--drawer-rest-offset", `${offset}px`);
     };
     const read = () => {
-      const style = popup.style;
-      const offset =
-        Number.parseFloat(style.getPropertyValue("--drawer-snap-point-offset")) ||
-        0;
-      const movement =
-        Number.parseFloat(style.getPropertyValue("--drawer-swipe-movement-y")) ||
-        0;
+      const { offset, movement } = drawerMotion(popup);
       const swiping = popup.hasAttribute("data-swiping");
       report({ visible: height - offset - movement, swiping });
       if (!restOffset) return;
@@ -173,13 +180,7 @@ function useFloatingGap(content: HTMLElement | null, floating?: boolean) {
       viewport.removeAttribute("data-sheet-dragging");
     };
     const read = () => {
-      const style = popup.style;
-      const offset =
-        Number.parseFloat(style.getPropertyValue("--drawer-snap-point-offset")) ||
-        0;
-      const movement =
-        Number.parseFloat(style.getPropertyValue("--drawer-swipe-movement-y")) ||
-        0;
+      const { offset, movement } = drawerMotion(popup);
       if (!popup.hasAttribute("data-swiping")) {
         if (floatingRef.current) rest = height - offset;
         if (dragging) {

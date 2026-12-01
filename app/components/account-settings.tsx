@@ -41,6 +41,7 @@ import {
   secondaryButton,
   textLink,
   underHeader,
+  panelScroll,
 } from "../lib/ui";
 import { cn } from "../lib/cn";
 import { mobileQuery, useMediaQuery } from "../lib/media";
@@ -90,7 +91,7 @@ export default function AccountSettings({
       className={cn(
         variant === "panel" &&
           [
-            `min-h-0 flex-1 overflow-y-auto overscroll-contain px-4.5 pb-8 scrollbar-thin md:px-gutter-scroll`,
+            panelScroll,
             underHeader,
           ],
       )}

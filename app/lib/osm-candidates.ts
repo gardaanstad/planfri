@@ -12,6 +12,7 @@ import {
   railCategories,
   type Status,
 } from "./data";
+import { douglasPeucker, insidePolygon } from "./geometry";
 import { projectPlaces } from "./places";
 
 export type OsmKind = "rail" | "road";
@@ -155,29 +156,8 @@ export function coveredShare(line: Point[], others: Point[][], reach: number) {
   return near.length / points.length;
 }
 /** Douglas–Peucker in metres. */
-export function simplify(points: Point[], tolerance: number): Point[] {
-  if (points.length < 3) return points;
-  const keep = new Uint8Array(points.length);
-  keep[0] = keep[points.length - 1] = 1;
-  const stack: [number, number][] = [[0, points.length - 1]];
-  while (stack.length) {
-    const [first, last] = stack.pop()!;
-    let worst = 0;
-    let index = 0;
-    for (let i = first + 1; i < last; i++) {
-      const d = segmentDistance(points[i], points[first], points[last]);
-      if (d > worst) {
-        worst = d;
-        index = i;
-      }
-    }
-    if (worst > tolerance) {
-      keep[index] = 1;
-      stack.push([first, index], [index, last]);
-    }
-  }
-  return points.filter((_, i) => keep[i]);
-}
+export const simplify = (points: Point[], tolerance: number) =>
+  douglasPeucker(points, tolerance, segmentDistance);
 
 function extent(points: Point[]) {
   let [south, west, north, east] = [90, 180, -90, -180];
@@ -307,16 +287,6 @@ export function matchProject(
     if (share > (best?.share ?? 0)) best = { project, share };
   }
   return best && best.share >= 0.25 ? best : null;
-}
-function insidePolygon([y, x]: Point, polygon: Point[]) {
-  let within = false;
-  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
-    const [yi, xi] = polygon[i];
-    const [yj, xj] = polygon[j];
-    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi)
-      within = !within;
-  }
-  return within;
 }
 /** Mostly covered: the candidate is already a project. */
 export const covered = (match: OsmMatch | null) => (match?.share ?? 0) >= 0.6;

@@ -229,6 +229,10 @@ export const panelTitleBottom = { desktop: "mb-1.25", mobile: "mb-1.5" };
  * starts below the header and scrolls on under it, and what it scrolls to
  * stops below it. `underHeaderGap` adds 4px of the scroller's own.
  */
+/** A panel's scrolling body, under its header (`underHeader`). */
+export const panelScroll =
+  "min-h-0 flex-1 overflow-y-auto overscroll-contain px-4.5 pb-8 scrollbar-thin md:px-gutter-scroll";
+
 export const underHeader = "pt-(--header-height) scroll-pt-(--header-height)";
 export const underHeaderGap =
   "pt-[calc(var(--header-height,0px)+4px)] scroll-pt-(--header-height)";

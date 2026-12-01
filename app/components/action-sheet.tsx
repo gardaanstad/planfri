@@ -96,6 +96,27 @@ export function SwitchTrack({ on }: { on: boolean }) {
   );
 }
 
+/**
+ * Slides a modal sheet down out of its `<dialog>` as its backdrop fades,
+ * then calls `done`; at once with reduced motion.
+ */
+export function slideSheetAway(
+  dialog: HTMLDialogElement,
+  panel: HTMLElement,
+  done: () => void,
+) {
+  if (reducedMotion()) return done();
+  const out = panel.animate(
+    [{ transform: "none" }, { transform: "translateY(100%)" }],
+    sheetLeave,
+  );
+  dialog.animate([{ opacity: 1 }, { opacity: 0 }], {
+    ...sheetLeave,
+    pseudoElement: "::backdrop",
+  });
+  out.finished.then(done, done);
+}
+
 const SheetCloseContext = createContext<(then?: () => void) => void>((then) =>
   then?.(),
 );
@@ -169,16 +190,8 @@ export function BottomSheet({
       onClose();
       then?.();
     };
-    if (!dialog || !panel || !animate || reducedMotion()) return done();
-    const out = panel.animate(
-      [{ transform: "none" }, { transform: "translateY(100%)" }],
-      sheetLeave,
-    );
-    dialog.animate([{ opacity: 1 }, { opacity: 0 }], {
-      ...sheetLeave,
-      pseudoElement: "::backdrop",
-    });
-    out.finished.then(done, done);
+    if (!dialog || !panel || !animate) return done();
+    slideSheetAway(dialog, panel, done);
   }
 
   return (
