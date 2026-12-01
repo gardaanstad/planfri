@@ -74,6 +74,7 @@ import { useDropdownShield } from "./dropdown";
 import { iconButton, mapControlButton, mapControlDivider, mapControls } from "../lib/ui";
 import type { SectionLine } from "../lib/entur";
 import type { TransitLine, TransitMode } from "../lib/transit";
+import { mirroredSvg } from "./project-canvas";
 import type { TransitMarks } from "./transit-state";
 
 /**
@@ -157,6 +158,22 @@ function fly(leaflet: L.Map, target: L.LatLng, zoom: number, duration: number) {
 // there, jumping along it. Drawn whole, a shape starts at its first point
 // at every redraw and its pattern stays put.
 L.Polyline.mergeOptions({ noClip: true });
+// Each path's own stroke and fill opacity, as properties CSS can multiply
+// (see project-map.css): faded projects dim their stroke and fill rather
+// than take an `opacity` of their own, which makes each of them a group
+// Firefox composites apart on every frame of a pan.
+{
+  const svg = L.SVG.prototype as unknown as {
+    _updateStyle(layer: L.Path & { _path: SVGElement }): void;
+  };
+  const updateStyle = svg._updateStyle;
+  svg._updateStyle = function (layer) {
+    updateStyle.call(this, layer);
+    const { opacity = 1, fillOpacity = 0.2 } = layer.options;
+    layer._path.style.setProperty("--stroke-opacity", String(opacity));
+    layer._path.style.setProperty("--fill-opacity", String(fillOpacity));
+  };
+}
 const dashes: Partial<Record<Status, { area: string; line: string }>> = {
   // Round caps add the stroke width to each dash: short dashes, wide gaps.
   proposed: { area: "3, 9", line: "3, 12" },
@@ -343,12 +360,8 @@ function dotSvg(map: L.Map, baseCanvas: () => HTMLElement | undefined) {
  * outline, so it shades the inside of the boundary only.
  */
 function districtSvg(map: L.Map) {
-  const pane =
-    map.getPane("projectDistricts") ??
-    map.createPane("projectDistricts", map.getPane("overlayPane"));
   // In the overlay pane so its styles apply, beneath the projects' drawing.
-  pane.style.zIndex = "-1";
-  const renderer = L.svg({ pane: "projectDistricts" });
+  const { renderer, remove } = mirroredSvg(map, "projectDistricts", "-1");
   let next = 0;
   const clipInside = (band: L.Path, outline: SVGElement) => {
     const svg = outline.ownerSVGElement;
@@ -371,7 +384,7 @@ function districtSvg(map: L.Map) {
     element.setAttribute("clip-path", `url(#${clip.id})`);
     band.on("remove", () => clip.remove());
   };
-  return { renderer, clipInside };
+  return { renderer, clipInside, remove };
 }
 // Below this zoom nearby projects group together.
 const clusterZoom = 11;
@@ -1583,6 +1596,10 @@ export default function ProjectMap({
       const base = maplibreGL({
         attributionControl: { customAttribution: mapAttribution },
         padding: margin,
+        // Labels show at once. Fading them in redrew the whole base map on
+        // every frame for 300 ms after each tile came in, which made panning
+        // into new tiles stutter in Firefox.
+        fadeDuration: 0,
       } as L.LeafletMaplibreGLOptions) as L.MaplibreGL & GlLayerInternals;
       // The bridge follows a resize a frame later and lets MapLibre redraw
       // after another: for a frame or two the base map sat in the wrong place
@@ -2414,6 +2431,8 @@ export default function ProjectMap({
     const dots = L.layerGroup().addTo(map);
     const dotRenderer = dotSvg(map, () => glRef.current?.getCanvas());
     const districts = districtSvg(map);
+    // Every other project's shape; the dots draw over them.
+    const shapes = mirroredSvg(map, "projectShapes", "0");
     const clusters = L.layerGroup().addTo(map);
     const drawn = drawnRef.current;
     // Thin and dashed alignments get an invisible, wider band to hit: a
@@ -2442,6 +2461,7 @@ export default function ProjectMap({
             : " is-proposed") + (isUncertain(project) ? " is-uncertain" : "");
       const options = {
         className: faded.trim() || undefined,
+        renderer: shapes.renderer,
         color,
         bubblingMouseEvents: false,
         fillColor: color,
@@ -2461,6 +2481,7 @@ export default function ProjectMap({
       const casing = line
         ? L.polyline(project.geometry, {
             className: `project-casing${faded}`,
+            renderer: shapes.renderer,
             weight: options.weight + 4,
             opacity: 0.95,
             ...(mode === "rail" && railCasing(selected)),
@@ -2487,6 +2508,7 @@ export default function ProjectMap({
         mode === "road"
           ? L.polyline(project.geometry, {
               className: `project-stripes${faded}`,
+              renderer: shapes.renderer,
               color: "#fff",
               lineCap: "butt",
               lineJoin: "round",
@@ -2519,6 +2541,7 @@ export default function ProjectMap({
         element.style.pointerEvents = "none";
         const hitOptions = {
           className: "project-hit",
+          renderer: shapes.renderer,
           opacity: 0,
           weight: hitWeight,
           lineCap: "round" as const,
@@ -2995,6 +3018,8 @@ export default function ProjectMap({
       group.remove();
       dots.remove();
       dotRenderer.remove();
+      shapes.remove();
+      districts.remove();
       clusters.remove();
       drawn.clear();
     };

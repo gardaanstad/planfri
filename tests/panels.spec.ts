@@ -891,7 +891,7 @@ test.describe("desktop headers", () => {
       .locator(`path[data-project-id="${project.id}"]:not(.project-hit)`)
       .first();
     await expect(shape).toHaveClass(/is-selected/);
-    await expect(shape).toHaveCSS("opacity", "1");
+    await expect(shape).toHaveCSS("stroke-opacity", "1");
   });
 
   test("moderators delete a project from its edit menu, after asking", async ({

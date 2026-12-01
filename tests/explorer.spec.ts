@@ -2601,7 +2601,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
   }) => {
     await page.goto(oslo);
     const map = page.locator(".leaflet-container");
-    const drawing = page.locator(".leaflet-overlay-pane > svg").first();
+    const drawing = page.locator(".leaflet-projectShapes-pane > canvas");
     await expect(drawing).toBeVisible();
     const view = (await map.boundingBox())!;
     const covers = async () => {

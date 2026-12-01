@@ -95,44 +95,77 @@
   transition:
     stroke-width 160ms ease,
     fill-opacity 160ms ease,
-    stroke-opacity 160ms ease,
-    opacity 200ms ease;
+    stroke-opacity 160ms ease;
+}
+
+/*
+ * Faded projects dim their stroke and fill by --fade, each path's own
+ * opacities (which Leaflet sets, see ProjectMap) times it, never an
+ * `opacity` of their own: that makes each path a group of its own, which
+ * Firefox composites apart on every frame of a pan.
+ */
+[data-project-map] .leaflet-overlay-pane path {
+  --fade: 1;
+  stroke-opacity: calc(var(--stroke-opacity, 1) * var(--fade));
+  fill-opacity: calc(var(--fill-opacity, 0.2) * var(--fade));
+  transition:
+    stroke-width 160ms ease,
+    fill-opacity 200ms ease,
+    stroke-opacity 200ms ease;
+}
+
+/*
+ * Projects' shapes are painted on a canvas from these paths' computed
+ * styles (see project-canvas.ts): the SVG takes the pointer and focus but
+ * shows nothing, and goes unpainted, and the canvas lets the pointer
+ * through. Its paths change at once, as the canvas does.
+ */
+[data-project-map] .is-mirrored > svg {
+  opacity: 0;
+}
+
+[data-project-map] .is-mirrored > canvas {
+  pointer-events: none;
+}
+
+[data-project-map] .leaflet-overlay-pane .is-mirrored path {
+  transition: none;
 }
 
 @media (hover: hover) and (pointer: fine) {
   /* Dots keep their solid fill: only shapes lighten under the pointer. */
   [data-project-map] .leaflet-interactive:not(.project-dot):hover,
   [data-project-map] .leaflet-interactive.is-hovered {
-    fill-opacity: 0.3;
-    stroke-opacity: 1;
+    fill-opacity: calc(0.3 * var(--fade, 1));
+    stroke-opacity: var(--fade, 1);
   }
 }
 
 /* A hovered district's band deepens a little; its outline firms up. */
 @media (hover: hover) and (pointer: fine) {
   [data-project-map] .district-band.is-hovered {
-    stroke-opacity: 0.3;
+    stroke-opacity: calc(0.3 * var(--fade, 1));
   }
 }
 
 /* Proposed projects sit lighter than those decided on, until opened. */
 [data-project-map] .is-proposed:not(.is-selected) {
-  opacity: 0.6;
+  --fade: 0.6;
 }
 
 /* Shelved proposals, set aside, further still. */
 [data-project-map] .is-shelved:not(.is-selected) {
-  opacity: 0.32;
+  --fade: 0.32;
 }
 
 /* Tidsreise: a project whose status that year can't be told, faint. */
 [data-project-map] .is-uncertain:not(.is-selected) {
-  opacity: 0.3;
+  --fade: 0.3;
 }
 
 /* With a project open, the others step back so it stands out. */
 [data-project-map][data-selection] .leaflet-overlay-pane path:not(.is-selected):not(.project-hit) {
-  opacity: 0.4;
+  --fade: 0.4;
 }
 
 /* OpenStreetMap candidates: thicker under the pointer, and with one
