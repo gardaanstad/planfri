@@ -7,6 +7,7 @@ import {
   type OsmRoute,
   type OsmTrack,
 } from "../app/lib/transit-build";
+import { sectionAt } from "../app/components/transit-state";
 
 type LatLon = [number, number];
 
@@ -321,6 +322,43 @@ test("a line passing a station without stopping still runs through it", () => {
   expect(middleStation.properties.n).toBe(2);
 });
 
+test("a corridor names the stations each line runs it between, and the stops it runs from and to", () => {
+  const track = route(west, middle, east);
+  const { network, sections } = buildTransit({
+    lines: [
+      line("TST:Line:L", "L", "rail", "8DC63F", stations, track),
+      line("TST:Line:X", "X", "rail", "44C8F5", [stations[0], stations[2]], shifted(track, 40)),
+    ],
+    routes: [],
+  });
+  const [corridor] = strands(network);
+  const h = corridor.properties.h as number;
+  const named = sections.corridors[h].map(([line, x, y, ...hops]) => [
+    sections.lines[line],
+    sections.stations[x][1],
+    sections.stations[y][1],
+    hops.map((stop) => sections.stops[stop]),
+  ]);
+  // The local train stops at Midt; the express passes it by, on its hop
+  // from end to end. Each hop runs from the first station's side.
+  expect(named.sort()).toEqual([
+    ["TST:Line:L", "Midt", "Øst", ["NSR:StopPlace:2", "NSR:StopPlace:3"]],
+    ["TST:Line:L", "Vest", "Midt", ["NSR:StopPlace:1", "NSR:StopPlace:2"]],
+    ["TST:Line:X", "Midt", "Øst", ["NSR:StopPlace:1", "NSR:StopPlace:3"]],
+    ["TST:Line:X", "Vest", "Midt", ["NSR:StopPlace:1", "NSR:StopPlace:3"]],
+  ]);
+
+  // Pressed between Vest and Midt: each line's own hop there, turned to
+  // run from Vest's side.
+  const section = sectionAt(sections, h, "rail", [west[0] + 0.0002, (west[1] + middle[1]) / 2])!;
+  expect(section.ends.map((end) => end.name).sort()).toEqual(["Midt", "Vest"]);
+  const fromWest = section.ends[0].name === "Vest";
+  const hops = Object.fromEntries(section.lines.map((l) => [l.id, l.hops]));
+  const way = (a: string, b: string) => (fromWest ? [a, b] : [b, a]);
+  expect(hops["TST:Line:L"]).toEqual([way("NSR:StopPlace:1", "NSR:StopPlace:2")]);
+  expect(hops["TST:Line:X"]).toEqual([way("NSR:StopPlace:1", "NSR:StopPlace:3")]);
+});
+
 test("a boat drawn straight across land follows OpenStreetMap's ferry route around it", () => {
   const quay: LatLon = [60, 5];
   const across: LatLon = [60, 5.1];
@@ -437,7 +475,7 @@ const departures = {
 // each way, line 3 every 7½ east (most to Mortensrud, some turning at
 // Helsfyr), and line 4 twice.
 const grønland = "NSR:StopPlace:6488";
-const tøyen = "NSR:StopPlace:6505";
+const tøyen = "NSR:StopPlace:6473";
 const jernbanetorget = "NSR:StopPlace:3990";
 const patterns: Record<string, string[]> = {
   "5E": [jernbanetorget, grønland, tøyen],
@@ -445,12 +483,22 @@ const patterns: Record<string, string[]> = {
   "3M": [jernbanetorget, grønland, tøyen],
   "3H": [jernbanetorget, grønland, tøyen],
   "4E": [grønland, tøyen],
+  // From Tøyen, west through Grønland.
+  "5T": [tøyen, grønland, jernbanetorget],
 };
-function calls(pattern: string, line: string, destination: string, count: number, every: number, from = 0) {
+function calls(
+  pattern: string,
+  line: string,
+  destination: string,
+  count: number,
+  every: number,
+  from = 0,
+  stop = grønland,
+) {
   return Array.from({ length: count }, (_, i) => ({
     aimedDepartureTime: new Date(Date.UTC(2026, 11, 2, 6, from + i * every)).toISOString(),
     destinationDisplay: { frontText: destination },
-    quay: { stopPlace: { id: grønland } },
+    quay: { stopPlace: { id: stop } },
     serviceJourney: {
       id: `RUT:ServiceJourney:${pattern}-${i}`,
       journeyPattern: { id: `RUT:JourneyPattern:${pattern}` },
@@ -471,6 +519,10 @@ const day = {
     },
   },
 };
+// Tøyen's, west: line 5 every 15 minutes.
+const tøyenDay = {
+  data: { stopPlace: { estimatedCalls: calls("5T", "5", "Sognsvann", 48, 15, 2, tøyen) } },
+};
 async function entur(page: Page) {
   await page.route("https://api.entur.io/journey-planner/v3/graphql", (route) => {
     const query = String(route.request().postDataJSON()?.query ?? "");
@@ -483,7 +535,9 @@ async function entur(page: Page) {
       }
       return route.fulfill({ json: { data } });
     }
-    return route.fulfill({ json: query.includes("startTime") ? day : departures });
+    const { id } = route.request().postDataJSON()?.variables ?? {};
+    if (query.includes("startTime")) return route.fulfill({ json: id === tøyen ? tøyenDay : day });
+    return route.fulfill({ json: departures });
   });
   // A train of line 5 east of Grønland, a little late.
   await page.route("https://api.entur.io/realtime/v2/vehicles/graphql", (route) =>
@@ -599,4 +653,38 @@ test("the transit layer turns on from the layer menu, and a station shows its de
   await expect(toggle).toHaveAttribute("aria-checked", "false");
   await expect(map).not.toHaveAttribute("data-transit", "");
   await expect(page.locator("[data-overlay-on]")).toHaveCount(0);
+});
+
+test("a press on a line shows the lines running that stretch, and how often each way", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("planfri:basemap", "on");
+    localStorage.setItem("planfri-map-transit", "1");
+  });
+  await entur(page);
+  // On the metro between Grønland and Tøyen.
+  await page.goto("/?kart=59.9126,10.76328,16");
+  const map = page.locator("[data-project-map]");
+  await expect(map).toHaveAttribute("data-transit-network", "loaded", { timeout: 20_000 });
+  await expect(map).toHaveAttribute("data-basemap", "idle", { timeout: 20_000 });
+  const view = (await page.locator(".leaflet-container").boundingBox())!;
+  await page.mouse.click(view.x + view.width / 2, view.y + view.height / 2);
+  const panel = page.getByRole("region", { name: /^Strekningen (Tøyen – Grønland|Grønland – Tøyen)$/ });
+  await expect(panel).toBeVisible();
+  await expect(panel).toContainText("hverdager kl. 7–19");
+  // Each way, the lines leaving one end with the other next.
+  const east = panel.getByRole("list", { name: "Mot Tøyen" }).locator("[data-line-service]");
+  await expect(east).toHaveCount(3);
+  await expect(east.nth(0)).toContainText("Mortensrud");
+  await expect(east.nth(0)).toContainText("hvert 8. min");
+  await expect(east.nth(1)).toContainText("Bergkrystallen");
+  await expect(east.nth(2)).toContainText("Vestli");
+  await expect(east.nth(2)).toContainText("hvert 15. min");
+  const west = panel.getByRole("list", { name: "Mot Grønland" }).locator("[data-line-service]");
+  await expect(west).toHaveCount(1);
+  await expect(west.nth(0)).toContainText("Sognsvann");
+  await expect(west.nth(0)).toContainText("hvert 15. min");
+  // Lines drawn there that don't run in the window are named.
+  await expect(panel).toContainText("Kjører ikke hverdager kl. 7–19: 1, 2");
+  await panel.getByRole("button", { name: "Lukk strekning", exact: true }).click();
+  await expect(panel).toBeHidden();
 });

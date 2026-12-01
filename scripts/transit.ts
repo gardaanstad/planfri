@@ -167,12 +167,14 @@ console.log(`OSM: ${tracks.length} tracks`);
 const ferries = await cached("osm-ferries.json", () => overpass<OsmTrack>(ferryQuery));
 console.log(`OSM: ${ferries.length} ferry routes`);
 
-const { network, index, report } = buildTransit({ lines, routes, tracks, ferries });
+const { network, index, sections, report } = buildTransit({ lines, routes, tracks, ferries });
 for (const line of report) console.log(line);
 const out = join(process.cwd(), "public");
 mkdirSync(join(out, "transit"), { recursive: true });
 writeFileSync(join(out, transitFiles.network), JSON.stringify(network));
 writeFileSync(join(out, transitFiles.lines), JSON.stringify(index));
+writeFileSync(join(out, transitFiles.sections), JSON.stringify(sections));
 console.log(
-  `Wrote ${transitFiles.network} (${Math.round(JSON.stringify(network).length / 1024)} kB) and ${transitFiles.lines}.`,
+  `Wrote ${transitFiles.network} (${Math.round(JSON.stringify(network).length / 1024)} kB), ` +
+    `${transitFiles.sections} (${Math.round(JSON.stringify(sections).length / 1024)} kB) and ${transitFiles.lines}.`,
 );

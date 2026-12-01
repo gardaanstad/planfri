@@ -292,14 +292,19 @@ export function ordinaryWeekday(now = new Date(), until = 24) {
   }
 }
 
-const windowQuery = `query ($id: String!, $start: DateTime!, $range: Int!) {
+/**
+ * The window's departures, with only the given lines if any: then every
+ * call, the trains only setting down too (on their way into Oslo S,
+ * Trondheim's), as a stretch counts the trains running it.
+ */
+const windowQuery = (filtered: boolean) => `query ($id: String!, $start: DateTime!, $range: Int!${filtered ? ", $lines: [ID]" : ""}) {
   stopPlace(id: $id) {
     estimatedCalls(
       startTime: $start
       timeRange: $range
       numberOfDepartures: 2000
       numberOfDeparturesPerLineAndDestinationDisplay: 300
-      arrivalDeparture: departures
+      arrivalDeparture: ${filtered ? "both\n      whiteListed: { lines: $lines }" : "departures"}
     ) {
       aimedDepartureTime
       destinationDisplay { frontText }
@@ -322,27 +327,36 @@ type WindowCall = {
     line: RawCall["serviceJourney"]["line"];
   };
 };
+/** A departure in the window: its line, where it says it goes, when, and the stop it calls at next. */
+type WindowDeparture = {
+  line: Departure["line"];
+  destination: string;
+  time: number;
+  /** The stop place it leaves from, and the one it calls at next, if any. */
+  here: string | null;
+  next: string | null;
+};
+type Window = { day: string; from: number; to: number };
 
 /**
- * The lines leaving a station on an ordinary weekday between `from` and
- * `to` o'clock, by direction: each departure's next stop says which way it
- * goes, so trains turning short (L2 to Skøyen) count with the rest going
- * that way. Two reads: the day's departures, then the stops of one trip of
- * each pattern among them.
+ * The departures from a stop place on an ordinary weekday between `from`
+ * and `to` o'clock, each with its next stop. Two reads: the day's
+ * departures, then the stops of one trip of each pattern among them.
  */
-export async function readLineServices(
+async function readWindow(
   id: string,
+  { from, to }: { from: number; to: number },
   signal?: AbortSignal,
-  { from = 7, to = 19 } = {},
-): Promise<LineServices> {
+  lines?: string[],
+): Promise<Window & { departures: WindowDeparture[] }> {
   // Today's window if it's still ahead, so live changes show; else the
   // next weekday's.
   const day = ordinaryWeekday(new Date(), to);
   const start = `${day}T${String(from).padStart(2, "0")}:00:00${osloOffset(day)}`;
   const data = await graphql<{ stopPlace: { estimatedCalls: WindowCall[] } | null }>(
     journeyPlanner,
-    windowQuery,
-    { id, start, range: (to - from) * 3600 },
+    windowQuery(Boolean(lines)),
+    { id, start, range: (to - from) * 3600, ...(lines ? { lines } : {}) },
     signal,
   );
   const calls = data.stopPlace?.estimatedCalls ?? [];
@@ -369,41 +383,43 @@ export async function readLineServices(
       stopsOf.set(pattern, result[`t${k}`]?.quays.map((quay) => quay.stopPlace?.id ?? "") ?? []),
     );
   }
-  const groups = new Map<
-    string,
-    { line: Departure["line"]; ends: Map<string, number>; times: number[] }
-  >();
-  for (const call of calls) {
+  const departures = calls.map((call): WindowDeparture => {
     const line = call.serviceJourney.line;
-    const here = call.quay?.stopPlace?.id;
+    const here = call.quay?.stopPlace?.id ?? null;
     const stops = stopsOf.get(call.serviceJourney.journeyPattern?.id ?? "") ?? [];
     const at = here ? stops.indexOf(here) : -1;
-    // The next stop names the direction; without one, the destination does.
-    const next = at >= 0 && at + 1 < stops.length ? stops[at + 1] : null;
-    const destination = call.destinationDisplay?.frontText?.trim() ?? "";
-    const key = `${line.id}>${next ?? destination}`;
-    let group = groups.get(key);
-    if (!group) {
-      const color = line.presentation?.colour?.match(/^[0-9a-f]{6}$/i)?.[0];
-      group = {
-        line: {
-          id: line.id,
-          code: line.publicCode?.trim() ?? "",
-          mode: departureModes[line.transportMode ?? ""] ?? "other",
-          color: color ? `#${color.toLowerCase()}` : null,
-        },
-        ends: new Map(),
-        times: [],
-      };
-      groups.set(key, group);
-    }
-    group.ends.set(destination, (group.ends.get(destination) ?? 0) + 1);
-    group.times.push(new Date(call.aimedDepartureTime).getTime());
+    const color = line.presentation?.colour?.match(/^[0-9a-f]{6}$/i)?.[0];
+    return {
+      line: {
+        id: line.id,
+        code: line.publicCode?.trim() ?? "",
+        mode: departureModes[line.transportMode ?? ""] ?? "other",
+        color: color ? `#${color.toLowerCase()}` : null,
+      },
+      destination: call.destinationDisplay?.frontText?.trim() ?? "",
+      time: new Date(call.aimedDepartureTime).getTime(),
+      here,
+      next: at >= 0 && at + 1 < stops.length ? stops[at + 1] : null,
+    };
+  });
+  return { day, from, to, departures };
+}
+
+/** Departures grouped by `key` (none: left out), one service each. */
+function servicesOf(departures: WindowDeparture[], key: (departure: WindowDeparture) => string | null) {
+  const groups = new Map<string, { line: Departure["line"]; ends: Map<string, number>; times: number[] }>();
+  for (const departure of departures) {
+    const id = key(departure);
+    if (id === null) continue;
+    let group = groups.get(id);
+    if (!group) groups.set(id, (group = { line: departure.line, ends: new Map(), times: [] }));
+    group.ends.set(departure.destination, (group.ends.get(departure.destination) ?? 0) + 1);
+    group.times.push(departure.time);
   }
-  const services = [...groups].map(([key, group]): LineService => {
+  return [...groups].map(([id, group]): LineService => {
     const ends = [...group.ends].sort((a, b) => b[1] - a[1]).map(([name]) => name);
     return {
-      key,
+      key: id,
       line: group.line,
       destination: ends[0] ?? "",
       also: ends.slice(1),
@@ -411,7 +427,66 @@ export async function readLineServices(
       span: (Math.max(...group.times) - Math.min(...group.times)) / 60_000,
     };
   });
-  return { day, from, to, services };
+}
+
+/**
+ * The lines leaving a station on an ordinary weekday between `from` and
+ * `to` o'clock, by direction: each departure's next stop says which way it
+ * goes, so trains turning short (L2 to Skøyen) count with the rest going
+ * that way.
+ */
+export async function readLineServices(
+  id: string,
+  signal?: AbortSignal,
+  { from = 7, to = 19 } = {},
+): Promise<LineServices> {
+  const { departures, ...window } = await readWindow(id, { from, to }, signal);
+  // The next stop names the direction; without one, the destination does.
+  return { ...window, services: servicesOf(departures, (d) => `${d.line.id}>${d.next ?? d.destination}`) };
+}
+
+/**
+ * A line on a stretch between two stations, x and y: the hops it runs it
+ * on, each from a stop on x's side to one on y's (more than one where it
+ * stops in between on some trips, or passes stations by on others).
+ */
+export type SectionLine = { id: string; hops: [string, string][] };
+/** How often each line runs a stretch, each way: towards y, and back towards x. */
+export type SectionServices = Window & { towards: LineService[]; back: LineService[] };
+
+/**
+ * How often each line runs a stretch between two stations on an ordinary
+ * weekday between `from` and `to` o'clock, each way: its calls at the
+ * stop at one end of a hop with the other end next, trains only setting
+ * down there too. One read of each stop, for its lines only.
+ */
+export async function readSectionServices(
+  lines: SectionLine[],
+  signal?: AbortSignal,
+  { from = 7, to = 19 } = {},
+): Promise<SectionServices> {
+  const at = new Map<string, Set<string>>();
+  for (const line of lines)
+    for (const hop of line.hops)
+      for (const stop of hop) at.set(stop, (at.get(stop) ?? new Set()).add(line.id));
+  const reads = await Promise.all(
+    [...at].map(([stop, ids]) => readWindow(stop, { from, to }, signal, [...ids])),
+  );
+  const hops = new Map(lines.map((line) => [line.id, line.hops]));
+  const departures = reads.flatMap((read) => read.departures);
+  const way = (d: WindowDeparture) =>
+    hops.get(d.line.id)?.some(([a, b]) => a === d.here && b === d.next)
+      ? "towards"
+      : hops.get(d.line.id)?.some(([a, b]) => b === d.here && a === d.next)
+        ? "back"
+        : null;
+  return {
+    day: reads[0]?.day ?? ordinaryWeekday(new Date(), to),
+    from,
+    to,
+    towards: servicesOf(departures, (d) => (way(d) === "towards" ? d.line.id : null)),
+    back: servicesOf(departures, (d) => (way(d) === "back" ? d.line.id : null)),
+  };
 }
 
 // Headways as timetables keep them, to round to.

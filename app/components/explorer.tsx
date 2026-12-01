@@ -547,8 +547,12 @@ const ProfileOverlay = dynamic(() => import("./profile-overlay"));
 const SuggestionList = dynamic(() => import("./suggestion-list"));
 // Moderators' OSM mode, only while it is on.
 const OsmPanel = dynamic(() => import("./osm-panel").then((m) => m.OsmPanel));
-// A transit station's departures, once the layer is on.
+// A transit station's departures, or a stretch of line's frequencies, once
+// the layer is on.
 const TransitPanel = dynamic(() => import("./transit-panel").then((m) => m.TransitPanel));
+const TransitSectionPanel = dynamic(() =>
+  import("./transit-panel").then((m) => m.TransitSectionPanel),
+);
 const panelModules = [
   () => import("./saved-projects"),
   () => import("./profile-overlay"),
@@ -904,16 +908,16 @@ export default memo(function Explorer({
   });
 
   // Trains, metros, trams and boats over the map, with live departures. A
-  // station picked on the map opens as a panel, in a project's place; on
-  // phones its sheet rests at the middle height, the station moved clear
-  // above it, and a tap on the map away from stations closes it, as it does
-  // a project opened from the map.
+  // station or a stretch of line picked on the map opens as a panel, in a
+  // project's place; on phones its sheet rests at the middle height, the
+  // pick moved clear above it, and a tap on the map away from the layer
+  // closes it, as it does a project opened from the map.
   const [transitSnap, setTransitSnap] =
     useState<DrawerSnapPoint>(middleSnapPoint);
   const transit = useTransit({
     onPick: () => {
       if (postId) closePost(false);
-      if (!transit.station) setTransitSnap(middleSnapPoint);
+      if (!transit.pick) setTransitSnap(middleSnapPoint);
     },
     cover: () => {
       if (isMobile) {
@@ -1193,7 +1197,7 @@ export default memo(function Explorer({
         : null;
   const liveLayers: Layer[] = [
     ...(section ? [section] : []),
-    ...(transit.station ? ["transit" as const] : []),
+    ...(transit.pick ? ["transit" as const] : []),
     ...(postId ? ["project" as const] : []),
     ...(profileName ? ["profile" as const] : []),
     ...(editorOpen && user ? ["editor" as const] : []),
@@ -1210,11 +1214,9 @@ export default memo(function Explorer({
   if (!profileName && !leaving("profile") && panelProfileName)
     setPanelProfileName(null);
   // The station's panel keeps it while sliding away.
-  const [panelStation, setPanelStation] = useState(transit.station);
-  if (transit.station && transit.station !== panelStation)
-    setPanelStation(transit.station);
-  if (!transit.station && !leaving("transit") && panelStation)
-    setPanelStation(null);
+  const [panelPick, setPanelPick] = useState(transit.pick);
+  if (transit.pick && transit.pick !== panelPick) setPanelPick(transit.pick);
+  if (!transit.pick && !leaving("transit") && panelPick) setPanelPick(null);
   // The places any project is in, for a view with none in it.
   const placesWithProjects = useMemo(
     () => new Set([...placesOf.values()].flat()),
@@ -2907,7 +2909,10 @@ export default memo(function Explorer({
     profile: `Profilen til ${panelProfileName ?? ""}`,
     account: accountStart.view === "settings" ? "Innstillinger" : "Din profil",
     saved: "Lagret",
-    transit: `Avganger fra ${panelStation?.name ?? ""}`,
+    transit:
+      panelPick?.kind === "section"
+        ? `Strekningen ${panelPick.ends.map((end) => end.name).join(" – ")}`
+        : `Avganger fra ${panelPick?.name ?? ""}`,
     suggestions: "Forslag",
     editor: canModerate ? "Nytt prosjekt" : "Foreslå prosjekt",
   };
@@ -2960,17 +2965,31 @@ export default memo(function Explorer({
         );
       case "transit":
         return (
-          panelStation && (
-            <Panel {...frame} closeLabel="Lukk avganger" titled>
-              <TransitPanel
-                // A new station starts a new board.
-                key={panelStation.id}
-                station={panelStation}
-                lines={transit.lines}
-                view={transit.view}
-                onView={transit.setView}
-                onHighlight={transit.setHighlight}
-              />
+          panelPick && (
+            <Panel
+              {...frame}
+              closeLabel={panelPick.kind === "section" ? "Lukk strekning" : "Lukk avganger"}
+              titled
+            >
+              {panelPick.kind === "section" ? (
+                <TransitSectionPanel
+                  // A new stretch reads afresh.
+                  key={panelPick.id}
+                  section={panelPick}
+                  lines={transit.lines}
+                  onHighlight={transit.setHighlight}
+                />
+              ) : (
+                <TransitPanel
+                  // A new station starts a new board.
+                  key={panelPick.id}
+                  station={panelPick}
+                  lines={transit.lines}
+                  view={transit.view}
+                  onView={transit.setView}
+                  onHighlight={transit.setHighlight}
+                />
+              )}
             </Panel>
           )
         );

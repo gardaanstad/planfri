@@ -37,6 +37,7 @@ import {
   type TransitLine,
   type TransitMode,
   transitModeColors,
+  type TransitSections,
 } from "./transit";
 
 export type EnturStopPlace = {
@@ -94,6 +95,7 @@ type Feature = {
 export type TransitBuild = {
   network: { type: "FeatureCollection"; features: Feature[] };
   index: TransitIndex;
+  sections: TransitSections;
   /** What happened, for the script to print. */
   report: string[];
 };
@@ -657,6 +659,18 @@ const settings: Record<TransitMode, Settings> = {
   cable: { reach: 20, angle: 35, touch: 80 },
 };
 
+/**
+ * A line's route laid from one station to the next it runs through, as a
+ * piece of a hop. `section` names it for the corridors it's routed on:
+ * the two stations (`X|Y`, in order) and the hop's two stops, the one on
+ * X's side first (`A|B`), joined `X|Y|A|B`. Departures from A with B
+ * next run it towards Y; a line passing stations without stopping runs a
+ * hop longer than its section.
+ */
+type Laid = { path: XY[]; line: number; from: number; to: number; section: string };
+const sectionKey = (x: string, y: string, a: string, b: string) =>
+  x < y ? `${x}|${y}|${a}|${b}` : `${y}|${x}|${b}|${a}`;
+
 class Corridors {
   x: number[] = [];
   y: number[] = [];
@@ -670,6 +684,8 @@ class Corridors {
   next: Set<number>[] = [];
   /** Lines on each edge, by `edgeKey`. */
   edges = new Map<number, Set<number>>();
+  /** Once routed, the sections each edge's lines run it on, by line (see `Laid`). */
+  served = new Map<number, Map<number, Set<string>>>();
   grid = new Map<number, number[]>();
   /** Stations: nodes that stay where they are and take routes from any side. */
   fixed = new Set<number>();
@@ -751,6 +767,13 @@ class Corridors {
   }
   lines(a: number, b: number) {
     return this.edges.get(this.edgeKey(a, b));
+  }
+  /** Adds sections to an edge's lines. */
+  serve(key: number, sections: Map<number, Set<string>> | undefined) {
+    if (!sections) return;
+    let on = this.served.get(key);
+    if (!on) this.served.set(key, (on = new Map()));
+    for (const [line, keys] of sections) on.set(line, new Set([...(on.get(line) ?? []), ...keys]));
   }
   /** The lines on a node's edges. */
   linesAt(n: number) {
@@ -994,10 +1017,11 @@ class Corridors {
    * laying, a route could land on either of two corridors side by side,
    * and its lines would scatter between them. Corridors no route takes go.
    */
-  route(hops: { path: XY[]; line: number; from: number; to: number }[]) {
+  route(hops: Laid[]) {
     const { reach } = this.settings;
     const old = this.edges;
     this.edges = new Map();
+    this.served = new Map();
     for (const key of old.keys()) this.edges.set(key, new Set());
     for (const hop of hops) {
       // The drawing, to keep near: its points by cell.
@@ -1030,7 +1054,11 @@ class Corridors {
         (n) => length(n, hop.to),
       );
       if (!path) continue;
-      for (let k = 1; k < path.length; k++) this.edges.get(this.edgeKey(path[k - 1], path[k]))!.add(hop.line);
+      for (let k = 1; k < path.length; k++) {
+        const key = this.edgeKey(path[k - 1], path[k]);
+        this.edges.get(key)!.add(hop.line);
+        this.serve(key, new Map([[hop.line, new Set([hop.section])]]));
+      }
     }
     for (const [key, lines] of this.edges)
       if (!lines.size) this.unlink(Math.floor(key / 4194304), key % 4194304);
@@ -1055,9 +1083,12 @@ class Corridors {
           if (ab + bc > ac * 1.25 + this.settings.reach * 0.3 / scaleAt(this.y[a])) continue;
           const viaAB = this.lines(a, b)!;
           const viaBC = this.lines(b, c)!;
+          const [keyAB, keyBC] = [this.edgeKey(a, b), this.edgeKey(b, c)];
           if (this.next[b].size === 2 && !this.fixed.has(b)) {
             // b is only a detour: its lines take the direct way.
             for (const line of [...viaAB, ...viaBC]) direct.add(line);
+            this.serve(key, this.served.get(keyAB));
+            this.serve(key, this.served.get(keyBC));
             this.unlink(a, b);
             this.unlink(b, c);
           } else {
@@ -1065,6 +1096,8 @@ class Corridors {
               viaAB.add(line);
               viaBC.add(line);
             }
+            this.serve(keyAB, this.served.get(key));
+            this.serve(keyBC, this.served.get(key));
             this.unlink(a, c);
           }
           changed = true;
@@ -1150,6 +1183,8 @@ type Chain = {
   /** Graph node ids at each end, unique across modes. */
   ends: [string, string];
   strands: Strand[];
+  /** The sections its lines run it on, by line (see `Laid`). */
+  sections: Map<number, Set<string>>;
 };
 
 /** Unit vector leaving a path's end into the path, measured over ~`span` metres. */
@@ -1302,6 +1337,9 @@ const badgeLength: Record<TransitMode, number> = {
 /** Badges name this many lines at most, the busiest; "+2" says the rest. */
 const badgeCodes = 5;
 
+/** A station a section runs to: its name, and where it's drawn. */
+type SectionEnd = { name: string; at: XY };
+
 type Placed = {
   stop: Stop;
   mode: TransitMode;
@@ -1326,7 +1364,7 @@ function layMode(
   lines: Line[],
   stops: Map<string, Stop>,
   colorRank: Map<string, number>,
-): { chains: Chain[]; placed: Placed[] } {
+): { chains: Chain[]; placed: Placed[]; ends: Map<string, SectionEnd> } {
   const { reach, touch } = settings[mode];
   const chains: Chain[] = [];
   const placed: Placed[] = [];
@@ -1334,7 +1372,8 @@ function layMode(
     .flatMap((index) => [...lines[index].hops.values()].map((hop) => ({ hop, index })))
     // Busy routes lay the corridors; the rest find them.
     .sort((a, b) => b.hop.weight - a.hop.weight || pathMetres(b.hop.path) - pathMetres(a.hop.path));
-  if (!hops.length) return { chains, placed };
+  const sectionEnds = new Map<string, SectionEnd>();
+  if (!hops.length) return { chains, placed, ends: sectionEnds };
   // A station is one point, amid the platforms its routes stop at, and
   // its routes run straight to it from a little way out: a big station's
   // tracks fan out wide, and would draw as a tangle.
@@ -1381,7 +1420,7 @@ function layMode(
     const key = cellKey(Math.floor(at[0] / stationCell), Math.floor(at[1] / stationCell));
     stationGrid.set(key, [...(stationGrid.get(key) ?? []), id]);
   }
-  const laid: { path: XY[]; line: number; from: number; to: number }[] = [];
+  const laid: Laid[] = [];
   // Each line's own way between stations, untrimmed: what corridors are
   // traced from once laid.
   const drawn = new Map<number, XY[][]>();
@@ -1450,7 +1489,14 @@ function layMode(
       const trimmed = i <= j ? [a.at, ...piece.slice(i, j + 1), b.at] : [a.at, b.at];
       corridors.lay(trimmed, index, a.node, b.node, bypass);
       drawn.set(index, [...(drawn.get(index) ?? []), piece]);
-      laid.push({ path: trimmed, line: index, from: a.node, to: b.node });
+      laid.push({
+        path: trimmed,
+        line: index,
+        from: a.node,
+        to: b.node,
+        // The hop runs from a to b, as its path does.
+        section: sectionKey(stations[s - 1].id, stations[s].id, hop.a, hop.b),
+      });
     }
   }
   corridors.collapse();
@@ -1474,11 +1520,16 @@ function layMode(
     }
     const radius = (n: number) => (corridors.fixed.has(n) ? (radii.get(n) ?? 0) : 0);
     const { points, fixed } = traceChain(nodes, [...on], corridors, drawn, mode, radius);
+    const sections = new Map<number, Set<string>>();
+    for (let k = 1; k < nodes.length; k++)
+      for (const [line, keys] of corridors.served.get(corridors.edgeKey(nodes[k - 1], nodes[k])) ?? [])
+        if (on.has(line)) sections.set(line, new Set([...(sections.get(line) ?? []), ...keys]));
     return {
       points,
       fixed,
       strands: list,
       ends: [`${mode}:${nodes[0]}`, `${mode}:${nodes[nodes.length - 1]}`],
+      sections,
     };
   });
   curveJunctions(runs, mode);
@@ -1495,7 +1546,7 @@ function layMode(
         stationAt.set(station, [...(stationAt.get(station) ?? []), { chain: chains.length, vertex: path.length }]);
       path.push(point);
     });
-    chains.push({ mode, path, ends: run.ends, strands: run.strands });
+    chains.push({ mode, path, ends: run.ends, strands: run.strands, sections: run.sections });
   }
 
   // Stations sit on their corridor, across its strands: the widest one
@@ -1546,7 +1597,15 @@ function layMode(
       lines: serving.get(id)!,
     });
   }
-  return { chains, placed };
+  // The stations sections run between, where they're drawn.
+  for (const [id, anchor] of anchors) {
+    const stop = named.get(id)!;
+    sectionEnds.set(id, {
+      name: stationLabel(stop.parentName ?? stop.name),
+      at: [corridors.x[anchor.node], corridors.y[anchor.node]],
+    });
+  }
+  return { chains, placed, ends: sectionEnds };
 }
 
 /** A corridor before it's drawn: its points, the stations among them (by node), its strands. */
@@ -1555,6 +1614,7 @@ type Run = {
   fixed: (number | null)[];
   strands: Strand[];
   ends: [string, string];
+  sections: Map<number, Set<string>>;
 };
 /** Corners cut this many times, then points this far off the curve dropped (true metres). */
 const smoothing: Record<TransitMode, { rounds: number; tolerance: number }> = {
@@ -2089,6 +2149,7 @@ export function buildTransit(input: {
 
   const chains: Chain[] = [];
   const placed: Placed[] = [];
+  const sectionEnds = new Map<string, SectionEnd>();
   let dropped = 0;
   for (const mode of modeOrder) {
     const indices = lines.flatMap((line, index) => (line.mode === mode ? [index] : []));
@@ -2104,6 +2165,7 @@ export function buildTransit(input: {
     }
     const offset = chains.length;
     chains.push(...laid.chains);
+    for (const [id, end] of laid.ends) if (!sectionEnds.has(id)) sectionEnds.set(id, end);
     placed.push(...laid.placed.map((p) => ({ ...p, chain: p.chain + offset })));
     report.push(`${mode}: ${laid.chains.length} corridors`);
   }
@@ -2120,6 +2182,28 @@ export function buildTransit(input: {
   const shifts = endShifts(chains);
 
   const features: Feature[] = [];
+  // What sections.json refers to by place.
+  const sections: TransitSections = { lines: [], stops: [], stations: [], corridors: [] };
+  const places = new Map<string, number>();
+  const placeOf = (list: string[], id: string) => {
+    const key = `${list === sections.lines ? "l" : "s"}${id}`;
+    let n = places.get(key);
+    if (n === undefined) {
+      n = list.push(id) - 1;
+      places.set(key, n);
+    }
+    return n;
+  };
+  const stationOf = (id: string) => {
+    let n = places.get(`t${id}`);
+    if (n === undefined) {
+      const end = sectionEnds.get(id)!;
+      const [lon, lat] = lonLat(end.at);
+      n = sections.stations.push([id, end.name, lon, lat]) - 1;
+      places.set(`t${id}`, n);
+    }
+    return n;
+  };
   const along = chains.map((chain) => {
     const distances = [0];
     for (let i = 1; i < chain.path.length; i++)
@@ -2139,6 +2223,19 @@ export function buildTransit(input: {
       properties[`c${i}`] = strand.color;
       properties[`l${i}`] = `|${strand.lines.map((index) => lines[index].id).join("|")}|`;
     });
+    // Its lines' sections, grouped by line and stations: [line, x, y, a, b, a, b, …].
+    const entry: number[][] = [];
+    for (const [line, keys] of chain.sections) {
+      const between = new Map<string, number[]>();
+      for (const key of keys) {
+        const [x, y, a, b] = key.split("|");
+        const pair = `${x}|${y}`;
+        if (!between.has(pair)) between.set(pair, [placeOf(sections.lines, lines[line].id), stationOf(x), stationOf(y)]);
+        between.get(pair)!.push(placeOf(sections.stops, a), placeOf(sections.stops, b));
+      }
+      entry.push(...between.values());
+    }
+    if (entry.length) properties.h = sections.corridors.push(entry) - 1;
     const badge = badgeFor(chain, length, lines, minor);
     const parts = ramp(chain.path, (d) => shiftAt(d, length, shifts[c], rampLength[chain.mode]));
     // The badge goes on the longest part, where the bundle sits still.
@@ -2228,5 +2325,6 @@ export function buildTransit(input: {
       )
       .sort((a, b) => a.id.localeCompare(b.id)),
   };
-  return { network: { type: "FeatureCollection", features }, index, report };
+  report.push(`${sections.corridors.length} corridors' sections, between ${sections.stations.length} stations`);
+  return { network: { type: "FeatureCollection", features }, index, sections, report };
 }

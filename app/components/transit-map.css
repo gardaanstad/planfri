@@ -97,8 +97,8 @@
   }
 }
 
-/* Over a transit station, which a press opens. */
-[data-project-map] .leaflet-container.is-over-station {
+/* Over a transit station or line, which a press opens. */
+[data-project-map] .leaflet-container.is-over-transit {
   cursor: pointer;
 }
 

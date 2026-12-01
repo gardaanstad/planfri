@@ -6,9 +6,12 @@ import {
   type Departure,
   type DepartureMode,
   frequency,
+  type LineService,
   type LineServices,
   readDepartures,
   readLineServices,
+  readSectionServices,
+  type SectionServices,
 } from "../lib/entur";
 import { sheetScroll } from "../lib/sheet-scroll";
 import {
@@ -20,7 +23,7 @@ import {
 import { underHeader } from "../lib/ui";
 import EmptyState, { EmptyAction } from "./empty-state";
 import { PanelHeader } from "./panel";
-import type { TransitStation } from "./project-map";
+import type { TransitSection, TransitStation } from "./project-map";
 
 // Read again this often while open, and the minutes counted down between.
 const refreshEvery = 30_000;
@@ -108,6 +111,69 @@ const rowBody = "flex min-h-14 w-full items-center gap-3 py-2 text-left";
 const rowEnd = "shrink-0 text-right text-body font-medium text-ink tabular-nums";
 
 /**
+ * A line and how often it runs, as a row that brings the line out on the
+ * map while hovered and keeps it out once pressed.
+ */
+function ServiceRow({
+  service,
+  lines,
+  minutes,
+  kept,
+  onHover,
+  onKeep,
+}: {
+  service: LineService;
+  lines: Map<string, TransitLine> | null;
+  /** The window's length, for its frequency. */
+  minutes: number;
+  kept: boolean;
+  onHover: (line: string | null) => void;
+  onKeep: (kept: boolean) => void;
+}) {
+  return (
+    <li className="border-b border-border" data-line-service="">
+      <button
+        type="button"
+        aria-pressed={kept}
+        className={cn(
+          rowBody,
+          // The list rows' wash, bleeding past the text so its edge never
+          // moves; kept out, it stays.
+          "relative isolate -outline-offset-2",
+          "before:absolute before:inset-x-[-12px] before:inset-y-1 before:-z-1 before:rounded-xl max-md:before:inset-x-[-8px]",
+          "hover:before:bg-ink/[0.05] dark:hover:before:bg-surface-muted/65",
+          "pointer-coarse:active:before:bg-ink/[0.05] dark:pointer-coarse:active:before:bg-surface-muted/65",
+          "aria-pressed:before:bg-ink/[0.08]!",
+        )}
+        onPointerEnter={(event) => {
+          if (event.pointerType === "mouse") onHover(service.line.id);
+        }}
+        onFocus={() => onHover(service.line.id)}
+        onBlur={() => onHover(null)}
+        onClick={() => onKeep(!kept)}
+      >
+        <Badge line={service.line} lines={lines} />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-body text-ink">{service.destination}</span>
+          {service.also.length > 0 && (
+            <span className="block truncate text-xs text-muted">
+              også {service.also.join(", ")}
+            </span>
+          )}
+        </span>
+        <span className={rowEnd}>{frequency(service, minutes)}</span>
+      </button>
+    </li>
+  );
+}
+
+/** Services by mode, then code, then destination. */
+const byLine = (a: LineService, b: LineService) =>
+  modeOrder.indexOf(a.line.mode) - modeOrder.indexOf(b.line.mode) ||
+  natural.compare(a.line.code, b.line.code) ||
+  natural.compare(a.destination, b.destination);
+
+/**
  * A station picked on the map's transit layer, as a panel (a sidebar layer
  * on desktop, a sheet on phones): its next departures, live from Entur and
  * read again every half minute (the minutes counting down between), or
@@ -190,14 +256,7 @@ export function TransitPanel({
   // Gone a minute ago: off the board.
   const upcoming = current?.filter((d) => d.expected.getTime() > now - 60_000) ?? null;
   const listed = loaded ? services : null;
-  const rows = listed?.services
-    .slice()
-    .sort(
-      (a, b) =>
-        modeOrder.indexOf(a.line.mode) - modeOrder.indexOf(b.line.mode) ||
-        natural.compare(a.line.code, b.line.code) ||
-        natural.compare(a.destination, b.destination),
-    );
+  const rows = listed?.services.slice().sort(byLine);
   const modes = [
     ...new Set(
       (view === "lines" ? rows?.map((row) => row.line.mode) : upcoming?.map((d) => d.line.mode)) ??
@@ -351,49 +410,150 @@ export function TransitPanel({
               )}
               {rows && rows.length > 0 && (
                 <ul aria-label="Linjer herfra">
-                  {rows.map((row) => {
-                    const on = kept === row.line.id;
-                    return (
-                      <li key={row.key} className="border-b border-border" data-line-service="">
-                        <button
-                          type="button"
-                          aria-pressed={on}
-                          className={cn(
-                            rowBody,
-                            // The list rows' wash, bleeding past the text so
-                            // its edge never moves; kept out, it stays.
-                            "relative isolate -outline-offset-2",
-                            "before:absolute before:inset-x-[-12px] before:inset-y-1 before:-z-1 before:rounded-xl max-md:before:inset-x-[-8px]",
-                            "hover:before:bg-ink/[0.05] dark:hover:before:bg-surface-muted/65",
-                            "pointer-coarse:active:before:bg-ink/[0.05] dark:pointer-coarse:active:before:bg-surface-muted/65",
-                            "aria-pressed:before:bg-ink/[0.08]!",
-                          )}
-                          onPointerEnter={(event) => {
-                            if (event.pointerType === "mouse") setHovered(row.line.id);
-                          }}
-                          onFocus={() => setHovered(row.line.id)}
-                          onBlur={() => setHovered(null)}
-                          onClick={() => setKept(on ? null : row.line.id)}
-                        >
-                          <Badge line={row.line} lines={lines} />
-                          <span className="min-w-0 flex-1">
-                            <span className="block truncate text-body text-ink">{row.destination}</span>
-                            {row.also.length > 0 && (
-                              <span className="block truncate text-xs text-muted">
-                                også {row.also.join(", ")}
-                              </span>
-                            )}
-                          </span>
-                          <span className={rowEnd}>{frequency(row, minutes)}</span>
-                        </button>
-                      </li>
-                    );
-                  })}
+                  {rows.map((row) => (
+                    <ServiceRow
+                      key={row.key}
+                      service={row}
+                      lines={lines}
+                      minutes={minutes}
+                      kept={kept === row.line.id}
+                      onHover={setHovered}
+                      onKeep={(on) => setKept(on ? row.line.id : null)}
+                    />
+                  ))}
                 </ul>
               )}
             </>
           )}
         </div>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * A stretch of line picked on the map's transit layer, between two
+ * stations, as a panel as a station's is: every line running it and how
+ * often, each way, on an ordinary weekday. A line counts its trips from
+ * the stop on one side with the other next, so trains passing the
+ * stations by count where they run, and lines that run there at other
+ * times are named under the rest. Its lines are out on the map while
+ * it's open; hovering one brings it out alone, a press keeps it out.
+ */
+export function TransitSectionPanel({
+  section,
+  lines,
+  onHighlight,
+}: {
+  section: TransitSection;
+  lines: Map<string, TransitLine> | null;
+  /** The line to bring out on the map, or none. */
+  onHighlight: (line: string | null) => void;
+}) {
+  const [services, setServices] = useState<SectionServices | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [kept, setKept] = useState<string | null>(null);
+  const [hovered, setHovered] = useState<string | null>(null);
+  const highlight = hovered ?? kept;
+  const report = useEffectEvent((line: string | null) => onHighlight(line));
+  useEffect(() => report(highlight), [highlight]);
+  useEffect(() => () => report(null), []);
+  // A new stretch is a new panel (keyed), so this reads once, and again
+  // to retry.
+  useEffect(() => {
+    const controller = new AbortController();
+    readSectionServices(section.lines, controller.signal)
+      .then((next) => {
+        setServices(next);
+        setFailed(false);
+      })
+      .catch((error: Error) => {
+        if (error.name !== "AbortError") setFailed(true);
+      });
+    return () => controller.abort();
+  }, [section.lines, attempt]);
+
+  const [from, to] = section.ends;
+  const title = `${from.name} – ${to.name}`;
+  const minutes = services ? (services.to - services.from) * 60 : 720;
+  const ways = services
+    ? [
+        { id: "towards", end: to, rows: services.towards.slice().sort(byLine) },
+        { id: "back", end: from, rows: services.back.slice().sort(byLine) },
+      ].filter((way) => way.rows.length)
+    : null;
+  // Lines drawn here that run neither way in the window: at night, at
+  // weekends, now and then.
+  const running = new Set([...(services?.towards ?? []), ...(services?.back ?? [])].map((row) => row.line.id));
+  const idle = section.lines
+    .flatMap((line) => (running.has(line.id) ? [] : (lines?.get(line.id) ?? [])))
+    .sort((a, b) => natural.compare(a.code, b.code));
+  const modes = [...new Set(section.lines.map((line) => lines?.get(line.id)?.mode ?? section.mode))];
+  const id = `transit-${section.id.replace(/\W/g, "")}`;
+
+  return (
+    <section
+      aria-label={`Strekningen ${title}`}
+      aria-busy={!services && !failed}
+      className="flex min-h-0 flex-1 flex-col"
+      data-transit-section=""
+    >
+      <PanelHeader id={`${id}-title`} title={title} />
+      <div
+        className={cn(
+          `min-h-0 flex-1 ${sheetScroll} px-4.5 pb-8 scrollbar-thin md:px-gutter-scroll`,
+          underHeader,
+        )}
+        data-drawer-scroll
+        // Off a row, onto the panel's own space or out of it, the line goes.
+        onPointerOver={(event) => {
+          if (!(event.target as Element).closest("[data-line-service]")) setHovered(null);
+        }}
+        onPointerLeave={() => setHovered(null)}
+      >
+        <p className="text-xs text-muted">
+          {[
+            ...modes.map((mode) => modeNames[mode]),
+            `hverdager kl. ${services?.from ?? 7}–${services?.to ?? 19}`,
+          ].join(" · ")}
+        </p>
+        {!services && !failed && <Loading>Henter linjene …</Loading>}
+        {failed && !services && <Failed retry={() => setAttempt((n) => n + 1)} />}
+        {ways && !ways.length && (
+          <EmptyState
+            level={2}
+            icon={<TrainFront size={24} />}
+            title="Ingen avganger en vanlig hverdag"
+            description="Mellom kl. 7 og 19."
+          />
+        )}
+        {ways?.map((way) => (
+          <div key={way.id} className="mt-5 first-of-type:mt-4">
+            <h3 id={`${id}-${way.id}`} className="text-item">
+              Mot {way.end.name}
+            </h3>
+            <ul aria-labelledby={`${id}-${way.id}`} className="mt-1">
+              {way.rows.map((row) => (
+                <ServiceRow
+                  key={row.key}
+                  service={row}
+                  lines={lines}
+                  minutes={minutes}
+                  kept={kept === row.line.id}
+                  onHover={setHovered}
+                  onKeep={(on) => setKept(on ? row.line.id : null)}
+                />
+              ))}
+            </ul>
+          </div>
+        ))}
+        {services && idle.length > 0 && (
+          <p className="mt-4 text-xs text-muted">
+            Kjører ikke hverdager kl. {services.from}–{services.to}:{" "}
+            {idle.map((line) => line.code || modeNames[line.mode]).join(", ")}
+          </p>
+        )}
       </div>
     </section>
   );

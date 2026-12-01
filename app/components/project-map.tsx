@@ -70,6 +70,7 @@ import ActionSheet, { SwitchTrack, type SheetAction } from "./action-sheet";
 import { Radio } from "./choice-mark";
 import { useDropdownShield } from "./dropdown";
 import { iconButton, mapIconButton } from "../lib/ui";
+import type { SectionLine } from "../lib/entur";
 import type { TransitLine, TransitMode } from "../lib/transit";
 import type { TransitMarks } from "./transit-state";
 
@@ -457,20 +458,38 @@ export type OsmLayer = {
 };
 /** A station on the transit layer, as a press on the map picks it. */
 export type TransitStation = {
+  kind: "station";
   /** The stop place departures are read for: a station's multimodal parent. */
   id: string;
   name: string;
   mode: TransitMode;
   point: Point;
 };
+/** A stretch of a transit corridor between two stations, as a press on a line picks it. */
+export type TransitSection = {
+  kind: "section";
+  /** The corridor and its stations: another reads afresh. */
+  id: string;
+  /** The stations it runs between, as station features' `p` name them. */
+  ends: [{ id: string; name: string }, { id: string; name: string }];
+  /** Its lines, each with the hops it runs the stretch on, from the first station's side. */
+  lines: SectionLine[];
+  mode: TransitMode;
+  /** Where it was pressed. */
+  point: Point;
+};
+export type TransitPick = TransitStation | TransitSection;
 /** A box over the map, in client pixels. */
 export type TransitCover = { left: number; top: number; right: number; bottom: number };
 /** The transit layer: Entur's trains, metros, trams and boats over the map. */
 export type TransitLayer = {
   /** Lines by id, for vehicles' colours, once loaded. */
   lines: Map<string, TransitLine> | null;
+  /** The pick open: a station, or a stretch of line. */
   selectedId: string | null;
-  onSelect: (station: TransitStation | null) => void;
+  /** Stations marked as picked: the station, or the stretch's ends. */
+  picked?: string[];
+  onSelect: (pick: TransitPick | null) => void;
   /**
    * The part of the window that what shows the picked station covers, in
    * client pixels, where it lies over the map (a sheet, a panel over its
@@ -479,6 +498,8 @@ export type TransitLayer = {
   cover?: () => TransitCover | null;
   /** Lines to bring out, the others fading back. */
   highlight?: string[] | null;
+  /** Lines brought out while nothing else brings any out: a picked stretch's. */
+  kept?: string[] | null;
 };
 
 /** A switchable layer in the layer menu, such as the OSM mode. */
@@ -1072,28 +1093,28 @@ export default function ProjectMap({
   const attributionRef = useRef<L.Control.Attribution | null>(null);
   const transitSelect = useRef(transit?.onSelect);
   const transitCover = useRef(transit?.cover);
-  // A station just picked, to keep clear of what shows it.
+  // A station or stretch just picked, to keep clear of what shows it.
   const transitPicked = useRef<Point | null>(null);
   const transitSelected = useRef(transit?.selectedId ?? null);
+  const transitStations = useRef(transit?.picked ?? []);
   // Lines brought out, by who asks, the first that asks winning: the
-  // card, an open vehicle's card, a line pressed (on touch).
+  // panel, an open vehicle's card, a picked stretch.
   const transitHighlight = useRef<string[] | null>(transit?.highlight ?? null);
   const transitVehicle = useRef<string | null>(null);
   // The station under the pointer.
   const transitHovered = useRef<string | null>(null);
-  const transitPressed = useRef<string[] | null>(null);
+  const transitKept = useRef<string[] | null>(transit?.kept ?? null);
   const transitLinesRef = useRef(transit?.lines ?? null);
   const vehicleHover = useRef<(over: boolean) => void>(() => {});
-  const vehiclePicked = useRef(() => {});
   // Sets the marks on the map as they stand now; a no-op until it can.
   const transitRemark = useRef(() => {});
   const transitMarks = (): TransitMarks => ({
-    picked: transitSelected.current,
+    picked: transitStations.current,
     hovered: transitHovered.current,
     highlight:
       transitHighlight.current ??
       (transitVehicle.current ? [transitVehicle.current] : null) ??
-      transitPressed.current,
+      transitKept.current,
   });
   const osmSelect = useRef(osm?.onSelect);
   const osmSelected = useRef(osm?.selectedId ?? null);
@@ -1612,6 +1633,10 @@ export default function ProjectMap({
         if (cancelled) return;
         marker = kit.transitMarker(gl, index);
         remark();
+        // Read ahead, so a press on a line opens its stretch at once.
+        kit.loadSections().catch(() => {
+          /* Read again at the press. */
+        });
       })
       .catch(() => {
         /* Unmarked: the layer still draws. */
@@ -1633,10 +1658,11 @@ export default function ProjectMap({
       transitRemark.current = () => {};
     };
   }, [ready, transitOn, glCount, kit]);
-  // The transit layer under the pointer: a station hovered is marked, and a
-  // press picks it; hovering a line names its lines, as a tap on one does
-  // (and brings them out); the pointer shows what can be pressed. It's all drawn by the base
-  // map, so it's found there. Vehicles, drawn over it, come first.
+  // The transit layer under the pointer: a station hovered is marked, and
+  // a press picks it; hovering a line names its lines, and a press picks
+  // its stretch between the stations either side; the pointer shows what
+  // can be pressed. It's all drawn by the base map, so it's found there.
+  // Vehicles, drawn over it, come first.
   useEffect(() => {
     transitSelect.current = transit?.onSelect;
     transitCover.current = transit?.cover;
@@ -1682,11 +1708,12 @@ export default function ProjectMap({
       if (!best || best.geometry.type !== "Point") return null;
       const [lng, lat] = best.geometry.coordinates;
       const properties = best.properties as { p: string; name: string; m: TransitMode };
-      return { id: properties.p, name: properties.name, mode: properties.m, point: [lat, lng] };
+      return { kind: "station", id: properties.p, name: properties.name, mode: properties.m, point: [lat, lng] };
     };
-    // Every line of the corridor under the pointer, strand by strand: a
-    // bundle is named whole, whichever of its strands the pointer is on.
-    const corridorAt = (latlng: L.LatLng): string[] | null => {
+    // The corridor under the pointer and every line on it, strand by
+    // strand: a bundle is named whole, whichever of its strands the
+    // pointer is on.
+    const corridorAt = (latlng: L.LatLng) => {
       const near = around(latlng, coarse ? 10 : 4);
       if (!near) return null;
       const layers = corridorLayers.filter((id) => near.gl.getLayer(id));
@@ -1696,7 +1723,12 @@ export default function ProjectMap({
         const ids = Array.from({ length: Number(properties.n) || 0 }, (_, slot) =>
           String(properties[`l${slot}`] ?? "").split("|").filter(Boolean),
         ).flat();
-        if (ids.length) return [...new Set(ids)];
+        if (ids.length)
+          return {
+            lines: [...new Set(ids)],
+            h: typeof properties.h === "number" ? properties.h : null,
+            mode: properties.m as TransitMode,
+          };
       }
       return null;
     };
@@ -1716,8 +1748,7 @@ export default function ProjectMap({
         .some((feature) => feature.properties?.p === station.id);
     };
     // What a tooltip names: the lines of a corridor, or a station the map
-    // leaves unnamed. Hovered wins over pressed; while the map moves,
-    // neither shows.
+    // leaves unnamed. None shows while the map moves.
     type Named = {
       key: string;
       at: L.LatLng;
@@ -1732,12 +1763,11 @@ export default function ProjectMap({
       lines: ids,
     });
     let hovered: Named | null = null;
-    let pressed: Named | null = null;
     let moving = false;
     const tip = L.tooltip({ className: "transit-tip", direction: "top", offset: [0, -12], opacity: 1 });
     let tipFor = "";
     const settle = () => {
-      const shown = moving ? null : (hovered ?? pressed);
+      const shown = moving ? null : hovered;
       if (shown?.content) {
         if (shown.key !== tipFor) tip.setContent(shown.content());
         tipFor = shown.key;
@@ -1748,10 +1778,8 @@ export default function ProjectMap({
         tip.remove();
       }
       const station = hovered?.station ?? null;
-      const kept = (pressed?.lines ?? null)?.join() ?? "";
-      if (station !== transitHovered.current || kept !== (transitPressed.current?.join() ?? "")) {
+      if (station !== transitHovered.current) {
         transitHovered.current = station;
-        transitPressed.current = pressed?.lines ?? null;
         transitRemark.current();
       }
     };
@@ -1765,10 +1793,6 @@ export default function ProjectMap({
       hovered = next;
       settle();
     };
-    const press = (next: Named | null) => {
-      pressed = next;
-      settle();
-    };
     // Projects and vehicles lie over the layer: what's under them is theirs.
     const over = (target: EventTarget | null) =>
       Boolean(
@@ -1776,20 +1800,37 @@ export default function ProjectMap({
           ".leaflet-overlay-pane .leaflet-interactive, .leaflet-marker-pane .leaflet-interactive, .transit-vehicle-icon",
         ),
       );
+    // Presses, counted: a stretch picked once its sections are in is
+    // dropped if another press came first.
+    let presses = 0;
     const click = (event: L.LeafletMouseEvent) => {
       vehicles.current?.close();
-      if (over(event.originalEvent?.target ?? null)) return press(null);
+      const press = ++presses;
+      if (over(event.originalEvent?.target ?? null)) return;
       const station = pick(event.latlng);
       transitPicked.current = station?.point ?? null;
       if (station) {
-        press(null);
         transitSelect.current?.(station);
         return;
       }
-      // Touch has no hover: a tap on a line names it, and keeps it named.
-      const ids = coarse ? corridorAt(event.latlng) : null;
-      if (ids) return press(linesAt(ids, event.latlng));
-      press(null);
+      const corridor = corridorAt(event.latlng);
+      if (corridor?.h != null) {
+        const { h, mode } = corridor;
+        const at: Point = [event.latlng.lat, event.latlng.lng];
+        void kit
+          .loadSections()
+          .then((sections) => {
+            if (press !== presses) return;
+            const section = kit.sectionAt(sections, h, mode, at);
+            if (!section) return;
+            transitPicked.current = section.point;
+            transitSelect.current?.(section);
+          })
+          .catch(() => {
+            /* The line just isn't picked. */
+          });
+        return;
+      }
       if (transitSelected.current) transitSelect.current?.(null);
     };
     let frame = 0;
@@ -1803,12 +1844,12 @@ export default function ProjectMap({
       frame = requestAnimationFrame(() => {
         frame = 0;
         if (!pointer || moving || element.hasAttribute("data-dragging")) {
-          element.classList.remove("is-over-station");
+          element.classList.remove("is-over-transit");
           return hoverOn(null);
         }
         const station = pick(pointer);
-        // Only stations take a press; lines just name themselves.
-        element.classList.toggle("is-over-station", Boolean(station));
+        const corridor = station ? null : corridorAt(pointer);
+        element.classList.toggle("is-over-transit", Boolean(station || corridor?.h != null));
         if (station) {
           const at = L.latLng(station.point[0], station.point[1]);
           return hoverOn({
@@ -1820,8 +1861,7 @@ export default function ProjectMap({
             station: station.id,
           });
         }
-        const ids = corridorAt(pointer);
-        hoverOn(ids ? linesAt(ids, pointer) : null);
+        hoverOn(corridor ? linesAt(corridor.lines, pointer) : null);
       });
     };
     const leave = () => {
@@ -1830,11 +1870,10 @@ export default function ProjectMap({
       cancelAnimationFrame(frame);
       frame = 0;
       pointer = null;
-      element.classList.remove("is-over-station");
+      element.classList.remove("is-over-transit");
       hoverOn(null);
     };
-    // Tooltips go while the map pans or zooms, and the pressed one comes
-    // back once it rests.
+    // Tooltips go while the map pans or zooms.
     const moveStart = () => {
       moving = true;
       cancelAnimationFrame(frame);
@@ -1847,16 +1886,13 @@ export default function ProjectMap({
       settle();
     };
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || (!pressed && !transitVehicle.current)) return;
-      press(null);
+      if (event.key !== "Escape" || !transitVehicle.current) return;
       vehicles.current?.close();
     };
     // A vehicle under the pointer takes it: the lines beneath go quiet.
     vehicleHover.current = (onVehicle) => {
       if (onVehicle) leave();
     };
-    // A vehicle's card opening takes over from a pressed line.
-    vehiclePicked.current = () => press(null);
     map.on("click", click);
     map.on("movestart", moveStart);
     map.on("moveend", moveEnd);
@@ -1868,11 +1904,9 @@ export default function ProjectMap({
     return () => {
       cancelAnimationFrame(frame);
       vehicleHover.current = () => {};
-      vehiclePicked.current = () => {};
       transitHovered.current = null;
-      transitPressed.current = null;
       tip.remove();
-      element.classList.remove("is-over-station");
+      element.classList.remove("is-over-transit");
       map.off("click", click);
       map.off("movestart", moveStart);
       map.off("moveend", moveEnd);
@@ -1881,14 +1915,18 @@ export default function ProjectMap({
       element.removeEventListener("pointerleave", leave);
     };
   }, [ready, transitOn, kit]);
-  // The picked station's halo, outside React.
+  // The picked station's halo, or the picked stretch's ends', outside React.
   const transitSelectedId = transit?.selectedId ?? null;
+  const pickedKey = transit?.picked?.join() ?? "";
+  useEffect(() => {
+    transitStations.current = pickedKey ? pickedKey.split(",") : [];
+    transitRemark.current();
+  }, [pickedKey]);
   useEffect(() => {
     transitSelected.current = transitSelectedId;
-    transitRemark.current();
-    // A station picked under what shows it (a sheet, a panel over the
-    // map's edge) moves out beside it, or above it where there's no room
-    // beside (phones). Where it comes to rest is known at once, so it moves
+    // A station or stretch picked under what shows it (a sheet, a panel
+    // over the map's edge) moves out beside it, or above it where there's
+    // no room beside (phones). Where it comes to rest is known at once, so it moves
     // as the panel comes in.
     const map = mapRef.current;
     const point = transitPicked.current;
@@ -1924,7 +1962,13 @@ export default function ProjectMap({
     });
     return () => cancelAnimationFrame(frame);
   }, [transitSelectedId]);
-  // A line hovered or kept in the card stands out, outside React.
+  // A line hovered or kept in the panel stands out, outside React, and a
+  // picked stretch's lines while none is.
+  const keptKey = transit?.kept?.join() ?? "";
+  useEffect(() => {
+    transitKept.current = keptKey ? keptKey.split(",") : null;
+    transitRemark.current();
+  }, [keptKey]);
   const highlightKey = transit?.highlight?.join() ?? "";
   useEffect(() => {
     transitHighlight.current = highlightKey ? highlightKey.split(",") : null;
@@ -1949,7 +1993,6 @@ export default function ProjectMap({
       // An open vehicle brings its line out.
       onPick: (vehicle) => {
         transitVehicle.current = vehicle?.line ?? null;
-        if (vehicle) vehiclePicked.current();
         transitRemark.current();
       },
     });

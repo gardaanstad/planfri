@@ -1,8 +1,9 @@
 /**
  * The transit layer's code for the map, loaded by ProjectMap only once the
  * layer is turned on: its style and images, the marks it sets (feature
- * state), live vehicles, the tooltips naming its lines and stations, and
- * their styles. While the layer is off, none of it is downloaded.
+ * state), the stretch a press on a line picks, live vehicles, the tooltips
+ * naming its lines and stations, and their styles. While the layer is off,
+ * none of it is downloaded.
  */
 import "./transit-map.css";
 import { lineName, textOn, type TransitLine, transitModeLabels } from "../lib/transit";
@@ -16,7 +17,7 @@ export {
   transitStationLayer,
   withTransit,
 } from "./transit-style";
-export { loadNetworkIndex, transitMarker } from "./transit-state";
+export { loadNetworkIndex, loadSections, sectionAt, transitMarker } from "./transit-state";
 export { showVehicles } from "./transit-vehicles";
 
 /** A station whose name the map leaves out: its name and what calls there. */

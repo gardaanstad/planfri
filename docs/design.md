@@ -362,13 +362,14 @@ take the click. Anywhere inside the boundary hovers and opens it.
 The transit layer is context, so it stays under the projects and takes no
 accent: lines in their operators' colours over the base map's roads and
 under its labels, a white pill (dark in the dark theme) across a station's
-strands, names in `ink` with a halo. Only a picked station is marked, with
-an `accent` halo in its pill's shape, and a line brought out (hovered on
-the map, tapped on a phone, or from a station's panel) leaves the rest at a sixth of
-their strength. A corridor under the pointer is named in a tooltip as a
-project's is: a badge and its route for every line on it, by code; a
-station whose name the map leaves out, by its name and mode. Lines keep the
-map's own cursor (only stations take a press's hand), and no tooltip shows
+strands, names in `ink` with a halo. A picked station is marked with an
+`accent` halo in its pill's shape (both ends of a picked stretch), one
+under the pointer with a thin ring in `ink`, and a line brought out (a
+picked stretch's, or from a panel) leaves the rest at a sixth of their
+strength. A corridor under the pointer
+is named in a tooltip as a project's is: a badge and its route for every
+line on it, by code; a station whose name the map leaves out, by its name
+and mode. Stations and lines take a press's hand, and no tooltip shows
 while the map moves. A vehicle's card opens on it
 with a press, `rounded-xl` with the card's border and `shadow-popover`,
 over the projects while open. Projects take the pointer before vehicles,
@@ -389,6 +390,13 @@ under it; cancelled: "Innstilt" in `danger`). A line row washes as list
 rows do, bleeding past the text, and stays washed (`ink/[0.08]`) while
 kept out. Loading, failure and nothing to list use the shared loading line
 and `EmptyState`.
+
+A press on a line picks its stretch between the stations either side and
+opens it as a station's panel does: the `PanelHeader` holds "Vest – Øst",
+the `text-xs muted` line its modes and window, then a group for each
+way, named "Mot Øst" in `text-item`, of the station panel's line rows (a
+line's frequency on that stretch). Lines that don't run in the window
+are named in a last `text-xs muted` line.
 
 Dark mode: canvas and surface are pure black; borders do the lifting that
 shadows do in light mode. Every new colour needs a dark value in the

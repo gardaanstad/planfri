@@ -76,6 +76,30 @@ export type TransitFeatureKind = "e" | "s" | "t";
 export const transitFiles = {
   network: "/transit/network.json",
   lines: "/transit/lines.json",
+  sections: "/transit/sections.json",
+};
+
+/**
+ * public/transit/sections.json: the stations each corridor's lines run it
+ * between, and the stops they run it from and to, for a press on a line
+ * to read how often they do. A corridor's features name its entry in
+ * `corridors` by their `h`. Lines, stops and stations are listed once and
+ * referred to by place.
+ */
+export type TransitSections = {
+  /** Entur's line ids. */
+  lines: string[];
+  /** Stop places, as Entur's departures name the stop they're from and the next. */
+  stops: string[];
+  /** A station's group (as a station feature's `p`), name, longitude and latitude. */
+  stations: [id: string, name: string, lon: number, lat: number][];
+  /**
+   * For each corridor, its lines' sections: `[line, x, y, a, b, a, b, …]`,
+   * the line runs it between stations x and y, on hops from stop a (on x's
+   * side) to stop b. A line passing stations by runs a hop longer than
+   * the section; one stopping in between on some trips, several.
+   */
+  corridors: number[][][];
 };
 
 /** Most strands one corridor draws; more lines share the last. */
