@@ -7,9 +7,24 @@ const nextConfig: NextConfig = {
     incomingRequests: { ignore: [/\/\.well-known\/appspecific\/com\.chrome\.devtools\.json/] },
   },
   distDir: process.env.NEXT_TEST_DIST_DIR || ".next",
-  // The transit layer's network changes with the timetables, a few times a
-  // year: browsers keep it a day, and use it while checking for a new one.
   headers: async () => [
+    // Other sites may frame the embeds (/embed) and nothing else. Left out
+    // of `next dev`, whose pages the worktree preview may show in a frame.
+    ...(process.env.NODE_ENV === "production"
+      ? [
+          {
+            source: "/:path*",
+            headers: [{ key: "Content-Security-Policy", value: "frame-ancestors 'self'" }],
+          },
+        ]
+      : []),
+    // Later rules win for the same header.
+    ...["/embed", "/embed/:path*"].map((source) => ({
+      source,
+      headers: [{ key: "Content-Security-Policy", value: "frame-ancestors *" }],
+    })),
+    // The transit layer's network changes with the timetables, a few times a
+    // year: browsers keep it a day, and use it while checking for a new one.
     {
       source: "/transit/:file*",
       headers: [

@@ -1,0 +1,170 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import type { ReactNode } from "react";
+import AuthShell from "../components/auth-shell";
+import { siteURL } from "../lib/auth";
+import { categoryTree, statusOrder, statuses } from "../lib/data";
+import { openDataFields, openDataFormats, openDataLicence } from "../lib/open-data";
+import { textLink } from "../lib/ui";
+
+export const metadata: Metadata = {
+  title: "Åpne data · Planfri",
+  description:
+    "Last ned prosjektene på Planfri som GeoJSON eller CSV, hent dem fra et API, eller bygg inn et kart.",
+};
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="mt-7">
+      <h2 className="text-heading text-ink">{title}</h2>
+      <div className="mt-1.5 space-y-2 text-sm leading-6 text-ink-soft">{children}</div>
+    </section>
+  );
+}
+
+function Code({ children }: { children: ReactNode }) {
+  return (
+    <code className="rounded-sm bg-surface-muted px-1 py-0.5 font-mono text-xs break-all text-ink">
+      {children}
+    </code>
+  );
+}
+
+function Example({ children }: { children: string }) {
+  return (
+    <pre className="overflow-x-auto rounded-lg bg-surface-muted px-3 py-2 font-mono text-xs leading-5 whitespace-pre text-ink scrollbar-thin">
+      {children}
+    </pre>
+  );
+}
+
+export default function OpenDataPage() {
+  const site = siteURL();
+  const geojson = new URL(openDataFormats.geojson.path, site).href;
+  const csv = new URL(openDataFormats.csv.path, site).href;
+  return (
+    <AuthShell wide>
+      <h1 className="text-display text-ink">Åpne data</h1>
+      <p className="mt-2 text-body leading-6 text-ink-soft">
+        Prosjektene på Planfri kan lastes ned og brukes i egne kart, saker og
+        analyser, av journalister, kommuner, Wikipedia og alle andre. Dataene
+        er de samme som vises på kartet, og oppdateres hver gang et prosjekt
+        endres.
+      </p>
+      <p className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+        <a href={openDataFormats.geojson.path} download={openDataFormats.geojson.file} className={textLink}>
+          Last ned alt som GeoJSON
+        </a>
+        <a href={openDataFormats.csv.path} download={openDataFormats.csv.file} className={textLink}>
+          Last ned alt som CSV
+        </a>
+      </p>
+
+      <Section title="Adresser">
+        <p>
+          Begge kan hentes fritt, uten nøkkel, fra alle nettsteder (CORS), og
+          mellomlagres i fem minutter.
+        </p>
+        <ul className="space-y-1.5">
+          <li>
+            <Code>{geojson}</Code>
+            <br />
+            En FeatureCollection. Hvert prosjekt er tegnet som et Polygon
+            (område) eller en LineString (strekning), med koordinatene i
+            rekkefølgen lengdegrad, breddegrad (WGS 84).
+          </li>
+          <li>
+            <Code>{csv}</Code>
+            <br />
+            Én rad per prosjekt, med midtpunktet som <Code>lat</Code> og{" "}
+            <Code>lng</Code>. UTF-8, komma mellom feltene.
+          </li>
+        </ul>
+      </Section>
+
+      <Section title="Filtre">
+        <p>
+          Adressene tar de samme filtrene som kartet, så en lenke fra kartet
+          kan gjøres om til et uttrekk. Uten filtre får du alle prosjektene.
+        </p>
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5">
+          <dt><Code>q</Code></dt>
+          <dd>Søk i navn, sted, kategori og byggherre.</dd>
+          <dt><Code>status</Code></dt>
+          <dd>
+            Én eller flere, skilt med komma:{" "}
+            {statusOrder.map((status, index) => (
+              <span key={status}>
+                {index > 0 && ", "}
+                <Code>{status}</Code> ({statuses[status].label})
+              </span>
+            ))}
+            .
+          </dd>
+          <dt><Code>kategori</Code></dt>
+          <dd>
+            Én eller flere kategorier, skilt med komma, for eksempel{" "}
+            <Code>{categoryTree[0].name}</Code>.
+          </dd>
+          <dt><Code>sted</Code></dt>
+          <dd>Et fylke eller en by, som i «Sted» på kartet: <Code>Bergen</Code>, <Code>Vestland</Code>.</dd>
+          <dt><Code>bbox</Code></dt>
+          <dd>
+            Et utsnitt: <Code>vest,sør,øst,nord</Code> i grader. Med prosjekter
+            som har en del tegnet innenfor.
+          </dd>
+        </dl>
+        <Example>{`${geojson}?status=planned,construction&sted=Oslo\n${csv}?kategori=Jernbane&bbox=10.6,59.8,10.9,60.0`}</Example>
+      </Section>
+
+      <Section title="Felter">
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5">
+          {openDataFields.map(([field, text]) => (
+            <div key={field} className="contents">
+              <dt><Code>{field}</Code></dt>
+              <dd>{text}</dd>
+            </div>
+          ))}
+        </dl>
+        <p>
+          Med er bare det prosjektsiden viser alle. Bilder, kommentarer,
+          medlemmer og forslag som ikke er godkjent er ikke med.
+        </p>
+      </Section>
+
+      <Section title="Bygg inn">
+        <p>
+          Et prosjekt kan bygges inn på andre nettsider med «Bygg inn» i
+          prosjektets meny. Det gir et kort med kartet, status og tidslinjen:
+        </p>
+        <Example>{`<iframe src="${new URL("/embed/prosjekt/<id>", site).href}" width="100%" height="420" style="border:0" loading="lazy"></iframe>`}</Example>
+        <p>
+          Et kart over flere prosjekter tar de samme filtrene som over:{" "}
+          <Code>{new URL("/embed?sted=Bergen&status=construction", site).href}</Code>.
+          Legg til <Code>tema=lys</Code> eller <Code>tema=mork</Code> for å
+          velge lyst eller mørkt; ellers følger det leserens innstilling.
+        </p>
+      </Section>
+
+      <Section title="Lisens">
+        <p data-open-data-licence="">
+          {openDataLicence.url ? (
+            <a href={openDataLicence.url} className={textLink}>
+              {openDataLicence.name}
+            </a>
+          ) : (
+            <strong className="font-medium text-ink">{openDataLicence.name}.</strong>
+          )}{" "}
+          {openDataLicence.text}
+        </p>
+        <p>Kreditering: {openDataLicence.attribution}.</p>
+      </Section>
+
+      <p className="mt-7 text-xs text-muted">
+        <Link href="/personvern" className={textLink}>
+          Personvern
+        </Link>
+      </p>
+    </AuthShell>
+  );
+}

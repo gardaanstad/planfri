@@ -962,6 +962,8 @@ type Props = {
   compact?: boolean;
   /** A preview framed on its projects; the explorer's view is left alone. */
   frame?: boolean;
+  /** A preview framed on these points (a place, say) instead of its projects. */
+  framePoints?: Point[];
   points?: Point[];
   geometryType?: "area" | "line";
   /** Every drawing edit: added, moved, inserted or removed points. */
@@ -1010,6 +1012,7 @@ export default function ProjectMap({
   draw = false,
   compact = false,
   frame = false,
+  framePoints,
   points = noPoints,
   geometryType = "area",
   onPointsChange,
@@ -1045,6 +1048,10 @@ export default function ProjectMap({
     drawnPoints.current = points;
   });
   const framedOnce = useRef(false);
+  // A preview frames these once, as it opens.
+  const framed = useRef(framePoints);
+  // As `frame`, which an effect below shadows.
+  const preview = frame;
   const startView = useRef(initialView);
   const selectedRef = useRef(selectedId);
   const highlightedRef = useRef<string | null>(null);
@@ -2098,7 +2105,8 @@ export default function ProjectMap({
     if (!ready || !map) return;
     // Previews frame their projects; the explorer's view is left alone.
     if (frame) {
-      const shown = projectsRef.current.flatMap((project) => project.geometry);
+      const shown =
+        framed.current ?? projectsRef.current.flatMap((project) => project.geometry);
       if (shown.length)
         map.fitBounds(L.latLngBounds(shown), { padding: [32, 32], maxZoom: 15 });
       return;
@@ -2137,9 +2145,10 @@ export default function ProjectMap({
         paddingBottomRight: [16, 16 + inset()],
         animate,
       });
-    const start = startView.current ?? storedMapView();
+    // Previews keep their framing (above).
+    const start = preview ? null : (startView.current ?? storedMapView());
     if (start) map.setView(start.center, start.zoom, { animate: false });
-    else showNorway(false);
+    else if (!preview) showNorway(false);
     const boundsAbove = (bottom: number, left = 0): ViewBounds => {
       const size = map.getSize();
       const from = left
@@ -2307,7 +2316,7 @@ export default function ProjectMap({
       map.off("move", move);
       map.off("zoomend", pending);
     };
-  }, [ready, draw]);
+  }, [ready, draw, preview]);
 
   useEffect(() => {
     const map = mapRef.current;

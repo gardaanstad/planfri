@@ -545,6 +545,7 @@ const AccountPanel = dynamic(() => import("./account-panel"));
 const SignOutPrompt = dynamic(() => import("./sign-out-prompt"));
 const ProjectEditor = dynamic(() => import("./project-editor"));
 const SavedProjects = dynamic(() => import("./saved-projects"));
+const DataDownload = dynamic(() => import("./data-download"));
 const ProfileOverlay = dynamic(() => import("./profile-overlay"));
 const SuggestionList = dynamic(() => import("./suggestion-list"));
 // Moderators' OSM mode, only while it is on.
@@ -2575,6 +2576,10 @@ export default memo(function Explorer({
             <div className="flex shrink-0 items-center gap-1.5 max-md:gap-0">
               {sortFilter}
               {isMobile ? densityMenu : densitySwitch}
+              <DataDownload
+                mobile={isMobile}
+                filters={{ query, status, category, bounds: searching ? null : listBounds }}
+              />
             </div>
           </div>
         )}

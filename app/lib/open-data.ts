@@ -1,0 +1,272 @@
+import {
+  categoryLabels,
+  finishYear,
+  matchesCategories,
+  type Point,
+  type Project,
+  projectHref,
+  projectInBounds,
+  projectPlace,
+  statuses,
+  unknownDeveloper,
+  type Bounds,
+} from "./data";
+import { exploreSearch, parseExploreState } from "./explore-state";
+import { inPlace, placeExtent, projectPlaces } from "./places";
+import { searchText } from "./project-filters";
+
+/**
+ * The licence the open data is published under, in one place: the export's
+ * files, its headers and the "Åpne data" page all read it from here.
+ *
+ * Not decided yet. Drawings are snapped to OpenStreetMap while they're
+ * drawn, so a project's shape may be derived from OpenStreetMap's data,
+ * which is under ODbL (share-alike). Whether the rest can be CC BY 4.0, or
+ * the whole must be ODbL, is the owner's call.
+ */
+export const openDataLicence = {
+  /** Short name, as the files and headers carry it. */
+  name: "Lisens ikke avklart",
+  /** A link to the licence's text, once there is one. */
+  url: "",
+  /** What the page says about it. */
+  text:
+    "Lisensen for dataene er ikke avklart ennå. Tegningene er delvis festet " +
+    "til OpenStreetMap mens de tegnes, så geometrien kan være avledet av " +
+    "OpenStreetMap-data (© OpenStreetMap-bidragsytere, ODbL). Inntil " +
+    "lisensen er bestemt: oppgi Planfri som kilde og lenk til prosjektsiden.",
+  /** The credit to give, wherever the data is used. */
+  attribution: "Planfri; geometri delvis © OpenStreetMap-bidragsytere",
+} as const;
+
+/** The export's two formats and where each is served. */
+export const openDataFormats = {
+  geojson: {
+    label: "GeoJSON",
+    path: "/api/data/prosjekter.geojson",
+    file: "planfri-prosjekter.geojson",
+    type: "application/geo+json; charset=utf-8",
+  },
+  csv: {
+    label: "CSV",
+    path: "/api/data/prosjekter.csv",
+    file: "planfri-prosjekter.csv",
+    type: "text/csv; charset=utf-8",
+  },
+} as const;
+export type OpenDataFormat = keyof typeof openDataFormats;
+
+/** What an export, or an embedded map, is narrowed to. */
+export type OpenDataFilters = {
+  query: string;
+  status: string[];
+  category: string[];
+  /** A place's name, as "Sted" lists it (`Bergen`, `Vestland`). */
+  place: string;
+  /** Only projects with a part drawn inside it. */
+  bounds: Bounds | null;
+};
+
+/** `west,south,east,north` in degrees, the usual order for a bounding box. */
+export function parseBbox(value: string | null): Bounds | null {
+  const parts = (value ?? "").split(",").map(Number);
+  if (parts.length !== 4 || !parts.every(Number.isFinite)) return null;
+  const [west, south, east, north] = parts;
+  if (
+    Math.abs(south) > 90 ||
+    Math.abs(north) > 90 ||
+    Math.abs(west) > 180 ||
+    Math.abs(east) > 180 ||
+    south >= north ||
+    west >= east
+  )
+    return null;
+  return { west, south, east, north };
+}
+
+const degrees = (value: number) => Math.round(value * 1e5) / 1e5;
+export const formatBbox = ({ west, south, east, north }: Bounds) =>
+  [west, south, east, north].map(degrees).join(",");
+
+/** The explorer's filters (`q`, `status`, `kategori`, `sted`) and `bbox`. */
+export function parseOpenDataFilters(
+  params: Pick<URLSearchParams, "get">,
+): OpenDataFilters {
+  const state = parseExploreState(params);
+  return {
+    query: state.query.trim(),
+    status: state.status,
+    category: state.category,
+    place: placeExtent(state.place ?? "") ? state.place! : "",
+    bounds: parseBbox(params.get("bbox")),
+  };
+}
+
+/** The query string ("?…", or "") an export or embed takes for filters. */
+export function openDataSearch(filters: Partial<OpenDataFilters>) {
+  const search = new URLSearchParams(
+    exploreSearch({
+      query: filters.query ?? "",
+      status: filters.status ?? [],
+      category: filters.category ?? [],
+      sort: "current",
+      view: null,
+    }),
+  );
+  if (filters.place) search.set("sted", filters.place);
+  if (filters.bounds) search.set("bbox", formatBbox(filters.bounds));
+  const text = search.toString().replaceAll("%2C", ",");
+  return text ? `?${text}` : "";
+}
+
+/** The projects meeting the filters, by title. */
+export function filterOpenData(projects: Project[], filters: OpenDataFilters) {
+  const needle = filters.query.toLocaleLowerCase("nb");
+  return projects
+    .filter(
+      (project) =>
+        (filters.status.length === 0 || filters.status.includes(project.status)) &&
+        matchesCategories(project.categories, filters.category) &&
+        (!needle || searchText(project).includes(needle)) &&
+        (!filters.place ||
+          inPlace(projectPlaces(project.city, project.center), filters.place)) &&
+        (!filters.bounds || projectInBounds(project, filters.bounds)),
+    )
+    .sort((a, b) => a.title.localeCompare(b.title, "nb"));
+}
+
+/** A project's public fields, flat, as both formats carry them. */
+export type OpenDataRecord = {
+  id: string;
+  title: string;
+  url: string;
+  city: string;
+  district: string;
+  place: string;
+  categories: string[];
+  status: string;
+  status_label: string;
+  shelved: boolean;
+  /** Ferdig: the year it's done or due. */
+  year: string;
+  proposed_from: string;
+  planned_from: string;
+  construction_from: string;
+  developer: string;
+  budget_nok: number | null;
+  website: string;
+  updated: string;
+  lat: number;
+  lng: number;
+};
+
+/** What each field holds, for the "Åpne data" page. */
+export const openDataFields: [keyof OpenDataRecord, string][] = [
+  ["id", "Prosjektets faste ID, som i adressen på Planfri."],
+  ["title", "Navnet på prosjektet."],
+  ["url", "Prosjektsiden på Planfri."],
+  ["city", "By eller fylke."],
+  ["district", "Bydel eller område, når det er oppgitt."],
+  ["place", "Bydel og by som de vises på siden."],
+  ["categories", "Kategorier. En liste i GeoJSON, skilt med «; » i CSV."],
+  ["status", "proposed, planned, construction eller completed."],
+  ["status_label", "Status på norsk: Foreslått, Planlagt, Under bygging eller Ferdigstilt."],
+  ["shelved", "Lagt på is: et forslag som er satt til side."],
+  ["year", "Året prosjektet er eller blir ferdig. Tomt for forslag."],
+  ["proposed_from", "Når prosjektet ble foreslått (år eller år-måned)."],
+  ["planned_from", "Når planleggingen startet."],
+  ["construction_from", "Når byggingen startet, eller skal starte."],
+  ["developer", "Byggherre, når den er kjent."],
+  ["budget_nok", "Budsjett i hele kroner, når det er kjent."],
+  ["website", "Prosjektets egen nettside."],
+  ["updated", "Sist endret på Planfri (ISO 8601)."],
+  ["lat", "Breddegrad for prosjektets midtpunkt (bare i CSV)."],
+  ["lng", "Lengdegrad for prosjektets midtpunkt (bare i CSV)."],
+];
+
+const coordinate = (value: number) => Math.round(value * 1e6) / 1e6;
+
+/**
+ * Only what the project's page shows anyone: no photos (their credits and
+ * terms are each photographer's), comments, contributors or suggestions.
+ */
+export function openDataRecord(project: Project, site: string): OpenDataRecord {
+  return {
+    id: project.id,
+    title: project.title,
+    url: new URL(projectHref(project.id), site).href,
+    city: project.city,
+    district: project.district !== project.city ? project.district : "",
+    place: projectPlace(project),
+    categories: categoryLabels(project.categories),
+    status: project.status,
+    status_label: statuses[project.status].label,
+    shelved: project.status === "proposed" && Boolean(project.shelved),
+    year: finishYear(project),
+    proposed_from: project.phaseDates?.proposed ?? "",
+    planned_from: project.phaseDates?.planned ?? "",
+    construction_from: project.phaseDates?.construction ?? "",
+    developer: project.developer !== unknownDeveloper ? project.developer : "",
+    budget_nok: project.budget ?? null,
+    website: project.website ?? "",
+    updated: project.updated,
+    lat: coordinate(project.center[0]),
+    lng: coordinate(project.center[1]),
+  };
+}
+
+const lngLat = ([lat, lng]: Point) => [coordinate(lng), coordinate(lat)];
+
+/** The drawing in GeoJSON's order, lng before lat; a point when there is none. */
+export function openDataGeometry(project: Project) {
+  const points = project.geometry;
+  if (project.geometryType === "area" && points.length >= 3) {
+    const ring = points.map(lngLat);
+    return { type: "Polygon" as const, coordinates: [[...ring, ring[0]]] };
+  }
+  if (points.length >= 2)
+    return { type: "LineString" as const, coordinates: points.map(lngLat) };
+  return { type: "Point" as const, coordinates: lngLat(project.center) };
+}
+
+export function toGeoJson(projects: Project[], site: string) {
+  return {
+    type: "FeatureCollection" as const,
+    licence: openDataLicence.name,
+    attribution: openDataLicence.attribution,
+    features: projects.map((project) => {
+      // The drawing says where it is; the centre is CSV's.
+      const properties: Partial<OpenDataRecord> = openDataRecord(project, site);
+      delete properties.lat;
+      delete properties.lng;
+      return {
+        type: "Feature" as const,
+        id: project.id,
+        geometry: openDataGeometry(project),
+        properties,
+      };
+    }),
+  };
+}
+
+const csvColumns = openDataFields.map(([field]) => field);
+
+/** A cell, quoted when it must be; text a spreadsheet would run as a formula is kept as text. */
+function csvCell(value: OpenDataRecord[keyof OpenDataRecord]) {
+  const text = Array.isArray(value)
+    ? value.join("; ")
+    : value === null
+      ? ""
+      : String(value);
+  const safe = typeof value === "string" && /^[=+@\t\r]/.test(text) ? `'${text}` : text;
+  return /[",\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
+}
+
+/** RFC 4180, with a byte-order mark so spreadsheets read it as UTF-8. */
+export function toCsv(projects: Project[], site: string) {
+  const rows = projects.map((project) => {
+    const record = openDataRecord(project, site);
+    return csvColumns.map((column) => csvCell(record[column])).join(",");
+  });
+  return `﻿${[csvColumns.join(","), ...rows].join("\r\n")}\r\n`;
+}

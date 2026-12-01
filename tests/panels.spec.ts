@@ -137,11 +137,14 @@ test("a project shows its phase and its facts, and opens on its updates", async 
     spans,
     1,
   );
-  const fill = Number(
-    await phases.locator("[data-phase-progress]").getAttribute("data-phase-progress"),
-  );
-  expect(fill).toBeGreaterThan(0);
-  expect(fill).toBeLessThanOrEqual(1);
+  // The page knows the time once it has hydrated; the server renders none.
+  const fill = () =>
+    phases
+      .locator("[data-phase-progress]")
+      .getAttribute("data-phase-progress")
+      .then(Number);
+  await expect.poll(fill).toBeGreaterThan(0);
+  expect(await fill()).toBeLessThanOrEqual(1);
   await expect(post.locator("[data-project-meta]")).toContainText(
     project.developer,
   );
@@ -789,7 +792,7 @@ test.describe("desktop headers", () => {
 
     await menu.click();
     const items = page.getByRole("menu").locator("[data-overflow-action]");
-    await expect(items).toHaveText(["Lagre", "Foreslå endring", "Kopier lenke"]);
+    await expect(items).toHaveText(["Lagre", "Foreslå endring", "Kopier lenke", "Bygg inn"]);
     await shot(page, "desktop-project-header-menu");
     await page.getByRole("menuitemcheckbox", { name: "Lagre" }).click();
     await expect(page.locator(".toast")).toContainText("lagre prosjekter");

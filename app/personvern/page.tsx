@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { ReactNode } from "react";
 import AuthShell from "../components/auth-shell";
 import { pageMetadata } from "../lib/share";
@@ -45,6 +46,13 @@ export default function PrivacyPage() {
         kontoen, kommentarene, stemmene og prosjektene du har lagret og åpnet.
         Du har
         rett til innsyn, retting og sletting, og kan klage til Datatilsynet.
+      </Section>
+      <Section title="Åpne data">
+        Prosjektene på kartet kan lastes ned og bygges inn av alle; se{" "}
+        <Link href="/apne-data" className="text-accent underline">
+          Åpne data
+        </Link>
+        . Opplysninger om medlemmer, kommentarer og forslag er ikke med.
       </Section>
       <Section title="Kontakt">
         <a href={`mailto:${contact}`} className="text-accent underline">

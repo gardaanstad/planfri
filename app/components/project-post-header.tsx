@@ -1,9 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState, type RefObject } from "react";
+import { createPortal } from "react-dom";
+import dynamic from "next/dynamic";
 import {
   Bookmark,
   Check,
+  Code,
   Ellipsis,
   Pencil,
   Share2,
@@ -31,6 +34,8 @@ import {
 import { OverflowMenu, type OverflowAction } from "./header-overflow";
 import { useProjectEdit } from "./project-edit";
 import { TitleField } from "./project-fields";
+
+const EmbedCode = dynamic(() => import("./embed-code"));
 
 const headerIconButton = cn(
   iconButton,
@@ -106,6 +111,8 @@ export type ProjectActionsProps = {
   onDelete?: () => void;
   /** Edit mode: the menu holds only deleting, for moderators. */
   editing?: boolean;
+  /** Shows the code to embed the project on another site. */
+  onEmbed?: () => void;
 };
 
 type HeaderProps = {
@@ -137,6 +144,7 @@ function DesktopActions({
   onShare,
   onDelete,
   editing = false,
+  onEmbed,
 }: ProjectActionsProps) {
   if (editing) {
     if (!onDelete) return null;
@@ -178,6 +186,9 @@ function DesktopActions({
       icon: copied ? <Check size={16} /> : <Share2 size={16} />,
       onSelect: onShare,
     },
+    ...(onEmbed
+      ? [{ id: "embed", label: "Bygg inn", icon: <Code size={16} />, onSelect: onEmbed }]
+      : []),
   ];
   return <OverflowMenu actions={menu} />;
 }
@@ -196,6 +207,7 @@ function MobileActions({
   guest = false,
   onDelete,
   editing = false,
+  onEmbed,
   buttonClassName = "text-muted",
 }: ProjectActionsProps & { buttonClassName?: string }) {
   const [open, setOpen] = useState(false);
@@ -239,6 +251,9 @@ function MobileActions({
           icon: copied ? <Check size={20} /> : <Share2 size={20} />,
           onSelect: onShare,
         },
+        ...(onEmbed
+          ? [{ id: "embed", label: "Bygg inn", icon: <Code size={20} />, onSelect: onEmbed }]
+          : []),
       ];
   return (
     <>
@@ -266,13 +281,22 @@ function MobileActions({
 
 export default function ProjectPostHeader({
   project,
-  actions,
+  actions: given,
   scrollRootRef,
   onClose,
   mobile = false,
   photos = false,
 }: HeaderProps) {
   const [compact, setCompact] = useState(false);
+  // "Bygg inn": the code to embed the project elsewhere, over the page.
+  const [embedding, setEmbedding] = useState(false);
+  const actions = { ...given, onEmbed: () => setEmbedding(true) };
+  const embedCode =
+    embedding &&
+    createPortal(
+      <EmbedCode project={project} mobile={mobile} onClose={() => setEmbedding(false)} />,
+      document.body,
+    );
   // Floating over the photo: whether it has scrolled from under the bar.
   const [solid, setSolid] = useState(false);
   const edit = useProjectEdit();
@@ -497,6 +521,7 @@ export default function ProjectPostHeader({
           )}
           {close}
         </div>
+        {embedCode}
       </header>
     );
 
@@ -524,6 +549,7 @@ export default function ProjectPostHeader({
           <MobileActions {...actions} editing={editing} />
           {close}
         </div>
+        {embedCode}
       </header>
     );
 
@@ -554,6 +580,7 @@ export default function ProjectPostHeader({
           {close}
         </div>
       </div>
+      {embedCode}
     </header>
   );
 }
