@@ -175,6 +175,15 @@ const known = new Set([
 ]);
 
 /**
+ * Whether text is research for sure, named by its `planfri` key: a paste
+ * anywhere in an editor fills it then, not only one into the raw input.
+ */
+export function isRawInput(pasted: string) {
+  if (!pasted.includes('"planfri"')) return false;
+  return objectIn(pasted)?.planfri !== undefined;
+}
+
+/**
  * What a paste fills in `draft` with: a patch of draft fields (dates as
  * typed), the fields it fills, and what it had to leave out.
  */

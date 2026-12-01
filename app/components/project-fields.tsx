@@ -158,8 +158,9 @@ export default function ProjectFields({
     <div className="flex flex-col gap-7">
       {rawInput && (
         <RawInput
-          className="-mt-2 -mb-4"
+          className="-mb-2"
           draft={draft}
+          pasteScope={photos.pasteScope}
           onFill={(patch) => {
             onFill?.(patch);
             change(patch);

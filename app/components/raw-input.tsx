@@ -1,10 +1,14 @@
 "use client";
-import { useId, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { AlertCircle, Check, ClipboardPaste } from "lucide-react";
 import type { Project } from "../lib/data";
-import { readRawInput, type RawInputField } from "../lib/raw-input";
+import {
+  isRawInput,
+  readRawInput,
+  type RawInputField,
+} from "../lib/raw-input";
 import { cn } from "../lib/cn";
-import { fieldControl, textButton } from "../lib/ui";
+import { fieldControl, pillButton } from "../lib/ui";
 import {
   fields,
   invalidFields,
@@ -24,6 +28,9 @@ const names: Record<RawInputField, string> = {
   website: "prosjektlenke",
 };
 
+/** Raw inputs taking pastes, latest last; a paste with no field focused goes to it. */
+const pasteTargets: HTMLElement[] = [];
+
 const list = (items: string[]) =>
   items.length > 1
     ? `${items.slice(0, -1).join(", ")} og ${items.at(-1)}`
@@ -31,20 +38,27 @@ const list = (items: string[]) =>
 
 /**
  * Raw input: a project's facts from the research skill, pasted to fill the
- * form (see `lib/raw-input.ts`). Pasting fills it at once; text typed or
- * changed fills it on "Fyll ut". Fields the text doesn't name stay as they
- * are; what's still missing, and what couldn't be used, show after.
+ * form (see `lib/raw-input.ts`). "Lim inn rådata" fills it from the
+ * clipboard when that holds research, and otherwise opens a field to paste
+ * or type it in; a paste fills it at once, text typed or changed on "Fyll
+ * ut". Research (with its `planfri` key) pasted anywhere inside `pasteScope`,
+ * or with nothing focused, fills it too, as images go to the photos. Fields
+ * the text doesn't name stay as they are; what's still missing, and what
+ * couldn't be used, show after.
  */
 export default function RawInput({
   draft,
   onFill,
+  pasteScope,
   className,
 }: {
   draft: Project;
   onFill: (patch: Partial<Project>) => void;
+  pasteScope?: string;
   className?: string;
 }) {
   const ids = useId();
+  const rootRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [value, setValue] = useState("");
   const [error, setError] = useState("");
@@ -75,8 +89,51 @@ export default function RawInput({
     return true;
   }
 
+  const fillRef = useRef(fill);
+  useLayoutEffect(() => {
+    fillRef.current = fill;
+  });
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    const scope = pasteScope ? root?.closest<HTMLElement>(pasteScope) : null;
+    if (!root || !scope) return;
+    const self: HTMLElement = root;
+    const area: HTMLElement = scope;
+    pasteTargets.push(self);
+    function paste(event: ClipboardEvent) {
+      if (event.defaultPrevented || !event.clipboardData) return;
+      const target = event.target instanceof Element ? event.target : null;
+      // The field's own paste handles itself.
+      if (target && self.contains(target)) return;
+      const inScope = target && area.contains(target);
+      const unfocused = !target || target === document.body;
+      if (!inScope && !(unfocused && pasteTargets.at(-1) === self)) return;
+      const text = event.clipboardData.getData("text/plain");
+      if (!isRawInput(text)) return;
+      if (fillRef.current(text)) event.preventDefault();
+    }
+    document.addEventListener("paste", paste);
+    return () => {
+      document.removeEventListener("paste", paste);
+      pasteTargets.splice(pasteTargets.indexOf(self), 1);
+    };
+  }, [pasteScope]);
+
+  /** Fills from the clipboard if it holds research; else opens the field. */
+  async function pasteClipboard() {
+    setResult(undefined);
+    let text = "";
+    try {
+      text = await navigator.clipboard.readText();
+    } catch {
+      // Not allowed or not there: pasted by hand instead.
+    }
+    if (text && !("error" in readRawInput(text, draft)) && fill(text)) return;
+    setOpen(true);
+  }
+
   return (
-    <div className={className} data-raw-input="">
+    <div ref={rootRef} className={className} data-raw-input="">
       {open ? (
         <div className="rounded-xl border border-border-strong px-3.5 pt-3 pb-2.5">
           <label
@@ -157,18 +214,15 @@ export default function RawInput({
       ) : (
         <button
           type="button"
-          className={cn(textButton, "-ml-2 text-ui")}
-          onClick={() => {
-            setOpen(true);
-            setResult(undefined);
-          }}
+          className={cn(pillButton, "[&>svg]:text-muted")}
+          onClick={() => void pasteClipboard()}
         >
           <ClipboardPaste size={16} aria-hidden="true" />
           Lim inn rådata
         </button>
       )}
       {result && !open && (
-        <div className="mt-1 flex flex-col gap-1 text-xs leading-normal" role="status">
+        <div className="mt-2.5 flex flex-col gap-1 text-xs leading-normal" role="status">
           <p className="flex items-start gap-1.5 text-ink-soft [&>svg]:mt-0.5 [&>svg]:shrink-0">
             <Check size={14} className="text-accent" aria-hidden="true" />
             <span>

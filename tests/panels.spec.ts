@@ -254,6 +254,7 @@ test.describe("desktop panels", () => {
       .getByRole("button", { name: "Legg til prosjekt", exact: true })
       .click();
     const editor = page.locator("[data-project-editor]");
+    await shot(page, "raw-input-button");
     await editor.getByRole("button", { name: "Lim inn rådata" }).click();
     const research = {
       planfri: 1,
@@ -353,8 +354,36 @@ test.describe("desktop panels", () => {
     await expect(developer.getByRole("textbox", { name: "Byggherre" })).toHaveValue(
       "Testbyggeren AS",
     );
+    // Research pasted anywhere in the editor fills it as well; other JSON
+    // doesn't.
+    await developer.getByRole("textbox", { name: "Byggherre" }).evaluate((field, text) => {
+      const data = new DataTransfer();
+      data.setData("text/plain", text);
+      field.dispatchEvent(
+        new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
+      );
+    }, JSON.stringify({ planfri: 1, budget: "4,2 mrd." }));
+    await expect(developer.getByRole("textbox", { name: "Byggherre" })).toHaveValue("Testbyggeren AS");
+    await expect(page.locator("[data-raw-input]")).toContainText("Fylte ut budsjett");
+    await developer.getByRole("textbox", { name: "Byggherre" }).evaluate((field, text) => {
+      const data = new DataTransfer();
+      data.setData("text/plain", text);
+      field.dispatchEvent(
+        new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
+      );
+    }, JSON.stringify({ developer: "Ikke research" }));
+    await expect(developer.getByRole("textbox", { name: "Byggherre" })).toHaveValue("Testbyggeren AS");
     await expect(developer).toHaveAttribute("data-changed", "true");
-    await expect(page.locator("[data-field][data-changed]")).toHaveCount(1);
+    await expect(page.locator("[data-field][data-changed]")).toHaveCount(2);
+
+    // With research on the clipboard, the button fills from it at once.
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.evaluate(() =>
+      navigator.clipboard.writeText(JSON.stringify({ planfri: 1, developer: "Utklippstavla AS" })),
+    );
+    await page.getByRole("button", { name: "Lim inn rådata" }).click();
+    await expect(developer.getByRole("textbox", { name: "Byggherre" })).toHaveValue("Utklippstavla AS");
+    await expect(page.getByLabel("Rådata")).toHaveCount(0);
   });
 });
 
