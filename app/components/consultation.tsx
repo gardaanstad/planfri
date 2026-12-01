@@ -1,6 +1,6 @@
 "use client";
 import { ArrowUpRight, ScrollText } from "lucide-react";
-import { formatDate, type Project, type ProjectUpdate } from "../lib/data";
+import type { Project, ProjectUpdate } from "../lib/data";
 import {
   closingSoonDays,
   consultationStart,
@@ -13,19 +13,19 @@ import {
   osloDay,
 } from "../lib/consultations";
 import { cn } from "../lib/cn";
-import { textLink } from "../lib/ui";
+import { pillButton, textLink } from "../lib/ui";
 import { useNow } from "./relative-time";
 
 /** Today in Norway; null while server-rendered, as the reader's clock is. */
-function useOsloToday() {
+export function useOsloToday() {
   const now = useNow();
   return now === null ? null : osloDay(now);
 }
 
 /**
  * A list row's quiet mark while the project has a consultation open:
- * "Høring til 15. jan.", tinted danger in its last week. Nothing until the
- * reader's day is known.
+ * "Høringsfrist om 12 dager", tinted danger in its last week, the day itself
+ * in its tooltip. Nothing until the reader's day is known.
  */
 export function ConsultationChip({
   project,
@@ -53,14 +53,15 @@ export function ConsultationChip({
       data-consultation-chip={soon ? "soon" : ""}
     >
       <ScrollText size={12} aria-hidden="true" className="shrink-0" />
-      Høring til {formatDate(deadline)}
+      Høringsfrist {daysLeftText(deadline, today)}
     </span>
   );
 }
 
 /**
- * Under a project's intro while it has a consultation open: what it is,
- * when it closes, and where to answer.
+ * Under a project's intro while it has a consultation open: a card saying
+ * it's open and how long is left (the day itself in its tooltip), what's
+ * on consultation and who takes the input, and the way to answer.
  */
 export function ConsultationNotice({ project }: { project: Project }) {
   const today = useOsloToday();
@@ -73,42 +74,42 @@ export function ConsultationNotice({ project }: { project: Project }) {
         const { deadline, by } = update.consultation;
         const soon = daysLeft(deadline, today) < closingSoonDays;
         return (
-          <div
+          <section
             key={update.id}
-            className="flex gap-2.5 rounded-xl bg-surface-subtle px-3.5 py-3 text-ui leading-normal ring-1 ring-border ring-inset max-md:px-3"
+            aria-label={`Høring: ${update.title}`}
+            className="flex items-center gap-x-4 gap-y-3 rounded-xl bg-surface-subtle px-4 py-3.5 ring-1 ring-border ring-inset max-md:flex-col max-md:items-start max-md:px-3.5"
           >
-            <ScrollText
-              size={16}
-              aria-hidden="true"
-              className="mt-0.5 shrink-0 text-muted"
-            />
             <div className="min-w-0 flex-1">
-              <p className="text-ink wrap-anywhere">
-                <span className="font-medium">Høring: {update.title}</span>
-                <span className="text-muted"> · </span>
-                <span className={cn(soon ? "text-danger" : "text-ink-soft")}>
-                  {`frist ${formatDay(deadline, today)} (${daysLeftText(deadline, today)})`}
-                </span>
-              </p>
-              <p className="mt-0.5 flex flex-wrap items-center gap-x-3 text-xs leading-5 text-muted">
-                {by && <span>{by}</span>}
-                {update.sourceUrl && (
-                  <a
-                    href={update.sourceUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className={cn(
-                      "inline-flex items-center gap-0.5 font-medium text-accent-strong",
-                      textLink,
-                    )}
-                  >
-                    Les og gi innspill
-                    <ArrowUpRight size={14} aria-hidden="true" />
-                  </a>
+              <p
+                className={cn(
+                  "flex w-fit items-center gap-1.5 text-xs font-medium",
+                  soon ? "text-danger" : "text-muted",
                 )}
+                data-tooltip={`Frist ${formatDay(deadline, today)}`}
+                data-consultation-deadline=""
+              >
+                <ScrollText size={14} aria-hidden="true" className="shrink-0" />
+                Åpen høring · frist {daysLeftText(deadline, today)}
               </p>
+              <p className="mt-1 text-ui font-medium text-ink wrap-anywhere">
+                {update.title}
+              </p>
+              {by && (
+                <p className="mt-0.5 text-xs text-muted">{by} tar imot innspill</p>
+              )}
             </div>
-          </div>
+            {update.sourceUrl && (
+              <a
+                href={update.sourceUrl}
+                target="_blank"
+                rel="noreferrer"
+                className={cn(pillButton, "bg-surface")}
+              >
+                Les og gi innspill
+                <ArrowUpRight size={16} aria-hidden="true" />
+              </a>
+            )}
+          </section>
         );
       })}
     </div>
@@ -126,9 +127,9 @@ export function ConsultationLine({ update }: { update: ProjectUpdate }) {
   const state = today ? consultationState(update, today) : null;
   const text =
     state === "open"
-      ? `Åpen høring · frist ${formatDay(deadline, today!)} (${daysLeftText(deadline, today!)})`
+      ? `Åpen høring · frist ${daysLeftText(deadline, today!)}`
       : state === "upcoming"
-        ? `Høringen åpner ${formatDay(consultationStart(update), today!)}, frist ${formatDay(deadline, today!)}`
+        ? `Høringen åpner ${daysLeftText(consultationStart(update), today!)}`
         : state === "closed"
           ? `Høringen ble avsluttet ${formatDay(deadline, today!)}`
           : `Høringsfrist ${formatDay(deadline)}`;

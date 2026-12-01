@@ -186,3 +186,27 @@ export async function markAlertsRead(userId: string, id?: string) {
       ),
     );
 }
+
+/**
+ * Marks read the member's alerts on a project they've opened and read up
+ * to `until` (ms): opening a reply from Nytt or the list reads its alert,
+ * as pressing it in Varsler does.
+ */
+export async function markProjectAlertsRead(
+  userId: string,
+  projectId: string,
+  until: number,
+) {
+  const now = serverNow();
+  await getDb()
+    .update(alert)
+    .set({ readAt: now, seenAt: sql`coalesce(${alert.seenAt}, ${now.getTime()})` })
+    .where(
+      and(
+        eq(alert.userId, userId),
+        eq(alert.projectId, projectId),
+        isNull(alert.readAt),
+        sql`${alert.createdAt} <= ${until}`,
+      ),
+    );
+}

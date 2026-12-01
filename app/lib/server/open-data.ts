@@ -12,6 +12,7 @@ import {
   toGeoJson,
   type OpenDataFormat,
 } from "../open-data";
+import { withProgrammes } from "../programmes";
 
 /**
  * Every published project. The project table holds only what moderators
@@ -19,7 +20,8 @@ import {
  */
 export async function readOpenProjects(): Promise<Project[]> {
   const rows = await getDb().select({ data: project.data }).from(project);
-  return rows.map((row) => row.data);
+  // A programme as the explorer reads it: its standing from its sections.
+  return withProgrammes(rows.map((row) => row.data));
 }
 
 export async function readOpenProject(id: string): Promise<Project | null> {
@@ -27,7 +29,8 @@ export async function readOpenProject(id: string): Promise<Project | null> {
     .select({ data: project.data })
     .from(project)
     .where(eq(project.id, id));
-  return row?.data ?? null;
+  if (!row?.data.programme) return row?.data ?? null;
+  return (await readOpenProjects()).find((item) => item.id === id) ?? null;
 }
 
 /** Anyone may read the export, from any site. */

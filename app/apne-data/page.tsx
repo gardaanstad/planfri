@@ -148,14 +148,10 @@ export default function OpenDataPage() {
 
       <Section title="Lisens">
         <p data-open-data-licence="">
-          {openDataLicence.url ? (
-            <a href={openDataLicence.url} className={textLink}>
-              {openDataLicence.name}
-            </a>
-          ) : (
-            <strong className="font-medium text-ink">{openDataLicence.name}.</strong>
-          )}{" "}
-          {openDataLicence.text}
+          <a href={openDataLicence.url} className={textLink}>
+            {openDataLicence.name}
+          </a>
+          . {openDataLicence.text}
         </p>
         <p>Kreditering: {openDataLicence.attribution}.</p>
       </Section>

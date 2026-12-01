@@ -82,7 +82,6 @@ import {
   pillButton,
   secondaryButton,
   statusTone,
-  textLink,
   underHeader,
 } from "../lib/ui";
 import ProjectPostHeader, { ProjectTitle } from "./project-post-header";

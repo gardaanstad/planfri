@@ -19,24 +19,24 @@ import { searchText } from "./project-filters";
  * The licence the open data is published under, in one place: the export's
  * files, its headers and the "Åpne data" page all read it from here.
  *
- * Not decided yet. Drawings are snapped to OpenStreetMap while they're
- * drawn, so a project's shape may be derived from OpenStreetMap's data,
- * which is under ODbL (share-alike). Whether the rest can be CC BY 4.0, or
- * the whole must be ODbL, is the owner's call.
+ * ODbL, as OpenStreetMap's: drawings are snapped to OpenStreetMap while
+ * they're drawn, so a project's shape may be derived from its data, and a
+ * database derived from OpenStreetMap is shared on its terms.
  */
 export const openDataLicence = {
   /** Short name, as the files and headers carry it. */
-  name: "Lisens ikke avklart",
-  /** A link to the licence's text, once there is one. */
-  url: "",
+  name: "ODbL 1.0",
+  /** The licence's text. */
+  url: "https://opendatacommons.org/licenses/odbl/1-0/",
   /** What the page says about it. */
   text:
-    "Lisensen for dataene er ikke avklart ennå. Tegningene er delvis festet " +
-    "til OpenStreetMap mens de tegnes, så geometrien kan være avledet av " +
-    "OpenStreetMap-data (© OpenStreetMap-bidragsytere, ODbL). Inntil " +
-    "lisensen er bestemt: oppgi Planfri som kilde og lenk til prosjektsiden.",
+    "Dataene er tilgjengelige under Open Database License. Du kan kopiere, " +
+    "bruke og bearbeide dem fritt, også kommersielt, så lenge du krediterer " +
+    "Planfri og OpenStreetMap-bidragsyterne og deler databaser du lager av " +
+    "dem på samme vilkår. Tegningene festes til OpenStreetMap mens de tegnes, " +
+    "derfor samme lisens som OpenStreetMap.",
   /** The credit to give, wherever the data is used. */
-  attribution: "Planfri; geometri delvis © OpenStreetMap-bidragsytere",
+  attribution: "© Planfri og OpenStreetMap-bidragsytere, ODbL",
 } as const;
 
 /** The export's two formats and where each is served. */

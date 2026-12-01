@@ -7,6 +7,7 @@ import { projectPosts, type Project } from "../data";
 import type { ProjectNews, Unread } from "../unread";
 import { HttpError } from "./http";
 import { serverNow } from "./clock";
+import { markProjectAlertsRead } from "./alerts";
 
 /** One unread item on a project the user has opened. */
 export type UnreadItem = {
@@ -178,4 +179,6 @@ export async function markProjectSeen(
       target: [projectView.userId, projectView.projectId],
       set: { seenAt: sql`max(${projectView.seenAt}, ${until})` },
     });
+  // What it has read of the project, its alerts there have been opened.
+  await markProjectAlertsRead(userId, projectId, until);
 }

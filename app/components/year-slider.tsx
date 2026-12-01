@@ -18,8 +18,8 @@ const knob = 16;
 const labelRoom = 44;
 
 /**
- * Tidsreise's row in the list's header: the year shown (pressed, back to
- * this year), a small button that plays through the years, and a slider
+ * Tidsreise's row in the list's header: a small button that plays through
+ * the years, the year shown (pressed, back to this year), and a slider
  * from the earliest year to the last Ferdig year (arrows, Page Up/Down,
  * Home and End through the native range), with quiet ticks at decades,
  * labelled as room allows, and a firmer one at this year. Nothing eases: each year replaces the last, so
@@ -31,12 +31,15 @@ export default function YearSlider({
   max,
   nowYear,
   onChange,
+  floating = false,
 }: {
   year: number;
   min: number;
   max: number;
   nowYear: number;
   onChange: (year: number) => void;
+  /** On its own over the map, the sidebar collapsed: no rule under it. */
+  floating?: boolean;
 }) {
   const [playing, setPlaying] = useState(false);
   const latest = useRef({ year, max, onChange });
@@ -91,7 +94,10 @@ export default function YearSlider({
   const away = year !== nowYear;
   return (
     <div
-      className="flex min-h-12 items-center gap-1.5 border-b border-border text-ink"
+      className={cn(
+        "flex min-h-12 items-center gap-1 text-ink",
+        !floating && "border-b border-border",
+      )}
       role="group"
       aria-label="Tidsreise"
       data-year-slider=""
@@ -101,27 +107,9 @@ export default function YearSlider({
       <button
         type="button"
         className={cn(
-          "relative -ml-1.5 shrink-0 rounded-md px-1.5 py-0.5 text-sm font-medium tabular-nums",
-          "after:absolute after:-inset-y-2 after:inset-x-0",
-          away ? "hover:bg-ink/[0.05]" : "cursor-default",
-        )}
-        aria-label={away ? `${year}, tilbake til i dag` : String(year)}
-        data-tooltip={away ? "Tilbake til i dag" : undefined}
-        aria-disabled={!away || undefined}
-        data-year=""
-        onClick={() => {
-          if (!away) return;
-          setPlaying(false);
-          onChange(nowYear);
-        }}
-      >
-        {year}
-      </button>
-      <button
-        type="button"
-        className={cn(
-          // As the count line's view buttons: 36px, 44px for a finger.
-          "relative mr-1.5 inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-muted pointer-coarse:size-11",
+          // As the count line's view buttons: 36px, 44px for a finger, its
+          // icon lined up with the list's edge and close to the year.
+          "relative -mr-3 -ml-2.5 inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-muted pointer-coarse:-mr-4 pointer-coarse:-ml-3.5 pointer-coarse:size-11",
           "hover:bg-ink/[0.05] hover:text-ink aria-pressed:text-ink",
         )}
         aria-label={label}
@@ -136,6 +124,25 @@ export default function YearSlider({
         ) : (
           <Play size={16} aria-hidden="true" />
         )}
+      </button>
+      <button
+        type="button"
+        className={cn(
+          "relative shrink-0 rounded-md px-1.5 py-0.5 text-sm font-medium tabular-nums",
+          "after:absolute after:-inset-y-2 after:inset-x-0",
+          away ? "hover:bg-ink/[0.05]" : "cursor-default",
+        )}
+        aria-label={away ? `${year}, tilbake til i dag` : String(year)}
+        data-tooltip={away ? "Tilbake til i dag" : undefined}
+        aria-disabled={!away || undefined}
+        data-year=""
+        onClick={() => {
+          if (!away) return;
+          setPlaying(false);
+          onChange(nowYear);
+        }}
+      >
+        {year}
       </button>
       <div ref={track} className="relative h-12 min-w-0 flex-1">
         {/* Under the track: decades quiet, this year firmer, and the

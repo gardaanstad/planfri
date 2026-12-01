@@ -1,5 +1,5 @@
 "use client";
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Check, Copy } from "lucide-react";
 import type { Project } from "../lib/data";
 import { cn } from "../lib/cn";
@@ -19,6 +19,93 @@ export function embedCode(origin: string, projectId: string, size: Size = "mediu
   const { width, height } = sizes.find((choice) => choice.id === size)!;
   const src = new URL(`/embed/prosjekt/${encodeURIComponent(projectId)}`, origin).href;
   return `<iframe src="${src}" width="${width}" height="${height}" style="border:0" loading="lazy" title="Planfri"></iframe>`;
+}
+
+// The page the preview lays the card into is this wide, then scaled to fit.
+const pageWidth = 600;
+
+/**
+ * The card as a reader would meet it: in an article on a news site, drawn
+ * small, the card live at the size chosen between lines standing in for
+ * the text around it. Only to look at; "Forhåndsvis" opens the card itself.
+ */
+function ArticlePreview({ src, size, title }: { src: string; size: Size; title: string }) {
+  const { width, height } = sizes.find((choice) => choice.id === size)!;
+  const frame = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(0);
+  useLayoutEffect(() => {
+    const element = frame.current;
+    if (!element) return;
+    const measure = () => setScale(element.clientWidth / pageWidth);
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    measure();
+    return () => observer.disconnect();
+  }, []);
+  const line = (width: string) => (
+    <span className="block h-2.5 rounded-full bg-ink/[0.07]" style={{ width }} />
+  );
+  const page = useRef<HTMLDivElement>(null);
+  const [pageHeight, setPageHeight] = useState(0);
+  useLayoutEffect(() => {
+    const element = page.current;
+    if (!element) return;
+    const observer = new ResizeObserver(() => setPageHeight(element.offsetHeight));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <figure className="mt-5" data-embed-preview="">
+      <figcaption className="mb-1.5 text-xs font-medium text-muted">
+        Slik ser det ut i en artikkel
+      </figcaption>
+      <div
+        ref={frame}
+        className="relative overflow-hidden rounded-xl border border-border bg-surface"
+        style={{ height: pageHeight * scale || undefined }}
+        aria-hidden="true"
+      >
+        <div
+          ref={page}
+          inert
+          className="pointer-events-none absolute top-0 left-0 origin-top-left bg-white px-10 pt-6 pb-8 text-[#1c2420]"
+          style={{ width: pageWidth, transform: `scale(${scale})` }}
+        >
+          <div className="flex items-center justify-between border-b border-black/10 pb-3">
+            <span className="font-serif text-lg font-bold tracking-tight">Lokalavisa</span>
+            <span className="flex gap-3">
+              {line("44px")}
+              {line("36px")}
+              {line("52px")}
+            </span>
+          </div>
+          <p className="mt-5 font-serif text-[28px] leading-tight font-bold">
+            Dette skjer med {title}
+          </p>
+          <div className="mt-4 space-y-2.5">
+            {line("100%")}
+            {line("96%")}
+            {line("62%")}
+          </div>
+          <iframe
+            src={src}
+            width={width}
+            height={height}
+            loading="lazy"
+            title="Planfri"
+            tabIndex={-1}
+            className="mt-5 block border-0"
+          />
+          <div className="mt-5 space-y-2.5">
+            {line("100%")}
+            {line("91%")}
+            {line("97%")}
+            {line("40%")}
+          </div>
+        </div>
+      </div>
+    </figure>
+  );
 }
 
 function Body({ project }: { project: Project }) {
@@ -85,6 +172,7 @@ function Body({ project }: { project: Project }) {
           {copied ? "Kode kopiert" : "Kopier kode"}
         </button>
       </div>
+      <ArticlePreview src={src} size={size} title={project.title} />
     </>
   );
 }
@@ -116,7 +204,7 @@ export default function EmbedCode({
       </BottomSheet>
     );
   return (
-    <Dialog title="Bygg inn" onClose={onClose}>
+    <Dialog title="Bygg inn" onClose={onClose} className="w-[560px]">
       <div className="p-5" data-embed-dialog="">
         <h2 className="pr-10 text-title">Bygg inn</h2>
         <p className="mt-1.5 text-ui text-muted">{intro}</p>

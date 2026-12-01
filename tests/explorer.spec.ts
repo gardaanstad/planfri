@@ -1714,11 +1714,18 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       await expect(row).toContainText(projectPosts(seed)[0].title);
     await row.getByRole("button").first().click();
     await expect(page).toHaveURL(new RegExp(`/prosjekt/${id}`));
-    await expect(
-      page.locator("#project-sections").getByRole("button", {
-        name: kind === "update" ? /^Oppdateringer/ : /^Kommentarer/,
-      }),
-    ).toHaveAttribute("aria-pressed", "true");
+    const pressed = page
+      .locator("#project-sections")
+      .getByRole("button", { pressed: true });
+    if (kind === "update") await expect(pressed).toHaveText(/^Oppdateringer/);
+    else {
+      // A comment opens where it lives: in the discussion, or under the
+      // update it answers, in Oppdateringer.
+      await expect(pressed).toHaveText(/^(Kommentarer|Oppdateringer)/);
+      await expect(
+        page.locator("[data-comment-id]").filter({ visible: true }).first(),
+      ).toBeInViewport();
+    }
   });
 
   test("matches outside the map are counted beside the list's own", async ({

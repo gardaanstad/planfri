@@ -3,13 +3,14 @@ import dynamic from "next/dynamic";
 import { ArrowUpRight } from "lucide-react";
 import {
   finishYear,
+  formatBudget,
   type Point,
   type Project,
   projectHref,
   projectPlace,
-  statuses,
 } from "../lib/data";
 import { cn } from "../lib/cn";
+import { shareStatus } from "../lib/share";
 import { statusTone, textLink, wrapTitle } from "../lib/ui";
 import { BrandMark } from "./brand-mark";
 import PhaseTimeline from "./phase-timeline";
@@ -39,7 +40,8 @@ function PlanfriLink({ href, label = "Se på Planfri" }: { href: string; label?:
 
 /**
  * `/embed/prosjekt/<id>`: the map framed on the project, drawn in its
- * status's colour, over its place, title, status and phase timeline.
+ * status's colour, over its place, title, status, year and budget, and
+ * phase timeline.
  */
 export function EmbedProject({ project, site }: { project: Project; site: string }) {
   const href = new URL(projectHref(project.id), site).href;
@@ -63,8 +65,9 @@ export function EmbedProject({ project, site }: { project: Project; site: string
         </h1>
         <p className="mt-1 inline-flex items-center gap-1.5 text-ui text-muted">
           <i className={cn("size-2 shrink-0 rounded-full", statusTone[project.status].dot)} />
-          {statuses[project.status].label}
+          {shareStatus(project)}
           {year && <span>· {year}</span>}
+          {project.budget ? <span>· {formatBudget(project.budget)}</span> : null}
         </p>
         <PhaseTimeline project={project} className="mt-2" />
         <div className="mt-3 flex items-center justify-between gap-3">

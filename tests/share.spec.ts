@@ -157,6 +157,37 @@ test("a project that isn't there is a 404, with nothing to preview", async ({
   await expect(page).toHaveTitle("Planfri");
 });
 
+test("the tab's title follows the open project, beside a preview's prefix", async ({
+  page,
+}) => {
+  // The worktree preview keeps "[thread] " before the title with an
+  // observer of its own; the two must settle rather than take turns.
+  await page.addInitScript(() => {
+    const prefix = "[Forhåndsvisning] ";
+    const fix = () => {
+      if (!document.title.startsWith(prefix))
+        document.title = prefix + document.title.replace(/^\[[^\]]*\] /, "");
+    };
+    addEventListener("DOMContentLoaded", () => {
+      fix();
+      new MutationObserver(fix).observe(document.head, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+      });
+    });
+  });
+  const project = seedProjects[0];
+  await page.goto("/");
+  await expect(page).toHaveTitle("[Forhåndsvisning] Planfri");
+  await page.locator(`[data-card-id="${project.id}"] h2 a`).click();
+  await expect(page).toHaveTitle(`[Forhåndsvisning] ${project.title} · Planfri`);
+  await page.keyboard.press("Escape");
+  await expect(page).toHaveTitle("[Forhåndsvisning] Planfri");
+  // Still answering: no observer is stuck rewriting it.
+  expect(await page.evaluate(() => 1 + 1)).toBe(2);
+});
+
 test("the sitemap lists every project, and robots keep out of private routes", async ({
   request,
 }) => {

@@ -19,7 +19,11 @@ export function useDocumentTitle({
   const title = view ? `${view} · ${siteName}` : siteName;
   useEffect(() => {
     const apply = () => {
-      if (document.title !== title) document.title = title;
+      // The worktree preview puts its thread's name before the title
+      // ("[Navn] Planfri") and keeps it there as this does its own: read
+      // past it, or the two would take turns rewriting the title forever.
+      const shown = document.title.replace(/^\[[^\]]*\] /, "");
+      if (shown !== title) document.title = title;
     };
     apply();
     // Next puts the opening view's <title> back when the URL changes.

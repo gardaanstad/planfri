@@ -1,7 +1,8 @@
 import { memo, type ReactNode } from "react";
 import Image from "next/image";
 import { Megaphone, Plus, ScrollText, type LucideIcon } from "lucide-react";
-import { formatDay } from "../lib/consultations";
+import { daysLeft, daysLeftText, formatDay } from "../lib/consultations";
+import { useOsloToday } from "./consultation";
 import { hasPhoto, type Project } from "../lib/data";
 import type { ProjectActivity } from "../lib/community";
 import {
@@ -212,11 +213,15 @@ export const FeedRow = memo(function FeedRow({
       : event.kind === "added" || event.kind === "consultation"
         ? cover
         : undefined;
-  // The deadline's year only when it isn't the year it opened.
+  // While it's open, how long is left; after, the day it closed (its year
+  // only when it isn't the year it opened).
+  const today = useOsloToday();
   const deadline =
-    event.kind === "consultation"
-      ? `Frist ${formatDay(event.deadline, event.date)}`
-      : "";
+    event.kind !== "consultation"
+      ? ""
+      : today && daysLeft(event.deadline, today) >= 0
+        ? `Frist ${daysLeftText(event.deadline, today)}`
+        : `Frist ${formatDay(event.deadline, event.date)}`;
   const target: FeedTarget =
     event.kind === "update" || event.kind === "consultation"
       ? { updateId: event.updateId }

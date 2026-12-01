@@ -4,18 +4,27 @@ import { join } from "node:path";
 import { ImageResponse } from "next/og";
 import sharp from "sharp";
 import {
+  dateTime,
   formatBudget,
   hasPhoto,
+  projectEvents,
   projectPhases,
   projectPlace,
   statuses,
-  unknownDeveloper,
   type Point,
   type Project,
 } from "../data";
-import { phaseDate } from "../phase-track";
+import {
+  heldTrack,
+  phaseDate,
+  phaseTrack,
+  trackPlace,
+  trackProgress,
+  type TrackPlace,
+} from "../phase-track";
 import { phaseLabels } from "../project-timeline";
 import { shareImageSize, shareImageType, shareStatus, siteName } from "../share";
+import { serverNow } from "./clock";
 import { readUpload } from "./uploads";
 
 // Read once: the app's own type (IBM Plex Sans) and icon.
@@ -53,8 +62,13 @@ const textBottom = 470;
  * A project's preview: its cover photo, or its outline, under its name and
  * place, a line of facts, and its phases along the bottom as the project
  * page's timeline draws them. X shows the image alone, so it says it all.
+ * A programme without a photo shows its sections' outlines together.
  */
-export async function projectImage(project: Project, headers: HeadersInit) {
+export async function projectImage(
+  project: Project,
+  headers: HeadersInit,
+  sections: Project[] = [],
+) {
   const photo = hasPhoto(project) ? await coverPhoto(project.image) : undefined;
   const onPhoto = Boolean(photo);
   const title =
@@ -92,7 +106,7 @@ export async function projectImage(project: Project, headers: HeadersInit) {
             />
           </div>
         ) : (
-          <Outline project={project} />
+          <Outline shapes={sections.length ? sections : [project]} />
         )}
         <Mark light={onPhoto} />
         <div
@@ -118,7 +132,7 @@ export async function projectImage(project: Project, headers: HeadersInit) {
           <div style={{ marginTop: 14, fontSize: 30, color: onPhoto ? white(0.85) : colors.muted }}>
             {projectPlace(project)}
           </div>
-          <Facts project={project} onPhoto={onPhoto} room={onPhoto ? 58 : 38} />
+          <Facts project={project} onPhoto={onPhoto} />
         </div>
         <Timeline project={project} onPhoto={onPhoto} />
       </div>
@@ -128,19 +142,12 @@ export async function projectImage(project: Project, headers: HeadersInit) {
 }
 
 /**
- * Where it stands, with a dot in its colour, and its budget when known; its
- * developer too when there's room. Its years are on the timeline below.
+ * Where it stands, with a dot in its colour, and its budget when known. Its
+ * years are on the timeline below.
  */
-function Facts({ project, onPhoto, room }: { project: Project; onPhoto: boolean; room: number }) {
+function Facts({ project, onPhoto }: { project: Project; onPhoto: boolean }) {
   const facts = [shareStatus(project)];
   if (project.budget) facts.push(formatBudget(project.budget));
-  const developer = project.developer?.trim();
-  if (
-    developer &&
-    developer !== unknownDeveloper &&
-    [...facts, developer].join(" · ").length <= room
-  )
-    facts.push(developer);
   return (
     <div style={{ marginTop: 8, display: "flex", alignItems: "center", fontSize: 30 }}>
       <div
@@ -165,12 +172,15 @@ function Facts({ project, onPhoto, room }: { project: Project; onPhoto: boolean;
 /**
  * The project page's phase line, small: the phases behind it quiet, the one
  * it's in in its status colour, those ahead hollow, each named with its
- * year under its dot. Without Ferdig the line runs on and fades out.
+ * year under its dot. As on the page, the stretch it's in fills in its
+ * colour as far as time has come, when both its ends are dated and "Nå"
+ * isn't set by hand. Without Ferdig the line runs on and fades out.
  */
 function Timeline({ project, onPhoto }: { project: Project; onPhoto: boolean }) {
   const phases = projectPhases(project);
   const current = phases.indexOf(project.status);
   const open = !phases.includes("completed");
+  const fill = lineFill(project, phases, serverNow().getTime());
   const span = width - 2 * gutter;
   // Steps spread evenly; an open line leaves room to run on.
   const step = span / (open ? phases.length - 0.4 : Math.max(phases.length - 1, 1));
@@ -201,22 +211,31 @@ function Timeline({ project, onPhoto }: { project: Project; onPhoto: boolean }) 
         const to = last ? span : x(index + 1);
         const color =
           last && index === current ? tone.now : index < current ? tone.passed : tone.ahead;
-        return (
+        const line = {
+          position: "absolute",
+          left: from,
+          top: lineY - 2,
+          height: 4,
+          borderRadius: 2,
+        } as const;
+        return [
           <div
             key={`line-${phase}`}
             style={{
-              position: "absolute",
-              left: from,
-              top: lineY - 2,
+              ...line,
               width: to - from,
-              height: 4,
-              borderRadius: 2,
               ...(last
                 ? { backgroundImage: `linear-gradient(to right, ${color} 10%, rgba(0,0,0,0))` }
                 : { background: color }),
             }}
-          />
-        );
+          />,
+          !(last && index === current) && fill(index) > 0 && (
+            <div
+              key={`fill-${phase}`}
+              style={{ ...line, width: (to - from) * fill(index), background: tone.now }}
+            />
+          ),
+        ];
       })}
       {phases.map((phase, index) => {
         const state = stateOf(index);
@@ -284,6 +303,64 @@ function Timeline({ project, onPhoto }: { project: Project; onPhoto: boolean }) 
 }
 
 /**
+ * How much of each stretch the page's timeline fills in the colour of the
+ * phase it's in, from 0 to 1, as `PhaseTimeline` works it out: the stretch
+ * under way as far as time has come, when both its ends are dated, and on
+ * to the latest event that has happened past the phase; set by hand, as far
+ * as "Nå" and no further.
+ */
+function lineFill(project: Project, phases: Project["status"][], now: number) {
+  const current = phases.indexOf(project.status);
+  const events = projectEvents(project);
+  const times = events.map((event) => (event.date ? dateTime(event.date) : now));
+  const track = phaseTrack(
+    project,
+    phases.map((phase) => ({ label: phaseLabels[phase], date: phaseDate(project, phase) })),
+    times,
+  );
+  const held = heldTrack(track, current, now);
+  const places: (TrackPlace | undefined)[] = times.map((time) => trackPlace(held, time));
+  // Nothing dated to go by: they share the stretch under way, in order.
+  const stretches = track.open ? phases.length : phases.length - 1;
+  const unplaced = places.flatMap((place, index) => (place ? [] : [index]));
+  unplaced.forEach((index, order) => {
+    places[index] = {
+      index: Math.min(Math.max(current, 0), stretches - 1),
+      fraction: (order + 1) / (unplaced.length + 1),
+    };
+  });
+  const pinIndex =
+    project.nowAt && project.nowAt !== "phase"
+      ? events.findIndex((event) => event.id === project.nowAt)
+      : -1;
+  const pinned = project.nowAt === "phase" || pinIndex >= 0;
+  const pin =
+    project.nowAt === "phase" ? { index: current, fraction: 0 } : places[pinIndex];
+  const reach = pinned
+    ? pinIndex >= 0 && pin && pin.index >= current
+      ? pin
+      : undefined
+    : places.reduce<TrackPlace | undefined>((furthest, place, index) => {
+        if (!place || place.index < current || times[index] > now) return furthest;
+        return !furthest ||
+          place.index > furthest.index ||
+          (place.index === furthest.index && place.fraction > furthest.fraction)
+          ? place
+          : furthest;
+      }, undefined);
+  const progress = !pinned && track.active ? trackProgress(track.active, now) : 0;
+  return (index: number) => {
+    const reached =
+      !reach || index < current || index > reach.index
+        ? 0
+        : index < reach.index
+          ? 1
+          : Math.min(1, Math.max(0, reach.fraction));
+    return index === track.active?.index ? Math.max(progress, reached) : reached;
+  };
+}
+
+/**
  * The site's own preview, for pages that aren't a project's: what it's
  * for, over its projects as the map draws them where most of them are.
  */
@@ -317,7 +394,7 @@ export function siteImage(projects: SharedShape[], headers: HeadersInit) {
             Følg infrastruktur og byutvikling i hele Norge
           </div>
           <div style={{ marginTop: 22, fontSize: 30, lineHeight: 1.3, color: colors.muted }}>
-            {`${projects.length} prosjekter, fra forslag til ferdig: tidslinjer, oppdateringer og diskusjon.`}
+            {`${projects.length} prosjekter, fra forslag til ferdig.`}
           </div>
         </div>
       </div>
@@ -421,11 +498,11 @@ function Mark({ light }: { light: boolean }) {
 const frame = { left: 716, top: 64, width: 420, height: 380 };
 
 /** The project's area or line, projected as the map draws it, in its status colour. */
-function Outline({ project }: { project: Project }) {
-  const color = statuses[project.status].color;
-  const line = project.geometryType === "line";
-  const points = fit(project.geometry.length ? project.geometry : [project.center]);
-  const path = points.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`).join(" ");
+function Outline({ shapes }: { shapes: SharedShape[] }) {
+  const drawn = (shape: SharedShape) =>
+    shape.geometry.length ? shape.geometry : [shape.center];
+  // One frame for them all, so a programme's sections keep their places.
+  const place = fitter(shapes.flatMap(drawn));
   return (
     <svg
       width={width}
@@ -433,20 +510,36 @@ function Outline({ project }: { project: Project }) {
       viewBox={`0 0 ${width} ${height}`}
       style={{ position: "absolute", top: 0, left: 0 }}
     >
-      {points.length < 2 ? (
-        <circle cx={points[0][0]} cy={points[0][1]} r={22} fill={color} />
-      ) : line ? (
-        <path d={path} fill="none" stroke={color} strokeWidth={12} strokeLinecap="round" strokeLinejoin="round" />
-      ) : (
-        <path
-          d={`${path} Z`}
-          fill={color}
-          fillOpacity={0.28}
-          stroke={color}
-          strokeWidth={7}
-          strokeLinejoin="round"
-        />
-      )}
+      {shapes.map((shape, index) => {
+        const color = statuses[shape.status].color;
+        const points = place(drawn(shape));
+        const path = points
+          .map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`)
+          .join(" ");
+        return points.length < 2 ? (
+          <circle key={index} cx={points[0][0]} cy={points[0][1]} r={22} fill={color} />
+        ) : shape.geometryType === "line" ? (
+          <path
+            key={index}
+            d={path}
+            fill="none"
+            stroke={color}
+            strokeWidth={12}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        ) : (
+          <path
+            key={index}
+            d={`${path} Z`}
+            fill={color}
+            fillOpacity={0.28}
+            stroke={color}
+            strokeWidth={7}
+            strokeLinejoin="round"
+          />
+        );
+      })}
     </svg>
   );
 }
@@ -457,8 +550,11 @@ const mercator = ([lat, lng]: Point): Point => [
   Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)),
 ];
 
-/** Points scaled into the frame, centred, keeping their proportions. */
-function fit(geometry: Point[]): Point[] {
+/**
+ * Scales points into the frame as those given here fit it: centred,
+ * keeping their proportions.
+ */
+function fitter(geometry: Point[]): (points: Point[]) => Point[] {
   const projected = geometry.map(mercator);
   const xs = projected.map(([x]) => x);
   const ys = projected.map(([, y]) => y);
@@ -472,7 +568,10 @@ function fit(geometry: Point[]): Point[] {
   const s = Number.isFinite(scale) ? scale : 0;
   const offsetX = frame.left + (frame.width - spanX * s) / 2;
   const offsetY = frame.top + (frame.height - spanY * s) / 2;
-  return projected.map(([x, y]) => [offsetX + (x - minX) * s, offsetY + (maxY - y) * s]);
+  return (points) =>
+    points
+      .map(mercator)
+      .map(([x, y]) => [offsetX + (x - minX) * s, offsetY + (maxY - y) * s]);
 }
 
 /**

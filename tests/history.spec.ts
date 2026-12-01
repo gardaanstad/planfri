@@ -353,7 +353,15 @@ test("a project shows how its budget and year drifted, and its changes", async (
   await expect(
     meta.locator("[data-phase='completed'] [data-year-drift]"),
   ).toHaveText("(først 2025)");
-  // Pressed, it lists every figure, newest first, with where it's from.
+  // Pressed, it lists every figure, newest first, with where it's from. The
+  // server renders the button; React takes it over as it hydrates.
+  await expect
+    .poll(() =>
+      drift.evaluate((element) =>
+        Object.keys(element).some((key) => key.startsWith("__reactProps")),
+      ),
+    )
+    .toBe(true);
   await drift.click();
   const popover = page.getByRole("dialog", { name: "Budsjett" });
   await expect(popover).toBeVisible();

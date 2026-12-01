@@ -215,9 +215,13 @@ export function projectChecks(
   const finish = finishes ? project.year : "";
   // A shelved proposal is set aside on purpose: neither late nor stale.
   const shelved = status === "proposed" && project.shelved;
+  // A programme's standing, dates and shape are its sections', checked
+  // there; only its own facts are its to check.
+  const own = !project.programme;
 
   const start = project.phaseDates?.construction;
   if (
+    own &&
     (status === "proposed" || status === "planned") &&
     !shelved &&
     start &&
@@ -227,13 +231,13 @@ export function projectChecks(
       "start-passed",
       `Byggestart ${formatPhaseDate(start)} er passert, men står som ${statusName(project)}`,
     );
-  if (status === "construction" && finish && periodPassed(finish, now))
+  if (own && status === "construction" && finish && periodPassed(finish, now))
     add("overdue", `Under bygging, men skulle vært ferdig ${formatPhaseDate(finish)}`);
-  if (status === "planned" && finish && periodPassed(finish, now))
+  if (own && status === "planned" && finish && periodPassed(finish, now))
     add("finish-passed", `Ferdig ${formatPhaseDate(finish)} er passert, men står som Planlagt`);
 
-  if (!project.geometry.length) add("drawing", "Mangler tegning i kartet");
-  else if (degenerateDrawing(project))
+  if (own && !project.geometry.length) add("drawing", "Mangler tegning i kartet");
+  else if (own && degenerateDrawing(project))
     add(
       "drawing",
       project.geometryType === "line"
@@ -243,6 +247,7 @@ export function projectChecks(
 
   const last = lastChange(project, now);
   if (
+    own &&
     status !== "completed" &&
     !shelved &&
     last !== undefined &&
@@ -250,13 +255,13 @@ export function projectChecks(
   )
     add("stale", `Ingenting nytt på over ${staleMonths} måneder`);
 
-  if ((status === "planned" || status === "construction") && finishes && !finish)
+  if (own && (status === "planned" || status === "construction") && finishes && !finish)
     add("no-finish", "Mangler år for når det blir ferdig");
 
   if (project.description.trim() && !project.descriptionSource)
     add("description-source", "Beskrivelsen mangler kilde");
   const unsourced = phases.filter(
-    (phase) => phaseDate(project, phase) && !project.phaseSources?.[phase],
+    (phase) => own && phaseDate(project, phase) && !project.phaseSources?.[phase],
   );
   if (unsourced.length)
     add(

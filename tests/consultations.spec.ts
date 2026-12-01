@@ -95,18 +95,24 @@ test("open consultations: the list's chip and the page's notice", async ({
   const openRow = list.locator(`[data-card-id="${open.id}"]`);
   const closedRow = list.locator(`[data-card-id="${closed.id}"]`);
   await expect(closedRow).toHaveCount(1);
-  // A quiet chip while it's open, tinted in its last week.
+  // A quiet chip while it's open, how long is left, tinted in its last week.
   const chip = openRow.locator("[data-consultation-chip]");
-  await expect(chip).toHaveText(/^Høring til \d+\. /);
+  await expect(chip).toHaveText("Høringsfrist om 3 dager");
   await expect(chip).toHaveAttribute("data-consultation-chip", "soon");
   await expect(closedRow.locator("[data-consultation-chip]")).toHaveCount(0);
 
-  // The project's page says so under the intro, with where to answer.
+  // The project's page says so under the intro: how long is left (the day
+  // in its tooltip), what it is, who takes the input, and where to answer.
   await page.goto(`/prosjekt/${open.id}`);
   const notice = page.locator("[data-consultation-notice]");
-  await expect(notice).toContainText(
-    `Høring: Reguleringsplan på høring · frist ${formatDay(day(3), day(0))} (om 3 dager)`,
+  const deadline = notice.locator("[data-consultation-deadline]");
+  await expect(deadline).toHaveText("Åpen høring · frist om 3 dager");
+  await expect(deadline).toHaveAttribute(
+    "data-tooltip",
+    `Frist ${formatDay(day(3), day(0))}`,
   );
+  await expect(notice).toContainText("Reguleringsplan på høring");
+  await expect(notice).toContainText("Oslo kommune tar imot innspill");
   await expect(
     notice.getByRole("link", { name: "Les og gi innspill" }),
   ).toHaveAttribute("href", "https://example.org/horing");

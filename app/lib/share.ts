@@ -11,7 +11,7 @@ import {
 /** What a link to the site reads as where it's shared. */
 export const siteName = "Planfri";
 export const siteDescription =
-  "Utforsk og diskuter infrastruktur og byutviklingsprosjekter.";
+  "Følg og diskuter infrastruktur og byutvikling i hele Norge.";
 
 /** A shared description reads in full on most sites below this. */
 const descriptionLength = 200;
@@ -69,13 +69,17 @@ export function shareStatus(project: Pick<Project, "status" | "shelved">) {
 
 /**
  * The project's preview image. Its `v` changes whenever the project does,
- * so sites that keep a copy fetch a new one after an edit.
+ * so sites that keep a copy fetch a new one after an edit, and each month,
+ * as the timeline's fill grows with time.
  */
 export function shareImagePath(project: Pick<Project, "id" | "updated">) {
   return `/delingsbilde/${encodeURIComponent(project.id)}?v=${shareVersion(project)}`;
 }
-export const shareVersion = (project: Pick<Project, "updated">) =>
-  (Date.parse(project.updated) || 0).toString(36);
+export const shareVersion = (
+  project: Pick<Project, "updated">,
+  now = new Date(),
+) =>
+  `${(Date.parse(project.updated) || 0).toString(36)}_${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
 
 /** The site's own preview image, for pages that aren't a project's. */
 export const siteImagePath = "/delingsbilde";

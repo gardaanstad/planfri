@@ -3700,6 +3700,35 @@ export default memo(function Explorer({
                 });
               }}
             />
+            {timeTravel.on && !isMobile && sidebarMode === "collapsed" && (
+              // The sidebar collapsed, Tidsreise stands on its own over the
+              // map, as the bar for new roads and railways does (under it
+              // while that's on), clear of the corner card and of a panel.
+              <div
+                className={cn(
+                  "absolute z-[660] -translate-x-1/2 animate-backdrop-in rounded-xl border border-border bg-surface pr-2 pl-3.5 shadow-popover",
+                  osm.on ? "bottom-8" : "top-3",
+                )}
+                style={
+                  liveLayers.length > 0
+                    ? {
+                        left: `calc(50% + ${sidebarWidth() / 2}px)`,
+                        width: `min(520px, calc(100% - ${sidebarWidth()}px - 48px))`,
+                      }
+                    : { left: "50%", width: "min(520px, calc(100% - 400px))" }
+                }
+                data-year-slider-float=""
+              >
+                <YearSlider
+                  floating
+                  year={timeTravel.year}
+                  min={timeTravel.range.min}
+                  max={timeTravel.range.max}
+                  nowYear={timeTravel.nowYear}
+                  onChange={timeTravel.setYear}
+                />
+              </div>
+            )}
             {osm.on && (
               <OsmPanel
                 review={osm}
