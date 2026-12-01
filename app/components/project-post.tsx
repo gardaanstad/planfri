@@ -107,7 +107,6 @@ import ImageGallery from "./image-gallery";
 import ImagePicker from "./image-picker";
 import styles from "./project-post.module.css";
 import { takeLoginIntent } from "../lib/login-intent";
-import { sheetScroll } from "@/app/lib/sheet-scroll";
 
 const cover =
   "relative aspect-3/2 w-full overflow-hidden rounded-xl bg-surface-muted";
@@ -1862,7 +1861,7 @@ export default function ProjectPost({
           ref={contentRef}
           className={cn(
             "min-h-0 flex-1 scrollbar-thin",
-            sheetScroll,
+            "overflow-y-auto overscroll-contain",
             underHeader,
             // Editing, the dock keeps to the bottom edge, so no padding past it.
             draft

@@ -21,7 +21,6 @@ import {
   invalidFields,
   ProjectEditContext,
 } from "./project-edit";
-import { sheetScroll } from "@/app/lib/sheet-scroll";
 
 const blank: Project = {
   id: "",
@@ -156,7 +155,7 @@ export default function ProjectEditor({
     <ProjectEditContext value={edit}>
       <PanelHeader title={suggest ? "Foreslå prosjekt" : "Nytt prosjekt"} />
       <div
-        className={cn(`min-h-0 flex-1 ${sheetScroll} scrollbar-thin`, underHeader)}
+        className={cn(`min-h-0 flex-1 overflow-y-auto overscroll-contain scrollbar-thin`, underHeader)}
         data-project-editor=""
         data-drawer-scroll
       >

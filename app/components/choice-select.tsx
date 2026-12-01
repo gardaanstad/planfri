@@ -26,7 +26,6 @@ import {
 import { Checkbox, Radio } from "./choice-mark";
 import { useDropdownShield } from "./dropdown";
 import { notify, raiseToasts } from "./toast";
-import { sheetScroll } from "@/app/lib/sheet-scroll";
 import { EdgeBlur, edgeReach, setEdgeIn } from "./edge-blur";
 
 type Option = {
@@ -1126,7 +1125,7 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
               aria-label={label}
               className={cn(
                 "flex min-h-0 flex-col overflow-y-auto",
-                sheet ? sheetScroll : "overscroll-contain",
+                "overscroll-contain",
                 sheet
                   ? // Not clipped round: the blur under the title, which covers
                     // the corners, rounds itself (see `EdgeBlur`).

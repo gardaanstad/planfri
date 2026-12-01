@@ -17,7 +17,6 @@ import {
   type Trip,
   type TripStop,
 } from "../lib/entur";
-import { sheetScroll } from "../lib/sheet-scroll";
 import {
   lineName,
   stationLabel,
@@ -477,7 +476,7 @@ function TripView({
       />
       <div
         className={cn(
-          `min-h-0 flex-1 ${sheetScroll} px-4.5 pb-8 scrollbar-thin md:px-gutter-scroll`,
+          `min-h-0 flex-1 overflow-y-auto overscroll-contain px-4.5 pb-8 scrollbar-thin md:px-gutter-scroll`,
           underHeader,
         )}
         data-drawer-scroll
@@ -734,7 +733,7 @@ export function TransitPanel({
       <PanelHeader id={`${id}-title`} title={station.name} />
       <div
         className={cn(
-          `min-h-0 flex-1 ${sheetScroll} px-4.5 pb-8 scrollbar-thin md:px-gutter-scroll`,
+          `min-h-0 flex-1 overflow-y-auto overscroll-contain px-4.5 pb-8 scrollbar-thin md:px-gutter-scroll`,
           underHeader,
         )}
         data-drawer-scroll
@@ -918,7 +917,7 @@ export function TransitSectionPanel({
       <PanelHeader id={`${id}-title`} title={title} />
       <div
         className={cn(
-          `min-h-0 flex-1 ${sheetScroll} px-4.5 pb-8 scrollbar-thin md:px-gutter-scroll`,
+          `min-h-0 flex-1 overflow-y-auto overscroll-contain px-4.5 pb-8 scrollbar-thin md:px-gutter-scroll`,
           underHeader,
         )}
         data-drawer-scroll

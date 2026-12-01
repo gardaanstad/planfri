@@ -167,7 +167,6 @@ import {
   underHeader,
   unselectable,
 } from "../lib/ui";
-import { sheetScroll } from "@/app/lib/sheet-scroll";
 import {
   EdgeBlur,
   edgeReach,
@@ -2507,7 +2506,7 @@ export default memo(function Explorer({
       ref={listRef}
       data-drawer-scroll
       className={cn(
-        sheetScroll,
+        "overflow-y-auto overscroll-contain",
         "group/list min-h-0 min-w-0 flex-1 bg-surface scrollbar-thin max-md:bg-transparent",
         // Desktop: under the header floating over it. Phones: what it
         // scrolls to stops below the header stuck at its top.

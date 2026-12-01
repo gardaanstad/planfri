@@ -16,7 +16,6 @@ import { PanelHeader, PanelHeaderButton, usePanelExpand } from "./panel";
 import ProfileAvatar from "./profile-avatar";
 import ProfileEditor from "./profile-editor";
 import { ProfileContent } from "./profile-page";
-import { sheetScroll } from "@/app/lib/sheet-scroll";
 
 /**
  * A public profile shown over the explorer, like a project. One's own edits
@@ -75,7 +74,7 @@ export default function ProfileOverlay({
     known || (loaded?.username === username ? loaded.profile : undefined);
 
   const scroll = cn(
-    `min-h-0 flex-1 ${sheetScroll} px-4.5 pb-8 scrollbar-thin md:px-gutter-scroll`,
+    `min-h-0 flex-1 overflow-y-auto overscroll-contain px-4.5 pb-8 scrollbar-thin md:px-gutter-scroll`,
     underHeaderGap,
   );
 
