@@ -4,6 +4,7 @@ import { Menu } from "@base-ui/react/menu";
 import {
   Bookmark,
   ChevronRight,
+  ClipboardCheck,
   Inbox,
   LogOut,
   Bell,
@@ -54,6 +55,8 @@ export default function AccountMenu({
   alerts,
   onAlerts,
   onSuggestions,
+  checks = 0,
+  onChecks,
   onSignOut,
 }: {
   username: string;
@@ -74,6 +77,9 @@ export default function AccountMenu({
   alerts: number;
   onAlerts: () => void;
   onSuggestions: () => void;
+  /** Moderators: projects with a serious issue in Ettersyn. */
+  checks?: number;
+  onChecks?: () => void;
   onSignOut: () => void;
 }) {
   const { isModerator, memberView, canModerate } = useAuth();
@@ -152,6 +158,17 @@ export default function AccountMenu({
               trailing: <Count count={suggestions} />,
               onSelect: onSuggestions,
             },
+            ...(onChecks
+              ? [
+                  {
+                    id: "checks",
+                    label: "Ettersyn",
+                    icon: <ClipboardCheck size={20} />,
+                    trailing: <Count count={checks} />,
+                    onSelect: onChecks,
+                  },
+                ]
+              : []),
           ]
         : []),
       {
@@ -291,6 +308,17 @@ export default function AccountMenu({
             <Inbox size={16} aria-hidden="true" />
             <span className="flex-1">Forslag</span>
             <Count count={suggestions} />
+          </Menu.Item>
+        )}
+        {canModerate && onChecks && (
+          <Menu.Item
+            className={item}
+            aria-label={`Ettersyn${checks > 0 ? ` (${checks})` : ""}`}
+            onClick={() => run(onChecks)}
+          >
+            <ClipboardCheck size={16} aria-hidden="true" />
+            <span className="flex-1">Ettersyn</span>
+            <Count count={checks} />
           </Menu.Item>
         )}
         <Menu.Separator className={separator} />

@@ -173,6 +173,8 @@ type Props = {
   initialCommentId?: string;
   /** Opens scrolled to this tab, as from a card's comment or update count. */
   initialSection?: "discussion" | "updates";
+  /** Opens in edit mode, as from Ettersyn's "Rediger". */
+  initialEdit?: boolean;
   /** Desktop panel: Escape closes it (the mobile drawer handles its own). */
   closeOnEscape?: boolean;
   onClose: () => void;
@@ -1351,6 +1353,7 @@ export default function ProjectPost({
   initialUpdateId,
   initialCommentId,
   initialSection,
+  initialEdit = false,
   closeOnEscape = false,
   onClose,
   mobile = false,
@@ -1514,6 +1517,9 @@ export default function ProjectPost({
     if (member && takeLoginIntent("edit", project.id))
       requestAnimationFrame(resumeEdit);
   }, [member, project.id]);
+  useEffect(() => {
+    if (initialEdit) requestAnimationFrame(resumeEdit);
+  }, [initialEdit, project.id]);
   async function saveEdits() {
     if (!draft || !dirty || savingEdit || uploading) return;
     setSavingEdit(true);

@@ -5,7 +5,7 @@ import { seedProjects } from "../scripts/seed-data";
 import type { SuggestionLists } from "../app/lib/suggestions";
 import { eq } from "drizzle-orm";
 import { project as projectTable } from "../app/lib/db/schema";
-import { cookieHeaders, db, member, mutation, origin, png, projectAction, signIn, uniqueName, offset } from "./support";
+import { accountMenuItem, cookieHeaders, db, member, mutation, origin, png, projectAction, shot, signIn, uniqueName, offset } from "./support";
 
 type Account = Awaited<ReturnType<typeof member>>;
 
@@ -640,4 +640,156 @@ test("members suggest new projects; moderators edit and publish them", async ({
     visitor.getByRole("button", { name: "Les mer", exact: true }),
   ).toHaveCount(0);
   await visitor.close();
+});
+
+test("Ettersyn lists projects to check for moderators only; Ser riktig ut silences an issue", async ({
+  browser,
+  request,
+}) => {
+  const moderator = await member({
+    username: uniqueName(),
+    email: "check-moderator@example.test",
+  });
+  const person = await member({ username: uniqueName() });
+  // Still Planlagt, though building began in 2020; no photo.
+  const project = await freshProject(
+    request,
+    moderator,
+    `Ettersynsprosjekt ${randomUUID().slice(0, 6)}`,
+  );
+  const late = {
+    ...project,
+    image: "",
+    images: undefined,
+    descriptionSource: "https://example.org/kilde",
+    phaseDates: { planned: "2016", construction: "2020" },
+    phaseSources: undefined,
+  };
+  expect(
+    (
+      await mutation(
+        request,
+        "/api/community",
+        { action: "project", project: late, create: false },
+        moderator,
+      )
+    ).ok(),
+  ).toBe(true);
+
+  // Members and guests can't reach it.
+  expect((await request.get("/api/checks")).status()).toBe(401);
+  expect(
+    (await request.get("/api/checks", { headers: cookieHeaders(person) })).status(),
+  ).toBe(403);
+  const silence = { action: "silence", projectId: project.id, check: "photo" };
+  expect((await mutation(request, "/api/checks", silence, person)).status()).toBe(403);
+  const memberContext = await browser.newContext({ baseURL: origin });
+  await signIn(memberContext, person);
+  const memberPage = await memberContext.newPage();
+  await memberPage.setViewportSize({ width: 1280, height: 900 });
+  await memberPage.goto("/forslag");
+  await expect(memberPage.getByRole("heading", { name: "Mine forslag" })).toBeVisible();
+  await expect(memberPage.getByRole("button", { name: /Ettersyn/ })).toHaveCount(0);
+  await memberPage.goto("/");
+  await memberPage.getByRole("button", { name: "Konto", exact: true }).click();
+  await expect(accountMenuItem(memberPage, /^Mine forslag/)).toBeVisible();
+  await expect(accountMenuItem(memberPage, /Ettersyn/)).toHaveCount(0);
+  await memberContext.close();
+
+  const moderatorContext = await browser.newContext({ baseURL: origin });
+  await signIn(moderatorContext, moderator);
+  const page = await moderatorContext.newPage();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/");
+  // Beside Forslag in the avatar's menu, with the serious issues' count.
+  await page.getByRole("button", { name: "Konto", exact: true }).click();
+  const nav = page.getByRole("menuitem", { name: /^Ettersyn/ });
+  await expect(nav.locator("span").last()).toHaveText(/^\d+$/);
+  await nav.click();
+  await expect(page).toHaveURL(/\/forslag/, { timeout: 20_000 });
+  await expect(page.getByRole("button", { name: /Ettersyn/ })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  const row = page.locator(`article[data-check-row="${project.id}"]`);
+  await expect(row.locator("[data-summary]")).toHaveText(
+    "Byggestart 2020 er passert, men står som Planlagt · 2 til",
+  );
+  await expect(row.locator('[data-severity="serious"]')).toHaveCount(1);
+  // Wrong statuses come before rows that only miss facts.
+  const rows = page.locator("[data-check-row]");
+  const minor = page
+    .locator("[data-check-row]")
+    .filter({ has: page.locator('[data-severity="minor"]') })
+    .first();
+  const index = async (target: typeof row) =>
+    (await rows.evaluateAll((all) => all.map((el) => el.getAttribute("data-check-row")))).indexOf(
+      await target.getAttribute("data-check-row"),
+    );
+  if (await minor.count()) expect(await index(row)).toBeLessThan(await index(minor));
+
+  // j / k move between rows.
+  await row.locator("[data-row-toggle]").focus();
+  await page.keyboard.press("j");
+  await expect(row.locator("[data-row-toggle]")).not.toBeFocused();
+  await page.keyboard.press("k");
+  await expect(row.locator("[data-row-toggle]")).toBeFocused();
+
+  await row.locator("[data-row-toggle]").click();
+  await expect(row).toHaveAttribute("data-expanded", "true");
+  await expect(row.locator("[data-check]")).toHaveCount(3);
+  await expect(row).toContainText("Planstart 2016 · Byggestart 2020 · Ferdig 2030");
+  await shot(page, "ettersyn");
+  await row
+    .locator('[data-check="photo"]')
+    .getByRole("button", { name: "Ser riktig ut" })
+    .click();
+  await expect(page.getByText("Markert som riktig")).toBeVisible();
+  await expect(row.locator('[data-check="photo"]')).toHaveCount(0);
+  await expect(row.locator("[data-check]")).toHaveCount(2);
+
+  // Silences hold while the fields their check reads stay as they were.
+  const queue = async () =>
+    (await (
+      await request.get("/api/checks", { headers: cookieHeaders(moderator) })
+    ).json()) as { project: { id: string }; issues: { check: string }[] }[];
+  const issues = async () =>
+    (await queue())
+      .find((item) => item.project.id === project.id)
+      ?.issues.map((issue) => issue.check);
+  expect(await issues()).toEqual(["start-passed", "date-sources"]);
+  expect(
+    (
+      await mutation(
+        request,
+        "/api/community",
+        { action: "project", project: { ...late, title: `${late.title} ny` }, create: false },
+        moderator,
+      )
+    ).ok(),
+  ).toBe(true);
+  expect(await issues()).toEqual(["start-passed", "date-sources"]);
+  const start = { action: "silence", projectId: project.id, check: "start-passed" };
+  expect((await mutation(request, "/api/checks", start, moderator)).ok()).toBe(true);
+  expect(await issues()).toEqual(["date-sources"]);
+  expect(
+    (
+      await mutation(
+        request,
+        "/api/community",
+        {
+          action: "project",
+          project: { ...late, phaseDates: { planned: "2016", construction: "2021" } },
+          create: false,
+        },
+        moderator,
+      )
+    ).ok(),
+  ).toBe(true);
+  expect(await issues()).toEqual(["start-passed", "date-sources"]);
+
+  // Rediger opens the project in edit mode.
+  await row.getByRole("button", { name: "Rediger", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Redigering", exact: true })).toBeVisible();
+  await moderatorContext.close();
 });

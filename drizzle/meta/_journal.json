@@ -99,6 +99,13 @@
       "when": 1797700000000,
       "tag": "0013_alerts",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1797800000000,
+      "tag": "0014_check_silences",
+      "breakpoints": true
     }
   ]
 }

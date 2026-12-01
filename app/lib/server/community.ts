@@ -28,6 +28,8 @@ import { HttpError } from "./http";
 import { credit, readCredits } from "./credits";
 import { serverNow } from "./clock";
 import { countUnseenAlerts, dropCommentAlerts, replyAlert } from "./alerts";
+import { seriousProjects } from "../project-checks";
+import { checkRows } from "./project-checks";
 
 const week = 7 * 24 * 60 * 60 * 1000;
 
@@ -197,6 +199,9 @@ export async function readCommunity(
     /** The member's suggestions reviewed since they last looked. */
     reviewed: reviewed?.count ?? 0,
     alerts,
+    checks: moderator
+      ? seriousProjects(await checkRows(projects.map((row) => row.data)))
+      : 0,
   };
 }
 

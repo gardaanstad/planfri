@@ -289,3 +289,22 @@ export const osmDismissal = sqliteTable("osm_dismissal", {
   userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
 });
+/**
+ * Ettersyn issues moderators have marked "Ser riktig ut", one per project
+ * and check: staleness until `until`, the rest while the fields the check
+ * reads hash to `fingerprint` (see `app/lib/project-checks.ts`).
+ */
+export const checkSilence = sqliteTable(
+  "check_silence",
+  {
+    projectId: text("project_id")
+      .notNull()
+      .references(() => project.id, { onDelete: "cascade" }),
+    check: text("check").notNull(),
+    fingerprint: text("fingerprint").notNull().default(""),
+    until: integer("until", { mode: "timestamp_ms" }),
+    userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.projectId, t.check] })],
+);

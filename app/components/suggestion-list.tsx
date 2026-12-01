@@ -76,8 +76,10 @@ import ProfileAvatar from "./profile-avatar";
 import { fields, type FieldId } from "./project-edit";
 import RelativeTime from "./relative-time";
 import { notify } from "./toast";
+import { useCommunity } from "./community-provider";
 
 const ProjectMap = dynamic(() => import("./project-map"), { ssr: false });
+const CheckQueue = dynamic(() => import("./check-queue"));
 const openLink =
   "relative inline-flex min-h-8 items-center gap-1 text-ui font-medium text-accent hover:underline hover:underline-offset-4 after:absolute after:inset-x-0 after:-inset-y-1.5";
 /** 36px buttons reaching 44px to touch, above and below. */
@@ -96,7 +98,7 @@ function loadSuggestions() {
 /** In the explorer's sidebar, projects open in place instead of by link. */
 const OpenProject = createContext<((projectId: string) => void) | null>(null);
 
-type Tab = "queue" | "handled" | "mine";
+type Tab = "queue" | "handled" | "mine" | "checks";
 type Review = (mutation: SuggestionMutation) => Promise<void>;
 /** Edit-then-approve values a moderator can change before approving. */
 type Overrides = { title?: string; description?: string; text?: string };
@@ -1041,7 +1043,9 @@ export default function SuggestionList({
   initial,
   moderator,
   embedded = false,
+  initialTab,
   onOpenProject,
+  onEditProject,
   onClose,
   onChange,
 }: {
@@ -1050,7 +1054,11 @@ export default function SuggestionList({
   moderator: boolean;
   /** A panel in the explorer's sidebar rather than a page of its own. */
   embedded?: boolean;
+  /** Moderators: opens on Ettersyn rather than the queue. */
+  initialTab?: "checks";
   onOpenProject?: (projectId: string) => void;
+  /** Opens a project in edit mode, from Ettersyn. */
+  onEditProject?: (projectId: string) => void;
   onClose?: () => void;
   /** After a review, which changes what the explorer shows. */
   onChange?: () => void;
@@ -1076,7 +1084,10 @@ export default function SuggestionList({
     // Loads once, when the panel opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const [tab, setTab] = useState<Tab>(moderator ? "queue" : "mine");
+  const [tab, setTab] = useState<Tab>(
+    moderator ? (initialTab ?? "queue") : "mine",
+  );
+  const { checks = 0 } = useCommunity();
   // One row open at a time.
   const [openId, setOpenId] = useState<string | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
@@ -1088,10 +1099,11 @@ export default function SuggestionList({
         { id: "queue", label: "Til behandling", count: queue.length },
         { id: "handled", label: "Behandlet" },
         ...(mine.length ? [{ id: "mine" as const, label: "Mine" }] : []),
+        { id: "checks", label: "Ettersyn", count: checks || undefined },
       ]
     : [];
   const items =
-    tab === "queue" ? queue : tab === "handled" ? handled : mine;
+    tab === "queue" ? queue : tab === "handled" ? handled : tab === "mine" ? mine : [];
 
   async function review(mutation: SuggestionMutation) {
     const toggles = Array.from(
@@ -1175,6 +1187,14 @@ export default function SuggestionList({
             ))}
           </nav>
         )}
+        {tab === "checks" ? (
+          <CheckQueue
+            onKeyDown={moveFocus}
+            onOpenProject={onOpenProject}
+            onEditProject={onEditProject}
+            onChange={onChange}
+          />
+        ) : (
         <div className="overflow-hidden rounded-xl border border-border bg-surface shadow-xs">
           {!lists ? (
             <p
@@ -1234,6 +1254,7 @@ export default function SuggestionList({
             </EmptyState>
           )}
         </div>
+        )}
       </div>
     </Root>
     </OpenProject>

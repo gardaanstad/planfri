@@ -81,6 +81,8 @@ export default defineConfig({
           "suggestion-api-moderator@example.test",
           "suggestion-moderator@example.test",
           "suggestion-project-moderator@example.test",
+          "check-moderator@example.test",
+          "check-api-moderator@example.test",
           "panel-moderator@example.test",
           "menu-moderator@example.test",
           "map-menu-moderator@example.test",

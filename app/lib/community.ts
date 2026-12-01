@@ -35,6 +35,8 @@ export type CommunityData = {
   reviewed: number;
   /** The member's alerts not yet seen in "Varsler": the avatar's badge. */
   alerts: number;
+  /** Moderators: projects with a serious issue in Ettersyn. */
+  checks?: number;
 };
 
 /** What each community mutation answers: only what it changed. */

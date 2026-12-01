@@ -212,6 +212,8 @@ const sortIcon = <ArrowDownUp size={14} />;
 
 /** Where in a project to open: an update, a comment, or a section. */
 type PostTarget = {
+  /** Opens in edit mode, as from Ettersyn's "Rediger". */
+  edit?: boolean;
   updateId?: string;
   commentId?: string;
   section?: "discussion" | "updates";
@@ -769,6 +771,7 @@ export default memo(function Explorer({
     suggestions,
     reviewed,
     alerts,
+    checks,
   } = useCommunity();
   const { news, markSeen } = useUnread();
   const [initial] = useState(() =>
@@ -797,6 +800,8 @@ export default memo(function Explorer({
   const [suggestionsOpen, setSuggestionsOpen] = useState(
     initialPanel === "suggestions" && Boolean(user?.username),
   );
+  // Which of its tabs it opens on: the queue, or Ettersyn.
+  const [suggestionsTab, setSuggestionsTab] = useState<"checks">();
   const [selectedId, setSelectedId] = useState<string | null>(
     initialProjectId || null,
   );
@@ -2809,6 +2814,7 @@ export default memo(function Explorer({
       initialUpdateId={postTarget.updateId}
       initialCommentId={postTarget.commentId}
       initialSection={postTarget.section}
+      initialEdit={postTarget.edit}
       closeOnEscape={!panelClosing && topLayer === "project"}
       onClose={() => {
         if (!panelClosing) closePost();
@@ -2890,7 +2896,8 @@ export default memo(function Explorer({
     setAlertsOpen(true);
   }
   /** Desktop: Forslag opens as a panel, on its own URL. */
-  function openSuggestions() {
+  function openSuggestions(tab?: "checks") {
+    setSuggestionsTab(tab);
     rememberTrigger("suggestions");
     setModal(null);
     setSavedOnly(false);
@@ -2978,6 +2985,8 @@ export default memo(function Explorer({
       alerts={alerts}
       onAlerts={showAlerts}
       onSuggestions={() => openSuggestions()}
+      checks={checks}
+      onChecks={() => openSuggestions("checks")}
       onProfile={() => openProfile()}
       onSaved={showSaved}
       onSettings={() => openProfile("settings")}
@@ -3240,10 +3249,12 @@ export default memo(function Explorer({
           <Panel {...frame} titled>
             <SuggestionList
               // A moderator viewing the app as a member sees a member's list.
-              key={canModerate ? "queue" : "mine"}
+              key={canModerate ? `queue-${suggestionsTab}` : "mine"}
               embedded
               moderator={canModerate}
+              initialTab={suggestionsTab}
               onOpenProject={(id) => openPost(id)}
+              onEditProject={(id) => openPost(id, { edit: true })}
               onClose={() => closeSuggestions()}
               onChange={() => void refresh().catch(() => {})}
             />
