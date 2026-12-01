@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { seedProjects } from "../scripts/seed-data";
-import { cookieHeaders, member, mutation, origin, png, projectAction, shot, signIn, uniqueName, offset } from "./support";
+import { cookieHeaders, member, mutation, origin, png, projectAction, shot, signIn, uniqueName, offset, addressOf } from "./support";
 
 
 test("only real images are stored; members' photos stay private", async ({
@@ -161,7 +161,7 @@ test("moderators add photos while editing a project and choose the cover", async
   ).toBe(true);
   await signIn(context, moderator);
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto(`/prosjekt/${project.id}`);
+  await page.goto(`${await addressOf(project.id)}`);
   await projectAction(page, "Rediger prosjekt");
 
   const photos = page.locator('[data-field="images"]');

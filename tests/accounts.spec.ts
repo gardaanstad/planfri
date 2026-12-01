@@ -26,6 +26,7 @@ import {
   shot,
   signIn,
   uniqueName,
+  addressOf,
 } from "./support";
 const project = seedProjects[0];
 const updateId = project.updates[0].id;
@@ -498,7 +499,7 @@ test("new users choose a username over their project, which can't be skipped", a
 }) => {
   const person = await member();
   await signIn(context, person);
-  await page.goto(`/prosjekt/${project.id}`);
+  await page.goto(`${await addressOf(project.id)}`);
   const prompt = page.getByRole("dialog", { name: "Hva skal vi kalle deg?" });
   await expect(prompt).toBeVisible();
   await page.keyboard.press("Escape");
@@ -517,7 +518,7 @@ test("new users choose a username over their project, which can't be skipped", a
   await shot(page, "username-prompt-mobile");
   await proceed.click();
   await expect(prompt).toHaveCount(0);
-  await expect(page).toHaveURL(new RegExp(`/prosjekt/${project.id}(\\?|$)`));
+  await expect(page).toHaveURL(new RegExp(`${await addressOf(project.id)}(\\?|$)`));
   await expect(
     page.getByRole("textbox", { name: "Overskrift" }),
   ).toHaveCount(0);
@@ -604,7 +605,7 @@ test("comment failures preserve the draft and successful comments persist after 
 }) => {
   const person = await member({ username: uniqueName() });
   await signIn(context, person);
-  await page.goto(`/prosjekt/${project.id}`);
+  await page.goto(`${await addressOf(project.id)}`);
   await openDiscussion(page);
   const composer = page.getByRole("textbox", { name: /^Kommenter / }).first();
   const message = `Min kommentar ${randomUUID()}`;
@@ -637,7 +638,7 @@ test("a save intent survives login and profile settings update the public page",
   page,
   context,
 }) => {
-  await page.goto(`/prosjekt/${project.id}`);
+  await page.goto(`${await addressOf(project.id)}`);
   await projectAction(page, "Lagre");
   const toast = page.locator(".toast").filter({ hasText: "lagre prosjekter" });
   await toast.getByRole("button", { name: "Logg inn", exact: true }).click();

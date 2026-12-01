@@ -24,15 +24,17 @@ import {
   middleOf,
   touchMove,
   uniqueName,
+  addressOf,
+  seedPath,
 } from "./support";
 
 const project = seedProjects[0];
-const projectPath = `/prosjekt/${project.id}`;
+const projectPath = seedPath(project);
 /** A project without photos, its title in the bar. */
 const photoless = seedProjects.find(
   (item) => projectPhotos(item).length === 0,
 )!;
-const photolessPath = `/prosjekt/${photoless.id}`;
+const photolessPath = seedPath(photoless);
 /** Where a heading's capitals and first letter are on the page. */
 const capitals = (heading: Locator) =>
   heading.evaluate((element) => {
@@ -878,7 +880,7 @@ test.describe("desktop headers", () => {
     await expect(line).toHaveCount(0);
     // Other projects still offer it.
     const other = seedProjects.find((item) => item.id !== project.id)!;
-    await page.goto(`/prosjekt/${other.id}`);
+    await page.goto(`${await addressOf(other.id)}`);
     await expect(line).toBeVisible();
   });
 
@@ -920,7 +922,7 @@ test.describe("desktop headers", () => {
     ).toBe(403);
 
     await signIn(context, moderator);
-    await page.goto(`/prosjekt/${id}`);
+    await page.goto(`${await addressOf(id)}`);
     const panel = page.locator("[data-project-post]");
     await expect(panel.locator("#project-card-title")).toHaveText(title);
     // Deleting waits in edit mode's menu, not the project's own.
@@ -1467,7 +1469,7 @@ test.describe("programmes", () => {
       request,
       "programme-moderator@example.test",
     );
-    await page.goto(`/prosjekt/${id("programme")}`);
+    await page.goto(`${await addressOf(id("programme"))}`);
     const post = page.locator("[data-project-post]");
     const sections = post.locator("[data-programme-sections]");
     // In the programme's order.
@@ -1497,7 +1499,7 @@ test.describe("programmes", () => {
     await shot(page, "programme");
     // A section opens in its place.
     await sections.getByRole("link", { name: new RegExp(`Strekning 2 ${tag}`) }).click();
-    await expect(page).toHaveURL(new RegExp(`/prosjekt/${id("section-2")}`));
+    await expect(page).toHaveURL(new RegExp(`${await addressOf(id("section-2"))}`));
     await expect(
       page.getByRole("heading", { level: 1, name: `Strekning 2 ${tag}` }),
     ).toBeVisible();
@@ -1517,7 +1519,7 @@ test.describe("programmes", () => {
       request,
       "programme-editor-moderator@example.test",
     );
-    await page.goto(`/prosjekt/${id("section-1")}`);
+    await page.goto(`${await addressOf(id("section-1"))}`);
     const post = page.locator("[data-project-post]");
     await expect(post.locator("[data-part-of]").getByRole("link")).toHaveText(
       new RegExp(`^Programmet ${tag}2010–2032$`),
@@ -1537,14 +1539,14 @@ test.describe("programmes", () => {
       post.locator("[data-related-projects]").getByRole("link"),
     ).toHaveText([new RegExp(`Stasjonen ${tag}`)]);
     await post.locator("[data-related-projects]").getByRole("link").click();
-    await expect(page).toHaveURL(new RegExp(`/prosjekt/${id("station")}`));
+    await expect(page).toHaveURL(new RegExp(`${await addressOf(id("station"))}`));
     await expect(
       post.locator("[data-related-projects]").getByRole("link"),
     ).toHaveText([new RegExp(`Strekning 1 ${tag}`)]);
     // "Del av" leads to the programme.
-    await page.goto(`/prosjekt/${id("section-3")}`);
+    await page.goto(`${await addressOf(id("section-3"))}`);
     await post.locator("[data-part-of]").getByRole("link").click();
-    await expect(page).toHaveURL(new RegExp(`/prosjekt/${id("programme")}`));
+    await expect(page).toHaveURL(new RegExp(`${await addressOf(id("programme"))}`));
     await expect(post.locator("[data-programme-sections]")).toBeVisible();
   });
 
@@ -1558,7 +1560,7 @@ test.describe("programmes", () => {
       "programme-sections-moderator@example.test",
     );
     await signIn(context, moderator);
-    await page.goto(`/prosjekt/${id("programme")}`);
+    await page.goto(`${await addressOf(id("programme"))}`);
     await projectAction(page, "Rediger prosjekt");
     const field = page.locator('[data-field="sections"]');
     const rows = field.getByRole("list", { name: "Delstrekninger" }).getByRole("listitem");
@@ -1626,7 +1628,7 @@ test.describe("programmes", () => {
       new RegExp(`Stasjonen ${tag}`),
     ]);
     // The one taken out is in no programme now.
-    await page.goto(`/prosjekt/${id("section-3")}`);
+    await page.goto(`${await addressOf(id("section-3"))}`);
     await expect(post.getByRole("heading", { level: 1 })).toHaveText(`Strekning 3 ${tag}`);
     await expect(post.locator("[data-part-of]")).toHaveCount(0);
   });
@@ -1642,7 +1644,7 @@ test.describe("programmes", () => {
     );
     // The station joins the programme, and hangs together with section 3.
     await signIn(context, moderator);
-    await page.goto(`/prosjekt/${id("station")}`);
+    await page.goto(`${await addressOf(id("station"))}`);
     await projectAction(page, "Rediger prosjekt");
     const partOf = page.locator('[data-field="partOf"]');
     await partOf.getByRole("combobox", { name: "Del av" }).fill(`Programmet ${tag}`);

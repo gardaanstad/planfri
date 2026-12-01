@@ -11,7 +11,9 @@ import {
   suggestion,
   user,
   vote,
+  projectSlug,
 } from "../db/schema";
+import { pickSlug, slugBase, slugOwners, withSlug } from "../db/slugs";
 import {
   projectEvents,
   type Comment,
@@ -198,7 +200,10 @@ export async function readCommunity(
   return {
     projects: projects.map((row) =>
       // Drift as stored with the project: never a scan of its revisions.
-      withRecorded(credit(shortCoordinates(row.data), credits), row.recorded),
+      withSlug(
+        withRecorded(credit(shortCoordinates(row.data), credits), row.recorded),
+        row.slug,
+      ),
     ),
     activity,
     saved: saved.map((row) => row.projectId),
@@ -344,8 +349,18 @@ export async function saveProject(
       .from(project)
       .where(sql`json_extract(${project.data}, '$.programme') = 1`)
   ).map((row) => row.data);
+  // The slug follows the title; kept while the title reads the same.
+  const [current] = create
+    ? []
+    : await db.select({ slug: project.slug }).from(project).where(eq(project.id, data.id));
+  const slug =
+    current?.slug && existing && slugBase(existing.title) === slugBase(data.title)
+      ? current.slug
+      : pickSlug(data.title, data.id, await slugOwners(db, data.title));
   const stored: Project = {
     ...data,
+    // Its own column's; never in the data.
+    slug: undefined,
     partOf: undefined,
     sections: data.programme ? (existing?.sections ?? []) : undefined,
     updated: now,
@@ -386,20 +401,33 @@ export async function saveProject(
       .set({ data: item, recorded: recorded[index] })
       .where(eq(project.id, item.id));
   await db.batch([
+    db.insert(projectSlug).values({ slug, projectId: stored.id }).onConflictDoNothing(),
     create
       ? db
           .insert(project)
-          .values({ id: stored.id, data: stored, recorded: recorded[0] })
-      : write(stored, 0),
+          .values({ id: stored.id, data: stored, recorded: recorded[0], slug })
+      : db
+          .update(project)
+          .set({ data: stored, recorded: recorded[0], slug })
+          .where(eq(project.id, stored.id)),
     revisionInsert(db, create ? "create" : "edit", stored, by, { at }),
     ...changed.flatMap((item, index) => [
       write(item, index + 1),
       revisionInsert(db, "edit", item, by, { at }),
     ]),
   ]);
-  const credits = await readCredits();
+  const [credits, slugs] = await Promise.all([
+    readCredits(),
+    db
+      .select({ id: project.id, slug: project.slug })
+      .from(project)
+      .where(inArray(project.id, saved.map((item) => item.id))),
+  ]);
   return saved.map((item, index) =>
-    withRecorded(credit(item, credits), recorded[index]),
+    withSlug(
+      withRecorded(credit(item, credits), recorded[index]),
+      slugs.find((row) => row.id === item.id)?.slug,
+    ),
   );
 }
 
@@ -430,6 +458,8 @@ export async function deleteProject(id: string, by: Actor) {
     db.delete(projectView).where(eq(projectView.projectId, id)),
     db.delete(suggestion).where(eq(suggestion.projectId, id)),
     db.delete(project).where(eq(project.id, id)),
+    // Its names are free for others.
+    db.delete(projectSlug).where(eq(projectSlug.projectId, id)),
     // Its last state, to restore it from.
     revisionInsert(db, "delete", existing, by),
   ]);

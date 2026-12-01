@@ -9,7 +9,11 @@ import {
   shareImagePath,
   siteName,
 } from "../../lib/share";
-import { readSharedProfile, readSharedProject } from "../../lib/server/share";
+import { readRouteProject, readSharedProfile } from "../../lib/server/share";
+import { siteURL } from "../../lib/auth";
+import { markdownHref } from "../../lib/project-markdown";
+import { projectGraph, siteGraph } from "../../lib/structured-data";
+import { JsonLd } from "../../components/json-ld";
 
 // Every explorer URL is this one route, so `next dev` compiles the explorer
 // once instead of once per URL shape. The shared layout renders the explorer
@@ -25,18 +29,26 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   if (kind === "forslag")
     return pageMetadata({ title: `Forslag · ${siteName}`, path: "/forslag" });
   if (kind === "prosjekt") {
-    const project = await readSharedProject(decode(value));
+    const project = await readRouteProject(decode(value));
     // The not-found page's own, with nothing to preview.
     if (!project) notFound();
     const title = `${project.title} · ${siteName}`;
-    return pageMetadata({
+    const metadata = pageMetadata({
       title,
       description: shareDescription(project),
-      path: projectHref(project.id),
+      path: projectHref(project.id, project.slug),
       image: shareImagePath(project),
       imageAlt: project.title,
       type: "article",
     });
+    // The same page as Markdown, for agents.
+    return {
+      ...metadata,
+      alternates: {
+        ...metadata.alternates,
+        types: { "text/markdown": markdownHref(project) },
+      },
+    };
   }
   if (kind === "profil") {
     const profile = await readSharedProfile(decode(value));
@@ -61,10 +73,16 @@ function decode(value: string) {
   }
 }
 
+// The page itself is the explorer, in the layout; this adds only what
+// machines read: structured data for a project and the front page.
 export default async function ExplorePage({ params }: Props) {
   const { path = [] } = await params;
   if (!isExplorerPath(path)) notFound();
-  if (path[0] === "prosjekt" && !(await readSharedProject(decode(path[1]))))
-    notFound();
+  if (path[0] === "prosjekt") {
+    const project = await readRouteProject(decode(path[1]));
+    if (!project) notFound();
+    return <JsonLd data={projectGraph(project, siteURL())} />;
+  }
+  if (!path.length) return <JsonLd data={siteGraph(siteURL())} />;
   return null;
 }

@@ -4,6 +4,7 @@ import { drizzle } from "drizzle-orm/libsql";
 import { project, comment } from "../app/lib/db/schema";
 import { seedProjects, seedComments } from "./seed-data";
 import { databaseConfig } from "../app/lib/db/config";
+import { repairSlugs } from "../app/lib/db/slugs";
 loadEnvConfig(process.cwd());
 const { url, authToken } = databaseConfig();
 // Illustrative content is for tests only (scripts/test-db.ts).
@@ -33,5 +34,6 @@ await db
     })),
   )
   .onConflictDoNothing();
+await repairSlugs(db);
 client.close();
 console.log("Illustrative projects and comments seeded.");

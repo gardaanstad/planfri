@@ -16,10 +16,12 @@ import {
   shot,
   signIn,
   uniqueName,
+  addressOf,
+  seedPath,
 } from "./support";
 
 const project = seedProjects[0];
-const path = `/prosjekt/${project.id}`;
+const path = seedPath(project);
 
 test("recent activity includes old parent conversations with new nested replies", () => {
   const base = {
@@ -293,7 +295,7 @@ test("moderators set a project's phase, dates and milestones on its timeline, wi
     ).ok(),
   ).toBe(true);
   await signIn(context, moderator);
-  await page.goto(`/prosjekt/${id}`);
+  await page.goto(`${await addressOf(id)}`);
   await projectAction(page, "Rediger prosjekt");
   const timeline = page.locator('[data-field="timeline"]');
   const editor = timeline.getByRole("list", { name: "Tidslinje" });
@@ -465,7 +467,7 @@ test("Nå stands at the latest event that has happened, or where a moderator put
     ).ok(),
   ).toBe(true);
   await signIn(context, moderator);
-  await page.goto(`/prosjekt/${id}`);
+  await page.goto(`${await addressOf(id)}`);
   const strip = page
     .locator("[data-project-meta]")
     .locator("[data-phase=construction] [data-phase-reached]");
@@ -540,7 +542,7 @@ test("the timeline's line is passed as far as the latest event that has happened
       )
     ).ok(),
   ).toBe(true);
-  await page.goto(`/prosjekt/${id}`);
+  await page.goto(`${await addressOf(id)}`);
   const phases = page
     .locator("[data-project-meta]")
     .getByRole("list", { name: "Fase" });
@@ -634,7 +636,7 @@ test("a leader hides behind only the line of a label it would cross, a name, and
       )
     ).ok(),
   ).toBe(true);
-  await page.goto(`/prosjekt/${id}`);
+  await page.goto(`${await addressOf(id)}`);
   const phases = page
     .locator("[data-project-meta]")
     .getByRole("list", { name: "Fase" });
@@ -698,7 +700,7 @@ test("on a crowded timeline, what has happened stays before a phase not yet reac
       )
     ).ok(),
   ).toBe(true);
-  await page.goto(`/prosjekt/${id}`);
+  await page.goto(`${await addressOf(id)}`);
   const phases = page
     .locator("[data-project-meta]")
     .getByRole("list", { name: "Fase" });
@@ -784,7 +786,7 @@ test("Oppdateringer tells the timeline's events and the phases reached, the next
       )
     ).ok(),
   ).toBe(true);
-  await page.goto(`/prosjekt/${id}`);
+  await page.goto(`${await addressOf(id)}`);
   const panel = page.locator("#project-panel-updates");
   const entries = panel.locator("article");
   // What's next comes once the reader's clock is known: a ready sign too.
@@ -931,7 +933,7 @@ test("moderators edit the reference page and publish sourced updates without new
     ).ok(),
   ).toBe(true);
   await signIn(context, moderator);
-  await page.goto(`/prosjekt/${id}`);
+  await page.goto(`${await addressOf(id)}`);
   await expect(
     page.getByRole("heading", { name: "Ingen kommentarer ennå" }),
   ).toBeVisible();
@@ -1143,7 +1145,7 @@ test("an update nobody has commented on offers a quiet Kommenter that opens its 
     ).ok(),
   ).toBe(true);
   await signIn(context, await member({ username: uniqueName() }));
-  await page.goto(`/prosjekt/${id}`);
+  await page.goto(`${await addressOf(id)}`);
   await page.getByRole("button", { name: /^Oppdateringer/ }).click();
   const timeline = page.getByRole("region", {
     name: "Prosjektoppdateringer",

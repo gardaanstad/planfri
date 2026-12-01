@@ -1,9 +1,9 @@
 import "server-only";
-import { eq } from "drizzle-orm";
 import { getDb } from "../db/client";
 import { project } from "../db/schema";
 import { siteURL } from "../auth";
 import type { Project } from "../data";
+import { withSlug } from "../db/slugs";
 import {
   filterOpenData,
   openDataFormats,
@@ -13,23 +13,24 @@ import {
   type OpenDataFormat,
 } from "../open-data";
 import { withProgrammes } from "../programmes";
+import { withRecorded } from "./revisions";
 
 /**
  * Every published project. The project table holds only what moderators
  * approved; suggestions, photos' uploaders and members live elsewhere.
  */
 export async function readOpenProjects(): Promise<Project[]> {
-  const rows = await getDb().select({ data: project.data }).from(project);
-  // A programme as the explorer reads it: its standing from its sections.
-  return withProgrammes(rows.map((row) => row.data));
+  const rows = await getDb()
+    .select({ data: project.data, recorded: project.recorded, slug: project.slug })
+    .from(project);
+  // A programme as the explorer reads it: its standing from its sections;
+  // each project with how its budget and year have moved, and its slug.
+  return withProgrammes(
+    rows.map((row) => withSlug(withRecorded(row.data, row.recorded), row.slug)),
+  );
 }
 
 export async function readOpenProject(id: string): Promise<Project | null> {
-  const [row] = await getDb()
-    .select({ data: project.data })
-    .from(project)
-    .where(eq(project.id, id));
-  if (!row?.data.programme) return row?.data ?? null;
   return (await readOpenProjects()).find((item) => item.id === id) ?? null;
 }
 

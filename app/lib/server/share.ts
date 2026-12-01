@@ -1,27 +1,40 @@
 import "server-only";
 import { cache } from "react";
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import { getDb } from "../db/client";
-import { project } from "../db/schema";
+import { comment, project, projectSlug, user } from "../db/schema";
+import { withSlug } from "../db/slugs";
 import type { Project } from "../data";
 import { getSeedProfile } from "../profiles";
-import { withProgrammes } from "../programmes";
 import { findProfile } from "./accounts";
+import { readOpenProjects } from "./open-data";
 
 /**
- * A project for its page's preview tags and image; none if it's not there.
- * A programme reads as the explorer reads it: where it stands, its years
- * and dates, taken from its sections.
+ * A project for its page's preview tags and image, with its slug; none if
+ * it's not there. A programme reads as the explorer reads it: where it
+ * stands, its years and dates, taken from its sections.
  */
 export const readSharedProject = cache(async (id: string) => {
   if (!id) return undefined;
   const [row] = await getDb()
-    .select({ data: project.data })
+    .select({ data: project.data, slug: project.slug })
     .from(project)
     .where(eq(project.id, id));
-  if (!row?.data.programme) return row?.data;
-  const rows = await getDb().select({ data: project.data }).from(project);
-  return withProgrammes(rows.map((item) => item.data)).find((item) => item.id === id);
+  if (!row?.data.programme) return row && withSlug(row.data, row.slug);
+  return (await readOpenProjects()).find((item) => item.id === id);
+});
+
+/**
+ * The project a page's address names by its slug, now or before a rename;
+ * see `lib/db/slugs.ts`.
+ */
+export const readRouteProject = cache(async (slug: string) => {
+  if (!slug) return undefined;
+  const [named] = await getDb()
+    .select({ id: projectSlug.projectId })
+    .from(projectSlug)
+    .where(eq(projectSlug.slug, slug));
+  return named ? readSharedProject(named.id) : undefined;
 });
 
 /** A programme's sections, in its order, for its preview image. */
@@ -41,14 +54,15 @@ export const readSharedProfile = cache(async (username: string) =>
   username ? getSeedProfile(username) || (await findProfile(username)) : null,
 );
 
-/** Every project's id and when it last changed, for the sitemap. */
-export async function readProjectDates() {
+/** Members with a comment to show on their profile, and their latest's date. */
+export async function readProfileDates() {
+  const author = sql<string>`coalesce(${user.username}, ${comment.seedAuthor})`;
   return getDb()
-    .select({
-      id: project.id,
-      updated: sql<string>`json_extract(${project.data}, '$.updated')`,
-    })
-    .from(project);
+    .select({ username: author, updated: sql<string>`max(${comment.date})` })
+    .from(comment)
+    .leftJoin(user, eq(comment.userId, user.id))
+    .where(and(ne(comment.text, ""), isNotNull(author)))
+    .groupBy(author);
 }
 
 /** Every project's shape and status, for the site's preview image. */

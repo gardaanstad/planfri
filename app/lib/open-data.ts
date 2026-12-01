@@ -65,6 +65,8 @@ export type OpenDataFilters = {
   place: string;
   /** Only projects with a part drawn inside it. */
   bounds: Bounds | null;
+  /** Only these projects, by id (`id=a,b`). */
+  ids: string[];
 };
 
 /** `west,south,east,north` in degrees, the usual order for a bounding box. */
@@ -88,7 +90,7 @@ const degrees = (value: number) => Math.round(value * 1e5) / 1e5;
 export const formatBbox = ({ west, south, east, north }: Bounds) =>
   [west, south, east, north].map(degrees).join(",");
 
-/** The explorer's filters (`q`, `status`, `kategori`, `sted`) and `bbox`. */
+/** The explorer's filters (`q`, `status`, `kategori`, `sted`), `bbox` and `id`. */
 export function parseOpenDataFilters(
   params: Pick<URLSearchParams, "get">,
 ): OpenDataFilters {
@@ -99,6 +101,7 @@ export function parseOpenDataFilters(
     category: state.category,
     place: placeExtent(state.place ?? "") ? state.place! : "",
     bounds: parseBbox(params.get("bbox")),
+    ids: (params.get("id") ?? "").split(",").filter(Boolean),
   };
 }
 
@@ -115,6 +118,7 @@ export function openDataSearch(filters: Partial<OpenDataFilters>) {
   );
   if (filters.place) search.set("sted", filters.place);
   if (filters.bounds) search.set("bbox", formatBbox(filters.bounds));
+  if (filters.ids?.length) search.set("id", filters.ids.join(","));
   const text = search.toString().replaceAll("%2C", ",");
   return text ? `?${text}` : "";
 }
@@ -125,6 +129,7 @@ export function filterOpenData(projects: Project[], filters: OpenDataFilters) {
   return projects
     .filter(
       (project) =>
+        (filters.ids.length === 0 || filters.ids.includes(project.id)) &&
         (filters.status.length === 0 || filters.status.includes(project.status)) &&
         matchesCategories(project.categories, filters.category) &&
         (!needle || searchText(project).includes(needle)) &&
@@ -194,7 +199,7 @@ export function openDataRecord(project: Project, site: string): OpenDataRecord {
   return {
     id: project.id,
     title: project.title,
-    url: new URL(projectHref(project.id), site).href,
+    url: new URL(projectHref(project.id, project.slug), site).href,
     city: project.city,
     district: project.district !== project.city ? project.district : "",
     place: projectPlace(project),

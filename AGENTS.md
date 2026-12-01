@@ -34,6 +34,7 @@ Before landing (see Landing), run `bun run lint`, `bun run typecheck`, and the s
 - `categories.spec.ts`: the category tree and retired names (no browser)
 - `share.spec.ts`: link previews (titles, Open Graph and Twitter tags, preview images), the 404 for a missing project, sitemap and robots
 - `project-checks.spec.ts`: Ettersyn's checks and silences (no browser)
+- `agents.spec.ts`: readable project addresses, structured data, Markdown pages, `llms.txt`, place and category pages, the MCP server (no browser)
 
 Before landing, run the full suite instead, in the background, when the branch touches shared ground (or when asked): `explorer.tsx`, panels and drawers, `app/layout.tsx`, global CSS, auth, the schema or migrations, `scripts/seed-data.ts`, or the test setup (`playwright.config.ts`, `tests/support.ts`, `scripts/test-db.ts`). If an unrelated spec fails, rerun it alone; if it then passes, it's flaky. Mention it, don't fix it here.
 

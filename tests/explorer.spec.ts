@@ -21,10 +21,12 @@ import {
   swipeDown,
   touchMove,
   uniqueName,
+  addressOf,
+  seedPath,
 } from "./support";
 
 const project = seedProjects[0];
-const projectPath = `/prosjekt/${project.id}`;
+const projectPath = seedPath(project);
 // Explorer URLs carry the filters and map position as a query string.
 const atProject = new RegExp(`${projectPath}(\\?|$)`);
 const atList = /:\d+\/(\?|$)/;
@@ -194,7 +196,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     });
     // Well off the drawn line, inside the band around it.
     await page.touchscreen.tap(x + nx * 22, y + ny * 22);
-    await expect(page).toHaveURL(/\/prosjekt\/rogfast\?/);
+    await expect(page).toHaveURL(/\/prosjekt\/e39-rogfast\?/);
   });
 
   test("the list is hidden under a project only once focus has left its card", async ({
@@ -325,7 +327,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
       .getByRole("button")
       .first()
       .tap();
-    await expect(page).toHaveURL(new RegExp(`/prosjekt/${id}`));
+    await expect(page).toHaveURL(new RegExp(`${await addressOf(id!)}`));
     await expect(page.getByRole("dialog", { name: /^Bilder av / })).toHaveCount(0);
   });
 
@@ -760,7 +762,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
       .getByRole("link")
       .first()
       .click();
-    await expect(page).toHaveURL(new RegExp(`/prosjekt/${id}(\\?|$)`));
+    await expect(page).toHaveURL(new RegExp(`${await addressOf(id!)}(\\?|$)`));
     await expectDrawerHeight(page, 0.58, "project");
     await page
       .getByRole("button", { name: "Lukk prosjekt", exact: true })
@@ -1713,7 +1715,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     if (seed && kind === "update")
       await expect(row).toContainText(projectPosts(seed)[0].title);
     await row.getByRole("button").first().click();
-    await expect(page).toHaveURL(new RegExp(`/prosjekt/${id}`));
+    await expect(page).toHaveURL(new RegExp(`${await addressOf(id!)}`));
     const pressed = page
       .locator("#project-sections")
       .getByRole("button", { pressed: true });
@@ -2047,7 +2049,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await page.mouse.move(box.x - 2, box.y + box.height / 2);
     await expect(feed).toHaveCSS("color", ink);
 
-    await page.goto(`/prosjekt/${seedProjects[0].id}`);
+    await page.goto(`${await addressOf(seedProjects[0].id)}`);
     const tabs = page.locator("#project-sections").getByRole("button");
     await expect(tabs.first()).toBeVisible();
     await probe(tabs.nth(0), tabs.nth(1));
@@ -2111,7 +2113,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     // A photo opens the project too, not the lightbox.
     const id = await first.getAttribute("data-card-id");
     await gallery.getByRole("button").first().click();
-    await expect(page).toHaveURL(new RegExp(`/prosjekt/${id}`));
+    await expect(page).toHaveURL(new RegExp(`${await addressOf(id!)}`));
     await expect(page.getByRole("dialog", { name: /^Bilder av / })).toHaveCount(0);
     await page.goBack();
     const titleTop = await first.getByRole("heading").boundingBox();
@@ -2160,7 +2162,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       }, [tx, ty]),
     ).toBe("pointer");
     await page.mouse.click(tx, ty);
-    await expect(page).toHaveURL(new RegExp(`/prosjekt/${id}`));
+    await expect(page).toHaveURL(new RegExp(`${await addressOf(id!)}`));
     await page.goBack();
     await expect(cards.first()).toHaveAttribute("data-density", "compact");
 
@@ -2202,7 +2204,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     ).toBe(true);
     await page.mouse.down();
     await page.mouse.up();
-    await expect(page).toHaveURL(new RegExp(`/prosjekt/${project.id}`));
+    await expect(page).toHaveURL(new RegExp(`${await addressOf(project.id)}`));
   });
 
   test("the sort sits beside the count, under the tabs, and status shows what it hides", async ({
@@ -2796,7 +2798,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       const shape = page.locator(`path[data-project-id="${id}"]`);
       await shape.dispatchEvent("pointerdown");
       await shape.dispatchEvent("click");
-      await expect(page).toHaveURL(new RegExp(`/prosjekt/${id}(\\?|$)`));
+      await expect(page).toHaveURL(new RegExp(`${await addressOf(id!)}(\\?|$)`));
     };
     await open(project.id);
     await open("regjeringskvartalet");
@@ -2884,7 +2886,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await dot.hover();
     await expect(page.locator(".project-tooltip")).toContainText("E39 Rogfast");
     await dot.click();
-    await expect(page).toHaveURL(/\/prosjekt\/rogfast\?/);
+    await expect(page).toHaveURL(/\/prosjekt\/e39-rogfast\?/);
   });
 
   test("zoomed out, an area shows as its dot alone", async ({ page }) => {
@@ -3169,7 +3171,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await target.getByRole("link").first().click();
     const panel = page.locator("[data-project-post]");
     await expect(panel).toBeVisible();
-    await expect(page).toHaveURL(new RegExp(`/prosjekt/${id}\\?kart=`));
+    await expect(page).toHaveURL(new RegExp(`${await addressOf(id!)}\\?kart=`));
     // A sidebar over the list sidebar, covering it, with the list still
     // mounted (and inert) beneath it.
     const layer = page.locator("[data-project-layer]");
@@ -4290,7 +4292,7 @@ test("menus, the sidebar and projects open as the mouse goes down", async ({
   await press(card.locator("h2 a"));
   await expect(page.locator("[data-project-post]")).toBeVisible();
   await page.mouse.up();
-  await expect(page).toHaveURL(new RegExp(`/prosjekt/${id}`));
+  await expect(page).toHaveURL(new RegExp(`${await addressOf(id!)}`));
 });
 
 test("search, filters, saving and menus act as the mouse goes down", async ({

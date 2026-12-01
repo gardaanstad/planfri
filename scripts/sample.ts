@@ -25,6 +25,7 @@ import {
   projectRevision,
   upload,
 } from "../app/lib/db/schema";
+import { repairSlugs } from "../app/lib/db/slugs";
 import { databaseConfig } from "../app/lib/db/config";
 import { sampleComments, sampleUpdates } from "./sample-data";
 import { seedComments, seedProjects } from "./seed-data";
@@ -63,6 +64,7 @@ async function migrateDatabase(url: string, dir: string) {
   try {
     await client.execute("PRAGMA journal_mode = WAL");
     await migrate(drizzle(client), { migrationsFolder: join(dir, "drizzle") });
+    await repairSlugs(drizzle(client));
   } finally {
     client.close();
   }
@@ -305,6 +307,8 @@ async function writeSamples(
         .values(mark)
         .onConflictDoUpdate({ target: externalCache.key, set: mark });
     });
+    // Projects written above without one get their slug.
+    await repairSlugs(db);
     console.log(
       `Sample data written to ${url}` +
         (local.projects.length || local.comments.length

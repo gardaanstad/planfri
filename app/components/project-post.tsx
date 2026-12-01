@@ -1967,7 +1967,7 @@ export default function ProjectPost({
   async function share() {
     try {
       await navigator.clipboard.writeText(
-        `${window.location.origin}${projectHref(project.id)}`,
+        `${window.location.origin}${projectHref(project.id, project.slug)}`,
       );
       setCopied(true);
       onNotify("Lenke kopiert");

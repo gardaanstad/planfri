@@ -14,6 +14,7 @@ import {
   shot,
   signIn,
   uniqueName,
+  addressOf,
 } from "./support";
 
 // Projects no other spec comments on, one set per test, so each test's
@@ -264,7 +265,7 @@ test("opening a project page starts its read state; saving can be undone", async
   const project = seedProjects[11];
   const reader = await member({ username: uniqueName() });
   await signIn(context, reader);
-  await page.goto(`/prosjekt/${project.id}`);
+  await page.goto(`${await addressOf(project.id)}`);
   await expect
     .poll(async () => entry(await readUnread(request, reader), project.id))
     .toMatchObject({ comments: 0 });
@@ -309,7 +310,7 @@ test("saving shows at once and goes back if the server refuses it", async ({
     await held;
     await route.fulfill({ status: 500, json: { error: "Serveren svarte ikke." } });
   });
-  await page.goto(`/prosjekt/${project.id}`);
+  await page.goto(`${await addressOf(project.id)}`);
   const { menu, save } = saveMenu(page);
   // The server renders the menu's button, so a click can land before
   // hydration.
@@ -482,7 +483,7 @@ for (const [viewport, project] of [
 
     // The row opens the project at the reply, which reads it.
     await row.getByRole("button").click();
-    await expect(page).toHaveURL(new RegExp(`/prosjekt/${project.id}`));
+    await expect(page).toHaveURL(new RegExp(`${await addressOf(project.id)}`));
     await expect(
       page.locator(`[data-comment-id="${reply}"]`).first(),
     ).toBeInViewport();

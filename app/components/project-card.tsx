@@ -6,6 +6,7 @@ import {
   formatDate,
   projectPosts,
   hasPhoto,
+  projectHref,
   type Project,
   projectPhotos,
   projectPlace,
@@ -146,7 +147,7 @@ export default memo(function ProjectCard({
       {/* Stretched over the whole card; other controls sit above it. A
           link, so it can open in a new tab or be copied. */}
       <a
-        href={`/prosjekt/${project.id}`}
+        href={projectHref(project.id, project.slug)}
         className={cn(
           // Top-aligned: as an inline-block that clips its lines, it would
           // sit on the heading's baseline and add the descent below it,

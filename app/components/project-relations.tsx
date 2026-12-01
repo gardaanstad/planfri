@@ -78,7 +78,7 @@ function ProjectLink({
   return (
     <a
       {...props}
-      href={projectHref(project.id)}
+      href={projectHref(project.id, project.slug)}
       className={className}
       onClick={(event) => openInPlace(event, () => openProject(project.id))}
       onPointerEnter={(event) => {

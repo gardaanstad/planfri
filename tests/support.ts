@@ -2,7 +2,9 @@ import { createHmac, randomUUID } from "node:crypto";
 import { deflateSync } from "node:zlib";
 import { createClient } from "@libsql/client";
 import { drizzle } from "drizzle-orm/libsql";
-import { user, session } from "../app/lib/db/schema";
+import { project, user, session } from "../app/lib/db/schema";
+import { eq } from "drizzle-orm";
+import { type Project, projectHref, slugify } from "../app/lib/data";
 import type {
   APIRequestContext,
   BrowserContext,
@@ -299,3 +301,18 @@ export async function expectDropdown(
   await expect(behind).toHaveAttribute("data-pressed", "");
   expect(await under(behind, back)).toBe(true);
 }
+
+/** A project's page: its address by the slug the server gave it. */
+export async function addressOf(id: string) {
+  const [row] = await db
+    .select({ slug: project.slug })
+    .from(project)
+    .where(eq(project.id, id));
+  return projectHref(id, row?.slug ?? undefined);
+}
+
+/**
+ * A seed project's page, without asking the database: seeds come first,
+ * so each has its title's slug as it is.
+ */
+export const seedPath = (seed: Pick<Project, "title">) => `/prosjekt/${slugify(seed.title)}`;

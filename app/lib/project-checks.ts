@@ -322,6 +322,7 @@ export function seriousProjects(rows: CheckRow[]) {
 export type CheckFacts = Pick<
   Project,
   | "id"
+  | "slug"
   | "title"
   | "district"
   | "city"

@@ -2,7 +2,12 @@ import type { ReactNode } from "react";
 import { headers } from "next/headers";
 import { userAgent } from "next/server";
 import { getPageSession } from "../lib/auth";
-import { commentListHeader, parseCommentList } from "../lib/community";
+import {
+  commentListHeader,
+  parseCommentList,
+  projectComments,
+} from "../lib/community";
+import { readRouteProject } from "../lib/server/share";
 import { readComments, readCommunity } from "../lib/server/community";
 import { readUnread } from "../lib/server/unread";
 import { moderates } from "../lib/server/http";
@@ -22,8 +27,13 @@ export default async function ExploreLayout({
   // Phones get the mobile layout in the first HTML, so it doesn't swap after load.
   const requestHeaders = await headers();
   const { device } = userAgent({ headers: requestHeaders });
-  // A project's page, or a profile, renders with its comments.
-  const list = parseCommentList(requestHeaders.get(commentListHeader));
+  // A project's page, or a profile, renders with its comments. A project's
+  // address is its slug, now or before a rename.
+  let list = parseCommentList(requestHeaders.get(commentListHeader));
+  const routeProject = list?.startsWith("project:")
+    ? (await readRouteProject(list.slice("project:".length)))?.id
+    : undefined;
+  if (routeProject) list = projectComments(routeProject);
   const [community, unread, comments] = await Promise.all([
     readCommunity(userId, !!session && moderates(session.user, requestHeaders)),
     member ? readUnread(member) : null,
@@ -36,7 +46,10 @@ export default async function ExploreLayout({
       initialComments={list && comments ? { [list]: comments } : undefined}
     >
       <UnreadProvider initialUnread={unread} initialUserId={member}>
-        <ExplorerShell mobileHint={device.type === "mobile"} />
+        <ExplorerShell
+          mobileHint={device.type === "mobile"}
+          routeProject={routeProject}
+        />
         {children}
         <UsernamePrompt />
       </UnreadProvider>

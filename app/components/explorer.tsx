@@ -157,7 +157,7 @@ import { useTimeTravel } from "./use-time-travel";
 import YearSlider from "./year-slider";
 import { isOpening } from "../lib/time-travel";
 import { replaceUrl, whenNextSettled } from "../lib/explore-history";
-import { routeParam } from "../lib/explore-route";
+import { routeParam, routeProjectId } from "../lib/explore-route";
 import { cn } from "../lib/cn";
 import { mobileQuery, reducedMotion, useMediaQuery } from "../lib/media";
 import { openProfileEvent } from "../lib/profile-overlay";
@@ -775,6 +775,9 @@ export default memo(function Explorer({
     alerts,
     checks,
   } = useCommunity();
+  /** A project's page, named by its title. */
+  const pathOf = (id: string) =>
+    projectHref(id, projects.find((project) => project.id === id)?.slug);
   const { news, markSeen } = useUnread();
   const [initial] = useState(() =>
     parseExploreState(new URLSearchParams(initialSearch)),
@@ -1121,6 +1124,15 @@ export default memo(function Explorer({
     view: () => mapViewRef.current ?? initial.view,
     paused: () => steppingBack.current,
   });
+  // The open project's address follows its slug: after it's renamed, or
+  // when it was opened by one it had before.
+  const openSlug = projects.find((project) => project.id === postId)?.slug;
+  useEffect(() => {
+    const shown = routeParam(window.location.pathname, "/prosjekt/");
+    if (!postId || !openSlug || shown === undefined || shown === openSlug) return;
+    if (steppingBack.current) return;
+    replaceUrl(withSearch(projectHref(postId, openSlug)));
+  }, [postId, openSlug, withSearch]);
 
   function enterPostView(id: string, frame = true) {
     // Phones keep the view to return to; the list follows the map there.
@@ -1200,7 +1212,7 @@ export default memo(function Explorer({
       setPostId(window.history.state?.profileOver ?? null);
       return;
     }
-    const next = routeParam(path, "/prosjekt/") ?? null;
+    const next = routeProjectId(path, projects) ?? null;
     setProfileName(null);
     setPostId(next);
     setSelectedId(next);
@@ -1664,7 +1676,7 @@ export default memo(function Explorer({
       window.history.replaceState(
         {},
         "",
-        withSearch(postId ? projectHref(postId) : "/"),
+        withSearch(postId ? pathOf(postId) : "/"),
       );
   }
 
@@ -1679,7 +1691,7 @@ export default memo(function Explorer({
     window.history.replaceState(
       { projectOverlay: overlay, suggestionsBelow: suggestionsOpen },
       "",
-      withSearch(projectHref(id)),
+      withSearch(pathOf(id)),
     );
     setPostTarget({ commentId });
     setPostSnap(null);
@@ -1800,12 +1812,12 @@ export default memo(function Explorer({
     // Opened from the map over another project, it takes that one's place:
     // closing it goes back to what was under both.
     if (overMap && postId && !profileName)
-      replaceUrl(withSearch(projectHref(id)));
+      replaceUrl(withSearch(pathOf(id)));
     else
       window.history.pushState(
         { projectOverlay: true, suggestionsBelow: suggestionsOpen },
         "",
-        withSearch(projectHref(id)),
+        withSearch(pathOf(id)),
       );
   }
 
@@ -2708,7 +2720,12 @@ export default memo(function Explorer({
         {/* The list's tabs, with what decides the projects in both: the
             search (desktop), the filters and the place. */}
         <div className="relative flex min-h-12 items-stretch justify-between gap-x-3 border-b border-border max-md:min-h-11 max-md:gap-x-2 narrow:gap-x-2">
-          <h1 className="sr-only">Prosjekter</h1>
+          {/* The page's heading, unless a project or profile has its own. */}
+          {postId || profileName ? (
+            <h2 className="sr-only">Prosjekter</h2>
+          ) : (
+            <h1 className="sr-only">Prosjekter</h1>
+          )}
           <nav
             className="flex shrink-0 items-stretch gap-5 narrow:gap-4"
             aria-label="Liste"

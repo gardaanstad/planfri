@@ -20,6 +20,7 @@ import {
   projectAction,
   signIn,
   uniqueName,
+  addressOf,
 } from "./support";
 
 type Account = Awaited<ReturnType<typeof member>>;
@@ -346,7 +347,7 @@ test("a project shows how its budget and year drifted, and its changes", async (
   });
 
   await signIn(context, moderator);
-  await page.goto(`/prosjekt/${created.id}`);
+  await page.goto(`${await addressOf(created.id)}`);
   const meta = page.locator("[data-project-meta]");
   const drift = meta.getByRole("button", { name: /\+86 % siden 2017/ });
   await expect(drift).toBeVisible();
@@ -421,7 +422,7 @@ test("the line under the title keeps the budget and its drift together at any wi
   );
   for (const width of [320, 390, 1280]) {
     await page.setViewportSize({ width, height: 800 });
-    await page.goto(`/prosjekt/${created.id}`);
+    await page.goto(`${await addressOf(created.id)}`);
     const meta = page.locator("[data-project-meta]:visible");
     const budget = meta.locator("[data-project-budget]");
     await expect(budget).toBeVisible();

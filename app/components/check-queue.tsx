@@ -277,7 +277,7 @@ function CheckRowView({
                     <ArrowRight size={14} aria-hidden="true" />
                   </button>
                 ) : (
-                  <a href={projectHref(project.id)} className={openLink}>
+                  <a href={projectHref(project.id, project.slug)} className={openLink}>
                     Åpne prosjekt
                     <ArrowRight size={14} aria-hidden="true" />
                   </a>

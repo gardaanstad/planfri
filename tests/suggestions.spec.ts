@@ -5,7 +5,7 @@ import { seedProjects } from "../scripts/seed-data";
 import type { SuggestionLists } from "../app/lib/suggestions";
 import { eq } from "drizzle-orm";
 import { project as projectTable } from "../app/lib/db/schema";
-import { accountMenuItem, cookieHeaders, db, member, mutation, origin, png, projectAction, shot, signIn, uniqueName, offset } from "./support";
+import { accountMenuItem, cookieHeaders, db, member, mutation, origin, png, projectAction, shot, signIn, uniqueName, offset, addressOf } from "./support";
 
 type Account = Awaited<ReturnType<typeof member>>;
 
@@ -335,7 +335,7 @@ test("members suggest corrections and tips; moderators review a diff, approve, a
   await signIn(memberContext, person);
   const page = await memberContext.newPage();
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto(`/prosjekt/${project.id}`);
+  await page.goto(`${await addressOf(project.id)}`);
   // Members don't get the moderators' direct tools.
   await expect(
     page.getByRole("button", { name: "Rediger prosjekt", exact: true }),
@@ -489,7 +489,7 @@ test("members suggest corrections and tips; moderators review a diff, approve, a
   expect(current.updates[0].via).toBe(person.username);
   const visitor = await browser.newPage();
   await visitor.setViewportSize({ width: 1280, height: 900 });
-  await visitor.goto(`/prosjekt/${project.id}?visning=full`);
+  await visitor.goto(`${await addressOf(project.id)}?visning=full`);
   await expect(visitor.locator("header").first()).not.toContainText(
     `@${person.username}`,
   );
@@ -632,7 +632,7 @@ test("members suggest new projects; moderators edit and publish them", async ({
 
   // A description that fits has nothing more to show.
   const visitor = await browser.newPage();
-  await visitor.goto(`${origin}/prosjekt/${published.id}`);
+  await visitor.goto(`${origin}${await addressOf(published.id)}`);
   await expect(visitor.locator("[data-project-post]")).toContainText(
     "En ny bru over fjorden.",
   );

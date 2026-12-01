@@ -899,6 +899,7 @@ function SuggestionRow({
 }) {
   const bodyId = useId();
   const openProject = use(OpenProject);
+  const { projects } = useCommunity();
   const queue = tab === "queue";
   // The body mounts on first open and stays, so closing can animate.
   const [mounted, setMounted] = useState(expanded);
@@ -1129,7 +1130,13 @@ function SuggestionRow({
                     </button>
                   ) : (
                     // A full load: the explorer opens projects from their URL.
-                    <a href={projectHref(suggestion.projectId!)} className={openLink}>
+                    <a
+                      href={projectHref(
+                        suggestion.projectId!,
+                        projects.find((item) => item.id === suggestion.projectId)?.slug,
+                      )}
+                      className={openLink}
+                    >
                       Åpne prosjekt
                       <ArrowRight size={14} aria-hidden="true" />
                     </a>

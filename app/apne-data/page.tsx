@@ -6,6 +6,8 @@ import { siteURL } from "../lib/auth";
 import { categoryTree, statusOrder, statuses } from "../lib/data";
 import { openDataFields, openDataFormats, openDataLicence } from "../lib/open-data";
 import { textLink } from "../lib/ui";
+import { datasetGraph } from "../lib/structured-data";
+import { JsonLd } from "../components/json-ld";
 
 export const metadata: Metadata = {
   title: "Åpne data · Planfri",
@@ -44,6 +46,7 @@ export default function OpenDataPage() {
   const csv = new URL(openDataFormats.csv.path, site).href;
   return (
     <AuthShell wide>
+      <JsonLd data={datasetGraph(site)} />
       <h1 className="text-display text-ink">Åpne data</h1>
       <p className="mt-2 text-body leading-6 text-ink-soft">
         Prosjektene på Planfri kan lastes ned og brukes i egne kart, saker og
@@ -113,6 +116,8 @@ export default function OpenDataPage() {
             Et utsnitt: <Code>vest,sør,øst,nord</Code> i grader. Med prosjekter
             som har en del tegnet innenfor.
           </dd>
+          <dt><Code>id</Code></dt>
+          <dd>Ett eller flere prosjekter, med ID-ene skilt med komma.</dd>
         </dl>
         <Example>{`${geojson}?status=planned,construction&sted=Oslo\n${csv}?kategori=Jernbane&bbox=10.6,59.8,10.9,60.0`}</Example>
       </Section>
@@ -130,6 +135,36 @@ export default function OpenDataPage() {
           Med er bare det prosjektsiden viser alle. Bilder, kommentarer,
           medlemmer og forslag som ikke er godkjent er ikke med.
         </p>
+      </Section>
+
+      <Section title="For AI-agenter og programmer">
+        <p>
+          Hver prosjektside finnes også som Markdown: legg til{" "}
+          <Code>.md</Code> på slutten av adressen, eller be om{" "}
+          <Code>text/markdown</Code> i <Code>Accept</Code>. Den har
+          prosjektets felter øverst, og deretter beskrivelse, faser,
+          oppdateringer og høringer.
+        </p>
+        <ul className="space-y-1.5">
+          <li>
+            <Code>{new URL("/llms.txt", site).href}</Code>
+            <br />
+            Hva Planfri er, hvordan adressene virker, og alle prosjektene, stedene
+            og kategoriene. <Code>/llms-full.txt</Code> har alle prosjektene som
+            Markdown i én fil.
+          </li>
+          <li>
+            <Code>{new URL("/api/data/openapi.json", site).href}</Code>
+            <br />
+            Adressene og feltene over, beskrevet med OpenAPI.
+          </li>
+          <li>
+            <Code>{new URL("/api/mcp", site).href}</Code>
+            <br />
+            En MCP-server, uten innlogging, med verktøyene{" "}
+            <Code>search_projects</Code> og <Code>get_project</Code>.
+          </li>
+        </ul>
       </Section>
 
       <Section title="Bygg inn">

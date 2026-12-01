@@ -40,7 +40,7 @@ export function ProfileContent({
   const contributions = [...(comments ?? [])].sort((a, b) =>
     b.date.localeCompare(a.date),
   );
-  const projectTitles = new Map(projects.map((item) => [item.id, item.title]));
+  const projectsById = new Map(projects.map((item) => [item.id, item]));
   const joined = new Intl.DateTimeFormat("nb-NO", {
     month: "long",
     year: "numeric",
@@ -107,14 +107,15 @@ export function ProfileContent({
         {!comments ? null : contributions.length ? (
           <ol>
             {contributions.map((comment) => {
-              const title = projectTitles.get(comment.projectId);
+              const commented = projectsById.get(comment.projectId);
+              const title = commented?.title;
               return (
                 <li
                   key={comment.id}
                   className="border-b border-border last:border-b-0"
                 >
                   <Link
-                    href={projectHref(comment.projectId)}
+                    href={projectHref(comment.projectId, commented?.slug)}
                     data-press=""
                     data-profile-comment=""
                     onClick={(event) => {

@@ -64,6 +64,7 @@ export default defineConfig({
       MODERATOR_EMAILS:
         [
           "moderator@example.test",
+          "agents-moderator@example.test",
           "programme-moderator@example.test",
           "programme-editor-moderator@example.test",
           "programme-form-moderator@example.test",

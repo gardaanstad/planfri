@@ -8,7 +8,7 @@ import {
   osloDay,
 } from "../app/lib/consultations";
 import { seedProjects } from "../scripts/seed-data";
-import { member, mutation, origin, signIn, uniqueName } from "./support";
+import { member, mutation, origin, signIn, uniqueName, addressOf } from "./support";
 
 type Account = Awaited<ReturnType<typeof member>>;
 
@@ -103,7 +103,7 @@ test("open consultations: the list's chip and the page's notice", async ({
 
   // The project's page says so under the intro: how long is left (the day
   // in its tooltip), what it is, who takes the input, and where to answer.
-  await page.goto(`/prosjekt/${open.id}`);
+  await page.goto(`${await addressOf(open.id)}`);
   const notice = page.locator("[data-consultation-notice]");
   const deadline = notice.locator("[data-consultation-deadline]");
   await expect(deadline).toHaveText("Åpen høring · frist om 3 dager");
@@ -118,7 +118,7 @@ test("open consultations: the list's chip and the page's notice", async ({
   ).toHaveAttribute("href", "https://example.org/horing");
 
   // Closed, it's only an event on the timeline.
-  await page.goto(`/prosjekt/${closed.id}`);
+  await page.goto(`${await addressOf(closed.id)}`);
   await expect(page.locator("[data-consultation-notice]")).toHaveCount(0);
   await page.getByRole("button", { name: /^Oppdateringer/ }).click();
   await expect(

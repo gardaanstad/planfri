@@ -106,18 +106,39 @@ export const rateLimit = sqliteTable("rate_limit", {
   count: integer("count").notNull(),
   lastRequest: integer("last_request").notNull(),
 });
-export const project = sqliteTable("project", {
-  id: text("id").primaryKey(),
-  data: json<import("../data").Project>("data", currentCategories).notNull(),
-  /**
-   * The budgets and Ferdig years its revisions recorded, each change once:
-   * worked out as a revision is written, so reading never scans them.
-   * The server's alone; no edit or correction sets it.
-   */
-  recorded: text("recorded", { mode: "json" }).$type<
-    import("../data").Recorded
-  >(),
-});
+export const project = sqliteTable(
+  "project",
+  {
+    id: text("id").primaryKey(),
+    data: json<import("../data").Project>("data", currentCategories).notNull(),
+    /**
+     * The budgets and Ferdig years its revisions recorded, each change once:
+     * worked out as a revision is written, so reading never scans them.
+     * The server's alone; no edit or correction sets it.
+     */
+    recorded: text("recorded", { mode: "json" }).$type<
+      import("../data").Recorded
+    >(),
+    /**
+     * Its page's address after `/prosjekt/`, from its title: `fornebubanen`.
+     * The server's alone, set as it's saved; see `lib/db/slugs.ts`.
+     */
+    slug: text("slug"),
+  },
+  (t) => [uniqueIndex("project_slug_idx").on(t.slug)],
+);
+/**
+ * Every slug a project has had, so a link made before a rename still leads
+ * to it. A slug is one project's for good, until that project is deleted.
+ */
+export const projectSlug = sqliteTable(
+  "project_slug",
+  {
+    slug: text("slug").primaryKey(),
+    projectId: text("project_id").notNull(),
+  },
+  (t) => [index("project_slug_project_idx").on(t.projectId)],
+);
 export const comment = sqliteTable(
   "comment",
   {

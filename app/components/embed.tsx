@@ -18,8 +18,14 @@ import PhaseTimeline from "./phase-timeline";
 const ProjectMap = dynamic(() => import("./project-map"), { ssr: false });
 
 /** A project opens on Planfri itself, in a new tab, never inside the frame. */
-function openOnPlanfri(site: string, id: string | null) {
-  if (id) window.open(new URL(projectHref(id), site).href, "_blank", "noopener");
+function openOnPlanfri(site: string, projects: Project[], id: string | null) {
+  const project = projects.find((item) => item.id === id);
+  if (project)
+    window.open(
+      new URL(projectHref(project.id, project.slug), site).href,
+      "_blank",
+      "noopener",
+    );
 }
 
 /** "Se på Planfri", at the end of an embed. */
@@ -44,7 +50,7 @@ function PlanfriLink({ href, label = "Se på Planfri" }: { href: string; label?:
  * phase timeline.
  */
 export function EmbedProject({ project, site }: { project: Project; site: string }) {
-  const href = new URL(projectHref(project.id), site).href;
+  const href = new URL(projectHref(project.id, project.slug), site).href;
   const year = finishYear(project);
   return (
     <main className="flex h-dvh min-h-72 flex-col overflow-hidden bg-surface text-ink" data-embed="project">
@@ -53,7 +59,7 @@ export function EmbedProject({ project, site }: { project: Project; site: string
           projects={[project]}
           compact
           frame
-          onSelect={(id) => openOnPlanfri(site, id)}
+          onSelect={(id) => openOnPlanfri(site, [project], id)}
         />
       </div>
       <div className="shrink-0 border-t border-border px-4 pt-3 pb-3">
@@ -105,7 +111,7 @@ export function EmbedMap({
         compact
         frame
         framePoints={framePoints}
-        onSelect={(id) => openOnPlanfri(site, id)}
+        onSelect={(id) => openOnPlanfri(site, projects, id)}
       />
       <div className="absolute top-2 left-2 z-700 flex max-w-[calc(100%-16px)] items-center gap-2 rounded-xl bg-surface/95 py-1.5 pr-3 pl-2 shadow-control">
         <BrandMark className="size-5" />

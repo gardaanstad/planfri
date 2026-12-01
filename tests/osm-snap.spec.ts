@@ -9,7 +9,7 @@ import {
   type XY,
 } from "../app/lib/osm-snap";
 import { seedProjects } from "../scripts/seed-data";
-import { member, mutation, projectAction, signIn, uniqueName } from "./support";
+import { member, mutation, projectAction, signIn, uniqueName, addressOf } from "./support";
 
 // A small patch of world: cells of 1e-4, points joining within 1e-8.
 const network = () => new SnapNetwork(1e-4, 1e-8);
@@ -115,7 +115,7 @@ test("drawing snaps to OpenStreetMap's lines, follows them between clicks, and c
     route.fulfill({ json: { lines: [line] } }),
   );
   await signIn(context, moderator);
-  await page.goto(`/prosjekt/${id}`);
+  await page.goto(`${await addressOf(id)}`);
   await projectAction(page, "Rediger prosjekt");
   const surface = page.locator("[data-draw-surface-map]");
   const vertices = surface.locator(".draw-vertex");

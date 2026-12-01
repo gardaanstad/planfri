@@ -40,6 +40,7 @@ function stored(data: Project): Project {
   const rest: Project = { ...data };
   delete rest.contributors;
   delete rest.recorded;
+  delete rest.slug;
   return {
     ...rest,
     updates: rest.updates.map((update) => {

@@ -174,6 +174,12 @@ export type Project = {
    * the project. Added on read from approved suggestions, never stored.
    */
   contributors?: string[];
+  /**
+   * Its page's address after `/prosjekt/`, from its title. Set by the
+   * server, kept in a column of its own and added on read; none on a
+   * project not yet saved. See `lib/db/slugs.ts`.
+   */
+  slug?: string;
 };
 export type Comment = {
   id: string;
@@ -323,8 +329,34 @@ export function creditPhoto(
   );
 }
 
-export function projectHref(id: string) {
-  return `/prosjekt/${encodeURIComponent(id)}`;
+/**
+ * Text as it reads in an address: `Møre og Romsdal` as `more-og-romsdal`,
+ * `CO₂-lagring` as `co2-lagring`.
+ */
+export function slugify(text: string, limit = 60) {
+  const slug = text
+    .toLocaleLowerCase("nb")
+    .replaceAll("æ", "ae")
+    .replaceAll("ø", "o")
+    .replaceAll("å", "a")
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  if (slug.length <= limit) return slug;
+  const cut = slug.slice(0, limit);
+  return cut.slice(0, cut.lastIndexOf("-") > 0 ? cut.lastIndexOf("-") : limit);
+}
+/** A project's page: `/prosjekt/fornebubanen`, by its slug; see `lib/db/slugs.ts`. */
+export function projectHref(id: string, slug?: string) {
+  return `/prosjekt/${slug || encodeURIComponent(id)}`;
+}
+/** The project a page's address names among `projects`, by its slug. */
+export function findRouteProject<T extends Pick<Project, "slug">>(
+  param: string,
+  projects: T[],
+) {
+  return projects.find((project) => project.slug === param);
 }
 /** "District, City", or just the city when there is no separate district. */
 export function projectPlace(project: Pick<Project, "district" | "city">) {

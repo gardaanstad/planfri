@@ -32,12 +32,16 @@ export async function checkRows(projects: Project[]) {
 
 /** Every project with issues no moderator has silenced. */
 export async function readCheckQueue(): Promise<CheckQueueRow[]> {
-  const projects = await getDb().select({ data: project.data }).from(project);
+  const projects = await getDb()
+    .select({ data: project.data, slug: project.slug })
+    .from(project);
+  const slugs = new Map(projects.map((row) => [row.data.id, row.slug ?? undefined]));
   const rows = await checkRows(projects.map((row) => row.data));
   return rows.map(({ project: data, ...row }) => ({
     ...row,
     project: {
       id: data.id,
+      slug: slugs.get(data.id),
       title: data.title,
       district: data.district,
       city: data.city,

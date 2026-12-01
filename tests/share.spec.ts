@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import sharp from "sharp";
 import { seedProjects } from "../scripts/seed-data";
 import { shareDescription } from "../app/lib/share";
-import { origin } from "./support";
+import { addressOf, origin } from "./support";
 
 // Link previewers don't run scripts, so they get every tag in the head.
 const previewer = { "User-Agent": "facebookexternalhit/1.1" };
@@ -194,7 +194,7 @@ test("the sitemap lists every project, and robots keep out of private routes", a
   const sitemap = await (await request.get("/sitemap.xml")).text();
   expect(sitemap).toContain(`<loc>${origin}/</loc>`);
   for (const { id } of seedProjects)
-    expect(sitemap).toContain(`<loc>${origin}/prosjekt/${id}</loc>`);
+    expect(sitemap).toContain(`<loc>${origin}${await addressOf(id)}</loc>`);
   expect(sitemap).toMatch(/<lastmod>\d{4}-\d{2}-\d{2}T/);
 
   const robots = await (await request.get("/robots.txt")).text();
