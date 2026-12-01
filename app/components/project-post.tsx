@@ -95,7 +95,7 @@ import {
 import RelativeTime, { useNow } from "./relative-time";
 import PhaseTimeline from "./phase-timeline";
 import { ConsultationLine, ConsultationNotice } from "./consultation";
-import ProjectRelations, { PartOf } from "./project-relations";
+import ProjectRelations from "./project-relations";
 import ProjectFields from "./project-fields";
 import { PanelFrameContext, usePanelExpand } from "./panel";
 
@@ -453,7 +453,6 @@ function ProjectMeta({
   const budgetNote = budget && budgetDriftText(budget);
   return (
     <div className="mb-3" data-project-meta="">
-      <PartOf project={project} />
       {/* Each separator hangs in the space before its item, and the row is
           clipped at its start, so a line that wraps never begins with one. */}
       <div className="@container -mt-1 -ml-1 overflow-x-clip pl-1">

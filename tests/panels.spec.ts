@@ -1523,8 +1523,12 @@ test.describe("programmes", () => {
     );
     await page.goto(`/prosjekt/${id("section-1")}`);
     const post = page.locator("[data-project-post]");
-    await expect(post.locator("[data-part-of]")).toHaveText(
-      `Del av Programmet ${tag}`,
+    await expect(post.locator("[data-part-of]").getByRole("link")).toHaveText(
+      new RegExp(`^Programmet ${tag}2010–2032$`),
+    );
+    // Every section in order, this one marked and not a link.
+    await expect(post.locator("[data-sibling-sections] [aria-current]")).toContainText(
+      `Strekning 1 ${tag}`,
     );
     await expect(
       post.locator("[data-sibling-sections]").getByRole("link"),
@@ -1660,7 +1664,9 @@ test.describe("programmes", () => {
     await page.locator("[data-edit-dock]").getByRole("button", { name: "Lagre" }).click();
     await expect(page.getByText("2 endringer er lagret")).toBeVisible();
     const post = page.locator("[data-project-post]");
-    await expect(post.locator("[data-part-of]")).toHaveText(`Del av Programmet ${tag}`);
+    await expect(post.locator("[data-part-of]").getByRole("link")).toHaveText(
+      new RegExp(`^Programmet ${tag}`),
+    );
     await expect(
       post.locator("[data-related-projects]").getByRole("link"),
     ).toHaveText([new RegExp(`Strekning 1 ${tag}`), new RegExp(`Strekning 3 ${tag}`)]);
