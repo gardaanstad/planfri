@@ -284,6 +284,11 @@
   transition: transform 0.25s cubic-bezier(0, 0, 0.25, 1);
 }
 
+/* Over a base map they follow its zoom frame by frame instead; see dotSvg. */
+[data-project-map] .leaflet-zoom-anim .is-following path.project-dot {
+  transition: none;
+}
+
 /* Drawing handles: a dot inside a larger hit area. */
 .draw-vertex,
 .draw-midpoint {

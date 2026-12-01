@@ -270,7 +270,7 @@ type PanRenderer = L.Renderer & {
  * markers. Leaflet's own scales its drawing until the zoom ends, which blows
  * a dot up into a blurry disc while the map zooms in to a project.
  */
-function dotSvg(map: L.Map) {
+function dotSvg(map: L.Map, baseCanvas: () => HTMLElement | undefined) {
   const pane =
     map.getPane("projectDots") ??
     map.createPane("projectDots", map.getPane("overlayPane"));
@@ -278,22 +278,62 @@ function dotSvg(map: L.Map) {
   pane.style.zIndex = "1";
   const renderer = L.svg({ pane: "projectDots" }) as DotRenderer;
   const dots = () => Object.values(renderer._layers);
+  let frame = 0;
+  const settle = () => {
+    cancelAnimationFrame(frame);
+    frame = 0;
+    pane.classList.remove("is-following");
+    pane.style.removeProperty("--zoom-progress");
+  };
   // Flying and pinching: redrawn at the new scale on every frame.
   renderer._onZoom = () => {
+    settle();
     renderer._reset();
     for (const dot of dots()) dot._path.style.transform = "";
   };
-  // An animated zoom: each dot slides to where it lands, with the tiles.
+  // An animated zoom: each dot slides to where it lands, with the base map.
   renderer._onAnimZoom = ({ center, zoom }) => {
     const internal = map as unknown as {
       _latLngToNewLayerPoint(at: L.LatLng, zoom: number, center: L.LatLng): L.Point;
     };
+    settle();
+    const canvas = baseCanvas();
     for (const dot of dots()) {
       const offset = internal
         ._latLngToNewLayerPoint(dot.getLatLng(), zoom, center)
         .subtract(dot._point);
-      dot._path.style.transform = `translate(${offset.x}px, ${offset.y}px)`;
+      dot._path.style.transform = canvas
+        ? `translate(calc(var(--zoom-progress) * ${offset.x}px), calc(var(--zoom-progress) * ${offset.y}px))`
+        : `translate(${offset.x}px, ${offset.y}px)`;
     }
+    // Without a base map, the dots' own transitions keep Leaflet's timing.
+    if (!canvas) return;
+    // The base map's zoom runs off the main thread and only starts once the
+    // frame that begins it is painted, which with many dots on the map is
+    // well after the zoom began: dots on transitions of their own got there
+    // first. They follow the base map's transition instead, frame by frame.
+    pane.classList.add("is-following");
+    pane.style.setProperty("--zoom-progress", "0");
+    const follow = () => {
+      const transition = canvas
+        .getAnimations()
+        .find(
+          (animation) =>
+            animation instanceof CSSTransition && animation.transitionProperty === "transform",
+        );
+      // Not begun yet, or ended: Leaflet settles the dots when the zoom ends.
+      const progress = transition
+        ? (transition.effect?.getComputedTiming().progress ?? 0)
+        : Number(pane.style.getPropertyValue("--zoom-progress")) > 0 ? 1 : 0;
+      pane.style.setProperty("--zoom-progress", String(progress));
+      frame = requestAnimationFrame(follow);
+    };
+    frame = requestAnimationFrame(follow);
+  };
+  const remove = renderer.remove.bind(renderer);
+  renderer.remove = () => {
+    settle();
+    return remove();
   };
   return renderer;
 }
@@ -2372,7 +2412,7 @@ export default function ProjectMap({
     if (!ready || !map) return;
     const group = L.layerGroup().addTo(map);
     const dots = L.layerGroup().addTo(map);
-    const dotRenderer = dotSvg(map);
+    const dotRenderer = dotSvg(map, () => glRef.current?.getCanvas());
     const districts = districtSvg(map);
     const clusters = L.layerGroup().addTo(map);
     const drawn = drawnRef.current;
