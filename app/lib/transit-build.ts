@@ -15,8 +15,10 @@
  * different tracks a few metres apart. So every route is laid down in turn,
  * most frequent first, its points snapping to the corridor already laid
  * where it runs close by and in the same direction, and the snapped points
- * settle midway between the tracks. What's left is a network of corridors
- * and the lines on each. Lines of one colour share a strand (Vy's red
+ * settle midway between the tracks. A route that only comes close for a
+ * short way (tracks crossing at a slant, a tunnel passing under a
+ * station) keeps to itself there, and passes the station by. What's left
+ * is a network of corridors and the lines on each. Lines of one colour share a strand (Vy's red
  * regional trains, Ruter's red buses), and the strands of each corridor are
  * ordered so lines leaving it peel off to their own side without crossing.
  * Where a corridor splits, each branch carries its strands on from where
@@ -157,6 +159,13 @@ function project(p: XY, a: XY, b: XY): { point: XY; t: number; d: number } {
     : 0;
   const point: XY = [a[0] + t * dx, a[1] + t * dy];
   return { point, t, d: dist(p, point) };
+}
+
+/** How far a point lies from a path, in true metres. */
+function offPath(path: XY[], p: XY) {
+  let best = Infinity;
+  for (let i = 0; i < path.length - 1; i++) best = Math.min(best, project(p, path[i], path[i + 1]).d);
+  return best * scaleAt(p[1]);
 }
 
 /** Which points Douglas–Peucker keeps, `tolerance` in true metres; `kept` points stay. */
@@ -622,6 +631,13 @@ type Settings = {
   reach: number;
   /** And at most this far apart in direction, in degrees. */
   angle: number;
+  /**
+   * A route beside a corridor for less than this, in true metres, only
+   * touches it in passing: tracks crossing at a slant, or bending close
+   * and away again. It keeps to itself there, and passes stations there
+   * by. None on open water, where routes close by are one way.
+   */
+  touch: number;
 };
 /** How far out from a station its routes run straight to it, at most. */
 const maxTrim: Record<TransitMode, number> = {
@@ -634,11 +650,11 @@ const maxTrim: Record<TransitMode, number> = {
 const settings: Record<TransitMode, Settings> = {
   // A bundle of rail strands is about this wide on the ground at the
   // zooms it's read at: lines closer than that are one corridor anyway.
-  rail: { reach: 100, angle: 35 },
-  metro: { reach: 45, angle: 35 },
-  tram: { reach: 25, angle: 35 },
-  ferry: { reach: 200, angle: 30 },
-  cable: { reach: 20, angle: 35 },
+  rail: { reach: 100, angle: 35, touch: 700 },
+  metro: { reach: 45, angle: 35, touch: 270 },
+  tram: { reach: 25, angle: 35, touch: 100 },
+  ferry: { reach: 200, angle: 30, touch: 0 },
+  cable: { reach: 20, angle: 35, touch: 80 },
 };
 
 class Corridors {
@@ -658,6 +674,8 @@ class Corridors {
   /** Stations: nodes that stay where they are and take routes from any side. */
   fixed = new Set<number>();
   stations = new Map<string, number>();
+  /** Nodes laid apart from corridors they only touch, with those corridors' lines. */
+  apart = new Map<number, Set<number>>();
   cell: number;
   constructor(readonly settings: Settings) {
     this.cell = settings.reach * 3;
@@ -734,6 +752,78 @@ class Corridors {
   lines(a: number, b: number) {
     return this.edges.get(this.edgeKey(a, b));
   }
+  /** The lines on a node's edges. */
+  linesAt(n: number) {
+    return new Set([...this.next[n]].flatMap((m) => [...this.lines(n, m)!]));
+  }
+  /** Whether a line runs on edges of both nodes. */
+  sharesLine(a: number, b: number) {
+    const on = this.linesAt(a);
+    return [...this.linesAt(b)].some((line) => on.has(line));
+  }
+  /** Whether `a` was laid apart from a corridor `b`'s lines run on. */
+  keptApart(a: number, b: number) {
+    const lines = this.apart.get(a);
+    return !!lines && [...this.linesAt(b)].some((line) => lines.has(line));
+  }
+
+  /**
+   * The corridors each of a route's points only touches in passing (see
+   * `touch`), so keeps clear of: those within reach of a run of its points
+   * shorter than `touch`, unless the run runs on into a station their
+   * lines go to too. Kept clear of a little further on either side, and
+   * as far as `lay` reaches once snapped.
+   */
+  touching(points: XY[], from: number, to: number) {
+    const { reach, angle, touch } = this.settings;
+    const avoid: Map<number, Set<number>>[] = points.map(() => new Map());
+    if (!touch) return avoid;
+    const minCos = Math.cos(2 * angle * rad);
+    /** Corridor nodes beside each point, within `times` reach, running its way. */
+    const beside = (i: number, times: number) => {
+      const p = points[i];
+      const a = points[i - 1];
+      const b = points[i + 1];
+      const heading = Math.atan2(b[1] - a[1], b[0] - a[0]);
+      const dir: XY = [Math.cos(2 * heading), Math.sin(2 * heading)];
+      return this.near(p, (times * reach) / scaleAt(p[1])).filter((n) => {
+        if (this.fixed.has(n) || !this.next[n].size) return false;
+        const norm = Math.hypot(this.dx[n], this.dy[n]) || 1;
+        return (this.dx[n] * dir[0] + this.dy[n] * dir[1]) / norm >= minCos;
+      });
+    };
+    const last = points.length - 1;
+    const close = points.map((_, i) => (i > 0 && i < last ? beside(i, 1) : []));
+    const cumulative = cumulate(points);
+    const total = cumulative[last];
+    const atFrom = this.linesAt(from);
+    const atTo = this.linesAt(to);
+    for (let i = 1; i < last; i++) {
+      if (!close[i].length) continue;
+      // A run beside corridors, over gaps of a stride or two.
+      let j = i;
+      for (let k = i + 1; k < last && cumulative[k] - cumulative[j] <= reach * 1.5; k++)
+        if (close[k].length) j = k;
+      const start = i;
+      i = j;
+      if (cumulative[j] - cumulative[start] >= touch) continue;
+      const touched = new Set(close.slice(start, j + 1).flatMap((nodes) => nodes.flatMap((n) => [...this.linesAt(n)])));
+      // Running into a station beside lines that go there too is joining
+      // them, however short.
+      const ends = [
+        ...(cumulative[start] < reach * 2 ? atFrom : []),
+        ...(total - cumulative[j] < reach * 2 ? atTo : []),
+      ];
+      for (let k = Math.max(1, start - 3); k <= Math.min(last - 1, j + 3); k++)
+        for (const n of beside(k, 1.5)) {
+          const lines = this.linesAt(n);
+          if ([...lines].some((line) => touched.has(line)) && !ends.some((line) => lines.has(line)))
+            avoid[k].set(n, lines);
+        }
+    }
+    return avoid;
+  }
+
   /** A short way between two corridor points already laid, if any. */
   bridge(from: number, to: number, within: number): number[] | null {
     const back = new Map<number, number>([[from, -1]]);
@@ -765,9 +855,10 @@ class Corridors {
   }
 
   /** Lays one route down from station to station, snapping to what's there. */
-  lay(path: XY[], line: number, from: number, to: number) {
+  lay(path: XY[], line: number, from: number, to: number, bypass: Set<number>) {
     const { reach, angle } = this.settings;
     const points = densify(path, reach / 2);
+    const avoid = this.touching(points, from, to);
     const minCos = Math.cos(2 * angle * rad);
     const recent: number[] = [];
     let previous = -1;
@@ -788,9 +879,13 @@ class Corridors {
       let bestScore = end >= 0 ? -1 : Infinity;
       for (const n of end >= 0 ? [] : this.near(p, within)) {
         if (n !== previous && recent.includes(n)) continue;
-        const norm = Math.hypot(this.dx[n], this.dy[n]) || 1;
-        if (!this.fixed.has(n) && (this.dx[n] * dir[0] + this.dy[n] * dir[1]) / norm < minCos)
-          continue;
+        if (avoid[i].has(n)) continue;
+        // Stations take routes from any side, but not one passing them by.
+        if (bypass.has(n)) continue;
+        if (!this.fixed.has(n)) {
+          const norm = Math.hypot(this.dx[n], this.dy[n]) || 1;
+          if ((this.dx[n] * dir[0] + this.dy[n] * dir[1]) / norm < minCos) continue;
+        }
         const d = Math.hypot(this.x[n] - p[0], this.y[n] - p[1]);
         // Its own last point only while still beside it.
         if (n === previous && d > (reach / 4) * scale) continue;
@@ -804,6 +899,12 @@ class Corridors {
       const joined = best >= 0;
       if (joined) this.absorb(best, p, dir);
       else best = this.add(p, dir);
+      // Kept clear of a corridor here, it stays clear of it.
+      if (avoid[i].size) {
+        const apart = this.apart.get(best) ?? new Set();
+        for (const lines of avoid[i].values()) for (const line of lines) apart.add(line);
+        this.apart.set(best, apart);
+      }
       if (best !== previous) {
         if (previous >= 0) {
           // Snapping onto a corridor further along than its next point:
@@ -842,6 +943,8 @@ class Corridors {
       this.dy[to] += sign * this.dy[from];
     }
     this.count[from] = 0;
+    const apart = this.apart.get(from);
+    if (apart) this.apart.set(to, new Set([...(this.apart.get(to) ?? []), ...apart]));
   }
 
   /**
@@ -876,6 +979,10 @@ class Corridors {
         }
         // Not the next but one along the same corridor either.
         if ([...this.next[n]].some((k) => this.next[k].has(m))) continue;
+        // A station takes in only its own lines' corridors, not those
+        // passing it by.
+        if (this.settings.touch && this.fixed.has(n) && !this.sharesLine(n, m)) continue;
+        if (this.keptApart(n, m) || this.keptApart(m, n)) continue;
         this.merge(m, n);
       }
     }
@@ -1220,7 +1327,7 @@ function layMode(
   stops: Map<string, Stop>,
   colorRank: Map<string, number>,
 ): { chains: Chain[]; placed: Placed[] } {
-  const { reach } = settings[mode];
+  const { reach, touch } = settings[mode];
   const chains: Chain[] = [];
   const placed: Placed[] = [];
   const hops = indices
@@ -1278,13 +1385,34 @@ function layMode(
   // Each line's own way between stations, untrimmed: what corridors are
   // traced from once laid.
   const drawn = new Map<number, XY[][]>();
+  // The ways of the lines stopping at each station.
+  const stopping = new Map<string, XY[][]>();
+  for (const { hop } of hops)
+    for (const id of [group(hop.a), group(hop.b)]) stopping.set(id, [...(stopping.get(id) ?? []), hop.path]);
+  // How far either side of the station.
+  const beside = reach * 3;
+  /**
+   * Whether a line passing a station runs on its track: a little way
+   * before or after it, it runs where a line stopping there does. Bryn's
+   * local trains and the airport trains' tunnel under it cross there at
+   * a slant, a few dozen metres apart and nowhere near each other either
+   * side: those pass it by. On open water, any boat passing close does.
+   */
+  const throughStation = (id: string, path: XY[], cumulative: number[], k: number) =>
+    !touch ||
+    [-beside, beside].some((offset) => {
+      const p = pointAlong(path, cumulative, cumulative[k] + offset);
+      return stopping.get(id)!.some((way) => offPath(way, p) < reach);
+    });
   for (const { hop, index } of hops) {
     const from = group(hop.a);
     const to = group(hop.b);
     if (from === to) continue;
     // A line passing a station without stopping still runs through it,
-    // as on any transit map: its stretch is cut there too.
+    // as on any transit map, where it runs on the station's track: its
+    // stretch is cut there too.
     const path = densify(hop.path, reach / 2);
+    const cumulative = cumulate(path);
     const passing = new Map<string, { k: number; d: number }>();
     path.forEach((p, k) => {
       const ci = Math.floor(p[0] / stationCell);
@@ -1294,12 +1422,20 @@ function layMode(
           for (const id of stationGrid.get(cellKey(x, y)) ?? []) {
             if (id === from || id === to) continue;
             const d = metres(p, anchors.get(id)!.at);
-            if (d < reach && d < (passing.get(id)?.d ?? Infinity)) passing.set(id, { k, d });
+            // As far as laying snaps.
+            if (d < reach * 1.5 && d < (passing.get(id)?.d ?? Infinity)) passing.set(id, { k, d });
           }
     });
+    const through: { id: string; k: number }[] = [];
+    // Stations it runs close by but not through, kept clear of.
+    const bypass = new Set<number>();
+    for (const [id, { k, d }] of passing) {
+      if (!throughStation(id, path, cumulative, k)) bypass.add(anchors.get(id)!.node);
+      else if (d < reach) through.push({ id, k });
+    }
     const stations = [
       { id: from, k: 0 },
-      ...[...passing].map(([id, { k }]) => ({ id, k })).sort((x, y) => x.k - y.k),
+      ...through.sort((x, y) => x.k - y.k),
       { id: to, k: path.length - 1 },
     ];
     for (let s = 1; s < stations.length; s++) {
@@ -1312,7 +1448,7 @@ function layMode(
       let j = piece.length - 1;
       while (j >= 0 && metres(piece[j], b.at) < b.radius) j--;
       const trimmed = i <= j ? [a.at, ...piece.slice(i, j + 1), b.at] : [a.at, b.at];
-      corridors.lay(trimmed, index, a.node, b.node);
+      corridors.lay(trimmed, index, a.node, b.node, bypass);
       drawn.set(index, [...(drawn.get(index) ?? []), piece]);
       laid.push({ path: trimmed, line: index, from: a.node, to: b.node });
     }

@@ -355,6 +355,35 @@ test("a boat drawn straight across land follows OpenStreetMap's ferry route arou
   expect(furthest(buildTransit({ lines: [boat], routes: [], ferries }).network)).toBeGreaterThan(60.025);
 });
 
+test("lines crossing at a slant keep to their own ways, and pass each other's stations by", () => {
+  // As at Bryn: the express's tunnel crosses the local line at its middle
+  // station at a slant, within a corridor's reach of it for a few hundred
+  // metres and far from it either side.
+  const southWest: LatLon = [59.916, 10.7];
+  const northEast: LatLon = [59.924, 10.736];
+  const { network } = buildTransit({
+    lines: [
+      line("TST:Line:L", "L", "rail", "8DC63F", stations, route(west, middle, east)),
+      line(
+        "TST:Line:X",
+        "X",
+        "rail",
+        "44C8F5",
+        [place("NSR:StopPlace:7", "Sørvest", southWest), place("NSR:StopPlace:8", "Nordøst", northEast)],
+        route(southWest, northEast),
+      ),
+    ],
+    routes: [],
+  });
+  // No stretch draws both.
+  for (const corridor of strands(network)) expect(corridor.properties.n).toBe(1);
+  const middleStation = network.features.find(
+    (feature) => feature.properties.k === "s" && feature.properties.name === "Midt",
+  )!;
+  expect(middleStation.properties.n).toBe(1);
+  expect(middleStation.properties.l).toBe("|TST:Line:L|");
+});
+
 // The live layer, with Entur answered from fixtures.
 const now = Date.now();
 const at = (minutes: number) => new Date(now + minutes * 60_000).toISOString();

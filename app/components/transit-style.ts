@@ -316,10 +316,16 @@ function transitLayers(tone: TransitTone) {
           ["match", get("r"), 4, 14, 3, 13, 12],
         ],
         "text-variable-anchor": ["left", "right", "top", "bottom"],
-        // Clear of the station's pill, however long.
+        // Clear of the station's pill, however long and however turned:
+        // a turned pill keeps the room of its box squared to the screen, as
+        // far out as its half diagonal.
         "text-radial-offset": byMode(spacing, (s) => [
           "+",
-          ["/", ["*", ["+", ["-", ["min", get("n"), 8], 1], 1.5], s], 2 * 12],
+          [
+            "/",
+            ["*", ["sqrt", ["+", ["^", ["+", ["-", ["min", get("n"), 8], 1], 1.5], 2], 1.5 ** 2]], s],
+            2 * 12,
+          ],
           0.35,
         ]),
         "text-justify": "auto",
