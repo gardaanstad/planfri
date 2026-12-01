@@ -95,7 +95,11 @@ import {
 import RelativeTime, { useNow } from "./relative-time";
 import PhaseTimeline from "./phase-timeline";
 import { ConsultationLine, ConsultationNotice } from "./consultation";
-import ProjectRelations from "./project-relations";
+import ProjectRelations, {
+  ProgrammeFigures,
+  ProgrammeSections,
+} from "./project-relations";
+import { sectionsOf } from "../lib/programmes";
 import ProjectFields from "./project-fields";
 import { PanelFrameContext, usePanelExpand } from "./panel";
 
@@ -433,8 +437,16 @@ function morph(
  * Where it is, who builds it, its site and what it costs, then how far
  * along it is, at a glance under the title. The line wraps only between
  * items, never inside one that fits a line; the budget and its drift stay
- * together, on a line of their own once they don't fit beside the rest. On desktop the photos come between the two.
+ * together, on a line of their own once they don't fit beside the rest. On
+ * desktop the photos come between the two. A programme gives what its
+ * sections add up to on a line of its own, and its sections over one time
+ * axis in place of the phases.
  */
+// Each separator hangs in the space before its item, and the row is
+// clipped at its start, so a line that wraps never begins with one.
+const metaRow =
+  "-ml-4 flex flex-wrap items-center gap-y-1 text-ui leading-normal text-muted max-md:text-xs [&>*]:inline-flex [&>*]:min-w-0 [&>*]:items-center [&>*]:before:w-4 [&>*]:before:shrink-0 [&>*]:before:text-center [&>*]:before:content-['·']";
+
 function ProjectMeta({
   project,
   timeline,
@@ -451,13 +463,17 @@ function ProjectMeta({
     project.developer !== unknownDeveloper ? project.developer : "";
   const budget = budgetDrift(project);
   const budgetNote = budget && budgetDriftText(budget);
+  const { projects } = useCommunity();
+  const sections = project.programme ? sectionsOf(project, projects) : [];
+  const programme = sections.length > 0;
   return (
-    <div className="mb-3" data-project-meta="">
-      {/* Each separator hangs in the space before its item, and the row is
-          clipped at its start, so a line that wraps never begins with one. */}
+    // A programme's sections end in their axis's small years, so they take
+    // a little more room below to stand as far from the text as from the
+    // row above.
+    <div className={programme ? "mb-4" : "mb-3"} data-project-meta="">
       <div className="@container -mt-1 -ml-1 overflow-x-clip pl-1">
         <div
-          className="-ml-4 flex flex-wrap items-center gap-y-1 text-ui leading-normal text-muted max-md:text-xs [&>*]:inline-flex [&>*]:min-w-0 [&>*]:items-center [&>*]:before:w-4 [&>*]:before:shrink-0 [&>*]:before:text-center [&>*]:before:content-['·']"
+          className={metaRow}
           data-meta-row=""
         >
           <span>{projectPlace(project)}</span>
@@ -482,8 +498,9 @@ function ProjectMeta({
           )}
           {/* The budget and how far it has moved, last and as one: when
               they don't fit beside the rest, they take a line of their own
-              rather than part across two. */}
-          {project.budget !== undefined && (
+              rather than part across two. A programme's is on the line
+              under. */}
+          {project.budget !== undefined && !programme && (
             <span className="whitespace-nowrap" data-project-money="">
               <span data-tooltip="Budsjett" data-project-budget="">
                 <span className="sr-only">Budsjett: </span>
@@ -509,12 +526,34 @@ function ProjectMeta({
           )}
         </div>
       </div>
+      {programme && (
+        <div className="@container mt-1 -ml-1 overflow-x-clip pl-1">
+          <div
+            className={metaRow}
+            data-meta-row=""
+          >
+            <ProgrammeFigures
+              programme={project}
+              sections={sections}
+              mobile={mobile}
+            />
+          </div>
+        </div>
+      )}
       {children}
-      <PhaseTimeline
-        project={project}
-        open={timeline}
-        className="mt-5 max-md:mt-4"
-      />
+      {programme ? (
+        <ProgrammeSections
+          programme={project}
+          sections={sections}
+          className="mt-5 max-md:mt-4"
+        />
+      ) : (
+        <PhaseTimeline
+          project={project}
+          open={timeline}
+          className="mt-5 max-md:mt-4"
+        />
+      )}
     </div>
   );
 }

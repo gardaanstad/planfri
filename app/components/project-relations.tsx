@@ -21,6 +21,8 @@ import {
 } from "../lib/programmes";
 import { highlightProject, openProject } from "../lib/project-overlay";
 import { cn } from "../lib/cn";
+import { budgetDrift, budgetDriftText, showBudget } from "../lib/drift";
+import DriftNote from "./drift-note";
 import { keyboardFocused, menuSeparator, statusTone } from "../lib/ui";
 import { useCommunity } from "./community-provider";
 import { openInPlace } from "./project-card";
@@ -45,9 +47,6 @@ const cardRow = cn(
   "hover:bg-ink/[0.05] pointer-coarse:active:bg-ink/[0.05]",
   "focus-visible:outline-2 focus-visible:outline-focus",
 );
-
-const plural = (count: number, one: string, many: string) =>
-  `${count} ${count === 1 ? one : many}`;
 
 /**
  * Opens the project in the explorer; a modifier key opens its page. Pointed
@@ -166,12 +165,12 @@ function yearTicks(from: number, to: number) {
   return ticks;
 }
 
-/** "Planlegges 2017–2018", "Under bygging siden 2018", "… 2018–2033 (ventet)". */
-function spanLabel(name: string, start: number, end: number, now: number, running: boolean) {
+/** "Planlegges 2017–2018", "Under bygging siden 2018", "… 2018–2033". */
+function spanLabel(name: string, start: number, end: number, running: boolean) {
   if (running) return `${name} siden ${year(start)}`;
   const years =
     year(start) === year(end) ? `${year(start)}` : `${year(start)}–${year(end)}`;
-  return `${name} ${years}${end > now ? " (ventet)" : ""}`;
+  return `${name} ${years}`;
 }
 
 /**
@@ -192,21 +191,79 @@ const phaseNames: Record<Status, string> = {
 };
 
 /**
- * A programme's sections in order, each with when its phases run as bars
- * along one time axis (a small Gantt chart), what they add up to, and the
- * span from the first start to the last done. Each opens its section.
+ * What a programme costs and when it runs, as items in the row under its
+ * title: its own budget, with how far it has moved, else what its sections'
+ * budgets add up to; then the first start to the last finish, once every
+ * section has a year it's done.
  */
-function ProgrammeSections({
+export function ProgrammeFigures({
   programme,
   sections,
+  mobile,
 }: {
   programme: Project;
   sections: Project[];
+  mobile: boolean;
+}) {
+  const totals = programmeTotals(sections);
+  const budget = programme.budget ?? (totals.budget || undefined);
+  const drift = programme.budget === undefined ? undefined : budgetDrift(programme);
+  const driftText = drift && budgetDriftText(drift);
+  // Only once every section says when it's done.
+  const span =
+    totals.first && totals.last && !totals.undated
+      ? `${totals.first}–${totals.last}`
+      : undefined;
+  return (
+    <>
+      {budget !== undefined && (
+        <span className="whitespace-nowrap" data-programme-budget="">
+          <span data-project-budget="">
+            <span className="tabular-nums">{formatBudget(budget)}</span> totalt
+          </span>
+          {drift && driftText && (
+            <span
+              className="inline-flex items-center before:w-4 before:shrink-0 before:text-center before:content-['·']"
+              data-budget-drift=""
+            >
+              <DriftNote
+                text={driftText}
+                shortText={driftText.split(" siden ")[0]}
+                title="Budsjett"
+                drift={drift}
+                show={showBudget}
+                mobile={mobile}
+              />
+            </span>
+          )}
+        </span>
+      )}
+      {span && (
+        <span className="tabular-nums" data-programme-span="">
+          {span}
+        </span>
+      )}
+    </>
+  );
+}
+
+/**
+ * A programme's sections in order, each with when its phases run as bars
+ * along one time axis (a small Gantt chart): in a programme's page, where
+ * a project has its phase timeline. Each opens its section.
+ */
+export function ProgrammeSections({
+  programme,
+  sections,
+  className,
+}: {
+  programme: Project;
+  sections: Project[];
+  className?: string;
 }) {
   // Until the reader's clock is known (the server's render, hydration),
   // the programme's last change stands in for today.
   const now = useNow() ?? Date.parse(programme.updated);
-  const totals = programmeTotals(sections);
   const timelines = sections.map((section) => {
     const { spans, done } = phaseSpans(section, now);
     const finish = finishYear(section);
@@ -240,54 +297,9 @@ function ProgrammeSections({
       (!showToday || Math.abs(place - todayAt) > 0.12)
     );
   });
-  // With sections undated, the last year given isn't when it's all done.
-  const openEnded = totals.undated > 0;
-  const span =
-    totals.first && totals.last && !openEnded
-      ? `${totals.first}–${totals.last}`
-      : totals.first
-        ? `Fra ${totals.first}`
-        : totals.last
-          ? `Til ${totals.last}`
-          : "–";
   return (
-    <section
-      className="mt-6"
-      aria-labelledby={`sections-${programme.id}`}
-      data-programme-sections=""
-    >
-      <h2 id={`sections-${programme.id}`} className="text-item">
-        {plural(sections.length, "delstrekning", "delstrekninger")}
-      </h2>
-      <dl className="mt-2.5 grid grid-cols-2 gap-x-4 gap-y-1 rounded-xl bg-surface-subtle px-3.5 py-3">
-        <div data-programme-budget="">
-          <dt className="text-xs text-muted">Samlet budsjett</dt>
-          <dd className="text-body font-medium text-ink tabular-nums">
-            {totals.budget ? formatBudget(totals.budget) : "Ikke oppgitt"}
-          </dd>
-          {totals.unbudgeted > 0 && totals.budget > 0 && (
-            <dd className="text-xs text-muted">
-              {totals.unbudgeted === sections.length
-                ? "Ingen har budsjett"
-                : `${plural(totals.unbudgeted, "delstrekning", "delstrekninger")} uten budsjett`}
-            </dd>
-          )}
-        </div>
-        <div data-programme-span="">
-          <dt className="text-xs text-muted">Fra start til ferdig</dt>
-          <dd className="text-body font-medium text-ink tabular-nums">{span}</dd>
-          {openEnded && (
-            <dd className="text-xs text-muted">
-              {totals.undated === sections.length
-                ? "Ingen har ferdigår"
-                : `${plural(totals.undated, "delstrekning", "delstrekninger")} uten ferdigår${
-                    totals.last ? `, resten ferdig innen ${totals.last}` : ""
-                  }`}
-            </dd>
-          )}
-        </div>
-      </dl>
-      <ol className="isolate mt-3" aria-label="Delstrekninger">
+    <div className={className} data-programme-sections="" data-phase-strip="">
+      <ol className="isolate -my-2" aria-label="Delstrekninger">
         {sections.map((section, index) => {
           const { spans, done, due } = timelines[index];
           const when = doneWhen(section);
@@ -323,7 +335,6 @@ function ProgrammeSections({
                         phaseNames[phase],
                         start,
                         end,
-                        now,
                         phase === section.status && end === Math.max(now, start),
                       );
                       // What lies ahead is lighter than what has been.
@@ -370,7 +381,7 @@ function ProgrammeSections({
                         className="absolute top-1/2 size-2.5 -translate-1/2 rounded-full border-2 border-status-completed bg-surface"
                         style={{ left: at(due) }}
                         data-phase-due=""
-                        data-tooltip={`Ventet ferdig ${year(due)}`}
+                        data-tooltip={`Ferdig ${year(due)}`}
                       />
                     )}
                     <span
@@ -386,7 +397,7 @@ function ProgrammeSections({
       </ol>
       {charted && (
         <div
-          className="relative mt-1 h-4 text-2xs leading-4 text-muted tabular-nums"
+          className="relative mt-3 h-4 text-2xs leading-4 text-muted tabular-nums"
           aria-hidden="true"
           data-programme-axis=""
         >
@@ -413,7 +424,7 @@ function ProgrammeSections({
           )}
         </div>
       )}
-    </section>
+    </div>
   );
 }
 
@@ -546,8 +557,8 @@ function ProgrammeMembership({
 }
 
 /**
- * How the project hangs together with others: a programme's sections, a
- * section's siblings, and projects linked as related either way round.
+ * How the project hangs together with others: a programme's lack of
+ * sections, a section's siblings, and projects linked as related either way round.
  */
 export default function ProjectRelations({ project }: { project: Project }) {
   const { projects } = useCommunity();
@@ -558,14 +569,12 @@ export default function ProjectRelations({ project }: { project: Project }) {
   if (!project.programme && !programme && !related.length) return null;
   return (
     <div data-project-relations="">
-      {project.programme &&
-        (sections.length ? (
-          <ProgrammeSections programme={project} sections={sections} />
-        ) : (
-          <p className="mt-6 text-ui text-muted">
-            Ingen delstrekninger ennå. Rediger programmet for å legge dem til.
-          </p>
-        ))}
+      {/* A programme's sections stand under its title; see `ProjectMeta`. */}
+      {project.programme && !sections.length && (
+        <p className="mt-6 text-ui text-muted">
+          Ingen delstrekninger ennå. Rediger programmet for å legge dem til.
+        </p>
+      )}
       {programme && (
         <ProgrammeMembership project={project} programme={programme} sections={siblings} />
       )}

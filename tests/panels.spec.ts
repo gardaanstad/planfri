@@ -1459,7 +1459,7 @@ test.describe("programmes", () => {
     return { moderator, tag, id };
   }
 
-  test("a programme lists its sections over one time axis, adds up their budgets, and opens each", async ({
+  test("a programme lists its sections over one time axis under its title, adds up their budgets, and opens each", async ({
     page,
     request,
   }) => {
@@ -1470,7 +1470,6 @@ test.describe("programmes", () => {
     await page.goto(`/prosjekt/${id("programme")}`);
     const post = page.locator("[data-project-post]");
     const sections = post.locator("[data-programme-sections]");
-    await expect(sections.getByRole("heading", { name: "3 delstrekninger" })).toBeVisible();
     // In the programme's order.
     await expect(
       sections.getByRole("list", { name: "Delstrekninger" }).getByRole("link"),
@@ -1479,13 +1478,10 @@ test.describe("programmes", () => {
       new RegExp(`Strekning 3 ${tag}.*Planlegges.*ferdig 2032`),
       new RegExp(`Strekning 2 ${tag}.*Under bygging.*ferdig 2027`),
     ]);
-    await expect(sections.locator("[data-programme-budget]")).toContainText(
-      "5,5 mrd. kr",
-    );
-    await expect(sections.locator("[data-programme-budget]")).toContainText(
-      "1 delstrekning uten budsjett",
-    );
-    await expect(sections.locator("[data-programme-span]")).toContainText("2010–2032");
+    // What they add up to, under the title.
+    const meta = post.locator("[data-project-meta]");
+    await expect(meta.locator("[data-programme-budget]")).toHaveText("5,5 mrd. kr totalt");
+    await expect(meta.locator("[data-programme-span]")).toHaveText("2010–2032");
     // Each phase a bar on the shared axis; the finished section ends in a dot.
     await expect(
       sections.locator(`[data-project-link="${id("section-2")}"] [data-phase="construction"]`).first(),
