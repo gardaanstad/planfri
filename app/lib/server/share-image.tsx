@@ -71,6 +71,10 @@ export async function projectImage(
 ) {
   const photo = hasPhoto(project) ? await coverPhoto(project.image) : undefined;
   const onPhoto = Boolean(photo);
+  // One frame for them all, so a programme's sections keep their places.
+  const shapes = sections.length ? sections : [project];
+  const placed = fit(shapes.flatMap(drawn));
+  const map = photo ? undefined : await basemap(placed);
   const title =
     project.title.length > 90 ? `${project.title.slice(0, 88).trimEnd()}…` : project.title;
   const titleSize = title.length <= 30 ? 68 : title.length <= 60 ? 56 : 46;
@@ -106,7 +110,7 @@ export async function projectImage(
             />
           </div>
         ) : (
-          <Outline shapes={sections.length ? sections : [project]} />
+          <Outline shapes={shapes} map={map} placed={placed} />
         )}
         <Mark light={onPhoto} />
         <div
@@ -488,15 +492,47 @@ function Mark({ light }: { light: boolean }) {
 // The outline's frame: the right of the image, clear of the text.
 const frame = { left: 716, top: 64, width: 420, height: 380 };
 
-/** The project's area or line, projected as the map draws it, in its status colour. */
-function Outline({ shapes }: { shapes: SharedShape[] }) {
-  // One frame for them all, so a programme's sections keep their places.
+/**
+ * The project's area or line, projected as the map draws it, in its status
+ * colour, over the map around it.
+ */
+function Outline({ shapes, map, placed }: { shapes: SharedShape[]; map?: string; placed: ReturnType<typeof fit> }) {
+  const fade = (to: string, [solid, half, clear]: number[]) =>
+    `linear-gradient(${to}, ${colors.canvas} ${solid}%, rgba(243,244,242,0.6) ${half}%, rgba(243,244,242,0) ${clear}%)`;
   return (
-    <Shapes
-      shapes={shapes}
-      place={fitter(shapes.flatMap(drawn))}
-      size={{ dot: 22, line: 12, edge: 7, fill: 0.28 }}
-    />
+    <div style={{ position: "absolute", top: 0, left: 0, width, height, display: "flex" }}>
+      {map && (
+        <>
+          {/* eslint-disable-next-line @next/next/no-img-element -- Satori draws <img> */}
+          <img src={map} width={width - mapLeft} height={height} alt="" style={{ position: "absolute", top: 0, left: mapLeft }} />
+          {/* The text and the phase line stay clear. */}
+          <div
+            style={{
+              position: "absolute",
+              top: 0,
+              left: 0,
+              width,
+              height,
+              backgroundImage: `${fade("to top", [14, 22, 34])}, ${fade("to right", [42, 54, 70])}`,
+            }}
+          />
+        </>
+      )}
+      <Shapes shapes={shapes} place={fitter(placed)} size={{ dot: 22, line: 12, edge: 7, fill: 0.28 }} />
+      {map && (
+        <div
+          style={{
+            position: "absolute",
+            top: 20,
+            right: 24,
+            fontSize: 16,
+            color: colors.muted,
+          }}
+        >
+          © OpenStreetMap
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -563,29 +599,113 @@ const mercator = ([lat, lng]: Point): Point => [
   Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)),
 ];
 
+// Card pixels per mercator radian at a map zoom, its tiles at their size.
+const zoomScale = (zoom: number) => (256 * 2 ** zoom) / (2 * Math.PI);
+// No closer than this: a point, or a small area, shows its neighbourhood.
+const closest = zoomScale(16);
+
 /**
- * Scales points into the frame as those given here fit it: centred,
- * keeping their proportions.
+ * How points given here fit the frame: centred, keeping their proportions,
+ * as `s` card pixels to a mercator radian, with `(x0, y0)` the mercator
+ * point at the card's top left.
  */
-function fitter(geometry: Point[]): (points: Point[]) => Point[] {
+function fit(geometry: Point[]) {
   const projected = geometry.map(mercator);
   const xs = projected.map(([x]) => x);
   const ys = projected.map(([, y]) => y);
   const [minX, maxX, minY, maxY] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-  const spanX = maxX - minX;
-  const spanY = maxY - minY;
-  const scale = Math.min(
-    spanX ? frame.width / spanX : Infinity,
-    spanY ? frame.height / spanY : Infinity,
+  const s = Math.min(
+    (maxX - minX) ? frame.width / (maxX - minX) : Infinity,
+    (maxY - minY) ? frame.height / (maxY - minY) : Infinity,
+    closest,
   );
-  const s = Number.isFinite(scale) ? scale : 0;
-  const offsetX = frame.left + (frame.width - spanX * s) / 2;
-  const offsetY = frame.top + (frame.height - spanY * s) / 2;
-  return (points) =>
-    points
-      .map(mercator)
-      .map(([x, y]) => [offsetX + (x - minX) * s, offsetY + (maxY - y) * s]);
+  const x0 = (minX + maxX) / 2 - (frame.left + frame.width / 2) / s;
+  const y0 = (minY + maxY) / 2 + (frame.top + frame.height / 2) / s;
+  return { s, x0, y0 };
 }
+
+function fitter({ s, x0, y0 }: ReturnType<typeof fit>): (points: Point[]) => Point[] {
+  return (points) => points.map(mercator).map(([x, y]) => [(x - x0) * s, (y0 - y) * s]);
+}
+
+// The map stops where the text's fade has hidden it.
+const mapLeft = 440;
+
+/**
+ * OpenStreetMap's map, as the explorer's OSM layer shows it, under the
+ * card's right side at the outline's scale: washed pale, so the outline
+ * stands out. None if its tiles can't be had.
+ */
+async function basemap({ s, x0, y0 }: ReturnType<typeof fit>) {
+  const zoom = Math.min(Math.max(Math.round(Math.log2((s * 2 * Math.PI) / 256)), 2), 18);
+  const world = 256 * 2 ** zoom;
+  // Tile pixels, from the mercator radians the card's edges stand at.
+  const tileX = (x: number) => ((x + Math.PI) / (2 * Math.PI)) * world;
+  const tileY = (y: number) => ((Math.PI - y) / (2 * Math.PI)) * world;
+  const [left, top] = [tileX(x0 + mapLeft / s), tileY(y0)];
+  const [right, bottom] = [tileX(x0 + width / s), tileY(y0 - height / s)];
+  const tiles: { x: number; y: number }[] = [];
+  for (let ty = Math.floor(top / 256); ty <= Math.floor((bottom - 1) / 256); ty++)
+    for (let tx = Math.floor(left / 256); tx <= Math.floor((right - 1) / 256); tx++)
+      if (ty >= 0 && ty < 2 ** zoom) tiles.push({ x: tx, y: ty });
+  const images = await Promise.all(
+    tiles.map(async ({ x, y }) => {
+      const wrapped = ((x % 2 ** zoom) + 2 ** zoom) % 2 ** zoom;
+      try {
+        const response = await fetch(`https://tile.openstreetmap.org/${zoom}/${wrapped}/${y}.png`, {
+          headers: { "User-Agent": `${siteName} link previews (https://www.planfri.no)` },
+          signal: AbortSignal.timeout(3000),
+        });
+        if (!response.ok) return undefined;
+        return { x, y, input: Buffer.from(await response.arrayBuffer()) };
+      } catch {
+        return undefined;
+      }
+    }),
+  );
+  const got = images.filter((image) => image !== undefined);
+  if (got.length < tiles.length) {
+    console.error(`Preview image: got ${got.length} of ${tiles.length} map tiles`);
+    if (!got.length) return undefined;
+  }
+  try {
+    const [originX, originY] = [Math.floor(left / 256) * 256, Math.floor(top / 256) * 256];
+    const [spanX, spanY] = [
+      (Math.floor((right - 1) / 256) + 1) * 256 - originX,
+      (Math.floor((bottom - 1) / 256) + 1) * 256 - originY,
+    ];
+    const stitched = await sharp({
+      create: { width: spanX, height: spanY, channels: 3, background: colors.canvas },
+    })
+      .composite(
+        got.map(({ x, y, input }) => ({ input, left: x * 256 - originX, top: y * 256 - originY })),
+      )
+      .png()
+      .toBuffer();
+    // Cut to the card's right side, then scaled from the tiles' zoom to the card's.
+    const [cutX, cutY] = [Math.round(left - originX), Math.max(Math.round(top - originY), 0)];
+    const cutW = Math.min(Math.round(right - left), spanX - cutX);
+    const cutH = Math.min(Math.round(bottom - top), spanY - cutY);
+    const mapWidth = width - mapLeft;
+    const map = await sharp(stitched)
+      .extract({ left: cutX, top: cutY, width: cutW, height: cutH })
+      .resize(mapWidth, height, { fit: "fill" })
+      .modulate({ saturation: 0.35 })
+      .composite([
+        {
+          input: { create: { width: mapWidth, height, channels: 4, background: { ...canvasRgb, alpha: 0.45 } } },
+        },
+      ])
+      .jpeg({ quality: 88 })
+      .toBuffer();
+    return `data:image/jpeg;base64,${map.toString("base64")}`;
+  } catch (error) {
+    console.error("Preview image: couldn't draw the map", error);
+    return undefined;
+  }
+}
+
+const canvasRgb = { r: 0xf3, g: 0xf4, b: 0xf2 };
 
 /**
  * The cover as a JPEG data URL, cropped to the preview: Satori reads no

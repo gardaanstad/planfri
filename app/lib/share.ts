@@ -75,11 +75,13 @@ export function shareStatus(project: Pick<Project, "status" | "shelved">) {
 export function shareImagePath(project: Pick<Project, "id" | "updated">) {
   return `/delingsbilde/${encodeURIComponent(project.id)}?v=${shareVersion(project)}`;
 }
+// Raised when the image is drawn differently, so cached copies are redrawn.
+const drawing = 2;
 export const shareVersion = (
   project: Pick<Project, "updated">,
   now = new Date(),
 ) =>
-  `${(Date.parse(project.updated) || 0).toString(36)}_${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
+  `${drawing}_${(Date.parse(project.updated) || 0).toString(36)}_${now.getUTCFullYear()}${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
 
 /** The site's own preview image, for pages that aren't a project's. */
 export const siteImagePath = "/delingsbilde";
