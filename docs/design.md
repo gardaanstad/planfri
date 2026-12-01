@@ -100,7 +100,7 @@ Pick the overlay by **what it holds**, not by where it's opened from.
 
 | Holds                                     | Phone                       | Desktop                          |
 | ----------------------------------------- | --------------------------- | -------------------------------- |
-| A page of arbitrary length (list, project, profile, Lagret, Forslag, editor) | **Sheet** with heights | Sidebar panel                    |
+| A page of arbitrary length (list, project, profile, a transit station, Lagret, Forslag, editor) | **Sheet** with heights | Sidebar panel                    |
 | A fixed set of actions (⋯, account, comment) | **Drawer** (`ActionSheet`), untitled | Dropdown menu (`menuPopup`) |
 | One or more choices (sort, category, layers) | **Drawer** (`ChoiceSelect` sheet), titled | Anchored menu (`ChoiceSelect`) |
 | Several filter sections                   | **Drawer** (`FilterSheet`), titled | Popover (`FilterPopover`) |
@@ -364,7 +364,7 @@ accent: lines in their operators' colours over the base map's roads and
 under its labels, a white pill (dark in the dark theme) across a station's
 strands, names in `ink` with a halo. Only a picked station is marked, with
 an `accent` halo in its pill's shape, and a line brought out (hovered on
-the map, tapped on a phone, or from a station's card) leaves the rest at a sixth of
+the map, tapped on a phone, or from a station's panel) leaves the rest at a sixth of
 their strength. A corridor under the pointer is named in a tooltip as a
 project's is: a badge and its route for every line on it, by code; a
 station whose name the map leaves out, by its name and mode. Lines keep the
@@ -372,16 +372,23 @@ map's own cursor (only stations take a press's hand), and no tooltip shows
 while the map moves. A vehicle's card opens on it
 with a press, `rounded-xl` with the card's border and `shadow-popover`,
 over the projects while open. Projects take the pointer before vehicles,
-and vehicles before lines. Its card floats over the
-map's top right (the top on phones, clear of the map controls) as
-`OsmPanel`'s bar does: a `text-item` name, a `text-xs muted` line of modes
-and what the list shows, then tabs (Avganger, Linjer) on a hairline. Rows
-are a line badge, the destination with its platform (or "også …" for
-other ends) under it, and the time or frequency at the end in
-`font-medium` (late: the timetable's time struck through under it;
-cancelled: "Innstilt" in `danger`); a line row washes as list rows do and
-stays washed (`ink/[0.08]`) while kept out. The list blurs out at its foot
-while more run on.
+and vehicles before lines.
+
+A picked station opens as a **panel**, in a project's place (picking one
+closes an open project, and opening a project closes it): a sidebar layer
+on desktop, a sheet on phones resting at `middle` or `full` and carrying
+the map controls as a project over the map does; the map moves the
+station clear of it. A tap on the map away from stations closes the sheet;
+on desktop the panel stays. Its `PanelHeader` holds the station's name;
+under it a `text-xs muted` line of modes and what the list shows, then
+tabs (Avganger, Linjer) drawn as Innstillinger's. Rows are the list's,
+hairlines between: a line badge, the destination in `text-body` with its
+platform (or "også …" for other ends) under it, and the time or frequency
+at the end in `font-medium` (late: the timetable's time struck through
+under it; cancelled: "Innstilt" in `danger`). A line row washes as list
+rows do, bleeding past the text, and stays washed (`ink/[0.08]`) while
+kept out. Loading, failure and nothing to list use the shared loading line
+and `EmptyState`.
 
 Dark mode: canvas and surface are pure black; borders do the lifting that
 shadows do in light mode. Every new colour needs a dark value in the

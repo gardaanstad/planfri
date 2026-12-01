@@ -460,14 +460,20 @@ export type TransitStation = {
   mode: TransitMode;
   point: Point;
 };
+/** A box over the map, in client pixels. */
+export type TransitCover = { left: number; top: number; right: number; bottom: number };
 /** The transit layer: Entur's trains, metros, trams and boats over the map. */
 export type TransitLayer = {
   /** Lines by id, for vehicles' colours, once loaded. */
   lines: Map<string, TransitLine> | null;
   selectedId: string | null;
   onSelect: (station: TransitStation | null) => void;
-  /** What shows the picked station, over the map: the map moves it clear. */
-  cover?: () => Element | null;
+  /**
+   * The part of the window that what shows the picked station covers, in
+   * client pixels, where it lies over the map (a sheet, a panel over its
+   * left edge): the map moves the station clear of it.
+   */
+  cover?: () => TransitCover | null;
   /** Lines to bring out, the others fading back. */
   highlight?: string[] | null;
 };
@@ -1865,20 +1871,17 @@ export default function ProjectMap({
   useEffect(() => {
     transitSelected.current = transitSelectedId;
     transitRemark.current();
-    // A station picked under what shows it moves out beside it, or below
-    // it where there's no room beside (phones), once it has its full size:
-    // it's watched for a few seconds, until its departures are in.
+    // A station picked under what shows it (a sheet, a panel over the
+    // map's edge) moves out beside it, or above it where there's no room
+    // beside (phones). Where it comes to rest is known at once, so it moves
+    // as the panel comes in.
     const map = mapRef.current;
     const point = transitPicked.current;
     transitPicked.current = null;
     if (!map || !point || !transitSelectedId) return;
-    const until = performance.now() + 5000;
-    let watching: ResizeObserver | null = null;
-    const reveal = (cover: Element) => {
-      if (performance.now() > until) return watching?.disconnect();
-      // Its full size once its departures are in.
-      if (cover.getAttribute("aria-busy") === "true") return;
-      const box = cover.getBoundingClientRect();
+    const frame = requestAnimationFrame(() => {
+      const box = transitCover.current?.();
+      if (!box) return;
       const view = map.getContainer().getBoundingClientRect();
       const at = map.latLngToContainerPoint(point).add([view.left, view.top]);
       const margin = 32;
@@ -1889,26 +1892,22 @@ export default function ProjectMap({
         at.y > box.bottom + margin
       )
         return;
-      watching?.disconnect();
-      const beside = box.left - view.left > 160;
-      map.panBy(
-        beside ? [at.x - (box.left - margin), 0] : [0, at.y - (box.bottom + margin)],
-        { animate: !reducedMotion(), duration: 0.35 },
-      );
-    };
-    let frame = requestAnimationFrame(function find() {
-      const cover = transitCover.current?.();
-      if (!cover) {
-        if (performance.now() < until) frame = requestAnimationFrame(find);
-        return;
-      }
-      watching = new ResizeObserver(() => reveal(cover));
-      watching.observe(cover);
+      // Out past the side of it with the more room.
+      const beside = box.right - box.left < view.width * 0.6;
+      const x =
+        box.left - view.left > view.right - box.right
+          ? box.left - margin
+          : box.right + margin;
+      const y =
+        box.top - view.top > view.bottom - box.bottom
+          ? box.top - margin
+          : box.bottom + margin;
+      map.panBy(beside ? [at.x - x, 0] : [0, at.y - y], {
+        animate: !reducedMotion(),
+        duration: 0.35,
+      });
     });
-    return () => {
-      cancelAnimationFrame(frame);
-      watching?.disconnect();
-    };
+    return () => cancelAnimationFrame(frame);
   }, [transitSelectedId]);
   // A line hovered or kept in the card stands out, outside React.
   const highlightKey = transit?.highlight?.join() ?? "";

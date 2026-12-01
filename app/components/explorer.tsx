@@ -547,7 +547,7 @@ const ProfileOverlay = dynamic(() => import("./profile-overlay"));
 const SuggestionList = dynamic(() => import("./suggestion-list"));
 // Moderators' OSM mode, only while it is on.
 const OsmPanel = dynamic(() => import("./osm-panel").then((m) => m.OsmPanel));
-// A transit station's departures, once one is picked.
+// A transit station's departures, once the layer is on.
 const TransitPanel = dynamic(() => import("./transit-panel").then((m) => m.TransitPanel));
 const panelModules = [
   () => import("./saved-projects"),
@@ -903,14 +903,39 @@ export default memo(function Explorer({
     },
   });
 
-  // Trains, metros, trams and boats over the map, with live departures. On
-  // phones a station's departures fold the sheets down, as a hand on the
-  // map does, to leave the map room for them.
-  const transit = useTransit(() => {
-    if (!isMobile) return;
-    foldPost();
-    if (!topLayer && snapPoint === middleSnapPoint) setSnapPoint(compactSnapPoint);
+  // Trains, metros, trams and boats over the map, with live departures. A
+  // station picked on the map opens as a panel, in a project's place; on
+  // phones its sheet rests at the middle height, the station moved clear
+  // above it, and a tap on the map away from stations closes it, as it does
+  // a project opened from the map.
+  const [transitSnap, setTransitSnap] =
+    useState<DrawerSnapPoint>(middleSnapPoint);
+  const transit = useTransit({
+    onPick: () => {
+      if (postId) closePost(false);
+      if (!transit.station) setTransitSnap(middleSnapPoint);
+    },
+    cover: () => {
+      if (isMobile) {
+        const height = window.innerHeight;
+        return {
+          left: 0,
+          right: window.innerWidth,
+          // The map's credits ride the sheet's top edge.
+          top: height - middleMapInset() - 32,
+          bottom: height,
+        };
+      }
+      // Collapsed, panels lie over the map's left edge.
+      if (sidebarMode !== "collapsed") return null;
+      return { left: 0, right: sidebarWidth(), top: 0, bottom: window.innerHeight };
+    },
+    closeOnMapTap: isMobile,
   });
+  // Its panel's code, once the layer is on, so a station opens at once.
+  useEffect(() => {
+    if (transit.on) void import("./transit-panel");
+  }, [transit.on]);
 
   // The layer menu's switches: projects, the legend, transit, and
   // moderators' OSM mode.
@@ -1168,6 +1193,7 @@ export default memo(function Explorer({
         : null;
   const liveLayers: Layer[] = [
     ...(section ? [section] : []),
+    ...(transit.station ? ["transit" as const] : []),
     ...(postId ? ["project" as const] : []),
     ...(profileName ? ["profile" as const] : []),
     ...(editorOpen && user ? ["editor" as const] : []),
@@ -1183,6 +1209,12 @@ export default memo(function Explorer({
   if (!postId && !panelClosing && panelPostId) setPanelPostId(null);
   if (!profileName && !leaving("profile") && panelProfileName)
     setPanelProfileName(null);
+  // The station's panel keeps it while sliding away.
+  const [panelStation, setPanelStation] = useState(transit.station);
+  if (transit.station && transit.station !== panelStation)
+    setPanelStation(transit.station);
+  if (!transit.station && !leaving("transit") && panelStation)
+    setPanelStation(null);
   // The places any project is in, for a view with none in it.
   const placesWithProjects = useMemo(
     () => new Set([...placesOf.values()].flat()),
@@ -1506,7 +1538,8 @@ export default memo(function Explorer({
 
   // Mobile: the map controls sit on the popup of the drawer over the map,
   // just above its top edge, so whatever moves the drawer moves them too:
-  // the list's, or a project's resting at the middle height above it. Above
+  // the list's, or a project's or a station's resting at the middle height
+  // above it. Above
   // the middle stop, where the drawer would cover them, they fade out
   // instead of riding up.
   const {
@@ -1519,6 +1552,14 @@ export default memo(function Explorer({
     node: postControlsSlotNode,
     follow: followPostDrawer,
   } = useControlsSlot();
+  const {
+    slot: stationControlsSlot,
+    node: stationControlsSlotNode,
+    follow: followStationDrawer,
+  } = useControlsSlot();
+  // Phones: a station's departures resting at the middle height.
+  const stationOverMap =
+    isMobile && topLayer === "transit" && transitSnap !== 1;
   // Phones: a project resting at the middle height, the map above it.
   const postOverMap =
     isMobile &&
@@ -1535,10 +1576,10 @@ export default memo(function Explorer({
   useLayoutEffect(() => {
     mapInset.current = postFolded
       ? postFolded
-      : postOverMap || listAtMiddle
+      : postOverMap || stationOverMap || listAtMiddle
         ? middleMapInset()
         : compactMapInset;
-  }, [postOverMap, postFolded, listAtMiddle]);
+  }, [postOverMap, stationOverMap, postFolded, listAtMiddle]);
   const mobileMapInset = useCallback(() => mapInset.current, []);
   // A project closed before the list reached it, or while folded over it,
   // leaves the list at the middle height all the same.
@@ -1572,6 +1613,8 @@ export default memo(function Explorer({
       return;
     }
     setPostTarget(target);
+    // It takes the place of a station's panel.
+    transit.close();
     if (!(isMobile && overMap)) listStaysFolded.current = false;
     setPostSnap(isMobile && overMap ? { id, point: middleSnapPoint } : null);
     // Before the map moves, so closing returns to where it was.
@@ -2854,6 +2897,7 @@ export default memo(function Explorer({
     if (layer === "profile") return closeProfile();
     if (layer === "account") return setModal(null);
     if (layer === "saved") return setSavedOnly(false);
+    if (layer === "transit") return transit.close();
     if (layer === "editor")
       return editorClose.current ? editorClose.current() : setEditorOpen(false);
     closeSuggestions();
@@ -2863,6 +2907,7 @@ export default memo(function Explorer({
     profile: `Profilen til ${panelProfileName ?? ""}`,
     account: accountStart.view === "settings" ? "Innstillinger" : "Din profil",
     saved: "Lagret",
+    transit: `Avganger fra ${panelStation?.name ?? ""}`,
     suggestions: "Forslag",
     editor: canModerate ? "Nytt prosjekt" : "Foreslå prosjekt",
   };
@@ -2912,6 +2957,22 @@ export default memo(function Explorer({
               onHover={hoverCard}
             />
           </Panel>
+        );
+      case "transit":
+        return (
+          panelStation && (
+            <Panel {...frame} closeLabel="Lukk avganger" titled>
+              <TransitPanel
+                // A new station starts a new board.
+                key={panelStation.id}
+                station={panelStation}
+                lines={transit.lines}
+                view={transit.view}
+                onView={transit.setView}
+                onHighlight={transit.setHighlight}
+              />
+            </Panel>
+          )
         );
       case "editor":
         return (
@@ -3034,6 +3095,12 @@ export default memo(function Explorer({
   );
   /** Heights a panel's drawer rests at; without them, the full one. */
   function layerSnap(layer: Layer) {
+    if (layer === "transit")
+      return {
+        points: projectSnapPoints,
+        point: transitSnap,
+        onChange: setTransitSnap,
+      };
     if (layer === "profile")
       return {
         points: projectSnapPoints,
@@ -3097,11 +3164,18 @@ export default memo(function Explorer({
               }
             : undefined
         }
-        // Resting over the map, the project carries the map controls.
+        // Resting over the map, a project or a station carries the map
+        // controls.
         edge={
           layer === "project" && postSnap?.id === panelPostId ? (
             <div
               ref={postControlsSlotNode}
+              data-map-controls-slot=""
+              className={controlsSlotClasses}
+            />
+          ) : layer === "transit" ? (
+            <div
+              ref={stationControlsSlotNode}
               data-map-controls-slot=""
               className={controlsSlotClasses}
             />
@@ -3110,7 +3184,9 @@ export default memo(function Explorer({
         onMotion={
           layer === "project" && postSnap?.id === panelPostId
             ? followPostDrawer
-            : undefined
+            : layer === "transit"
+              ? followStationDrawer
+              : undefined
         }
         snap={layerSnap(layer)}
       >
@@ -3326,7 +3402,9 @@ export default memo(function Explorer({
                 isMobile
                   ? postOverMap
                     ? postControlsSlot
-                    : controlsSlot
+                    : stationOverMap
+                      ? stationControlsSlot
+                      : controlsSlot
                   : undefined
               }
               selectedId={selectedId}
@@ -3361,20 +3439,6 @@ export default memo(function Explorer({
                 });
               }}
             />
-            {transit.station && (
-              <TransitPanel
-                // A new station starts a new board.
-                key={transit.station.id}
-                station={transit.station}
-                lines={transit.lines}
-                view={transit.view}
-                onView={transit.setView}
-                onHighlight={transit.setHighlight}
-                keyboard={liveLayers.length === 0}
-                onClose={transit.close}
-                className="absolute top-3 right-3 z-[660] max-md:top-[calc(12px+env(safe-area-inset-top))] max-md:right-17 max-md:left-3 max-md:w-auto"
-              />
-            )}
             {osm.on && (
               <OsmPanel
                 review={osm}

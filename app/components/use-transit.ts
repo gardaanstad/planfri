@@ -9,10 +9,10 @@ import {
 } from "react";
 import { storedTransit, storeTransit, subscribeTransit } from "../lib/explore-state";
 import { type TransitIndex, type TransitLine, transitFiles } from "../lib/transit";
-import type { TransitLayer, TransitStation } from "./project-map";
+import type { TransitCover, TransitLayer, TransitStation } from "./project-map";
 import type { TransitView } from "./transit-panel";
 
-// The card's view, kept in this browser: whoever reads frequencies keeps
+// The panel's view, kept in this browser: whoever reads frequencies keeps
 // reading them.
 const viewKey = "planfri-transit-view";
 function storedView(): TransitView {
@@ -25,11 +25,21 @@ function storedView(): TransitView {
 
 /**
  * The map's transit layer: whether it's on (kept in this browser), the
- * station picked on it, what its card shows, the line brought out on the
+ * station picked on it, what its panel shows, the line brought out on the
  * map, and its lines once read. `onPick` hears a station picked on the
- * map, to make room for its card.
+ * map, to open its panel; `cover` says where that panel lies over the map,
+ * for the map to move the station clear of it.
  */
-export function useTransit(onPick?: (station: TransitStation) => void) {
+export function useTransit({
+  onPick,
+  cover,
+  closeOnMapTap = true,
+}: {
+  onPick?: (station: TransitStation) => void;
+  cover?: () => TransitCover | null;
+  /** A press on the map away from stations closes the station. */
+  closeOnMapTap?: boolean;
+} = {}) {
   const on = useSyncExternalStore(subscribeTransit, storedTransit, () => false);
   const [station, setStation] = useState<TransitStation | null>(null);
   const [lines, setLines] = useState<Map<string, TransitLine> | null>(null);
@@ -71,10 +81,15 @@ export function useTransit(onPick?: (station: TransitStation) => void) {
     setHighlighted(null);
   }, []);
   const picked = useRef(onPick);
+  const covered = useRef(cover);
+  const tapCloses = useRef(closeOnMapTap);
   useEffect(() => {
     picked.current = onPick;
+    covered.current = cover;
+    tapCloses.current = closeOnMapTap;
   });
   const select = useCallback((next: TransitStation | null) => {
+    if (!next && !tapCloses.current) return;
     setStation(next);
     if (next) picked.current?.(next);
   }, []);
@@ -86,7 +101,7 @@ export function useTransit(onPick?: (station: TransitStation) => void) {
             selectedId: station?.id ?? null,
             onSelect: select,
             highlight: station ? highlight : null,
-            cover: () => document.querySelector("[data-transit-panel]"),
+            cover: () => covered.current?.() ?? null,
           }
         : undefined,
     [on, lines, station, select, highlight],
