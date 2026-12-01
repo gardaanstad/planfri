@@ -4,13 +4,14 @@
 
 @layer components {
   /*
-   * The timeline's entries hang off a rail drawn like the line above the
-   * tabs: a dot for each, quiet once it has happened, hollow while it's to
-   * come, and the phase the project is in marked in its colour. The rail
-   * runs from the first dot to the last, passed where it's behind them.
+   * The timeline's entries hang off an ink rail, as a drawing's revision
+   * column: a short line across it for each, ink once it has happened,
+   * faint while it's to come, and the phase the project is in a longer,
+   * heavier one in its colour. The rail runs from the first tick to the
+   * last, dashed where it's still ahead.
    */
   .timeline {
-    /* The rail's centre, left of the entries, and the dots' height. */
+    /* The rail's centre, left of the entries, and the ticks' height. */
     --rail: 17px;
     --dot-y: 9px;
     --gap: 12px;
@@ -43,53 +44,50 @@
       margin-bottom: 0;
     }
 
-    /* Its dot. */
+    /* Its tick across the rail. */
     &::before {
       content: "";
       position: absolute;
       z-index: 1;
       top: var(--dot-y);
       left: calc(-1 * var(--rail));
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: color-mix(in oklab, var(--color-ink-soft) 70%, transparent);
+      width: 9px;
+      height: 1.5px;
+      background: var(--color-ink);
       translate: -50% -50%;
     }
 
-    /* The rail on to the next entry's dot. */
+    /* The rail on to the next entry's tick. */
     &:not(:last-child)::after {
       content: "";
       position: absolute;
       top: var(--dot-y);
       bottom: calc(-1 * (var(--gap) + var(--dot-y)));
       left: calc(-1 * var(--rail));
-      width: 2px;
-      border-radius: 9999px;
-      background: color-mix(in oklab, var(--color-ink-soft) 55%, transparent);
+      width: 0;
+      border-left: 1px solid var(--color-ink);
       translate: -50% 0;
     }
 
     &[data-upcoming]::before {
-      border: 1px solid var(--color-border-strong);
-      background: var(--color-surface);
+      background: color-mix(in srgb, var(--color-ink) 35%, transparent);
     }
 
     &[data-upcoming]::after {
-      background: var(--color-border);
+      border-left-style: dashed;
     }
 
     &[data-current]::before {
-      width: 10px;
-      height: 10px;
+      width: 15px;
+      height: 3px;
       background: var(--tone);
-      box-shadow: 0 0 0 3px color-mix(in oklab, var(--tone) 22%, transparent);
     }
 
     /* The one linked to. */
     &[data-highlighted="true"]:not([data-current])::before {
+      width: 15px;
+      height: 3px;
       background: var(--color-accent);
-      box-shadow: 0 0 0 3px var(--color-accent-soft);
     }
   }
 
@@ -98,7 +96,8 @@
     overflow: hidden;
     color: var(--color-ink-soft);
     font-size: var(--text-body);
-    line-height: 1.65;
+    /* 25px: whole pixels, so what follows never lands on a half pixel. */
+    line-height: 1.5625rem;
 
     & > p {
       white-space: pre-wrap;
@@ -121,51 +120,11 @@
       }
     }
 
-    /* A few lines with an ellipsis, line breaks kept. */
+    /* Cut off with an ellipsis, line breaks kept; a break line follows. */
     &[data-clamped="true"] {
       display: -webkit-box;
       -webkit-box-orient: vertical;
       -webkit-line-clamp: var(--intro-lines);
     }
-
-    /* No photo: three lines that fade out when there is more. */
-    &[data-clamped="true"][data-photo="false"] {
-      display: block;
-      max-height: calc(var(--intro-lines) * 1.65em);
-      -webkit-line-clamp: none;
-    }
-
-    /* Fading starts with the collapse, not once it lands. */
-    &[data-photo="false"][data-expanded="false"] {
-      --intro-fade: 1;
-    }
-
-    /*
-     * The fade eases in as the text collapses, and out as it expands, rather
-     * than popping. Unclamped, the mask is solid and changes nothing. The fade
-     * is a fixed length at the mask's bottom, and the animation sizes the mask
-     * to the visible text, so the fade rides the edge as it moves.
-     */
-    &[data-photo="false"][data-overflows="true"] {
-      mask-image: linear-gradient(
-        to bottom,
-        #000 calc(100% - var(--intro-lines) * 1.65em * 0.65),
-        rgb(0 0 0 / calc(1 - var(--intro-fade)))
-      );
-      mask-size: 100% 100%;
-      mask-repeat: no-repeat;
-      transition: --intro-fade 320ms var(--ease-out-soft);
-
-      @media (prefers-reduced-motion: reduce) {
-        transition: none;
-      }
-    }
   }
-}
-
-/* How faded the clamped intro's last line is: 0 solid, 1 gone. */
-@property --intro-fade {
-  syntax: "<number>";
-  inherits: false;
-  initial-value: 0;
 }

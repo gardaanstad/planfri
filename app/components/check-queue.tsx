@@ -45,7 +45,7 @@ function SeverityIcon({ issues }: { issues: CheckIssue[] }) {
   return (
     <span
       className={cn(
-        "grid size-8 shrink-0 place-items-center rounded-full bg-surface-muted",
+        "grid size-8 shrink-0 place-items-center rounded-none bg-surface-muted",
         high ? "text-warning" : "text-ink-soft",
       )}
       data-severity={high ? "serious" : "minor"}
@@ -67,7 +67,7 @@ function StatusLabel({ row }: { row: CheckQueueRow }) {
       )}
     >
       <i
-        className={cn("size-1.75 rounded-full", statusTone[status].dot)}
+        className={cn(statusTone[status].mark, "size-2")}
         aria-hidden="true"
       />
       {statuses[status].label}
@@ -207,7 +207,7 @@ function CheckRowView({
                   >
                     <span
                       className={cn(
-                        "size-1.75 shrink-0 rounded-full",
+                        "size-1.75 shrink-0 rounded-none",
                         issue.severity === "serious"
                           ? "bg-warning"
                           : "bg-border-strong",
@@ -238,7 +238,7 @@ function CheckRowView({
                   </li>
                 ))}
               </ul>
-              <dl className="grid grid-cols-[104px_minmax(0,1fr)] text-ui leading-normal max-md:grid-cols-[88px_minmax(0,1fr)]">
+              <dl className="grid grid-cols-[104px_minmax(0,1fr)] text-ui leading-5 max-md:grid-cols-[88px_minmax(0,1fr)]">
                 {facts.map(([label, value]) => (
                   <div key={label} className="contents">
                     <dt className="border-t border-border py-1.5 text-muted">

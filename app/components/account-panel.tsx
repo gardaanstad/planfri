@@ -77,7 +77,7 @@ export default function AccountPanel({
             <div className="space-y-3">
               <span
                 aria-hidden="true"
-                className="grid size-14 place-items-center rounded-full bg-accent-soft text-accent"
+                className="grid size-14 place-items-center rounded-none bg-accent-soft text-accent"
               >
                 <UserRound size={24} />
               </span>

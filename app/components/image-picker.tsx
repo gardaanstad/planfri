@@ -131,7 +131,7 @@ export default function ImagePicker({
             />
             <button
               type="button"
-              className="absolute top-1.5 right-1.5 grid size-7 place-items-center rounded-full bg-scrim/60 text-white hover:bg-scrim/80 after:absolute after:-inset-2"
+              className="absolute top-1.5 right-1.5 grid size-7 place-items-center rounded-none bg-scrim/60 text-white hover:bg-scrim/80 after:absolute after:-inset-2"
               aria-label={`Fjern bilde ${index + 1}`}
               onClick={() =>
                 onChange((current) => current.filter((item) => item !== src))
@@ -148,13 +148,13 @@ export default function ImagePicker({
             )}
             {cover &&
               (index === 0 ? (
-                <span className="absolute top-1.5 left-1.5 rounded-full bg-scrim/60 px-2 py-0.5 text-2xs font-semibold text-white">
+                <span className="absolute top-1.5 left-1.5 rounded-xl bg-scrim/60 px-2 py-0.5 text-2xs font-semibold text-white">
                   Forside
                 </span>
               ) : (
                 <button
                   type="button"
-                  className="absolute top-1.5 left-1.5 grid size-7 place-items-center rounded-full bg-scrim/60 text-white hover:bg-scrim/80 after:absolute after:-inset-2"
+                  className="absolute top-1.5 left-1.5 grid size-7 place-items-center rounded-none bg-scrim/60 text-white hover:bg-scrim/80 after:absolute after:-inset-2"
                   aria-label={`Bruk bilde ${index + 1} som forside`}
                   data-tooltip="Bruk som forside"
                   onClick={() =>
@@ -244,7 +244,7 @@ function CreditButton({
     <button
       type="button"
       className={cn(
-        "absolute bottom-1.5 left-1.5 flex h-6 max-w-[calc(100%-12px)] items-center gap-1 rounded-full bg-scrim/60 text-2xs font-medium text-white",
+        "absolute bottom-1.5 left-1.5 flex h-6 max-w-[calc(100%-12px)] items-center gap-1 rounded-xl bg-scrim/60 text-2xs font-medium text-white",
         "hover:bg-scrim/80 after:absolute after:-inset-2",
         text ? "pr-2 pl-1.5" : "w-6 justify-center",
       )}

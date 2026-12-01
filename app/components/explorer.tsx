@@ -159,30 +159,21 @@ import { isOpening } from "../lib/time-travel";
 import { replaceUrl, whenNextSettled } from "../lib/explore-history";
 import { routeParam, routeProjectId } from "../lib/explore-route";
 import { cn } from "../lib/cn";
-import { mobileQuery, reducedMotion, useMediaQuery } from "../lib/media";
+import { mobileQuery, instantInterface, useMediaQuery } from "../lib/media";
 import { openProfileEvent } from "../lib/profile-overlay";
 import type { SidebarMode } from "./sidebar-panel";
 import { DrawSurfaceContext } from "./draw-surface";
 import WelcomeRow from "./welcome-row";
 import {
+  tabLabel,
   countBadge,
-  overBlurInk,
   primaryButton,
   sortChoice,
   statusTone,
   textButton,
-  underHeader,
   unselectable,
 } from "../lib/ui";
-import {
-  EdgeBlur,
-  edgeReach,
-  floatingHeader,
-  setEdgeIn,
-  setOverBlur,
-  sheetEdgeCorners,
-  useFloatingHeader,
-} from "./edge-blur";
+import { EdgeBlur, edgeReach, setEdgeIn } from "./edge-blur";
 import { useDocumentTitle } from "./use-document-title";
 
 const densityOptions = [
@@ -208,7 +199,7 @@ const densityIcons = Object.fromEntries(
 const statusOptions = statusOrder.map((value) => ({
   value,
   label: statuses[value].label,
-  dot: statusTone[value].dot,
+  mark: statusTone[value].mark,
 }));
 const sortIcon = <ArrowDownUp size={14} />;
 
@@ -392,24 +383,23 @@ const projectDrawer = () =>
   ].at(-1);
 
 /**
- * How much of the open project's drawer shows folded: down to the end of
- * its phase timeline, scrolled to its title, past any photos above it. Never
- * lower than the folded list, which it covers, nor near the middle height.
+ * How much of the open project's drawer shows folded: its header, then its
+ * phase timeline scrolled up to stand just under it, past any photos, meta
+ * and plate above. Never lower than the folded list, which it covers, nor
+ * near the middle height.
  */
 function foldHeight(): DrawerSnapPoint {
   const drawer = projectDrawer();
   const scroller = drawer?.querySelector("[data-project-scroll]");
-  const title = scroller?.querySelector("#project-card-title");
-  const bar = drawer?.querySelector("[data-project-post] > header");
+  const bar = drawer?.querySelector("[data-project-header]");
+  const timeline = scroller?.querySelector("[data-phase-strip]");
   scroller?.scrollTo({
-    // A photo leads the post: folded past it, the title stands just under
-    // the bar floating over the scroll.
     top:
-      title && bar
-        ? title.getBoundingClientRect().top -
+      timeline && bar
+        ? timeline.getBoundingClientRect().top -
           bar.getBoundingClientRect().bottom +
           scroller.scrollTop -
-          6
+          foldPadding
         : 0,
     behavior: "instant",
   });
@@ -513,7 +503,7 @@ const quietAction = cn(textButton, "min-h-11 text-xs");
  * moderator, when suggestions wait in the queue in its menu.
  */
 const reviewedDot =
-  "absolute -top-0.5 -right-0.5 size-2.75 rounded-full border-2 border-surface bg-accent";
+  "absolute -top-0.5 -right-0.5 size-2.75 rounded-none border-2 border-surface bg-accent";
 /**
  * Counts a member's unseen alerts on their avatar: the one mark it carries
  * then, standing for the reviewed dot too (the menu's rows tell them apart).
@@ -910,11 +900,9 @@ export default memo(function Explorer({
   const filterButtonRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLElement>(null);
   const listContentRef = useRef<HTMLDivElement>(null);
-  const listTopFade = useRef<HTMLDivElement>(null);
   const listBottomFade = useRef<HTMLDivElement>(null);
   const explorerHeader = useRef<HTMLElement>(null);
   // Desktop: the list scrolls on under the header, into its blur.
-  useFloatingHeader(explorerHeader, !isMobile);
   const rootRef = useRef<HTMLDivElement>(null);
 
   // The map is the place filter: the list holds what its view covers.
@@ -1560,7 +1548,7 @@ export default memo(function Explorer({
         ?.querySelector("[data-project-scroll]")
         ?.scrollTo({
           top: 0,
-          behavior: reducedMotion() ? "instant" : "smooth",
+          behavior: instantInterface() ? "instant" : "smooth",
         });
     if (listStaysFolded.current) return;
     if (isFolded(point)) {
@@ -1945,8 +1933,9 @@ export default memo(function Explorer({
   const brand = (
     <Link
       className={cn(
-        "group flex min-h-11 items-center whitespace-nowrap font-bold text-ink",
-        "text-xl tracking-[-0.025em]",
+        "group flex min-h-11 items-center whitespace-nowrap font-semibold text-ink",
+        // The wordmark: condensed capitals, as a drawing's title block.
+        "font-condensed text-xl tracking-[0.04em] uppercase",
         isMobile ? "gap-1.5" : "gap-2",
       )}
       href="/"
@@ -2078,7 +2067,7 @@ export default memo(function Explorer({
       {searchSet && (
         <span
           aria-hidden="true"
-          className="absolute top-1.5 right-1 size-2 rounded-full border-[1.5px] border-surface bg-accent box-content pointer-coarse:top-2.5 pointer-coarse:right-2"
+          className="absolute top-1.5 right-1 size-2 rounded-none border-[1.5px] border-surface bg-accent box-content pointer-coarse:top-2.5 pointer-coarse:right-2"
         />
       )}
     </button>
@@ -2096,7 +2085,7 @@ export default memo(function Explorer({
         // Hover tints and colours at once, as the sort beside it does.
         "relative flex shrink-0 items-center justify-center text-muted",
         isMobile
-          ? "size-11 rounded-full [-webkit-tap-highlight-color:transparent]"
+          ? "size-11 rounded-none [-webkit-tap-highlight-color:transparent]"
           : "size-9 rounded-lg hover:bg-ink/[0.05] hover:text-ink pointer-coarse:size-11",
         filtersSet && "text-ink",
       )}
@@ -2114,7 +2103,7 @@ export default memo(function Explorer({
         <span className="relative" aria-hidden="true">
           <SlidersHorizontal size={20} />
           {/* The magnifier sits in the corner, cut out of the sliders. */}
-          <span className="absolute -right-0.75 -bottom-0.75 flex rounded-full bg-surface p-px">
+          <span className="absolute -right-0.75 -bottom-0.75 flex rounded-none bg-surface p-px">
             <Search size={11} strokeWidth={2.75} />
           </span>
         </span>
@@ -2125,7 +2114,7 @@ export default memo(function Explorer({
         <span
           aria-hidden="true"
           className={cn(
-            "absolute size-2 rounded-full border-[1.5px] border-surface bg-accent box-content",
+            "absolute size-2 rounded-none border-[1.5px] border-surface bg-accent box-content",
             isMobile
               ? "top-2.5 right-2"
               : "top-1.5 right-1 pointer-coarse:top-2.5 pointer-coarse:right-2",
@@ -2613,19 +2602,15 @@ export default memo(function Explorer({
     />
   );
   /**
-   * The list's edges blur what runs on past them, as every sheet's do: in
-   * full once a blur's reach or more is left that way, gone at that end.
-   * On desktop the top is the header's (see `useFloatingHeader`), the bottom
-   * the list's own; on phones, the top is the header's, stuck at the
-   * sheet's top, and the drawer has the bottom.
+   * Desktop: a break line marks the list's bottom while more of it runs on
+   * past there (see `EdgeBlur`); the header above is ruled off for good.
+   * On phones the drawer has the bottom.
    */
   function updateListFades() {
     const scroller = listRef.current;
     if (!scroller) return;
     const below =
       scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
-    setEdgeIn(listTopFade.current, scroller.scrollTop / edgeReach);
-    setOverBlur(listTopFade.current, scroller);
     setEdgeIn(listBottomFade.current, below / edgeReach);
   }
   const refreshListFades = useEffectEvent(updateListFades);
@@ -2649,7 +2634,7 @@ export default memo(function Explorer({
       type="button"
       className={cn(
         "relative -mb-px flex items-center gap-1.5 border-b-2 border-transparent",
-        "text-sm leading-normal font-medium whitespace-nowrap text-muted",
+        tabLabel,
         "hover:text-ink",
         "aria-pressed:border-ink aria-pressed:text-ink",
         // Each reaches halfway across the gap to the other, so none is dead.
@@ -2669,7 +2654,7 @@ export default memo(function Explorer({
       {label}
       {id === "feed" && feedUnread && (
         <i
-          className="size-1.5 shrink-0 rounded-full bg-accent"
+          className="size-1.5 shrink-0 rounded-none bg-accent"
           aria-hidden="true"
           data-unread-mark=""
         />
@@ -2684,26 +2669,19 @@ export default memo(function Explorer({
       className={cn(
         "overflow-y-auto overscroll-contain",
         "group/list min-h-0 min-w-0 flex-1 bg-surface scrollbar-thin max-md:bg-transparent",
-        // Desktop: under the header floating over it. Phones: what it
-        // scrolls to stops below the header stuck at its top.
-        underHeader,
+        // Phones: what it scrolls to stops below the header stuck at its top.
         "max-md:scroll-pt-12",
       )}
       aria-label="Prosjektliste"
       onScroll={updateListFades}
     >
       {header && (
-        // Phones: the header stays at the sheet's top, as on desktop, the
-        // rows passing under its blur.
-        <div className="sticky top-0 z-20 isolate" data-list-header="">
-          <EdgeBlur
-            ref={listTopFade}
-            edge="top"
-            data-list-fade="top"
-            className="top-0 -z-1"
-            corners={sheetEdgeCorners}
-            style={{ bottom: -edgeReach }}
-          />
+        // Phones: the header stays at the sheet's top, as on desktop: paper,
+        // ruled off below in ink, the rows passing under it.
+        <div
+          className="sticky top-0 z-20 border-b border-ink bg-surface"
+          data-list-header=""
+        >
           {header}
         </div>
       )}
@@ -2749,7 +2727,7 @@ export default memo(function Explorer({
             "Nytt", whose rows speak for themselves. */}
         {!nothingHere && !feedOn && (
           <div
-            className="flex min-h-11 items-center justify-between gap-x-2 border-b border-border py-1 text-ui text-muted tabular-nums max-md:py-0"
+            className="flex min-h-11 items-center justify-between gap-x-2 border-b border-border py-1 text-label text-muted tabular-nums max-md:py-0"
             data-list-count=""
           >
             {listCount}
@@ -2844,7 +2822,7 @@ export default memo(function Explorer({
         )}
       </div>
       {!isMobile && (
-        // More below: blurs out over the last stretch of scrolling.
+        // More below: a break line along the bottom edge.
         <div
           aria-hidden="true"
           className="pointer-events-none sticky bottom-0 z-10 h-0"
@@ -2852,8 +2830,9 @@ export default memo(function Explorer({
           <EdgeBlur
             ref={listBottomFade}
             edge="bottom"
+            cut
             data-list-fade="bottom"
-            className="bottom-0 h-12"
+            className="bottom-0 h-3"
           />
         </div>
       )}
@@ -2998,12 +2977,10 @@ export default memo(function Explorer({
     );
   }
   const profileButtonClass = cn(
-    "inline-flex size-11 shrink-0 items-center justify-center rounded-full bg-transparent text-xs font-semibold text-muted",
+    "inline-flex size-11 shrink-0 items-center justify-center rounded-none bg-transparent text-xs font-semibold text-muted",
     "hover:bg-ink/[0.05] hover:text-ink data-popup-open:bg-ink/[0.05]",
     // The avatar, not its hit area, meets the content's edge.
     "-mr-1",
-    // Over the header's blur, as the header's icon buttons.
-    overBlurInk,
   );
   const profileButton = user?.username ? (
     <AccountMenu
@@ -3014,14 +2991,7 @@ export default memo(function Explorer({
       triggerTooltip={isMobile || authPending ? undefined : `@${user.username}`}
       trigger={
         <span className="relative">
-          <ProfileAvatar
-            name={user.username}
-            // Lifted off the header's blur as the list scrolls under it.
-            className={cn(
-              "relative size-9 text-sm",
-              "after:absolute after:inset-0 after:rounded-full after:shadow-control after:opacity-(--over-blur)",
-            )}
-          />
+          <ProfileAvatar name={user.username} className="relative size-9 text-sm" />
           {alerts > 0 ? (
             <span className={alertsBadge} data-alerts-badge="">
               {alerts > 99 ? "99+" : alerts}
@@ -3086,15 +3056,11 @@ export default memo(function Explorer({
           // its 12px sides match the room above and below its capitals.
           isMobile ? "text-ui" : "text-body",
           "md:group-hover/login:bg-brand-strong",
-          // The logo's corner: 23% of its size, 32px on desktop and 24px on
-          // phones. A phone's also nests in the sheet's top right corner,
-          // which wants the sheet's radius less the gap between them: 22px
-          // less 5.5px leaves 16.5px, from the sheet's 1px border, the grip
-          // strip's 8px and half of the 15px the row has to spare once the
-          // button is 29px tall. The margins above match it on the right.
+          // The logo's corner: 10% of its size, 32px on desktop and 24px
+          // on phones.
           isMobile
-            ? "h-[29px] rounded-[calc(1.5rem*0.23)]"
-            : "h-8 rounded-[calc(2rem*0.23)]",
+            ? "h-[29px] rounded-none"
+            : "h-8 rounded-none",
         )}
         data-login-pill=""
       >
@@ -3135,7 +3101,7 @@ export default memo(function Explorer({
       data-press=""
       onClick={toggleCollapsed}
     >
-      <span className="inline-flex size-8 items-center justify-center rounded-[calc(2rem*0.23)] group-hover/toggle:bg-ink/[0.05]">
+      <span className="inline-flex size-8 items-center justify-center rounded-none group-hover/toggle:bg-ink/[0.05]">
         {sidebarMode === "collapsed" ? (
           <PanelLeft size={18} />
         ) : (
@@ -3503,7 +3469,8 @@ export default memo(function Explorer({
               // Collapsed, it leaves the map the whole width; panels lie over it.
               asideCollapsed
                 ? "w-0"
-                : "w-(--sidebar-width) border-r border-border shadow-[1px_0_12px_rgb(20_28_24/0.05)]",
+                : // Ruled off from the map in ink, as a drawing's frame.
+                  "w-(--sidebar-width) border-r border-ink",
             )}
             style={
               {
@@ -3518,15 +3485,17 @@ export default memo(function Explorer({
               // map's own controls are, behind the toggle and the logo (see
               // below), which stand where the header has them; its 8px inset
               // and 48px height fit them. Its edge fades with the list.
-              // Rounded 14px, the logo's corner plus the room around it.
+              // A card floating over the map, framed in ink and shadowed as
+              // the map's own controls are, behind the toggle and the logo
+              // (see below), which stand where the header has them; its 8px
+              // inset and 48px height fit them.
               <div
                 className={cn(
-                  "absolute top-2 left-2 z-30 flex h-12 items-center gap-1.5 rounded-[14px] border bg-surface pr-4",
+                  "absolute top-2 left-2 z-30 flex h-12 items-center gap-1.5 border bg-surface pr-4",
                   // Without the toggle, the logo gets the same room each side.
                   osmFocus ? "pl-[15px]" : "pl-[3px]",
-                  "transition-[box-shadow,border-color] duration-320 ease-out-soft starting:border-transparent starting:shadow-none",
                   sidebarMode === "collapsed"
-                    ? "border-border shadow-control"
+                    ? "border-ink shadow-control"
                     : "border-transparent",
                 )}
                 aria-hidden="true"
@@ -3534,7 +3503,7 @@ export default memo(function Explorer({
               >
                 {/* Room for the toggle and the logo, sized as they are. */}
                 <span hidden={osmFocus} className="size-11 shrink-0" />
-                <span className="invisible flex items-center gap-2 text-xl font-bold tracking-[-0.025em] whitespace-nowrap">
+                <span className="invisible flex items-center gap-2 font-condensed text-xl font-semibold tracking-[0.04em] whitespace-nowrap uppercase">
                   <span className="size-8" />
                   Planfri
                 </span>
@@ -3586,21 +3555,11 @@ export default memo(function Explorer({
               <header
                 ref={explorerHeader}
                 // The toggle's glyph and the log-in button or avatar meet
-                // the list's edges, 24px in, as a panel's back and close
-                // buttons do. It floats over the list, which scrolls on
-                // under its blur.
-                className={cn(
-                  floatingHeader,
-                  "flex h-16 shrink-0 items-center gap-1.5 pr-6 pl-3",
-                )}
+                // the list's edges, 24px in. A title block, as a panel's
+                // header is: paper, ruled off below in ink, always drawn.
+                className="relative z-20 flex h-16 shrink-0 items-center gap-1.5 border-b border-ink bg-surface pr-6 pl-3"
                 data-explorer-header=""
               >
-                <EdgeBlur
-                  edge="top"
-                  data-list-fade="top"
-                  className="top-0 -z-1"
-                  style={{ bottom: -edgeReach }}
-                />
                 {/* The sidebar toggle stands here (see above). */}
                 <span
                   aria-hidden="true"
@@ -3629,9 +3588,9 @@ export default memo(function Explorer({
                 key={layer === "project" ? `project-${panelPostId}` : layer}
                 className={cn(
                   "absolute inset-y-0 left-0 flex flex-col overflow-hidden bg-surface",
-                  "animate-panel-in shadow-[10px_0_30px_rgb(20_28_24/0.10)]",
+                  "animate-panel-in shadow-[4px_0_12px_rgb(22_23_20/0.08)]",
                   asideCollapsed
-                    ? "w-(--sidebar-width) border-r border-border"
+                    ? "w-(--sidebar-width) border-r border-ink"
                     : "w-full",
                 )}
                 style={{ zIndex: 40 + index }}
@@ -3736,7 +3695,7 @@ export default memo(function Explorer({
               // while that's on), clear of the corner card and of a panel.
               <div
                 className={cn(
-                  "absolute z-[660] -translate-x-1/2 animate-backdrop-in rounded-xl border border-border bg-surface pr-2 pl-3.5 shadow-popover",
+                  "absolute z-[660] -translate-x-1/2 animate-backdrop-in rounded-xl border border-ink bg-surface pr-2 pl-3.5 shadow-popover",
                   osm.on ? "bottom-8" : "top-3",
                 )}
                 style={
@@ -3839,7 +3798,7 @@ export default memo(function Explorer({
                             type="button"
                             data-base-ui-swipe-ignore=""
                             aria-label="Ingen treff med filtrene, nullstill filtre"
-                            className="pointer-events-auto absolute bottom-[19px] left-1/2 flex h-9 max-w-[calc(100%-7rem)] -translate-x-1/2 animate-panel-fade-in items-center gap-2 rounded-full border border-border bg-surface px-3.5 text-ui font-medium whitespace-nowrap text-ink shadow-popover hover:bg-surface-muted active:bg-surface-muted"
+                            className="pointer-events-auto absolute bottom-[19px] left-1/2 flex h-9 max-w-[calc(100%-7rem)] -translate-x-1/2 animate-panel-fade-in items-center gap-2 rounded-xl border border-ink bg-surface px-3.5 text-ui font-medium whitespace-nowrap text-ink shadow-popover hover:bg-surface-muted active:bg-surface-muted"
                             onClick={resetFilters}
                           >
                             <SearchX

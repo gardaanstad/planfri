@@ -120,7 +120,7 @@ function ProjectRow({ project }: { project: Project }) {
         </span>
         <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs leading-4.5 text-muted">
           <i
-            className={cn("size-2 shrink-0 rounded-full", statusTone[project.status].dot)}
+            className={statusTone[project.status].mark}
             aria-hidden="true"
           />
           <span className="truncate">
@@ -319,7 +319,7 @@ export function ProgrammeSections({
                   </span>
                   <span className="flex shrink-0 items-center gap-1.5 text-xs leading-4.5 whitespace-nowrap text-muted tabular-nums">
                     <i
-                      className={cn("size-2 shrink-0 rounded-full", statusTone[section.status].dot)}
+                      className={statusTone[section.status].mark}
                       aria-hidden="true"
                     />
                     {[statuses[section.status].label, when].filter(Boolean).join(" · ")}
@@ -327,7 +327,7 @@ export function ProgrammeSections({
                 </span>
                 {charted && (
                   <span
-                    className="relative mt-1.5 block h-2 rounded-full bg-ink/[0.05]"
+                    className="relative mt-1.5 block h-2.5 shadow-[inset_0_0_0_1px_var(--color-ink)]"
                     aria-hidden="true"
                   >
                     {spans.flatMap(({ phase, from: start, to: end }) => {
@@ -349,10 +349,10 @@ export function ProgrammeSections({
                         <span
                           key={`${phase}-${part.start}`}
                           className={cn(
-                            "absolute inset-y-0 rounded-[3px] border-x border-surface",
+                            "absolute inset-y-0 rounded-none border-x border-surface",
                             // Easier to point at than the bar is tall.
                             "before:absolute before:-inset-y-1.5 before:inset-x-0",
-                            statusTone[phase].dot,
+                            statusTone[phase].bar,
                             part.future && "opacity-40",
                           )}
                           style={{
@@ -368,7 +368,8 @@ export function ProgrammeSections({
                     {done !== undefined && (
                       <span
                         className={cn(
-                          "absolute top-1/2 size-2.5 -translate-1/2 rounded-full ring-2 ring-surface",
+                          // Done: a line across the bar in its colour.
+                          "absolute top-1/2 h-4 w-1 -translate-1/2",
                           statusTone.completed.dot,
                         )}
                         style={{ left: at(done) }}
@@ -378,14 +379,15 @@ export function ProgrammeSections({
                     )}
                     {due !== undefined && (
                       <span
-                        className="absolute top-1/2 size-2.5 -translate-1/2 rounded-full border-2 border-status-completed bg-surface"
+                        // Due: the same line, dashed, as it's still ahead.
+                        className="absolute top-1/2 h-4 w-1 -translate-1/2 bg-[repeating-linear-gradient(to_bottom,var(--color-status-completed)_0_3px,transparent_3px_5px)]"
                         style={{ left: at(due) }}
                         data-phase-due=""
                         data-tooltip={`Ferdig ${year(due)}`}
                       />
                     )}
                     <span
-                      className="pointer-events-none absolute -inset-y-1 w-px bg-ink/35"
+                      className="pointer-events-none absolute -inset-y-1.5 border-l border-dashed border-ink"
                       style={{ left: at(now) } as CSSProperties}
                     />
                   </span>
@@ -397,7 +399,13 @@ export function ProgrammeSections({
       </ol>
       {charted && (
         <div
-          className="relative mt-3 h-4 text-2xs leading-4 text-muted tabular-nums"
+          // A drawing's scale under the bars: an ink rule, a tick at each
+          // year it names, figures in mono.
+          className={cn(
+            "relative mt-3 h-5 border-t border-ink pt-1.5 font-mono text-2xs leading-4 text-muted tabular-nums",
+            "[&>span]:before:absolute [&>span]:before:-top-1.5 [&>span]:before:h-1.25 [&>span]:before:w-px [&>span]:before:bg-ink",
+            "[&>span]:before:left-1/2 [&>span:first-child]:before:left-0 [&>span:last-child]:before:right-0 [&>span:last-child]:before:left-auto",
+          )}
           aria-hidden="true"
           data-programme-axis=""
         >
@@ -503,7 +511,7 @@ function ProgrammeMembership({
                 </span>
                 <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs leading-4.5 text-muted">
                   <i
-                    className={cn("size-2 shrink-0 rounded-full", statusTone[section.status].dot)}
+                    className={statusTone[section.status].mark}
                     aria-hidden="true"
                   />
                   <span className="truncate">

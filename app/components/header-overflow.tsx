@@ -33,15 +33,25 @@ export type OverflowAction = {
 };
 
 /** A header's "more" menu: a project's actions, say. */
-export function OverflowMenu({ actions }: { actions: OverflowAction[] }) {
+export function OverflowMenu({
+  actions,
+  className,
+}: {
+  actions: OverflowAction[];
+  /** In place of the icon button's look, such as a header's cell. */
+  className?: string;
+}) {
   const news = actions.some((action) => (action.count ?? 0) > 0);
   return (
     <Menu.Root>
       <Menu.Trigger
-        className={cn(
-          iconButton,
-          "relative rounded-lg text-muted hover:text-ink data-popup-open:bg-ink/[0.05] data-popup-open:text-ink",
-        )}
+        className={
+          className ??
+          cn(
+            iconButton,
+            "relative rounded-lg text-muted hover:text-ink data-popup-open:bg-ink/[0.05] data-popup-open:text-ink",
+          )
+        }
         aria-label="Flere valg"
         data-overflow-menu=""
       >
@@ -49,7 +59,7 @@ export function OverflowMenu({ actions }: { actions: OverflowAction[] }) {
         {news && (
           <span
             aria-hidden="true"
-            className="absolute top-2 right-2 size-2.5 rounded-full border-2 border-surface bg-accent"
+            className="absolute top-2 right-2 size-2.5 rounded-none border-2 border-surface bg-accent"
           />
         )}
       </Menu.Trigger>

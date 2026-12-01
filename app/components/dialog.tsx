@@ -6,7 +6,7 @@ import { cn } from "../lib/cn";
 
 const dialogStyles = [
   "relative m-auto max-h-[90dvh] w-[480px] max-w-[calc(100vw-32px)]",
-  "overflow-y-auto overscroll-contain rounded-dialog border border-border bg-surface p-0 text-ink",
+  "overflow-y-auto overscroll-contain rounded-dialog border border-ink bg-surface p-0 text-ink",
   "shadow-dialog scrollbar-thin",
   "motion-safe:animate-dialog-enter",
   "backdrop:bg-scrim/33 backdrop:backdrop-blur-[4px]",

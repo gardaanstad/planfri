@@ -345,11 +345,11 @@ export function vehicleLayer(
       const left = x + (item.bus ? codeGap.bus : codeGap.other);
       context.fillStyle = haloColor;
       context.beginPath();
-      context.roundRect(left - 1.5, y - 9.5, width + 3, 19, 6.5);
+      context.roundRect(left - 1.5, y - 9.5, width + 3, 19, 0);
       context.fill();
       context.fillStyle = item.color;
       context.beginPath();
-      context.roundRect(left, y - 8, width, 16, 5);
+      context.roundRect(left, y - 8, width, 16, 0);
       context.fill();
       context.fillStyle = item.ink;
       context.fillText(item.code, left + 5, y + 0.5);

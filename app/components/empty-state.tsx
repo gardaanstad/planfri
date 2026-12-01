@@ -35,7 +35,7 @@ export default function EmptyState({
       {icon}
       <Heading className="text-body font-medium text-ink">{title}</Heading>
       {description && (
-        <div className="max-w-xs text-ui leading-normal text-muted max-md:text-xs">
+        <div className="max-w-xs text-ui leading-5 text-muted max-md:text-xs">
           {description}
         </div>
       )}
@@ -84,7 +84,7 @@ export function LoadingState({
 }
 
 const action =
-  "group inline-flex items-center gap-1.5 text-ui leading-normal font-medium text-ink max-md:text-xs [&>svg]:shrink-0 [&>svg]:text-muted";
+  "group inline-flex items-center gap-1.5 text-ui leading-5 font-medium text-ink max-md:text-xs [&>svg]:shrink-0 [&>svg]:text-muted";
 
 type ActionProps = { icon?: ReactNode; children: ReactNode };
 

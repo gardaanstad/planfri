@@ -181,7 +181,7 @@ export default function ProjectDiscussion({
       requestAnimationFrame(() =>
         document
           .querySelector(`[data-comment-id="${CSS.escape(id)}"]`)
-          ?.scrollIntoView({ block: "nearest", behavior: "smooth" }),
+          ?.scrollIntoView({ block: "nearest" }),
       );
   }
   // A click anywhere but the open reply form, or the button that opened it, closes it.
@@ -219,7 +219,7 @@ export default function ProjectDiscussion({
       requestAnimationFrame(() =>
         document
           .querySelector(`[data-comment-id="${CSS.escape(id)}"]`)
-          ?.scrollIntoView({ block: "nearest", behavior: "smooth" }),
+          ?.scrollIntoView({ block: "nearest" }),
       );
   }
   const scoped = !!updateId;
@@ -333,7 +333,7 @@ export default function ProjectDiscussion({
             <div className="flex min-h-7 items-center gap-2 max-md:min-h-6 max-md:gap-1.5">
               <span
                 aria-hidden="true"
-                className="size-7 shrink-0 rounded-full border border-dashed border-border-strong max-md:size-6"
+                className="size-7 shrink-0 rounded-none border border-dashed border-border-strong max-md:size-6"
               />
               <p className="text-ui text-muted italic">Slettet kommentar</p>
             </div>
@@ -529,7 +529,7 @@ export default function ProjectDiscussion({
                       <button
                         type="button"
                         className={cn(
-                          "relative grid size-8 shrink-0 place-items-center rounded-full text-muted",
+                          "relative grid size-8 shrink-0 place-items-center rounded-none text-muted",
                           "after:absolute after:-inset-y-1.5 after:-left-0.75 after:-right-0.75",
                           "hover:bg-ink/[0.05] hover:text-ink",
                         )}
@@ -581,7 +581,7 @@ export default function ProjectDiscussion({
                   <button
                     type="button"
                     className={cn(
-                      "inline-flex h-8 items-center gap-1 rounded-full border border-border-strong px-3 text-xs font-medium text-muted",
+                      "inline-flex h-8 items-center gap-1 rounded-xl border border-border-strong px-3 text-xs font-medium text-muted",
                       "hover:border-muted hover:text-ink",
                     )}
                     aria-expanded={false}
@@ -620,7 +620,7 @@ export default function ProjectDiscussion({
   const loginLine = !user?.username && (
     <p
       className={cn(
-        "text-center text-ui leading-normal text-muted max-md:text-xs",
+        "text-center text-ui leading-5 text-muted max-md:text-xs",
         // As far above the first comment as below the tabs (pt-4.5, md:pt-5),
         // less the thread's own 8px; under an update, as far as below its
         // actions.

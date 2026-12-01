@@ -9,7 +9,7 @@ type Node = (typeof categoryTree)[number];
 
 // Opening and closing, as the choice menus' groups do.
 const ease =
-  "duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none";
+  "duration-250 ease-out-soft motion-reduce:transition-none";
 
 /** Under the pointer, as menu rows are; pressed by touch, as list rows. */
 const rowWash =
@@ -77,7 +77,7 @@ export default memo(function CategoryFilter({
         tabIndex={-1}
         className={cn(
           // Outlined, as the app's pills; hover is at once.
-          "relative inline-flex items-center rounded-full border whitespace-nowrap text-ink -outline-offset-2",
+          "relative inline-flex items-center rounded-xl border whitespace-nowrap text-ink -outline-offset-2",
           compact ? "h-7.5 px-2.5 text-ui" : "h-9 px-3 text-sm",
           // Reaches 44px on a coarse pointer.
           "pointer-coarse:after:absolute pointer-coarse:after:-inset-y-1 pointer-coarse:after:inset-x-0",
@@ -142,18 +142,17 @@ export default memo(function CategoryFilter({
             data-open={open}
             className={cn(
               // Outlined while chosen; a plain row, the same size, while not.
-              // Each corner round about what it holds: the row's pill at the
-              // top, the last chips at the bottom.
+              // Square, as every control: its corners just off the row's.
               "flex flex-col border transition-[border-color,margin] motion-reduce:transition-none",
               ease,
               compact
                 ? // Snug while a row, so they sit as a menu's rows do; a
                   // card stands a little apart from the next.
                   cn(
-                    "rounded-t-[21px] rounded-b-[25px] p-0.5 pointer-coarse:rounded-t-[25px]",
+                    "rounded-xl p-0.5",
                     open && "my-0.5",
                   )
-                : "rounded-t-[27px] rounded-b-[31px] p-1",
+                : "rounded-xl p-1",
               open ? "border-border" : "border-transparent",
             )}
           >
@@ -164,8 +163,7 @@ export default memo(function CategoryFilter({
               data-label={node.name}
               tabIndex={index === 0 ? 0 : -1}
               className={cn(
-                // A rectangle to hover, as menu rows are; a pill once open.
-                // Only its shape eases; hover is there at once.
+                // A rectangle to hover, as menu rows are, and once open.
                 "flex w-full items-center text-left text-ink -outline-offset-2",
                 // Reaching halfway to the rows beside it, past the card's
                 // border and padding, so no strip between rows is dead;
@@ -189,14 +187,7 @@ export default memo(function CategoryFilter({
                         ? "before:-bottom-[7px]"
                         : "before:-bottom-[9px]",
                     ),
-                "transition-[border-radius] motion-reduce:transition-none",
-                ease,
-                // Half its height: a pill, as a radius that can ease.
-                open
-                  ? compact
-                    ? "rounded-[18px] pointer-coarse:rounded-[22px]"
-                    : "rounded-[22px]"
-                  : "rounded-lg",
+                "rounded-lg",
                 compact
                   ? "min-h-9 gap-2 px-2 text-ui pointer-coarse:min-h-11"
                   : "min-h-11 gap-3 px-2 text-body",

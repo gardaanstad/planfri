@@ -1,6 +1,6 @@
 "use client";
 import { useLayoutEffect, useState, type RefObject } from "react";
-import { reducedMotion } from "../lib/media";
+import { instantInterface } from "../lib/media";
 import { animateVisibleWidth, type SidebarMode } from "./sidebar-panel";
 
 /** The width panels take beside the map: as resized, or a share of the window. */
@@ -26,7 +26,7 @@ export function useSidebarMode({
   const [modeFrom, setModeFrom] = useState<SidebarMode | null>(null);
   /** The next change of mode animates, unless motion is reduced. */
   function animateFrom() {
-    if (!reducedMotion()) setModeFrom(sidebarMode);
+    if (!instantInterface()) setModeFrom(sidebarMode);
   }
   useLayoutEffect(() => {
     const aside = panelRef.current;

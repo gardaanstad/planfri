@@ -54,7 +54,7 @@ function preview(draft: Project): Project {
 /** A source's or an event text's field in the details, reading size on phones. */
 const detailField = cn(
   bareField,
-  "min-h-9 text-ui leading-normal max-md:text-base",
+  "min-h-9 text-ui leading-5 max-md:text-base",
 );
 
 /** An event's typed date as stored, and whether that can be saved. */
@@ -73,7 +73,7 @@ function thisMonth() {
 }
 
 const chip = cn(
-  "inline-flex min-h-7 items-center gap-1 rounded-full border border-dashed border-border-strong px-2.5 text-2xs font-medium text-muted",
+  "inline-flex min-h-7 items-center gap-1 rounded-xl border border-dashed border-border-strong px-2.5 text-2xs font-medium text-muted",
   "hover:border-ink-soft hover:text-ink",
   // 36px drawn to touch, reaching 44px above and below.
   "relative pointer-coarse:min-h-9",
@@ -335,7 +335,7 @@ export default function TimelineInput({
             const label = stepLabels[phase];
             return (
               <li key={phase} className="py-2">
-                <p className="text-ui leading-normal font-medium text-ink">
+                <p className="text-ui leading-5 font-medium text-ink">
                   {label}
                   {date && (
                     <span className="font-normal text-muted"> · {date}</span>
@@ -368,7 +368,7 @@ export default function TimelineInput({
               milestone.title.trim() || (consultation ? "høringen" : "hendelsen");
             return (
               <li key={milestone.id} className="py-2" data-event-details={milestone.id}>
-                <p className="text-ui leading-normal font-medium text-ink">
+                <p className="text-ui leading-5 font-medium text-ink">
                   {consultation && (
                     <span className="font-normal text-muted">Høring: </span>
                   )}

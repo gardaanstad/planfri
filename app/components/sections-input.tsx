@@ -154,7 +154,7 @@ export default function SectionsInput({
                   <span className="block truncate text-ui text-ink">{section.title}</span>
                   <span className="flex items-center gap-1.5 text-xs text-muted">
                     <i
-                      className={cn("size-1.5 shrink-0 rounded-full", statusTone[section.status].dot)}
+                      className={cn(statusTone[section.status].mark, "size-2 border")}
                     />
                     {statuses[section.status].label}
                   </span>

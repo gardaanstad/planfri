@@ -374,7 +374,7 @@ export default function DrawingMap({
         >
           <div className="flex max-w-full justify-center gap-2">
             <div
-              className="pointer-events-auto flex min-h-11 max-w-full items-center gap-1 rounded-xl border border-border bg-surface py-1 pr-1 pl-1 shadow-popover"
+              className="pointer-events-auto flex min-h-11 max-w-full items-center gap-1 rounded-xl border border-ink bg-surface py-1 pr-1 pl-1 shadow-popover"
               role="toolbar"
               aria-label="Tegneverktøy"
               data-draw-tools=""
@@ -405,7 +405,7 @@ export default function DrawingMap({
             </div>
             {!clearing && (
               <div
-                className="pointer-events-auto flex min-h-11 items-center rounded-xl border border-border bg-surface p-1 shadow-popover"
+                className="pointer-events-auto flex min-h-11 items-center rounded-xl border border-ink bg-surface p-1 shadow-popover"
                 data-draw-clear=""
               >
                 {clearTool}

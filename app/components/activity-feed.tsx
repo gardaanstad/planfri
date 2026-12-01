@@ -118,7 +118,7 @@ export function When({ date, fresh }: { date: string; fresh?: boolean }) {
       />
       {fresh && (
         <i
-          className="size-1.5 shrink-0 self-center rounded-full bg-accent"
+          className="size-1.5 shrink-0 self-center rounded-none bg-accent"
           data-unread-mark=""
           aria-hidden="true"
         />

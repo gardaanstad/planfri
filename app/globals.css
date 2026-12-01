@@ -7,19 +7,21 @@
  * the status colours.
  */
 @theme static {
-  --color-canvas: #f3f4f2;
-  --color-surface: #ffffff;
-  --color-surface-subtle: #f9faf9;
-  --color-surface-muted: #f1f3f0;
-  --color-ink: #1c2420;
+  /* Paper and ink: an arbeidstegning's warm off-white and near-black. */
+  --color-canvas: #ebeae3;
+  --color-surface: #f7f6f1;
+  --color-surface-subtle: #f2f1eb;
+  --color-surface-muted: #eae9e2;
+  --color-ink: #161714;
   --color-ink-soft: color-mix(in srgb, var(--color-ink) 80%, white);
-  --color-muted: #69716c;
+  --color-muted: #4f514a;
   --color-accent: #1f5a43;
   --color-accent-strong: #17452f;
   --color-accent-soft: #dcebe2;
   --color-focus: color-mix(in srgb, var(--color-accent) 55%, white);
-  --color-border: #e4e7e3;
-  --color-border-strong: #d0d6d1;
+  /* Lines are drawn in ink, not grey: hairlines and outlines alike. */
+  --color-border: #161714;
+  --color-border-strong: #161714;
   --color-danger: #a63f38;
   --color-danger-strong: #88332e;
   --color-danger-soft: #fbf0ee;
@@ -31,18 +33,18 @@
    * The brand: the logo's tile and the Logg inn pill beside it, deeper
    * than the accent. The mark's other strokes and fills are its own.
    */
-  --color-brand: #245b46;
-  --color-brand-strong: #1c4a39;
-  --color-on-brand: #ffffff;
-  --color-brand-sleeper: #8fb8a5;
-  --color-brand-rail: #ffffff;
-  --color-brand-deck: #ffffff;
-  --color-brand-deck-side: #79a691;
+  --color-brand: #161714;
+  --color-brand-strong: #34352f;
+  --color-on-brand: #f7f6f1;
+  --color-brand-sleeper: #7d7f77;
+  --color-brand-rail: #f7f6f1;
+  --color-brand-deck: #f7f6f1;
+  --color-brand-deck-side: #a3a59c;
   /* Tooltips and toasts: the page's colours swapped. */
   --color-inverse: var(--color-ink);
   --color-on-inverse: var(--color-surface);
   /* Behind dialogs and sheets, and over photos; never lightens. */
-  --color-scrim: #141c18;
+  --color-scrim: #161714;
   /*
    * Suggestion diffs. Mixed from the surface and the danger / accent
    * colours, so they follow any dark palette without their own values.
@@ -51,14 +53,14 @@
   --color-diff-remove-ink: color-mix(in srgb, var(--color-danger) 88%, var(--color-ink));
   --color-diff-add: color-mix(in srgb, #2f8a4f 15%, var(--color-surface));
   --color-diff-add-ink: color-mix(in srgb, #2f8a4f 62%, var(--color-ink));
-  --color-status-proposed: #9ca39f;
-  --color-status-proposed-ink: #646d68;
-  --color-status-planned: #7383ba;
-  --color-status-planned-ink: #596999;
-  --color-status-construction: #d59a42;
-  --color-status-construction-ink: #8a5e1e;
-  --color-status-completed: #4f9279;
-  --color-status-completed-ink: #39745f;
+  --color-status-proposed: #737875;
+  --color-status-proposed-ink: #545956;
+  --color-status-planned: #5468b0;
+  --color-status-planned-ink: #43549a;
+  --color-status-construction: #cc8c2c;
+  --color-status-construction-ink: #85571a;
+  --color-status-completed: #3f8068;
+  --color-status-completed-ink: #326a56;
   --color-avatar-sage: #dce9df;
   --color-avatar-sage-ink: #285d47;
   --color-avatar-clay: #f2dfd5;
@@ -69,6 +71,7 @@
   /* Sizes between Tailwind's steps; font size only, no line height. */
   --text-2xs: 0.6875rem;
   --text-ui: 0.8125rem;
+  --text-ui--line-height: 1.25rem;
   --text-body: 0.9375rem;
 
   /*
@@ -82,37 +85,60 @@
    * Everything else is regular (400) text; controls and selected or key
    * values are medium (500). Reading text is `ink-soft`, metadata `muted`.
    */
-  --text-display: 1.625rem;
-  --text-display--line-height: 1.16;
-  --text-display--letter-spacing: -0.02em;
+  /*
+   * Line heights are whole pixels, so text below never lands on a half
+   * pixel, where small type renders soft at 100% zoom.
+   */
+  --text-display: 1.75rem;
+  --text-display--line-height: 2rem;
+  --text-display--letter-spacing: -0.005em;
   --text-display--font-weight: 600;
-  --text-title: 1.25rem;
-  --text-title--line-height: 1.3;
-  --text-title--letter-spacing: -0.015em;
+  --text-title: 1.3125rem;
+  --text-title--line-height: 1.625rem;
+  --text-title--letter-spacing: 0em;
   --text-title--font-weight: 600;
-  --text-heading: 1.125rem;
-  --text-heading--line-height: 1.35;
-  --text-heading--letter-spacing: -0.01em;
+  --text-heading: 1.1875rem;
+  --text-heading--line-height: 1.5rem;
+  --text-heading--letter-spacing: 0em;
   --text-heading--font-weight: 600;
-  --text-item: 1rem;
-  --text-item--line-height: 1.35;
-  --text-item--letter-spacing: -0.005em;
+  --text-item: 1.0625rem;
+  --text-item--line-height: 1.375rem;
+  --text-item--letter-spacing: 0em;
   --text-item--font-weight: 600;
+  /*   label    mono capitals naming a figure or a group (the list's count) */
+  --text-label: 0.75rem;
+  --text-label--line-height: 1rem;
+  --text-label--letter-spacing: 0.05em;
+  --text-label--font-weight: 500;
 
-  /* All shadows share the ink-green shadow colour. */
-  --shadow-control: 0 2px 8px rgb(20 28 24 / 0.14);
-  --shadow-overlay: 0 2px 10px rgb(20 28 24 / 0.06);
-  --shadow-popover: 0 4px 14px rgb(20 28 24 / 0.14);
-  --shadow-float: 0 6px 20px rgb(20 28 24 / 0.14);
-  --shadow-bar: 0 -8px 24px rgb(20 28 24 / 0.08);
-  --shadow-card: 0 12px 34px rgb(20 28 24 / 0.09);
-  --shadow-panel: 0 20px 60px rgb(20 28 24 / 0.14);
-  --shadow-dialog: 0 24px 80px rgb(20 28 24 / 0.2);
-  --radius-panel: 1.5rem;
+  /*
+   * Tight and faint: what stands over the page is framed in ink, and a
+   * shadow only parts the frame from busy ground such as the map.
+   */
+  --shadow-control: 0 1px 2px rgb(22 23 20 / 0.12);
+  --shadow-overlay: 0 1px 2px rgb(22 23 20 / 0.05);
+  --shadow-popover: 0 2px 4px rgb(22 23 20 / 0.1);
+  --shadow-float: 0 2px 6px rgb(22 23 20 / 0.12);
+  --shadow-bar: 0 -2px 8px rgb(22 23 20 / 0.08);
+  --shadow-card: 0 2px 6px rgb(22 23 20 / 0.07);
+  --shadow-panel: 0 4px 12px rgb(22 23 20 / 0.1);
+  --shadow-dialog: 0 6px 20px rgb(22 23 20 / 0.16);
+
+  /* Square: no corner anywhere is rounded. The names stay for their roles. */
+  --radius: 0px;
+  --radius-xs: 0px;
+  --radius-sm: 0px;
+  --radius-md: 0px;
+  --radius-lg: 0px;
+  --radius-xl: 0px;
+  --radius-2xl: 0px;
+  --radius-3xl: 0px;
+  --radius-4xl: 0px;
+  --radius-panel: 0px;
   /* Dialogs, and the cards that stand in for them on desktop. */
-  --radius-dialog: 18px;
+  --radius-dialog: 0px;
   /* Every sheet and drawer rising from a phone's bottom edge. */
-  --radius-sheet: 22px;
+  --radius-sheet: 0px;
 
   /*
    * Breakpoints, used as `max-*` (width below). The mobile layout is
@@ -122,79 +148,31 @@
   --breakpoint-xl: 75rem;
 
   --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
-  --animate-preview-in: preview-in 180ms ease-out;
-  --animate-menu-enter: menu-enter 140ms ease-out;
-  --animate-dialog-enter: dialog-enter 180ms ease-out;
-  --animate-tooltip-in: tooltip-in 90ms ease-out;
-  --animate-tooltip-in-below: tooltip-in-below 90ms ease-out;
-  --animate-lightbox-in: lightbox-in 160ms ease-out;
-  --animate-sheet-in: sheet-in 320ms var(--ease-out-soft);
-  --animate-backdrop-in: lightbox-in 200ms ease-out;
-  /* A choice sheet's scrim, by its own color, so the sheet itself only slides. */
-  --animate-scrim-in: scrim-in 200ms ease-out;
-  --animate-highlight: highlight 2.4s ease-out;
-  /* A project sidebar sliding out from the left edge, and back. */
-  --animate-panel-in: panel-slide 320ms var(--ease-out-soft);
+  /*
+   * The interface doesn't animate (see the instant rules below): what
+   * appears is there at once. Only a linked comment's highlight keeps
+   * time, on and then off, with no fade between.
+   */
+  --animate-preview-in: none;
+  --animate-menu-enter: none;
+  --animate-dialog-enter: none;
+  --animate-tooltip-in: none;
+  --animate-tooltip-in-below: none;
+  --animate-lightbox-in: none;
+  --animate-sheet-in: none;
+  --animate-backdrop-in: none;
+  --animate-scrim-in: none;
+  --animate-highlight: highlight 1.6s steps(1, jump-end);
+  --animate-panel-in: none;
 
   /* The header logo while hovered (brand-mark.tsx): the rail runs under the
      bridge by one sleeper, the road's centre line by one dash, and loop. */
   --animate-mark-rail: mark-rail 600ms linear infinite;
   --animate-mark-road: mark-road 450ms linear infinite;
 
-  /* Content fading in where it is, such as the list's empty state. */
-  --animate-panel-fade-in: panel-fade 180ms ease-out;
+  --animate-panel-fade-in: none;
 
-  /* Opacity only: scaling a page of text makes it shimmer as it settles. */
-  @keyframes panel-fade {
-    from {
-      opacity: 0;
-    }
-  }
-  @keyframes panel-slide {
-    from {
-      transform: translateX(-100%);
-    }
-  }
 
-  @keyframes preview-in {
-    from {
-      opacity: 0;
-      translate: 0 7px;
-    }
-  }
-  @keyframes menu-enter {
-    from {
-      opacity: 0;
-      transform: translateY(-4px);
-    }
-  }
-  @keyframes dialog-enter {
-    from {
-      opacity: 0;
-      transform: translateY(8px) scale(0.98);
-    }
-  }
-  @keyframes tooltip-in {
-    from {
-      opacity: 0;
-      transform: translateY(2px);
-    }
-  }
-  @keyframes lightbox-in {
-    from {
-      opacity: 0;
-    }
-  }
-  @keyframes scrim-in {
-    from {
-      --sheet-progress: 1;
-    }
-  }
-  @keyframes sheet-in {
-    from {
-      transform: translateY(100%);
-    }
-  }
   /* A linked comment's background, fading back to none; the shadow pads it. */
   @keyframes highlight {
     0%,
@@ -213,11 +191,24 @@
       stroke-dashoffset: -7.8;
     }
   }
-  @keyframes tooltip-in-below {
-    from {
-      opacity: 0;
-      transform: translateY(-2px);
-    }
+}
+
+/*
+ * The interface doesn't move: what changes is there at once (see
+ * docs/design.md, Motion). Every reduced-motion branch is the one taken,
+ * `motion-safe:` never applying and `motion-reduce:` always, and scripts
+ * ask `instantInterface` (lib/media.ts) rather than the system setting.
+ * Transitions step straight to their end. The map and what rides on it
+ * keep moving with its camera; spinners and the logo's loop still turn.
+ */
+@custom-variant motion-safe (&:not(*));
+@custom-variant motion-reduce (&:where(*));
+@layer base {
+  *:not([data-project-map] *),
+  *:not([data-project-map] *)::before,
+  *:not([data-project-map] *)::after {
+    transition-duration: 0s !important;
+    transition-delay: 0s !important;
   }
 }
 
@@ -255,22 +246,6 @@
 @custom-variant focus-visible (&:focus-visible:not(:root[data-pointer] *));
 
 /*
- * In a header (or anything else) over a top blur (`EdgeBlur`): as images
- * scroll under it, what stands over it sits on a busy wash rather than a
- * plain surface, so its icon buttons turn from muted to ink and an avatar
- * lifts with a shadow. Both follow `--over-blur`, which the scroll sets on
- * the header (`setOverBlur`), so they come in step by step with it; a
- * hover sets it on the button itself, at once.
- */
-@custom-variant over-blur (&:where(:has(> [data-edge-blur="top"]) *));
-
-@property --over-blur {
-  syntax: "<number>";
-  inherits: true;
-  initial-value: 0;
-}
-
-/*
  * Dark mode: the system's, or the one picked with the toggle (`data-theme`
  * on <html>, see lib/theme.ts). `dark:` utilities follow the same rule.
  */
@@ -293,32 +268,32 @@
 @layer theme {
   :root {
     @variant dark {
-      --color-canvas: #000000;
-      --color-surface: #000000;
-      --color-surface-subtle: #0b0d0c;
-      --color-surface-muted: #161a18;
-      --color-ink: #e6ebe8;
+      --color-canvas: #080807;
+      --color-surface: #0e0e0c;
+      --color-surface-subtle: #141412;
+      --color-surface-muted: #1c1c19;
+      --color-ink: #ebe9e0;
       --color-ink-soft: color-mix(in srgb, var(--color-ink) 80%, black);
-      --color-muted: #8f9893;
+      --color-muted: #aeada4;
       --color-accent: #5fb38c;
       --color-accent-strong: #86caa9;
       --color-accent-soft: #15291f;
       --color-focus: var(--color-accent);
-      --color-border: #222826;
-      --color-border-strong: #343c38;
+      --color-border: #cfcdc4;
+      --color-border-strong: #cfcdc4;
       --color-danger: #e5766d;
       --color-danger-strong: #f09a93;
       --color-danger-soft: #2b1513;
       --color-warning: #dda54f;
       --color-on-accent: #04140c;
       --color-on-danger: #1f0705;
-      --color-brand: #25423a;
-      --color-brand-strong: #2d5045;
-      --color-on-brand: #ffffff;
-      --color-brand-sleeper: #4a6a5d;
-      --color-brand-rail: #c3d3cb;
-      --color-brand-deck: #b4c9be;
-      --color-brand-deck-side: #6d8c7f;
+      --color-brand: #ebe9e0;
+      --color-brand-strong: #ffffff;
+      --color-on-brand: #0e0e0c;
+      --color-brand-sleeper: #8b8b83;
+      --color-brand-rail: #0e0e0c;
+      --color-brand-deck: #0e0e0c;
+      --color-brand-deck-side: #5c5c55;
       --color-scrim: #000000;
       --color-status-proposed-ink: #b0b7b3;
       --color-status-planned-ink: #a3b0dd;
@@ -331,15 +306,15 @@
       --color-avatar-blue: #1b2638;
       --color-avatar-blue-ink: #a5bbdb;
 
-      /* Shadows barely show on black; borders do most of the lifting. */
-      --shadow-control: 0 2px 8px rgb(0 0 0 / 0.5);
-      --shadow-overlay: 0 2px 10px rgb(0 0 0 / 0.3);
-      --shadow-popover: 0 4px 14px rgb(0 0 0 / 0.5);
-      --shadow-float: 0 6px 20px rgb(0 0 0 / 0.5);
-      --shadow-bar: 0 -8px 24px rgb(0 0 0 / 0.4);
-      --shadow-card: 0 12px 34px rgb(0 0 0 / 0.4);
-      --shadow-panel: 0 20px 60px rgb(0 0 0 / 0.5);
-      --shadow-dialog: 0 24px 80px rgb(0 0 0 / 0.6);
+      /* Shadows barely show on black; frames do the lifting. */
+      --shadow-control: 0 1px 2px rgb(0 0 0 / 0.5);
+      --shadow-overlay: 0 1px 2px rgb(0 0 0 / 0.3);
+      --shadow-popover: 0 2px 4px rgb(0 0 0 / 0.5);
+      --shadow-float: 0 2px 6px rgb(0 0 0 / 0.5);
+      --shadow-bar: 0 -2px 8px rgb(0 0 0 / 0.4);
+      --shadow-card: 0 2px 6px rgb(0 0 0 / 0.4);
+      --shadow-panel: 0 4px 12px rgb(0 0 0 / 0.5);
+      --shadow-dialog: 0 6px 20px rgb(0 0 0 / 0.6);
     }
   }
 }
@@ -435,7 +410,48 @@
 /* next/font sets these variables on <html>. */
 @theme inline {
   --font-sans: var(--font-plex-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-condensed: var(--font-plex-condensed);
+  --font-mono: var(--font-plex-mono);
+}
+
+/*
+ * The heading roles set their face as well as their size (see `@theme`):
+ * headings are condensed. Labels are mono capitals.
+ */
+@layer utilities {
+  .text-display,
+  .text-title,
+  .text-heading,
+  .text-item {
+    font-family: var(--font-condensed);
+  }
+  .text-label {
+    font-family: var(--font-mono);
+    text-transform: uppercase;
+  }
+}
+
+/*
+ * Status marks (`statusTone[status].mark`): a square in the status colour
+ * (`currentColor`), filled as a drawing's legend would say the phase.
+ */
+/*
+ * A photo's height at 3:2 or 2:1 of its width, rounded down to a whole
+ * pixel, so what follows never lands on a half pixel (where small type
+ * renders soft). Its figure is the container (`ImageGallery`).
+ */
+@utility photo-3-2 {
+  height: round(down, calc(100cqw * 2 / 3), 1px);
+}
+@utility photo-2-1 {
+  height: round(down, calc(100cqw / 2), 1px);
+}
+
+@utility hatch-vertical {
+  background-image: repeating-linear-gradient(90deg, currentColor 0 1.5px, transparent 1.5px 3px);
+}
+@utility hatch-diagonal {
+  background-image: repeating-linear-gradient(-45deg, currentColor 0 1.25px, transparent 1.25px 2.75px);
 }
 
 @layer base {
@@ -488,7 +504,7 @@
  */
 @utility scrollbar-thin {
   scrollbar-width: thin;
-  scrollbar-color: var(--color-border-strong) transparent;
+  scrollbar-color: color-mix(in srgb, var(--color-ink) 40%, transparent) transparent;
   scrollbar-gutter: stable;
 }
 
@@ -528,7 +544,7 @@
   :root[data-pushed] body {
     scale: calc(1 - 0.085 * var(--push));
     translate: 0 calc((env(safe-area-inset-top) + 16px) * var(--push));
-    clip-path: inset(0 round calc(16px * var(--push)));
+    clip-path: inset(0);
     transition:
       scale 500ms var(--push-ease),
       translate 500ms var(--push-ease),
@@ -597,7 +613,7 @@
   width: 100%;
   translate: -50% 0;
   height: var(--height);
-  border-radius: 16px;
+  border-radius: 0;
   background: var(--color-inverse);
   color: var(--color-on-inverse);
   box-shadow:

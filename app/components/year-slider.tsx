@@ -128,7 +128,7 @@ export default function YearSlider({
       <button
         type="button"
         className={cn(
-          "relative shrink-0 rounded-md px-1.5 py-0.5 text-sm font-medium tabular-nums",
+          "relative shrink-0 rounded-md px-1.5 py-0.5 font-mono text-sm font-medium tabular-nums",
           "after:absolute after:-inset-y-2 after:inset-x-0",
           away ? "hover:bg-ink/[0.05]" : "cursor-default",
         )}
@@ -152,20 +152,20 @@ export default function YearSlider({
             decade === nowYear ? null : (
               <span
                 key={decade}
-                className="absolute top-0 h-1 w-px bg-border-strong"
+                className="absolute top-0 h-1.5 w-px bg-ink"
                 style={{ left: place(decade) }}
               />
             ),
           )}
           <span
-            className="absolute top-0 h-1.5 w-0.5 -translate-x-1/2 rounded-full bg-muted"
+            className="absolute top-0 h-2.5 w-0.5 -translate-x-1/2 bg-ink"
             style={{ left: place(nowYear) }}
             data-year-today=""
           />
           {labelled.map((decade) => (
             <span
               key={decade}
-              className="absolute top-1.5 w-8 text-center text-2xs leading-3 text-muted tabular-nums"
+              className="absolute top-2.5 w-8 text-center font-mono text-2xs leading-3 text-muted tabular-nums"
               style={{
                 left: `clamp(0px, calc(${place(decade)} - 1rem), calc(100% - 2rem))`,
               }}

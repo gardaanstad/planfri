@@ -12,17 +12,18 @@ import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { photoCredit, type ProjectImage } from "../lib/data";
 import { CreditLine } from "./photo-credit";
 import { cn } from "../lib/cn";
-import { reducedMotion } from "../lib/media";
+import { instantInterface } from "../lib/media";
 
 const track = cn(
   "flex h-full snap-x snap-mandatory overflow-x-auto overflow-y-hidden overscroll-x-contain",
   "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
 );
 const slide = "relative h-full w-full shrink-0 snap-center snap-always";
+// The gallery's steps, in the ruled strip under its frame: square cells
+// split from the count and each other by ink rules.
 const arrow = cn(
-  "absolute top-1/2 z-1 inline-flex -translate-y-1/2 items-center justify-center rounded-full",
-  "transition-opacity duration-150 motion-reduce:transition-none",
-  "disabled:cursor-default",
+  "relative inline-flex w-10 items-center justify-center border-l border-ink text-ink",
+  "hover:bg-surface-muted disabled:cursor-default disabled:bg-transparent disabled:text-ink/30",
 );
 
 /**
@@ -56,7 +57,7 @@ function useSlides(count: number, start = 0, snappy = false) {
             `[data-arrow="${end === "prev" ? "next" : "prev"}"]`,
           )
           ?.focus({ preventScroll: true });
-      const still = reducedMotion();
+      const still = instantInterface();
       const glide =
         smooth &&
         !still &&
@@ -106,25 +107,34 @@ function noSelect(event: React.MouseEvent) {
   if (event.detail > 1) event.preventDefault();
 }
 
+/**
+ * A gallery of more than one photo: a notch of paper cut into the photo's
+ * bottom-right corner, flush with its edges, holding which photo of how
+ * many in mono, then ‹ › as cells split by ink rules.
+ */
 function Arrows({
   index,
   count,
   go,
-  className,
   size,
 }: {
   index: number;
   count: number;
   go: (index: number) => void;
-  className: string;
   size: number;
 }) {
   if (count < 2) return null;
   return (
-    <>
+    <div
+      className="absolute right-0 bottom-0 z-1 flex h-8 items-stretch bg-surface"
+      data-gallery-strip=""
+    >
+      <span className="flex items-center px-2.5 font-mono text-2xs text-ink tabular-nums">
+        {index + 1} / {count}
+      </span>
       <button
         type="button"
-        className={cn(arrow, className, "left-2.5")}
+        className={arrow}
         aria-label="Forrige bilde"
         data-arrow="prev"
         disabled={index === 0}
@@ -135,7 +145,7 @@ function Arrows({
       </button>
       <button
         type="button"
-        className={cn(arrow, className, "right-2.5")}
+        className={arrow}
         aria-label="Neste bilde"
         data-arrow="next"
         disabled={index === count - 1}
@@ -144,7 +154,7 @@ function Arrows({
       >
         <ChevronRight size={size} aria-hidden="true" />
       </button>
-    </>
+    </div>
   );
 }
 
@@ -205,7 +215,8 @@ export default function ImageGallery({
   if (images.length === 0) return null;
   const many = images.length > 1;
   return (
-    <figure>
+    // The container a photo's height is taken from (`photo-3-2`).
+    <figure className="@container">
       <div
         className={cn(
           "group relative overflow-hidden rounded-xl bg-surface-muted",
@@ -270,37 +281,7 @@ export default function ImageGallery({
             </button>
           ))}
         </div>
-        <Arrows
-          index={index}
-          count={images.length}
-          go={go}
-          size={18}
-          className={cn(
-            // No backdrop blur: on a phone the photo runs to the sheet's
-            // edges, and Chrome's spills past them while the sheet floats.
-            "size-8.5 bg-surface/92 text-ink shadow-control enabled:hover:bg-surface",
-            // 44px to touch around the 34px disc.
-            "after:absolute after:-inset-1.25",
-            "disabled:bg-surface/60 disabled:text-ink/30 disabled:shadow-none",
-            "opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100",
-          )}
-        />
-        {many && (
-          <div
-            className="pointer-events-none absolute inset-x-0 bottom-2.5 flex justify-center gap-1.25"
-            aria-hidden="true"
-          >
-            {images.map((image, i) => (
-              <span
-                key={`${image.src}-${i}`}
-                className={cn(
-                  "h-1.5 w-1.5 rounded-full bg-white/60 shadow-[0_0_3px_rgb(0_0_0/0.3)] transition-[width,background-color] duration-200 motion-reduce:transition-none",
-                  i === index && "w-4 bg-white",
-                )}
-              />
-            ))}
-          </div>
-        )}
+        <Arrows index={index} count={images.length} go={go} size={16} />
       </div>
       {open !== null && (
         <Lightbox
@@ -320,7 +301,7 @@ export default function ImageGallery({
 /** One line of text that truncates, showing the rest in a tooltip on hover. */
 /** The lightbox's round buttons, washed white over the scrim. */
 const roundButton = cn(
-  "relative inline-flex size-9 shrink-0 items-center justify-center rounded-full text-white",
+  "relative inline-flex size-9 shrink-0 items-center justify-center rounded-none text-white",
   "enabled:hover:bg-white/15",
   "disabled:cursor-default disabled:opacity-45",
   // 36px as drawn and 44px to touch on a fine pointer; 44px drawn on a coarse one.
@@ -461,11 +442,11 @@ function Lightbox({
       if (state?.axis !== "y") return;
       const speed = state.by / Math.max(1, event.timeStamp - state.at);
       if (state.by > 110 || (state.by > 40 && speed > 0.5)) {
-        if (reducedMotion()) return close();
+        if (instantInterface()) return close();
         place(state.by + window.innerHeight * 0.35, true);
         if (column.current) column.current.style.opacity = "0";
         window.setTimeout(close, 200);
-      } else place(0, !reducedMotion());
+      } else place(0, !instantInterface());
     },
   };
   const many = images.length > 1;

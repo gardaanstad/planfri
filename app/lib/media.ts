@@ -4,8 +4,18 @@ import { useCallback, useSyncExternalStore } from "react";
 /** Tailwind's `max-md`: drawers, sheets and top toasts below 768px. */
 export const mobileQuery = "(width < 48rem)";
 
+/**
+ * The system's reduced motion: for the map's camera and what rides on it,
+ * the only things that still move.
+ */
 export const reducedMotion = () =>
   window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/**
+ * The interface doesn't animate (docs/design.md, Motion): panels, sheets,
+ * menus, lists and scrolls take their reduced-motion path, there at once.
+ */
+export const instantInterface = () => true;
 
 /** Whether `query` matches, following changes; `serverValue` before hydration. */
 export function useMediaQuery(query: string, serverValue = false) {

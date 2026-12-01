@@ -9,7 +9,6 @@ import {
   type PointerEvent,
   type ReactNode,
 } from "react";
-import { MapPin } from "lucide-react";
 import { cn } from "../lib/cn";
 import { keyboardFocused } from "../lib/ui";
 import {
@@ -155,7 +154,7 @@ export default function UserIdentity({
         href={profileHref(username)}
         tabIndex={-1}
         aria-hidden="true"
-        className="shrink-0 rounded-full"
+        className="shrink-0 rounded-none"
         data-press=""
         onClick={go}
         {...hover}
@@ -230,8 +229,7 @@ export default function UserIdentity({
               {profile.username}
             </h3>
             {profile.location && (
-              <p className="mt-0.5 flex items-center gap-1 text-xs text-muted">
-                <MapPin size={12} className="shrink-0" aria-hidden="true" />
+              <p className="mt-0.5 flex items-center text-xs text-muted">
                 <span className="truncate">{profile.location}</span>
               </p>
             )}

@@ -1,7 +1,7 @@
 "use client";
 import { EyeOff } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, type ReactNode } from "react";
-import { reducedMotion } from "../lib/media";
+import { instantInterface } from "../lib/media";
 
 // Shown, the heading stays this far below the list's top: clear of the blur
 // there, with a row or so above it to show where it is.
@@ -59,7 +59,7 @@ export default function OffMapGroup({
     const above = top.top - Math.max(view.top, 0) - covered - keep;
     scroller.scrollBy({
       top: Math.max(0, Math.min(below, above)),
-      behavior: reducedMotion() ? "instant" : "smooth",
+      behavior: instantInterface() ? "instant" : "smooth",
     });
   });
   useEffect(() => {

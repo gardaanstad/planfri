@@ -70,7 +70,7 @@ export function EmbedProject({ project, site }: { project: Project; site: string
           </a>
         </h1>
         <p className="mt-1 inline-flex items-center gap-1.5 text-ui text-muted">
-          <i className={cn("size-2 shrink-0 rounded-full", statusTone[project.status].dot)} />
+          <i className={statusTone[project.status].mark} />
           {shareStatus(project)}
           {year && <span>· {year}</span>}
           {project.budget ? <span>· {formatBudget(project.budget)}</span> : null}

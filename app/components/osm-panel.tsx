@@ -44,7 +44,7 @@ import type { OsmReview } from "./osm-review";
 
 const smallIcon = cn(iconButton, "size-8 rounded-lg pointer-coarse:size-10");
 const filterChip = cn(
-  "group/chip inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border border-transparent pr-2.5 pl-1.5 text-xs font-medium text-muted",
+  "group/chip inline-flex h-7 shrink-0 items-center gap-1.5 rounded-xl border border-transparent pr-2.5 pl-1.5 text-xs font-medium text-muted",
   "transition-[color,background-color,border-color] duration-150 motion-reduce:transition-none",
   "hover:bg-ink/[0.05] hover:text-ink aria-checked:text-ink",
   "pointer-coarse:h-9",
@@ -221,7 +221,7 @@ export function OsmPanel({
       data-osm-panel=""
       className={cn("flex w-[min(460px,calc(100%-24px))] flex-col gap-2", className)}
     >
-      <div className="rounded-xl border border-border bg-surface py-1 pr-1 pl-1.5 shadow-popover">
+      <div className="rounded-xl border border-ink bg-surface py-1 pr-1 pl-1.5 shadow-popover">
         <div className="flex items-center gap-0.5">
           {osmKinds.map((kind) => (
             <button
@@ -337,7 +337,7 @@ export function OsmPanel({
       </div>
       {selected && candidate && (
         <div
-          className="rounded-xl border border-border bg-surface px-3 pt-2.5 pb-3 shadow-popover"
+          className="rounded-xl border border-ink bg-surface px-3 pt-2.5 pb-3 shadow-popover"
           data-osm-selected={candidate.id}
         >
           <div className="flex items-start gap-2">

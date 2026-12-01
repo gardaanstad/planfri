@@ -14,7 +14,7 @@ export default function ProfileAvatar({
     <span
       aria-hidden="true"
       className={cn(
-        "inline-grid size-12 shrink-0 place-items-center rounded-full text-lg font-semibold",
+        "inline-grid size-12 shrink-0 place-items-center rounded-none text-lg font-semibold",
         avatarTone[tone],
         className,
       )}

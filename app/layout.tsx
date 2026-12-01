@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
-import { Geist_Mono, IBM_Plex_Sans } from "next/font/google";
+import { IBM_Plex_Sans } from "next/font/google";
+import localFont from "next/font/local";
 import { cookies } from "next/headers";
 import { memberViewCookie } from "./lib/member-view";
 import "./globals.css";
@@ -19,12 +20,30 @@ const plexSans = IBM_Plex_Sans({
   subsets: ["latin"],
 });
 
-// Only the project editor's raw input and suggestion diffs use it, so it
-// loads when they show rather than with every page.
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
-  preload: false,
+// Condensed and mono come from IBM's own builds (app/fonts, the Latin-1
+// subsets of @ibm/plex-mono 2.5 and @ibm/plex-sans-condensed 3.0, SIL OFL),
+// which are hinted: Google's are not, and at the small sizes these run at
+// (labels, tabs) round capitals smudged into the pixel row above them on
+// Windows at 100% zoom.
+
+// Headings (the `text-*` heading roles) and tabs.
+const plexCondensed = localFont({
+  variable: "--font-plex-condensed",
+  src: [
+    { path: "./fonts/IBMPlexSansCondensed-Medium-Latin1.woff2", weight: "500", style: "normal" },
+    { path: "./fonts/IBMPlexSansCondensed-SemiBold-Latin1.woff2", weight: "600", style: "normal" },
+  ],
+});
+
+// Figures and labels (`text-label`), and code.
+const plexMono = localFont({
+  variable: "--font-plex-mono",
+  src: [
+    { path: "./fonts/IBMPlexMono-Regular-Latin1.woff2", weight: "400", style: "normal" },
+    { path: "./fonts/IBMPlexMono-Medium-Latin1.woff2", weight: "500", style: "normal" },
+  ],
+  fallback: ["ui-monospace", "monospace"],
+  adjustFontFallback: false,
 });
 
 // Read per request: the site's origin comes from the environment.
@@ -65,7 +84,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
     <html
       lang="nb"
       data-theme={theme}
-      className={`${plexSans.variable} ${geistMono.variable} h-full bg-canvas font-sans text-ink antialiased`}
+      className={`${plexSans.variable} ${plexCondensed.variable} ${plexMono.variable} h-full bg-canvas font-sans text-ink antialiased`}
       // The scripts below set a variable and an attribute on it before hydration.
       suppressHydrationWarning
     >

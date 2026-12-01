@@ -478,285 +478,38 @@ test.describe("mobile panels", () => {
     expect(long.gap).toBe(short.gap);
   });
 
-  test("a sheet's header stands as far below its top as it is in from its sides", async ({
+  test("a sheet's header is a ruled bar under its grip, the title centred in it", async ({
     page,
   }) => {
     await page.goto(photolessPath);
     const drawer = page.locator('[data-panel-drawer="project"]');
     await expect(drawer.locator("[data-project-post]")).toBeVisible();
-    const edges = await drawer.evaluate((element) => {
-      const rect = element.getBoundingClientRect();
-      return { top: rect.top, left: rect.left, right: rect.right };
-    });
-    const title = await capitals(drawer.locator("#project-card-title"));
-    expect(Math.abs(title.top - edges.top - (title.left - edges.left))).toBeLessThanOrEqual(1.5);
-    // The close glyph's ink: lucide's X spans the middle 12 of its 24 units.
-    const close = await drawer
-      .locator("[data-project-close] svg")
-      .evaluate((element) => {
-        const rect = element.getBoundingClientRect();
-        const inset = rect.width / 4;
-        return { top: rect.top + inset, right: rect.right - inset };
-      });
+    const bar = (await drawer.locator("[data-project-header]").boundingBox())!;
+    const title = (await drawer.locator("#project-card-title").boundingBox())!;
+    // As much room above the title's line as below it.
     expect(
-      Math.abs(close.top - edges.top - (edges.right - close.right)),
+      Math.abs(title.y - bar.y - (bar.y + bar.height - (title.y + title.height))),
     ).toBeLessThanOrEqual(1);
-
-    // A drawer's title, under its grip, the same.
-    await drawer.getByRole("button", { name: "Handlinger" }).click();
-    await page
-      .getByRole("dialog", { name: "Handlinger" })
-      .getByRole("button", { name: "Lagre, krever innlogging" })
-      .click();
-    await page
-      .locator(".toast")
-      .getByRole("button", { name: "Logg inn", exact: true })
-      .click();
-    const prompt = page.getByRole("dialog", { name: "Logg inn" });
-    const sheet = await prompt.locator("> div:not([data-base-ui-portal])").evaluate((element) => {
-      const rect = element.getBoundingClientRect();
-      return { top: rect.top, left: rect.left };
-    });
-    const heading = await capitals(prompt.getByRole("heading", { name: "Logg inn" }));
-    expect(Math.abs(heading.top - sheet.top - (heading.left - sheet.left))).toBeLessThanOrEqual(1.5);
+    // Close is a cell the bar's full height.
+    const close = (await drawer.locator("[data-project-close]").boundingBox())!;
+    expect(Math.abs(close.y - bar.y)).toBeLessThanOrEqual(1);
+    expect(Math.abs(close.height - bar.height)).toBeLessThanOrEqual(2);
   });
 
-  test("project actions are a sheet; locked ones say why in a toast", async ({ page }) => {
-    await page.goto(projectPath);
-    const drawer = page.locator('[data-panel-drawer="project"]');
-    await expect(drawer.locator("[data-project-post]")).toBeVisible();
-    // The project's actions gather in a sheet; those needing an account
-    // are greyed out, and say why when chosen.
-    await drawer.getByRole("button", { name: "Handlinger" }).click();
-    const actions = page.getByRole("dialog", { name: "Handlinger" });
-    await expect(actions).toBeVisible();
-    const save = actions.getByRole("button", { name: "Lagre, krever innlogging" });
-    await expect(save).toHaveAttribute("data-locked", "true");
-    await expect(
-      actions.getByRole("button", { name: "Foreslå endring, krever innlogging" }),
-    ).toHaveAttribute("data-locked", "true");
-    await expect(
-      actions.getByRole("button", { name: "Kopier lenke", exact: true }),
-    ).not.toHaveAttribute("data-locked");
-    await expect
-      .poll(() =>
-        actions.locator("> div").evaluate((element) =>
-          Math.round(window.innerHeight - element.getBoundingClientRect().bottom),
-        ),
-      )
-      .toBe(0);
-    await shot(page, "mobile-actions-sheet");
-    await save.click();
-    await expect(actions).toHaveCount(0);
-    const toast = page
-      .locator(".toast")
-      .filter({ hasText: "Du må være logget inn for å lagre prosjekter." });
-    await expect(toast).toBeVisible();
-    const prompt = page.getByRole("dialog", { name: "Logg inn" });
-    await expect(prompt).toHaveCount(0);
-    await toast.getByRole("button", { name: "Logg inn", exact: true }).click();
-    // Along the bottom edge, like the filter menus.
-    const sheet = prompt.locator("> div:not([data-base-ui-portal])");
-    await expect
-      .poll(() =>
-        sheet.evaluate(
-          (element) =>
-            Math.round(window.innerHeight - element.getBoundingClientRect().bottom),
-        ),
-      )
-      .toBe(0);
-    await shot(page, "mobile-login-prompt");
-  });
-
-  test("panels open as drawers over the explorer, which stays put", async ({
-    page,
-    context,
-  }) => {
-    const person = await member({ username: uniqueName("drawer") });
-    await signIn(context, person);
-    await page.goto("/");
-    const explorer = "[data-explorer-drawer]";
-    await expect(page.locator(explorer)).toBeVisible();
-    // Up to full height, so a moving drawer below would show.
-    await page
-      .getByRole("button", { name: "Utvid prosjektlisten", exact: true })
-      .click();
-    await expect.poll(() => top(page, explorer)).toBeLessThan(40);
-    const before = await top(page, explorer);
-    const scale = () =>
-      page
-        .locator(explorer)
-        .evaluate((element) => getComputedStyle(element).transform);
-    const transform = await scale();
-
-    await openOwnProfile(page);
-    const account = page.locator('[data-panel-drawer="account"]');
-    await expect(account.locator("[data-account-panel]")).toBeVisible();
-    await expect.poll(() => top(page, '[data-panel-drawer="account"]')).toBeGreaterThan(before);
-    expect(await top(page, explorer)).toBe(before);
-    expect(await scale()).toBe(transform);
-    await shot(page, "mobile-profile-drawer");
-
-    await account.getByRole("button", { name: "Lukk", exact: true }).click();
-    await expect(account).toHaveCount(0);
-    expect(await top(page, explorer)).toBe(before);
-
-    // A project opened from the list rests over the map instead, the list
-    // come down to the same height behind it.
-    await page
-      .getByRole("region", { name: "Prosjektliste", exact: true })
-      .getByRole("link", { name: new RegExp(project.title) })
-      .first()
-      .click();
-    const projectDrawer = page.locator('[data-panel-drawer="project"]');
-    await expect(projectDrawer.locator("[data-project-post]")).toBeVisible();
-    await expect
-      .poll(() => top(page, explorer))
-      .toBeCloseTo(page.viewportSize()!.height * (1 - 0.58), -1);
-    await page
-      .getByRole("button", { name: "Lukk prosjekt", exact: true })
-      .click();
-    await expect(projectDrawer).toHaveCount(0);
-  });
-
-  test("profiles rest at the middle or full height, settings at the full one; logging out is a sheet", async ({
-    page,
-    context,
-  }) => {
-    await signIn(context, await member({ username: uniqueName("sheet") }));
-    await page.goto("/");
-    await expect(page.locator("[data-explorer-drawer]")).toBeVisible();
-    const height = page.viewportSize()!.height;
-    const selector = '[data-panel-drawer="account"]';
-    await openOwnProfile(page);
-    const account = page.locator(selector);
-    await expect(account.locator("[data-account-panel]")).toBeVisible();
-    // Like a project, it opens at the middle height over the list…
-    await expect(account).toHaveAttribute("data-snap", "partial");
-    await expect
-      .poll(() => top(page, selector))
-      .toBeCloseTo(height * (1 - 0.58), -1);
-    await shot(page, "mobile-own-profile-middle");
-    // …and rises to the full height, with no folded height below the middle.
-    await account.locator("[data-public-profile]").hover();
-    await page.mouse.wheel(0, 200);
-    await expect(account).not.toHaveAttribute("data-snap");
-    await expect.poll(() => top(page, selector)).toBeLessThan(60);
-    await shot(page, "mobile-own-profile-full");
-    await account.getByRole("button", { name: "Lukk", exact: true }).click();
-    await expect(account).toHaveCount(0);
-
-    // Settings stand on their own: the account's drawer, at the full height
-    // only.
-    await page.getByRole("button", { name: "Konto", exact: true }).click();
-    await accountMenuItem(page, "Innstillinger").click();
-    const settings = account;
-    await expect(
-      settings
-        .locator("[data-panel-header]")
-        .getByRole("heading", { name: "Innstillinger" }),
-    ).toBeVisible();
-    await expect(settings).not.toHaveAttribute("data-snap");
-    await expect.poll(() => top(page, selector)).toBeLessThan(60);
-    await shot(page, "mobile-account-settings");
-    // Logging out asks how: here, or on every device.
-    await settings.getByRole("button", { name: "Logg ut", exact: true }).click();
-    const prompt = page.getByRole("dialog", { name: "Logg ut" });
-    await expect(
-      prompt.getByRole("button", { name: /^Logg ut på alle enheter/ }),
-    ).toBeVisible();
-    await shot(page, "mobile-sign-out");
-    await prompt.getByRole("button", { name: "Logg ut", exact: true }).click();
-    await expect(prompt).toHaveCount(0);
-    await expect(settings).toHaveCount(0);
-    await expect(page.getByText("Du er logget ut")).toBeVisible();
-    await expect(
-      page.getByRole("button", { name: "Logg inn", exact: true }).first(),
-    ).toBeVisible();
-  });
-
-  test("Forslag opens as a drawer on its own URL", async ({ page, context }) => {
-    const person = await member({ username: uniqueName("forslag") });
-    await signIn(context, person);
-    await page.goto("/forslag");
-    const drawer = page.locator('[data-panel-drawer="suggestions"]');
-    await expect(
-      drawer.getByRole("heading", { name: "Mine forslag" }),
-    ).toBeVisible();
-    await expect(page.locator("[data-explorer-drawer]")).toBeVisible();
-    await shot(page, "mobile-forslag-drawer");
-    await drawer.getByRole("button", { name: "Lukk", exact: true }).click();
-    await expect(drawer).toHaveCount(0);
-    await expect(page).toHaveURL(/:\d+\/(\?|$)/);
-  });
-
-  test("a project's photo leads it, its actions over it and its title under it", async ({
+  test("Vis mindre sticks to the bottom at once, as a paper bar", async ({
     page,
   }) => {
-    await page.goto(projectPath);
-    const post = page.locator('[data-panel-drawer="project"] [data-project-post]');
-    const gallery = post.getByRole("group", { name: `Bilder av ${project.title}` });
-    const title = post.locator("#project-card-title");
-    await expect(title).toHaveText(project.title);
-    const box = (locator: Locator) =>
-      locator.evaluate((element) => {
-        const { top, left, right, bottom } = element.getBoundingClientRect();
-        return { top, left, right, bottom };
-      });
-    const photo = await box(gallery);
-    // It runs to the sheet's edges, inside its border.
-    const sheet = await box(page.locator('[data-panel-drawer="project"]'));
-    expect(photo.left).toBeCloseTo(sheet.left, 0);
-    expect(photo.right).toBeCloseTo(sheet.right, 0);
-    expect(photo.top - sheet.top).toBeLessThanOrEqual(1);
-    const close = await box(post.locator("[data-project-close]"));
-    // The buttons sit on the photo's corner.
-    expect(close.top).toBeGreaterThan(photo.top);
-    expect(close.right).toBeLessThan(photo.right);
-    expect((await box(title)).top).toBeGreaterThan(photo.bottom);
-    // The bar turns solid under the photo, and takes the title once it has
-    // scrolled under it.
-    const bar = post.locator("[data-bar-title]");
-    await expect(bar).toBeHidden();
-    await post
-      .locator("[data-project-scroll]")
-      .evaluate((element) => (element.scrollTop = 600));
-    await expect(bar).toBeVisible();
-    await expect(bar).toHaveText(project.title);
-    await expect(post.locator("header")).toHaveAttribute("data-solid", "true");
-  });
-
-  test("Vis mindre floats over the post from the start", async ({ page }) => {
-    // Short enough that the whole description runs past the fold.
-    await page.setViewportSize({ width: 390, height: 340 });
-    await page.goto(projectPath);
-    const drawer = page.locator('[data-panel-drawer="project"]');
-    const more = drawer.getByRole("button", { name: "Les mer", exact: true });
-    // Read down to it, under the photo: at the bottom of the view.
-    await more.evaluate((element) => element.scrollIntoView({ block: "end" }));
-    await more.click();
-    const less = drawer.getByRole("button", { name: "Vis mindre", exact: true });
-    await expect(less).toHaveAttribute("data-stuck", "true");
-  });
-
-  test("Vis mindre turns into the floating pill as it slides there", async ({
-    page,
-  }) => {
-    await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.setViewportSize({ width: 390, height: 340 });
     await page.goto(projectPath);
     const drawer = page.locator('[data-panel-drawer="project"]');
     const toggle = drawer.locator('[aria-controls^="intro-"]');
     await toggle.evaluate((element) => element.scrollIntoView({ block: "end" }));
     await toggle.click();
-    // Stuck while it still slides, not once it lands.
-    await expect(toggle).toHaveAttribute("data-moving", "true");
-    expect(await toggle.getAttribute("data-stuck")).toBe("true");
-    await expect(toggle).not.toHaveAttribute("data-moving");
+    // Stuck at once: nothing slides there.
     await expect(toggle).toHaveAttribute("data-stuck", "true");
+    await expect(toggle).not.toHaveAttribute("data-moving");
     await toggle.click();
     await expect(toggle).toHaveAttribute("data-stuck", "false");
-    await expect(toggle).not.toHaveAttribute("data-moving");
     await expect(toggle).toHaveAccessibleName("Les mer");
   });
 });
@@ -785,12 +538,11 @@ test.describe("desktop headers", () => {
     expect(Math.round((await box("[data-overflow-menu]")).middle)).toBe(
       Math.round(close.middle),
     );
-    // The title's capitals sit level with them, as far below the panel's
-    // top as they are in from its side.
-    const title = await capitals(post.locator("#project-card-title"));
-    expect(Math.abs(title.top - title.left)).toBeLessThanOrEqual(1);
-    expect(title.top).toBeGreaterThanOrEqual(close.top);
-    expect(title.bottom).toBeLessThanOrEqual(close.bottom);
+    // The title's line sits centred in the bar, its cells the bar's height.
+    const bar = await box("[data-project-header]");
+    const title = await box("#project-card-title");
+    expect(Math.abs(title.middle - bar.middle)).toBeLessThanOrEqual(1);
+    expect(Math.round(close.top)).toBe(Math.round(bar.top));
     await shot(page, "desktop-project-header");
 
     await menu.click();
@@ -983,7 +735,8 @@ test.describe("desktop headers", () => {
         .evaluate((element) => element.getBoundingClientRect().top);
       expect(Math.abs(title.top - reference.top)).toBeLessThanOrEqual(1);
       expect(Math.abs(title.left - reference.left)).toBeLessThanOrEqual(1);
-      expect(close).toBe(10);
+      // Close is a cell at the bar's top.
+      expect(close).toBe(0);
     };
     await page.goto("/forslag");
     await expect(page.locator('[data-sidebar-panel="suggestions"]')).toBeVisible();

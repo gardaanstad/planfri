@@ -6,6 +6,7 @@ import {
   useState,
   type RefObject,
 } from "react";
+import { instantInterface } from "../lib/media";
 
 const exitMs = 120;
 const moveMs = 320;
@@ -202,7 +203,7 @@ export function useListMotion<T>(
       !view ||
       view.height === 0 ||
       document.hidden ||
-      matchMedia("(prefers-reduced-motion: reduce)").matches;
+      instantInterface();
     if (still) {
       from.current = null;
       for (const list of animationsOf(rows).values())

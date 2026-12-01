@@ -610,7 +610,7 @@ export default function PhaseTimeline({
   /** "Nå" pill classes: set in the phase's tone, else dashed until hovered. */
   const nowPill = (checked: boolean, idle: string) =>
     cn(
-      "rounded-full border px-1.5 text-2xs leading-4 font-semibold transition-opacity",
+      "rounded-xl border px-1.5 text-2xs leading-4 font-semibold transition-opacity",
       "peer-focus-visible:opacity-100 peer-focus-visible:ring-2 peer-focus-visible:ring-accent",
       checked
         ? tone.badge
@@ -628,15 +628,18 @@ export default function PhaseTimeline({
     reach &&
     `calc(${(reached(reach.index) * 100).toFixed(2)}% + ${layout?.nudges[reach.id] ?? 0}px)`;
 
-  const dotStyle = (state: "current" | "passed" | "ahead") =>
+  // A drawing's ticks across the band, lines rather than marks: a phase's
+  // in its own colour once reached, an event's in ink, both faint ahead;
+  // the phase the project is in, taller and heavier in its colour.
+  const dotStyle = (state: "current" | "passed" | "ahead", phase?: Status) =>
     state === "current"
-      ? ["size-2.5 ring-3", tone.dot, tone.ring]
+      ? cn("h-4 w-1", tone.dot)
       : state === "passed"
-        ? "size-1.5 bg-ink-soft/70"
-        : "size-1.5 border border-border-strong bg-surface";
+        ? cn("h-3 w-0.5", phase ? statusTone[phase].dot : "bg-ink")
+        : "h-3 w-0.5 bg-ink/30";
 
   /**
-   * A dot on the line, centred where `left` says. With an action it's a
+   * A tick across the band, centred where `left` says. With an action it's a
    * button: editing, one that takes its point off the line, showing a cross
    * to say so. One that opens what its label does is left to the label for
    * keyboards and screen readers, and underlines it under the pointer.
@@ -649,14 +652,16 @@ export default function PhaseTimeline({
       | { opensLabel: true; onClick: () => void },
     data?: Record<string, string>,
     layer = "z-1",
+    /** A phase's own: its tick takes the phase's colour. */
+    phase?: Status,
   ) => {
     const remove = action && "remove" in action && action.remove;
     const mark = (
       <i
         aria-hidden="true"
         className={cn(
-          "block rounded-full",
-          dotStyle(state),
+          "block rounded-none",
+          dotStyle(state, phase),
           remove && "transition-opacity group-hover/dot:opacity-0",
         )}
       />
@@ -670,7 +675,7 @@ export default function PhaseTimeline({
           aria-hidden="true"
           className={cn(
             place,
-            "peer/dot flex size-5 cursor-pointer items-center justify-center rounded-full outline-none pointer-coarse:size-8",
+            "peer/dot flex size-5 cursor-pointer items-center justify-center rounded-none outline-none pointer-coarse:size-8",
           )}
           style={style}
           onClick={action.onClick}
@@ -684,7 +689,7 @@ export default function PhaseTimeline({
         type="button"
         className={cn(
           place,
-          "group/dot flex size-5 cursor-pointer items-center justify-center rounded-full outline-none",
+          "group/dot flex size-5 cursor-pointer items-center justify-center rounded-none outline-none",
           "focus-visible:ring-2 focus-visible:ring-accent pointer-coarse:size-8",
         )}
         style={style}
@@ -697,7 +702,7 @@ export default function PhaseTimeline({
         {remove && (
           <span
             aria-hidden="true"
-            className="absolute flex size-3.5 items-center justify-center rounded-full border border-border-strong bg-surface text-ink opacity-0 transition-opacity group-hover/dot:opacity-100"
+            className="absolute flex size-3.5 items-center justify-center rounded-none border border-border-strong bg-surface text-ink opacity-0 transition-opacity group-hover/dot:opacity-100"
           >
             <X size={9} strokeWidth={2.5} />
           </span>
@@ -809,6 +814,8 @@ export default function PhaseTimeline({
               : undefined
             : opening(phaseEntryId(status)),
           { "data-phase-dot": status },
+          undefined,
+          status,
         )}
         {hanging(
           phaseEntryId(status),
@@ -820,7 +827,9 @@ export default function PhaseTimeline({
             <span
               data-name=""
               className={cn(
-                "block decoration-border-strong underline-offset-2",
+                // The phases' names condensed, as headings are: narrow, so
+                // events beside them keep their place on the line.
+                "block font-condensed font-semibold decoration-border-strong underline-offset-2",
                   index === current
                   ? "font-medium text-ink"
                   : index < current
@@ -857,7 +866,7 @@ export default function PhaseTimeline({
                   />
                 )
               : texts[index].date && (
-                  <span className="block text-muted tabular-nums">
+                  <span className="block font-mono text-muted tabular-nums">
                     <span className="sr-only">, </span>
                     {texts[index].date}
                     {status === "completed" && yearNote && (
@@ -928,7 +937,7 @@ export default function PhaseTimeline({
         <span
           aria-hidden="true"
           className={cn(
-            "size-2.5 rounded-full border border-dashed border-border-strong bg-surface opacity-0 transition-opacity",
+            "size-2.5 rounded-none border border-dashed border-border-strong bg-surface opacity-0 transition-opacity",
             "group-hover/now:border-solid group-hover/now:border-ink-soft group-hover/now:opacity-100 group-hover/stretch:opacity-100 pointer-coarse:opacity-45",
             "peer-focus-visible:opacity-100 peer-focus-visible:ring-2 peer-focus-visible:ring-accent",
           )}
@@ -1112,7 +1121,7 @@ export default function PhaseTimeline({
                   >
                     {milestone.title}
                   </span>
-                  <span className="block whitespace-nowrap text-muted tabular-nums">
+                  <span className="block font-mono whitespace-nowrap text-muted tabular-nums">
                     <span className="sr-only">, </span>
                     {date}
                   </span>
@@ -1153,40 +1162,37 @@ export default function PhaseTimeline({
           <span
             aria-hidden="true"
             className={cn(
-              "absolute inset-x-0 top-1.25 h-0.5 -translate-y-1/2 overflow-hidden rounded-full",
+              // A Gantt band: each phase passed filled as its mark is
+              // (hatched, solid or outlined), what's ahead an empty frame.
+              "absolute inset-x-0 top-1.25 h-1.5 -translate-y-1/2 overflow-hidden",
               index === last && index === current
-                ? tone.dot
+                ? tone.bar
                 : index < current
-                  ? "bg-ink-soft/55"
+                  ? statusTone[status].bar
                   : reached(index) === 1
-                    ? tone.dot
-                    : "bg-border",
-              // Never done: the line runs on and fades out.
-              index === last &&
-                "rounded-r-none mask-[linear-gradient(to_right,black_15%,transparent)]",
+                    ? tone.bar
+                    : "shadow-[inset_0_0_0_1px_var(--color-ink)]",
+              // Never done: the band runs on, open at its end.
+              index === last && "shadow-[inset_0_1px_0_var(--color-ink),inset_0_-1px_0_var(--color-ink)]",
             )}
-            style={
-              reached(index) > 0 &&
-              reached(index) < 1 &&
-              !(index === last && index === current)
-                ? {
-                    // Passed as far as its latest event, in the colour of the
-                    // phase it's in, then still ahead.
-                    background: `linear-gradient(to right, var(--color-status-${project.status}) ${reachAt}, var(--color-border) 0)`,
-                  }
-                : undefined
-            }
             data-phase-tail={index === last ? "" : undefined}
             data-phase-reached={
               reached(index) > 0 ? reached(index).toFixed(3) : undefined
             }
           >
+            {reached(index) > 0 &&
+              reached(index) < 1 &&
+              !(index === last && index === current) &&
+              index !== track.active?.index && (
+                // Passed as far as its latest event, in the phase it's in.
+                <span
+                  className={cn("absolute inset-y-0 left-0", tone.bar)}
+                  style={{ width: reachAt }}
+                />
+              )}
             {index === track.active?.index && (
               <span
-                className={cn(
-                  "absolute inset-y-0 left-0 rounded-full motion-safe:transition-[width] motion-safe:duration-700 motion-safe:ease-out",
-                  tone.dot,
-                )}
+                className={cn("absolute inset-y-0 left-0", tone.bar)}
                 style={{
                   // As far as time has come, and on to the dot of an event
                   // that has happened, should it show a little further.
@@ -1230,7 +1236,7 @@ export default function PhaseTimeline({
               }}
             >
               <i
-                className="absolute top-1.25 left-(--at,50%) block size-1.5 -translate-1/2 rounded-full border border-border-strong bg-surface opacity-0 group-hover/add:opacity-100"
+                className="absolute top-1.25 left-(--at,50%) block size-1.5 -translate-1/2 rounded-none border border-border-strong bg-surface opacity-0 group-hover/add:opacity-100"
               />
             </button>
           )}

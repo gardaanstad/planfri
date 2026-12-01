@@ -72,18 +72,19 @@ import { useComments, useCommunity } from "./community-provider";
 import { projectComments } from "../lib/community";
 import { errorMessage } from "../lib/api-client";
 import { cn } from "../lib/cn";
-import { reducedMotion } from "../lib/media";
+import { instantInterface } from "../lib/media";
 import {
+  hatchRule,
+  tabLabel,
   composer,
   composerField,
   composerSend,
   dangerButton,
-  pillButton,
   secondaryButton,
   statusTone,
   underHeader,
 } from "../lib/ui";
-import ProjectPostHeader, { ProjectTitle } from "./project-post-header";
+import ProjectPostHeader from "./project-post-header";
 import Dialog from "./dialog";
 import ActionSheet from "./action-sheet";
 import ProjectDiscussion, { DiscussionSortSelect } from "./project-discussion";
@@ -124,25 +125,26 @@ import {
 } from "./project-edit";
 import EmptyState, { EmptyAction, LoadingState } from "./empty-state";
 import ImageGallery from "./image-gallery";
+import ProjectPlate from "./project-plate";
 import ImagePicker from "./image-picker";
 import { usePhotoCredits } from "./photo-credit";
 import styles from "./project-post.module.css";
 import { takeLoginIntent } from "../lib/login-intent";
 
 const cover =
-  "relative aspect-3/2 w-full overflow-hidden rounded-xl bg-surface-muted";
+  "relative photo-3-2 w-full overflow-hidden rounded-xl bg-surface-muted";
 /**
- * "Les mer" / "Skjul kommentarer": sticks to the bottom (when `sticky`) and
- * becomes a floating pill while stuck.
+ * "Les mer" / "Skjul kommentarer", anchored to the page: its label framed on
+ * a rule across the column. It sticks to the bottom (when `sticky`), where
+ * it becomes a paper bar along the edge, the rule running through it.
  */
 const stickyToggle = cn(
-  "bottom-3 z-2 mx-auto mt-1 mb-0.5 flex min-h-9 items-center gap-1 rounded-full border border-transparent pr-3 pl-3.5",
-  "text-ui font-medium text-ink transition-[background-color,border-color,box-shadow] duration-150 not-data-moving:hover:bg-ink/[0.05]",
-  // While it slides into place, it turns into the pill over the same stretch, without the hover
-  // tint left from the tap that moved it.
-  "data-moving:duration-320 data-moving:ease-out-soft",
-  "data-[stuck=true]:border-border data-[stuck=true]:bg-surface data-[stuck=true]:shadow-float",
-  "[&>svg]:text-muted [&>svg]:transition-transform [&>svg]:duration-240 motion-reduce:[&>svg]:transition-none",
+  "bottom-0 z-2 mt-1 mb-0.5 flex w-full items-center gap-2 py-1",
+  "before:h-px before:flex-1 before:bg-ink after:h-px after:flex-1 after:bg-ink",
+  "data-[stuck=true]:bg-surface data-[stuck=true]:py-2",
+  "[&>span]:flex [&>span]:h-8 [&>span]:items-center [&>span]:gap-1.5 [&>span]:border [&>span]:border-ink [&>span]:bg-surface [&>span]:px-3",
+  "[&>span]:text-ui [&>span]:font-medium [&>span]:text-ink not-data-moving:hover:[&>span]:bg-surface-muted",
+  "[&_svg]:text-muted",
 );
 /**
  * A way into an update's comments, a full-width row on a quiet tint: the
@@ -170,7 +172,7 @@ function SourceLink({ href }: { href: string }) {
   );
 }
 const composerTool = cn(
-  "relative inline-flex min-h-8 items-center gap-1.5 rounded-full px-2.5 text-xs leading-normal font-medium text-muted",
+  "relative inline-flex min-h-8 items-center gap-1.5 rounded-xl px-2.5 text-xs leading-normal font-medium text-muted",
   // 44px tall to touch, and over half the gaps between them.
   "after:absolute after:-inset-y-1.5 after:-inset-x-0.5 first:after:left-0",
   "hover:bg-ink/[0.05] hover:text-ink focus-within:bg-ink/[0.05] focus-within:text-ink",
@@ -445,7 +447,7 @@ function morph(
 // Each separator hangs in the space before its item, and the row is
 // clipped at its start, so a line that wraps never begins with one.
 const metaRow =
-  "-ml-4 flex flex-wrap items-center gap-y-1 text-ui leading-normal text-muted max-md:text-xs [&>*]:inline-flex [&>*]:min-w-0 [&>*]:items-center [&>*]:before:w-4 [&>*]:before:shrink-0 [&>*]:before:text-center [&>*]:before:content-['·']";
+  "-ml-4 flex flex-wrap items-center gap-y-1 text-ui leading-5 text-muted max-md:text-xs [&>*]:inline-flex [&>*]:min-w-0 [&>*]:items-center [&>*]:before:w-4 [&>*]:before:shrink-0 [&>*]:before:text-center [&>*]:before:content-['·']";
 
 function ProjectMeta({
   project,
@@ -540,6 +542,7 @@ function ProjectMeta({
           </div>
         </div>
       )}
+      {!programme && <ProjectPlate project={project} className="mt-3.5" />}
       {children}
       {programme ? (
         <ProgrammeSections
@@ -686,7 +689,7 @@ function ProjectIntro({ project }: { project: Project }) {
   const [stuck, setStuck] = useState(false);
   // Expanding or collapsing: the toggle slides with the text.
   const [moving, setMoving] = useState(false);
-  // Without a photo, three lines show and fade out instead of an ellipsis.
+  // Without a photo, more lines show.
   const photos = projectPhotos(project);
   const photo = photos.length > 0;
   // Whether the clamped text hides any of it, and so needs "Les mer".
@@ -758,7 +761,7 @@ function ProjectIntro({ project }: { project: Project }) {
       last.animations.forEach((animation) => animation.cancel());
       last.done();
     }
-    const still = reducedMotion();
+    const still = instantInterface();
     if (!open) expandPanel?.();
     if (still) {
       // Collapsing returns to the top, so reading resumes from the start.
@@ -787,8 +790,7 @@ function ProjectIntro({ project }: { project: Project }) {
     let animations: Animation[];
     let done: () => void;
     if (open) {
-      // The text keeps its full layout under a clip until it can clamp. Its
-      // box stays whole too, so the fade's mask still covers every line.
+      // The text keeps its full layout under a clip until it can clamp.
       // Where it lands is measured clamped, paragraph gaps and all.
       copy.dataset.clamped = "true";
       const target = copy.getBoundingClientRect().height;
@@ -832,20 +834,6 @@ function ProjectIntro({ project }: { project: Project }) {
       });
       done = reset;
     }
-    // The fade's mask follows the clip, so the fade sits on the visible edge.
-    if (!photo) {
-      animations.push(
-        copy.animate(
-          {
-            maskSize: [
-              `100% ${copyHeight}px`,
-              `100% ${copy.getBoundingClientRect().height + (parseFloat(copy.style.marginBottom) || 0)}px`,
-            ],
-          },
-          introMotion,
-        ),
-      );
-    }
     const change = { animations, done };
     running.current = change;
     Promise.all(animations.map((animation) => animation.finished)).then(
@@ -879,7 +867,7 @@ function ProjectIntro({ project }: { project: Project }) {
             stickyToggle,
             "my-0.5",
             open && "sticky",
-            "aria-expanded:[&>svg]:rotate-180",
+            "aria-expanded:[&_svg]:rotate-180",
           )}
           data-stuck={stuck}
           data-moving={moving || undefined}
@@ -887,8 +875,10 @@ function ProjectIntro({ project }: { project: Project }) {
           aria-controls={`intro-${project.id}`}
           onClick={toggle}
         >
-          {open ? "Vis mindre" : "Les mer"}
-          <ChevronDown size={16} aria-hidden="true" />
+          <span>
+            {open ? "Vis mindre" : "Les mer"}
+            <ChevronDown size={16} aria-hidden="true" />
+          </span>
         </button>
       )}
       <div ref={end} aria-hidden="true" />
@@ -934,7 +924,7 @@ function CommentsDock({
     };
   }, [open]);
   function close() {
-    const still = reducedMotion();
+    const still = instantInterface();
     flushSync(onClose);
     const toggle = document.querySelector<HTMLElement>(
       `[data-comments-toggle][aria-controls="update-comments-${id}"]`,
@@ -951,14 +941,16 @@ function CommentsDock({
       <button
         ref={button}
         type="button"
-        className={cn(stickyToggle, "sticky sm:hidden [&>svg]:rotate-180")}
+        className={cn(stickyToggle, "sticky sm:hidden [&_svg]:rotate-180")}
         data-stuck={stuck}
         aria-expanded={open}
         aria-controls={`update-comments-${id}`}
         onClick={close}
       >
-        Skjul kommentarer
-        <ChevronDown size={16} aria-hidden="true" />
+        <span>
+          Skjul kommentarer
+          <ChevronDown size={16} aria-hidden="true" />
+        </span>
       </button>
       <div ref={end} aria-hidden="true" />
     </>
@@ -1126,9 +1118,11 @@ function UpdateComposer({
       <button
         ref={pillRef}
         type="button"
+        // Anchored to the column: a ruled row across it, where the
+        // update composer then opens.
         className={cn(
-          pillButton,
-          "mb-6 gap-2 bg-surface pr-4 pl-3 [&>svg]:text-muted",
+          "mb-6 flex h-11 w-full items-center gap-2 border border-ink bg-surface px-3 text-ui font-medium text-ink",
+          "hover:bg-surface-muted [&>svg]:text-muted",
         )}
         onClick={start}
       >
@@ -1141,13 +1135,13 @@ function UpdateComposer({
       id="project-update-form"
       className={cn(
         composer,
-        "mb-6 flex-col items-stretch gap-0 overflow-hidden rounded-2xl [interpolate-size:allow-keywords]",
+        "mb-6 flex-col items-stretch gap-0 overflow-hidden rounded-xl [interpolate-size:allow-keywords]",
         // Grows out of the pill: wider first, then taller.
         "h-auto w-full transition-[width,height,border-radius,border-color,box-shadow,opacity] duration-320 ease-out-soft motion-reduce:transition-none",
         noUpdates
           ? // Opened from the empty state's link: it fades in where that was.
             "starting:opacity-0"
-          : "starting:h-10.5 starting:w-(--pill-width) starting:rounded-[22px]",
+          : "starting:h-10.5 starting:w-(--pill-width) starting:rounded-xl",
       )}
       style={{ "--pill-width": `${pillWidth}px` } as React.CSSProperties}
       onSubmit={publish}
@@ -1235,7 +1229,7 @@ function UpdateComposer({
             </button>
             <label className={composerTool} hidden={tip}>
               <i
-                className={cn("size-2 rounded-full", statusTone[status].dot)}
+                className={statusTone[status].mark}
                 aria-hidden="true"
               />
               <span className="sr-only">Prosjektstatus</span>
@@ -1875,7 +1869,7 @@ export default function ProjectPost({
               images={update.images}
               label={`Bilder til ${update.title}`}
               sizes="(max-width: 640px) 100vw, 720px"
-              className="aspect-2/1 max-md:aspect-3/2"
+              className="photo-2-1 max-md:photo-3-2"
             />
           </div>
         )}
@@ -2010,8 +2004,6 @@ export default function ProjectPost({
     onHistory: () => setHistory(true),
     guest: !user,
   };
-  // Phones: the photo leads the post, out to the sheet's edges.
-  const leadPhoto = mobile && Boolean(gallery) && !draft;
   const yearHistory = yearDrift(project);
   if (history && !draft)
     return (
@@ -2035,11 +2027,9 @@ export default function ProjectPost({
       >
         <ProjectPostHeader
           project={project}
-          scrollRootRef={contentRef}
           onClose={close}
           mobile={mobile}
           actions={actions}
-          photos={photos.length > 0}
         />
         <div
           ref={contentRef}
@@ -2051,11 +2041,6 @@ export default function ProjectPost({
             draft
               ? "pb-(--drawer-keyboard-inset,0px)"
               : "pb-[calc(24px+var(--drawer-keyboard-inset,0px))]",
-            // Phones: a leading photo runs to the sheet's top edge, so the
-            // scroll takes the sheet's corners, inside its border. The
-            // scroll, not the post: the bar's blur over it must not be
-            // clipped round (see `EdgeBlur`).
-            leadPhoto && "rounded-t-[calc(var(--radius-sheet)-1px)]",
           )}
           data-project-scroll=""
           data-drawer-scroll
@@ -2072,25 +2057,12 @@ export default function ProjectPost({
                 </div>
               ) : (
                 <>
-                  {/* Phones: the photo leads, the actions over it and the
-                      title under it. */}
+                  {/* Phones: the photo leads, edge to edge and flush under
+                      the header's rule. */}
                   {mobile && gallery && (
-                    <>
-                      {/* Edge to edge, out of the section's padding, the
-                          sheet's grip and the actions over a shade at its
-                          top. */}
-                      <div
-                        className={cn(
-                          "relative -mx-4.5 -mt-0.5 mb-4",
-                          "[&_[role=group]]:rounded-none",
-                          "after:pointer-events-none after:absolute after:inset-x-0 after:top-0 after:h-20 after:bg-linear-to-b after:from-scrim/30 after:to-transparent",
-                        )}
-                        data-lead-gallery=""
-                      >
-                        {gallery}
-                      </div>
-                      <ProjectTitle title={project.title} />
-                    </>
+                    <div className="relative -mx-4.5 -mt-4.5 mb-4" data-lead-gallery="">
+                      {gallery}
+                    </div>
                   )}
                   {/* Desktop: under the title and its row, over the phases. */}
                   <ProjectMeta
@@ -2117,6 +2089,12 @@ export default function ProjectPost({
                 </>
               )}
             </section>
+            {/* The head marked off from what's written on it. */}
+            <div
+              aria-hidden="true"
+              className={cn(hatchRule, "mx-4.5 mt-2 mb-1 md:mx-gutter-scroll")}
+              hidden={Boolean(draft)}
+            />
             <nav
               className="mx-4.5 border-b border-border md:mx-gutter-scroll"
               hidden={Boolean(draft)}
@@ -2135,7 +2113,7 @@ export default function ProjectPost({
                       "after:absolute after:inset-y-0",
                       index > 0 ? "after:-left-3" : "after:left-0",
                       index < tabs.length - 1 ? "after:-right-3" : "after:right-0",
-                      "text-sm leading-normal font-medium whitespace-nowrap text-muted",
+                      tabLabel,
                       "hover:text-ink",
                       "aria-pressed:border-ink aria-pressed:text-ink max-xs:[&>svg]:hidden",
                     )}

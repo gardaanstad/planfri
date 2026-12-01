@@ -35,6 +35,42 @@ const looks = [
 ];
 
 /**
+ * An area's hatching (`--hatch` on its path: "vertical" or "diagonal"), as
+ * a canvas pattern in its fill colour: fine lines 6px apart, drawn at the
+ * screen's density. Leaflet's canvas sets its fill opacity around it.
+ */
+const patterns = new Map<string, CanvasPattern | null>();
+function hatch(kind: string, color: string) {
+  const key = `${kind} ${color}`;
+  if (patterns.has(key)) return patterns.get(key) ?? undefined;
+  // Leaflet scales its canvas by two on any high-density screen.
+  const scale = window.devicePixelRatio > 1 ? 2 : 1;
+  const size = 6 * scale;
+  const tile = document.createElement("canvas");
+  tile.width = tile.height = size;
+  const context = tile.getContext("2d");
+  if (!context) return undefined;
+  context.strokeStyle = color;
+  context.lineWidth = 1.25 * scale;
+  context.beginPath();
+  if (kind === "vertical") {
+    context.moveTo(size / 2, 0);
+    context.lineTo(size / 2, size);
+  } else {
+    // Up to the right, and on through the corners, so tiles join.
+    for (const offset of [-size, 0, size]) {
+      context.moveTo(offset - 1, size + 1);
+      context.lineTo(offset + size + 1, -1);
+    }
+  }
+  context.stroke();
+  const pattern = context.createPattern(tile, "repeat");
+  pattern?.setTransform(new DOMMatrix().scale(1 / scale));
+  patterns.set(key, pattern);
+  return pattern ?? undefined;
+}
+
+/**
  * Shapes drawn as SVG and painted on a canvas. The SVG stays: it takes the
  * pointer and focus, carries each project's classes and data, and CSS
  * styles it as before, but it is transparent, and a canvas beside it paints
@@ -71,16 +107,23 @@ export function mirroredSvg(map: L.Map, name: string, zIndex: string) {
       lineCap: style.strokeLinecap as L.LineCapShape,
       lineJoin: style.strokeLinejoin as L.LineJoinShape,
     };
+    const hatched = style.getPropertyValue("--hatch").trim();
+    const pattern = hatched && look.fill ? hatch(hatched, style.fill) : undefined;
     const hidden = style.display === "none";
     // A district's band is clipped to its outline, which has its geometry.
     const clipped = element.hasAttribute("clip-path");
-    const painted = `${JSON.stringify(look)} ${hidden} ${clipped}`;
+    const painted = `${JSON.stringify(look)} ${hatched} ${hidden} ${clipped}`;
     if (painted === twin.painted) return;
     twin.painted = painted;
     twin.hidden = hidden;
     twin.clipped = clipped;
     // Undefined would leave the old dashes in place.
-    twin.setStyle({ ...look, dashArray: look.dashArray ?? (null as unknown as string) });
+    twin.setStyle({
+      ...look,
+      // Leaflet hands the fill colour to the canvas as it is: a pattern too.
+      ...(pattern && { fillColor: pattern as unknown as string }),
+      dashArray: look.dashArray ?? (null as unknown as string),
+    });
   };
   const paintAll = () => {
     for (const element of twins.keys()) paint(element);

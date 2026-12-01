@@ -522,7 +522,8 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     const controls = page.locator("[data-map-controls]");
     await expect(controls).toBeVisible();
     const drawer = page.locator("[data-project-drawer]");
-    // A fade along the screen's bottom edge says the project goes on below.
+    // A break line along the sheet's bottom edge, above its floating gap,
+    // says the project goes on below.
     const fade = drawer.locator("[data-scroll-fade]");
     await expect
       .poll(() =>
@@ -530,7 +531,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
           Math.abs(Math.round(window.innerHeight - element.getBoundingClientRect().bottom)),
         ),
       )
-      .toBe(0);
+      .toBeLessThanOrEqual(8);
     await shot(page, "mobile-project-fade");
     await drawer.locator("[data-project-scroll]").hover();
     await page.mouse.wheel(0, 300);
@@ -1877,43 +1878,28 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     }).toPass();
   });
 
-  test("the list blurs under the header once scrolled, and at its end while there is more", async ({
+  test("the list starts under its ruled header, and marks its end while there is more", async ({
     page,
   }) => {
     await page.goto("/");
     const list = listRegion(page);
     await expect(list.getByRole("link", { name: / · / }).first()).toBeVisible();
-    // How far an edge's blur has come in (see `EdgeBlur`): the top is the
-    // header's, floating over the list.
-    const fade = (edge: "top" | "bottom") =>
+    // Whether the bottom's break line is drawn (see `EdgeBlur`).
+    const cut = () =>
       page
-        .locator(`[data-list-fade=${edge}]`)
+        .locator("[data-list-fade=bottom]")
         .evaluate((element) =>
           Number(getComputedStyle(element).getPropertyValue("--edge-in")),
         );
-    // At the top: more below only, and the list starts below the header.
-    await expect.poll(() => fade("top")).toBe(0);
-    await expect.poll(() => fade("bottom")).toBe(1);
+    // At the top: more below, and the list starts below the header.
+    await expect.poll(cut).toBe(1);
     const header = await page.locator("[data-explorer-header]").boundingBox();
     const tabs = await list.getByRole("navigation", { name: "Liste" }).boundingBox();
     expect(tabs!.y).toBeGreaterThanOrEqual(header!.y + header!.height - 1);
-    // A little way down, the top blurs in part of the way.
-    await list.evaluate((element) => {
-      element.scrollTop = 16;
-      element.dispatchEvent(new Event("scroll"));
-    });
-    await expect.poll(() => fade("top")).toBeCloseTo(0.5, 1);
-    await list.evaluate((element) => (element.scrollTop = 200));
-    await expect.poll(() => fade("top")).toBe(1);
-    await expect.poll(() => fade("bottom")).toBe(1);
-    await shot(page, "desktop-list-both-fades");
-    // Near the end the bottom blurs out, gone there.
-    await list.evaluate((element) => {
-      element.scrollTop = element.scrollHeight - element.clientHeight - 16;
-    });
-    await expect.poll(() => fade("bottom")).toBeCloseTo(0.5, 1);
+    await shot(page, "desktop-list-break-line");
+    // At the end, nothing more: no break line.
     await list.evaluate((element) => (element.scrollTop = element.scrollHeight));
-    await expect.poll(() => fade("bottom")).toBe(0);
+    await expect.poll(cut).toBe(0);
   });
 
   test("the search opens out of its button over the right 60% of the tabs' line", async ({
@@ -2052,6 +2038,8 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await page.goto(`${await addressOf(seedProjects[0].id)}`);
     const tabs = page.locator("#project-sections").getByRole("button");
     await expect(tabs.first()).toBeVisible();
+    // Below the project's head: brought into view, where the pointer can be.
+    await tabs.first().scrollIntoViewIfNeeded();
     await probe(tabs.nth(0), tabs.nth(1));
   });
 
@@ -2195,7 +2183,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     // Its shape lights up once the page is hydrated.
     await expect(
       page.locator(`path[data-project-id="${project.id}"]`),
-    ).toHaveAttribute("fill-opacity", "0.34");
+    ).toHaveAttribute("fill-opacity", "0.85");
     expect(
       await page.evaluate(
         ([x, y]) => document.elementFromPoint(x, y)?.hasAttribute("data-card-gap"),
@@ -2498,7 +2486,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await page.goto(oslo);
     await card(page, project.title).hover();
     const shape = page.locator(`path[data-project-id="${project.id}"]`);
-    await expect(shape).toHaveAttribute("fill-opacity", "0.34");
+    await expect(shape).toHaveAttribute("fill-opacity", "0.85");
     // An area fills deeper but keeps its outline.
     await expect(shape).toHaveAttribute("stroke-width", "2.5");
     // The list stays put when a shape is hovered.
@@ -2593,7 +2581,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     );
     await page.mouse.up();
     await card(page, project.title).hover();
-    await expect(path).toHaveAttribute("fill-opacity", "0.34");
+    await expect(path).toHaveAttribute("fill-opacity", "0.85");
     await page.waitForTimeout(300);
     await expect(tooltip).toHaveCount(0);
   });
@@ -3682,7 +3670,7 @@ test.describe("the place follows the map", () => {
       await expect(listed(page, "Nyhavna")).toBeVisible();
     });
 
-    test("a longer place's name is uncovered as its pill grows, never ending in …", async ({
+    test("a longer place's name shows whole at once, its pill as wide as it from the start", async ({
       page,
     }) => {
       await page.emulateMedia({ reducedMotion: "no-preference" });
@@ -3726,20 +3714,18 @@ test.describe("the place follows the map", () => {
       const after = (await read()).filter(
         (frame) => frame.text === "Vestland",
       );
-      // The new words show at once, without fading in. While the pill is
-      // too narrow for them they're clipped at its edge, not ended in "…".
-      expect(after.some((frame) => !frame.fits)).toBe(true);
+      // The new words show at once, without fading in, and the pill is as
+      // wide as they need from the first frame: it doesn't grow to them.
+      expect(after.length).toBeGreaterThan(0);
       for (const frame of after) {
         expect(frame.fading).toBe(false);
-        if (!frame.fits) expect(frame.overflow).toBe("clip");
+        expect(frame.fits).toBe(true);
       }
-      expect(after.at(-1)).toMatchObject({ fits: true, overflow: "ellipsis" });
     });
 
-    test("a place named late in a slow frame still resizes its pill from the start", async ({
+    test("a place named late in a slow frame resizes its pill at once", async ({
       page,
     }) => {
-      await page.emulateMedia({ reducedMotion: "no-preference" });
       await page.goto("/?sted=Vestland");
       await expect.poll(() => latOf(page)).toBeCloseTo(60.9, 0);
       await place(page, "Vestland").click();
@@ -3747,32 +3733,27 @@ test.describe("the place follows the map", () => {
         .getByRole("listbox", { name: "Sted", exact: true })
         .getByRole("option", { name: /^Oslo/ });
       await expect(option).toBeVisible();
-      // Picked at the end of a long frame, as a pan ending names a place: by
-      // the first frame drawn after, the resizing has barely begun.
-      const first = await option.evaluate(
+      // Picked at the end of a long frame, as a pan ending names a place: the
+      // next frame drawn has the pill at its new width, nothing easing there.
+      const resizing = await option.evaluate(
         (option) =>
-          new Promise<number>((resolve) => {
+          new Promise<boolean>((resolve) => {
             requestAnimationFrame(() => {
               const until = performance.now() + 200;
               while (performance.now() < until);
               (option as HTMLElement).click();
-              const look = () => {
-                const motion = document
-                  .getAnimations()
-                  .find(
-                    (animation) =>
-                      animation.id === "choice-width" &&
-                      animation.playState === "running",
-                  );
-                if (motion) resolve(Number(motion.currentTime));
-                else requestAnimationFrame(look);
-              };
-              requestAnimationFrame(look);
+              requestAnimationFrame(() =>
+                resolve(
+                  document
+                    .getAnimations()
+                    .some((animation) => animation.id === "choice-width"),
+                ),
+              );
             });
           }),
       );
+      expect(resizing).toBe(false);
       await expect(place(page, "Oslo")).toHaveText("Oslo");
-      expect(first).toBeLessThan(60);
     });
 
     test("a linked place frames the map", async ({ page }) => {

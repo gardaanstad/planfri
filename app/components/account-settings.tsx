@@ -35,6 +35,7 @@ import {
   type ListDensity,
 } from "../lib/explore-state";
 import {
+  tabLabel,
   accountView,
   dangerButton,
   fieldControl,
@@ -143,7 +144,7 @@ export default function AccountSettings({
               "after:absolute after:inset-y-0",
               index > 0 ? "after:-left-3" : "after:left-0",
               index < tabs.length - 1 ? "after:-right-3" : "after:right-0",
-              "text-sm leading-normal font-medium whitespace-nowrap text-muted",
+              tabLabel,
               "hover:text-ink",
               "aria-selected:border-ink aria-selected:text-ink max-xs:[&>svg]:hidden",
             )}

@@ -483,7 +483,7 @@ function pill(map: maplibregl.Map, id: string, tone: TransitTone, n: number) {
   const context = canvas(length + pad * 2, thick + pad * 2);
   if (!context) return;
   context.beginPath();
-  context.roundRect(pad + border / 2, pad + border / 2, length - border, thick - border, (thick - border) / 2);
+  context.roundRect(pad + border / 2, pad + border / 2, length - border, thick - border, 0);
   context.fillStyle = tone === "light" ? "#ffffff" : "#161816";
   context.fill();
   context.lineWidth = border;
@@ -512,7 +512,7 @@ function badge(map: maplibregl.Map, id: string, tone: TransitTone, spec: string)
   if (!context) return;
   // A backing so the chips read over the strands.
   context.beginPath();
-  context.roundRect(0, 0, width, height + pad * 2, 5);
+  context.roundRect(0, 0, width, height + pad * 2, 0);
   context.fillStyle = tone === "light" ? "#ffffff" : "#050505";
   context.fill();
   context.font = font;
@@ -521,7 +521,7 @@ function badge(map: maplibregl.Map, id: string, tone: TransitTone, spec: string)
   let x = pad;
   chips.forEach(({ code, color }, i) => {
     context.beginPath();
-    context.roundRect(x, pad, widths[i], height, 4);
+    context.roundRect(x, pad, widths[i], height, 0);
     context.fillStyle = color;
     context.fill();
     context.fillStyle = textOn(color);
@@ -544,7 +544,7 @@ function ring(map: maplibregl.Map, id: string, tone: TransitTone, n: number) {
   if (!context) return;
   const ink = palette[tone].ink;
   context.beginPath();
-  context.roundRect(pad + border / 2, pad + border / 2, length - border, thick - border, (thick - border) / 2);
+  context.roundRect(pad + border / 2, pad + border / 2, length - border, thick - border, 0);
   context.globalAlpha = 0.1;
   context.fillStyle = ink;
   context.fill();
@@ -568,7 +568,7 @@ function halo(map: maplibregl.Map, id: string, tone: TransitTone, n: number) {
   if (!context) return;
   const accent = palette[tone].accent;
   context.beginPath();
-  context.roundRect(pad + border / 2, pad + border / 2, length - border, thick - border, (thick - border) / 2);
+  context.roundRect(pad + border / 2, pad + border / 2, length - border, thick - border, 0);
   context.globalAlpha = 0.2;
   context.fillStyle = accent;
   context.fill();

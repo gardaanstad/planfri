@@ -23,12 +23,12 @@ export default function AuthShell({
         <Link
           href="/"
           aria-label="Planfri hjem"
-          className="group mx-auto mb-6 flex min-h-11 w-fit items-center gap-2 rounded-lg text-xl font-bold tracking-[-0.025em] whitespace-nowrap text-ink"
+          className="group mx-auto mb-6 flex min-h-11 w-fit items-center gap-2 rounded-lg font-condensed text-xl font-semibold tracking-[0.04em] whitespace-nowrap uppercase text-ink"
         >
           <BrandMark className="size-8" />
           <span>Planfri</span>
         </Link>
-        <div className="rounded-panel border border-border bg-surface p-6 shadow-card sm:p-8">
+        <div className="rounded-panel border border-ink bg-surface p-6 shadow-card sm:p-8">
           {children}
         </div>
       </div>

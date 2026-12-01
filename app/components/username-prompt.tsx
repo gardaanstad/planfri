@@ -68,8 +68,8 @@ function Prompt() {
       <div
         className={cn(
           "bg-surface",
-          "max-md:rounded-t-sheet max-md:border-t max-md:border-border max-md:px-4 max-md:pt-3.5 max-md:pb-[calc(12px+env(safe-area-inset-bottom))] max-md:shadow-bar max-md:motion-safe:animate-sheet-in",
-          "md:rounded-dialog md:border md:border-border md:p-6 md:pb-4 md:shadow-dialog md:motion-safe:animate-dialog-enter",
+          "max-md:rounded-t-sheet max-md:border-t max-md:border-ink max-md:px-4 max-md:pt-3.5 max-md:pb-[calc(12px+env(safe-area-inset-bottom))] max-md:shadow-bar max-md:motion-safe:animate-sheet-in",
+          "md:rounded-dialog md:border md:border-ink md:p-6 md:pb-4 md:shadow-dialog md:motion-safe:animate-dialog-enter",
         )}
       >
         {/* Phones: a drawer's title, without a grip, since it doesn't close. */}

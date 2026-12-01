@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useId, type Ref } from "react";
-import { CalendarDays, MapPin, MessageCircle, Pencil } from "lucide-react";
+import { MessageCircle, Pencil } from "lucide-react";
 import { cn } from "../lib/cn";
 import RelativeTime from "./relative-time";
 import { type Profile } from "../lib/profiles";
@@ -49,12 +49,10 @@ export function ProfileContent({
     <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs leading-4.5 text-muted [&>span]:inline-flex [&>span]:min-w-0 [&>span]:items-center [&>span]:gap-1 [&_svg]:shrink-0">
       {profile.location && (
         <span className="wrap-anywhere">
-          <MapPin size={14} aria-hidden="true" />
           {profile.location}
         </span>
       )}
       <span>
-        <CalendarDays size={14} aria-hidden="true" />
         Medlem siden {joined}
       </span>
       {profile.example && <span>Eksempelprofil</span>}

@@ -1,6 +1,6 @@
 import { Fragment, memo, useState, type MouseEvent } from "react";
 import Image from "next/image";
-import { Bookmark, Layers, MapPin, Megaphone, MessageCircle } from "lucide-react";
+import { Bookmark, Megaphone, MessageCircle } from "lucide-react";
 import {
   finishYear,
   formatDate,
@@ -19,14 +19,9 @@ import { keyboardFocused, statusTone, wrapTitle } from "../lib/ui";
 import ImageGallery, { thumbSize } from "./image-gallery";
 import { ConsultationChip } from "./consultation";
 
-/** Where the project is. */
+/** Where the project is: its name alone, no pin. */
 function Place({ project }: { project: Project }) {
-  return (
-    <>
-      <MapPin size={14} className="shrink-0" aria-hidden="true" />
-      <span className="min-w-0 truncate">{projectPlace(project)}</span>
-    </>
-  );
+  return <span className="min-w-0 truncate">{projectPlace(project)}</span>;
 }
 
 /**
@@ -93,7 +88,7 @@ export function UnreadMark({
       data-tooltip={summary}
       data-unread-mark=""
     >
-      <i className="size-1.5 shrink-0 rounded-full bg-accent" />
+      <i className="size-1.5 shrink-0 rounded-none bg-accent" />
       <span aria-hidden="true">{count === 1 ? "1 ny" : `${count} nye`}</span>
       <span className="sr-only">{summary} siden sist</span>
     </span>
@@ -181,14 +176,11 @@ export default memo(function ProjectCard({
   );
   const status = (
     <span className="inline-flex min-w-0 items-center gap-1.5 whitespace-nowrap">
-      <i
-        className={cn(
-          "size-2 shrink-0 rounded-full",
-          statusTone[project.status].dot,
-        )}
-      />
+      <i className={statusTone[project.status].mark} />
       {statuses[project.status].label}
-      {finishYear(project) && <span>· {finishYear(project)}</span>}
+      {finishYear(project) && (
+        <span className="font-mono">· {finishYear(project)}</span>
+      )}
     </span>
   );
   // A programme's mark: how many sections it's made of.
@@ -198,7 +190,6 @@ export default memo(function ProjectCard({
       className="relative z-1 inline-flex shrink-0 items-center gap-1.25 whitespace-nowrap tabular-nums"
       data-programme-mark=""
     >
-      <Layers size={14} aria-hidden="true" />
       {sectionCount === 1 ? "1 delstrekning" : `${sectionCount} delstrekninger`}
     </span>
   );
@@ -451,7 +442,7 @@ function Photos({
         label={`Bilder av ${project.title}`}
         // As in the project's own gallery, so opening it reuses the file.
         sizes="(max-width: 768px) 100vw, 560px"
-        className="aspect-3/2 rounded-lg"
+        className="photo-3-2"
         decoding="sync"
         onPress={() => onOpen(project.id)}
       />

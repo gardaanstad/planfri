@@ -64,6 +64,7 @@ import {
   tipTitle,
 } from "../lib/suggestions";
 import {
+  tabLabel,
   dangerButton,
   fieldControl,
   menuItem,
@@ -114,9 +115,9 @@ const input = cn(
 const fieldLabel = "block text-xs font-medium text-muted";
 /** Removed and added text, styled like a code review. */
 const removed =
-  "rounded-[3px] bg-diff-remove px-px text-diff-remove-ink line-through decoration-diff-remove-ink/45 box-decoration-clone";
+  "rounded-none bg-diff-remove px-px text-diff-remove-ink line-through decoration-diff-remove-ink/45 box-decoration-clone";
 const added =
-  "rounded-[3px] bg-diff-add px-px text-diff-add-ink no-underline box-decoration-clone";
+  "rounded-none bg-diff-add px-px text-diff-add-ink no-underline box-decoration-clone";
 const chip = "inline-flex min-h-6 items-center rounded-md px-1.75 text-ui";
 
 const kindIcons: Record<SuggestionKind, typeof Plus> = {
@@ -129,7 +130,7 @@ function KindIcon({ kind }: { kind: SuggestionKind }) {
   const Icon = kindIcons[kind];
   return (
     <span
-      className="grid size-8 shrink-0 place-items-center rounded-full bg-surface-muted text-ink-soft"
+      className="grid size-8 shrink-0 place-items-center rounded-none bg-surface-muted text-ink-soft"
       data-kind={kind}
       data-tooltip={kindLabels[kind]}
     >
@@ -157,7 +158,7 @@ function StatusBadge({ status }: { status: SuggestionStatus }) {
         statusChip[status],
       )}
     >
-      <i className="size-1.75 rounded-full" aria-hidden="true" />
+      <i className="size-1.75 rounded-none" aria-hidden="true" />
       {statusLabels[status]}
     </span>
   );
@@ -442,7 +443,7 @@ function PhotoDiff({ before, after }: { before: Project; after: Project }) {
             className="object-cover"
           />
           {badge(index, state) && (
-            <span className="absolute bottom-1 left-1 rounded-full bg-scrim/60 px-1.5 text-2xs font-semibold text-white">
+            <span className="absolute bottom-1 left-1 rounded-xl bg-scrim/60 px-1.5 text-2xs font-semibold text-white">
               {badge(index, state)}
             </span>
           )}
@@ -767,7 +768,7 @@ function ProjectBody({
         </p>
       )}
       <PreviewMap project={project} />
-      <dl className="grid grid-cols-[104px_minmax(0,1fr)] text-ui leading-normal max-md:grid-cols-[88px_minmax(0,1fr)]">
+      <dl className="grid grid-cols-[104px_minmax(0,1fr)] text-ui leading-5 max-md:grid-cols-[88px_minmax(0,1fr)]">
         {facts
           // Links to other projects only when there are some.
           .filter(
@@ -880,7 +881,7 @@ function Note({ author, note }: { author: string; note: string }) {
 const iconAction = cn(
   // 36px as drawn, 44px to touch: half the 8px gap between the two, and as
   // much at the row's end and before them, where nothing else is.
-  "relative grid size-9 shrink-0 place-items-center rounded-full border after:absolute after:-inset-1",
+  "relative grid size-9 shrink-0 place-items-center rounded-none border after:absolute after:-inset-1",
   "disabled:pointer-events-none disabled:opacity-45",
 );
 
@@ -980,7 +981,7 @@ function SuggestionRow({
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex min-w-0 items-center gap-2">
             {suggestion.fresh && tab === "mine" && (
-              <span className="size-2 shrink-0 rounded-full bg-accent">
+              <span className="size-2 shrink-0 rounded-none bg-accent">
                 <span className="sr-only">Ny</span>
               </span>
             )}
@@ -1330,7 +1331,7 @@ export default function SuggestionList({
                 key={id}
                 className={cn(
                   "-mb-px flex min-h-11 items-center gap-1.75 border-b-2 border-transparent",
-                  "text-sm font-medium whitespace-nowrap text-muted",
+                  tabLabel,
                   "hover:text-ink",
                   "aria-pressed:border-ink aria-pressed:text-ink",
                 )}
@@ -1342,7 +1343,7 @@ export default function SuggestionList({
               >
                 {label}
                 {count !== undefined && (
-                  <span className="rounded-full bg-surface-muted px-1.75 py-px text-xs font-semibold text-muted tabular-nums">
+                  <span className="rounded-xl bg-surface-muted px-1.75 py-px text-xs font-semibold text-muted tabular-nums">
                     {count}
                   </span>
                 )}

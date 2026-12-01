@@ -165,7 +165,7 @@ export default function ProjectPicker({
             </span>
             <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted">
               <i
-                className={cn("size-1.5 shrink-0 rounded-full", statusTone[project.status].dot)}
+                className={cn(statusTone[project.status].mark, "size-2 border")}
               />
               <span className="truncate">
                 {[

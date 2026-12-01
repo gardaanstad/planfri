@@ -14,7 +14,7 @@ import {
 import { flushSync } from "react-dom";
 import { ChevronDown, Pencil, Pin } from "lucide-react";
 import { cn } from "../lib/cn";
-import { mobileQuery, reducedMotion, sheetLeave } from "../lib/media";
+import { mobileQuery, instantInterface, sheetLeave } from "../lib/media";
 import { useBackgroundPush } from "../lib/background-push";
 import { useSwipeDismiss } from "./use-swipe-dismiss";
 import {
@@ -32,8 +32,8 @@ type Option = {
   value: string;
   label: string;
   count?: number;
-  /** Background class for a leading colour dot, such as a status tone. */
-  dot?: string;
+  /** Classes for a leading mark, such as a status's (`statusTone.mark`). */
+  mark?: string;
   icon?: ReactNode;
   /**
    * Narrower choices, shown under the option once it's chosen. Choosing the
@@ -371,7 +371,7 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
     delete element.dataset.growing;
     const to = element.getBoundingClientRect().width;
     restingWidth.current = to;
-    if (from === null || Math.abs(from - to) < 1 || reducedMotion()) return;
+    if (from === null || Math.abs(from - to) < 1 || instantInterface()) return;
     const motion = element.animate(
       [{ width: `${from}px` }, { width: `${to}px` }],
       { duration: 240, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
@@ -407,7 +407,7 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
     const panel = sheetPanel.current;
     const scrim = menu.current;
     if (leaving.current) return;
-    if (!sheet || !animate || !panel || !scrim || reducedMotion()) {
+    if (!sheet || !animate || !panel || !scrim || instantInterface()) {
       setOpen(false);
       return;
     }
@@ -672,9 +672,7 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
           close();
         }}
       >
-        {option.dot && (
-          <i className={cn("size-2 shrink-0 rounded-full", option.dot)} />
-        )}
+        {option.mark && <i className={option.mark} />}
         {option.icon && (
           <span
             className="flex shrink-0 text-muted"
@@ -773,7 +771,7 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
         {/* Rows ease from 0fr to 1fr, so the group opens smoothly. */}
         <div
           className={cn(
-            "grid transition-[grid-template-rows,opacity,visibility] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+            "grid transition-[grid-template-rows,opacity,visibility] duration-250 ease-out-soft motion-reduce:transition-none",
             open
               ? "grid-rows-[1fr] opacity-100"
               : "invisible grid-rows-[0fr] opacity-0",
@@ -930,7 +928,7 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
               size={16}
               aria-hidden="true"
               className={cn(
-                "shrink-0 transition-transform duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+                "shrink-0 transition-transform duration-250 ease-out-soft motion-reduce:transition-none",
                 expanded && "rotate-180",
               )}
             />
@@ -940,7 +938,7 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
           <div
             data-slot="choice-extra"
             className={cn(
-              "grid transition-[grid-template-rows,opacity,visibility] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+              "grid transition-[grid-template-rows,opacity,visibility] duration-250 ease-out-soft motion-reduce:transition-none",
               expanded
                 ? "grid-rows-[1fr] opacity-100"
                 : "invisible grid-rows-[0fr] opacity-0",
@@ -1054,7 +1052,7 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
             <span
               aria-hidden="true"
               data-slot="choice-dot"
-              className="absolute -top-1 -right-1 size-2 rounded-full border-[1.5px] border-surface bg-accent box-content"
+              className="absolute -top-1 -right-1 size-2 rounded-none border-[1.5px] border-surface bg-accent box-content"
             />
           </i>
         ) : (
@@ -1112,7 +1110,7 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
             className={cn(
               "relative flex min-h-0 flex-col",
               sheet && [
-                "max-h-[55dvh] rounded-t-sheet border-t border-border bg-surface shadow-bar",
+                "max-h-[55dvh] rounded-t-sheet border-t border-ink bg-surface shadow-bar",
                 "motion-safe:animate-sheet-in",
               ],
             )}
@@ -1151,7 +1149,7 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
                     data-slot="choice-fade"
                     data-edge="top"
                     className="top-0 -z-1"
-                    corners="rounded-t-[21px]"
+                    corners="rounded-t-none"
                     style={{ bottom: -edgeReach }}
                   />
                   <SheetGrip />
@@ -1185,9 +1183,10 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
               <EdgeBlur
                 ref={bottomFade}
                 edge="bottom"
+                cut
                 data-slot="choice-fade"
                 data-edge="bottom"
-                className="bottom-0 z-2 h-[calc(48px+env(safe-area-inset-bottom))]"
+                className="bottom-[env(safe-area-inset-bottom)] z-2 h-3"
               />
             )}
           </div>
@@ -1287,7 +1286,7 @@ function GroupOutline({ runs }: { runs: Run[] }) {
     const next = currentRuns();
     const animate =
       placed.current &&
-      !reducedMotion() &&
+      !instantInterface() &&
       !group.closest('[data-slot="choice-menu"][data-open="false"]');
     placed.current = true;
     const old = boxes.current;

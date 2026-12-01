@@ -11,10 +11,18 @@ import {
   type ComponentProps,
   type ReactNode,
   type Ref,
+  Children,
+  isValidElement,
 } from "react";
 import { ArrowLeft, X } from "lucide-react";
 import { cn } from "../lib/cn";
-import { iconButton, panelTitle, panelTitleTop } from "../lib/ui";
+import {
+  headerBar,
+  headerCell,
+  headerGroupCell,
+  headerTitleCell,
+  panelTitle,
+} from "../lib/ui";
 import { SheetGrip } from "./action-sheet";
 import {
   Drawer,
@@ -27,13 +35,8 @@ import {
 } from "./drawer";
 import {
   EdgeBlur,
-  edgeReach,
-  floatingHeader,
-  sheetEdgeCorners,
-  useFloatingHeader,
 } from "./edge-blur";
 import {
-  controlButton,
   SidebarPanel,
   usePanelEscape,
 } from "./sidebar-panel";
@@ -47,7 +50,7 @@ import {
 
 export const mobileDrawerClasses = [
   // Rendered into the sheet layer, they cast its shadow; see `SheetLayer`.
-  "z-[800] rounded-t-sheet border-t border-border bg-surface text-ink",
+  "z-[800] rounded-t-sheet border-t border-ink bg-surface text-ink",
   "[--drawer-content-height:100dvh] [--drawer-bleed-background:var(--color-surface)]",
   "motion-reduce:transition-none motion-reduce:[&_*]:transition-none motion-reduce:[&_*]:animate-none",
 ].join(" ");
@@ -98,28 +101,23 @@ const gripBar = (
 
 /**
  * Below its full height, a drawer runs past the screen's bottom edge; a
- * blur along that edge says there is more of it. It sits on the popup, held
- * to the screen edge against the drawer's offset and drag. Base UI's
- * variables don't inherit, so the popup copies them into one this takes by
- * `inherit`: passed down to all the popup holds, each frame of a drag
- * restyled it all.
- *
- * The offset changes at once while the popup eases to it, so the blur eases
- * back by it in the popup's own time and curve, staying on the edge the whole
- * way. Under a finger both move with it, frame for frame. It comes and goes
- * by its strength (`--edge-in`), not its opacity, under which it would blur
- * nothing.
+ * break line along that edge says there is more of it. It sits on the
+ * popup, held to the screen edge against the drawer's offset and drag.
+ * Base UI's variables don't inherit, so the popup copies them into one this
+ * takes by `inherit`: passed down to all the popup holds, each frame of a
+ * drag restyled it all.
  */
 export function ScrollFade({ shown }: { shown: boolean }) {
   return (
     <EdgeBlur
       edge="bottom"
+      cut
       shown
       data-scroll-fade={shown ? "" : undefined}
       className={cn(
-        "bottom-0 z-10 h-16",
+        // Above a floating sheet's gap, which its clip leaves out.
+        "z-10 h-3 [--sheet-gap:inherit] bottom-(--sheet-gap,0px)",
         "[--drawer-visible-bottom:inherit] translate-y-[calc(-1*var(--drawer-visible-bottom))]",
-        "transition-[--edge-in,translate] duration-450 ease-[cubic-bezier(0.22,1,0.36,1)] group-data-swiping/drawer-popup:transition-[--edge-in] motion-reduce:transition-none",
         shown ? "[--edge-in:1]" : "[--edge-in:0]",
       )}
     />
@@ -374,19 +372,6 @@ export function PanelShell({ children }: { children: ReactNode }) {
   );
 }
 
-const mobileControl = cn(
-  iconButton,
-  "rounded-lg pointer-coarse:active:bg-ink/[0.05] dark:pointer-coarse:active:bg-surface-muted/65",
-);
-/**
- * A phone header's buttons: drawn at 40px, which the title's line is set
- * by, and reaching 44px.
- */
-const mobileHeaderControl = cn(
-  mobileControl,
-  "relative size-10 after:absolute after:-inset-0.5",
-);
-
 export type PanelFrame = {
   mobile: boolean;
   onClose: () => void;
@@ -424,33 +409,14 @@ export function PanelHeader({
   if (!frame) throw new Error("PanelHeader must be used within a Panel.");
   const { mobile, onClose, closeLabel } = frame;
   const onBack = back ?? frame.onBack;
-  const control = mobile ? mobileHeaderControl : controlButton;
-  const header = useRef<HTMLElement>(null);
-  useFloatingHeader(header);
   return (
-    <header
-      ref={header}
-      className={cn(
-        // Over the content's scroll (`underHeader`), which passes under its
-        // blur; no surface or border of its own. On phones it rises under
-        // the grip into the sheet's rounded corners (see `gripStrip`).
-        floatingHeader,
-        "flex shrink-0 items-start gap-2",
-        mobile ? "px-4.5 pt-2 pb-1" : "pt-2.5 pr-3 pb-1 pl-6",
-      )}
-      data-panel-header=""
-    >
-      <EdgeBlur
-        edge="top"
-        className="top-0 -z-1"
-        corners={mobile ? sheetEdgeCorners : undefined}
-        style={{ bottom: -edgeReach }}
-      />
+    // A title block (`headerBar`): back, the title, then the panel's own
+    // controls and close, each in a ruled cell.
+    <header className={headerBar} data-panel-header="">
       {onBack && (
         <button
           type="button"
-          // The arrow's glyph, not its hit area, on the content's edge.
-          className={cn(control, "-mr-1.5 text-muted", mobile ? "-ml-2.5" : "-ml-3")}
+          className={cn(headerCell, "border-r border-l-0")}
           onClick={onBack}
           aria-label="Tilbake"
           data-tooltip={mobile ? undefined : "Tilbake"}
@@ -458,68 +424,50 @@ export function PanelHeader({
           <ArrowLeft size={20} />
         </button>
       )}
-      <div
-        className={cn(
-          "flex min-w-0 flex-1 items-center gap-2.5",
-          mobile ? panelTitleTop.mobile : panelTitleTop.desktop,
-        )}
-      >
+      <div className={headerTitleCell}>
         {icon}
         <h1
           id={id}
           ref={headingRef}
           tabIndex={headingRef ? -1 : undefined}
-          className={cn(
-            "m-0 min-w-0 truncate text-ink outline-none",
-            panelTitle,
-          )}
+          className={cn("m-0 min-w-0 truncate text-ink outline-none", panelTitle)}
         >
           {title}
         </h1>
       </div>
-      {/* The close glyph stands as far in from the side as it is below the top. */}
-      <div
-        className={cn(
-          "flex shrink-0 items-center",
-          mobile ? "-mr-2.25" : "gap-0.5",
-        )}
+      {/* Its own buttons are cells (`PanelHeaderButton`); anything else,
+          such as a sort menu, gets a cell around it. */}
+      {actions && (
+        <div className="flex shrink-0 items-stretch">
+          {Children.map(actions, (action) =>
+            isValidElement(action) && action.type === PanelHeaderButton ? (
+              action
+            ) : (
+              <div className={headerGroupCell}>{action}</div>
+            ),
+          )}
+        </div>
+      )}
+      <button
+        type="button"
+        className={headerCell}
+        onClick={onClose}
+        aria-label={closeLabel}
+        data-tooltip={mobile ? undefined : closeLabel}
+        data-sidebar-close=""
       >
-        {actions && (
-          <div className={cn("flex items-center", mobile ? "mr-1" : "mr-1.5")}>
-            {actions}
-          </div>
-        )}
-        <button
-          type="button"
-          className={control}
-          onClick={onClose}
-          aria-label={closeLabel}
-          data-tooltip={mobile ? undefined : closeLabel}
-          data-sidebar-close=""
-        >
-          <X size={20} />
-        </button>
-      </div>
+        <X size={20} />
+      </button>
     </header>
   );
 }
 
-/** A button among a `PanelHeader`'s actions, sized like its controls. */
+/** A button among a `PanelHeader`'s actions: a cell of the bar's own. */
 export function PanelHeaderButton({
   className,
   ...props
 }: ComponentProps<"button">) {
-  const frame = use(PanelFrameContext);
-  return (
-    <button
-      type="button"
-      className={cn(
-        frame?.mobile ? mobileHeaderControl : controlButton,
-        className,
-      )}
-      {...props}
-    />
-  );
+  return <button type="button" className={cn(headerCell, className)} {...props} />;
 }
 
 /**
@@ -605,20 +553,22 @@ export function Panel({
       className="flex h-full min-h-0 flex-1 flex-col"
       data-sidebar-panel={name}
     >
-      <div className="mt-1 flex h-11 shrink-0 items-center px-1.5">
+      {/* A title block with no title: back and close in their cells. */}
+      <div className={headerBar}>
         {onBack && (
           <button
             type="button"
-            className={cn(mobileControl, "text-muted")}
+            className={cn(headerCell, "border-r border-l-0")}
             onClick={onBack}
             aria-label="Tilbake"
           >
             <ArrowLeft size={20} />
           </button>
         )}
+        <span className="flex-1" />
         <button
           type="button"
-          className={cn(mobileControl, "ml-auto")}
+          className={headerCell}
           onClick={onClose}
           aria-label={closeLabel}
           data-sidebar-close=""

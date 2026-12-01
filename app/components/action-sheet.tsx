@@ -10,7 +10,7 @@ import {
 import { ChevronRight, X } from "lucide-react";
 import { Radio } from "./choice-mark";
 import { cn } from "../lib/cn";
-import { reducedMotion, sheetLeave } from "../lib/media";
+import { instantInterface, sheetLeave } from "../lib/media";
 import { useBackgroundPush } from "../lib/background-push";
 import { keyboardFocused, unselectable } from "../lib/ui";
 import { useSwipeDismiss } from "./use-swipe-dismiss";
@@ -55,7 +55,7 @@ export function SheetGrip() {
   return (
     <span
       aria-hidden="true"
-      className="h-1 w-9 shrink-0 rounded-full bg-ink/15 transition-colors group-hover/handle:bg-ink/25 motion-reduce:transition-none"
+      className="h-1 w-9 shrink-0 rounded-none bg-ink/15 transition-colors group-hover/handle:bg-ink/25 motion-reduce:transition-none"
     />
   );
 }
@@ -76,20 +76,27 @@ export const sheetTitle = "text-heading text-ink";
  */
 export const sheetTitleGap = "mt-0.5";
 
-/** The track and knob of an on/off switch, for a row that is one. */
+/**
+ * The track and knob of an on/off switch, for a row that is one. On, it's
+ * solid ink with a paper knob at its end; off, a faint outline with a faint
+ * knob at its start, so it reads as off at a glance. No accent: the
+ * switch's state, not an action.
+ */
 export function SwitchTrack({ on }: { on: boolean }) {
   return (
     <span
       className={cn(
-        "flex h-5 w-8.5 shrink-0 items-center rounded-full p-0.5 transition-colors duration-150 motion-reduce:transition-none",
-        on ? "bg-accent" : "bg-border-strong",
+        "flex h-5 w-8.5 shrink-0 items-center border p-0.5",
+        on ? "border-ink bg-ink" : "border-ink/35 bg-transparent",
+        // A row that can't be used: fainter still.
+        "[:disabled_&]:opacity-45 [[aria-disabled=true]_&]:opacity-45",
       )}
       aria-hidden="true"
     >
       <span
         className={cn(
-          "size-4 rounded-full bg-surface shadow-xs transition-transform duration-150 motion-reduce:transition-none",
-          on && "translate-x-3.5",
+          "size-3.5",
+          on ? "translate-x-4 bg-surface" : "bg-ink/35",
         )}
       />
     </span>
@@ -105,7 +112,7 @@ export function slideSheetAway(
   panel: HTMLElement,
   done: () => void,
 ) {
-  if (reducedMotion()) return done();
+  if (instantInterface()) return done();
   const out = panel.animate(
     [{ transform: "none" }, { transform: "translateY(100%)" }],
     sheetLeave,
@@ -218,7 +225,7 @@ export function BottomSheet({
       <div
         ref={sheet}
         className={cn(
-          "flex flex-col rounded-t-sheet border-t border-border bg-surface px-2 pb-[calc(10px+env(safe-area-inset-bottom))] shadow-bar motion-safe:animate-sheet-in",
+          "flex flex-col rounded-t-sheet border-t border-ink bg-surface px-2 pb-[calc(10px+env(safe-area-inset-bottom))] shadow-bar motion-safe:animate-sheet-in",
           className,
         )}
       >

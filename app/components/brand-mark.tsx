@@ -3,7 +3,7 @@ import { cn } from "../lib/cn";
 /**
  * The logo in the header: a road bridge over a railway, drawn isometric.
  * It is the app icon (`app/icon.svg`) redrawn for about 28px, with fewer,
- * heavier sleepers, and in muted sage on a lighter tile for dark mode.
+ * heavier sleepers: ink on paper, and paper on ink in dark mode.
  *
  * Hovering its link (a `group`) sets things moving: the sleepers run under
  * the bridge and the road's centre line drives along. Each loops after one
@@ -16,7 +16,7 @@ export function BrandMark({ className }: { className?: string }) {
   return (
     <svg
       viewBox="0 0 64 64"
-      className={cn("shrink-0 overflow-hidden rounded-[23%]", className)}
+      className={cn("shrink-0 overflow-hidden rounded-none", className)}
       aria-hidden="true"
     >
       <rect width="64" height="64" className="fill-brand" />

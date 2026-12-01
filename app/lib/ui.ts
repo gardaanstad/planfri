@@ -7,27 +7,42 @@ export const controlBase = [
 ].join(" ");
 
 /**
- * An outlined pill with a label: a project's actions. Beside the filter
+ * An outlined button with a label: a project's actions. Beside the filter
  * pills, so the same height and type.
  */
 export const pillButton = [
-  "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-border-strong px-3.5 text-ui font-medium text-ink",
+  "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-border-strong px-3.5 text-ui font-medium text-ink",
   "hover:bg-surface-muted",
   "[&>svg]:shrink-0",
 ].join(" ");
 
 /**
  * The sort menu at the end of a count row (projects, comments, saved):
- * muted text, its chevron on the content's edge.
+ * muted, in the count's mono capitals (`text-label`), its chevron on the
+ * content's edge.
  */
 export const sortChoice = [
   "-mr-2 w-auto shrink-0",
-  "[&_[data-slot=choice-trigger]]:min-h-9 [&_[data-slot=choice-trigger]]:gap-1.5 [&_[data-slot=choice-trigger]]:border-transparent [&_[data-slot=choice-trigger]]:bg-transparent! [&_[data-slot=choice-trigger]]:px-2 [&_[data-slot=choice-trigger]]:text-ui [&_[data-slot=choice-trigger]]:text-muted",
+  "[&_[data-slot=choice-trigger]]:min-h-9 [&_[data-slot=choice-trigger]]:gap-1.5 [&_[data-slot=choice-trigger]]:border-transparent [&_[data-slot=choice-trigger]]:bg-transparent! [&_[data-slot=choice-trigger]]:px-2 [&_[data-slot=choice-trigger]]:text-muted",
+  "[&_[data-slot=choice-trigger]]:font-mono [&_[data-slot=choice-trigger]]:text-label [&_[data-slot=choice-trigger]]:uppercase",
   "md:[&_[data-slot=choice-trigger]]:hover:bg-ink/[0.05]! md:[&_[data-slot=choice-trigger]]:hover:text-ink",
   // Hover tints and colours at once.
   "[&_[data-slot=choice-trigger]]:transition-none",
   "[&_[data-slot=choice-menu]]:right-0 [&_[data-slot=choice-menu]]:left-auto [&_[data-slot=choice-menu]]:min-w-[205px] [&_[data-slot=choice-menu][data-open=false]]:hidden",
 ].join(" ");
+
+/**
+ * A band of diagonal hatching between ink rules, as a drawing marks a
+ * section off: under a project's head, over its tabs.
+ */
+export const hatchRule = "h-2 border-y border-ink text-ink/40 hatch-diagonal";
+
+/**
+ * A tab's label (the list's Prosjekter / Nytt, a project's Oppdateringer /
+ * Kommentarer): condensed capitals, muted until current.
+ */
+export const tabLabel =
+  "font-condensed text-sm leading-5 font-semibold tracking-[0.05em] whitespace-nowrap uppercase text-muted";
 
 /**
  * A phone's sheets and drawers of controls: a long press there means the
@@ -42,7 +57,7 @@ export const unselectable =
  * `min-w-60`. No motion: it's there as the mouse goes down.
  */
 export const menuPopup =
-  "min-w-52 rounded-xl border border-border bg-surface p-1.5 text-ui shadow-popover outline-none";
+  "min-w-52 rounded-xl border border-ink bg-surface p-1.5 text-ui shadow-popover outline-none";
 
 /**
  * A row in `menuPopup`: the same wash for hover and the keyboard. Beside a
@@ -66,9 +81,9 @@ export const menuItemDanger = "text-danger [&>svg:first-child]:text-danger";
  */
 export const menuSeparator = "-mx-1.5 my-1.5 h-0 border-t border-border";
 
-/** A count on an accent pill, such as unseen suggestions. */
+/** A count on an accent tag, such as unseen suggestions. */
 export const countBadge =
-  "inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-accent px-1.25 text-2xs leading-none font-semibold text-on-accent tabular-nums";
+  "inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-sm bg-accent px-1.25 font-mono text-2xs leading-none font-medium text-on-accent tabular-nums";
 
 export const primaryButton = [
   controlBase,
@@ -82,9 +97,9 @@ export const secondaryButton = [
   "hover:bg-surface-muted",
 ].join(" ");
 
-/** The rounded comment and update composer; its border carries focus. */
+/** The comment and update composer; its border carries focus. */
 export const composer = cn(
-  "flex items-end gap-1.5 rounded-[20px] border border-border-strong bg-surface p-1",
+  "flex items-end gap-1.5 rounded-xl border border-border-strong bg-surface p-1",
   "transition-[border-color,box-shadow] duration-150 motion-reduce:transition-none",
   "focus-within:border-ink/35 focus-within:shadow-[0_1px_2px_rgb(20_28_24/0.06)]",
 );
@@ -98,7 +113,7 @@ export const composerField = cn(
 /** Round send button at the end of a comment or update composer. */
 export const composerSend = cn(
   primaryButton,
-  "size-8 min-h-0 shrink-0 rounded-full p-0 shadow-none",
+  "size-8 min-h-0 shrink-0 rounded-none p-0 shadow-none",
   "disabled:border-transparent disabled:bg-ink/[0.08] disabled:text-muted disabled:opacity-100",
 );
 
@@ -129,11 +144,11 @@ export const accountView =
   "motion-safe:animate-preview-in";
 
 /**
- * The map's controls: one 44px-wide rounded box (bordered,
- * `shadow-control`) holding square buttons, a hairline (`mapControlDivider`) between groups.
+ * The map's controls: one 44px-wide box framed in ink holding square
+ * buttons, a rule (`mapControlDivider`) between groups.
  */
 export const mapControls =
-  "flex w-11 shrink-0 flex-col items-center rounded-xl border border-border bg-surface p-0.5 shadow-control";
+  "flex w-11 shrink-0 flex-col items-center rounded-xl border border-ink bg-surface p-0.5 shadow-control";
 
 /**
  * A square button in `mapControls`, its corners following the box's. Its
@@ -147,24 +162,13 @@ export const mapControlButton = [
   "disabled:pointer-events-none disabled:opacity-45",
 ].join(" ");
 
-/** The hairline between groups in `mapControls`. */
-export const mapControlDivider = "my-0.5 w-6 shrink-0 border-border";
-
-/**
- * A muted control in a header: fades to ink, as the title, once content
- * passes under the header's blur, whose wash would wash muted out (see
- * `over-blur` in globals.css). Hovered or open, it's ink at once.
- */
-export const overBlurInk = cn(
-  "over-blur:not-aria-pressed:text-[color-mix(in_oklab,var(--color-ink)_calc(var(--over-blur)*100%),var(--color-muted))]",
-  "hover:[--over-blur:1] data-popup-open:[--over-blur:1]",
-);
+/** The rule between groups in `mapControls`, out to the frame. */
+export const mapControlDivider = "-mx-0.5 my-0.5 w-[calc(100%+4px)] shrink-0 border-border-strong";
 
 export const iconButton = [
   "inline-flex size-11 shrink-0 items-center justify-center rounded-xl border border-transparent text-muted",
   "hover:bg-ink/[0.05] hover:text-ink",
   "aria-pressed:text-accent",
-  overBlurInk,
   "disabled:pointer-events-none disabled:opacity-45",
 ].join(" ");
 
@@ -181,26 +185,44 @@ export const avatarTone = {
   blue: "bg-avatar-blue text-avatar-blue-ink",
 } as const;
 
+/**
+ * A status's mark: a square in its colour, filled as a drawing's legend
+ * would say the phase (outline, vertical or diagonal hatching, solid), so
+ * it reads without colour too. 10px; `size-*` overrides it.
+ */
+const statusMark =
+  "inline-block size-2.5 shrink-0 rounded-none border-[1.5px] border-current";
+/** A phase's bar on a timeline: its mark's fill, framed in its colour. */
+const statusBar = "shadow-[inset_0_0_0_1px_currentColor]";
+
 export const statusTone = {
   proposed: {
+    mark: cn(statusMark, "text-status-proposed"),
+    bar: cn(statusBar, "text-status-proposed bg-status-proposed/15"),
     dot: "bg-status-proposed",
     fill: "fill-status-proposed",
     ring: "ring-status-proposed/25",
     badge: "border-status-proposed/30 text-status-proposed-ink",
   },
   planned: {
+    mark: cn(statusMark, "text-status-planned hatch-vertical"),
+    bar: cn(statusBar, "text-status-planned hatch-vertical"),
     dot: "bg-status-planned",
     fill: "fill-status-planned",
     ring: "ring-status-planned/20",
     badge: "border-status-planned/25 text-status-planned-ink",
   },
   construction: {
+    mark: cn(statusMark, "text-status-construction hatch-diagonal"),
+    bar: cn(statusBar, "text-status-construction hatch-diagonal"),
     dot: "bg-status-construction",
     fill: "fill-status-construction",
     ring: "ring-status-construction/20",
     badge: "border-status-construction/30 text-status-construction-ink",
   },
   completed: {
+    mark: cn(statusMark, "text-status-completed bg-current"),
+    bar: cn(statusBar, "text-status-completed bg-current"),
     dot: "bg-status-completed",
     fill: "fill-status-completed",
     ring: "ring-status-completed/20",
@@ -209,10 +231,33 @@ export const statusTone = {
 } as const;
 
 /**
- * A panel's title (a project, Lagret, Forslag): the largest type in the
- * sidebar, set beside the panel's controls.
+ * A panel's title (a project, Lagret, Forslag), in its header's title cell
+ * (`headerTitleCell`).
  */
-export const panelTitle = "text-display max-md:text-[1.5rem]";
+export const panelTitle = "text-title";
+
+/**
+ * A panel's header, as a drawing's title block: a bar ruled off below in
+ * ink and always drawn, never coming in with the scroll. Its title has a
+ * cell of its own, as much room above the text as below; each control is
+ * a square cell the bar's full height (`headerCell`), split off by an ink
+ * rule. On phones it stands under the sheet's grip.
+ */
+export const headerBar =
+  "relative z-20 flex min-h-13 shrink-0 items-stretch border-b border-ink bg-surface max-md:mt-5 max-md:border-t";
+/** The title's cell in `headerBar`, taking what the controls leave. */
+// 13px above and below a 26px line: one line fills the 52px bar exactly,
+// so a wrapped title adds only its lines, never more room.
+export const headerTitleCell =
+  "flex min-w-0 flex-1 items-center gap-2.5 py-[13px] pr-4 pl-6 max-md:pl-4.5";
+/** A control in `headerBar`: a square cell, ruled off on its left. */
+export const headerCell = cn(
+  "relative grid w-13 shrink-0 place-items-center self-stretch rounded-none border-l border-ink text-ink",
+  "hover:bg-surface-muted data-popup-open:bg-surface-muted aria-expanded:bg-surface-muted",
+  "pointer-coarse:active:bg-surface-muted disabled:pointer-events-none disabled:opacity-45",
+);
+/** Cells that hold other controls (a sort menu): ruled off, padded. */
+export const headerGroupCell = "flex shrink-0 items-center border-l border-ink px-1.5";
 
 /**
  * A title that may run to several lines: breaks between words, never
@@ -239,18 +284,17 @@ export const panelTitleTop = { desktop: "pt-2.25", mobile: "pt-1.5" };
  */
 export const panelTitleBottom = { desktop: "mb-1.25", mobile: "mb-1.5" };
 
-/**
- * A scroller under a header floating over it (`useFloatingHeader`): it
- * starts below the header and scrolls on under it, and what it scrolls to
- * stops below it. `underHeaderGap` adds 4px of the scroller's own.
- */
 /** A panel's scrolling body, under its header (`underHeader`). */
 export const panelScroll =
   "min-h-0 flex-1 overflow-y-auto overscroll-contain px-4.5 pb-8 scrollbar-thin md:px-gutter-scroll";
 
-export const underHeader = "pt-(--header-height) scroll-pt-(--header-height)";
-export const underHeaderGap =
-  "pt-[calc(var(--header-height,0px)+4px)] scroll-pt-(--header-height)";
+/**
+ * A scroller under a `headerBar`: its content starts clear of the bar's
+ * rule, and what it scrolls to stops as far below it. `underHeaderGap`
+ * gives a little more, for content that starts with a heading of its own.
+ */
+export const underHeader = "pt-4 scroll-pt-4";
+export const underHeaderGap = "pt-5 scroll-pt-5";
 
 /**
  * Whether an element's focus came from the keyboard: visible to the browser,

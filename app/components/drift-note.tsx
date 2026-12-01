@@ -237,7 +237,7 @@ export default function DriftNote<T>({
               popover="auto"
               role="dialog"
               aria-label={title}
-              className="fixed inset-auto m-0 w-80 max-w-[calc(100vw-24px)] rounded-xl border border-border bg-surface px-4 pt-3 pb-1.5 text-ink shadow-popover motion-safe:[&:popover-open]:animate-menu-enter"
+              className="fixed inset-auto m-0 w-80 max-w-[calc(100vw-24px)] rounded-xl border border-ink bg-surface px-4 pt-3 pb-1.5 text-ink shadow-popover motion-safe:[&:popover-open]:animate-menu-enter"
               onToggle={(event) => setOpen(event.newState === "open")}
               onKeyDown={closeOnEscape}
             >

@@ -25,7 +25,7 @@ import {
   transitModeColors,
   transitModeLabels,
 } from "../lib/transit";
-import { underHeader, panelScroll } from "../lib/ui";
+import { tabLabel, underHeader, panelScroll } from "../lib/ui";
 import EmptyState, { EmptyAction, LoadingState } from "./empty-state";
 import { PanelHeader } from "./panel";
 import type { TransitSection, TransitStation } from "./project-map";
@@ -545,7 +545,7 @@ function TripView({
             {current.notices.map((notice) => (
               <p
                 key={notice}
-                className="mt-3 flex gap-2 rounded-xl bg-surface-muted px-3 py-2.5 text-ui leading-normal text-ink-soft"
+                className="mt-3 flex gap-2 rounded-xl bg-surface-muted px-3 py-2.5 text-ui leading-5 text-ink-soft"
                 data-trip-notice=""
               >
                 <TriangleAlert size={16} className="mt-0.5 shrink-0 text-warning" aria-hidden="true" />
@@ -775,7 +775,7 @@ export function TransitPanel({
               tabIndex={view === tab ? 0 : -1}
               className={cn(
                 "relative -mb-px flex min-h-11 items-center border-b-2 border-transparent",
-                "text-sm leading-normal font-medium whitespace-nowrap text-muted",
+                tabLabel,
                 "hover:text-ink aria-selected:border-ink aria-selected:text-ink",
                 // Each reaches halfway across the gap to the other.
                 "after:absolute after:inset-y-0",

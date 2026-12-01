@@ -1,4 +1,5 @@
 "use client";
+import MapFrame from "./map-frame";
 import {
   type ReactNode,
   useEffect,
@@ -71,7 +72,13 @@ import { mobileQuery, reducedMotion, useMediaQuery } from "../lib/media";
 import ActionSheet, { SwitchTrack, type SheetAction } from "./action-sheet";
 import { Radio } from "./choice-mark";
 import { useDropdownShield } from "./dropdown";
-import { iconButton, mapControlButton, mapControlDivider, mapControls } from "../lib/ui";
+import {
+  iconButton,
+  mapControlButton,
+  mapControlDivider,
+  mapControls,
+  statusTone,
+} from "../lib/ui";
 import type { SectionLine } from "../lib/entur";
 import type { TransitLine, TransitMode } from "../lib/transit";
 import { mirroredSvg } from "./project-canvas";
@@ -174,45 +181,53 @@ L.Polyline.mergeOptions({ noClip: true });
     layer._path.style.setProperty("--fill-opacity", String(fillOpacity));
   };
 }
-const dashes: Partial<Record<Status, { area: string; line: string }>> = {
-  // Round caps add the stroke width to each dash: short dashes, wide gaps.
-  proposed: { area: "3, 9", line: "3, 12" },
-  planned: { area: "7, 5", line: "8, 6" },
+// A line's colour says its status, and it's solid once decided on. A
+// proposal is dashed, as a drawing draws proposed works: in its neutral
+// grey among the base map's lines, the dashes are what tell it apart, and
+// they keep it quieter than a coloured line. Square ends, so the dashes
+// are as long as they say.
+const proposedDashes = { line: "7, 5", area: "5, 4" };
+const dashesOf = (status: Status) => (status === "proposed" ? proposedDashes : undefined);
+/** How much wider an alignment's ink outline is than the line: 1.5px a side. */
+const casingWidth = 3;
+// An area's fill says its status as its mark does: hatched while planned
+// or being built (see `hatch` in project-canvas.ts), a tint once built,
+// faint while proposed. Hatching needs more strength to read.
+const areaHatch: Partial<Record<Status, "vertical" | "diagonal">> = {
+  planned: "vertical",
+  construction: "diagonal",
 };
-const lineWeight = (selected: boolean) => (selected ? 5 : 3.5);
-const shapeStyle = (line: boolean, selected: boolean) => ({
-  weight: line ? lineWeight(selected) : 2.5,
-  fillOpacity: selected ? 0.34 : 0.2,
-});
+const areaFill = (status: Status, selected: boolean) =>
+  areaHatch[status]
+    ? selected
+      ? 0.85
+      : 0.6
+    : status === "proposed"
+      ? selected
+        ? 0.16
+        : 0.08
+      : selected
+        ? 0.34
+        : 0.2;
+// What a line is says its kind, the same in every status; only its colour
+// and line type change with the status. A road is a double line, a band
+// in its status colour with a paper core (`lineOverlay`); a railway, metro
+// or tramway a heavier single line; anything else a light one.
+const lineWeight = (selected: boolean) => (selected ? 3.5 : 2.5);
+const shapeStyle = (project: Project, selected: boolean) =>
+  project.geometryType === "line"
+    ? { weight: lineWeight(selected) }
+    : { weight: selected ? 2.5 : 1.75, fillOpacity: areaFill(project.status, selected) };
 const dotRadius = (selected: boolean) => (selected ? 8 : 6);
-// Rail and road read as on OpenStreetMap. A road is a band in its status
-// colour, white every other stretch inside a thin border; a railway, metro
-// or tramway is square dashes with nothing between them, until it stands
-// out: then it widens over a casing, its dashes where they were. A road
-// not yet built is narrower with shorter stretches; a planned one's are
-// tinted rather than white, and a proposed one is faded like the rest.
-const unbuilt = (project: Project) =>
-  project.status === "proposed" || project.status === "planned";
-const roadWeight = (selected: boolean, built = true) =>
-  built ? (selected ? 8.5 : 7) : selected ? 7 : 5.5;
-const roadStripes = (selected: boolean, project: Project) => {
-  const built = !unbuilt(project);
-  return {
-    weight: roadWeight(selected, built) - 2.5,
-    dashArray: built ? "9, 9" : "6, 6",
-    opacity: project.status === "planned" ? 0.55 : 1,
-  };
-};
-// Zoomed out, a short railway shows only a dash or two; it draws solid
-// until its dash pairs number at least this many.
-const railMinDashes = 6;
-const railWeight = (selected: boolean) => (selected ? 7.5 : 5);
-const railCasing = (selected: boolean) => ({
-  weight: railWeight(selected) + 4,
-  opacity: selected ? 0.95 : 0,
-});
+const roadWeight = (selected: boolean) => (selected ? 9 : 7.5);
+const railWeight = (selected: boolean) => (selected ? 5.5 : 4.5);
 const lineMode = (project: Project) =>
   project.geometryType === "line" ? transportMode(project.categories) : null;
+/** A road's paper core, over its band. */
+const lineOverlay = (selected: boolean, project: Project) =>
+  lineMode(project) === "road"
+    ? { weight: roadWeight(selected) - 4, dashArray: undefined, opacity: 1 }
+    : undefined;
 // A district (Byutviklingsområde) covers many projects, so it draws as a
 // boundary: a thin line and a soft band inside it, never a fill or dashes.
 // The whole area inside takes the pointer.
@@ -224,19 +239,10 @@ const districtBand = (selected: boolean) => ({
 const projectStyle = (project: Project, selected: boolean) => {
   if (isDistrict(project))
     return { weight: districtWeight(selected), fillOpacity: 0 };
-  const base = shapeStyle(project.geometryType === "line", selected);
+  const base = shapeStyle(project, selected);
   const mode = lineMode(project);
-  if (mode === "road")
-    return {
-      ...base,
-      weight: roadWeight(selected, !unbuilt(project)),
-      dashArray: undefined,
-    };
-  if (mode === "rail") {
-    // Dashes as long as the resting line is wide, so they stay put.
-    const dash = railWeight(false);
-    return { ...base, weight: railWeight(selected), dashArray: `${dash}, ${dash}` };
-  }
+  if (mode === "road") return { ...base, weight: roadWeight(selected) };
+  if (mode === "rail") return { ...base, weight: railWeight(selected) };
   return base;
 };
 
@@ -587,12 +593,43 @@ function MapLegend({
   /** Tidsreise: projects whose status that year can't be told are faint. */
   uncertain?: boolean;
 }) {
+  // A sample of a line as the map draws it: a road's is a double line, a
+  // railway's heavier than the rest.
+  const sample = (
+    color: string,
+    kind?: "road" | "rail",
+    faint = false,
+    dashes?: string,
+  ) => (
+    <svg
+      width="26"
+      height="10"
+      viewBox="0 0 26 10"
+      aria-hidden="true"
+      className={cn("shrink-0", faint && "opacity-35")}
+      style={{ color }}
+    >
+      <line
+        x1="2"
+        y1="5"
+        x2="24"
+        y2="5"
+        stroke="currentColor"
+        strokeWidth={kind === "road" ? 7 : kind === "rail" ? 4.5 : 2.5}
+        strokeDasharray={dashes}
+      />
+      {kind === "road" && (
+        <line x1="2" y1="5" x2="24" y2="5" stroke="var(--color-surface)" strokeWidth="3" />
+      )}
+    </svg>
+  );
   return (
     <div
-      // In the map's top-left corner, as far in as the controls are from
-      // the right; clear of the corner tab or a panel over the map.
+      // Clear of the corner tab or a panel over the map (`offset`).
       className={cn(
-        "absolute top-4.5 left-4.5 z-600 flex flex-col gap-1.5 rounded-xl border border-border bg-surface px-3 py-2.5 text-xs leading-4 text-ink-soft shadow-popover",
+        // Floating in the map's top-left corner, as far in as the controls
+        // are from the right.
+        "absolute top-4.5 left-4.5 z-600 flex flex-col border border-ink bg-surface text-xs leading-4 text-ink shadow-popover",
         "max-lg:top-3.75 max-lg:left-3.75 max-sm:top-[calc(12px+env(safe-area-inset-top))] max-sm:left-3",
       )}
       style={
@@ -605,53 +642,32 @@ function MapLegend({
       aria-label="Tegnforklaring"
       data-map-legend=""
     >
-      {statusOrder.map((status) => (
-        <span key={status} className="flex items-center gap-2">
-          <svg
-            width="26"
-            height="8"
-            viewBox="0 0 26 8"
-            aria-hidden="true"
-            className="shrink-0"
-            style={{ color: statuses[status].color }}
-          >
-            <line
-              x1="3"
-              y1="4"
-              x2="23"
-              y2="4"
-              stroke="currentColor"
-              strokeWidth="3.5"
-              strokeLinecap="round"
-              strokeDasharray={dashes[status]?.line.replace(",", "")}
-            />
-          </svg>
-          {statuses[status].label}
+      <span className="border-b border-ink px-3 py-1.5 text-label">Tegnforklaring</span>
+      <span className="flex flex-col gap-1.5 px-3 py-2.5">
+        {statusOrder.map((status) => (
+          <span key={status} className="flex items-center gap-2">
+            {sample(statuses[status].color, undefined, false, dashesOf(status)?.line)}
+            <i className={statusTone[status].mark} aria-hidden="true" />
+            {statuses[status].label}
+          </span>
+        ))}
+        {uncertain && (
+          <span className="flex items-center gap-2" data-legend-uncertain="">
+            {sample(statuses.planned.color, undefined, true)}
+            Usikker status
+          </span>
+        )}
+      </span>
+      <span className="flex flex-col gap-1.5 border-t border-ink px-3 py-2.5">
+        <span className="flex items-center gap-2">
+          {sample("var(--color-ink)", "road")}
+          Vei
         </span>
-      ))}
-      {uncertain && (
-        <span className="flex items-center gap-2" data-legend-uncertain="">
-          <svg
-            width="26"
-            height="8"
-            viewBox="0 0 26 8"
-            aria-hidden="true"
-            className="shrink-0 opacity-35"
-            style={{ color: statuses.planned.color }}
-          >
-            <line
-              x1="3"
-              y1="4"
-              x2="23"
-              y2="4"
-              stroke="currentColor"
-              strokeWidth="3.5"
-              strokeLinecap="round"
-            />
-          </svg>
-          Usikker status
+        <span className="flex items-center gap-2">
+          {sample("var(--color-ink)", "rail")}
+          Bane
         </span>
-      )}
+      </span>
     </div>
   );
 }
@@ -741,8 +757,8 @@ export type MapViewChange = MapView & {
 // Vector maps from OpenFreeMap: free, without keys or limits, and drawn
 // by the browser, so labels and lines are sharp at any pixel density and at
 // half zoom steps. The overview is OpenFreeMap's Dark, a quiet base for the
-// projects, recoloured in light mode (see lightOverview); Liberty is a
-// street map, light in both.
+// projects, redrawn as a working drawing in either tone (see
+// drawnOverview); Liberty is a street map, light in both.
 // OpenStreetMap's own map is raster, but it draws what the vector styles
 // leave out, such as lines under construction, so it's the default when
 // drawing a project.
@@ -771,64 +787,213 @@ const mapStyles: Record<MapLayer, string | maplibregl.StyleSpecification> = {
 };
 type BaseTone = "light" | "dark";
 /**
- * The overview's light tone: Dark's layers in Positron-like greys, each
- * keeping its place in Dark's order of lighter and darker. Land is pale,
- * roads white within grey casings, water a grey blue.
+ * The overview, drawn as a working drawing (docs/design.md) in either
+ * tone, the dark one its negative: paper land, water lined with fine
+ * hachures (`waterLining`), roads as double lines (an ink casing, a paper
+ * core), railways in ink-and-paper dashes, buildings outlined. It stays
+ * a step back from the projects: soft inks, darker only as a line matters
+ * more, and quieter still in the dark tone. Each layer keeps its place in
+ * Dark's order.
  */
-const background = "#f2f2ef";
-const casing = "#d3d3ce";
-const lightOverview: Record<string, Record<string, unknown>> = {
-  background: { "background-color": background },
-  water: { "fill-color": "#c9d1d4" },
-  waterway: { "line-color": "#c9d1d4" },
-  landcover_ice_shelf: { "fill-color": "#fafafa" },
-  landcover_glacier: { "fill-color": "#fafafa" },
-  landuse_residential: { "fill-color": "#e6e6e2" },
-  landuse_park: { "fill-color": "#e3e7de" },
-  water_name: { "text-color": "#7b8a90", "text-halo-color": "rgba(255,255,255,0.7)" },
-  building: { "fill-color": "#e4e4e0", "fill-outline-color": "#d9d9d4" },
-  "aeroway-taxiway": { "line-color": "#fafafa" },
-  "aeroway-runway-casing": { "line-color": casing },
-  "aeroway-area": { "fill-color": "#fafafa" },
-  "aeroway-runway": { "line-color": "#fafafa" },
-  road_area_pier: { "fill-color": background },
-  road_pier: { "line-color": background },
-  highway_path: { "line-color": "#d6d6d1" },
-  highway_minor: { "line-color": "#ffffff" },
-  highway_major_casing: { "line-color": casing },
-  highway_major_inner: { "line-color": "#ffffff" },
-  highway_major_subtle: { "line-color": "#dcdcd7" },
-  highway_motorway_casing: { "line-color": "#cbcbc6" },
-  highway_motorway_inner: {
-    "line-color": ["interpolate", ["linear"], ["zoom"], 5.8, "hsla(0,0%,15%,0.53)", 6, "#ffffff"],
+const drawnTones: Record<
+  BaseTone,
+  {
+    paper: string;
+    /** A lining's tint and its lines: water, parks, woods. */
+    water: readonly [string, string];
+    parks: readonly [string, string];
+    woods: readonly [string, string];
+    ice: string;
+    residential: string;
+    building: string;
+    path: string;
+    minor: string;
+    casing: string;
+    motorway: string;
+    rail: string;
+    minorRail: string;
+    border: string;
+    names: string;
+    waterNames: string;
+    places: string;
+  }
+> = {
+  light: {
+    // The page's paper (`surface`), so sidebar and map read as one sheet.
+    paper: "#f7f6f1",
+    water: ["#e3e8e8", "#aebdc3"],
+    parks: ["#e8ecdf", "#b3c6a3"],
+    woods: ["#f0f2e8", "#d2dcc4"],
+    ice: "#fbfaf6",
+    residential: "#f0eee7",
+    building: "#a4a298",
+    path: "#c6c3b9",
+    minor: "#aeaba1",
+    casing: "#77786f",
+    motorway: "#4a4b45",
+    rail: "#77786f",
+    minorRail: "#a4a298",
+    border: "#77786f",
+    names: "#64655e",
+    waterNames: "#5d7681",
+    places: "#2e2f2a",
   },
-  highway_motorway_subtle: { "line-color": "#dcdcd7" },
-  railway_transit: { "line-color": casing },
-  railway_transit_dashline: { "line-color": background },
-  railway_minor: { "line-color": casing },
-  railway_minor_dashline: { "line-color": background },
-  railway: { "line-color": casing },
-  railway_dashline: { "line-color": background },
-  highway_name_other: { "text-color": "#8a8a87", "text-halo-color": "#ffffff" },
-  boundary_state: { "line-color": "hsl(0,0%,80%)" },
-  "boundary_country_z0-4": { "line-color": "hsl(0,0%,76%)" },
-  "boundary_country_z5-": { "line-color": "hsl(0,0%,76%)" },
+  dark: {
+    paper: "#0e0e0c",
+    water: ["#111618", "#25343a"],
+    parks: ["#111510", "#26341f"],
+    woods: ["#0f120d", "#1a2217"],
+    ice: "#141412",
+    residential: "#121210",
+    building: "#33332e",
+    path: "#2a2a26",
+    minor: "#373631",
+    casing: "#55544e",
+    motorway: "#7d7c74",
+    rail: "#5f5e57",
+    minorRail: "#42413c",
+    border: "#5f5e57",
+    names: "#7a7972",
+    waterNames: "#6d8790",
+    places: "#bdbbb2",
+  },
 };
-const lightPlaceLabel = {
-  "text-color": "rgb(112,112,112)",
-  "text-halo-color": "rgba(255,255,255,0.75)",
-};
-/** Dark's road names were too dark to read against its roads. */
-const darkOverview: Record<string, Record<string, unknown>> = {
-  highway_name_other: { "text-color": "rgb(112,112,112)" },
-};
+/** The image a lined fill draws with (see `addLining`). */
+const lining = (kind: "water" | "parks" | "woods", tone: BaseTone) =>
+  `planfri-${kind}-${tone}`;
+function drawnOverview(tone: BaseTone): Record<string, Record<string, unknown>> {
+  const t = drawnTones[tone];
+  return {
+    background: { "background-color": t.paper },
+    water: { "fill-pattern": lining("water", tone) },
+    waterway: { "line-color": t.water[1] },
+    landcover_ice_shelf: { "fill-color": t.ice },
+    landcover_glacier: { "fill-color": t.ice },
+    landuse_residential: { "fill-color": t.residential },
+    // Nature lined in green as water is in blue: parks firmly, woods (from
+    // zoom 10, where the style draws them) lighter.
+    landuse_park: { "fill-pattern": lining("parks", tone) },
+    landcover_wood: {
+      "fill-pattern": lining("woods", tone),
+      "fill-opacity": ["interpolate", ["linear"], ["zoom"], 9.5, 0, 10, 1],
+    },
+    water_name: { "text-color": t.waterNames, "text-halo-color": t.paper },
+    building: { "fill-color": t.paper, "fill-outline-color": t.building },
+    "aeroway-taxiway": { "line-color": t.minor },
+    "aeroway-runway-casing": { "line-color": t.casing },
+    "aeroway-area": { "fill-color": t.paper },
+    "aeroway-runway": { "line-color": t.paper },
+    road_area_pier: { "fill-color": t.paper },
+    road_pier: { "line-color": t.minor },
+    highway_path: { "line-color": t.path },
+    highway_minor: { "line-color": t.minor },
+    highway_major_casing: { "line-color": t.casing },
+    highway_major_inner: { "line-color": t.paper },
+    highway_major_subtle: { "line-color": t.path },
+    highway_motorway_casing: { "line-color": t.motorway },
+    highway_motorway_inner: {
+      "line-color": ["interpolate", ["linear"], ["zoom"], 5.8, t.casing, 6, t.paper],
+    },
+    highway_motorway_subtle: { "line-color": t.minor },
+    railway_transit: { "line-color": t.minorRail },
+    railway_transit_dashline: { "line-color": t.paper },
+    railway_minor: { "line-color": t.minorRail },
+    railway_minor_dashline: { "line-color": t.paper },
+    railway: { "line-color": t.rail },
+    railway_dashline: { "line-color": t.paper },
+    highway_name_other: { "text-color": t.names, "text-halo-color": t.paper },
+    boundary_state: { "line-color": t.minor },
+    "boundary_country_z0-4": { "line-color": t.border },
+    "boundary_country_z5-": { "line-color": t.border },
+  };
+}
+const drawnPalettes = { light: drawnOverview("light"), dark: drawnOverview("dark") };
+const placeLabel = (tone: BaseTone) => ({
+  "text-color": drawnTones[tone].places,
+  "text-halo-color": drawnTones[tone].paper,
+});
+/** Names set as a drawing's lettering: places in spaced capitals, water in italics. */
+const lettering = (id: string): Record<string, unknown> | undefined =>
+  id.startsWith("place_") && id !== "place_other" && id !== "place_suburb"
+    ? { "text-transform": "uppercase", "text-letter-spacing": 0.14 }
+    : id === "water_name"
+      ? { "text-font": ["Noto Sans Italic"] }
+      : undefined;
 /**
- * Road numbers, such as E18, on a small rounded plate instead of bare grey
+ * Meridians and parallels over Norway and its seas, under the base map's
+ * labels: every 5° far out, then 1°, 0.25° and 0.05° as the map zooms in
+ * The frame's rulers (`MapFrame`) mark the same degrees.
+ */
+const graticuleSteps = [
+  { step: 5, minzoom: 0, weight: 0.8 },
+  { step: 1, minzoom: 5, weight: 0.6 },
+  { step: 0.25, minzoom: 8, weight: 0.5 },
+  { step: 0.05, minzoom: 11, weight: 0.5 },
+] as const;
+let graticuleData: GeoJSON.FeatureCollection<GeoJSON.LineString> | undefined;
+function graticule() {
+  if (graticuleData) return graticuleData;
+  const features: GeoJSON.Feature<GeoJSON.LineString>[] = [];
+  const finest = graticuleSteps.at(-1)!.step;
+  // Of the steps a line lies on, the coarsest: it shows from that zoom.
+  const coarsest = (value: number) =>
+    graticuleSteps.find(
+      ({ step }) => Math.abs(value / step - Math.round(value / step)) < 1e-6,
+    )!.step;
+  const line = (coordinates: [number, number][], step: number) =>
+    features.push({ type: "Feature", properties: { step }, geometry: { type: "LineString", coordinates } });
+  for (let index = Math.round(-10 / finest); index <= Math.round(45 / finest); index++) {
+    const lng = index * finest;
+    line([[lng, 50], [lng, 82]], coarsest(lng));
+  }
+  for (let index = Math.round(50 / finest); index <= Math.round(82 / finest); index++) {
+    const lat = index * finest;
+    line([[-10, lat], [45, lat]], coarsest(lat));
+  }
+  graticuleData = { type: "FeatureCollection", features };
+  return graticuleData;
+}
+function graticuleLayers(tone: BaseTone): maplibregl.LayerSpecification[] {
+  const color = tone === "light" ? "rgba(22,23,20,0.13)" : "rgba(235,233,224,0.08)";
+  return graticuleSteps.map(({ step, minzoom, weight }, index) => ({
+    id: `planfri-graticule-${index}`,
+    type: "line",
+    source: "planfri-graticule",
+    minzoom,
+    filter: ["==", ["get", "step"], step],
+    paint: { "line-color": color, "line-width": weight },
+  }));
+}
+/**
+ * Hachures: a fine line every 5px across a tint, as an engraved map lines
+ * its seas, here also its parks and woods in green. Drawn at twice the
+ * density.
+ */
+function addLining(gl: maplibregl.Map, id: string) {
+  const match = /^planfri-(water|parks|woods)-(light|dark)$/.exec(id);
+  if (!match || gl.hasImage(id)) return;
+  const kind = match[1] as "water" | "parks" | "woods";
+  const tone = match[2] as BaseTone;
+  const [tint, line] = drawnTones[tone][kind];
+  const ratio = 2;
+  const canvas = document.createElement("canvas");
+  canvas.width = 8 * ratio;
+  canvas.height = 5 * ratio;
+  const context = canvas.getContext("2d");
+  if (!context) return;
+  context.fillStyle = tint;
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.fillStyle = line;
+  context.fillRect(0, canvas.height - ratio, canvas.width, ratio);
+  gl.addImage(id, context.getImageData(0, 0, canvas.width, canvas.height), { pixelRatio: ratio });
+}
+/**
+ * Road numbers, such as E18, on a small plate framed in ink instead of bare
  * text on the road. The plate is drawn here and stretched to fit its text.
  */
 const shieldColours: Record<BaseTone, { fill: string; edge: string; text: string }> = {
-  dark: { fill: "#262626", edge: "#3a3a3a", text: "#b4b4b4" },
-  light: { fill: "#ffffff", edge: "#cacac5", text: "#5e5e5b" },
+  dark: { fill: "#0e0e0c", edge: "#5f5e57", text: "#bdbbb2" },
+  light: { fill: "#f7f6f1", edge: "#77786f", text: "#2e2f2a" },
 };
 const shieldImage = (tone: BaseTone) => `planfri-shield-${tone}`;
 function addShield(gl: maplibregl.Map, id: string) {
@@ -837,7 +1002,7 @@ function addShield(gl: maplibregl.Map, id: string) {
   const { fill, edge } = shieldColours[tone];
   const ratio = 2;
   const size = 20 * ratio;
-  const radius = 3 * ratio;
+  const radius = 0;
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = size;
   const context = canvas.getContext("2d");
@@ -882,7 +1047,8 @@ const norwegianName: maplibregl.ExpressionSpecification = [
 ];
 /**
  * Images the dark style names but OpenFreeMap's sprite lacks. They never
- * drew, so the wood fill and town dots using them go, rather than warn.
+ * drew, so the town dots and, beyond the overview, the wood fill using them
+ * go, rather than warn.
  */
 const missingImage = (value: unknown) =>
   /"(wood-pattern|circle-11)"/.test(JSON.stringify(value ?? ""));
@@ -895,35 +1061,60 @@ function localize(
   standard: boolean,
   tone: BaseTone,
 ): maplibregl.StyleSpecification {
-  const palette = !standard ? {} : tone === "light" ? lightOverview : darkOverview;
+  const palette = standard ? drawnPalettes[tone] : {};
+  const layers = style.layers.flatMap((layer): maplibregl.LayerSpecification[] => {
+    const colours =
+      palette[layer.id] ??
+      (standard && layer.id.startsWith("place_") ? placeLabel(tone) : undefined);
+    if (colours)
+      layer = {
+        ...layer,
+        paint: { ...layer.paint, ...colours },
+      } as maplibregl.LayerSpecification;
+    // Woods' pattern is missing from the sprite; the overview lines them
+    // with its own instead.
+    if (layer.type === "fill" && missingImage(layer.paint?.["fill-pattern"])) return [];
+    if (layer.type !== "symbol") return [layer];
+    if (standard && layer.id === "highway_name_motorway") layer = shield(layer, tone);
+    const named = JSON.stringify(layer.layout?.["text-field"] ?? "").includes("name");
+    // Keys are only set when changed: MapLibre rejects an undefined `paint`.
+    const next = { ...layer };
+    if (named) next.layout = { ...layer.layout, "text-field": norwegianName };
+    if (missingImage(layer.layout?.["icon-image"])) {
+      next.layout = { ...next.layout };
+      delete next.layout["icon-image"];
+    }
+    if (standard) {
+      next.paint = { ...layer.paint, "text-opacity": 0.8, "icon-opacity": 0.8 };
+      const letters = lettering(layer.id);
+      if (letters) next.layout = { ...next.layout, ...letters };
+    }
+    return [next];
+  });
+  if (!standard) return { ...style, layers };
+  // City parks, gardens and greens: the tiles have them as grassy
+  // landcover, which Dark leaves undrawn (its park layer reads a landuse
+  // class the tiles don't carry). Lined green as parks are, over the woods.
+  const parks = layers.findIndex((layer) => layer.id === "landuse_park");
+  if (parks >= 0)
+    layers.splice(parks + 1, 0, {
+      id: "planfri-greens",
+      type: "fill",
+      source: "openmaptiles",
+      "source-layer": "landcover",
+      filter: ["==", ["get", "class"], "grass"],
+      paint: { "fill-pattern": lining("parks", tone) },
+    });
+  // The graticule lies under every label.
+  const labels = layers.findIndex((layer) => layer.type === "symbol");
+  const at = labels < 0 ? layers.length : labels;
   return {
     ...style,
-    layers: style.layers.flatMap((layer): maplibregl.LayerSpecification[] => {
-      if (layer.type === "fill" && missingImage(layer.paint?.["fill-pattern"])) return [];
-      const colours =
-        palette[layer.id] ??
-        (standard && tone === "light" && layer.id.startsWith("place_")
-          ? lightPlaceLabel
-          : undefined);
-      if (colours)
-        layer = {
-          ...layer,
-          paint: { ...layer.paint, ...colours },
-        } as maplibregl.LayerSpecification;
-      if (layer.type !== "symbol") return [layer];
-      if (standard && layer.id === "highway_name_motorway") layer = shield(layer, tone);
-      const named = JSON.stringify(layer.layout?.["text-field"] ?? "").includes("name");
-      // Keys are only set when changed: MapLibre rejects an undefined `paint`.
-      const next = { ...layer };
-      if (named) next.layout = { ...layer.layout, "text-field": norwegianName };
-      if (missingImage(layer.layout?.["icon-image"])) {
-        next.layout = { ...next.layout };
-        delete next.layout["icon-image"];
-      }
-      if (standard)
-        next.paint = { ...layer.paint, "text-opacity": 0.8, "icon-opacity": 0.8 };
-      return [next];
-    }),
+    sources: {
+      ...style.sources,
+      "planfri-graticule": { type: "geojson", data: graticule() },
+    },
+    layers: [...layers.slice(0, at), ...graticuleLayers(tone), ...layers.slice(at)],
   };
 }
 const mapAttribution =
@@ -991,7 +1182,7 @@ type DrawnProject = {
   shape: L.Polygon | L.Polyline;
   /** Alignments only: a casing under the line, and a wider band to hit. */
   casing?: L.Polyline;
-  /** Roads only: the white stretches inside the band. */
+  /** Roads only: the paper core inside the band. */
   stripes?: L.Polyline;
   /** Districts only: the soft band inside the boundary. */
   band?: L.Polygon;
@@ -1002,8 +1193,6 @@ type DrawnProject = {
   dot: L.CircleMarker;
   /** An alignment's extent, which decides whether it can join a group. */
   bounds?: L.LatLngBounds;
-  /** Rails only: its length in zoom-0 pixels. */
-  length?: number;
   /** Where it groups, in zoom-0 pixels: distances at zoom z shrink by 2^z. */
   anchor: L.Point;
 };
@@ -1682,7 +1871,9 @@ export default function ProjectMap({
       glRef.current = gl;
       glStyle.current = null;
       gl.on("styleimagemissing", ({ id }: { id: string }) => {
-        if (!kitRef.current?.addTransitImage(gl, id)) addShield(gl, id);
+        if (kitRef.current?.addTransitImage(gl, id)) return;
+        addShield(gl, id);
+        addLining(gl, id);
       });
       gl.on("error", () => {
         if (++failures > 4)
@@ -2450,7 +2641,6 @@ export default function ProjectMap({
       const selected = isSelected(selectedRef, groupRef, project.id);
       const line = project.geometryType === "line";
       const district = isDistrict(project);
-      const mode = lineMode(project);
       // Proposed projects step back, shelved ones further; see project-map.css.
       // In Tidsreise, one whose status that year can't be told is faint.
       const faded =
@@ -2465,7 +2655,7 @@ export default function ProjectMap({
         color,
         bubblingMouseEvents: false,
         fillColor: color,
-        dashArray: dashes[project.status]?.area,
+        dashArray: dashesOf(project.status)?.area,
         ...projectStyle(project, selected),
         ...(district && {
           className: `project-district${faded}`,
@@ -2475,47 +2665,45 @@ export default function ProjectMap({
           lineJoin: "round" as const,
         }),
       };
-      // A casing in the base map's tone keeps thin alignments crisp. Rails
-      // show it only when they stand out, so the map shows between their
-      // dashes.
+      // Outlined in ink, as the dots are: a casing a little wider than the
+      // line, dashed with it while it's a proposal so each dash is outlined.
       const casing = line
         ? L.polyline(project.geometry, {
             className: `project-casing${faded}`,
             renderer: shapes.renderer,
-            weight: options.weight + 4,
+            weight: options.weight + casingWidth,
             opacity: 0.95,
-            ...(mode === "rail" && railCasing(selected)),
-            lineCap: "round",
+            lineCap: dashesOf(project.status) ? "butt" : "round",
             lineJoin: "round",
+            dashArray: dashesOf(project.status)?.line,
             interactive: false,
           }).addTo(group)
         : undefined;
       const shape = line
         ? L.polyline(project.geometry, {
             ...options,
-            // Square ends for square dashes; a road's band is solid.
-            lineCap:
-              (project.status === "planned" && !mode) || mode === "rail"
-                ? "butt"
-                : "round",
+            lineCap: dashesOf(project.status) ? "butt" : "round",
             lineJoin: "round",
-            // Rail and road keep their pattern; colour tells the status.
-            dashArray: mode ? options.dashArray : dashes[project.status]?.line,
+            dashArray: dashesOf(project.status)?.line,
           })
         : L.polygon(project.geometry, options);
       shape.addTo(group);
-      const stripes =
-        mode === "road"
-          ? L.polyline(project.geometry, {
-              className: `project-stripes${faded}`,
-              renderer: shapes.renderer,
-              color: "#fff",
-              lineCap: "butt",
-              lineJoin: "round",
-              interactive: false,
-              ...roadStripes(selected, project),
-            }).addTo(group)
-          : undefined;
+      const hatch = !line && !district ? areaHatch[project.status] : undefined;
+      const area = shape.getElement();
+      if (hatch && area instanceof SVGElement) area.style.setProperty("--hatch", hatch);
+      const overlay = line ? lineOverlay(selected, project) : undefined;
+      const stripes = overlay
+        ? L.polyline(project.geometry, {
+            // Paper, from the base map (see project-map.css).
+            className: `project-stripes${faded}`,
+            renderer: shapes.renderer,
+            color,
+            lineCap: "butt",
+            lineJoin: "round",
+            interactive: false,
+            ...overlay,
+          }).addTo(group)
+        : undefined;
       shape.on("click", (event) => {
         L.DomEvent.stopPropagation(event);
         select(project, shape);
@@ -2652,17 +2840,6 @@ export default function ProjectMap({
         hit,
         dot,
         bounds: line ? L.latLngBounds(project.geometry) : undefined,
-        length:
-          mode === "rail"
-            ? project.geometry.reduce(
-                (sum, point, index, points) =>
-                  index
-                    ? sum +
-                      map.project(point, 0).distanceTo(map.project(points[index - 1], 0))
-                    : sum,
-                0,
-              )
-            : undefined,
         anchor: map.project(line ? dot.getLatLng() : project.center, 0),
       };
     };
@@ -2790,15 +2967,7 @@ export default function ProjectMap({
         reach,
         hit,
         dot,
-        length,
       } of drawn.values()) {
-        if (length !== undefined) {
-          // A CSS dash pattern outlasts the attribute Leaflet restyles.
-          const element = shape.getElement();
-          const short = length * 2 ** zoom < railMinDashes * 2 * railWeight(false);
-          if (element instanceof SVGElement)
-            element.style.strokeDasharray = short ? "none" : "";
-        }
         const ungrouped = !grouped.has(project.id);
         const dotted = zoom < dotZoomOf(project);
         // A project shows as its shape or its dot, never both.
@@ -2848,12 +3017,9 @@ export default function ProjectMap({
         layer?.getElement()?.classList.toggle("is-selected", selected);
       const shapeOptions = projectStyle(project, emphasized);
       shape.setStyle(shapeOptions);
-      casing?.setStyle(
-        lineMode(project) === "rail"
-          ? railCasing(emphasized)
-          : { weight: shapeOptions.weight + 4 },
-      );
-      stripes?.setStyle(roadStripes(emphasized, project));
+      casing?.setStyle({ weight: shapeOptions.weight + casingWidth });
+      const overlay = lineOverlay(emphasized, project);
+      if (overlay) stripes?.setStyle(overlay);
       band?.setStyle(districtBand(emphasized));
       dot.setRadius(dotRadius(emphasized));
       const group = groupOf.get(id);
@@ -3078,7 +3244,7 @@ export default function ProjectMap({
     const casings = osmLines.map((item) =>
       L.polyline(item.candidate.lines, {
         pane: "osm",
-        className: "project-casing",
+        className: "osm-casing",
         weight: osmLineWeight(false) + 4,
         opacity: item.state === "dismissed" ? 0.4 : 0.9,
         lineCap: "round",
@@ -3533,7 +3699,7 @@ export default function ProjectMap({
           // motion: it's there as the mouse goes down. It stays open as
           // layers are chosen, so they can be compared.
           popover="manual"
-          className="fixed inset-auto m-0 flex w-60 flex-col gap-0.5 overflow-visible rounded-xl border border-border bg-surface p-1.5 text-ui text-ink shadow-popover"
+          className="fixed inset-auto m-0 flex w-60 flex-col gap-0.5 overflow-visible rounded-xl border border-ink bg-surface p-1.5 text-ui text-ink shadow-popover"
           ref={layerMenu}
           id="map-layer-options"
           role="group"
@@ -3630,7 +3796,7 @@ export default function ProjectMap({
           <Layers size={20} aria-hidden="true" />
           {overlays.some((overlay) => overlay.on && !overlay.quiet) && (
             <span
-              className="absolute top-1 right-1 size-2.5 rounded-full border-2 border-surface bg-accent"
+              className="absolute top-1 right-1 size-2.5 rounded-none border-2 border-surface bg-accent"
               data-overlay-on=""
               aria-hidden="true"
             />
@@ -3684,7 +3850,7 @@ export default function ProjectMap({
         aria-controls={creditsOpen ? "map-credits" : undefined}
         onClick={() => setCreditsOpen(!creditsOpen)}
       >
-        <span className="grid size-6 place-items-center rounded-full bg-surface/80">
+        <span className="grid size-6 place-items-center rounded-none bg-surface/80">
           <Info size={16} aria-hidden="true" />
         </span>
       </button>
@@ -3724,6 +3890,7 @@ export default function ProjectMap({
         role="region"
         aria-label={draw ? "Tegn prosjektområdet på kartet" : "Prosjektkart"}
       />
+      {!compact && <MapFrame map={mapRef} ready={ready} />}
       {legend && !compact && !draw && (
         <MapLegend offset={legendOffset} uncertain={legendUncertain} />
       )}
@@ -3739,7 +3906,7 @@ export default function ProjectMap({
           )}
       {mapMessage && (
         <div
-          className="absolute top-18.75 left-1/2 z-650 flex w-max max-w-[85%] -translate-x-1/2 items-center gap-2.5 rounded-md border border-border bg-surface px-3.5 py-3 text-xs shadow-popover max-sm:top-16 max-sm:max-w-[calc(100%-28px)]"
+          className="absolute top-18.75 left-1/2 z-650 flex w-max max-w-[85%] -translate-x-1/2 items-center gap-2.5 rounded-md border border-ink bg-surface px-3.5 py-3 text-xs shadow-popover max-sm:top-16 max-sm:max-w-[calc(100%-28px)]"
           role="status"
         >
           {mapMessage}
@@ -3756,7 +3923,7 @@ export default function ProjectMap({
       )}
       {vehiclesLoading && !mapMessage && (
         <div
-          className="pointer-events-none absolute top-18.75 left-1/2 z-650 flex -translate-x-1/2 animate-backdrop-in items-center gap-2 rounded-full border border-border bg-surface py-1.5 pr-3 pl-2.5 text-xs text-muted shadow-popover max-sm:top-16"
+          className="pointer-events-none absolute top-18.75 left-1/2 z-650 flex -translate-x-1/2 animate-backdrop-in items-center gap-2 rounded-xl border border-ink bg-surface py-1.5 pr-3 pl-2.5 text-xs text-muted shadow-popover max-sm:top-16"
           role="status"
           data-vehicles-loading=""
         >

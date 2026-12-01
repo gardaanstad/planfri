@@ -6,7 +6,7 @@ import {
   useState,
   type RefObject,
 } from "react";
-import { reducedMotion } from "../lib/media";
+import { instantInterface } from "../lib/media";
 import { animatePanelBack, animatePanelOut } from "./sidebar-panel";
 
 /** The explorer's panels, bottom to top. */
@@ -78,7 +78,7 @@ export function usePanelLayers({
   useLayoutEffect(() => {
     if (isMobile) return;
     const aside = panelRef.current;
-    const reduced = reducedMotion();
+    const reduced = instantInterface();
     for (const [layer, exit] of exits.current) {
       if (exiting.includes(layer)) continue;
       exits.current.delete(layer);

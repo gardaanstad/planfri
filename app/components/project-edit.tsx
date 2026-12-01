@@ -30,7 +30,7 @@ import { consultationSummary, isDay } from "../lib/consultations";
 import { cn } from "../lib/cn";
 import { EdgeBlur } from "./edge-blur";
 import { useCommunity } from "./community-provider";
-import { reducedMotion } from "../lib/media";
+import { instantInterface } from "../lib/media";
 import { controlBase, primaryButton } from "../lib/ui";
 
 export type FieldId =
@@ -503,7 +503,7 @@ export function focusField(id: FieldId, root: ParentNode = document) {
   if (!field) return;
   field.scrollIntoView({
     block: "center",
-    behavior: reducedMotion() ? "auto" : "smooth",
+    behavior: instantInterface() ? "auto" : "smooth",
   });
   // The part that's wrong, in a field of several.
   (
@@ -557,7 +557,7 @@ export const useProjectEdit = () => useContext(ProjectEditContext);
  * project being written reads as the page it will be.
  */
 export const rail = cn(
-  "relative before:pointer-events-none before:absolute before:inset-y-1 before:-left-3 before:w-0.5 before:rounded-full max-md:before:-left-2.5",
+  "relative before:pointer-events-none before:absolute before:inset-y-1 before:-left-3 before:w-0.5 before:rounded-none max-md:before:-left-2.5",
   "before:bg-transparent before:transition-colors before:duration-150 motion-reduce:before:transition-none",
   "focus-within:before:bg-ink/40!",
   "data-changed:before:bg-accent! data-invalid:before:bg-danger!",
@@ -790,7 +790,7 @@ function Dock({
         className="inset-y-0 right-0 [--edge-in:1]"
       />
       <div
-        className="pointer-events-auto relative mx-auto max-w-xl overflow-hidden rounded-2xl border border-border bg-surface shadow-float dark:border-border-strong"
+        className="pointer-events-auto relative mx-auto max-w-xl overflow-hidden rounded-2xl border border-ink bg-surface shadow-float dark:border-border-strong"
         role="region"
         aria-label={label}
         data-stage={stage}
@@ -965,7 +965,7 @@ export function EditBar({
               >
                 <span
                   key={changed.length}
-                  className="inline-flex size-6 shrink-0 items-center justify-center rounded-full bg-accent text-xs font-semibold text-on-accent tabular-nums motion-safe:animate-preview-in"
+                  className="inline-flex size-6 shrink-0 items-center justify-center rounded-none bg-accent text-xs font-semibold text-on-accent tabular-nums motion-safe:animate-preview-in"
                 >
                   {changed.length}
                 </span>{" "}
@@ -1045,7 +1045,7 @@ function ProgressRing({ done, total }: { done: number; total: number }) {
       </svg>
       <span
         className={cn(
-          "inline-flex size-6 scale-50 items-center justify-center rounded-full bg-accent text-on-accent opacity-0",
+          "inline-flex size-6 scale-50 items-center justify-center rounded-none bg-accent text-on-accent opacity-0",
           "transition-[opacity,transform] duration-250 ease-out-soft motion-reduce:transition-none",
           complete && "scale-100 opacity-100",
         )}

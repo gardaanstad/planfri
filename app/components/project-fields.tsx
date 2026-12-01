@@ -306,7 +306,7 @@ export default function ProjectFields({
       </div>
       {draft.programme ? (
         <EditField id="sections" label="Delstrekninger">
-          <p className="mb-2 text-ui leading-normal text-muted" data-programme-note="">
+          <p className="mb-2 text-ui leading-5 text-muted" data-programme-note="">
             Et program tegnes ikke selv: det får sted på kartet, status og
             årstall fra delstrekningene, i rekkefølgen her.
           </p>

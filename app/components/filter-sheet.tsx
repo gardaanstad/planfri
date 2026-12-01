@@ -10,7 +10,7 @@ import {
 import { flushSync } from "react-dom";
 import { ChevronDown, Search, X } from "lucide-react";
 import { cn } from "../lib/cn";
-import { reducedMotion, trackKeyboard } from "../lib/media";
+import { instantInterface, trackKeyboard } from "../lib/media";
 import { useBackgroundPush } from "../lib/background-push";
 import {
   SheetGrip,
@@ -59,7 +59,7 @@ function useFold() {
   function toggle(id: string) {
     const next = active === id ? null : id;
     const box = panel.current;
-    if (!box || reducedMotion()) {
+    if (!box || instantInterface()) {
       setLeaving(null);
       setActive(next);
       return;
@@ -402,7 +402,7 @@ export default function FilterSheet({
         <div
           className={cn(
             // Short of the top, over the keyboard too.
-            "flex max-h-[min(85dvh,calc(100dvh-var(--keyboard,0px)-24px),640px)] flex-col overflow-hidden rounded-t-sheet border-t border-border bg-surface shadow-bar",
+            "flex max-h-[min(85dvh,calc(100dvh-var(--keyboard,0px)-24px),640px)] flex-col overflow-hidden rounded-t-sheet border-t border-ink bg-surface shadow-bar",
             // The home bar's inset, until the keyboard covers it.
             "pb-[calc(10px+max(0px,env(safe-area-inset-bottom)-var(--keyboard,0px)))] motion-safe:animate-sheet-in",
           )}
@@ -572,7 +572,7 @@ export function FilterPopover({
           "fixed inset-auto top-0 left-0 m-0 w-80 flex-col overflow-visible border-0 bg-transparent p-0 text-ink open:flex",
         )}
       >
-        <div className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-surface py-1.5 shadow-popover">
+        <div className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-ink bg-surface py-1.5 shadow-popover">
           {/* It names itself, as the menus do, and offers the reset at the
               line's end while there is something to undo; the line stays,
               so nothing moves as it comes and goes. */}

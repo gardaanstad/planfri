@@ -43,16 +43,14 @@ export function ConsultationChip({
   return (
     <span
       className={cn(
-        "relative z-1 inline-flex h-5 shrink-0 items-center gap-1 rounded-full px-1.75 text-2xs leading-none font-medium whitespace-nowrap",
-        soon
-          ? "bg-danger-soft text-danger"
-          : "bg-surface-muted text-ink-soft",
+        // A stamp: mono capitals in an outline, red once it's close.
+        "relative z-1 inline-flex h-5 shrink-0 items-center rounded-sm border px-1.5 font-mono text-2xs leading-none font-medium tracking-[0.04em] whitespace-nowrap uppercase",
+        soon ? "border-danger text-danger" : "border-ink text-ink",
         className,
       )}
       data-tooltip={`${open.title} · frist ${formatDay(deadline, today)} (${daysLeftText(deadline, today)})`}
       data-consultation-chip={soon ? "soon" : ""}
     >
-      <ScrollText size={12} aria-hidden="true" className="shrink-0" />
       Høringsfrist {daysLeftText(deadline, today)}
     </span>
   );
@@ -135,7 +133,7 @@ export function ConsultationLine({ update }: { update: ProjectUpdate }) {
           : `Høringsfrist ${formatDay(deadline)}`;
   return (
     <p
-      className="mb-2 flex flex-wrap items-center gap-x-3 text-ui leading-normal text-muted max-md:mb-1.5 max-md:text-xs"
+      className="mb-2 flex flex-wrap items-center gap-x-3 text-ui leading-5 text-muted max-md:mb-1.5 max-md:text-xs"
       data-consultation={state ?? ""}
     >
       <span className={cn(state === "open" && "text-ink-soft")}>

@@ -1,10 +1,15 @@
 /*
- * Tidsreise's slider: a thin track in the switch's colours (passed years in
- * the accent, the rest as an off switch) and its knob, over a hit area the
- * full 44px of the row. Nothing eases.
+ * Tidsreise's slider, as a drawing's scale: an ink-framed band, the years
+ * passed hatched in the accent, and an ink cursor for the knob, over a hit
+ * area the full 44px of the row. Nothing eases.
  */
 .range {
   --fill: 0%;
+  --hatch: repeating-linear-gradient(
+    -45deg,
+    var(--color-accent) 0 1.25px,
+    transparent 1.25px 2.75px
+  );
   appearance: none;
   -webkit-appearance: none;
   display: block;
@@ -17,56 +22,51 @@
 }
 
 .range::-webkit-slider-runnable-track {
-  height: 4px;
-  border-radius: 9999px;
-  background: linear-gradient(
-    to right,
-    var(--color-accent) var(--fill),
-    var(--color-border-strong) var(--fill)
-  );
+  box-sizing: border-box;
+  height: 7px;
+  border: 1px solid var(--color-ink);
+  background: var(--hatch) 0 0 / var(--fill) 100% no-repeat;
 }
 
 .range::-moz-range-track {
-  height: 4px;
-  border-radius: 9999px;
-  background: var(--color-border-strong);
+  box-sizing: border-box;
+  height: 7px;
+  border: 1px solid var(--color-ink);
+  background: transparent;
 }
 
 .range::-moz-range-progress {
-  height: 4px;
-  border-radius: 9999px;
-  background: var(--color-accent);
+  height: 7px;
+  background: var(--hatch);
 }
 
-/* The switch's knob, ringed so it reads on the thin track. */
+/* An ink cursor across the band. */
 .range::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 1rem;
-  height: 1rem;
-  margin-top: -6px;
-  border: 1px solid var(--color-border-strong);
-  border-radius: 9999px;
-  background: var(--color-surface);
-  box-shadow: var(--shadow-xs);
+  width: 6px;
+  height: 1.125rem;
+  margin-top: -6.5px;
+  border: 1.5px solid var(--color-surface);
+  border-radius: 0;
+  background: var(--color-ink);
 }
 
 .range::-moz-range-thumb {
   box-sizing: border-box;
-  width: 1rem;
-  height: 1rem;
-  border: 1px solid var(--color-border-strong);
-  border-radius: 9999px;
-  background: var(--color-surface);
-  box-shadow: var(--shadow-xs);
+  width: 6px;
+  height: 1.125rem;
+  border: 1.5px solid var(--color-surface);
+  border-radius: 0;
+  background: var(--color-ink);
 }
 
 .range:active::-webkit-slider-thumb {
-  border-color: var(--color-accent);
+  background: var(--color-accent);
 }
 
 .range:active::-moz-range-thumb {
-  border-color: var(--color-accent);
+  background: var(--color-accent);
 }
 
 /* The app's ring, on the knob rather than round the whole row. */

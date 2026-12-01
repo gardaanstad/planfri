@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { safeReturnPath } from "../lib/account-rules";
 import { cn } from "../lib/cn";
-import { mobileQuery, reducedMotion, useMediaQuery } from "../lib/media";
+import { mobileQuery, instantInterface, useMediaQuery } from "../lib/media";
 import { useBackgroundPush } from "../lib/background-push";
 import { iconButton, textLink } from "../lib/ui";
 import { BottomSheet, openedByKeyboard } from "./action-sheet";
@@ -100,7 +100,7 @@ function CardPrompt({ next, onClose }: { next: string; onClose: () => void }) {
     if (closing.current) return;
     closing.current = true;
     releasePush();
-    if (!dialog || !panel || reducedMotion()) return onClose();
+    if (!dialog || !panel || instantInterface()) return onClose();
     const options = { duration: 140, easing: "ease-in", fill: "forwards" as const };
     const out = panel.animate(
       [
@@ -136,7 +136,7 @@ function CardPrompt({ next, onClose }: { next: string; onClose: () => void }) {
     >
       <div
         ref={card}
-        className="relative rounded-dialog border border-border bg-surface p-6 shadow-dialog motion-safe:animate-dialog-enter"
+        className="relative rounded-dialog border border-ink bg-surface p-6 shadow-dialog motion-safe:animate-dialog-enter"
       >
         <button
           type="button"

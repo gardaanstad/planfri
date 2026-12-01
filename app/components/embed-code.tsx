@@ -43,7 +43,7 @@ function ArticlePreview({ src, size, title }: { src: string; size: Size; title: 
     return () => observer.disconnect();
   }, []);
   const line = (width: string) => (
-    <span className="block h-2.5 rounded-full bg-ink/[0.07]" style={{ width }} />
+    <span className="block h-2.5 rounded-none bg-ink/[0.07]" style={{ width }} />
   );
   const page = useRef<HTMLDivElement>(null);
   const [pageHeight, setPageHeight] = useState(0);

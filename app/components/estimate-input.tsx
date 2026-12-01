@@ -7,7 +7,7 @@ import { bareField, httpsLink, storedDate, validDate } from "./project-edit";
 import { BudgetInput } from "./project-fields";
 
 /** A detail's field, as "Kilder og detaljer" has them. */
-const field = cn(bareField, "min-h-9 text-ui leading-normal max-md:text-base");
+const field = cn(bareField, "min-h-9 text-ui leading-5 max-md:text-base");
 
 const names = {
   budget: {

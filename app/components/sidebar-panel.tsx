@@ -3,7 +3,7 @@
 import { useEffect, useEffectEvent, type ReactNode } from "react";
 import { ArrowLeft, X } from "lucide-react";
 import { cn } from "../lib/cn";
-import { iconButton } from "../lib/ui";
+import { headerBar, headerCell } from "../lib/ui";
 
 /**
  * Desktop: how the sidebar sits beside the map. The explorer list is its
@@ -62,11 +62,6 @@ export function animatePanelBack(element: HTMLElement, exit: Animation) {
   );
 }
 
-export const controlButton = cn(
-  iconButton,
-  "rounded-lg",
-);
-
 /**
  * Escape on the panel on top of the stack. Menus and dialogs over it take
  * Escape first.
@@ -117,25 +112,23 @@ export function SidebarPanel({
       data-sidebar-panel={name}
     >
       {bar && (
-      <div
-        // The list's header height, so controls stay put as panels open.
-        className="flex h-16 shrink-0 items-center gap-0.5 px-3"
-      >
-        {onBack && (
+        // A title block with no title: back and close in their cells.
+        <div className={cn(headerBar, "h-16")}>
+          {onBack && (
+            <button
+              type="button"
+              className={cn(headerCell, "border-r border-l-0")}
+              onClick={onBack}
+              aria-label="Tilbake"
+              data-tooltip="Tilbake"
+            >
+              <ArrowLeft size={20} />
+            </button>
+          )}
+          <span className="flex-1" />
           <button
             type="button"
-            className={cn(controlButton, "text-muted")}
-            onClick={onBack}
-            aria-label="Tilbake"
-            data-tooltip="Tilbake"
-          >
-            <ArrowLeft size={20} />
-          </button>
-        )}
-        <div className="ml-auto flex items-center gap-0.5">
-          <button
-            type="button"
-            className={controlButton}
+            className={headerCell}
             onClick={onClose}
             aria-label={closeLabel}
             data-tooltip={closeLabel}
@@ -144,7 +137,6 @@ export function SidebarPanel({
             <X size={20} />
           </button>
         </div>
-      </div>
       )}
       <div className="flex min-h-0 flex-1 flex-col">
         {children}
