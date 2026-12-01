@@ -135,11 +135,7 @@ export default function ProjectPicker({
             setQuery(event.target.value);
             combobox.typed(event.target.value);
           }}
-          onKeyDown={(event) => {
-            combobox.inputProps.onKeyDown(event);
-            if (event.key === "Backspace" && !query && multiple && value.length)
-              unpick(value[value.length - 1]);
-          }}
+          onKeyDown={combobox.inputProps.onKeyDown}
         />
       )}
       <div
