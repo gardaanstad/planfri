@@ -7,6 +7,8 @@
  * map share.
  */
 
+import { transitVersion } from "./transit-version";
+
 export type TransitMode = "rail" | "metro" | "tram" | "ferry" | "cable";
 
 export const transitModes: TransitMode[] = ["rail", "metro", "tram", "ferry", "cable"];
@@ -73,11 +75,22 @@ export type TransitIndex = {
  */
 export type TransitFeatureKind = "e" | "s" | "t";
 
-export const transitFiles = {
+/** The layer's files in public/, as the build writes them. */
+export const transitPaths = {
   network: "/transit/network.json",
   lines: "/transit/lines.json",
   sections: "/transit/sections.json",
 };
+
+/**
+ * The files as the map reads them, named by the build that wrote them:
+ * browsers keep them a day, so a new build's need a new address, and the
+ * network and its sections (which refer to its corridors by place) are
+ * always read from the same build.
+ */
+export const transitFiles = Object.fromEntries(
+  Object.entries(transitPaths).map(([name, path]) => [name, `${path}?v=${transitVersion}`]),
+) as typeof transitPaths;
 
 /**
  * public/transit/sections.json: the stations each corridor's lines run it

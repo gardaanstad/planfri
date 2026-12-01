@@ -11,6 +11,7 @@
  * Run it after a timetable change (mid-December, mid-August) and commit
  * what it writes. Downloads are kept in the system's temp folder.
  */
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -20,7 +21,7 @@ import {
   type OsmRoute,
   type OsmTrack,
 } from "../app/lib/transit-build";
-import { transitFiles } from "../app/lib/transit";
+import { transitPaths } from "../app/lib/transit";
 
 const args = process.argv.slice(2);
 const fresh = args.includes("--fresh");
@@ -171,10 +172,19 @@ const { network, index, sections, report } = buildTransit({ lines, routes, track
 for (const line of report) console.log(line);
 const out = join(process.cwd(), "public");
 mkdirSync(join(out, "transit"), { recursive: true });
-writeFileSync(join(out, transitFiles.network), JSON.stringify(network));
-writeFileSync(join(out, transitFiles.lines), JSON.stringify(index));
-writeFileSync(join(out, transitFiles.sections), JSON.stringify(sections));
+const files = {
+  [transitPaths.network]: JSON.stringify(network),
+  [transitPaths.lines]: JSON.stringify(index),
+  [transitPaths.sections]: JSON.stringify(sections),
+};
+for (const [path, text] of Object.entries(files)) writeFileSync(join(out, path), text);
+// The map reads them at an address naming this build (see transitFiles).
+const version = createHash("sha256").update(Object.values(files).join("\n")).digest("hex").slice(0, 12);
+writeFileSync(
+  join(process.cwd(), "app/lib/transit-version.ts"),
+  `/** Written by scripts/transit.ts: the build public/transit holds. */\nexport const transitVersion = "${version}";\n`,
+);
 console.log(
-  `Wrote ${transitFiles.network} (${Math.round(JSON.stringify(network).length / 1024)} kB), ` +
-    `${transitFiles.sections} (${Math.round(JSON.stringify(sections).length / 1024)} kB) and ${transitFiles.lines}.`,
+  `Wrote ${transitPaths.network} (${Math.round(files[transitPaths.network].length / 1024)} kB), ` +
+    `${transitPaths.sections} (${Math.round(files[transitPaths.sections].length / 1024)} kB) and ${transitPaths.lines}, version ${version}.`,
 );
