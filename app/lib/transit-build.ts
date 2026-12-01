@@ -5,8 +5,9 @@
  * Entur says which lines run today, the stops each serves and the way it
  * takes between them. OpenStreetMap gives the lines' own colours where
  * Entur only has an operator's (Ruter's metro lines are all orange there),
- * and its railway tracks redraw the stretches where a timetable has only a
- * straight line from one station to the next.
+ * and its railway tracks and ferry routes redraw the stretches where a
+ * timetable has only a straight line from one stop to the next: across land,
+ * for a boat.
  *
  * A transit diagram draws a stretch of track once, with each line on it a
  * strand beside the others. Timetables don't say which lines share track:
@@ -447,7 +448,12 @@ type TrackGraph = {
 const trackCell = 2000;
 const cellKey = (i: number, j: number) => (i + 1048576) * 2097152 + (j + 1048576);
 
-function trackGraph(tracks: OsmTrack[]): TrackGraph {
+/**
+ * The tracks as a graph of their nodes. Ways that only nearly meet (ferry
+ * routes drawn to the same quay by different mappers) are joined where an
+ * end lies within `join` true metres of another way.
+ */
+function trackGraph(tracks: OsmTrack[], join = 0): TrackGraph {
   const index = new Map<number, number>();
   const at: XY[] = [];
   const next: number[][] = [];
@@ -483,10 +489,24 @@ function trackGraph(tracks: OsmTrack[]): TrackGraph {
       }
     }
   }
-  return { at, next, grid };
+  const graph = { at, next, grid };
+  if (join > 0)
+    for (const track of tracks) {
+      const own = new Set(track.nodes.map((id) => index.get(id)));
+      for (const end of [track.nodes[0], track.nodes[track.nodes.length - 1]]) {
+        const i = index.get(end);
+        if (i === undefined || next[i].length > 1) continue;
+        const j = nearestTrack(graph, at[i], join, (n) => !own.has(n));
+        if (j >= 0 && !next[i].includes(j)) {
+          next[i].push(j);
+          next[j].push(i);
+        }
+      }
+    }
+  return graph;
 }
 
-function nearestTrack(graph: TrackGraph, p: XY, within: number) {
+function nearestTrack(graph: TrackGraph, p: XY, within: number, accept?: (n: number) => boolean) {
   const reach = within / scaleAt(p[1]);
   const span = Math.ceil(reach / trackCell);
   const ci = Math.floor(p[0] / trackCell);
@@ -496,6 +516,7 @@ function nearestTrack(graph: TrackGraph, p: XY, within: number) {
   for (let i = ci - span; i <= ci + span; i++)
     for (let j = cj - span; j <= cj + span; j++)
       for (const n of graph.grid.get(cellKey(i, j)) ?? []) {
+        if (accept && !accept(n)) continue;
         const d = dist(graph.at[n], p);
         if (d < bestD) {
           bestD = d;
@@ -574,17 +595,21 @@ function shortest(
   return null;
 }
 
-/** The shortest way along the tracks from a to b, or null. */
-function trackPath(graph: TrackGraph, a: XY, b: XY): XY[] | null {
-  const from = nearestTrack(graph, a, 600);
-  const to = nearestTrack(graph, b, 600);
-  if (from < 0 || to < 0) return null;
+/**
+ * The shortest way along the tracks from a to b, or null: tracks within
+ * `within` true metres of each, at most `detour` times as long as the
+ * straight line, give or take 2 km.
+ */
+function trackPath(graph: TrackGraph, a: XY, b: XY, within = 600, detour = 1.6): XY[] | null {
+  const from = nearestTrack(graph, a, within);
+  const to = nearestTrack(graph, b, within);
+  if (from < 0 || to < 0 || from === to) return null;
   const path = shortest(
     from,
     to,
     (n) => graph.next[n].map((m) => [m, metres(graph.at[n], graph.at[m])] as [number, number]),
     (n) => metres(graph.at[n], graph.at[to]),
-    metres(a, b) * 1.6 + 2000,
+    metres(a, b) * detour + 2000,
   );
   return path && path.map((n) => graph.at[n]);
 }
@@ -1819,10 +1844,19 @@ function badgeFor(chain: Chain, length: number, lines: Line[], minor: (index: nu
   return chips.join(",");
 }
 
+/** Ferry routes' ends this close to another route join it (true metres). */
+const ferryJoin = 400;
+/** A quay finds a ferry route this far out at most. */
+const ferryReach = 800;
+/** And the way along them is at most this many times the straight line. */
+const ferryDetour = 3;
+
 export function buildTransit(input: {
   lines: EnturLine[];
   routes: OsmRoute[];
   tracks?: OsmTrack[];
+  /** OpenStreetMap's ferry routes (`route=ferry` ways), drawn like tracks. */
+  ferries?: OsmTrack[];
   builtAt?: string;
 }): TransitBuild {
   const report: string[] = [];
@@ -1871,6 +1905,26 @@ export function buildTransit(input: {
       }
     }
     report.push(`${fixed} of ${straight} straight stretches redrawn along OSM tracks`);
+  }
+  // Boats drawn straight from quay to quay cut across land: they follow
+  // OpenStreetMap's ferry routes instead, around the headlands and islands.
+  if (input.ferries?.length) {
+    const graph = trackGraph(input.ferries, ferryJoin);
+    let fixed = 0;
+    let straight = 0;
+    for (const line of lines) {
+      if (line.mode !== "ferry") continue;
+      for (const hop of line.hops.values()) {
+        if (!isStraight(hop.path)) continue;
+        straight++;
+        const path = trackPath(graph, hop.path[0], hop.path[hop.path.length - 1], ferryReach, ferryDetour);
+        if (path && path.length > 1) {
+          hop.path = path;
+          fixed++;
+        }
+      }
+    }
+    report.push(`${fixed} of ${straight} straight boat stretches redrawn along OSM ferry routes`);
   }
 
   // Colours: lines whose colours look alike share one, and a strand.

@@ -1,7 +1,8 @@
 /**
  * Builds the map's transit layer into public/transit (see
  * app/lib/transit-build.ts): Entur's lines with their stops and routes on a
- * weekday and a Saturday, OpenStreetMap's route colours and railway tracks.
+ * weekday and a Saturday, OpenStreetMap's route colours, railway tracks and
+ * ferry routes.
  *
  *   bun scripts/transit.ts            (reuses downloads under 12 hours old)
  *   bun scripts/transit.ts --fresh    (downloads everything again)
@@ -145,8 +146,8 @@ async function overpass<T>(query: string): Promise<T[]> {
   throw failure;
 }
 
-// Route relations for their colours; tracks to redraw straight stretches,
-// over Norway and the lines running on into Sweden.
+// Route relations for their colours; tracks and ferry routes to redraw
+// straight stretches, over Norway and the lines running on into Sweden.
 const routeQuery = `[out:json][timeout:200];
 area["ISO3166-1"="NO"][admin_level=2]->.no;
 rel["type"="route"]["route"~"^(train|subway|tram|light_rail|funicular|aerialway)$"](area.no);
@@ -154,14 +155,19 @@ out tags bb;`;
 const trackQuery = `[out:json][timeout:280];
 way["railway"~"^(rail|narrow_gauge|light_rail|subway|tram)$"]["service"!~"^(yard|siding|spur)$"](57.5,4.0,71.5,31.5);
 out body geom;`;
+const ferryQuery = `[out:json][timeout:200];
+way["route"="ferry"](57.5,4.0,71.5,31.5);
+out body geom;`;
 
 const lines = await cached(`entur-${weekday}.json`, readLines);
 const routes = await cached("osm-routes.json", () => overpass<OsmRoute>(routeQuery));
 console.log(`OSM: ${routes.length} routes`);
 const tracks = await cached("osm-tracks.json", () => overpass<OsmTrack>(trackQuery));
 console.log(`OSM: ${tracks.length} tracks`);
+const ferries = await cached("osm-ferries.json", () => overpass<OsmTrack>(ferryQuery));
+console.log(`OSM: ${ferries.length} ferry routes`);
 
-const { network, index, report } = buildTransit({ lines, routes, tracks });
+const { network, index, report } = buildTransit({ lines, routes, tracks, ferries });
 for (const line of report) console.log(line);
 const out = join(process.cwd(), "public");
 mkdirSync(join(out, "transit"), { recursive: true });

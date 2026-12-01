@@ -5,6 +5,7 @@ import {
   type EnturLine,
   type EnturStopPlace,
   type OsmRoute,
+  type OsmTrack,
 } from "../app/lib/transit-build";
 
 type LatLon = [number, number];
@@ -318,6 +319,40 @@ test("a line passing a station without stopping still runs through it", () => {
     (feature) => feature.properties.k === "s" && feature.properties.name === "Midt",
   )!;
   expect(middleStation.properties.n).toBe(2);
+});
+
+test("a boat drawn straight across land follows OpenStreetMap's ferry route around it", () => {
+  const quay: LatLon = [60, 5];
+  const across: LatLon = [60, 5.1];
+  // The ferry runs north round a headland, mapped as two ways whose ends
+  // nearly meet.
+  let node = 0;
+  const way = (id: number, points: LatLon[]): OsmTrack => ({
+    id,
+    nodes: points.map(() => ++node),
+    geometry: points.map(([lat, lon]) => ({ lat, lon })),
+    tags: { route: "ferry" },
+  });
+  const ferries = [
+    way(1, route(quay, [60.03, 5.02], [60.03, 5.05])),
+    way(2, route([60.0305, 5.05], [60.03, 5.08], across)),
+  ];
+  const boat = line(
+    "TST:Line:F",
+    "F",
+    "water",
+    null,
+    [place("NSR:StopPlace:10", "Kaia", quay), place("NSR:StopPlace:11", "Over", across)],
+    [quay, across],
+  );
+  const furthest = (network: ReturnType<typeof buildTransit>["network"]) =>
+    Math.max(
+      ...strands(network).flatMap((feature) =>
+        feature.geometry.type === "LineString" ? feature.geometry.coordinates.map(([, lat]) => lat) : [],
+      ),
+    );
+  expect(furthest(buildTransit({ lines: [boat], routes: [] }).network)).toBeLessThan(60.001);
+  expect(furthest(buildTransit({ lines: [boat], routes: [], ferries }).network)).toBeGreaterThan(60.025);
 });
 
 // The live layer, with Entur answered from fixtures.
