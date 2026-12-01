@@ -73,3 +73,9 @@
 [data-project-map] .transit-tip.leaflet-tooltip-top::before {
   border-top-color: var(--color-surface);
 }
+
+/* A bus line's route, drawn while one of its buses is open (transit-route.ts). */
+[data-project-map] .transit-route-casing {
+  stroke: var(--color-surface);
+  stroke-opacity: 0.85;
+}

@@ -19,6 +19,7 @@ import {
   transitModeColors,
   transitModeLabels,
 } from "../lib/transit";
+import { busRoute } from "./transit-route";
 import { busZoom, type Drawn, positionOf, vehicleLayer } from "./transit-vehicle-layer";
 
 /** Below this zoom the map shows too much to read vehicles from. */
@@ -35,10 +36,11 @@ const modeLabels: Record<VehicleMode, string> = { ...transitModeLabels, bus: "Bu
 /** Buses whose line has no colour of its own: Ruter's red, which most of them wear. */
 const busColor = "#e60000";
 
+/** Trams wear Oslo's tram blue, whatever their line's colour. */
 const colorOf = (vehicle: Vehicle, line: TransitLine | undefined) =>
-  line?.color ??
-  vehicle.color ??
-  (vehicle.mode === "bus" ? busColor : transitModeColors[vehicle.mode]);
+  vehicle.mode === "tram"
+    ? transitModeColors.tram
+    : (line?.color ?? vehicle.color ?? (vehicle.mode === "bus" ? busColor : transitModeColors[vehicle.mode]));
 
 /** "Tog R13 mot Drammen". */
 function title(vehicle: Vehicle, line: TransitLine | undefined) {
@@ -177,6 +179,11 @@ export function showVehicles(
     if ((event.originalEvent.target as Element | null)?.closest("[data-close]")) pick(null);
   });
 
+  // An open bus's line, which the transit diagram doesn't draw.
+  const route = busRoute(map);
+  const showRoute = () =>
+    route.show(open?.bus ? open.vehicle.line : null, open ? colorOf(open.vehicle, lines.get(open.vehicle.line)) : "");
+
   const layer = vehicleLayer(map, {
     onFrame: (now) => {
       if (open) cardMarker.setLatLng(latLngOf(open, now));
@@ -214,6 +221,7 @@ export function showVehicles(
       cardMarker.setLatLng(latLngOf(open, performance.now()));
       if (!map.hasLayer(cardMarker)) cardMarker.addTo(map);
     } else cardMarker.remove();
+    showRoute();
     showTip();
     sync();
     onPick?.(open?.vehicle ?? null);
@@ -289,7 +297,10 @@ export function showVehicles(
       }
       Object.assign(known, looks);
       known.vehicle = vehicle;
-      if (known === open) fillCard(card, vehicle, line);
+      if (known === open) {
+        fillCard(card, vehicle, line);
+        showRoute();
+      }
       if (known === hovered && map.hasLayer(tip)) tip.setContent(describe(vehicle, line));
     }
     pending = [];
@@ -372,6 +383,7 @@ export function showVehicles(
       document.removeEventListener("visibilitychange", visibility);
       tip.remove();
       cardMarker.remove();
+      route.remove();
       layer.remove();
       shown.clear();
     },
