@@ -349,6 +349,35 @@ export function storeTransit(on: boolean) {
   window.dispatchEvent(new Event(transitEvent));
 }
 
+const transitPartKeys = {
+  lines: "planfri-map-transit-lines",
+  vehicles: "planfri-map-transit-vehicles",
+};
+/** What the transit layer shows: its lines (stations and names with them) and its vehicles. */
+export type TransitPart = keyof typeof transitPartKeys;
+const transitPartFallback: Record<TransitPart, boolean> = { lines: true, vehicles: true };
+
+/** Whether the transit layer shows this part, kept in this browser; shown at first. */
+export function storedTransitPart(part: TransitPart) {
+  try {
+    return localStorage.getItem(transitPartKeys[part]) !== "0";
+  } catch {
+    return transitPartFallback[part];
+  }
+}
+
+export function storeTransitPart(part: TransitPart, shown: boolean) {
+  transitPartFallback[part] = shown;
+  try {
+    if (shown) localStorage.removeItem(transitPartKeys[part]);
+    else localStorage.setItem(transitPartKeys[part], "0");
+  } catch {
+    /* The fallback above holds it. */
+  }
+  window.dispatchEvent(new Event(transitEvent));
+}
+
+/** Hears the layer turned on or off, and its parts shown or hidden. */
 export function subscribeTransit(callback: () => void) {
   window.addEventListener(transitEvent, callback);
   window.addEventListener("storage", callback);

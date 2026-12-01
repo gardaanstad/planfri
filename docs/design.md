@@ -370,7 +370,15 @@ strength. A corridor under the pointer
 is named in a tooltip as a project's is: a badge and its route for every
 line on it, by code; a station whose name the map leaves out, by its name
 and mode. Stations and lines take a press's hand, and no tooltip shows
-while the map moves. A vehicle's card opens on it
+while the map moves. Live vehicles stay quieter than the lines they run
+on: a 12 px dot in its line's colour with a halo and an arrow, buses a
+9 px dot under the rest, shown only from zoom 13 and their arrows from 14;
+line codes show only close in (zoom 15, buses 16), and a code that would
+overlap another is left out. Vehicles of lines not brought out fade to a
+quarter and lose their codes. While the layer is on, the layer menu lists
+two switches set in under it, "Linjer" and "Kjøretøy", their icons
+unframed and muted, to show its lines (stations and names with them) and
+its vehicles apart. A vehicle's card opens on it
 with a press, `rounded-xl` with the card's border and `shadow-popover`,
 over the projects while open. Projects take the pointer before vehicles,
 and vehicles before lines.

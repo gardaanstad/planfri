@@ -7,10 +7,20 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { storedTransit, storeTransit, subscribeTransit } from "../lib/explore-state";
+import {
+  storedTransit,
+  storedTransitPart,
+  storeTransit,
+  storeTransitPart,
+  subscribeTransit,
+} from "../lib/explore-state";
 import { type TransitIndex, type TransitLine, transitFiles } from "../lib/transit";
 import type { TransitCover, TransitLayer, TransitPick } from "./project-map";
 import type { TransitView } from "./transit-panel";
+
+const linesShown = () => storedTransitPart("lines");
+const vehiclesShown = () => storedTransitPart("vehicles");
+const shownAtFirst = () => true;
 
 // The panel's view, kept in this browser: whoever reads frequencies keeps
 // reading them.
@@ -24,11 +34,12 @@ function storedView(): TransitView {
 }
 
 /**
- * The map's transit layer: whether it's on (kept in this browser), the
- * station or stretch of line picked on it, what its panel shows, the
- * lines brought out on the map, and its lines once read. `onPick` hears a
- * pick on the map, to open its panel; `cover` says where that panel lies
- * over the map, for the map to move the pick clear of it.
+ * The map's transit layer: whether it's on and whether it shows its lines
+ * and its vehicles (kept in this browser), the station or stretch of line
+ * picked on it, what its panel shows, the lines brought out on the map, and
+ * its lines once read. `onPick` hears a pick on the map, to open its panel;
+ * `cover` says where that panel lies over the map, for the map to move the
+ * pick clear of it.
  */
 export function useTransit({
   onPick,
@@ -41,6 +52,10 @@ export function useTransit({
   closeOnMapTap?: boolean;
 } = {}) {
   const on = useSyncExternalStore(subscribeTransit, storedTransit, () => false);
+  const network = useSyncExternalStore(subscribeTransit, linesShown, shownAtFirst);
+  const vehicles = useSyncExternalStore(subscribeTransit, vehiclesShown, shownAtFirst);
+  const toggleNetwork = useCallback(() => storeTransitPart("lines", !network), [network]);
+  const toggleVehicles = useCallback(() => storeTransitPart("vehicles", !vehicles), [vehicles]);
   const [pick, setPick] = useState<TransitPick | null>(null);
   const [lines, setLines] = useState<Map<string, TransitLine> | null>(null);
   useEffect(() => {
@@ -98,6 +113,8 @@ export function useTransit({
       on
         ? {
             lines,
+            network,
+            vehicles,
             selectedId: pick?.id ?? null,
             // A stretch shows its ends and its lines.
             picked: !pick ? [] : pick.kind === "station" ? [pick.id] : pick.ends.map((end) => end.id),
@@ -107,11 +124,15 @@ export function useTransit({
             cover: () => covered.current?.() ?? null,
           }
         : undefined,
-    [on, lines, pick, select, highlight],
+    [on, lines, network, vehicles, pick, select, highlight],
   );
   return {
     on,
     toggle,
+    network,
+    vehicles,
+    toggleNetwork,
+    toggleVehicles,
     pick: on ? pick : null,
     close,
     lines,

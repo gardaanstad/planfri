@@ -539,29 +539,55 @@ async function entur(page: Page) {
     if (query.includes("startTime")) return route.fulfill({ json: id === tøyen ? tøyenDay : day });
     return route.fulfill({ json: departures });
   });
-  // A train of line 5 east of Grønland, a little late.
-  await page.route("https://api.entur.io/realtime/v2/vehicles/graphql", (route) =>
-    route.fulfill({
-      json: {
-        data: {
-          vehicles: [
-            {
-              vehicleId: "RUT:Vehicle:1",
-              mode: "METRO",
-              line: { lineRef: "RUT:Line:5", publicCode: "5" },
-              location: { latitude: 59.9128, longitude: 10.7672 },
-              bearing: 90,
-              lastUpdated: new Date().toISOString(),
-              delay: 120,
-              destinationName: "Vestli",
-              originName: "Sognsvann",
-              occupancyStatus: "MANY_SEATS_AVAILABLE",
-            },
-          ],
-        },
-      },
+  // A train of line 5 east of Grønland, a little late, and a bus north of
+  // it, followed over Entur's socket: everything at once, then nothing new.
+  const now = Date.now() / 1000;
+  const vehicles = [
+    {
+      vehicleId: "1",
+      mode: "METRO",
+      line: { lineRef: "RUT:Line:5", publicCode: "5", presentation: null },
+      location: { latitude: 59.9128, longitude: 10.7672 },
+      bearing: 90,
+      lastUpdatedEpochSecond: now,
+      delay: 120,
+      destinationName: "Vestli",
+      originName: "Sognsvann",
+      occupancyStatus: "MANY_SEATS_AVAILABLE",
+    },
+    {
+      vehicleId: "2",
+      mode: "BUS",
+      line: { lineRef: "RUT:Line:31", publicCode: "31", presentation: { colour: "E60000" } },
+      location: { latitude: 59.914, longitude: 10.76 },
+      bearing: 0,
+      lastUpdatedEpochSecond: now,
+      delay: 0,
+      destinationName: "Tonsenhagen",
+      originName: "Fornebu",
+      occupancyStatus: null,
+    },
+  ];
+  await page.routeWebSocket("wss://api.entur.io/realtime/v2/vehicles/subscriptions", (socket) =>
+    socket.onMessage((message) => {
+      const { id, type } = JSON.parse(String(message));
+      if (type === "connection_init") socket.send(JSON.stringify({ type: "connection_ack" }));
+      if (type === "subscribe")
+        socket.send(JSON.stringify({ id, type: "next", payload: { data: { vehicles } } }));
     }),
   );
+}
+
+/** Where a place is on the map, from the view's centre and zoom in the address. */
+async function onMap(page: Page, latitude: number, longitude: number) {
+  const view = (await page.locator(".leaflet-container").boundingBox())!;
+  const [lat, lng, zoom] = new URL(page.url()).searchParams.get("kart")!.split(",").map(Number);
+  const world = 256 * 2 ** zoom;
+  const y = (at: number) => Math.log(Math.tan(Math.PI / 4 + (at * Math.PI) / 360)) / (2 * Math.PI);
+  return {
+    x: view.x + view.width / 2 + ((longitude - lng) / 360) * world,
+    y: view.y + view.height / 2 - (y(latitude) - y(lat)) * world,
+  };
 }
 
 test("the transit layer turns on from the layer menu, and a station shows its departures", async ({
@@ -634,8 +660,11 @@ test("the transit layer turns on from the layer menu, and a station shows its de
   await board.getByRole("button", { name: "Lukk avganger", exact: true }).click();
   await expect(board).toBeHidden();
 
-  // A vehicle opens its card on a press: where it's going, how late, how full.
-  await page.locator('[data-vehicle="RUT:Vehicle:1"] .transit-vehicle-dot').click();
+  // Vehicles, buses too this close in. A press opens a vehicle's card:
+  // where it's going, how late, how full.
+  await expect(map.locator(".transit-vehicles")).toHaveAttribute("data-vehicles", "2");
+  const train = await onMap(page, 59.9128, 10.7672);
+  await page.mouse.click(train.x, train.y);
   const vehicle = page.getByRole("group", { name: "T-bane 5 mot Vestli" });
   await expect(vehicle).toBeVisible();
   await expect(vehicle).toContainText("mot Vestli");
@@ -644,6 +673,40 @@ test("the transit layer turns on from the layer menu, and a station shows its de
   await expect(vehicle).toContainText("God plass");
   await vehicle.getByRole("button", { name: "Lukk", exact: true }).click();
   await expect(vehicle).toBeHidden();
+  const bus = await onMap(page, 59.914, 10.76);
+  await page.mouse.click(bus.x, bus.y);
+  const busCard = page.getByRole("group", { name: "Buss 31 mot Tonsenhagen" });
+  await expect(busCard).toContainText("fra Fornebu");
+  // Escape closes it.
+  await page.keyboard.press("Escape");
+  await expect(busCard).toBeHidden();
+
+  // While the layer is on, the layer menu shows its lines and its vehicles
+  // apart. Hidden vehicles go from the map; hidden lines take their
+  // stations with them.
+  await page.getByRole("button", { name: "Kartlag", exact: true }).click();
+  const vehiclesSwitch = page.getByRole("switch", { name: "Kjøretøy" });
+  const linesSwitch = page.getByRole("switch", { name: "Linjer" });
+  await expect(vehiclesSwitch).toHaveAttribute("aria-checked", "true");
+  await expect(linesSwitch).toHaveAttribute("aria-checked", "true");
+  await vehiclesSwitch.click();
+  await expect(vehiclesSwitch).toHaveAttribute("aria-checked", "false");
+  await expect(map.locator(".transit-vehicles")).toHaveCount(0);
+  await linesSwitch.click();
+  await expect(linesSwitch).toHaveAttribute("aria-checked", "false");
+  await page.keyboard.press("Escape");
+  await expect(map).toHaveAttribute("data-basemap", "idle", { timeout: 20_000 });
+  await page.mouse.click(view.x + view.width / 2, view.y + view.height / 2);
+  await expect(board).toBeHidden();
+  await page.getByRole("button", { name: "Kartlag", exact: true }).click();
+  await vehiclesSwitch.click();
+  await linesSwitch.click();
+  await page.keyboard.press("Escape");
+  await expect(map.locator(".transit-vehicles")).toHaveAttribute("data-vehicles", "2");
+  await expect(map).toHaveAttribute("data-basemap", "idle", { timeout: 20_000 });
+  await page.mouse.click(view.x + view.width / 2, view.y + view.height / 2);
+  await expect(board).toBeVisible();
+  await page.keyboard.press("Escape");
 
   // Kept on in this browser.
   await page.reload();

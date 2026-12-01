@@ -413,8 +413,12 @@ function pillLayout(tone: TransitTone, image: string): maplibregl.SymbolLayerSpe
 export function withTransit(
   style: maplibregl.StyleSpecification,
   tone: TransitTone,
+  /** Whether its lines, stations and names show; hidden, the network stays loaded. */
+  shown = true,
 ): maplibregl.StyleSpecification {
   const { lines, symbols } = transitLayers(tone);
+  const hide = (layer: Layer) =>
+    shown ? layer : ({ ...layer, layout: { ...layer.layout, visibility: "none" } } as Layer);
   const lastShape = style.layers.findLastIndex(
     (layer) => layer.type !== "symbol" && !layer.id.startsWith("boundary"),
   );
@@ -422,7 +426,7 @@ export function withTransit(
   // The base map's own railways step back: the layer draws them, and what
   // it leaves out (sidings, freight) stays as a hint.
   const base = style.layers.map((layer) =>
-    layer.type === "line" && /rail/.test(layer.id)
+    shown && layer.type === "line" && /rail/.test(layer.id)
       ? ({ ...layer, paint: { ...layer.paint, "line-opacity": 0.35 } } as Layer)
       : layer,
   );
@@ -442,7 +446,7 @@ export function withTransit(
       },
       [markSource]: { type: "geojson", data: transitFiles.network, filter: ["!=", get("k"), "e"] },
     },
-    layers: [...base.slice(0, at), ...lines, ...base.slice(at), ...symbols],
+    layers: [...base.slice(0, at), ...lines.map(hide), ...base.slice(at), ...symbols.map(hide)],
   };
 }
 

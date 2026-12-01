@@ -22,7 +22,9 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
   ArrowDownUp,
+  BusFront,
   Construction,
+  Route,
   TramFront,
   List as ListIcon,
   PanelLeft,
@@ -941,8 +943,8 @@ export default memo(function Explorer({
     if (transit.on) void import("./transit-panel");
   }, [transit.on]);
 
-  // The layer menu's switches: projects, the legend, transit, and
-  // moderators' OSM mode.
+  // The layer menu's switches: projects, the legend, transit (and its
+  // lines and vehicles while it's on), and moderators' OSM mode.
   const mapOverlays = useMemo(
     () => [
       {
@@ -965,6 +967,27 @@ export default memo(function Explorer({
         on: transit.on,
         onToggle: transit.toggle,
       },
+      // While it's on, its lines and its vehicles apart.
+      ...(transit.on
+        ? [
+            {
+              label: "Linjer",
+              icon: <Route size={16} />,
+              on: transit.network,
+              onToggle: transit.toggleNetwork,
+              quiet: true,
+              nested: true,
+            },
+            {
+              label: "Kjøretøy",
+              icon: <BusFront size={16} />,
+              on: transit.vehicles,
+              onToggle: transit.toggleVehicles,
+              quiet: true,
+              nested: true,
+            },
+          ]
+        : []),
       ...(osm.allowed
         ? [
             {
@@ -976,7 +999,19 @@ export default memo(function Explorer({
           ]
         : []),
     ],
-    [projectsHidden, legendShown, transit.on, transit.toggle, osm.allowed, osm.on, osm.toggle],
+    [
+      projectsHidden,
+      legendShown,
+      transit.on,
+      transit.toggle,
+      transit.network,
+      transit.toggleNetwork,
+      transit.vehicles,
+      transit.toggleVehicles,
+      osm.allowed,
+      osm.on,
+      osm.toggle,
+    ],
   );
 
   const openSearch = useCallback(() => {

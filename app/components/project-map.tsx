@@ -405,6 +405,8 @@ const layerOptionButton = cn(
 // A map layer's preview, or an overlay's icon in the same frame.
 const layerThumb =
   "flex h-8 w-10 shrink-0 items-center justify-center rounded-md border border-border bg-surface";
+// A part of an overlay: its icon unframed, its label under the overlay's.
+const nestedThumb = "flex h-8 w-10 shrink-0 items-center justify-center text-muted";
 
 // The outline's colour follows the base map: `.draw-shape` in project-map.css.
 const drawStroke = { className: "draw-shape", interactive: false };
@@ -485,6 +487,10 @@ export type TransitCover = { left: number; top: number; right: number; bottom: n
 export type TransitLayer = {
   /** Lines by id, for vehicles' colours, once loaded. */
   lines: Map<string, TransitLine> | null;
+  /** Whether its lines, stations and names show. */
+  network: boolean;
+  /** Whether its live vehicles show; hidden, they aren't followed at all. */
+  vehicles: boolean;
   /** The pick open: a station, or a stretch of line. */
   selectedId: string | null;
   /** Stations marked as picked: the station, or the stretch's ends. */
@@ -510,6 +516,8 @@ export type MapOverlay = {
   onToggle: () => void;
   /** Only changes how the map is read, such as the legend: no dot on the button. */
   quiet?: boolean;
+  /** A part of the overlay above it, listed only while that's on: set in under it. */
+  nested?: boolean;
 };
 /**
  * What the map's colours and lines mean: a status each, its line as the map
@@ -1068,9 +1076,12 @@ export default function ProjectMap({
     style: string | maplibregl.StyleSpecification;
     tone: BaseTone;
     transit: boolean;
+    network: boolean;
   } | null>(null);
   // Drawing maps and previews have no transit layer.
   const transitOn = Boolean(transit) && !draw && !compact && !frame;
+  const transitNetwork = transit?.network ?? true;
+  const transitVehicles = transit?.vehicles ?? true;
   // Its code, once it's first turned on.
   const [kit, setKit] = useState<TransitKit | null>(null);
   const kitRef = useRef<TransitKit | null>(null);
@@ -1105,7 +1116,8 @@ export default function ProjectMap({
   const transitHovered = useRef<string | null>(null);
   const transitKept = useRef<string[] | null>(transit?.kept ?? null);
   const transitLinesRef = useRef(transit?.lines ?? null);
-  const vehicleHover = useRef<(over: boolean) => void>(() => {});
+  const transitNetworkRef = useRef(transit?.network ?? true);
+  const vehicleOpen = useRef(false);
   // Sets the marks on the map as they stand now; a no-op until it can.
   const transitRemark = useRef(() => {});
   const transitMarks = (): TransitMarks => ({
@@ -1595,7 +1607,10 @@ export default function ProjectMap({
     if (
       !ready ||
       !gl ||
-      (last?.style === baseStyle && last.tone === baseTone && last.transit === transitOn)
+      (last?.style === baseStyle &&
+        last.tone === baseTone &&
+        last.transit === transitOn &&
+        last.network === transitNetwork)
     )
       return;
     // The layer's style comes with its code.
@@ -1607,11 +1622,11 @@ export default function ProjectMap({
       diff: last !== null,
       transformStyle: (_, next) => {
         const local = localize(next, standard, baseTone);
-        return transitOn && kit ? kit.withTransit(local, baseTone) : local;
+        return transitOn && kit ? kit.withTransit(local, baseTone, transitNetwork) : local;
       },
     });
-    glStyle.current = { style: baseStyle, tone: baseTone, transit: transitOn };
-  }, [ready, layer, baseStyle, baseTone, glCount, transitOn, kit]);
+    glStyle.current = { style: baseStyle, tone: baseTone, transit: transitOn, network: transitNetwork };
+  }, [ready, layer, baseStyle, baseTone, glCount, transitOn, transitNetwork, kit]);
   // Marks on the map (the picked station, lines brought out), as feature
   // state: it repaints without re-reading the network. A network read
   // afresh, as the base map's style is rebuilt, starts unmarked.
@@ -1667,6 +1682,7 @@ export default function ProjectMap({
     transitSelect.current = transit?.onSelect;
     transitCover.current = transit?.cover;
     transitLinesRef.current = transit?.lines ?? null;
+    transitNetworkRef.current = transit?.network ?? true;
   });
   useEffect(() => {
     const map = mapRef.current;
@@ -1689,6 +1705,8 @@ export default function ProjectMap({
       };
     };
     const pick = (latlng: L.LatLng): TransitStation | null => {
+      // Hidden lines take their stations with them, drawn yet or not.
+      if (!transitNetworkRef.current) return null;
       const near = around(latlng, coarse ? 18 : 10);
       if (!near?.gl.getLayer(transitStationLayer)) return null;
       const { gl, at, box } = near;
@@ -1714,6 +1732,7 @@ export default function ProjectMap({
     // strand: a bundle is named whole, whichever of its strands the
     // pointer is on.
     const corridorAt = (latlng: L.LatLng) => {
+      if (!transitNetworkRef.current) return null;
       const near = around(latlng, coarse ? 10 : 4);
       if (!near) return null;
       const layers = corridorLayers.filter((id) => near.gl.getLayer(id));
@@ -1793,20 +1812,25 @@ export default function ProjectMap({
       hovered = next;
       settle();
     };
-    // Projects and vehicles lie over the layer: what's under them is theirs.
+    // Projects and an open vehicle's card lie over the layer: what's under
+    // them is theirs.
     const over = (target: EventTarget | null) =>
       Boolean(
         (target as Element | null)?.closest?.(
-          ".leaflet-overlay-pane .leaflet-interactive, .leaflet-marker-pane .leaflet-interactive, .transit-vehicle-icon",
+          ".leaflet-overlay-pane .leaflet-interactive, .leaflet-marker-pane .leaflet-interactive, .transit-vehicle-card-icon",
         ),
       );
     // Presses, counted: a stretch picked once its sections are in is
     // dropped if another press came first.
     let presses = 0;
     const click = (event: L.LeafletMouseEvent) => {
-      vehicles.current?.close();
       const press = ++presses;
-      if (over(event.originalEvent?.target ?? null)) return;
+      if (over(event.originalEvent?.target ?? null)) {
+        vehicles.current?.close();
+        return;
+      }
+      // Vehicles, drawn over the lines and stations, come first.
+      if (vehicles.current?.press(event.containerPoint)) return;
       const station = pick(event.latlng);
       transitPicked.current = station?.point ?? null;
       if (station) {
@@ -1844,6 +1868,14 @@ export default function ProjectMap({
       frame = requestAnimationFrame(() => {
         frame = 0;
         if (!pointer || moving || element.hasAttribute("data-dragging")) {
+          vehicles.current?.hover(null);
+          element.classList.remove("is-over-transit", "is-over-vehicle");
+          return hoverOn(null);
+        }
+        // A vehicle under the pointer takes it: the lines beneath go quiet.
+        const onVehicle = Boolean(vehicles.current?.hover(map.latLngToContainerPoint(pointer)));
+        element.classList.toggle("is-over-vehicle", onVehicle);
+        if (onVehicle) {
           element.classList.remove("is-over-transit");
           return hoverOn(null);
         }
@@ -1870,7 +1902,8 @@ export default function ProjectMap({
       cancelAnimationFrame(frame);
       frame = 0;
       pointer = null;
-      element.classList.remove("is-over-transit");
+      vehicles.current?.hover(null);
+      element.classList.remove("is-over-transit", "is-over-vehicle");
       hoverOn(null);
     };
     // Tooltips go while the map pans or zooms.
@@ -1879,6 +1912,7 @@ export default function ProjectMap({
       cancelAnimationFrame(frame);
       frame = 0;
       hovered = null;
+      vehicles.current?.hover(null);
       settle();
     };
     const moveEnd = () => {
@@ -1886,12 +1920,8 @@ export default function ProjectMap({
       settle();
     };
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || !transitVehicle.current) return;
+      if (event.key !== "Escape" || !vehicleOpen.current) return;
       vehicles.current?.close();
-    };
-    // A vehicle under the pointer takes it: the lines beneath go quiet.
-    vehicleHover.current = (onVehicle) => {
-      if (onVehicle) leave();
     };
     map.on("click", click);
     map.on("movestart", moveStart);
@@ -1903,10 +1933,9 @@ export default function ProjectMap({
     }
     return () => {
       cancelAnimationFrame(frame);
-      vehicleHover.current = () => {};
       transitHovered.current = null;
       tip.remove();
-      element.classList.remove("is-over-transit");
+      element.classList.remove("is-over-transit", "is-over-vehicle");
       map.off("click", click);
       map.off("movestart", moveStart);
       map.off("moveend", moveEnd);
@@ -1983,16 +2012,17 @@ export default function ProjectMap({
       attribution.removeAttribution(enturCredit);
     };
   }, [ready, transitOn]);
-  // Live vehicles, once the lines that colour them are in.
+  // Live vehicles, once the lines that colour them are in, unless hidden.
   const transitLines = transit?.lines ?? null;
   useEffect(() => {
     const map = mapRef.current;
-    if (!ready || !map || !transitOn || !transitLines || !kit) return;
+    if (!ready || !map || !transitOn || !transitVehicles || !transitLines || !kit) return;
     const shown = kit.showVehicles(map, transitLines, {
-      onHover: (over) => vehicleHover.current(over),
-      // An open vehicle brings its line out.
+      // An open vehicle brings its line out, if the layer draws it: a
+      // bus's has nothing to show.
       onPick: (vehicle) => {
-        transitVehicle.current = vehicle?.line ?? null;
+        vehicleOpen.current = Boolean(vehicle);
+        transitVehicle.current = vehicle && transitLines.has(vehicle.line) ? vehicle.line : null;
         transitRemark.current();
       },
     });
@@ -2001,9 +2031,11 @@ export default function ProjectMap({
     return () => {
       shown.stop();
       vehicles.current = null;
+      vehicleOpen.current = false;
       transitVehicle.current = null;
+      transitRemark.current();
     };
-  }, [ready, transitOn, transitLines, kit]);
+  }, [ready, transitOn, transitVehicles, transitLines, kit]);
   useEffect(() => {
     projectsRef.current = projects;
   }, [projects]);
@@ -3323,7 +3355,7 @@ export default function ProjectMap({
       id: `overlay-${index}`,
       label: overlay.label,
       icon: (
-        <span className={cn(layerThumb, "bg-surface-muted")}>
+        <span className={overlay.nested ? nestedThumb : cn(layerThumb, "bg-surface-muted")}>
           {overlay.icon}
         </span>
       ),
@@ -3399,7 +3431,10 @@ export default function ProjectMap({
                   className={layerOptionButton}
                   onClick={overlay.onToggle}
                 >
-                  <span className={cn(layerThumb, "bg-surface-muted")} aria-hidden="true">
+                  <span
+                    className={overlay.nested ? nestedThumb : cn(layerThumb, "bg-surface-muted")}
+                    aria-hidden="true"
+                  >
                     {overlay.icon}
                   </span>
                   {overlay.label}
