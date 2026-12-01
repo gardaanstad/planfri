@@ -3350,6 +3350,8 @@ export default function ProjectMap({
       icon: <span className={cn(layerThumb, swatch)} />,
       selected: layer === value,
       onSelect: () => setLayer(value),
+      // The sheet stays open, so layers can be compared and overlays set.
+      keepsOpen: true,
     })),
     ...overlays.map((overlay, index) => ({
       id: `overlay-${index}`,
@@ -3361,6 +3363,7 @@ export default function ProjectMap({
       ),
       checked: overlay.on,
       onSelect: overlay.onToggle,
+      keepsOpen: true,
       divided: index === 0,
     })),
   ];

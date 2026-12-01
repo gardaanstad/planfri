@@ -1165,7 +1165,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     await expect(place).toBeHidden();
   });
 
-  test("a tap switches the map layer, though Safari doesn't focus what it taps", async ({
+  test("a tap switches the map layer and leaves the sheet open, though Safari doesn't focus what it taps", async ({
     page,
   }) => {
     // As in Safari: pressing a button leaves focus on the body, not the button.
@@ -1190,11 +1190,14 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     await expect(page.getByRole("group", { name: "Kartlag" })).toHaveCount(0);
     await sheet.getByRole("button", { name: "Gatekart", exact: true }).tap();
     await expect(map).toHaveAttribute("data-map-style", "streets");
-    await expect(sheet).toBeHidden();
-    await page.getByRole("button", { name: "Kartlag", exact: true }).tap();
+    // It stays open as layers are chosen, so they can be compared.
+    await expect(sheet).toBeVisible();
     await expect(
       sheet.getByRole("button", { name: "Gatekart", exact: true }),
     ).toHaveAttribute("aria-pressed", "true");
+    await sheet.getByRole("button", { name: "Oversiktskart", exact: true }).tap();
+    await expect(map).toHaveAttribute("data-map-style", "standard");
+    await expect(sheet).toBeVisible();
   });
 
   test("filters and keyboard search work at full and compact map heights", async ({
