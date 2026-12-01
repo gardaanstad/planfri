@@ -453,7 +453,7 @@ pressing anywhere in the run is on one of them.
 | `textLink`            | Inline link in text: faint underline that darkens       |
 | `pillButton`          | Outlined pill, 36px, `text-ui`: a project's actions, beside filter pills |
 | `iconButton`          | 44px, borderless, muted icon                            |
-| `mapIconButton`       | 44px square over the map: bordered, `shadow-control`    |
+| `mapControls`         | The map's controls: a 44px-wide `rounded-xl` box, bordered, `shadow-control`, of square `mapControlButton`s (`rounded-lg`), groups split by `mapControlDivider` |
 | `fieldControl`        | Text input: 44px, `rounded-xl`, `border-strong`         |
 | `composer`            | The round comment box; its border carries focus         |
 
@@ -482,9 +482,9 @@ only when the row is destructive (`danger`).
 | Radius                 | For                                        |
 | ---------------------- | ------------------------------------------ |
 | `rounded-sm` 4px       | Tiny marks: checkboxes, map labels         |
-| `rounded-md` 6px       | Map controls, segments, tooltips, map hints |
-| `rounded-lg` 8px       | Rows, menu items, header and toolbar buttons |
-| `rounded-xl` 12px      | Buttons, fields and choice triggers, icon buttons, menus, photos, cards' hover wash |
+| `rounded-md` 6px       | Segments, tooltips, map hints              |
+| `rounded-lg` 8px       | Rows, menu items, header and toolbar buttons, map controls' buttons |
+| `rounded-xl` 12px      | Buttons, fields and choice triggers, icon buttons, the map's controls, menus, photos, cards' hover wash |
 | `rounded-2xl` 16px     | Toasts                                     |
 | `rounded-[20px]`       | The composer, concentric with its 32px round send |
 | `rounded-dialog` 18px  | Dialogs, and the cards standing in for them on desktop |

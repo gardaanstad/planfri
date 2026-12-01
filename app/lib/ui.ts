@@ -128,12 +128,27 @@ export const textLink =
 export const accountView =
   "motion-safe:animate-preview-in";
 
-/** A square control over the map: zoom, layers, modes. */
-export const mapIconButton = [
-  "inline-flex size-11 shrink-0 items-center justify-center rounded-md border border-border bg-surface text-ink shadow-control",
-  "hover:bg-surface-muted hover:text-ink aria-pressed:bg-surface-muted aria-pressed:text-ink",
+/**
+ * The map's controls: one 44px-wide rounded box (bordered,
+ * `shadow-control`) holding square buttons, a hairline (`mapControlDivider`) between groups.
+ */
+export const mapControls =
+  "flex w-11 shrink-0 flex-col items-center rounded-xl border border-border bg-surface p-0.5 shadow-control";
+
+/**
+ * A square button in `mapControls`, its corners following the box's. Its
+ * reach takes in the box's padding and border, so the box has no dead
+ * edge.
+ */
+export const mapControlButton = [
+  "relative grid size-9.5 shrink-0 place-items-center rounded-lg text-ink",
+  "after:absolute after:-inset-x-0.75 first:after:-top-0.75 last:after:-bottom-0.75",
+  "hover:bg-surface-muted aria-pressed:bg-surface-muted",
   "disabled:pointer-events-none disabled:opacity-45",
 ].join(" ");
+
+/** The hairline between groups in `mapControls`. */
+export const mapControlDivider = "my-0.5 w-6 shrink-0 border-border";
 
 /**
  * A muted control in a header: fades to ink, as the title, once content

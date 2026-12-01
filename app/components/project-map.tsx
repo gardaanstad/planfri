@@ -71,7 +71,7 @@ import { mobileQuery, reducedMotion, useMediaQuery } from "../lib/media";
 import ActionSheet, { SwitchTrack, type SheetAction } from "./action-sheet";
 import { Radio } from "./choice-mark";
 import { useDropdownShield } from "./dropdown";
-import { iconButton, mapIconButton } from "../lib/ui";
+import { iconButton, mapControlButton, mapControlDivider, mapControls } from "../lib/ui";
 import type { SectionLine } from "../lib/entur";
 import type { TransitLine, TransitMode } from "../lib/transit";
 import type { TransitMarks } from "./transit-state";
@@ -1276,9 +1276,9 @@ export default function ProjectMap({
     // The layer first, so the menu lands over it in the top layer.
     showLayerShield();
     popup.showPopover();
-    // Above its button, their right edges lined up, as the controls stack.
+    // Above the controls, their right edges lined up.
     const place = () => {
-      const button = layerButton.current?.getBoundingClientRect();
+      const button = layerButton.current?.parentElement?.getBoundingClientRect();
       if (!button) return;
       popup.style.right = `${Math.round(window.innerWidth - button.right)}px`;
       popup.style.bottom = `${Math.round(window.innerHeight - button.top + 8)}px`;
@@ -3580,42 +3580,42 @@ export default function ProjectMap({
           onClose={() => setLayersOpen(false)}
         />
       )}
-      <button
-        ref={layerButton}
-        type="button"
-        hidden={compact}
-        // No press effect: the menu opening is the response.
-        className={cn(
-          mapIconButton,
-          // Phones show no open state, the sheet covering the button.
-          "relative",
-          !mobile && "aria-expanded:bg-surface-muted",
-        )}
-        aria-label="Kartlag"
-        aria-haspopup={mobile ? "dialog" : undefined}
-        aria-expanded={layersOpen}
-        aria-controls={layersOpen && !mobile ? "map-layer-options" : undefined}
-        data-tooltip="Kartlag"
-        // Opens and closes as the mouse goes down, as the other dropdowns.
-        data-press=""
-        onClick={() => setLayersOpen(!layersOpen)}
-      >
-        <Layers size={20} aria-hidden="true" />
-        {overlays.some((overlay) => overlay.on && !overlay.quiet) && (
-          <span
-            className="absolute top-1.5 right-1.5 size-2.5 rounded-full border-2 border-surface bg-accent"
-            data-overlay-on=""
-            aria-hidden="true"
-          />
-        )}
-      </button>
-      <div className="flex flex-col divide-y divide-border overflow-hidden rounded-md border border-border bg-surface shadow-control">
+      <div className={mapControls} data-map-control-box="">
+        <button
+          ref={layerButton}
+          type="button"
+          hidden={compact}
+          // No press effect: the menu opening is the response. The reach
+          // takes in the hairline below.
+          className={cn(
+            mapControlButton,
+            "after:-bottom-0.75",
+            // Phones show no open state, the sheet covering the button.
+            !mobile && "aria-expanded:bg-surface-muted",
+          )}
+          aria-label="Kartlag"
+          aria-haspopup={mobile ? "dialog" : undefined}
+          aria-expanded={layersOpen}
+          aria-controls={layersOpen && !mobile ? "map-layer-options" : undefined}
+          data-tooltip="Kartlag"
+          // Opens and closes as the mouse goes down, as the other dropdowns.
+          data-press=""
+          onClick={() => setLayersOpen(!layersOpen)}
+        >
+          <Layers size={20} aria-hidden="true" />
+          {overlays.some((overlay) => overlay.on && !overlay.quiet) && (
+            <span
+              className="absolute top-1 right-1 size-2.5 rounded-full border-2 border-surface bg-accent"
+              data-overlay-on=""
+              aria-hidden="true"
+            />
+          )}
+        </button>
+        {!compact && <hr className={mapControlDivider} />}
         <button
           type="button"
-          className={cn(
-            mapIconButton,
-            "rounded-none border-0 shadow-none hover:bg-surface-muted",
-          )}
+          // Alone, it heads the box; else its reach takes in the gap above.
+          className={cn(mapControlButton, compact ? "after:-top-0.75" : "after:-top-0.5")}
           aria-label="Zoom inn"
           data-tooltip="Zoom inn"
           onClick={() => {
@@ -3627,10 +3627,7 @@ export default function ProjectMap({
         </button>
         <button
           type="button"
-          className={cn(
-            mapIconButton,
-            "rounded-none border-0 shadow-none hover:bg-surface-muted",
-          )}
+          className={mapControlButton}
           aria-label="Zoom ut"
           data-tooltip="Zoom ut"
           onClick={() => {
