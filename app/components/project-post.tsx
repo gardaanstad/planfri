@@ -188,10 +188,13 @@ type Props = {
 function EntryHeading({
   entry,
   onEdit,
+  action,
 }: {
   entry: TimelineEntry;
   /** Moderators: opens the event's editor in its place. */
   onEdit?: () => void;
+  /** A quiet word closing the date line: an update's way into comments. */
+  action?: React.ReactNode;
 }) {
   const update = entry.kind === "event" ? entry.event : undefined;
   const date = entry.kind === "event" ? entry.event.date : entry.date;
@@ -225,6 +228,12 @@ function EntryHeading({
           <>
             {" · via "}
             <Credit username={update.via} />
+          </>
+        )}
+        {action && (
+          <>
+            {" · "}
+            {action}
           </>
         )}
       </p>
@@ -1650,6 +1659,31 @@ export default function ProjectPost({
       <ChevronRight size={16} aria-hidden="true" />
     </button>
   );
+  /**
+   * Nothing said under an update yet: a quiet word on its date line rather
+   * than a line of its own, so a run of updates without comments reads as
+   * their titles alone. Left out until the comments are in, so it never
+   * shows on one that has them.
+   */
+  const firstComment = (update: ProjectUpdate) =>
+    comments && !counts.get(update.id) && !openComments[update.id] ? (
+      <button
+        type="button"
+        className={cn(
+          "relative font-medium text-muted underline-offset-3 hover:text-ink hover:underline",
+          // Taller to touch than the line it sits in.
+          "after:absolute after:-inset-x-1 after:-inset-y-2.5",
+        )}
+        data-no-comments=""
+        data-comments-toggle=""
+        aria-label={`Kommenter «${update.title}»`}
+        aria-expanded={false}
+        aria-controls={`update-comments-${update.id}`}
+        onClick={() => writeFirstComment(update.id)}
+      >
+        Kommenter
+      </button>
+    ) : undefined;
   /** An event's text, photos, source and comments, under its heading. */
   const updateDetails = (update: ProjectUpdate) => {
     const open = !!openComments[update.id];
@@ -1688,32 +1722,7 @@ export default function ProjectPost({
             />
           </div>
         )}
-        {count === 0 && !open ? (
-          // Nothing said yet: a quiet line, not a row to open, so a run of
-          // updates without comments reads as their text alone.
-          <p
-            className={cn(
-              "mt-1 flex min-h-8 flex-wrap items-center gap-x-1.5 text-ui leading-normal text-muted max-md:min-h-7 max-md:text-xs",
-              "[&>svg]:mr-0.5 [&>svg]:shrink-0",
-              // Unseen until the comments are in, so it never says wrong.
-              !comments && "invisible",
-            )}
-            data-no-comments=""
-          >
-            <MessagesSquare size={16} aria-hidden="true" />
-            Ingen kommentarer ennå.
-            <button
-              type="button"
-              className={cn(textLink, "font-medium text-ink")}
-              data-comments-toggle=""
-              aria-expanded={false}
-              aria-controls={`update-comments-${update.id}`}
-              onClick={() => writeFirstComment(update.id)}
-            >
-              Skriv den første
-            </button>
-          </p>
-        ) : (
+        {(count > 0 || open) && (
           <div className="mt-2.5">
             <button
               type="button"
@@ -2060,6 +2069,11 @@ export default function ProjectPost({
                             <>
                               <EntryHeading
                                 entry={entry}
+                                action={
+                                  entry.kind === "event"
+                                    ? firstComment(entry.event)
+                                    : undefined
+                                }
                                 onEdit={
                                   canModerate && entry.kind === "event"
                                     ? () => setEditingUpdate(entry.id)

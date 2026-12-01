@@ -158,9 +158,8 @@ test("project discussion accepts no update, validates references, and preserves 
   expect(reply.ok()).toBe(true);
   // A reply stays in its thread, whatever update it names.
   expect(
-    (await reply.json()).comments.find(
-      (c: Comment) => c.parentId === root.id,
-    ).updateId,
+    (await reply.json()).comments.find((c: Comment) => c.parentId === root.id)
+      .updateId,
   ).toBeUndefined();
   expect(
     (
@@ -470,13 +469,18 @@ test("Nå stands at the latest event that has happened, or where a moderator put
   const strip = page
     .locator("[data-project-meta]")
     .locator("[data-phase=construction] [data-phase-reached]");
-  const passed = async () => Number(await strip.getAttribute("data-phase-reached"));
+  const passed = async () =>
+    Number(await strip.getAttribute("data-phase-reached"));
   const following = await passed();
   await projectAction(page, "Rediger prosjekt");
   const timeline = page.locator('[data-field="timeline"]');
   // By default, over the latest event that has happened.
-  await expect(timeline.getByRole("radio", { name: "Nå: Gjennomslag" })).toBeChecked();
-  await expect(timeline.getByRole("radio", { name: "Under bygging" })).not.toBeChecked();
+  await expect(
+    timeline.getByRole("radio", { name: "Nå: Gjennomslag" }),
+  ).toBeChecked();
+  await expect(
+    timeline.getByRole("radio", { name: "Under bygging" }),
+  ).not.toBeChecked();
   // Put back on an earlier one, the line is passed as far as that and no further.
   await timeline.getByRole("radio", { name: "Nå: Graving" }).check();
   const bar = page.getByRole("region", { name: "Redigering", exact: true });
@@ -493,7 +497,9 @@ test("Nå stands at the latest event that has happened, or where a moderator put
   ).toBe("now-dig");
   // On the phase itself, the line stops at its start.
   await projectAction(page, "Rediger prosjekt");
-  await expect(timeline.getByRole("radio", { name: "Nå: Graving" })).toBeChecked();
+  await expect(
+    timeline.getByRole("radio", { name: "Nå: Graving" }),
+  ).toBeChecked();
   await timeline.getByRole("radio", { name: "Under bygging" }).check();
   await expect(
     timeline.locator("[data-phase=construction] [data-phase-reached]"),
@@ -783,7 +789,9 @@ test("Oppdateringer tells the timeline's events and the phases reached, the next
   const entries = panel.locator("article");
   // What's next comes once the reader's clock is known: a ready sign too.
   await expect(entries.first()).toHaveAttribute("data-upcoming", "true");
-  await expect(entries.first().locator("p").first()).toHaveText("mai 2098");
+  await expect(entries.first().locator("p").first()).toHaveText(
+    /^mai 2098( · Kommenter)?$/,
+  );
   // A recent post says how long ago, its date under the pointer.
   const recent = panel.locator("#update-fersk time");
   await expect(recent).toHaveText("for 3 dager siden");
@@ -811,23 +819,22 @@ test("Oppdateringer tells the timeline's events and the phases reached, the next
   await expect(phases.locator("[data-opens]")).toHaveCount(8);
   // Posts a week apart, on a line of decades, each still show a dot.
   const dotX = (id: string) =>
-    phases
-      .locator(`[data-milestone-dot="${id}"]`)
-      .evaluate((dot) => {
-        const box = dot.getBoundingClientRect();
-        return (box.left + box.right) / 2;
-      });
+    phases.locator(`[data-milestone-dot="${id}"]`).evaluate((dot) => {
+      const box = dot.getBoundingClientRect();
+      return (box.left + box.right) / 2;
+    });
   await expect
     .poll(async () => Math.abs((await dotX("post-2")) - (await dotX("post"))))
     .toBeGreaterThanOrEqual(8);
   // The fill under way reaches the dot of the latest that has happened,
   // wherever it was moved aside to.
   await expect
-    .poll(async () =>
-      (await phases
-        .locator("[data-phase-progress]")
-        .evaluate((fill) => fill.getBoundingClientRect().right)) -
-      (await dotX("fersk")),
+    .poll(
+      async () =>
+        (await phases
+          .locator("[data-phase-progress]")
+          .evaluate((fill) => fill.getBoundingClientRect().right)) -
+        (await dotX("fersk")),
     )
     .toBeGreaterThanOrEqual(-0.5);
   await expect(
@@ -891,7 +898,9 @@ test("on desktop the drawing takes the map area, its tools over it", async ({
   // No small map, nor a control to enlarge it, in the panel.
   const field = page.locator('[data-field="geometry"]');
   await expect(field.locator(".leaflet-container")).toHaveCount(0);
-  await expect(field.getByRole("button", { name: "Forstørr kartet" })).toHaveCount(0);
+  await expect(
+    field.getByRole("button", { name: "Forstørr kartet" }),
+  ).toHaveCount(0);
 });
 
 test("moderators edit the reference page and publish sourced updates without new comment sections", async ({
@@ -1100,7 +1109,7 @@ test("moderators edit the reference page and publish sourced updates without new
   expect(invalid.ok()).toBe(false);
 });
 
-test("an update nobody has commented on says so in a line that opens its composer", async ({
+test("an update nobody has commented on offers a quiet Kommenter that opens its composer", async ({
   page,
   context,
   request,
@@ -1143,10 +1152,10 @@ test("an update nobody has commented on says so in a line that opens its compose
   const entry = timeline
     .locator("article")
     .filter({ hasText: "Stille oppdatering" });
-  await expect(entry.locator("[data-no-comments]")).toHaveText(
-    /^Ingen kommentarer ennå\. ?Skriv den første$/,
-  );
-  await entry.getByRole("button", { name: "Skriv den første" }).click();
+  await expect(entry.locator("[data-no-comments]")).toHaveText("Kommenter");
+  await entry
+    .getByRole("button", { name: "Kommenter «Stille oppdatering»" })
+    .click();
   await expect(
     entry.getByRole("textbox", {
       name: "Kommenter oppdateringen",
