@@ -129,6 +129,8 @@ export const comment = sqliteTable(
   (t) => [
     index("comment_project_idx").on(t.projectId),
     index("comment_user_idx").on(t.userId),
+    // A comment's replies: deleting one, and their alerts.
+    index("comment_parent_idx").on(t.parentId),
   ],
 );
 /**
@@ -177,6 +179,47 @@ export const vote = sqliteTable(
   (t) => [
     primaryKey({ columns: [t.userId, t.commentId] }),
     index("vote_comment_idx").on(t.commentId),
+  ],
+);
+/**
+ * What a member is alerted to in "Varsler" (see `alertKinds` in
+ * lib/alerts.ts): written where the event happens, and removed with its
+ * subject. `milestone` tells apart alerts about one subject that can recur
+ * (5, 10, 25 votes); 0 for kinds that happen once.
+ */
+export const alert = sqliteTable(
+  "alert",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    projectId: text("project_id")
+      .notNull()
+      .references(() => project.id, { onDelete: "cascade" }),
+    /** What it is about, by kind: a reply's comment id. */
+    subjectId: text("subject_id").notNull(),
+    /** Who caused it, if anyone; their alerts go with their account. */
+    actorId: text("actor_id").references(() => user.id, {
+      onDelete: "cascade",
+    }),
+    milestone: integer("milestone").notNull().default(0),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    /** Shown in the opened list: no longer on the badge. */
+    seenAt: integer("seen_at", { mode: "timestamp_ms" }),
+    /** Opened itself: no longer marked unread. */
+    readAt: integer("read_at", { mode: "timestamp_ms" }),
+  },
+  (t) => [
+    uniqueIndex("alert_once_idx").on(
+      t.userId,
+      t.kind,
+      t.subjectId,
+      t.milestone,
+    ),
+    index("alert_user_idx").on(t.userId, t.createdAt),
+    index("alert_subject_idx").on(t.subjectId),
   ],
 );
 /** Images moderators upload; served from /api/uploads/[id]. */

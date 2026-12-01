@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Inbox,
   LogOut,
+  Bell,
   Moon,
   Settings,
   ShieldCheck,
@@ -31,7 +32,8 @@ function Count({ count }: { count: number }) {
 
 /**
  * The signed-in member's menu from their avatar: their profile, with
- * settings beside it, what they saved and their suggestions, dark mode, then
+ * settings beside it, what they saved, their alerts and their
+ * suggestions, dark mode, then
  * logging out. Moderators switch moderator mode off to view the app as a
  * member, and, with it on, reach the suggestion queue just below it. A
  * dropdown on desktop, a sheet on phones.
@@ -49,6 +51,8 @@ export default function AccountMenu({
   onMemberView,
   suggestions,
   reviewed,
+  alerts,
+  onAlerts,
   onSuggestions,
   onSignOut,
 }: {
@@ -66,6 +70,9 @@ export default function AccountMenu({
   suggestions: number;
   /** A member's suggestions reviewed since they last looked. */
   reviewed: number;
+  /** The member's alerts not yet seen in "Varsler". */
+  alerts: number;
+  onAlerts: () => void;
   onSuggestions: () => void;
   onSignOut: () => void;
 }) {
@@ -104,6 +111,13 @@ export default function AccountMenu({
         icon: <Bookmark size={20} />,
         onSelect: onSaved,
         divided: true,
+      },
+      {
+        id: "alerts",
+        label: "Varsler",
+        icon: <Bell size={20} />,
+        trailing: <Count count={alerts} />,
+        onSelect: onAlerts,
       },
       ...(!canModerate
         ? [
@@ -233,6 +247,15 @@ export default function AccountMenu({
         <Menu.Item className={item} onClick={() => run(onSaved)}>
           <Bookmark size={16} aria-hidden="true" />
           Lagret
+        </Menu.Item>
+        <Menu.Item
+          className={item}
+          aria-label={`Varsler${alerts > 0 ? ` (${alerts} ${alerts === 1 ? "nytt" : "nye"})` : ""}`}
+          onClick={() => run(onAlerts)}
+        >
+          <Bell size={16} aria-hidden="true" />
+          <span className="flex-1">Varsler</span>
+          <Count count={alerts} />
         </Menu.Item>
         {!canModerate && (
           <Menu.Item

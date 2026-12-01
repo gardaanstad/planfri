@@ -12,6 +12,7 @@ import { animatePanelBack, animatePanelOut } from "./sidebar-panel";
 /** The explorer's panels, bottom to top. */
 export type Layer =
   | "saved"
+  | "alerts"
   | "suggestions"
   | "account"
   | "transit"
@@ -20,6 +21,7 @@ export type Layer =
   | "editor";
 const layerOrder: Layer[] = [
   "saved",
+  "alerts",
   "suggestions",
   "account",
   "transit",

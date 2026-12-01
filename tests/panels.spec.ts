@@ -1060,6 +1060,7 @@ test.describe("account menu", () => {
       // Settings are an icon beside the profile.
       "",
       "Lagret",
+      "Varsler",
       "Mine forslag",
       "Logg ut",
     ]);

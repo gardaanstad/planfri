@@ -2,8 +2,12 @@ import { expect, test, type APIRequestContext, type Page } from "@playwright/tes
 import { randomUUID } from "node:crypto";
 import { seedProjects } from "../scripts/seed-data";
 import type { Unread } from "../app/lib/unread";
+import type { AlertPage } from "../app/lib/alerts";
+import { alert } from "../app/lib/db/schema";
 import {
+  accountMenuItem,
   cookieHeaders,
+  db,
   member,
   mutation,
   openSaved,
@@ -319,3 +323,198 @@ test("saving shows at once and goes back if the server refuses it", async ({
   await menu.click();
   await expect(save).toHaveAttribute("aria-checked", "false");
 });
+
+async function alertCount(request: APIRequestContext, account: Account) {
+  const response = await request.get("/api/community", {
+    headers: cookieHeaders(account),
+  });
+  return (await response.json()).alerts as number;
+}
+async function readAlerts(
+  request: APIRequestContext,
+  account: Account,
+  before?: string,
+) {
+  const response = await request.get(
+    `/api/alerts${before ? `?before=${encodeURIComponent(before)}` : ""}`,
+    { headers: cookieHeaders(account) },
+  );
+  expect(response.ok()).toBe(true);
+  return (await response.json()) as AlertPage;
+}
+
+test("a reply alerts the author of what it answers, once, and goes with its subject", async ({
+  request,
+}) => {
+  const project = seedProjects[15];
+  const reader = await member({ username: uniqueName() });
+  const neighbour = await member({ username: uniqueName() });
+  const mine = await commentAs(request, reader, project.id, "Min kommentar");
+  // Neither one's own replies nor others' comments alert.
+  await commentAs(request, reader, project.id, "Mitt eget svar", mine);
+  await commentAs(request, neighbour, project.id, "Ikke et svar");
+  expect(await alertCount(request, reader)).toBe(0);
+  // A reply deleted again takes its alert with it.
+  const gone = await commentAs(request, neighbour, project.id, "Angret", mine);
+  expect(await alertCount(request, reader)).toBe(1);
+  await post(request, neighbour, { action: "delete-comment", commentId: gone });
+  expect(await alertCount(request, reader)).toBe(0);
+  // So does the comment it answered.
+  const other = await commentAs(request, reader, project.id, "Slettes");
+  await commentAs(request, neighbour, project.id, "Svar på den", other);
+  expect(await alertCount(request, reader)).toBe(1);
+  await post(request, reader, { action: "delete-comment", commentId: other });
+  expect(await alertCount(request, reader)).toBe(0);
+  expect((await readAlerts(request, reader)).alerts).toEqual([]);
+  // The neighbour, replied to by the reader, has theirs.
+  const theirs = await commentAs(request, neighbour, project.id, "Hei");
+  await commentAs(request, reader, project.id, "Hei selv", theirs);
+  const [alert] = (await readAlerts(request, neighbour)).alerts;
+  expect(alert).toMatchObject({
+    kind: "reply",
+    actor: reader.username,
+    subject: "Hei selv",
+    parent: "Hei",
+    read: false,
+  });
+  expect((await request.get("/api/alerts")).status()).toBe(401);
+});
+
+test("Varsler pages by 50, newest first", async ({ page, context, request }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const project = seedProjects[15];
+  const reader = await member({ username: uniqueName() });
+  const start = Date.now() - 60 * 60_000;
+  await db.insert(alert).values(
+    Array.from({ length: 53 }, (_, index) => ({
+      id: randomUUID(),
+      userId: reader.id,
+      kind: "reply",
+      projectId: project.id,
+      subjectId: `missing-${randomUUID()}`,
+      createdAt: new Date(start + index * 1000),
+      seenAt: new Date(),
+      readAt: new Date(),
+    })),
+  );
+  const first = await readAlerts(request, reader);
+  expect(first.alerts).toHaveLength(50);
+  expect(first.more).toBeTruthy();
+  const dates = first.alerts.map((item) => Date.parse(item.date));
+  expect(dates).toEqual([...dates].sort((a, b) => b - a));
+  const rest = await readAlerts(request, reader, first.more);
+  expect(rest.alerts).toHaveLength(3);
+  expect(rest.more).toBeUndefined();
+  expect(Date.parse(rest.alerts[0].date)).toBeLessThan(dates.at(-1)!);
+
+  await signIn(context, reader);
+  await page.goto("/");
+  await expect(async () => {
+    await page.getByRole("button", { name: "Konto", exact: true }).click();
+    await accountMenuItem(page, /^Varsler/).click({ timeout: 1000 });
+  }).toPass();
+  const list = page.locator('[data-sidebar-panel="alerts"] [data-alerts]');
+  await expect(list.locator("[data-alert]")).toHaveCount(50);
+  await list.getByRole("button", { name: "Vis eldre" }).click();
+  await expect(list.locator("[data-alert]")).toHaveCount(53);
+  await expect(list.getByRole("button", { name: "Vis eldre" })).toHaveCount(0);
+});
+
+for (const [viewport, project] of [
+  [{ width: 1280, height: 800 }, seedProjects[8]],
+  [{ width: 390, height: 844 }, seedProjects[9]],
+] as const) {
+  test(`replies raise the avatar's badge and are listed in Varsler at ${viewport.width}px`, async ({
+    page,
+    context,
+    request,
+  }) => {
+    const mobile = viewport.width < 800;
+    await page.setViewportSize(viewport);
+    const reader = await member({ username: uniqueName() });
+    const neighbour = await member({ username: uniqueName() });
+    const mine = await commentAs(
+      request,
+      reader,
+      project.id,
+      `Min kommentar ${randomUUID()}`,
+    );
+    await commentAs(request, reader, project.id, "Mitt eget svar", mine);
+    const text = `Et svar til deg ${randomUUID()}`;
+    const reply = await commentAs(request, neighbour, project.id, text, mine);
+    expect(await alertCount(request, reader)).toBe(1);
+
+    await signIn(context, reader);
+    await page.goto("/");
+    const trigger = page.getByRole("button", {
+      name: "Konto (1 nytt varsel)",
+    });
+    await expect(trigger.locator("[data-alerts-badge]")).toHaveText("1");
+    await shot(page, `alerts-badge-${viewport.width}`);
+    // The server renders the header, so a press can land before hydration.
+    await expect(async () => {
+      await trigger.click();
+      await accountMenuItem(page, /^Varsler/).click({ timeout: 1000 });
+    }).toPass();
+    const list = page.locator(
+      mobile
+        ? '[data-panel-drawer="alerts"] [data-alerts]'
+        : '[data-sidebar-panel="alerts"] [data-alerts]',
+    );
+    const rows = list.locator("[data-alert]");
+    await expect(rows).toHaveCount(1);
+    const row = rows.first();
+    await expect(row).toHaveAttribute("data-unread", "true");
+    await expect(row).toContainText(`${neighbour.username} svarte deg`);
+    await expect(row).toContainText(text);
+    await expect(row).toContainText(project.title);
+    await expect(row).toContainText("Du skrev: «Min kommentar");
+    // Opening the list clears the badge, here and on the server, but the
+    // row stays unread until it's opened. (The header is under the panel
+    // now, hidden from the accessibility tree.)
+    await expect(page.locator("[data-account-menu]").first()).toHaveAttribute(
+      "aria-label",
+      "Konto",
+    );
+    await expect(page.locator("[data-alerts-badge]")).toHaveCount(0);
+    expect(await alertCount(request, reader)).toBe(0);
+    await shot(page, `alerts-${viewport.width}`);
+
+    // The row opens the project at the reply, which reads it.
+    await row.getByRole("button").click();
+    await expect(page).toHaveURL(new RegExp(`/prosjekt/${project.id}`));
+    await expect(
+      page.locator(`[data-comment-id="${reply}"]`).first(),
+    ).toBeInViewport();
+    await page
+      .getByRole("button", { name: "Lukk prosjekt", exact: true })
+      .click();
+    await expect(row).not.toHaveAttribute("data-unread");
+    await expect
+      .poll(async () => (await readAlerts(request, reader)).alerts[0].read)
+      .toBe(true);
+
+    // Later replies raise it again; "Merk alle som lest" reads them all.
+    await commentAs(request, neighbour, project.id, "Ett til", mine);
+    await commentAs(request, neighbour, project.id, "Og ett til", mine);
+    expect(await alertCount(request, reader)).toBe(2);
+    await page.goto("/");
+    await expect(
+      page.getByRole("button", { name: "Konto (2 nye varsler)" }),
+    ).toBeVisible();
+    await expect(async () => {
+      await page.getByRole("button", { name: "Konto (2 nye varsler)" }).click();
+      await accountMenuItem(page, /^Varsler/).click({ timeout: 1000 });
+    }).toPass();
+    await expect(rows).toHaveCount(3);
+    await expect(list.locator("[data-alert][data-unread]")).toHaveCount(2);
+    await shot(page, `alerts-unread-${viewport.width}`);
+    await list.getByRole("button", { name: "Merk alle som lest" }).click();
+    await expect(list.locator("[data-alert][data-unread]")).toHaveCount(0);
+    await expect
+      .poll(async () =>
+        (await readAlerts(request, reader)).alerts.every((item) => item.read),
+      )
+      .toBe(true);
+  });
+}

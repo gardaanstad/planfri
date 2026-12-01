@@ -98,11 +98,11 @@ export type FeedTarget = { updateId?: string; commentId?: string };
 const firstParagraph = (text: string) => text.split("\n")[0].trim();
 
 // A wash behind what's pressed, reaching a little past the text.
-const wash =
+export const wash =
   "before:absolute before:inset-x-[-12px] before:-z-1 before:rounded-xl max-md:before:inset-x-[-8px]";
 
 /** " · for 2 timer siden", and the unread mark while it's unread. */
-function When({ date, fresh }: { date: string; fresh?: boolean }) {
+export function When({ date, fresh }: { date: string; fresh?: boolean }) {
   return (
     <>
       <span className="shrink-0 text-xs text-muted" aria-hidden="true">
@@ -130,7 +130,7 @@ function When({ date, fresh }: { date: string; fresh?: boolean }) {
  * avatar would be, then who or what and when on the first line, the words
  * under it, indented past the symbol.
  */
-function Entry({
+export function Entry({
   icon: Icon,
   author,
   head,

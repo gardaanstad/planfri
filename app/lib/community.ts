@@ -33,6 +33,8 @@ export type CommunityData = {
   suggestions: number;
   /** A member's suggestions reviewed since they last looked. */
   reviewed: number;
+  /** The member's alerts not yet seen in "Varsler": the avatar's badge. */
+  alerts: number;
 };
 
 /** What each community mutation answers: only what it changed. */

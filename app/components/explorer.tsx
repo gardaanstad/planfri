@@ -163,6 +163,7 @@ import type { SidebarMode } from "./sidebar-panel";
 import { DrawSurfaceContext } from "./draw-surface";
 import WelcomeRow from "./welcome-row";
 import {
+  countBadge,
   overBlurInk,
   primaryButton,
   sortChoice,
@@ -509,6 +510,22 @@ const quietAction = cn(textButton, "min-h-11 text-xs");
  */
 const reviewedDot =
   "absolute -top-0.5 -right-0.5 size-2.75 rounded-full border-2 border-surface bg-accent";
+/**
+ * Counts a member's unseen alerts on their avatar: the one mark it carries
+ * then, standing for the reviewed dot too (the menu's rows tell them apart).
+ */
+const alertsBadge = cn(
+  countBadge,
+  "absolute -top-1.5 -right-2 box-content border-2 border-surface",
+);
+/** The avatar's name: "Konto (2 nye varsler, 1 behandlet)". */
+function accountLabel(alerts: number, reviewed: number) {
+  const marks = [
+    alerts > 0 && `${alerts} ${alerts === 1 ? "nytt varsel" : "nye varsler"}`,
+    reviewed > 0 && `${reviewed} behandlet`,
+  ].filter(Boolean);
+  return `Konto${marks.length ? ` (${marks.join(", ")})` : ""}`;
+}
 
 const noProjects: Project[] = [];
 
@@ -561,6 +578,7 @@ const SignOutPrompt = dynamic(() => import("./sign-out-prompt"));
 const ProjectEditor = dynamic(() => import("./project-editor"));
 const SavedProjects = dynamic(() => import("./saved-projects"));
 const DataDownload = dynamic(() => import("./data-download"));
+const AlertList = dynamic(() => import("./alert-list"));
 const ProfileOverlay = dynamic(() => import("./profile-overlay"));
 const SuggestionList = dynamic(() => import("./suggestion-list"));
 // Moderators' OSM mode, only while it is on.
@@ -573,6 +591,7 @@ const TransitSectionPanel = dynamic(() =>
 );
 const panelModules = [
   () => import("./saved-projects"),
+  () => import("./alert-list"),
   () => import("./profile-overlay"),
   () => import("./account-panel"),
   () => import("./account-settings"),
@@ -749,6 +768,7 @@ export default memo(function Explorer({
     suggest,
     suggestions,
     reviewed,
+    alerts,
   } = useCommunity();
   const { news, markSeen } = useUnread();
   const [initial] = useState(() =>
@@ -767,6 +787,8 @@ export default memo(function Explorer({
   const [category, setCategory] = useState<string[]>(initial.category);
   const [sort, setSort] = useState(initial.sort);
   const [savedOnly, setSavedOnly] = useState(false);
+  // "Varsler", from the account menu.
+  const [alertsOpen, setAlertsOpen] = useState(false);
   // The list's tab: the projects, or what's new on them ("Nytt").
   const [tab, setTab] = useState<"projects" | "feed">("projects");
   const feedOn = tab === "feed";
@@ -1286,7 +1308,9 @@ export default memo(function Explorer({
       ? "account"
       : savedOnly
         ? "saved"
-        : null;
+        : alertsOpen
+          ? "alerts"
+          : null;
   const liveLayers: Layer[] = [
     ...(section ? [section] : []),
     ...(transit.pick ? ["transit" as const] : []),
@@ -2854,13 +2878,23 @@ export default memo(function Explorer({
     rememberTrigger("saved");
     if (postId) closePost();
     setModal(null);
+    setAlertsOpen(false);
     setSavedOnly(true);
+  }
+  /** The account menu opens the member's alerts. */
+  function showAlerts() {
+    rememberTrigger("alerts");
+    if (postId) closePost();
+    setModal(null);
+    setSavedOnly(false);
+    setAlertsOpen(true);
   }
   /** Desktop: Forslag opens as a panel, on its own URL. */
   function openSuggestions() {
     rememberTrigger("suggestions");
     setModal(null);
     setSavedOnly(false);
+    setAlertsOpen(false);
     setSuggestionsOpen(true);
     window.history.pushState(
       { suggestionsOverlay: true },
@@ -2889,6 +2923,7 @@ export default memo(function Explorer({
     setSignOutOpen(false);
     setModal(null);
     setSavedOnly(false);
+    setAlertsOpen(false);
     if (suggestionsOpen) closeSuggestions();
     notify(everywhere ? "Du er logget ut på alle enheter" : "Du er logget ut");
   }
@@ -2915,7 +2950,7 @@ export default memo(function Explorer({
       username={user.username}
       mobile={isMobile}
       triggerClassName={profileButtonClass}
-      triggerLabel={`Konto${reviewed ? ` (${reviewed} behandlet)` : ""}`}
+      triggerLabel={accountLabel(alerts, reviewed)}
       triggerTooltip={isMobile || authPending ? undefined : `@${user.username}`}
       trigger={
         <span className="relative">
@@ -2927,13 +2962,21 @@ export default memo(function Explorer({
               "after:absolute after:inset-0 after:rounded-full after:shadow-control after:opacity-(--over-blur)",
             )}
           />
-          {(reviewed > 0 || (canModerate && suggestions > 0)) && (
-            <span className={reviewedDot} />
+          {alerts > 0 ? (
+            <span className={alertsBadge} data-alerts-badge="">
+              {alerts > 99 ? "99+" : alerts}
+            </span>
+          ) : (
+            (reviewed > 0 || (canModerate && suggestions > 0)) && (
+              <span className={reviewedDot} />
+            )
           )}
         </span>
       }
       suggestions={suggestions}
       reviewed={reviewed}
+      alerts={alerts}
+      onAlerts={showAlerts}
       onSuggestions={() => openSuggestions()}
       onProfile={() => openProfile()}
       onSaved={showSaved}
@@ -3045,6 +3088,7 @@ export default memo(function Explorer({
     if (layer === "profile") return closeProfile();
     if (layer === "account") return setModal(null);
     if (layer === "saved") return setSavedOnly(false);
+    if (layer === "alerts") return setAlertsOpen(false);
     if (layer === "transit") return transit.close();
     if (layer === "editor")
       return editorClose.current ? editorClose.current() : setEditorOpen(false);
@@ -3055,6 +3099,7 @@ export default memo(function Explorer({
     profile: `Profilen til ${panelProfileName ?? ""}`,
     account: accountStart.view === "settings" ? "Innstillinger" : "Din profil",
     saved: "Lagret",
+    alerts: "Varsler",
     transit:
       panelPick?.kind === "section"
         ? `Strekningen ${panelPick.ends.map((end) => end.name).join(" – ")}`
@@ -3105,6 +3150,15 @@ export default memo(function Explorer({
               news={news}
               onOpen={openCard}
               onSave={saveCard}
+              onHover={hoverCard}
+            />
+          </Panel>
+        );
+      case "alerts":
+        return (
+          <Panel {...frame} titled>
+            <AlertList
+              onOpen={(id, target) => openPost(id, target)}
               onHover={hoverCard}
             />
           </Panel>

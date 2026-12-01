@@ -92,6 +92,13 @@
       "when": 1797600000000,
       "tag": "0012_events_in_updates",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1797700000000,
+      "tag": "0013_alerts",
+      "breakpoints": true
     }
   ]
 }

@@ -67,6 +67,7 @@ function merge(current: CommunityData, next: CommunityData): CommunityData {
     votes: reuse(current.votes, next.votes),
     suggestions: next.suggestions,
     reviewed: next.reviewed,
+    alerts: next.alerts,
   };
 }
 /** Reads the community, or null if it's unchanged since the read tagged `etag`. */
@@ -422,6 +423,7 @@ export function CommunityProvider({
       votes: personal ? votes : {},
       suggestions: personal ? state.data.suggestions : 0,
       reviewed: personal ? state.data.reviewed : 0,
+      alerts: personal ? state.data.alerts : 0,
       watch,
       mutate,
       refresh,

@@ -3,6 +3,7 @@ import { and, desc, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm"
 import { alias } from "drizzle-orm/sqlite-core";
 import { getDb } from "../db/client";
 import {
+  alert,
   comment,
   project,
   projectView,
@@ -26,6 +27,7 @@ import type {
 import { HttpError } from "./http";
 import { credit, readCredits } from "./credits";
 import { serverNow } from "./clock";
+import { countUnseenAlerts, dropCommentAlerts, replyAlert } from "./alerts";
 
 const week = 7 * 24 * 60 * 60 * 1000;
 
@@ -137,8 +139,16 @@ export async function readCommunity(
   moderator = false,
 ): Promise<CommunityData> {
   const db = getDb();
-  const [projects, activity, saved, votes, [pending], [reviewed], credits] =
-    await Promise.all([
+  const [
+    projects,
+    activity,
+    saved,
+    votes,
+    [pending],
+    [reviewed],
+    credits,
+    alerts,
+  ] = await Promise.all([
       db.select().from(project),
       readActivity(),
       userId
@@ -174,6 +184,7 @@ export async function readCommunity(
             )
         : [{ count: 0 }],
       readCredits(),
+      userId ? countUnseenAlerts(userId) : 0,
     ]);
   return {
     projects: projects.map((row) =>
@@ -185,6 +196,7 @@ export async function readCommunity(
     suggestions: pending?.count ?? 0,
     /** The member's suggestions reviewed since they last looked. */
     reviewed: reviewed?.count ?? 0,
+    alerts,
   };
 }
 
@@ -320,6 +332,7 @@ export async function deleteProject(id: string) {
     .where(eq(comment.projectId, id));
   await db.batch([
     db.delete(vote).where(inArray(vote.commentId, comments)),
+    db.delete(alert).where(eq(alert.projectId, id)),
     db.delete(comment).where(eq(comment.projectId, id)),
     db.delete(projectView).where(eq(projectView.projectId, id)),
     db.delete(suggestion).where(eq(suggestion.projectId, id)),
@@ -399,32 +412,45 @@ export async function addComment(
   )
     throw new HttpError(400, "Oppdateringen finnes ikke.");
   const db = getDb();
+  let recipientId: string | null = null;
   if (input.parentId) {
     const [parent] = await db
-      .select({ projectId: comment.projectId })
+      .select({ projectId: comment.projectId, userId: comment.userId })
       .from(comment)
       .where(eq(comment.id, input.parentId));
     if (!parent || parent.projectId !== input.projectId)
       throw new HttpError(400, "Svaret må tilhøre den samme samtalen.");
+    recipientId = parent.userId;
   }
+  const id = crypto.randomUUID();
+  const at = serverNow();
+  // A reply alerts the author of what it answers, in the same batch.
+  const alerted = replyAlert(db, {
+    id,
+    projectId: input.projectId,
+    actorId: userId,
+    recipientId,
+    at,
+  });
   // Identity and timestamps always come from the verified session and server.
   // Commenting counts as having opened the project; an earlier view keeps
   // its read state.
   await db.batch([
     db.insert(comment).values({
-      id: crypto.randomUUID(),
+      id,
       projectId: input.projectId,
       // A reply lives in its thread, wherever that is.
       updateId: (!input.parentId && input.updateId) || "",
       parentId: input.parentId,
       text: input.text,
-      date: serverNow().toISOString(),
+      date: at.toISOString(),
       userId,
     }),
     db
       .insert(projectView)
       .values(newView(userId, input.projectId))
       .onConflictDoNothing(),
+    ...(alerted ? [alerted] : []),
   ]);
   const [comments, activity] = await Promise.all([
     readComments(`project:${input.projectId}`),
@@ -464,6 +490,7 @@ export async function deleteComment(userId: string, commentId: string) {
             .set({ text: "", userId: null, seedAuthor: null, seedVotes: 0 })
             .where(eq(comment.id, id)),
           db.delete(vote).where(eq(vote.commentId, id)),
+          ...dropCommentAlerts(db, id),
         ]);
       break;
     }
@@ -473,6 +500,7 @@ export async function deleteComment(userId: string, commentId: string) {
       .where(eq(comment.id, id));
     await db.batch([
       db.delete(vote).where(eq(vote.commentId, id)),
+      ...dropCommentAlerts(db, id),
       db.delete(comment).where(eq(comment.id, id)),
     ]);
     // Up the thread: only a placeholder parent, now perhaps without replies.
