@@ -30,6 +30,8 @@ const photo = z.object({
   credit: z.string().max(300).optional(),
 });
 /** A year or a month: `2027`, `2027-03`. */
+/** Whole kroner, up to 10 000 mrd. */
+export const budget = z.number().int().min(100_000).max(1e13);
 const phaseDate = /^\d{4}(-(0[1-9]|1[0-2]))?$/;
 export const projectFields = z.object({
   id,
@@ -85,6 +87,7 @@ export const projectFields = z.object({
   updated: z.string().min(1).max(40),
   comments: z.number().int().nonnegative(),
   developer: z.string().max(200),
+  budget: budget.optional(),
   updates: z
     .array(
       z.object({

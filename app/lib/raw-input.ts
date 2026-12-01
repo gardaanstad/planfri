@@ -24,6 +24,7 @@
  *   "sources": { "planned": "https://…", "construction": "https://…", "description": "https://…" },
  *   "description": "…\n\n(Fra Bane NOR)",
  *   "developer": "Bane NOR",
+ *   "budget": "4,2 mrd.",
  *   "website": "https://www.banenor.no/…",
  *   "shape": "line"
  * }
@@ -44,6 +45,7 @@ import {
   isCategoryName,
   isPost,
   normalizeCategories,
+  parseBudget,
   type PhaseSources,
   type Project,
   type ProjectUpdate,
@@ -138,6 +140,7 @@ export type RawInputField =
   | "timeline"
   | "description"
   | "developer"
+  | "budget"
   | "website";
 
 export type RawInputResult =
@@ -166,6 +169,7 @@ const known = new Set([
   "sources",
   "description",
   "developer",
+  "budget",
   "website",
   "shape",
 ]);
@@ -369,6 +373,19 @@ export function readRawInput(pasted: string, draft: Project): RawInputResult {
     patch.developer = developer;
     filled.add("developer");
   }
+  if (raw.budget !== undefined && raw.budget !== null && raw.budget !== "") {
+    // Kroner as a number, or as typed in the form (`4,2 mrd.`).
+    const budget =
+      typeof raw.budget === "number"
+        ? parseBudget(String(raw.budget))
+        : typeof raw.budget === "string"
+          ? parseBudget(raw.budget)
+          : NaN;
+    if (budget !== undefined && !Number.isNaN(budget)) {
+      patch.budget = budget;
+      filled.add("budget");
+    } else warnings.push(`Forstod ikke budsjettet «${String(raw.budget)}»`);
+  }
   const website = text(raw.website, 2000);
   if (website) {
     if (httpsLink(website)) {
@@ -396,6 +413,7 @@ export function readRawInput(pasted: string, draft: Project): RawInputResult {
     "timeline",
     "description",
     "developer",
+    "budget",
     "website",
   ];
   return {

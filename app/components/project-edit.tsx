@@ -6,6 +6,7 @@ import {
   centroid,
   datedPhases,
   finishYear,
+  formatBudget,
   formatPhaseDate,
   isPost,
   type PhaseDates,
@@ -34,6 +35,7 @@ export type FieldId =
   | "categories"
   | "place"
   | "developer"
+  | "budget"
   | "website"
   | "geometry";
 
@@ -174,6 +176,18 @@ export const fields: Record<
     label: "Byggherre",
     keys: ["developer"],
     show: (p) => (p.developer === unknownDeveloper ? "–" : p.developer),
+  },
+  budget: {
+    label: "Budsjett",
+    keys: ["budget"],
+    show: (p) =>
+      p.budget === undefined || Number.isNaN(p.budget)
+        ? "–"
+        : formatBudget(p.budget),
+    error: (p) =>
+      p.budget === undefined || !Number.isNaN(p.budget)
+        ? undefined
+        : "Skriv beløpet som 850 mill. eller 4,2 mrd.",
   },
   website: {
     label: "Nettside",

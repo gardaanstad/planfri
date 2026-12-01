@@ -1,6 +1,11 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
-import { categoryTree, type Project } from "../app/lib/data";
+import {
+  categoryTree,
+  formatBudget,
+  parseBudget,
+  type Project,
+} from "../app/lib/data";
 import { places } from "../app/lib/places";
 import { readRawInput } from "../app/lib/raw-input";
 
@@ -44,6 +49,7 @@ const research = {
   ],
   description: "Nytt dobbeltspor mellom Sandbukta og Såstad.\n\n(Fra Bane NOR)",
   developer: "Bane NOR",
+  budget: "4,2 mrd.",
   website: "https://www.banenor.no/prosjekter/moss",
   shape: "line",
   sources: {
@@ -65,6 +71,7 @@ test("research fills every field it names, dates as the form types them", () => 
     "timeline",
     "description",
     "developer",
+    "budget",
     "website",
   ]);
   const { patch } = result;
@@ -79,6 +86,7 @@ test("research fills every field it names, dates as the form types them", () => 
     phaseDates: { planned: "2014", construction: "06.2019" },
     skippedPhases: ["proposed"],
     developer: "Bane NOR",
+    budget: 4_200_000_000,
     website: "https://www.banenor.no/prosjekter/moss",
     descriptionSource: "https://www.banenor.no/prosjekter/moss",
     phaseSources: {
@@ -189,6 +197,26 @@ test("research says what it couldn't use, in Norwegian names too", () => {
     "Lenken må være https: http://example.no",
   ]);
   expect(result.patch.phaseSources).toEqual({ completed: "https://example.no" });
+});
+
+test("a budget reads as typed, and shows rounded or exact", () => {
+  expect(parseBudget("")).toBeUndefined();
+  expect(parseBudget("4,2 mrd.")).toBe(4_200_000_000);
+  expect(parseBudget("1.5 milliarder kroner")).toBe(1_500_000_000);
+  expect(parseBudget("850 mill. kr")).toBe(850_000_000);
+  expect(parseBudget("4200 MNOK")).toBe(4_200_000_000);
+  expect(parseBudget("1 200 000 000")).toBe(1_200_000_000);
+  // Too small to be a budget: the unit left off.
+  expect(parseBudget("850")).toBeNaN();
+  expect(parseBudget("mange penger")).toBeNaN();
+  const space = /\s/g;
+  expect(formatBudget(4_235_000_000).replace(space, " ")).toBe("4,2 mrd. kr");
+  expect(formatBudget(4_235_000_000, true).replace(space, " ")).toBe("4,235 mrd.");
+  expect(formatBudget(850_000_000).replace(space, " ")).toBe("850 mill. kr");
+  expect(formatBudget(350_000).replace(space, " ")).toBe("350 000 kr");
+  // What the editor writes out reads back the same.
+  for (const kroner of [4_235_000_000, 850_000_000, 2_500_000, 350_000])
+    expect(parseBudget(formatBudget(kroner, true))).toBe(kroner);
 });
 
 test("text without project data fills nothing", () => {

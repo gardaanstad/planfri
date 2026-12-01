@@ -80,6 +80,7 @@ All keys are optional except `planfri`. The parser, `readRawInput` in
 | `sources` | Where each phase's date and the description are from: `{ "proposed": url, "planned": url, "construction": url, "completed": url, "description": url }`, each the `https://` page you read it on, the most specific one that says it. Every phase dated in `timeline` takes one (the same page may back several); a phase not dated takes none. `description` is the page the description quotes. Planfri links each from its phase in Oppdateringer and from the description's `(Fra …)`. |
 | `description` | **Never write it yourself.** A verbatim quote, in Norwegian, of one to three paragraphs from one source that describes the project: preferably the developer's project page, otherwise Wikipedia. Copy the text exactly as it stands (you may stop at a paragraph or sentence end, and leave out paragraphs, but not change, merge, translate or shorten sentences). Paragraphs are separated by `\n\n`. End with the source as its own paragraph: `\n\n(Fra Bane NOR)`, `(Fra Statens vegvesen)`, `(Fra Wikipedia)`, `(Fra Oslo kommune)`. If no such text is found, or only in another language, **leave the key out** and say so in the notes. |
 | `developer` | The byggherre as commonly named: `Bane NOR`, `Statens vegvesen`, `Nye Veier`, `Sporveien`, `Oslo kommune`, `Bybanen Utbygging`. A joint project takes the one leading it. |
+| `budget` | What it's budgeted to cost, in Norwegian kroner, as the form takes it: `"4,2 mrd."`, `"850 mill."`. The developer's latest kostnadsramme or styringsramme, else the sum Stortinget or the council granted; say in the notes which, from which year, and where you read it. Leave it out when no source gives one, never estimate or convert currency. |
 | `website` | The project's own page at the developer, `https://` only. Not news articles or Wikipedia. Leave it out if there's none. |
 | `shape` | How it will be drawn: `"line"` for anything along a route (roads, railways, metro and tram lines, cycle routes, tunnels, bridges, power lines), `"area"` for buildings, sites and districts. Ignored once something is drawn. |
 
@@ -170,6 +171,7 @@ facts to reuse):
   },
   "description": "Første avsnitt, ordrett fra kilden.\n\nAndre avsnitt, ordrett.\n\n(Fra Bane NOR)",
   "developer": "Bane NOR",
+  "budget": "4,2 mrd.",
   "website": "https://www.banenor.no/prosjekter/alle-prosjekter/nordby-sorby/",
   "shape": "line"
 }

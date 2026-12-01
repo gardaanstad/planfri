@@ -20,6 +20,7 @@ const names: Record<RawInputField, string> = {
   timeline: "tidslinje",
   description: "beskrivelse",
   developer: "byggherre",
+  budget: "budsjett",
   website: "prosjektlenke",
 };
 

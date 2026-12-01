@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { id, image, projectFields, projectSchema, sourceUrl } from "./community-rules";
+import { budget, id, image, projectFields, projectSchema, sourceUrl } from "./community-rules";
 import { correctionKeys } from "./suggestions";
 
 const note = z.string().trim().max(500).default("");
@@ -25,7 +25,9 @@ const correctionFields = projectFields
     images: true,
   })
   // Empty: the link removed; the timeline's "Nå" back to where it falls.
+  // A budget of 0: removed.
   .extend({
+    budget: z.union([budget, z.literal(0)]),
     website: z.union([sourceUrl, z.literal("")]),
     descriptionSource: z.union([sourceUrl, z.literal("")]),
     nowAt: z.union([z.string().min(1).max(80), z.literal("")]),

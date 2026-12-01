@@ -577,6 +577,7 @@ function ProjectBody({
     "timeline",
     "place",
     "developer",
+    "budget",
     "website",
     "geometry",
   ];

@@ -84,6 +84,8 @@ export type Project = {
   created?: string;
   comments: number;
   developer: string;
+  /** What it's budgeted to cost, in whole kroner; unset when not known. */
+  budget?: number;
   /** Its events and posts, in no particular order. */
   updates: ProjectUpdate[];
   /**
@@ -210,6 +212,46 @@ export function projectPlace(project: Pick<Project, "district" | "city">) {
 }
 /** Stored when a project has no known developer; shown as empty. */
 export const unknownDeveloper = "Ikke oppgitt";
+
+const number = (value: number, digits: number) =>
+  value.toLocaleString("nb-NO", { maximumFractionDigits: digits });
+
+/**
+ * A budget as it reads on the page, rounded to what's worth saying:
+ * `4,2 mrd. kr`, `850 mill. kr`, `350 000 kr`. `exact` keeps every
+ * million, as the editor shows it to change (`4,235 mrd.`), without `kr`.
+ */
+export function formatBudget(kroner: number, exact = false) {
+  const unit = exact ? "" : " kr";
+  if (kroner >= 1e9)
+    return `${number(kroner / 1e9, exact ? 3 : kroner < 1e11 ? 1 : 0)} mrd.${unit}`;
+  if (kroner >= 1e6)
+    return `${number(kroner / 1e6, exact ? 3 : kroner < 1e7 ? 1 : 0)} mill.${unit}`;
+  return `${number(kroner, 0)}${exact ? "" : " kr"}`;
+}
+
+/** Below this, a budget is surely in millions or billions with the unit left off. */
+const smallestBudget = 100_000;
+
+/**
+ * A budget as typed (`4,2 mrd.`, `850 mill. kr`, `1 200 000 000`), in whole
+ * kroner. Empty is no budget; what can't be read, or is too small to be
+ * one, is NaN.
+ */
+export function parseBudget(text: string): number | undefined {
+  const typed = text.trim().toLocaleLowerCase("nb-NO");
+  if (!typed) return undefined;
+  const match =
+    /^(\d[\d\s]*(?:[.,]\d+)?)\s*(mrd|milliard(?:er)?|mill|mln|million(?:er)?|mnok)?\.?\s*(kr|kroner|nok)?\.?$/.exec(
+      typed,
+    );
+  if (!match) return NaN;
+  const amount = Number(match[1].replace(/\s/g, "").replace(",", "."));
+  const unit = match[2] ?? "";
+  const scale = /^(mrd|milliard)/.test(unit) ? 1e9 : unit ? 1e6 : 1;
+  const kroner = Math.round(amount * scale);
+  return kroner >= smallestBudget ? kroner : NaN;
+}
 export function centroid(points: Point[]): Point {
   return [
     points.reduce((sum, point) => sum + point[0], 0) / points.length,

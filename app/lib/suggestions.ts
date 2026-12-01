@@ -28,6 +28,7 @@ export const correctionKeys = [
   "city",
   "district",
   "developer",
+  "budget",
   "website",
   "geometry",
   "geometryType",
@@ -37,8 +38,9 @@ export const correctionKeys = [
 ] as const;
 export type CorrectionKey = (typeof correctionKeys)[number];
 /**
- * An empty website or description source means the link is removed. `updates` carries the
- * timeline's events alone; a correction never touches a post.
+ * An empty website or description source means the link is removed, and a
+ * budget of 0 that the budget is. `updates` carries the timeline's events
+ * alone; a correction never touches a post.
  */
 export type CorrectionChanges = Partial<Pick<Project, CorrectionKey>>;
 
@@ -133,6 +135,7 @@ export function applyChanges(
     if (next.image !== current.image) next.imageSource = undefined;
   }
   if ("website" in changes) next.website = changes.website || undefined;
+  if ("budget" in changes) next.budget = changes.budget || undefined;
   if ("descriptionSource" in changes)
     next.descriptionSource = changes.descriptionSource || undefined;
   if ("phaseSources" in changes && !Object.keys(changes.phaseSources ?? {}).length)

@@ -315,6 +315,7 @@ const keyOrder = [
   "sources",
   "description",
   "developer",
+  "budget",
   "website",
   "shape",
 ];

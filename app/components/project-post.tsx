@@ -49,6 +49,7 @@ import {
   statuses,
   statusOrder,
   ownPhotos,
+  formatBudget,
   unknownDeveloper,
 } from "../lib/data";
 import { applyChanges } from "../lib/suggestions";
@@ -429,6 +430,12 @@ function ProjectMeta({
             <span data-tooltip="Byggherre">
               <span className="sr-only">Byggherre: </span>
               {developer}
+            </span>
+          )}
+          {project.budget !== undefined && (
+            <span data-tooltip="Budsjett" data-project-budget="">
+              <span className="sr-only">Budsjett: </span>
+              {formatBudget(project.budget)}
             </span>
           )}
           {project.website && (
@@ -1491,12 +1498,12 @@ export default function ProjectPost({
         await suggest({
           kind: "correction",
           projectId: project.id,
-          // A removed link travels as an empty one.
-          // A removed link travels as an empty one, and no further photos
-          // as an empty list.
+          // A removed link travels as an empty one, a removed budget as 0,
+          // and no further photos as an empty list.
           changes: {
             ...changes,
             ...("website" in changes && { website: changes.website ?? "" }),
+            ...("budget" in changes && { budget: changes.budget ?? 0 }),
             ...("descriptionSource" in changes && {
               descriptionSource: changes.descriptionSource ?? "",
             }),

@@ -1,9 +1,9 @@
 "use client";
-import { use } from "react";
-import { Building2, Link2, MapPin, Shapes } from "lucide-react";
+import { use, useState } from "react";
+import { Banknote, Building2, Link2, MapPin, Shapes } from "lucide-react";
 import { DrawSurfaceContext } from "./draw-surface";
 import type { Point, Project } from "../lib/data";
-import { unknownDeveloper } from "../lib/data";
+import { formatBudget, parseBudget, unknownDeveloper } from "../lib/data";
 import type { MapView } from "../lib/explore-state";
 import { cn } from "../lib/cn";
 import CategoryPicker from "./category-picker";
@@ -63,6 +63,51 @@ export function TitleField({
         }}
       />
     </EditField>
+  );
+}
+
+const budgetText = (budget: number | undefined) =>
+  budget === undefined || Number.isNaN(budget) ? "" : formatBudget(budget, true);
+
+/**
+ * The budget as typed, read into kroner as it's written. The text stays as
+ * typed while it reads as the draft's budget; a budget set from elsewhere
+ * (a revert, pasted research) is written out afresh.
+ */
+function BudgetInput({
+  value,
+  onChange,
+}: {
+  value: number | undefined;
+  onChange: (budget: number | undefined) => void;
+}) {
+  const invalid = useInvalidProps("budget");
+  const [text, setText] = useState(() => budgetText(value));
+  const [shown, setShown] = useState(value);
+  if (!Object.is(shown, value)) {
+    setShown(value);
+    if (!Object.is(parseBudget(text), value)) setText(budgetText(value));
+  }
+  return (
+    <input
+      {...invalid}
+      className={factInput}
+      aria-label="Budsjett"
+      inputMode="decimal"
+      autoComplete="off"
+      maxLength={40}
+      placeholder="F.eks. 4,2 mrd."
+      value={text}
+      onChange={(event) => {
+        setText(event.target.value);
+        onChange(parseBudget(event.target.value));
+      }}
+      onBlur={() => {
+        // Read, it's written as the page will show it.
+        if (value !== undefined && !Number.isNaN(value))
+          setText(budgetText(value));
+      }}
+    />
   );
 }
 
@@ -173,6 +218,12 @@ export default function ProjectFields({
             maxLength={100}
             value={draft.developer}
             onChange={(event) => set({ developer: event.target.value })}
+          />
+        </FactRow>
+        <FactRow id="budget" label="Budsjett" icon={<Banknote size={16} />}>
+          <BudgetInput
+            value={draft.budget}
+            onChange={(budget) => set({ budget })}
           />
         </FactRow>
         <FactRow id="website" label="Lenke" icon={<Link2 size={16} />}>
