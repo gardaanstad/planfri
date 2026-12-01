@@ -234,7 +234,7 @@ export function projectChecks(
   if (own && status === "construction" && finish && periodPassed(finish, now))
     add("overdue", `Under bygging, men skulle vært ferdig ${formatPhaseDate(finish)}`);
   if (own && status === "planned" && finish && periodPassed(finish, now))
-    add("finish-passed", `Ferdig ${formatPhaseDate(finish)} er passert, men står som Planlagt`);
+    add("finish-passed", `Ferdig ${formatPhaseDate(finish)} er passert, men står som Planlegges`);
 
   if (own && !project.geometry.length) add("drawing", "Mangler tegning i kartet");
   else if (own && degenerateDrawing(project))

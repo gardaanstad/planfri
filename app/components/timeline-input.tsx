@@ -33,7 +33,7 @@ const validYear = (year: string) => /^\d{4}$/.test(year);
 /** A phase off the line, as its button to put it back names it. */
 const phaseLabels: Record<SkippablePhase, string> = {
   proposed: "Foreslått",
-  planned: "Planlagt",
+  planned: "Planlegges",
   completed: "Ferdig",
 };
 

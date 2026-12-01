@@ -395,7 +395,7 @@ export function projectAddedAt(project: Project) {
 // Map colours; Leaflet can't read CSS variables. Keep in sync with --color-status-*.
 export const statuses: Record<Status, { label: string; color: string }> = {
   proposed: { label: "Foreslått", color: "#9ca39f" },
-  planned: { label: "Planlagt", color: "#7383ba" },
+  planned: { label: "Planlegges", color: "#7383ba" },
   construction: { label: "Under bygging", color: "#d59a42" },
   completed: { label: "Ferdigstilt", color: "#4f9279" },
 };

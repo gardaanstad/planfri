@@ -1476,7 +1476,7 @@ test.describe("programmes", () => {
       sections.getByRole("list", { name: "Delstrekninger" }).getByRole("link"),
     ).toHaveText([
       new RegExp(`Strekning 1 ${tag}.*Ferdigstilt.*2010–2018`),
-      new RegExp(`Strekning 3 ${tag}.*Planlagt.*2019–2032`),
+      new RegExp(`Strekning 3 ${tag}.*Planlegges.*2019–2032`),
       new RegExp(`Strekning 2 ${tag}.*Under bygging.*2015–2027`),
     ]);
     await expect(sections.locator("[data-programme-budget]")).toContainText(

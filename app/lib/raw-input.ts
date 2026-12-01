@@ -91,7 +91,7 @@ const fold = (text: string) =>
 /** Names a status or phase goes by, folded, beside its own id. */
 const phaseAliases: Record<Phase, string[]> = {
   proposed: ["proposed", "foreslått", "forslag", "idé", "ide"],
-  planned: ["planned", "planlagt", "planlegging", "planstart", "plan"],
+  planned: ["planned", "planlegges", "planlagt", "planlegging", "planstart", "plan"],
   construction: [
     "construction",
     "under bygging",

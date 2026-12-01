@@ -170,7 +170,7 @@ export const openDataFields: [keyof OpenDataRecord, string][] = [
   ["place", "Bydel og by som de vises på siden."],
   ["categories", "Kategorier. En liste i GeoJSON, skilt med «; » i CSV."],
   ["status", "proposed, planned, construction eller completed."],
-  ["status_label", "Status på norsk: Foreslått, Planlagt, Under bygging eller Ferdigstilt."],
+  ["status_label", "Status på norsk: Foreslått, Planlegges, Under bygging eller Ferdigstilt."],
   ["shelved", "Lagt på is: et forslag som er satt til side."],
   ["year", "Året prosjektet er eller blir ferdig. Tomt for forslag."],
   ["proposed_from", "Når prosjektet ble foreslått (år eller år-måned)."],

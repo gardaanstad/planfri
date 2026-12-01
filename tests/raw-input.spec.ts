@@ -256,7 +256,7 @@ test("research says what it couldn't use, in Norwegian names too", () => {
   expect(result.warnings).toEqual([
     "Kjenner ikke kategorien «Bane»",
     "Kjenner ikke fasen «start»",
-    "Forstod ikke datoen «13.2020» for Planlagt",
+    "Forstod ikke datoen «13.2020» for Planlegges",
     "Kan ikke ta bort fasen «Under bygging»",
     "Vet ikke hva kilden «tidspunkt» gjelder",
     "Lenken må være https: http://example.no",

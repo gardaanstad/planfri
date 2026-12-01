@@ -283,14 +283,14 @@ const fieldOrder = Object.keys(fields) as FieldId[];
 /** Skipped phases, as the review of a change lists them. */
 const skippedNames: Record<SkippablePhase, string> = {
   proposed: "Foreslått",
-  planned: "Planlagt",
+  planned: "Planlegges",
   completed: "Ferdig",
 };
 
 /** What each dated phase's start is called in the editors. */
 export const phaseNames: Record<(typeof datedPhases)[number], string> = {
   proposed: "Foreslått",
-  planned: "Planlagt",
+  planned: "Planlegges",
   construction: "Byggestart",
 };
 

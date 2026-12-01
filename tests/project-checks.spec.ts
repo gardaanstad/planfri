@@ -61,7 +61,7 @@ test("years and months pass once they're over, in Oslo time", () => {
   expect(periodPassed("", now)).toBe(false);
 });
 
-test("a passed Byggestart flags a project still Foreslått or Planlagt", () => {
+test("a passed Byggestart flags a project still Foreslått or Planlegges", () => {
   expect(checks({ status: "planned", phaseDates: { construction: "2026-10" } })).toEqual(["start-passed"]);
   expect(checks({ status: "planned", phaseDates: { construction: "2026" } })).toEqual([]);
   const [issue] = projectChecks(
@@ -79,7 +79,7 @@ test("a passed Byggestart flags a project still Foreslått or Planlagt", () => {
   ).toEqual([]);
 });
 
-test("a passed Ferdig flags Under bygging and Planlagt, each once", () => {
+test("a passed Ferdig flags Under bygging and Planlegges, each once", () => {
   expect(checks({ year: "2025" })).toEqual(["overdue"]);
   expect(checks({ year: "2026" })).toEqual([]);
   expect(checks({ status: "planned", year: "2024", phaseDates: { planned: "2020" } })).toEqual(["finish-passed"]);
@@ -89,7 +89,7 @@ test("a passed Ferdig flags Under bygging and Planlagt, each once", () => {
   expect(checks({ year: "", skippedPhases: ["proposed", "completed"] })).toEqual([]);
 });
 
-test("Planlagt or Under bygging needs a Ferdig year", () => {
+test("Planlegges or Under bygging needs a Ferdig year", () => {
   expect(checks({ year: "" })).toEqual(["no-finish"]);
   expect(checks({ status: "planned", year: "", phaseDates: { planned: "2020" } })).toEqual(["no-finish"]);
   expect(checks({ status: "proposed", year: "", phaseDates: {}, skippedPhases: [] })).toEqual([]);

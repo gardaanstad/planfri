@@ -154,7 +154,7 @@ function yearTicks(from: number, to: number) {
 
 const phaseNames: Record<Status, string> = {
   proposed: "Foreslått",
-  planned: "Planlagt",
+  planned: "Planlegges",
   construction: "Under bygging",
   completed: "Ferdig",
 };

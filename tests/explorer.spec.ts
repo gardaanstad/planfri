@@ -1583,7 +1583,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await page.keyboard.press("Escape");
     await expect(bar).toHaveCount(0);
     await expect.poll(year).toBeNull();
-    await expect(quay).toContainText("Planlagt");
+    await expect(quay).toContainText("Planlegges");
   });
 
   test("Tidsreise's row stays in sight with the phone's list folded down", async ({
@@ -2247,7 +2247,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     ).toHaveCount(4);
     await shot(page, "desktop-status-menu");
     await menu.getByRole("option", { name: /^Foreslått/ }).click();
-    await menu.getByRole("option", { name: /^Planlagt/ }).click();
+    await menu.getByRole("option", { name: /^Planlegges/ }).click();
     await menu.getByRole("option", { name: /^Ferdigstilt/ }).click();
     // The last status shown stays shown.
     await menu.getByRole("option", { name: /^Under bygging/ }).click();
@@ -2268,13 +2268,13 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await shot(page, "desktop-filter-reset");
     // All of them is no filter, and the default.
     await menu.getByRole("option", { name: /^Foreslått/ }).click();
-    await menu.getByRole("option", { name: /^Planlagt/ }).click();
+    await menu.getByRole("option", { name: /^Planlegges/ }).click();
     await menu.getByRole("option", { name: /^Ferdigstilt/ }).click();
     await expect(menu.getByRole("option", { selected: true })).toHaveCount(4);
     await expect(page).not.toHaveURL(/status=/);
     await expect(popoverReset).toHaveCount(0);
     // Pressed, it undoes the filters and leaves the popover open where it was.
-    await menu.getByRole("option", { name: /^Planlagt/ }).click();
+    await menu.getByRole("option", { name: /^Planlegges/ }).click();
     await expect(page).toHaveURL(/status=/);
     await popoverReset.click();
     await expect(menu.getByRole("option", { selected: true })).toHaveCount(4);
@@ -2309,7 +2309,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await expect(filterButton).not.toHaveAttribute("data-active");
     const status = await openFilter(page, "Status");
     await status.getByRole("option", { name: /^Foreslått/ }).click();
-    await status.getByRole("option", { name: /^Planlagt/ }).click();
+    await status.getByRole("option", { name: /^Planlegges/ }).click();
     await status.getByRole("option", { name: /^Ferdigstilt/ }).click();
     await page.keyboard.press("Escape");
     // One filter set reads as set on the filter button, and the reset is in

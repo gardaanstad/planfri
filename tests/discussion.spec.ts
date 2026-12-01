@@ -304,7 +304,7 @@ test("moderators set a project's phase, dates and milestones on its timeline, wi
   await expect(
     timeline.getByRole("textbox", { name: "Planstart" }),
   ).toHaveValue("2020");
-  await expect(timeline.getByRole("radio", { name: "Planlagt" })).toBeChecked();
+  await expect(timeline.getByRole("radio", { name: "Planlegges" })).toBeChecked();
   // "Nå" over a step makes it the phase the project is in.
   await timeline.getByRole("radio", { name: "Under bygging" }).check();
   await expect(editor).toHaveAttribute("data-phase-strip", "construction");
@@ -392,15 +392,15 @@ test("moderators set a project's phase, dates and milestones on its timeline, wi
     "proposed",
   );
   // Taking off the phase it's in moves it on to the next.
-  await timeline.getByRole("radio", { name: "Planlagt" }).check();
+  await timeline.getByRole("radio", { name: "Planlegges" }).check();
   await timeline
-    .getByRole("button", { name: "Fjern Planlagt fra tidslinjen" })
+    .getByRole("button", { name: "Fjern Planlegges fra tidslinjen" })
     .click();
   await expect(
     timeline.getByRole("radio", { name: "Under bygging" }),
   ).toBeChecked();
   await expect(
-    timeline.getByRole("button", { name: "Legg til Planlagt" }),
+    timeline.getByRole("button", { name: "Legg til Planlegges" }),
   ).toBeVisible();
   // Byggestart can't come off.
   await expect(
@@ -420,7 +420,7 @@ test("moderators set a project's phase, dates and milestones on its timeline, wi
     editor.locator("[data-phase=construction] [data-phase-tail]"),
   ).toBeVisible();
   await bar.getByRole("button", { name: "1 endring", exact: true }).click();
-  await expect(bar).toContainText("Uten Planlagt og Ferdig");
+  await expect(bar).toContainText("Uten Planlegges og Ferdig");
   await bar.getByRole("button", { name: "Lagre", exact: true }).click();
   await expect(phases.getByRole("listitem")).toHaveText([
     /^Foreslått/,

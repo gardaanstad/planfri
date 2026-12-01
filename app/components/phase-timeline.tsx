@@ -1278,7 +1278,7 @@ function typedMonth(time: number) {
 /** Each phase as a status, as the editor's controls name it. */
 const statusNames: Record<Status, string> = {
   proposed: "Foreslått",
-  planned: "Planlagt",
+  planned: "Planlegges",
   construction: "Under bygging",
   completed: "Ferdig",
 };

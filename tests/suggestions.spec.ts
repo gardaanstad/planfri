@@ -651,7 +651,7 @@ test("Ettersyn lists projects to check for moderators only; Ser riktig ut silenc
     email: "check-moderator@example.test",
   });
   const person = await member({ username: uniqueName() });
-  // Still Planlagt, though building began in 2020; no photo.
+  // Still Planlegges, though building began in 2020; no photo.
   const project = await freshProject(
     request,
     moderator,
@@ -713,7 +713,7 @@ test("Ettersyn lists projects to check for moderators only; Ser riktig ut silenc
   );
   const row = page.locator(`article[data-check-row="${project.id}"]`);
   await expect(row.locator("[data-summary]")).toHaveText(
-    "Byggestart 2020 er passert, men står som Planlagt · 2 til",
+    "Byggestart 2020 er passert, men står som Planlegges · 2 til",
   );
   await expect(row.locator('[data-severity="serious"]')).toHaveCount(1);
   // Wrong statuses come before rows that only miss facts.
