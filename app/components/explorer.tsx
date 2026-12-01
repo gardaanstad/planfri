@@ -176,6 +176,7 @@ import {
   sheetEdgeCorners,
   useFloatingHeader,
 } from "./edge-blur";
+import { useDocumentTitle } from "./use-document-title";
 
 const densityOptions = [
   { value: "compact", label: "Kompakt", Icon: LayoutList },
@@ -1218,6 +1219,11 @@ export default memo(function Explorer({
   const [heldPost, setHeldPost] = useState(found);
   if (found && found !== heldPost) setHeldPost(found);
   const post = found ?? (heldPost?.id === panelPostId ? heldPost : undefined);
+  useDocumentTitle({
+    project: postId ? found?.title : undefined,
+    profile: profileName,
+    suggestions: suggestionsOpen,
+  });
 
   // The panel stack over the explorer, bottom to top: layers in the sidebar
   // on desktop, drawers on phones. A header page (Lagret, Forslag, your

@@ -4,7 +4,8 @@ import { cookies } from "next/headers";
 import { memberViewCookie } from "./lib/member-view";
 import "./globals.css";
 import { parseTheme, themeCookie, themeColors } from "./lib/theme";
-import { getPageSession, googleConfigured } from "./lib/auth";
+import { getPageSession, googleConfigured, siteURL } from "./lib/auth";
+import { pageMetadata, siteName } from "./lib/share";
 import { isModerator } from "./lib/server/http";
 import { devLoginEnabled } from "./lib/server/dev-login";
 import { AuthProvider } from "./components/auth-provider";
@@ -26,11 +27,15 @@ const geistMono = Geist_Mono({
   preload: false,
 });
 
-export const metadata: Metadata = {
-  title: "Planfri",
-  description:
-    "Utforsk og diskuter infrastruktur og byutviklingsprosjekter.",
-};
+// Read per request: the site's origin comes from the environment.
+export function generateMetadata(): Metadata {
+  return {
+    metadataBase: new URL(siteURL()),
+    ...pageMetadata({ title: siteName, path: "/" }),
+    // Pages name their own canonical URL; others have none.
+    alternates: undefined,
+  };
+}
 
 async function chosenTheme() {
   return parseTheme((await cookies()).get(themeCookie)?.value);
