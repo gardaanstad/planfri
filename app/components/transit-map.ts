@@ -12,7 +12,7 @@ export {
   addTransitImage,
   transitCorridorLayers,
   transitLabelLayer,
-  transitSource,
+  transitSources,
   transitStationLayer,
   withTransit,
 } from "./transit-style";

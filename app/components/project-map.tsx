@@ -1616,14 +1616,19 @@ export default function ProjectMap({
         /* Unmarked: the layer still draws. */
       });
     const fresh = (event: maplibregl.MapSourceDataEvent) => {
-      if (event.sourceId !== kit.transitSource || event.sourceDataType !== "metadata") return;
+      if (!kit.transitSources.includes(event.sourceId) || event.sourceDataType !== "metadata") return;
       marker?.reset();
       remark();
     };
+    // A style rebuilt in place (the page's tone) keeps the network and its
+    // marks, but not the paint that fades it.
+    const restyle = () => marker?.restyle();
     gl.on("sourcedata", fresh);
+    gl.on("styledata", restyle);
     return () => {
       cancelled = true;
       gl.off("sourcedata", fresh);
+      gl.off("styledata", restyle);
       transitRemark.current = () => {};
     };
   }, [ready, transitOn, glCount, kit]);

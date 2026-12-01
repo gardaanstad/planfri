@@ -17,8 +17,16 @@ type Expression = maplibregl.ExpressionSpecification;
 type Layer = maplibregl.LayerSpecification;
 export type TransitTone = "light" | "dark";
 
+/**
+ * The network, read twice: corridors from one source, stations and names
+ * from another. Feature state set on a source is checked against every
+ * layer drawing it, so stations fading need not go through every strand.
+ */
 export const transitSource = "transit";
+export const transitMarkSource = "transit-marks";
+export const transitSources = [transitSource, transitMarkSource];
 const source = transitSource;
+const markSource = transitMarkSource;
 export const transitStationLayer = "transit-stations";
 export const transitLabelLayer = "transit-labels";
 
@@ -115,9 +123,13 @@ const palette: Record<
 
 /**
  * Marks set as feature state (transit-state.ts), which repaint without
- * re-reading the network: `picked` on the picked station's pills; `dim` on
- * everything while lines are brought out, and on what shows them `lit`,
- * the slots they run in as bits (any for stations and names).
+ * re-reading the network: `picked` on the picked station's pills; `lit` on
+ * what shows the lines brought out, the slots they run in as bits (any for
+ * stations and names), and `dim` on every station and name meanwhile.
+ *
+ * Strands and badges fade with a plain value instead (`transitDimming`), as
+ * marking all of them at once stalls the map: each strand has a twin over
+ * it, drawn only while lines are brought out, showing just the lit ones.
  */
 const faded = 0.16;
 const dim: Expression = ["boolean", ["feature-state", "dim"], false];
@@ -127,8 +139,23 @@ const lit = (slot: number): Expression => [
   1,
 ];
 const litAny: Expression = [">", ["number", ["feature-state", "lit"], 0], 0];
-const strandOpacity = (slot: number): Expression => ["case", dim, ["case", lit(slot), 1, faded], 1];
 const markOpacity: Expression = ["case", dim, ["case", litAny, 1, faded * 2], 1];
+/** At once, as feature state is. */
+const instant = { duration: 0 };
+const litSuffix = "-lit";
+
+/** The paint that fades strands and badges while lines are brought out, or brings them back. */
+export function transitDimming(dimmed: boolean): [layer: string, property: string, value: number][] {
+  return [
+    ...modes.flatMap((mode) =>
+      Array.from({ length: slots[mode] }, (_, slot): [string, string, number][] => [
+        [`transit-${mode}-${slot}`, "line-opacity", dimmed ? faded : 1],
+        [`transit-${mode}-${slot}${litSuffix}`, "line-opacity", dimmed ? 1 : 0],
+      ]).flat(),
+    ),
+    ["transit-badges", "icon-opacity", dimmed ? faded : 1],
+  ];
+}
 
 /** The layers drawing corridors, strands and casings: what the pointer finds lines on. */
 export const transitCorridorLayers = (): string[] =>
@@ -184,27 +211,45 @@ function transitLayers(tone: TransitTone) {
         "line-opacity": dashed ? 0.55 : 1,
       },
     });
-    for (let i = 0; i < slots[mode]; i++)
-      lines.push({
-        id: `transit-${mode}-${i}`,
+    for (let i = 0; i < slots[mode]; i++) {
+      const strand = {
         type: "line",
         source,
         minzoom: gl(minZoom[mode]),
         filter: [...filter, [">", get("n"), i]] as Expression,
         layout: { "line-join": "round", "line-cap": dashed ? "butt" : "round" },
-        paint: {
-          "line-color": get(`c${i}`),
-          "line-width": ramp(width),
-          // Slot i of n, from the middle, and the bundle's own shift.
-          "line-offset": ramp(space, (s) => [
-            "*",
-            ["+", ["-", i, ["/", ["-", get("n"), 1], 2]], shift],
-            s,
-          ]),
-          "line-opacity": strandOpacity(i),
-          ...(dashed ? { "line-dasharray": mode === "ferry" ? [2.5, 2] : [1, 1.5] } : {}),
+      } as const;
+      const paint = {
+        // Slot i of n, from the middle, and the bundle's own shift.
+        "line-offset": ramp(space, (s) => [
+          "*",
+          ["+", ["-", i, ["/", ["-", get("n"), 1], 2]], shift],
+          s,
+        ]),
+        "line-opacity-transition": instant,
+        ...(dashed ? { "line-dasharray": mode === "ferry" ? [2.5, 2] : [1, 1.5] } : {}),
+      } satisfies maplibregl.LineLayerSpecification["paint"];
+      lines.push(
+        {
+          ...strand,
+          id: `transit-${mode}-${i}`,
+          paint: { ...paint, "line-color": get(`c${i}`), "line-width": ramp(width), "line-opacity": 1 },
         },
-      });
+        // Its twin, laid out as it is so the map draws both from one set of
+        // shapes: unseen until lines are brought out, then only theirs, the
+        // rest drawn without width.
+        {
+          ...strand,
+          id: `transit-${mode}-${i}${litSuffix}`,
+          paint: {
+            ...paint,
+            "line-color": get(`c${i}`),
+            "line-width": ramp(width, (px) => ["case", lit(i), px, 0]),
+            "line-opacity": 0,
+          },
+        },
+      );
+    }
   }
   const symbols: Layer[] = [
     {
@@ -212,7 +257,7 @@ function transitLayers(tone: TransitTone) {
       // pill is, and only shown on it.
       id: "transit-picked",
       type: "symbol",
-      source,
+      source: markSource,
       filter: ["all", is("k", "s"), fromZoom],
       layout: {
         ...pillLayout(tone, "transit-halo"),
@@ -246,12 +291,12 @@ function transitLayers(tone: TransitTone) {
         "icon-padding": 8,
         "icon-size": ["interpolate", ["linear"], ["zoom"], gl(12), 0.9, gl(16), 1],
       },
-      paint: { "icon-opacity": ["case", dim, faded, 1] },
+      paint: { "icon-opacity": 1, "icon-opacity-transition": instant },
     },
     {
       id: transitLabelLayer,
       type: "symbol",
-      source,
+      source: markSource,
       filter: ["all", is("k", "t"), fromZoom],
       layout: {
         "text-field": get("name"),
@@ -295,7 +340,7 @@ function transitLayers(tone: TransitTone) {
     {
       id: transitStationLayer,
       type: "symbol",
-      source,
+      source: markSource,
       filter: ["all", is("k", "s"), fromZoom],
       layout: {
         ...pillLayout(tone, "transit-pill"),
@@ -334,7 +379,7 @@ function pillLayout(tone: TransitTone, image: string): maplibregl.SymbolLayerSpe
 }
 
 /**
- * The style with the transit layer in it: its source, lines over every
+ * The style with the transit layer in it: its sources, lines over every
  * road, rail, bridge and building of the base map (under its boundaries
  * and labels), and its own symbols above everything. The styles put labels
  * between their layers too (Dark names water before its roads), so it's
@@ -368,7 +413,9 @@ export function withTransit(
         // Offset strands reach past their tile.
         buffer: 96,
         tolerance: 0.3,
+        filter: is("k", "e"),
       },
+      [markSource]: { type: "geojson", data: transitFiles.network, filter: ["!=", get("k"), "e"] },
     },
     layers: [...base.slice(0, at), ...lines, ...base.slice(at), ...symbols],
   };
