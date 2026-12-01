@@ -1,5 +1,6 @@
 /**
- * What the transit layer marks on the map: the picked station, and lines
+ * What the transit layer marks on the map: the picked station, the one
+ * under the pointer, and lines
  * brought out with the rest fading back. Set as feature state, by each
  * feature's id, which only repaints: changing a filter or a data-driven
  * paint property instead makes MapLibre re-read the whole network, and its
@@ -21,6 +22,8 @@ export type TransitNetworkIndex = {
   lines: Map<string, Map<number, number>>;
   /** Station features by the stop place departures are read for. */
   stations: Map<string, number[]>;
+  /** Station names by stop place. */
+  names: Map<string, number[]>;
 };
 
 type NetworkFeature = { id?: number; properties: Record<string, string | number> };
@@ -33,6 +36,7 @@ export function loadNetworkIndex() {
     .then(({ features }) => {
       const lines = new Map<string, Map<number, number>>();
       const stations = new Map<string, number[]>();
+      const names = new Map<string, number[]>();
       const marks = new Set<number>();
       const add = (line: string, id: number, bits: number) => {
         let shown = lines.get(line);
@@ -52,8 +56,12 @@ export function loadNetworkIndex() {
           const group = String(properties.p);
           stations.set(group, [...(stations.get(group) ?? []), id]);
         }
+        if (properties.k === "t") {
+          const group = String(properties.p);
+          names.set(group, [...(names.get(group) ?? []), id]);
+        }
       });
-      return { marks, lines, stations };
+      return { marks, lines, stations, names };
     })
     .catch((error) => {
       loading = null;
@@ -62,8 +70,8 @@ export function loadNetworkIndex() {
   return loading;
 }
 
-/** What to mark: the picked station's stop place, and the lines to bring out. */
-export type TransitMarks = { picked: string | null; highlight: string[] | null };
+/** What to mark: the picked and the hovered station's stop place, and the lines to bring out. */
+export type TransitMarks = { picked: string | null; hovered: string | null; highlight: string[] | null };
 
 /**
  * Marks one map, changing only the features whose marks change. A fresh
@@ -72,6 +80,7 @@ export type TransitMarks = { picked: string | null; highlight: string[] | null }
  */
 export function transitMarker(map: maplibregl.Map, index: TransitNetworkIndex) {
   let picked: number[] = [];
+  let hovered: number[] = [];
   // Lit slots by feature while a highlight is on; null while none is.
   let lit: Map<number, number> | null = null;
   const set = (id: number, state: Record<string, unknown>) =>
@@ -84,6 +93,7 @@ export function transitMarker(map: maplibregl.Map, index: TransitNetworkIndex) {
   return {
     reset() {
       picked = [];
+      hovered = [];
       lit = null;
     },
     /** After the style changes: one rebuilt in place takes its paint from the style again. */
@@ -94,6 +104,12 @@ export function transitMarker(map: maplibregl.Map, index: TransitNetworkIndex) {
       for (const id of picked) if (!nextPicked.includes(id)) set(id, { picked: false });
       for (const id of nextPicked) if (!picked.includes(id)) set(id, { picked: true });
       picked = nextPicked;
+      const nextHovered = marks.hovered
+        ? [...(index.stations.get(marks.hovered) ?? []), ...(index.names.get(marks.hovered) ?? [])]
+        : [];
+      for (const id of hovered) if (!nextHovered.includes(id)) set(id, { hovered: false });
+      for (const id of nextHovered) if (!hovered.includes(id)) set(id, { hovered: true });
+      hovered = nextHovered;
 
       let nextLit: Map<number, number> | null = null;
       for (const line of marks.highlight ?? [])

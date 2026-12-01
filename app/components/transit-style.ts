@@ -123,7 +123,8 @@ const palette: Record<
 
 /**
  * Marks set as feature state (transit-state.ts), which repaint without
- * re-reading the network: `picked` on the picked station's pills; `lit` on
+ * re-reading the network: `picked` on the picked station's pills;
+ * `hovered` on the pills and name of the station under the pointer; `lit` on
  * what shows the lines brought out, the slots they run in as bits (any for
  * stations and names), and `dim` on every station and name meanwhile.
  *
@@ -133,6 +134,7 @@ const palette: Record<
  */
 const faded = 0.16;
 const dim: Expression = ["boolean", ["feature-state", "dim"], false];
+const hovered: Expression = ["boolean", ["feature-state", "hovered"], false];
 const lit = (slot: number): Expression => [
   "==",
   ["%", ["floor", ["/", ["number", ["feature-state", "lit"], 0], 2 ** slot]], 2],
@@ -254,7 +256,7 @@ function transitLayers(tone: TransitTone) {
   const symbols: Layer[] = [
     {
       // A halo, the picked station's pill grown: turned and placed as the
-      // pill is, and only shown on it.
+      // pill is, and only shown on it; fainter on a station hovered.
       id: "transit-picked",
       type: "symbol",
       source: markSource,
@@ -265,7 +267,7 @@ function transitLayers(tone: TransitTone) {
         "icon-ignore-placement": true,
       },
       paint: {
-        "icon-opacity": ["case", ["boolean", ["feature-state", "picked"], false], 1, 0],
+        "icon-opacity": ["case", ["boolean", ["feature-state", "picked"], false], 1, hovered, 0.45, 0],
         "icon-opacity-transition": { duration: 0 },
       },
     },
@@ -334,7 +336,8 @@ function transitLayers(tone: TransitTone) {
         "symbol-sort-key": ["-", 10, get("r")],
       },
       paint: {
-        "text-color": colors.ink,
+        "text-color": ["case", hovered, colors.accent, colors.ink],
+        "text-color-transition": instant,
         "text-halo-color": colors.halo,
         // A crisp, solid halo: a blurred one softens the letters' edges.
         "text-halo-width": 1.6,

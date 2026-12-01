@@ -1076,10 +1076,11 @@ export default function ProjectMap({
   const transitPicked = useRef<Point | null>(null);
   const transitSelected = useRef(transit?.selectedId ?? null);
   // Lines brought out, by who asks, the first that asks winning: the
-  // card, an open vehicle's card, the pointer on a line, a line pressed.
+  // card, an open vehicle's card, a line pressed (on touch).
   const transitHighlight = useRef<string[] | null>(transit?.highlight ?? null);
   const transitVehicle = useRef<string | null>(null);
-  const transitHovered = useRef<string[] | null>(null);
+  // The station under the pointer.
+  const transitHovered = useRef<string | null>(null);
   const transitPressed = useRef<string[] | null>(null);
   const transitLinesRef = useRef(transit?.lines ?? null);
   const vehicleHover = useRef<(over: boolean) => void>(() => {});
@@ -1088,10 +1089,10 @@ export default function ProjectMap({
   const transitRemark = useRef(() => {});
   const transitMarks = (): TransitMarks => ({
     picked: transitSelected.current,
+    hovered: transitHovered.current,
     highlight:
       transitHighlight.current ??
       (transitVehicle.current ? [transitVehicle.current] : null) ??
-      transitHovered.current ??
       transitPressed.current,
   });
   const osmSelect = useRef(osm?.onSelect);
@@ -1632,9 +1633,9 @@ export default function ProjectMap({
       transitRemark.current = () => {};
     };
   }, [ready, transitOn, glCount, kit]);
-  // The transit layer under the pointer: a press on a station picks it, a
-  // press on a line names its lines and brings them out, as hovering one
-  // does; the pointer shows what can be pressed. It's all drawn by the base
+  // The transit layer under the pointer: a station hovered is marked, and a
+  // press picks it; hovering a line names its lines, as a tap on one does
+  // (and brings them out); the pointer shows what can be pressed. It's all drawn by the base
   // map, so it's found there. Vehicles, drawn over it, come first.
   useEffect(() => {
     transitSelect.current = transit?.onSelect;
@@ -1717,7 +1718,13 @@ export default function ProjectMap({
     // What a tooltip names: the lines of a corridor, or a station the map
     // leaves unnamed. Hovered wins over pressed; while the map moves,
     // neither shows.
-    type Named = { key: string; at: L.LatLng; content: () => HTMLElement; lines: string[] | null };
+    type Named = {
+      key: string;
+      at: L.LatLng;
+      content: (() => HTMLElement) | null;
+      lines: string[] | null;
+      station?: string;
+    };
     const linesAt = (ids: string[], at: L.LatLng): Named => ({
       key: `lines:${ids.join()}`,
       at,
@@ -1731,7 +1738,7 @@ export default function ProjectMap({
     let tipFor = "";
     const settle = () => {
       const shown = moving ? null : (hovered ?? pressed);
-      if (shown) {
+      if (shown?.content) {
         if (shown.key !== tipFor) tip.setContent(shown.content());
         tipFor = shown.key;
         tip.setLatLng(shown.at);
@@ -1740,10 +1747,10 @@ export default function ProjectMap({
         tipFor = "";
         tip.remove();
       }
-      const lines = (hovered?.lines ?? null)?.join() ?? "";
+      const station = hovered?.station ?? null;
       const kept = (pressed?.lines ?? null)?.join() ?? "";
-      if (lines !== (transitHovered.current?.join() ?? "") || kept !== (transitPressed.current?.join() ?? "")) {
-        transitHovered.current = hovered?.lines ?? null;
+      if (station !== transitHovered.current || kept !== (transitPressed.current?.join() ?? "")) {
+        transitHovered.current = station;
         transitPressed.current = pressed?.lines ?? null;
         transitRemark.current();
       }
@@ -1804,11 +1811,14 @@ export default function ProjectMap({
         element.classList.toggle("is-over-station", Boolean(station));
         if (station) {
           const at = L.latLng(station.point[0], station.point[1]);
-          return hoverOn(
-            named(station)
-              ? null
-              : { key: `station:${station.id}`, at, content: () => stationTooltip(station), lines: null },
-          );
+          return hoverOn({
+            key: `station:${station.id}`,
+            at,
+            // A station the map leaves unnamed is named in a tooltip.
+            content: named(station) ? null : () => stationTooltip(station),
+            lines: null,
+            station: station.id,
+          });
         }
         const ids = corridorAt(pointer);
         hoverOn(ids ? linesAt(ids, pointer) : null);
