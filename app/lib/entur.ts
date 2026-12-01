@@ -59,7 +59,12 @@ export type Departure = {
   /** Times are live from the vehicle, not only the timetable. */
   realtime: boolean;
   cancelled: boolean;
+  /** The trip it's a call of, to read the whole of. */
+  trip: TripRef;
 };
+
+/** A call of a trip: the trip, its operating day, and the call's place among its stops. */
+export type TripRef = { id: string; date: string; position: number };
 
 export type DepartureBoard = {
   id: string;
@@ -80,6 +85,8 @@ const departuresQuery = `query ($id: String!) {
     ) {
       realtime
       cancellation
+      date
+      stopPositionInPattern
       aimedDepartureTime
       expectedDepartureTime
       destinationDisplay { frontText }
@@ -95,6 +102,8 @@ const departuresQuery = `query ($id: String!) {
 type RawCall = {
   realtime: boolean;
   cancellation: boolean;
+  date: string;
+  stopPositionInPattern: number;
   aimedDepartureTime: string;
   expectedDepartureTime: string;
   destinationDisplay: { frontText: string | null } | null;
@@ -119,26 +128,210 @@ export async function readDepartures(id: string, signal?: AbortSignal): Promise<
   return {
     id: data.stopPlace.id,
     name: data.stopPlace.name,
-    departures: data.stopPlace.estimatedCalls.map((call) => {
-      const line = call.serviceJourney.line;
-      const color = line.presentation?.colour?.match(/^[0-9a-f]{6}$/i)?.[0];
-      return {
-        key: `${call.serviceJourney.id}@${call.aimedDepartureTime}`,
-        line: {
-          id: line.id,
-          code: line.publicCode?.trim() ?? "",
-          mode: departureModes[line.transportMode ?? ""] ?? "other",
-          color: color ? `#${color.toLowerCase()}` : null,
-        },
-        destination: call.destinationDisplay?.frontText?.trim() ?? "",
-        platform: call.quay?.publicCode?.trim() || null,
-        aimed: new Date(call.aimedDepartureTime),
-        expected: new Date(call.expectedDepartureTime),
-        realtime: call.realtime,
-        cancelled: call.cancellation,
-      };
-    }),
+    departures: data.stopPlace.estimatedCalls.map(departureOf),
   };
+}
+
+function lineOf(line: RawCall["serviceJourney"]["line"]): Departure["line"] {
+  const color = line.presentation?.colour?.match(/^[0-9a-f]{6}$/i)?.[0];
+  return {
+    id: line.id,
+    code: line.publicCode?.trim() ?? "",
+    mode: departureModes[line.transportMode ?? ""] ?? "other",
+    color: color ? `#${color.toLowerCase()}` : null,
+  };
+}
+
+function departureOf(call: RawCall): Departure {
+  return {
+    key: `${call.serviceJourney.id}@${call.aimedDepartureTime}`,
+    line: lineOf(call.serviceJourney.line),
+    destination: call.destinationDisplay?.frontText?.trim() ?? "",
+    platform: call.quay?.publicCode?.trim() || null,
+    aimed: new Date(call.aimedDepartureTime),
+    expected: new Date(call.expectedDepartureTime),
+    realtime: call.realtime,
+    cancelled: call.cancellation,
+    trip: { id: call.serviceJourney.id, date: call.date, position: call.stopPositionInPattern },
+  };
+}
+
+/** A stop on a trip, with its times there. */
+export type TripStop = {
+  /** The stop place. */
+  id: string;
+  name: string;
+  platform: string | null;
+  aimedArrival: Date;
+  expectedArrival: Date;
+  aimedDeparture: Date;
+  expectedDeparture: Date;
+  /** The vehicle has left it (arrived, at the last). */
+  passed: boolean;
+  cancelled: boolean;
+  /** Only setting down, or only taking on. */
+  boarding: boolean;
+  alighting: boolean;
+  /** Stops only when asked. */
+  request: boolean;
+};
+
+export type Trip = {
+  id: string;
+  line: Departure["line"] & { name: string };
+  operator: string | null;
+  destination: string;
+  realtime: boolean;
+  stops: TripStop[];
+  /** Deviations Entur reports for it, in Norwegian where it has them. */
+  notices: string[];
+};
+
+const tripQuery = `query ($id: String!, $date: Date!) {
+  serviceJourney(id: $id) {
+    id
+    line { id name publicCode transportMode presentation { colour } operator { name } }
+    operator { name }
+    estimatedCalls(date: $date) {
+      realtime
+      cancellation
+      forBoarding
+      forAlighting
+      requestStop
+      aimedArrivalTime
+      expectedArrivalTime
+      actualArrivalTime
+      aimedDepartureTime
+      expectedDepartureTime
+      actualDepartureTime
+      destinationDisplay { frontText }
+      quay { publicCode stopPlace { id name } }
+      situations { summary { value language } description { value language } }
+    }
+  }
+}`;
+
+type Text = { value: string; language: string | null }[];
+type RawTripCall = {
+  realtime: boolean;
+  cancellation: boolean;
+  forBoarding: boolean;
+  forAlighting: boolean;
+  requestStop: boolean;
+  aimedArrivalTime: string;
+  expectedArrivalTime: string;
+  actualArrivalTime: string | null;
+  aimedDepartureTime: string;
+  expectedDepartureTime: string;
+  actualDepartureTime: string | null;
+  destinationDisplay: { frontText: string | null } | null;
+  quay: { publicCode: string | null; stopPlace: { id: string; name: string } | null } | null;
+  situations: { summary: Text; description: Text }[];
+};
+
+/** The text in Norwegian if there is one, else the first. */
+function norwegian(text: Text) {
+  const pick = text.find((t) => /^(no|nb|nob|nn)$/i.test(t.language ?? "")) ?? text[0];
+  return pick?.value.trim() ?? "";
+}
+
+/** A whole trip, every stop with its times, live where the vehicle reports. */
+export async function readTrip(ref: TripRef, signal?: AbortSignal): Promise<Trip> {
+  const data = await graphql<{
+    serviceJourney: {
+      id: string;
+      line: RawCall["serviceJourney"]["line"] & { name: string | null; operator: { name: string } | null };
+      operator: { name: string } | null;
+      estimatedCalls: RawTripCall[];
+    } | null;
+  }>(journeyPlanner, tripQuery, { id: ref.id, date: ref.date }, signal);
+  const journey = data.serviceJourney;
+  if (!journey?.estimatedCalls.length) throw new Error("Fant ikke turen");
+  const calls = journey.estimatedCalls;
+  const notices = new Set<string>();
+  for (const call of calls.slice(ref.position))
+    for (const situation of call.situations) {
+      const text = norwegian(situation.summary) || norwegian(situation.description);
+      if (text) notices.add(text);
+    }
+  // A stop left behind: one the vehicle has left, or any before it.
+  const lastLeft = calls.findLastIndex((call) => call.actualDepartureTime || call.actualArrivalTime);
+  return {
+    id: journey.id,
+    line: { ...lineOf(journey.line), name: journey.line.name?.trim() ?? "" },
+    operator: journey.operator?.name ?? journey.line.operator?.name ?? null,
+    destination: calls[ref.position]?.destinationDisplay?.frontText?.trim() ?? "",
+    realtime: calls.some((call) => call.realtime),
+    stops: calls.map((call, index) => ({
+      id: call.quay?.stopPlace?.id ?? "",
+      name: call.quay?.stopPlace?.name ?? "",
+      platform: call.quay?.publicCode?.trim() || null,
+      aimedArrival: new Date(call.aimedArrivalTime),
+      expectedArrival: new Date(call.actualArrivalTime ?? call.expectedArrivalTime),
+      aimedDeparture: new Date(call.aimedDepartureTime),
+      expectedDeparture: new Date(call.actualDepartureTime ?? call.expectedDepartureTime),
+      passed: index < lastLeft || (index === lastLeft && Boolean(call.actualDepartureTime || index === calls.length - 1)),
+      cancelled: call.cancellation,
+      boarding: call.forBoarding,
+      alighting: call.forAlighting,
+      request: call.requestStop,
+    })),
+    notices: [...notices],
+  };
+}
+
+const lineDeparturesQuery = `query ($id: String!, $lines: [ID]) {
+  stopPlace(id: $id) {
+    estimatedCalls(
+      numberOfDepartures: 30
+      timeRange: 21600
+      includeCancelledTrips: true
+      arrivalDeparture: departures
+      whiteListed: { lines: $lines }
+    ) {
+      realtime
+      cancellation
+      date
+      stopPositionInPattern
+      aimedDepartureTime
+      expectedDepartureTime
+      destinationDisplay { frontText }
+      quay { publicCode }
+      serviceJourney {
+        id
+        journeyPattern { quays { stopPlace { id } } }
+        line { id publicCode transportMode presentation { colour } }
+      }
+    }
+  }
+}`;
+
+/**
+ * A line's next departures from a stop place going the same way as a
+ * trip from there, the way told by the stop each calls at next: trips
+ * turning short count, trips going back don't.
+ */
+export async function readLineDepartures(
+  stopPlace: string,
+  line: string,
+  next: string | null,
+  signal?: AbortSignal,
+): Promise<Departure[]> {
+  const data = await graphql<{
+    stopPlace: {
+      estimatedCalls: (RawCall & {
+        serviceJourney: { journeyPattern: { quays: { stopPlace: { id: string } | null }[] } | null };
+      })[];
+    } | null;
+  }>(journeyPlanner, lineDeparturesQuery, { id: stopPlace, lines: [line] }, signal);
+  return (data.stopPlace?.estimatedCalls ?? [])
+    .filter((call) => {
+      if (!next) return true;
+      const quays = call.serviceJourney.journeyPattern?.quays;
+      const after = quays?.[call.stopPositionInPattern + 1]?.stopPlace?.id;
+      return !quays || after === next;
+    })
+    .map(departureOf);
 }
 
 /** One line's service in one direction from a station, on a typical day. */

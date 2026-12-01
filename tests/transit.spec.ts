@@ -434,6 +434,8 @@ const departures = {
         {
           realtime: true,
           cancellation: false,
+          date: "2026-01-05",
+          stopPositionInPattern: 1,
           aimedDepartureTime: at(2),
           expectedDepartureTime: at(4),
           destinationDisplay: { frontText: "Vestli" },
@@ -446,6 +448,8 @@ const departures = {
         {
           realtime: false,
           cancellation: true,
+          date: "2026-01-05",
+          stopPositionInPattern: 3,
           aimedDepartureTime: at(6),
           expectedDepartureTime: at(6),
           destinationDisplay: { frontText: "Kolsås" },
@@ -458,6 +462,8 @@ const departures = {
         {
           realtime: true,
           cancellation: false,
+          date: "2026-01-05",
+          stopPositionInPattern: 5,
           aimedDepartureTime: at(40),
           expectedDepartureTime: at(40),
           destinationDisplay: { frontText: "Bergkrystallen" },
@@ -523,9 +529,75 @@ const day = {
 const tøyenDay = {
   data: { stopPlace: { estimatedCalls: calls("5T", "5", "Sognsvann", 48, 15, 2, tøyen) } },
 };
+// Line 5's trip from Grønland: left Tøyen, two minutes late on to Vestli.
+const tripCall = (id: string, name: string, minutes: number, late = 2, left = false) => ({
+  realtime: true,
+  cancellation: false,
+  forBoarding: true,
+  forAlighting: true,
+  requestStop: false,
+  aimedArrivalTime: at(minutes - late),
+  expectedArrivalTime: at(minutes),
+  actualArrivalTime: left ? at(minutes) : null,
+  aimedDepartureTime: at(minutes - late),
+  expectedDepartureTime: at(minutes),
+  actualDepartureTime: left ? at(minutes) : null,
+  destinationDisplay: { frontText: "Vestli" },
+  quay: { publicCode: "1", stopPlace: { id, name } },
+  situations: [],
+});
+const trip = {
+  data: {
+    serviceJourney: {
+      id: "RUT:ServiceJourney:1",
+      line: {
+        id: "RUT:Line:5",
+        name: "Sognsvann - Vestli",
+        publicCode: "5",
+        transportMode: "metro",
+        presentation: { colour: "EC700C" },
+        operator: { name: "Sporveien" },
+      },
+      operator: { name: "Sporveien" },
+      estimatedCalls: [
+        tripCall("NSR:StopPlace:58404", "Tøyen", 1, 2, true),
+        tripCall("NSR:StopPlace:6488", "Grønland", 4),
+        tripCall("NSR:StopPlace:3", "Hasle", 9),
+        tripCall("NSR:StopPlace:4", "Vestli", 30),
+      ],
+    },
+  },
+};
 async function entur(page: Page) {
   await page.route("https://api.entur.io/journey-planner/v3/graphql", (route) => {
     const query = String(route.request().postDataJSON()?.query ?? "");
+    if (query.includes("estimatedCalls(date")) return route.fulfill({ json: trip });
+    // The line's next departures, each with its pattern's stops.
+    if (query.includes("journeyPattern { quays"))
+      return route.fulfill({
+        json: {
+          data: {
+            stopPlace: {
+              estimatedCalls: departures.data.stopPlace.estimatedCalls.slice(0, 1).flatMap((call) =>
+                [0, 10, 20].map((minutes) => ({
+                  ...call,
+                  aimedDepartureTime: at(2 + minutes),
+                  expectedDepartureTime: at(4 + minutes),
+                  serviceJourney: {
+                    ...call.serviceJourney,
+                    id: minutes ? `RUT:ServiceJourney:1-${minutes}` : call.serviceJourney.id,
+                    journeyPattern: {
+                      quays: ["NSR:StopPlace:58404", "NSR:StopPlace:6488", "NSR:StopPlace:3"].map((id) => ({
+                        stopPlace: { id },
+                      })),
+                    },
+                  },
+                })),
+              ),
+            },
+          },
+        },
+      });
     // The stops of one trip of each pattern, asked for by alias.
     if (query.includes("serviceJourney(id")) {
       const data: Record<string, unknown> = {};
@@ -628,6 +700,31 @@ test("the transit layer turns on from the layer menu, and a station shows its de
   await expect(rows.nth(1)).toContainText("Innstilt");
   // Further out, the time of day.
   await expect(rows.nth(2)).toContainText(/\d{2}:\d{2}/);
+
+  // A departure opens its whole trip: when it's there, every stop on from
+  // here, those before folded away, and the line's next departures.
+  await rows.nth(0).getByRole("button").click();
+  const tripView = page.locator("[data-transit-trip]");
+  await expect(tripView.getByRole("heading", { name: "Vestli" })).toBeFocused();
+  await expect(tripView).toContainText("Fra Grønland");
+  await expect(tripView).toContainText("Ankomst Vestli");
+  await expect(tripView).toContainText("26 min");
+  await expect(tripView).toContainText("2 min forsinket");
+  await expect(tripView).toContainText("Sognsvann – Vestli");
+  const stops = tripView.locator("[data-trip-stop]");
+  await expect(stops).toHaveCount(3);
+  await expect(stops.nth(0)).toHaveAttribute("aria-current", "location");
+  await tripView.getByRole("button", { name: /1 stopp før/ }).click();
+  await expect(stops).toHaveCount(4);
+  await expect(stops.nth(0)).toContainText("Tøyen");
+  // The vehicle has left Tøyen, on its way here.
+  await expect(stops.nth(0).locator("[data-trip-vehicle]")).toBeAttached();
+  const others = tripView.locator("[data-other-departure]");
+  await expect(others).toHaveCount(3);
+  await expect(others.nth(0)).toHaveAttribute("aria-current", "true");
+  await tripView.getByRole("button", { name: "Tilbake" }).click();
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(0).getByRole("button")).toBeFocused();
 
   // Every line from here and how often it leaves, on a weekday: one row a
   // direction, trains turning short counted with the rest going that way.
