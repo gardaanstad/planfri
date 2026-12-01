@@ -8,6 +8,7 @@ import {
   type OsmTrack,
 } from "../app/lib/transit-build";
 import { sectionAt } from "../app/components/transit-state";
+import { countCrossings, orderStrands, type OrderChain, swapTargets } from "../app/lib/transit-order";
 
 type LatLon = [number, number];
 
@@ -100,6 +101,13 @@ const stations = [
 ];
 const strands = (network: ReturnType<typeof buildTransit>["network"]) =>
   network.features.filter((feature) => feature.properties.k === "e");
+/** A corridor piece's colours from north to south, whichever way it was drawn. */
+const northToSouth = (feature: ReturnType<typeof strands>[number]) => {
+  const points = feature.geometry.coordinates as [number, number][];
+  const colors = Array.from({ length: Number(feature.properties.n) }, (_, i) => feature.properties[`c${i}`]);
+  // Slot 0 is the left: north going east.
+  return points[points.length - 1][0] > points[0][0] ? colors : colors.reverse();
+};
 
 test("lines on a double track draw as one corridor, side by side", () => {
   const track = route(west, middle, east);
@@ -420,6 +428,77 @@ test("lines crossing at a slant keep to their own ways, and pass each other's st
   )!;
   expect(middleStation.properties.n).toBe(1);
   expect(middleStation.properties.l).toBe("|TST:Line:L|");
+});
+
+test("lines keep their places through junctions, each branching off on its own side", () => {
+  const north: LatLon = [59.928, 10.73];
+  const southEast: LatLon = [59.912, 10.75];
+  const far: LatLon = [59.92, 10.76];
+  const { network, report } = buildTransit({
+    lines: [
+      // Turns north at Midt.
+      line("TST:Line:A", "A", "rail", "0054A6", [...stations.slice(0, 2), place("NSR:StopPlace:4", "Nord", north)], route(west, middle, north)),
+      // Turns south at Øst.
+      line("TST:Line:B", "B", "rail", "DF2027", [...stations, place("NSR:StopPlace:5", "Sørøst", southEast)], route(west, middle, east, southEast)),
+      // Runs on east.
+      line("TST:Line:C", "C", "rail", "8DC63F", [...stations, place("NSR:StopPlace:6", "Fjern", far)], route(west, middle, east, far)),
+    ],
+    routes: [],
+  });
+  expect(report).toContain("crossings: ferry 0, rail 0, metro 0, tram 0, cable 0");
+  // West of Midt, the line turning north runs north, the one turning south
+  // south; east of it, the same two keep their sides.
+  const orders = new Set(
+    strands(network)
+      .filter((feature) => Number(feature.properties.n) > 1)
+      .map((feature) => northToSouth(feature).join(" ")),
+  );
+  expect(orders).toEqual(new Set(["#0054a6 #8dc63f #df2027", "#8dc63f #df2027"]));
+});
+
+test("two lines that must cross cross once, where one branches off, not on the way", () => {
+  // A comes in from the north-west and leaves to the south-east, B the
+  // other way round: they cross once. C ends at Midt, so the corridor is
+  // cut there, but no line branches off: neither crosses there.
+  const northWest: LatLon = [59.928, 10.685];
+  const southWest: LatLon = [59.912, 10.685];
+  const northEast: LatLon = [59.928, 10.75];
+  const southEast: LatLon = [59.912, 10.75];
+  const { network, report } = buildTransit({
+    lines: [
+      line("TST:Line:A", "A", "rail", "0054A6", [place("NSR:StopPlace:7", "Nordvest", northWest), ...stations, place("NSR:StopPlace:5", "Sørøst", southEast)], route(northWest, west, middle, east, southEast)),
+      line("TST:Line:B", "B", "rail", "DF2027", [place("NSR:StopPlace:8", "Sørvest", southWest), ...stations, place("NSR:StopPlace:9", "Nordøst", northEast)], route(southWest, west, middle, east, northEast)),
+      line("TST:Line:C", "C", "rail", "8DC63F", stations.slice(0, 2), route(west, middle)),
+    ],
+    routes: [],
+  });
+  expect(report).toContain("crossings: ferry 0, rail 1, metro 0, tram 0, cable 0");
+  // A and B lie the same way round on both sides of Midt.
+  const sides = strands(network)
+    .filter((feature) => Number(feature.properties.n) > 1)
+    .map((feature) => northToSouth(feature).filter((color) => color !== "#8dc63f"));
+  expect(sides.length).toBeGreaterThan(1);
+  expect(new Set(sides.map((side) => side.join()))).toEqual(new Set([sides[0].join()]));
+});
+
+test("strands crossing on through a node are ordered apart, or else swap over as they come in", () => {
+  const strand = (color: string, line: number) => ({ color, lines: [line] });
+  // Two corridors running on east through n, the second with the strands
+  // the other way round.
+  const chains: OrderChain[] = [
+    { ends: ["p", "n"], angles: [0, Math.PI], bearing: 0, length: 1000, strands: [strand("#a", 0), strand("#b", 1)] },
+    { ends: ["n", "q"], angles: [0, Math.PI], bearing: 0, length: 500, strands: [strand("#b", 1), strand("#a", 0)] },
+  ];
+  expect(countCrossings(chains)).toBe(1);
+  // As they are, the longer of the two swaps its strands as it reaches n.
+  expect(swapTargets(chains)).toEqual([[null, [1, 0]], [null, null]]);
+  orderStrands(chains, () => 0);
+  expect(countCrossings(chains)).toBe(0);
+  expect(chains.map((chain) => chain.strands.map((s) => s.color))).toEqual([
+    ["#a", "#b"],
+    ["#a", "#b"],
+  ]);
+  expect(swapTargets(chains)).toEqual([[null, null], [null, null]]);
 });
 
 // The live layer, with Entur answered from fixtures.

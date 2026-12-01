@@ -71,7 +71,8 @@ export type TransitIndex = {
  * hover, pick and highlight state by it, which repaints without re-reading
  * the network. Stations and names list their lines in `l` as corridors
  * do; `o` is a corridor piece's or station's shift, in strands, where a
- * junction left its bundle off centre.
+ * junction left its bundle off centre, and `d{i}` strand `i`'s own, where
+ * it swaps places with another as it comes into a node.
  */
 export type TransitFeatureKind = "e" | "s" | "t";
 

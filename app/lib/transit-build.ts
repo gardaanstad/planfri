@@ -17,15 +17,20 @@
  * where it runs close by and in the same direction, and the snapped points
  * settle midway between the tracks. A route that only comes close for a
  * short way (tracks crossing at a slant, a tunnel passing under a
- * station) keeps to itself there, and passes the station by. What's left
- * is a network of corridors and the lines on each. Lines of one colour share a strand (Vy's red
- * regional trains, Ruter's red buses), and the strands of each corridor are
- * ordered so lines leaving it peel off to their own side without crossing.
- * Where a corridor splits, each branch carries its strands on from where
- * they ran in the wider one, then eases back to its own middle, so a line
- * peels off rather than jumps. A line running a train or two a day where
- * busier lines run anyway is left out there: it would add a strand and
- * nothing else.
+ * station) keeps to itself there, and passes the station by; a branch
+ * whose tracks run on beside the others' before turning off joins them
+ * until it turns, and a station beside a junction sits on it. What's left
+ * is a network of corridors and the lines on each. Lines of one colour
+ * share a strand (Vy's red regional trains, Ruter's red buses), and the
+ * strands are ordered for the network as a whole (transit-order.ts): lines
+ * keep their places from corridor to corridor, branch off to their own
+ * side, and cross only where they must, then once, where one branches off
+ * if they can; two that must cross on through a node swap over in a short
+ * X as they come in. Where a corridor splits, each branch carries its
+ * strands on from where they ran in the wider one, then eases back to its
+ * own middle, so a line peels off rather than jumps. A line running a
+ * train or two a day where busier lines run anyway is left out there: it
+ * would add a strand and nothing else.
  *
  * Pure and dependency-free; scripts/transit.ts fetches and writes.
  */
@@ -39,6 +44,7 @@ import {
   transitModeColors,
   type TransitSections,
 } from "./transit";
+import { countCrossings, orderStrands, swapTargets } from "./transit-order";
 
 export type EnturStopPlace = {
   id: string;
@@ -1064,6 +1070,49 @@ class Corridors {
       if (!lines.size) this.unlink(Math.floor(key / 4194304), key % 4194304);
   }
 
+  /**
+   * Branches zipped onto the corridor beside them as far as they run on
+   * it: where a branch's next point lies a few metres off another corridor
+   * leaving the junction at a narrow angle, it runs on that corridor to
+   * there, and the junction moves on. Laying leaves a branch points of its
+   * own where its tracks run beside the others' a while before turning
+   * off, and drawn from those tracks, it would leave the bundle on the
+   * wrong side and cross it.
+   */
+  zip() {
+    const { reach } = this.settings;
+    const minCos = Math.cos(35 * rad);
+    const queue = [...this.next.keys()].filter((n) => this.next[n].size >= 3);
+    for (let guard = 0; queue.length && guard < 200000; guard++) {
+      const v = queue.pop()!;
+      if (this.next[v].size < 3) continue;
+      const scale = 1 / scaleAt(this.y[v]);
+      zipping: for (const a of this.next[v])
+        for (const b of this.next[v]) {
+          if (a === b || this.fixed.has(a) || this.next[a].has(b)) continue;
+          // a beside the way from v to b, short of b.
+          const [ax, ay] = [this.x[a] - this.x[v], this.y[a] - this.y[v]];
+          const [bx, by] = [this.x[b] - this.x[v], this.y[b] - this.y[v]];
+          const la = Math.hypot(ax, ay);
+          const lb = Math.hypot(bx, by);
+          if (!la || !lb || (ax * bx + ay * by) / (la * lb) < minCos) continue;
+          const t = (ax * bx + ay * by) / (lb * lb);
+          if (t <= 0 || t >= 1 || Math.abs(ax * by - ay * bx) / lb > reach * 0.25 * scale) continue;
+          if (this.keptApart(a, b) || this.keptApart(b, a)) continue;
+          // v–b's lines run on through a, which moves onto their way.
+          for (const line of this.lines(v, b)!) {
+            this.link(v, a, line);
+            this.link(a, b, line);
+          }
+          this.unlink(v, b);
+          this.x[a] = this.x[v] + bx * t;
+          this.y[a] = this.y[v] + by * t;
+          queue.push(v, a);
+          break zipping;
+        }
+    }
+  }
+
   /** Little loops and spurs that snapping leaves. */
   tidy() {
     let changed = true;
@@ -1104,6 +1153,15 @@ class Corridors {
           break;
         }
       }
+    }
+    // A station hanging off a junction beside it by a stub, its routes
+    // turning there, sits on the junction instead: lines run through it.
+    for (const n of this.fixed) {
+      if (this.next[n].size !== 1) continue;
+      const [m] = [...this.next[n]];
+      if (this.fixed.has(m) || this.next[m].size < 3) continue;
+      if (Math.hypot(this.x[m] - this.x[n], this.y[m] - this.y[n]) * scaleAt(this.y[n]) > this.settings.reach) continue;
+      this.merge(m, n);
     }
     // Every route ends at a station, so a loose end is a stray spur.
     let loose = [...this.next.keys()].filter((n) => this.next[n].size === 1 && !this.fixed.has(n));
@@ -1202,108 +1260,31 @@ function heading(path: XY[], fromEnd: boolean, span = 60): XY {
   return [(target[0] - start[0]) / length, (target[1] - start[1]) / length];
 }
 
-/** Signed turn from arriving along `into` to leaving along `out`, left positive. */
-const turn = (into: XY, out: XY) =>
-  Math.atan2(into[0] * out[1] - into[1] * out[0], into[0] * out[0] + into[1] * out[1]);
+/** How far out a corridor's heading from a node is read, to tell which side of another it leaves on. */
+const lookOut: Record<TransitMode, number> = {
+  rail: 400,
+  metro: 200,
+  tram: 60,
+  ferry: 300,
+  cable: 30,
+};
 
-/**
- * Orders each corridor's strands so lines leaving it peel off to their own
- * side without crossing. Each pair of strands is followed both ways to
- * where they part: whichever turns further left there runs on the left.
- * The nearer parting decides when the two ways disagree, so a crossing
- * that can't be helped falls midway between them.
- */
-function orderStrands(chains: Chain[], rank: (color: string) => number, weight: (line: number) => number) {
-  const at = new Map<string, { chain: number; start: boolean }[]>();
-  chains.forEach((chain, index) => {
-    for (const start of [true, false]) {
-      const node = chain.ends[start ? 0 : 1];
-      const list = at.get(node) ?? [];
-      list.push({ chain: index, start });
-      at.set(node, list);
-    }
-  });
-  const lengths = chains.map((chain) => pathMetres(chain.path));
-  type Way = { chain: number; start: boolean; turn: number; lines: number[]; weight: number };
-  /**
-   * Where a strand goes on from a node, arriving along `into`: the
-   * corridors there with a strand of its colour. Strands are drawn by
-   * colour, so they're followed by colour, whichever of its lines go where.
-   */
-  const onward = (node: string, from: { chain: number; start: boolean }, into: XY, color: string) => {
-    const ways: Way[] = [];
-    for (const other of at.get(node) ?? []) {
-      if (other.chain === from.chain && other.start === from.start) continue;
-      const strand = chains[other.chain].strands.find((s) => s.color === color);
-      if (!strand) continue;
-      ways.push({
-        chain: other.chain,
-        start: other.start,
-        turn: turn(into, heading(chains[other.chain].path, !other.start)),
-        lines: strand.lines,
-        weight: strand.lines.reduce((sum, line) => sum + weight(line), 0),
-      });
-    }
-    return ways;
+/** Where a corridor heads from each end, some way out, and from end to end: anticlockwise from east. */
+function chainAngles(chain: Chain) {
+  const cumulative = cumulate(chain.path);
+  const length = cumulative[cumulative.length - 1];
+  const first = chain.path[0];
+  const last = chain.path[chain.path.length - 1];
+  const angle = (from: XY, to: XY) => Math.atan2(to[1] - from[1], to[0] - from[0]);
+  const reach = Math.min(lookOut[chain.mode], length);
+  return {
+    angles: [
+      angle(first, pointAlong(chain.path, cumulative, reach)),
+      angle(last, pointAlong(chain.path, cumulative, length - reach)),
+    ] as [number, number],
+    bearing: dist(first, last) > 1 ? angle(first, last) : angle(first, pointAlong(chain.path, cumulative, reach)),
+    length,
   };
-  const meanTurn = (ways: Way[]) => {
-    const total = ways.reduce((sum, way) => sum + way.weight, 0) || 1;
-    return ways.reduce((sum, way) => sum + way.turn * way.weight, 0) / total;
-  };
-  /**
-   * Follows strands a and b from `chain` towards its end (or start) until
-   * they part: +1 if a turns left of b there, -1 if right, 0 if neither
-   * says, with how far that is.
-   */
-  const follow = (index: number, a: Strand, b: Strand, towardEnd: boolean) => {
-    let chain = index;
-    let end = towardEnd;
-    let distance = lengths[index] / 2;
-    for (let step = 0; step < 60; step++) {
-      const node = chains[chain].ends[end ? 1 : 0];
-      const back = heading(chains[chain].path, end);
-      const into: XY = [-back[0], -back[1]];
-      const from = { chain, start: !end };
-      const waysA = onward(node, from, into, a.color);
-      const waysB = onward(node, from, into, b.color);
-      if (!waysA.length || !waysB.length) return { side: 0, distance };
-      const key = (ways: Way[]) => ways.map((way) => `${way.chain}${way.start}`).sort().join();
-      if (key(waysA) !== key(waysB)) {
-        const difference = meanTurn(waysA) - meanTurn(waysB);
-        if (Math.abs(difference) > 0.01) return { side: Math.sign(difference), distance };
-      }
-      // Together on: along the busiest way they share.
-      const next = waysA
-        .filter((way) => waysB.some((other) => other.chain === way.chain && other.start === way.start))
-        .sort((x, y) => y.weight - x.weight)[0];
-      if (!next) return { side: 0, distance };
-      chain = next.chain;
-      // Leaving from its start runs toward its end.
-      end = next.start;
-      distance += lengths[chain];
-    }
-    return { side: 0, distance };
-  };
-  chains.forEach((chain, index) => {
-    const strands = chain.strands;
-    if (strands.length < 2) return;
-    const wins = new Map(strands.map((strand) => [strand.color, 0]));
-    for (let i = 0; i < strands.length; i++)
-      for (let j = i + 1; j < strands.length; j++) {
-        const a = strands[i];
-        const b = strands[j];
-        let vote = 0;
-        for (const towardEnd of [true, false]) {
-          const { side, distance } = follow(index, a, b, towardEnd);
-          // Travelling against the chain, its left is the chain's right.
-          vote += side * (towardEnd ? 1 : -1) / (1 + distance / 1500);
-        }
-        // a left of b: a takes a lower slot.
-        if (vote > 1e-6) wins.set(a.color, wins.get(a.color)! + 1);
-        else if (vote < -1e-6) wins.set(b.color, wins.get(b.color)! + 1);
-      }
-    strands.sort((a, b) => wins.get(b.color)! - wins.get(a.color)! || rank(a.color) - rank(b.color));
-  });
 }
 
 // ---------------------------------------------------------------------------
@@ -1325,6 +1306,14 @@ const rampLength: Record<TransitMode, number> = {
   tram: 160,
   ferry: 600,
   cable: 60,
+};
+/** Over how far strands crossing on through a node swap places as they come in. */
+const swapLength: Record<TransitMode, number> = {
+  rail: 150,
+  metro: 80,
+  tram: 30,
+  ferry: 200,
+  cable: 20,
 };
 /** Corridors shorter than this name their lines on no badge. */
 const badgeLength: Record<TransitMode, number> = {
@@ -1502,6 +1491,7 @@ function layMode(
   corridors.collapse();
   corridors.tidy();
   corridors.route(laid);
+  corridors.zip();
   corridors.tidy();
   // How far out each station draws its routes in, by node.
   const radii = new Map([...anchors.values()].map(({ node, radius }) => [node, radius]));
@@ -1934,7 +1924,7 @@ function sharedMinors(chains: Chain[], minor: (index: number) => boolean) {
  * place rather than jump to a new one; the bundle then eases back to its
  * middle along the corridor (`shiftAt`).
  */
-function endShifts(chains: Chain[]): [number, number][] {
+function endShifts(chains: Chain[], arranged: (chain: number, start: boolean) => Strand[]): [number, number][] {
   const at = new Map<string, { chain: number; start: boolean }[]>();
   chains.forEach((chain, index) => {
     for (const start of [true, false]) {
@@ -1953,13 +1943,13 @@ function endShifts(chains: Chain[]): [number, number][] {
         ? item
         : best;
     });
-    const wide = chains[parent.chain].strands;
+    const wide = arranged(parent.chain, parent.start);
     // Leaving the node along the chain, its left is its low slots; along
     // a chain that ends here, its high ones.
     const sideOfParent = parent.start ? 1 : -1;
     for (const item of list) {
       if (item === parent) continue;
-      const narrow = chains[item.chain].strands;
+      const narrow = arranged(item.chain, item.start);
       if (narrow.length >= wide.length) continue;
       const side = item.start ? 1 : -1;
       let sum = 0;
@@ -1994,11 +1984,16 @@ function shiftAt(d: number, length: number, [start, end]: [number, number], reac
 /** Shifts in sixteenths of a strand: steps too small to see, few pieces. */
 const quantize = (shift: number) => Math.round(shift * 16) / 16;
 
-/** A corridor cut where its shift changes, each part at one shift. */
-function ramp(path: XY[], shift: (d: number) => number) {
-  const parts: { path: XY[]; o: number; length: number }[] = [];
+/**
+ * A corridor cut where its shifts change (the bundle's, then each
+ * strand's), each part at one set of them.
+ */
+function ramp(path: XY[], shift: (d: number) => number[]) {
+  const parts: { path: XY[]; shift: number[]; length: number }[] = [];
+  const at = (d: number) => shift(d).map(quantize);
+  const same = (a: number[], b: number[]) => a.every((value, i) => value === b[i]);
   let current: XY[] = [path[0]];
-  let o = quantize(shift(0));
+  let now = at(0);
   let d = 0;
   let partStart = 0;
   for (let i = 1; i < path.length; i++) {
@@ -2008,20 +2003,20 @@ function ramp(path: XY[], shift: (d: number) => number) {
     const steps = Math.max(1, Math.ceil(length / 10));
     for (let k = 1; k <= steps; k++) {
       const t = k / steps;
-      const next = quantize(shift(d + length * t));
-      if (next === o) continue;
+      const next = at(d + length * t);
+      if (same(next, now)) continue;
       const p: XY = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
       current.push(p);
-      parts.push({ path: current, o, length: d + length * t - partStart });
+      parts.push({ path: current, shift: now, length: d + length * t - partStart });
       current = [p];
       partStart = d + length * t;
-      o = next;
+      now = next;
     }
     const last = current[current.length - 1];
     if (last[0] !== b[0] || last[1] !== b[1]) current.push(b);
     d += length;
   }
-  if (current.length > 1) parts.push({ path: current, o, length: d - partStart });
+  if (current.length > 1) parts.push({ path: current, shift: now, length: d - partStart });
   return parts.filter((part) => part.path.length > 1);
 }
 
@@ -2171,15 +2166,33 @@ export function buildTransit(input: {
   }
   report.push(`${dropped} rare lines left out where busier ones run`);
   report.push(`${tracing.traced} of ${tracing.sections} corridor pieces traced from their lines' own routes`);
-  orderStrands(
-    chains,
-    (color) => {
-      for (const [key, rank] of colorRank) if (key.endsWith(color)) return rank;
-      return 0;
-    },
-    (line) => lines[line].weight,
-  );
-  const shifts = endShifts(chains);
+  // Strands ordered so lines cross as seldom as they can, and where they
+  // must cross on through a node, swapped over as they come in
+  // (transit-order.ts).
+  const crossings = new Map<TransitMode, number>();
+  const swaps = chains.map((): [number[] | null, number[] | null] => [null, null]);
+  for (const mode of modeOrder) {
+    const own = chains.flatMap((chain, index) => (chain.mode === mode ? [index] : []));
+    const ordering = own.map((index) => ({
+      ...chainAngles(chains[index]),
+      ends: chains[index].ends,
+      strands: chains[index].strands,
+    }));
+    orderStrands(ordering, (_, color) => colorRank.get(`${mode} ${color}`) ?? 0);
+    crossings.set(mode, countCrossings(ordering));
+    swapTargets(ordering).forEach((targets, i) => (swaps[own[i]] = targets));
+  }
+  report.push(`crossings: ${modeOrder.map((mode) => `${mode} ${crossings.get(mode)}`).join(", ")}`);
+  // Strands as they lie at each end of a corridor, swapped there or not.
+  const arranged = (chain: number, start: boolean) => {
+    const strands = chains[chain].strands;
+    const targets = swaps[chain][start ? 0 : 1];
+    if (!targets) return strands;
+    const out = [...strands];
+    targets.forEach((slot, i) => (out[slot] = strands[i]));
+    return out;
+  };
+  const shifts = endShifts(chains, arranged);
 
   const features: Feature[] = [];
   // What sections.json refers to by place.
@@ -2237,20 +2250,34 @@ export function buildTransit(input: {
     }
     if (entry.length) properties.h = sections.corridors.push(entry) - 1;
     const badge = badgeFor(chain, length, lines, minor);
-    const parts = ramp(chain.path, (d) => shiftAt(d, length, shifts[c], rampLength[chain.mode]));
+    const reach = rampLength[chain.mode];
+    const swapReach = Math.min(swapLength[chain.mode], length / 2);
+    const [atStart, atEnd] = swaps[c];
+    const parts = ramp(chain.path, (d) => [
+      shiftAt(d, length, shifts[c], reach),
+      // Each strand's way from its slot to where it lies at an end it swaps at.
+      ...chain.strands.map((_, i) => {
+        let moved = 0;
+        if (atStart && d < swapReach) moved += (atStart[i] - i) * (1 - smooth(d / swapReach));
+        if (atEnd && length - d < swapReach) moved += (atEnd[i] - i) * (1 - smooth((length - d) / swapReach));
+        return moved;
+      }),
+    ]);
     // The badge goes on the longest part, where the bundle sits still.
     const longest = parts.reduce((best, part, i) => (part.length > parts[best].length ? i : best), 0);
-    parts.forEach((part, i) =>
+    parts.forEach((part, i) => {
+      const [o, ...moved] = part.shift;
       features.push({
         type: "Feature",
         properties: {
           ...properties,
-          ...(part.o ? { o: part.o } : {}),
+          ...(o ? { o } : {}),
+          ...Object.fromEntries(moved.flatMap((d, slot) => (d ? [[`d${slot}`, d]] : []))),
           ...(badge && i === longest ? { b: badge } : {}),
         },
         geometry: { type: "LineString", coordinates: part.path.map(lonLat) },
-      }),
-    );
+      });
+    });
   });
 
   // The station's group: its multimodal parent, else itself.

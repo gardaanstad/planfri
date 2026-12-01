@@ -1,2 +1,2 @@
 /** Written by scripts/transit.ts: the build public/transit holds. */
-export const transitVersion = "b77ae3e2ba73";
+export const transitVersion = "a2ce5fcfee63";

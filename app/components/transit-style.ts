@@ -73,6 +73,8 @@ function ramp(ladder: Ladder, value: (px: number) => Expression | number = (px) 
 const get = (key: string): Expression => ["get", key];
 /** A feature's shift from its corridor's middle, in strands (see transit-build.ts). */
 const shift: Expression = ["coalesce", ["get", "o"], 0];
+/** A strand's own shift from its slot, where it swaps places with another. */
+const moved = (slot: number): Expression => ["coalesce", ["get", `d${slot}`], 0];
 const is = (key: string, value: string): Expression => ["==", get(key), value];
 /** From the zoom the feature names (`z`), in steps of whole base-map zooms. */
 const fromZoom: Expression = [">=", ["zoom"], ["-", get("z"), 1]];
@@ -222,10 +224,11 @@ function transitLayers(tone: TransitTone) {
         layout: { "line-join": "round", "line-cap": dashed ? "butt" : "round" },
       } as const;
       const paint = {
-        // Slot i of n, from the middle, and the bundle's own shift.
+        // Slot i of n, from the middle, the bundle's own shift and the
+        // strand's, where it swaps places.
         "line-offset": ramp(space, (s) => [
           "*",
-          ["+", ["-", i, ["/", ["-", get("n"), 1], 2]], shift],
+          ["+", ["-", i, ["/", ["-", get("n"), 1], 2]], shift, moved(i)],
           s,
         ]),
         "line-opacity-transition": instant,
