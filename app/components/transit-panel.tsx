@@ -226,6 +226,11 @@ export function TransitPanel({
           underHeader,
         )}
         data-drawer-scroll
+        // Off a row, onto the panel's own space or out of it, the line goes.
+        onPointerOver={(event) => {
+          if (!(event.target as Element).closest("[data-departure], [data-line-service]"))
+            setHovered(null);
+        }}
         onPointerLeave={() => setHovered(null)}
       >
         <p className="text-xs text-muted">
