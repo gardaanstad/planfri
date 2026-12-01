@@ -2235,7 +2235,8 @@ export default function ProjectPost({
                                       <FigureList
                                         drift={yearHistory}
                                         show={showYear}
-                                        className="mt-1.5 max-w-md"
+                                        earlier="Tidligere anslått"
+                                        className="mt-3 max-w-md"
                                       />
                                     )}
                                 </>

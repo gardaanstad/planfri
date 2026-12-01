@@ -45,47 +45,75 @@ function FigureSource({ figure }: { figure: Figure<unknown> }) {
   return null;
 }
 
-/** Every figure, newest first, the one now marked. */
+/** When a figure was given: "oppgitt mars 2020" for a source's word. */
+function givenWhen(figure: Figure<unknown>, now: boolean) {
+  if (!figure.date) return now ? "Nå" : undefined;
+  const date = figureDate(figure).toLowerCase();
+  if (now) return `Fra ${date}`;
+  return figure.recorded ? figureDate(figure) : `oppgitt ${date}`;
+}
+
+/**
+ * Every figure, newest first, the one now marked. With `earlier`, only
+ * those it has been before, under their own heading, for where the figure
+ * now is already shown.
+ */
 export function FigureList<T>({
   drift,
   show,
+  earlier,
   className,
 }: {
   drift: Drift<T>;
   show: (value: T) => string;
+  earlier?: string;
   className?: string;
 }) {
-  const figures = [...drift.figures].reverse();
-  return (
-    <ol className={cn("divide-y divide-border", className)} data-figures="">
-      {figures.map((figure, index) => (
-        <li
-          key={index}
-          className="flex items-baseline gap-3 py-2 text-ui"
-          data-figure={index === 0 ? "now" : "earlier"}
-        >
-          <span
-            className={cn(
-              "shrink-0 tabular-nums",
-              index === 0 ? "font-medium text-ink" : "text-ink-soft",
-            )}
+  const all = [...drift.figures].reverse();
+  const figures = earlier ? all.slice(1) : all;
+  const headingId = useId();
+  const list = (
+    <ol
+      className={cn("divide-y divide-border", !earlier && className)}
+      aria-labelledby={earlier ? headingId : undefined}
+      data-figures=""
+    >
+      {figures.map((figure, index) => {
+        const now = !earlier && index === 0;
+        const when = givenWhen(figure, now);
+        const from = Boolean(figure.source || figure.via || figure.recorded);
+        return (
+          <li
+            key={index}
+            className="flex items-baseline gap-3 py-2 text-ui"
+            data-figure={now ? "now" : "earlier"}
           >
-            {show(figure.value)}
-          </span>
-          <span className="ml-auto flex min-w-0 flex-wrap items-baseline justify-end gap-x-1.5 text-right text-xs text-muted">
-            <span className="tabular-nums">
-              {index === 0 && figure.date ? `Fra ${figureDate(figure).toLowerCase()}` : figureDate(figure)}
+            <span
+              className={cn(
+                "shrink-0 tabular-nums",
+                now ? "font-medium text-ink" : "text-ink-soft",
+              )}
+            >
+              {show(figure.value)}
             </span>
-            {(figure.source || figure.via || figure.recorded) && (
-              <>
-                <span aria-hidden="true">·</span>
-                <FigureSource figure={figure} />
-              </>
-            )}
-          </span>
-        </li>
-      ))}
+            <span className="ml-auto flex min-w-0 flex-wrap items-baseline justify-end gap-x-1.5 text-right text-xs text-muted">
+              {when && <span className="tabular-nums">{when}</span>}
+              {when && from && <span aria-hidden="true">·</span>}
+              {from && <FigureSource figure={figure} />}
+            </span>
+          </li>
+        );
+      })}
     </ol>
+  );
+  if (!earlier) return list;
+  return (
+    <div className={className}>
+      <p id={headingId} className="text-xs text-muted">
+        {earlier}
+      </p>
+      {list}
+    </div>
   );
 }
 
