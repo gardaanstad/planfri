@@ -15,6 +15,7 @@ import { formatBudget, parseBudget, unknownDeveloper } from "../lib/data";
 import type { MapView } from "../lib/explore-state";
 import { cn } from "../lib/cn";
 import CategoryPicker from "./category-picker";
+import EstimateInput from "./estimate-input";
 import DrawingMap from "./drawing-map";
 import ImagePicker from "./image-picker";
 import type { PhotoCredits } from "./photo-credit";
@@ -85,14 +86,27 @@ const budgetText = (budget: number | undefined) =>
  * typed while it reads as the draft's budget; a budget set from elsewhere
  * (a revert, pasted research) is written out afresh.
  */
-function BudgetInput({
+export function BudgetInput({
   value,
   onChange,
+  label = "Budsjett",
+  className = factInput,
+  invalid: marked,
 }: {
   value: number | undefined;
   onChange: (budget: number | undefined) => void;
+  label?: string;
+  className?: string;
+  /** An earlier estimate's amount: marked on its own, not as the budget. */
+  invalid?: boolean;
 }) {
-  const invalid = useInvalidProps("budget");
+  const fieldInvalid = useInvalidProps("budget");
+  const invalid =
+    marked === undefined
+      ? Number.isNaN(value)
+        ? fieldInvalid
+        : {}
+      : { "aria-invalid": marked || undefined };
   const [text, setText] = useState(() => budgetText(value));
   const [shown, setShown] = useState(value);
   if (!Object.is(shown, value)) {
@@ -102,8 +116,8 @@ function BudgetInput({
   return (
     <input
       {...invalid}
-      className={factInput}
-      aria-label="Budsjett"
+      className={className}
+      aria-label={label}
       inputMode="decimal"
       autoComplete="off"
       maxLength={40}
@@ -237,6 +251,12 @@ export default function ProjectFields({
           <BudgetInput
             value={draft.budget}
             onChange={(budget) => set({ budget })}
+          />
+          <EstimateInput
+            kind="budget"
+            estimates={draft.budgetEstimates}
+            showErrors={edit.showErrors}
+            onChange={(budgetEstimates) => set({ budgetEstimates })}
           />
         </FactRow>
         {/* A programme is part of none. */}

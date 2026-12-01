@@ -31,6 +31,12 @@ import { serverNow } from "./clock";
 import { countUnseenAlerts, dropCommentAlerts, replyAlert } from "./alerts";
 import { seriousProjects } from "../project-checks";
 import { checkRows } from "./project-checks";
+import {
+  type Actor,
+  recordedAfter,
+  revisionInsert,
+  withRecorded,
+} from "./revisions";
 
 const week = 7 * 24 * 60 * 60 * 1000;
 
@@ -191,7 +197,8 @@ export async function readCommunity(
     ]);
   return {
     projects: projects.map((row) =>
-      credit(shortCoordinates(row.data), credits),
+      // Drift as stored with the project: never a scan of its revisions.
+      withRecorded(credit(shortCoordinates(row.data), credits), row.recorded),
     ),
     activity,
     saved: saved.map((row) => row.projectId),
@@ -306,19 +313,22 @@ export async function findProject(id: string) {
  * (`partOf`) or, for a programme, which sections it lists and in what order
  * (`sections`). Membership is stored in programmes' lists alone, so one save
  * can change several projects: this one, and the programmes gaining or
- * losing a section. They're written together in one batch, and each is
- * returned, this one first. Without `membership`, a project's membership
- * stays as stored, whatever `partOf` and `sections` say.
+ * losing a section. They're written together in one batch, each with a
+ * revision crediting `by` and what its revisions now say of its budget and
+ * year, and each is returned, this one first. Without `membership`, a
+ * project's membership stays as stored, whatever `partOf` and `sections` say.
  *
  * Edit and creation times always come from the server.
  */
 export async function saveProject(
   data: Project,
   create: boolean,
+  by: Actor,
   membership = false,
 ): Promise<Project[]> {
   const db = getDb();
-  const now = serverNow().toISOString();
+  const at = serverNow();
+  const now = at.toISOString();
   const existing = create ? undefined : await findProject(data.id);
   if (create) {
     const [taken] = await db
@@ -366,16 +376,39 @@ export async function saveProject(
       (programme) => ({ ...programme, updated: now }),
     );
   }
-  const write = (item: Project) =>
-    db.update(project).set({ data: item }).where(eq(project.id, item.id));
+  const saved = [stored, ...changed];
+  const recorded = await Promise.all(
+    saved.map((item) => recordedAfter(item, at, by)),
+  );
+  const write = (item: Project, index: number) =>
+    db
+      .update(project)
+      .set({ data: item, recorded: recorded[index] })
+      .where(eq(project.id, item.id));
   await db.batch([
     create
-      ? db.insert(project).values({ id: stored.id, data: stored })
-      : write(stored),
-    ...changed.map(write),
+      ? db
+          .insert(project)
+          .values({ id: stored.id, data: stored, recorded: recorded[0] })
+      : write(stored, 0),
+    revisionInsert(db, create ? "create" : "edit", stored, by, { at }),
+    ...changed.flatMap((item, index) => [
+      write(item, index + 1),
+      revisionInsert(db, "edit", item, by, { at }),
+    ]),
   ]);
   const credits = await readCredits();
-  return [stored, ...changed].map((item) => credit(item, credits));
+  return saved.map((item, index) =>
+    withRecorded(credit(item, credits), recorded[index]),
+  );
+}
+
+/** A project as reading lays it out: credits and recorded figures over it. */
+export async function readBack(
+  data: Project,
+  recorded: Project["recorded"] | null = data.recorded ?? null,
+) {
+  return withRecorded(credit(data, await readCredits()), recorded);
 }
 
 /**
@@ -383,8 +416,8 @@ export async function saveProject(
  * votes, members' views and saves, and suggestions about it. Spelled out
  * rather than left to the foreign keys, which a connection may not enforce.
  */
-export async function deleteProject(id: string) {
-  await findProject(id);
+export async function deleteProject(id: string, by: Actor) {
+  const existing = await findProject(id);
   const db = getDb();
   const comments = db
     .select({ id: comment.id })
@@ -397,6 +430,8 @@ export async function deleteProject(id: string) {
     db.delete(projectView).where(eq(projectView.projectId, id)),
     db.delete(suggestion).where(eq(suggestion.projectId, id)),
     db.delete(project).where(eq(project.id, id)),
+    // Its last state, to restore it from.
+    revisionInsert(db, "delete", existing, by),
   ]);
 }
 

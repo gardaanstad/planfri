@@ -793,7 +793,13 @@ test.describe("desktop headers", () => {
 
     await menu.click();
     const items = page.getByRole("menu").locator("[data-overflow-action]");
-    await expect(items).toHaveText(["Lagre", "Foreslå endring", "Kopier lenke", "Bygg inn"]);
+    await expect(items).toHaveText([
+      "Lagre",
+      "Foreslå endring",
+      "Kopier lenke",
+      "Bygg inn",
+      "Endringer",
+    ]);
     await shot(page, "desktop-project-header-menu");
     await page.getByRole("menuitemcheckbox", { name: "Lagre" }).click();
     await expect(page.locator(".toast")).toContainText("lagre prosjekter");

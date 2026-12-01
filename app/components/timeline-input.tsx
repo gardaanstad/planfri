@@ -16,6 +16,7 @@ import {
 } from "../lib/data";
 import { cn } from "../lib/cn";
 import { phaseLabels as stepLabels } from "../lib/project-timeline";
+import EstimateInput from "./estimate-input";
 import PhaseTimeline from "./phase-timeline";
 import {
   bareField,
@@ -173,6 +174,7 @@ export default function TimelineInput({
   const skipped = skippablePhases.filter((phase) => !phases.includes(phase));
   const detailed =
     Object.values(draft.phaseSources ?? {}).some(Boolean) ||
+    Boolean(draft.yearEstimates?.length) ||
     milestones.some(
       (milestone) =>
         milestone.body || milestone.sourceUrl || milestone.consultation,
@@ -346,6 +348,16 @@ export default function TimelineInput({
                     change({
                       phaseSources: { ...draft.phaseSources, [phase]: url },
                     }),
+                )}
+                {/* When it was due before: most delays predate Planfri. */}
+                {phase === "completed" && draft.status !== "proposed" && (
+                  <EstimateInput
+                    kind="year"
+                    className="mt-1"
+                    estimates={draft.yearEstimates}
+                    showErrors={showErrors}
+                    onChange={(yearEstimates) => change({ yearEstimates })}
+                  />
                 )}
               </li>
             );

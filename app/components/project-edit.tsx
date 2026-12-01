@@ -5,6 +5,7 @@ import {
   categoryLabels,
   centroid,
   datedPhases,
+  type Estimate,
   finishYear,
   formatBudget,
   formatEventDate,
@@ -123,6 +124,7 @@ export const fields: Record<
       "phaseSources",
       "nowAt",
       "updates",
+      "yearEstimates",
     ],
     show: (p) =>
       [
@@ -171,6 +173,10 @@ export const fields: Record<
           ([phase, url]) =>
             `Kilde for ${statuses[phase as Status].label.toLowerCase()}: ${url}`,
         ),
+        ...(p.yearEstimates ?? []).map(
+          (estimate) =>
+            `Ferdig ${estimate.value} ifølge anslag fra ${formatPhaseDate(estimate.date)}`,
+        ),
       ]
         .filter(Boolean)
         .join(" · "),
@@ -186,7 +192,12 @@ export const fields: Record<
                 ...timelineEvents(p).map((event) => event.sourceUrl),
               ].every((url) => !url || httpsLink(url))
             ? "Bruk https-lenker som kilder"
-            : consultationError(timelineEvents(p)),
+            : (p.yearEstimates ?? []).some(
+                  (estimate) =>
+                    !/^\d{4}$/.test(estimate.value) || !estimateFine(estimate),
+                )
+              ? "Gi hvert tidligere ferdigår år, når det ble gitt og en https-kilde"
+              : consultationError(timelineEvents(p)),
   },
   categories: {
     label: "Kategori",
@@ -207,15 +218,28 @@ export const fields: Record<
   },
   budget: {
     label: "Budsjett",
-    keys: ["budget"],
+    keys: ["budget", "budgetEstimates"],
     show: (p) =>
-      p.budget === undefined || Number.isNaN(p.budget)
-        ? "–"
-        : formatBudget(p.budget),
+      [
+        p.budget === undefined || Number.isNaN(p.budget)
+          ? "–"
+          : formatBudget(p.budget),
+        ...(p.budgetEstimates ?? []).map(
+          (estimate) =>
+            `${Number.isNaN(estimate.value) ? "?" : formatBudget(estimate.value)} i ${formatPhaseDate(estimate.date)}`,
+        ),
+      ].join(" · "),
     error: (p) =>
-      p.budget === undefined || !Number.isNaN(p.budget)
-        ? undefined
-        : "Skriv beløpet som 850 mill. eller 4,2 mrd.",
+      p.budget !== undefined && Number.isNaN(p.budget)
+        ? "Skriv beløpet som 850 mill. eller 4,2 mrd."
+        : (p.budgetEstimates ?? []).some(
+              (estimate) =>
+                estimate.value === undefined ||
+                Number.isNaN(estimate.value) ||
+                !estimateFine(estimate),
+            )
+          ? "Gi hvert tidligere anslag beløp, år og en https-kilde"
+          : undefined,
   },
   website: {
     label: "Nettside",
@@ -290,6 +314,10 @@ function consultationError(events: ProjectUpdate[]) {
   return undefined;
 }
 
+/** An earlier estimate's date and source, as saved. */
+const estimateFine = (estimate: Estimate<unknown>) =>
+  validDate(estimate.date) && httpsLink(estimate.source);
+
 /** `2024-03` as typed in a field: `03.2024`. */
 export const typedDate = (date: string) => date.split("-").reverse().join(".");
 
@@ -327,7 +355,39 @@ export function toDraft(project: Project): Project {
     updates: project.updates.map((update) =>
       isPost(update) ? update : { ...update, date: typedDate(update.date) },
     ),
+    budgetEstimates: project.budgetEstimates?.map((estimate) => ({
+      ...estimate,
+      date: typedDate(estimate.date),
+    })),
+    yearEstimates: project.yearEstimates?.map((estimate) => ({
+      ...estimate,
+      date: typedDate(estimate.date),
+    })),
   };
+}
+
+/**
+ * Earlier estimates as saved: trimmed, dates stored, rows left blank gone,
+ * oldest first; none left reads as none.
+ */
+function finalEstimates<T>(
+  estimates: Estimate<T>[] | undefined,
+  blank: (value: T) => boolean,
+) {
+  const kept = (estimates ?? [])
+    .map((estimate) => ({
+      value:
+        typeof estimate.value === "string"
+          ? (estimate.value.trim() as T)
+          : estimate.value,
+      date: storedDate(estimate.date),
+      source: estimate.source.trim(),
+    }))
+    .filter(
+      (estimate) => !blank(estimate.value) || estimate.date || estimate.source,
+    )
+    .sort((a, b) => a.date.localeCompare(b.date));
+  return kept.length ? kept : undefined;
 }
 
 /** The posts as they are, then the named events, oldest first. */
@@ -403,6 +463,14 @@ export function finalize(project: Project): Project {
     partOf: (!project.programme && project.partOf) || undefined,
     sections: project.programme ? (project.sections ?? []) : undefined,
     related: project.related?.length ? project.related : undefined,
+    budgetEstimates: finalEstimates(
+      project.budgetEstimates,
+      (value) => value === undefined || Number.isNaN(value),
+    ),
+    yearEstimates:
+      project.status === "proposed" || skipped.includes("completed")
+        ? undefined
+        : finalEstimates(project.yearEstimates, (value) => !value),
   };
 }
 

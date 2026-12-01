@@ -80,7 +80,6 @@ import { fields, useProjectTitle, type FieldId } from "./project-edit";
 import { useCommunity } from "./community-provider";
 import RelativeTime from "./relative-time";
 import { notify } from "./toast";
-import { useCommunity } from "./community-provider";
 
 const ProjectMap = dynamic(() => import("./project-map"), { ssr: false });
 const CheckQueue = dynamic(() => import("./check-queue"));
@@ -495,6 +494,54 @@ function TimelineDiff({ before, after }: { before: Project; after: Project }) {
   );
 }
 
+/**
+ * One field's change, as the queue shows it: long text as a diff, a
+ * drawing as an overlay, photos marked, consultations one by one, a
+ * programme's sections in order, the rest as old → new.
+ */
+export function FieldDiff({
+  field,
+  before,
+  after,
+}: {
+  field: FieldId;
+  before: Project;
+  after: Project;
+}) {
+  const title = useProjectTitle();
+  if (field === "description")
+    return <TextDiff before={before.description} after={after.description} />;
+  if (field === "title")
+    return (
+      <p className="text-ui leading-relaxed wrap-anywhere">
+        <Parts parts={diffWords(before.title, after.title)} />
+      </p>
+    );
+  if (field === "geometry") return <GeometryDiff before={before} after={after} />;
+  if (field === "images") return <PhotoDiff before={before} after={after} />;
+  if (field === "timeline") return <TimelineDiff before={before} after={after} />;
+  if (field === "sections")
+    return (
+      <OrderChange
+        before={(before.sections ?? []).map(title)}
+        after={(after.sections ?? []).map(title)}
+      />
+    );
+  if (field === "related")
+    return (
+      <ListChange
+        before={(before.related ?? []).map(title)}
+        after={(after.related ?? []).map(title)}
+      />
+    );
+  return (
+    <ValueChange
+      before={fields[field].show(before, title)}
+      after={fields[field].show(after, title)}
+    />
+  );
+}
+
 const changedIds = (changes: CorrectionChanges) =>
   fieldOrder.filter((id) =>
     fields[id].keys.some((key) => key !== "center" && key in changes),
@@ -576,7 +623,6 @@ function CorrectionBody({
   onExclude: (field: FieldId, excluded: boolean) => void;
 }) {
   const { data } = suggestion;
-  const title = useProjectTitle();
   // As read in the explorer, with the programme it's in.
   const { projects } = useCommunity();
   const project =
@@ -599,7 +645,6 @@ function CorrectionBody({
   return (
     <ul className="divide-y divide-border" aria-label="Endringer">
       {changedIds(data.changes).map((field) => {
-        const value = (p: Project) => fields[field].show(p, title);
         const out = excluded.includes(field);
         return (
           <li
@@ -645,31 +690,7 @@ function CorrectionBody({
                 out && "opacity-40 grayscale",
               )}
             >
-              {field === "description" ? (
-                <TextDiff before={before.description} after={after.description} />
-              ) : field === "title" ? (
-                <p className="text-ui leading-relaxed wrap-anywhere">
-                  <Parts parts={diffWords(before.title, after.title)} />
-                </p>
-              ) : field === "geometry" ? (
-                <GeometryDiff before={before} after={after} />
-              ) : field === "images" ? (
-                <PhotoDiff before={before} after={after} />
-              ) : field === "timeline" ? (
-                <TimelineDiff before={before} after={after} />
-              ) : field === "sections" ? (
-                <OrderChange
-                  before={(before.sections ?? []).map(title)}
-                  after={(after.sections ?? []).map(title)}
-                />
-              ) : field === "related" ? (
-                <ListChange
-                  before={(before.related ?? []).map(title)}
-                  after={(after.related ?? []).map(title)}
-                />
-              ) : (
-                <ValueChange before={value(before)} after={value(after)} />
-              )}
+              <FieldDiff field={field} before={before} after={after} />
             </div>
           </li>
         );

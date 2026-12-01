@@ -31,6 +31,7 @@ import { findProject, saveProject, throttle } from "./community";
 import { HttpError } from "./http";
 import { publishUploads, requireOwnImages } from "./uploads";
 import { serverNow } from "./clock";
+import type { Actor } from "./revisions";
 
 type Submission = z.output<typeof submitSchema>;
 type Row = typeof suggestion.$inferSelect;
@@ -198,7 +199,7 @@ export async function approveSuggestion(
 ) {
   const row = await claim(input.id, reviewerId, "approved");
   try {
-    await apply(row, input);
+    await apply(row, input, { userId: reviewerId, suggestionId: row.id });
   } catch (error) {
     await getDb()
       .update(suggestion)
@@ -211,6 +212,7 @@ export async function approveSuggestion(
 async function apply(
   row: Row,
   input: Parameters<typeof approveSuggestion>[1],
+  by: Actor,
 ) {
   const [author] = await getDb()
     .select({ username: user.username })
@@ -234,7 +236,7 @@ async function apply(
       ),
     };
     // A new project brings its programme, or a programme its sections.
-    await saveProject(projectSchema.parse(next) as Project, true, true);
+    await saveProject(projectSchema.parse(next) as Project, true, by, true);
     await publishUploads(projectImages(next));
     await getDb()
       .update(suggestion)
@@ -269,6 +271,7 @@ async function apply(
     await saveProject(
       projectSchema.parse(next) as Project,
       false,
+      by,
       "partOf" in changes || "sections" in changes,
     );
     await publishUploads(projectImages(next));
@@ -295,6 +298,7 @@ async function apply(
         ],
       }) as Project,
       false,
+      by,
     );
     if (data.image) await publishUploads([data.image]);
     await record(row, { ...data, updateId });

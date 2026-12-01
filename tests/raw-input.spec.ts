@@ -366,3 +366,32 @@ test("a programme names its sections in order, by title", () => {
   expect(plain.patch.sections).toBeUndefined();
   expect(plain.warnings).toEqual(["Bare et program har delstrekninger"]);
 });
+
+test("research carries earlier budgets and years, with their sources", () => {
+  const result = readRawInput(
+    JSON.stringify({
+      planfri: 1,
+      budget: "7,8 mrd.",
+      estimates: {
+        budget: [
+          { value: "4,2 mrd.", date: "2017", source: "https://www.banenor.no/a" },
+          { value: "5,3 mrd.", date: "2020-06", source: "https://www.banenor.no/b" },
+          { value: "mye", date: "2021", source: "https://www.banenor.no/c" },
+        ],
+        ferdig: [{ value: "2025", date: "6.2017", source: "https://www.banenor.no/a" }],
+      },
+    }),
+    blank,
+  );
+  if ("error" in result) throw new Error(result.error);
+  expect(result.filled).toEqual(["timeline", "budget"]);
+  // Dates as the form types them.
+  expect(result.patch.budgetEstimates).toEqual([
+    { value: 4_200_000_000, date: "2017", source: "https://www.banenor.no/a" },
+    { value: 5_300_000_000, date: "06.2020", source: "https://www.banenor.no/b" },
+  ]);
+  expect(result.patch.yearEstimates).toEqual([
+    { value: "2025", date: "06.2017", source: "https://www.banenor.no/a" },
+  ]);
+  expect(result.warnings).toHaveLength(1);
+});

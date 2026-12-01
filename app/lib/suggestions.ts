@@ -33,6 +33,8 @@ export const correctionKeys = [
   "partOf",
   "related",
   "sections",
+  "budgetEstimates",
+  "yearEstimates",
   "website",
   "geometry",
   "geometryType",
@@ -49,9 +51,10 @@ const coverCreditKeys = ["imageCredit", "imageDate", "imageSource"] as const;
 export const photoKeys = ["image", "images", ...coverCreditKeys] as const;
 export type CorrectionKey = (typeof correctionKeys)[number];
 /**
- * An empty website or description source means the link is removed, and a
+ * An empty website or description source means the link is removed, a
  * budget of 0 that the budget is, an empty `partOf` that it's no longer
- * part of a programme. `updates` carries the timeline's events
+ * part of a programme, and an empty list of earlier estimates that they
+ * are. `updates` carries the timeline's events
  * alone; a correction never touches a post.
  */
 export type CorrectionChanges = Partial<Pick<Project, CorrectionKey>>;
@@ -170,6 +173,11 @@ export function applyChanges(
   }
   if ("website" in changes) next.website = changes.website || undefined;
   if ("budget" in changes) next.budget = changes.budget || undefined;
+  // None left travels as an empty list.
+  if ("budgetEstimates" in changes && !changes.budgetEstimates?.length)
+    next.budgetEstimates = undefined;
+  if ("yearEstimates" in changes && !changes.yearEstimates?.length)
+    next.yearEstimates = undefined;
   if ("descriptionSource" in changes)
     next.descriptionSource = changes.descriptionSource || undefined;
   if ("phaseSources" in changes && !Object.keys(changes.phaseSources ?? {}).length)

@@ -8,6 +8,7 @@ import {
   Check,
   Code,
   Ellipsis,
+  History,
   Pencil,
   Share2,
   Trash2,
@@ -105,6 +106,8 @@ export type ProjectActionsProps = {
   saved: boolean;
   onSave: () => void;
   onShare: () => void;
+  /** Opens "Endringer", the project's history. */
+  onHistory?: () => void;
   /** Signed out: saving and suggesting ask to log in first. */
   guest?: boolean;
   /** Moderators: deletes the project, after asking. In edit mode's menu. */
@@ -142,6 +145,7 @@ function DesktopActions({
   saved,
   onSave,
   onShare,
+  onHistory,
   onDelete,
   editing = false,
   onEmbed,
@@ -189,6 +193,16 @@ function DesktopActions({
     ...(onEmbed
       ? [{ id: "embed", label: "Bygg inn", icon: <Code size={16} />, onSelect: onEmbed }]
       : []),
+    ...(onHistory
+      ? [
+          {
+            id: "history",
+            label: "Endringer",
+            icon: <History size={16} />,
+            onSelect: onHistory,
+          },
+        ]
+      : []),
   ];
   return <OverflowMenu actions={menu} />;
 }
@@ -204,6 +218,7 @@ function MobileActions({
   saved,
   onSave,
   onShare,
+  onHistory,
   guest = false,
   onDelete,
   editing = false,
@@ -253,6 +268,16 @@ function MobileActions({
         },
         ...(onEmbed
           ? [{ id: "embed", label: "Bygg inn", icon: <Code size={20} />, onSelect: onEmbed }]
+          : []),
+        ...(onHistory
+          ? [
+              {
+                id: "history",
+                label: "Endringer",
+                icon: <History size={20} />,
+                onSelect: onHistory,
+              },
+            ]
           : []),
       ];
   return (

@@ -71,6 +71,21 @@ export const datedPhases = ["proposed", "planned", "construction"] as const;
 export type DatedPhase = (typeof datedPhases)[number];
 export type PhaseDates = Partial<Record<DatedPhase, string>>;
 export type PhaseSources = Partial<Record<Status, string>>;
+/**
+ * An earlier figure, entered by hand: what a budget or a completion year was
+ * said to be, when (a year or a month, `2019`, `2019-03`) and where.
+ */
+export type Estimate<T> = { value: T; date: string; source: string };
+/**
+ * A figure as the project's history recorded it: the value it was changed to
+ * on Planfri, when, and the member whose correction did it, if any. Added on
+ * read from its revisions, never stored.
+ */
+export type RecordedFigure<T> = { value: T; at: string; via?: string };
+export type Recorded = {
+  budget: RecordedFigure<number>[];
+  year: RecordedFigure<string>[];
+};
 export type Project = {
   id: string;
   title: string;
@@ -125,6 +140,15 @@ export type Project = {
   developer: string;
   /** What it's budgeted to cost, in whole kroner; unset when not known. */
   budget?: number;
+  /** Earlier budgets, entered by hand: most drift predates Planfri. */
+  budgetEstimates?: Estimate<number>[];
+  /** Earlier completion years (`2025`), entered by hand. */
+  yearEstimates?: Estimate<string>[];
+  /**
+   * The budgets and years its revisions recorded, where one changed. Added
+   * on read, never stored.
+   */
+  recorded?: Recorded;
   /** Its events and posts, in no particular order. */
   updates: ProjectUpdate[];
   /**

@@ -24,6 +24,7 @@ Before landing (see Landing), run `bun run lint`, `bun run typecheck`, and the s
 - `discussion.spec.ts`: comments, replies, votes, sorting, project updates
 - `saved.spec.ts`: read state, unread marks, saving, Lagret
 - `suggestions.spec.ts`: suggestions and moderation, Ettersyn
+- `history.spec.ts`: project revisions, and budget and year drift
 - `uploads.spec.ts`: photo uploads
 - `osm-candidates.spec.ts`: OpenStreetMap candidates
 - `osm-snap.spec.ts`: snapping drawings to OpenStreetMap (network partly without a browser)

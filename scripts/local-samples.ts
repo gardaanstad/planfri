@@ -25,8 +25,17 @@ import {
  *   } satisfies LocalSamples;
  */
 export type SampleComment = Omit<Comment, "updateId"> & { updateId?: string };
+/** An earlier state of a local project, for its history and drift. */
+export type SampleRevision = {
+  id: `local-${string}`;
+  at: string;
+  kind?: "create" | "edit";
+  data: Project;
+};
 export type LocalSamples = {
   projects?: Project[];
+  /** Earlier states of local projects, oldest first. */
+  revisions?: SampleRevision[];
   /** Updates added to any project, production's included, by project id. */
   updates?: Record<string, ProjectUpdate[]>;
   comments?: SampleComment[];
@@ -76,6 +85,7 @@ export async function loadLocalSamples(worktree: string) {
     projects: [] as Project[],
     updates: {} as Record<string, ProjectUpdate[]>,
     comments: [] as SampleComment[],
+    revisions: [] as SampleRevision[],
   };
   if (!existsSync(dir)) return merged;
   for (const name of readdirSync(dir).filter((file) => file.endsWith(".ts")).sort()) {
@@ -85,11 +95,13 @@ export async function loadLocalSamples(worktree: string) {
       ...(samples.projects ?? []).map((item) => item.id),
       ...Object.values(samples.updates ?? {}).flat().map((item) => item.id),
       ...(samples.comments ?? []).map((item) => item.id),
+      ...(samples.revisions ?? []).map((item) => item.id),
     ];
     const stray = ids.find((id) => !id.startsWith("local-"));
     if (stray) throw new Error(`${path}: id ${stray} must start with local-`);
     merged.projects.push(...(samples.projects ?? []));
     merged.comments.push(...(samples.comments ?? []));
+    merged.revisions.push(...(samples.revisions ?? []));
     for (const [id, updates] of Object.entries(samples.updates ?? {}))
       (merged.updates[id] ??= []).push(...updates);
   }

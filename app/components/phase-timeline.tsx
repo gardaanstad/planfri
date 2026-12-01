@@ -35,6 +35,8 @@ import {
 import { phaseEntryId, phaseLabels } from "../lib/project-timeline";
 import { statusTone } from "../lib/ui";
 import { useNow } from "./relative-time";
+import { showYear, yearDrift, yearDriftText } from "../lib/drift";
+import { driftSummary } from "./drift-note";
 
 /** When each phase began, or for "Ferdig" the year it's done or due. */
 function shownPhaseDate(project: Project, status: Status) {
@@ -427,6 +429,9 @@ export default function PhaseTimeline({
 }) {
   const now = useNow();
   const phases = projectPhases(project);
+  const years = edit ? undefined : yearDrift(project);
+  const yearNote = years && yearDriftText(years);
+  const yearSummary = years && driftSummary(years, showYear);
   const current = phases.indexOf(project.status);
   const texts = phases.map((status) => ({
     label: phaseLabels[status],
@@ -453,7 +458,14 @@ export default function PhaseTimeline({
   });
   const track = phaseTrack(
     project,
-    texts,
+    // Ferdig's room takes its note too.
+    yearNote
+      ? texts.map((text, index) =>
+          phases[index] === "completed"
+            ? { ...text, date: `${text.date} (${yearNote})` }
+            : text,
+        )
+      : texts,
     times.filter((time) => time !== undefined),
   );
   const stretches = track.open ? phases : phases.slice(0, last);
@@ -511,6 +523,7 @@ export default function PhaseTimeline({
   }, [steps]);
   const shape = JSON.stringify([
     texts,
+    yearNote,
     milestones.map(({ id, title, date }) => [id, title, date]),
     places,
     track.weights,
@@ -847,6 +860,17 @@ export default function PhaseTimeline({
                   <span className="block text-muted tabular-nums">
                     <span className="sr-only">, </span>
                     {texts[index].date}
+                    {status === "completed" && yearNote && (
+                      // When it was first due, the rest named on hover and
+                      // told in full under Ferdig in Oppdateringer.
+                      <span
+                        data-year-drift=""
+                        data-tooltip={yearSummary}
+                        data-tooltip-delay="long"
+                      >
+                        {" "}({yearNote})
+                      </span>
+                    )}
                   </span>
                 )}
           </>,

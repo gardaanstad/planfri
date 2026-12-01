@@ -35,6 +35,10 @@
  *   "description": "…\n\n(Fra Bane NOR)",
  *   "developer": "Bane NOR",
  *   "budget": "4,2 mrd.",
+ *   "estimates": {
+ *     "budget": [{ "value": "2,9 mrd.", "date": "2017", "source": "https://…" }],
+ *     "completed": [{ "value": "2025", "date": "2017", "source": "https://…" }]
+ *   },
  *   "website": "https://www.banenor.no/…",
  *   "shape": "line",
  *   "partOf": "InterCity Vestfoldbanen",
@@ -51,6 +55,8 @@
  * `sources` names where each phase's date and the description are from.
  * A consultation (høring) is an event that opened on a day (or in a month)
  * and takes input until its `deadline`, a day, at `url`.
+ * `estimates` lists earlier figures for the budget and the year it's due:
+ * each the value then, when it was given and the page that says so.
  *
  * Every key is optional; what's left out leaves the form as it is. The
  * reading is lenient: text around the object (a code fence, the agent's
@@ -210,6 +216,7 @@ const known = new Set([
   "description",
   "developer",
   "budget",
+  "estimates",
   "website",
   "shape",
   "partOf",
@@ -520,6 +527,48 @@ export function readRawInput(
       filled.add("budget");
     } else warnings.push(`Forstod ikke budsjettet «${String(raw.budget)}»`);
   }
+  const estimates = raw.estimates;
+  if (estimates && typeof estimates === "object" && !Array.isArray(estimates))
+    for (const [key, list] of Object.entries(estimates)) {
+      const folded = fold(key);
+      const budget = ["budget", "budsjett", "kostnad"].includes(folded);
+      if (!budget && phaseOf(key) !== "completed" && folded !== "year") {
+        warnings.push(`Kjenner ikke anslagene «${key}»`);
+        continue;
+      }
+      const read: { value: number | string; date: string; source: string }[] = [];
+      for (const entry of Array.isArray(list) ? list : []) {
+        if (!entry || typeof entry !== "object") continue;
+        const fields = entry as Record<string, unknown>;
+        const given = fields.value ?? fields[budget ? "budget" : "year"];
+        const value = budget
+          ? parseBudget(String(given ?? ""))
+          : /^\d{4}/.exec(String(given ?? ""))?.[0];
+        const date = monthOrYear(fields.date);
+        const source = text(fields.source, 2000);
+        if (
+          value === undefined ||
+          (typeof value === "number" && Number.isNaN(value)) ||
+          !date ||
+          !source ||
+          !httpsLink(source)
+        ) {
+          warnings.push(
+            `Forstod ikke det tidligere anslaget «${String(given)}» (trenger verdi, år og https-kilde)`,
+          );
+          continue;
+        }
+        read.push({ value, date: typed(date), source });
+      }
+      if (!read.length) continue;
+      if (budget) {
+        patch.budgetEstimates = read as { value: number; date: string; source: string }[];
+        filled.add("budget");
+      } else {
+        patch.yearEstimates = read as { value: string; date: string; source: string }[];
+        filled.add("timeline");
+      }
+    }
   const website = text(raw.website, 2000);
   if (website) {
     if (httpsLink(website)) {

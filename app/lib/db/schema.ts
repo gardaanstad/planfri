@@ -109,6 +109,14 @@ export const rateLimit = sqliteTable("rate_limit", {
 export const project = sqliteTable("project", {
   id: text("id").primaryKey(),
   data: json<import("../data").Project>("data", currentCategories).notNull(),
+  /**
+   * The budgets and Ferdig years its revisions recorded, each change once:
+   * worked out as a revision is written, so reading never scans them.
+   * The server's alone; no edit or correction sets it.
+   */
+  recorded: text("recorded", { mode: "json" }).$type<
+    import("../data").Recorded
+  >(),
 });
 export const comment = sqliteTable(
   "comment",
@@ -289,6 +297,7 @@ export const osmDismissal = sqliteTable("osm_dismissal", {
   userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
 });
+
 /**
  * Ettersyn issues moderators have marked "Ser riktig ut", one per project
  * and check: staleness until `until`, the rest while the fields the check
@@ -307,4 +316,33 @@ export const checkSilence = sqliteTable(
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
   },
   (t) => [primaryKey({ columns: [t.projectId, t.check] })],
+);
+
+/**
+ * Each state a project has been in: a snapshot of its stored data on every
+ * create, edit, approved suggestion and deletion, written with the change.
+ * No foreign key to the project, so a deleted one's revisions stay as an
+ * audit trail, recoverable by hand; nothing in the app reads them.
+ */
+export const projectRevision = sqliteTable(
+  "project_revision",
+  {
+    id: text("id").primaryKey(),
+    projectId: text("project_id").notNull(),
+    kind: text("kind", {
+      enum: ["baseline", "create", "edit", "delete"],
+    }).notNull(),
+    // The project as stored, read with current categories; for a deletion,
+    // as it was when deleted.
+    data: json<import("../data").Project>("data", currentCategories).notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    // Who made the change: the moderator, or the one who approved a
+    // suggestion. None for the baseline.
+    userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
+    // The approved suggestion it came from, which credits its member.
+    suggestionId: text("suggestion_id"),
+  },
+  (t) => [
+    index("project_revision_project_idx").on(t.projectId, t.createdAt),
+  ],
 );

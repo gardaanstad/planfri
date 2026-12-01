@@ -84,6 +84,7 @@ All keys are optional except `planfri`. The parser, `readRawInput` in
 | `description` | **Never write it yourself.** A verbatim quote, in Norwegian, of one to three paragraphs from one source that describes the project: preferably the developer's project page, otherwise Wikipedia. Copy the text exactly as it stands (you may stop at a paragraph or sentence end, and leave out paragraphs, but not change, merge, translate or shorten sentences). Paragraphs are separated by `\n\n`. End with the source as its own paragraph: `\n\n(Fra Bane NOR)`, `(Fra Statens vegvesen)`, `(Fra Wikipedia)`, `(Fra Oslo kommune)`. If no such text is found, or only in another language, **leave the key out** and say so in the notes. |
 | `developer` | The byggherre as commonly named: `Bane NOR`, `Statens vegvesen`, `Nye Veier`, `Sporveien`, `Oslo kommune`, `Bybanen Utbygging`. A joint project takes the one leading it. |
 | `budget` | What it's budgeted to cost, in Norwegian kroner, as the form takes it: `"4,2 mrd."`, `"850 mill."`. The developer's latest kostnadsramme or styringsramme, else the sum Stortinget or the council granted; say in the notes which, from which year, and where you read it. Leave it out when no source gives one, never estimate or convert currency. |
+| `estimates` | Earlier figures, for tracking cost overruns and delays: `{ "budget": [ … ], "completed": [ … ] }`, each entry `{ "value": "2,9 mrd.", "date": "2017", "source": "https://…" }` with `value` the budget then (as `budget` takes it) or the year it was then due (`"2025"`), `date` the year or month it was given (`"2017"`, `"2017-06"`), and `source` the `https://` page that gives that figure. Only figures a source states, oldest first; the current one goes in `budget` or `timeline.completed`, not here. Leave a list out when no earlier figure is found. |
 | `website` | The project's own page at the developer, `https://` only. Not news articles or Wikipedia. Leave it out if there's none. |
 | `partOf` | The programme the project is a section of, when it is one: the larger whole the developer runs it under, such as `InterCity Vestfoldbanen`, `E39 Ferjefri` or a Nye Veier stretch. Its name as the developer gives it; Planfri matches it to a programme by title, and says when it has none by that name, so the user can create it first. Leave it out for a project that stands alone. |
 | `sections` | Only when the user asked for a programme (the whole, not a stretch of it): its sections in order along the route, by their established names, e.g. `["Drammen – Kobbervikdalen", "Holm – Holmestrand – Nykirke"]`, and `"programme": true` before `title`. Planfri matches each to a project already on the site; one it doesn't have is reported, to be researched and added on its own. |
@@ -189,6 +190,10 @@ facts to reuse):
   "description": "Første avsnitt, ordrett fra kilden.\n\nAndre avsnitt, ordrett.\n\n(Fra Bane NOR)",
   "developer": "Bane NOR",
   "budget": "4,2 mrd.",
+  "estimates": {
+    "budget": [{ "value": "2,9 mrd.", "date": "2017", "source": "https://www.banenor.no/…" }],
+    "completed": [{ "value": "2025", "date": "2017", "source": "https://www.banenor.no/…" }]
+  },
   "website": "https://www.banenor.no/prosjekter/alle-prosjekter/nordby-sorby/",
   "partOf": "InterCity Nordbanen",
   "shape": "line"

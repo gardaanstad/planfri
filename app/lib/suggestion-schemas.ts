@@ -19,6 +19,8 @@ const correctionFields = projectFields
     city: true,
     district: true,
     developer: true,
+    budgetEstimates: true,
+    yearEstimates: true,
     geometry: true,
     geometryType: true,
     center: true,

@@ -1,0 +1,241 @@
+"use client";
+import { ArrowUpRight } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import { cn } from "../lib/cn";
+import {
+  type Drift,
+  type Figure,
+  figureDate,
+  sourceHost,
+} from "../lib/drift";
+import { profileHref } from "../lib/profiles";
+import { openProfile } from "../lib/profile-overlay";
+import { BottomSheet } from "./action-sheet";
+
+/** Where a figure is from: its page, the member's correction, or Planfri. */
+function FigureSource({ figure }: { figure: Figure<unknown> }) {
+  if (figure.source)
+    return (
+      <a
+        href={figure.source}
+        target="_blank"
+        rel="noreferrer"
+        className="relative inline-flex items-center gap-0.5 text-ink-soft underline decoration-border-strong underline-offset-3 hover:decoration-current after:absolute after:-inset-y-1.5 after:inset-x-0"
+      >
+        {sourceHost(figure.source)}
+        <ArrowUpRight size={12} aria-hidden="true" className="shrink-0 text-muted" />
+      </a>
+    );
+  if (figure.via)
+    return (
+      <a
+        href={profileHref(figure.via)}
+        className="text-ink-soft hover:underline hover:underline-offset-3"
+        onClick={(event) => {
+          if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+          event.preventDefault();
+          openProfile(figure.via!);
+        }}
+      >
+        via @{figure.via}
+      </a>
+    );
+  if (figure.recorded) return <span>endret på Planfri</span>;
+  return null;
+}
+
+/** Every figure, newest first, the one now marked. */
+export function FigureList<T>({
+  drift,
+  show,
+  className,
+}: {
+  drift: Drift<T>;
+  show: (value: T) => string;
+  className?: string;
+}) {
+  const figures = [...drift.figures].reverse();
+  return (
+    <ol className={cn("divide-y divide-border", className)} data-figures="">
+      {figures.map((figure, index) => (
+        <li
+          key={index}
+          className="flex items-baseline gap-3 py-2 text-ui"
+          data-figure={index === 0 ? "now" : "earlier"}
+        >
+          <span
+            className={cn(
+              "shrink-0 tabular-nums",
+              index === 0 ? "font-medium text-ink" : "text-ink-soft",
+            )}
+          >
+            {show(figure.value)}
+          </span>
+          <span className="ml-auto flex min-w-0 flex-wrap items-baseline justify-end gap-x-1.5 text-right text-xs text-muted">
+            <span className="tabular-nums">
+              {index === 0 && figure.date ? `Fra ${figureDate(figure).toLowerCase()}` : figureDate(figure)}
+            </span>
+            {(figure.source || figure.via || figure.recorded) && (
+              <>
+                <span aria-hidden="true">·</span>
+                <FigureSource figure={figure} />
+              </>
+            )}
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** The figures as one line, for a tooltip: "2025 (2017, banenor.no) → 2029". */
+export function driftSummary<T>(drift: Drift<T>, show: (value: T) => string) {
+  return drift.figures
+    .map((figure, index) => {
+      const said = [
+        figure.date && figureDate(figure),
+        figure.source
+          ? sourceHost(figure.source)
+          : figure.via
+            ? `via @${figure.via}`
+            : undefined,
+      ]
+        .filter(Boolean)
+        .join(", ");
+      return `${show(figure.value)}${index === drift.figures.length - 1 ? " nå" : ""}${said ? ` (${said})` : ""}`;
+    })
+    .join(" → ");
+}
+
+/**
+ * How far a figure has moved ("+86 % siden 2022"), pressed for its history:
+ * a small popover under it on desktop, a titled drawer on phones.
+ */
+export default function DriftNote<T>({
+  text,
+  shortText,
+  title,
+  drift,
+  show,
+  mobile,
+  className,
+}: {
+  text: string;
+  /**
+   * Where the line it's on is too narrow for `text` (see `@container` on
+   * the project's meta), this alone: "+86 %". The rest stays in its name
+   * and its popover.
+   */
+  shortText?: string;
+  /** What the figures are of: "Budsjett". */
+  title: string;
+  drift: Drift<T>;
+  show: (value: T) => string;
+  mobile: boolean;
+  className?: string;
+}) {
+  const id = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const popover = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  // Escape closes the popover alone, not the panel it's in.
+  function closeOnEscape(event: React.KeyboardEvent) {
+    const card = popover.current;
+    if (event.key !== "Escape" || !card?.matches(":popover-open")) return;
+    event.preventDefault();
+    card.hidePopover();
+    trigger.current?.focus({ preventScroll: true });
+  }
+  // It stays where it opened, so a scroll or resize closes it.
+  useEffect(() => {
+    if (!open || mobile) return;
+    const hide = () => popover.current?.hidePopover();
+    const scroller = trigger.current?.closest("[data-project-scroll]");
+    scroller?.addEventListener("scroll", hide, { passive: true });
+    window.addEventListener("resize", hide);
+    return () => {
+      scroller?.removeEventListener("scroll", hide);
+      window.removeEventListener("resize", hide);
+    };
+  }, [open, mobile]);
+  function place() {
+    const anchor = trigger.current?.getBoundingClientRect();
+    const card = popover.current;
+    if (!anchor || !card) return;
+    const box = card.getBoundingClientRect();
+    card.style.left = `${Math.max(12, Math.min(anchor.left, window.innerWidth - box.width - 12))}px`;
+    const below = anchor.bottom + box.height + 8 < window.innerHeight - 12;
+    card.style.top = `${Math.max(12, below ? anchor.bottom + 6 : anchor.top - box.height - 6)}px`;
+  }
+  return (
+    <>
+      <button
+        ref={trigger}
+        type="button"
+        className={cn(
+          "relative cursor-pointer rounded-sm text-muted underline decoration-border-strong decoration-dotted underline-offset-3",
+          "hover:text-ink hover:decoration-current aria-expanded:text-ink",
+          // Taller to touch than the line it's on.
+          "after:absolute after:-inset-x-1.5 after:-inset-y-1.5 pointer-coarse:after:-inset-y-3",
+          className,
+        )}
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        aria-controls={mobile ? undefined : id}
+        aria-label={`${text}. Vis tidligere tall for ${title.toLowerCase()}`}
+        data-drift={title}
+        onKeyDown={closeOnEscape}
+        onClick={() => {
+          if (mobile) return setOpen(true);
+          const card = popover.current;
+          if (!card) return;
+          if (card.matches(":popover-open")) card.hidePopover();
+          else {
+            card.showPopover();
+            place();
+          }
+        }}
+      >
+        {shortText && text.startsWith(shortText) ? (
+          <>
+            {shortText}
+            <span className="@max-[17rem]:hidden">
+              {text.slice(shortText.length)}
+            </span>
+          </>
+        ) : (
+          text
+        )}
+      </button>
+      {mobile
+        ? open && (
+            <BottomSheet
+              label={title}
+              title={title}
+              scroller={scroller}
+              onClose={() => setOpen(false)}
+            >
+              <div ref={scroller} className="overflow-y-auto px-4">
+                <FigureList drift={drift} show={show} />
+              </div>
+            </BottomSheet>
+          )
+        : (
+            <div
+              id={id}
+              ref={popover}
+              popover="auto"
+              role="dialog"
+              aria-label={title}
+              className="fixed inset-auto m-0 w-80 max-w-[calc(100vw-24px)] rounded-xl border border-border bg-surface px-4 pt-3 pb-1.5 text-ink shadow-popover motion-safe:[&:popover-open]:animate-menu-enter"
+              onToggle={(event) => setOpen(event.newState === "open")}
+              onKeyDown={closeOnEscape}
+            >
+              <p className="text-body font-semibold">{title}</p>
+              <FigureList drift={drift} show={show} className="mt-1" />
+            </div>
+          )}
+    </>
+  );
+}

@@ -47,6 +47,7 @@ export function POST(request: Request) {
           const [project, ...also] = await saveProject(
             body.project,
             body.create,
+            { userId: member.id },
             body.membership,
           );
           result = { action: "project", project, also };
@@ -55,7 +56,7 @@ export function POST(request: Request) {
       case "delete-project":
         if (!moderates(member, request.headers))
           throw new HttpError(403, "Bare moderatorer kan slette prosjekter.");
-        await deleteProject(body.projectId);
+        await deleteProject(body.projectId, { userId: member.id });
         result = { action: "delete-project", projectId: body.projectId };
         break;
       case "vote":

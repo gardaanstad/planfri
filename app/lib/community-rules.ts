@@ -41,6 +41,17 @@ export const budget = z.number().int().min(100_000).max(1e13);
 const phaseDate = /^\d{4}(-(0[1-9]|1[0-2]))?$/;
 /** A consultation's day: when it opened, or its deadline. */
 const consultationDay = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+/** An earlier figure, given when (a year or a month) and where. */
+const estimate = <T extends z.ZodType>(value: T) =>
+  z.object({
+    value,
+    date: z.string().regex(phaseDate, "Bruk år, eller måned og år."),
+    source: sourceUrl,
+  });
+export const budgetEstimates = z.array(estimate(budget)).max(30);
+export const yearEstimates = z
+  .array(estimate(z.string().regex(/^\d{4}$/, "Bruk fire sifre for året.")))
+  .max(30);
 export const projectFields = z.object({
   id,
   title: z.string().trim().min(3).max(160),
@@ -103,6 +114,8 @@ export const projectFields = z.object({
   partOf: id.optional(),
   related: z.array(id).max(30).optional(),
   sections: z.array(id).max(200).optional(),
+  budgetEstimates: budgetEstimates.optional(),
+  yearEstimates: yearEstimates.optional(),
   updates: z
     .array(
       z.object({

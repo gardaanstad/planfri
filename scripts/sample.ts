@@ -14,15 +14,22 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadEnvConfig } from "@next/env";
 import { createClient } from "@libsql/client";
-import { and, eq, inArray, like, notInArray, or } from "drizzle-orm";
+import { and, eq, inArray, like, notInArray, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/libsql";
 import { migrate } from "drizzle-orm/libsql/migrator";
 import type { Project, ProjectUpdate } from "../app/lib/data";
-import { comment, externalCache, project, upload } from "../app/lib/db/schema";
+import {
+  comment,
+  externalCache,
+  project,
+  projectRevision,
+  upload,
+} from "../app/lib/db/schema";
 import { databaseConfig } from "../app/lib/db/config";
 import { sampleComments, sampleUpdates } from "./sample-data";
 import { seedComments, seedProjects } from "./seed-data";
 import { loadLocalSamples, type SampleComment } from "./local-samples";
+import { summarizeRecorded } from "../app/lib/drift";
 
 /**
  * Fills local SQLite databases for development: migrates them, copies the
@@ -232,6 +239,46 @@ async function writeSamples(
         await tx
           .update(project)
           .set({ data: withUpdates(data, overlays[id]) })
+          .where(eq(project.id, id));
+      }
+      // Local samples' earlier states, then a baseline for every project
+      // without a history, as the revisions migration gave each.
+      await tx
+        .delete(projectRevision)
+        .where(like(projectRevision.projectId, "local-%"));
+      for (const item of local.revisions)
+        await tx.insert(projectRevision).values({
+          id: item.id,
+          projectId: item.data.id,
+          kind: item.kind ?? "edit",
+          data: item.data,
+          createdAt: new Date(item.at),
+        });
+      await tx.run(sql`
+        insert into ${projectRevision} (id, project_id, kind, data, created_at)
+        select 'baseline-' || id, id, 'baseline', data, ${Date.now()}
+        from ${project}
+        where id not in (select project_id from ${projectRevision})`);
+      // What the local samples' revisions recorded of their budgets and
+      // years, stored with each project as a save would; a baseline alone
+      // records no change.
+      for (const id of localIds) {
+        const figures = await tx
+          .select({
+            at: projectRevision.createdAt,
+            budget: sql<number | null>`json_extract(${projectRevision.data}, '$.budget')`,
+            year: sql<string | null>`json_extract(${projectRevision.data}, '$.year')`,
+          })
+          .from(projectRevision)
+          .where(eq(projectRevision.projectId, id))
+          .orderBy(projectRevision.createdAt);
+        await tx
+          .update(project)
+          .set({
+            recorded: summarizeRecorded(
+              figures.map((row) => ({ ...row, at: row.at.toISOString() })),
+            ),
+          })
           .where(eq(project.id, id));
       }
       const projectIds = new Set(

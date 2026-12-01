@@ -387,13 +387,13 @@ const mobileHeaderControl = cn(
   "relative size-10 after:absolute after:-inset-0.5",
 );
 
-type PanelFrame = {
+export type PanelFrame = {
   mobile: boolean;
   onClose: () => void;
   onBack?: () => void;
   closeLabel: string;
 };
-const PanelFrameContext = createContext<PanelFrame | null>(null);
+export const PanelFrameContext = createContext<PanelFrame | null>(null);
 
 /**
  * The header of a panel whose content names itself (Lagret, Forslag, a new

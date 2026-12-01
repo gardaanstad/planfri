@@ -56,6 +56,14 @@ import {
 } from "../lib/data";
 import { applyChanges } from "../lib/suggestions";
 import {
+  budgetDrift,
+  budgetDriftText,
+  showBudget,
+  showYear,
+  yearDrift,
+} from "../lib/drift";
+import DriftNote, { FigureList } from "./drift-note";
+import {
   phaseLabels,
   type TimelineEntry,
   timelineEntries,
@@ -91,8 +99,14 @@ import PhaseTimeline from "./phase-timeline";
 import { ConsultationLine, ConsultationNotice } from "./consultation";
 import ProjectRelations, { PartOf } from "./project-relations";
 import ProjectFields from "./project-fields";
-import { usePanelExpand } from "./panel";
+import { PanelFrameContext, usePanelExpand } from "./panel";
+
+// Loaded once opened: it brings the review's diffs with it.
+const ProjectHistory = dynamic(() => import("./project-history"), {
+  ssr: false,
+});
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { profileHref } from "../lib/profiles";
 import { openProfile } from "../lib/profile-overlay";
 import {
@@ -433,39 +447,39 @@ function morph(
 }
 
 /**
- * Where it is, who builds it and its site, then how far along it is, at a
- * glance under the title. On desktop the photos come between the two.
+ * Where it is, who builds it, its site and what it costs, then how far
+ * along it is, at a glance under the title. The line wraps only between
+ * items, never inside one that fits a line; the budget and its drift stay
+ * together, on a line of their own once they don't fit beside the rest. On desktop the photos come between the two.
  */
 function ProjectMeta({
   project,
   timeline,
+  mobile,
   children,
 }: {
   project: Project;
+  mobile: boolean;
   /** What a step or milestone opens in Oppdateringer. */
   timeline: ComponentProps<typeof PhaseTimeline>["open"];
   children?: ReactNode;
 }) {
   const developer =
     project.developer !== unknownDeveloper ? project.developer : "";
+  const budget = budgetDrift(project);
+  const budgetNote = budget && budgetDriftText(budget);
   return (
     <div className="mb-3" data-project-meta="">
       <PartOf project={project} />
       {/* Each separator hangs in the space before its item, and the row is
           clipped at its start, so a line that wraps never begins with one. */}
-      <div className="-mt-1 -ml-1 overflow-x-clip pl-1">
+      <div className="@container -mt-1 -ml-1 overflow-x-clip pl-1">
         <p className="-ml-4 flex flex-wrap items-center gap-y-1 text-ui leading-normal text-muted max-md:text-xs [&>*]:inline-flex [&>*]:min-w-0 [&>*]:items-center [&>*]:before:w-4 [&>*]:before:shrink-0 [&>*]:before:text-center [&>*]:before:content-['·']">
           <span>{projectPlace(project)}</span>
           {developer && (
             <span data-tooltip="Byggherre">
               <span className="sr-only">Byggherre: </span>
               {developer}
-            </span>
-          )}
-          {project.budget !== undefined && (
-            <span data-tooltip="Budsjett" data-project-budget="">
-              <span className="sr-only">Budsjett: </span>
-              {formatBudget(project.budget)}
             </span>
           )}
           {project.website && (
@@ -479,6 +493,33 @@ function ProjectMeta({
                 Nettside
                 <ArrowUpRight size={14} aria-hidden="true" className="shrink-0" />
               </a>
+            </span>
+          )}
+          {/* The budget and how far it has moved, last and as one: when
+              they don't fit beside the rest, they take a line of their own
+              rather than part across two. */}
+          {project.budget !== undefined && (
+            <span className="whitespace-nowrap" data-project-money="">
+              <span data-tooltip="Budsjett" data-project-budget="">
+                <span className="sr-only">Budsjett: </span>
+                {formatBudget(project.budget)}
+              </span>
+              {budget && budgetNote && (
+                // Pressed for every earlier figure.
+                <span
+                  className="inline-flex items-center before:w-4 before:shrink-0 before:text-center before:content-['·']"
+                  data-budget-drift=""
+                >
+                  <DriftNote
+                    text={budgetNote}
+                    shortText={budgetNote.split(" siden ")[0]}
+                    title="Budsjett"
+                    drift={budget}
+                    show={showBudget}
+                    mobile={mobile}
+                  />
+                </span>
+              )}
             </span>
           )}
         </p>
@@ -1480,6 +1521,8 @@ export default function ProjectPost({
   // Members' edits become a suggestion, with an optional note.
   const [note, setNote] = useState("");
   const [deleting, setDeleting] = useState<"confirm" | "busy" | null>(null);
+  // "Endringer": the project's history, a view in its panel with back.
+  const [history, setHistory] = useState(false);
   const changed = draft ? changedFields(draft, project) : [];
   const dirty = changed.length > 0;
   const edit = draft && {
@@ -1546,6 +1589,7 @@ export default function ProjectPost({
   }
   /** Closing (✕, Esc) steps out of a review, then out of edit mode, first. */
   function close() {
+    if (history) return setHistory(false);
     if (!draft) return onClose();
     if (stage !== "edit") return setStage("edit");
     if (dirty) setStage("discard");
@@ -1603,6 +1647,15 @@ export default function ProjectPost({
             // Taken off the shelf travels as false.
             ...("shelved" in changes && { shelved: changes.shelved ?? false }),
             ...("images" in changes && { images: changes.images ?? [] }),
+            // No earlier estimates left travel as an empty list.
+            ...("budgetEstimates" in changes &&
+              project.budgetEstimates && {
+                budgetEstimates: changes.budgetEstimates ?? [],
+              }),
+            ...("yearEstimates" in changes &&
+              project.yearEstimates && {
+                yearEstimates: changes.yearEstimates ?? [],
+              }),
             // Phases all back on the timeline travel as an empty list.
             ...("skippedPhases" in changes &&
               project.skippedPhases && {
@@ -1930,10 +1983,26 @@ export default function ProjectPost({
     saved,
     onSave,
     onShare: share,
+    onHistory: () => setHistory(true),
     guest: !user,
   };
   // Phones: the photo leads the post, out to the sheet's edges.
   const leadPhoto = mobile && Boolean(gallery) && !draft;
+  const yearHistory = yearDrift(project);
+  if (history && !draft)
+    return (
+      <PanelFrameContext
+        value={{
+          mobile,
+          onClose,
+          onBack: () => setHistory(false),
+          closeLabel: "Lukk prosjekt",
+        }}
+      >
+        <ProjectHistory project={project} />
+        {feedback}
+      </PanelFrameContext>
+    );
   const content = (
     <ProjectEditContext value={edit}>
       <article
@@ -2000,7 +2069,11 @@ export default function ProjectPost({
                     </>
                   )}
                   {/* Desktop: under the title and its row, over the phases. */}
-                  <ProjectMeta project={project} timeline={timeline}>
+                  <ProjectMeta
+                    project={project}
+                    timeline={timeline}
+                    mobile={mobile}
+                  >
                     {!mobile && gallery && (
                       <div className="mt-3.5">{gallery}</div>
                     )}
@@ -2162,15 +2235,28 @@ export default function ProjectPost({
                                     : undefined
                                 }
                               />
-                              {entry.kind === "event"
-                                ? updateDetails(entry.event)
-                                : project.phaseSources?.[entry.phase] && (
+                              {entry.kind === "event" ? (
+                                updateDetails(entry.event)
+                              ) : (
+                                <>
+                                  {project.phaseSources?.[entry.phase] && (
                                     <p className="mt-1.5 text-body leading-[1.6] max-md:mt-1">
                                       <SourceLink
                                         href={project.phaseSources[entry.phase]!}
                                       />
                                     </p>
                                   )}
+                                  {/* When it was due before. */}
+                                  {entry.phase === "completed" &&
+                                    yearHistory && (
+                                      <FigureList
+                                        drift={yearHistory}
+                                        show={showYear}
+                                        className="mt-1.5 max-w-md"
+                                      />
+                                    )}
+                                </>
+                              )}
                             </>
                           )}
                         </article>
