@@ -100,6 +100,7 @@ export const fields: Record<
     label: "Tidslinje",
     keys: [
       "status",
+      "shelved",
       "year",
       "phaseDates",
       "skippedPhases",
@@ -110,6 +111,7 @@ export const fields: Record<
     show: (p) =>
       [
         statuses[p.status].label,
+        p.shelved && "Lagt på is",
         ...datedPhases
           .filter((phase) => p.phaseDates?.[phase])
           .map(
@@ -313,6 +315,7 @@ export function finalize(project: Project): Project {
       project.status === "proposed" || skipped.includes("completed")
         ? ""
         : project.year.trim(),
+    shelved: (project.status === "proposed" && project.shelved) || undefined,
     phaseDates: mapDates(dates, storedDate),
     skippedPhases: skipped.length ? skipped : undefined,
     phaseSources: Object.keys(sources).length ? sources : undefined,

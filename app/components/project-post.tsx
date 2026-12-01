@@ -1512,6 +1512,8 @@ export default function ProjectPost({
                 phaseSources: changes.phaseSources ?? {},
               }),
             ...("nowAt" in changes && { nowAt: changes.nowAt ?? "" }),
+            // Taken off the shelf travels as false.
+            ...("shelved" in changes && { shelved: changes.shelved ?? false }),
             ...("images" in changes && { images: changes.images ?? [] }),
             // Phases all back on the timeline travel as an empty list.
             ...("skippedPhases" in changes &&

@@ -120,6 +120,11 @@
   opacity: 0.6;
 }
 
+/* Shelved proposals, set aside, further still. */
+[data-project-map] .is-shelved:not(.is-selected) {
+  opacity: 0.32;
+}
+
 /* With a project open, the others step back so it stands out. */
 [data-project-map][data-selection] .leaflet-overlay-pane path:not(.is-selected):not(.project-hit) {
   opacity: 0.4;

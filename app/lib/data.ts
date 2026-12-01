@@ -48,6 +48,12 @@ export type Project = {
   /** Main categories, each optionally with subcategories; see categoryTree. */
   categories: Category[];
   status: Status;
+  /**
+   * A proposal set aside: Oslo's new metro tunnel, say. It reads as
+   * Foreslått everywhere and only steps further back on the map. Only a
+   * Foreslått project is shelved.
+   */
+  shelved?: boolean;
   /** Cover photo; empty when the project has none. */
   image: string;
   /** Further photos added with the project, after the cover. */

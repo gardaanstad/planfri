@@ -8,6 +8,7 @@ const correctionFields = projectFields
     title: true,
     description: true,
     status: true,
+    shelved: true,
     year: true,
     phaseDates: true,
     skippedPhases: true,

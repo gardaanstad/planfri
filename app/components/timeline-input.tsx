@@ -1,5 +1,5 @@
 "use client";
-import { ChevronDown, Link2, Plus } from "lucide-react";
+import { Check, ChevronDown, Link2, Plus } from "lucide-react";
 import { useState } from "react";
 import {
   type DatedPhase,
@@ -229,6 +229,21 @@ export default function TimelineInput({
             {phaseLabels[phase]}
           </button>
         ))}
+        {draft.status === "proposed" && (
+          <button
+            type="button"
+            className={cn(
+              chip,
+              "aria-pressed:border-solid aria-pressed:border-ink-soft aria-pressed:text-ink",
+            )}
+            aria-pressed={Boolean(draft.shelved)}
+            data-tooltip="Et forslag som er lagt bort: vises som Foreslått, men svakere på kartet"
+            onClick={() => change({ shelved: !draft.shelved || undefined })}
+          >
+            {draft.shelved && <Check size={12} aria-hidden="true" />}
+            Lagt på is
+          </button>
+        )}
         <button
           type="button"
           className={chip}

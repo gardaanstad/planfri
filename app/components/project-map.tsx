@@ -2329,8 +2329,13 @@ export default function ProjectMap({
       const line = project.geometryType === "line";
       const district = isDistrict(project);
       const mode = lineMode(project);
-      // Proposed projects step back; see project-map.css.
-      const faded = project.status === "proposed" ? " is-proposed" : "";
+      // Proposed projects step back, shelved ones further; see project-map.css.
+      const faded =
+        project.status !== "proposed"
+          ? ""
+          : project.shelved
+            ? " is-proposed is-shelved"
+            : " is-proposed";
       const options = {
         className: faded.trim() || undefined,
         color,

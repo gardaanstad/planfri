@@ -45,6 +45,7 @@ export const projectFields = z.object({
     .max(categories.length * 2)
     .transform(normalizeCategories),
   status: z.enum(["proposed", "planned", "construction", "completed"]),
+  shelved: z.boolean().optional(),
   image: z.union([image, z.literal("")]),
   images: z.array(photo).max(20).optional(),
   imageCredit: z.string().max(300).optional(),

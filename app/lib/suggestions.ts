@@ -18,6 +18,7 @@ export const correctionKeys = [
   "description",
   "descriptionSource",
   "status",
+  "shelved",
   "year",
   "phaseDates",
   "skippedPhases",
