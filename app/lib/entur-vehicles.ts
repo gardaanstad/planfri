@@ -6,8 +6,13 @@
  * them: a small part of reading the whole area every few seconds over
  * HTTP, which Entur serves uncompressed. Where no socket connects, the
  * area is read over HTTP every few seconds instead.
+ *
+ * Operators that report no positions (Ruter's buses, trams, metros and
+ * boats) are placed by their trips' live timetables on the server
+ * (api/transit/estimated), read for the area every few seconds.
  */
 import { clientName, graphql } from "./entur";
+import { inEstimatedRegion } from "./transit-estimate";
 import type { TransitMode } from "./transit";
 
 const http = "https://api.entur.io/realtime/v2/vehicles/graphql";
@@ -37,6 +42,11 @@ export type Vehicle = {
   origin: string;
   /** How full it is, in words, if the operator says. */
   occupancy: string | null;
+  /**
+   * Placed by its trip's live timetable, not reported: where it'll be
+   * `in` milliseconds from now, to glide there. Null for those reported.
+   */
+  estimated: { lat: number; lon: number; in: number } | null;
 };
 
 export type VehicleArea = { south: number; west: number; north: number; east: number };
@@ -69,6 +79,8 @@ const bufferTime = 3000;
 const every = 8000;
 /** An area that has sent nothing by now is taken as empty: Entur sends nothing for one. */
 const settle = bufferTime + 7000;
+/** How often the estimated vehicles are read again. */
+const estimateEvery = 10_000;
 
 const fields = `vehicleId mode line { lineRef publicCode presentation { colour } }
   location { latitude longitude } bearing lastUpdatedEpochSecond delay
@@ -116,6 +128,7 @@ function parse(raw: RawVehicle): Vehicle[] {
       destination: raw.destinationName?.trim() ?? "",
       origin: raw.originName?.trim() ?? "",
       occupancy: occupancies[raw.occupancyStatus ?? ""] ?? null,
+      estimated: null,
     },
   ];
 }
@@ -163,6 +176,8 @@ export function followVehicles(
   let polling = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let controller: AbortController | null = null;
+  let estimating: ReturnType<typeof setTimeout> | undefined;
+  let estimateController: AbortController | null = null;
   let stopped = false;
   let loading = false;
   let settling: ReturnType<typeof setTimeout> | undefined;
@@ -212,6 +227,35 @@ export function followVehicles(
     if (!stopped && want) timer = setTimeout(read, every);
   };
 
+  /** Reads the area's estimated vehicles, and again every few seconds. */
+  const estimate = async () => {
+    clearTimeout(estimating);
+    estimateController?.abort();
+    // Nothing to ask for out of sight, or away from where they run.
+    if (stopped || !want || document.hidden || !inEstimatedRegion(want.area)) return;
+    const controller = new AbortController();
+    estimateController = controller;
+    const { area, buses } = want;
+    const params = new URLSearchParams({
+      s: area.south.toFixed(4),
+      w: area.west.toFixed(4),
+      n: area.north.toFixed(4),
+      e: area.east.toFixed(4),
+      buses: buses ? "1" : "0",
+    });
+    try {
+      const response = await fetch(`/api/transit/estimated?${params}`, { signal: controller.signal });
+      if (response.ok) {
+        const { vehicles } = (await response.json()) as { vehicles: Vehicle[] };
+        if (Array.isArray(vehicles) && vehicles.length) heard(vehicles);
+      }
+    } catch (error) {
+      if ((error as Error).name === "AbortError") return;
+      // A nicety too: next round.
+    }
+    if (!stopped && want && estimateController === controller) estimating = setTimeout(estimate, estimateEvery);
+  };
+
   const connect = () => {
     clearTimeout(timer);
     if (stopped || !want || socket) return;
@@ -259,6 +303,7 @@ export function followVehicles(
     follow(area: VehicleArea | null, buses: boolean) {
       want = area ? { area, buses } : null;
       load(Boolean(want));
+      void estimate();
       if (!want) {
         clearTimeout(timer);
         controller?.abort();
@@ -273,6 +318,8 @@ export function followVehicles(
       clearTimeout(timer);
       clearTimeout(settling);
       controller?.abort();
+      clearTimeout(estimating);
+      estimateController?.abort();
       disconnect();
     },
   };

@@ -26,8 +26,9 @@ export type Drawn = {
   fromY: number;
   toX: number;
   toY: number;
-  /** When it set off, by `performance.now()`. */
+  /** When it set off, by `performance.now()`, and how long it takes to get there. */
   start: number;
+  glide: number;
   /** Degrees clockwise from north, if known. */
   bearing: number | null;
   bus: boolean;
@@ -40,8 +41,8 @@ export type Drawn = {
 };
 
 /** Where a vehicle is at `now`, in world pixels at zoom 0. */
-export function positionOf(item: Drawn, now: number, glide: number): [number, number] {
-  const t = glide > 0 ? Math.min(1, Math.max(0, (now - item.start) / glide)) : 1;
+export function positionOf(item: Drawn, now: number): [number, number] {
+  const t = item.glide > 0 ? Math.min(1, Math.max(0, (now - item.start) / item.glide)) : 1;
   return [item.fromX + (item.toX - item.fromX) * t, item.fromY + (item.toY - item.fromY) * t];
 }
 
@@ -63,7 +64,8 @@ const vertexSource = `#version 300 es
 layout(location = 0) in vec2 a_corner;
 // From x, y and to x, y: world pixels at zoom 0, from the anchor.
 layout(location = 1) in vec4 a_path;
-// Start (seconds), bearing (radians, below -9 if unknown), bus, open.
+// Start (seconds), bearing (radians, below -9 if unknown), bus and open
+// (1 and 2, added), and how long the glide takes (seconds).
 layout(location = 2) in vec4 a_motion;
 // Colour and opacity.
 layout(location = 3) in vec4 a_color;
@@ -72,7 +74,6 @@ uniform float u_scale;
 uniform vec2 u_canvas;
 uniform float u_ratio;
 uniform float u_now;
-uniform float u_glide;
 // Per kind: the dot (colour, halo, reach, shown) and the arrow (tip, base,
 // half width, and 0 for none, 1 apart from the dot, 2 its point).
 uniform vec4 u_busDot;
@@ -86,9 +87,10 @@ flat out vec4 v_arrow;
 flat out vec4 v_color;
 flat out float v_open;
 void main() {
-  vec4 disc = mix(u_otherDot, u_busDot, a_motion.z);
-  vec4 arrow = mix(u_otherArrow, u_busArrow, a_motion.z);
-  float t = u_glide > 0.0 ? clamp((u_now - a_motion.x) / u_glide, 0.0, 1.0) : 1.0;
+  float bus = mod(a_motion.z, 2.0);
+  vec4 disc = mix(u_otherDot, u_busDot, bus);
+  vec4 arrow = mix(u_otherArrow, u_busArrow, bus);
+  float t = a_motion.w > 0.0 ? clamp((u_now - a_motion.x) / a_motion.w, 0.0, 1.0) : 1.0;
   vec2 at = mix(a_path.xy, a_path.zw, t) * u_scale + u_offset;
   vec2 local = a_corner * disc.z;
   float c = cos(a_motion.y);
@@ -99,7 +101,7 @@ void main() {
   v_dot = disc;
   v_arrow = vec4(arrow.xyz, a_motion.y < -9.0 ? 0.0 : arrow.w);
   v_color = a_color;
-  v_open = a_motion.w;
+  v_open = step(1.5, a_motion.z);
   vec2 px = at + local * u_ratio;
   gl_Position = disc.w > 0.5
     ? vec4(px / u_canvas * vec2(2.0, -2.0) + vec2(-1.0, 1.0), 0.0, 1.0)
@@ -160,7 +162,6 @@ const uniformNames = [
   "u_canvas",
   "u_ratio",
   "u_now",
-  "u_glide",
   "u_busDot",
   "u_busArrow",
   "u_otherDot",
@@ -227,7 +228,7 @@ type MapInternals = { _getNewPixelOrigin(center: L.LatLng, zoom: number): L.Poin
  */
 export function vehicleLayer(
   map: L.Map,
-  { glide, onFrame }: { glide: number; onFrame?: (now: number) => void },
+  { onFrame }: { onFrame?: (now: number) => void },
 ) {
   const pane = map.getPane("transit") ?? map.createPane("transit");
   // Under the projects (400) and moderators' OSM candidates (390).
@@ -337,7 +338,7 @@ export function vehicleLayer(
     context.textBaseline = "middle";
     const scale = 2 ** view.zoom;
     for (const { item, width } of labeled) {
-      const [wx, wy] = positionOf(item, now, glide);
+      const [wx, wy] = positionOf(item, now);
       // On whole device pixels, for crisp type.
       const x = Math.round((wx * scale - view.x) * ratio) / ratio;
       const y = Math.round((wy * scale - view.y) * ratio) / ratio;
@@ -374,7 +375,6 @@ export function vehicleLayer(
         gl.uniform2f(u.u_canvas, canvas.width, canvas.height);
         gl.uniform1f(u.u_ratio, ratio);
         gl.uniform1f(u.u_now, (now - epoch) / 1000);
-        gl.uniform1f(u.u_glide, glide / 1000);
         const pointed = zoom >= busArrowZoom;
         const bus = (pointed ? shapes.bus.dot : shapes.bus.far) as [number, number, number];
         gl.uniform4f(u.u_busDot, ...bus, zoom >= busZoom ? 1 : 0);
@@ -393,11 +393,25 @@ export function vehicleLayer(
     if (!zooming) onFrame?.(now);
   };
 
+  /**
+   * How long frames can wait while vehicles glide: until the fastest has
+   * moved half a device pixel. Those placed by their timetables glide for
+   * seconds, a pixel or two a second, and need few frames.
+   */
+  const pause = (now: number) => {
+    let fastest = 0;
+    for (const item of items) {
+      if (item.glide <= 0 || now >= item.start + item.glide || !visible(item)) continue;
+      fastest = Math.max(fastest, Math.hypot(item.toX - item.fromX, item.toY - item.fromY) / item.glide);
+    }
+    const speed = fastest * 2 ** view.zoom * view.ratio;
+    return speed > 0 ? Math.min(100, 0.5 / speed) : 100;
+  };
   const tick = () => {
     frame = 0;
     const now = performance.now();
     // A move this frame may have drawn it already.
-    if (dirty || now - lastDraw > 2) draw();
+    if (dirty || now - lastDraw >= Math.max(2, pause(now))) draw();
     if (now < until) frame = requestAnimationFrame(tick);
   };
   function schedule() {
@@ -421,8 +435,8 @@ export function vehicleLayer(
       data[o + 3] = item.toY - anchor.y;
       data[o + 4] = (item.start - epoch) / 1000;
       data[o + 5] = item.bearing === null ? -10 : (item.bearing * Math.PI) / 180;
-      data[o + 6] = item.bus ? 1 : 0;
-      data[o + 7] = item.open ? 1 : 0;
+      data[o + 6] = (item.bus ? 1 : 0) + (item.open ? 2 : 0);
+      data[o + 7] = item.glide / 1000;
       data[o + 8] = r;
       data[o + 9] = g;
       data[o + 10] = b;
@@ -513,7 +527,7 @@ export function vehicleLayer(
       counted();
       placeLabels();
       until = 0;
-      for (const item of items) until = Math.max(until, item.start + glide);
+      for (const item of items) until = Math.max(until, item.start + item.glide);
       dirty = true;
       schedule();
     },
@@ -527,7 +541,7 @@ export function vehicleLayer(
       for (let i = items.length - 1; i >= 0; i--) {
         const item = items[i];
         if (!visible(item)) continue;
-        const [wx, wy] = positionOf(item, now, glide);
+        const [wx, wy] = positionOf(item, now);
         const away = Math.hypot(wx * scale - view.x - point.x, wy * scale - view.y - point.y);
         if (away <= (item.bus ? reach.bus : reach.other) + slack && away < nearest) {
           nearest = away;
@@ -537,7 +551,7 @@ export function vehicleLayer(
       if (best) return best;
       // A code beside a vehicle stands for it.
       for (const { item, width } of labeled) {
-        const [wx, wy] = positionOf(item, now, glide);
+        const [wx, wy] = positionOf(item, now);
         const left = wx * scale - view.x + (item.bus ? codeGap.bus : codeGap.other);
         const y = wy * scale - view.y;
         if (point.x >= left && point.x <= left + width && Math.abs(point.y - y) <= 8) return item;

@@ -4,7 +4,8 @@
  * map is close enough in to see them move. Each is a dot in its line's
  * colour with an arrow for where it's heading; buses are smaller and lie
  * under the rest, and line codes show only close in. New positions glide
- * there, not jump. They're drawn on a canvas of their own
+ * there, not jump; those placed by their trips' timetables, not reported,
+ * glide on to where they'll be by the next read. They're drawn on a canvas of their own
  * (transit-vehicle-layer.ts); hovering one names it, a press opens a card
  * on it, which rides along with it, until pressed again or closed.
  */
@@ -23,8 +24,9 @@ import { busZoom, type Drawn, positionOf, vehicleLayer } from "./transit-vehicle
 /** Below this zoom the map shows too much to read vehicles from. */
 export const vehicleZoom = 12;
 const glide = 1400;
-/** A vehicle not heard from for this long is taken off. */
+/** A vehicle not heard from for this long is taken off; one placed by its timetable, sooner. */
 const forget = 5 * 60_000;
+const forgetEstimated = 30_000;
 /** A vehicle that moved further than this, in metres, jumps there. */
 const leap = 2000;
 const clock = new Intl.DateTimeFormat("nb-NO", { hour: "2-digit", minute: "2-digit" });
@@ -110,7 +112,11 @@ function fillCard(card: HTMLElement, vehicle: Vehicle, line: TransitLine | undef
   status.textContent = [
     punctuality(vehicle),
     vehicle.occupancy,
-    vehicle.updated ? `posisjon kl. ${clock.format(vehicle.updated)}` : "",
+    vehicle.estimated
+      ? "posisjon beregnet fra rutetiden"
+      : vehicle.updated
+        ? `posisjon kl. ${clock.format(vehicle.updated)}`
+        : "",
   ]
     .filter(Boolean)
     .join(" · ");
@@ -148,7 +154,7 @@ export function showVehicles(
   let flushing: ReturnType<typeof setTimeout> | undefined;
 
   const latLngOf = (item: Drawn, now: number) => {
-    const [x, y] = positionOf(item, now, moving);
+    const [x, y] = positionOf(item, now);
     return map.unproject([x, y], 0);
   };
 
@@ -172,7 +178,6 @@ export function showVehicles(
   });
 
   const layer = vehicleLayer(map, {
-    glide: moving,
     onFrame: (now) => {
       if (open) cardMarker.setLatLng(latLngOf(open, now));
       if (hovered && map.hasLayer(tip)) tip.setLatLng(latLngOf(hovered, now));
@@ -236,6 +241,11 @@ export function showVehicles(
       if (vehicle.mode === "bus" && !area.buses) continue;
       const line = lines.get(vehicle.line);
       const { x, y } = map.project([vehicle.lat, vehicle.lon], 0);
+      // Where it glides to, and how long it takes: one placed by its
+      // timetable on to where it'll be by the next read.
+      const ahead = moving && vehicle.estimated?.in ? vehicle.estimated : null;
+      const target = ahead ? map.project([ahead.lat, ahead.lon], 0) : { x, y };
+      const duration = ahead ? ahead.in : moving;
       const known = shown.get(vehicle.id);
       if (known && vehicle.updated < known.vehicle.updated) continue;
       const color = colorOf(vehicle, line);
@@ -252,9 +262,10 @@ export function showVehicles(
           heard: now,
           fromX: x,
           fromY: y,
-          toX: x,
-          toY: y,
-          start: now - moving,
+          toX: target.x,
+          toY: target.y,
+          start: ahead ? now : now - duration,
+          glide: duration,
           faded: false,
           open: false,
           ...looks,
@@ -262,17 +273,18 @@ export function showVehicles(
         continue;
       }
       known.heard = now;
-      if (x !== known.toX || y !== known.toY) {
-        const [fromX, fromY] = positionOf(known, now, moving);
+      if (target.x !== known.toX || target.y !== known.toY) {
+        const [fromX, fromY] = positionOf(known, now);
         // World pixels at zoom 0 are this many metres where it is.
         const metres = (40_075_016 / 256) * Math.cos((vehicle.lat * Math.PI) / 180);
         const far = Math.hypot(x - fromX, y - fromY) * metres > leap;
         Object.assign(known, {
           fromX: far ? x : fromX,
           fromY: far ? y : fromY,
-          toX: x,
-          toY: y,
+          toX: target.x,
+          toY: target.y,
           start: now,
+          glide: duration,
         });
       }
       Object.assign(known, looks);
@@ -283,7 +295,7 @@ export function showVehicles(
     pending = [];
     for (const [id, item] of shown)
       if (
-        now - item.heard > forget ||
+        now - item.heard > (item.vehicle.estimated ? forgetEstimated : forget) ||
         !area.bounds.contains([item.vehicle.lat, item.vehicle.lon]) ||
         (item.bus && !area.buses)
       )

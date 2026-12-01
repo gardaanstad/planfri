@@ -9,6 +9,7 @@ import {
 } from "../app/lib/transit-build";
 import { sectionAt } from "../app/components/transit-state";
 import { countCrossings, orderStrands, type OrderChain, swapTargets } from "../app/lib/transit-order";
+import { decodePolyline, parseEstimatedTimetable, placeJourney, shapeOf } from "../app/lib/transit-estimate";
 
 type LatLon = [number, number];
 
@@ -719,6 +720,31 @@ async function entur(page: Page) {
       occupancyStatus: null,
     },
   ];
+  // A tram reporting no position of its own, placed by its timetable.
+  await page.route("**/api/transit/estimated?*", (route) =>
+    route.fulfill({
+      json: {
+        vehicles: [
+          {
+            id: "RUT:~tram-1",
+            line: "RUT:Line:17",
+            code: "17",
+            mode: "tram",
+            color: "#0b91ef",
+            lat: 59.9115,
+            lon: 10.7565,
+            bearing: 90,
+            updated: now * 1000,
+            delay: 0,
+            destination: "Rikshospitalet",
+            origin: "Grefsen stasjon",
+            occupancy: null,
+            estimated: { lat: 59.9115, lon: 10.7565, in: 0 },
+          },
+        ],
+      },
+    }),
+  );
   await page.routeWebSocket("wss://api.entur.io/realtime/v2/vehicles/subscriptions", (socket) =>
     socket.onMessage((message) => {
       const { id, type } = JSON.parse(String(message));
@@ -740,6 +766,60 @@ async function onMap(page: Page, latitude: number, longitude: number) {
     y: view.y + view.height / 2 - (y(latitude) - y(lat)) * world,
   };
 }
+
+test("a trip that reports no position is placed along its path by its live times", () => {
+  // Three stops on an L: east 1 km, then north 1 km. It left the first at
+  // 12:00:30 (half a minute late), is due at the second at 12:02 and the
+  // third at 12:04.
+  const [a, b, c]: LatLon[] = [
+    [60, 10],
+    [60, 10.018],
+    [60.009, 10.018],
+  ];
+  const path = route(a, b, c);
+  expect(decodePolyline(encode(path))).toHaveLength(path.length);
+  const iso = (minutes: number) => new Date(Date.UTC(2026, 11, 1, 11, 0, minutes * 60)).toISOString();
+  const call = (kind: "Recorded" | "Estimated", quay: string, order: number, name: string, times: string) =>
+    `<${kind}Call><StopPointRef>${quay}</StopPointRef><Order>${order}</Order><StopPointName>${name}</StopPointName>${
+      kind === "Estimated" ? "<DestinationDisplay>Nord &amp; Ned</DestinationDisplay>" : ""
+    }${times}</${kind}Call>`;
+  const xml = `<Siri><EstimatedVehicleJourney><LineRef>RUT:Line:31</LineRef><FramedVehicleJourneyRef><DatedVehicleJourneyRef>RUT:ServiceJourney:x</DatedVehicleJourneyRef></FramedVehicleJourneyRef><VehicleRef>bus-1</VehicleRef><RecordedCalls>${call(
+    "Recorded",
+    "NSR:Quay:1",
+    1,
+    "Vest",
+    `<AimedDepartureTime>${iso(0)}</AimedDepartureTime><ActualDepartureTime>${iso(0.5)}</ActualDepartureTime>`,
+  )}</RecordedCalls><EstimatedCalls>${call(
+    "Estimated",
+    "NSR:Quay:2",
+    2,
+    "Hjørnet",
+    `<AimedArrivalTime>${iso(1.5)}</AimedArrivalTime><ExpectedArrivalTime>${iso(2)}</ExpectedArrivalTime><AimedDepartureTime>${iso(1.5)}</AimedDepartureTime><ExpectedDepartureTime>${iso(2)}</ExpectedDepartureTime>`,
+  )}${call("Estimated", "NSR:Quay:3", 3, "Nord", `<AimedArrivalTime>${iso(4)}</AimedArrivalTime><ExpectedArrivalTime>${iso(4)}</ExpectedArrivalTime>`)}</EstimatedCalls></EstimatedVehicleJourney></Siri>`;
+  const [journey] = parseEstimatedTimetable(xml);
+  expect(journey).toMatchObject({ trip: "RUT:ServiceJourney:x", line: "RUT:Line:31", vehicle: "bus-1" });
+  expect(journey.calls.map((stop) => stop.delay)).toEqual([30, 30, 0]);
+  expect(journey.calls[1].destination).toBe("Nord & Ned");
+  const shape = shapeOf(
+    decodePolyline(encode(path)),
+    [a, b, c].map(([latitude, longitude], i) => ({ id: `NSR:Quay:${i + 1}`, latitude, longitude })),
+  );
+  const at = (minutes: number) => placeJourney(journey, shape, Date.parse(iso(minutes)));
+  // Not yet left, then halfway along the first leg, heading east.
+  expect(at(0.25)).toBeNull();
+  const east = at(1.25)!;
+  expect(east.lat).toBeCloseTo(60, 4);
+  expect(east.lon).toBeCloseTo(10.009, 3);
+  expect(east.bearing).toBeCloseTo(90, 0);
+  expect(east.next.name).toBe("Hjørnet");
+  expect(east.next.delay).toBe(30);
+  // A quarter of the way up the second, heading north; then done.
+  const north = at(2.5)!;
+  expect(north.lat).toBeCloseTo(60.00225, 4);
+  expect(north.lon).toBeCloseTo(10.018, 4);
+  expect(north.bearing).toBeCloseTo(0, 0);
+  expect(at(4.5)).toBeNull();
+});
 
 test("the transit layer turns on from the layer menu, and a station shows its departures", async ({
   page,
@@ -838,7 +918,7 @@ test("the transit layer turns on from the layer menu, and a station shows its de
 
   // Vehicles, buses too this close in. A press opens a vehicle's card:
   // where it's going, how late, how full.
-  await expect(map.locator(".transit-vehicles")).toHaveAttribute("data-vehicles", "2");
+  await expect(map.locator(".transit-vehicles")).toHaveAttribute("data-vehicles", "3");
   const train = await onMap(page, 59.9128, 10.7672);
   await page.mouse.click(train.x, train.y);
   const vehicle = page.getByRole("group", { name: "T-bane 5 mot Vestli" });
@@ -856,6 +936,13 @@ test("the transit layer turns on from the layer menu, and a station shows its de
   // Escape closes it.
   await page.keyboard.press("Escape");
   await expect(busCard).toBeHidden();
+  // One placed by its timetable says so.
+  const tram = await onMap(page, 59.9115, 10.7565);
+  await page.mouse.click(tram.x, tram.y);
+  const tramCard = page.getByRole("group", { name: "Trikk 17 mot Rikshospitalet" });
+  await expect(tramCard).toContainText("posisjon beregnet fra rutetiden");
+  await page.keyboard.press("Escape");
+  await expect(tramCard).toBeHidden();
 
   // While the layer is on, the layer menu shows its lines and its vehicles
   // apart. Hidden vehicles go from the map; hidden lines take their
@@ -878,7 +965,7 @@ test("the transit layer turns on from the layer menu, and a station shows its de
   await vehiclesSwitch.click();
   await linesSwitch.click();
   await page.keyboard.press("Escape");
-  await expect(map.locator(".transit-vehicles")).toHaveAttribute("data-vehicles", "2");
+  await expect(map.locator(".transit-vehicles")).toHaveAttribute("data-vehicles", "3");
   await expect(map).toHaveAttribute("data-basemap", "idle", { timeout: 20_000 });
   await page.mouse.click(view.x + view.width / 2, view.y + view.height / 2);
   await expect(board).toBeVisible();
