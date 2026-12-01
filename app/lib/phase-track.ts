@@ -16,8 +16,10 @@ import {
  * step sits where its date falls between its neighbours': Byggestart moves
  * with both when planning began and when it's due to be done. A stretch
  * missing a date takes the dated ones' average, and with no dates at all
- * the steps stay evenly spread. Once others are dated, the stretch from
- * Foreslått is drawn short, unless milestones fall on it: a proposal often
+ * the steps stay evenly spread. Without a date for Byggestart, the
+ * stretches either side of it share their room two to one, so it sits late:
+ * planning mostly takes longer than building. Once others are dated, the
+ * stretch from Foreslått is drawn short, unless milestones fall on it: a proposal often
  * lies years back, and those years would squeeze the steps that matter.
  * Every stretch keeps room for its labels.
  */
@@ -101,6 +103,18 @@ export function phaseTrack(
   const average = dated.length
     ? dated.reduce((sum, length) => sum + length, 0) / dated.length
     : 1;
+  // Byggestart undated: the stretch up to it gets twice the room of the one
+  // after it, the two together keeping the room they'd have had.
+  const building = phases.indexOf("construction");
+  const undatedStart = building > 0 && !phaseDate(project, "construction");
+  const lean = (index: number) =>
+    !undatedStart
+      ? 1
+      : index === building - 1
+        ? 4 / 3
+        : index === building
+          ? 2 / 3
+          : 1;
   const estimated = estimatedSpans(
     phases.map((phase) => {
       const date = phaseDate(project, phase);
@@ -108,7 +122,7 @@ export function phaseTrack(
     }),
     spans,
     // Estimates go by real time, the stretch from Foreslått included.
-    years.map((length) => (length ?? average) * year),
+    years.map((length, index) => (length ?? average * lean(index)) * year),
     open,
   );
   // Short, unless milestones need the room.
@@ -117,7 +131,8 @@ export function phaseTrack(
     dated.length > 0 &&
     !milestones.some((time) => time < (estimated[index]?.end ?? Infinity));
   const weights = years.map(
-    (length, index) => length ?? (short(index) ? average / 4 : average),
+    (length, index) =>
+      length ?? (short(index) ? average / 4 : average) * lean(index),
   );
   const width = texts.map(
     ({ label, date }) => Math.max(label.length, date.length) * emPerCharacter,
