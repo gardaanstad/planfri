@@ -22,8 +22,6 @@ export type TransitNetworkIndex = {
   lines: Map<string, Map<number, number>>;
   /** Station features by the stop place departures are read for. */
   stations: Map<string, number[]>;
-  /** Station names by stop place. */
-  names: Map<string, number[]>;
 };
 
 type NetworkFeature = { id?: number; properties: Record<string, string | number> };
@@ -36,7 +34,6 @@ export function loadNetworkIndex() {
     .then(({ features }) => {
       const lines = new Map<string, Map<number, number>>();
       const stations = new Map<string, number[]>();
-      const names = new Map<string, number[]>();
       const marks = new Set<number>();
       const add = (line: string, id: number, bits: number) => {
         let shown = lines.get(line);
@@ -56,12 +53,8 @@ export function loadNetworkIndex() {
           const group = String(properties.p);
           stations.set(group, [...(stations.get(group) ?? []), id]);
         }
-        if (properties.k === "t") {
-          const group = String(properties.p);
-          names.set(group, [...(names.get(group) ?? []), id]);
-        }
       });
-      return { marks, lines, stations, names };
+      return { marks, lines, stations };
     })
     .catch((error) => {
       loading = null;
@@ -104,9 +97,7 @@ export function transitMarker(map: maplibregl.Map, index: TransitNetworkIndex) {
       for (const id of picked) if (!nextPicked.includes(id)) set(id, { picked: false });
       for (const id of nextPicked) if (!picked.includes(id)) set(id, { picked: true });
       picked = nextPicked;
-      const nextHovered = marks.hovered
-        ? [...(index.stations.get(marks.hovered) ?? []), ...(index.names.get(marks.hovered) ?? [])]
-        : [];
+      const nextHovered = index.stations.get(marks.hovered ?? "") ?? [];
       for (const id of hovered) if (!nextHovered.includes(id)) set(id, { hovered: false });
       for (const id of nextHovered) if (!hovered.includes(id)) set(id, { hovered: true });
       hovered = nextHovered;

@@ -124,7 +124,7 @@ const palette: Record<
 /**
  * Marks set as feature state (transit-state.ts), which repaint without
  * re-reading the network: `picked` on the picked station's pills;
- * `hovered` on the pills and name of the station under the pointer; `lit` on
+ * `hovered` on the pills of the station under the pointer; `lit` on
  * what shows the lines brought out, the slots they run in as bits (any for
  * stations and names), and `dim` on every station and name meanwhile.
  *
@@ -255,8 +255,25 @@ function transitLayers(tone: TransitTone) {
   }
   const symbols: Layer[] = [
     {
+      // A ring around the pills of the station under the pointer, in ink:
+      // turned and placed as the pill is.
+      id: "transit-hovered",
+      type: "symbol",
+      source: markSource,
+      filter: ["all", is("k", "s"), fromZoom],
+      layout: {
+        ...pillLayout(tone, "transit-ring"),
+        "icon-allow-overlap": true,
+        "icon-ignore-placement": true,
+      },
+      paint: {
+        "icon-opacity": ["case", hovered, 1, 0],
+        "icon-opacity-transition": instant,
+      },
+    },
+    {
       // A halo, the picked station's pill grown: turned and placed as the
-      // pill is, and only shown on it; fainter on a station hovered.
+      // pill is, and only shown on it.
       id: "transit-picked",
       type: "symbol",
       source: markSource,
@@ -267,7 +284,7 @@ function transitLayers(tone: TransitTone) {
         "icon-ignore-placement": true,
       },
       paint: {
-        "icon-opacity": ["case", ["boolean", ["feature-state", "picked"], false], 1, hovered, 0.45, 0],
+        "icon-opacity": ["case", ["boolean", ["feature-state", "picked"], false], 1, 0],
         "icon-opacity-transition": { duration: 0 },
       },
     },
@@ -336,8 +353,7 @@ function transitLayers(tone: TransitTone) {
         "symbol-sort-key": ["-", 10, get("r")],
       },
       paint: {
-        "text-color": ["case", hovered, colors.accent, colors.ink],
-        "text-color-transition": instant,
+        "text-color": colors.ink,
         "text-halo-color": colors.halo,
         // A crisp, solid halo: a blurred one softens the letters' edges.
         "text-halo-width": 1.6,
@@ -510,6 +526,30 @@ function badge(map: maplibregl.Map, id: string, tone: TransitTone, spec: string)
   });
 }
 
+/** The hovered station's ring: its pill grown a little, in ink, behind it. */
+function ring(map: maplibregl.Map, id: string, tone: TransitTone, n: number) {
+  const grow = 5;
+  const thick = pillUnit * 1.5 + grow * 2;
+  const length = (n - 1) * pillUnit + thick;
+  const border = 2.5;
+  const pad = 1;
+  const context = canvas(length + pad * 2, thick + pad * 2);
+  if (!context) return;
+  const ink = palette[tone].ink;
+  context.beginPath();
+  context.roundRect(pad + border / 2, pad + border / 2, length - border, thick - border, (thick - border) / 2);
+  context.globalAlpha = 0.1;
+  context.fillStyle = ink;
+  context.fill();
+  context.globalAlpha = 0.7;
+  context.lineWidth = border;
+  context.strokeStyle = ink;
+  context.stroke();
+  map.addImage(id, context.getImageData(0, 0, context.canvas.width, context.canvas.height), {
+    pixelRatio: ratio,
+  });
+}
+
 /** The picked station's halo: its pill grown, in the accent, behind it. */
 function halo(map: maplibregl.Map, id: string, tone: TransitTone, n: number) {
   const grow = 9;
@@ -540,8 +580,9 @@ export function addTransitImage(map: maplibregl.Map, id: string) {
   const [kind, tone, ...more] = id.split(":");
   const rest = more.join(":");
   if (tone !== "light" && tone !== "dark") return false;
-  if (kind === "transit-pill" || kind === "transit-halo") {
-    (kind === "transit-pill" ? pill : halo)(map, id, tone, Math.max(1, Math.min(8, Number(rest) || 1)));
+  if (kind === "transit-pill" || kind === "transit-halo" || kind === "transit-ring") {
+    const draw = kind === "transit-pill" ? pill : kind === "transit-halo" ? halo : ring;
+    draw(map, id, tone, Math.max(1, Math.min(8, Number(rest) || 1)));
     return true;
   }
   if (kind === "transit-badge" && rest) {
