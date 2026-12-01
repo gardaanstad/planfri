@@ -357,7 +357,7 @@ On the map a project's area fills in its status colour. A
 Byutviklingsområde, a whole district such as Ensjøbyen, instead draws as a
 boundary: a thin line in its status colour with a soft band inside it, no
 fill and no dashes, beneath every other project so those inside it still
-take the click.
+take the click. Anywhere inside the boundary hovers and opens it.
 
 The transit layer is context, so it stays under the projects and takes no
 accent: lines in their operators' colours over the base map's roads and

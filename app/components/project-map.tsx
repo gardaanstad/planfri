@@ -195,6 +195,7 @@ const lineMode = (project: Project) =>
   project.geometryType === "line" ? transportMode(project.categories) : null;
 // A district (Byutviklingsområde) covers many projects, so it draws as a
 // boundary: a thin line and a soft band inside it, never a fill or dashes.
+// The whole area inside takes the pointer.
 const districtWeight = (selected: boolean) => (selected ? 2 : 1.25);
 const districtBand = (selected: boolean) => ({
   weight: selected ? 20 : 14,
@@ -314,8 +315,10 @@ function districtSvg(map: L.Map) {
     const defs =
       svg.querySelector(":scope > defs") ??
       svg.insertBefore(document.createElementNS(ns, "defs"), svg.firstChild);
+    // The outline keeps the one id: renaming it would leave earlier clips
+    // pointing at nothing, which hides what they clip.
     const id = `district-${++next}`;
-    outline.id = `${id}-outline`;
+    if (!outline.id) outline.id = `${id}-outline`;
     const clip = document.createElementNS(ns, "clipPath");
     clip.id = `${id}-clip`;
     const use = document.createElementNS(ns, "use");
@@ -877,10 +880,7 @@ type DrawnProject = {
   stripes?: L.Polyline;
   /** Districts only: the soft band inside the boundary. */
   band?: L.Polygon;
-  /**
-   * Districts only: an invisible band to hit inside the boundary, reaching
-   * as far past the soft band as the hit band reaches outside the line.
-   */
+  /** Districts only: the whole area inside the boundary, invisible, to hit. */
   reach?: L.Polygon;
   /** Lines and districts: an invisible, wider band to hit. */
   hit?: L.Polyline | L.Polygon;
@@ -2349,16 +2349,15 @@ export default function ProjectMap({
             })
           : L.polyline(project.geometry, hitOptions);
         hit = target.addTo(group);
-        // Clipped to the inside, so twice the width it reaches in.
+        // Projects inside draw in a higher pane, so they still take the click.
         reach = district
           ? L.polygon(project.geometry, {
               ...hitOptions,
               renderer: districts.renderer,
-              fill: false,
-              weight: 2 * districtBand(false).weight + hitWeight,
+              stroke: false,
+              fillOpacity: 0,
             }).addTo(group)
           : undefined;
-        if (reach) districts.clipInside(reach, element);
         for (const layer of reach ? [reach, target] : [target])
           layer
             .on("click", (event) => {

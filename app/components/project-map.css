@@ -142,9 +142,10 @@
   opacity: 0.45;
 }
 
-/* Hit bands around lines stay invisible, even on hover. */
+/* Hit bands around lines, and a district's inside, stay invisible, even on hover. */
 [data-project-map] .project-hit {
   stroke-opacity: 0 !important;
+  fill-opacity: 0 !important;
 }
 
 /*
