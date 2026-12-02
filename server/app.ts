@@ -14,7 +14,7 @@ import { NavigationSignal } from "../shims/next/navigation";
 import { runWithRequest } from "./context";
 import { optimizeImage } from "./image";
 import { robotsResponse, sitemapResponse } from "./metadata-routes";
-import { explorerPage, notFoundMetadata404, pageRoutes, type PageResult } from "./pages";
+import { explorerPage, loadRoot, notFoundMetadata404, pageRoutes, type PageResult } from "./pages";
 import { renderPage, type Assets } from "./render";
 import { mountRoutes } from "./routes";
 
@@ -47,6 +47,13 @@ function wantsMarkdown(accept: string | undefined) {
   return markdown > 0 && markdown > rank("text/html");
 }
 
+/** A loader's notFound() as the not-found page, alone; its redirect() as a redirect. */
+function navigation(error: unknown): PageResult | Response {
+  if (!(error instanceof NavigationSignal)) throw error;
+  if (error.status === 404) return { page: "not-found", props: {}, metadata: notFoundMetadata404, status: 404 };
+  return new Response(null, { status: error.status, headers: { Location: error.location! } });
+}
+
 export function createApp({ assets, serveStatic, compress: compressed, production }: AppOptions) {
   const app = new Hono();
 
@@ -63,9 +70,7 @@ export function createApp({ assets, serveStatic, compress: compressed, productio
   app.use((c, next) =>
     runWithRequest(c.req.raw, async (context) => {
       await next();
-      if (!context.setCookies.length) return;
-      c.res = new Response(c.res.body, c.res);
-      for (const cookie of context.setCookies) c.res.headers.append("Set-Cookie", cookie);
+      for (const cookie of context.setCookies) c.header("Set-Cookie", cookie, { append: true });
     }),
   );
 
@@ -84,16 +89,12 @@ export function createApp({ assets, serveStatic, compress: compressed, productio
     // Other sites may frame the embeds (/embed) and nothing else. Left out
     // in development, whose pages the worktree preview may show in a frame.
     const embed = path === "/embed" || path.startsWith("/embed/");
-    if (embed || production) {
-      c.res = new Response(c.res.body, c.res);
-      c.res.headers.set("Content-Security-Policy", embed ? "frame-ancestors *" : "frame-ancestors 'self'");
-    }
+    if (embed || production)
+      c.header("Content-Security-Policy", embed ? "frame-ancestors *" : "frame-ancestors 'self'");
     // The transit layer's network changes with the timetables, a few times
     // a year: browsers keep it a day, and use it while checking for a new one.
-    if (path.startsWith("/transit/")) {
-      c.res = new Response(c.res.body, c.res);
-      c.res.headers.set("Cache-Control", "public, max-age=86400, stale-while-revalidate=604800");
-    }
+    if (path.startsWith("/transit/"))
+      c.header("Cache-Control", "public, max-age=86400, stale-while-revalidate=604800");
   });
 
   if (serveStatic) app.use(serveStatic);
@@ -117,30 +118,19 @@ export function createApp({ assets, serveStatic, compress: compressed, productio
   app.get("/robots.txt", robotsResponse);
   app.get("/sitemap.xml", sitemapResponse);
 
-  /** A page, or what its loader's notFound() or redirect() asks for. */
-  async function page(load: () => Promise<PageResult>, notFound: () => Promise<PageResult>) {
-    let result: PageResult;
-    try {
-      result = await load();
-    } catch (error) {
-      if (!(error instanceof NavigationSignal)) throw error;
-      if (error.status !== 404)
-        return new Response(null, { status: error.status, headers: { Location: error.location! } });
-      result = await notFound();
-    }
-    return renderPage(result, assets);
+  /**
+   * A page, or what its loader's notFound() or redirect() asks for. The
+   * root's props (the session, theme) load alongside the page's own.
+   */
+  async function page(load: () => Promise<PageResult>) {
+    const [result, root] = await Promise.all([load().catch(navigation), loadRoot()]);
+    return result instanceof Response ? result : renderPage(result, root, assets);
   }
-  const alone = async (): Promise<PageResult> => ({
-    page: "not-found",
-    props: {},
-    metadata: notFoundMetadata404,
-    status: 404,
-  });
 
   // Pages answer any method, as Next's do.
-  for (const [path, load] of pageRoutes) app.all(path, (c) => page(() => load(c), alone));
+  for (const [path, load] of pageRoutes) app.all(path, (c) => page(() => load(c)));
   // Every other path is the explorer's: its views, or its not-found page.
-  app.all("*", (c) => page(() => explorerPage(c), alone));
+  app.all("*", (c) => page(() => explorerPage(c)));
 
   return app;
 }

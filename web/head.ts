@@ -8,20 +8,16 @@
  * type means changing `fonts` below, and the files in web/fonts/, only.
  */
 import { themeColors } from "../app/lib/theme";
-import plexCyrillicExt from "./fonts/plex-sans-cyrillic-ext.woff2?url";
-import plexCyrillic from "./fonts/plex-sans-cyrillic.woff2?url";
-import plexGreek from "./fonts/plex-sans-greek.woff2?url";
-import plexVietnamese from "./fonts/plex-sans-vietnamese.woff2?url";
-import plexLatinExt from "./fonts/plex-sans-latin-ext.woff2?url";
-import plexLatin from "./fonts/plex-sans-latin.woff2?url";
-import monoCyrillicExt from "./fonts/geist-mono-cyrillic-ext.woff2?url";
-import monoCyrillic from "./fonts/geist-mono-cyrillic.woff2?url";
-import monoSymbols from "./fonts/geist-mono-symbols.woff2?url";
-import monoVietnamese from "./fonts/geist-mono-vietnamese.woff2?url";
-import monoLatinExt from "./fonts/geist-mono-latin-ext.woff2?url";
-import monoLatin from "./fonts/geist-mono-latin.woff2?url";
 import favicon from "../app/favicon.ico?url";
 import icon from "../app/icon.svg?url";
+
+/** A font file's URL in the build, by its name in web/fonts/. */
+const fontFiles = import.meta.glob("./fonts/*.woff2", { query: "?url", import: "default", eager: true }) as Record<string, string>;
+function font(name: string) {
+  const url = fontFiles[`./fonts/${name}.woff2`];
+  if (!url) throw new Error(`web/fonts/${name}.woff2 is missing.`);
+  return url;
+}
 
 // Google Fonts' unicode ranges for each subset, as next/font split them.
 const ranges = {
@@ -57,12 +53,12 @@ export const fonts: Font[] = [
     stretch: "100%",
     fallback: { ascent: "101.32%", descent: "27.18%", lineGap: "0.0%", sizeAdjust: "101.17%" },
     files: [
-      { url: plexCyrillicExt, range: ranges.cyrillicExt },
-      { url: plexCyrillic, range: ranges.cyrillic },
-      { url: plexGreek, range: ranges.greek },
-      { url: plexVietnamese, range: ranges.vietnamese },
-      { url: plexLatinExt, range: ranges.latinExt },
-      { url: plexLatin, range: ranges.latin, preload: true },
+      { url: font("plex-sans-cyrillic-ext"), range: ranges.cyrillicExt },
+      { url: font("plex-sans-cyrillic"), range: ranges.cyrillic },
+      { url: font("plex-sans-greek"), range: ranges.greek },
+      { url: font("plex-sans-vietnamese"), range: ranges.vietnamese },
+      { url: font("plex-sans-latin-ext"), range: ranges.latinExt },
+      { url: font("plex-sans-latin"), range: ranges.latin, preload: true },
     ],
   },
   // Only the project editor's raw input and suggestion diffs use it, so it
@@ -73,12 +69,12 @@ export const fonts: Font[] = [
     weight: "100 900",
     fallback: { ascent: "74.67%", descent: "21.92%", lineGap: "0.0%", sizeAdjust: "134.59%" },
     files: [
-      { url: monoCyrillicExt, range: ranges.cyrillicExt },
-      { url: monoCyrillic, range: ranges.cyrillic },
-      { url: monoSymbols, range: ranges.symbols },
-      { url: monoVietnamese, range: ranges.vietnamese },
-      { url: monoLatinExt, range: ranges.latinExt },
-      { url: monoLatin, range: ranges.latin },
+      { url: font("geist-mono-cyrillic-ext"), range: ranges.cyrillicExt },
+      { url: font("geist-mono-cyrillic"), range: ranges.cyrillic },
+      { url: font("geist-mono-symbols"), range: ranges.symbols },
+      { url: font("geist-mono-vietnamese"), range: ranges.vietnamese },
+      { url: font("geist-mono-latin-ext"), range: ranges.latinExt },
+      { url: font("geist-mono-latin"), range: ranges.latin },
     ],
   },
 ];

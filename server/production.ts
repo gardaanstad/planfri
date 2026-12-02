@@ -3,13 +3,11 @@
  * manifest names them. api/server.ts serves it on Vercel, server/start.ts
  * locally (adding the static files Vercel serves itself).
  */
-import manifest from "virtual:client-manifest";
+import chunks from "virtual:client-manifest";
 import type { PageName } from "../web/pages";
 import { createApp, type AppOptions } from "./app";
 import type { Assets } from "./render";
 
-type Chunk = { file: string; css?: string[]; imports?: string[]; dynamicImports?: string[] };
-const chunks = manifest as Record<string, Chunk>;
 const entry = "web/entry-client.tsx";
 
 /** A chunk and everything it imports statically. */

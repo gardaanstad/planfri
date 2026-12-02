@@ -91,8 +91,11 @@ and the dev server draws the map in about 2 s instead of about 10 s.
   crashes under Node ESM ("Dynamic require of fs"). The share images are the
   same pictures.
 - **Images**: on Vercel, `/_vercel/image` (an `images` block in vercel.json);
-  elsewhere `/_image` (sharp). The shim is a port of Next's
-  `get-img-props.js` with its default sizes and quality 75 only, as Next 16.
+  elsewhere `/_image` (sharp). The shim writes the `<img>` Next's
+  `get-img-props.js` writes, with its default sizes and quality 75 only, as
+  Next 16, for the props the app passes: a string `src`, numeric `width` and
+  `height`, `fill`, `sizes`, `loading`, `unoptimized` (no `priority`,
+  `placeholder` or imported images).
 - **After a deploy**: a page left open asks for chunks that are gone; a
   `vite:preloadError` listener reloads it. Vercel Skew Protection is not
   used: outside Next it needs the deployment id sent by hand on every asset
@@ -110,13 +113,13 @@ and the dev server draws the map in about 2 s instead of about 10 s.
 | `next start` compression | Vercel compresses; `server/start.ts` gzips locally, but not responses with an ETag (it would weaken them, and `conditionalJson` compares exactly). |
 | `next/font` | `web/head.ts`: @font-face from data, preloads in the `Link` header; the woff2 files Next downloaded are in `web/fonts/`. |
 | `next/image` | `shims/next/image.tsx` (`data-nimg`, srcset, sizes, preload as Next). |
-| `next/link` | A plain `<a>` (links that navigate in place already prevent the default). |
+| `next/link` | A plain `<a>` with a string `href` (links that navigate in place already prevent the default). |
 | `next/dynamic` | `React.lazy` + Suspense; `ssr: false` renders `loading` until mounted. |
 | `next/navigation` hooks | `usePathname`/`useSearchParams` from the server's URL, then `location`; `useRouter` navigates the document. |
 | `next/headers` | `headers()`/`cookies()` on the request context; `cookies().set()` adds Set-Cookie. |
 | `next/server` `after()` | `waitUntil` from `@vercel/functions` (keeps the function alive on Vercel; runs on its own elsewhere). |
 | `next/server` `userAgent` | `server/user-agent.ts`: phones, not tablets, for `mobileHint`. |
-| `react` `cache()` | Outside React Server Components it's a passthrough; loaders call what they need once. `perRequest()` in server/context.ts memoizes per request where it matters. |
+| `react` `cache()` | Outside React Server Components it's a passthrough. server/pages.tsx reads the session through `perRequest()` (server/context.ts), once per request for the root and the page; loaders otherwise read what they need once. The root's reads run alongside the page's loader. |
 | `next/og` | `shims/next/og.ts` (Satori + resvg). |
 | `app/favicon.ico`, `app/icon.svg` | Emitted to the client root by the Vite plugin, linked from `web/head.ts`. |
 | `robots.ts`, `sitemap.ts` | Serialized as Next does in `server/metadata-routes.ts`. |
@@ -211,8 +214,14 @@ first-paint file `preload`.
   explorer.spec.ts 733, 1733, 2492, 2512, 3115, 3751 and suggestions.spec.ts
   645 on Vite; on Next also 854, 3063, suggestions 323, panels 1553 and
   uploads 68 and 134.
-- The client build splits into many small chunks; merging them (Rolldown's
-  `advancedChunks`) is a tuning step left for later.
+- The client build splits into many small chunks: the explorer's first load
+  is 87 files (328 KB gzipped). Rolldown's `codeSplitting` was tried without
+  a clear win: an `icons` group (lucide-react) brings it to 65 files but adds
+  about 10 KB to every other page; inlining common chunks under 1–2 KB brings
+  it to 52–59 files but duplicates 10 KB; `entriesAware` groups grow the
+  other pages. What the explorer loads first is decided by its static
+  imports (project-post pulls in the editor's project-fields and
+  project-edit, about 30 KB), which is the redesign's ground.
 
 ## After both branches meet (the sweep)
 

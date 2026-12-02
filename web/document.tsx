@@ -14,6 +14,7 @@ import { ThemeColorSync } from "../app/components/theme-toggle";
 import type { Theme } from "../app/lib/theme";
 import { UrlProvider } from "../shims/next/navigation";
 import { fontCss, headScripts, icons, viewportMeta } from "./head";
+import type { PageName } from "./pages";
 import "../app/globals.css";
 
 /** A tag in the page's head: its title, a meta or a link. */
@@ -35,7 +36,7 @@ export type RootProps = {
 /** Everything a page renders from, sent along as JSON to hydrate with. */
 export type PageData = {
   url: string;
-  page: string;
+  page: PageName;
   props: Record<string, unknown>;
   head: HeadTag[];
   root: RootProps;

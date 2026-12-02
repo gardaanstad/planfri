@@ -43,7 +43,7 @@ export function useRouter() {
 /** What `notFound()` and `redirect()` throw. */
 export class NavigationSignal extends Error {
   constructor(
-    readonly status: 404 | 307 | 308,
+    readonly status: 404 | 307,
     readonly location?: string,
   ) {
     super(status === 404 ? "NEXT_NOT_FOUND" : `NEXT_REDIRECT ${location}`);
@@ -56,8 +56,4 @@ export function notFound(): never {
 
 export function redirect(href: string): never {
   throw new NavigationSignal(307, href);
-}
-
-export function permanentRedirect(href: string): never {
-  throw new NavigationSignal(308, href);
 }

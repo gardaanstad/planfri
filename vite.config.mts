@@ -11,7 +11,6 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
 const root = import.meta.dirname;
-const shim = (file: string) => resolve(root, "shims/next", file);
 /** Where builds go: `dist`, or the specs' own (`BUILD_DIR`), so a test build leaves yours alone. */
 const out = process.env.BUILD_DIR || "dist";
 const clientOut = resolve(root, out, "client");
@@ -73,13 +72,7 @@ export default defineConfig({
   resolve: {
     alias: [
       // Next.js modules the app still imports, until a sweep rewrites them.
-      { find: /^next\/link$/, replacement: shim("link.tsx") },
-      { find: /^next\/image$/, replacement: shim("image.tsx") },
-      { find: /^next\/dynamic$/, replacement: shim("dynamic.tsx") },
-      { find: /^next\/navigation$/, replacement: shim("navigation.tsx") },
-      { find: /^next\/headers$/, replacement: shim("headers.ts") },
-      { find: /^next\/server$/, replacement: shim("server.ts") },
-      { find: /^next\/og$/, replacement: shim("og.ts") },
+      { find: /^next\/(link|image|dynamic|navigation|headers|server|og)$/, replacement: `${root}/shims/next/$1` },
       { find: /^@\//, replacement: `${root}/` },
     ],
     dedupe: ["react", "react-dom"],
@@ -88,8 +81,6 @@ export default defineConfig({
   // Dev: find the browser's dependencies from its entry up front, rather
   // than on the first visit, which would then reload.
   optimizeDeps: { entries: ["web/entry-client.tsx", "web/pages/*.tsx"] },
-  // Files under public/ are served as they are, at the root.
-  publicDir: "public",
   build: {
     // Fonts and icons stay files, as Next left them.
     assetsInlineLimit: 0,

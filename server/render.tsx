@@ -4,12 +4,12 @@
  * needs to hydrate it, and the data it hydrates with.
  */
 import { renderToReadableStream } from "react-dom/server";
-import { Document, type PageData } from "../web/document";
+import { Document, type PageData, type RootProps } from "../web/document";
 import { fontPreloadHeader } from "../web/head";
-import { pages, type PageName } from "../web/pages";
+import { loadPage, type PageName } from "../web/pages";
 import { requestContext } from "./context";
-import { mergeMetadata, metadataTags } from "./metadata";
-import { loadRoot, rootMetadata, type PageResult } from "./pages";
+import { metadataTags } from "./metadata";
+import { rootMetadata, type PageResult } from "./pages";
 
 /** Where the browser finds the client's code: the build's manifest, or Vite's dev server. */
 export type Assets = {
@@ -28,19 +28,15 @@ export function serializeData(data: unknown) {
   }).replace(/[<\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
 }
 
-export async function renderPage(result: PageResult, assets: Assets) {
-  const { request } = requestContext();
-  const url = new URL(request.url);
+export async function renderPage(result: PageResult, root: RootProps, assets: Assets) {
+  const url = new URL(requestContext().request.url);
   // The page's code first: in development, loading it finds its stylesheets.
-  const { default: Page } = (await pages[result.page]()) as unknown as {
-    default: (props: Record<string, unknown>) => React.ReactNode;
-  };
-  const root = await loadRoot();
+  const Page = await loadPage(result.page);
   const data: PageData = {
     url: url.pathname + url.search,
     page: result.page,
     props: result.props,
-    head: metadataTags(mergeMetadata(rootMetadata(), result.metadata)),
+    head: metadataTags({ ...rootMetadata(), ...result.metadata }),
     root,
     assets: { styles: assets.styles(result.page), modules: assets.modules(result.page) },
   };

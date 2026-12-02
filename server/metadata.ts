@@ -3,17 +3,14 @@
  * `pageMetadata` builds) as the head tags Next renders for them, in Next's
  * order. Covers the fields this app sets; add to it when a page sets more.
  *
- * A page's metadata is merged over the root's key by key, as Next does: a
- * page that sets only `title` keeps the root's description and preview tags.
+ * A page's metadata goes over the root's key by key, as Next merges them
+ * (server/render.tsx): a page that sets only `title` keeps the root's
+ * description and preview tags.
  */
 import type { Metadata } from "next";
 import type { HeadTag } from "../web/document";
 
 type Image = { url: string | URL; width?: number | string; height?: number | string; alt?: string; type?: string };
-
-export function mergeMetadata(...layers: Metadata[]): Metadata {
-  return Object.assign({}, ...layers);
-}
 
 /** Next writes the site's root as its origin, without the trailing slash. */
 function absolute(url: string | URL, base: string | URL | null | undefined) {
@@ -31,15 +28,15 @@ function images(value: unknown): Image[] {
 export function metadataTags(metadata: Metadata): HeadTag[] {
   const base = metadata.metadataBase;
   const tags: HeadTag[] = [];
+  /** A meta tag, if it has content; attributes without a value are left out. */
   const meta = (attrs: Record<string, string | number | undefined | null>) => {
-    const clean = Object.fromEntries(
-      Object.entries(attrs).filter((entry): entry is [string, string | number] => entry[1] != null && entry[1] !== ""),
-    );
-    if ("content" in clean) tags.push({ tag: "meta", attrs: Object.fromEntries(Object.entries(clean).map(([k, v]) => [k, String(v)])) });
+    if (attrs.content == null || attrs.content === "") return;
+    const set = Object.entries(attrs).filter(([, value]) => value != null && value !== "");
+    tags.push({ tag: "meta", attrs: Object.fromEntries(set.map(([key, value]) => [key, String(value)])) });
   };
 
-  const title = typeof metadata.title === "string" ? metadata.title : (metadata.title as { absolute?: string; default?: string } | null)?.absolute ?? (metadata.title as { default?: string } | null)?.default;
-  if (title) tags.push({ tag: "title", text: title });
+  // Titles are strings here; Next's templates aren't used.
+  if (typeof metadata.title === "string" && metadata.title) tags.push({ tag: "title", text: metadata.title });
   meta({ name: "description", content: metadata.description });
 
   const robots = metadata.robots;

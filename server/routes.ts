@@ -71,10 +71,9 @@ export function mountRoutes(app: Hono) {
       // HEAD falls back to GET, and OPTIONS answers with the methods, as in Next.
       const handler = handlers[method] ?? (method === "HEAD" ? handlers.GET : undefined);
       if (!handler) {
-        if (method === "OPTIONS")
-          return new Response(null, { status: 204, headers: { Allow: methods.filter((m) => handlers[m]).join(", ") } });
-        if (!methods.some((m) => handlers[m])) return next();
-        return new Response(null, { status: 405, headers: { Allow: methods.filter((m) => handlers[m]).join(", ") } });
+        const allowed = methods.filter((m) => handlers[m]);
+        if (!allowed.length) return next();
+        return new Response(null, { status: method === "OPTIONS" ? 204 : 405, headers: { Allow: allowed.join(", ") } });
       }
       const pathname = new URL(c.req.url).pathname;
       const response = await handler(c.req.raw, { params: Promise.resolve(paramsOf(route, pathname)) });

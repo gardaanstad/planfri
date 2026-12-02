@@ -27,15 +27,19 @@ const vite = await createServer({
   server: { middlewareMode: true, hmr: { server: http } },
   appType: "custom",
 });
-if (!isRunnableDevEnvironment(vite.environments.ssr)) throw new Error("Vite's SSR environment can't run modules here.");
-const ssr: RunnableDevEnvironment = vite.environments.ssr;
+/** Vite's server environment, looked up each time: an edit to vite.config.mts restarts Vite with a new one. */
+function ssr(): RunnableDevEnvironment {
+  const environment = vite.environments.ssr;
+  if (!isRunnableDevEnvironment(environment)) throw new Error("Vite's SSR environment can't run modules here.");
+  return environment;
+}
 
 const assets: Assets = {
   bootstrap: ["/@vite/client", "/web/entry-client.tsx"],
   // The stylesheets the server's modules import, linked so the page paints
   // styled before its scripts run, as in production.
   styles: () =>
-    [...ssr.moduleGraph.idToModuleMap.keys()]
+    [...ssr().moduleGraph.idToModuleMap.keys()]
       .filter((id) => /\.css$/.test(id) && !id.includes("node_modules"))
       .map((id) => `/${relative(vite.config.root, id)}`),
   modules: () => [],
@@ -44,7 +48,7 @@ const assets: Assets = {
 let loaded: { exports: unknown; app: Hono } | undefined;
 /** The app, made again when Vite has reloaded server/app.ts after an edit. */
 async function currentApp() {
-  const exports = await ssr.runner.import<typeof import("./app")>("/server/app.ts");
+  const exports = await ssr().runner.import<typeof import("./app")>("/server/app.ts");
   if (loaded?.exports !== exports) {
     const app = exports.createApp({
       assets,
