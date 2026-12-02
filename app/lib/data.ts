@@ -454,12 +454,13 @@ export const cities: Record<string, { center: Point; zoom: number }> = {
 };
 /**
  * "Norge": southern Norway up to Trondheim, where nearly everyone's
- * projects are, centred on Oslo with Bergen in sight; south-west and
- * north-east corners. Zoom 6.5 on a desktop.
+ * projects are, centred between Kristiansand and Trondheim so both sit as
+ * far from the map's edge; south-west and north-east corners. Zoom 6.5 on
+ * a desktop.
  */
 export const norwayBounds: [Point, Point] = [
-  [55.6, 4.9],
-  [63.7, 16.6],
+  [56.7, 4.9],
+  [64.6, 16.6],
 ];
 export type Bounds = {
   south: number;
