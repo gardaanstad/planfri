@@ -969,9 +969,10 @@ test("a profile's comment opens at its place in the project", async ({
   ).toBeVisible();
   // Until Next.js has taken over history, an entry the explorer writes
   // lacks its mark, and stepping back to it reloads the page.
-  await expect
-    .poll(() => page.evaluate(() => Boolean(window.history.state?.__NA)))
-    .toBe(true);
+  if (process.env.STACK === "next")
+    await expect
+      .poll(() => page.evaluate(() => Boolean(window.history.state?.__NA)))
+      .toBe(true);
   await panel
     .getByRole("link", { name: /Enig! Førsteetasjene/ })
     .click();

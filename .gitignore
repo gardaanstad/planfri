@@ -50,3 +50,8 @@ next-env.d.ts
 
 # Worktree-only development data (scripts/local-samples.ts)
 /local-samples/
+
+# Vite builds (dist-test: the specs'), and the dev server's lock and logs
+/dist/
+/dist-test/
+/.dev/

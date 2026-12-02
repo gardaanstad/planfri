@@ -49,7 +49,7 @@ function run(name: string, command: string[]) {
 const bin = (name: string) => join(dir, "node_modules", ".bin", name);
 const results = await Promise.all([
   lintable.length
-    ? run("lint", [bin("eslint"), "--cache", "--cache-location", ".next/eslintcache", ...lintable])
+    ? run("lint", [bin("eslint"), "--cache", "--cache-location", "node_modules/.cache/eslint", ...lintable])
     : Promise.resolve({ name: "lint", ok: true, output: "" }),
   run("typecheck", ["sh", "-c", `"${bin("next")}" typegen >/dev/null && "${bin("tsc")}" --noEmit`]),
 ]);

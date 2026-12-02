@@ -15,6 +15,10 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Builds, and the dev server's state (docs/vite-migration.md).
+    "dist/**",
+    "dist-test/**",
+    ".dev/**",
   ]),
 ]);
 

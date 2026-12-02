@@ -16,6 +16,8 @@ export function replaceUrl(url: string) {
  * which it does when the step's navigation commits (or after two seconds).
  */
 export function whenNextSettled(run: () => void) {
+  // Without Next.js's router (the Vite build), nothing else writes it.
+  if (!("next" in window)) return void requestAnimationFrame(run);
   const state = window.history.state;
   const start = performance.now();
   const check = () => {

@@ -8,6 +8,10 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 <!-- END:nextjs-agent-rules -->
 
+# Moving off Next.js
+
+The site is moving from Next.js to Vite, React 19 and a Hono server, on the long-lived branch `vite-migration`. Read `docs/vite-migration.md` before touching `server/`, `web/`, `shims/`, `vite.config.mts`, a page or layout, `next.config.ts` or `proxy.ts`: it says where things live, what has a twin to keep in step, and what stage the move is at. Keep it current when you land on that branch.
+
 # Dev server
 
 Each session starts this worktree's dev server in the background with `bun scripts/preview.ts start` (Claude runs it from a SessionStart hook; other agents run it first thing), so it has compiled by the time the user previews. It leaves the hub on localhost:3000 alone; Preview finds the server and only switches to it. Run again while the server runs, it has it compile the latest edits; Claude's Stop hook and `bun run check` do that at the end of each turn.

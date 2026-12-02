@@ -44,8 +44,11 @@ export default defineConfig({
   webServer: {
     command:
       // A production build: pages respond in milliseconds instead of compiling
-      // on first request, and Turbopack's build cache keeps rebuilds short.
-      `bun scripts/test-db.ts && next build && next start --hostname 127.0.0.1 --port ${process.env.TEST_PORT}`,
+      // on first request. STACK=next runs the specs against the Next.js app
+      // instead, until it is removed (docs/vite-migration.md).
+      process.env.STACK === "next"
+        ? `bun scripts/test-db.ts && next build && next start --hostname 127.0.0.1 --port ${process.env.TEST_PORT}`
+        : `bun scripts/test-db.ts && vite build --logLevel warn && PORT=${process.env.TEST_PORT} HOSTNAME=127.0.0.1 node dist-test/server/start.mjs`,
     url: `${origin}/api/auth/get-session`,
     reuseExistingServer: false,
     timeout: 180_000,
@@ -57,6 +60,7 @@ export default defineConfig({
       GOOGLE_CLIENT_ID: "test-client.apps.googleusercontent.com",
       GOOGLE_CLIENT_SECRET: "test-google-secret",
       NEXT_TEST_DIST_DIR: ".next-test",
+      BUILD_DIR: "dist-test",
       // Vector tiles with software WebGL make specs slow; see basemapEnabled.
       NEXT_PUBLIC_BASEMAP: "off",
       // All test pages share one IP; see auth-config.ts.
