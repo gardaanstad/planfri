@@ -7,6 +7,16 @@ const nextConfig: NextConfig = {
     incomingRequests: { ignore: [/\/\.well-known\/appspecific\/com\.chrome\.devtools\.json/] },
   },
   distDir: process.env.NEXT_TEST_DIST_DIR || ".next",
+  // Vercel bills each width of each photo it makes, so few widths: the
+  // thumbnails (88 px, 176 at 2x) take 96 and 256, the galleries (at most
+  // 560 px in the sidebar, 1120 in the lightbox, or a phone's width) the
+  // rest. Uploads never change, so a made one is kept the longest Vercel
+  // keeps any, 31 days.
+  images: {
+    imageSizes: [96, 256],
+    deviceSizes: [640, 1080, 1920],
+    minimumCacheTTL: 2678400,
+  },
   headers: async () => [
     // Other sites may frame the embeds (/embed) and nothing else. Left out
     // of `next dev`, whose pages the worktree preview may show in a frame.
