@@ -6,6 +6,7 @@ import {
   type MapView,
 } from "../lib/explore-state";
 import { replaceUrl } from "../lib/explore-history";
+import { isExplorerPath, pathSegments } from "../lib/explore-route";
 
 /**
  * Filters and the map position live in the query string, for sharing and reloads. Each change replaces the entry, so
@@ -39,6 +40,9 @@ export function useUrlSync({
     timer.current = 0;
     if (latest.current.paused()) return;
     const path = window.location.pathname;
+    // Stepped back out of the explorer (to a place's page, say): the URL is
+    // that page's now, not the explorer's to write.
+    if (!isExplorerPath(pathSegments(path))) return;
     const search = searchFor();
     if (window.location.search !== search) replaceUrl(path + search);
   }, [searchFor]);

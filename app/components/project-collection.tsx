@@ -1,23 +1,21 @@
 import Link from "next/link";
-import type { ReactNode } from "react";
 import AuthShell from "./auth-shell";
+import CollectionList, { type CollectionRow } from "./collection-list";
 import { JsonLd } from "./json-ld";
 import {
   finishYear,
   formatBudget,
   type Project,
+  projectAddedAt,
   projectHref,
+  projectPhases,
   projectPlace,
-  type Status,
   statuses,
 } from "../lib/data";
-import { primaryCategory } from "../lib/landing";
-import { Map as MapIcon } from "lucide-react";
-import { cn } from "../lib/cn";
-import { pillButton, statusTone, textLink } from "../lib/ui";
-
-/** Building first, then what's next, then ideas; what's done last. */
-const statusSections: Status[] = ["construction", "planned", "proposed", "completed"];
+import { primaryCategory, statusSections } from "../lib/landing";
+import { phaseDate, phaseTrack, trackProgress } from "../lib/phase-track";
+import { phaseLabels } from "../lib/project-timeline";
+import { textLink } from "../lib/ui";
 
 /** "12 prosjekter: 3 under bygging, 5 planlagt og 4 foreslått." */
 export function collectionSummary(projects: Project[]) {
@@ -53,12 +51,69 @@ function InlineLinks({ links }: { links: CollectionLink[] }) {
 }
 
 /**
+ * Its phases as the project page's timeline draws them, small: each
+ * stretch's room, how much of it is passed as of `now`, and the phase's
+ * name and year under where it begins; Ferdig's under the end.
+ */
+function timelineOf(project: Project, now: number): CollectionRow["timeline"] {
+  const phases = projectPhases(project);
+  const steps = phases.map((phase) => ({
+    phase,
+    label: phaseLabels[phase],
+    year: phaseDate(project, phase).slice(0, 4),
+  }));
+  const track = phaseTrack(
+    project,
+    steps.map(({ label, year }) => ({ label, date: year })),
+  );
+  const current = phases.indexOf(project.status);
+  const stretches = track.open ? steps : steps.slice(0, -1);
+  return {
+    stretches: stretches.map((step, index) => ({
+      ...step,
+      weight: track.weights[index],
+      minimum: track.minimums[index],
+      passed:
+        index < current
+          ? 1
+          : index === current && track.active
+            ? trackProgress(track.active, now)
+            : 0,
+    })),
+    end: track.open ? undefined : steps.at(-1),
+  };
+}
+
+/** What a row needs, and no more: the page sends it to the browser to sort. */
+function rowOf(project: Project, now: number): CollectionRow {
+  return {
+    id: project.id,
+    href: projectHref(project.id, project.slug),
+    title: project.title,
+    place: projectPlace(project),
+    category: primaryCategory(project),
+    status: project.status,
+    year: finishYear(project),
+    added: Date.parse(projectAddedAt(project)) || 0,
+    budgetText: project.budget ? formatBudget(project.budget) : undefined,
+    excerpt: project.description.split("\n")[0].trim(),
+    timeline: timelineOf(project, now),
+  };
+}
+
+/** Every project's row, its band as of now. */
+function collectionRows(projects: Project[]) {
+  const now = Date.now();
+  return projects.map((project) => rowOf(project, now));
+}
+
+/**
  * A place's or a category's page: its projects by where they stand, each a
- * link to its page, and a way to see them on the map. Plain and server
- * rendered, mostly for search engines and visitors arriving from them.
+ * link to its page, sortable, and a way to see them on the map. Server
+ * rendered, mostly for visitors arriving from a search engine, who look
+ * through the list and open a few.
  */
 export default function ProjectCollection({
-  kicker,
   title,
   intro,
   mapHref,
@@ -68,8 +123,7 @@ export default function ProjectCollection({
   structuredData,
   showCategory = true,
 }: {
-  /** Above the title: what kind of page, or the place it's in. */
-  kicker: ReactNode;
+  /** In the words people search with: "Byutvikling og infrastruktur i Oslo". */
   title: string;
   intro: string;
   /** The same projects in the explorer. */
@@ -84,82 +138,24 @@ export default function ProjectCollection({
   showCategory?: boolean;
 }) {
   return (
-    <AuthShell wide>
+    <AuthShell wide column="max-w-3xl">
       <JsonLd data={structuredData} />
-      <p className="text-label text-muted">{kicker}</p>
-      <h1 className="mt-2 text-display text-balance text-ink">{title}</h1>
-      <p className="mt-3 text-body leading-6 text-pretty text-ink-soft">{intro}</p>
-      <Link href={mapHref} className={cn(pillButton, "mt-5")}>
-        <MapIcon size={16} aria-hidden="true" />
-        Se på kartet
-      </Link>
+      <h1 id="collection-title" className="text-display text-balance text-ink">
+        {title}
+      </h1>
+      <p className="mt-3 text-body leading-6 text-pretty text-ink-soft">
+        {intro}{" "}
+        <Link href={mapHref} className={textLink}>
+          Se dem på kartet
+        </Link>
+        .
+      </p>
       {groups.map((group) => (
-        <p key={group.title} className="mt-5 text-sm leading-6 text-ink-soft">
+        <p key={group.title} className="mt-4 text-sm leading-6 text-ink-soft">
           {group.title}: <InlineLinks links={group.links} />
         </p>
       ))}
-      {statusSections.map((status) => {
-        const shown = projects.filter((project) => project.status === status);
-        if (!shown.length) return null;
-        return (
-          <section key={status} className="mt-9" aria-labelledby={`status-${status}`}>
-            {/* Named as the list's rows name a status: its mark, then the count. */}
-            <h2
-              id={`status-${status}`}
-              className="flex items-center gap-2.5 border-b border-ink pb-2.5 text-heading text-ink"
-            >
-              <i className={cn(statusTone[status].mark, "size-3")} aria-hidden="true" />
-              {statuses[status].label}
-              <span className="ml-auto font-mono text-sm font-normal text-muted tabular-nums">
-                {shown.length}
-              </span>
-            </h2>
-            <ul>
-              {shown.map((project) => {
-                const year = finishYear(project);
-                const facts = [
-                  showCategory && primaryCategory(project),
-                  project.budget && formatBudget(project.budget),
-                ].filter(Boolean);
-                return (
-                  <li key={project.id} className="border-b border-border">
-                    {/* A list row's wash, bleeding past the text. */}
-                    <Link
-                      href={projectHref(project.id, project.slug)}
-                      className="group -mx-3 block px-3 py-3.5 hover:bg-ink/[0.05] max-md:-mx-2 max-md:px-2 dark:hover:bg-surface-muted/65"
-                    >
-                      <span className="block text-xs leading-4 text-muted">
-                        {projectPlace(project)}
-                      </span>
-                      <span className="mt-1 block text-item text-pretty text-ink decoration-1 underline-offset-3 group-hover:underline">
-                        {project.title}
-                      </span>
-                      {(facts.length > 0 || year) && (
-                        <span className="mt-1.5 flex flex-wrap items-center gap-x-2 text-xs leading-4 text-muted">
-                          {facts.map((fact, index) => (
-                            <span key={index} className="flex items-center gap-x-2">
-                              {index > 0 && <span aria-hidden="true">·</span>}
-                              {fact}
-                            </span>
-                          ))}
-                          {year && (
-                            <span className="flex items-center gap-x-2">
-                              {facts.length > 0 && <span aria-hidden="true">·</span>}
-                              <span>
-                                ferdig <span className="font-mono tabular-nums">{year}</span>
-                              </span>
-                            </span>
-                          )}
-                        </span>
-                      )}
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-        );
-      })}
+      <CollectionList title={title} rows={collectionRows(projects)} showCategory={showCategory} />
       <p className="mt-10 border-t border-ink pt-4 text-xs leading-5 text-muted">
         {others.title}: <InlineLinks links={others.links} />
       </p>

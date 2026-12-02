@@ -3,9 +3,11 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import {
   Bookmark,
   Check,
+  ChevronLeft,
   Code,
   Ellipsis,
   History,
@@ -16,6 +18,7 @@ import {
 } from "lucide-react";
 import type { Project } from "../lib/data";
 import { cn } from "../lib/cn";
+import { returnToOrigin, useCollectionOrigin } from "../lib/collection-origin";
 import {
   headerBar,
   headerCell,
@@ -172,6 +175,9 @@ function MobileActions(props: ProjectActionsProps) {
  * of its own, as much room above as below, then its actions (a menu on
  * desktop, a sheet's button on phones) and close, each a ruled cell.
  * Always drawn, ruled off below in ink; editing, the title is its field.
+ * Opened from a place's or a category's page, a row above the title leads
+ * back to it, ruled off from the title, the actions and close standing the
+ * full height of both.
  */
 export default function ProjectPostHeader({
   project,
@@ -190,9 +196,9 @@ export default function ProjectPostHeader({
     );
   const edit = useProjectEdit();
   const editing = Boolean(edit);
-  return (
-    <header className={headerBar} data-project-header="">
-      <div className={headerTitleCell}>
+  const origin = useCollectionOrigin(project.id);
+  const title = (
+    <div className={headerTitleCell}>
         {edit ? (
           <TitleField className="min-w-0 flex-1" titleClassName={panelTitle} />
         ) : (
@@ -208,7 +214,35 @@ export default function ProjectPostHeader({
             {project.title}
           </h1>
         )}
-      </div>
+    </div>
+  );
+  return (
+    <header className={headerBar} data-project-header="">
+      {origin && !editing ? (
+        <div className="flex min-w-0 flex-1 flex-col">
+          <Link
+            href={origin.href}
+            className={cn(
+              // The chevron's stroke lines up with the title under it.
+              "flex min-h-9 items-center gap-1 border-b border-ink pr-4 pl-[19px] font-condensed text-ui font-semibold text-ink max-md:pl-[13px]",
+              "hover:bg-surface-muted pointer-coarse:min-h-11 pointer-coarse:active:bg-surface-muted",
+            )}
+            aria-label={`Tilbake til ${origin.title}`}
+            data-project-origin=""
+            onClick={(event) => {
+              if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+                return;
+              returnToOrigin(event, origin.href);
+            }}
+          >
+            <ChevronLeft size={16} className="shrink-0" aria-hidden="true" />
+            <span className="min-w-0 truncate">{origin.title}</span>
+          </Link>
+          {title}
+        </div>
+      ) : (
+        title
+      )}
       <div className="flex shrink-0 items-stretch" data-project-actions="">
         {mobile ? (
           <MobileActions {...actions} editing={editing} />

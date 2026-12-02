@@ -1,0 +1,473 @@
+"use client";
+
+import Link from "next/link";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { ArrowDownUp } from "lucide-react";
+import ChoiceSelect from "./choice-select";
+import { rememberOrigin } from "../lib/collection-origin";
+import { cn } from "../lib/cn";
+import { type Status, statuses } from "../lib/data";
+import { statusSections } from "../lib/landing";
+import { sortChoice, statusTone, wrapTitle } from "../lib/ui";
+
+type TimelineStep = { phase: Status; label: string; year: string };
+
+/** A project as a place's or a category's page lists it. */
+export type CollectionRow = {
+  id: string;
+  href: string;
+  title: string;
+  place: string;
+  category?: string;
+  status: Status;
+  /** When it's done or due; none while only proposed. */
+  year: string;
+  budgetText?: string;
+  /** When it was added, in ms: the order of Nyeste. */
+  added: number;
+  /** Its description's first paragraph. */
+  excerpt: string;
+  /** Its phases, drawn small (see `PhaseLine`). */
+  timeline: {
+    stretches: (TimelineStep & {
+      /** Its share of the line. */
+      weight: number;
+      /** Least room for its name, in em. */
+      minimum: number;
+      /** How much of it is passed, 0 to 1. */
+      passed: number;
+    })[];
+    /** Ferdig, at the line's end; none when the line runs on. */
+    end?: TimelineStep;
+  };
+};
+
+const sorts = [
+  { value: "status", label: "Status" },
+  { value: "ferdig", label: "Ferdig" },
+  { value: "nyeste", label: "Nyeste" },
+  { value: "navn", label: "Alfabetisk" },
+] as const;
+type Sort = (typeof sorts)[number]["value"];
+const defaultSort: Sort = "status";
+
+const byTitle = (a: CollectionRow, b: CollectionRow) => a.title.localeCompare(b.title, "nb");
+// What's missing sorts last.
+const byYear = (a: CollectionRow, b: CollectionRow) =>
+  (Number(a.year) || Infinity) - (Number(b.year) || Infinity) || byTitle(a, b);
+const byAdded = (a: CollectionRow, b: CollectionRow) => b.added - a.added || byTitle(a, b);
+
+const sectionId = (status: Status) => statuses[status].label.toLocaleLowerCase("nb").replace(/ /g, "-");
+
+// The band, and the ticks across it; the names hang below.
+const bandTop = "top-1.5";
+const tick = "absolute top-0 h-4.5 w-px bg-ink";
+// The phase it's in: its tick longer and heavier, in its colour.
+const nowTick = "absolute -top-0.5 h-5.5 w-0.5 -translate-x-1/4";
+
+/** A phase's name over its year, as the project page's timeline sets them. */
+function StepLabel({
+  step,
+  now,
+  align,
+}: {
+  step: TimelineStep;
+  now: boolean;
+  align: "start" | "middle" | "end";
+}) {
+  return (
+    <span
+      className={cn(
+        "absolute top-6 flex flex-col whitespace-nowrap",
+        align === "start" && "left-0 items-start",
+        align === "middle" && "left-0 -translate-x-1/2 items-center",
+        align === "end" && "right-0 items-end",
+      )}
+    >
+      <span
+        className={cn(
+          "font-condensed text-xs leading-4 font-semibold",
+          now ? "text-ink" : "text-muted",
+        )}
+      >
+        {step.label}
+      </span>
+      <span className="font-mono text-xs leading-4 text-muted tabular-nums">
+        {step.year || " "}
+      </span>
+    </span>
+  );
+}
+
+/**
+ * The project page's phase timeline, small: a Gantt band, each phase passed
+ * filled as its mark is, the one it's in as far as time has come, what's
+ * ahead an empty frame; a tick where each begins, the one it's in heavier
+ * in its colour, and under each tick the phase's name and year.
+ */
+function PhaseLine({ timeline, status }: { timeline: CollectionRow["timeline"]; status: Status }) {
+  const { stretches, end } = timeline;
+  const last = stretches.length - 1;
+  const tone = statusTone[status];
+  const label = [...stretches, ...(end ? [end] : [])]
+    .map((step) => `${step.label}${step.year ? ` ${step.year}` : ""}`)
+    .join(", ");
+  return (
+    <ol className="relative flex h-14 text-xs" aria-label={`Tidslinje: ${label}`} data-collection-timeline="">
+      {stretches.map((step, index) => (
+        <li
+          key={step.phase}
+          className="relative"
+          style={{
+            flex: `${step.weight} 1 0`,
+            minWidth: `min(${step.minimum.toFixed(2)}em, ${100 / stretches.length}%)`,
+          }}
+          aria-current={step.phase === status ? "step" : undefined}
+        >
+          <span
+            aria-hidden="true"
+            className={cn(
+              "absolute inset-x-0 h-1.5 overflow-hidden",
+              bandTop,
+              step.passed === 1
+                ? statusTone[step.phase].bar
+                : index === last && !end
+                  ? "shadow-[inset_0_1px_0_var(--color-ink),inset_0_-1px_0_var(--color-ink)]"
+                  : "shadow-[inset_0_0_0_1px_var(--color-ink)]",
+            )}
+          >
+            {step.passed > 0 && step.passed < 1 && (
+              <span
+                className={cn("absolute inset-y-0 left-0", tone.bar)}
+                style={{ width: `${step.passed * 100}%` }}
+              />
+            )}
+          </span>
+          <i
+            aria-hidden="true"
+            className={cn(
+              "left-0",
+              step.phase === status ? [nowTick, tone.dot] : tick,
+            )}
+          />
+          <StepLabel
+            step={step}
+            now={step.phase === status}
+            align={index === 0 ? "start" : "middle"}
+          />
+          {index === last && end && (
+            <>
+              <i
+                aria-hidden="true"
+                className={cn(
+                  "right-0",
+                  end.phase === status ? [nowTick, tone.dot, "translate-x-1/4"] : tick,
+                )}
+              />
+              <StepLabel step={end} now={end.phase === status} align="end" />
+            </>
+          )}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function Row({
+  row,
+  showStatus,
+  showCategory,
+  pageTitle,
+}: {
+  row: CollectionRow;
+  showStatus: boolean;
+  showCategory: boolean;
+  /** The page's title, for the project's way back to it. */
+  pageTitle: string;
+}) {
+  const where = [row.place, showCategory && row.category].filter(Boolean).join(" · ");
+  return (
+    <li className="border-b border-border">
+      {/* The whole row presses; its wash stops short of the rules and bleeds
+          past the text, as the list's cards do. */}
+      <Link
+        href={row.href}
+        className={cn(
+          "group relative isolate block py-5 max-md:py-4",
+          "before:absolute before:-inset-x-3 before:inset-y-2 before:-z-1 max-md:before:-inset-x-2 max-md:before:inset-y-1.5",
+          "hover:before:bg-ink/[0.05] dark:hover:before:bg-surface-muted/65",
+          "pointer-coarse:active:before:bg-ink/[0.05] dark:pointer-coarse:active:before:bg-surface-muted/65",
+          "focus-visible:outline-none focus-visible:before:outline-2 focus-visible:before:outline-focus",
+        )}
+        data-collection-row={row.id}
+        onClick={(event) => {
+          // Opened here, the project offers its way back; not in a tab of
+          // its own.
+          if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+            return;
+          rememberOrigin({
+            id: row.id,
+            href: location.pathname + location.search,
+            title: pageTitle,
+          });
+        }}
+      >
+        <span className="flex items-center gap-3 text-xs leading-4.5 text-muted">
+          <span className="min-w-0 truncate">{where}</span>
+          {(showStatus || row.budgetText) && (
+            <span className="ml-auto flex shrink-0 items-center gap-3">
+              {showStatus && (
+                <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                  <i className={statusTone[row.status].mark} />
+                  {statuses[row.status].label}
+                </span>
+              )}
+              {row.budgetText && (
+                <span className="font-mono whitespace-nowrap tabular-nums">{row.budgetText}</span>
+              )}
+            </span>
+          )}
+        </span>
+        <span
+          className={cn(
+            "mt-1 block text-item text-pretty text-ink decoration-1 underline-offset-3 group-hover:underline",
+            wrapTitle,
+          )}
+        >
+          {row.title}
+        </span>
+        {row.excerpt && (
+          <span className="mt-1 line-clamp-2 text-sm leading-5 text-ink-soft">{row.excerpt}</span>
+        )}
+        <div className="mt-4">
+          <PhaseLine timeline={row.timeline} status={row.status} />
+        </div>
+      </Link>
+    </li>
+  );
+}
+
+/**
+ * A bar held at the top as the rows under it pass, ruled off below in ink.
+ * Once held, the page's title rides above it, ruled off from it: a cell at
+ * the sheet's left edge, its text in condensed type as a tab's, ruled off
+ * on its right as a title block's cells are; until then that cell keeps its room,
+ * empty, so nothing moves as it shows.
+ * Pressed, the title goes back to the top. `CollectionList` marks it held
+ * (`data-stuck`).
+ */
+function StickyHead({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="group/head sticky top-0 z-10 -mx-8 max-sm:-mx-4.5" data-sticky-head="">
+      {/* Paper while held, so what passes shows only below the bar, and
+          ruled off from it; the rule keeps its room, unseen, until then. */}
+      <div className="pointer-events-none flex border-b border-transparent group-data-stuck/head:border-ink group-data-stuck/head:bg-surface">
+        <button
+          type="button"
+          className="pointer-events-auto invisible min-w-0 truncate border-r border-ink bg-surface px-3 py-1.5 text-left font-condensed text-sm leading-5 font-semibold text-ink group-data-stuck/head:visible hover:bg-surface-muted"
+          data-tooltip="Til toppen"
+          data-sticky-title=""
+          onClick={() => window.scrollTo({ top: 0 })}
+        >
+          {title}
+        </button>
+      </div>
+      <div className="border-b border-ink bg-surface px-8 max-sm:px-4.5">
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * A place's or a category's projects: how many stand where, as a plate whose
+ * cells lead to their sections, then the list, by status or sorted. The
+ * order chosen is kept in the address (`?sorter=`), so going back to the
+ * page finds it as it was left.
+ */
+export default function CollectionList({
+  title,
+  rows,
+  showCategory,
+}: {
+  /** The page's title, held at the top once its heading has passed. */
+  title: string;
+  rows: CollectionRow[];
+  showCategory: boolean;
+}) {
+  const [sort, setSort] = useState<Sort>(defaultSort);
+  useLayoutEffect(() => {
+    const asked = new URLSearchParams(location.search).get("sorter");
+    const found = sorts.find(({ value }) => value === asked);
+    // From the address, once it can be read: the server sends the usual order.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (found) setSort(found.value);
+  }, []);
+  const choose = (next: Sort) => {
+    setSort(next);
+    const url = new URL(location.href);
+    if (next === defaultSort) url.searchParams.delete("sorter");
+    else url.searchParams.set("sorter", next);
+    history.replaceState(history.state, "", url);
+  };
+
+  const counts = useMemo(
+    () =>
+      Object.fromEntries(
+        statusSections.map((status) => [status, rows.filter((row) => row.status === status).length]),
+      ) as Record<Status, number>,
+    [rows],
+  );
+  const sorted = useMemo(
+    () =>
+      [...rows].sort(sort === "ferdig" ? byYear : sort === "nyeste" ? byAdded : byTitle),
+    [rows, sort],
+  );
+
+  // Which bars are held at the top: a held bar's top is the view's, one
+  // not yet reached is below it. Read once a frame while the page scrolls,
+  // not by intersection, whose ratios a bar of fractional height may never
+  // bring to whole. Marked on the element, so nothing renders.
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const heads = list.current?.querySelectorAll<HTMLElement>("[data-sticky-head]");
+    if (!heads?.length) return;
+    let frame = 0;
+    const mark = () => {
+      frame = 0;
+      for (const head of heads)
+        head.toggleAttribute("data-stuck", head.getBoundingClientRect().top <= 0.5);
+    };
+    const soon = () => {
+      if (!frame) frame = requestAnimationFrame(mark);
+    };
+    mark();
+    window.addEventListener("scroll", soon, { passive: true });
+    window.addEventListener("resize", soon);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", soon);
+      window.removeEventListener("resize", soon);
+    };
+  }, [sort]);
+
+  // How many, then the order, as the list's count row.
+  const countRow = (
+    <div className="flex min-h-11 items-center gap-3" data-count-row="">
+      <p className="text-label text-muted">
+        {rows.length} {rows.length === 1 ? "prosjekt" : "prosjekter"}
+      </p>
+      <ChoiceSelect
+        label="Sorter prosjektene"
+        value={sort}
+        className={cn(sortChoice, "ml-auto")}
+        menuAlign="end"
+        icon={<ArrowDownUp size={14} />}
+        onChange={(value) => choose(value as Sort)}
+        options={[...sorts]}
+      />
+    </div>
+  );
+
+  return (
+    <>
+      {/* How many stand where, as the project page's plate is ruled. */}
+      <dl
+        className="mt-7 grid grid-cols-4 border border-ink max-sm:grid-cols-2"
+        data-collection-plate=""
+      >
+        {statusSections.map((status, index) => (
+          <div
+            key={status}
+            className={cn(
+              "relative min-w-0 border-ink",
+              index > 0 && "border-l",
+              index === 2 && "max-sm:border-l-0",
+              index >= 2 && "max-sm:border-t",
+            )}
+          >
+            <dt className="flex items-center gap-1.5 px-2.5 pt-1.5 text-label whitespace-nowrap text-muted">
+              <i className={statusTone[status].mark} aria-hidden="true" />
+              {statuses[status].label}
+            </dt>
+            <dd
+              className={cn(
+                "px-2.5 pb-1.5 font-mono text-xl leading-7 font-medium tabular-nums",
+                counts[status] ? "text-ink" : "text-muted",
+              )}
+            >
+              {counts[status] ? (
+                // The whole cell leads to the section, listing by status first.
+                <a
+                  href={`#${sectionId(status)}`}
+                  className="after:absolute after:inset-0 hover:after:bg-ink/[0.05] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-focus"
+                  onClick={() => {
+                    if (sort !== "status") flushSync(() => choose("status"));
+                  }}
+                >
+                  {counts[status]}
+                  <span className="sr-only"> {statuses[status].label.toLocaleLowerCase("nb")}</span>
+                </a>
+              ) : (
+                "0"
+              )}
+            </dd>
+          </div>
+        ))}
+      </dl>
+
+      {/* The count row, as the list's: how many, then the order. Sorted,
+          it heads the list, held at the top as the sections' heads are. */}
+      {sort === "status" && <div className="mt-3">{countRow}</div>}
+
+      <div ref={list}>
+        {sort === "status" ? (
+          statusSections.map((status) => {
+            const shown = sorted.filter((row) => row.status === status);
+            if (!shown.length) return null;
+            const id = sectionId(status);
+            return (
+              <section key={status} id={id} className="mt-2 first-of-type:-mt-2" aria-labelledby={`${id}-title`}>
+                {/* Named as the list's rows name a status: its mark, then
+                    the count. */}
+                <StickyHead title={title}>
+                  <h2
+                    id={`${id}-title`}
+                    className="flex items-center gap-2.5 pt-2.5 pb-2.5 text-heading text-ink"
+                  >
+                    <i className={cn(statusTone[status].mark, "size-3")} aria-hidden="true" />
+                    {statuses[status].label}
+                    <span className="ml-auto font-mono text-sm font-normal text-muted tabular-nums">
+                      {shown.length}
+                    </span>
+                  </h2>
+                </StickyHead>
+                <ul>
+                  {shown.map((row) => (
+                    <Row
+                      key={row.id}
+                      row={row}
+                      showStatus={false}
+                      showCategory={showCategory}
+                      pageTitle={title}
+                    />
+                  ))}
+                </ul>
+              </section>
+            );
+          })
+        ) : (
+          <>
+            <StickyHead title={title}>{countRow}</StickyHead>
+            <ul>
+              {sorted.map((row) => (
+                <Row key={row.id} row={row} showStatus showCategory={showCategory} pageTitle={title} />
+              ))}
+            </ul>
+          </>
+        )}
+      </div>
+    </>
+  );
+}

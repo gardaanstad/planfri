@@ -874,19 +874,47 @@ but for phones' sheets and drawers (below).
   `danger-soft` box, for the username to be typed before "Slett konto
   permanent" acts.
 - **Standalone pages** (/logg-inn, /konto, /personvern, /apne-data, a
-  place's or a category's page, the 404; `AuthShell`) are drawing sheets:
-  a title block across the top as the list's header is (64px, 56px on
-  phones; paper, ruled off below in ink, sticking), "Tilbake" in a cell
-  of its own ruled off on its right (its arrow alone on small screens),
-  then the mark and name; the page a sheet of paper framed in ink on
-  `canvas`, centred for a short form, from the top for a page to read.
+  place's or a category's page, the 404; `AuthShell`) are drawing sheets
+  of paper framed in ink on `canvas`, centred for a short form, from the
+  top for a page to read (edge to edge on small screens). Back (a chevron,
+  tooltip "Tilbake") and the mark and name stand on a card in the top left
+  corner, as the explorer's do with its list collapsed: 8px in, 48px tall,
+  framed in ink, `shadow-control`. Beside a page to read with room for it
+  (`xl`), the card stays put and the sheet starts level with it;
+  otherwise it scrolls away with the page, over the canvas above the
+  sheet, so it never covers what sticks to the top.
 - **A place's or a category's page** (`ProjectCollection`): a
-  `text-label` kicker over the `text-display` title, the intro, and "Se
-  på kartet" as a `pillButton` with a map icon. Projects by status, each
-  under a heading with its mark and, at the end, its count in mono, ruled
-  off in ink; rows as the list's (place in `text-xs muted`, title in
-  `text-item`, then category, budget and "ferdig" with the year in mono),
-  hairlines between, a row's wash bleeding past the text.
+  `text-display` headline in the words people search with ("Byutvikling
+  og infrastruktur i Oslo", "Jernbaneprosjekter i Norge"; `placeHeadline`,
+  `categoryHeadline`), no kicker; the intro, ending in a text link to the
+  same projects on the map ("Se dem på kartet"); a plate of how many stand
+  in each status, ruled as a project's plate, each cell leading to its
+  section. A count row ("72 prosjekter") with the sort (Status, Ferdig,
+  Nyeste, Alfabetisk; kept in `?sorter=`). By Status, projects sit under
+  headings with their mark and, at the end, their count in mono, ruled off
+  in ink; sorted otherwise, under the count row. Either is held at the top
+  of the screen while its rows pass (`StickyHead`), and once held the
+  page's title rides above it on a strip of paper ruled off from it in
+  ink: a cell at the sheet's left edge, its text condensed and semibold
+  as a tab's (in `ink`), ruled off on its right. The strip keeps its room while the bar isn't held, so
+  nothing moves as it shows; pressed, the title goes back to the top. Sorted otherwise, each row
+  names its status at the end of its first line. Rows: place and category
+  in `text-xs muted` (status and budget at the line's end), the title in
+  `text-item`, two lines of the description in `text-sm ink-soft`, then
+  across the row's full width the project's phase timeline drawn small
+  (`PhaseLine`): the project page's Gantt band and ticks, the tick of the
+  phase it's in longer and heavier in its colour, each phase's name
+  (condensed, `ink` for the one it's in) over its year in mono under its
+  tick, Ferdig's at the end. The whole row presses; its wash stops 8px
+  short of the hairlines between rows (6px on phones) and bleeds past the
+  text, as the list's cards do.
+- **A project opened from a place's or a category's page** has a row
+  above its title in the header: a chevron and the page's title,
+  condensed, `text-ui font-semibold` in `ink`, ruled off from the title in ink, leading
+  back to the page (by the history when it's the entry before, so it comes
+  back as it was left). The ⋯ and ✕ cells stand the full height of both
+  rows. Opened any other way, the header is as always
+  (`lib/collection-origin.ts`).
 - **Link previews** (`share-image.tsx`) are drawn as the app is: paper,
   ink, the square mark (`app/icon.svg`, the header's `BrandMark` in light
   mode) and the wordmark in condensed capitals; titles condensed; the

@@ -7,6 +7,7 @@ import {
   matchesCategories,
   type Project,
   slugify,
+  type Status,
 } from "./data";
 import { findPlace, inPlace, type Place, places, projectPlaces } from "./places";
 
@@ -61,3 +62,47 @@ export function primaryCategory(project: Project): Category | undefined {
 /** A category's main, when it's a subcategory. */
 export const parentCategory = (category: Category) =>
   isMainCategory(category) ? undefined : mainCategoryOf(category);
+
+/**
+ * A place page's heading, in the words people search with ("byutvikling i
+ * Oslo"), rather than the place's name alone.
+ */
+export const placeHeadline = (name: string) =>
+  `Byutvikling og infrastruktur i ${name}`;
+
+/**
+ * A category page's heading: what its projects are called, in Norway. Each
+ * written by hand, since Norwegian compounds don't follow from the names.
+ */
+const categoryHeadlines: Record<Category, string> = {
+  Samferdsel: "Samferdselsprosjekter i Norge",
+  Vei: "Veiprosjekter i Norge",
+  Jernbane: "Jernbaneprosjekter i Norge",
+  "T-bane": "T-baneprosjekter i Norge",
+  Sporvei: "Trikk og bybane i Norge",
+  Kollektiv: "Kollektivprosjekter i Norge",
+  "Sykkel og gange": "Prosjekter for sykkel og gange i Norge",
+  Havn: "Havneprosjekter i Norge",
+  Luftfart: "Flyplass- og luftfartsprosjekter i Norge",
+  Byutvikling: "Byutviklingsprosjekter i Norge",
+  Byutviklingsområde: "Byutviklingsområder i Norge",
+  Bolig: "Boligprosjekter i Norge",
+  Næring: "Næringsbygg og næringsprosjekter i Norge",
+  "Byrom og park": "Byrom og parker i Norge",
+  Skole: "Nye skoler i Norge",
+  Helse: "Sykehus og helsebygg i Norge",
+  "Kultur og idrett": "Kultur- og idrettsbygg i Norge",
+  Forvaltning: "Offentlige bygg i Norge",
+  Annet: "Annen infrastruktur i Norge",
+  Kraftproduksjon: "Kraftverk og kraftproduksjon i Norge",
+  Strømnett: "Utbygging av strømnettet i Norge",
+  Fjernvarme: "Fjernvarmeprosjekter i Norge",
+  "CO₂-lagring": "CO₂-lagring i Norge",
+  Drikkevann: "Drikkevannsprosjekter i Norge",
+  Avløp: "Avløpsprosjekter i Norge",
+  Overvann: "Overvannsprosjekter i Norge",
+};
+export const categoryHeadline = (category: Category) => categoryHeadlines[category];
+
+/** The order a page lists statuses in: building first, then what's next, then ideas; what's done last. */
+export const statusSections: Status[] = ["construction", "planned", "proposed", "completed"];

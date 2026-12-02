@@ -3,10 +3,11 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import ProjectCollection, { collectionSummary } from "../../components/project-collection";
 import { siteURL } from "../../lib/auth";
-import { categoryTree, isMainCategory } from "../../lib/data";
+import { type Category, categoryTree, isMainCategory } from "../../lib/data";
 import {
   categoriesWithProjects,
   categoryBySlug,
+  categoryHeadline,
   categoryHref,
   inCategoryPage,
   parentCategory,
@@ -29,16 +30,15 @@ const readCategory = cache(async (slug: string) => {
   return projects.length ? { category, projects, all } : null;
 });
 
-const titleOf = (name: string) => `${name}: prosjekter i Norge`;
-const descriptionOf = (name: string, summary: string) =>
-  `${summary} Prosjekter innen ${name.toLocaleLowerCase("nb")} i hele Norge: status, år, budsjett og kart.`;
+const descriptionOf = (name: Category, summary: string) =>
+  `${categoryHeadline(name)}. ${summary} Se status, når de står ferdige, budsjett og kart.`;
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const found = await readCategory((await params).slug);
   if (!found) notFound();
   const { category, projects } = found;
   return pageMetadata({
-    title: `${titleOf(category)} · ${siteName}`,
+    title: `${categoryHeadline(category)} · ${siteName}`,
     description: descriptionOf(category, collectionSummary(projects)),
     path: categoryHref(category),
   });
@@ -59,20 +59,8 @@ export default async function CategoryPage({ params }: Props) {
   const summary = collectionSummary(projects);
   return (
     <ProjectCollection
-      kicker={
-        main ? (
-          <>
-            Kategori i{" "}
-            <a href={categoryHref(main)} className={textLink}>
-              {main}
-            </a>
-          </>
-        ) : (
-          "Kategori"
-        )
-      }
-      title={category}
-      intro={`${summary} Her er prosjektene innen ${category.toLocaleLowerCase("nb")} i hele Norge som følges på ${siteName}.`}
+      title={categoryHeadline(category)}
+      intro={`Prosjektene innen ${category.toLocaleLowerCase("nb")} som planlegges og bygges i hele Norge: hvor langt hvert har kommet, når det skal stå ferdig og hva det koster.`}
       mapHref={`/?kategori=${encodeURIComponent(category)}`}
       projects={projects}
       showCategory={false}
@@ -99,7 +87,7 @@ export default async function CategoryPage({ params }: Props) {
       structuredData={collectionGraph({
         site: siteURL(),
         path: categoryHref(category),
-        title: titleOf(category),
+        title: categoryHeadline(category),
         description: descriptionOf(category, summary),
         crumbs: [
           ...(main ? [{ name: main, path: categoryHref(main) }] : []),

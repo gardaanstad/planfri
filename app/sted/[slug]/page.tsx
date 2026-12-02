@@ -3,7 +3,13 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import ProjectCollection, { collectionSummary } from "../../components/project-collection";
 import { siteURL } from "../../lib/auth";
-import { inPlacePage, placeBySlug, placeHref, placesWithProjects } from "../../lib/landing";
+import {
+  inPlacePage,
+  placeBySlug,
+  placeHeadline,
+  placeHref,
+  placesWithProjects,
+} from "../../lib/landing";
 import { pageMetadata, siteName } from "../../lib/share";
 import { collectionGraph } from "../../lib/structured-data";
 import { readOpenProjects } from "../../lib/server/open-data";
@@ -22,16 +28,15 @@ const readPlace = cache(async (slug: string) => {
   return projects.length ? { place, projects, all } : null;
 });
 
-const titleOf = (name: string) => `Infrastruktur og byutvikling i ${name}`;
 const descriptionOf = (name: string, summary: string) =>
-  `${summary} Følg vei, bane, kollektiv, sykkel og byutvikling i ${name}: status, år, budsjett og kart.`;
+  `Byutviklingsprosjekter, vei, bane, kollektiv og sykkel i ${name}. ${summary} Se status, når de står ferdige, budsjett og kart.`;
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const found = await readPlace((await params).slug);
   if (!found) notFound();
   const { place, projects } = found;
   return pageMetadata({
-    title: `${titleOf(place.name)} · ${siteName}`,
+    title: `${placeHeadline(place.name)} · ${siteName}`,
     description: descriptionOf(place.name, collectionSummary(projects)),
     path: placeHref(place.name),
   });
@@ -48,18 +53,8 @@ export default async function PlacePage({ params }: Props) {
   const summary = collectionSummary(projects);
   return (
     <ProjectCollection
-      kicker={
-        county ? (
-          <>
-            By i{" "}
-            <a href={placeHref(county.name)} className={textLink}>
-              {county.name}
-            </a>
-          </>
-        ) : place.kind === "county" ? "Fylke" : "By"
-      }
-      title={place.name}
-      intro={`${summary} Her er prosjektene innen samferdsel, byutvikling og annen infrastruktur i ${place.name} som følges på ${siteName}.`}
+      title={placeHeadline(place.name)}
+      intro={`Boliger, byrom, veier, baner og annen infrastruktur som planlegges og bygges i ${place.name}: hvor langt hvert prosjekt har kommet, når det skal stå ferdig og hva det koster.`}
       mapHref={`/?sted=${encodeURIComponent(place.name)}`}
       projects={projects}
       groups={
@@ -85,7 +80,7 @@ export default async function PlacePage({ params }: Props) {
       structuredData={collectionGraph({
         site: siteURL(),
         path: placeHref(place.name),
-        title: titleOf(place.name),
+        title: placeHeadline(place.name),
         description: descriptionOf(place.name, summary),
         crumbs: [
           ...(county ? [{ name: county.name, path: placeHref(county.name) }] : []),

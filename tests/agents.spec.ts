@@ -150,7 +150,7 @@ test("places and categories have pages of their own", async ({ request }) => {
   const oslo = await request.get("/sted/oslo");
   expect(oslo.status()).toBe(200);
   const html = await oslo.text();
-  expect(html).toContain("<title>Infrastruktur og byutvikling i Oslo · Planfri</title>");
+  expect(html).toContain("<title>Byutvikling og infrastruktur i Oslo · Planfri</title>");
   expect(html).toContain(`<link rel="canonical" href="${origin}/sted/oslo"/>`);
   expect(html).toContain('href="/prosjekt/follobanen"');
   expect(html).toContain('href="/?sted=Oslo"');

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
+import { ChevronLeft } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { BrandMark } from "./brand-mark";
@@ -7,55 +7,86 @@ import { cn } from "../lib/cn";
 
 /**
  * A page of its own (Logg inn, Åpne data, a place's or a category's page),
- * drawn as a sheet: the explorer's title block across the top, ruled off in
- * ink, back in a cell of its own, then the mark and name; the page itself a
- * sheet of paper framed in ink on the canvas.
+ * drawn as a sheet of paper framed in ink on the canvas. Back and the mark
+ * stand on a card in the top left corner, framed in ink and shadowed as the
+ * map's controls are, as the explorer's are with its list collapsed. Where
+ * there's room beside a page to read, the card stays put as the page
+ * scrolls; elsewhere it scrolls away with the page, over the canvas above
+ * the sheet, so it never covers what sticks to the top.
  */
 export default function AuthShell({
   children,
   back = "/",
   wide = false,
+  column = "max-w-2xl",
 }: {
   children: ReactNode;
   /** A page to read, such as Åpne data, rather than a short form. */
   wide?: boolean;
+  /** A page to read's width. */
+  column?: string;
   /** Where the back link leads; `null` leaves it out. */
   back?: string | null;
 }) {
   return (
-    <div className="flex min-h-dvh flex-col bg-canvas">
-      <header className="sticky top-0 z-10 flex h-16 shrink-0 items-stretch border-b border-ink bg-surface max-md:h-14">
+    <div className="relative flex min-h-dvh flex-col bg-canvas">
+      {/* The collapsed explorer's card: its 8px inset and 48px height. */}
+      <nav
+        aria-label="Planfri"
+        className={cn(
+          "absolute top-2 left-2 z-30 flex h-12 items-center gap-1.5 border border-ink bg-surface pr-4 shadow-control",
+          back === null ? "pl-[15px]" : "pl-[3px]",
+          wide && "xl:fixed",
+        )}
+        data-shell-card=""
+      >
         {back !== null && (
+          // Its 44px hit area holds a wash the logo's size, as the
+          // explorer's sidebar toggle does.
           <Link
             href={back}
             aria-label="Tilbake"
-            className={cn(
-              "flex shrink-0 items-center gap-2 border-r border-ink px-4.5 text-ui font-medium text-ink",
-              "hover:bg-surface-muted pointer-coarse:active:bg-surface-muted",
-              "max-sm:w-14 max-sm:justify-center max-sm:px-0",
-            )}
+            data-tooltip="Tilbake"
+            className="group/back inline-flex size-11 shrink-0 items-center justify-center text-muted hover:text-ink"
           >
-            <ArrowLeft size={20} aria-hidden="true" />
-            <span className="max-sm:hidden">Tilbake</span>
+            <span className="inline-flex size-8 items-center justify-center group-hover/back:bg-ink/[0.05]">
+              <ChevronLeft size={20} aria-hidden="true" />
+            </span>
           </Link>
         )}
         {/* The mark and name as the explorer's header sets them. */}
         <Link
           href="/"
           aria-label="Planfri hjem"
-          className="group flex min-h-11 items-center gap-2 px-6 font-condensed text-xl font-semibold tracking-[0.04em] whitespace-nowrap uppercase text-ink max-md:gap-1.5 max-md:px-4.5"
+          className="group flex items-center gap-2 font-condensed text-xl font-semibold tracking-[0.04em] whitespace-nowrap uppercase text-ink"
         >
-          <BrandMark className="size-8 max-md:size-6" />
+          <BrandMark className="size-8" />
           <span>Planfri</span>
         </Link>
-      </header>
-      <main className="flex flex-1 px-4 py-8 sm:px-10 sm:py-14">
-        <div className={cn("mx-auto w-full", wide ? "max-w-2xl" : "my-auto max-w-110")}>
-          <div className="border border-ink bg-surface p-6 shadow-card sm:p-8">
+      </nav>
+      {wide ? (
+        // Below the card where it scrolls away; level with it where it
+        // stays.
+        <main className="flex flex-1 justify-center px-10 pt-16 pb-14 xl:pt-2 max-sm:px-0 max-sm:pb-0">
+          <div
+            className={cn(
+              "w-full border border-ink bg-surface px-8 pt-10 pb-10 shadow-card",
+              "max-sm:border-x-0 max-sm:border-b-0 max-sm:px-4.5 max-sm:pt-7",
+              column,
+            )}
+          >
             {children}
           </div>
-        </div>
-      </main>
+        </main>
+      ) : (
+        <main className="flex flex-1 px-4 pt-16 pb-8 sm:px-10 sm:py-16">
+          <div className="mx-auto my-auto w-full max-w-110">
+            <div className="border border-ink bg-surface p-6 shadow-card sm:p-8">
+              {children}
+            </div>
+          </div>
+        </main>
+      )}
     </div>
   );
 }

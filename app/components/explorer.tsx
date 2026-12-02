@@ -159,7 +159,12 @@ import { useTimeTravel } from "./use-time-travel";
 import YearSlider from "./year-slider";
 import { isOpening } from "../lib/time-travel";
 import { replaceUrl, whenNextSettled } from "../lib/explore-history";
-import { routeParam, routeProjectId } from "../lib/explore-route";
+import {
+  isExplorerPath,
+  pathSegments,
+  routeParam,
+  routeProjectId,
+} from "../lib/explore-route";
 import { cn } from "../lib/cn";
 import { mobileQuery, instantInterface, useMediaQuery } from "../lib/media";
 import { openProfileEvent } from "../lib/profile-overlay";
@@ -1130,6 +1135,9 @@ export default memo(function Explorer({
   }
 
   const onPopState = useEffectEvent(() => {
+    // Stepped back out of the explorer, to a page of its own: Next.js takes
+    // it from here.
+    if (!isExplorerPath(pathSegments(window.location.pathname))) return;
     // Entries keep the query string they had; the current filters win once
     // Next.js has handled the step, which can take a fetch after a reload.
     // Until then the URL stays put: replacing it mid-step makes Next.js
