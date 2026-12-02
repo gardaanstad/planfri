@@ -1,11 +1,11 @@
-import { loadEnvConfig } from "@next/env";
+import { loadEnv } from "../server/load-env";
 import { createClient } from "@libsql/client";
 import { drizzle } from "drizzle-orm/libsql";
 import { project, comment } from "../app/lib/db/schema";
 import { seedProjects, seedComments } from "./seed-data";
 import { databaseConfig } from "../app/lib/db/config";
 import { repairSlugs } from "../app/lib/db/slugs";
-loadEnvConfig(process.cwd());
+loadEnv();
 const { url, authToken } = databaseConfig();
 // Illustrative content is for tests only (scripts/test-db.ts).
 if (!url.startsWith("file:")) {

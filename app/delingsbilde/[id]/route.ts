@@ -9,7 +9,7 @@ import { projectImage } from "@/app/lib/server/share-image";
  */
 export async function GET(
   request: Request,
-  { params }: RouteContext<"/delingsbilde/[id]">,
+  { params }: { params: Promise<{ id: string }> },
 ) {
   const project = await readSharedProject((await params).id);
   if (!project) return new Response("Not found", { status: 404 });

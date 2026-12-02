@@ -68,13 +68,3 @@ export function commentListUrl(list: CommentList) {
   const at = list.indexOf(":");
   return `/api/comments?${list.slice(0, at)}=${encodeURIComponent(list.slice(at + 1))}`;
 }
-
-/** Parses a list name, e.g. from a request header; null if malformed. */
-export function parseCommentList(value: string | null): CommentList | null {
-  return value && /^(project|author):.+$/.test(value)
-    ? (value as CommentList)
-    : null;
-}
-
-/** Set by `proxy.ts`: the comment list a page's first render includes. */
-export const commentListHeader = "x-comment-list";

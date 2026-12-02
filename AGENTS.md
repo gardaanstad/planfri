@@ -1,12 +1,6 @@
-<!-- BEGIN:nextjs-agent-rules -->
+# Vite, React and Hono
 
-# This is NOT the Next.js you know
-
-This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
-
-This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
-
-<!-- END:nextjs-agent-rules -->
+The site runs on Vite, React 19 and a small Hono server; it moved off Next.js. Read `docs/vite-migration.md` before touching `server/`, `web/`, `shims/` or `vite.config.mts`, or adding a page: it says where things live, how a page is served, and what is left (the sweep of `next/*` imports once `industrial-redesign` is in). Keep it current.
 
 # Dev server
 
@@ -36,7 +30,7 @@ Before landing (see Landing), run `bun run lint`, `bun run typecheck`, and the s
 - `project-checks.spec.ts`: Ettersyn's checks and silences (no browser)
 - `agents.spec.ts`: readable project addresses, structured data, Markdown pages, `llms.txt`, place and category pages, the MCP server (no browser)
 
-Before landing, run the full suite instead, in the background, when the branch touches shared ground (or when asked): `explorer.tsx`, panels and drawers, `app/layout.tsx`, global CSS, auth, the schema or migrations, `scripts/seed-data.ts`, or the test setup (`playwright.config.ts`, `tests/support.ts`, `scripts/test-db.ts`). If an unrelated spec fails, rerun it alone; if it then passes, it's flaky. Mention it, don't fix it here.
+Before landing, run the full suite instead, in the background, when the branch touches shared ground (or when asked): `explorer.tsx`, panels and drawers, the document (`web/document.tsx`, `web/head.ts`, `server/`), global CSS, auth, the schema or migrations, `scripts/seed-data.ts`, or the test setup (`playwright.config.ts`, `tests/support.ts`, `scripts/test-db.ts`). If an unrelated spec fails, rerun it alone; if it then passes, it's flaky. Mention it, don't fix it here.
 
 Writing specs:
 

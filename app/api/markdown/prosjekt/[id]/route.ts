@@ -2,11 +2,11 @@ import { markdownResponse, readProjectMarkdown } from "@/app/lib/server/agent";
 
 /**
  * A project's page as Markdown: `/prosjekt/<id>.md`, or its page asked for
- * with `Accept: text/markdown`, comes here by `proxy.ts`.
+ * with `Accept: text/markdown`, comes here (server/app.ts).
  */
 export async function GET(
   _request: Request,
-  { params }: RouteContext<"/api/markdown/prosjekt/[id]">,
+  { params }: { params: Promise<{ id: string }> },
 ) {
   let param: string;
   try {
