@@ -1678,49 +1678,6 @@ export default function ProjectMap({
       const gl = base.getMaplibreMap();
       glRef.current = gl;
       glStyle.current = null;
-      // MapLibre draws the whole canvas again for each tile that comes in,
-      // placing every label afresh, and a pan into new ground brings them in
-      // one by one: a heavy frame for each, the stutter of panning where the
-      // tiles aren't loaded yet. While the map moves, the canvas slides with
-      // it, so tiles are drawn together at most every 120 ms instead; a draw
-      // for a new view, near the margin's edge, still happens at once.
-      const repaint = gl.triggerRepaint.bind(gl);
-      let moving = false;
-      let held = 0;
-      let drawn = { lng: NaN, lat: NaN, zoom: NaN };
-      const flush = () => {
-        if (!held) return;
-        clearTimeout(held);
-        held = 0;
-        repaint();
-      };
-      gl.on("render", () => {
-        const { lng, lat } = gl.getCenter();
-        drawn = { lng, lat, zoom: gl.getZoom() };
-      });
-      gl.triggerRepaint = () => {
-        const { lng, lat } = gl.getCenter();
-        const same =
-          lng === drawn.lng && lat === drawn.lat && gl.getZoom() === drawn.zoom;
-        if (!moving || !same) {
-          if (held) clearTimeout(held);
-          held = 0;
-          repaint();
-        } else
-          held ||= window.setTimeout(() => {
-            held = 0;
-            repaint();
-          }, 120);
-      };
-      const moveStart = () => {
-        moving = true;
-      };
-      const moveEnd = () => {
-        moving = false;
-        flush();
-      };
-      map.on("movestart", moveStart);
-      map.on("moveend", moveEnd);
       gl.on("styleimagemissing", ({ id }: { id: string }) => {
         if (!kitRef.current?.addTransitImage(gl, id)) addShield(gl, id);
       });
@@ -1747,9 +1704,6 @@ export default function ProjectMap({
         refreshBase.current = () => false;
         glRef.current = null;
         map.off("moveend", settleBase);
-        map.off("movestart", moveStart);
-        map.off("moveend", moveEnd);
-        clearTimeout(held);
         base.remove();
       };
     });
