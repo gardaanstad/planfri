@@ -440,8 +440,8 @@ archipelago's skerries they'd run together into blots; lakes keep their
 hachures alone.
 
 **The map's frame** (desktop): rulers along its top and left edges mark
-degrees and minutes in mono (`10°Ø`, `60°30′N`), spaced so their labels
-stand at least 72px apart; the pointer's position stands beside the scale
+degrees and minutes with ticks alone, no figures, the major ticks at
+least 72px apart and five minor ones between; the pointer's position stands beside the scale
 at the bottom left (`60,8127° N  10,6123° Ø`), and the scale is a
 drawing's: a bar of alternating `ink` and paper segments, figures in
 mono. The credits sit in the bottom-right corner as a title block does,
