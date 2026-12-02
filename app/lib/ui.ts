@@ -187,7 +187,7 @@ export const avatarTone = {
 
 /**
  * A status's mark: a square in its colour, filled as a drawing's legend
- * would say the phase (outline, vertical or diagonal hatching, solid), so
+ * would say the phase (outline, sparse or dense diagonal hatching, solid), so
  * it reads without colour too. 10px; `size-*` overrides it.
  */
 const statusMark =
@@ -205,8 +205,8 @@ export const statusTone = {
     badge: "border-status-proposed/30 text-status-proposed-ink",
   },
   planned: {
-    mark: cn(statusMark, "text-status-planned hatch-vertical"),
-    bar: cn(statusBar, "text-status-planned hatch-vertical"),
+    mark: cn(statusMark, "text-status-planned hatch-sparse"),
+    bar: cn(statusBar, "text-status-planned hatch-sparse"),
     dot: "bg-status-planned",
     fill: "fill-status-planned",
     ring: "ring-status-planned/20",

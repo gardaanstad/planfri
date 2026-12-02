@@ -188,11 +188,11 @@
 }
 
 /*
- * Proposed projects sit a little lighter than those decided on, until
- * opened; their dashes do most of the setting apart.
+ * Proposed projects sit lighter than those decided on, and beneath them
+ * (see ProjectMap), until opened; their dashes do most of the setting apart.
  */
 [data-project-map] .is-proposed:not(.is-selected) {
-  --fade: 0.85;
+  --fade: 0.7;
 }
 
 /*

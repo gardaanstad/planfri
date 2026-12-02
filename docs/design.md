@@ -380,7 +380,7 @@ it reads without colour too:
 | Status        | Mark                          |
 | ------------- | ----------------------------- |
 | Foreslått     | Outline only                  |
-| Planlegges    | Vertical hatching             |
+| Planlegges    | Sparse diagonal hatching      |
 | Under bygging | Diagonal hatching             |
 | Ferdigstilt   | Solid                         |
 
@@ -408,15 +408,20 @@ mono. Nothing else is written on it.
 **Projects on the map**: what a line is says its kind, the same in every
 status; its colour says the status, and it's solid once decided on. A
 proposal is dashed, as a drawing draws proposed works, in its neutral grey
-(a step lighter on the dark map) and only a little lighter than the rest:
-the dashes set it apart from the base map's grey lines while keeping it
-quieter than a coloured one. A road is a
+(a step lighter on the dark map) and lighter than the rest: the dashes set
+it apart from the base map's grey lines while keeping it quieter than a
+coloured one. Proposals lie beneath every project decided on, unless
+open. A road is a
 double line, the status colour either side of a paper core; a railway,
-metro or tramway a heavier single line; anything else a light one. Lines
-are outlined in ink (`--map-ink`, light on the dark map) as the dots
-are, 1.5px a side; a proposal's outline is dashed with it. An area's fill
-says its status as its mark does: a faint tint while proposed, vertical
-hatching while planned, diagonal while being built, a tint once built.
+metro or tramway a heavier line of short dashes in its colour with paper
+between (a proposal by its own dashes); anything else a light
+one. Lines are outlined in ink (`--map-ink`, light on the dark map) as the
+dots are, 1.5px a side; a proposal's outline is dashed with it. An area's edge
+is a line in its status colour outlined in ink, as a line is (dashed with
+it while proposed), and its fill says
+its status as its mark does: a faint tint while proposed, sparse diagonal
+hatching while planned, the same lines denser while being built, a tint
+once built.
 Zoomed out, a project is a dot in its status colour ringed in `ink`; a
 group an ink balloon with its count in mono. The legend (Tegnforklaring)
 names the statuses by line and mark, then the kinds (Vei, Bane), under a

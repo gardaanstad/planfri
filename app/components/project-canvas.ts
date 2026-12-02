@@ -35,9 +35,10 @@ const looks = [
 ];
 
 /**
- * An area's hatching (`--hatch` on its path: "vertical" or "diagonal"), as
- * a canvas pattern in its fill colour: fine lines 6px apart, drawn at the
- * screen's density. Leaflet's canvas sets its fill opacity around it.
+ * An area's hatching (`--hatch` on its path: "diagonal", or "sparse" for
+ * the same lines half as far apart again), as a canvas pattern in its fill
+ * colour: fine lines up to the right, drawn at the screen's density.
+ * Leaflet's canvas sets its fill opacity around it.
  */
 const patterns = new Map<string, CanvasPattern | null>();
 function hatch(kind: string, color: string) {
@@ -45,7 +46,7 @@ function hatch(kind: string, color: string) {
   if (patterns.has(key)) return patterns.get(key) ?? undefined;
   // Leaflet scales its canvas by two on any high-density screen.
   const scale = window.devicePixelRatio > 1 ? 2 : 1;
-  const size = 6 * scale;
+  const size = (kind === "sparse" ? 9 : 6) * scale;
   const tile = document.createElement("canvas");
   tile.width = tile.height = size;
   const context = tile.getContext("2d");
@@ -53,15 +54,10 @@ function hatch(kind: string, color: string) {
   context.strokeStyle = color;
   context.lineWidth = 1.25 * scale;
   context.beginPath();
-  if (kind === "vertical") {
-    context.moveTo(size / 2, 0);
-    context.lineTo(size / 2, size);
-  } else {
-    // Up to the right, and on through the corners, so tiles join.
-    for (const offset of [-size, 0, size]) {
-      context.moveTo(offset - 1, size + 1);
-      context.lineTo(offset + size + 1, -1);
-    }
+  // Up to the right, and on through the corners, so tiles join.
+  for (const offset of [-size, 0, size]) {
+    context.moveTo(offset - 1, size + 1);
+    context.lineTo(offset + size + 1, -1);
   }
   context.stroke();
   const pattern = context.createPattern(tile, "repeat");

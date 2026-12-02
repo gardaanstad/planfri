@@ -448,11 +448,12 @@
   height: round(down, calc(100cqw / 2), 1px);
 }
 
-@utility hatch-vertical {
-  background-image: repeating-linear-gradient(90deg, currentColor 0 1.5px, transparent 1.5px 3px);
-}
 @utility hatch-diagonal {
   background-image: repeating-linear-gradient(-45deg, currentColor 0 1.25px, transparent 1.25px 2.75px);
+}
+/* The same lines as `hatch-diagonal`, half as far apart again. */
+@utility hatch-sparse {
+  background-image: repeating-linear-gradient(-45deg, currentColor 0 1.25px, transparent 1.25px 4.25px);
 }
 
 @layer base {

@@ -188,13 +188,18 @@ L.Polyline.mergeOptions({ noClip: true });
 // are as long as they say.
 const proposedDashes = { line: "7, 5", area: "5, 4" };
 const dashesOf = (status: Status) => (status === "proposed" ? proposedDashes : undefined);
-/** How much wider an alignment's ink outline is than the line: 1.5px a side. */
-const casingWidth = 3;
-// An area's fill says its status as its mark does: hatched while planned
-// or being built (see `hatch` in project-canvas.ts), a tint once built,
-// faint while proposed. Hatching needs more strength to read.
-const areaHatch: Partial<Record<Status, "vertical" | "diagonal">> = {
-  planned: "vertical",
+/**
+ * How much wider a shape's ink outline is than its own line: an
+ * alignment's 1.5px a side, an area's 1px.
+ */
+const casingWidth = (project: Project) => (project.geometryType === "line" ? 3 : 2);
+// An area's edge is a line in its status colour outlined in ink, as an
+// alignment is, and its fill says its status as its mark does: hatched up
+// to the right while planned (sparse) or being built (dense; see `hatch`
+// in project-canvas.ts), a tint once built, faint while proposed. Hatching
+// needs more strength to read.
+const areaHatch: Partial<Record<Status, "sparse" | "diagonal">> = {
+  planned: "sparse",
   construction: "diagonal",
 };
 const areaFill = (status: Status, selected: boolean) =>
@@ -207,12 +212,14 @@ const areaFill = (status: Status, selected: boolean) =>
         ? 0.16
         : 0.08
       : selected
-        ? 0.34
-        : 0.2;
+        ? 0.36
+        : 0.24;
 // What a line is says its kind, the same in every status; only its colour
 // and line type change with the status. A road is a double line, a band
 // in its status colour with a paper core (`lineOverlay`); a railway, metro
-// or tramway a heavier single line; anything else a light one.
+// or tramway a heavier line of short dashes in its colour with paper
+// between (a proposal's own dashes break it already); anything else a
+// light one.
 const lineWeight = (selected: boolean) => (selected ? 3.5 : 2.5);
 const shapeStyle = (project: Project, selected: boolean) =>
   project.geometryType === "line"
@@ -223,11 +230,20 @@ const roadWeight = (selected: boolean) => (selected ? 9 : 7.5);
 const railWeight = (selected: boolean) => (selected ? 5.5 : 4.5);
 const lineMode = (project: Project) =>
   project.geometryType === "line" ? transportMode(project.categories) : null;
-/** A road's paper core, over its band. */
-const lineOverlay = (selected: boolean, project: Project) =>
-  lineMode(project) === "road"
-    ? { weight: roadWeight(selected) - 4, dashArray: undefined, opacity: 1 }
-    : undefined;
+/**
+ * A railway's paper gaps between short dashes of its colour, the dashes
+ * shorter than the line is wide.
+ */
+const railDashes = "3, 3.5";
+/** A road's paper core, or a railway's paper gaps, over its band. */
+const lineOverlay = (selected: boolean, project: Project) => {
+  const mode = lineMode(project);
+  if (mode === "road")
+    return { weight: roadWeight(selected) - 4, dashArray: undefined, opacity: 1 };
+  if (mode === "rail" && !dashesOf(project.status))
+    return { weight: railWeight(selected), dashArray: railDashes, opacity: 1 };
+  return undefined;
+};
 // A district (Byutviklingsområde) covers many projects, so it draws as a
 // boundary: a thin line and a soft band inside it, never a fill or dashes.
 // The whole area inside takes the pointer.
@@ -594,7 +610,7 @@ function MapLegend({
   uncertain?: boolean;
 }) {
   // A sample of a line as the map draws it: a road's is a double line, a
-  // railway's heavier than the rest.
+  // railway's heavier than the rest and broken by paper dashes.
   const sample = (
     color: string,
     kind?: "road" | "rail",
@@ -620,6 +636,18 @@ function MapLegend({
       />
       {kind === "road" && (
         <line x1="2" y1="5" x2="24" y2="5" stroke="var(--color-surface)" strokeWidth="3" />
+      )}
+      {kind === "rail" && (
+        <line
+          x1="2"
+          y1="5"
+          x2="24"
+          y2="5"
+          stroke="var(--color-surface)"
+          strokeWidth="4.5"
+          strokeDasharray="3 3.5"
+          strokeDashoffset="-1.5"
+        />
       )}
     </svg>
   );
@@ -1180,9 +1208,9 @@ if (typeof window !== "undefined" && basemapEnabled()) warmBasemap();
 type DrawnProject = {
   project: Project;
   shape: L.Polygon | L.Polyline;
-  /** Alignments only: a casing under the line, and a wider band to hit. */
-  casing?: L.Polyline;
-  /** Roads only: the paper core inside the band. */
+  /** Alignments and areas (not districts): an ink casing under the edge. */
+  casing?: L.Polyline | L.Polygon;
+  /** Roads and railways: the paper core or dashes inside the band. */
   stripes?: L.Polyline;
   /** Districts only: the soft band inside the boundary. */
   band?: L.Polygon;
@@ -1208,6 +1236,17 @@ const isSelected = (
   group: { current: Set<string> },
   id: string,
 ) => id === selected.current || group.current.has(id);
+/** Proposals lie beneath every project decided on, unless open. */
+const proposedFirst = (a: DrawnProject, b: DrawnProject) =>
+  Number(b.project.status === "proposed") - Number(a.project.status === "proposed");
+/** A project's layers to the top of their panes, in drawing order. */
+const raise = ({ casing, band, shape, stripes, reach, hit }: DrawnProject) => {
+  for (const layer of [casing, band, shape, stripes, reach, hit]) layer?.bringToFront();
+};
+/** A project's layers to the bottom of their panes, in drawing order. */
+const lower = ({ casing, band, shape, stripes, reach, hit }: DrawnProject) => {
+  for (const layer of [hit, reach, stripes, shape, band, casing]) layer?.bringToBack();
+};
 
 type Props = {
   projects?: Project[];
@@ -2666,19 +2705,29 @@ export default function ProjectMap({
         }),
       };
       // Outlined in ink, as the dots are: a casing a little wider than the
-      // line, dashed with it while it's a proposal so each dash is outlined.
+      // line or an area's edge, dashed with it while it's a proposal so
+      // each dash is outlined.
+      const casingOptions = {
+        className: `project-casing${faded}`,
+        renderer: shapes.renderer,
+        weight: options.weight + casingWidth(project),
+        opacity: 0.95,
+        lineCap: dashesOf(project.status) ? ("butt" as const) : ("round" as const),
+        lineJoin: "round" as const,
+        interactive: false,
+      };
       const casing = line
         ? L.polyline(project.geometry, {
-            className: `project-casing${faded}`,
-            renderer: shapes.renderer,
-            weight: options.weight + casingWidth,
-            opacity: 0.95,
-            lineCap: dashesOf(project.status) ? "butt" : "round",
-            lineJoin: "round",
+            ...casingOptions,
             dashArray: dashesOf(project.status)?.line,
-            interactive: false,
           }).addTo(group)
-        : undefined;
+        : !district
+          ? L.polygon(project.geometry, {
+              ...casingOptions,
+              fill: false,
+              dashArray: dashesOf(project.status)?.area,
+            }).addTo(group)
+          : undefined;
       const shape = line
         ? L.polyline(project.geometry, {
             ...options,
@@ -2978,8 +3027,16 @@ export default function ProjectMap({
             element.style.display = shown ? "" : "none";
           if (!shown) layer?.closeTooltip();
         }
-        if (ungrouped && dotted) dots.addLayer(dot);
-        else dots.removeLayer(dot);
+        if (!(ungrouped && dotted)) dots.removeLayer(dot);
+        else if (!dots.hasLayer(dot)) {
+          dots.addLayer(dot);
+          // A proposal's dot beneath the rest, unless open.
+          if (
+            project.status === "proposed" &&
+            !isSelected(selectedRef, groupRef, project.id)
+          )
+            dot.bringToBack();
+        }
       }
     };
     // Zooms in far enough to frame the group, at least one step, in the
@@ -3009,7 +3066,7 @@ export default function ProjectMap({
     const style = (id: string | null) => {
       const entry = id ? drawn.get(id) : undefined;
       if (!id || !entry) return;
-      const { project, shape, casing, stripes, band, reach, hit, dot } = entry;
+      const { project, shape, casing, stripes, band, dot } = entry;
       const selected = isSelected(selectedRef, groupRef, id);
       const emphasized = selected || id === highlightedRef.current;
       // The open project stays at full strength; the rest step back.
@@ -3017,7 +3074,7 @@ export default function ProjectMap({
         layer?.getElement()?.classList.toggle("is-selected", selected);
       const shapeOptions = projectStyle(project, emphasized);
       shape.setStyle(shapeOptions);
-      casing?.setStyle({ weight: shapeOptions.weight + casingWidth });
+      casing?.setStyle({ weight: shapeOptions.weight + casingWidth(project) });
       const overlay = lineOverlay(emphasized, project);
       if (overlay) stripes?.setStyle(overlay);
       band?.setStyle(districtBand(emphasized));
@@ -3030,18 +3087,22 @@ export default function ProjectMap({
           "is-highlighted",
           groupOf.get(highlightedRef.current ?? "") === group,
         );
-      if (!emphasized || group) return;
+      if (group) return;
+      // A proposal comes up only while open, and goes back beneath after.
+      const proposed = project.status === "proposed";
+      const up = proposed ? selected : emphasized;
+      if (!up && !proposed) return;
       const element = shape.getElement();
       const wasFocused = element === document.activeElement;
-      casing?.bringToFront();
-      band?.bringToFront();
-      shape.bringToFront();
-      stripes?.bringToFront();
-      reach?.bringToFront();
-      hit?.bringToFront();
+      if (up) raise(entry);
+      else lower(entry);
+      if (dots.hasLayer(dot)) {
+        if (up) dot.bringToFront();
+        else dot.bringToBack();
+      }
       if (wasFocused && element instanceof SVGElement)
         element.focus({ preventScroll: true });
-      shape.closeTooltip();
+      if (up) shape.closeTooltip();
     };
     // A hovered card's project shows its tooltip centred over it: over the
     // group it sits in, its dot, the midpoint of its line or the top of its
@@ -3134,22 +3195,17 @@ export default function ProjectMap({
       );
       const added = order.length > kept;
       changed ||= added;
-      // Grouping and stacking follow the order the projects come in.
+      // Grouping and stacking follow the order the projects come in,
+      // except that proposals stack beneath.
       const before = [...drawn.keys()].join();
       drawn.clear();
       for (const entry of order) drawn.set(entry.project.id, entry);
       if (!changed && before === [...drawn.keys()].join()) return;
-      // New shapes land on top; the rest move to stack as if drawn afresh.
-      if (added && kept) {
+      // New shapes land on top; all of them restack as if drawn afresh,
+      // proposals first so they lie beneath.
+      if (added) {
         const focused = document.activeElement;
-        for (const { casing, shape, stripes, band, reach, hit } of order) {
-          casing?.bringToFront();
-          band?.bringToFront();
-          shape.bringToFront();
-          stripes?.bringToFront();
-          reach?.bringToFront();
-          hit?.bringToFront();
-        }
+        for (const entry of [...order].sort(proposedFirst)) raise(entry);
         if (focused instanceof SVGElement && focused !== document.activeElement)
           focused.focus({ preventScroll: true });
       }
