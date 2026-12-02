@@ -335,13 +335,47 @@
   }
 }
 
-/* Leaflet's arrow is drawn in white. */
-[data-project-map] .project-tooltip.leaflet-tooltip-top::before {
-  border-top-color: var(--color-surface);
+/*
+ * The arrow is a corner of the box: a square turned on its point, edged in
+ * ink on its two outer sides, its paper running over the box's edge.
+ */
+[data-project-map] .project-tooltip.leaflet-tooltip-top {
+  margin-top: -8px;
 }
 
+[data-project-map] .project-tooltip.leaflet-tooltip-bottom {
+  margin-top: 8px;
+}
+
+[data-project-map] .project-tooltip.leaflet-tooltip-top::before,
 [data-project-map] .project-tooltip.leaflet-tooltip-bottom::before {
-  border-bottom-color: var(--color-surface);
+  display: none;
+}
+
+[data-project-map] .project-tooltip.leaflet-tooltip-top::after,
+[data-project-map] .project-tooltip.leaflet-tooltip-bottom::after {
+  position: absolute;
+  left: 50%;
+  width: 11px;
+  height: 11px;
+  background: var(--color-surface);
+  border: 0 solid var(--color-ink);
+  content: "";
+  pointer-events: none;
+}
+
+[data-project-map] .project-tooltip.leaflet-tooltip-top::after {
+  bottom: -0.5px;
+  border-right-width: 1px;
+  border-bottom-width: 1px;
+  transform: translate(-50%, 50%) rotate(45deg);
+}
+
+[data-project-map] .project-tooltip.leaflet-tooltip-bottom::after {
+  top: -0.5px;
+  border-top-width: 1px;
+  border-left-width: 1px;
+  transform: translate(-50%, -50%) rotate(45deg);
 }
 
 /*

@@ -1317,16 +1317,23 @@ const isSelected = (
   group: { current: Set<string> },
   id: string,
 ) => id === selected.current || group.current.has(id);
-/** Proposals lie beneath every project decided on, unless open. */
-const proposedFirst = (a: DrawnProject, b: DrawnProject) =>
-  Number(b.project.status === "proposed") - Number(a.project.status === "proposed");
+/** Lower to higher: what's being built lies over what's planned, then built, then proposed. */
+const statusStack: Record<Status, number> = {
+  proposed: 0,
+  completed: 1,
+  planned: 2,
+  construction: 3,
+};
+/**
+ * Drawing order, lowest first: areas beneath alignments (dots have a pane
+ * over both), and within each, by status.
+ */
+const byStack = (a: DrawnProject, b: DrawnProject) =>
+  Number(a.project.geometryType === "line") - Number(b.project.geometryType === "line") ||
+  statusStack[a.project.status] - statusStack[b.project.status];
 /** A project's layers to the top of their panes, in drawing order. */
 const raise = ({ casing, band, shape, stripes, reach, hit }: DrawnProject) => {
   for (const layer of [casing, band, shape, stripes, reach, hit]) layer?.bringToFront();
-};
-/** A project's layers to the bottom of their panes, in drawing order. */
-const lower = ({ casing, band, shape, stripes, reach, hit }: DrawnProject) => {
-  for (const layer of [hit, reach, stripes, shape, band, casing]) layer?.bringToBack();
 };
 
 type Props = {
@@ -3080,6 +3087,7 @@ export default function ProjectMap({
           clusters.removeLayer(marker);
           groupMarkers.delete(key);
         }
+      let dotted = false;
       for (const {
         project,
         shape,
@@ -3091,25 +3099,61 @@ export default function ProjectMap({
         dot,
       } of drawn.values()) {
         const ungrouped = !grouped.has(project.id);
-        const dotted = zoom < dotZoomOf(project);
+        const small = zoom < dotZoomOf(project);
         // A project shows as its shape or its dot, never both.
-        const shown = ungrouped && !dotted;
+        const shown = ungrouped && !small;
         for (const layer of [shape, casing, stripes, band, reach, hit]) {
           const element = layer?.getElement();
           if (element instanceof SVGElement)
             element.style.display = shown ? "" : "none";
           if (!shown) layer?.closeTooltip();
         }
-        if (!(ungrouped && dotted)) dots.removeLayer(dot);
+        if (!(ungrouped && small)) dots.removeLayer(dot);
         else if (!dots.hasLayer(dot)) {
           dots.addLayer(dot);
-          // A proposal's dot beneath the rest, unless open.
-          if (
-            project.status === "proposed" &&
-            !isSelected(selectedRef, groupRef, project.id)
-          )
-            dot.bringToBack();
+          dotted = true;
         }
+      }
+      // New dots land on top; all of them restack by status, the open and
+      // hovered ones over the rest.
+      if (dotted)
+        for (const entry of stacked())
+          if (dots.hasLayer(entry.dot)) entry.dot.bringToFront();
+    };
+    /** Whether a project is drawn over the rest: open, or hovered unless a proposal. */
+    const isUp = ({ project }: DrawnProject) =>
+      isSelected(selectedRef, groupRef, project.id) ||
+      (project.status !== "proposed" && project.id === highlightedRef.current);
+    /** The projects in drawing order, lowest first. */
+    const stacked = () =>
+      [...drawn.values()].sort((a, b) => Number(isUp(a)) - Number(isUp(b)) || byStack(a, b));
+    const layersOf = ({ casing, band, shape, stripes, reach, hit, dot }: DrawnProject) => [
+      casing,
+      band,
+      shape,
+      stripes,
+      reach,
+      hit,
+      dots.hasLayer(dot) ? dot : undefined,
+    ];
+    /** A project's layers back to their place in the drawing order. */
+    const settle = (entry: DrawnProject) => {
+      const order = stacked();
+      const above = order.slice(order.indexOf(entry) + 1);
+      for (const layer of layersOf(entry)) {
+        const element = layer?.getElement();
+        const parent = element?.parentNode;
+        if (!element || !parent) continue;
+        let next: Element | null = null;
+        find: for (const other of above)
+          for (const layer of layersOf(other)) {
+            const candidate = layer?.getElement();
+            if (candidate?.parentNode === parent) {
+              next = candidate;
+              break find;
+            }
+          }
+        if (element.nextSibling !== next) parent.insertBefore(element, next);
       }
     };
     // Zooms in far enough to frame the group, at least one step, in the
@@ -3161,18 +3205,15 @@ export default function ProjectMap({
           groupOf.get(highlightedRef.current ?? "") === group,
         );
       if (group) return;
-      // A proposal comes up only while open, and goes back beneath after.
-      const proposed = project.status === "proposed";
-      const up = proposed ? selected : emphasized;
-      if (!up && !proposed) return;
+      // Open or hovered, a project comes up (a proposal only while open),
+      // and goes back to its place after.
+      const up = isUp(entry);
       const element = shape.getElement();
       const wasFocused = element === document.activeElement;
-      if (up) raise(entry);
-      else lower(entry);
-      if (dots.hasLayer(dot)) {
-        if (up) dot.bringToFront();
-        else dot.bringToBack();
-      }
+      if (up) {
+        raise(entry);
+        if (dots.hasLayer(dot)) dot.bringToFront();
+      } else settle(entry);
       if (wasFocused && element instanceof SVGElement)
         element.focus({ preventScroll: true });
       if (up) shape.closeTooltip();
@@ -3268,17 +3309,16 @@ export default function ProjectMap({
       );
       const added = order.length > kept;
       changed ||= added;
-      // Grouping and stacking follow the order the projects come in,
-      // except that proposals stack beneath.
+      // Grouping follows the order the projects come in; stacking goes by
+      // kind and status (see byStack).
       const before = [...drawn.keys()].join();
       drawn.clear();
       for (const entry of order) drawn.set(entry.project.id, entry);
       if (!changed && before === [...drawn.keys()].join()) return;
-      // New shapes land on top; all of them restack as if drawn afresh,
-      // proposals first so they lie beneath.
+      // New shapes land on top; all of them restack as if drawn afresh.
       if (added) {
         const focused = document.activeElement;
-        for (const entry of [...order].sort(proposedFirst)) raise(entry);
+        for (const entry of [...order].sort(byStack)) raise(entry);
         if (focused instanceof SVGElement && focused !== document.activeElement)
           focused.focus({ preventScroll: true });
       }
