@@ -2571,9 +2571,15 @@ export default function ProjectMap({
       const from = left
         ? Math.max(0, left - map.getContainer().getBoundingClientRect().left)
         : 0;
+      // Measured from the map's exact center rather than Leaflet's pixel
+      // grid, whose origin is rounded: a view rebuilt from these bounds
+      // (show) lands where it was, not a fraction of a pixel off.
+      const middle = map.project(map.getCenter());
+      const at = (x: number, y: number) =>
+        map.unproject(middle.add([x - size.x / 2, y - size.y / 2]));
       const bounds = L.latLngBounds(
-        map.containerPointToLatLng([Math.min(from, size.x - 1), 0]),
-        map.containerPointToLatLng([size.x, Math.max(1, size.y - bottom)]),
+        at(Math.min(from, size.x - 1), 0),
+        at(size.x, Math.max(1, size.y - bottom)),
       );
       return {
         south: bounds.getSouth(),

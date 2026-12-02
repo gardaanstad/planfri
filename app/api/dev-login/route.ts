@@ -6,8 +6,6 @@ import { getDb } from "@/app/lib/db/client";
 import { user } from "@/app/lib/db/schema";
 import { devAccounts, devLoginEnabled } from "@/app/lib/server/dev-login";
 import { api, json, readBody } from "@/app/lib/server/http";
-export const runtime = "nodejs";
-
 const body = z.object({ role: z.enum(["moderator", "member"]) });
 
 /** Signs in as a fixed moderator or member account, in development only. */

@@ -689,7 +689,7 @@ test("Ettersyn lists projects to check for moderators only; Ser riktig ut silenc
   await memberPage.setViewportSize({ width: 1280, height: 900 });
   await memberPage.goto("/forslag");
   await expect(memberPage.getByRole("heading", { name: "Mine forslag" })).toBeVisible();
-  await expect(memberPage.getByRole("button", { name: /Ettersyn/ })).toHaveCount(0);
+  await expect(memberPage.getByRole("button", { name: /^Ettersyn/ })).toHaveCount(0);
   await memberPage.goto("/");
   await memberPage.getByRole("button", { name: "Konto", exact: true }).click();
   await expect(accountMenuItem(memberPage, /^Mine forslag/)).toBeVisible();
@@ -707,7 +707,7 @@ test("Ettersyn lists projects to check for moderators only; Ser riktig ut silenc
   await expect(nav.locator("span").last()).toHaveText(/^\d+$/);
   await nav.click();
   await expect(page).toHaveURL(/\/forslag/, { timeout: 20_000 });
-  await expect(page.getByRole("button", { name: /Ettersyn/ })).toHaveAttribute(
+  await expect(page.getByRole("button", { name: /^Ettersyn/ })).toHaveAttribute(
     "aria-pressed",
     "true",
   );

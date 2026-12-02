@@ -6,9 +6,6 @@ import {
   refreshOsmFeed,
 } from "@/app/lib/server/osm-candidates";
 
-// Reading OSM can take a couple of minutes when Overpass is busy.
-export const maxDuration = 300;
-
 export function GET(request: Request) {
   return api(async () => {
     await requireModerator(request);

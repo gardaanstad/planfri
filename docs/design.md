@@ -309,7 +309,7 @@ or 25px), so nothing below them lands on a half pixel, where small mono
 and condensed type renders soft at 100% zoom; a photo's height is rounded
 down to a whole pixel too (`photo-3-2`, `photo-2-1`). Mono and condensed
 run no smaller than 12px. Condensed and mono load from IBM's own hinted
-builds (`app/fonts`, Latin-1 subsets): Google's are unhinted, and at
+builds (`web/fonts`, Latin-1 subsets): Google's are unhinted, and at
 these sizes round capitals smudge into the row above them on Windows.
 A figure standing alone or at a row's end is mono; a number inside a
 sentence stays in the sentence's face.

@@ -13,10 +13,6 @@
 # testing
 /coverage
 
-# next.js
-/.next/
-/out/
-
 # production
 /build
 
@@ -38,7 +34,6 @@ yarn-error.log*
 
 # typescript
 *.tsbuildinfo
-next-env.d.ts
 
 # Local credentials, databases, and test artifacts
 !.env.example
@@ -46,7 +41,11 @@ next-env.d.ts
 *.db-*
 /test-results/
 /playwright-report/
-/.next-test/
 
 # Worktree-only development data (scripts/local-samples.ts)
 /local-samples/
+
+# Vite builds (dist-test: the specs'), and the dev server's lock and logs
+/dist/
+/dist-test/
+/.dev/

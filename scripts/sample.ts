@@ -12,7 +12,7 @@ import {
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadEnvConfig } from "@next/env";
+import { loadEnv } from "../server/load-env";
 import { createClient } from "@libsql/client";
 import { and, eq, inArray, like, notInArray, or, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/libsql";
@@ -330,7 +330,7 @@ function worktrees() {
     .map((line) => line.slice("worktree ".length));
 }
 
-loadEnvConfig(process.cwd());
+loadEnv();
 const ifStale = process.argv.includes("--if-stale");
 const source = resolve(
   process.argv.slice(2).find((arg) => !arg.startsWith("--")) ??

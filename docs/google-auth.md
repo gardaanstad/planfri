@@ -51,7 +51,7 @@ The UI remains browsable without Google credentials and explains that sign-in is
 
 ## Deploy to Vercel
 
-1. Import the GitHub repository in Vercel. It detects Next.js and Bun; `vercel.json` sets the build command and the Stockholm (`arn1`) region.
+1. Import the GitHub repository in Vercel. `vercel.json` sets the build command, the output, the one function (`api/server.ts`) and the Stockholm (`arn1`) region; Vercel detects Bun.
 2. Add a Turso database from the Vercel Marketplace (Storage → Turso), in an EU region near Stockholm. It provides `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`, which the app reads directly. `DATABASE_URL` and `DATABASE_AUTH_TOKEN` also work and take precedence.
 3. Add these environment variables for Production and Preview:
 
@@ -67,7 +67,7 @@ MODERATOR_EMAILS=your-verified-google-email@example.com
 
 Generate the secret with `openssl rand -base64 32`. Keep it stable across deployments; rotating it signs everyone out and invalidates encrypted OAuth tokens.
 
-Production builds apply pending migrations before `next build`. Production starts without content; the illustrative seed is test-only. The site origin defaults to Vercel's production domain (your custom domain once added), so `BETTER_AUTH_URL` is only needed to override it. Preview deployments use that same origin for sign-in and so are browse-only: sign-in and saving work only on the production domain. Previews read whichever database their environment variables point to, and never run migrations.
+Production builds apply pending migrations before `bun run build`. Production starts without content; the illustrative seed is test-only. The site origin defaults to Vercel's production domain (your custom domain once added), so `BETTER_AUTH_URL` is only needed to override it. Preview deployments use that same origin for sign-in and so are browse-only: sign-in and saving work only on the production domain. Previews read whichever database their environment variables point to, and never run migrations.
 
 Outside Vercel, set `BETTER_AUTH_URL` and `DATABASE_URL` explicitly, run `bun run db:migrate` as a release step, then `bun run build` and `bun start`. A local SQLite file is only suitable on a single server with persistent disk.
 
@@ -93,7 +93,7 @@ bun run test
 bun run build
 ```
 
-Tests run on a port derived from the checkout path (3100–3999, override with `TEST_PORT`) with a separate `test-auth.db` and `.next-test` build directory. Test sessions are inserted directly into that isolated database.
+Tests run on a port derived from the checkout path (3100–3999, override with `TEST_PORT`) with a separate `test-auth.db` and `dist-test` build directory. Test sessions are inserted directly into that isolated database.
 
 `bun dev` against a local SQLite file also offers **Moderator** and **Bruker** buttons under the Google button. They sign in as fixed local accounts (`moderator`, `bruker`) through `/api/dev-login`, without Google. Production builds inline `NODE_ENV`, so there the endpoint answers 404, the buttons are absent and the dev moderator's email grants nothing; it is also off on Vercel and against a remote database.
 

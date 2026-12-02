@@ -1,6 +1,5 @@
 import { getAuth, googleConfigured } from "@/app/lib/auth";
 import { json } from "@/app/lib/server/http";
-export const runtime = "nodejs";
 async function handler(request: Request) {
   if (
     request.method === "POST" &&

@@ -446,7 +446,7 @@
   margin-inline: auto;
 }
 
-/* next/font sets these variables on <html>. */
+/* web/head.ts sets these variables on :root. */
 @theme inline {
   --font-sans: var(--font-plex-sans);
   --font-condensed: var(--font-plex-condensed);
