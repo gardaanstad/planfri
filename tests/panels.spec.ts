@@ -1248,10 +1248,10 @@ test.describe("programmes", () => {
       new RegExp(`Strekning 3 ${tag}.*Planlegges.*ferdig 2032`),
       new RegExp(`Strekning 2 ${tag}.*Under bygging.*ferdig 2027`),
     ]);
-    // What they add up to, under the title.
-    const meta = post.locator("[data-project-meta]");
-    await expect(meta.locator("[data-programme-budget]")).toHaveText("5,5 mrd. kr totalt");
-    await expect(meta.locator("[data-programme-span]")).toHaveText("2010–2032");
+    // What they add up to and when the last is done, on its plate.
+    const plate = post.locator("[data-project-meta] [data-project-plate]");
+    await expect(plate).toContainText("Sum budsjett5,5 mrd. kr");
+    await expect(plate).toContainText("Ferdig2032");
     // Each phase a bar on the shared axis; the finished section ends in a dot.
     await expect(
       sections.locator(`[data-project-link="${id("section-2")}"] [data-phase="construction"]`).first(),

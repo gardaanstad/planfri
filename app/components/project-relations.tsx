@@ -21,8 +21,6 @@ import {
 } from "../lib/programmes";
 import { highlightProject, openProject } from "../lib/project-overlay";
 import { cn } from "../lib/cn";
-import { budgetDrift, budgetDriftText, showBudget } from "../lib/drift";
-import DriftNote from "./drift-note";
 import { keyboardFocused, menuSeparator, statusTone } from "../lib/ui";
 import { useCommunity } from "./community-provider";
 import { openInPlace } from "./project-card";
@@ -189,63 +187,6 @@ const phaseNames: Record<Status, string> = {
   construction: "Under bygging",
   completed: "Ferdig",
 };
-
-/**
- * What a programme costs and when it runs, as items in the row under its
- * title: its own budget, with how far it has moved, else what its sections'
- * budgets add up to; then the first start to the last finish, once every
- * section has a year it's done.
- */
-export function ProgrammeFigures({
-  programme,
-  sections,
-  mobile,
-}: {
-  programme: Project;
-  sections: Project[];
-  mobile: boolean;
-}) {
-  const totals = programmeTotals(sections);
-  const budget = programme.budget ?? (totals.budget || undefined);
-  const drift = programme.budget === undefined ? undefined : budgetDrift(programme);
-  const driftText = drift && budgetDriftText(drift);
-  // Only once every section says when it's done.
-  const span =
-    totals.first && totals.last && !totals.undated
-      ? `${totals.first}–${totals.last}`
-      : undefined;
-  return (
-    <>
-      {budget !== undefined && (
-        <span className="whitespace-nowrap" data-programme-budget="">
-          <span data-project-budget="">
-            <span className="tabular-nums">{formatBudget(budget)}</span> totalt
-          </span>
-          {drift && driftText && (
-            <span
-              className="inline-flex items-center before:w-4 before:shrink-0 before:text-center before:content-['·']"
-              data-budget-drift=""
-            >
-              <DriftNote
-                text={driftText}
-                shortText={driftText.split(" siden ")[0]}
-                title="Budsjett"
-                drift={drift}
-                show={showBudget}
-                mobile={mobile}
-              />
-            </span>
-          )}
-        </span>
-      )}
-      {span && (
-        <span className="tabular-nums" data-programme-span="">
-          {span}
-        </span>
-      )}
-    </>
-  );
-}
 
 /**
  * A programme's sections in order, each with when its phases run as bars

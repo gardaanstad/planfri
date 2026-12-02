@@ -397,7 +397,7 @@ test("a project shows how its budget and year drifted, and its changes", async (
   await expect(page.locator("[data-project-meta]")).toContainText("7,8 mrd. kr");
 });
 
-test("the line under the title keeps the budget and its drift together at any width", async ({
+test("the plate shows the budget whole, and its drift beside its name or under it, at any width", async ({
   page,
   request,
 }) => {
@@ -424,26 +424,28 @@ test("the line under the title keeps the budget and its drift together at any wi
     await page.setViewportSize({ width, height: 800 });
     await page.goto(`${await addressOf(created.id)}`);
     const meta = page.locator("[data-project-meta]:visible");
-    const budget = meta.locator("[data-project-budget]");
-    await expect(budget).toBeVisible();
-    const drift = meta.getByRole("button", { name: /\+86 % siden 2017/ });
-    await expect(drift).toBeVisible();
-    // One line: the drift sits beside its budget, never under it; and
-    // nothing runs past the line's edge.
-    const { apart, overflow } = await meta.evaluate((element) => {
-      const middle = (selector: string) => {
-        const box = element.querySelector(selector)!.getBoundingClientRect();
-        return box.top + box.height / 2;
-      };
-      const edge = element.getBoundingClientRect().right + 0.5;
+    // The line over the plate leaves the budget to it.
+    await expect(meta.locator("[data-meta-row]")).not.toContainText("mrd.");
+    const plate = meta.locator("[data-project-plate]");
+    const drift = plate.getByRole("button", { name: /\+86 % siden 2017/ });
+    await expect(drift).toHaveText("+86 %");
+    // Across from the cell's name where there's room, else under the
+    // figure; the figure whole either way, and nothing past the cell's edge.
+    const { apart, under, cut, overflow } = await drift.evaluate((button) => {
+      const element = button.closest("dl > div")!;
+      const name = element.querySelector("dt")!.getBoundingClientRect();
+      const note = button.getBoundingClientRect();
+      const value = element.querySelector("dd")!;
       return {
-        apart: Math.abs(middle("[data-project-budget]") - middle("[data-drift]")),
-        overflow: [...element.querySelectorAll("p > *")].some(
-          (item) => item.getBoundingClientRect().right > edge,
-        ),
+        apart: Math.abs(name.top - note.top),
+        under: note.top >= value.getBoundingClientRect().bottom - 0.5,
+        cut: value.scrollWidth > value.clientWidth,
+        overflow: note.right > element.getBoundingClientRect().right + 0.5,
       };
     });
-    expect(apart).toBeLessThan(2);
+    if (width > 390) expect(apart).toBeLessThan(3);
+    else expect(under).toBe(true);
+    expect(cut).toBe(false);
     expect(overflow).toBe(false);
   }
 });

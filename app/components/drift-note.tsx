@@ -1,6 +1,6 @@
 "use client";
 import { ArrowUpRight } from "lucide-react";
-import { useId, useRef, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 import { cn } from "../lib/cn";
 import {
   type Drift,
@@ -148,6 +148,7 @@ export default function DriftNote<T>({
   show,
   mobile,
   className,
+  children,
 }: {
   text: string;
   /**
@@ -162,6 +163,11 @@ export default function DriftNote<T>({
   show: (value: T) => string;
   mobile: boolean;
   className?: string;
+  /**
+   * In place of `text`, what the button shows, styled by the caller: the
+   * figure itself with its drift, as the project's plate has it.
+   */
+  children?: ReactNode;
 }) {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -183,10 +189,13 @@ export default function DriftNote<T>({
         ref={trigger}
         type="button"
         className={cn(
-          "relative cursor-pointer rounded-sm text-muted underline decoration-border-strong decoration-dotted underline-offset-3",
-          "hover:text-ink hover:decoration-current aria-expanded:text-ink",
-          // Taller to touch than the line it's on.
-          "after:absolute after:-inset-x-1.5 after:-inset-y-1.5 pointer-coarse:after:-inset-y-3",
+          "relative cursor-pointer rounded-sm",
+          !children && [
+            "text-muted underline decoration-border-strong decoration-dotted underline-offset-3",
+            "hover:text-ink hover:decoration-current aria-expanded:text-ink",
+            // Taller to touch than the line it's on.
+            "after:absolute after:-inset-x-1.5 after:-inset-y-1.5 pointer-coarse:after:-inset-y-3",
+          ],
           className,
         )}
         aria-expanded={open}
@@ -206,7 +215,7 @@ export default function DriftNote<T>({
           }
         }}
       >
-        {shortText && text.startsWith(shortText) ? (
+        {children ?? (shortText && text.startsWith(shortText) ? (
           <>
             {shortText}
             <span className="@max-[17rem]:hidden">
@@ -215,7 +224,7 @@ export default function DriftNote<T>({
           </>
         ) : (
           text
-        )}
+        ))}
       </button>
       {mobile
         ? open && (
@@ -223,9 +232,13 @@ export default function DriftNote<T>({
               label={title}
               title={title}
               scroller={scroller}
+              className="font-sans font-normal tracking-normal whitespace-normal normal-case"
               onClose={() => setOpen(false)}
             >
-              <div ref={scroller} className="overflow-y-auto px-4">
+              <div
+                ref={scroller}
+                className="overflow-y-auto px-4"
+              >
                 <FigureList drift={drift} show={show} />
               </div>
             </BottomSheet>
@@ -237,7 +250,8 @@ export default function DriftNote<T>({
               popover="auto"
               role="dialog"
               aria-label={title}
-              className="fixed inset-auto m-0 w-80 max-w-[calc(100vw-24px)] rounded-xl border border-ink bg-surface px-4 pt-3 pb-1.5 text-ink shadow-popover motion-safe:[&:popover-open]:animate-menu-enter"
+              // What it stands in (a plate's cell) passes nothing on to it.
+              className="fixed inset-auto m-0 w-80 max-w-[calc(100vw-24px)] rounded-xl font-sans font-normal tracking-normal whitespace-normal normal-case border border-ink bg-surface px-4 pt-3 pb-1.5 text-ink shadow-popover motion-safe:[&:popover-open]:animate-menu-enter"
               onToggle={(event) => setOpen(event.newState === "open")}
               onKeyDown={closeOnEscape}
             >
