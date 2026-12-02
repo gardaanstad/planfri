@@ -7,8 +7,8 @@ import {
   useState,
   type RefObject,
 } from "react";
-import Image, { getImageProps } from "next/image";
-import { ChevronLeft, ChevronRight, X } from "lucide-react";
+import Image from "next/image";
+import { ChevronLeft, ChevronRight, LoaderCircle, X } from "lucide-react";
 import { photoCredit, type ProjectImage } from "../lib/data";
 import { CreditLine } from "./photo-credit";
 import { cn } from "../lib/cn";
@@ -169,19 +169,46 @@ function Arrows({
 }
 
 /**
- * The list's thumbnail of a project's cover, 88 × 66. A gallery opening with
- * that cover shows the thumbnail under it, so the photo is there at once.
- * A fixed size rather than `fill`, so its srcset names two files (1x, 2x),
- * not every width there is: the list has dozens of them in its first HTML.
+ * Which slides' photos have loaded (or failed), so the spinner under the
+ * current one can go. `watch(i)` goes on slide i's image: its ref catches a
+ * photo that loaded before the page hydrated.
  */
-export const thumbSize = { width: 88, height: 66 } as const;
+function useLoaded() {
+  const [loaded, setLoaded] = useState<ReadonlySet<number>>(() => new Set());
+  const mark = useCallback(
+    (i: number) =>
+      setLoaded((all) => (all.has(i) ? all : new Set(all).add(i))),
+    [],
+  );
+  const watch = (i: number) => ({
+    ref: (img: HTMLImageElement | null) => {
+      if (img?.complete) mark(i);
+    },
+    onError: () => mark(i),
+  });
+  return { loaded, mark, watch };
+}
 
 /**
- * The thumbnail's `<img>` props, the same `getImageProps` gives the list's
- * `Image`: the browser picks the file it already has.
+ * A spinner in the middle of the frame, under the slides, while the shown
+ * photo loads; it fades in late, so a quick or cached load shows none.
  */
-function thumbProps(src: string) {
-  return getImageProps({ src, alt: "", ...thumbSize }).props;
+function Pending({ className }: { className?: string }) {
+  return (
+    <span
+      className={cn(
+        "pointer-events-none absolute inset-0 flex animate-pending-in items-center justify-center",
+        className,
+      )}
+      aria-hidden="true"
+      data-photo-pending=""
+    >
+      <LoaderCircle
+        size={22}
+        className="animate-spin motion-reduce:animate-none"
+      />
+    </span>
+  );
 }
 
 /** Inline gallery: one image at a time, opening the lightbox on press. */
@@ -204,7 +231,7 @@ export default function ImageGallery({
   className?: string;
   /**
    * The first image is the project's cover, in view as the gallery opens:
-   * loaded at once, with the list's thumbnail of it shown until it's ready.
+   * loaded at once.
    */
   cover?: boolean;
   /**
@@ -216,8 +243,7 @@ export default function ImageGallery({
   onPress?: () => void;
 }) {
   const { ref, index, go, scroll } = useSlides(images.length);
-  // The cover once decoded, so the thumbnail under it can go.
-  const [shown, setShown] = useState<string | null>(null);
+  const { loaded, mark, watch } = useLoaded();
   const [open, setOpen] = useState<number | null>(null);
   const closedAt = useRef<number | null>(null);
   // After the lightbox closes, its last image shows here and takes focus.
@@ -248,6 +274,7 @@ export default function ImageGallery({
             className,
           )}
         >
+          {!loaded.has(index) && <Pending className="text-muted" />}
           <div ref={ref} className={track} {...scroll}>
             {images.map((image, i) => (
               <button
@@ -269,15 +296,6 @@ export default function ImageGallery({
                   else setOpen(i);
                 }}
               >
-                {cover && i === 0 && shown !== image.src && (
-                  // eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text -- decorative, from getImageProps
-                  <img
-                    {...thumbProps(image.src)}
-                    aria-hidden="true"
-                    decoding="sync"
-                    className="absolute inset-0 size-full object-cover"
-                  />
-                )}
                 <Image
                   src={image.src}
                   alt={image.alt || ""}
@@ -285,18 +303,8 @@ export default function ImageGallery({
                   sizes={sizes}
                   decoding={decoding}
                   loading={cover && i === 0 ? "eager" : undefined}
-                  // Off the main thread; the thumbnail stays until it paints.
-                  onLoad={
-                    cover && i === 0
-                      ? (event) => {
-                          const src = image.src;
-                          event.currentTarget
-                            .decode()
-                            .catch(() => {})
-                            .then(() => setShown(src));
-                        }
-                      : undefined
-                  }
+                  {...watch(i)}
+                  onLoad={() => mark(i)}
                   className="object-cover"
                 />
               </button>
@@ -386,6 +394,7 @@ function Lightbox({
   const dialog = useRef<HTMLDialogElement>(null);
   const column = useRef<HTMLDivElement>(null);
   const { ref, index, go, scroll } = useSlides(images.length, start, true);
+  const { loaded, mark, watch } = useLoaded();
   useModal(dialog);
   useBarRoom(column);
   // Opens on the pressed image, without scrolling past the ones before it.
@@ -584,6 +593,7 @@ function Lightbox({
         </div>
         {/* The strip reaches past the frame, so photos pass with a gap. */}
         <div className="relative aspect-3/2">
+          {!loaded.has(index) && <Pending className="text-white/70" />}
           <div
             ref={ref}
             className={cn(
@@ -611,7 +621,9 @@ function Lightbox({
                     "rounded-xl",
                     tall[i] ? "h-full w-auto" : "h-auto w-full",
                   )}
+                  {...watch(i)}
                   onLoad={(event) => {
+                    mark(i);
                     const { naturalWidth: w, naturalHeight: h } =
                       event.currentTarget;
                     if (w && h)

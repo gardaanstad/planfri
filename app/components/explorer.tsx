@@ -2514,7 +2514,7 @@ export default memo(function Explorer({
   const nothingHere =
     !filtersChanged &&
     (feedOn ? feedProjects.length === 0 : listItems.length === 0);
-  const renderCard = ({ project, offMap }: ListRow, index: number) => (
+  const renderCard = ({ project, offMap }: ListRow) => (
     <ProjectCard
       key={project.id}
       project={project}
@@ -2522,7 +2522,6 @@ export default memo(function Explorer({
       density={density}
       saved={savedIds.has(project.id)}
       offMap={offMap}
-      first={!offMap && index < 4}
       news={news.get(project.id)}
       onOpen={openListCard}
       onSave={saveCard}

@@ -800,18 +800,21 @@ but for phones' sheets and drawers (below).
 - **List rows** (compact): a `text-xs muted` place line (its name alone,
   no pin), the `text-item`
   title (up to three lines, two in a narrow sidebar), then status (its
-  mark and name) and stats, the finish year and counts in mono; a 4:3 thumbnail at the end when there's a photo. **Cards**
+  mark and name) and stats, the finish year and counts in mono; no photo,
+  so the default list loads no images. **Cards**
   (expanded) add a two-line `text-sm ink-soft` excerpt, photos and the
-  comment, update and save actions. Hovering a row or card, or focusing it
+  comment, update and save actions. A photo that hasn't loaded shows a
+  muted spinner in its frame, appearing after 300ms (without a fade) so a
+  quick load shows none (white in the lightbox). No thumbnails anywhere: photos come only
+  at gallery widths. Hovering a row or card, or focusing it
   from the keyboard, highlights its project on the map.
 - **Nytt**: no count row; one row per project, at what last happened on
   it. "Siden sist" (projects opened before with unread news) comes first,
   then "I dag", "I går", "Siste uke", "Siste måned", "Tidligere", each under
   the list's centred group heading (as "Ikke synlige på kartet"). A row
   has the project's name and time in `text-xs muted` on top; an update or
-  a new project its icon, its title on up to two lines and the list's 4:3
-  thumbnail (the update's own photo, else the cover); comments the
-  writer's avatar (20px) by name and time. Every row presses to the
+  a new project its icon and its title on up to two lines, no photo;
+  comments the writer's avatar (20px) by name and time. Every row presses to the
   dividers; grouped comments each press on their own. Opening the tab
   clears its unread dot, which comes back only with news newer than the
   last visit.

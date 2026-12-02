@@ -2017,7 +2017,7 @@ export default function ProjectPost({
       label={`Bilder av ${project.title}`}
       sizes="(max-width: 768px) 100vw, 560px"
       className={cover}
-      // Led by the cover the list shows a thumbnail of.
+      // Led by the cover, loaded at once.
       cover={hasPhoto(project)}
       // Phones: edge to edge under the header.
       bleed={mobile}

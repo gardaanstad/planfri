@@ -175,6 +175,9 @@
   --animate-mark-road: mark-road 450ms linear infinite;
 
   --animate-panel-fade-in: none;
+  /* A photo's spinner, held back a moment so a quick load shows none: it
+     appears at once after 300ms, without fading in. */
+  --animate-pending-in: pending-in 0s 300ms both;
 
 
   /* A linked comment's background, fading back to none; the shadow pads it. */
@@ -204,6 +207,11 @@
   @keyframes scrim-in {
     from {
       --sheet-progress: 1;
+    }
+  }
+  @keyframes pending-in {
+    from {
+      visibility: hidden;
     }
   }
   @keyframes scrim-fade {
