@@ -141,6 +141,9 @@
   --animate-mark-rail: mark-rail 600ms linear infinite;
   --animate-mark-road: mark-road 450ms linear infinite;
 
+  /* A photo's spinner, held back a moment so a quick load shows none. */
+  --animate-pending-in: lightbox-in 200ms ease-out 300ms both;
+
   /* Content fading in where it is, such as the list's empty state. */
   --animate-panel-fade-in: panel-fade 180ms ease-out;
 

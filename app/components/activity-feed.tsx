@@ -1,9 +1,8 @@
 import { memo, type ReactNode } from "react";
-import Image from "next/image";
 import { Megaphone, Plus, ScrollText, type LucideIcon } from "lucide-react";
 import { daysLeft, daysLeftText, formatDay } from "../lib/consultations";
 import { useOsloToday } from "./consultation";
-import { hasPhoto, type Project } from "../lib/data";
+import type { Project } from "../lib/data";
 import type { ProjectActivity } from "../lib/community";
 import {
   eventTime,
@@ -14,7 +13,6 @@ import { type ProjectNews, unreadCount, unreadSummary } from "../lib/unread";
 import { cn } from "../lib/cn";
 import { keyboardFocused } from "../lib/ui";
 import { getProfile } from "../lib/profiles";
-import { thumbSize } from "./image-gallery";
 import ProfileAvatar from "./profile-avatar";
 import RelativeTime from "./relative-time";
 
@@ -206,13 +204,6 @@ export const FeedRow = memo(function FeedRow({
   const fresh = news && unreadCount(news) > 0 ? news : undefined;
   const unread = fresh ? `, ${unreadSummary(fresh)} siden sist` : "";
   const grouped = event.kind === "comment" && event.comments.length > 1;
-  const cover = hasPhoto(project) ? project.image : undefined;
-  const photo =
-    event.kind === "update"
-      ? (event.image ?? cover)
-      : event.kind === "added" || event.kind === "consultation"
-        ? cover
-        : undefined;
   // While it's open, how long is left; after, the day it closed (its year
   // only when it isn't the year it opened).
   const today = useOsloToday();
@@ -286,8 +277,8 @@ export const FeedRow = memo(function FeedRow({
               {event.kind === "added" ? "Nytt prosjekt" : project.title}
             </span>
             {/* An update or a new project has its time up here, leaving
-                its title room for two lines beside the photo; comments
-                keep theirs by their writers. */}
+                its title room for two lines; comments keep theirs by their
+                writers. */}
             {event.kind !== "comment" && (
               <When date={event.date} fresh={!!fresh} />
             )}
@@ -390,19 +381,6 @@ export const FeedRow = memo(function FeedRow({
             </p>
           )}
         </div>
-        {/* An update's photo, or a new project's, as the list's cards show
-          theirs; comments have their writers' faces instead. */}
-        {photo && (
-          <div className="pointer-events-none relative h-16.5 w-22 shrink-0 overflow-hidden rounded-lg bg-surface-muted">
-            <Image
-              src={photo}
-              alt=""
-              {...thumbSize}
-              fetchPriority="low"
-              className="size-full object-cover"
-            />
-          </div>
-        )}
       </div>
     </li>
   );

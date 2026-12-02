@@ -2066,6 +2066,8 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     const gallery = first.getByRole("group", { name: /^Bilder av / });
     await expect(gallery).toBeVisible();
     await expect(first.locator("img").first()).toHaveJSProperty("complete", true);
+    // Its spinner goes once the photo is in.
+    await expect(gallery.locator("[data-photo-pending]")).toHaveCount(0);
     await shot(page, "list-expanded");
     await first.getByRole("heading").hover();
     await shot(page, "list-expanded-hover");
@@ -2128,24 +2130,8 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await shot(page, "list-compact");
     await cards.nth(1).hover();
     await shot(page, "list-compact-hover");
-    // The thumbnail is part of the card link: it shows a pointer and opens
-    // the project.
-    const thumb = first.locator("img").last();
-    const thumbBox = (await thumb.boundingBox())!;
-    const [tx, ty] = [
-      thumbBox.x + thumbBox.width / 2,
-      thumbBox.y + thumbBox.height / 2,
-    ];
-    expect(
-      await page.evaluate(([x, y]) => {
-        const hit = document.elementFromPoint(x, y)!;
-        return hit.hasAttribute("data-card-link") && getComputedStyle(hit).cursor;
-      }, [tx, ty]),
-    ).toBe("pointer");
-    await page.mouse.click(tx, ty);
-    await expect(page).toHaveURL(new RegExp(`${await addressOf(id!)}`));
-    await page.goBack();
-    await expect(cards.first()).toHaveAttribute("data-density", "compact");
+    // Compact rows load no photos; the expanded ones stay mounted, hidden.
+    await expect(cards.locator("img:not([hidden] img)")).toHaveCount(0);
 
     // Back to expanded, the photos are the ones already shown, not loaded
     // anew with a blank frame.

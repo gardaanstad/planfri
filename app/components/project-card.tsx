@@ -1,11 +1,9 @@
 import { Fragment, memo, useState, type MouseEvent } from "react";
-import Image from "next/image";
 import { Bookmark, Layers, MapPin, Megaphone, MessageCircle } from "lucide-react";
 import {
   finishYear,
   formatDate,
   projectPosts,
-  hasPhoto,
   projectHref,
   type Project,
   projectPhotos,
@@ -16,7 +14,7 @@ import type { CardDensity } from "../lib/explore-state";
 import { type ProjectNews, unreadCount, unreadSummary } from "../lib/unread";
 import { cn } from "../lib/cn";
 import { keyboardFocused, statusTone, wrapTitle } from "../lib/ui";
-import ImageGallery, { thumbSize } from "./image-gallery";
+import ImageGallery from "./image-gallery";
 import { ConsultationChip } from "./consultation";
 
 /** Where the project is. */
@@ -108,7 +106,6 @@ export default memo(function ProjectCard({
   density,
   saved,
   offMap = false,
-  first = false,
   news,
   onOpen,
   onSave,
@@ -120,11 +117,6 @@ export default memo(function ProjectCard({
   saved: boolean;
   /** In the place the map is on but out of its view. */
   offMap?: boolean;
-  /**
-   * Among the first rows, in sight as the page loads: its thumbnail is
-   * fetched ahead of the scripts rather than after them.
-   */
-  first?: boolean;
   /** What is new since the user last opened it, for projects they have. */
   news?: ProjectNews;
   onOpen: (id: string, section?: Section) => void;
@@ -165,8 +157,8 @@ export default memo(function ProjectCard({
         data-card-link=""
         onClick={(event) => openInPlace(event, () => onOpen(project.id))}
       >
-        {/* Compact: beside the photo, up to three lines, then an ellipsis;
-            in a narrow sidebar, two in either view. */}
+        {/* Compact: up to three lines, then an ellipsis; in a narrow
+            sidebar, two in either view. */}
         <span
           className={cn(
             expanded ? undefined : "line-clamp-3",
@@ -262,10 +254,11 @@ export default memo(function ProjectCard({
         data-press=""
         onClick={() => onOpen(project.id)}
       />
-      {/* The photos of both views stay mounted once shown, hidden in the
-          other, so switching shows them as they were rather than loading
-          them anew. The expanded view's mount the first time it shows: the
-          compact list's first HTML goes without them. */}
+      {/* Compact rows have no photos. The expanded view's mount the first
+          time it shows, so the compact list neither renders nor fetches
+          them; once shown they stay mounted, hidden in the compact view, so
+          switching back shows them as they were rather than loading them
+          anew. */}
       {expanded && (
         <Fragment key="head">
           {/* Where, then where it stands. */}
@@ -401,29 +394,6 @@ export default memo(function ProjectCard({
             />
             {saved ? "Lagret" : "Lagre"}
           </button>
-        </div>
-      )}
-      {/* As tall as the text beside it, at 4:3. Presses pass through to the
-          card link beneath, so the photo opens the project like the text. */}
-      {hasPhoto(project) && (
-        <div
-          key="thumb"
-          className={cn(
-            "pointer-events-none relative h-16.5 w-22 shrink-0 overflow-hidden rounded-lg bg-surface-muted",
-            expanded && "hidden",
-          )}
-        >
-          <Image
-            src={project.image}
-            alt=""
-            {...thumbSize}
-            // Small, so loaded while hidden too, ready for the compact view;
-            // painted with the frame it shows in, not a frame after.
-            loading="eager"
-            fetchPriority={first && !expanded ? "high" : "low"}
-            decoding="sync"
-            className="size-full object-cover"
-          />
         </div>
       )}
     </li>
