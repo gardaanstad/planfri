@@ -30,7 +30,7 @@ import {
 } from "lucide-react";
 import { apiRequest, errorMessage } from "../lib/api-client";
 import { cn } from "../lib/cn";
-import { DropdownPopup } from "./dropdown";
+import { DropdownMenu, DropdownPopup, DropdownTrigger } from "./dropdown";
 import {
   diffLists,
   diffOrder,
@@ -587,8 +587,8 @@ function FieldMenu({
       </button>
     );
   return (
-    <Menu.Root>
-      <Menu.Trigger
+    <DropdownMenu>
+      <DropdownTrigger
         className={cn(
           "-my-1 -mr-1.5 grid size-7 place-items-center rounded-md text-muted",
           "opacity-0 transition-opacity duration-150 group-hover/field:opacity-100 focus-visible:opacity-100",
@@ -598,7 +598,7 @@ function FieldMenu({
         aria-label={`Valg for ${label.toLowerCase()}`}
       >
         <Ellipsis size={16} aria-hidden="true" />
-      </Menu.Trigger>
+      </DropdownTrigger>
       <DropdownPopup>
         <Menu.Item
           className={menuItem}
@@ -608,7 +608,7 @@ function FieldMenu({
           Ikke ta med denne endringen
         </Menu.Item>
       </DropdownPopup>
-    </Menu.Root>
+    </DropdownMenu>
   );
 }
 

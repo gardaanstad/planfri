@@ -30,7 +30,7 @@ import {
   osmStatusLabels,
 } from "../lib/osm-candidates";
 import { cn } from "../lib/cn";
-import { DropdownPopup } from "./dropdown";
+import { DropdownMenu, DropdownPopup, DropdownTrigger } from "./dropdown";
 import {
   iconButton,
   menuItem,
@@ -102,14 +102,14 @@ function MoreMenu({ review }: { review: OsmReview }) {
   const fetchedAt = review.feed?.fetchedAt;
   const disabled = "data-disabled:pointer-events-none data-disabled:opacity-45";
   return (
-    <Menu.Root>
-      <Menu.Trigger
+    <DropdownMenu>
+      <DropdownTrigger
         className={cn(smallIcon, "data-popup-open:bg-ink/[0.05] data-popup-open:text-ink")}
         aria-label="Flere valg"
         data-tooltip="Flere valg"
       >
         <Ellipsis size={18} aria-hidden="true" />
-      </Menu.Trigger>
+      </DropdownTrigger>
       <DropdownPopup sideOffset={6} className="w-64">
         <Menu.CheckboxItem
           className={cn(menuItem, disabled)}
@@ -164,7 +164,7 @@ function MoreMenu({ review }: { review: OsmReview }) {
           </span>
         </Menu.Item>
       </DropdownPopup>
-    </Menu.Root>
+    </DropdownMenu>
   );
 }
 

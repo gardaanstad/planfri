@@ -12,7 +12,7 @@ import {
 } from "../lib/open-data";
 import { menuItem, menuSeparator } from "../lib/ui";
 import ActionSheet from "./action-sheet";
-import { DropdownPopup } from "./dropdown";
+import { DropdownMenu, DropdownPopup, DropdownTrigger } from "./dropdown";
 
 const label = "Last ned data";
 const aboutHref = "/apne-data";
@@ -92,14 +92,14 @@ export default function DataDownload({
       </>
     );
   return (
-    <Menu.Root>
-      <Menu.Trigger
+    <DropdownMenu>
+      <DropdownTrigger
         className={cn(className, "data-popup-open:text-ink")}
         data-data-download=""
       >
         <Download size={16} aria-hidden="true" />
         <span className="narrow:sr-only">{label}</span>
-      </Menu.Trigger>
+      </DropdownTrigger>
       <DropdownPopup className="min-w-60">
         <div className="px-2.5 pt-1 pb-1.5 text-body font-semibold">{label}</div>
         <Menu.Item
@@ -128,6 +128,6 @@ export default function DataDownload({
           Om åpne data
         </Menu.Item>
       </DropdownPopup>
-    </Menu.Root>
+    </DropdownMenu>
   );
 }

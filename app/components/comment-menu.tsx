@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Menu } from "@base-ui/react/menu";
 import { Ellipsis, Trash2 } from "lucide-react";
 import { cn } from "../lib/cn";
-import { DropdownPopup } from "./dropdown";
+import { DropdownMenu, DropdownPopup, DropdownTrigger } from "./dropdown";
 import { mobileQuery, useMediaQuery } from "../lib/media";
 import {
   dangerButton,
@@ -52,15 +52,15 @@ export default function CommentMenu({
           <Ellipsis size={16} aria-hidden="true" />
         </button>
       ) : (
-        <Menu.Root>
-          <Menu.Trigger
+        <DropdownMenu>
+          <DropdownTrigger
             className={trigger}
             aria-label={label}
             data-tooltip={label}
             data-comment-menu=""
           >
             <Ellipsis size={16} aria-hidden="true" />
-          </Menu.Trigger>
+          </DropdownTrigger>
           <DropdownPopup aria-label={label}>
             <Menu.Item
               className={cn(menuItem, menuItemDanger)}
@@ -70,7 +70,7 @@ export default function CommentMenu({
               Slett
             </Menu.Item>
           </DropdownPopup>
-        </Menu.Root>
+        </DropdownMenu>
       )}
       {sheetOpen && (
         <ActionSheet

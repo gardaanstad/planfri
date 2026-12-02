@@ -17,7 +17,7 @@ import { toggleTheme, useTheme } from "./theme-toggle";
 import ActionSheet, { SwitchTrack, type SheetAction } from "./action-sheet";
 import ProfileAvatar from "./profile-avatar";
 import { cn } from "../lib/cn";
-import { DropdownPopup } from "./dropdown";
+import { DropdownMenu, DropdownPopup, DropdownTrigger } from "./dropdown";
 import {
   countBadge,
   menuItem as item,
@@ -215,8 +215,8 @@ export default function AccountMenu({
   }
 
   return (
-    <Menu.Root>
-      <Menu.Trigger
+    <DropdownMenu>
+      <DropdownTrigger
         ref={button}
         className={triggerClassName}
         aria-label={triggerLabel}
@@ -225,7 +225,7 @@ export default function AccountMenu({
         data-account-menu=""
       >
         {trigger}
-      </Menu.Trigger>
+      </DropdownTrigger>
       <DropdownPopup aria-label="Konto" className="min-w-60">
         <div className="flex gap-1">
           <Menu.Item
@@ -338,6 +338,6 @@ export default function AccountMenu({
           Logg ut
         </Menu.Item>
       </DropdownPopup>
-    </Menu.Root>
+    </DropdownMenu>
   );
 }

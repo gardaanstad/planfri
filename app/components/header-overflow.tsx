@@ -12,7 +12,7 @@ import {
   menuSeparator,
 } from "../lib/ui";
 import { SwitchTrack } from "./action-sheet";
-import { DropdownPopup } from "./dropdown";
+import { DropdownMenu, DropdownPopup, DropdownTrigger } from "./dropdown";
 
 export type OverflowAction = {
   id: string;
@@ -43,8 +43,8 @@ export function OverflowMenu({
 }) {
   const news = actions.some((action) => (action.count ?? 0) > 0);
   return (
-    <Menu.Root>
-      <Menu.Trigger
+    <DropdownMenu>
+      <DropdownTrigger
         className={
           className ??
           cn(
@@ -62,7 +62,7 @@ export function OverflowMenu({
             className="absolute top-2 right-2 size-2.5 rounded-none border-2 border-surface bg-accent"
           />
         )}
-      </Menu.Trigger>
+      </DropdownTrigger>
       <DropdownPopup>
         {actions.map((action, index) => {
           const end =
@@ -118,6 +118,6 @@ export function OverflowMenu({
           );
         })}
       </DropdownPopup>
-    </Menu.Root>
+    </DropdownMenu>
   );
 }

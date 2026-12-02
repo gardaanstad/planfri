@@ -1,12 +1,16 @@
 "use client";
 
 import {
+  createContext,
+  use,
   useLayoutEffect,
   useRef,
   useState,
   type ComponentProps,
+  type ReactNode,
   type RefObject,
 } from "react";
+import { flushSync } from "react-dom";
 import { Menu } from "@base-ui/react/menu";
 import { cn } from "../lib/cn";
 import { menuPopup } from "../lib/ui";
@@ -20,7 +24,8 @@ import { menuPopup } from "../lib/ui";
  *   only closes the dropdown, its click spent. The trigger stays in reach,
  *   so it hovers and a second press on it closes what the first opened.
  *
- * Menus of actions use Base UI's `Menu` with `DropdownPopup`. Hand-built
+ * Menus of actions use `DropdownMenu`, `DropdownTrigger` and
+ * `DropdownPopup` over Base UI's `Menu`. Hand-built
  * dropdowns in the top layer (`ChoiceSelect`, `FilterPopover`) take the
  * layer from `useDropdownShield`.
  */
@@ -32,8 +37,64 @@ import { menuPopup } from "../lib/ui";
  */
 const menuLayer = "relative z-[1000]";
 
+/** Opens the `DropdownMenu` around a trigger. */
+const OpenNow = createContext<(() => void) | null>(null);
+
 /**
- * A Base UI menu's popup, for `Menu.Root`: under its trigger, its right edge
+ * Base UI's `Menu.Root`, opened by `DropdownTrigger` in the press's own
+ * frame. Base UI opens a menu a frame after the mouse goes down, and draws
+ * it inside that frame, so it would show a beat late.
+ */
+export function DropdownMenu({
+  children,
+  onOpenChange,
+  ...props
+}: Omit<ComponentProps<typeof Menu.Root>, "open" | "defaultOpen" | "children"> & {
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  // Already open, it changes nothing.
+  const [openNow] = useState(() => () => flushSync(() => setOpen(true)));
+  return (
+    <Menu.Root
+      {...props}
+      open={open}
+      onOpenChange={(next, details) => {
+        onOpenChange?.(next, details);
+        if (!details.isCanceled) setOpen(next);
+      }}
+    >
+      <OpenNow value={openNow}>{children}</OpenNow>
+    </Menu.Root>
+  );
+}
+
+/**
+ * `Menu.Trigger` for a `DropdownMenu`: a press with the main button opens it
+ * at once. Base UI's own handling runs first and opens it again a frame
+ * later, which changes nothing; a press on an open menu's trigger is still
+ * Base UI's, closing it.
+ */
+export function DropdownTrigger({
+  onMouseDown,
+  ...props
+}: ComponentProps<typeof Menu.Trigger>) {
+  const openNow = use(OpenNow);
+  return (
+    <Menu.Trigger
+      {...props}
+      onMouseDown={(event) => {
+        onMouseDown?.(event);
+        if (event.button !== 0 || !openNow || props.disabled) return;
+        // After Base UI's handler, which reads the menu as still closed.
+        queueMicrotask(openNow);
+      }}
+    />
+  );
+}
+
+/**
+ * A Base UI menu's popup, for `DropdownMenu`: under its trigger, its right edge
  * lined up with the trigger's unless `align` says otherwise. Base UI's
  * backdrop (on by default, as `modal`) takes the pointer, cut out around the
  * trigger.
