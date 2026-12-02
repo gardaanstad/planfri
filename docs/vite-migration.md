@@ -133,9 +133,11 @@ and the dev server draws the map in about 2 s instead of about 10 s.
   the Vite production build. Lint and typecheck still run Next's config and
   `next typegen` until stage 5 (the page files still need them).
 - [ ] **4. Vercel.** `api/server.ts` and `vercel.json` (images, headers,
-  rewrites, region, function files) are in; still to check on a preview
-  deployment that the function serves pages, the API, images
-  (`/_vercel/image`) and share images. Previews sit behind Vercel's login;
+  rewrites, region, function files) are in, and the preview of 7d96d63
+  built and deployed. Still to check, signed in to the preview: that the
+  function serves pages, the API, sign-in, images (`/_vercel/image`) and
+  share images, that a rewritten request keeps its own URL, and the
+  frame-ancestors headers on `/embed` and elsewhere. Previews sit behind Vercel's login;
   the build's result shows as the commit's "Vercel" status on GitHub.
 - [ ] **5. Remove Next.** next, eslint-config-next, next.config.ts,
   proxy.ts, app/layout.tsx and the page files, next-env.d.ts, typed-route
