@@ -12,7 +12,14 @@ export type RequestContext = {
   memo: Map<unknown, unknown>;
 };
 
-const storage = new AsyncLocalStorage<RequestContext>();
+/**
+ * One store per process, kept on globalThis: in dev, a full reload (an edit
+ * to globals.css, say) clears Vite's evaluated modules, and a module
+ * evaluated again would otherwise get a store of its own that the request
+ * running in the first never entered ("Called outside a request").
+ */
+const storage = ((globalThis as { [key: symbol]: unknown })[Symbol.for("planfri.request")] ??=
+  new AsyncLocalStorage<RequestContext>()) as AsyncLocalStorage<RequestContext>;
 
 export function runWithRequest<T>(request: Request, fn: (context: RequestContext) => T) {
   const context: RequestContext = { request, setCookies: [], memo: new Map() };

@@ -32,7 +32,7 @@ and the dev server draws the map in about 2 s instead of about 10 s.
 | `server/metadata.ts` | The `Metadata` type pages give (Next's, cut to the fields this site sets) and the head tags it renders to. |
 | `server/metadata-routes.ts` | `robots.txt` and `sitemap.xml` from app/robots.ts and app/sitemap.ts, and their types. |
 | `server/load-env.ts` | The `.env` files, for `server/start.ts`, `drizzle.config.ts` and the db scripts (as `@next/env` read them). |
-| `server/context.ts` | The current request (AsyncLocalStorage) behind `headers()`, `cookies()`, `after()`. |
+| `server/context.ts` | The current request (AsyncLocalStorage, one per process on `globalThis` so a dev reload can't split it) behind `headers()`, `cookies()`, `after()`. |
 | `server/image.ts` | `/_image`, the sharp image optimizer used outside Vercel. |
 | `server/dev.ts` | Dev server: Vite middleware mode + the Hono app, server rendering like production. |
 | `server/start.ts`, `server/production.ts` | The built server (Node), and the app built for production (manifest → assets). |
