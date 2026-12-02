@@ -1061,7 +1061,7 @@ async function viewPhotos(page: Page, name: string) {
   const previous = viewer.getByRole("button", { name: "Forrige bilde" });
   const next = viewer.getByRole("button", { name: "Neste bilde" });
   await expect(viewer.getByText("1 / 3")).toBeVisible();
-  await expect(previous).toBeDisabled();
+  await expect(previous).toBeEnabled();
   const photo = viewer.locator(
     'img[alt="Nye sitteplasser og grønt mot fjorden"]',
   );
@@ -1094,7 +1094,9 @@ async function viewPhotos(page: Page, name: string) {
   await shot(page, `${name}-photo-viewer-credit`);
   await next.click();
   await expect(viewer.getByText("3 / 3")).toBeVisible();
-  await expect(next).toBeDisabled();
+  // Past the last, on round to the first.
+  await next.click();
+  await expect(viewer.getByText("1 / 3")).toBeVisible();
   await viewer.getByRole("button", { name: "Lukk" }).click();
   await expect(viewer).toHaveCount(0);
 }

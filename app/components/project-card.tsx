@@ -1,11 +1,10 @@
 import { Fragment, memo, useState, type MouseEvent } from "react";
-import { Bookmark, Megaphone, MessageCircle } from "lucide-react";
 import {
   finishYear,
-  formatDate,
-  projectPosts,
+  formatBudget,
   projectHref,
   type Project,
+  projectPhases,
   projectPhotos,
   projectPlace,
   statuses,
@@ -15,6 +14,9 @@ import { type ProjectNews, unreadCount, unreadSummary } from "../lib/unread";
 import { cn } from "../lib/cn";
 import { keyboardFocused, statusTone, wrapTitle } from "../lib/ui";
 import ImageGallery from "./image-gallery";
+import PhaseTimeline from "./phase-timeline";
+import { phaseDate } from "../lib/phase-track";
+import { CommentIcon, SaveIcon } from "./drawn-icons";
 import { ConsultationChip } from "./consultation";
 
 /** Where the project is: its name alone, no pin. */
@@ -46,23 +48,26 @@ type Section = "discussion" | "updates";
 /** Where a project opens: a section, or an update or comment in it. */
 export type CardTarget = Section | { updateId?: string; commentId?: string };
 
-// Above the stretched card link, for the stat tooltips.
+// Above the stretched card link, for the stat tooltips: a drawn icon and
+// its count.
 const cardStat = "relative z-1 inline-flex items-center gap-1.25 tabular-nums";
-// One line each, so a compact row keeps one height (18 + 4 + 22 + 4 + 18)
+// One line each, so a compact row keeps one height (18 + 2 + 22 + 4 + 18)
 // unless its title needs more.
 const meta = "flex min-w-0 items-center text-xs leading-4.5 text-muted";
-// Expanded: the counts under the photos, quiet until hovered; above the
-// card link.
-// No fill, so nothing shifts off the text edge; the hit area reaches past it.
+// Expanded: the actions under the photos, set as the tabs are (condensed,
+// semibold) but in sentence case, soft until hovered; above the card link.
+// Under the pointer each washes a step darker than the card behind it, the
+// wash reaching past the text so nothing shifts off its edge.
 const action = cn(
-  "relative z-1 inline-flex h-6 items-center gap-1.5 text-ui font-medium text-muted tabular-nums",
+  "relative z-1 inline-flex h-6 items-center gap-1.5 font-condensed text-sm leading-5 font-semibold whitespace-nowrap text-ink-soft tabular-nums",
   "hover:text-ink [&>svg]:shrink-0",
-  "after:absolute after:-inset-x-1.5 after:-inset-y-1.5 after:rounded-lg focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-focus",
+  "before:absolute before:-inset-x-1.5 before:inset-y-0 before:-z-1 hover:before:bg-ink/[0.07] dark:hover:before:bg-surface-muted",
+  "after:absolute after:-inset-x-1.5 after:-inset-y-1.5 focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-focus",
 );
 // The hover wash and the card link reach 12px past the text sideways and
-// 8px past the padding's content vertically.
-const wash = "before:inset-y-2 max-md:before:inset-y-1.5";
-const reach = "after:inset-y-2 max-md:after:inset-y-1.5";
+// 6px past the padding's content vertically.
+const wash = "before:inset-y-1.5";
+const reach = "after:inset-y-1.5";
 
 /**
  * What is new since the user last opened the project: a dot and a count in
@@ -119,15 +124,20 @@ export default memo(function ProjectCard({
   /** Pointer or keyboard focus entering (true) or leaving the card. */
   onHover?: (id: string, hovering: boolean) => void;
 }) {
-  const updates = projectPosts(project);
   const expanded = density === "expanded";
   const fresh = news && unreadCount(news) > 0 ? news : undefined;
+  const hasPhotos = projectPhotos(project).length > 0;
+  // A timeline only once two of its phases are dated: with one, it has
+  // nothing to measure between.
+  const timed =
+    projectPhases(project).filter((phase) => phaseDate(project, phase))
+      .length > 1;
   const [photosMounted, setPhotosMounted] = useState(expanded);
   if (expanded && !photosMounted) setPhotosMounted(true);
   const title = (
     <h2
       className={cn(
-        "mt-1 text-item leading-5.5 text-pretty text-ink",
+        "mt-0.5 text-item leading-5.5 text-pretty text-ink",
         wrapTitle,
       )}
     >
@@ -170,16 +180,25 @@ export default memo(function ProjectCard({
     <span className="inline-flex min-w-0 items-center gap-1.5 whitespace-nowrap">
       <i className={statusTone[project.status].mark} />
       {statuses[project.status].label}
-      {finishYear(project) && (
-        <span className="font-mono">· {finishYear(project)}</span>
-      )}
     </span>
   );
-  // A programme's mark: how many sections it's made of.
+  const year = finishYear(project);
+  const budget = project.budget ? formatBudget(project.budget) : undefined;
+  // The plate's values without their names, in one quiet line parted by
+  // faint hairlines; a year or budget the project lacks drops out.
+  const figures = (
+    <span className="flex min-w-0 items-center overflow-hidden whitespace-nowrap [&>*+*]:ml-2.5 [&>*+*]:border-l [&>*+*]:border-ink/25 [&>*+*]:pl-2.5">
+      {status}
+      {year && <span className="font-mono tabular-nums">{year}</span>}
+      {budget && <span className="font-mono tabular-nums">{budget}</span>}
+    </span>
+  );
+  // A programme's mark, at the place line's end, set as the place is: how
+  // many sections it's made of.
   const sectionCount = project.programme ? (project.sections?.length ?? 0) : 0;
   const programmeMark = project.programme && (
     <span
-      className="relative z-1 inline-flex shrink-0 items-center gap-1.25 whitespace-nowrap tabular-nums"
+      className="shrink-0 whitespace-nowrap tabular-nums"
       data-programme-mark=""
     >
       {sectionCount === 1 ? "1 delstrekning" : `${sectionCount} delstrekninger`}
@@ -188,17 +207,13 @@ export default memo(function ProjectCard({
   const commentWord = commentCount === 1 ? "kommentar" : "kommentarer";
   const commentLabel =
     commentCount === 0 ? "Ingen kommentarer" : `${commentCount} ${commentWord}`;
-  const updatesTooltip =
-    updates.length > 0
-      ? `${updates.length} ${updates.length === 1 ? "oppdatering" : "oppdateringer"} · sist ${formatDate(updates[0].date)}`
-      : undefined;
 
   return (
     <li
       className={cn(
         // The same padding in both densities, so the place and title stay
         // put when switching.
-        "relative isolate border-b border-border py-4 max-md:py-3.5",
+        "relative isolate border-b border-border py-3.5 max-md:py-3",
         !expanded && "flex items-center gap-4 max-md:gap-3",
         // Hover wash bleeds slightly past the text edge, like a list row.
         // Instant, so moving down the list reads as a pointer, not a fade.
@@ -214,7 +229,7 @@ export default memo(function ProjectCard({
           "[content-visibility:auto] [overflow-clip-margin:12px]",
           expanded
             ? "[contain-intrinsic-size:auto_440px]"
-            : "[contain-intrinsic-size:auto_99px]",
+            : "[contain-intrinsic-size:auto_92px]",
         ],
       )}
       data-card-id={project.id}
@@ -252,17 +267,25 @@ export default memo(function ProjectCard({
           anew. */}
       {expanded && (
         <Fragment key="head">
-          {/* Where, then where it stands. */}
           <p className={cn(meta, "gap-1")}>
             <Place project={project} />
-            <span className="ml-auto flex shrink-0 items-center gap-2 pl-2">
+            <span className="ml-auto flex shrink-0 items-center gap-3 pl-2">
               <ConsultationChip project={project} />
-              {status}
+              {programmeMark}
             </span>
           </p>
           {title}
+          <p className={cn(meta, "mt-1")}>{figures}</p>
+          {/* The project page's timeline, its phases alone. */}
+          {timed && (
+            <PhaseTimeline
+              project={project}
+              phasesOnly
+              className="mt-2.5 font-mono text-xs leading-4 tabular-nums"
+            />
+          )}
           {project.description && (
-            <p className="mt-1 line-clamp-2 text-sm leading-5 text-ink-soft">
+            <p className="mt-1.5 line-clamp-2 text-sm leading-5 text-ink-soft">
               {project.description.split("\n")[0]}
             </p>
           )}
@@ -273,32 +296,32 @@ export default memo(function ProjectCard({
           <p className={cn(meta, "gap-1")}>
             <Place project={project} />
             {/* The place gives way, so this fits at any width. */}
-            {fresh && <UnreadMark news={fresh} className="ml-auto pl-2" />}
+            {(programmeMark || fresh) && (
+              <span className="ml-auto flex shrink-0 items-center gap-3 pl-2">
+                {programmeMark}
+                {fresh && <UnreadMark news={fresh} />}
+              </span>
+            )}
           </p>
           {title}
           {/* Stats sit above the card link for their tooltips; forward clicks. */}
           <div
-            className={cn(meta, "mt-1 cursor-pointer gap-x-3.5 max-md:gap-x-3")}
+            className={cn(meta, "mt-1 cursor-pointer")}
             data-press=""
             onClick={() => onOpen(project.id)}
           >
-            {status}
+            {figures}
+            {/* The figures give way, so the counts always show. */}
+            <span className="ml-auto flex shrink-0 items-center gap-x-3.5 pl-3 max-md:gap-x-3">
             <ConsultationChip project={project} />
-            {programmeMark}
             {commentCount > 0 && (
               <span className={cardStat} data-tooltip={commentLabel}>
-                <MessageCircle size={14} aria-hidden="true" />
+                <CommentIcon size={14} aria-hidden="true" />
                 {commentCount}
                 <span className="sr-only">{` ${commentWord}`}</span>
               </span>
             )}
-            {updates.length > 0 && (
-              <span className={cardStat} data-tooltip={updatesTooltip}>
-                <Megaphone size={14} aria-hidden="true" />
-                {updates.length}
-                <span className="sr-only"> oppdateringer</span>
-              </span>
-            )}
+            </span>
           </div>
         </div>
       )}
@@ -311,10 +334,15 @@ export default memo(function ProjectCard({
         />
       )}
       {expanded && (
-        <div key="actions" className="mt-3 flex items-center gap-4">
-          {programmeMark && (
-            <span className="text-ui text-muted">{programmeMark}</span>
+        // Under a photo, close up to it, either side of the gallery's count
+        // where it dips below the frame.
+        <div
+          key="actions"
+          className={cn(
+            "flex items-center gap-4",
+            hasPhotos ? "mt-1.5" : "mt-2.5",
           )}
+        >
           {/* Shown with none too, as a way into the discussion. */}
           <button
             type="button"
@@ -325,7 +353,7 @@ export default memo(function ProjectCard({
             data-tooltip={commentLabel}
             onClick={() => onOpen(project.id, "discussion")}
           >
-            <MessageCircle size={16} aria-hidden="true" />
+            <CommentIcon size={16} aria-hidden="true" />
             {commentCount === 0 ? (
               <span>
                 <span className="hidden max-[359px]:inline narrow:inline">0</span>
@@ -346,24 +374,6 @@ export default memo(function ProjectCard({
               </span>
             )}
           </button>
-          {updates.length > 0 && (
-            <button
-              type="button"
-              className={action}
-              aria-label={updatesTooltip}
-              data-tooltip={updatesTooltip}
-              data-press=""
-              onClick={() => onOpen(project.id, "updates")}
-            >
-              <Megaphone size={16} aria-hidden="true" />
-              <span>
-                {updates.length}
-                <span className="max-[359px]:hidden narrow:hidden">
-                  {updates.length === 1 ? " oppdatering" : " oppdateringer"}
-                </span>
-              </span>
-            </button>
-          )}
           {fresh && <UnreadMark news={fresh} className="text-ui" />}
           <button
             type="button"
@@ -378,7 +388,7 @@ export default memo(function ProjectCard({
             data-tooltip={saved ? "Fjern fra lagrede" : undefined}
             onClick={() => onSave(project.id)}
           >
-            <Bookmark
+            <SaveIcon
               size={16}
               fill={saved ? "currentColor" : "none"}
               aria-hidden="true"
@@ -406,7 +416,9 @@ function Photos({
   if (photos.length === 0) return null;
   return (
     // Above the card link, so the photos page; a press opens the project.
-    <div className="relative z-1 mt-3" hidden={hidden}>
+    // The gallery's count dips below its frame between the actions, so it
+    // keeps no room of its own under it.
+    <div className="relative z-1 mt-3 [&_figure]:pb-0" hidden={hidden}>
       <ImageGallery
         images={photos}
         label={`Bilder av ${project.title}`}

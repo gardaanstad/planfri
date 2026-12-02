@@ -866,11 +866,26 @@ but for phones' sheets and drawers and toasts (below).
   download) and nothing more: no title block, no captions over controls.
 - **List rows** (compact): a `text-xs muted` place line (its name alone,
   no pin), the `text-item`
-  title (up to three lines, two in a narrow sidebar), then status (its
-  mark and name) and stats, the finish year and counts in mono; no photo,
-  so the default list loads no images. **Cards**
-  (expanded) add a two-line `text-sm ink-soft` excerpt, photos and the
-  comment, update and save actions. A photo that hasn't loaded shows a
+  title (up to three lines, two in a narrow sidebar), then the plate's
+  values without their names (status by its mark and name, the finish
+  year, the budget; figures in mono), quiet in `muted` and parted by
+  faint hairlines (`ink/25`), a missing one left out, with the counts at
+  the line's end; no photo, so the default list loads no images. A
+  programme's section count ("3 delstrekninger") stands at the place
+  line's end in both views, set as the place is. Counts take icons drawn
+  square (`drawn-icons.tsx`). **Cards**
+  (expanded) keep the compact row's line of values, then the project
+  page's timeline with its phases alone (`PhaseTimeline phasesOnly`): no
+  events or posts, no drift, each step named by its year in mono, its
+  ticks solid 2px ink lines (the phase it's in taller, not coloured),
+  drawn as borders placed without transforms so they land on whole pixels
+  and read alike at any zoom; none while fewer than two phases are dated. Then a
+  two-line `text-sm ink-soft` excerpt, photos and the comment and save
+  actions (no updates in either view), condensed semibold as the tabs are
+  but in sentence case, `ink-soft`, each washing a step darker than the
+  card under the pointer. Under a photo they stand close up to it, either
+  side of the gallery's count where it dips below the frame.
+  A photo that hasn't loaded shows a
   muted spinner in its frame, appearing after 300ms (without a fade) so a
   quick load shows none (white in the lightbox). No thumbnails anywhere: photos come only
   at gallery widths. Hovering a row or card, or focusing it
@@ -912,11 +927,16 @@ but for phones' sheets and drawers and toasts (below).
   mono.
 - **Images stand square, framed in ink** as a print on the sheet; a
   project's lead photo on phones runs edge to edge, ruled off below only.
-  A gallery of more than one has a **tab** hung from the rule under the
-  photo at its right, as a sheet's grip hangs from its edge: "2 / 3" in
-  mono, then ‹ › as square cells split by ink rules (44px wide to touch).
-  Under a photo that runs edge to edge, the tab keeps to the page's
-  gutter. Nothing floats over a photo.
+  A gallery of more than one has ‹ and › in narrow paper cells framed in
+  ink (24 × 32px, 32 × 44px to touch), standing half on the photo's side
+  rules halfway down, and "2 / 3" in mono in a cell standing half on the
+  rule under it, in the middle. On phones and touch screens, and under a
+  photo that runs edge to edge, the arrows keep inside the frame, flush
+  against its sides: half out, they'd push past a narrow column's gutter
+  and scroll it sideways. They are placed by
+  layout, not transforms, so their rules land on whole pixels; they have
+  no tooltips, and step round from the last photo to the first and back.
+  Nothing else stands on a photo.
 - **Nothing floats loose.** A control is anchored to the page: on a rule,
   in a ruled row, or flush against an edge it's framed by. "Les mer",
   "Vis mindre" and "Skjul kommentarer" sit framed on a rule across the

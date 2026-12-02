@@ -19,19 +19,26 @@ const track = cn(
   "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
 );
 const slide = "relative h-full w-full shrink-0 snap-center snap-always";
-// The gallery's steps: square cells of its tab, ruled off in ink, washing
-// under the pointer or a finger as a header's cells do.
+// The gallery's steps: narrow paper cells framed in ink, standing half on
+// the photo's side rules, halfway down, washing under the pointer or a
+// finger as a header's cells do. Placed by layout, not transforms, so
+// their rules land on whole pixels. The reach is wider than what's drawn.
 const arrow = cn(
-  "relative grid w-8 place-items-center border-l border-ink text-ink pointer-coarse:w-11",
-  "enabled:hover:bg-surface-muted pointer-coarse:enabled:active:bg-surface-muted",
-  "disabled:cursor-default disabled:text-ink/30",
+  "pointer-events-auto relative grid h-8 w-6 place-items-center border border-ink bg-surface text-ink pointer-coarse:h-11 pointer-coarse:w-8",
+  // Wider only where the arrow stands half out; inside the frame, it'd
+  // reach past it.
+  "after:absolute after:inset-x-0 after:-inset-y-1.5 md:pointer-fine:after:-inset-x-2",
+  "hover:bg-surface-muted pointer-coarse:active:bg-surface-muted",
 );
+// Holds an arrow halfway down the photo's side.
+const arrowSide =
+  "pointer-events-none absolute inset-y-0 flex items-center";
 
 /**
  * A scroll-snapped strip of slides: swiping scrolls natively, the arrows and
- * keys step one slide. At either end the arrow pointing off the end is
- * disabled, handing focus to the other one. `snappy` swaps the glide for a
- * quick fade where there is a mouse.
+ * keys step one slide, on from the last to the first and back from the
+ * first to the last. `snappy` swaps the glide for a quick fade where there
+ * is a mouse.
  */
 function useSlides(count: number, start = 0, snappy = false) {
   const ref = useRef<HTMLDivElement>(null);
@@ -39,25 +46,11 @@ function useSlides(count: number, start = 0, snappy = false) {
   // While an arrow or key scrolls, the slides passed on the way don't count.
   const heading = useRef<number | null>(null);
   const go = useCallback(
-    (next: number, smooth = true) => {
+    (to: number, smooth = true) => {
       const strip = ref.current;
-      if (!strip || next < 0 || next >= count) return;
-      const active = document.activeElement;
-      const end = next === 0 ? "prev" : next === count - 1 ? "next" : null;
-      // The arrows sit anywhere in the gallery, not only beside the strip.
-      const gallery = strip.closest("[data-slides]");
-      if (
-        end &&
-        gallery &&
-        active instanceof HTMLElement &&
-        active.dataset.arrow === end &&
-        gallery.contains(active)
-      )
-        gallery
-          .querySelector<HTMLElement>(
-            `[data-arrow="${end === "prev" ? "next" : "prev"}"]`,
-          )
-          ?.focus({ preventScroll: true });
+      if (!strip || count === 0) return;
+      // Past either end, round to the other.
+      const next = ((to % count) + count) % count;
       const still = instantInterface();
       const glide =
         smooth &&
@@ -109,10 +102,12 @@ function noSelect(event: React.MouseEvent) {
 }
 
 /**
- * A gallery of more than one photo: a tab hung from the rule under the
- * photo at its right, as a sheet's grip hangs from its edge, clear of the
- * photo. Which of how many in mono, then ‹ and ›, each in a cell ruled off
- * in ink.
+ * A gallery of more than one photo: ‹ and › in cells standing half on the
+ * photo's side rules, halfway down, and which of how many in mono in a
+ * cell standing half on the rule under it, in the middle. On phones and
+ * touch screens, and run to the screen's edges, the arrows keep inside the
+ * frame, flush against its sides: half out, they'd push past a narrow
+ * column's gutter and scroll it sideways.
  */
 function Arrows({
   index,
@@ -129,35 +124,40 @@ function Arrows({
 }) {
   if (count < 2) return null;
   return (
-    <div
-      // Under a photo that runs to the screen's edges, the tab keeps to the
-      // page's gutter.
-      className={cn("flex justify-end", bleed && "px-4.5")}
-      data-gallery-strip=""
-    >
-      <div className="flex h-8 border-x border-b border-ink bg-surface pointer-coarse:h-10">
-        <span className="flex items-center px-2.5 font-mono text-2xs whitespace-nowrap text-muted tabular-nums">
+    <div data-gallery-strip="">
+      <div className="pointer-events-none absolute inset-x-0 -bottom-2.5 flex justify-center">
+        <span className="flex h-5 items-center border border-ink bg-surface px-2 font-mono text-xs whitespace-nowrap text-ink-soft tabular-nums">
           {index + 1} / {count}
         </span>
+      </div>
+      <div
+        className={cn(
+          arrowSide,
+          bleed ? "left-0" : "-left-3 max-md:left-0 pointer-coarse:left-0",
+        )}
+      >
         <button
           type="button"
           className={arrow}
           aria-label="Forrige bilde"
-          data-tooltip="Forrige bilde"
           data-arrow="prev"
-          disabled={index === 0}
           onMouseDown={noSelect}
           onClick={() => go(index - 1)}
         >
           <ChevronLeft size={size} aria-hidden="true" />
         </button>
+      </div>
+      <div
+        className={cn(
+          arrowSide,
+          bleed ? "right-0" : "-right-3 max-md:right-0 pointer-coarse:right-0",
+        )}
+      >
         <button
           type="button"
           className={arrow}
           aria-label="Neste bilde"
-          data-tooltip="Neste bilde"
           data-arrow="next"
-          disabled={index === count - 1}
           onMouseDown={noSelect}
           onClick={() => go(index + 1)}
         >
@@ -258,12 +258,15 @@ export default function ImageGallery({
   const many = images.length > 1;
   return (
     // The container a photo's height is taken from (`photo-3-2`).
-    <figure className="@container">
+    // With more than one, room below for the count's half under the rule.
+    <figure className={cn("@container", many && "pb-2.5")}>
       <div
         role="group"
         data-slides
         aria-roledescription={many ? "bildegalleri" : undefined}
         aria-label={label}
+        // The arrows and count stand on the photo's frame.
+        className="relative"
       >
         <div
           className={cn(
@@ -644,9 +647,7 @@ function Lightbox({
               type="button"
               className={roundButton}
               aria-label="Forrige bilde"
-              data-tooltip="Forrige bilde"
               data-arrow="prev"
-              disabled={index === 0}
               onMouseDown={noSelect}
               onClick={() => go(index - 1)}
             >
@@ -665,9 +666,7 @@ function Lightbox({
               type="button"
               className={roundButton}
               aria-label="Neste bilde"
-              data-tooltip="Neste bilde"
               data-arrow="next"
-              disabled={index === images.length - 1}
               onMouseDown={noSelect}
               onClick={() => go(index + 1)}
             >

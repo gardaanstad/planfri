@@ -416,10 +416,16 @@ export default function PhaseTimeline({
   className = "mt-3",
   open,
   edit,
+  phasesOnly = false,
 }: {
   project: Project;
   label?: string;
   className?: string;
+  /**
+   * The phases alone, as a list's card shows them: no events or posts,
+   * each step named by its year alone, no drift.
+   */
+  phasesOnly?: boolean;
   open?: {
     /** The entries Oppdateringer lists (see `timelineEntries`). */
     ids: ReadonlySet<string>;
@@ -429,25 +435,29 @@ export default function PhaseTimeline({
 }) {
   const now = useNow();
   const phases = projectPhases(project);
-  const years = edit ? undefined : yearDrift(project);
+  const years = edit || phasesOnly ? undefined : yearDrift(project);
   const yearNote = years && yearDriftText(years);
   const yearSummary = years && driftSummary(years, showYear);
   const current = phases.indexOf(project.status);
   const texts = phases.map((status) => ({
-    label: phaseLabels[status],
+    label: phasesOnly ? "" : phaseLabels[status],
     // Editing, a step keeps room for its field.
     date: edit
       ? edit.undatable(status)
         ? ""
         : edit.value(status).padEnd(5, "0")
-      : shownPhaseDate(project, status),
+      : phasesOnly
+        ? phaseDate(project, status).slice(0, 4)
+        : shownPhaseDate(project, status),
   }));
   const last = phases.length - 1;
   // Events, placed by their dates. While one's date is being typed it stays
   // where it last read clearly.
   const milestones = edit
     ? [...edit.milestones, ...projectPosts(project)]
-    : projectEvents(project);
+    : phasesOnly
+      ? []
+      : projectEvents(project);
   /** Editing, the editor for an event; posts stay as they are. */
   const editorOf = (milestone: ProjectUpdate) =>
     isPost(milestone) ? undefined : edit;
@@ -541,7 +551,12 @@ export default function PhaseTimeline({
   const dated = Boolean(
     edit || milestones.length || texts.some(({ date }) => date),
   );
-  const height = Math.max(dated ? 48 : 32, layout?.bottom ?? 0);
+  // Phases alone: one line of years under the line, if any is dated.
+  const height = phasesOnly
+    ? dated
+      ? labelTop + 16
+      : labelTop
+    : Math.max(dated ? 48 : 32, layout?.bottom ?? 0);
   const rowTop = (row: number) =>
     layout?.rowTops[row] ?? labelTop + row * (rowHeight + rowGap);
   // The order the line names its events in, most important first.
@@ -658,6 +673,25 @@ export default function PhaseTimeline({
     /** A phase's own: its tick takes the phase's colour. */
     phase?: Status,
   ) => {
+    // Phases alone, as a card shows them: every tick a solid 2px ink line,
+    // the phase it's in only taller. Drawn as a border and placed without
+    // transforms, so each lands on whole pixels and all read alike at any
+    // zoom; centred on the band (its middle 5px down) by its top.
+    if (phasesOnly) {
+      const tall = state === "current";
+      return (
+        <span
+          aria-hidden="true"
+          className={cn(
+            "pointer-events-none absolute block w-0 border-l-2 border-ink",
+            tall ? "-top-1.25 h-5" : "-top-0.75 h-4",
+            layer,
+          )}
+          style={style}
+          {...data}
+        />
+      );
+    }
     const remove = action && "remove" in action && action.remove;
     const mark = (
       <i
@@ -813,9 +847,11 @@ export default function PhaseTimeline({
         )}
         {dot(
           index === current ? "current" : index < current ? "passed" : "ahead",
-          {
-            left: edge === "start" ? radius : edge === "end" ? -radius : 0,
-          },
+          phasesOnly
+            ? { left: edge === "end" ? -2 : edge === "start" ? 0 : -1 }
+            : {
+                left: edge === "start" ? radius : edge === "end" ? -radius : 0,
+              },
           edit
             ? status !== "construction"
               ? removing(statusNames[status], () => edit.remove(status))
@@ -832,6 +868,7 @@ export default function PhaseTimeline({
             "data-step-label": "",
           },
           <>
+            {!phasesOnly && (
             <span
               data-name=""
               className={cn(
@@ -847,6 +884,7 @@ export default function PhaseTimeline({
             >
               {texts[index].label}
             </span>
+            )}
             {edit
               ? !edit.undatable(status) && (
                   <input

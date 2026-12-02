@@ -60,3 +60,21 @@ export function SidebarIcon({
     </Drawn>
   );
 }
+
+/** Comments: a square speech box, its tail dropping from the lower left. */
+export function CommentIcon(props: IconProps) {
+  return (
+    <Drawn {...props}>
+      <path d="M3 4h18v13H10l-5 4v-4H3z" />
+    </Drawn>
+  );
+}
+
+/** Saving: a bookmark with a square top and a notched foot. */
+export function SaveIcon(props: IconProps) {
+  return (
+    <Drawn {...props}>
+      <path d="M6 3h12v18l-6-5-6 5z" />
+    </Drawn>
+  );
+}
