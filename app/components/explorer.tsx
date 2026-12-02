@@ -281,32 +281,6 @@ const isFolded = (point: DrawerSnapPoint) => typeof point === "string";
 const foldPadding = 14;
 /** The floating drawer's gap below it; see `useFloatingGap`. */
 const sheetGap = 8;
-/**
- * The place a panning map shows on phones, ahead of the explorer: only the
- * "Sted" pill reads it, so naming a new place mid-pan re-renders just that,
- * not the list. `base` is the explorer's place it was named over; once that
- * moves on, the explorer has caught up and the pill shows its place again.
- */
-type LivePlace = { name: string; base: string } | null;
-function createLivePlace() {
-  let current: LivePlace = null;
-  const listeners = new Set<() => void>();
-  return {
-    get: () => current,
-    set(next: LivePlace) {
-      if (next?.name === current?.name && next?.base === current?.base) return;
-      current = next;
-      listeners.forEach((listener) => listener());
-    },
-    subscribe(listener: () => void) {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
-    },
-  };
-}
-type LivePlaceStore = ReturnType<typeof createLivePlace>;
-const noLivePlace = () => null;
-
 type PlaceSelectProps = Omit<
   Extract<ComponentProps<typeof ChoiceSelect>, { multiple?: false }>,
   "pins"
@@ -352,33 +326,6 @@ function PlaceSelect({ options, ...props }: PlaceSelectProps) {
     [pinned],
   );
   return <ChoiceSelect {...props} options={ordered} pins={pins} />;
-}
-
-/** The phone's "Sted" pill, naming the live place while the map pans. */
-function LivePlaceSelect({
-  live,
-  place,
-  fallback,
-  className,
-  ...props
-}: Omit<PlaceSelectProps, "triggerLabel" | "value"> & {
-  live: LivePlaceStore;
-  place: string;
-  fallback: string;
-}) {
-  const shown = useSyncExternalStore(live.subscribe, live.get, noLivePlace);
-  const name = shown && shown.base === place ? shown.name : place;
-  return (
-    <PlaceSelect
-      {...props}
-      value={place}
-      triggerLabel={name || fallback}
-      className={cn(
-        className,
-        !name && "[&_[data-slot=choice-trigger]]:font-medium",
-      )}
-    />
-  );
 }
 
 /** The open project's drawer, the last one in while another leaves. */
@@ -865,8 +812,6 @@ export default memo(function Explorer({
   );
   // A picked place holds while the map flies there.
   const placeHold = useRef<{ name: string; until: number } | null>(null);
-  const [livePlace] = useState(createLivePlace);
-  useLayoutEffect(() => livePlace.set(null), [livePlace, place]);
   const lastZoom = useRef<number | null>(null);
   const [profileName, setProfileName] = useState<string | null>(
     initialProfile || null,
@@ -914,9 +859,8 @@ export default memo(function Explorer({
 
   // The map is the place filter: the list holds what its view covers.
   const mapApi = useRef<MapApi | null>(null);
-  // Every settled view lands in this ref. React only hears of a view, settled
-  // or mid-pan, when the projects in it change, so panning about doesn't
-  // re-render the explorer.
+  // Every view the map settles on lands in this ref. React only hears of
+  // one when the projects in it change.
   const mapViewRef = useRef<MapViewChange | null>(null);
   const [viewBounds, setViewBounds] = useState<Bounds | null>(null);
   // None before the first view, which may have no projects in it.
@@ -1371,18 +1315,10 @@ export default memo(function Explorer({
   function projectsInView(view: MapViewChange) {
     return projects.filter((project) => projectInBounds(project, view.bounds));
   }
+  /** The map has settled on a view: the list and the place follow it. */
   function onMapView(view: MapViewChange) {
-    // On phones the drawer is folded down while the map pans, so the list
-    // waits for it to settle; following it mid-pan stalled Safari. Only the
-    // place it names keeps up, through the pill alone (see `LivePlace`).
-    if (view.moving && isMobile) return followPlace(view);
-    // Collapsed, the list is out of sight while the map pans, so it waits
-    // for the map to settle, ready for the sidebar to come back.
-    const collapsedList = !isMobile && sidebarMode === "collapsed";
-    if (view.moving && collapsedList) return;
-    if (!view.moving) mapGesture.current = false;
-    // The URL and the view to return to take only views the map rests on.
-    if (!view.moving) mapViewRef.current = view;
+    mapGesture.current = false;
+    mapViewRef.current = view;
     const bounds = listBoundsOf(view);
     // On desktop the place is named from what the list takes too, so it
     // stays as it is when a collapsed sidebar comes back.
@@ -1394,18 +1330,12 @@ export default memo(function Explorer({
         ? shown
         : projects.filter((project) => projectInBounds(project, bounds));
     const key = listed.map((project) => project.id).join();
-    const follow = () => {
+    const settle = () => {
       if (key !== inViewKey.current) {
         inViewKey.current = key;
         setViewBounds(bounds);
       }
       followPlace(view, shown);
-    };
-    // Mid-pan the list catches up between frames instead of holding one up:
-    // rendering it inside a frame stalled the pan, worst in Safari.
-    if (view.moving) return startTransition(follow);
-    const settle = () => {
-      follow();
       if (!postView.current && !backToFullList.current) setFrozenBounds(null);
     };
     // On phones the list was folded out of sight while the map moved, so
@@ -1434,25 +1364,15 @@ export default memo(function Explorer({
     // is out of sight.
     if (postView.current) return;
     if (isMobile && snapRef.current === 1) return;
-    const live = view.moving && isMobile;
-    // Settled, the explorer takes the name; the pill's own copy is let go
-    // once it has (see the layout effect on `place`).
-    const name = (next: string) => {
-      if (live) livePlace.set({ name: next, base: place });
-      else if (next === place) livePlace.set(null);
-      else setPlace(next);
-    };
     const previousZoom = lastZoom.current ?? view.zoom;
     lastZoom.current = view.zoom;
     const hold = placeHold.current;
-    if (hold && Date.now() < hold.until) return name(hold.name);
+    if (hold && Date.now() < hold.until) return setPlace(hold.name);
     placeHold.current = null;
     shown ??= projectsInView(view);
     const inView = shown.map((project) => placesOf.get(project.id) ?? []);
-    const current = livePlace.get();
-    const shownName = current && current.base === place ? current.name : place;
-    name(
-      placeInView(inView, view.zoom, shownName, previousZoom, {
+    setPlace(
+      placeInView(inView, view.zoom, place, previousZoom, {
         center: view.center,
         withProjects: placesWithProjects,
       }),
@@ -1493,7 +1413,6 @@ export default memo(function Explorer({
   }, [isMobile, snapPoint]);
   /** Moves the map to a place, or out to Norway for none. */
   function goToPlace(name: string) {
-    livePlace.set(null);
     setPlace(name);
     const found = placeExtent(name);
     placeHold.current = { name: found ? name : "", until: Date.now() + 1500 };
@@ -2174,16 +2093,16 @@ export default memo(function Explorer({
       aria-label="Filtrer prosjekter"
     >
       {filterButton}
-      <LivePlaceSelect
-        live={livePlace}
+      <PlaceSelect
         label="Sted"
         goTo
-        place={place}
-        fallback={placeFallback}
+        value={place}
+        triggerLabel={place || placeFallback}
         onChange={choosePlace}
         className={cn(
           inlineChoiceClasses,
           "[&_[data-slot=choice-trigger]>span:nth-of-type(2)]:hidden",
+          !place && "[&_[data-slot=choice-trigger]]:font-medium",
         )}
         options={placeOptions}
       />

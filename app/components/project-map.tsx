@@ -780,11 +780,8 @@ export type MapApi = {
 /** A right click on the map: the point under it at the map's zoom, and where on screen. */
 export type MapContextMenuAt = { point: Point; zoom: number; x: number; y: number };
 
-export type MapViewChange = MapView & {
-  bounds: ViewBounds;
-  /** Mid-pan or mid-zoom: the map hasn't settled on this view. */
-  moving?: boolean;
-};
+/** A view the map has settled on, and the area it covers. */
+export type MapViewChange = MapView & { bounds: ViewBounds };
 // Vector maps from OpenFreeMap: free, without keys or limits, and drawn
 // by the browser, so labels and lines are sharp at any pixel density and at
 // half zoom steps. The overview is OpenFreeMap's Dark, a quiet base for the
@@ -2572,36 +2569,20 @@ export default function ProjectMap({
         zoom: map.getZoom(),
       };
     };
-    const report = (moving = false) => {
+    // Only once the map settles: nothing outside it follows a pan or zoom
+    // frame by frame.
+    const report = () => {
       if (resizing.current || syncing.current) return;
       const center = map.getCenter();
       const view: MapView = {
         center: [center.lat, center.lng],
         zoom: map.getZoom(),
       };
-      if (!moving) storeMapView(view);
-      handlers.current.onViewChange?.({
-        ...view,
-        bounds: boundsAbove(inset()),
-        moving,
-      });
-    };
-    const settle = () => {
-      cancelAnimationFrame(frame);
-      frame = 0;
-      report();
-    };
-    // While it moves too, so the list follows the map, at most once a frame.
-    let frame = 0;
-    const move = () => {
-      frame ||= requestAnimationFrame(() => {
-        frame = 0;
-        report(true);
-      });
+      storeMapView(view);
+      handlers.current.onViewChange?.({ ...view, bounds: boundsAbove(inset()) });
     };
     report();
-    map.on("moveend", settle);
-    map.on("move", move);
+    map.on("moveend", report);
     const syncSize = () => syncRef.current();
     // Leaflet drops new views while a zoom animates, so they wait for its end.
     const settled = (move: () => void) => {
@@ -2716,10 +2697,8 @@ export default function ProjectMap({
       },
     });
     return () => {
-      cancelAnimationFrame(frame);
       cancelAnimationFrame(highlightFrame);
-      map.off("moveend", settle);
-      map.off("move", move);
+      map.off("moveend", report);
       map.off("zoomend", pending);
     };
   }, [ready, draw, preview]);

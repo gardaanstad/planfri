@@ -2514,30 +2514,6 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       .toMatch(/^59\.9\d+,10\.7[45]\d+,13$/);
   });
 
-  test("the list follows the map while it pans, before it settles", async ({
-    page,
-  }) => {
-    await page.goto(oslo);
-    await expect(card(page, project.title)).toBeVisible();
-    const view = (await page.locator(".leaflet-container").boundingBox())!;
-    const y = view.y + view.height / 2;
-    await page.mouse.move(view.x + view.width - 40, y);
-    await page.mouse.down();
-    await page.mouse.move(view.x + view.width - 760, y - 300, { steps: 12 });
-    // Still held, and the list has already moved it out of view. The view
-    // is still in Oslo, so it follows the rows in view.
-    const muted = listRegion(page)
-      .locator("[data-off-map]")
-      .filter({
-        has: page.getByRole("link", {
-          name: new RegExp(`^${project.title} · `),
-        }),
-      });
-    await expect(muted).toBeVisible();
-    await page.mouse.up();
-    await expect(muted).toBeVisible();
-  });
-
   test("hovering a card highlights its shape, not the other way round", async ({
     page,
   }) => {
@@ -3978,51 +3954,6 @@ test.describe("the place follows the map", () => {
       await page.keyboard.press("Escape");
       await expect(edit).toHaveAttribute("aria-checked", "false");
       await expect(sheet).toBeVisible();
-    });
-
-    test("the compact drawer names the place while the map is still moving", async ({
-      page,
-    }) => {
-      // Near Bergen's edge, so the drag takes the view out of it.
-      await page.goto("/?kart=60.4400,5.3600,11");
-      const filters = page
-        .locator("[data-explorer-drawer]")
-        .getByRole("region", { name: "Filtrer prosjekter", exact: true });
-      await foldList(page);
-      const trigger = filters.getByRole("button", { name: /^Sted: / });
-      await expect(trigger).toHaveText("Bergen");
-      const start = page.url();
-      // Renaming the pill mid-pan leaves the rest of the list as it is.
-      const list = page.getByRole("region", { name: "Prosjektliste", exact: true });
-      await list.evaluate((element) => {
-        const win = window as unknown as { listChanges: number };
-        win.listChanges = 0;
-        new MutationObserver((records) => {
-          win.listChanges += records.filter(
-            (record) =>
-              !(record.target as Element).closest?.("[data-slot=choice-select]") &&
-              !record.target.parentElement?.closest("[data-slot=choice-select]"),
-          ).length;
-        }).observe(element, { childList: true, subtree: true, attributes: true });
-      });
-      // Bergen dragged off the screen: the finger still down, the map not
-      // yet settled, the name has already let go of it.
-      await touchMove(
-        page,
-        { x: 370, y: 200 },
-        { x: 20, y: 200 },
-        {
-          before: async () => {
-            await expect(trigger).not.toHaveText("Bergen");
-            expect(page.url()).toBe(start);
-            expect(
-              await page.evaluate(
-                () => (window as unknown as { listChanges: number }).listChanges,
-              ),
-            ).toBe(0);
-          },
-        },
-      );
     });
 
     test("a picked place resizes its pill at once", async ({ page }) => {
