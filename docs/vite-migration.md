@@ -223,11 +223,15 @@ first-paint file `preload`.
   explorer.spec.ts's "flies back out on closing" found the map coming back
   a fraction of a pixel off on both stacks (`boundsAbove` read Leaflet's
   rounded pixel grid; fixed in stage 5).
+- suggestions.spec.ts's Ettersyn spec asked for any button named
+  /Ettersyn/, which its own project's row ("Ettersynsprosjekt …") matches
+  once the list has loaded; under Next it hadn't yet. It asks for the tab
+  (/^Ettersyn/) now.
 - Specs that fail in a full run but pass alone (shared test data and load;
   the Next baseline had 11 such failures, the Vite build 7):
-  explorer.spec.ts 733, 1733, 2492, 2512, 3115, 3751 and suggestions.spec.ts
-  645 (line numbers as of stage 3); open-data.spec.ts 21 and transit.spec.ts
-  824 also, now and then.
+  explorer.spec.ts 733, 1733, 2492, 2512, 3115 and 3751 (line numbers as of
+  stage 3); open-data.spec.ts 21 and transit.spec.ts 984 also, now and then.
+  transit.spec.ts 824 fails at some times of day, under Next too.
 - The client build splits into many small chunks: the explorer's first load
   is 87 files (328 KB gzipped). Rolldown's `codeSplitting` was tried without
   a clear win: an `icons` group (lucide-react) brings it to 65 files but adds
