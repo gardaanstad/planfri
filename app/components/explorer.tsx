@@ -803,6 +803,9 @@ export default memo(function Explorer({
   // not every frame.
   const { modeFrom, animateFrom, asideCollapsed, explorerHidden } =
     useSidebarMode({ panelRef, sidebarMode, collapsed });
+  // Collapsed, a resized panel only changes what lies over the map, so what
+  // stands clear of it (legend, Tidsreise) lays out again once it settles.
+  const [, setPanelResized] = useState(0);
   // The place shown in "Velg sted". It follows the map's view, and picking
   // one moves the map there.
   const [place, setPlace] = useState(
@@ -3575,6 +3578,19 @@ export default memo(function Explorer({
                 onResizeEnd={() => mapApi.current?.endResize()}
               />
             )}
+            {sidebarMode === "collapsed" &&
+              !modeFrom &&
+              liveLayers.length > 0 && (
+                // Collapsed, panels lie over the map at the sidebar's width,
+                // so the handle stands on their edge and the map keeps its size.
+                <PanelResizer
+                  className="right-auto left-(--sidebar-width)"
+                  panel={panelRef}
+                  root={rootRef}
+                  controls="project-panel"
+                  onResizeEnd={() => setPanelResized((n) => n + 1)}
+                />
+              )}
           </aside>
         )}
 
