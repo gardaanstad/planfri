@@ -1,6 +1,6 @@
 "use client";
 import { type ReactNode, useEffect, useRef } from "react";
-import { X } from "lucide-react";
+import { CloseIcon } from "./icons";
 import { cn } from "../lib/cn";
 
 
@@ -136,7 +136,7 @@ export default function Dialog({
           data-tooltip="Lukk"
           onClick={onClose}
         >
-          <X size={20} />
+          <CloseIcon size={20} />
         </button>
       )}
       {children}

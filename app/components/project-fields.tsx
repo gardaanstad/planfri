@@ -1,14 +1,14 @@
 "use client";
 import { use, useState } from "react";
 import {
-  Banknote,
-  Building2,
-  Layers,
-  Link2,
-  MapPin,
-  Shapes,
-  Waypoints,
-} from "lucide-react";
+  BuildingIcon,
+  FlowIcon,
+  LayersIcon,
+  LinkIcon,
+  LocationIcon,
+  MoneyIcon,
+  ShapesIcon,
+} from "./icons";
 import { DrawSurfaceContext } from "./draw-surface";
 import type { Point, Project } from "../lib/data";
 import { formatBudget, parseBudget, unknownDeveloper } from "../lib/data";
@@ -194,7 +194,7 @@ export default function ProjectFields({
         />
       )}
       <div className="border-t border-border" role="group" aria-label="Fakta">
-        <FactRow id="categories" label="Kategori" icon={<Shapes size={16} />}>
+        <FactRow id="categories" label="Kategori" icon={<ShapesIcon size={16} />}>
           <CategoryPicker
             className="[&_[data-slot=choice-menu]]:-left-2"
             triggerClassName={cn(
@@ -207,7 +207,7 @@ export default function ProjectFields({
             onChange={(categories) => set({ categories })}
           />
         </FactRow>
-        <FactRow id="place" label="Sted" icon={<MapPin size={16} />}>
+        <FactRow id="place" label="Sted" icon={<LocationIcon size={16} />}>
           <div className="flex min-w-0 items-center">
             <div className="min-w-0 flex-1">
               <PlacePicker
@@ -236,7 +236,7 @@ export default function ProjectFields({
         <FactRow
           id="developer"
           label="Byggherre"
-          icon={<Building2 size={16} />}
+          icon={<BuildingIcon size={16} />}
         >
           <input
             className={factInput}
@@ -247,7 +247,7 @@ export default function ProjectFields({
             onChange={(event) => set({ developer: event.target.value })}
           />
         </FactRow>
-        <FactRow id="budget" label="Budsjett" icon={<Banknote size={16} />}>
+        <FactRow id="budget" label="Budsjett" icon={<MoneyIcon size={16} />}>
           <BudgetInput
             value={draft.budget}
             onChange={(budget) => set({ budget })}
@@ -261,7 +261,7 @@ export default function ProjectFields({
         </FactRow>
         {/* A programme is part of none. */}
         {!draft.programme && (
-          <FactRow id="partOf" label="Del av" icon={<Layers size={16} />}>
+          <FactRow id="partOf" label="Del av" icon={<LayersIcon size={16} />}>
             <ProjectPicker
               className={factInput}
               label="Del av"
@@ -278,7 +278,7 @@ export default function ProjectFields({
         <FactRow
           id="related"
           label="Henger sammen med"
-          icon={<Waypoints size={16} />}
+          icon={<FlowIcon size={16} />}
         >
           <ProjectPicker
             multiple
@@ -290,7 +290,7 @@ export default function ProjectFields({
             candidates={(project) => project.id !== draft.id}
           />
         </FactRow>
-        <FactRow id="website" label="Lenke" icon={<Link2 size={16} />}>
+        <FactRow id="website" label="Lenke" icon={<LinkIcon size={16} />}>
           <input
             {...websiteInvalid}
             className={factInput}
@@ -369,7 +369,7 @@ export default function ProjectFields({
           onChange={(event) => set({ description: event.target.value })}
         />
         <label className="mt-2 flex items-center gap-2 border-t border-border text-muted">
-          <Link2 size={14} aria-hidden="true" className="shrink-0" />
+          <LinkIcon size={14} aria-hidden="true" className="shrink-0" />
           <input
             {...descriptionInvalid}
             className={cn(factInput, "text-ui max-md:text-base")}

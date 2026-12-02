@@ -1,6 +1,6 @@
 "use client";
 import { useLayoutEffect, useRef, useState } from "react";
-import { Check, Copy } from "lucide-react";
+import { CheckmarkIcon, CopyIcon } from "./icons";
 import type { Project } from "../lib/data";
 import { cn } from "../lib/cn";
 import { primaryButton, textLink } from "../lib/ui";
@@ -168,7 +168,7 @@ function Body({ project }: { project: Project }) {
           onClick={() => void copy()}
           data-embed-copy=""
         >
-          {copied ? <Check size={16} /> : <Copy size={16} />}
+          {copied ? <CheckmarkIcon size={16} /> : <CopyIcon size={16} />}
           {copied ? "Kode kopiert" : "Kopier kode"}
         </button>
       </div>

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ChevronLeft } from "lucide-react";
+import { ChevronLeftIcon } from "./icons";
 import type { ReactNode } from "react";
 
 import { BrandMark } from "./brand-mark";
@@ -50,7 +50,7 @@ export default function AuthShell({
             className="group/back inline-flex size-11 shrink-0 items-center justify-center text-muted hover:text-ink"
           >
             <span className="inline-flex size-8 items-center justify-center group-hover/back:bg-ink/[0.05]">
-              <ChevronLeft size={20} aria-hidden="true" />
+              <ChevronLeftIcon size={20} aria-hidden="true" />
             </span>
           </Link>
         )}

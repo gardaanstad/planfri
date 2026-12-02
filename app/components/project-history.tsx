@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, History } from "lucide-react";
+import { ChevronDownIcon, RecentlyViewedIcon } from "./icons";
 import { apiRequest } from "../lib/api-client";
 import { cn } from "../lib/cn";
 import { isPost, type Project, type ProjectUpdate } from "../lib/data";
@@ -144,7 +144,7 @@ function Entry({
           )}
         </span>
         {expandable && (
-          <ChevronDown
+          <ChevronDownIcon
             size={16}
             aria-hidden="true"
             className={cn(
@@ -242,13 +242,13 @@ export default function ProjectHistory({
           <LoadingState className="min-h-48">Henter endringene …</LoadingState>
         ) : history === null ? (
           <EmptyState
-            icon={<History size={24} />}
+            icon={<RecentlyViewedIcon size={24} />}
             title="Kunne ikke hente endringene"
             description="Prøv igjen om litt."
           />
         ) : !revisions.length ? (
           <EmptyState
-            icon={<History size={24} />}
+            icon={<RecentlyViewedIcon size={24} />}
             title="Ingen endringer ennå"
             description="Endringer i prosjektet vises her fra de blir gjort."
           />

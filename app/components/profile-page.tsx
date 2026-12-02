@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useId, type Ref } from "react";
-import { MessageCircle, Pencil } from "lucide-react";
+import { ChatIcon, EditIcon } from "./icons";
 import { cn } from "../lib/cn";
 import RelativeTime from "./relative-time";
 import { type Profile } from "../lib/profiles";
@@ -82,7 +82,7 @@ export function ProfileContent({
               data-tooltip="Rediger profil"
               data-press=""
             >
-              <Pencil size={18} aria-hidden="true" />
+              <EditIcon size={18} aria-hidden="true" />
             </button>
           )}
         </header>
@@ -156,7 +156,7 @@ export function ProfileContent({
           </ol>
         ) : (
           <EmptyState
-            icon={<MessageCircle size={24} />}
+            icon={<ChatIcon size={24} />}
             title="Ingen kommentarer ennå"
           />
         )}

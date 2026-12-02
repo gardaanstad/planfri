@@ -12,20 +12,20 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import {
-  ArrowUp,
-  ArrowUpRight,
-  Check,
-  ImagePlus,
-  Megaphone,
-  ChevronDown,
-  ChevronRight,
-  MessageCircle,
-  MessagesSquare,
-  Pencil,
-  Plus,
-  Trash2,
-  X,
-} from "lucide-react";
+  AddIcon,
+  ArrowUpIcon,
+  ArrowUpRightIcon,
+  BullhornIcon,
+  ChatIcon,
+  CheckmarkIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  CloseIcon,
+  EditIcon,
+  ForumIcon,
+  ImageIcon,
+  TrashCanIcon,
+} from "./icons";
 import {
   dismissSuggestHint,
   storedSuggestHintDismissed,
@@ -166,7 +166,7 @@ function SourceLink({ href }: { href: string }) {
   return (
     <a className={sourceLink} href={href} target="_blank" rel="noreferrer">
       Kilde
-      <ArrowUpRight size={14} aria-hidden="true" />
+      <ArrowUpRightIcon size={14} aria-hidden="true" />
     </a>
   );
 }
@@ -233,7 +233,7 @@ function EntryHeading({
           data-edit-update=""
           onClick={onEdit}
         >
-          <Pencil size={15} aria-hidden="true" />
+          <EditIcon size={15} aria-hidden="true" />
         </button>
       )}
       <p
@@ -494,7 +494,7 @@ function ProjectMeta({
               className={cn("inline-flex items-center gap-1", inlineLink)}
             >
               Nettside
-              <ArrowUpRight size={14} aria-hidden="true" className="shrink-0" />
+              <ArrowUpRightIcon size={14} aria-hidden="true" className="shrink-0" />
             </a>
           </span>
         )}
@@ -609,7 +609,7 @@ function SuggestChangeHint({
             data-press=""
             onClick={close}
           >
-            <X size={14} aria-hidden="true" />
+            <CloseIcon size={14} aria-hidden="true" />
           </button>
         </div>
       </div>
@@ -876,7 +876,7 @@ function ProjectIntro({ project }: { project: Project }) {
         >
           <span>
             {open ? "Vis mindre" : "Les mer"}
-            <ChevronDown size={16} aria-hidden="true" />
+            <ChevronDownIcon size={16} aria-hidden="true" />
           </span>
         </button>
       )}
@@ -948,7 +948,7 @@ function CommentsDock({
       >
         <span>
           Skjul kommentarer
-          <ChevronDown size={16} aria-hidden="true" />
+          <ChevronDownIcon size={16} aria-hidden="true" />
         </span>
       </button>
       <div ref={end} aria-hidden="true" />
@@ -1085,7 +1085,7 @@ function UpdateComposer({
       disabled={publishing || uploading || !ready}
       aria-label={tip ? "Send tips" : "Publiser oppdatering"}
     >
-      <ArrowUp size={16} />
+      <ArrowUpIcon size={16} />
     </button>
   );
   function start(event: React.MouseEvent<HTMLButtonElement>) {
@@ -1104,10 +1104,10 @@ function UpdateComposer({
   if (!open && noUpdates)
     return (
       <EmptyState
-        icon={<Megaphone size={24} />}
+        icon={<BullhornIcon size={24} />}
         title="Ingen oppdateringer ennå"
       >
-        <EmptyAction ref={pillRef} icon={<Plus size={16} />} onClick={start}>
+        <EmptyAction ref={pillRef} icon={<AddIcon size={16} />} onClick={start}>
           {label}
         </EmptyAction>
       </EmptyState>
@@ -1125,7 +1125,7 @@ function UpdateComposer({
         )}
         onClick={start}
       >
-        <Plus size={16} aria-hidden="true" />
+        <AddIcon size={16} aria-hidden="true" />
         {label}
       </button>
     );
@@ -1220,7 +1220,7 @@ function UpdateComposer({
               aria-controls="update-composer-images"
               onClick={() => setPicking(!picking)}
             >
-              <ImagePlus size={16} aria-hidden="true" />
+              <ImageIcon size={16} aria-hidden="true" />
               {tip ? "Bilde" : "Bilder"}
               {images.length > 0 && (
                 <small className="text-2xs tabular-nums">{images.length}</small>
@@ -1421,7 +1421,7 @@ function UpdateEditor({
           aria-controls={pickerId}
           onClick={() => setPicking(!picking)}
         >
-          <ImagePlus size={16} aria-hidden="true" />
+          <ImageIcon size={16} aria-hidden="true" />
           Bilder
           {images.length > 0 && (
             <small className="text-2xs tabular-nums">{images.length}</small>
@@ -1440,7 +1440,7 @@ function UpdateEditor({
           disabled={saving || uploading || !ready}
           aria-label="Lagre oppdateringen"
         >
-          <Check size={16} />
+          <CheckmarkIcon size={16} />
         </button>
       </div>
     </form>
@@ -1714,12 +1714,12 @@ export default function ProjectPost({
     {
       id: "updates",
       label: "Oppdateringer",
-      icon: Megaphone,
+      icon: BullhornIcon,
     },
     {
       id: "discussion",
       label: "Kommentarer",
-      icon: MessageCircle,
+      icon: ChatIcon,
     },
   ];
   useEffect(() => {
@@ -1800,12 +1800,12 @@ export default function ProjectPost({
         readUpdate(newest.id);
       }}
     >
-      <MessagesSquare size={16} aria-hidden="true" />
+      <ForumIcon size={16} aria-hidden="true" />
       <span className="min-w-0 flex-1">
         {newestCount} {newestCount === 1 ? "kommentar" : "kommentarer"} under
         nyeste oppdatering
       </span>
-      <ChevronRight size={16} aria-hidden="true" />
+      <ChevronRightIcon size={16} aria-hidden="true" />
     </button>
   );
   /**
@@ -1886,14 +1886,14 @@ export default function ProjectPost({
               aria-controls={`update-comments-${update.id}`}
               onClick={() => toggleComments(update.id)}
             >
-              <MessagesSquare size={16} aria-hidden="true" />
+              <ForumIcon size={16} aria-hidden="true" />
               {/* Said as the notice in Kommentarer says it. */}
               <span className="min-w-0 flex-1 tabular-nums">
                 {open
                   ? "Skjul kommentarer"
                   : `${count} ${count === 1 ? "kommentar" : "kommentarer"}`}
               </span>
-              <ChevronDown size={16} aria-hidden="true" />
+              <ChevronDownIcon size={16} aria-hidden="true" />
             </button>
           </div>
         )}
@@ -2302,7 +2302,7 @@ export default function ProjectPost({
               id: "delete-project",
               label: "Slett prosjekt",
               detail: `«${project.title}» forsvinner for alle, med oppdateringer, kommentarer og forslag. Dette kan ikke angres.`,
-              icon: <Trash2 size={20} />,
+              icon: <TrashCanIcon size={20} />,
               danger: true,
               onSelect: () => void deleteProject(),
             },

@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { X } from "lucide-react";
+import { CloseIcon } from "./icons";
 import { safeReturnPath } from "../lib/account-rules";
 import { cn } from "../lib/cn";
 import { mobileQuery, instantInterface, useMediaQuery } from "../lib/media";
@@ -145,7 +145,7 @@ function CardPrompt({ next, onClose }: { next: string; onClose: () => void }) {
           data-tooltip="Lukk"
           onClick={close}
         >
-          <X size={20} />
+          <CloseIcon size={20} />
         </button>
         <h2 id="login-prompt-title" className="text-title pr-10">
           Logg inn

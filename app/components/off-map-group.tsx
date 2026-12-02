@@ -1,5 +1,5 @@
 "use client";
-import { EyeOff } from "lucide-react";
+import { ViewOffIcon } from "./icons";
 import type { ReactNode } from "react";
 
 /**
@@ -20,7 +20,7 @@ export default function OffMapGroup({
       <div
         className="flex w-full items-center justify-center gap-1.5 border-b border-border py-2.5 text-xs leading-4.5 font-medium text-muted"
       >
-        <EyeOff size={14} aria-hidden="true" className="shrink-0" />
+        <ViewOffIcon size={14} aria-hidden="true" className="shrink-0" />
         Ikke synlige på kartet
       </div>
       {/* A list of their own, so a project coming into view is one row

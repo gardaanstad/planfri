@@ -12,7 +12,7 @@ import {
   type ReactNode,
 } from "react";
 import { flushSync } from "react-dom";
-import { ChevronDown, Pencil, Pin } from "lucide-react";
+import { ChevronDownIcon, EditIcon, PinFilledIcon, PinIcon } from "./icons";
 import { cn } from "../lib/cn";
 import { mobileQuery, instantInterface, sheetLeave, sheetMotion } from "../lib/media";
 import { useBackgroundPush } from "../lib/background-push";
@@ -581,10 +581,10 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
               !full && "group-active/pin:bg-ink/[0.08]",
             )}
           >
-            <PinIcon size={16} filled={pinned} />
+            <PinMark size={16} filled={pinned} />
           </span>
         ) : (
-          <PinIcon size={16} filled={pinned} />
+          <PinMark size={16} filled={pinned} />
         )}
       </button>
     );
@@ -837,7 +837,7 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
             )}
             onClick={() => setEditing(!editing)}
           >
-            <Pencil size={20} aria-hidden="true" className="shrink-0 text-muted" />
+            <EditIcon size={20} aria-hidden="true" className="shrink-0 text-muted" />
             <span className="flex-1">{pins!.editLabel}</span>
             <SwitchTrack on={editing} />
           </button>
@@ -926,7 +926,7 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
             )}
             onClick={() => setExpanded(!expanded)}
           >
-            <ChevronDown
+            <ChevronDownIcon
               size={16}
               aria-hidden="true"
               className={cn(
@@ -1070,7 +1070,7 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
             {selectedCount}
           </span>
         )}
-        <ChevronDown
+        <ChevronDownIcon
           size={14}
           className="ml-auto shrink-0 transition-transform duration-150 motion-reduce:transition-none max-md:transition-none md:group-aria-expanded/trigger:rotate-180"
         />
@@ -1388,17 +1388,11 @@ const inToasts = (node: Element | null) =>
   !!node?.closest?.(".toast-viewport");
 
 /**
- * A pushpin (Lucide's), tilted as phones' pinned chats are; filled, it marks
+ * A pushpin, drawn tilted as phones' pinned chats are; filled, it marks
  * what's pinned.
  */
-function PinIcon({ size, filled }: { size: number; filled: boolean }) {
-  return (
-    <Pin
-      size={size}
-      fill={filled ? "currentColor" : "none"}
-      aria-hidden="true"
-      className="shrink-0 rotate-45"
-    />
-  );
+function PinMark({ size, filled }: { size: number; filled: boolean }) {
+  const Pin = filled ? PinFilledIcon : PinIcon;
+  return <Pin size={size} aria-hidden="true" className="shrink-0" />;
 }
 

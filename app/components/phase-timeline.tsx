@@ -1,5 +1,5 @@
 "use client";
-import { X } from "lucide-react";
+import { CrossIcon } from "./drawn-icons";
 import {
   type CSSProperties,
   Fragment,
@@ -741,7 +741,7 @@ export default function PhaseTimeline({
             aria-hidden="true"
             className="absolute flex size-3.5 items-center justify-center rounded-none border border-border-strong bg-surface text-ink opacity-0 transition-opacity group-hover/dot:opacity-100"
           >
-            <X size={9} strokeWidth={2.5} />
+            <CrossIcon size={9} strokeWidth={3.5} />
           </span>
         )}
       </button>

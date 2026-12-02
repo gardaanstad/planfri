@@ -2208,7 +2208,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       menu.getByRole("option").locator("[data-slot=choice-checkbox]"),
     ).toHaveCount(await menu.getByRole("option").count());
     await expect(
-      menu.getByRole("option", { selected: true }).locator("svg.lucide-check"),
+      menu.getByRole("option", { selected: true }).locator("svg.icon-tick"),
     ).toHaveCount(4);
     await shot(page, "desktop-status-menu");
     await menu.getByRole("option", { name: /^Foreslått/ }).click();

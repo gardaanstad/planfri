@@ -1,6 +1,6 @@
 "use client";
 import { Menu } from "@base-ui/react/menu";
-import { ExternalLink, Plus } from "lucide-react";
+import { AddIcon, LaunchIcon } from "./icons";
 import type { Point } from "../lib/data";
 import { menuItem } from "../lib/ui";
 import { DropdownPopup } from "./dropdown";
@@ -46,7 +46,7 @@ export default function MapContextMenu({
           className={menuItem}
           onClick={onCreate}
         >
-          <Plus size={16} aria-hidden="true" />
+          <AddIcon size={16} aria-hidden="true" />
           {canModerate ? "Legg til prosjekt her" : "Foreslå prosjekt her"}
         </Menu.Item>
         {googleMaps && (
@@ -57,7 +57,7 @@ export default function MapContextMenu({
             rel="noreferrer"
             closeOnClick
           >
-            <ExternalLink size={16} aria-hidden="true" />
+            <LaunchIcon size={16} aria-hidden="true" />
             Åpne Google Maps her
           </Menu.LinkItem>
         )}

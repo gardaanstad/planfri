@@ -1,5 +1,5 @@
 "use client";
-import { Link2, Plus, X } from "lucide-react";
+import { AddIcon, CloseIcon, LinkIcon } from "./icons";
 import { useState } from "react";
 import type { Estimate } from "../lib/data";
 import { cn } from "../lib/cn";
@@ -124,11 +124,11 @@ export default function EstimateInput(props: Props) {
                     data-tooltip="Fjern"
                     onClick={() => set(estimates.filter((_, at) => at !== index))}
                   >
-                    <X size={16} aria-hidden="true" />
+                    <CloseIcon size={16} aria-hidden="true" />
                   </button>
                 </div>
                 <label className="flex items-center gap-2 text-muted">
-                  <Link2 size={14} aria-hidden="true" className="shrink-0" />
+                  <LinkIcon size={14} aria-hidden="true" className="shrink-0" />
                   <input
                     className={field}
                     aria-label={`Kilde for ${name.value.toLowerCase()} ${index + 1}`}
@@ -161,7 +161,7 @@ export default function EstimateInput(props: Props) {
           ]);
         }}
       >
-        <Plus size={14} aria-hidden="true" />
+        <AddIcon size={14} aria-hidden="true" />
         {name.add}
       </button>
     </div>

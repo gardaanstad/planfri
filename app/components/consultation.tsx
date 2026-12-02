@@ -1,5 +1,5 @@
 "use client";
-import { ArrowUpRight, ScrollText } from "lucide-react";
+import { ArrowUpRightIcon, DocumentIcon } from "./icons";
 import type { Project, ProjectUpdate } from "../lib/data";
 import {
   closingSoonDays,
@@ -92,7 +92,7 @@ export function ConsultationNotice({ project }: { project: Project }) {
                 data-tooltip={`Frist ${formatDay(deadline, today)}`}
                 data-consultation-deadline=""
               >
-                <ScrollText size={14} aria-hidden="true" className="shrink-0" />
+                <DocumentIcon size={14} aria-hidden="true" className="shrink-0" />
                 Åpen høring · frist {daysLeftText(deadline, today)}
               </p>
               <p className="mt-1 text-ui font-medium text-ink wrap-anywhere">
@@ -110,7 +110,7 @@ export function ConsultationNotice({ project }: { project: Project }) {
                 className={cn(pillButton, "shrink-0")}
               >
                 Les og gi innspill
-                <ArrowUpRight size={16} aria-hidden="true" />
+                <ArrowUpRightIcon size={16} aria-hidden="true" />
               </a>
             )}
             </div>
@@ -158,7 +158,7 @@ export function ConsultationLine({ update }: { update: ProjectUpdate }) {
           )}
         >
           Les og gi innspill
-          <ArrowUpRight size={14} aria-hidden="true" />
+          <ArrowUpRightIcon size={14} aria-hidden="true" />
         </a>
       )}
     </p>

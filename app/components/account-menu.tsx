@@ -2,17 +2,17 @@
 import { useRef, useState, type ReactNode } from "react";
 import { Menu } from "@base-ui/react/menu";
 import {
-  Bookmark,
-  ChevronRight,
-  ClipboardCheck,
-  Inbox,
-  LogOut,
-  Bell,
-  Moon,
-  Settings,
-  ShieldCheck,
-  UserRound,
-} from "lucide-react";
+  ArchiveIcon,
+  AsleepIcon,
+  BookmarkIcon,
+  ChevronRightIcon,
+  LogoutIcon,
+  NotificationIcon,
+  SecurityIcon,
+  SettingsIcon,
+  TaskCompleteIcon,
+  UserIcon,
+} from "./icons";
 import { useAuth } from "./auth-provider";
 import { toggleTheme, useTheme } from "./theme-toggle";
 import ActionSheet, { SwitchTrack, type SheetAction } from "./action-sheet";
@@ -107,21 +107,21 @@ export default function AccountMenu({
         aside: {
           id: "settings",
           label: "Innstillinger",
-          icon: <Settings size={20} />,
+          icon: <SettingsIcon size={20} />,
           onSelect: onSettings,
         },
       },
       {
         id: "saved",
         label: "Lagret",
-        icon: <Bookmark size={20} />,
+        icon: <BookmarkIcon size={20} />,
         onSelect: onSaved,
         divided: true,
       },
       {
         id: "alerts",
         label: "Varsler",
-        icon: <Bell size={20} />,
+        icon: <NotificationIcon size={20} />,
         trailing: <Count count={alerts} />,
         onSelect: onAlerts,
       },
@@ -130,7 +130,7 @@ export default function AccountMenu({
             {
               id: "suggestions",
               label: suggestionsName,
-              icon: <Inbox size={20} />,
+              icon: <ArchiveIcon size={20} />,
               trailing: <Count count={reviewed} />,
               onSelect: onSuggestions,
             },
@@ -141,7 +141,7 @@ export default function AccountMenu({
             {
               id: "moderator-mode",
               label: "Moderatormodus",
-              icon: <ShieldCheck size={20} />,
+              icon: <SecurityIcon size={20} />,
               checked: !memberView,
               onSelect: () => onMemberView(!memberView),
               keepsOpen: true,
@@ -154,7 +154,7 @@ export default function AccountMenu({
             {
               id: "suggestions",
               label: "Forslag",
-              icon: <Inbox size={20} />,
+              icon: <ArchiveIcon size={20} />,
               trailing: <Count count={suggestions} />,
               onSelect: onSuggestions,
             },
@@ -163,7 +163,7 @@ export default function AccountMenu({
                   {
                     id: "checks",
                     label: "Ettersyn",
-                    icon: <ClipboardCheck size={20} />,
+                    icon: <TaskCompleteIcon size={20} />,
                     trailing: <Count count={checks} />,
                     onSelect: onChecks,
                   },
@@ -174,7 +174,7 @@ export default function AccountMenu({
       {
         id: "theme",
         label: "Mørk modus",
-        icon: <Moon size={20} />,
+        icon: <AsleepIcon size={20} />,
         checked: dark,
         onSelect: toggleTheme,
         keepsOpen: true,
@@ -183,7 +183,7 @@ export default function AccountMenu({
       {
         id: "sign-out",
         label: "Logg ut",
-        icon: <LogOut size={20} />,
+        icon: <LogoutIcon size={20} />,
         onSelect: onSignOut,
         divided: true,
       },
@@ -266,13 +266,13 @@ export default function AccountMenu({
         </div>
         <Menu.Separator className={separator} />
         <Menu.Item className={item} onClick={() => run(onProfile)}>
-          <UserRound size={16} aria-hidden="true" />
+          <UserIcon size={16} aria-hidden="true" />
           <span className="flex-1">Gå til profil</span>
-          <ChevronRight size={14} className="shrink-0 text-muted" aria-hidden="true" />
+          <ChevronRightIcon size={14} className="shrink-0 text-muted" aria-hidden="true" />
         </Menu.Item>
         <Menu.Separator className={separator} />
         <Menu.Item className={item} onClick={() => run(onSignOut)}>
-          <LogOut size={16} aria-hidden="true" />
+          <LogoutIcon size={16} aria-hidden="true" />
           Logg ut
         </Menu.Item>
       </DropdownPopup>
@@ -340,13 +340,13 @@ export function SettingsMenu({
           checked={dark}
           onCheckedChange={toggleTheme}
         >
-          <Moon size={16} aria-hidden="true" />
+          <AsleepIcon size={16} aria-hidden="true" />
           <span className="mr-3 flex-1">Mørk modus</span>
           <SwitchTrack on={dark} />
         </Menu.CheckboxItem>
         {onSettings && (
           <Menu.Item className={item} onClick={() => run(onSettings)}>
-            <Settings size={16} aria-hidden="true" />
+            <SettingsIcon size={16} aria-hidden="true" />
             Innstillinger
           </Menu.Item>
         )}
@@ -359,7 +359,7 @@ export function SettingsMenu({
                 checked={!memberView}
                 onCheckedChange={(on) => account.onMemberView(!on)}
               >
-                <ShieldCheck size={16} aria-hidden="true" />
+                <SecurityIcon size={16} aria-hidden="true" />
                 <span className="mr-3 flex-1">Moderatormodus</span>
                 <SwitchTrack on={!memberView} />
               </Menu.CheckboxItem>
@@ -369,7 +369,7 @@ export function SettingsMenu({
               aria-label={`${suggestionsName}${suggestionsCount > 0 ? ` (${suggestionsCount})` : ""}`}
               onClick={() => run(account.onSuggestions)}
             >
-              <Inbox size={16} aria-hidden="true" />
+              <ArchiveIcon size={16} aria-hidden="true" />
               <span className="flex-1">{suggestionsName}</span>
               <Count count={suggestionsCount} />
             </Menu.Item>
@@ -379,7 +379,7 @@ export function SettingsMenu({
                 aria-label={`Ettersyn${checks > 0 ? ` (${checks})` : ""}`}
                 onClick={() => run(account.onChecks!)}
               >
-                <ClipboardCheck size={16} aria-hidden="true" />
+                <TaskCompleteIcon size={16} aria-hidden="true" />
                 <span className="flex-1">Ettersyn</span>
                 <Count count={checks} />
               </Menu.Item>

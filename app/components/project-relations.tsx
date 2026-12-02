@@ -1,6 +1,6 @@
 "use client";
 import { type CSSProperties, useEffect, useRef } from "react";
-import { ChevronRight } from "lucide-react";
+import { ChevronRightIcon } from "./icons";
 import {
   datedPhases,
   dateTime,
@@ -423,7 +423,7 @@ function ProgrammeMembership({
               {summary}
             </span>
           </span>
-          <ChevronRight size={18} aria-hidden="true" className="shrink-0 text-muted" />
+          <ChevronRightIcon size={18} aria-hidden="true" className="shrink-0 text-muted" />
         </ProjectLink>
       </div>
       <div className={menuSeparator} aria-hidden="true" />

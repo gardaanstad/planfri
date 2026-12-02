@@ -7,7 +7,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { ChevronRight, X } from "lucide-react";
+import { ChevronRightIcon, CloseIcon } from "./icons";
 import { Radio } from "./choice-mark";
 import { cn } from "../lib/cn";
 import { sheetLeave, sheetMotion } from "../lib/media";
@@ -288,7 +288,7 @@ export default function ActionSheet({
         {
           id: "cancel",
           label: "Avbryt",
-          icon: <X size={20} />,
+          icon: <CloseIcon size={20} />,
           onSelect: () => {},
           divided: true,
         },
@@ -347,7 +347,7 @@ function SheetActions({
               {action.opens ? (
                 <span className="flex items-center gap-1">
                   {action.label}
-                  <ChevronRight size={16} className="text-muted" aria-hidden="true" />
+                  <ChevronRightIcon size={16} className="text-muted" aria-hidden="true" />
                 </span>
               ) : (
                 action.label

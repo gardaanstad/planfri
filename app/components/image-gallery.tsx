@@ -8,7 +8,8 @@ import {
   type RefObject,
 } from "react";
 import Image from "next/image";
-import { ChevronLeft, ChevronRight, LoaderCircle, X } from "lucide-react";
+import { ChevronLeftIcon, ChevronRightIcon, CloseIcon } from "./icons";
+import { LoaderIcon } from "./drawn-icons";
 import { photoCredit, type ProjectImage } from "../lib/data";
 import { CreditLine } from "./photo-credit";
 import { cn } from "../lib/cn";
@@ -144,7 +145,7 @@ function Arrows({
           onMouseDown={noSelect}
           onClick={() => go(index - 1)}
         >
-          <ChevronLeft size={size} aria-hidden="true" />
+          <ChevronLeftIcon size={size} aria-hidden="true" />
         </button>
       </div>
       <div
@@ -161,7 +162,7 @@ function Arrows({
           onMouseDown={noSelect}
           onClick={() => go(index + 1)}
         >
-          <ChevronRight size={size} aria-hidden="true" />
+          <ChevronRightIcon size={size} aria-hidden="true" />
         </button>
       </div>
     </div>
@@ -203,7 +204,7 @@ function Pending({ className }: { className?: string }) {
       aria-hidden="true"
       data-photo-pending=""
     >
-      <LoaderCircle
+      <LoaderIcon
         size={22}
         className="animate-spin motion-reduce:animate-none"
       />
@@ -591,7 +592,7 @@ function Lightbox({
             data-tooltip="Lukk"
             onClick={close}
           >
-            <X size={20} aria-hidden="true" />
+            <CloseIcon size={20} aria-hidden="true" />
           </button>
         </div>
         {/* The strip reaches past the frame, so photos pass with a gap. */}
@@ -651,7 +652,7 @@ function Lightbox({
               onMouseDown={noSelect}
               onClick={() => go(index - 1)}
             >
-              <ChevronLeft size={20} aria-hidden="true" />
+              <ChevronLeftIcon size={20} aria-hidden="true" />
             </button>
             <span
               className="min-w-12 text-center text-ui font-medium text-white/70 tabular-nums"
@@ -670,7 +671,7 @@ function Lightbox({
               onMouseDown={noSelect}
               onClick={() => go(index + 1)}
             >
-              <ChevronRight size={20} aria-hidden="true" />
+              <ChevronRightIcon size={20} aria-hidden="true" />
             </button>
           </div>
         )}

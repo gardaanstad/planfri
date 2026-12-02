@@ -1,6 +1,12 @@
 "use client";
 import { createContext, useContext, useId, type ReactNode } from "react";
-import { AlertCircle, ArrowRight, Check, ChevronUp, RotateCcw } from "lucide-react";
+import {
+  ArrowRightIcon,
+  CheckmarkIcon,
+  ChevronUpIcon,
+  ResetIcon,
+  WarningIcon,
+} from "./icons";
 import {
   categoryLabels,
   centroid,
@@ -588,7 +594,7 @@ function RevertButton({ id, className }: { id: FieldId; className?: string }) {
       data-revert=""
       onClick={() => edit?.revert(id)}
     >
-      <RotateCcw size={16} aria-hidden="true" />
+      <ResetIcon size={16} aria-hidden="true" />
     </button>
   );
 }
@@ -609,7 +615,7 @@ function FieldError({ id, error }: { id: FieldId; error?: string }) {
       id={`field-${id}-error`}
       className="mt-1 mb-1.5 flex items-center gap-1 text-xs leading-normal text-danger [&>svg]:shrink-0"
     >
-      <AlertCircle size={14} aria-hidden="true" />
+      <WarningIcon size={14} aria-hidden="true" />
       {error}
     </p>
   );
@@ -888,7 +894,7 @@ export function EditBar({
                   {fields[id].show(edit.original, title)}
                 </del>
                 <ins className="flex items-baseline gap-1.5 font-medium text-ink no-underline">
-                  <ArrowRight
+                  <ArrowRightIcon
                     size={12}
                     className="shrink-0 translate-y-px self-center text-accent"
                     aria-label="til"
@@ -950,7 +956,7 @@ export function EditBar({
                 className={dockProblem}
                 onClick={() => focusField(invalid[0])}
               >
-                <AlertCircle size={16} aria-hidden="true" />
+                <WarningIcon size={16} aria-hidden="true" />
                 <span className="truncate">
                   {plural(invalid.length, "felt", "felter")} må rettes
                 </span>
@@ -972,7 +978,7 @@ export function EditBar({
                 <span className="truncate">
                   {changed.length === 1 ? "endring" : "endringer"}
                 </span>
-                <ChevronUp
+                <ChevronUpIcon
                   size={16}
                   className="shrink-0 text-muted transition-transform duration-250 ease-out-soft group-aria-expanded:rotate-180 motion-reduce:transition-none"
                   aria-hidden="true"
@@ -1050,7 +1056,7 @@ function ProgressRing({ done, total }: { done: number; total: number }) {
           complete && "scale-100 opacity-100",
         )}
       >
-        <Check size={14} />
+        <CheckmarkIcon size={14} />
       </span>
     </span>
   );
@@ -1103,7 +1109,7 @@ export function CreateBar({
           <div className="mr-auto flex min-w-0" role="status">
             {saveError ? (
               <p className="flex min-w-0 items-center gap-2 pl-2 text-ui font-medium text-danger [&>svg]:shrink-0">
-                <AlertCircle size={16} aria-hidden="true" />
+                <WarningIcon size={16} aria-hidden="true" />
                 <span className="truncate">{saveError}</span>
               </p>
             ) : missing.length ? (
@@ -1126,7 +1132,7 @@ export function CreateBar({
                 className={dockProblem}
                 onClick={() => onFocusField(other[0])}
               >
-                <AlertCircle size={16} aria-hidden="true" />
+                <WarningIcon size={16} aria-hidden="true" />
                 <span className="truncate">
                   {plural(other.length, "felt", "felter")} må rettes
                 </span>

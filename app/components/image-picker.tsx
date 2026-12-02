@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import Image from "next/image";
-import { Copyright, ImagePlus, LoaderCircle, Star, X } from "lucide-react";
+import { CameraIcon, CloseIcon, ImageIcon, StarIcon } from "./icons";
+import { LoaderIcon } from "./drawn-icons";
 import { errorMessage } from "../lib/api-client";
 import { cn } from "../lib/cn";
 import { uploadImage } from "../lib/upload-image";
@@ -137,7 +138,7 @@ export default function ImagePicker({
                 onChange((current) => current.filter((item) => item !== src))
               }
             >
-              <X size={14} />
+              <CloseIcon size={14} />
             </button>
             {credits && (credits.editable?.(src) ?? true) && (
               <CreditButton
@@ -164,7 +165,7 @@ export default function ImagePicker({
                     ])
                   }
                 >
-                  <Star size={14} />
+                  <StarIcon size={14} />
                 </button>
               ))}
           </li>
@@ -174,7 +175,7 @@ export default function ImagePicker({
             key={`pending-${index}`}
             className={cn(tile, "grid place-items-center bg-surface-muted text-muted")}
           >
-            <LoaderCircle
+            <LoaderIcon
               size={18}
               className="animate-spin motion-reduce:animate-none"
               aria-hidden="true"
@@ -193,7 +194,7 @@ export default function ImagePicker({
                 "focus-within:border-accent focus-within:text-accent",
               )}
             >
-              <ImagePlus size={18} aria-hidden="true" />
+              <ImageIcon size={18} aria-hidden="true" />
               Legg til bilde
               <input
                 id={inputId}
@@ -257,7 +258,7 @@ function CreditButton({
       data-photo-credit-button=""
       onClick={onClick}
     >
-      <Copyright size={12} aria-hidden="true" className="shrink-0" />
+      <CameraIcon size={12} aria-hidden="true" className="shrink-0" />
       {text && <span className="min-w-0 truncate">{text}</span>}
     </button>
   );

@@ -5,17 +5,18 @@ import { createPortal } from "react-dom";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
-  Bookmark,
-  Check,
-  ChevronLeft,
-  Code,
-  Ellipsis,
-  History,
-  Pencil,
-  Share2,
-  Trash2,
-  X,
-} from "lucide-react";
+  BookmarkFilledIcon,
+  BookmarkIcon,
+  CheckmarkIcon,
+  ChevronLeftIcon,
+  CloseIcon,
+  CodeIcon,
+  EditIcon,
+  OverflowMenuHorizontalIcon,
+  RecentlyViewedIcon,
+  ShareIcon,
+  TrashCanIcon,
+} from "./icons";
 import type { Project } from "../lib/data";
 import { cn } from "../lib/cn";
 import { returnToOrigin, useCollectionOrigin } from "../lib/collection-origin";
@@ -90,7 +91,7 @@ function projectActions(
           {
             id: "delete",
             label: "Slett prosjekt",
-            icon: <Trash2 size={size} />,
+            icon: <TrashCanIcon size={size} />,
             danger: true,
             onSelect: onDelete,
           },
@@ -100,7 +101,7 @@ function projectActions(
     {
       id: "save",
       label: saved ? "Fjern fra lagrede" : "Lagre",
-      icon: <Bookmark size={size} fill={saved ? "currentColor" : "none"} />,
+      icon: saved ? <BookmarkFilledIcon size={size} /> : <BookmarkIcon size={size} />,
       onSelect: onSave,
       locked: guest,
       pressed: saved,
@@ -108,26 +109,26 @@ function projectActions(
     onEdit && {
       id: "edit",
       label: suggest ? "Foreslå endring" : "Rediger prosjekt",
-      icon: <Pencil size={size} />,
+      icon: <EditIcon size={size} />,
       onSelect: onEdit,
       locked: guest && suggest,
     },
     {
       id: "share",
       label: copied ? "Lenke kopiert" : "Kopier lenke",
-      icon: copied ? <Check size={size} /> : <Share2 size={size} />,
+      icon: copied ? <CheckmarkIcon size={size} /> : <ShareIcon size={size} />,
       onSelect: onShare,
     },
     onEmbed && {
       id: "embed",
       label: "Bygg inn",
-      icon: <Code size={size} />,
+      icon: <CodeIcon size={size} />,
       onSelect: onEmbed,
     },
     onHistory && {
       id: "history",
       label: "Endringer",
-      icon: <History size={size} />,
+      icon: <RecentlyViewedIcon size={size} />,
       onSelect: onHistory,
     },
   ];
@@ -159,7 +160,7 @@ function MobileActions(props: ProjectActionsProps) {
         data-project-menu=""
         onClick={() => setOpen(true)}
       >
-        <Ellipsis size={20} />
+        <OverflowMenuHorizontalIcon size={20} />
       </button>
       {open && (
         <ActionSheet
@@ -248,7 +249,7 @@ export default function ProjectPostHeader({
               returnToOrigin(event, origin.href);
             }}
           >
-            <ChevronLeft size={16} className="shrink-0" aria-hidden="true" />
+            <ChevronLeftIcon size={16} className="shrink-0" aria-hidden="true" />
             <span className="min-w-0 truncate">{origin.title}</span>
           </Link>
           {title}
@@ -279,7 +280,7 @@ export default function ProjectPostHeader({
           aria-label="Lukk prosjekt"
           data-tooltip={mobile ? undefined : "Lukk prosjekt"}
         >
-          <X size={20} />
+          <CloseIcon size={20} />
         </button>
       </div>
       {embedCode}

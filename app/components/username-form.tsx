@@ -1,7 +1,8 @@
 "use client";
 import { navigateWithFreshSession } from "../lib/auth-navigation";
 import { useEffect, useState } from "react";
-import { Check, LoaderCircle } from "lucide-react";
+import { CheckmarkIcon } from "./icons";
+import { LoaderIcon } from "./drawn-icons";
 import { checkUsername } from "../lib/account-rules";
 import { apiRequest, errorMessage } from "../lib/api-client";
 import { authClient } from "../lib/auth-client";
@@ -77,7 +78,7 @@ export default function UsernameForm() {
       <span className="text-danger">Brukernavnet er allerede tatt.</span>
     ) : ready ? (
       <span className="flex items-center gap-1 text-accent">
-        <Check size={14} aria-hidden="true" />Ledig
+        <CheckmarkIcon size={14} aria-hidden="true" />Ledig
       </span>
     ) : null;
   return (
@@ -136,7 +137,7 @@ export default function UsernameForm() {
         className={cn(primaryButton, "mt-4 w-full")}
       >
         {(checking || pending) && (
-          <LoaderCircle
+          <LoaderIcon
             size={16}
             aria-hidden="true"
             className="animate-spin motion-reduce:animate-none"

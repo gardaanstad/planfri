@@ -14,7 +14,7 @@ import {
   Children,
   isValidElement,
 } from "react";
-import { ArrowLeft, X } from "lucide-react";
+import { ArrowLeftIcon, CloseIcon } from "./icons";
 import { cn } from "../lib/cn";
 import {
   headerBar,
@@ -441,7 +441,7 @@ export function PanelHeader({
           aria-label="Tilbake"
           data-tooltip={mobile ? undefined : "Tilbake"}
         >
-          <ArrowLeft size={20} />
+          <ArrowLeftIcon size={20} />
         </button>
       )}
       <div className={headerTitleCell}>
@@ -476,7 +476,7 @@ export function PanelHeader({
         data-tooltip={mobile ? undefined : closeLabel}
         data-sidebar-close=""
       >
-        <X size={20} />
+        <CloseIcon size={20} />
       </button>
     </header>
   );
@@ -582,7 +582,7 @@ export function Panel({
             onClick={onBack}
             aria-label="Tilbake"
           >
-            <ArrowLeft size={20} />
+            <ArrowLeftIcon size={20} />
           </button>
         )}
         <span className="flex-1" />
@@ -593,7 +593,7 @@ export function Panel({
           aria-label={closeLabel}
           data-sidebar-close=""
         >
-          <X size={20} />
+          <CloseIcon size={20} />
         </button>
       </div>
       <div className="flex min-h-0 flex-1 flex-col">{children}</div>

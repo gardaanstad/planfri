@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Children, type ComponentProps, type ReactNode } from "react";
-import { LoaderCircle } from "lucide-react";
+import { LoaderIcon } from "./drawn-icons";
 import { cn } from "../lib/cn";
 import { textLink } from "../lib/ui";
 
@@ -71,7 +71,7 @@ export function LoadingState({
     >
       {error || (
         <>
-          <LoaderCircle
+          <LoaderIcon
             size={18}
             className="animate-spin motion-reduce:animate-none"
             aria-hidden="true"

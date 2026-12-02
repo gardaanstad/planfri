@@ -65,4 +65,4 @@ Report what changed and what you found, not the process. Don't cite or quote the
 
 # Design
 
-Follow `docs/design.md` for overlays, type, sizing and states; reuse the classes in `app/lib/ui.ts`.
+Follow `docs/design.md` for overlays, type, sizing and states; reuse the classes in `app/lib/ui.ts`. Icons come from `app/components/icons.tsx` (Carbon) or `drawn-icons.tsx`; read `docs/icons.md` before adding or drawing one.

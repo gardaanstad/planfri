@@ -1,4 +1,4 @@
-import { Check } from "lucide-react";
+import { TickIcon } from "./drawn-icons";
 import { cn } from "../lib/cn";
 
 /**
@@ -76,12 +76,8 @@ export function Checkbox({
       )}
     >
       {chosen &&
-        (large ? (
-          <Check size={14} />
-        ) : (
-          // In a mark under 16px, a heavier stroke so it still reads.
-          <Check size={12} strokeWidth={3} />
-        ))}
+        // In a mark under 16px, the drawn tick, heavier so it still reads.
+        (large ? <TickIcon size={14} strokeWidth={3.5} /> : <TickIcon size={12} strokeWidth={4} />)}
     </span>
   );
 }

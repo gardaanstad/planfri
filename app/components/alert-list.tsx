@@ -1,6 +1,6 @@
 "use client";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
-import { Bell } from "lucide-react";
+import { NotificationIcon } from "./icons";
 import { apiRequest } from "../lib/api-client";
 import { alertKind, type Alert, type AlertPage } from "../lib/alerts";
 import { cn } from "../lib/cn";
@@ -159,14 +159,14 @@ export default function AlertList({
         ) : state === "error" ? (
           <EmptyState
             level={2}
-            icon={<Bell size={24} />}
+            icon={<NotificationIcon size={24} />}
             title="Kunne ikke hente varslene"
             description="Prøv igjen om litt."
           />
         ) : state.alerts.length === 0 ? (
           <EmptyState
             level={2}
-            icon={<Bell size={24} />}
+            icon={<NotificationIcon size={24} />}
             title="Ingen varsler ennå"
             // The inbox says no more than that.
             description={

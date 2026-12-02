@@ -1,7 +1,8 @@
 "use client";
 
 import { useId, useRef, useState } from "react";
-import { Check, LoaderCircle } from "lucide-react";
+import { CheckmarkIcon } from "./icons";
+import { LoaderIcon } from "./drawn-icons";
 import { authClient } from "../lib/auth-client";
 import { apiRequest, errorMessage } from "../lib/api-client";
 import type { Profile } from "../lib/profiles";
@@ -122,7 +123,7 @@ export default function ProfileEditor({
             className={cn(primaryButton, "w-full")}
           >
             {busy && (
-              <LoaderCircle
+              <LoaderIcon
                 size={18}
                 className="animate-spin motion-reduce:animate-none"
                 aria-hidden="true"
@@ -145,7 +146,7 @@ export default function ProfileEditor({
               )}
             >
               {!feedback.error && (
-                <Check size={16} className="mt-1 shrink-0" aria-hidden="true" />
+                <CheckmarkIcon size={16} className="mt-1 shrink-0" aria-hidden="true" />
               )}
               {feedback.text}
             </p>

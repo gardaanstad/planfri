@@ -1,13 +1,13 @@
 "use client";
 import { useEffect, useId, useState, type KeyboardEvent } from "react";
 import {
-  ArrowRight,
-  Check,
-  ChevronDown,
-  CircleDashed,
-  Pencil,
-  TriangleAlert,
-} from "lucide-react";
+  ArrowRightIcon,
+  CheckmarkIcon,
+  ChevronDownIcon,
+  CircleDashIcon,
+  EditIcon,
+  WarningAltIcon,
+} from "./icons";
 import EmptyState, { LoadingState } from "./empty-state";
 import { apiRequest, errorMessage } from "../lib/api-client";
 import { cn } from "../lib/cn";
@@ -40,7 +40,7 @@ const more = (count: number) => (count > 0 ? ` · ${count} til` : "");
 
 function SeverityIcon({ issues }: { issues: CheckIssue[] }) {
   const high = serious(issues);
-  const Icon = high ? TriangleAlert : CircleDashed;
+  const Icon = high ? WarningAltIcon : CircleDashIcon;
   const label = high ? "Bør sjekkes" : "Mangler opplysninger";
   return (
     <span
@@ -175,7 +175,7 @@ function CheckRowView({
           </span>
         </span>
         <StatusLabel row={row} />
-        <ChevronDown
+        <ChevronDownIcon
           size={16}
           aria-hidden="true"
           className={cn(
@@ -230,7 +230,7 @@ function CheckRowView({
                         "Lagrer …"
                       ) : (
                         <>
-                          <Check size={14} aria-hidden="true" />
+                          <CheckmarkIcon size={14} aria-hidden="true" />
                           Ser riktig ut
                         </>
                       )}
@@ -262,7 +262,7 @@ function CheckRowView({
                     className={cn(textButton, "min-h-8 px-1.5 text-ui")}
                     onClick={() => onEditProject(project.id)}
                   >
-                    <Pencil size={14} aria-hidden="true" />
+                    <EditIcon size={14} aria-hidden="true" />
                     Rediger
                   </button>
                 ) : null}
@@ -274,12 +274,12 @@ function CheckRowView({
                     onClick={() => onOpenProject(project.id)}
                   >
                     Åpne prosjekt
-                    <ArrowRight size={14} aria-hidden="true" />
+                    <ArrowRightIcon size={14} aria-hidden="true" />
                   </button>
                 ) : (
                   <a href={projectHref(project.id, project.slug)} className={openLink}>
                     Åpne prosjekt
-                    <ArrowRight size={14} aria-hidden="true" />
+                    <ArrowRightIcon size={14} aria-hidden="true" />
                   </a>
                 )}
               </div>
@@ -376,7 +376,7 @@ export default function CheckQueue({
         <EmptyState
           level={2}
           className="py-14"
-          icon={<Check size={24} />}
+          icon={<CheckmarkIcon size={24} />}
           title="Ingenting å sjekke"
         />
       )}

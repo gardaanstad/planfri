@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useEffectEvent, type ReactNode } from "react";
-import { ArrowLeft, X } from "lucide-react";
+import { ArrowLeftIcon, CloseIcon } from "./icons";
 import { cn } from "../lib/cn";
 import { headerBar, headerCell } from "../lib/ui";
 
@@ -126,7 +126,7 @@ export function SidebarPanel({
               aria-label="Tilbake"
               data-tooltip="Tilbake"
             >
-              <ArrowLeft size={20} />
+              <ArrowLeftIcon size={20} />
             </button>
           )}
           <span className="flex-1" />
@@ -138,7 +138,7 @@ export function SidebarPanel({
             data-tooltip={closeLabel}
             data-sidebar-close=""
           >
-            <X size={20} />
+            <CloseIcon size={20} />
           </button>
         </div>
       )}

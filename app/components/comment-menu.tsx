@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { Menu } from "@base-ui/react/menu";
-import { Ellipsis, Trash2 } from "lucide-react";
+import { OverflowMenuHorizontalIcon, TrashCanIcon } from "./icons";
 import { cn } from "../lib/cn";
 import { DropdownMenu, DropdownPopup, DropdownTrigger } from "./dropdown";
 import { mobileQuery, useMediaQuery } from "../lib/media";
@@ -49,7 +49,7 @@ export default function CommentMenu({
           data-comment-menu=""
           onClick={() => setSheetOpen(true)}
         >
-          <Ellipsis size={16} aria-hidden="true" />
+          <OverflowMenuHorizontalIcon size={16} aria-hidden="true" />
         </button>
       ) : (
         <DropdownMenu>
@@ -59,14 +59,14 @@ export default function CommentMenu({
             data-tooltip={label}
             data-comment-menu=""
           >
-            <Ellipsis size={16} aria-hidden="true" />
+            <OverflowMenuHorizontalIcon size={16} aria-hidden="true" />
           </DropdownTrigger>
           <DropdownPopup aria-label={label}>
             <Menu.Item
               className={cn(menuItem, menuItemDanger)}
               onClick={() => setConfirming(true)}
             >
-              <Trash2 size={16} aria-hidden="true" />
+              <TrashCanIcon size={16} aria-hidden="true" />
               Slett
             </Menu.Item>
           </DropdownPopup>
@@ -79,7 +79,7 @@ export default function CommentMenu({
             {
               id: "delete",
               label: "Slett",
-              icon: <Trash2 size={20} />,
+              icon: <TrashCanIcon size={20} />,
               danger: true,
               onSelect: () => setConfirming(true),
             },
@@ -97,7 +97,7 @@ export default function CommentMenu({
               id: "confirm-delete",
               label: "Slett",
               detail: hasReplies ? "Svarene blir stående." : undefined,
-              icon: <Trash2 size={20} />,
+              icon: <TrashCanIcon size={20} />,
               danger: true,
               onSelect: () => void onDelete(),
             },

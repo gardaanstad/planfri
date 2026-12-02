@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Layers, X } from "lucide-react";
+import { CloseIcon, LayersIcon } from "./icons";
 import { type Project, projectPlace, statuses } from "../lib/data";
 import { cn } from "../lib/cn";
 import { statusTone } from "../lib/ui";
@@ -107,7 +107,7 @@ export default function ProjectPicker({
               data-picked={project.id}
             >
               {project.programme && (
-                <Layers size={14} aria-hidden="true" className="shrink-0 text-muted" />
+                <LayersIcon size={14} aria-hidden="true" className="shrink-0 text-muted" />
               )}
               <span className="min-w-0 truncate">{project.title}</span>
               <button
@@ -117,7 +117,7 @@ export default function ProjectPicker({
                 data-tooltip="Fjern"
                 onClick={() => unpick(project.id)}
               >
-                <X size={14} aria-hidden="true" />
+                <CloseIcon size={14} aria-hidden="true" />
               </button>
             </li>
           ))}
@@ -159,7 +159,7 @@ export default function ProjectPicker({
           >
             <span className="flex min-w-0 items-center gap-1.5 text-ui text-ink">
               {project.programme && (
-                <Layers size={14} aria-hidden="true" className="shrink-0 text-muted" />
+                <LayersIcon size={14} aria-hidden="true" className="shrink-0 text-muted" />
               )}
               <span className="min-w-0 truncate">{project.title}</span>
             </span>

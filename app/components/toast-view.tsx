@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { Toast } from "@base-ui/react/toast";
-import { Check, CircleAlert, X } from "lucide-react";
+import { CheckmarkIcon, CloseIcon, WarningIcon } from "./icons";
 import { cn } from "../lib/cn";
 import { mobileQuery, useMediaQuery } from "../lib/media";
 import { attachToasts } from "./toast";
@@ -95,9 +95,9 @@ function Toasts({ top }: { top: boolean }) {
         )}
       >
         {toast.type === "error" ? (
-          <CircleAlert size={18} className="shrink-0 text-on-inverse/75" />
+          <WarningIcon size={18} className="shrink-0 text-on-inverse/75" />
         ) : toast.type === "info" ? null : (
-          <Check size={18} className="shrink-0 text-on-inverse/75" />
+          <CheckmarkIcon size={18} className="shrink-0 text-on-inverse/75" />
         )}
         <Toast.Title className="min-w-0 flex-1 py-2 text-ui leading-snug font-medium text-pretty" />
         <Toast.Action
@@ -119,7 +119,7 @@ function Toasts({ top }: { top: boolean }) {
             "motion-reduce:transition-none",
           )}
         >
-          <X size={16} />
+          <CloseIcon size={16} />
         </Toast.Close>
       </Toast.Content>
     </Toast.Root>

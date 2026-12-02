@@ -8,7 +8,7 @@ import {
   type RefObject,
 } from "react";
 import { flushSync } from "react-dom";
-import { ChevronDown, Search, X } from "lucide-react";
+import { ChevronDownIcon, CloseIcon, SearchIcon } from "./icons";
 import { cn } from "../lib/cn";
 import { instantInterface, trackKeyboard } from "../lib/media";
 import { useBackgroundPush } from "../lib/background-push";
@@ -213,7 +213,7 @@ function FilterRows({
             <span className="ml-auto min-w-0 truncate text-ui text-muted">
               {section.summary}
             </span>
-            <ChevronDown
+            <ChevronDownIcon
               size={compact ? 14 : 18}
               aria-hidden="true"
               className={cn(
@@ -264,7 +264,7 @@ function SearchField({
       )}
       data-search-field=""
     >
-      <Search className="shrink-0" size={18} aria-hidden="true" />
+      <SearchIcon className="shrink-0" size={18} aria-hidden="true" />
       <input
         ref={input}
         className="h-full min-w-0 flex-1 border-0 bg-transparent p-0 text-base text-ink outline-none shadow-none placeholder:truncate placeholder:text-sm placeholder:text-muted"
@@ -292,7 +292,7 @@ function SearchField({
             input.current?.focus({ preventScroll: true });
           }}
         >
-          <X size={16} aria-hidden="true" />
+          <CloseIcon size={16} aria-hidden="true" />
         </button>
       )}
     </div>

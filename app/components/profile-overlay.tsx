@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Pencil, UserRound } from "lucide-react";
+import { EditIcon, UserIcon } from "./icons";
 import {
   accountProfile,
   getSeedProfile,
@@ -124,7 +124,7 @@ export default function ProfileOverlay({
               aria-label="Rediger profil"
               data-tooltip="Rediger profil"
             >
-              <Pencil size={18} aria-hidden="true" />
+              <EditIcon size={18} aria-hidden="true" />
             </PanelHeaderButton>
           )
         }
@@ -138,7 +138,7 @@ export default function ProfileOverlay({
           />
         ) : profile === null ? (
           <EmptyState
-            icon={<UserRound size={24} />}
+            icon={<UserIcon size={24} />}
             title={`Fant ikke @${username}`}
           />
         ) : (

@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { LoaderCircle } from "lucide-react";
+import { LoaderIcon } from "./drawn-icons";
 import { authClient } from "../lib/auth-client";
 import { safeReturnPath } from "../lib/account-rules";
 import { cn } from "../lib/cn";
@@ -87,7 +87,7 @@ export default function GoogleSignIn({
         )}
       >
         {pending ? (
-          <LoaderCircle
+          <LoaderIcon
             size={18}
             className="animate-spin text-muted motion-reduce:animate-none"
             aria-hidden="true"

@@ -21,28 +21,28 @@ import { flushSync } from "react-dom";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
-  ArrowDownUp,
-  BusFront,
-  CalendarClock,
-  Construction,
-  Route,
-  TramFront,
-  List as ListIcon,
-  Map as MapIcon,
-  MapPin,
-  Shapes,
-  Plus,
-  Search,
-  SearchX,
-  SlidersHorizontal,
-  Bell,
-  Bookmark,
-  Moon,
-  Settings,
-  Sun,
-  User,
-  X,
-} from "lucide-react";
+  AddIcon,
+  ArrowsVerticalIcon,
+  AsleepIcon,
+  BookmarkFilledIcon,
+  BookmarkIcon,
+  BusIcon,
+  CloseIcon,
+  DirectionCurveIcon,
+  EventScheduleIcon,
+  HelmetIcon,
+  ListIcon,
+  LocationIcon,
+  MapIcon,
+  NotificationIcon,
+  SearchIcon,
+  SettingsAdjustIcon,
+  SettingsIcon,
+  ShapesIcon,
+  SunIcon,
+  TramIcon,
+  UserIcon,
+} from "./icons";
 import {
   type Bounds,
   type Project,
@@ -176,7 +176,12 @@ import { openProfileEvent } from "../lib/profile-overlay";
 import type { SidebarMode } from "./sidebar-panel";
 import { DrawSurfaceContext } from "./draw-surface";
 import WelcomeRow from "./welcome-row";
-import { CompactListIcon, ExpandedListIcon, SidebarIcon } from "./drawn-icons";
+import {
+  CompactListIcon,
+  ExpandedListIcon,
+  SidebarIcon,
+  SearchMarkIcon,
+} from "./drawn-icons";
 import { toggleTheme, useTheme } from "./theme-toggle";
 import {
   tabLabel,
@@ -221,7 +226,7 @@ const statusOptions = statusOrder.map((value) => ({
   label: statuses[value].label,
   mark: statusTone[value].mark,
 }));
-const sortIcon = <ArrowDownUp size={14} />;
+const sortIcon = <ArrowsVerticalIcon size={14} />;
 
 /** Where in a project to open: an update, a comment, or a section. */
 type PostTarget = {
@@ -974,7 +979,7 @@ export default memo(function Explorer({
     () => [
       {
         label: "Prosjekter",
-        icon: <Shapes size={18} />,
+        icon: <ShapesIcon size={18} />,
         on: !projectsHidden,
         onToggle: () => storeProjectsHidden(!projectsHidden),
         quiet: true,
@@ -988,13 +993,13 @@ export default memo(function Explorer({
       },
       {
         label: "Tidsreise",
-        icon: <CalendarClock size={18} />,
+        icon: <EventScheduleIcon size={18} />,
         on: timeTravel.on,
         onToggle: timeTravel.toggle,
       },
       {
         label: "Kollektivtransport",
-        icon: <TramFront size={18} />,
+        icon: <TramIcon size={18} />,
         on: transit.on,
         onToggle: transit.toggle,
       },
@@ -1003,7 +1008,7 @@ export default memo(function Explorer({
         ? [
             {
               label: "Linjer",
-              icon: <Route size={16} />,
+              icon: <DirectionCurveIcon size={16} />,
               on: transit.network,
               onToggle: transit.toggleNetwork,
               quiet: true,
@@ -1011,7 +1016,7 @@ export default memo(function Explorer({
             },
             {
               label: "Kjøretøy",
-              icon: <BusFront size={16} />,
+              icon: <BusIcon size={16} />,
               on: transit.vehicles,
               onToggle: transit.toggleVehicles,
               quiet: true,
@@ -1023,7 +1028,7 @@ export default memo(function Explorer({
         ? [
             {
               label: "Nye veier og baner",
-              icon: <Construction size={18} />,
+              icon: <HelmetIcon size={18} />,
               on: osm.on,
               onToggle: osm.toggle,
             },
@@ -1927,7 +1932,7 @@ export default memo(function Explorer({
         else searchRef.current?.blur();
       }}
     >
-      <Search className="shrink-0" size={16} aria-hidden="true" />
+      <SearchIcon className="shrink-0" size={16} aria-hidden="true" />
       <input
         ref={searchRef}
         className="h-full min-w-0 flex-1 border-0 bg-transparent p-0 text-ui text-ink outline-none shadow-none placeholder:truncate placeholder:text-muted"
@@ -1957,7 +1962,7 @@ export default memo(function Explorer({
           }}
         >
           <span className={cellWash}>
-            <X size={16} aria-hidden="true" />
+            <CloseIcon size={16} aria-hidden="true" />
           </span>
         </button>
       )}
@@ -1991,15 +1996,15 @@ export default memo(function Explorer({
     >
       {isMobile ? (
         <span className="relative" aria-hidden="true">
-          <SlidersHorizontal size={20} />
+          <SettingsAdjustIcon size={20} />
           {/* The magnifier sits in the corner, cut out of the sliders. */}
           <span className="absolute -right-0.75 -bottom-0.75 flex rounded-none bg-surface p-px">
-            <Search size={11} strokeWidth={2.75} />
+            <SearchMarkIcon size={11} strokeWidth={3.5} />
           </span>
         </span>
       ) : (
         <span className={cellWash}>
-          <SlidersHorizontal size={16} aria-hidden="true" />
+          <SettingsAdjustIcon size={16} aria-hidden="true" />
         </span>
       )}
       {filtersSet && (
@@ -2685,7 +2690,7 @@ export default memo(function Explorer({
                 <EmptyState
                   level={2}
                   icon={
-                    filtersChanged ? <Search size={24} /> : <MapPin size={24} />
+                    filtersChanged ? <SearchIcon size={24} /> : <LocationIcon size={24} />
                   }
                   title={
                     filtersChanged ? "Ingen treff" : "Ingen prosjekter her"
@@ -2696,7 +2701,7 @@ export default memo(function Explorer({
                       it, centred, in place of the list's end. */}
                   {nothingHere && (
                     <EmptyAction
-                      icon={<Plus size={16} aria-hidden="true" />}
+                      icon={<AddIcon size={16} aria-hidden="true" />}
                       onClick={() => openEditorHere()}
                     >
                       {canModerate ? "Legg til prosjekt" : "Foreslå prosjekt"}
@@ -2719,7 +2724,7 @@ export default memo(function Explorer({
               )}
               onClick={() => openEditorHere()}
             >
-              <Plus size={16} aria-hidden="true" />
+              <AddIcon size={16} aria-hidden="true" />
               {canModerate ? "Legg til prosjekt" : "Foreslå prosjekt"}
             </button>
             {/* Out of the way at the list's end: what the list shows, to
@@ -2756,7 +2761,7 @@ export default memo(function Explorer({
 
   const missingProject = (
     <div className="flex min-h-[250px] flex-col items-center justify-center gap-[18px] px-6 py-[55px] text-center text-muted">
-      <MapPin size={24} />
+      <LocationIcon size={24} />
       <h2 className="text-body font-medium text-ink">Prosjektet finnes ikke</h2>
       <button className={primaryCta} onClick={() => closePost()}>
         Tilbake til prosjektene
@@ -2993,7 +2998,7 @@ export default memo(function Explorer({
       data-tooltip={isMobile || authPending ? undefined : "Din profil"}
       onClick={() => openProfile()}
     >
-      <User size={18} />
+      <UserIcon size={18} />
     </button>
   ) : (
     // Signed out, the theme stands beside logging in on phones, each a
@@ -3023,9 +3028,9 @@ export default memo(function Explorer({
         }
       >
         {dark ? (
-          <Sun size={isMobile ? 20 : 18} aria-hidden="true" />
+          <SunIcon size={isMobile ? 20 : 18} aria-hidden="true" />
         ) : (
-          <Moon size={isMobile ? 20 : 18} aria-hidden="true" />
+          <AsleepIcon size={isMobile ? 20 : 18} aria-hidden="true" />
         )}
       </span>
     </button>
@@ -3061,11 +3066,11 @@ export default memo(function Explorer({
             onClick={() => (savedOnly ? setSavedOnly(false) : showSaved())}
           >
             <span className={cn(cellWash, savedOnly && "bg-ink/[0.08]")}>
-              <Bookmark
-                size={18}
-                fill={savedOnly ? "currentColor" : "none"}
-                aria-hidden="true"
-              />
+              {savedOnly ? (
+                <BookmarkFilledIcon size={18} aria-hidden="true" />
+              ) : (
+                <BookmarkIcon size={18} aria-hidden="true" />
+              )}
             </span>
           </button>
           <AlertsPopover
@@ -3074,7 +3079,7 @@ export default memo(function Explorer({
             trigger={
               <>
                 <span className={cellWash}>
-                  <Bell size={18} aria-hidden="true" />
+                  <NotificationIcon size={18} aria-hidden="true" />
                 </span>
                 {/* New ones mark the bell, as a set filter marks its
                     button; the inbox's head counts them. */}
@@ -3099,7 +3104,7 @@ export default memo(function Explorer({
         triggerLabel={`Innstillinger${reviewed > 0 ? ` (${reviewed} behandlet)` : ""}`}
         trigger={
           <span className={cn(cellWash, "relative")}>
-            <Settings size={18} aria-hidden="true" />
+            <SettingsIcon size={18} aria-hidden="true" />
             {user?.username &&
               (reviewed > 0 || (canModerate && suggestions > 0)) && (
                 <span className={cn(reviewedDot, "top-1 right-1")} data-settings-dot="" />
@@ -3809,7 +3814,7 @@ export default memo(function Explorer({
                             className="pointer-events-auto absolute bottom-[19px] left-1/2 flex h-9 max-w-[calc(100%-7rem)] -translate-x-1/2 animate-panel-fade-in items-center gap-2 rounded-xl border border-ink bg-surface px-3.5 text-ui font-medium whitespace-nowrap text-ink shadow-popover hover:bg-surface-muted active:bg-surface-muted"
                             onClick={resetFilters}
                           >
-                            <SearchX
+                            <SearchIcon
                               size={16}
                               className="shrink-0 text-muted"
                               aria-hidden="true"
@@ -3817,7 +3822,7 @@ export default memo(function Explorer({
                             <span className="truncate">
                               Ingen treff med filtrene
                             </span>
-                            <X
+                            <CloseIcon
                               size={14}
                               className="-mr-1 shrink-0 text-muted"
                               aria-hidden="true"

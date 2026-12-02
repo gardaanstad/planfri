@@ -11,17 +11,17 @@ import {
 import { createPortal } from "react-dom";
 import dynamic from "next/dynamic";
 import {
-  AlertCircle,
-  ArrowLeftRight,
-  Check,
-  Magnet,
-  Maximize2,
-  Minimize2,
-  Pentagon,
-  Route,
-  Trash2,
-  Undo2,
-} from "lucide-react";
+  ArrowsHorizontalIcon,
+  CheckmarkIcon,
+  DirectionCurveIcon,
+  MaximizeIcon,
+  MinimizeIcon,
+  PentagonOutlineIcon,
+  TrashCanIcon,
+  UndoIcon,
+  WarningIcon,
+} from "./icons";
+import { MagnetIcon } from "./drawn-icons";
 import type { Point } from "../lib/data";
 import {
   storeDrawSnap,
@@ -177,7 +177,7 @@ export default function DrawingMap({
       aria-label="Fjern alle punkter"
       data-tooltip="Fjern alle punkter"
     >
-      <Trash2 size={18} aria-hidden="true" />
+      <TrashCanIcon size={18} aria-hidden="true" />
     </button>
   );
   // The tools: in the form above a small map, or floating over the
@@ -241,7 +241,7 @@ export default function DrawingMap({
               aria-pressed={shape === "area"}
               onClick={() => onShapeChange("area")}
             >
-              <Pentagon size={16} aria-hidden="true" /> Område
+              <PentagonOutlineIcon size={16} aria-hidden="true" /> Område
             </button>
             <button
               type="button"
@@ -249,7 +249,7 @@ export default function DrawingMap({
               aria-pressed={shape === "line"}
               onClick={() => onShapeChange("line")}
             >
-              <Route size={16} aria-hidden="true" /> Trasé
+              <DirectionCurveIcon size={16} aria-hidden="true" /> Trasé
             </button>
           </div>
           <div className="ml-auto flex items-center gap-0.5">
@@ -271,7 +271,7 @@ export default function DrawingMap({
                 snap ? `Fest til kartet · ${snapNotes[snapStatus]}` : "Fest til kartet"
               }
             >
-              <Magnet
+              <MagnetIcon
                 size={18}
                 aria-hidden="true"
                 className={cn(
@@ -297,7 +297,7 @@ export default function DrawingMap({
                       : "Tegn videre fra starten"
                   }
                 >
-                  <ArrowLeftRight size={18} aria-hidden="true" />
+                  <ArrowsHorizontalIcon size={18} aria-hidden="true" />
                 </button>
                 <span className="mx-1 h-5 w-px bg-border pointer-coarse:mx-0 pointer-coarse:bg-transparent" aria-hidden="true" />
               </>
@@ -310,7 +310,7 @@ export default function DrawingMap({
               aria-label="Angre"
               data-tooltip="Angre"
             >
-              <Undo2 size={18} aria-hidden="true" />
+              <UndoIcon size={18} aria-hidden="true" />
             </button>
             {/* Over the map, clearing stands apart from the band. */}
             {!surface && (
@@ -329,7 +329,7 @@ export default function DrawingMap({
                 )}
                 onClick={minimize}
               >
-                <Minimize2 size={14} aria-hidden="true" />
+                <MinimizeIcon size={14} aria-hidden="true" />
                 Ferdig
               </button>
             ) : (
@@ -341,7 +341,7 @@ export default function DrawingMap({
                 aria-label="Forstørr kartet"
                 data-tooltip="Forstørr kartet"
               >
-                <Maximize2 size={18} aria-hidden="true" />
+                <MaximizeIcon size={18} aria-hidden="true" />
               </button>
             )}
           </div>
@@ -386,9 +386,9 @@ export default function DrawingMap({
                     aria-live="polite"
                   >
                     {wrong ? (
-                      <AlertCircle size={14} aria-hidden="true" />
+                      <WarningIcon size={14} aria-hidden="true" />
                     ) : (
-                      enough && <Check size={14} aria-hidden="true" />
+                      enough && <CheckmarkIcon size={14} aria-hidden="true" />
                     )}
                     {points.length === 0
                       ? "Klikk i kartet"
@@ -434,7 +434,7 @@ export default function DrawingMap({
           role="status"
           aria-live="polite"
         >
-          {enough && <Check size={14} aria-hidden="true" />}
+          {enough && <CheckmarkIcon size={14} aria-hidden="true" />}
           {points.length === 0 ? (
             <>
               <span className="pointer-coarse:hidden">Klikk i kartet for å sette punkter</span>

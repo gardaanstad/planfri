@@ -1,5 +1,5 @@
 "use client";
-import { ArrowUpRight } from "lucide-react";
+import { ArrowUpRightIcon } from "./icons";
 import { type ReactNode, useId, useRef, useState } from "react";
 import { cn } from "../lib/cn";
 import {
@@ -24,7 +24,7 @@ function FigureSource({ figure }: { figure: Figure<unknown> }) {
         className="relative inline-flex items-center gap-0.5 text-ink-soft underline decoration-border-strong underline-offset-3 hover:decoration-current after:absolute after:-inset-y-1.5 after:inset-x-0"
       >
         {sourceHost(figure.source)}
-        <ArrowUpRight size={12} aria-hidden="true" className="shrink-0 text-muted" />
+        <ArrowUpRightIcon size={12} aria-hidden="true" className="shrink-0 text-muted" />
       </a>
     );
   if (figure.via)

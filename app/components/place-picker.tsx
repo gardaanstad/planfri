@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useMemo, useState, type InputHTMLAttributes } from "react";
-import { Plus } from "lucide-react";
+import { AddIcon } from "./icons";
 import { cn } from "../lib/cn";
 import { mainCities } from "../lib/places";
 import { useCommunity } from "./community-provider";
@@ -120,7 +120,7 @@ export default function PlacePicker({
             className={optionClass(matches.length)}
             onClick={() => pick(adding)}
           >
-            <Plus size={16} aria-hidden="true" className="shrink-0 text-muted" />
+            <AddIcon size={16} aria-hidden="true" className="shrink-0 text-muted" />
             <span className="min-w-0 truncate">{adding}</span>
             <span className="ml-auto shrink-0 text-xs text-muted">Nytt sted</span>
           </div>

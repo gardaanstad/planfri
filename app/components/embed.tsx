@@ -1,6 +1,6 @@
 "use client";
 import dynamic from "next/dynamic";
-import { ArrowUpRight } from "lucide-react";
+import { ArrowUpRightIcon } from "./icons";
 import {
   finishYear,
   formatBudget,
@@ -39,7 +39,7 @@ function PlanfriLink({ href, label = "Se på Planfri" }: { href: string; label?:
       data-embed-link=""
     >
       {label}
-      <ArrowUpRight size={14} aria-hidden="true" />
+      <ArrowUpRightIcon size={14} aria-hidden="true" />
     </a>
   );
 }

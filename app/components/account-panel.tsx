@@ -1,6 +1,6 @@
 "use client";
 
-import { Pencil, UserRound } from "lucide-react";
+import { EditIcon, UserIcon } from "./icons";
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "./auth-provider";
 import GoogleSignIn from "./google-sign-in";
@@ -79,7 +79,7 @@ export default function AccountPanel({
                 aria-hidden="true"
                 className="grid size-14 place-items-center border border-ink text-ink"
               >
-                <UserRound size={24} />
+                <UserIcon size={24} />
               </span>
               {!user && <GoogleSignIn next={currentPath()} />}
               <p className="text-xs leading-5 text-muted">
@@ -107,7 +107,7 @@ export default function AccountPanel({
                   aria-label="Rediger profil"
                   data-tooltip="Rediger profil"
                 >
-                  <Pencil size={18} aria-hidden="true" />
+                  <EditIcon size={18} aria-hidden="true" />
                 </PanelHeaderButton>
               }
             />

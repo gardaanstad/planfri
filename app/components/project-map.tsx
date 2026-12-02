@@ -15,14 +15,14 @@ import type maplibregl from "maplibre-gl";
 import "./project-map.css";
 import { useTheme } from "./theme-toggle";
 import {
-  Building2,
-  Info,
-  Layers,
-  LoaderCircle,
-  Minus,
-  Plus,
-  X,
-} from "lucide-react";
+  AddIcon,
+  BuildingIcon,
+  CloseIcon,
+  InformationIcon,
+  LayersIcon,
+  SubtractIcon,
+} from "./icons";
+import { LoaderIcon } from "./drawn-icons";
 import {
   categoryLabels,
   finishYear,
@@ -3979,7 +3979,7 @@ export default function ProjectMap({
           data-press=""
           onClick={() => setLayersOpen(!layersOpen)}
         >
-          <Layers size={20} aria-hidden="true" />
+          <LayersIcon size={20} aria-hidden="true" />
           {overlays.some((overlay) => overlay.on && !overlay.quiet) && (
             <span
               className="absolute top-1 right-1 size-2.5 rounded-none border-2 border-surface bg-accent"
@@ -4000,7 +4000,7 @@ export default function ProjectMap({
             mapRef.current?.zoomIn();
           }}
         >
-          <Plus size={20} aria-hidden="true" />
+          <AddIcon size={20} aria-hidden="true" />
         </button>
         <button
           type="button"
@@ -4012,7 +4012,7 @@ export default function ProjectMap({
             mapRef.current?.zoomOut();
           }}
         >
-          <Minus size={20} aria-hidden="true" />
+          <SubtractIcon size={20} aria-hidden="true" />
         </button>
       </div>
     </div>
@@ -4037,7 +4037,7 @@ export default function ProjectMap({
         onClick={() => setCreditsOpen(!creditsOpen)}
       >
         <span className="grid size-6 place-items-center border border-ink bg-surface">
-          <Info size={14} aria-hidden="true" />
+          <InformationIcon size={14} aria-hidden="true" />
         </span>
       </button>
       {creditsOpen && (
@@ -4104,7 +4104,7 @@ export default function ProjectMap({
             data-tooltip="Lukk kartmelding"
             onClick={() => setMapMessage("")}
           >
-            <X size={16} aria-hidden="true" />
+            <CloseIcon size={16} aria-hidden="true" />
           </button>
         </div>
       )}
@@ -4114,7 +4114,7 @@ export default function ProjectMap({
           role="status"
           data-vehicles-loading=""
         >
-          <LoaderCircle
+          <LoaderIcon
             className="animate-spin"
             size={14}
             aria-hidden="true"
@@ -4128,7 +4128,7 @@ export default function ProjectMap({
           role="status"
           aria-live="polite"
         >
-          <Building2
+          <BuildingIcon
             className="animate-pulse motion-reduce:animate-none"
             size={24}
             aria-hidden="true"

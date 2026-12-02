@@ -1,6 +1,6 @@
 "use client";
 import { useMemo, useState } from "react";
-import { ArrowDownUp, Bookmark } from "lucide-react";
+import { ArrowsVerticalIcon, BookmarkIcon } from "./icons";
 import type { ProjectActivity } from "../lib/community";
 import type { Project } from "../lib/data";
 import type { CardDensity } from "../lib/explore-state";
@@ -68,7 +68,7 @@ export default function SavedProjects({
               label="Sorter lagrede prosjekter"
               value={sort}
               className={cn(sortChoice, "mr-0")}
-              icon={<ArrowDownUp size={14} />}
+              icon={<ArrowsVerticalIcon size={14} />}
               onChange={(value) => setSort(value as typeof sort)}
               options={[
                 { value: "activity", label: "Aktivitet" },
@@ -86,7 +86,7 @@ export default function SavedProjects({
         {sorted.length === 0 ? (
           <EmptyState
             level={2}
-            icon={<Bookmark size={24} />}
+            icon={<BookmarkIcon size={24} />}
             title="Ingen lagrede prosjekter"
             description="Lagre et prosjekt med bokmerket for å finne det igjen her."
           />

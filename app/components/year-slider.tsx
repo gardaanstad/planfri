@@ -1,5 +1,5 @@
 "use client";
-import { Pause, Play } from "lucide-react";
+import { PauseIcon, PlayIcon } from "./icons";
 import {
   type CSSProperties,
   useEffect,
@@ -120,9 +120,9 @@ export default function YearSlider({
         onClick={play}
       >
         {playing ? (
-          <Pause size={16} aria-hidden="true" />
+          <PauseIcon size={16} aria-hidden="true" />
         ) : (
-          <Play size={16} aria-hidden="true" />
+          <PlayIcon size={16} aria-hidden="true" />
         )}
       </button>
       <button

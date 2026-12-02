@@ -1,6 +1,12 @@
 "use client";
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
-import { ChevronDown, CloudOff, RefreshCw, TrainFront, TriangleAlert } from "lucide-react";
+import {
+  ChevronDownIcon,
+  CloudOfflineIcon,
+  RenewIcon,
+  TrainIcon,
+  WarningAltIcon,
+} from "./icons";
 import { cn } from "../lib/cn";
 import {
   type Departure,
@@ -88,8 +94,8 @@ function Badge({ line, lines }: { line: Departure["line"]; lines: Map<string, Tr
 
 function Failed({ retry }: { retry: () => void }) {
   return (
-    <EmptyState level={2} icon={<CloudOff size={24} />} title="Kunne ikke hente fra Entur">
-      <EmptyAction icon={<RefreshCw size={14} />} onClick={retry}>
+    <EmptyState level={2} icon={<CloudOfflineIcon size={24} />} title="Kunne ikke hente fra Entur">
+      <EmptyAction icon={<RenewIcon size={14} />} onClick={retry}>
         Prøv igjen
       </EmptyAction>
     </EmptyState>
@@ -548,7 +554,7 @@ function TripView({
                 className="mt-3 flex gap-2 rounded-xl bg-surface-muted px-3 py-2.5 text-ui leading-5 text-ink-soft"
                 data-trip-notice=""
               >
-                <TriangleAlert size={16} className="mt-0.5 shrink-0 text-warning" aria-hidden="true" />
+                <WarningAltIcon size={16} className="mt-0.5 shrink-0 text-warning" aria-hidden="true" />
                 {notice}
               </p>
             ))}
@@ -562,7 +568,7 @@ function TripView({
                   onClick={() => setShowEarlier((open) => !open)}
                   data-press=""
                 >
-                  <ChevronDown
+                  <ChevronDownIcon
                     size={16}
                     className={cn("transition-transform", showEarlier && "rotate-180")}
                     aria-hidden="true"
@@ -796,7 +802,7 @@ export function TransitPanel({
               {upcoming && !upcoming.length && (
                 <EmptyState
                   level={2}
-                  icon={<TrainFront size={24} />}
+                  icon={<TrainIcon size={24} />}
                   title="Ingen avganger de neste timene"
                 />
               )}
@@ -822,7 +828,7 @@ export function TransitPanel({
               {rows && !rows.length && (
                 <EmptyState
                   level={2}
-                  icon={<TrainFront size={24} />}
+                  icon={<TrainIcon size={24} />}
                   title="Ingen avganger en vanlig hverdag"
                   description="Mellom kl. 7 og 19."
                 />
@@ -929,7 +935,7 @@ export function TransitSectionPanel({
         {ways && !ways.length && (
           <EmptyState
             level={2}
-            icon={<TrainFront size={24} />}
+            icon={<TrainIcon size={24} />}
             title="Ingen avganger en vanlig hverdag"
             description="Mellom kl. 7 og 19."
           />

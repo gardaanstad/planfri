@@ -122,8 +122,7 @@ the screen being truly small (dialogs, button stacking).
   heading the list and scrolling away with it: the one shown stands on
   the tabs' line's rule, framed in ink on three sides and open into the
   list below; the other is its name alone. The line's filters and place
-  stand level with the names. Icons are drawn square (`drawn-icons.tsx`,
-  or square line ends).
+  stand level with the names. Icons are sharp: see [Icons](#icons).
 - **Panels** (a project, a profile, Lagret, Forslag, the editor) stack as
   layers over the list in the sidebar's sheet, each framed as it is; the
   pill below stays in sight. They open and close at once. The list stays
@@ -630,11 +629,13 @@ pressing anywhere in the run is on one of them.
 
 ### Icons
 
-Lucide, default stroke, on an even scale:
+Sharp and thin, from IBM Carbon (`app/components/icons.tsx`) or drawn to
+its rules (`drawn-icons.tsx`); what they look like, how to pick and add
+one, in [`docs/icons.md`](icons.md). On an even scale:
 
 | Size | For                                                    |
 | ---- | ------------------------------------------------------ |
-| 12   | Inside small chips and status marks                    |
+| 12   | Inline in muted metadata only, beside text naming it   |
 | 14   | Inline in metadata (place, stats), small text buttons  |
 | 16   | Desktop menu rows, pills, buttons, tabs                |
 | 18   | Desktop icon buttons, checks in drawers, field adornments |
@@ -642,8 +643,8 @@ Lucide, default stroke, on an even scale:
 | 24   | Empty states, illustrations                            |
 
 A glyph inside a mark smaller than 16px (a checkbox's tick, a badge's
-icon) is sized to fit its mark instead, and may take a heavier stroke to
-read.
+icon) is sized to fit its mark instead, and drawn (`TickIcon`,
+`CrossIcon`, `SearchMarkIcon`) with a heavier stroke so it reads.
 
 Icons in rows are `muted` and `shrink-0`; an icon takes the row's colour
 only when the row is destructive (`danger`).

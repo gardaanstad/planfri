@@ -1,6 +1,6 @@
 "use client";
 import { useId, useLayoutEffect, useRef, useState } from "react";
-import { AlertCircle, Check, ClipboardPaste } from "lucide-react";
+import { CheckmarkIcon, PasteIcon, WarningIcon } from "./icons";
 import type { Project } from "../lib/data";
 import {
   isRawInput,
@@ -190,7 +190,7 @@ export default function RawInput({
             >
               {error && (
                 <>
-                  <AlertCircle size={14} aria-hidden="true" />
+                  <WarningIcon size={14} aria-hidden="true" />
                   {error}
                 </>
               )}
@@ -222,14 +222,14 @@ export default function RawInput({
           className={cn(pillButton, "[&>svg]:text-muted")}
           onClick={() => void pasteClipboard()}
         >
-          <ClipboardPaste size={16} aria-hidden="true" />
+          <PasteIcon size={16} aria-hidden="true" />
           Lim inn rådata
         </button>
       )}
       {result && !open && (
         <div className="mt-2.5 flex flex-col gap-1 text-xs leading-normal" role="status">
           <p className="flex items-start gap-1.5 text-ink-soft [&>svg]:mt-0.5 [&>svg]:shrink-0">
-            <Check size={14} className="text-accent" aria-hidden="true" />
+            <CheckmarkIcon size={14} className="text-accent" aria-hidden="true" />
             <span>
               Fylte ut {list(result.filled.map((field) => names[field]))}.
               {result.remaining.length > 0 &&
@@ -241,7 +241,7 @@ export default function RawInput({
               key={warning}
               className="flex items-start gap-1.5 text-warning [&>svg]:mt-0.5 [&>svg]:shrink-0"
             >
-              <AlertCircle size={14} aria-hidden="true" />
+              <WarningIcon size={14} aria-hidden="true" />
               <span>{warning}</span>
             </p>
           ))}

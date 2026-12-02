@@ -1,5 +1,5 @@
 "use client";
-import { Check, ChevronDown, Link2, Plus } from "lucide-react";
+import { AddIcon, CheckmarkIcon, ChevronDownIcon, LinkIcon } from "./icons";
 import { osloDay } from "../lib/consultations";
 import { useState } from "react";
 import {
@@ -196,7 +196,7 @@ export default function TimelineInput({
     placeholder?: string,
   ) => (
     <label className="flex items-center gap-2 text-muted">
-      <Link2 size={14} aria-hidden="true" className="shrink-0" />
+      <LinkIcon size={14} aria-hidden="true" className="shrink-0" />
       <input
         className={detailField}
         aria-label={`Kilde for ${label}`}
@@ -267,7 +267,7 @@ export default function TimelineInput({
             aria-label={`Legg til ${phaseLabels[phase]}`}
             onClick={() => setSkipped(phase, false)}
           >
-            <Plus size={12} aria-hidden="true" />
+            <AddIcon size={12} aria-hidden="true" />
             {phaseLabels[phase]}
           </button>
         ))}
@@ -282,7 +282,7 @@ export default function TimelineInput({
             data-tooltip="Et forslag som er lagt bort: vises som Foreslått, men svakere på kartet"
             onClick={() => change({ shelved: !draft.shelved || undefined })}
           >
-            {draft.shelved && <Check size={12} aria-hidden="true" />}
+            {draft.shelved && <CheckmarkIcon size={12} aria-hidden="true" />}
             Lagt på is
           </button>
         )}
@@ -292,7 +292,7 @@ export default function TimelineInput({
           aria-label="Legg til hendelse"
           onClick={() => addMilestone()}
         >
-          <Plus size={12} aria-hidden="true" />
+          <AddIcon size={12} aria-hidden="true" />
           Hendelse
         </button>
         <button
@@ -302,7 +302,7 @@ export default function TimelineInput({
           data-tooltip="En offentlig høring, med frist og lenke"
           onClick={addConsultation}
         >
-          <Plus size={12} aria-hidden="true" />
+          <AddIcon size={12} aria-hidden="true" />
           Høring
         </button>
         <button
@@ -313,7 +313,7 @@ export default function TimelineInput({
           onClick={() => setDetails(!detailsOpen)}
         >
           Kilder og detaljer
-          <ChevronDown
+          <ChevronDownIcon
             size={12}
             aria-hidden="true"
             className="transition-transform"

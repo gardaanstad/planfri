@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { ArrowDownUp } from "lucide-react";
+import { ArrowsVerticalIcon } from "./icons";
 import ChoiceSelect from "./choice-select";
 import { rememberOrigin } from "../lib/collection-origin";
 import { cn } from "../lib/cn";
@@ -363,7 +363,7 @@ export default function CollectionList({
         value={sort}
         className={cn(sortChoice, "ml-auto")}
         menuAlign="end"
-        icon={<ArrowDownUp size={14} />}
+        icon={<ArrowsVerticalIcon size={14} />}
         onChange={(value) => choose(value as Sort)}
         options={[...sorts]}
       />

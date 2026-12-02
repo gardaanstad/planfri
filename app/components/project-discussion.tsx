@@ -1,13 +1,13 @@
 "use client";
 import { useEffect, useId, useRef, useState } from "react";
 import {
-  ArrowDown,
-  ArrowDownUp,
-  ArrowUp,
-  ChevronDown,
-  X,
-  MessageCircle,
-} from "lucide-react";
+  ArrowDownIcon,
+  ArrowUpIcon,
+  ArrowsVerticalIcon,
+  ChatIcon,
+  ChevronDownIcon,
+  CloseIcon,
+} from "./icons";
 import { type Comment, isPost, type ProjectUpdate } from "../lib/data";
 import RelativeTime from "./relative-time";
 import {
@@ -61,7 +61,7 @@ export function DiscussionSortSelect({
       label="Sorter kommentarer"
       value={value}
       className={sortChoice}
-      icon={<ArrowDownUp size={14} />}
+      icon={<ArrowsVerticalIcon size={14} />}
       onChange={(next) => onChange(next as DiscussionSort)}
       options={sortOptions}
     />
@@ -348,7 +348,7 @@ export default function ProjectDiscussion({
                       date={comment.date}
                       className="shrink-0 text-xs whitespace-nowrap text-muted select-none"
                     />
-                    <ChevronDown
+                    <ChevronDownIcon
                       size={16}
                       aria-hidden="true"
                       className={cn(
@@ -406,7 +406,7 @@ export default function ProjectDiscussion({
                           void castVote(comment.id, vote === 1 ? 0 : 1)
                         }
                       >
-                        <ArrowUp size={16} />
+                        <ArrowUpIcon size={16} />
                       </button>
                       <span
                         className={cn(
@@ -433,7 +433,7 @@ export default function ProjectDiscussion({
                           void castVote(comment.id, vote === -1 ? 0 : -1)
                         }
                       >
-                        <ArrowDown size={16} />
+                        <ArrowDownIcon size={16} />
                       </button>
                     </div>
                     <button
@@ -469,7 +469,7 @@ export default function ProjectDiscussion({
                         replyDraftFor.current = comment.id;
                       }}
                     >
-                      <MessageCircle size={14} />
+                      <ChatIcon size={14} />
                       Svar
                     </button>
                     {own && (
@@ -540,7 +540,7 @@ export default function ProjectDiscussion({
                           replyButtons.current.get(comment.id)?.focus();
                         }}
                       >
-                        <X size={16} />
+                        <CloseIcon size={16} />
                       </button>
                       <button
                         type="submit"
@@ -548,7 +548,7 @@ export default function ProjectDiscussion({
                         disabled={sending || !replyText.trim()}
                         aria-label="Send svar"
                       >
-                        <ArrowUp size={16} />
+                        <ArrowUpIcon size={16} />
                       </button>
                     </form>
                   )}
@@ -587,7 +587,7 @@ export default function ProjectDiscussion({
                     aria-expanded={false}
                     onClick={() => toggleReplies(comment.id)}
                   >
-                    <ChevronDown size={14} aria-hidden="true" />
+                    <ChevronDownIcon size={14} aria-hidden="true" />
                     {replyLabel}
                   </button>
                 </div>
@@ -698,7 +698,7 @@ export default function ProjectDiscussion({
             disabled={sending || !draft.trim()}
             aria-label="Send kommentar"
           >
-            <ArrowUp size={16} />
+            <ArrowUpIcon size={16} />
           </button>
         </form>
       )}
@@ -730,7 +730,7 @@ export default function ProjectDiscussion({
             loginLine
           ) : (
             <EmptyState
-              icon={<MessageCircle size={24} />}
+              icon={<ChatIcon size={24} />}
               title="Ingen kommentarer ennå"
               description={loginLine}
             />

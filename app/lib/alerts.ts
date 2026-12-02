@@ -1,4 +1,5 @@
-import { MessageCircleReply, type LucideIcon } from "lucide-react";
+import { ReplyIcon } from "../components/icons";
+import { type Icon } from "../components/icon";
 
 /**
  * One alert as "Varsler" shows it. The server reads every kind the same way
@@ -36,7 +37,7 @@ export type AlertPage = {
 
 type AlertKindSpec = {
   /** Where an avatar would stand when the alert has no actor. */
-  icon: LucideIcon;
+  icon: Icon;
   /** The first line: the actor's name (in full ink) and what happened. */
   headline: (alert: Alert) => { actor?: string; text: string };
   /** The words under it, if any. */
@@ -68,7 +69,7 @@ type AlertKindSpec = {
  */
 export const alertKinds = {
   reply: {
-    icon: MessageCircleReply,
+    icon: ReplyIcon,
     headline: (alert) => ({ actor: alert.actor, text: "svarte deg" }),
     body: (alert) => alert.subject,
     quote: (alert) => alert.parent && `Du skrev: «${alert.parent}»`,

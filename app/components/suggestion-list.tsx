@@ -13,21 +13,21 @@ import dynamic from "next/dynamic";
 import Image from "next/image";
 import EmptyState, { EmptyAction, LoadingState } from "./empty-state";
 import {
-  ArrowRight,
-  ArrowUpRight,
-  Check,
-  ChevronDown,
-  CircleSlash,
-  Ellipsis,
-  Inbox,
-  Lightbulb,
-  MessageSquareText,
-  Pencil,
-  Plus,
-  RotateCcw,
-  TriangleAlert,
-  X,
-} from "lucide-react";
+  AddIcon,
+  ArchiveIcon,
+  ArrowRightIcon,
+  ArrowUpRightIcon,
+  ChatIcon,
+  CheckmarkIcon,
+  ChevronDownIcon,
+  CloseIcon,
+  EditIcon,
+  ErrorIcon,
+  IdeaIcon,
+  OverflowMenuHorizontalIcon,
+  ResetIcon,
+  WarningAltIcon,
+} from "./icons";
 import { apiRequest, errorMessage } from "../lib/api-client";
 import { cn } from "../lib/cn";
 import { DropdownMenu, DropdownPopup, DropdownTrigger } from "./dropdown";
@@ -120,10 +120,10 @@ const added =
   "rounded-none bg-diff-add px-px text-diff-add-ink no-underline box-decoration-clone";
 const chip = "inline-flex min-h-6 items-center rounded-md px-1.75 text-ui";
 
-const kindIcons: Record<SuggestionKind, typeof Plus> = {
-  project: Plus,
-  correction: Pencil,
-  update: Lightbulb,
+const kindIcons: Record<SuggestionKind, typeof AddIcon> = {
+  project: AddIcon,
+  correction: EditIcon,
+  update: IdeaIcon,
 };
 /** The row's leading icon; the kind's name is read out, not shown. */
 function KindIcon({ kind }: { kind: SuggestionKind }) {
@@ -308,7 +308,7 @@ function ValueChange({ before, after }: { before: string; after: string }) {
       {before !== "–" && (
         <>
           <del className={cn(chip, removed, "px-1.75")}>{before}</del>
-          <ArrowRight
+          <ArrowRightIcon
             size={14}
             className="shrink-0 text-muted"
             aria-label="til"
@@ -582,7 +582,7 @@ function FieldMenu({
         className={cn(textButton, "-my-1 -mr-2 min-h-7 px-2 text-xs")}
         onClick={() => onExclude(false)}
       >
-        <RotateCcw size={12} aria-hidden="true" />
+        <ResetIcon size={12} aria-hidden="true" />
         Ta med igjen
       </button>
     );
@@ -597,14 +597,14 @@ function FieldMenu({
         )}
         aria-label={`Valg for ${label.toLowerCase()}`}
       >
-        <Ellipsis size={16} aria-hidden="true" />
+        <OverflowMenuHorizontalIcon size={16} aria-hidden="true" />
       </DropdownTrigger>
       <DropdownPopup>
         <Menu.Item
           className={menuItem}
           onClick={() => onExclude(true)}
         >
-          <CircleSlash size={16} aria-hidden="true" />
+          <ErrorIcon size={16} aria-hidden="true" />
           Ikke ta med denne endringen
         </Menu.Item>
       </DropdownPopup>
@@ -671,7 +671,7 @@ function CorrectionBody({
                   className="inline-flex items-center gap-1 text-2xs font-medium text-warning"
                   data-tooltip="Endret etter at forslaget ble sendt"
                 >
-                  <TriangleAlert size={12} aria-hidden="true" />
+                  <WarningAltIcon size={12} aria-hidden="true" />
                   Endret siden
                 </span>
               )}
@@ -849,7 +849,7 @@ function TipBody({
         className="inline-flex min-h-7 items-center gap-1 text-ui font-medium text-accent hover:underline hover:underline-offset-4"
       >
         {host}
-        <ArrowUpRight size={14} aria-hidden="true" />
+        <ArrowUpRightIcon size={14} aria-hidden="true" />
       </a>
       {data.image && <Photos srcs={[data.image]} />}
     </div>
@@ -868,7 +868,7 @@ function Note({ author, note }: { author: string; note: string }) {
           data-tooltip={`Merknad fra @${author}`}
           aria-label={`Merknad fra @${author}`}
         >
-          <MessageSquareText size={12} aria-hidden="true" />@{author}
+          <ChatIcon size={12} aria-hidden="true" />@{author}
         </figcaption>
         <blockquote className="mt-0.5 text-ui leading-relaxed whitespace-pre-wrap wrap-anywhere text-ink-soft">
           {note}
@@ -1006,7 +1006,7 @@ function SuggestionRow({
           )}
         </span>
         {!queue && <StatusBadge status={suggestion.status} />}
-        <ChevronDown
+        <ChevronDownIcon
           size={16}
           aria-hidden="true"
           className={cn(
@@ -1114,7 +1114,7 @@ function SuggestionRow({
                     aria-pressed={editing}
                     onClick={() => setEditing(!editing)}
                   >
-                    <Pencil size={14} aria-hidden="true" />
+                    <EditIcon size={14} aria-hidden="true" />
                     {editing ? "Ferdig" : "Rediger"}
                   </button>
                 )}
@@ -1127,7 +1127,7 @@ function SuggestionRow({
                       onClick={() => openProject(suggestion.projectId!)}
                     >
                       Åpne prosjekt
-                      <ArrowRight size={14} aria-hidden="true" />
+                      <ArrowRightIcon size={14} aria-hidden="true" />
                     </button>
                   ) : (
                     // A full load: the explorer opens projects from their URL.
@@ -1139,7 +1139,7 @@ function SuggestionRow({
                       className={openLink}
                     >
                       Åpne prosjekt
-                      <ArrowRight size={14} aria-hidden="true" />
+                      <ArrowRightIcon size={14} aria-hidden="true" />
                     </a>
                   ))}
                 {queue && (
@@ -1157,7 +1157,7 @@ function SuggestionRow({
                       disabled={busy}
                       onClick={() => setRejecting(!rejecting)}
                     >
-                      <X size={18} aria-hidden="true" />
+                      <CloseIcon size={18} aria-hidden="true" />
                     </button>
                     <button
                       type="button"
@@ -1173,7 +1173,7 @@ function SuggestionRow({
                       }
                       onClick={approve}
                     >
-                      <Check size={18} aria-hidden="true" />
+                      <CheckmarkIcon size={18} aria-hidden="true" />
                     </button>
                   </div>
                 )}
@@ -1388,7 +1388,7 @@ export default function SuggestionList({
             <EmptyState
               level={2}
               className="py-14"
-              icon={tab === "queue" ? <Check size={24} /> : <Inbox size={24} />}
+              icon={tab === "queue" ? <CheckmarkIcon size={24} /> : <ArchiveIcon size={24} />}
               title={tab === "queue" ? "Ingen forslag venter" : "Ingen forslag"}
               description={
                 tab === "mine" && !moderator

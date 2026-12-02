@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Menu } from "@base-ui/react/menu";
-import { BookOpen, Download, FileJson, FileSpreadsheet } from "lucide-react";
+import { BookIcon, CsvIcon, DownloadIcon, JsonIcon } from "./icons";
 import { cn } from "../lib/cn";
 import {
   openDataFormats,
@@ -56,7 +56,7 @@ export default function DataDownload({
           data-data-download=""
           onClick={() => setOpen(true)}
         >
-          <Download size={16} aria-hidden="true" />
+          <DownloadIcon size={16} aria-hidden="true" />
           <span className="narrow:sr-only">{label}</span>
         </button>
         {open && (
@@ -69,20 +69,20 @@ export default function DataDownload({
                 id: "geojson",
                 label: "GeoJSON",
                 detail: "Kart og GIS, med tegningene",
-                icon: <FileJson size={20} />,
+                icon: <JsonIcon size={20} />,
                 onSelect: () => download("geojson", filters),
               },
               {
                 id: "csv",
                 label: "CSV",
                 detail: "Regneark, én rad per prosjekt",
-                icon: <FileSpreadsheet size={20} />,
+                icon: <CsvIcon size={20} />,
                 onSelect: () => download("csv", filters),
               },
               {
                 id: "about",
                 label: "Om åpne data",
-                icon: <BookOpen size={20} />,
+                icon: <BookIcon size={20} />,
                 divided: true,
                 onSelect: () => router.push(aboutHref),
               },
@@ -97,7 +97,7 @@ export default function DataDownload({
         className={cn(className, "data-popup-open:text-ink")}
         data-data-download=""
       >
-        <Download size={16} aria-hidden="true" />
+        <DownloadIcon size={16} aria-hidden="true" />
         <span className="narrow:sr-only">{label}</span>
       </DropdownTrigger>
       <DropdownPopup className="min-w-60">
@@ -107,7 +107,7 @@ export default function DataDownload({
           onClick={() => download("geojson", filters)}
           data-download-format="geojson"
         >
-          <FileJson size={16} />
+          <JsonIcon size={16} />
           GeoJSON
         </Menu.Item>
         <Menu.Item
@@ -115,7 +115,7 @@ export default function DataDownload({
           onClick={() => download("csv", filters)}
           data-download-format="csv"
         >
-          <FileSpreadsheet size={16} />
+          <CsvIcon size={16} />
           CSV
         </Menu.Item>
         <Menu.Separator className={menuSeparator} />
@@ -124,7 +124,7 @@ export default function DataDownload({
           render={<a href={aboutHref} />}
           data-download-format="about"
         >
-          <BookOpen size={16} />
+          <BookIcon size={16} />
           Om åpne data
         </Menu.Item>
       </DropdownPopup>

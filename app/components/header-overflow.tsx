@@ -2,7 +2,7 @@
 
 import { Fragment, type ReactNode } from "react";
 import { Menu } from "@base-ui/react/menu";
-import { Ellipsis } from "lucide-react";
+import { OverflowMenuHorizontalIcon } from "./icons";
 import { cn } from "../lib/cn";
 import {
   countBadge,
@@ -55,7 +55,7 @@ export function OverflowMenu({
         aria-label="Flere valg"
         data-overflow-menu=""
       >
-        <Ellipsis size={20} aria-hidden="true" />
+        <OverflowMenuHorizontalIcon size={20} aria-hidden="true" />
         {news && (
           <span
             aria-hidden="true"

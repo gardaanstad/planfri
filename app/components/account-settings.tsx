@@ -9,18 +9,18 @@ import {
   type ReactNode,
 } from "react";
 import {
-  GalleryVertical,
-  LayoutList,
-  List as ListIcon,
-  LogOut,
-  Monitor,
-  Moon,
-  Palette,
-  Sun,
-  Trash2,
-  UserRound,
-  type LucideIcon,
-} from "lucide-react";
+  AsleepIcon,
+  CarouselVerticalIcon,
+  ColorPaletteIcon,
+  ListBoxesIcon,
+  ListIcon,
+  LogoutIcon,
+  ScreenIcon,
+  SunIcon,
+  TrashCanIcon,
+  UserIcon,
+} from "./icons";
+import { type Icon } from "./icon";
 import { navigateWithFreshSession } from "../lib/auth-navigation";
 import { authClient } from "../lib/auth-client";
 import { errorMessage } from "../lib/api-client";
@@ -60,9 +60,9 @@ type User = typeof authClient.$Infer.Session.user;
 /** The settings' tabs, in order; they open on the account. */
 export type SettingsTab = "account" | "display";
 
-const tabs: { id: SettingsTab; label: string; icon: LucideIcon }[] = [
-  { id: "account", label: "Konto", icon: UserRound },
-  { id: "display", label: "Visning", icon: Palette },
+const tabs: { id: SettingsTab; label: string; icon: Icon }[] = [
+  { id: "account", label: "Konto", icon: UserIcon },
+  { id: "display", label: "Visning", icon: ColorPaletteIcon },
 ];
 
 /**
@@ -247,7 +247,7 @@ function RowIcon({
   icon: Icon,
   className,
 }: {
-  icon: LucideIcon;
+  icon: Icon;
   className?: string;
 }) {
   const mobile = useMediaQuery(mobileQuery);
@@ -282,7 +282,7 @@ function ChoiceRows<T extends string>({
 }: {
   label: string;
   value: T;
-  options: { value: T; label: string; detail?: string; icon: LucideIcon }[];
+  options: { value: T; label: string; detail?: string; icon: Icon }[];
   onChange: (value: T) => void;
 }) {
   const mobile = useMediaQuery(mobileQuery);
@@ -319,7 +319,7 @@ function SwitchRow({
 }: {
   label: string;
   detail?: string;
-  icon: LucideIcon;
+  icon: Icon;
   on: boolean;
   onChange: (on: boolean) => void;
 }) {
@@ -345,35 +345,35 @@ const themeOptions: {
   value: ThemeChoice;
   label: string;
   detail?: string;
-  icon: LucideIcon;
+  icon: Icon;
 }[] = [
   {
     value: "system",
     label: "Som enheten",
     detail: "Lys eller mørk etter innstillingen på enheten",
-    icon: Monitor,
+    icon: ScreenIcon,
   },
-  { value: "light", label: "Lys", icon: Sun },
-  { value: "dark", label: "Mørk", icon: Moon },
+  { value: "light", label: "Lys", icon: SunIcon },
+  { value: "dark", label: "Mørk", icon: AsleepIcon },
 ];
 
 const densityOptions: {
   value: ListDensity;
   label: string;
   detail: string;
-  icon: LucideIcon;
+  icon: Icon;
 }[] = [
   {
     value: "compact",
     label: "Kompakt",
     detail: "Én rad per prosjekt",
-    icon: LayoutList,
+    icon: ListBoxesIcon,
   },
   {
     value: "expanded",
     label: "Utvidet",
     detail: "Kort med utdrag og bilder",
-    icon: GalleryVertical,
+    icon: CarouselVerticalIcon,
   },
 ];
 
@@ -500,7 +500,7 @@ function AccountTab({
             className={settingRow}
             onClick={() => setSigningOut(true)}
           >
-            <RowIcon icon={LogOut} />
+            <RowIcon icon={LogoutIcon} />
             <RowLabel label="Logg ut" />
           </button>
         </div>
@@ -534,7 +534,7 @@ function AccountTab({
                 setError(null);
               }}
             >
-              <RowIcon icon={Trash2} className="text-danger" />
+              <RowIcon icon={TrashCanIcon} className="text-danger" />
               <RowLabel label="Slett kontoen min" />
             </button>
           </div>

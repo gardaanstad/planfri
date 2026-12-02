@@ -1,5 +1,6 @@
 import { memo, type ReactNode } from "react";
-import { Megaphone, Plus, ScrollText, type LucideIcon } from "lucide-react";
+import { AddIcon, BullhornIcon, DocumentIcon } from "./icons";
+import { type Icon } from "./icon";
 import { daysLeft, daysLeftText, formatDay } from "../lib/consultations";
 import { useOsloToday } from "./consultation";
 import type { Project } from "../lib/data";
@@ -138,7 +139,7 @@ export function Entry({
   fresh,
   children,
 }: {
-  icon?: LucideIcon;
+  icon?: Icon;
   /** A comment's: their avatar stands where the symbol would. */
   author?: string;
   head: ReactNode;
@@ -286,7 +287,7 @@ export const FeedRow = memo(function FeedRow({
           {event.kind === "update" ? (
             <div aria-hidden="true">
               <Entry
-                icon={Megaphone}
+                icon={BullhornIcon}
                 head={event.title}
               >
                 {firstParagraph(event.body)}
@@ -294,7 +295,7 @@ export const FeedRow = memo(function FeedRow({
             </div>
           ) : event.kind === "consultation" ? (
             <div aria-hidden="true">
-              <Entry icon={ScrollText} head={`Høring: ${event.title}`}>
+              <Entry icon={DocumentIcon} head={`Høring: ${event.title}`}>
                 {deadline}
               </Entry>
             </div>
@@ -363,7 +364,7 @@ export const FeedRow = memo(function FeedRow({
           ) : (
             <div aria-hidden="true">
               <Entry
-                icon={Plus}
+                icon={AddIcon}
                 head={project.title}
               >
                 {firstParagraph(project.description)}

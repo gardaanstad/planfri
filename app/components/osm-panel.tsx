@@ -1,20 +1,18 @@
 "use client";
 import { useEffect, useEffectEvent } from "react";
 import {
-  Check,
-  ChevronLeft,
-  ChevronRight,
-  Ellipsis,
-  ExternalLink,
-  Eye,
-  EyeOff,
-  LoaderCircle,
-  MapPinOff,
-  Plus,
-  RefreshCw,
-  RotateCcw,
-  X,
-} from "lucide-react";
+  AddIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  CloseIcon,
+  LaunchIcon,
+  OverflowMenuHorizontalIcon,
+  RenewIcon,
+  ResetIcon,
+  ViewIcon,
+  ViewOffIcon,
+} from "./icons";
+import { LoaderIcon, TickIcon } from "./drawn-icons";
 import type { Project } from "../lib/data";
 import {
   formatLength,
@@ -68,7 +66,7 @@ function Box({ checked, color }: { checked: boolean; color?: string }) {
       style={checked && color ? { backgroundColor: color } : undefined}
       aria-hidden="true"
     >
-      {checked && <Check size={10} strokeWidth={3.5} />}
+      {checked && <TickIcon size={10} strokeWidth={4.5} />}
     </span>
   );
 }
@@ -108,7 +106,7 @@ function MoreMenu({ review }: { review: OsmReview }) {
         aria-label="Flere valg"
         data-tooltip="Flere valg"
       >
-        <Ellipsis size={18} aria-hidden="true" />
+        <OverflowMenuHorizontalIcon size={18} aria-hidden="true" />
       </DropdownTrigger>
       <DropdownPopup sideOffset={6} className="w-64">
         <Menu.CheckboxItem
@@ -119,9 +117,9 @@ function MoreMenu({ review }: { review: OsmReview }) {
           onCheckedChange={review.setShowHidden}
         >
           {review.showHidden ? (
-            <EyeOff size={16} aria-hidden="true" />
+            <ViewOffIcon size={16} aria-hidden="true" />
           ) : (
-            <Eye size={16} aria-hidden="true" />
+            <ViewIcon size={16} aria-hidden="true" />
           )}
           <span className="flex-1">
             {review.showHidden ? "Ikke vis skjulte" : "Vis skjulte"}
@@ -133,7 +131,7 @@ function MoreMenu({ review }: { review: OsmReview }) {
           disabled={!hidden}
           onClick={() => void review.resetDismissed()}
         >
-          <RotateCcw size={16} aria-hidden="true" />
+          <ResetIcon size={16} aria-hidden="true" />
           Nullstill skjulte
         </Menu.Item>
         <Menu.Separator className={menuSeparator} />
@@ -143,7 +141,7 @@ function MoreMenu({ review }: { review: OsmReview }) {
           closeOnClick
           onCheckedChange={review.setHideProjects}
         >
-          <MapPinOff size={16} aria-hidden="true" />
+          <ViewOffIcon size={16} aria-hidden="true" />
           <span className="mr-3 flex-1">Skjul eksisterende prosjekter</span>
           <SwitchTrack on={review.hideProjects} />
         </Menu.CheckboxItem>
@@ -153,7 +151,7 @@ function MoreMenu({ review }: { review: OsmReview }) {
           disabled={review.refreshing}
           onClick={() => void review.refresh()}
         >
-          <RefreshCw size={16} aria-hidden="true" />
+          <RenewIcon size={16} aria-hidden="true" />
           <span className="flex flex-col">
             Oppdater fra OpenStreetMap
             {fetchedAt && (
@@ -248,7 +246,7 @@ export function OsmPanel({
               data-tooltip="Slå av nye veier og baner"
               onClick={review.toggle}
             >
-              <X size={18} aria-hidden="true" />
+              <CloseIcon size={18} aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -281,7 +279,7 @@ export function OsmPanel({
               disabled={!queue.length}
               onClick={() => review.step(-1)}
             >
-              <ChevronLeft size={18} aria-hidden="true" />
+              <ChevronLeftIcon size={18} aria-hidden="true" />
             </button>
             {position >= 0 && (
               <span
@@ -299,7 +297,7 @@ export function OsmPanel({
               disabled={!queue.length}
               onClick={() => review.step(1)}
             >
-              <ChevronRight size={18} aria-hidden="true" />
+              <ChevronRightIcon size={18} aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -310,7 +308,7 @@ export function OsmPanel({
           >
             {review.loading || review.refreshing ? (
               <>
-                <LoaderCircle
+                <LoaderIcon
                   size={16}
                   className="shrink-0 animate-spin motion-reduce:animate-none"
                   aria-hidden="true"
@@ -326,7 +324,7 @@ export function OsmPanel({
                     className={cn(primaryButton, "min-h-8 rounded-lg px-3 text-xs")}
                     onClick={() => void review.refresh()}
                   >
-                    <RefreshCw size={14} aria-hidden="true" />
+                    <RenewIcon size={14} aria-hidden="true" />
                     Hent fra OpenStreetMap
                   </button>
                 )}
@@ -352,7 +350,7 @@ export function OsmPanel({
               data-tooltip="Fjern valget"
               onClick={() => review.select(null)}
             >
-              <X size={16} aria-hidden="true" />
+              <CloseIcon size={16} aria-hidden="true" />
             </button>
           </div>
           <p className="mt-0.5 text-xs text-muted">
@@ -393,7 +391,7 @@ export function OsmPanel({
               )}
               onClick={() => onCreate(osmDraft(candidate, selected.title))}
             >
-              <Plus size={16} aria-hidden="true" />
+              <AddIcon size={16} aria-hidden="true" />
               {exists ? "Opprett likevel" : "Opprett prosjekt"}
             </button>
             {selected.state === "dismissed" ? (
@@ -402,7 +400,7 @@ export function OsmPanel({
                 className={cn(secondaryButton, "min-h-9 rounded-lg px-3 text-ui")}
                 onClick={() => review.restore(candidate.id)}
               >
-                <Eye size={16} aria-hidden="true" />
+                <ViewIcon size={16} aria-hidden="true" />
                 Vis igjen
               </button>
             ) : (
@@ -412,7 +410,7 @@ export function OsmPanel({
                   className={cn(secondaryButton, "min-h-9 rounded-lg px-3 text-ui")}
                   onClick={() => void review.dismiss(candidate.id)}
                 >
-                  <EyeOff size={16} aria-hidden="true" />
+                  <ViewOffIcon size={16} aria-hidden="true" />
                   Skjul
                 </button>
               )
@@ -425,7 +423,7 @@ export function OsmPanel({
               aria-label="Åpne i OpenStreetMap"
               data-tooltip="Åpne i OpenStreetMap"
             >
-              <ExternalLink size={16} aria-hidden="true" />
+              <LaunchIcon size={16} aria-hidden="true" />
             </a>
           </div>
         </div>

@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { X } from "lucide-react";
+import { CloseIcon } from "./icons";
 import {
   dismissWelcome,
   storedWelcomeDismissed,
@@ -77,7 +77,7 @@ export default function WelcomeRow() {
               data-press=""
               onClick={close}
             >
-              <X size={16} aria-hidden="true" />
+              <CloseIcon size={16} aria-hidden="true" />
             </button>
           </section>
         </div>

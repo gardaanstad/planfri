@@ -1,6 +1,6 @@
 "use client";
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { GripVertical, X } from "lucide-react";
+import { CloseIcon, DraggableIcon } from "./icons";
 import { type Project, statuses } from "../lib/data";
 import { cn } from "../lib/cn";
 import { statusTone } from "../lib/ui";
@@ -145,7 +145,7 @@ export default function SectionsInput({
                     move(index, index + (event.key === "ArrowUp" ? -1 : 1));
                   }}
                 >
-                  <GripVertical size={16} aria-hidden="true" />
+                  <DraggableIcon size={16} aria-hidden="true" />
                 </button>
                 <span className="w-5 shrink-0 text-right text-xs text-muted tabular-nums">
                   {index + 1}
@@ -169,7 +169,7 @@ export default function SectionsInput({
                     setSaid(`${section.title} fjernet`);
                   }}
                 >
-                  <X size={16} aria-hidden="true" />
+                  <CloseIcon size={16} aria-hidden="true" />
                 </button>
               </li>
             );

@@ -1,6 +1,6 @@
 "use client";
 import { useId, useState } from "react";
-import { LogOut, MonitorSmartphone } from "lucide-react";
+import { DevicesIcon, LogoutIcon } from "./icons";
 import { authClient } from "../lib/auth-client";
 import { primaryButton, secondaryButton } from "../lib/ui";
 import ActionSheet from "./action-sheet";
@@ -59,14 +59,14 @@ export default function SignOutPrompt({
           {
             id: "sign-out",
             label: "Logg ut",
-            icon: <LogOut size={20} />,
+            icon: <LogoutIcon size={20} />,
             onSelect: () => void run(false),
           },
           {
             id: "sign-out-everywhere",
             label: "Logg ut på alle enheter",
             detail: "Også i andre nettlesere og på andre enheter",
-            icon: <MonitorSmartphone size={20} />,
+            icon: <DevicesIcon size={20} />,
             onSelect: () => void run(true),
           },
         ]}
