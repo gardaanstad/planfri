@@ -13,6 +13,7 @@ import PressLayer from "../app/components/press-layer";
 import { ThemeColorSync } from "../app/components/theme-toggle";
 import type { Theme } from "../app/lib/theme";
 import { UrlProvider } from "../shims/next/navigation";
+import { DevErrorBoundary } from "./dev-error-boundary";
 import { fontCss, headScripts, icons, viewportMeta } from "./head";
 import type { PageName } from "./pages";
 import "../app/globals.css";
@@ -85,22 +86,24 @@ export function Document({ data, children }: { data: PageData; children: ReactNo
         ))}
       </head>
       <body className="flex min-h-full flex-col bg-canvas text-ink">
-        <UrlProvider url={data.url}>
-          <AuthProvider
-            initialUser={root.user}
-            isModerator={root.isModerator}
-            initialMemberView={root.memberView}
-            googleEnabled={root.googleEnabled}
-            devLogin={root.devLogin}
-          >
-            {children}
-          </AuthProvider>
-          <Resources {...data.assets} />
-          <TooltipLayer />
-          <Toaster />
-          <PressLayer />
-          <ThemeColorSync />
-        </UrlProvider>
+        <DevErrorBoundary>
+          <UrlProvider url={data.url}>
+            <AuthProvider
+              initialUser={root.user}
+              isModerator={root.isModerator}
+              initialMemberView={root.memberView}
+              googleEnabled={root.googleEnabled}
+              devLogin={root.devLogin}
+            >
+              <DevErrorBoundary>{children}</DevErrorBoundary>
+            </AuthProvider>
+            <Resources {...data.assets} />
+            <TooltipLayer />
+            <Toaster />
+            <PressLayer />
+            <ThemeColorSync />
+          </UrlProvider>
+        </DevErrorBoundary>
       </body>
     </html>
   );
