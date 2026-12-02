@@ -84,7 +84,7 @@ import {
 } from "../lib/explore-state";
 import type { MapApi, MapContextMenuAt, MapViewChange } from "./project-map";
 import MapContextMenu from "./map-context-menu";
-import OffMapGroup, { showOffMapEvent } from "./off-map-group";
+import OffMapGroup from "./off-map-group";
 import {
   extentPoints,
   findPlace,
@@ -2296,7 +2296,8 @@ export default memo(function Explorer({
         : 0,
     [countPlace, placesOf, searchHits],
   );
-  const showInPlace = !!countPlace && inPlace !== shown;
+  // Only while some of the place is out of view, which a press brings in.
+  const showInPlace = !!countPlace && offMapProjects.length > 0;
   // The matches in the place the map is on, or in all of Norway: what
   // "Nytt" shows, not just those in view.
   const placeProjects = useMemo(
@@ -2406,18 +2407,8 @@ export default memo(function Explorer({
             )}
             aria-label={`${inPlace} ${projectsWord(inPlace)} i ${countPlace}`}
             data-in-place=""
-            onClick={() => {
-              const show = () =>
-                listRef.current
-                  ?.querySelector("[data-off-map-heading]")
-                  ?.dispatchEvent(new Event(showOffMapEvent));
-              if (!isMobile || snapPoint === 1) return show();
-              // The drawer rises to full height first, and its list takes
-              // that height (see `restOffset`) before it scrolls, the two
-              // moving together.
-              setSnapPoint(1);
-              requestAnimationFrame(() => requestAnimationFrame(show));
-            }}
+            // Out to the whole place, so all of it is on the map.
+            onClick={() => goToPlace(countPlace)}
           >
             {inPlaceLabel}
           </button>
