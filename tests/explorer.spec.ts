@@ -2416,9 +2416,9 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
   test("the list follows the map, and search can frame matches outside it", async ({
     page,
   }) => {
-    // A first visit opens on all of Norway.
+    // A first visit opens on southern Norway, centred on Oslo.
     await page.goto("/");
-    await expect.poll(() => mapParam(page)).toMatch(/,[45](\.5)?$/);
+    await expect.poll(() => mapParam(page)).toMatch(/^59\.\d+,10\.75\d*,[56](\.5)?$/);
     await expect(card(page, "Nyhavna")).toBeVisible();
     await expect(card(page, project.title)).toBeVisible();
     // A shared view opens where it was shared, and narrows the list.
