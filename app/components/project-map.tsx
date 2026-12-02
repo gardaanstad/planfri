@@ -2043,8 +2043,10 @@ export default function ProjectMap({
     // The layer's style comes with its code.
     if (transitOn && !kit) return;
     const standard = layer === "standard";
-    if (!transitOn)
-      gl.getContainer().closest("[data-project-map]")?.removeAttribute("data-transit-network");
+    const root = gl.getContainer().closest("[data-project-map]");
+    if (!transitOn) root?.removeAttribute("data-transit-network");
+    // Not drawn until the new style is; `idle` says when (for tests).
+    root?.setAttribute("data-basemap", "loading");
     gl.setStyle(baseStyle, {
       diff: last !== null,
       transformStyle: (_, next) => {
