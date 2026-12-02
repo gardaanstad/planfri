@@ -150,7 +150,7 @@ export default memo(function ProjectCard({
           // sit on the heading's baseline and add the descent below it,
           // pushing the stats 6px down.
           "text-left align-top text-inherit no-underline outline-none",
-          "after:absolute after:inset-x-[-12px] after:rounded-xl max-md:after:inset-x-[-8px]",
+          "after:absolute after:inset-x-[-8px] after:rounded-xl",
           reach,
           "focus-visible:after:outline-2 focus-visible:after:outline-focus",
         )}
@@ -217,7 +217,7 @@ export default memo(function ProjectCard({
         !expanded && "flex items-center gap-4 max-md:gap-3",
         // Hover wash bleeds slightly past the text edge, like a list row.
         // Instant, so moving down the list reads as a pointer, not a fade.
-        "before:absolute before:inset-x-[-12px] before:-z-1 before:rounded-xl max-md:before:inset-x-[-8px]",
+        "before:absolute before:inset-x-[-8px] before:-z-1 before:rounded-xl",
         wash,
         // As dark as the other hovers in light mode; a touch shows it too.
         "hover:before:bg-ink/[0.05] dark:hover:before:bg-surface-muted/65",
@@ -255,7 +255,7 @@ export default memo(function ProjectCard({
           catches presses on the strip between cards, which hovers them. */}
       <span
         aria-hidden="true"
-        className="absolute inset-x-[-12px] inset-y-0 cursor-pointer max-md:inset-x-[-8px]"
+        className="absolute inset-x-[-8px] inset-y-0 cursor-pointer"
         data-card-gap=""
         data-press=""
         onClick={() => onOpen(project.id)}

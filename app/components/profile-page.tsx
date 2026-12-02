@@ -128,7 +128,7 @@ export function ProfileContent({
                       onOpenComment(comment.projectId, comment.id);
                     }}
                     className={cn(
-                      "-mx-2.5 my-1 block rounded-lg px-2.5 py-2",
+                      "-mx-2 my-1 block rounded-lg px-2 py-2",
                       "hover:bg-ink/[0.05] pointer-coarse:active:bg-ink/[0.05] dark:hover:bg-surface-muted/65 dark:pointer-coarse:active:bg-surface-muted/65",
                     )}
                   >

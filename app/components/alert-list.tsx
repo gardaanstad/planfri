@@ -274,7 +274,7 @@ const AlertRow = memo(function AlertRow({
         type="button"
         className={cn(
           // The whole row, to the dividers, as Nytt's rows.
-          "absolute inset-x-[-12px] inset-y-0 z-1 outline-none max-md:inset-x-[-8px]",
+          "absolute inset-x-[-8px] inset-y-0 z-1 outline-none",
           "after:absolute after:inset-x-0 after:inset-y-1.5 after:rounded-xl focus-visible:after:outline-2 focus-visible:after:outline-focus",
         )}
         aria-label={`${said}, ${alert.projectTitle}${fresh ? ", ulest" : ""}`}

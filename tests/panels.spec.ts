@@ -560,11 +560,15 @@ test.describe("desktop headers", () => {
     expect(Math.round((await box("[data-overflow-menu]")).middle)).toBe(
       Math.round(close.middle),
     );
-    // The title's line sits centred in the bar, its cells the bar's height.
+    // The title's line sits centred in the header; the controls' tile
+    // stands at its top, close filling the tile inside its frame.
     const bar = await box("[data-project-header]");
     const title = await box("#project-card-title");
+    const tile = await box("[data-project-actions]");
     expect(Math.abs(title.middle - bar.middle)).toBeLessThanOrEqual(1);
-    expect(Math.round(close.top)).toBe(Math.round(bar.top));
+    expect(Math.round(tile.top)).toBe(Math.round(bar.top));
+    expect(Math.round(close.top)).toBe(Math.round(tile.top) + 1);
+    expect(Math.round(close.bottom)).toBe(Math.round(tile.bottom) - 1);
     await shot(page, "desktop-project-header");
 
     await menu.click();
@@ -739,7 +743,7 @@ test.describe("desktop headers", () => {
     expect((await post({ action: "delete-project", projectId: id })).status()).toBe(404);
   });
 
-  test("Lagret and Forslag carry their title where a project does", async ({
+  test("Lagret and Forslag carry their title in the same place", async ({
     page,
     context,
   }) => {
@@ -747,8 +751,7 @@ test.describe("desktop headers", () => {
       context,
       await member({ username: uniqueName("titled") }),
     );
-    await page.goto(photolessPath);
-    const reference = await capitals(page.locator("#project-card-title"));
+    let reference: Awaited<ReturnType<typeof capitals>> | undefined;
     const level = async (name: string) => {
       const panel = page.locator(`[data-sidebar-panel="${name}"]`);
       const title = await capitals(panel.getByRole("heading", { level: 1 }));
@@ -756,6 +759,7 @@ test.describe("desktop headers", () => {
         .locator("[data-sidebar-close]")
         .evaluate((element) => element.getBoundingClientRect().top);
       const top = await panel.evaluate((element) => element.getBoundingClientRect().top);
+      reference ??= title;
       expect(Math.abs(title.top - reference.top)).toBeLessThanOrEqual(1);
       expect(Math.abs(title.left - reference.left)).toBeLessThanOrEqual(1);
       // Close is a cell at the bar's top.

@@ -286,6 +286,35 @@ export const headerCell = cn(
 export const headerGroupCell = "flex shrink-0 items-center border-l border-ink px-1.5";
 
 /**
+ * Desktop: what stands over the map apart from the sheets (the sidebar's
+ * bar of tiles, the corner card collapsed, a project's header), framed in
+ * ink with the sheet's ring of paper (`shadow-popover`).
+ */
+export const mapTile = "border border-ink bg-surface shadow-popover";
+/** A sheet laid over the map: a `mapTile` that holds a scroller. */
+export const mapSheet = cn(mapTile, "relative flex min-h-0 flex-1 flex-col overflow-hidden");
+/**
+ * A control in a tile, in ink: its hit area fills its cell, its wash under
+ * the pointer (`cellWash`) 34px square, 4px clear of a 44px tile's frame
+ * all round.
+ */
+export const tileCell =
+  "group/cell relative flex shrink-0 items-center justify-center text-ink";
+export const cellWash =
+  "inline-flex size-[34px] items-center justify-center group-hover/cell:bg-ink/[0.05] pointer-coarse:group-active/cell:bg-ink/[0.05]";
+/**
+ * A tile's square control whose icon is its only child (a menu's trigger):
+ * the cell the tile's inner height, its wash drawn under the icon, 4px in.
+ */
+export const tileButton = cn(
+  tileCell,
+  "h-full w-[42px] before:absolute before:inset-1 before:content-['']",
+  "hover:before:bg-ink/[0.05] data-popup-open:before:bg-ink/[0.05] aria-expanded:before:bg-ink/[0.05]",
+  "pointer-coarse:active:before:bg-ink/[0.05] disabled:pointer-events-none disabled:opacity-45",
+  "[&>svg]:relative",
+);
+
+/**
  * A title that may run to several lines: breaks between words, never
  * clipped; hyphenates only long compounds ("Jernbaneutbyggingen"), and breaks
  * a word too long for its line anywhere, as a last resort. `anywhere` rather
@@ -319,8 +348,9 @@ export const panelScroll =
  * rule, and what it scrolls to stops as far below it. `underHeaderGap`
  * gives a little more, for content that starts with a heading of its own.
  */
-export const underHeader = "pt-4 scroll-pt-4";
-export const underHeaderGap = "pt-5 scroll-pt-5";
+// Desktop: 12px, as far as the gutter is in from the sides.
+export const underHeader = "pt-4 scroll-pt-4 md:pt-3 md:scroll-pt-3";
+export const underHeaderGap = "pt-5 scroll-pt-5 md:pt-4 md:scroll-pt-4";
 
 /**
  * Whether an element's focus came from the keyboard: visible to the browser,

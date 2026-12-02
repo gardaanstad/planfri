@@ -230,8 +230,8 @@ function SettingGroup({
  * 48px on phones, like a drawer's rows.
  */
 const rowLayout = cn(
-  "flex min-h-11 items-center gap-3 rounded-lg -mx-3 px-3 py-2 text-left text-body text-ink",
-  "max-md:-mx-2 max-md:min-h-12 max-md:px-2",
+  "flex min-h-11 items-center gap-3 rounded-lg -mx-2 px-2 py-2 text-left text-body text-ink",
+  "max-md:min-h-12",
 );
 
 /** A pressable row: a list row's wash, at once under a fine pointer. */

@@ -569,9 +569,12 @@
 /*
  * Every scrolling panel, list and drawer. The gutter is kept whether or not
  * content overflows, so a scrollbar appearing never shifts the layout.
+ * They scroll only down: a control's hit area or a dot hanging past the
+ * narrow gutter (`px-gutter-scroll`) is cut there, never scrolled to.
  */
 @utility scroller {
   scrollbar-gutter: stable;
+  overflow-x: clip;
   /* Where the drawn scrollbars below don't apply, the browser's own, thin and in ink. */
   @supports not selector(::-webkit-scrollbar) {
     scrollbar-width: thin;
@@ -701,22 +704,32 @@
 }
 
 /*
- * The sidebar's content gutter: 24px from each edge of the panel. Inside a
- * `scroller` the reserved gutter counts toward the right one,
- * so text ends under the header's icons whatever the platform's scrollbar.
- * `--scrollbar-size` is set in web/head.ts.
+ * Desktop: a project's header and sheet stand apart over the map (see
+ * `data-detached` in explorer.tsx). Settled in, it hides what it covers, so
+ * the map shows between them; as it leaves, that shows again at once.
+ */
+[data-sidebar-sheet]:has(> [data-detached][data-settled]:not([data-exiting]))
+  > :is([data-explorer-layer], [data-sidebar-layer]:has(~ [data-detached][data-settled]:not([data-exiting]))) {
+  visibility: hidden;
+}
+
+/*
+ * The sidebar's content gutter on desktop: 12px from each edge of the
+ * panel. Inside a `scroller` the reserved gutter counts toward the right
+ * one, so text ends as far from the frame whatever the platform's
+ * scrollbar. `--scrollbar-size` is set in web/head.ts.
  */
 @utility px-gutter-scroll {
-  padding-left: 1.5rem;
-  padding-right: max(0.75rem, calc(1.5rem - var(--scrollbar-size, 0px)));
+  padding-left: 0.75rem;
+  padding-right: max(0.25rem, calc(0.75rem - var(--scrollbar-size, 0px)));
 }
 @utility mx-gutter-scroll {
-  margin-left: 1.5rem;
-  margin-right: max(0.75rem, calc(1.5rem - var(--scrollbar-size, 0px)));
+  margin-left: 0.75rem;
+  margin-right: max(0.25rem, calc(0.75rem - var(--scrollbar-size, 0px)));
 }
 @utility -mx-gutter-scroll {
-  margin-left: -1.5rem;
-  margin-right: calc(-1 * max(0.75rem, calc(1.5rem - var(--scrollbar-size, 0px))));
+  margin-left: -0.75rem;
+  margin-right: calc(-1 * max(0.25rem, calc(0.75rem - var(--scrollbar-size, 0px))));
 }
 
 /*

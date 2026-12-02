@@ -159,7 +159,7 @@ const rowEnd = "shrink-0 text-right text-body font-medium text-ink tabular-nums"
 /** A pressable row's wash, bleeding past the text so its edge never moves; pressed, it stays. */
 const rowWash = cn(
   "relative isolate -outline-offset-2",
-  "before:absolute before:inset-x-[-12px] before:inset-y-1 before:-z-1 before:rounded-xl max-md:before:inset-x-[-8px]",
+  "before:absolute before:inset-x-[-8px] before:inset-y-1 before:-z-1 before:rounded-xl",
   "hover:before:bg-ink/[0.05] dark:hover:before:bg-surface-muted/65",
   "pointer-coarse:active:before:bg-ink/[0.05] dark:pointer-coarse:active:before:bg-surface-muted/65",
   "aria-pressed:before:bg-ink/[0.08]!",

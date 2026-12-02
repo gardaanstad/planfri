@@ -81,6 +81,7 @@ import {
   dangerButton,
   secondaryButton,
   statusTone,
+  mapSheet,
   underHeader,
 } from "../lib/ui";
 import ProjectPostHeader from "./project-post-header";
@@ -537,8 +538,8 @@ function ProjectMeta({
           )
         }
         // As far below the header's rule as the page's gutter is in from
-        // its side: 24px, 18px on phones.
-        className="mt-1.5 max-md:mt-0"
+        // its side: 12px, 18px on phones.
+        className="mt-0"
         tabs={tabs}
       />
       {children}
@@ -2014,14 +2015,18 @@ export default function ProjectPost({
           closeLabel: "Lukk prosjekt",
         }}
       >
-        <ProjectHistory project={project} />
+        {/* Desktop: a sheet as the project's other panels are. */}
+        <div className={mobile ? "contents" : mapSheet}>
+          <ProjectHistory project={project} />
+        </div>
         {feedback}
       </PanelFrameContext>
     );
   const content = (
     <ProjectEditContext value={edit}>
       <article
-        className="relative flex h-full min-h-0 flex-col"
+        // Desktop: the header's tiles stand apart from the sheet below.
+        className={cn("relative flex h-full min-h-0 flex-col", !mobile && "gap-2")}
         data-project-post=""
       >
         <ProjectPostHeader
@@ -2030,6 +2035,7 @@ export default function ProjectPost({
           mobile={mobile}
           actions={actions}
         />
+        <div className={mobile ? "contents" : mapSheet} data-project-sheet="">
         <div
           ref={contentRef}
           className={cn(
@@ -2046,7 +2052,7 @@ export default function ProjectPost({
         >
           <div>
             <section
-              className="px-4.5 pt-0.5 pb-2 md:px-gutter-scroll"
+              className="px-4.5 pt-0.5 pb-2 md:px-gutter-scroll md:pt-0"
               aria-label="Om prosjektet"
             >
               {draft ? (
@@ -2281,6 +2287,7 @@ export default function ProjectPost({
               }
             />
           )}
+        </div>
         </div>
       </article>
       {feedback}

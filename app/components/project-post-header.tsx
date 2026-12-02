@@ -23,7 +23,9 @@ import {
   headerBar,
   headerCell,
   headerTitleCell,
+  mapTile,
   panelTitle,
+  tileButton,
   wrapTitle,
 } from "../lib/ui";
 import ActionSheet, { type SheetAction } from "./action-sheet";
@@ -138,7 +140,7 @@ function projectActions(
  */
 function DesktopActions(props: ProjectActionsProps) {
   const actions = projectActions(props, 16);
-  return actions.length ? <OverflowMenu actions={actions} className={headerCell} /> : null;
+  return actions.length ? <OverflowMenu actions={actions} className={tileButton} /> : null;
 }
 
 /** Phones: one button opening a sheet with every action. */
@@ -177,7 +179,9 @@ function MobileActions(props: ProjectActionsProps) {
  * Always drawn, ruled off below in ink; editing, the title is its field.
  * Opened from a place's or a category's page, a row above the title leads
  * back to it, ruled off from the title, the actions and close standing the
- * full height of both.
+ * full height of both. On desktop the title and the controls are tiles over
+ * the map instead, apart from each other and from the sheet below; the
+ * controls stay square, at the top, however many lines the title takes.
  */
 export default function ProjectPostHeader({
   project,
@@ -198,7 +202,9 @@ export default function ProjectPostHeader({
   const editing = Boolean(edit);
   const origin = useCollectionOrigin(project.id);
   const title = (
-    <div className={headerTitleCell}>
+    // Desktop: one line fills the 44px tile, as the sidebar's bar is tall,
+    // the title 12px in from its frame, as the search is in its box.
+    <div className={cn(headerTitleCell, !mobile && "py-2 pl-3")}>
         {edit ? (
           <TitleField className="min-w-0 flex-1" titleClassName={panelTitle} />
         ) : (
@@ -216,15 +222,22 @@ export default function ProjectPostHeader({
         )}
     </div>
   );
+  // Desktop: the title is a tile of its own over the map, its controls
+  // another beside it, square whatever the title's lines; each of them as
+  // the sidebar's bar of tiles, set apart from the sheet below.
   return (
-    <header className={headerBar} data-project-header="">
+    <header
+      className={mobile ? headerBar : "flex shrink-0 items-start gap-2"}
+      data-project-header=""
+    >
       {origin && !editing ? (
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className={cn("flex min-w-0 flex-1 flex-col", !mobile && mapTile)}>
           <Link
             href={origin.href}
             className={cn(
               // The chevron's stroke lines up with the title under it.
-              "flex min-h-9 items-center gap-1 border-b border-ink pr-4 pl-[19px] font-condensed text-ui font-semibold text-ink max-md:pl-[13px]",
+              "flex min-h-9 items-center gap-1 border-b border-ink pr-4 font-condensed text-ui font-semibold text-ink",
+              mobile ? "pl-[13px]" : "pl-[7px]",
               "hover:bg-surface-muted pointer-coarse:min-h-11 pointer-coarse:active:bg-surface-muted",
             )}
             aria-label={`Tilbake til ${origin.title}`}
@@ -240,10 +253,19 @@ export default function ProjectPostHeader({
           </Link>
           {title}
         </div>
-      ) : (
+      ) : mobile ? (
         title
+      ) : (
+        <div className={cn("flex min-w-0 flex-1", mapTile)}>{title}</div>
       )}
-      <div className="flex shrink-0 items-stretch" data-project-actions="">
+      <div
+        className={
+          mobile
+            ? "flex shrink-0 items-stretch"
+            : cn(mapTile, "flex h-11 shrink-0 items-stretch")
+        }
+        data-project-actions=""
+      >
         {mobile ? (
           <MobileActions {...actions} editing={editing} />
         ) : (
@@ -252,7 +274,7 @@ export default function ProjectPostHeader({
         <button
           type="button"
           data-project-close=""
-          className={headerCell}
+          className={mobile ? headerCell : tileButton}
           onClick={onClose}
           aria-label="Lukk prosjekt"
           data-tooltip={mobile ? undefined : "Lukk prosjekt"}

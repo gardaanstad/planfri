@@ -181,7 +181,11 @@ import { toggleTheme, useTheme } from "./theme-toggle";
 import {
   tabLabel,
   countBadge,
+  cellWash,
   headerCell,
+  mapSheet,
+  mapTile,
+  tileCell,
   primaryButton,
   segmentedFrame,
   segmentedOption,
@@ -499,18 +503,6 @@ const lineIcon = cn(
   "relative flex size-9 shrink-0 items-center justify-center text-muted pointer-coarse:size-11 max-md:size-11",
   "[-webkit-tap-highlight-color:transparent] md:hover:bg-ink/[0.05] md:hover:text-ink",
 );
-
-// Desktop: what stands over the map at the sidebar's top (the toggle, the
-// search, the filters and place, and the corner card collapsed), framed in
-// ink with the sheet's ring of paper.
-const mapTile = "border border-ink bg-surface shadow-popover";
-// A control in a tile, in ink: its hit area fills its cell, its wash under
-// the pointer (`cellWash`) 34px square, 4px clear of a 44px tile's frame
-// all round.
-const tileCell =
-  "group/cell relative flex shrink-0 items-center justify-center text-ink";
-const cellWash =
-  "inline-flex size-[34px] items-center justify-center group-hover/cell:bg-ink/[0.05] pointer-coarse:group-active/cell:bg-ink/[0.05]";
 
 // The place, at the end of the tabs' line, set as the tabs' names are and
 // in ink: it says where the list is. Its chevron on the list's edge.
@@ -2564,6 +2556,19 @@ export default memo(function Explorer({
   // Desktop: the sidebar's bar, over the map above the list: the toggle,
   // then, at the far end, one box holding the search, the filters and the
   // place, a short faint rule between the search and the rest.
+  // Marks a detached layer settled once its slide in is done.
+  const settleLayer = (element: HTMLElement | null) => {
+    if (!element) return;
+    delete element.dataset.settled;
+    Promise.all(element.getAnimations().map((animation) => animation.finished)).then(
+      () => {
+        if (!element.hasAttribute("data-exiting")) element.dataset.settled = "";
+      },
+      () => {
+        /* Replaced by another. */
+      },
+    );
+  };
   const sidebarBar = (
     <div className="flex h-11 shrink-0 items-stretch gap-4.5" data-sidebar-bar="">
       {listHeading}
@@ -3537,10 +3542,19 @@ export default memo(function Explorer({
                 // slide in from the left.
                 <div
                   key={layer === "project" ? `project-${panelPostId}` : layer}
-                  className="pointer-events-auto absolute inset-0 flex animate-panel-in flex-col overflow-hidden border border-ink bg-surface shadow-popover"
+                  className={cn(
+                    // A project frames its own header's tiles and its sheet.
+                    !(layer === "project" && projectPost) && mapSheet,
+                    "pointer-events-auto absolute inset-0 flex animate-panel-in flex-col",
+                  )}
                   style={{ zIndex: 40 + index }}
                   data-sidebar-layer={layer}
                   data-project-layer={layer === "project" ? "" : undefined}
+                  // A project's header stands apart from its sheet, the map
+                  // showing between them: once it has slid in, what it
+                  // covers hides (see globals.css), back as it leaves.
+                  data-detached={(layer === "project" && projectPost) || undefined}
+                  ref={layer === "project" && projectPost ? settleLayer : undefined}
                   data-exiting={exiting.includes(layer) || undefined}
                   inert={layer !== topLayer}
                 >

@@ -195,7 +195,7 @@ function Row({
         href={row.href}
         className={cn(
           "group relative isolate block py-5 max-md:py-4",
-          "before:absolute before:-inset-x-3 before:inset-y-2 before:-z-1 max-md:before:-inset-x-2 max-md:before:inset-y-1.5",
+          "before:absolute before:-inset-x-2 before:inset-y-2 before:-z-1 max-md:before:inset-y-1.5",
           "hover:before:bg-ink/[0.05] dark:hover:before:bg-surface-muted/65",
           "pointer-coarse:active:before:bg-ink/[0.05] dark:pointer-coarse:active:before:bg-surface-muted/65",
           "focus-visible:outline-none focus-visible:before:outline-2 focus-visible:before:outline-focus",

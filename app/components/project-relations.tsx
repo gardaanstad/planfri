@@ -29,7 +29,7 @@ import { useNow } from "./relative-time";
 /** A row that opens another project, washing as list rows do. */
 const rowLink = cn(
   "relative block rounded-lg py-2 outline-none",
-  "before:absolute before:inset-y-0 before:-inset-x-2.5 before:-z-1 before:rounded-lg",
+  "before:absolute before:inset-y-0 before:-inset-x-2 before:-z-1 before:rounded-lg",
   "hover:before:bg-ink/[0.05] pointer-coarse:active:before:bg-ink/[0.05]",
   "focus-visible:before:outline-2 focus-visible:before:outline-focus",
 );

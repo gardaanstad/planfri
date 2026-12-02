@@ -142,8 +142,9 @@ the screen being truly small (dialogs, button stacking).
 - Drawing a project takes the **map area** right of the sidebar, 18px
   clear of it and ruled off in ink (`DrawSurfaceContext`), its tools in a
   small bar floating over the map's top.
-- Content gutter inside panels is **24px** each side (`px-gutter-scroll`,
-  which accounts for the scrollbar).
+- Content gutter inside panels and the list is **12px** each side on
+  desktop (`px-gutter-scroll`, which accounts for the scrollbar), and what
+  scrolls under a header starts 12px below it (`underHeader`).
 - **Scrollbars** are drawn too, with a mouse or trackpad: a square 4px bar
   of ink in a 10px gutter, no track or arrows, widening and darkening under
   the pointer (globals.css). Touch keeps the platform's overlay bars, and
@@ -670,6 +671,13 @@ below it (`underHeader`) and never passes under it.
   isn't a button (a sort menu) gets a cell around it (`headerGroupCell`).
 - **On phones** the bar stands under the grip's strip, ruled above as
   well.
+- **A project on desktop** has no bar: its header stands over the map as
+  the sidebar's bar does, apart from the sheet below (`mapSheet`) and 8px
+  above it. The title (and the row back to a place or category) is a
+  `mapTile` of its own, 12px in from its frame as the search is in its
+  box, one line filling 44px; 8px from it, the menu and
+  close share a 44px-tall tile as square cells (`tileButton`), staying at
+  the top and never growing as the title wraps.
 - The list's header keeps its own row (sidebar toggle, logo, the theme and Logg inn, or
   the avatar) as a bar of the same kind, ruled off below.
 
@@ -724,7 +732,7 @@ variant); never use `@media (hover)` by hand.
 - **Destructive outlined**: to `danger-soft` with a firmer border.
 - **List rows and cards** (projects, Nytt, suggestions, a profile's
   comments): the borderless buttons' `ink/[0.05]` wash, `surface-muted/65`
-  in dark mode, bleeding 12px past the text (8px on phones), so the text
+  in dark mode, bleeding 8px past the text, 4px short of the sheet's frame, so the text
   edge never moves. A touch shows the same wash while pressed
   (`pointer-coarse:active:`).
 - A control filled with `surface-muted` deepens to `ink/[0.08]`.

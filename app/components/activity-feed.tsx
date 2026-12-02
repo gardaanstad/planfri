@@ -99,7 +99,7 @@ const firstParagraph = (text: string) => text.split("\n")[0].trim();
 
 // A wash behind what's pressed, reaching a little past the text.
 export const wash =
-  "before:absolute before:inset-x-[-12px] before:-z-1 before:rounded-xl max-md:before:inset-x-[-8px]";
+  "before:absolute before:inset-x-[-8px] before:-z-1 before:rounded-xl";
 
 /** " · for 2 timer siden", and the unread mark while it's unread. */
 export function When({ date, fresh }: { date: string; fresh?: boolean }) {
@@ -260,7 +260,7 @@ export const FeedRow = memo(function FeedRow({
           className={cn(
             // The whole row, to the dividers, so a press between two rows
             // lands on one; the ring is drawn where the wash is.
-            "absolute inset-x-[-12px] inset-y-0 z-1 outline-none max-md:inset-x-[-8px]",
+            "absolute inset-x-[-8px] inset-y-0 z-1 outline-none",
             "after:absolute after:inset-x-0 after:inset-y-1.5 after:rounded-xl focus-visible:after:outline-2 focus-visible:after:outline-focus",
           )}
           aria-label={`${label}${unread}`}
@@ -309,7 +309,7 @@ export const FeedRow = memo(function FeedRow({
                         "block w-full outline-none",
                         wash,
                         "before:-inset-y-1.5 hover:before:bg-ink/[0.05] pointer-coarse:active:before:bg-ink/[0.05] dark:hover:before:bg-surface-muted/65 dark:pointer-coarse:active:before:bg-surface-muted/65",
-                        "after:absolute after:inset-x-[-12px] after:-inset-y-1.5 after:rounded-xl max-md:after:inset-x-[-8px] focus-visible:after:outline-2 focus-visible:after:outline-focus",
+                        "after:absolute after:inset-x-[-8px] after:-inset-y-1.5 after:rounded-xl focus-visible:after:outline-2 focus-visible:after:outline-focus",
                       )}
                       aria-label={`${project.title}: kommentar fra ${comment.author}${index === 0 ? unread : ""}`}
                       data-press=""
@@ -325,7 +325,7 @@ export const FeedRow = memo(function FeedRow({
                         index === event.comments.length - 1) && (
                         <span
                           className={cn(
-                            "absolute inset-x-[-12px] max-md:inset-x-[-8px]",
+                            "absolute inset-x-[-8px]",
                             index === 0 ? "-top-9.5" : "top-0",
                             index === event.comments.length - 1
                               ? event.more > 0
