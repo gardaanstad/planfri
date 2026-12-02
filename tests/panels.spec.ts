@@ -15,7 +15,6 @@ import {
   member,
   mutation,
   openDiscussion,
-  openOwnProfile,
   openSaved,
   origin,
   projectAction,
@@ -65,10 +64,6 @@ const capitals = (heading: Locator) =>
         first.actualBoundingBoxLeft / scale,
     };
   });
-const top = (page: Page, selector: string) =>
-  page.locator(selector).evaluate((element) =>
-    Math.round(element.getBoundingClientRect().top),
-  );
 
 /**
  * The room between the project's title and its meta row, with the title as
