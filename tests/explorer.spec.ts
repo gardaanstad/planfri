@@ -1765,34 +1765,15 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       .getByRole("navigation", { name: "Liste" })
       .getByRole("button", { name: "Prosjekter" })
       .click();
-    // A press on the place scrolls to those out of view, their heading
-    // kept clear of the list's top; the map stays put.
-    const list = page.getByRole("region", { name: "Prosjektliste" });
-    const heading = list.getByText("Ikke synlige på kartet", { exact: true });
-    await expect(
-      list.getByRole("list", { name: "Utenfor kartet i Oslo" }),
-    ).toBeVisible();
+    // A press on the place zooms the map out to all of it, which brings its
+    // projects into view.
     const url = page.url();
     await inOslo.click();
-    await expect(async () => {
-      const [region, box] = await Promise.all([
-        list.boundingBox(),
-        heading.boundingBox(),
-      ]);
-      expect(box!.y - region!.y).toBeGreaterThan(80);
-      // Unless the list runs out first: then it ends at the bottom.
-      const atEnd = await heading.evaluate((el) => {
-        let scroller = el.parentElement!;
-        while (!/auto|scroll/.test(getComputedStyle(scroller).overflowY))
-          scroller = scroller.parentElement!;
-        return (
-          scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <
-          2
-        );
-      });
-      if (!atEnd) expect(box!.y - region!.y).toBeLessThan(110);
-    }).toPass();
-    expect(page.url()).toBe(url);
+    await expect(page).not.toHaveURL(url);
+    await expect(inOslo).toHaveCount(0);
+    await expect(
+      listRegion(page).getByRole("list", { name: "Utenfor kartet i Oslo" }),
+    ).toHaveCount(0);
   });
 
   test("the place's projects out of view follow the list's, under their own heading, at full strength", async ({
@@ -3767,7 +3748,7 @@ test.describe("the place follows the map", () => {
       userAgent: devices["Pixel 7"].userAgent,
     });
 
-    test("the count says what's in view in words; the place's scrolls to the rest", async ({
+    test("the count says what's in view in words; the place's zooms the map out to it", async ({
       page,
     }) => {
       await page.goto("/?kart=59.9100,10.7500,14");
@@ -3776,20 +3757,16 @@ test.describe("the place follows the map", () => {
         name: /^\d+ på kartet$/,
       });
       await expect(visible).toHaveText(/^\d+ på kartet$/);
-      // The place's count scrolls to those out of view, as on desktop, and
-      // takes the drawer from the middle height to the full one for them.
+      // The place's count zooms the map out to the whole place, as on
+      // desktop, the drawer kept at its middle height above it.
       await expectDrawerHeight(page, 0.58);
       const inPlace = drawer.getByRole("button", {
         name: /^\d+ prosjekte?r? i Oslo$/,
       });
       await inPlace.tap();
-      await expectDrawerHeight(page, 1);
-      await expect(
-        drawer
-          .getByRole("list", { name: "Utenfor kartet i Oslo" })
-          .locator("[data-card-id]")
-          .first(),
-      ).toBeInViewport({ ratio: 1 });
+      await expect.poll(() => zoomOf(page)).toBeLessThan(14);
+      await expectDrawerHeight(page, 0.58);
+      await expect(inPlace).toHaveCount(0);
     });
 
     test("a picked place keeps the drawer's height, coming down from full, framed above it", async ({
