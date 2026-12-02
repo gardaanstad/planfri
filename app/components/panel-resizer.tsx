@@ -55,6 +55,7 @@ export default function PanelResizer({
   onResizeStart,
   onResize,
   onResizeEnd,
+  className,
 }: {
   panel: RefObject<HTMLElement | null>;
   /** Marked with `data-resizing` while dragging, for cursor and selection. */
@@ -65,6 +66,7 @@ export default function PanelResizer({
   /** Once per frame while the width changes. */
   onResize?: () => void;
   onResizeEnd?: () => void;
+  className?: string;
 }) {
   const handle = useRef<HTMLDivElement>(null);
   // Only for the ARIA values; the width itself lives in the CSS variable.
@@ -146,12 +148,14 @@ export default function PanelResizer({
         "before:-ml-px before:h-full before:w-0.5 before:bg-transparent before:transition-colors before:duration-150",
         "hover:before:bg-accent/45 focus-visible:before:w-[3px] focus-visible:before:bg-accent",
         "[[data-resizing]_&]:before:bg-accent",
+        className,
       )}
       onPointerDown={(event) => {
         if (event.button !== 0 || !panel.current) return;
         event.preventDefault();
         event.currentTarget.setPointerCapture(event.pointerId);
-        const from = panel.current.getBoundingClientRect().width;
+        // The width set, not the panel's: collapsed, it measures nothing.
+        const from = width ?? panel.current.getBoundingClientRect().width;
         drag.current = { start: event.clientX, from, to: Math.round(from) };
         root.current?.setAttribute("data-resizing", "");
         onResizeStart?.();
