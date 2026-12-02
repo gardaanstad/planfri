@@ -12,8 +12,7 @@ import { cn } from "../lib/cn";
 /** A combobox's list of options, in the top layer under (or over) its field. */
 export const comboboxMenu = (shown: boolean) =>
   cn(
-    "fixed inset-auto z-900 m-0 flex-col gap-1 overflow-y-auto overscroll-contain rounded-xl border border-border bg-surface p-1.5 text-ink",
-    "shadow-[0_12px_40px_rgb(20_28_24/0.14),0_2px_6px_rgb(20_28_24/0.04)]",
+    "fixed inset-auto z-900 m-0 flex-col gap-1 overflow-y-auto overscroll-contain rounded-xl border border-ink bg-surface p-1.5 text-ink shadow-popover",
     shown ? "flex" : "hidden",
   );
 

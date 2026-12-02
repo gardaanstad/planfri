@@ -212,7 +212,7 @@ export default function UserIdentity({
         popover="auto"
         role="dialog"
         aria-label={`Profilen til ${username}`}
-        className="fixed inset-auto m-0 max-h-[calc(100dvh-24px)] w-72 max-w-[calc(100vw-24px)] overflow-y-auto overscroll-contain rounded-xl border border-border bg-surface p-4 text-sm text-ink shadow-panel motion-safe:[&:popover-open]:animate-menu-enter"
+        className="fixed inset-auto m-0 max-h-[calc(100dvh-24px)] w-72 max-w-[calc(100vw-24px)] overflow-y-auto overscroll-contain rounded-xl border border-ink bg-surface p-4 text-sm text-ink shadow-popover motion-safe:[&:popover-open]:animate-menu-enter"
         onToggle={(event) => setOpen(event.newState === "open")}
         onPointerEnter={(event) => {
           if (event.pointerType === "mouse") cancelTimer();

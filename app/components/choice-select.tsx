@@ -1132,7 +1132,7 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
                       // The edit switch holds the bottom, safe area and all.
                       !pins && "pb-[calc(10px+env(safe-area-inset-bottom))]",
                     )
-                  : "gap-1 rounded-xl border border-border bg-surface p-1.5 shadow-[0_12px_40px_rgb(20_28_24/0.14),0_2px_6px_rgb(20_28_24/0.04)]",
+                  : "gap-1 rounded-xl border border-ink bg-surface p-1.5 shadow-popover",
               )}
               onScroll={sheet ? updateFade : undefined}
               onKeyDown={navigate}

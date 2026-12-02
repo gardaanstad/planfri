@@ -577,6 +577,9 @@ Nothing floats on a soft cloud. What stands over the page is framed in
 `ink` (1px); the shadow tokens are kept by role (`control`, `overlay`,
 `popover`, `float`, `bar`, `card`, `panel`, `dialog`) but are tight and
 faint, there only to part a frame from busy ground such as the map.
+`popover` (dropdowns, menus, map pills, tooltips) casts no shadow: it is a
+3px ring of `surface` round the frame, so the popover stands clear of what
+lies beneath as if cut out with a gap.
 
 ### Edges
 
