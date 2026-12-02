@@ -1976,7 +1976,9 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       field.boundingBox(),
       tabs.locator("..").boundingBox(),
     ]);
-    const start = lineBox!.x + lineBox!.width * 0.4;
+    // The line runs out to the list's sides; the field starts a rem past
+    // its 40%, clear of "Nytt".
+    const start = lineBox!.x + lineBox!.width * 0.4 + 16;
     expect(Math.abs(fieldBox!.x - start)).toBeLessThanOrEqual(1);
     expect(fieldBox!.x + fieldBox!.width).toBeGreaterThanOrEqual(
       placeBox!.x + placeBox!.width,
@@ -2047,6 +2049,8 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
         },
         { from: Math.ceil(a!.x + a!.width), to: Math.floor(b!.x), y },
       );
+      // Neighbours that meet leave no gap at all.
+      if (b!.x - (a!.x + a!.width) < 1) return;
       expect(hits.length).toBeGreaterThan(1);
       expect(hits.filter((hit) => hit.startsWith("none"))).toEqual([]);
     }
@@ -2065,13 +2069,16 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       views.getByRole("button", { name: "Kompakt" }),
       views.getByRole("button", { name: "Utvidet" }),
     );
-    // The reach is the tab's own: hovering the gap inks it as the chosen one.
+    // The tabs meet, and the other's reach runs up over the room above it:
+    // hovering there inks it as the chosen one.
     const projects = page.locator("[data-explorer-layer] [data-list-tab=projects]");
     const feed = page.locator("[data-explorer-layer] [data-list-tab=feed]");
     const ink = await projects.evaluate((element) => getComputedStyle(element).color);
     const box = (await feed.boundingBox())!;
+    const projectsBox = (await projects.boundingBox())!;
+    expect(Math.abs(projectsBox.x + projectsBox.width - box.x)).toBeLessThanOrEqual(1);
     await expect(feed).not.toHaveCSS("color", ink);
-    await page.mouse.move(box.x - 2, box.y + box.height / 2);
+    await page.mouse.move(box.x + box.width / 2, box.y - 4);
     await expect(feed).toHaveCSS("color", ink);
 
     await page.goto(`${await addressOf(seedProjects[0].id)}`);
@@ -3005,8 +3012,8 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     // The tabs close up as the sidebar turns narrow.
     const narrow = () =>
       page
-        .getByRole("navigation", { name: "Liste", exact: true })
-        .evaluate((nav) => getComputedStyle(nav).columnGap === "16px");
+        .locator("[data-explorer-layer] [data-list-tab=feed]")
+        .evaluate((tab) => getComputedStyle(tab).paddingLeft === "12px");
     const filterButton = filters.getByRole("button", {
       name: "Filtre",
       exact: true,

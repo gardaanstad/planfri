@@ -30,8 +30,6 @@ import {
   List as ListIcon,
   PanelLeft,
   PanelLeftClose,
-  GalleryVertical,
-  LayoutList,
   Map as MapIcon,
   MapPin,
   Shapes,
@@ -171,12 +169,15 @@ import { openProfileEvent } from "../lib/profile-overlay";
 import type { SidebarMode } from "./sidebar-panel";
 import { DrawSurfaceContext } from "./draw-surface";
 import WelcomeRow from "./welcome-row";
+import { CompactListIcon, ExpandedListIcon } from "./drawn-icons";
 import { toggleTheme, useTheme } from "./theme-toggle";
 import {
   tabLabel,
   countBadge,
   headerCell,
   primaryButton,
+  segmentedFrame,
+  segmentedOption,
   sortChoice,
   statusTone,
   textButton,
@@ -186,8 +187,8 @@ import { EdgeBlur, edgeReach, setEdgeIn } from "./edge-blur";
 import { useDocumentTitle } from "./use-document-title";
 
 const densityOptions = [
-  { value: "compact", label: "Kompakt", Icon: LayoutList },
-  { value: "expanded", label: "Utvidet", Icon: GalleryVertical },
+  { value: "compact", label: "Kompakt", Icon: CompactListIcon },
+  { value: "expanded", label: "Utvidet", Icon: ExpandedListIcon },
 ] as const;
 
 // The selects' options and icons are made once: a select only redraws when
@@ -482,14 +483,24 @@ function accountLabel(alerts: number, reviewed: number) {
 
 const noProjects: Project[] = [];
 
-// Desktop: the place, borderless at the end of the tabs' line, its chevron
-// on the list's edge; its hover tints at once, as the sort's does.
-const placeChoiceClasses = [
-  "-mr-2.5 min-w-0 shrink",
-  "[&_[data-slot=choice-trigger]]:min-h-9 [&_[data-slot=choice-trigger]]:gap-1.5 [&_[data-slot=choice-trigger]]:rounded-lg [&_[data-slot=choice-trigger]]:border-transparent! [&_[data-slot=choice-trigger]]:bg-transparent [&_[data-slot=choice-trigger]]:px-2.5 [&_[data-slot=choice-trigger]]:text-item [&_[data-slot=choice-trigger]]:transition-none",
-  "[&_[data-slot=choice-trigger]]:hover:bg-ink/[0.05]! [&_[data-slot=choice-trigger]>svg]:text-muted",
-  "[&_[data-slot=choice-menu][data-open=false]]:hidden",
-].join(" ");
+// Icons in the list's control rows drawn square: square line ends and
+// mitred joins, as `drawn-icons.tsx` draws its own.
+const drawnIcons =
+  "[&_svg]:[stroke-linecap:square] [&_svg]:[stroke-linejoin:miter]";
+// A quiet icon control on the tabs' line (search, filters): muted, tinted
+// and in ink on hover.
+const lineIcon = cn(
+  "relative flex size-9 shrink-0 items-center justify-center text-muted pointer-coarse:size-11 max-md:size-11",
+  "[-webkit-tap-highlight-color:transparent] md:hover:bg-ink/[0.05] md:hover:text-ink",
+);
+
+// The place, at the end of the tabs' line, set as the tabs' names are and
+// in ink: it says where the list is. Its chevron on the list's edge.
+const placeChoiceClasses = cn(
+  sortChoice,
+  "min-w-0 shrink",
+  "[&_[data-slot=choice-trigger]]:font-condensed [&_[data-slot=choice-trigger]]:text-sm [&_[data-slot=choice-trigger]]:leading-5 [&_[data-slot=choice-trigger]]:font-semibold [&_[data-slot=choice-trigger]]:tracking-[0.05em] [&_[data-slot=choice-trigger]]:text-ink",
+);
 
 // The sort's name, which folds away to leave its icon.
 const sortLabel =
@@ -499,14 +510,11 @@ const sortLabelFolded =
 const sortLabelNarrow =
   "narrow:[&_[data-slot=choice-trigger]>span]:max-w-0 narrow:[&_[data-slot=choice-trigger]>span]:-ml-1.5 narrow:[&_[data-slot=choice-trigger]>span]:opacity-0";
 
-// Mobile filters read as inline text; the menus carry the structure.
-const inlineChoiceClasses = [
-  "min-w-0 shrink",
-  "[&_[data-slot=choice-trigger]]:min-h-11 [&_[data-slot=choice-trigger]]:gap-1.5 [&_[data-slot=choice-trigger]]:rounded-lg [&_[data-slot=choice-trigger]]:border-transparent! [&_[data-slot=choice-trigger]]:bg-transparent [&_[data-slot=choice-trigger]]:px-2 [&_[data-slot=choice-trigger]]:text-item",
-  "[&_[data-slot=choice-trigger]>svg]:text-muted",
-  "[&_[data-slot=choice-option]]:min-h-11 [&_[data-slot=choice-menu][data-open=false]]:hidden",
-  "max-xs:[&_[data-slot=choice-trigger]]:gap-1 max-xs:[&_[data-slot=choice-trigger]]:px-1.5 max-xs:[&_[data-slot=choice-trigger]]:text-body",
-].join(" ");
+// Phones: the place as on desktop, a touch target's height.
+const inlineChoiceClasses = cn(
+  placeChoiceClasses,
+  "[&_[data-slot=choice-trigger]]:min-h-11 [&_[data-slot=choice-option]]:min-h-11",
+);
 // Panels open in drawers of their own over it (see panel.tsx); it stays
 // where it is under them, only dimmed, peeking out above them at full height.
 const explorerDrawerClasses = cn(
@@ -861,6 +869,9 @@ export default memo(function Explorer({
   const listRef = useRef<HTMLElement>(null);
   const listContentRef = useRef<HTMLDivElement>(null);
   const listBottomFade = useRef<HTMLDivElement>(null);
+  // Desktop: the tabs' rule carried on across the scrollbar's gutter, which
+  // the row can't reach, under the list and moved as it scrolls.
+  const gutterRule = useRef<HTMLSpanElement>(null);
   const explorerHeader = useRef<HTMLElement>(null);
   // Desktop: the list scrolls on under the header, into its blur.
   const rootRef = useRef<HTMLDivElement>(null);
@@ -1902,16 +1913,16 @@ export default memo(function Explorer({
       ref={searchFieldRef}
       id="project-search-field"
       className={cn(
-        // Past the line's end as far as the place's hover wash reaches, so
-        // nothing under it shows or hovers there; the field itself ends on
-        // the list's edge.
-        "absolute inset-y-0 -right-2.5 left-[40%] z-20 flex items-center bg-surface pr-2.5 pl-2",
+        // Over the controls, past the list's edge as far as the place's
+        // hover wash reaches, so nothing under it shows or hovers there;
+        // the tabs' rule stays in sight under it.
+        "absolute inset-y-0 right-[calc(max(0.75rem,calc(1.5rem-var(--scrollbar-size,0px)))-0.625rem)] left-[calc(40%+1rem)] z-20 flex items-end bg-surface pr-2.5 pl-3",
         // Out of its button and back. Shown at once, so it takes focus;
         // hidden only once it has gone.
         "duration-200 ease-out-soft motion-reduce:transition-none",
         searchOpen
-          ? "visible opacity-100 transition-[clip-path,opacity] [clip-path:inset(0_round_0)]"
-          : "invisible opacity-0 transition-[clip-path,opacity,visibility] [clip-path:inset(calc(50%-18px)_var(--from-right,0px)_calc(50%-18px)_var(--from-left,0px)_round_8px)]",
+          ? "visible opacity-100 transition-[clip-path,opacity] [clip-path:inset(0)]"
+          : "invisible opacity-0 transition-[clip-path,opacity,visibility] [clip-path:inset(0_var(--from-right,0px)_0_var(--from-left,0px))]",
       )}
       data-search-field=""
       inert={!searchOpen}
@@ -1932,13 +1943,8 @@ export default memo(function Explorer({
         closeSearch();
       }}
     >
-      <div
-        className={cn(
-          "flex h-9 min-w-0 flex-1 cursor-text items-center gap-2 rounded-lg border border-border-strong bg-surface pr-1 pl-2.5 text-muted",
-          "transition-[border-color,box-shadow,color] duration-150 motion-reduce:transition-none",
-          "focus-within:border-accent/55 focus-within:text-ink focus-within:ring-3 focus-within:ring-accent/12",
-        )}
-      >
+      {/* Written on the line's rule, level with the tabs' names. */}
+      <div className="flex h-10 min-w-0 flex-1 cursor-text items-center gap-2 text-muted focus-within:text-ink">
         <Search className="shrink-0" size={16} aria-hidden="true" />
         <input
           ref={searchRef}
@@ -1958,24 +1964,20 @@ export default memo(function Explorer({
             searchButtonRef.current?.focus({ preventScroll: true });
           }}
         />
-        {/* Empties it, then, empty, closes it. Its 26px reaches the
-            field's height, and 44px on a coarse pointer. */}
-        <button
-          type="button"
-          className={cn(
-            "relative flex size-6.5 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted hover:bg-ink/[0.05] hover:text-ink",
-            "after:absolute after:-inset-x-0.5 after:-inset-y-[5px] pointer-coarse:after:-inset-[9px]",
-          )}
-          aria-label={query ? "Tøm søk" : "Lukk søk"}
-          data-tooltip={query ? "Tøm søk" : "Lukk søk"}
-          onClick={() => {
-            if (!query) return closeSearch();
-            setQuery("");
-            searchRef.current?.focus({ preventScroll: true });
-          }}
-        >
-          <X size={16} aria-hidden="true" />
-        </button>
+      {/* Empties it, then, empty, closes it. */}
+      <button
+        type="button"
+        className={cn(lineIcon, "-mr-2 cursor-pointer")}
+        aria-label={query ? "Tøm søk" : "Lukk søk"}
+        data-tooltip={query ? "Tøm søk" : "Lukk søk"}
+        onClick={() => {
+          if (!query) return closeSearch();
+          setQuery("");
+          searchRef.current?.focus({ preventScroll: true });
+        }}
+      >
+        <X size={16} aria-hidden="true" />
+      </button>
       </div>
     </div>
   );
@@ -1986,12 +1988,7 @@ export default memo(function Explorer({
     <button
       ref={searchButtonRef}
       type="button"
-      className={cn(
-        // 36px on a fine pointer, 44px on a coarse one.
-        "relative flex size-9 shrink-0 items-center justify-center rounded-lg text-muted pointer-coarse:size-11",
-        "hover:bg-ink/[0.05] hover:text-ink",
-        searchSet && "text-ink",
-      )}
+      className={cn(lineIcon, searchSet && "text-ink")}
       aria-label="Søk"
       aria-expanded={searchOpen}
       aria-controls="project-search-field"
@@ -2004,7 +2001,7 @@ export default memo(function Explorer({
       {searchSet && (
         <span
           aria-hidden="true"
-          className="absolute top-1.5 right-1 size-2 rounded-none border-[1.5px] border-surface bg-accent box-content pointer-coarse:top-2.5 pointer-coarse:right-2"
+          className="absolute top-1.5 right-1.5 size-2 border-[1.5px] border-surface bg-accent box-content pointer-coarse:top-2.5 pointer-coarse:right-2.5"
         />
       )}
     </button>
@@ -2018,14 +2015,7 @@ export default memo(function Explorer({
     <button
       ref={filterButtonRef}
       type="button"
-      className={cn(
-        // Hover tints and colours at once, as the sort beside it does.
-        "relative flex shrink-0 items-center justify-center text-muted",
-        isMobile
-          ? "size-11 rounded-none [-webkit-tap-highlight-color:transparent]"
-          : "size-9 rounded-lg hover:bg-ink/[0.05] hover:text-ink pointer-coarse:size-11",
-        filtersSet && "text-ink",
-      )}
+      className={cn(lineIcon, filtersSet && "text-ink")}
       aria-label={isMobile ? "Søk og filtre" : "Filtre"}
       aria-haspopup="dialog"
       aria-expanded={!!filterSheetOpen}
@@ -2051,10 +2041,10 @@ export default memo(function Explorer({
         <span
           aria-hidden="true"
           className={cn(
-            "absolute size-2 rounded-none border-[1.5px] border-surface bg-accent box-content",
+            "absolute size-2 border-[1.5px] border-surface bg-accent box-content",
             isMobile
-              ? "top-2.5 right-2"
-              : "top-1.5 right-1 pointer-coarse:top-2.5 pointer-coarse:right-2",
+              ? "top-2 right-1.5"
+              : "top-1.5 right-1.5 pointer-coarse:top-2.5 pointer-coarse:right-2.5",
           )}
         />
       )}
@@ -2100,7 +2090,7 @@ export default memo(function Explorer({
   // chevron on the list's edge.
   const mobileFilters = (
     <section
-      className="-mr-2 ml-auto flex min-w-0 items-center"
+      className="ml-auto flex h-10 min-w-0 items-center self-end max-md:h-9"
       aria-label="Filtrer prosjekter"
     >
       {filterButton}
@@ -2110,11 +2100,7 @@ export default memo(function Explorer({
         value={place}
         triggerLabel={place || placeFallback}
         onChange={choosePlace}
-        className={cn(
-          inlineChoiceClasses,
-          "[&_[data-slot=choice-trigger]>span:nth-of-type(2)]:hidden",
-          !place && "[&_[data-slot=choice-trigger]]:font-medium",
-        )}
+        className={inlineChoiceClasses}
         options={placeOptions}
       />
     </section>
@@ -2198,7 +2184,7 @@ export default memo(function Explorer({
       // icon alone, its name folding away; the menu names it.
       className={cn(
         sortChoice,
-        // Beside the view switch, not at the edge: no overhang.
+        // Beside the views, not at the edge: no overhang.
         "mr-0",
         sortLabel,
         outsideHits > 0 ? sortLabelFolded : sortLabelNarrow,
@@ -2225,29 +2211,20 @@ export default memo(function Explorer({
       options={densityChoices}
     />
   );
-  // Desktop: the views as a pair of icon buttons after the sort, a rule
-  // between, square as the search and filter buttons above them. The row's
-  // 6px gap sits on both sides of the rule, so the washes on either side
-  // stand 6px from it in any state; the two views sit 4px apart.
+  // Desktop: the views after the sort, a framed pair as every segmented
+  // control is (`segmentedFrame`), the one shown washed and in ink.
   const densitySwitch = (
     <>
-      <span aria-hidden="true" className="h-4 w-px shrink-0 bg-border" />
-      <div className="flex shrink-0 gap-1" role="group" aria-label="Visning">
+      <div className={segmentedFrame} role="group" aria-label="Visning">
         {densityOptions.map(({ value, label, Icon }) => (
           <button
             key={value}
             type="button"
             className={cn(
-              // 36px on a fine pointer, 44px on a coarse one.
-              "relative inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-muted pointer-coarse:size-11",
-              // Each reaches halfway across the 4px to the other.
-              "after:absolute after:inset-y-0",
-              value === "compact"
-                ? "after:left-0 after:-right-0.5"
-                : "after:-left-0.5 after:right-0",
-              // Hover tints at once, as the sort beside it.
-              "hover:bg-ink/[0.05] hover:text-ink",
-              "aria-pressed:bg-ink/[0.08] aria-pressed:text-ink",
+              segmentedOption,
+              "min-h-7 w-8 px-0 pointer-coarse:min-h-10 pointer-coarse:w-11",
+              // The one shown filled in ink, as a set key is.
+              "aria-pressed:bg-ink aria-pressed:text-surface",
             )}
             aria-label={label}
             aria-pressed={density === value}
@@ -2282,7 +2259,7 @@ export default memo(function Explorer({
   // search opens over all of them.
   const desktopFilters = (
     <section
-      className="ml-auto flex min-w-0 items-center gap-0.5"
+      className="ml-auto flex h-10 min-w-0 items-center self-end max-md:h-9"
       aria-label="Filtrer prosjekter"
     >
       {desktopSearch}
@@ -2539,6 +2516,10 @@ export default memo(function Explorer({
     const below =
       scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
     setEdgeIn(listBottomFade.current, below / edgeReach);
+    gutterRule.current?.style.setProperty(
+      "translate",
+      `0 ${-scroller.scrollTop}px`,
+    );
   }
   const refreshListFades = useEffectEvent(updateListFades);
   // Resizing, and rows coming and going, change what's left.
@@ -2560,15 +2541,15 @@ export default memo(function Explorer({
       key={id}
       type="button"
       className={cn(
-        "relative -mb-px flex items-center gap-1.5 border-b-2 border-transparent",
+        // A drawing's tab: the one shown stands on the line's rule, framed
+        // in ink on three sides, its paper open into the list below; the
+        // other is its name alone. They meet, so none is dead between.
+        "relative -mb-px flex h-10 items-center gap-1.5 border border-b-0 border-transparent px-3.5 max-md:h-9 max-md:px-3 narrow:px-3",
         tabLabel,
         "hover:text-ink",
-        "aria-pressed:border-ink aria-pressed:text-ink",
-        // Each reaches halfway across the gap to the other, so none is dead.
-        "after:absolute after:inset-y-0",
-        id === "projects"
-          ? "after:left-0 after:-right-2.5 narrow:after:-right-2"
-          : "after:-left-2.5 after:right-0 narrow:after:-left-2",
+        "aria-pressed:border-ink aria-pressed:bg-surface aria-pressed:text-ink",
+        // Up to the rule above, over the gap the tab stands in.
+        "after:absolute after:inset-x-0 after:-top-2 after:bottom-0",
       )}
       aria-pressed={tab === id}
       aria-label={
@@ -2588,6 +2569,30 @@ export default memo(function Explorer({
       )}
     </button>
   ));
+  // The list's tabs, with what decides the projects in both: the search
+  // (desktop), the filters and the place. It heads the list and scrolls
+  // away with it, its rule out to the list's sides past the gutter (and on
+  // desktop past the scrollbar's: see `projectResults`).
+  const tabsRow = (
+    <div
+      className={cn(
+        "relative flex h-12 shrink-0 items-stretch justify-between gap-x-3 border-b border-border max-md:h-11 max-md:gap-x-2 narrow:gap-x-2",
+        "-mx-4.5 px-4.5 md:-mx-gutter-scroll md:px-gutter-scroll",
+        drawnIcons,
+      )}
+    >
+      {/* The page's heading, unless a project or profile has its own. */}
+      {postId || profileName ? (
+        <h2 className="sr-only">Prosjekter</h2>
+      ) : (
+        <h1 className="sr-only">Prosjekter</h1>
+      )}
+      <nav className="flex shrink-0 items-end" aria-label="Liste">
+        {listTabs}
+      </nav>
+      {isMobile ? mobileFilters : desktopFilters}
+    </div>
+  );
   // On phones the header scrolls away with the rows.
   const projectResults = (header?: ReactNode) => (
     <section
@@ -2596,6 +2601,9 @@ export default memo(function Explorer({
       className={cn(
         "overflow-y-auto overscroll-contain",
         "group/list min-h-0 min-w-0 flex-1 bg-surface scroller max-md:bg-transparent",
+        // Desktop: clear, so the tabs' rule shows on through the
+        // scrollbar's gutter beneath it (`gutterRule`).
+        "md:bg-transparent",
         // Phones: what it scrolls to stops below the header stuck at its top.
         "max-md:scroll-pt-12",
       )}
@@ -2622,23 +2630,7 @@ export default memo(function Explorer({
         )}
       >
         {isMobile ? filterSheet : filterPopover}
-        {/* The list's tabs, with what decides the projects in both: the
-            search (desktop), the filters and the place. */}
-        <div className="relative flex min-h-12 items-stretch justify-between gap-x-3 border-b border-border max-md:min-h-11 max-md:gap-x-2 narrow:gap-x-2">
-          {/* The page's heading, unless a project or profile has its own. */}
-          {postId || profileName ? (
-            <h2 className="sr-only">Prosjekter</h2>
-          ) : (
-            <h1 className="sr-only">Prosjekter</h1>
-          )}
-          <nav
-            className="flex shrink-0 items-stretch gap-5 narrow:gap-4"
-            aria-label="Liste"
-          >
-            {listTabs}
-          </nav>
-          {isMobile ? mobileFilters : desktopFilters}
-        </div>
+        {tabsRow}
         {/* Tidsreise: the year, right under the tabs, so on phones it
             stays in sight with the list folded down (see
             `timeTravelFold`). Off, it isn't there at all. */}
@@ -2654,11 +2646,11 @@ export default memo(function Explorer({
             "Nytt", whose rows speak for themselves. */}
         {!nothingHere && !feedOn && (
           <div
-            className="flex min-h-11 items-center justify-between gap-x-2 border-b border-border py-1 text-label text-muted tabular-nums max-md:py-0"
+            className={`flex min-h-11 items-center justify-between gap-x-2 border-b border-border py-1 text-label text-muted tabular-nums max-md:py-0 ${drawnIcons}`}
             data-list-count=""
           >
             {listCount}
-            <div className="flex shrink-0 items-center gap-1.5 max-md:gap-0">
+            <div className="flex shrink-0 items-center gap-2 max-md:gap-0">
               {sortFilter}
               {isMobile ? densityMenu : densitySwitch}
             </div>
@@ -3539,7 +3531,13 @@ export default memo(function Explorer({
                   {profileButton}
                 </nav>
               </header>
-              <div className="relative min-h-0 flex-1">
+              <div className="relative min-h-0 flex-1 overflow-hidden">
+                {/* On the tabs' rule (the row's 48px), in the gutter. */}
+                <span
+                  ref={gutterRule}
+                  aria-hidden="true"
+                  className="absolute top-[47px] right-0 h-px w-(--scrollbar-size) bg-border"
+                />
                 <div className="absolute inset-0 flex flex-col">
                   {projectResults()}
                 </div>

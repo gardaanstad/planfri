@@ -66,9 +66,18 @@ the screen being truly small (dialogs, button stacking).
   toggle and logo then sit on a card floating 8px in from the corner,
   framed in ink and shadowed as the map's controls are; they stay exactly
   where the header had them.
-- The list header's **toolbar buttons** (search, filters, the Kompakt /
-  Utvidet pair) are 36px squares, rising to 44px on a coarse
-  pointer.
+- The tabs' line heads the list and scrolls away with it, its rule running
+  from side to side as the header's does: past the gutter, and on desktop
+  on across the scrollbar's gutter (`gutterRule`, moved with the scroll).
+- The list's **tabs** (Prosjekter / Nytt) are a drawing's tabs: the one
+  shown stands on the tabs' line's rule, framed in ink on three sides and
+  open into the list below; the other is its name alone. The line's
+  controls stand level with the names, quiet as a place page's sort: the
+  search and filters as muted icons, the place set as the tabs' names
+  are, in ink. The search opens over them, written on the rule. In the
+  count's row the sort keeps its mono capitals and the Kompakt / Utvidet
+  pair is a framed segmented pair (`segmentedFrame`), the view shown
+  filled in ink. Their icons are drawn square (`drawn-icons.tsx`, or square line ends).
 - **Panels** (a project, a profile, Lagret, Forslag, the editor) stack as
   layers over the list in the sidebar. They open and close at once. The list stays
   mounted underneath, scroll position kept.
@@ -552,7 +561,7 @@ pressing anywhere in the run is on one of them.
 - The reach is part of the element, so `hover:`, `active:` and the tooltip
   follow it with no extra code. Focus outlines stay on the element.
 - Examples: the place picker's rows, `ChoiceSelect`'s rows, the list's tabs
-  (Prosjekter / Nytt), the project's tabs (Oppdateringer / Kommentarer) and
+  (Prosjekter / Nytt, which meet), the project's tabs (Oppdateringer / Kommentarer) and
   the density switch (Kompakt / Utvidet).
 
 ### Controls

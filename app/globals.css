@@ -704,6 +704,10 @@
   margin-left: 1.5rem;
   margin-right: max(0.75rem, calc(1.5rem - var(--scrollbar-size, 0px)));
 }
+@utility -mx-gutter-scroll {
+  margin-left: -1.5rem;
+  margin-right: calc(-1 * max(0.75rem, calc(1.5rem - var(--scrollbar-size, 0px))));
+}
 
 /*
  * Toasts (toast.tsx): Base UI sets the --toast-* variables. They stack with
