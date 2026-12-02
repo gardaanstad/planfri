@@ -30,7 +30,7 @@ project and menu sits over or beside it.
 - **Nothing moves, nothing shifts.** What changes is there at once (see
   [Motion](#motion)), but for the map and phones' sheets, which move as
   paper pulled across the desk; what's around it keeps its place, and a scrollbar
-  appearing never shifts layout (`scrollbar-thin` keeps its gutter).
+  appearing never shifts layout (`scroller` keeps its gutter).
 - **Edges are drawn, never faded.** What scrolls passes under a header of
   paper ruled in ink; where more runs on past an end, a break line marks
   the cut. See [Edges](#edges).
@@ -88,6 +88,12 @@ the screen being truly small (dialogs, button stacking).
   map's top.
 - Content gutter inside panels is **24px** each side (`px-gutter-scroll`,
   which accounts for the scrollbar).
+- **Scrollbars** are drawn too, with a mouse or trackpad: a square 4px bar
+  of ink in a 10px gutter, no track or arrows, widening and darkening under
+  the pointer (globals.css). Touch keeps the platform's overlay bars, and
+  Firefox its own, coloured in ink. Every scrolling panel takes `scroller`;
+  never set `scrollbar-width` or `scrollbar-color` (Tailwind's
+  `scrollbar-thin` included), which turns the drawn bars off in Chromium.
 
 ### Phones
 
@@ -638,7 +644,7 @@ gradient.
 - **Cut-off text** (a project's description before "Les mer"): clamped
   with an ellipsis, the toggle framed on a rule under it. Photos carry no
   shade.
-- **Scrollbars** stay clear of it: it stops short of a `scrollbar-thin`
+- **Scrollbars** stay clear of it: it stops short of a `scroller`
   gutter, and 8px short of the edge with a fine pointer where scrollbars
   overlay.
 - **Rounding**: a sheet's header paper takes the sheet's corners

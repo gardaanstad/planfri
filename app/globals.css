@@ -574,10 +574,70 @@
  * Every scrolling panel, list and drawer. The gutter is kept whether or not
  * content overflows, so a scrollbar appearing never shifts the layout.
  */
-@utility scrollbar-thin {
-  scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--color-ink) 40%, transparent) transparent;
+@utility scroller {
   scrollbar-gutter: stable;
+  /* Where the drawn scrollbars below don't apply, the browser's own, thin and in ink. */
+  @supports not selector(::-webkit-scrollbar) {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
+  @media not ((hover: hover) and (pointer: fine)) {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
+}
+
+/*
+ * Scrollbars are drawn like the rest of the sheet: a square bar of ink on
+ * bare paper, no track, no arrows, darkening as it's handled. Only with a
+ * mouse or trackpad: touch keeps its overlay bars. Chromium and Safari draw
+ * these; they set the gutter to 10px everywhere, so `--scrollbar-size`
+ * (web/head.ts) says the same. Setting `scrollbar-width` or
+ * `scrollbar-color` on a scroller or its ancestors turns them off in
+ * Chromium, so those stay out of their way. Firefox colours its own.
+ */
+@layer base {
+  :root {
+    --scrollbar-thumb: color-mix(in srgb, var(--color-ink) 32%, transparent);
+    --scrollbar-thumb-hover: color-mix(in srgb, var(--color-ink) 58%, transparent);
+    --scrollbar-thumb-active: color-mix(in srgb, var(--color-ink) 80%, transparent);
+  }
+  @supports not selector(::-webkit-scrollbar) {
+    :root {
+      scrollbar-color: var(--scrollbar-thumb) transparent;
+    }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    ::-webkit-scrollbar {
+      width: 10px;
+      height: 10px;
+      background: transparent;
+    }
+    ::-webkit-scrollbar-track,
+    ::-webkit-scrollbar-corner {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-button {
+      display: none;
+    }
+    /* 4px of ink in the 10px gutter, 6px under the pointer. */
+    ::-webkit-scrollbar-thumb {
+      min-width: 32px;
+      min-height: 32px;
+      border: 3px solid transparent;
+      border-radius: 0;
+      background-color: var(--scrollbar-thumb);
+      background-clip: padding-box;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      border-width: 2px;
+      background-color: var(--scrollbar-thumb-hover);
+    }
+    ::-webkit-scrollbar-thumb:active {
+      border-width: 2px;
+      background-color: var(--scrollbar-thumb-active);
+    }
+  }
 }
 
 /*
@@ -632,17 +692,17 @@
 
 /*
  * The sidebar's content gutter: 24px from each edge of the panel. Inside a
- * `scrollbar-thin` scroller the reserved gutter counts toward the right one,
+ * `scroller` the reserved gutter counts toward the right one,
  * so text ends under the header's icons whatever the platform's scrollbar.
- * `--scrollbar-thin` is measured in layout.tsx.
+ * `--scrollbar-size` is set in web/head.ts.
  */
 @utility px-gutter-scroll {
   padding-left: 1.5rem;
-  padding-right: max(0.75rem, calc(1.5rem - var(--scrollbar-thin, 0px)));
+  padding-right: max(0.75rem, calc(1.5rem - var(--scrollbar-size, 0px)));
 }
 @utility mx-gutter-scroll {
   margin-left: 1.5rem;
-  margin-right: max(0.75rem, calc(1.5rem - var(--scrollbar-thin, 0px)));
+  margin-right: max(0.75rem, calc(1.5rem - var(--scrollbar-size, 0px)));
 }
 
 /*

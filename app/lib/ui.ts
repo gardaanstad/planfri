@@ -311,7 +311,7 @@ export const panelTitleBottom = { desktop: "mb-1.25", mobile: "mb-1.5" };
 
 /** A panel's scrolling body, under its header (`underHeader`). */
 export const panelScroll =
-  "min-h-0 flex-1 overflow-y-auto overscroll-contain px-4.5 pb-8 scrollbar-thin md:px-gutter-scroll";
+  "min-h-0 flex-1 overflow-y-auto overscroll-contain px-4.5 pb-8 scroller md:px-gutter-scroll";
 
 /**
  * A scroller under a `headerBar`: its content starts clear of the bar's

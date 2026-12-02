@@ -866,7 +866,7 @@ export function EditBar({
         </div>
       )}
       <ul
-        className="max-h-[min(40dvh,320px)] overflow-y-auto overscroll-contain scrollbar-thin"
+        className="max-h-[min(40dvh,320px)] overflow-y-auto overscroll-contain scroller"
         aria-label="Endringer"
       >
         {changed.map((id) => (

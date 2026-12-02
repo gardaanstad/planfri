@@ -162,7 +162,7 @@ export default function ProjectEditor({
     <ProjectEditContext value={edit}>
       <PanelHeader title={suggest ? "Foreslå prosjekt" : "Nytt prosjekt"} />
       <div
-        className={cn(`min-h-0 flex-1 overflow-y-auto overscroll-contain scrollbar-thin`, underHeader)}
+        className={cn(`min-h-0 flex-1 overflow-y-auto overscroll-contain scroller`, underHeader)}
         data-project-editor=""
         data-drawer-scroll
       >

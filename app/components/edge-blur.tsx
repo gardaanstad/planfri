@@ -86,11 +86,11 @@ export function EdgeBlur({
       data-edge-blur={edge}
       data-in={shown ? "" : undefined}
       className={cn(
-        // Short of the scrollbar's gutter (`scrollbar-thin`), so the
+        // Short of the scrollbar's gutter (`scroller`), so the
         // scrollbar stands clear of it, whole, and where scrollbars overlay
         // a mouse still reaches theirs. Touch scrollbars only flash while
         // scrolling, so it runs to the edge.
-        "pointer-events-none absolute left-0 right-[var(--scrollbar-thin,0px)] pointer-fine:right-[max(var(--scrollbar-thin,0px),0.5rem)] hidden data-in:block",
+        "pointer-events-none absolute left-0 right-[var(--scrollbar-size,0px)] pointer-fine:right-[max(var(--scrollbar-size,0px),0.5rem)] hidden data-in:block",
         // Whole at any amount in, none at nothing: no fading.
         "opacity-[clamp(0,calc(var(--edge-in)*1000),1)]",
         className,

@@ -2064,7 +2064,7 @@ export default function ProjectPost({
         <div
           ref={contentRef}
           className={cn(
-            "min-h-0 flex-1 scrollbar-thin",
+            "min-h-0 flex-1 scroller",
             "overflow-y-auto overscroll-contain",
             underHeader,
             // Editing, the dock keeps to the bottom edge, so no padding past it.

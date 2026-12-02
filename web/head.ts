@@ -132,9 +132,11 @@ export const viewportMeta = [
 /** Inline scripts that run before the page paints, in this order. */
 export const headScripts = [
   // How wide a thin scrollbar is here (0 where they overlay), for
-  // `px-gutter-scroll`: the same box as a `scrollbar-thin` scroller's,
+  // `px-gutter-scroll`: the same box as a `scroller`'s,
   // off-screen rather than hidden, since hidden boxes get no scrollbar.
-  `(()=>{const d=document.createElement("div");d.style.cssText="position:absolute;top:-200px;width:100px;height:100px;overflow-y:scroll;scrollbar-width:thin;scrollbar-gutter:stable";document.documentElement.append(d);document.documentElement.style.setProperty("--scrollbar-thin",d.offsetWidth-d.clientWidth+"px");d.remove()})()`,
+  // Where globals.css draws its own (Chromium and Safari with a fine
+  // pointer), they are 10px, whether or not the stylesheet has loaded yet.
+  `(()=>{const r=document.documentElement;if(matchMedia("(hover:hover) and (pointer:fine)").matches&&CSS.supports("selector(::-webkit-scrollbar)")){r.style.setProperty("--scrollbar-size","10px");return}const d=document.createElement("div");d.style.cssText="position:absolute;top:-200px;width:100px;height:100px;overflow-y:scroll;scrollbar-width:thin;scrollbar-gutter:stable";r.append(d);r.style.setProperty("--scrollbar-size",d.offsetWidth-d.clientWidth+"px");d.remove()})()`,
   // Whether the last input was a press (`data-pointer`) or the keyboard, so
   // focus rings show for the keyboard only. Browsers count focus a script
   // moves as visible after a tap, or after a click on something that doesn't

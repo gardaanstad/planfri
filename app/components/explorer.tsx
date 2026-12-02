@@ -2595,7 +2595,7 @@ export default memo(function Explorer({
       data-drawer-scroll
       className={cn(
         "overflow-y-auto overscroll-contain",
-        "group/list min-h-0 min-w-0 flex-1 bg-surface scrollbar-thin max-md:bg-transparent",
+        "group/list min-h-0 min-w-0 flex-1 bg-surface scroller max-md:bg-transparent",
         // Phones: what it scrolls to stops below the header stuck at its top.
         "max-md:scroll-pt-12",
       )}
