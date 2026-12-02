@@ -473,7 +473,9 @@ function ProjectMeta({
     // a little more room below to stand as far from the text as from the
     // row above.
     <div className={programme ? "mb-4" : "mb-3"} data-project-meta="">
-      <div className="@container -mt-1 -ml-1 overflow-x-clip pl-1">
+      {/* Lifted a little: its lowercase sits as far below the header's
+          rule as above what follows. */}
+      <div className="@container -mt-1.5 -ml-1 overflow-x-clip pl-1">
         <div
           className={metaRow}
           data-meta-row=""
@@ -542,7 +544,7 @@ function ProjectMeta({
           </div>
         </div>
       )}
-      {!programme && <ProjectPlate project={project} className="mt-3.5" />}
+      {!programme && <ProjectPlate project={project} className="mt-4" />}
       {children}
       {programme ? (
         <ProgrammeSections

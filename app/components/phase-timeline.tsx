@@ -628,15 +628,18 @@ export default function PhaseTimeline({
     reach &&
     `calc(${(reached(reach.index) * 100).toFixed(2)}% + ${layout?.nudges[reach.id] ?? 0}px)`;
 
-  // A drawing's ticks across the band, lines rather than marks: a phase's
-  // in its own colour once reached, an event's in ink, both faint ahead;
-  // the phase the project is in, taller and heavier in its colour.
+  // A drawing's ticks across the band, hairlines in ink as its dimension
+  // lines are: a phase's reaching on towards its label, an event's just
+  // across the band, both faint ahead; the phase the project is in, taller
+  // and heavier in its colour.
   const dotStyle = (state: "current" | "passed" | "ahead", phase?: Status) =>
     state === "current"
-      ? cn("h-4 w-1", tone.dot)
-      : state === "passed"
-        ? cn("h-3 w-0.5", phase ? statusTone[phase].dot : "bg-ink")
-        : "h-3 w-0.5 bg-ink/30";
+      ? cn("h-5 w-0.5", tone.dot)
+      : cn(
+          "w-px",
+          phase ? "h-4" : "h-3",
+          state === "passed" ? "bg-ink" : "bg-ink/35",
+        );
 
   /**
    * A tick across the band, centred where `left` says. With an action it's a
@@ -709,7 +712,11 @@ export default function PhaseTimeline({
         )}
       </button>
     ) : (
-      <span className={place} style={style} {...data}>
+      <span
+        className={cn(place, !data?.["data-tooltip"] && "pointer-events-none")}
+        style={style}
+        {...data}
+      >
         {mark}
       </span>
     );
@@ -757,7 +764,8 @@ export default function PhaseTimeline({
   const step = (status: Status, index: number) => {
     const edge =
       index === 0 ? "start" : index === last && !track.open ? "end" : "middle";
-    const radius = index === current ? 5 : 3;
+    // Half its tick, so one at an end stands just inside it.
+    const radius = index === current ? 1 : 0.5;
     const align =
       edge === "start"
         ? "left-0 text-left"
@@ -1003,7 +1011,11 @@ export default function PhaseTimeline({
                 <span
                   key={order}
                   aria-hidden="true"
-                  className="pointer-events-none absolute w-px -translate-x-1/2 bg-border-strong"
+                  className={cn(
+                    // Its tick carried on down to its name, as thin.
+                    "pointer-events-none absolute w-px -translate-x-1/2",
+                    passed ? "bg-ink/70" : "bg-ink/30",
+                  )}
                   style={{ left, top, height: bottom - top }}
                   data-milestone-leader=""
                 />
@@ -1134,6 +1146,21 @@ export default function PhaseTimeline({
     );
   };
 
+  /**
+   * What a stretch of the line is, for its tooltip: the phase and the years
+   * it runs, from its step's date to the next one's.
+   */
+  const stretchTip = (status: Status, index: number) => {
+    const name = statusNames[status];
+    const from = texts[index]?.date;
+    const to = index < last ? texts[index + 1]?.date : undefined;
+    if (from && to)
+      return `${name} ${from}${from.includes(" ") || to.includes(" ") ? " – " : "–"}${to}`;
+    if (from) return `${name} fra ${from}`;
+    if (to) return `${name} til ${to}`;
+    return name;
+  };
+
   const milestonesOn = (index: number) =>
     milestones.flatMap((item, order) =>
       places[order]!.index === index ? [milestone(item, order)] : [],
@@ -1205,6 +1232,16 @@ export default function PhaseTimeline({
               />
             )}
           </span>
+          {!edit && (
+            // Named on hover anywhere along it, under the ticks on it.
+            <span
+              aria-hidden="true"
+              className="absolute inset-x-0 -top-1 h-4"
+              data-tooltip={stretchTip(status, index)}
+              data-tooltip-follow=""
+              data-stretch-tip=""
+            />
+          )}
           {edit && (
             // Pressing the line puts a milestone where it's pressed.
             <button

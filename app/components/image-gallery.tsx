@@ -19,12 +19,15 @@ const track = cn(
   "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
 );
 const slide = "relative h-full w-full shrink-0 snap-center snap-always";
-// The gallery's steps, in the ruled strip under its frame: square cells
-// split from the count and each other by ink rules.
+// The gallery's steps, in the row under its frame: bare chevrons that wash
+// on hover, as a menu's rows do.
 const arrow = cn(
-  "relative inline-flex w-10 items-center justify-center border-l border-ink text-ink",
-  "hover:bg-surface-muted disabled:cursor-default disabled:bg-transparent disabled:text-ink/30",
+  "relative inline-flex size-7 items-center justify-center text-ink",
+  "after:absolute after:-inset-y-1 after:inset-x-0 pointer-coarse:size-9 pointer-coarse:after:inset-0",
+  "enabled:hover:bg-surface-muted disabled:cursor-default disabled:text-ink/30",
 );
+// More photos than this and the row gives only the count, not a mark each.
+const maxMarks = 12;
 
 /**
  * A scroll-snapped strip of slides: swiping scrolls natively, the arrows and
@@ -108,9 +111,10 @@ function noSelect(event: React.MouseEvent) {
 }
 
 /**
- * A gallery of more than one photo: a notch of paper cut into the photo's
- * bottom-right corner, flush with its edges, holding which photo of how
- * many in mono, then ‹ › as cells split by ink rules.
+ * A gallery of more than one photo: a row under the photo, clear of it. A
+ * short rule for each photo, as a drawing's scale bar is marked off, the one
+ * in view drawn in ink, each going to its photo; then which of how many in
+ * mono, and ‹ ›.
  */
 function Arrows({
   index,
@@ -125,35 +129,60 @@ function Arrows({
 }) {
   if (count < 2) return null;
   return (
-    <div
-      className="absolute right-0 bottom-0 z-1 flex h-8 items-stretch bg-surface"
-      data-gallery-strip=""
-    >
-      <span className="flex items-center px-2.5 font-mono text-2xs text-ink tabular-nums">
+    <div className="mt-1.5 flex h-7 items-center gap-3" data-gallery-strip="">
+      {count <= maxMarks && (
+        // The arrows tell keyboards and screen readers the same.
+        <div className="flex items-center gap-1" aria-hidden="true">
+          {Array.from({ length: count }, (_, i) => (
+            <button
+              key={i}
+              type="button"
+              tabIndex={-1}
+              className="group/mark relative flex h-7 w-5 cursor-pointer items-center"
+              onMouseDown={noSelect}
+              onClick={() => go(i)}
+            >
+              <i
+                className={cn(
+                  "block h-0.5 w-full transition-colors",
+                  i === index
+                    ? "bg-ink"
+                    : "bg-ink/20 group-hover/mark:bg-ink/45",
+                )}
+              />
+            </button>
+          ))}
+        </div>
+      )}
+      <span className="ml-auto font-mono text-2xs text-muted tabular-nums">
         {index + 1} / {count}
       </span>
-      <button
-        type="button"
-        className={arrow}
-        aria-label="Forrige bilde"
-        data-arrow="prev"
-        disabled={index === 0}
-        onMouseDown={noSelect}
-        onClick={() => go(index - 1)}
-      >
-        <ChevronLeft size={size} aria-hidden="true" />
-      </button>
-      <button
-        type="button"
-        className={arrow}
-        aria-label="Neste bilde"
-        data-arrow="next"
-        disabled={index === count - 1}
-        onMouseDown={noSelect}
-        onClick={() => go(index + 1)}
-      >
-        <ChevronRight size={size} aria-hidden="true" />
-      </button>
+      <div className="flex">
+        <button
+          type="button"
+          className={arrow}
+          aria-label="Forrige bilde"
+          data-tooltip="Forrige bilde"
+          data-arrow="prev"
+          disabled={index === 0}
+          onMouseDown={noSelect}
+          onClick={() => go(index - 1)}
+        >
+          <ChevronLeft size={size} aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          className={arrow}
+          aria-label="Neste bilde"
+          data-tooltip="Neste bilde"
+          data-arrow="next"
+          disabled={index === count - 1}
+          onMouseDown={noSelect}
+          onClick={() => go(index + 1)}
+        >
+          <ChevronRight size={size} aria-hidden="true" />
+        </button>
+      </div>
     </div>
   );
 }
@@ -218,68 +247,71 @@ export default function ImageGallery({
     // The container a photo's height is taken from (`photo-3-2`).
     <figure className="@container">
       <div
-        className={cn(
-          "group relative overflow-hidden rounded-xl bg-surface-muted",
-          className,
-        )}
         role="group"
         data-slides
         aria-roledescription={many ? "bildegalleri" : undefined}
         aria-label={label}
       >
-        <div ref={ref} className={track} {...scroll}>
-          {images.map((image, i) => (
-            <button
-              key={`${image.src}-${i}`}
-              type="button"
-              className={cn(
-                slide,
-                !onPress && "cursor-zoom-in",
-                "focus-visible:-outline-offset-3",
-              )}
-              aria-label={
-                [image.alt, many && `${i + 1} av ${images.length}`]
-                  .filter(Boolean)
-                  .join(", ") || "Bilde"
-              }
-              tabIndex={i === index ? undefined : -1}
-              onClick={() => {
-                if (onPress) onPress();
-                else setOpen(i);
-              }}
-            >
-              {cover && i === 0 && shown !== image.src && (
-                // eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text -- decorative, from getImageProps
-                <img
-                  {...thumbProps(image.src)}
-                  aria-hidden="true"
-                  decoding="sync"
-                  className="absolute inset-0 size-full object-cover"
-                />
-              )}
-              <Image
-                src={image.src}
-                alt={image.alt || ""}
-                fill
-                sizes={sizes}
-                decoding={decoding}
-                loading={cover && i === 0 ? "eager" : undefined}
-                // Off the main thread; the thumbnail stays until it paints.
-                onLoad={
-                  cover && i === 0
-                    ? (event) => {
-                        const src = image.src;
-                        event.currentTarget
-                          .decode()
-                          .catch(() => {})
-                          .then(() => setShown(src));
-                      }
-                    : undefined
+        <div
+          className={cn(
+            "group relative overflow-hidden rounded-xl bg-surface-muted",
+            className,
+          )}
+        >
+          <div ref={ref} className={track} {...scroll}>
+            {images.map((image, i) => (
+              <button
+                key={`${image.src}-${i}`}
+                type="button"
+                className={cn(
+                  slide,
+                  !onPress && "cursor-zoom-in",
+                  "focus-visible:-outline-offset-3",
+                )}
+                aria-label={
+                  [image.alt, many && `${i + 1} av ${images.length}`]
+                    .filter(Boolean)
+                    .join(", ") || "Bilde"
                 }
-                className="object-cover"
-              />
-            </button>
-          ))}
+                tabIndex={i === index ? undefined : -1}
+                onClick={() => {
+                  if (onPress) onPress();
+                  else setOpen(i);
+                }}
+              >
+                {cover && i === 0 && shown !== image.src && (
+                  // eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text -- decorative, from getImageProps
+                  <img
+                    {...thumbProps(image.src)}
+                    aria-hidden="true"
+                    decoding="sync"
+                    className="absolute inset-0 size-full object-cover"
+                  />
+                )}
+                <Image
+                  src={image.src}
+                  alt={image.alt || ""}
+                  fill
+                  sizes={sizes}
+                  decoding={decoding}
+                  loading={cover && i === 0 ? "eager" : undefined}
+                  // Off the main thread; the thumbnail stays until it paints.
+                  onLoad={
+                    cover && i === 0
+                      ? (event) => {
+                          const src = image.src;
+                          event.currentTarget
+                            .decode()
+                            .catch(() => {})
+                            .then(() => setShown(src));
+                        }
+                      : undefined
+                  }
+                  className="object-cover"
+                />
+              </button>
+            ))}
+          </div>
         </div>
         <Arrows index={index} count={images.length} go={go} size={16} />
       </div>
@@ -546,10 +578,7 @@ function Lightbox({
           </div>
           <button
             type="button"
-            className={cn(
-              roundButton,
-              "-mr-1.5 max-md:mr-0",
-            )}
+            className={cn(roundButton, "-mr-1.5 max-md:mr-0")}
             aria-label="Lukk"
             data-tooltip="Lukk"
             onClick={close}

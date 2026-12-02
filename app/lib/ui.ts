@@ -198,7 +198,8 @@ const statusBar = "shadow-[inset_0_0_0_1px_currentColor]";
 export const statusTone = {
   proposed: {
     mark: cn(statusMark, "text-status-proposed"),
-    bar: cn(statusBar, "text-status-proposed bg-status-proposed/15"),
+    // Only put forward: drawn dashed, as a drawing draws what isn't settled.
+    bar: "text-status-proposed-ink band-dashed bg-status-proposed/8",
     dot: "bg-status-proposed",
     fill: "fill-status-proposed",
     ring: "ring-status-proposed/25",

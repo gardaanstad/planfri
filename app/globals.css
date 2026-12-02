@@ -448,6 +448,18 @@
   height: round(down, calc(100cqw / 2), 1px);
 }
 
+@utility hatch-vertical {
+  background-image: repeating-linear-gradient(90deg, currentColor 0 1.5px, transparent 1.5px 3px);
+}
+/* A band's top and bottom edges drawn dashed, in its colour. */
+@utility band-dashed {
+  background-image:
+    repeating-linear-gradient(90deg, currentColor 0 3px, transparent 3px 5px),
+    repeating-linear-gradient(90deg, currentColor 0 3px, transparent 3px 5px);
+  background-size: 100% 1px;
+  background-position: 0 0, 0 100%;
+  background-repeat: no-repeat;
+}
 @utility hatch-diagonal {
   background-image: repeating-linear-gradient(-45deg, currentColor 0 1.25px, transparent 1.25px 2.75px);
 }
