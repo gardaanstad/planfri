@@ -26,15 +26,12 @@ type DrawerMotion = {
 };
 
 /**
- * The sheets' shadow, on each sheet. A box shadow is drawn once with the
- * sheet and moves with it; a drop shadow on the layer holding them all was
- * blurred anew on every frame the map moved under it, halving the frame
- * rate of a pan on phones. It falls above the sheet as the drop shadow did,
- * but drawn in from the sides by its spread, so it fades out before the clip
- * that gives a floating sheet its gap would cut it off.
+ * What parts a sheet from the map under it: no shadow, but a 3px ring of
+ * paper round its ink frame, as the dropdowns stand clear of what lies
+ * beneath (`shadow-popover`). Drawn on each sheet, once, and moving with it;
+ * a floating sheet's clip leaves the ring room at its sides.
  */
-const sheetShadowClasses =
-  "shadow-[0_-4px_6px_-3px_rgb(20_28_24/0.05),0_-22px_28px_-16px_rgb(20_28_24/0.09)]";
+const sheetShadowClasses = "shadow-popover";
 const SheetLayerContext = React.createContext<HTMLElement | null>(null);
 
 const subscribeNever = () => () => {};
@@ -428,8 +425,9 @@ function DrawerOverlay({
   return (
     <DrawerPrimitive.Backdrop
       data-slot="drawer-overlay"
+      data-sheet-motion=""
       className={cn(
-        "fixed inset-0 z-50 min-h-dvh bg-scrim/10 opacity-[max(var(--drawer-overlay-min-opacity,0),calc(1-var(--drawer-swipe-progress)))] transition-opacity duration-450 ease-[cubic-bezier(0.32,0.72,0,1)] select-none motion-reduce:transition-none data-ending-style:pointer-events-none data-ending-style:opacity-0 data-ending-style:duration-[calc(var(--drawer-swipe-strength)*400ms)] data-snap-points:[--drawer-overlay-min-opacity:0.5] data-starting-style:opacity-0 data-swiping:duration-0 supports-backdrop-filter:backdrop-blur-xs supports-[-webkit-touch-callout:none]:absolute",
+        "fixed inset-0 z-50 min-h-dvh bg-scrim/10 opacity-[max(var(--drawer-overlay-min-opacity,0),calc(1-var(--drawer-swipe-progress)))] transition-opacity duration-450 ease-[cubic-bezier(0.32,0.72,0,1)] select-none sheet-still:transition-none data-ending-style:pointer-events-none data-ending-style:opacity-0 data-ending-style:duration-[calc(var(--drawer-swipe-strength)*400ms)] data-snap-points:[--drawer-overlay-min-opacity:0.5] data-starting-style:opacity-0 data-swiping:duration-0 supports-backdrop-filter:backdrop-blur-xs supports-[-webkit-touch-callout:none]:absolute",
         className,
       )}
       {...props}
@@ -501,25 +499,28 @@ function DrawerContent({
       )}
       <DrawerPrimitive.Viewport
         data-slot="drawer-viewport"
+        data-sheet-motion=""
         data-modal={modal}
         data-floating={floating}
         className={cn(
           "pointer-events-none fixed inset-0 z-50 select-none data-[modal=true]:pointer-events-auto",
           // Floating: the popup runs past the screen's bottom edge, so the
           // viewport clips it a gap above it. The clip stays put on screen
-          // while the popup moves, and eases with it as the gap closes.
+          // while the popup moves, and eases with it as the gap closes. At
+          // the sides it leaves the sheet's ring of paper, 3px of the 8.
           floating !== undefined &&
-            "[--sheet-gap:0px] [--sheet-radius:0px] data-[floating=true]:[--sheet-gap:8px] data-[floating=true]:[--sheet-radius:var(--radius-sheet)] [clip-path:inset(0_var(--sheet-gap)_var(--sheet-gap)_round_0_0_var(--sheet-radius)_var(--sheet-radius))] transition-[clip-path] duration-450 ease-out-soft data-sheet-dragging:transition-none motion-reduce:transition-none",
+            "[--sheet-gap:0px] [--sheet-radius:0px] data-[floating=true]:[--sheet-gap:8px] data-[floating=true]:[--sheet-radius:var(--radius-sheet)] [clip-path:inset(0_calc(var(--sheet-gap)*0.625)_var(--sheet-gap)_round_0_0_var(--sheet-radius)_var(--sheet-radius))] transition-[clip-path] duration-450 ease-out-soft data-sheet-dragging:transition-none sheet-still:transition-none",
           viewportClassName,
         )}
       >
         <DrawerPrimitive.Popup
           data-slot="drawer-popup"
+          data-sheet-motion=""
           data-swipe-axis={swipeAxis}
           data-snap-points={hasSnapPoints ? "" : undefined}
           className={cn(
             // Base.
-            "group/drawer-popup pointer-events-auto fixed z-50 m-(--drawer-inset,0px) flex h-(--drawer-content-height) max-h-(--drawer-content-max-height,none) min-h-0 w-(--drawer-content-width,auto) transform-[translate3d(var(--translate-x,0px),var(--translate-y,0px),0)_scale(var(--stack-scale))] flex-col border-ink bg-surface text-sm text-ink transition-[transform,height,opacity,filter] duration-450 ease-out-soft will-change-transform outline-none select-none [interpolate-size:allow-keywords] focus-visible:-outline-offset-2 motion-reduce:transition-none data-[swipe-direction=down]:rounded-t-sheet data-[swipe-direction=down]:border-t data-[swipe-direction=left]:rounded-r-sheet data-[swipe-direction=left]:border-r data-[swipe-direction=right]:rounded-l-sheet data-[swipe-direction=right]:border-l data-[swipe-direction=up]:rounded-b-sheet data-[swipe-direction=up]:border-b",
+            "group/drawer-popup pointer-events-auto fixed z-50 m-(--drawer-inset,0px) flex h-(--drawer-content-height) max-h-(--drawer-content-max-height,none) min-h-0 w-(--drawer-content-width,auto) transform-[translate3d(var(--translate-x,0px),var(--translate-y,0px),0)_scale(var(--stack-scale))] flex-col border-ink bg-surface text-sm text-ink transition-[transform,height,opacity,filter] duration-450 ease-out-soft will-change-transform outline-none select-none [interpolate-size:allow-keywords] focus-visible:-outline-offset-2 sheet-still:transition-none data-[swipe-direction=down]:rounded-t-sheet data-[swipe-direction=down]:border-t data-[swipe-direction=left]:rounded-r-sheet data-[swipe-direction=left]:border-r data-[swipe-direction=right]:rounded-l-sheet data-[swipe-direction=right]:border-l data-[swipe-direction=up]:rounded-b-sheet data-[swipe-direction=up]:border-b",
             layer && sheetShadowClasses,
             // Nested.
             "data-nested-drawer-open:overflow-hidden data-nested-drawer-open:brightness-95",
@@ -545,7 +546,7 @@ function DrawerContent({
             "data-[swipe-direction=right]:right-0 data-[swipe-direction=right]:origin-right data-[swipe-direction=right]:[--closed-transform:translate3d(calc(100%+var(--drawer-inset,0px)+2px),0,0)] data-[swipe-direction=right]:[--translate-x:calc(var(--drawer-swipe-movement-x)-var(--stack-peek-offset)-(var(--stack-shrink)*100%))]",
             // Floating: as narrow as the viewport's clip.
             floating !== undefined &&
-              "[--sheet-gap:inherit] mx-(--sheet-gap) transition-[transform,height,opacity,filter,margin]",
+              "[--sheet-gap:inherit] mx-(--sheet-gap) transition-[transform,height,opacity,filter,margin,border-color]",
             className,
           )}
           {...props}

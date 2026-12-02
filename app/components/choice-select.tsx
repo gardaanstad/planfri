@@ -14,12 +14,14 @@ import {
 import { flushSync } from "react-dom";
 import { ChevronDown, Pencil, Pin } from "lucide-react";
 import { cn } from "../lib/cn";
-import { mobileQuery, instantInterface, sheetLeave } from "../lib/media";
+import { mobileQuery, instantInterface, sheetLeave, sheetMotion } from "../lib/media";
 import { useBackgroundPush } from "../lib/background-push";
 import { useSwipeDismiss } from "./use-swipe-dismiss";
 import {
   SheetGrip,
   SwitchTrack,
+  sheetHead,
+  sheetHeadRuled,
   sheetTitle,
   sheetTitleGap,
 } from "./action-sheet";
@@ -407,7 +409,7 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
     const panel = sheetPanel.current;
     const scrim = menu.current;
     if (leaving.current) return;
-    if (!sheet || !animate || !panel || !scrim || instantInterface()) {
+    if (!sheet || !animate || !panel || !scrim || !sheetMotion()) {
       setOpen(false);
       return;
     }
@@ -1078,6 +1080,7 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
       {armed && (
         <div
           ref={menu}
+          data-sheet-motion={sheet ? "" : undefined}
           popover="manual"
           data-base-ui-swipe-ignore
           data-slot="choice-menu"
@@ -1085,7 +1088,12 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
             "pointer-events-none invisible fixed inset-auto z-900 m-0 flex h-auto min-w-0 flex-col overflow-visible border-0 bg-transparent p-0 text-ink",
             "data-[open=true]:pointer-events-auto data-[open=true]:visible",
             sheet
-              ? "justify-end overscroll-contain bg-[color-mix(in_srgb,var(--color-scrim)_calc(25%*(1-var(--sheet-progress))),transparent)] motion-safe:animate-scrim-in"
+              ? [
+                  "justify-end overscroll-contain sheet-motion:animate-scrim-in",
+                  // Hatched out, as behind every sheet (`sheetBackdrop`),
+                  // fading as it's dragged closed.
+                  "[--scrim-fade:calc(1-var(--sheet-progress))] before:pointer-events-none before:absolute before:inset-0 before:-z-1 before:scrim-hatched before:opacity-(--scrim-fade)",
+                ]
               : [
                   "max-w-[calc(100vw-28px)] origin-top -translate-y-1.25 scale-[0.98] opacity-0 transition-[opacity,transform,visibility] duration-200 ease-out motion-reduce:transition-none",
                   "data-[open=true]:translate-y-0 data-[open=true]:scale-100 data-[open=true]:opacity-100 data-[side=top]:origin-bottom",
@@ -1107,11 +1115,15 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
         >
           <div
             ref={sheetPanel}
+            data-sheet-motion={sheet ? "" : undefined}
             className={cn(
               "relative flex min-h-0 flex-col",
               sheet && [
-                "max-h-[55dvh] rounded-t-sheet border-t border-ink bg-surface shadow-bar",
-                "motion-safe:animate-sheet-in",
+                "max-h-[55dvh] rounded-t-sheet border-t border-ink bg-surface shadow-popover",
+                // Its own type, whatever row it opened from (the list's
+                // count is set in mono capitals).
+                "font-sans normal-case",
+                "sheet-motion:animate-sheet-in",
               ],
             )}
           >
@@ -1141,7 +1153,11 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
                 <div
                   data-swipe-handle
                   // No surface: the options pass under its blur, once scrolled.
-                  className="sticky top-0 z-4 isolate -mx-2 flex shrink-0 touch-none flex-col items-center px-4 pt-2 pb-2.5"
+                  className={cn(
+                    sheetHead,
+                    sheetHeadRuled,
+                    "sticky top-0 z-4 isolate -mx-2 mb-1.5 px-4 pb-2.5",
+                  )}
                 >
                   <EdgeBlur
                     ref={topFade}

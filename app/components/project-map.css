@@ -15,20 +15,75 @@
   --map-halo: #fff;
   --map-draw: #1f5a43;
   --map-ink: #161714;
+  --map-casing: var(--map-ink);
 }
 
+/*
+ * On the dark map, projects are outlined in the dark paper instead: a pale
+ * outline round a coloured line washes its colour out.
+ */
 [data-project-map][data-base-tone="dark"] {
   --map-halo: #0e0e0c;
   --map-draw: #5fb38c;
   --map-ink: #e6e4dc;
+  --map-casing: var(--map-halo);
+}
+
+/*
+ * Status colours, as `statuses` (lib/data.ts) has them, on the light map.
+ * On the dark one a step lighter, as the page's marks are in dark mode, so
+ * the four read alike on black; a proposal's grey lighter again, as dark
+ * roads are grey too. Leaflet writes the light ones as attributes; these
+ * override them on a project's own line, area, band and dot (`status-*`),
+ * not its ink outline, a railway's paper or the hit bands.
+ */
+[data-project-map] {
+  --map-status-proposed: #737875;
+  --map-status-planned: #5468b0;
+  --map-status-construction: #cc8c2c;
+  --map-status-completed: #3f8068;
+}
+
+[data-project-map][data-base-tone="dark"] {
+  --map-status-proposed: #a3a8a5;
+  --map-status-planned: #8195dd;
+  --map-status-construction: #d49638;
+  --map-status-completed: #5aa587;
+}
+
+[data-project-map] .status-proposed {
+  --map-status: var(--map-status-proposed);
+}
+[data-project-map] .status-planned {
+  --map-status: var(--map-status-planned);
+}
+[data-project-map] .status-construction {
+  --map-status: var(--map-status-construction);
+}
+[data-project-map] .status-completed {
+  --map-status: var(--map-status-completed);
+}
+
+[data-project-map] path[class*="status-"]:not(.project-dot) {
+  stroke: var(--map-status);
+}
+
+[data-project-map] path[class*="status-"]:not([fill="none"]) {
+  fill: var(--map-status);
 }
 
 /*
  * Alignments are outlined in ink, as the dots are; a road's core is paper.
- * OpenStreetMap's candidates, while drawing, lie on paper instead.
+ * A proposal's outline is paper too, parting it from the base map's lines
+ * without darkening it, until it's opened. OpenStreetMap's candidates,
+ * while drawing, lie on paper as well.
  */
 [data-project-map] .project-casing {
-  stroke: var(--map-ink);
+  stroke: var(--map-casing);
+}
+
+[data-project-map] .project-casing.is-proposed:not(.is-selected) {
+  stroke: var(--map-halo);
 }
 
 [data-project-map] .project-stripes,
@@ -36,9 +91,9 @@
   stroke: var(--map-halo);
 }
 
-/* Zoomed out, a project is a dot in its colour, ringed in ink. */
+/* Zoomed out, a project is a dot in its colour, ringed as its line is. */
 [data-project-map] .project-dot {
-  stroke: var(--map-ink);
+  stroke: var(--map-casing);
   stroke-width: 1.5px;
 }
 
@@ -55,12 +110,19 @@
   color: var(--color-muted) !important;
 }
 
+/*
+ * The credits sit in the map's bottom-right corner as a drawing's title
+ * block does: a cell of paper ruled off in ink above and to its left.
+ */
 [data-project-map] .leaflet-control-attribution {
-  background: color-mix(in srgb, var(--color-surface) 78%, transparent) !important;
+  background: var(--color-surface) !important;
+  border-top: 1px solid var(--color-ink);
+  border-left: 1px solid var(--color-ink);
   color: var(--color-muted);
   font-family: inherit !important;
   font-size: 8px !important;
-  padding: 2px 5px !important;
+  line-height: 12px !important;
+  padding: 2px 6px !important;
 }
 
 /* The controls show them instead; see ProjectMap. */
@@ -192,25 +254,7 @@
  * (see ProjectMap), until opened; their dashes do most of the setting apart.
  */
 [data-project-map] .is-proposed:not(.is-selected) {
-  --fade: 0.7;
-}
-
-/*
- * On the dark map the proposals' grey is a step lighter, as dark roads are
- * grey too. Their own lines, areas and dots: not the halo or a road's core.
- */
-[data-project-map][data-base-tone="dark"]
-  path.is-proposed:not(.project-casing, .project-stripes, .project-hit) {
-  stroke: #a3a8a5;
-}
-
-[data-project-map][data-base-tone="dark"]
-  path.is-proposed:not(.project-casing, .project-stripes, .project-hit, [fill="none"]) {
-  fill: #a3a8a5;
-}
-
-[data-project-map][data-base-tone="dark"] path.project-dot.is-proposed {
-  stroke: var(--map-ink);
+  --fade: 0.85;
 }
 
 /* Shelved proposals, set aside, further still. */

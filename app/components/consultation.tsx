@@ -13,7 +13,7 @@ import {
   osloDay,
 } from "../lib/consultations";
 import { cn } from "../lib/cn";
-import { pillButton, textLink } from "../lib/ui";
+import { noteFlag, noteFrame, pillButton, textLink } from "../lib/ui";
 import { useNow } from "./relative-time";
 
 /** Today in Norway; null while server-rendered, as the reader's clock is. */
@@ -75,8 +75,14 @@ export function ConsultationNotice({ project }: { project: Project }) {
           <section
             key={update.id}
             aria-label={`Høring: ${update.title}`}
-            className="flex items-center gap-x-4 gap-y-3 rounded-xl bg-surface-subtle px-4 py-3.5 ring-1 ring-border ring-inset max-md:flex-col max-md:items-start max-md:px-3.5"
+            className={noteFrame}
           >
+            {/* Flagged in danger while it's closing soon. */}
+            <span
+              aria-hidden="true"
+              className={cn(noteFlag, soon && "text-danger/70")}
+            />
+            <div className="flex min-w-0 flex-1 items-center gap-x-4 gap-y-3 px-4 py-3.5 max-md:flex-col max-md:items-start max-md:px-3.5">
             <div className="min-w-0 flex-1">
               <p
                 className={cn(
@@ -101,12 +107,13 @@ export function ConsultationNotice({ project }: { project: Project }) {
                 href={update.sourceUrl}
                 target="_blank"
                 rel="noreferrer"
-                className={cn(pillButton, "bg-surface")}
+                className={cn(pillButton, "shrink-0")}
               >
                 Les og gi innspill
                 <ArrowUpRight size={16} aria-hidden="true" />
               </a>
             )}
+            </div>
           </section>
         );
       })}

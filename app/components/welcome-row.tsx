@@ -7,12 +7,13 @@ import {
   subscribeWelcome,
 } from "../lib/explore-state";
 import { cn } from "../lib/cn";
+import { noteFlag, noteFrame } from "../lib/ui";
 import { foldAway, useFoldAway } from "../lib/use-fold-away";
 
 /**
- * The first visit's welcome, at the top of the list, laid out like a
- * project's row: a title and a few words. Its wash is a row's
- * hover, in the accent's soft tint, and it stays until closed. Shown once
+ * The first visit's welcome, at the top of the list: a note on the sheet,
+ * framed in ink with a hatched band down its edge, a title and a few
+ * words, its ✕ in a ruled cell. It stays until closed. Shown once
  * the browser says it hasn't been closed, unfolding into place the first
  * time; coming back to it from "Nytt", it's simply there. Closed, it
  * folds away.
@@ -43,42 +44,43 @@ export default function WelcomeRow() {
       inert={closing}
       data-welcome=""
     >
-      {/* Clips while it folds, reaching as far past the row as its wash
-          does, so the wash keeps its rounded ends (overflow-clip-margin
-          isn't in every browser). */}
-      <div className="-mx-3 min-h-0 overflow-hidden px-3 max-md:-mx-2 max-md:px-2">
-        <section
-          className={cn(
-            "relative isolate border-b border-border py-4 max-md:py-3.5",
-            // A project row's hover wash, kept.
-            "before:absolute before:inset-x-[-12px] before:inset-y-2 before:-z-1 before:rounded-xl before:bg-accent-soft max-md:before:inset-x-[-8px] max-md:before:inset-y-1.5",
-          )}
-          aria-labelledby="welcome-title"
-        >
-          <h2
-            id="welcome-title"
-            className="pr-8 text-item leading-5.5 text-pretty text-ink"
+      <div className="min-h-0 overflow-hidden">
+        <div className="border-b border-border py-4 max-md:py-3.5">
+          {/* A note on the sheet: framed in ink, a band of hatching down its
+              edge as a drawing flags a note, and its ✕ in a cell of its own
+              as a title block's controls are. */}
+          <section
+            className={noteFrame}
+            aria-labelledby="welcome-title"
           >
-            Velkommen til Planfri
-          </h2>
-          <p className="mt-1 text-sm leading-5 text-pretty text-ink-soft">
-            Følg byggeprosjekter i hele Norge. Listen viser det som er på
-            kartet.
-          </p>
-          <button
-            type="button"
-            className={cn(
-              "absolute top-3 -right-1.5 inline-flex size-8 items-center justify-center rounded-lg text-muted",
-              "hover:bg-ink/[0.06] hover:text-ink max-md:top-2.5",
-            )}
-            aria-label="Lukk velkomsten"
-            data-tooltip="Lukk"
-            data-press=""
-            onClick={close}
-          >
-            <X size={16} aria-hidden="true" />
-          </button>
-        </section>
+            <span aria-hidden="true" className={noteFlag} />
+            <div className="min-w-0 flex-1 py-3 pr-3 pl-4 max-md:pl-3.5">
+              <h2
+                id="welcome-title"
+                className="text-item leading-5.5 text-pretty text-ink"
+              >
+                Velkommen til Planfri
+              </h2>
+              <p className="mt-1 text-sm leading-5 text-pretty text-ink-soft">
+                Følg byggeprosjekter i hele Norge. Listen viser det som er på
+                kartet.
+              </p>
+            </div>
+            <button
+              type="button"
+              className={cn(
+                "grid w-11 shrink-0 place-items-center border-l border-ink text-muted",
+                "hover:bg-surface-muted hover:text-ink pointer-coarse:active:bg-surface-muted",
+              )}
+              aria-label="Lukk velkomsten"
+              data-tooltip="Lukk"
+              data-press=""
+              onClick={close}
+            >
+              <X size={16} aria-hidden="true" />
+            </button>
+          </section>
+        </div>
       </div>
     </div>
   );

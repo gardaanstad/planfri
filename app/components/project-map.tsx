@@ -182,17 +182,17 @@ L.Polyline.mergeOptions({ noClip: true });
   };
 }
 // A line's colour says its status, and it's solid once decided on. A
-// proposal is dashed, as a drawing draws proposed works: in its neutral
-// grey among the base map's lines, the dashes are what tell it apart, and
-// they keep it quieter than a coloured line. Square ends, so the dashes
-// are as long as they say.
+// proposal is a dashed line in its neutral grey, whatever its kind, as a
+// drawing draws proposed works: plainer and quieter than a project decided
+// on. Square ends, so the dashes are as long as they say.
 const proposedDashes = { line: "7, 5", area: "5, 4" };
 const dashesOf = (status: Status) => (status === "proposed" ? proposedDashes : undefined);
 /**
- * How much wider a shape's ink outline is than its own line: an
- * alignment's 1.5px a side, an area's 1px.
+ * How much wider a shape's outline is than its own line: 1px a side, so
+ * the colour inside it is what reads. Decided projects are outlined in
+ * ink, proposals in paper (see project-map.css).
  */
-const casingWidth = (project: Project) => (project.geometryType === "line" ? 3 : 2);
+const casingWidth = 2;
 // An area's edge is a line in its status colour outlined in ink, as an
 // alignment is, and its fill says its status as its mark does: hatched up
 // to the right while planned (sparse) or being built (dense; see `hatch`
@@ -214,34 +214,33 @@ const areaFill = (status: Status, selected: boolean) =>
       : selected
         ? 0.36
         : 0.24;
-// What a line is says its kind, the same in every status; only its colour
-// and line type change with the status. A road is a double line, a band
-// in its status colour with a paper core (`lineOverlay`); a railway, metro
-// or tramway a heavier line of short dashes in its colour with paper
-// between (a proposal's own dashes break it already); anything else a
-// light one.
-const lineWeight = (selected: boolean) => (selected ? 3.5 : 2.5);
+// Once decided on, what a line is says its kind; its colour says its
+// status. A road is a double line, a band in its status colour with a
+// paper core (`lineOverlay`); a railway, metro or tramway a band of its
+// colour with short paper dashes down its middle, as maps draw railways;
+// anything else a plain line.
+const lineWeight = (selected: boolean) => (selected ? 5 : 3.5);
 const shapeStyle = (project: Project, selected: boolean) =>
   project.geometryType === "line"
     ? { weight: lineWeight(selected) }
-    : { weight: selected ? 2.5 : 1.75, fillOpacity: areaFill(project.status, selected) };
+    : { weight: selected ? 3 : 2, fillOpacity: areaFill(project.status, selected) };
 const dotRadius = (selected: boolean) => (selected ? 8 : 6);
-const roadWeight = (selected: boolean) => (selected ? 9 : 7.5);
-const railWeight = (selected: boolean) => (selected ? 5.5 : 4.5);
+const roadWeight = (selected: boolean) => (selected ? 9.5 : 8);
+const railWeight = (selected: boolean) => (selected ? 6.5 : 5);
+/** A line's kind, once decided on: a proposal is drawn plain. */
 const lineMode = (project: Project) =>
-  project.geometryType === "line" ? transportMode(project.categories) : null;
-/**
- * A railway's paper gaps between short dashes of its colour, the dashes
- * shorter than the line is wide.
- */
-const railDashes = "3, 3.5";
-/** A road's paper core, or a railway's paper gaps, over its band. */
+  project.geometryType === "line" && !dashesOf(project.status)
+    ? transportMode(project.categories)
+    : null;
+/** A railway's paper dashes, a little longer than the band is wide. */
+const railDashes = "6, 5";
+/** A road's paper core, or a railway's paper dashes, inside its band. */
 const lineOverlay = (selected: boolean, project: Project) => {
   const mode = lineMode(project);
   if (mode === "road")
-    return { weight: roadWeight(selected) - 4, dashArray: undefined, opacity: 1 };
-  if (mode === "rail" && !dashesOf(project.status))
-    return { weight: railWeight(selected), dashArray: railDashes, opacity: 1 };
+    return { weight: roadWeight(selected) - 4.5, dashArray: undefined, opacity: 1 };
+  if (mode === "rail")
+    return { weight: railWeight(selected) - 3, dashArray: railDashes, opacity: 1 };
   return undefined;
 };
 // A district (Byutviklingsområde) covers many projects, so it draws as a
@@ -458,8 +457,12 @@ const layerOptions: ReadonlyArray<{
   {
     value: "standard",
     label: "Oversiktskart",
-    swatch:
-      "bg-[linear-gradient(32deg,#e0e9d4_0_35%,white_35%_45%,#e9e4d8_45%_65%,#d4e4e0_65%)] saturate-[0.3] dark:bg-[linear-gradient(32deg,#1d201e_0_35%,#3b3e3c_35%_45%,#252826_45%_65%,#161a1c_65%)]",
+    // The overview in little: a road's double line across paper, the sea
+    // in its corner lined in hachures (`drawnTones`).
+    swatch: cn(
+      "bg-[linear-gradient(32deg,transparent_0_36%,#9a978d_36%_40%,var(--color-surface)_40%_50%,#9a978d_50%_54%,transparent_54%),linear-gradient(150deg,var(--color-surface)_0_62%,transparent_62%),repeating-linear-gradient(180deg,#e5eaea_0_3px,#b9c6ca_3px_4px)]",
+      "dark:bg-[linear-gradient(32deg,transparent_0_36%,#66655e_36%_40%,var(--color-surface)_40%_50%,#66655e_50%_54%,transparent_54%),linear-gradient(150deg,var(--color-surface)_0_62%,transparent_62%),repeating-linear-gradient(180deg,#141b1e_0_3px,#26353b_3px_4px)]",
+    ),
   },
   {
     value: "streets",
@@ -610,7 +613,7 @@ function MapLegend({
   uncertain?: boolean;
 }) {
   // A sample of a line as the map draws it: a road's is a double line, a
-  // railway's heavier than the rest and broken by paper dashes.
+  // railway's a band with paper dashes down its middle.
   const sample = (
     color: string,
     kind?: "road" | "rail",
@@ -631,11 +634,11 @@ function MapLegend({
         x2="24"
         y2="5"
         stroke="currentColor"
-        strokeWidth={kind === "road" ? 7 : kind === "rail" ? 4.5 : 2.5}
+        strokeWidth={kind === "road" ? 8 : kind === "rail" ? 5 : 3.5}
         strokeDasharray={dashes}
       />
       {kind === "road" && (
-        <line x1="2" y1="5" x2="24" y2="5" stroke="var(--color-surface)" strokeWidth="3" />
+        <line x1="2" y1="5" x2="24" y2="5" stroke="var(--color-surface)" strokeWidth="3.5" />
       )}
       {kind === "rail" && (
         <line
@@ -644,9 +647,9 @@ function MapLegend({
           x2="24"
           y2="5"
           stroke="var(--color-surface)"
-          strokeWidth="4.5"
-          strokeDasharray="3 3.5"
-          strokeDashoffset="-1.5"
+          strokeWidth="2"
+          strokeDasharray="6 5"
+          strokeDashoffset="-2"
         />
       )}
     </svg>
@@ -674,14 +677,14 @@ function MapLegend({
       <span className="flex flex-col gap-1.5 px-3 py-2.5">
         {statusOrder.map((status) => (
           <span key={status} className="flex items-center gap-2">
-            {sample(statuses[status].color, undefined, false, dashesOf(status)?.line)}
+            {sample(`var(--map-status-${status})`, undefined, false, dashesOf(status)?.line)}
             <i className={statusTone[status].mark} aria-hidden="true" />
             {statuses[status].label}
           </span>
         ))}
         {uncertain && (
           <span className="flex items-center gap-2" data-legend-uncertain="">
-            {sample(statuses.planned.color, undefined, true)}
+            {sample("var(--map-status-planned)", undefined, true)}
             Usikker status
           </span>
         )}
@@ -816,24 +819,30 @@ const mapStyles: Record<MapLayer, string | maplibregl.StyleSpecification> = {
 type BaseTone = "light" | "dark";
 /**
  * The overview, drawn as a working drawing (docs/design.md) in either
- * tone, the dark one its negative: paper land, water lined with fine
- * hachures (`waterLining`), roads as double lines (an ink casing, a paper
- * core), railways in ink-and-paper dashes, buildings outlined. It stays
- * a step back from the projects: soft inks, darker only as a line matters
- * more, and quieter still in the dark tone. Each layer keeps its place in
- * Dark's order.
+ * tone, the dark one its negative. It is the drawing's base map, printed
+ * pale under the projects as a plan's *grunnkart* is under its design:
+ * paper land, buildings as pale blocks, roads in light greys (the major
+ * ones double lines, a casing with a paper core), railways in grey and
+ * paper dashes, parks and woods in flat green tints, and water lined with
+ * fine hachures (`addLining`) inside its shore lines. Only the place names
+ * and the coast are firm; every line is lighter than any project's, so
+ * the projects' colours are what the eye finds. Each layer keeps its place
+ * in Dark's order.
  */
 const drawnTones: Record<
   BaseTone,
   {
     paper: string;
-    /** A lining's tint and its lines: water, parks, woods. */
+    /** Water's tint and its hachures. */
     water: readonly [string, string];
-    parks: readonly [string, string];
-    woods: readonly [string, string];
+    /** The coast's own line, firmer than the hachures. */
+    shore: string;
+    parks: string;
+    woods: string;
     ice: string;
     residential: string;
-    building: string;
+    /** A building's fill and its outline. */
+    building: readonly [string, string];
     path: string;
     minor: string;
     casing: string;
@@ -849,64 +858,65 @@ const drawnTones: Record<
   light: {
     // The page's paper (`surface`), so sidebar and map read as one sheet.
     paper: "#f7f6f1",
-    water: ["#e3e8e8", "#aebdc3"],
-    parks: ["#e8ecdf", "#b3c6a3"],
-    woods: ["#f0f2e8", "#d2dcc4"],
+    water: ["#e5eaea", "#c6d1d5"],
+    shore: "#9cadb4",
+    parks: "#e6ebdd",
+    woods: "#eef1e6",
     ice: "#fbfaf6",
-    residential: "#f0eee7",
-    building: "#a4a298",
-    path: "#c6c3b9",
-    minor: "#aeaba1",
-    casing: "#77786f",
-    motorway: "#4a4b45",
-    rail: "#77786f",
-    minorRail: "#a4a298",
-    border: "#77786f",
-    names: "#64655e",
-    waterNames: "#5d7681",
-    places: "#2e2f2a",
+    residential: "#f1efe9",
+    building: ["#eae8e1", "#d6d3c9"],
+    path: "#d9d6cc",
+    minor: "#d3d0c6",
+    casing: "#b8b5ab",
+    motorway: "#9a978d",
+    rail: "#a7a49a",
+    minorRail: "#c5c2b8",
+    border: "#9a978d",
+    names: "#85867e",
+    waterNames: "#6c858e",
+    places: "#4b4c46",
   },
   dark: {
     paper: "#0e0e0c",
-    water: ["#111618", "#25343a"],
-    parks: ["#111510", "#26341f"],
-    woods: ["#0f120d", "#1a2217"],
+    water: ["#141b1e", "#1b2529"],
+    shore: "#2f434a",
+    parks: "#121711",
+    woods: "#10130e",
     ice: "#141412",
     residential: "#121210",
-    building: "#33332e",
-    path: "#2a2a26",
-    minor: "#373631",
-    casing: "#55544e",
-    motorway: "#7d7c74",
-    rail: "#5f5e57",
-    minorRail: "#42413c",
-    border: "#5f5e57",
-    names: "#7a7972",
-    waterNames: "#6d8790",
-    places: "#bdbbb2",
+    building: ["#131311", "#2a2a26"],
+    path: "#262622",
+    minor: "#2f2e2a",
+    casing: "#46453f",
+    motorway: "#66655e",
+    rail: "#504f49",
+    minorRail: "#393834",
+    border: "#57564f",
+    names: "#74736c",
+    waterNames: "#627b84",
+    places: "#a8a69e",
   },
 };
-/** The image a lined fill draws with (see `addLining`). */
-const lining = (kind: "water" | "parks" | "woods", tone: BaseTone) =>
-  `planfri-${kind}-${tone}`;
+/** The image water's hachures draw with (see `addLining`). */
+const lining = (tone: BaseTone) => `planfri-water-${tone}`;
 function drawnOverview(tone: BaseTone): Record<string, Record<string, unknown>> {
   const t = drawnTones[tone];
   return {
     background: { "background-color": t.paper },
-    water: { "fill-pattern": lining("water", tone) },
+    water: { "fill-pattern": lining(tone) },
     waterway: { "line-color": t.water[1] },
     landcover_ice_shelf: { "fill-color": t.ice },
     landcover_glacier: { "fill-color": t.ice },
     landuse_residential: { "fill-color": t.residential },
-    // Nature lined in green as water is in blue: parks firmly, woods (from
-    // zoom 10, where the style draws them) lighter.
-    landuse_park: { "fill-pattern": lining("parks", tone) },
+    // Nature in flat green tints: parks firmer, woods (from zoom 10, where
+    // the style draws them) lighter.
+    landuse_park: { "fill-color": t.parks },
     landcover_wood: {
-      "fill-pattern": lining("woods", tone),
+      "fill-color": t.woods,
       "fill-opacity": ["interpolate", ["linear"], ["zoom"], 9.5, 0, 10, 1],
     },
     water_name: { "text-color": t.waterNames, "text-halo-color": t.paper },
-    building: { "fill-color": t.paper, "fill-outline-color": t.building },
+    building: { "fill-color": t.building[0], "fill-outline-color": t.building[1] },
     "aeroway-taxiway": { "line-color": t.minor },
     "aeroway-runway-casing": { "line-color": t.casing },
     "aeroway-area": { "fill-color": t.paper },
@@ -982,7 +992,7 @@ function graticule() {
   return graticuleData;
 }
 function graticuleLayers(tone: BaseTone): maplibregl.LayerSpecification[] {
-  const color = tone === "light" ? "rgba(22,23,20,0.13)" : "rgba(235,233,224,0.08)";
+  const color = tone === "light" ? "rgba(22,23,20,0.09)" : "rgba(235,233,224,0.06)";
   return graticuleSteps.map(({ step, minzoom, weight }, index) => ({
     id: `planfri-graticule-${index}`,
     type: "line",
@@ -993,16 +1003,72 @@ function graticuleLayers(tone: BaseTone): maplibregl.LayerSpecification[] {
   }));
 }
 /**
+ * Water lines (*vannlinjer*): fine lines following the shore a few pixels
+ * out, fainter the further from land, as an engraved map draws its coasts.
+ * A ring's right is its water, so the offset runs into it. Kept inside the
+ * tiles' buffer (8px at this size), so no line follows a tile's cut edge
+ * into view.
+ */
+const shoreSteps = [
+  { offset: 1.75, opacity: 0.9, width: 0.9 },
+  { offset: 4, opacity: 0.55, width: 0.75 },
+  { offset: 6.5, opacity: 0.28, width: 0.75 },
+] as const;
+/**
+ * The outer water lines show far out, where the coast is drawn smooth, and
+ * close in; between, round an archipelago's thousand skerries, they'd run
+ * together into blots, and only the shore's own line shows.
+ */
+const shoreOpacity = (opacity: number): maplibregl.ExpressionSpecification => [
+  "interpolate",
+  ["linear"],
+  ["zoom"],
+  7,
+  opacity,
+  8.5,
+  0,
+  12.5,
+  0,
+  13.5,
+  opacity,
+];
+function shoreLines(
+  water: maplibregl.LayerSpecification,
+  tone: BaseTone,
+): maplibregl.LayerSpecification[] {
+  if (water.type !== "fill") return [];
+  return shoreSteps.map(({ offset, opacity, width }, index) => ({
+    id: `planfri-shore-${index}`,
+    type: "line",
+    source: water.source,
+    "source-layer": water["source-layer"],
+    // The sea's and fjords' shores only: a lake's would fill the smallest
+    // with lines, and Norway has thousands.
+    filter: [
+      "all",
+      (water.filter ?? true) as maplibregl.ExpressionSpecification,
+      ["==", ["get", "class"], "ocean"],
+    ],
+    // Farthest out, the outer lines would crowd the coast into a band.
+    minzoom: index === 0 ? 0 : 4 + index,
+    layout: { "line-join": "round" },
+    paint: {
+      "line-color": drawnTones[tone].shore,
+      "line-width": width,
+      "line-offset": offset,
+      "line-opacity": index === 0 ? opacity : shoreOpacity(opacity),
+    },
+  }));
+}
+/**
  * Hachures: a fine line every 5px across a tint, as an engraved map lines
- * its seas, here also its parks and woods in green. Drawn at twice the
- * density.
+ * its seas. Drawn at twice the density.
  */
 function addLining(gl: maplibregl.Map, id: string) {
-  const match = /^planfri-(water|parks|woods)-(light|dark)$/.exec(id);
+  const match = /^planfri-water-(light|dark)$/.exec(id);
   if (!match || gl.hasImage(id)) return;
-  const kind = match[1] as "water" | "parks" | "woods";
-  const tone = match[2] as BaseTone;
-  const [tint, line] = drawnTones[tone][kind];
+  const tone = match[1] as BaseTone;
+  const [tint, line] = drawnTones[tone].water;
   const ratio = 2;
   const canvas = document.createElement("canvas");
   canvas.width = 8 * ratio;
@@ -1094,13 +1160,14 @@ function localize(
     const colours =
       palette[layer.id] ??
       (standard && layer.id.startsWith("place_") ? placeLabel(tone) : undefined);
-    if (colours)
-      layer = {
-        ...layer,
-        paint: { ...layer.paint, ...colours },
-      } as maplibregl.LayerSpecification;
-    // Woods' pattern is missing from the sprite; the overview lines them
-    // with its own instead.
+    if (colours) {
+      const paint: Record<string, unknown> = { ...layer.paint, ...colours };
+      // A flat tint in place of the style's pattern (woods).
+      if ("fill-color" in colours && !("fill-pattern" in colours)) delete paint["fill-pattern"];
+      layer = { ...layer, paint } as maplibregl.LayerSpecification;
+    }
+    // Woods' pattern is missing from the sprite; the overview tints them
+    // instead.
     if (layer.type === "fill" && missingImage(layer.paint?.["fill-pattern"])) return [];
     if (layer.type !== "symbol") return [layer];
     if (standard && layer.id === "highway_name_motorway") layer = shield(layer, tone);
@@ -1122,7 +1189,7 @@ function localize(
   if (!standard) return { ...style, layers };
   // City parks, gardens and greens: the tiles have them as grassy
   // landcover, which Dark leaves undrawn (its park layer reads a landuse
-  // class the tiles don't carry). Lined green as parks are, over the woods.
+  // class the tiles don't carry). Tinted as parks are, over the woods.
   const parks = layers.findIndex((layer) => layer.id === "landuse_park");
   if (parks >= 0)
     layers.splice(parks + 1, 0, {
@@ -1131,8 +1198,11 @@ function localize(
       source: "openmaptiles",
       "source-layer": "landcover",
       filter: ["==", ["get", "class"], "grass"],
-      paint: { "fill-pattern": lining("parks", tone) },
+      paint: { "fill-color": drawnTones[tone].parks },
     });
+  // Shores lined as an engraved map lines them, over the sea's hachures.
+  const water = layers.findIndex((layer) => layer.id === "water");
+  if (water >= 0) layers.splice(water + 1, 0, ...shoreLines(layers[water], tone));
   // The graticule lies under every label.
   const labels = layers.findIndex((layer) => layer.type === "symbol");
   const at = labels < 0 ? layers.length : labels;
@@ -2688,8 +2758,10 @@ export default function ProjectMap({
           : project.shelved
             ? " is-proposed is-shelved"
             : " is-proposed") + (isUncertain(project) ? " is-uncertain" : "");
+      // Its colour, by class: project-map.css sets it for the base map's tone.
+      const tone = `status-${project.status}`;
       const options = {
-        className: faded.trim() || undefined,
+        className: `${tone}${faded}`,
         renderer: shapes.renderer,
         color,
         bubblingMouseEvents: false,
@@ -2697,7 +2769,7 @@ export default function ProjectMap({
         dashArray: dashesOf(project.status)?.area,
         ...projectStyle(project, selected),
         ...(district && {
-          className: `project-district${faded}`,
+          className: `project-district ${tone}${faded}`,
           renderer: districts.renderer,
           dashArray: undefined,
           fill: false,
@@ -2710,7 +2782,7 @@ export default function ProjectMap({
       const casingOptions = {
         className: `project-casing${faded}`,
         renderer: shapes.renderer,
-        weight: options.weight + casingWidth(project),
+        weight: options.weight + casingWidth,
         opacity: 0.95,
         lineCap: dashesOf(project.status) ? ("butt" as const) : ("round" as const),
         lineJoin: "round" as const,
@@ -2761,7 +2833,7 @@ export default function ProjectMap({
       let band: L.Polygon | undefined;
       if (district && element instanceof SVGElement) {
         band = L.polygon(project.geometry, {
-          className: `district-band${faded}`,
+          className: `district-band ${tone}${faded}`,
           renderer: districts.renderer,
           color,
           fill: false,
@@ -2842,7 +2914,7 @@ export default function ProjectMap({
         line ? lineMidpoint(project.geometry) : project.center,
         {
           // Slides along with the tiles while the map zooms; see dotSvg.
-          className: `project-dot leaflet-zoom-animated${faded}`,
+          className: `project-dot leaflet-zoom-animated ${tone}${faded}`,
           renderer: dotRenderer,
           radius: dotRadius(selected),
           weight: 2,
@@ -3074,7 +3146,7 @@ export default function ProjectMap({
         layer?.getElement()?.classList.toggle("is-selected", selected);
       const shapeOptions = projectStyle(project, emphasized);
       shape.setStyle(shapeOptions);
-      casing?.setStyle({ weight: shapeOptions.weight + casingWidth(project) });
+      casing?.setStyle({ weight: shapeOptions.weight + casingWidth });
       const overlay = lineOverlay(emphasized, project);
       if (overlay) stripes?.setStyle(overlay);
       band?.setStyle(districtBand(emphasized));
@@ -3906,15 +3978,16 @@ export default function ProjectMap({
         aria-controls={creditsOpen ? "map-credits" : undefined}
         onClick={() => setCreditsOpen(!creditsOpen)}
       >
-        <span className="grid size-6 place-items-center rounded-none bg-surface/80">
-          <Info size={16} aria-hidden="true" />
+        <span className="grid size-6 place-items-center border border-ink bg-surface">
+          <Info size={14} aria-hidden="true" />
         </span>
       </button>
       {creditsOpen && (
         <p
           id="map-credits"
-          // Short of the controls; narrow phones wrap it.
-          className="absolute top-1/2 left-full -translate-y-1/2 rounded-sm bg-surface/80 px-1.5 py-0.5 text-[9px] leading-tight w-max max-w-[calc(100vw-7.5rem)] text-muted [&_a]:text-muted"
+          // A cell on the button's, sharing its rule; short of the
+          // controls, so narrow phones wrap it.
+          className="absolute top-1/2 left-[31px] min-h-6 w-max max-w-[calc(100vw-7.5rem)] -translate-y-1/2 border border-ink bg-surface px-1.5 py-[5px] text-[9px] leading-3 text-muted [&_a]:text-muted"
           dangerouslySetInnerHTML={{
             __html:
               (layer === "osm" ? osmAttribution : mapAttribution) +

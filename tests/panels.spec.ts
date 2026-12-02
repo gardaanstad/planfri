@@ -212,6 +212,26 @@ test.describe("login prompt", () => {
     await expect(login).toBeFocused();
   });
 
+  test("signed out, the theme switches from beside the log-in button and stays", async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.goto("/");
+    const header = page.locator("[data-explorer-header]");
+    const root = page.locator("html");
+    await header.getByRole("button", { name: "Mørk modus", exact: true }).click();
+    await expect(root).toHaveAttribute("data-theme", "dark");
+    const light = header.getByRole("button", { name: "Lys modus", exact: true });
+    await expect(light).toBeVisible();
+    // Kept: the server renders it on the next visit.
+    await page.reload();
+    await expect(root).toHaveAttribute("data-theme", "dark");
+    await light.click();
+    // Back to what the system shows, it follows the system again.
+    await expect(root).not.toHaveAttribute("data-theme", /.+/);
+    await expect(header.getByRole("button", { name: "Mørk modus", exact: true })).toBeVisible();
+  });
+
   test("actions that need an account say why in a toast", async ({ page }) => {
     const prompt = page.getByRole("dialog", { name: "Logg inn" });
     await page.goto(projectPath);

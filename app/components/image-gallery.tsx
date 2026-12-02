@@ -19,15 +19,13 @@ const track = cn(
   "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
 );
 const slide = "relative h-full w-full shrink-0 snap-center snap-always";
-// The gallery's steps, in the row under its frame: bare chevrons that wash
-// on hover, as a menu's rows do.
+// The gallery's steps: square cells of its tab, ruled off in ink, washing
+// under the pointer or a finger as a header's cells do.
 const arrow = cn(
-  "relative inline-flex size-7 items-center justify-center text-ink",
-  "after:absolute after:-inset-y-1 after:inset-x-0 pointer-coarse:size-9 pointer-coarse:after:inset-0",
-  "enabled:hover:bg-surface-muted disabled:cursor-default disabled:text-ink/30",
+  "relative grid w-8 place-items-center border-l border-ink text-ink pointer-coarse:w-11",
+  "enabled:hover:bg-surface-muted pointer-coarse:enabled:active:bg-surface-muted",
+  "disabled:cursor-default disabled:text-ink/30",
 );
-// More photos than this and the row gives only the count, not a mark each.
-const maxMarks = 12;
 
 /**
  * A scroll-snapped strip of slides: swiping scrolls natively, the arrows and
@@ -111,53 +109,36 @@ function noSelect(event: React.MouseEvent) {
 }
 
 /**
- * A gallery of more than one photo: a row under the photo, clear of it. A
- * short rule for each photo, as a drawing's scale bar is marked off, the one
- * in view drawn in ink, each going to its photo; then which of how many in
- * mono, and ‹ ›.
+ * A gallery of more than one photo: a tab hung from the rule under the
+ * photo at its right, as a sheet's grip hangs from its edge, clear of the
+ * photo. Which of how many in mono, then ‹ and ›, each in a cell ruled off
+ * in ink.
  */
 function Arrows({
   index,
   count,
   go,
   size,
+  bleed,
 }: {
   index: number;
   count: number;
   go: (index: number) => void;
   size: number;
+  bleed: boolean;
 }) {
   if (count < 2) return null;
   return (
-    <div className="mt-1.5 flex h-7 items-center gap-3" data-gallery-strip="">
-      {count <= maxMarks && (
-        // The arrows tell keyboards and screen readers the same.
-        <div className="flex items-center gap-1" aria-hidden="true">
-          {Array.from({ length: count }, (_, i) => (
-            <button
-              key={i}
-              type="button"
-              tabIndex={-1}
-              className="group/mark relative flex h-7 w-5 cursor-pointer items-center"
-              onMouseDown={noSelect}
-              onClick={() => go(i)}
-            >
-              <i
-                className={cn(
-                  "block h-0.5 w-full transition-colors",
-                  i === index
-                    ? "bg-ink"
-                    : "bg-ink/20 group-hover/mark:bg-ink/45",
-                )}
-              />
-            </button>
-          ))}
-        </div>
-      )}
-      <span className="ml-auto font-mono text-2xs text-muted tabular-nums">
-        {index + 1} / {count}
-      </span>
-      <div className="flex">
+    <div
+      // Under a photo that runs to the screen's edges, the tab keeps to the
+      // page's gutter.
+      className={cn("flex justify-end", bleed && "px-4.5")}
+      data-gallery-strip=""
+    >
+      <div className="flex h-8 border-x border-b border-ink bg-surface pointer-coarse:h-10">
+        <span className="flex items-center px-2.5 font-mono text-2xs whitespace-nowrap text-muted tabular-nums">
+          {index + 1} / {count}
+        </span>
         <button
           type="button"
           className={arrow}
@@ -211,6 +192,7 @@ export default function ImageGallery({
   className,
   decoding,
   cover = false,
+  bleed = false,
   onPress,
 }: {
   images: ProjectImage[];
@@ -225,6 +207,11 @@ export default function ImageGallery({
    * loaded at once, with the list's thumbnail of it shown until it's ready.
    */
   cover?: boolean;
+  /**
+   * Runs to the screen's edges, as a project's lead photo on phones: ruled
+   * off below only, its controls kept to the page's gutter.
+   */
+  bleed?: boolean;
   /** Takes a press instead of the lightbox. */
   onPress?: () => void;
 }) {
@@ -254,7 +241,10 @@ export default function ImageGallery({
       >
         <div
           className={cn(
-            "group relative overflow-hidden rounded-xl bg-surface-muted",
+            // Framed in ink as a print on the sheet; edge to edge, the rule
+            // under it is the frame's only side in sight.
+            "group relative overflow-hidden border-ink bg-surface-muted",
+            bleed ? "border-b" : "border",
             className,
           )}
         >
@@ -313,7 +303,13 @@ export default function ImageGallery({
             ))}
           </div>
         </div>
-        <Arrows index={index} count={images.length} go={go} size={16} />
+        <Arrows
+          index={index}
+          count={images.length}
+          go={go}
+          size={16}
+          bleed={bleed}
+        />
       </div>
       {open !== null && (
         <Lightbox

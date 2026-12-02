@@ -39,6 +39,8 @@ import {
   Search,
   SearchX,
   SlidersHorizontal,
+  Moon,
+  Sun,
   User,
   X,
 } from "lucide-react";
@@ -164,9 +166,11 @@ import { openProfileEvent } from "../lib/profile-overlay";
 import type { SidebarMode } from "./sidebar-panel";
 import { DrawSurfaceContext } from "./draw-surface";
 import WelcomeRow from "./welcome-row";
+import { toggleTheme, useTheme } from "./theme-toggle";
 import {
   tabLabel,
   countBadge,
+  headerCell,
   primaryButton,
   sortChoice,
   statusTone,
@@ -214,8 +218,11 @@ type PostTarget = {
 // A project opened over the map rests at this height, the map above it, and
 // so does the list as the page opens (its static shell is sized to match).
 const middleSnapPoint = 0.58;
-// The compact drawer shows just the header and filters along the bottom edge.
-const compactSnapPoint = "124px";
+// The compact drawer shows just the header and filters along the bottom
+// edge, as a title block: its sheet's edge (1px), the header (52px and its
+// rule) and the tabs (44px and theirs), then the gap below it, so the rule
+// closing a folded sheet (`ScrollFade`) falls on the tabs' own.
+const compactSnapPoint = "107px";
 /**
  * The window's height, kept from its last resize. Chrome lays the page out
  * to answer `innerHeight`, and the drawer's motion asks on every write to
@@ -2976,12 +2983,16 @@ export default memo(function Explorer({
         : "Moderatormodus er på",
     );
   }
-  const profileButtonClass = cn(
-    "inline-flex size-11 shrink-0 items-center justify-center rounded-none bg-transparent text-xs font-semibold text-muted",
-    "hover:bg-ink/[0.05] hover:text-ink data-popup-open:bg-ink/[0.05]",
-    // The avatar, not its hit area, meets the content's edge.
-    "-mr-1",
-  );
+  const dark = useTheme() === "dark";
+  // Phones: a cell of the sheet's title block, ruled off on its left.
+  const profileButtonClass = isMobile
+    ? cn(headerCell, "text-xs font-semibold max-xs:w-12")
+    : cn(
+        "inline-flex size-11 shrink-0 items-center justify-center rounded-none bg-transparent text-xs font-semibold text-muted",
+        "hover:bg-ink/[0.05] hover:text-ink data-popup-open:bg-ink/[0.05]",
+        // The avatar, not its hit area, meets the content's edge.
+        "-mr-1",
+      );
   const profileButton = user?.username ? (
     <AccountMenu
       username={user.username}
@@ -3029,18 +3040,48 @@ export default memo(function Explorer({
       <User size={18} />
     </button>
   ) : (
-    // Signed out, logging in is the header's one action: filled in the
-    // logo's green, rather than outlined so it doesn't echo the filter pills,
-    // with a body of its own beside the larger brand. The button keeps the row's
-    // 44px hit area around it.
+    // Signed out, the theme stands beside logging in: signed in, it's in
+    // the account's menu. Its icon says where it goes, as the sidebar
+    // toggle's does, in a wash the logo's size; on phones each is a cell
+    // of the sheet's title block.
+    <span className={isMobile ? "flex self-stretch" : "flex items-center gap-1"}>
+    <button
+      type="button"
+      className={
+        isMobile
+          ? cn(headerCell, "group/theme max-xs:w-12")
+          : "group/theme inline-flex size-11 shrink-0 items-center justify-center text-muted hover:text-ink"
+      }
+      aria-label={dark ? "Lys modus" : "Mørk modus"}
+      data-tooltip={isMobile ? undefined : dark ? "Lys modus" : "Mørk modus"}
+      data-theme-button=""
+      onClick={toggleTheme}
+    >
+      <span
+        className={
+          isMobile
+            ? "contents"
+            : "inline-flex size-8 items-center justify-center group-hover/theme:bg-ink/[0.05] pointer-coarse:group-active/theme:bg-ink/[0.05]"
+        }
+      >
+        {dark ? (
+          <Sun size={isMobile ? 20 : 18} aria-hidden="true" />
+        ) : (
+          <Moon size={isMobile ? 20 : 18} aria-hidden="true" />
+        )}
+      </span>
+    </button>
+    {/* Logging in is the header's one action: filled in the logo's ink,
+        rather than outlined so it doesn't echo the filter pills, with a
+        body of its own beside the larger brand. The button keeps the
+        row's 44px hit area around it. */}
     <button
       type="button"
       className={cn(
-        "group/login inline-flex h-11 shrink-0 items-center justify-center",
-        // On phones it nests in the sheet's top right corner: as far in
-        // from the right edge (18px or 14px of padding) as down from the
-        // top (see the pill below).
-        isMobile && "-mr-[1.5px] max-xs:mr-[2.5px]",
+        "group/login inline-flex shrink-0 items-center justify-center",
+        // On phones, the title block's last cell, filled in ink to its
+        // rules.
+        isMobile ? "self-stretch border-l border-ink" : "h-11",
       )}
       aria-label="Logg inn"
       aria-haspopup="dialog"
@@ -3056,10 +3097,8 @@ export default memo(function Explorer({
           // its 12px sides match the room above and below its capitals.
           isMobile ? "text-ui" : "text-body",
           "md:group-hover/login:bg-brand-strong",
-          // The logo's corner: 10% of its size, 32px on desktop and 24px
-          // on phones.
           isMobile
-            ? "h-[29px] rounded-none"
+            ? "h-full px-4.5 group-active/login:bg-brand-strong max-xs:px-3.5"
             : "h-8 rounded-none",
         )}
         data-login-pill=""
@@ -3077,6 +3116,7 @@ export default memo(function Explorer({
         </span>
       </span>
     </button>
+    </span>
   );
   const sidebarToggle = (
     <button
@@ -3296,11 +3336,15 @@ export default memo(function Explorer({
         aria-hidden={liveLayers.length > 0 || undefined}
       >
         {projectResults(
-          <div className="px-4.5 pt-2 pb-0.5 max-xs:px-3.5">
-            <div className="flex h-11 items-center justify-between">
+          // A title block, as a panel's header (`headerBar`): the mark and
+          // name, the grip hung from the sheet's edge beside them (see
+          // `gripStrip`), then the theme and logging in, or the account,
+          // each in a cell ruled off in ink.
+          <div className="flex h-13 items-stretch">
+            <div className="flex min-w-0 flex-1 items-center pl-4.5 max-xs:pl-3.5">
               {brand}
-              {profileButton}
             </div>
+            {profileButton}
           </div>,
         )}
       </CoveredLayer>
@@ -3318,9 +3362,9 @@ export default memo(function Explorer({
         "fixed inset-x-0 bottom-0 z-[900] flex flex-col will-change-transform",
         snapPoint === 1
           ? "h-[calc(100dvh-12px-env(safe-area-inset-top))]"
-          : "inset-x-2 bottom-2 rounded-b-sheet",
+          : "inset-x-2 bottom-2 rounded-b-sheet border-x-ink",
         snapPoint === middleSnapPoint && "h-[calc(58dvh-8px)]",
-        snapPoint === compactSnapPoint && "h-[116px]",
+        snapPoint === compactSnapPoint && "h-[99px]",
       )}
     >
       <div className={gripStrip}>
@@ -3819,7 +3863,10 @@ export default memo(function Explorer({
                       )}
                       {/* For the list's own rows. It stays while a panel is over
                       it, so it is already there as a closing panel leaves. */}
-                      <ScrollFade shown={snapPoint === middleSnapPoint} />
+                      <ScrollFade
+                        shown={snapPoint === middleSnapPoint}
+                        ruled={snapPoint !== 1}
+                      />
                     </>
                   }
                   data-explorer-drawer=""

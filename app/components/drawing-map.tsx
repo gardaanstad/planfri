@@ -31,19 +31,14 @@ import {
 } from "../lib/explore-state";
 import type { SnapStatus } from "../lib/osm-snap-source";
 import { cn } from "../lib/cn";
-import { controlBase, iconButton } from "../lib/ui";
+import { controlBase, iconButton, segmentedFrame, segmentedOption } from "../lib/ui";
 import { DrawSurfaceContext } from "./draw-surface";
 
 const ProjectMap = dynamic(() => import("./project-map"), { ssr: false });
 
 type Shape = "area" | "line";
 
-const segment = cn(
-  "inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-medium text-muted",
-  "transition-[color,background-color,box-shadow] duration-150 motion-reduce:transition-none",
-  "hover:text-ink aria-pressed:bg-surface aria-pressed:text-ink aria-pressed:shadow-xs",
-  "pointer-coarse:h-10",
-);
+const segment = cn(segmentedOption, "text-xs font-medium");
 const toolButton = cn(iconButton, "size-9 rounded-lg pointer-coarse:size-11");
 const smallButton = cn(
   controlBase,
@@ -236,7 +231,7 @@ export default function DrawingMap({
       ) : (
         <>
           <div
-            className="inline-flex rounded-lg bg-ink/[0.05] p-0.5"
+            className={segmentedFrame}
             role="group"
             aria-label="Form"
           >

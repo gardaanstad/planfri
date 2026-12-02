@@ -54,7 +54,7 @@ function Prompt() {
       data-username-prompt=""
       className={cn(
         "m-auto overflow-visible border-0 bg-transparent p-0 text-ink outline-none",
-        "backdrop:bg-scrim/25 motion-safe:backdrop:animate-backdrop-in",
+        "backdrop:bg-scrim/25 max-md:sheet-motion:backdrop:animate-scrim-fade",
         "max-md:mb-(--keyboard,0px) max-md:w-full max-md:max-w-none",
         "md:w-[380px] md:max-w-[calc(100vw-32px)] md:backdrop:bg-scrim/33 md:backdrop:backdrop-blur-[4px]",
       )}
@@ -68,7 +68,7 @@ function Prompt() {
       <div
         className={cn(
           "bg-surface",
-          "max-md:rounded-t-sheet max-md:border-t max-md:border-ink max-md:px-4 max-md:pt-3.5 max-md:pb-[calc(12px+env(safe-area-inset-bottom))] max-md:shadow-bar max-md:motion-safe:animate-sheet-in",
+          "max-md:rounded-t-sheet max-md:border-t max-md:border-ink max-md:px-4 max-md:pt-3.5 max-md:pb-[calc(12px+env(safe-area-inset-bottom))] max-md:shadow-popover max-md:sheet-motion:animate-sheet-in",
           "md:rounded-dialog md:border md:border-ink md:p-6 md:pb-4 md:shadow-dialog md:motion-safe:animate-dialog-enter",
         )}
       >

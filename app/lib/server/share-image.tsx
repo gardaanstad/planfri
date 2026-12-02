@@ -27,27 +27,55 @@ import { shareImageSize, shareImageType, shareStatus, siteName } from "../share"
 import { serverNow } from "./clock";
 import { readUpload } from "./uploads";
 
-// Read once: the app's own type (IBM Plex Sans) and icon.
-const [regular, semibold, icon] = await Promise.all([
+// Read once: the app's own type (IBM Plex Sans; Condensed for headings,
+// Mono for figures) and icon. Satori takes no WOFF2, so these are TTFs.
+const [regular, semibold, condensed, mono, icon] = await Promise.all([
   readFile(join(process.cwd(), "assets/fonts/IBMPlexSans-Regular.ttf")),
   readFile(join(process.cwd(), "assets/fonts/IBMPlexSans-SemiBold.ttf")),
+  readFile(join(process.cwd(), "assets/fonts/IBMPlexSansCondensed-SemiBold.ttf")),
+  readFile(join(process.cwd(), "assets/fonts/IBMPlexMono-Medium.ttf")),
   readFile(join(process.cwd(), "app/icon.svg")),
 ]);
 const fonts = [
   { name: "Plex", data: regular, weight: 400 as const, style: "normal" as const },
   { name: "Plex", data: semibold, weight: 600 as const, style: "normal" as const },
+  { name: "Condensed", data: condensed, weight: 600 as const, style: "normal" as const },
+  { name: "Mono", data: mono, weight: 500 as const, style: "normal" as const },
 ];
 const iconSrc = `data:image/svg+xml;base64,${icon.toString("base64")}`;
 
-// Tokens from globals.css (light): Satori can't read CSS variables.
+// Tokens from globals.css (light): Satori can't read CSS variables. The
+// card is paper (`surface`), as the map's land is.
 const colors = {
-  canvas: "#f3f4f2",
-  ink: "#1c2420",
-  inkSoft: "#494f4c",
-  muted: "#69716c",
-  borderStrong: "#d0d6d1",
-  scrim: "#141c18",
+  canvas: "#f7f6f1",
+  ink: "#161714",
+  inkSoft: "#454643",
+  muted: "#4f514a",
+  borderStrong: "rgba(22,23,20,0.35)",
+  scrim: "#161714",
 };
+/** The paper, see through: for fades over the map. */
+const paper = (alpha: number) => `rgba(247,246,241,${alpha})`;
+/** The ink, see through: for the shade under text on a photo. */
+const inkShade = (alpha: number) => `rgba(22,23,20,${alpha})`;
+/** A status's mark, as `statusTone` draws it: outline, hatched, solid. */
+function statusMark(status: Project["status"], size: number) {
+  const color = statuses[status].color;
+  const hatch = (gap: number) =>
+    `repeating-linear-gradient(-45deg, ${color} 0px, ${color} 2px, rgba(0,0,0,0) 2px, rgba(0,0,0,0) ${gap}px)`;
+  return {
+    width: size,
+    height: size,
+    border: `3px solid ${color}`,
+    ...(status === "completed"
+      ? { background: color }
+      : status === "construction"
+        ? { backgroundImage: hatch(4.5) }
+        : status === "planned"
+          ? { backgroundImage: hatch(6.5) }
+          : {}),
+  };
+}
 const white = (alpha: number) => `rgba(255,255,255,${alpha})`;
 
 const { width, height } = shareImageSize;
@@ -104,8 +132,7 @@ export async function projectImage(
                 width,
                 height,
                 // Dark enough under the text on any photo.
-                backgroundImage:
-                  "linear-gradient(to top, rgba(20,28,24,0.92) 0%, rgba(20,28,24,0.78) 34%, rgba(20,28,24,0.3) 60%, rgba(20,28,24,0) 80%), linear-gradient(to bottom, rgba(20,28,24,0.45) 0%, rgba(20,28,24,0) 20%)",
+                backgroundImage: `linear-gradient(to top, ${inkShade(0.92)} 0%, ${inkShade(0.78)} 34%, ${inkShade(0.3)} 60%, ${inkShade(0)} 80%), linear-gradient(to bottom, ${inkShade(0.45)} 0%, ${inkShade(0)} 20%)`,
               }}
             />
           </div>
@@ -125,10 +152,11 @@ export async function projectImage(
         >
           <div
             style={{
+              fontFamily: "Condensed",
               fontSize: titleSize,
               fontWeight: 600,
               lineHeight: 1.08,
-              letterSpacing: "-0.02em",
+              letterSpacing: "-0.005em",
             }}
           >
             {title}
@@ -146,7 +174,7 @@ export async function projectImage(
 }
 
 /**
- * Where it stands, with a dot in its colour, and its budget when known. Its
+ * Where it stands, with its status's mark, and its budget when known. Its
  * years are on the timeline below.
  */
 function Facts({ project, onPhoto }: { project: Project; onPhoto: boolean }) {
@@ -154,15 +182,7 @@ function Facts({ project, onPhoto }: { project: Project; onPhoto: boolean }) {
   if (project.budget) facts.push(formatBudget(project.budget));
   return (
     <div style={{ marginTop: 8, display: "flex", alignItems: "center", fontSize: 30 }}>
-      <div
-        style={{
-          width: 18,
-          height: 18,
-          borderRadius: 999,
-          marginRight: 14,
-          background: statuses[project.status].color,
-        }}
-      />
+      <div style={{ ...statusMark(project.status, 22), marginRight: 14, display: "flex" }} />
       <div style={{ display: "flex", fontWeight: 600 }}>{facts[0]}</div>
       {facts.length > 1 && (
         <div style={{ display: "flex", color: onPhoto ? white(0.85) : colors.inkSoft }}>
@@ -175,8 +195,9 @@ function Facts({ project, onPhoto }: { project: Project; onPhoto: boolean }) {
 
 /**
  * The project page's phase line, small: the phases behind it quiet, the one
- * it's in in its status colour, those ahead hollow, each named with its
- * year under its dot. As on the page, the stretch it's in fills in its
+ * it's in in its status colour, those ahead faint, each a tick across the
+ * line, as a drawing's dimension lines are, named in condensed type with
+ * its year in mono under it. As on the page, the stretch it's in fills in its
  * colour as far as time has come, when both its ends are dated and "Nå"
  * isn't set by hand. Without Ferdig the line runs on and fades out.
  */
@@ -190,7 +211,7 @@ function Timeline({ project, onPhoto }: { project: Project; onPhoto: boolean }) 
   const step = span / (open ? phases.length - 0.4 : Math.max(phases.length - 1, 1));
   const x = (index: number) => index * step;
   const tone = {
-    passed: onPhoto ? white(0.75) : "rgba(73,80,76,0.6)",
+    passed: onPhoto ? white(0.75) : colors.inkSoft,
     ahead: onPhoto ? white(0.4) : colors.borderStrong,
     now: statuses[project.status].color,
   };
@@ -220,7 +241,6 @@ function Timeline({ project, onPhoto }: { project: Project; onPhoto: boolean }) 
           left: from,
           top: lineY - 2,
           height: 4,
-          borderRadius: 2,
         } as const;
         return [
           <div
@@ -243,25 +263,19 @@ function Timeline({ project, onPhoto }: { project: Project; onPhoto: boolean }) 
       })}
       {phases.map((phase, index) => {
         const state = stateOf(index);
-        const size = state === "now" ? 24 : 16;
+        // The phase it's in: a longer, heavier tick in its colour.
+        const tall = state === "now" ? 40 : 26;
+        const thick = state === "now" ? 6 : 3;
         return (
           <div
-            key={`dot-${phase}`}
+            key={`tick-${phase}`}
             style={{
               position: "absolute",
-              left: x(index) - size / 2,
-              top: lineY - size / 2,
-              width: size,
-              height: size,
-              borderRadius: 999,
-              ...(state === "now"
-                ? { background: tone.now, boxShadow: `0 0 0 7px ${tone.now}${onPhoto ? "66" : "40"}` }
-                : state === "passed"
-                  ? { background: tone.passed }
-                  : {
-                      background: onPhoto ? colors.scrim : colors.canvas,
-                      border: `3px solid ${tone.ahead}`,
-                    }),
+              left: x(index) - thick / 2,
+              top: lineY - tall / 2,
+              width: thick,
+              height: tall,
+              background: state === "now" ? tone.now : state === "passed" ? tone.passed : tone.ahead,
             }}
           />
         );
@@ -277,7 +291,7 @@ function Timeline({ project, onPhoto }: { project: Project; onPhoto: boolean }) 
             key={`label-${phase}`}
             style={{
               position: "absolute",
-              top: lineY + 26,
+              top: lineY + 30,
               left: first ? 0 : end ? span - box : x(index) - box / 2,
               width: box,
               display: "flex",
@@ -288,7 +302,8 @@ function Timeline({ project, onPhoto }: { project: Project; onPhoto: boolean }) 
           >
             <span
               style={{
-                fontWeight: state === "now" ? 600 : 400,
+                display: "flex",
+                alignItems: "baseline",
                 color:
                   state === "now"
                     ? onPhoto ? "#ffffff" : colors.ink
@@ -297,7 +312,12 @@ function Timeline({ project, onPhoto }: { project: Project; onPhoto: boolean }) 
                       : onPhoto ? white(0.7) : colors.muted,
               }}
             >
-              {year ? `${phaseLabels[phase]} ${year}` : phaseLabels[phase]}
+              <span style={{ fontFamily: "Condensed", fontWeight: 600 }}>{phaseLabels[phase]}</span>
+              {year && (
+                <span style={{ marginLeft: 10, fontFamily: "Mono", fontWeight: 500, fontSize: small - 2 }}>
+                  {year}
+                </span>
+              )}
             </span>
           </div>
         );
@@ -394,7 +414,7 @@ export function siteImage(projects: SharedShape[], headers: HeadersInit) {
             flexDirection: "column",
           }}
         >
-          <div style={{ fontSize: 64, fontWeight: 600, lineHeight: 1.08, letterSpacing: "-0.02em" }}>
+          <div style={{ fontFamily: "Condensed", fontSize: 68, fontWeight: 600, lineHeight: 1.06, letterSpacing: "-0.005em" }}>
             Følg infrastruktur og byutvikling i hele Norge
           </div>
           <div style={{ marginTop: 22, fontSize: 30, lineHeight: 1.3, color: colors.muted }}>
@@ -450,7 +470,7 @@ function ProjectMap({ projects }: { projects: SharedShape[] }) {
           left: 0,
           width,
           height,
-          backgroundImage: `linear-gradient(to right, ${colors.canvas} 44%, rgba(243,244,242,0.7) 52%, rgba(243,244,242,0) 64%)`,
+          backgroundImage: `linear-gradient(to right, ${colors.canvas} 44%, ${paper(0.7)} 52%, ${paper(0)} 64%)`,
         }}
       />
     </div>
@@ -482,7 +502,18 @@ function Mark({ light }: { light: boolean }) {
     >
       {/* eslint-disable-next-line @next/next/no-img-element -- Satori draws <img> */}
       <img src={iconSrc} width={44} height={44} alt="" />
-      <div style={{ marginLeft: 14, fontSize: 30, fontWeight: 600, color: light ? "#ffffff" : colors.ink }}>
+      {/* The wordmark as the header sets it: condensed capitals. */}
+      <div
+        style={{
+          marginLeft: 14,
+          fontFamily: "Condensed",
+          fontSize: 32,
+          fontWeight: 600,
+          letterSpacing: "0.04em",
+          textTransform: "uppercase",
+          color: light ? "#ffffff" : colors.ink,
+        }}
+      >
         {siteName}
       </div>
     </div>
@@ -498,7 +529,7 @@ const frame = { left: 716, top: 64, width: 420, height: 380 };
  */
 function Outline({ shapes, map, placed }: { shapes: SharedShape[]; map?: string; placed: ReturnType<typeof fit> }) {
   const fade = (to: string, [solid, half, clear]: number[]) =>
-    `linear-gradient(${to}, ${colors.canvas} ${solid}%, rgba(243,244,242,0.6) ${half}%, rgba(243,244,242,0) ${clear}%)`;
+    `linear-gradient(${to}, ${colors.canvas} ${solid}%, ${paper(0.6)} ${half}%, ${paper(0)} ${clear}%)`;
   return (
     <div style={{ position: "absolute", top: 0, left: 0, width, height, display: "flex" }}>
       {map && (
@@ -565,18 +596,36 @@ function Shapes({
         const path = points
           .map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`)
           .join(" ");
+        // Outlined in ink, as the map's dots and lines are.
         return points.length < 2 ? (
-          <circle key={index} cx={points[0][0]} cy={points[0][1]} r={size.dot} fill={color} />
-        ) : shape.geometryType === "line" ? (
-          <path
+          <circle
             key={index}
-            d={path}
-            fill="none"
-            stroke={color}
-            strokeWidth={size.line}
-            strokeLinecap="round"
-            strokeLinejoin="round"
+            cx={points[0][0]}
+            cy={points[0][1]}
+            r={size.dot}
+            fill={color}
+            stroke={colors.ink}
+            strokeWidth={Math.max(2, size.dot / 6)}
           />
+        ) : shape.geometryType === "line" ? (
+          <g key={index}>
+            <path
+              d={path}
+              fill="none"
+              stroke={colors.ink}
+              strokeWidth={size.line + 4}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <path
+              d={path}
+              fill="none"
+              stroke={color}
+              strokeWidth={size.line}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </g>
         ) : (
           <path
             key={index}

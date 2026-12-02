@@ -7,6 +7,8 @@ import {
 } from "../lib/account-rules";
 import AuthShell from "../components/auth-shell";
 import GoogleSignIn from "../components/google-sign-in";
+import { cn } from "../lib/cn";
+import { noteFlag, noteFrame } from "../lib/ui";
 export const metadata = { title: "Logg inn · Planfri" };
 export default async function LoginPage({
   searchParams,
@@ -27,12 +29,12 @@ export default async function LoginPage({
         Lagre og kommenter prosjekter.
       </p>
       {params.error && (
-        <p
-          role="alert"
-          className="mb-4 rounded-lg bg-danger-soft p-3 text-sm leading-6 text-danger"
-        >
-          Innloggingen ble avbrutt eller kunne ikke fullføres. Prøv igjen når du
-          er klar.
+        <p role="alert" className={cn(noteFrame, "mb-4 text-sm leading-6 text-danger")}>
+          <span aria-hidden="true" className={cn(noteFlag, "text-danger/70")} />
+          <span className="px-3.5 py-3">
+            Innloggingen ble avbrutt eller kunne ikke fullføres. Prøv igjen når
+            du er klar.
+          </span>
         </p>
       )}
       {params.reauth && (

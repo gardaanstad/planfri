@@ -161,9 +161,11 @@
   --animate-tooltip-in: none;
   --animate-tooltip-in-below: none;
   --animate-lightbox-in: none;
-  --animate-sheet-in: none;
+  /* Phones' sheets move as paper does when pulled (see `sheet-motion`). */
+  --animate-sheet-in: sheet-in 320ms var(--ease-out-soft);
   --animate-backdrop-in: none;
-  --animate-scrim-in: none;
+  --animate-scrim-in: scrim-in 200ms ease-out;
+  --animate-scrim-fade: scrim-fade 200ms ease-out;
   --animate-highlight: highlight 1.6s steps(1, jump-end);
   --animate-panel-in: none;
 
@@ -193,6 +195,22 @@
       stroke-dashoffset: -7.8;
     }
   }
+  @keyframes sheet-in {
+    from {
+      transform: translateY(100%);
+    }
+  }
+  /* A choice sheet's scrim, which follows the drag closed by this. */
+  @keyframes scrim-in {
+    from {
+      --sheet-progress: 1;
+    }
+  }
+  @keyframes scrim-fade {
+    from {
+      opacity: 0;
+    }
+  }
 }
 
 /*
@@ -206,13 +224,24 @@
 @custom-variant motion-safe (&:not(*));
 @custom-variant motion-reduce (&:where(*));
 @layer base {
-  *:not([data-project-map] *),
-  *:not([data-project-map] *)::before,
-  *:not([data-project-map] *)::after {
+  *:not([data-project-map] *):not([data-sheet-motion]),
+  *:not([data-project-map] *):not([data-sheet-motion])::before,
+  *:not([data-project-map] *):not([data-sheet-motion])::after {
     transition-duration: 0s !important;
     transition-delay: 0s !important;
   }
 }
+
+/*
+ * Except phones' sheets, which move as a sheet of paper does when it's
+ * pulled: they glide to the height they're let go at, slide up as they
+ * open and down as they close, their scrim fading with them. Only the
+ * sheet itself (`data-sheet-motion`), never what it holds; and following
+ * the system's reduced motion, as the map's camera does (`sheetMotion` in
+ * lib/media.ts for scripts).
+ */
+@custom-variant sheet-motion (@media (prefers-reduced-motion: no-preference));
+@custom-variant sheet-still (@media (prefers-reduced-motion: reduce));
 
 /*
  * Hover is for a mouse or trackpad. Touch screens keep `:hover` on whatever
@@ -264,8 +293,8 @@
 
 /*
  * Canvas and surface are black; subtle and muted surfaces, borders and
- * hovers step up from it. Status fills stay as they are (the map draws
- * them); their text colours lighten to read on dark.
+ * hovers step up from it. Status fills and their text colours lighten to
+ * read on dark.
  */
 @layer theme {
   :root {
@@ -297,6 +326,15 @@
       --color-brand-deck: #0e0e0c;
       --color-brand-deck-side: #5c5c55;
       --color-scrim: #000000;
+      /*
+       * A step lighter on black, so the four marks read alike (about 6:1 to
+       * 7:1, as construction's orange does); the dark map's lines match
+       * (project-map.css).
+       */
+      --color-status-proposed: #8f9491;
+      --color-status-planned: #8195dd;
+      --color-status-construction: #d49638;
+      --color-status-completed: #5aa587;
       --color-status-proposed-ink: #b0b7b3;
       --color-status-planned-ink: #a3b0dd;
       --color-status-construction-ink: #e3b062;
@@ -462,6 +500,18 @@
 }
 @utility hatch-diagonal {
   background-image: repeating-linear-gradient(-45deg, currentColor 0 1.25px, transparent 1.25px 2.75px);
+}
+/*
+ * What a modal sheet sets aside, hatched out as a drawing hatches what
+ * isn't in play: fine ink lines over a light wash of the scrim.
+ */
+@utility scrim-hatched {
+  background-color: color-mix(in srgb, var(--color-scrim) 16%, transparent);
+  background-image: repeating-linear-gradient(
+    -45deg,
+    color-mix(in srgb, var(--color-ink) 18%, transparent) 0 1px,
+    transparent 1px 6px
+  );
 }
 /* The same lines as `hatch-diagonal`, half as far apart again. */
 @utility hatch-sparse {

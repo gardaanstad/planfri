@@ -10,7 +10,7 @@ import {
 import { ChevronRight, X } from "lucide-react";
 import { Radio } from "./choice-mark";
 import { cn } from "../lib/cn";
-import { instantInterface, sheetLeave } from "../lib/media";
+import { sheetLeave, sheetMotion } from "../lib/media";
 import { useBackgroundPush } from "../lib/background-push";
 import { keyboardFocused, unselectable } from "../lib/ui";
 import { useSwipeDismiss } from "./use-swipe-dismiss";
@@ -49,16 +49,28 @@ export type SheetAction = {
 
 /**
  * The handle at the top of every sheet and drawer from a phone's bottom
- * edge. It darkens under a pointer over its strip (`group/handle`).
+ * edge: a tab hung from its top edge, ruled in ink and hatched, as a
+ * drawing's pull tab, so it reads as the place to take hold. Its container
+ * hangs it from the edge (no room above it). The hatching darkens under a
+ * pointer over its strip (`group/handle`).
  */
 export function SheetGrip() {
   return (
     <span
       aria-hidden="true"
-      className="h-1 w-9 shrink-0 rounded-none bg-ink/15 transition-colors group-hover/handle:bg-ink/25 motion-reduce:transition-none"
+      data-sheet-grip=""
+      className="h-3 w-12 shrink-0 border-x border-b border-ink text-ink/35 hatch-diagonal transition-colors group-hover/handle:text-ink/60 motion-reduce:transition-none"
     />
   );
 }
+
+/**
+ * A sheet's head: its grip hung from the top edge, then its title, ruled
+ * off below in ink as a panel's header is. Without a title, just the grip.
+ */
+export const sheetHead = "flex shrink-0 touch-none flex-col items-center";
+/** The rule under a sheet's title, across the whole sheet. */
+export const sheetHeadRuled = "border-b border-ink";
 
 /**
  * A phone sheet's scrim, as the `<dialog>` holding it draws it. A swipe sets
@@ -66,7 +78,7 @@ export function SheetGrip() {
  * doesn't inherit, so it reaches the backdrop as the fade worked out here.
  */
 export const sheetBackdrop =
-  "[--scrim-fade:calc(1-var(--sheet-progress))] backdrop:bg-scrim/25 backdrop:opacity-(--scrim-fade) motion-safe:backdrop:animate-backdrop-in";
+  "[--scrim-fade:calc(1-var(--sheet-progress))] backdrop:scrim-hatched backdrop:opacity-(--scrim-fade) sheet-motion:backdrop:animate-scrim-fade";
 
 /** A drawer's title, under its grip: what is being chosen or acted on. */
 export const sheetTitle = "text-heading text-ink";
@@ -112,7 +124,7 @@ export function slideSheetAway(
   panel: HTMLElement,
   done: () => void,
 ) {
-  if (instantInterface()) return done();
+  if (!sheetMotion()) return done();
   const out = panel.animate(
     [{ transform: "none" }, { transform: "translateY(100%)" }],
     sheetLeave,
@@ -206,6 +218,7 @@ export function BottomSheet({
       ref={ref}
       aria-label={label}
       data-action-sheet=""
+      data-sheet-motion=""
       // Its swipes are its own, not those of a drawer it opened from.
       data-base-ui-swipe-ignore=""
       tabIndex={-1}
@@ -224,12 +237,19 @@ export function BottomSheet({
     >
       <div
         ref={sheet}
+        data-sheet-motion=""
         className={cn(
-          "flex flex-col rounded-t-sheet border-t border-ink bg-surface px-2 pb-[calc(10px+env(safe-area-inset-bottom))] shadow-bar motion-safe:animate-sheet-in",
+          "flex flex-col rounded-t-sheet border-t border-ink bg-surface px-2 pb-[calc(10px+env(safe-area-inset-bottom))] shadow-popover sheet-motion:animate-sheet-in",
           className,
         )}
       >
-        <div className="flex shrink-0 flex-col items-center px-1 pt-2 pb-3">
+        <div
+          className={cn(
+            sheetHead,
+            "-mx-2 px-3 pb-3",
+            title && cn(sheetHeadRuled, "mb-1.5"),
+          )}
+        >
           <SheetGrip />
           {title && (
             <h2 className={cn(sheetTitle, sheetTitleGap, "self-start px-2")}>{title}</h2>

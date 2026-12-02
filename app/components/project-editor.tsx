@@ -11,7 +11,7 @@ import { extentPoints, placeExtent, projectPlaces } from "../lib/places";
 import type { MapView } from "../lib/explore-state";
 import { errorMessage } from "../lib/api-client";
 import { cn } from "../lib/cn";
-import { panelTitle, underHeader } from "../lib/ui";
+import { panelTitle, segmentedFrame, segmentedOption, underHeader } from "../lib/ui";
 import { PanelHeader } from "./panel";
 import ProjectFields, { TitleField } from "./project-fields";
 import { usePhotoCredits } from "./photo-credit";
@@ -238,7 +238,7 @@ export default function ProjectEditor({
 
 /**
  * A project, or a programme made of sections (InterCity, E39 without
- * ferries): two options side by side, the chosen one filled.
+ * ferries): two cells side by side in one frame, the chosen one washed.
  */
 function KindChoice({
   programme,
@@ -247,15 +247,9 @@ function KindChoice({
   programme: boolean;
   onChange: (programme: boolean) => void;
 }) {
-  const option = (on: boolean) =>
-    cn(
-      "inline-flex min-h-8 flex-1 items-center justify-center rounded-md px-3 text-ui font-medium text-muted",
-      "hover:text-ink pointer-coarse:min-h-10",
-      on && "bg-surface text-ink shadow-xs",
-    );
   return (
     <div
-      className="-mb-2 flex max-w-72 gap-0.5 rounded-lg bg-surface-muted p-0.5"
+      className={cn(segmentedFrame, "-mb-2 flex w-full max-w-72")}
       role="radiogroup"
       aria-label="Type"
       data-kind-choice=""
@@ -264,7 +258,7 @@ function KindChoice({
         type="button"
         role="radio"
         aria-checked={!programme}
-        className={option(!programme)}
+        className={cn(segmentedOption, "flex-1 text-ui")}
         onClick={() => onChange(false)}
       >
         Prosjekt
@@ -273,7 +267,7 @@ function KindChoice({
         type="button"
         role="radio"
         aria-checked={programme}
-        className={option(programme)}
+        className={cn(segmentedOption, "flex-1 text-ui")}
         onClick={() => onChange(true)}
       >
         Program

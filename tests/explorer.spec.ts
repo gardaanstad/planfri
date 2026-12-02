@@ -40,7 +40,7 @@ async function expectDrawerHeight(
   drawer: "explorer" | "project" | "saved" = "explorer",
 ) {
   if (fraction === compact)
-    fraction = 124 / (await page.evaluate(() => window.innerHeight));
+    fraction = 107 / (await page.evaluate(() => window.innerHeight));
   // Panels other than projects are drawers named by `data-panel-drawer`.
   const selector =
     drawer === "saved"
@@ -167,6 +167,64 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     isMobile: true,
     hasTouch: true,
     userAgent: devices["Pixel 7"].userAgent,
+  });
+
+  test("the list's sheet is paper laid on the map: framed while it floats, its grip a tab hung from its edge, folded to its title block", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    await expectDrawerHeight(page, 0.58);
+    const drawer = page.locator("[data-explorer-drawer]");
+    // Floating, it's ruled in ink at its sides as along its top.
+    expect(
+      await drawer.evaluate((element) => {
+        const style = getComputedStyle(element);
+        return [style.borderLeftWidth, style.borderLeftColor === style.borderTopColor];
+      }),
+    ).toEqual(["1px", true]);
+    // The grip hangs from the top edge.
+    const [edge, grip] = await Promise.all([
+      drawer.boundingBox(),
+      drawer.locator("[data-sheet-grip]").first().boundingBox(),
+    ]);
+    expect(Math.abs(grip!.y - (edge!.y + 1))).toBeLessThanOrEqual(1);
+    // Folded, the title block and tabs are all of it, closed by a rule on
+    // the tabs' own.
+    await foldList(page);
+    const [rule, tabs] = await Promise.all([
+      drawer.locator("[data-sheet-rule] > span").boundingBox(),
+      drawer.getByRole("navigation", { name: "Liste" }).locator("..").boundingBox(),
+    ]);
+    expect(Math.abs(rule!.y + rule!.height - (tabs!.y + tabs!.height))).toBeLessThanOrEqual(1);
+  });
+
+  test("the list's sheet glides between its heights, and moves at once under reduced motion", async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.goto("/");
+    await expectDrawerHeight(page, 0.58);
+    const drawer = page.locator("[data-explorer-drawer]");
+    // How long the sheet takes to move, unlike the still interface around it.
+    const duration = () =>
+      drawer.evaluate((element) =>
+        Math.max(...getComputedStyle(element).transitionDuration.split(",").map(parseFloat)),
+      );
+    expect(await duration()).toBeGreaterThan(0.3);
+    await page.getByRole("button", { name: "Utvid prosjektlisten", exact: true }).click();
+    // On its way, it passes between the heights.
+    await expect
+      .poll(() =>
+        drawer.evaluate((element) =>
+          element.getAnimations().some((animation) => animation instanceof CSSTransition),
+        ),
+      )
+      .toBe(true);
+    await expectDrawerHeight(page, 1);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    expect(
+      await drawer.evaluate((element) => getComputedStyle(element).transitionProperty),
+    ).toBe("none");
   });
 
   test("a tap beside an alignment still opens it", async ({ page }) => {
@@ -1297,7 +1355,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
       page,
       page.getByRole("button", { name: "Utvid prosjektlisten", exact: true }),
     );
-    await expectDrawerHeight(page, 124 / viewport.height);
+    await expectDrawerHeight(page, 107 / viewport.height);
     // The search sits in the same sheet, over the sections.
     await filterButton.click();
     const search = sheet.getByRole("textbox", {
@@ -1612,14 +1670,14 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
           .locator("[data-explorer-drawer]")
           .evaluate((element) => window.innerHeight - element.getBoundingClientRect().top),
       )
-      .toBeGreaterThan(160);
+      .toBeGreaterThan(140);
     await expect
       .poll(() =>
         page
           .locator("[data-explorer-drawer]")
           .evaluate((element) => window.innerHeight - element.getBoundingClientRect().top),
       )
-      .toBeLessThan(180);
+      .toBeLessThan(170);
     // The whole row, down to its rule, above the screen's bottom.
     const box = (await row.boundingBox())!;
     expect(box.y + box.height).toBeLessThanOrEqual(740);
@@ -2488,7 +2546,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     const shape = page.locator(`path[data-project-id="${project.id}"]`);
     await expect(shape).toHaveAttribute("fill-opacity", "0.85");
     // An area fills deeper but keeps its outline.
-    await expect(shape).toHaveAttribute("stroke-width", "2.5");
+    await expect(shape).toHaveAttribute("stroke-width", "3");
     // The list stays put when a shape is hovered.
     const list = listRegion(page);
     const top = await list.evaluate((element) => element.scrollTop);
@@ -3014,9 +3072,11 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     });
     const place = filters.getByRole("button", { name: /^Sted: / });
     const searchButton = filters.getByRole("button", { name: "Søk", exact: true });
-    // No menu of extras: dark mode is in the account menu.
+    // No menu of extras: signed out, the theme is one button beside
+    // logging in (signed in, it's in the account menu).
     await expect(header.getByRole("button", { name: "Flere valg" })).toHaveCount(0);
     await expect(header.getByRole("switch", { name: "Mørk modus" })).toHaveCount(0);
+    await expect(header.getByRole("button", { name: "Mørk modus", exact: true })).toBeVisible();
     // The filter and search buttons show at every width.
     await expect(filterButton).toBeVisible();
     await expect(searchButton).toBeVisible();
@@ -4191,7 +4251,7 @@ test.describe("the list holds what the uncovered map shows", () => {
       await page.goto("/");
       await expectDrawerHeight(page, 0.58);
       // The list holds what the folded drawer leaves in sight, at every height.
-      const top = 844 - 124;
+      const top = 844 - 107;
       const south = area.geometry.reduce((a, b) => (b[0] < a[0] ? b : a));
       await show(page, await viewWith(page, north, [195, top + 8]));
       await expect(listed(page, area.title)).toHaveCount(0);
@@ -4382,27 +4442,25 @@ test.describe("the first visit", () => {
     await expect(page.locator("[data-welcome]")).toHaveCount(0);
   });
   for (const width of [390, 1280])
-    test(`its wash keeps its rounded ends at ${width}px`, async ({ page }) => {
+    test(`its frame is drawn whole at ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 844 });
       await page.goto("/");
       const section = page.locator("[data-welcome] section");
       await expect(section).toBeVisible();
-      // The wash reaches 8px (phones) or 12px past the row; whatever clips
-      // the row must leave room for it, without a clip-margin to lean on.
-      // Read once the page has hydrated and laid out its own copy.
+      // Framed in ink inside the list's gutter: whatever clips the row (it
+      // folds away) leaves the whole frame showing. Read once the page has
+      // hydrated and laid out its own copy.
       const measure = () =>
         section.evaluate((element) => {
-          const reach = -parseFloat(getComputedStyle(element, "::before").left);
+          const style = getComputedStyle(element);
+          if (style.borderLeftWidth !== "1px" || style.borderRightWidth !== "1px") return false;
           const row = element.getBoundingClientRect();
-          let room = Infinity;
-          // The row itself counts: its own clip would cut its wash.
-          for (let node: Element | null = element; node; node = node.parentElement) {
+          for (let node = element.parentElement; node; node = node.parentElement) {
             if (getComputedStyle(node).overflowX === "visible") continue;
             const box = node.getBoundingClientRect();
-            room = Math.min(room, row.left - box.left, box.right - row.right);
-            break;
+            return row.left >= box.left && row.right <= box.right && row.width > 0;
           }
-          return room >= reach && reach > 0;
+          return true;
         });
       await expect.poll(measure).toBe(true);
       await shot(page, `welcome-${width}`);

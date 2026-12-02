@@ -255,7 +255,7 @@ function GeometryDiff({ before, after }: { before: Project; after: Project }) {
     <div className="space-y-2">
       <svg
         viewBox="0 0 320 168"
-        className="h-42 w-full max-w-110 rounded-lg border border-border bg-surface-subtle"
+        className="h-42 w-full max-w-110 border border-ink bg-surface"
         role="img"
         aria-label="Kartendring"
       >
@@ -859,7 +859,7 @@ function TipBody({
 /** The suggester's own note, quoted quietly. */
 function Note({ author, note }: { author: string; note: string }) {
   return (
-    <figure className="flex gap-2.5 rounded-lg border-l-2 border-border-strong bg-surface-subtle py-2 pr-3 pl-2.5">
+    <figure className="flex gap-2.5 border-l-2 border-ink py-1 pl-3">
       <ProfileAvatar name={author} className="mt-0.5 size-5.5 text-2xs" />
       <div className="min-w-0">
         <figcaption
@@ -1359,7 +1359,7 @@ export default function SuggestionList({
             onChange={onChange}
           />
         ) : (
-        <div className="overflow-hidden rounded-xl border border-border bg-surface shadow-xs">
+        <div className="overflow-hidden border border-ink bg-surface">
           {!lists ? (
             <LoadingState className="min-h-40" error={loadError}>
               Henter forslag …

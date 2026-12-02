@@ -346,7 +346,7 @@ export default function CheckQueue({
   }
 
   return (
-    <div className="overflow-hidden rounded-xl border border-border bg-surface shadow-xs">
+    <div className="overflow-hidden border border-ink bg-surface">
       {!rows ? (
         <LoadingState className="min-h-40" error={loadError}>
           Henter ettersyn …

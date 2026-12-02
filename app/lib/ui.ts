@@ -38,6 +38,30 @@ export const sortChoice = [
 export const hatchRule = "h-2 border-y border-ink text-ink/40 hatch-diagonal";
 
 /**
+ * A note on the sheet (the list's welcome, an open consultation): framed
+ * in ink, with a band of hatching down its left edge (`noteFlag`), as a
+ * drawing flags a note.
+ */
+export const noteFrame = "flex items-stretch border border-ink bg-surface";
+export const noteFlag =
+  "w-2 shrink-0 border-r border-ink text-ink/40 hatch-diagonal";
+
+/**
+ * Two or three options side by side (Prosjekt / Program, Område / Trasé):
+ * cells in one ink frame, ruled between, the chosen one washed and set in
+ * ink and medium, as a pressed view is (`aria-pressed` or `aria-checked`).
+ */
+export const segmentedFrame = "inline-flex items-stretch border border-ink bg-surface";
+export const segmentedOption = cn(
+  "relative inline-flex min-h-8 items-center justify-center gap-1.5 px-3 text-muted",
+  "[&+&]:border-l [&+&]:border-ink",
+  "hover:bg-surface-muted hover:text-ink",
+  "aria-pressed:bg-ink/[0.08] aria-pressed:font-medium aria-pressed:text-ink",
+  "aria-checked:bg-ink/[0.08] aria-checked:font-medium aria-checked:text-ink",
+  "pointer-coarse:min-h-10",
+);
+
+/**
  * A tab's label (the list's Prosjekter / Nytt, a project's Oppdateringer /
  * Kommentarer): condensed capitals, muted until current.
  */
@@ -87,7 +111,7 @@ export const countBadge =
 
 export const primaryButton = [
   controlBase,
-  "border border-accent bg-accent text-on-accent shadow-xs",
+  "border border-accent bg-accent text-on-accent",
   "hover:border-accent-strong hover:bg-accent-strong",
 ].join(" ");
 
@@ -119,7 +143,7 @@ export const composerSend = cn(
 
 export const dangerButton = [
   controlBase,
-  "border border-danger bg-danger text-on-danger shadow-xs",
+  "border border-danger bg-danger text-on-danger",
   "hover:border-danger-strong hover:bg-danger-strong",
 ].join(" ");
 

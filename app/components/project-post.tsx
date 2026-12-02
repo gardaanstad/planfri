@@ -147,12 +147,12 @@ const stickyToggle = cn(
   "[&_svg]:text-muted",
 );
 /**
- * A way into an update's comments, a full-width row on a quiet tint: the
+ * A way into an update's comments, a full-width cell outlined in ink: the
  * notice in Kommentarer and the toggle under each update look alike.
  */
 const commentsRow = cn(
-  "flex min-h-11 w-full items-center gap-2 rounded-xl px-3.5 text-left text-ui font-medium text-ink",
-  "hover:bg-surface-muted pointer-coarse:active:bg-ink/[0.05] dark:pointer-coarse:active:bg-surface-muted/65",
+  "flex min-h-11 w-full items-center gap-2 border border-border-strong px-3.5 text-left text-ui font-medium text-ink",
+  "hover:bg-surface-muted pointer-coarse:active:bg-surface-muted",
   "[&>svg]:shrink-0 [&>svg]:text-muted",
 );
 /** An update's source, a link closing its text's last line. */
@@ -468,83 +468,110 @@ function ProjectMeta({
   const { projects } = useCommunity();
   const sections = project.programme ? sectionsOf(project, projects) : [];
   const programme = sections.length > 0;
+  // Where it is, who builds it, its site and its budget.
+  const row = (
+    <div
+      className={metaRow}
+      data-meta-row=""
+    >
+      <span>{projectPlace(project)}</span>
+      {developer && (
+        <span data-tooltip="Byggherre">
+          <span className="sr-only">Byggherre: </span>
+          {developer}
+        </span>
+      )}
+      {project.website && (
+        <span>
+          <a
+            href={project.website}
+            target="_blank"
+            rel="noreferrer"
+            className={cn("inline-flex items-center gap-1", inlineLink)}
+          >
+            Nettside
+            <ArrowUpRight size={14} aria-hidden="true" className="shrink-0" />
+          </a>
+        </span>
+      )}
+      {/* The budget and how far it has moved, last and as one: when
+          they don't fit beside the rest, they take a line of their own
+          rather than part across two. A programme's is on the line
+          under. */}
+      {project.budget !== undefined && !programme && (
+        <span className="whitespace-nowrap" data-project-money="">
+          <span data-tooltip="Budsjett" data-project-budget="">
+            <span className="sr-only">Budsjett: </span>
+            {formatBudget(project.budget)}
+          </span>
+          {budget && budgetNote && (
+            // Pressed for every earlier figure.
+            <span
+              className="inline-flex items-center before:w-4 before:shrink-0 before:text-center before:content-['·']"
+              data-budget-drift=""
+            >
+              <DriftNote
+                text={budgetNote}
+                shortText={budgetNote.split(" siden ")[0]}
+                title="Budsjett"
+                drift={budget}
+                show={showBudget}
+                mobile={mobile}
+              />
+            </span>
+          )}
+        </span>
+      )}
+    </div>
+  );
   return (
     // A programme's sections end in their axis's small years, so they take
     // a little more room below to stand as far from the text as from the
     // row above.
     <div className={programme ? "mb-4" : "mb-3"} data-project-meta="">
-      {/* Lifted a little: its lowercase sits as far below the header's
-          rule as above what follows. */}
-      <div className="@container -mt-1.5 -ml-1 overflow-x-clip pl-1">
-        <div
-          className={metaRow}
-          data-meta-row=""
-        >
-          <span>{projectPlace(project)}</span>
-          {developer && (
-            <span data-tooltip="Byggherre">
-              <span className="sr-only">Byggherre: </span>
-              {developer}
-            </span>
-          )}
-          {project.website && (
-            <span>
-              <a
-                href={project.website}
-                target="_blank"
-                rel="noreferrer"
-                className={cn("inline-flex items-center gap-1", inlineLink)}
-              >
-                Nettside
-                <ArrowUpRight size={14} aria-hidden="true" className="shrink-0" />
-              </a>
-            </span>
-          )}
-          {/* The budget and how far it has moved, last and as one: when
-              they don't fit beside the rest, they take a line of their own
-              rather than part across two. A programme's is on the line
-              under. */}
-          {project.budget !== undefined && !programme && (
-            <span className="whitespace-nowrap" data-project-money="">
-              <span data-tooltip="Budsjett" data-project-budget="">
-                <span className="sr-only">Budsjett: </span>
-                {formatBudget(project.budget)}
-              </span>
-              {budget && budgetNote && (
-                // Pressed for every earlier figure.
-                <span
-                  className="inline-flex items-center before:w-4 before:shrink-0 before:text-center before:content-['·']"
-                  data-budget-drift=""
-                >
-                  <DriftNote
-                    text={budgetNote}
-                    shortText={budgetNote.split(" siden ")[0]}
-                    title="Budsjett"
-                    drift={budget}
-                    show={showBudget}
-                    mobile={mobile}
-                  />
-                </span>
-              )}
-            </span>
-          )}
-        </div>
-      </div>
-      {programme && (
-        <div className="@container mt-1 -ml-1 overflow-x-clip pl-1">
-          <div
-            className={metaRow}
-            data-meta-row=""
-          >
-            <ProgrammeFigures
-              programme={project}
-              sections={sections}
-              mobile={mobile}
-            />
+      {programme ? (
+        <>
+          {/* Lifted a little: its lowercase sits as far below the header's
+              rule as above what follows. */}
+          <div className="@container -mt-1.5 -ml-1 overflow-x-clip pl-1">
+            {row}
           </div>
-        </div>
+          <div className="@container mt-1 -ml-1 overflow-x-clip pl-1">
+            <div
+              className={metaRow}
+              data-meta-row=""
+            >
+              <ProgrammeFigures
+                programme={project}
+                sections={sections}
+                mobile={mobile}
+              />
+            </div>
+          </div>
+        </>
+      ) : (
+        <ProjectPlate
+          project={project}
+          // As far below the header's rule as the page's gutter is in from
+          // its side: 24px, 18px on phones.
+          className="mt-1.5 max-md:mt-0"
+          label={
+            // The plate's label, as a title block's: a cell of its own
+            // standing on the plate's top rule at its left, as wide as what
+            // it says and wrapping inside its frame once that won't fit.
+            // Clipped inside its padding, so a line that wraps never begins
+            // with a separator (`metaRow`).
+            <div className="flex">
+              <div
+                className="min-w-0 border-x border-t border-ink px-2.5 py-1.5 max-md:py-[5px]"
+                data-plate-label=""
+              >
+                <div className="overflow-x-clip">{row}</div>
+              </div>
+            </div>
+          }
+        />
       )}
-      {!programme && <ProjectPlate project={project} className="mt-4" />}
       {children}
       {programme ? (
         <ProgrammeSections
@@ -1795,7 +1822,7 @@ export default function ProjectPost({
   const notice = newest && newestCount > 0 && (
     <button
       type="button"
-      className={cn(commentsRow, "mb-3 bg-surface-subtle")}
+      className={cn(commentsRow, "mb-3")}
       data-latest-comments=""
       data-press=""
       onClick={() => {
@@ -1881,7 +1908,6 @@ export default function ProjectPost({
               type="button"
               className={cn(
                 commentsRow,
-                "bg-surface-subtle",
                 "[&>svg:last-child]:transition-transform [&>svg:last-child]:duration-240 motion-reduce:[&>svg:last-child]:transition-none",
                 "aria-expanded:[&>svg:last-child]:rotate-180",
               )}
@@ -1993,6 +2019,8 @@ export default function ProjectPost({
       className={cover}
       // Led by the cover the list shows a thumbnail of.
       cover={hasPhoto(project)}
+      // Phones: edge to edge under the header.
+      bleed={mobile}
     />
   );
   const actions = {
@@ -2073,7 +2101,7 @@ export default function ProjectPost({
                     mobile={mobile}
                   >
                     {!mobile && gallery && (
-                      <div className="mt-3.5">{gallery}</div>
+                      <div className="mt-4">{gallery}</div>
                     )}
                   </ProjectMeta>
                   <ProjectIntro project={project} />

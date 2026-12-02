@@ -28,7 +28,8 @@ project and menu sits over or beside it.
   only; touch gets a press wash instead. Phones get sheets, desktop gets
   anchored menus and dialogs.
 - **Nothing moves, nothing shifts.** What changes is there at once (see
-  [Motion](#motion)); what's around it keeps its place, and a scrollbar
+  [Motion](#motion)), but for the map and phones' sheets, which move as
+  paper pulled across the desk; what's around it keeps its place, and a scrollbar
   appearing never shifts layout (`scrollbar-thin` keeps its gutter).
 - **Edges are drawn, never faded.** What scrolls passes under a header of
   paper ruled in ink; where more runs on past an end, a break line marks
@@ -122,9 +123,10 @@ A sheet is a non-modal drawer that holds a page and rests at set heights.
 - **Heights**: `middle` (58% of the screen, map above) and `full`, for
   pages that go with the map: the list, a project opened from the map, a
   profile, the account. A sheet that sits over the map may also **fold**
-  down to its header (the list to its filters at 124px, a project to its
-  header and phase timeline) when the map is touched; a tap on a folded
-  sheet unfolds it a step.
+  down to its header (the list to its title block and tabs at 107px, a
+  project to its header and phase timeline) when the map is touched; a tap
+  on a folded sheet unfolds it a step. Folded, a rule closes it along the
+  bottom: the folded list is exactly its title block, framed in ink.
 - Below full height, a wheel or trackpad scroll on a sheet unfolds it a
   step, as a tap on a folded one does.
 - **Full height only** for pages that stand on their own: Lagret, Forslag,
@@ -133,12 +135,18 @@ A sheet is a non-modal drawer that holds a page and rests at set heights.
 - A sheet with a middle height opens there, unless the user asked for the
   whole page (a deep link, "Les mer", writing a comment), which takes it to
   `full`.
-- **Grip** (`SheetGrip`, the same as every drawer's), centred in a 20px
-  strip (`gripStrip`) that the content rises all the way under, to the
-  sheet's top edge, the grip drawn over it; only the grip's middle takes a
-  press. Nothing solid sits behind the grip: content scrolls up under it.
+- **A sheet of paper laid on the map**: no shadow, but its frame in ink
+  (the top edge; the sides while it floats; the break line or a plain
+  rule along the bottom) and a 3px ring of paper round it, as the
+  dropdowns have (`sheetShadowClasses`).
+- **Grip** (`SheetGrip`, the same as every drawer's): a pull tab hung
+  from the sheet's top edge, 48×12px, ruled in ink and hatched, darkening
+  under a pointer. It hangs in a 20px strip (`gripStrip`) that takes no
+  room; only the tab's middle 96px takes a press.
 - **Header**: the title block every panel has (see [Headers](#headers)),
-  under the grip, ruled above and below.
+  below the grip's strip, ruled above and below. The list's own title block
+  runs right up to the sheet's edge, the tab hanging between the mark and
+  its cells (the theme and Logg inn, filled in ink, or the avatar).
 - A project with photos leads with them under the header, edge to edge
   and flush with its rule; the title and ⋯ ✕ stay in the header.
 - Below full height, a swipe on the content moves the sheet; at full height
@@ -147,7 +155,10 @@ A sheet is a non-modal drawer that holds a page and rests at set heights.
 - Swiping below the lowest height closes it. Never a scrim: the map stays
   live.
 - Floating at `middle`, a sheet stands 8px clear of the screen edges and
-  grows into them on its way to `full`; its text doesn't reflow as it does.
+  grows into them on its way to `full`, its side rules going as it meets
+  them; its text doesn't reflow as it does.
+- **It moves as paper does when pulled**: it glides to the height it's let
+  go at, and its gap and frame ease with it (see [Motion](#motion)).
 
 ### Drawers: fixed-length menus (phones)
 
@@ -162,21 +173,24 @@ components built on it).
   the side (`sheetTitleGap` from the grip).
 - **Untitled when it's a menu of actions** from a control that names it
   (a project's ⋯, the account avatar, a comment's ⋯).
-- **Grip** (`SheetGrip`): 36×4px, `ink/15`, darkening under a pointer. No
-  close button on phones: it closes by a swipe down, a tap on the scrim,
-  Escape, or choosing a row. A drawer that must be answered (choosing a
-  username) has no grip and doesn't close.
+- **Grip** (`SheetGrip`): the sheets' pull tab, hung from the top edge.
+  A title under it is ruled off below across the drawer, as a header is
+  (`sheetHead`). No close button on phones: it closes by a swipe down, a
+  tap on the scrim, Escape, or choosing a row. A drawer that must be
+  answered (choosing a username) has no grip and doesn't close.
 - **Short forms** on phones (login) are drawers built on `BottomSheet`,
   swiping closed like every drawer.
-- **Scrim**: `scrim/25`, fading in; the page behind is pushed back.
+- **Scrim**: the page behind hatched out (`scrim-hatched`: fine diagonal
+  ink lines over a light wash), as a drawing hatches what isn't in play,
+  fading in; the page behind is pushed back.
 - **Rows** (`ActionSheet`): 48px tall (`min-h-12`), `text-body`, a 20px
   muted icon on the left, 12px gap. Destructive rows are in `danger`, icon
   too. A group divides from the one above with a hairline. Guests see
   locked rows muted, with a login icon at the end.
 - A drawer that **asks a question** ends with a neutral "Avbryt" row,
   divided from the action above (`ActionSheet`'s cancel option).
-- Opens and closes at once (see [Motion](#motion)); its action runs once
-  it's closed, so focus is back on the trigger.
+- Slides up as it opens and down as it closes (see [Motion](#motion));
+  its action runs once it's closed, so focus is back on the trigger.
 - Scrolls only if its content is taller than the screen allows; a swipe in
   the scroller waits until it's at its top. Scrolled, options pass under
   the grip and title's paper, and a break line marks the bottom while
@@ -370,8 +384,12 @@ Tailwind's palette (`text-white` only on photos, over `scrim`).
 | `avatar-*`                 | Avatar backgrounds and initials                |
 | `diff-*`                   | Suggestion diffs                               |
 
-Status colours are mirrored in `statuses` (`lib/data.ts`) for Leaflet;
-change both together. Use `statusTone` for status marks, fills and badges.
+Status colours are mirrored in `statuses` (`lib/data.ts`) for Leaflet and
+the link previews, and on the map by `--map-status-*` (`project-map.css`);
+change them together. In dark mode they are a step lighter, so all four
+read alike on black (about 6:1 to 7:1, as construction's orange does), and
+the dark map's lines match. Use `statusTone` for status marks, fills and
+badges.
 
 **Status marks** (`statusTone[status].mark`): a 10px square drawn in the
 status colour, its fill saying the phase as a drawing's legend would, so
@@ -388,42 +406,52 @@ Marks replace status dots everywhere a status is named in text (rows,
 headers, filters). The map keeps flat colour.
 
 **The base map** (Oversikt) is drawn as a working drawing in either tone,
-the dark one its negative: land in `surface`; water lined with fine
-horizontal hachures in blue-grey, parks in green and woods (from zoom 10)
-in a lighter green; roads as double lines, an ink edge either side of a
-paper core, motorways darkest; railways in ink-and-paper dashes;
-buildings outlined; place names in spaced capitals, water's in italics.
-It stays a step back from the projects: soft inks, darker only as a line
-matters more (motorways most), quieter still in the dark tone. A
-graticule of meridians and parallels runs under it all in faint ink,
-every 5° far out, then 1°, 0.25° and 0.05° as it zooms in.
+the dark one its negative, and printed pale under the projects as a plan's
+base map (*grunnkart*) is under its design: land in `surface`; buildings
+as pale blocks; roads in light greys, the major ones double lines (a
+casing either side of a paper core), motorways darkest; railways in grey
+and paper dashes; parks and woods (from zoom 10) in flat green tints;
+water lined with fine horizontal hachures in blue-grey, a tone apart from
+the land in either theme; place names in spaced capitals, water's in
+italics. Only the names and the coast are firm: every line of it is
+lighter than any project's, so the projects' colours are what the eye
+finds. A graticule of meridians and parallels runs under it all in faint
+ink, every 5° far out, then 1°, 0.25° and 0.05° as it zooms in. The sea's
+and fjords' shores are lined as an engraved chart lines them
+(*vannlinjer*): three fine lines following the shore a few pixels out,
+fainter the further from land. The outer two show far out (from zoom 5
+and 6) and close in (from zoom 13), not between, where round an
+archipelago's skerries they'd run together into blots; lakes keep their
+hachures alone.
 
 **The map's frame** (desktop): rulers along its top and left edges mark
 degrees and minutes in mono (`10°Ø`, `60°30′N`), spaced so their labels
 stand at least 72px apart; the pointer's position stands beside the scale
 at the bottom left (`60,8127° N  10,6123° Ø`), and the scale is a
 drawing's: a bar of alternating `ink` and paper segments, figures in
-mono. Nothing else is written on it.
+mono. The credits sit in the bottom-right corner as a title block does,
+a cell of paper ruled off in ink above and to its left. Nothing else is
+written on it. On phones the credits fold behind an ⓘ framed in ink,
+opening as a framed cell sharing its rule.
 
-**Projects on the map**: what a line is says its kind, the same in every
-status; its colour says the status, and it's solid once decided on. A
-proposal is dashed, as a drawing draws proposed works, in its neutral grey
-(a step lighter on the dark map) and lighter than the rest: the dashes set
-it apart from the base map's grey lines while keeping it quieter than a
-coloured one. Proposals lie beneath every project decided on, unless
-open. A road is a
-double line, the status colour either side of a paper core; a railway,
-metro or tramway a heavier line of short dashes in its colour with paper
-between (a proposal by its own dashes); anything else a light
-one. Lines are outlined in ink (`--map-ink`, light on the dark map) as the
-dots are, 1.5px a side; a proposal's outline is dashed with it. An area's edge
-is a line in its status colour outlined in ink, as a line is (dashed with
-it while proposed), and its fill says
-its status as its mark does: a faint tint while proposed, sparse diagonal
-hatching while planned, the same lines denser while being built, a tint
-once built.
-Zoomed out, a project is a dot in its status colour ringed in `ink`; a
-group an ink balloon with its count in mono. The legend (Tegnforklaring)
+**Projects on the map**: once decided on, what a line is says its kind
+and its colour says the status, solid. A road is a double line, the
+status colour either side of a paper core; a railway, metro or tramway a
+band of its colour with short paper dashes down its middle, as maps draw
+railways; anything else a plain line, 3.5px (5px open). Lines are
+outlined in `ink` 1px a side, thin enough that the colour inside is what
+reads; on the dark map the outline is the dark paper instead, since a pale
+one washes the colours out. A proposal is a plain dashed line in its
+neutral grey (a step lighter on the dark map) whatever its kind, as a
+drawing draws proposed works, outlined in paper rather than ink and a
+little lighter than the rest, so it stays quieter than a coloured line.
+Proposals lie beneath every project decided on, unless open. An area's
+edge is a line in its status colour outlined as a line is (dashed while
+proposed), and its fill says its status as its mark does: a faint tint
+while proposed, sparse diagonal hatching while planned, the same lines
+denser while being built, a tint once built.
+Zoomed out, a project is a dot in its status colour ringed as its line
+is outlined; a group an ink balloon with its count in mono. The legend (Tegnforklaring)
 names the statuses by line and mark, then the kinds (Vei, Bane), under a
 `text-label` head, its parts ruled in ink.
 
@@ -483,6 +511,12 @@ are named in a last `text-xs muted` line.
 Dark mode is the drawing in negative: near-black paper, warm off-white ink;
 frames do the lifting, as in light mode. Every new colour needs a dark value in the
 `@variant dark` block.
+
+**Choosing the theme**: signed in, "Mørk modus" in the account menu and
+Innstillinger's Visning tab; signed out, an icon button beside "Logg inn"
+(a moon, "Mørk modus"; a sun in dark mode, "Lys modus"), in a wash the
+logo's size as the sidebar toggle's is. A choice that matches the system
+follows the system again.
 
 ## Sizing and spacing
 
@@ -572,8 +606,9 @@ below it (`underHeader`) and never passes under it.
   wide), split from the title and each other by an ink rule: back on the
   left, the panel's own actions then close on the right. A control that
   isn't a button (a sort menu) gets a cell around it (`headerGroupCell`).
-- **On phones** the bar stands under the grip, ruled above as well.
-- The list's header keeps its own row (sidebar toggle, logo, Logg inn or
+- **On phones** the bar stands under the grip's strip, ruled above as
+  well.
+- The list's header keeps its own row (sidebar toggle, logo, the theme and Logg inn, or
   the avatar) as a bar of the same kind, ruled off below.
 
 ### Elevation
@@ -682,6 +717,10 @@ variant); never use `@media (hover)` by hand.
   (48px on phones), a muted icon, the label in `text-body` with an optional
   `text-xs muted` line under it, then a radio or switch at the end, as
   above. Groups are named in `text-item`.
+- **Two or three options side by side** (Prosjekt / Program, Område /
+  Trasé; `segmentedFrame`, `segmentedOption`): cells in one ink frame,
+  ruled between; the chosen one washed `ink/[0.08]`, in `ink` and
+  `font-medium`. Never a raised pill in a grey track.
 - **The view switch** (list view): on desktop a pair of 36px icon buttons
   (Kompakt / Utvidet) after the sort, a hairline rule between; the chosen
   one washed `ink/[0.08]`, its icon in `ink`. On phones, a `ChoiceSelect`
@@ -727,9 +766,9 @@ variant); never use `@media (hover)` by hand.
 ## Motion
 
 **The interface doesn't move.** What changes is there at once: panels,
-sheets, drawers, menus, dialogs, tooltips, toasts, folds, list rows and
-scrolls, as a drawing is either on the sheet or not. No slides, fades,
-wipes or steps.
+menus, dialogs, tooltips, toasts, folds, list rows and scrolls, as a
+drawing is either on the sheet or not. No slides, fades, wipes or steps,
+but for phones' sheets and drawers (below).
 
 - Every reduced-motion branch is the one taken: `motion-safe:` never
   applies, `motion-reduce:` always does, and scripts ask
@@ -739,6 +778,12 @@ wipes or steps.
   what rides on it (its dots, transit vehicles), which follow the system's
   `reducedMotion()`; what a finger or pointer drags (a sheet, a photo)
   while it's dragged; spinners; the logo's loop while hovered.
+- **Phones' sheets**, as paper pulled across the desk: a sheet glides to
+  the height it's let go at or sent to, its floating gap easing with it,
+  and a drawer slides up as it opens and away as it closes, its scrim
+  fading with it. Only the sheet itself moves (`data-sheet-motion`), never
+  what it holds; it follows the system's reduced motion too (the
+  `sheet-motion:` and `sheet-still:` variants, `sheetMotion()`).
 - **Kept in time, without motion**: a linked comment's highlight is on
   for 1.6s, then off.
 - Code that waits on an animation must still finish when there is none
@@ -770,11 +815,16 @@ wipes or steps.
   dividers; grouped comments each press on their own. Opening the tab
   clears its unread dot, which comes back only with news newer than the
   last visit.
-- **Project page** reads as a drawing sheet. Under the title and its
-  row, the **plate** (`ProjectPlate`): Status (its mark), Kategori,
-  Budsjett and Ferdig, a dash for any it lacks, in ink-ruled
-  cells, `text-label` names over values, figures in mono; two by two
-  where four don't fit. A programme has its sections' chart instead. The
+- **Project page** reads as a drawing sheet. Under the title, the
+  **plate** (`ProjectPlate`): Status (its mark), Ferdig, Kategori and
+  Budsjett, in the order one asks about a project, a dash for any it
+  lacks, in cells ruled by their own ink borders (whole pixels, every
+  rule alike), `text-label` names over values, figures in mono; two by
+  two where four don't fit. On it stands its **label**: where the project
+  is, who builds it, its site and budget, in an ink-framed cell of its own
+  on the plate's top rule at its left, as wide as what it says, wrapping
+  inside its frame once that won't fit. A programme has no plate: its row
+  stays a line under the title, its sections' chart below. The
   **phase timeline** is a Gantt band: each phase passed filled as its
   mark is, what's ahead an empty ink frame, the phase it's in filled as
   far as it has come; lines across it, never marks: a phase's in its
@@ -790,10 +840,13 @@ wipes or steps.
 - **Tidsreise's slider**: an ink-framed band, the years passed hatched in
   the accent, an ink cursor for the knob; ink ticks under it, years in
   mono.
-- **Images stand unframed and square.** A gallery of more than one has a
-  notch of paper cut into the photo's bottom-right corner, flush with its
-  edges: "2 / 3" in mono, then ‹ › as cells split by ink rules. Nothing
-  floats over a photo.
+- **Images stand square, framed in ink** as a print on the sheet; a
+  project's lead photo on phones runs edge to edge, ruled off below only.
+  A gallery of more than one has a **tab** hung from the rule under the
+  photo at its right, as a sheet's grip hangs from its edge: "2 / 3" in
+  mono, then ‹ › as square cells split by ink rules (44px wide to touch).
+  Under a photo that runs edge to edge, the tab keeps to the page's
+  gutter. Nothing floats over a photo.
 - **Nothing floats loose.** A control is anchored to the page: on a rule,
   in a ruled row, or flush against an edge it's framed by. "Les mer",
   "Vis mindre" and "Skjul kommentarer" sit framed on a rule across the
@@ -820,9 +873,26 @@ wipes or steps.
   legend ("Tegnforklaring"). Deleting the account asks in place, in a
   `danger-soft` box, for the username to be typed before "Slett konto
   permanent" acts.
-- **Standalone pages** (/logg-inn, /konto, /personvern; `AuthShell`): a
-  centred card (square, `shadow-card`) on `canvas`, under the logo
-  and name as the header sets them.
+- **Standalone pages** (/logg-inn, /konto, /personvern, /apne-data, a
+  place's or a category's page, the 404; `AuthShell`) are drawing sheets:
+  a title block across the top as the list's header is (64px, 56px on
+  phones; paper, ruled off below in ink, sticking), "Tilbake" in a cell
+  of its own ruled off on its right (its arrow alone on small screens),
+  then the mark and name; the page a sheet of paper framed in ink on
+  `canvas`, centred for a short form, from the top for a page to read.
+- **A place's or a category's page** (`ProjectCollection`): a
+  `text-label` kicker over the `text-display` title, the intro, and "Se
+  på kartet" as a `pillButton` with a map icon. Projects by status, each
+  under a heading with its mark and, at the end, its count in mono, ruled
+  off in ink; rows as the list's (place in `text-xs muted`, title in
+  `text-item`, then category, budget and "ferdig" with the year in mono),
+  hairlines between, a row's wash bleeding past the text.
+- **Link previews** (`share-image.tsx`) are drawn as the app is: paper,
+  ink, the square mark (`app/icon.svg`, the header's `BrandMark` in light
+  mode) and the wordmark in condensed capitals; titles condensed; the
+  status by its square mark; the phases as ticks across a square line,
+  the one it's in longer and heavier in its colour, names condensed and
+  years in mono; shapes outlined in ink as the map's are.
 - **Photo viewer** (the gallery's lightbox): neutral `black/90`, not the
   scrim's green, so nothing tints the photo; blurred behind. One centred
   column: a 3:2 frame as large as fits, the photo in it sized to itself with
@@ -866,6 +936,16 @@ wipes or steps.
     far and no further. Unchosen, an event offers it as a dot-sized dashed
     ring above its dot, so close neighbours never cover each other.
   - ⌘/Ctrl+Enter saves a new project from anywhere in it.
+- **Notes** (`noteFrame`, `noteFlag`): something said to the reader on the
+  sheet (the list's welcome, an open consultation) is framed in ink with a
+  band of diagonal hatching down its left edge, ruled off, as a drawing
+  flags a note; a ✕ stands in a cell of its own, ruled off on its left
+  and the note's full height, as a title block's controls do. A
+  consultation closing soon flags in `danger`.
+- **Ways into comments** (the toggle under an update, the notice of the
+  newest update's comments in Kommentarer): a full-width 44px cell
+  outlined in ink, a muted icon, the label in `text-ui font-medium`,
+  washing `surface-muted` under the pointer.
 - **Empty states** (`EmptyState`): centred, a `text-body font-medium`
   title, a `text-ui muted` line, then text-link actions.
 - **Badges**: count badges are 18px accent pills, `text-2xs` semibold,

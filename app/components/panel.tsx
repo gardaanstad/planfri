@@ -49,10 +49,17 @@ import {
  */
 
 export const mobileDrawerClasses = [
-  // Rendered into the sheet layer, they cast its shadow; see `SheetLayer`.
+  // Rendered into the sheet layer, they stand on its ring of paper; see
+  // `SheetLayer`.
   "z-[800] rounded-t-sheet border-t border-ink bg-surface text-ink",
+  // Floating, a sheet of paper laid on the map, framed in ink at its sides
+  // as along its top (its bottom is `ScrollFade`'s rule); grown to the
+  // screen's sides, the frame there goes.
+  "border-x border-x-transparent in-data-[floating=true]:border-x-ink",
   "[--drawer-content-height:100dvh] [--drawer-bleed-background:var(--color-surface)]",
-  "motion-reduce:transition-none motion-reduce:[&_*]:transition-none motion-reduce:[&_*]:animate-none",
+  // The sheet glides; what it holds stays still, but for the sheets it
+  // opens (see `sheet-motion`). Under reduced motion, nothing moves.
+  "sheet-still:transition-none sheet-still:[&_*]:transition-none sheet-still:[&_*]:animate-none",
 ].join(" ");
 // Panels sit a little lower than the explorer, so it shows behind them.
 export const panelDrawerClasses = cn(
@@ -69,30 +76,19 @@ export const panelDrawerInnerClasses =
 export const DrawerGrip = SheetGrip;
 
 /**
- * The strip a sheet's grip is centred in. The content rises under all of
- * it, to the sheet's top edge, so what scrolls passes under the header's
- * blur right up to that edge; the header pads its title and buttons down
- * (`pt-2` more) so they stand as far below the edge as they are in from its
- * sides, the grip drawn over them. Only the grip's middle takes a press;
- * beside it, presses go to the header.
+ * The strip a sheet's grip hangs in, from its top edge. It takes no room:
+ * a panel's header stands below it (`headerBar`), the explorer's header
+ * runs under it, the grip between the mark and the header's cells. Only
+ * the grip's middle takes a press; beside it, presses go to the header.
  */
 export const gripStrip =
   "pointer-events-none relative z-30 -mb-5 flex h-5 w-full shrink-0 justify-center";
 /** The part of `gripStrip` that takes a press or a drag. */
 export const gripTarget =
-  "pointer-events-auto flex h-full w-24 touch-none cursor-grab items-center justify-center active:cursor-grabbing";
+  "pointer-events-auto flex h-full w-24 touch-none cursor-grab items-start justify-center active:cursor-grabbing";
 
 const gripBar = (
-  <div
-    aria-hidden="true"
-    className={cn(
-      gripStrip,
-      // A project led by its photo: the grip is drawn white on the photo
-      // until the bar's blur comes in over it.
-      "group-has-[[data-lead-gallery]]/drawer-popup:[&>span>span]:transition-[background-color,box-shadow] group-has-[[data-lead-gallery]]/drawer-popup:[&>span>span]:duration-240 group-has-[[data-lead-gallery]]/drawer-popup:[&>span>span]:ease-out-soft",
-      "group-has-[[data-over-photo]]/drawer-popup:[&>span>span]:bg-white/85 group-has-[[data-over-photo]]/drawer-popup:[&>span>span]:shadow-[0_0_3px_rgb(0_0_0/0.3)]",
-    )}
-  >
+  <div aria-hidden="true" className={gripStrip}>
     <span className={gripTarget}>
       <DrawerGrip />
     </span>
@@ -101,26 +97,47 @@ const gripBar = (
 
 /**
  * Below its full height, a drawer runs past the screen's bottom edge; a
- * break line along that edge says there is more of it. It sits on the
- * popup, held to the screen edge against the drawer's offset and drag.
+ * break line along that edge says there is more of it. Floating, it is
+ * the sheet's frame along its bottom, on the edge its clip cuts; folded to
+ * its header (`ruled`), a plain rule closes the frame instead. It sits on
+ * the popup, held to the screen edge against the drawer's offset and drag.
  * Base UI's variables don't inherit, so the popup copies them into one this
  * takes by `inherit`: passed down to all the popup holds, each frame of a
  * drag restyled it all.
  */
-export function ScrollFade({ shown }: { shown: boolean }) {
+export function ScrollFade({
+  shown,
+  ruled = false,
+}: {
+  shown: boolean;
+  /** Not shown, still closes a floating sheet's frame with a rule. */
+  ruled?: boolean;
+}) {
+  // Its line the last row of the sheet the clip leaves: the line is
+  // centred in its 12px strip, 6px down.
+  const place = cn(
+    "[--sheet-gap:inherit] bottom-[calc(var(--sheet-gap,0px)-5px)]",
+    "[--drawer-visible-bottom:inherit] translate-y-[calc(-1*var(--drawer-visible-bottom))]",
+  );
   return (
-    <EdgeBlur
-      edge="bottom"
-      cut
-      shown
-      data-scroll-fade={shown ? "" : undefined}
-      className={cn(
-        // Above a floating sheet's gap, which its clip leaves out.
-        "z-10 h-3 [--sheet-gap:inherit] bottom-(--sheet-gap,0px)",
-        "[--drawer-visible-bottom:inherit] translate-y-[calc(-1*var(--drawer-visible-bottom))]",
-        shown ? "[--edge-in:1]" : "[--edge-in:0]",
+    <>
+      <EdgeBlur
+        edge="bottom"
+        cut
+        shown
+        data-scroll-fade={shown ? "" : undefined}
+        className={cn(place, "z-10 h-3", shown ? "[--edge-in:1]" : "[--edge-in:0]")}
+      />
+      {ruled && !shown && (
+        // Empty, so nothing for assistive tech to skip (as `EdgeBlur`).
+        <span
+          data-sheet-rule=""
+          className={cn(place, "pointer-events-none absolute inset-x-0 z-10 h-3")}
+        >
+          <span className="absolute inset-x-0 top-1/2 h-px bg-ink" />
+        </span>
       )}
-    />
+    </>
   );
 }
 
@@ -325,7 +342,10 @@ export function PanelDrawer({
             <>
               {edge}
               {snap && (
-                <ScrollFade shown={snap.point !== 1 && !snap.folded} />
+                <ScrollFade
+                  shown={snap.point !== 1 && !snap.folded}
+                  ruled={snap.point !== 1}
+                />
               )}
             </>
           }

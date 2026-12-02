@@ -15,6 +15,8 @@ import { useBackgroundPush } from "../lib/background-push";
 import {
   SheetGrip,
   sheetBackdrop,
+  sheetHead,
+  sheetHeadRuled,
   openedByKeyboard,
   sheetTitle,
   sheetTitleGap,
@@ -376,6 +378,7 @@ export default function FilterSheet({
       ref={ref}
       aria-label={label}
       data-filter-sheet=""
+      data-sheet-motion=""
       // Its swipes are its own, not those of the drawer it opened from.
       data-base-ui-swipe-ignore=""
       tabIndex={-1}
@@ -394,7 +397,7 @@ export default function FilterSheet({
     >
       {/* Moves as one with what it holds; the surface under it fills the
           gap below as it springs in or is dragged. */}
-      <div ref={sheet} className="relative isolate">
+      <div ref={sheet} data-sheet-motion="" className="relative isolate">
         <div
           aria-hidden="true"
           className="absolute inset-x-0 top-full -z-10 h-dvh bg-surface"
@@ -402,15 +405,15 @@ export default function FilterSheet({
         <div
           className={cn(
             // Short of the top, over the keyboard too.
-            "flex max-h-[min(85dvh,calc(100dvh-var(--keyboard,0px)-24px),640px)] flex-col overflow-hidden rounded-t-sheet border-t border-ink bg-surface shadow-bar",
+            "flex max-h-[min(85dvh,calc(100dvh-var(--keyboard,0px)-24px),640px)] flex-col overflow-hidden rounded-t-sheet border-t border-ink bg-surface shadow-popover",
             // The home bar's inset, until the keyboard covers it.
-            "pb-[calc(10px+max(0px,env(safe-area-inset-bottom)-var(--keyboard,0px)))] motion-safe:animate-sheet-in",
+            "pb-[calc(10px+max(0px,env(safe-area-inset-bottom)-var(--keyboard,0px)))] sheet-motion:animate-sheet-in",
           )}
         >
           {/* The handle and title, as the choice sheets have them. */}
           <div
             data-swipe-handle
-            className="flex shrink-0 touch-none flex-col items-center px-4 pt-2 pb-2.5"
+            className={cn(sheetHead, sheetHeadRuled, "px-4 pb-2.5")}
           >
             <SheetGrip />
             <div
@@ -442,7 +445,7 @@ export default function FilterSheet({
             </div>
           </div>
           {search && (
-            <div className="shrink-0 px-4 pb-2">
+            <div className="shrink-0 px-4 pt-3 pb-2">
               <SearchField search={search} onSubmit={() => close(true)} />
             </div>
           )}

@@ -17,6 +17,13 @@ export const reducedMotion = () =>
  */
 export const instantInterface = () => true;
 
+/**
+ * Phones' sheets still move as paper does when pulled (docs/design.md,
+ * Motion): they glide between heights and slide in and away, unless the
+ * system asks for reduced motion.
+ */
+export const sheetMotion = () => !reducedMotion();
+
 /** Whether `query` matches, following changes; `serverValue` before hydration. */
 export function useMediaQuery(query: string, serverValue = false) {
   const subscribe = useCallback(
