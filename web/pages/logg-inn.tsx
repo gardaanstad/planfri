@@ -1,7 +1,4 @@
-/**
- * Sign-in (app/logg-inn/page.tsx, with what it reads from the request as
- * props). Keep the two the same until Next.js is removed.
- */
+/** Sign-in, with what server/pages.tsx reads from the request as props. */
 import Link from "next/link";
 import AuthShell from "../../app/components/auth-shell";
 import GoogleSignIn from "../../app/components/google-sign-in";

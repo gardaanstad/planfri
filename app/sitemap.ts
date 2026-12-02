@@ -1,4 +1,4 @@
-import type { MetadataRoute } from "next";
+import type { Sitemap } from "../server/metadata-routes";
 import { siteURL } from "./lib/auth";
 import { hasPhoto, projectHref } from "./lib/data";
 import {
@@ -11,14 +11,11 @@ import { profileHref } from "./lib/profiles";
 import { readOpenProjects } from "./lib/server/open-data";
 import { readProfileDates } from "./lib/server/share";
 
-// Read per request, so a new project is listed at once.
-export const dynamic = "force-dynamic";
-
 /**
  * The front page, every project's page with its photo, every place's and
  * category's page, members' profiles with comments, and Åpne data.
  */
-export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+export default async function sitemap(): Promise<Sitemap> {
   const origin = siteURL();
   const at = (path: string) => new URL(path, origin).href;
   const [projects, profiles] = await Promise.all([

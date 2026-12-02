@@ -1,6 +1,6 @@
 /**
- * Whether a browser is a phone, as `userAgent(…).device.type === "mobile"`
- * from next/server reads it (ua-parser-js): phones, not tablets.
+ * Whether a browser is a phone, as ua-parser-js reads it (`device.type ===
+ * "mobile"`, as Next.js's `userAgent()` gave it): phones, not tablets.
  */
 export function isMobile(ua: string | undefined | null) {
   if (!ua) return false;

@@ -1,7 +1,6 @@
 /**
- * The explorer's pages (`/`, `/forslag`, `/prosjekt/<id>`, `/profil/<name>`),
- * as app/(explore)/layout.tsx and [[...path]]/page.tsx render them: the
- * explorer, then what machines read (structured data), or the not-found
+ * The explorer's pages (`/`, `/forslag`, `/prosjekt/<id>`, `/profil/<name>`):
+ * the explorer, then what machines read (structured data), or the not-found
  * page for a path the explorer doesn't know.
  */
 import type { ComponentProps } from "react";
@@ -10,7 +9,7 @@ import { UnreadProvider } from "../../app/components/unread-provider";
 import ExplorerShell from "../../app/components/explorer-shell";
 import UsernamePrompt from "../../app/components/username-prompt";
 import { JsonLd } from "../../app/components/json-ld";
-import NotFound from "../../app/not-found";
+import NotFound from "./not-found";
 
 export type ExploreProps = {
   community: ComponentProps<typeof CommunityProvider>["initialData"];

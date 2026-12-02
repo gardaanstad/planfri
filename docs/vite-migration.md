@@ -1,10 +1,12 @@
-# Moving off Next.js: Vite, React 19 and Hono
+# Off Next.js: Vite, React 19 and Hono
 
-Planfri is moving from Next.js to **Vite + React 19**, with a small **Hono**
+Planfri moved from Next.js to **Vite + React 19**, with a small **Hono**
 server for server rendering and the API, hosted on **Vercel** as one Node.js
 function. Pages, URLs, markup, metadata, headers, auth and API responses
-stay the same; the 303 Playwright specs are the acceptance suite (they are
-black-box and never touch `_next`).
+stayed the same; the 303 Playwright specs were the acceptance suite (they
+are black-box and never touched `_next`). Next.js is gone from the code
+(stage 5); what is left is checking the Vercel deployment (stage 4) and the
+sweep once `industrial-redesign` is in.
 
 The work happens on the long-lived branch `vite-migration` (branches made
 from it carry a `.land-branch` naming it, so `scripts/land.sh` lands them
@@ -27,22 +29,23 @@ and the dev server draws the map in about 2 s instead of about 10 s.
 | Path | What |
 | --- | --- |
 | `vite.config.mts` | The build: client (`dist/client`) and server (`dist/server`), aliases for `next/*`, `NEXT_PUBLIC_*` defines, the `server-only` guard, the icons. |
-| `server/app.ts` | The Hono app: request context, trailing slashes, headers (next.config.ts), Markdown negotiation (proxy.ts), route handlers, image optimizer, pages. |
-| `server/routes.ts` | Mounts every `app/**/route.ts` by glob at its Next path: new route handlers need no wiring. |
-| `server/pages.tsx` | Each page's loader: what its Next layout and page read, as props, metadata and status. |
+| `server/app.ts` | The Hono app: request context, trailing slashes, headers, Markdown negotiation, route handlers, image optimizer, pages. |
+| `server/routes.ts` | Mounts every `app/**/route.ts` by glob at the path its folders name: new route handlers need no wiring. |
+| `server/pages.tsx` | Each page's loader, by path: what it reads, as props, metadata and status. A new page is a loader here and a component in `web/pages/`. |
 | `server/render.tsx` | Renders a page's document to HTML with its data, scripts and styles. |
-| `server/metadata.ts` | Next's `Metadata` objects as the head tags Next renders. |
-| `server/metadata-routes.ts` | `robots.txt` and `sitemap.xml` from app/robots.ts and app/sitemap.ts. |
+| `server/metadata.ts` | The `Metadata` type pages give (Next's, cut to the fields this site sets) and the head tags it renders to. |
+| `server/metadata-routes.ts` | `robots.txt` and `sitemap.xml` from app/robots.ts and app/sitemap.ts, and their types. |
+| `server/load-env.ts` | The `.env` files, for `server/start.ts`, `drizzle.config.ts` and the db scripts (as `@next/env` read them). |
 | `server/context.ts` | The current request (AsyncLocalStorage) behind `headers()`, `cookies()`, `after()`. |
 | `server/image.ts` | `/_image`, the sharp image optimizer used outside Vercel. |
 | `server/dev.ts` | Dev server: Vite middleware mode + the Hono app, server rendering like production. |
 | `server/start.ts`, `server/production.ts` | The built server (Node), and the app built for production (manifest → assets). |
-| `web/document.tsx` | The whole HTML document (app/layout.tsx): `<html>`, head, providers. Hydrated as a whole. |
+| `web/document.tsx` | The whole HTML document: `<html>`, head, providers. Hydrated as a whole. |
 | `web/head.ts` | **Fonts, icons, theme-color and inline head scripts, as data** (see "Fonts"). |
-| `web/pages/` | One component per page kind, rendered from its loader's props on both sides. |
+| `web/pages/` | One component per page kind, rendered from its loader's props on both sides; pages without a loader of their own (`personvern`, `apne-data`, `not-found`) export their `metadata` beside it. |
 | `web/entry-client.tsx` | Hydrates the document with the data the server sent. |
-| `shims/next/` | Stand-ins for the `next/*` modules the app imports (`link`, `image`, `dynamic`, `navigation`, `headers`, `server`, `og`). |
-| `scripts/compare-stacks.ts` | Diffs two running servers path by path: status, headers, head tags, bodies. |
+| `shims/next/` | Stand-ins for the `next/*` modules app/ imports (`link`, `image`, `dynamic`, `navigation`, `headers`, `server`, `og`); `resolve.alias` in vite.config.mts and `paths` in tsconfig.json point `next/*` here. |
+| `scripts/compare-stacks.ts` | Diffs two running servers path by path: status, headers, head tags, bodies (production, still on Next until this branch lands, against a local build). |
 
 ## Decisions
 
@@ -52,11 +55,20 @@ and the dev server draws the map in about 2 s instead of about 10 s.
   `resolve.alias`. The redesign branch restyles 15 of those components, and
   whichever branch reaches `main` second absorbs the other: keep the overlap
   tiny. Rewriting the imports is the sweep after both meet (below).
-- **tsconfig `paths` for `next/*` only once Next is gone.** Next's bundler
-  follows tsconfig `paths`, so mapping `next/link` to the shim while Next
-  still builds would swap Next's own component out from under it. Until
-  stage 5, TypeScript reads Next's types for the app's imports; the shims
-  accept the same props. New server code imports the shims directly.
+- **tsconfig `paths` maps `next/*` to the shims** (since stage 5; while Next
+  still built, its bundler would have followed them too). TypeScript reads
+  the shims' own types, so a prop the shim doesn't take fails typecheck.
+  New code outside app/ imports the shims by path.
+- **Linting without eslint-config-next**: eslint.config.mjs sets what its
+  core-web-vitals and typescript configs set (typescript-eslint, react,
+  react-hooks, the jsx-a11y rules it turned on) without Next's own rules.
+  `image-gallery.tsx` and `share-image.tsx` still name
+  `@next/next/no-img-element` in comments, so a rule of that name stands in,
+  doing nothing, for those two files until the sweep.
+- **Route handlers export methods only.** Next's segment config (`dynamic`,
+  `runtime`, `maxDuration`) is gone: every response is dynamic, the
+  function runs on Node, and vercel.json gives it 300 s (for
+  `/api/osm-candidates`, which reads Overpass).
 - **One Vercel Function** (`api/server.ts`, `handle(app)` from `hono/vercel`,
   Node.js runtime) runs the Hono app; a catch-all rewrite sends everything
   else to it. Vercel serves files before rewrites, so `/assets/*` and
@@ -92,8 +104,8 @@ and the dev server draws the map in about 2 s instead of about 10 s.
   same pictures.
 - **Images**: on Vercel, `/_vercel/image` (an `images` block in vercel.json);
   elsewhere `/_image` (sharp). The shim writes the `<img>` Next's
-  `get-img-props.js` writes, with its default sizes and quality 75 only, as
-  Next 16, for the props the app passes: a string `src`, numeric `width` and
+  `get-img-props.js` writes, with the widths main's next.config.ts gave
+  (96 and 256, 640, 1080 and 1920) and quality 75 only, as Next 16, for the props the app passes: a string `src`, numeric `width` and
   `height`, `fill`, `sizes`, `loading`, `unoptimized` (no `priority`,
   `placeholder` or imported images).
 - **After a deploy**: a page left open asks for chunks that are gone; a
@@ -106,9 +118,12 @@ and the dev server draws the map in about 2 s instead of about 10 s.
 | Next.js | Replacement |
 | --- | --- |
 | `app/**/route.ts` handlers | Mounted as they are by `server/routes.ts` (`params` a Promise, values still percent-encoded as Next leaves them; HEAD falls back to GET; 405 with `Allow`). |
-| Pages, layouts, `generateMetadata` | A loader in `server/pages.tsx` + a component in `web/pages/`; metadata as Next `Metadata` objects, rendered by `server/metadata.ts` (merged over the root's key by key, as Next). |
+| Pages, layouts, `generateMetadata` | A loader in `server/pages.tsx` + a component in `web/pages/`; metadata as `Metadata` objects (`server/metadata.ts`, Next's type cut to the fields used), merged over the root's key by key, as Next. |
+| `PageProps`, `RouteContext` (typed-route globals), `next typegen` | Gone; route handlers type `params` themselves. `bun run typecheck` is `tsc --noEmit`. |
+| eslint-config-next | Its plugins, configured in eslint.config.mjs (see Decisions). |
+| postcss.config.mjs (`@tailwindcss/postcss`) | `@tailwindcss/vite`; the CSS is byte for byte the same without it. |
 | `not-found.tsx`, `notFound()`, `redirect()` | `shims/next/navigation.tsx` throws a `NavigationSignal`; `server/app.ts` answers 404 with the not-found page (in the explorer's layout on its paths) or 307. |
-| `proxy.ts` | Hono: Markdown negotiation for `/prosjekt/:id`; the comment list comes from the path in the explorer's loader. |
+| `proxy.ts` | Hono: Markdown negotiation for `/prosjekt/:id`; the comment list comes from the path in the explorer's loader (`commentListHeader` and `parseCommentList` are gone). |
 | `next.config.ts` headers | Hono middleware (frame-ancestors, `/embed`, `/transit`); vercel.json for static files. Trailing slashes redirect (308). |
 | `next start` compression | Vercel compresses; `server/start.ts` gzips locally, but not responses with an ETag (it would weaken them, and `conditionalJson` compares exactly). |
 | `next/font` | `web/head.ts`: @font-face from data, preloads in the `Link` header; the woff2 files Next downloaded are in `web/fonts/`. |
@@ -122,9 +137,9 @@ and the dev server draws the map in about 2 s instead of about 10 s.
 | `react` `cache()` | Outside React Server Components it's a passthrough. server/pages.tsx reads the session through `perRequest()` (server/context.ts), once per request for the root and the page; loaders otherwise read what they need once. The root's reads run alongside the page's loader. |
 | `next/og` | `shims/next/og.ts` (Satori + resvg). |
 | `app/favicon.ico`, `app/icon.svg` | Emitted to the client root by the Vite plugin, linked from `web/head.ts`. |
-| `robots.ts`, `sitemap.ts` | Serialized as Next does in `server/metadata-routes.ts`. |
+| `robots.ts`, `sitemap.ts` | Serialized as Next does in `server/metadata-routes.ts`, which types them. |
 | `NEXT_PUBLIC_*` | Vite `define`, from the build's environment. |
-| `.env*` | Bun loads them in dev; `server/start.ts` loads them as `next start` did. |
+| `.env*`, `@next/env` | Bun loads them in dev; `server/load-env.ts` reads them as `@next/env` did, for `server/start.ts`, drizzle.config.ts and the db scripts. |
 
 ## Stages
 
@@ -145,48 +160,67 @@ and the dev server draws the map in about 2 s instead of about 10 s.
   `FUNCTION_INVOCATION_FAILED` (the function loaded as CommonJS; fixed with
   `api/package.json`, checked by building it with Vercel's own `@vercel/node`
   builder and serving pages from it on Node 22.11 and 24). Still to check,
-  signed in to the preview: that the
-  function serves pages, the API, sign-in, images (`/_vercel/image`) and
-  share images, that a rewritten request keeps its own URL, and the
-  frame-ancestors headers on `/embed` and elsewhere. Previews sit behind Vercel's login;
-  the build's result shows as the commit's "Vercel" status on GitHub.
-- [ ] **5. Remove Next.** next, eslint-config-next, next.config.ts,
-  proxy.ts, app/layout.tsx and the page files, next-env.d.ts, typed-route
-  globals (`PageProps`, `RouteContext`), the AGENTS.md block `next dev`
-  writes; tsconfig `paths` for `next/*`; `Metadata` types from a local module.
+  signed in to Vercel, on the preview of the branch's head: that the
+  function serves pages and the API, images (`/_vercel/image`, thumbnails
+  at 96 and 256) and share images, that a rewritten request keeps its own
+  URL, and the frame-ancestors headers on `/embed` and elsewhere. Previews
+  sit behind Vercel's login; the build's result shows as the commit's
+  "Vercel" status on GitHub. Sign-in can't be tried there (previews are
+  browse-only, docs/google-auth.md): check it on production right after the
+  merge.
+- [x] **5. Remove Next.** `next`, `@next/env`, `eslint-config-next`,
+  `@tailwindcss/postcss` and postcss.config.mjs, next.config.ts, proxy.ts,
+  app/layout.tsx and the page files (the not-found, privacy and open-data
+  pages moved to `web/pages/` with their metadata), the typed-route globals,
+  `next typegen`, the route handlers' segment config, `STACK=next`, the
+  AGENTS.md block `next dev` wrote; tsconfig `paths` for `next/*`;
+  `Metadata` from `server/metadata.ts`.
 
-## Running old and new side by side
-
-The `bun run` scripts run the new stack; Next stays runnable until stage 5:
+## Running it
 
 ```sh
 bun dev                           # dev server (server/dev.ts), server-rendered, on :3000
 bun run build                     # dist/client + dist/server, about 2 s
 bun run start                     # node dist/server/start.mjs (PORT, HOSTNAME)
 bun run test …                    # the specs against the Vite build (dist-test/)
-
-bun run next:dev | next:build | next:start   # the Next.js app
-STACK=next bun run test …                    # the specs against it
-bun scripts/compare-stacks.ts http://127.0.0.1:<next> http://127.0.0.1:<vite>
+bun scripts/compare-stacks.ts https://<production> http://127.0.0.1:<port>
 ```
 
-## Keeping in step until Next is removed
+## Merging into main
 
-Some Next files have a twin on the new stack. A change to one belongs in the
-other, until stage 5 deletes the Next side:
+`main` still runs Next.js, and moves on beside this branch. As of stage 5,
+`main`'s commits since the branch merge cleanly but for `next.config.ts`
+(deleted here, changed by ed9fd3e on `main`: photos at fewer widths, kept
+31 days); that change is already ported here (`shims/next/image.tsx`,
+`vercel.json`, `server/image.ts`), so the conflict resolves by deleting
+the file.
 
-| Next | New |
+To merge, once the Vercel preview checks out (stage 4):
+
+1. From a checkout of `main`: `git merge --no-ff origin/vite-migration`.
+2. Resolve each conflict on a deleted file by deleting it, after carrying
+   its change to where the table below says (check `git log
+   <merge-base>..origin/main -- <file>` for what changed).
+3. `git rm .land-branch`, and in AGENTS.md and this file speak of the
+   move as done (no long-lived branch to land on).
+4. Run `bun run lint`, `bun run typecheck` and the full suite, then commit
+   the merge and push `main`. Vercel's production build runs the
+   migrations and `vite build` (vercel.json); its settings should not name
+   a framework (vercel.json says `"framework": null`).
+
+Changes made on `main` to files deleted here go to their replacements:
+
+| Deleted here | Its change goes to |
 | --- | --- |
+| `next.config.ts` (headers, `images`) | `server/app.ts` and `vercel.json`; image widths and cache time to `shims/next/image.tsx` (`deviceSizes`, `imageSizes`, `imageMaxAge`) and `vercel.json` (`images.sizes`, `minimumCacheTTL`). |
 | `app/layout.tsx` (fonts, head scripts, viewport, providers) | `web/head.ts`, `web/document.tsx`, `loadRoot`/`rootMetadata` in `server/pages.tsx` |
-| `app/(explore)/layout.tsx`, `[[...path]]/page.tsx`, `proxy.ts` | `server/pages.tsx` (`explore`), `web/pages/explore.tsx`, `server/app.ts` |
+| `app/(explore)/layout.tsx`, `[[...path]]/page.tsx`, `proxy.ts` | `server/pages.tsx` (`explorerPage`), `web/pages/explore.tsx`, `server/app.ts` |
 | `app/sted/[slug]`, `app/kategori/[slug]` | `server/pages.tsx` (`place`, `category`), `web/pages/collection.tsx` |
 | `app/logg-inn`, `app/konto`, `app/velkommen` | `server/pages.tsx`, `web/pages/logg-inn.tsx`, `web/pages/konto.tsx` |
 | `app/embed`, `app/embed/prosjekt/[id]` | `server/pages.tsx`, `web/pages/embed.tsx` |
-| `app/apne-data/page.tsx` (its JSX) | `web/pages/apne-data.tsx` |
-| `next.config.ts` headers | `server/app.ts` and `vercel.json` |
-
-`app/personvern/page.tsx`, `app/not-found.tsx` and the metadata objects that
-pages export are imported as they are.
+| `app/apne-data/page.tsx`, `app/personvern/page.tsx`, `app/not-found.tsx` | `web/pages/apne-data.tsx`, `web/pages/personvern.tsx`, `web/pages/not-found.tsx` |
+| a new `page.tsx` or `layout.tsx` | a loader in `server/pages.tsx` and a component in `web/pages/` (`web/pages/index.ts` names it) |
+| a route handler's `dynamic`, `runtime` or `maxDuration` | nothing, or vercel.json's `functions` |
 
 ## Fonts
 
@@ -207,13 +241,19 @@ first-paint file `preload`.
   their code, as in production.
 - The 404 page is rendered on the server; Next sent an error shell and drew
   it on the client. Same title and tags, same page once loaded.
-- `/embed` throws in Leaflet (`reading 'lat'`) in headless Chromium on both
-  stacks; not from the migration.
-- Specs that fail in a full run but pass alone, on both stacks (shared test
-  data and load; the Next baseline had 11 such failures, the Vite build 7):
+- `/embed` throws in Leaflet (`reading 'lat'`) in headless Chromium, as it
+  did under Next; not from the migration.
+- Under Next, the URL kept the view an entry was opened on for up to 2 s
+  after a step (`whenNextSettled`); specs polling the URL could pass on
+  that before the map settled. Without it they see where the map lands:
+  explorer.spec.ts's "flies back out on closing" found the map coming back
+  a fraction of a pixel off on both stacks (`boundsAbove` read Leaflet's
+  rounded pixel grid; fixed in stage 5).
+- Specs that fail in a full run but pass alone (shared test data and load;
+  the Next baseline had 11 such failures, the Vite build 7):
   explorer.spec.ts 733, 1733, 2492, 2512, 3115, 3751 and suggestions.spec.ts
-  645 on Vite; on Next also 854, 3063, suggestions 323, panels 1553 and
-  uploads 68 and 134.
+  645 (line numbers as of stage 3); open-data.spec.ts 21 and transit.spec.ts
+  824 also, now and then.
 - The client build splits into many small chunks: the explorer's first load
   is 87 files (328 KB gzipped). Rolldown's `codeSplitting` was tried without
   a clear win: an `icons` group (lucide-react) brings it to 65 files but adds
@@ -233,3 +273,9 @@ Once `vite-migration` and `industrial-redesign` are both on `main`:
    module, in `app/components/**` and `app/lib/**`.
 2. Delete the aliases from `vite.config.mts` and the `next/*` tsconfig paths.
 3. Fold `web/head.ts`'s fonts into the redesign's.
+4. Drop the `@next/next/no-img-element` comments in `image-gallery.tsx` and
+   `share-image.tsx`, and the rule standing in for it in eslint.config.mjs.
+5. Retire what only Next needed: `whenNextSettled` (app/lib/explore-history.ts)
+   and its `__NA` handling, and the comments in app/ that still speak of
+   Next (explorer.tsx, use-document-title.ts, transit-style.ts,
+   theme-toggle.tsx, globals.css, db/client.ts, server/dev-login.ts).

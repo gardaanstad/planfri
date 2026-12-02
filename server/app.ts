@@ -1,6 +1,6 @@
 /**
- * The site on Hono: what next.config.ts, proxy.ts, the route handlers and
- * the pages did under Next.js. server/dev.ts runs it under Vite's dev
+ * The site on Hono: its headers, the route handlers and the pages.
+ * server/dev.ts runs it under Vite's dev
  * server, server/start.ts as a built server, api/server.ts on Vercel.
  *
  * In order: compression (locally), the request's context (server/context.ts),
@@ -74,7 +74,7 @@ export function createApp({ assets, serveStatic, compress: compressed, productio
     }),
   );
 
-  // `/personvern/` → `/personvern`, as Next redirects.
+  // `/personvern/` → `/personvern`, as Next.js redirected.
   app.use(async (c, next) => {
     const url = new URL(c.req.url);
     if (url.pathname.length > 1 && url.pathname.endsWith("/"))
@@ -82,7 +82,7 @@ export function createApp({ assets, serveStatic, compress: compressed, productio
     return next();
   });
 
-  // next.config.ts's headers; vercel.json sends the same for static files.
+  // Response headers; vercel.json sends the same for static files.
   app.use(async (c, next) => {
     await next();
     const path = new URL(c.req.url).pathname;
@@ -104,7 +104,7 @@ export function createApp({ assets, serveStatic, compress: compressed, productio
   );
 
   // A project's page as Markdown, at its address with `.md` or when asked
-  // for by `Accept` (proxy.ts), is served by its own route.
+  // for by `Accept`, is served by its own route.
   app.get("/prosjekt/:id", async (c, next) => {
     const value = new URL(c.req.url).pathname.split("/")[2];
     const markdown = value.endsWith(".md");
@@ -127,7 +127,7 @@ export function createApp({ assets, serveStatic, compress: compressed, productio
     return result instanceof Response ? result : renderPage(result, root, assets);
   }
 
-  // Pages answer any method, as Next's do.
+  // Pages answer any method, as Next.js's did.
   for (const [path, load] of pageRoutes) app.all(path, (c) => page(() => load(c)));
   // Every other path is the explorer's: its views, or its not-found page.
   app.all("*", (c) => page(() => explorerPage(c)));

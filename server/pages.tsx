@@ -1,13 +1,9 @@
 /**
- * The site's pages: for each path, what Next's layouts and page.tsx files
- * read on the server, as props for a page component in web/pages/ and the
- * metadata for its head. server/render.tsx renders the result.
- *
- * Each loader mirrors a Next file: keep them in step until Next.js is
- * removed (docs/vite-migration.md).
+ * The site's pages: for each path, what it reads on the server, as props
+ * for a page component in web/pages/ and the metadata for its head.
+ * server/render.tsx renders the result.
  */
 import type { Context } from "hono";
-import type { Metadata } from "next";
 import { cookies } from "../shims/next/headers";
 import { notFound, redirect } from "../shims/next/navigation";
 import { getPageSession, googleConfigured, siteURL } from "../app/lib/auth";
@@ -43,15 +39,16 @@ import { extentPoints, placeExtent } from "../app/lib/places";
 import { exploreSearch } from "../app/lib/explore-state";
 import { collectionSummary, type CollectionLink } from "../app/components/project-collection";
 import { searchOf } from "../app/embed/embed-theme";
-import { metadata as notFoundMetadata } from "../app/not-found";
-import { metadata as privacyMetadata } from "../app/personvern/page";
-import { metadata as openDataMetadata } from "../app/apne-data/page";
+import { metadata as notFoundMetadata } from "../web/pages/not-found";
+import { metadata as privacyMetadata } from "../web/pages/personvern";
+import { metadata as openDataMetadata } from "../web/pages/apne-data";
 import type { RootProps } from "../web/document";
 import type { PageName } from "../web/pages";
 import type { ExploreProps } from "../web/pages/explore";
 import type { CollectionProps } from "../web/pages/collection";
 import type { EmbedProps } from "../web/pages/embed";
 import { perRequest } from "./context";
+import type { Metadata } from "./metadata";
 import { isMobile } from "./user-agent";
 
 export type PageResult = {
@@ -66,11 +63,11 @@ type Loader = (c: Context) => Promise<PageResult>;
 /**
  * The request's session, read once however often it's asked for: by the
  * root's props and by the page's loader (`getPageSession`'s React `cache()`
- * memoizes only in Next's server components).
+ * memoizes only in server components, which this site doesn't have).
  */
 const pageSession = perRequest(getPageSession);
 
-/** app/layout.tsx: the session, the chosen theme and the member view. */
+/** What every page's document reads: the session, the chosen theme and the member view. */
 export async function loadRoot(): Promise<RootProps> {
   const [session, jar] = await Promise.all([pageSession(), cookies()]);
   return {
@@ -83,7 +80,7 @@ export async function loadRoot(): Promise<RootProps> {
   };
 }
 
-/** app/layout.tsx's `generateMetadata`, read per request for the origin. */
+/** Every page's metadata, under its own; read per request for the origin. */
 export function rootMetadata(): Metadata {
   return {
     metadataBase: new URL(siteURL()),
@@ -106,7 +103,7 @@ function decode(value: string, fallback = "") {
 }
 
 // ---------------------------------------------------------------------------
-// The explorer: app/(explore)/layout.tsx, [[...path]]/page.tsx and proxy.ts
+// The explorer
 
 /**
  * Every explorer view (`/`, `/forslag`, `/prosjekt/<slug>`, `/profil/<name>`):
@@ -184,7 +181,7 @@ export const explorerPage: Loader = async (c) => {
 };
 
 // ---------------------------------------------------------------------------
-// Places and categories: app/sted/[slug] and app/kategori/[slug]
+// Places and categories
 
 /** The projects on a place's or a category's page, by title; not found without any. */
 async function collectionProjects(belongs: (project: Project) => boolean) {
@@ -301,7 +298,7 @@ const category: Loader = async (c) => {
 };
 
 // ---------------------------------------------------------------------------
-// Accounts: app/logg-inn, app/konto, app/velkommen
+// Accounts: /logg-inn, /konto, /velkommen
 
 const login: Loader = async (c) => {
   const next = safeReturnPath(c.req.query("next"));
@@ -327,7 +324,7 @@ const account: Loader = async () => {
 const welcome: Loader = async (c) => redirect(authBackHref(safeReturnPath(c.req.query("next"))));
 
 // ---------------------------------------------------------------------------
-// Embeds: app/embed and app/embed/prosjekt/[id]
+// Embeds: /embed and /embed/prosjekt/<id>
 
 const embedMap: Loader = async (c) => {
   const search = searchOf(c.req.queries() as Record<string, string[]>);
@@ -378,7 +375,7 @@ const embedMap: Loader = async (c) => {
 };
 
 const embedProject: Loader = async (c) => {
-  // The raw segment, decoded here as the Next page did (or read as it came).
+  // The raw segment, decoded (or read as it came).
   const id = new URL(c.req.url).pathname.split("/").pop() ?? "";
   const found = await readOpenProject(decode(id, id));
   if (!found) notFound();

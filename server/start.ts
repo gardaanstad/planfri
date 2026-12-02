@@ -5,16 +5,15 @@
  *
  *   node dist/server/start.mjs   (PORT, HOSTNAME)
  */
-import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
+import { loadEnv } from "./load-env";
 
-// As `next start`: production mode, and .env files where the environment
-// doesn't say. Set before the app loads: React picks its build on import.
+// Production mode, and .env files where the environment doesn't say. Set
+// before the app loads: React picks its build on import.
 (process.env as Record<string, string>).NODE_ENV ??= "production";
-for (const file of [".env.production.local", ".env.local", ".env.production", ".env"])
-  if (existsSync(file)) process.loadEnvFile(file);
+loadEnv();
 
 const { createProductionApp } = await import("./production");
 const client = resolve(import.meta.dirname, "../client");

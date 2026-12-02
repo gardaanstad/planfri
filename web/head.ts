@@ -4,8 +4,8 @@
  * which files to preload in the HTTP `Link` header), the icons, and the
  * inline scripts that run before the page paints.
  *
- * It stands in for app/layout.tsx's next/font calls and <head>. Changing the
- * type means changing `fonts` below, and the files in web/fonts/, only.
+ * Changing the type means changing `fonts` below, and the files in
+ * web/fonts/, only.
  */
 import { themeColors } from "../app/lib/theme";
 import favicon from "../app/favicon.ico?url";
@@ -39,7 +39,7 @@ type Font = {
   variable: string;
   weight: string;
   stretch?: string;
-  /** Arial adjusted to the font's metrics, shown until it loads, as next/font does. */
+  /** Arial adjusted to the font's metrics, shown until it loads, as next/font did. */
   fallback: { ascent: string; descent: string; lineGap: string; sizeAdjust: string };
   /** Each file and the characters it covers; `preload` ones go in the `Link` header. */
   files: { url: string; range: string; preload?: boolean }[];
@@ -93,19 +93,19 @@ export const fontCss = fonts
   )
   .join("\n");
 
-/** The HTTP `Link` header's font preloads, as Next sends them. */
+/** The HTTP `Link` header's font preloads. */
 export const fontPreloadHeader = fonts
   .flatMap(({ files }) => files.filter((file) => file.preload))
   .map(({ url }) => `<${url}>; rel=preload; as="font"; crossorigin=""; type="font/woff2"`)
   .join(", ");
 
-/** The site's icons, as Next linked app/favicon.ico and app/icon.svg. */
+/** The site's icons: app/favicon.ico and app/icon.svg (vite.config.mts serves them). */
 export const icons = [
   { rel: "icon", href: favicon, sizes: "48x48", type: "image/x-icon" },
   { rel: "icon", href: icon, sizes: "any", type: "image/svg+xml" },
 ];
 
-/** The browser's own chrome matches the canvas (app/layout.tsx's `viewport`). */
+/** The browser's own chrome matches the canvas. */
 export const viewportMeta = [
   { name: "theme-color", content: themeColors.light, media: "(prefers-color-scheme: light)" },
   { name: "theme-color", content: themeColors.dark, media: "(prefers-color-scheme: dark)" },

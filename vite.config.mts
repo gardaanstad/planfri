@@ -21,7 +21,7 @@ const clientOut = resolve(root, out, "client");
  */
 const imagePath = process.env.IMAGE_PATH ?? (process.env.VERCEL ? "/_vercel/image" : "/_image");
 
-/** `NEXT_PUBLIC_*` variables, read in the browser as Next inlined them. */
+/** `NEXT_PUBLIC_*` variables, inlined where the browser's code reads them. */
 const publicEnv = Object.fromEntries(
   [
     "NEXT_PUBLIC_BASEMAP",
@@ -50,7 +50,7 @@ function planfri(): Plugin {
         return `export default ${existsSync(file) ? readFileSync(file, "utf8") : "{}"};`;
       }
     },
-    // The icons Next served at the root, from app/.
+    // The site's icons, served at the root from app/.
     generateBundle() {
       if (this.environment.name !== "client") return;
       for (const [fileName, source] of Object.entries(icons))
@@ -71,7 +71,9 @@ export default defineConfig({
   plugins: [planfri(), react(), tailwindcss()],
   resolve: {
     alias: [
-      // Next.js modules the app still imports, until a sweep rewrites them.
+      // The `next/*` modules app/ still imports, until the sweep after
+      // industrial-redesign rewrites them (docs/vite-migration.md); tsconfig's
+      // `paths` maps them for TypeScript.
       { find: /^next\/(link|image|dynamic|navigation|headers|server|og)$/, replacement: `${root}/shims/next/$1` },
       { find: /^@\//, replacement: `${root}/` },
     ],
@@ -82,7 +84,7 @@ export default defineConfig({
   // than on the first visit, which would then reload.
   optimizeDeps: { entries: ["web/entry-client.tsx", "web/pages/*.tsx"] },
   build: {
-    // Fonts and icons stay files, as Next left them.
+    // Fonts and icons stay files.
     assetsInlineLimit: 0,
     target: "es2022",
   },

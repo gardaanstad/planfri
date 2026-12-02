@@ -1,5 +1,5 @@
 /**
- * A place's or a category's page (app/sted/[slug] and app/kategori/[slug]):
+ * A place's or a category's page (`/sted/<slug>`, `/kategori/<slug>`):
  * ProjectCollection with what the server worked out (server/pages.tsx).
  */
 import type { ComponentProps } from "react";

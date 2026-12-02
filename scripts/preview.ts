@@ -473,7 +473,7 @@ function killGroup(pgid: number) {
   }
 }
 
-/** Dev servers (server/dev.ts, or `next dev` before it) whose working directory has been deleted. */
+/** Dev servers (server/dev.ts) whose working directory has been deleted. */
 function orphanedDevServers() {
   const found: { pid: number; dir: string }[] = [];
   for (const entry of readdirSync("/proc").filter((e) => /^\d+$/.test(e))) {
@@ -482,9 +482,7 @@ function orphanedDevServers() {
       if (!cwd.endsWith(" (deleted)")) continue;
       const args = readFileSync(`/proc/${entry}/cmdline`, "utf8").split("\0");
       const dir = cwd.slice(0, -" (deleted)".length);
-      const devServer =
-        args.includes(join(dir, "server", "dev.ts")) || (args.includes(join(dir, "node_modules", ".bin", "next")) && args.includes("dev"));
-      if (devServer) found.push({ pid: Number(entry), dir });
+      if (args.includes(join(dir, "server", "dev.ts"))) found.push({ pid: Number(entry), dir });
     } catch {
       // Gone, or not ours to read.
     }

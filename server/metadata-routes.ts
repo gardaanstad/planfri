@@ -1,16 +1,30 @@
 /**
- * app/robots.ts and app/sitemap.ts as Next serves them: `/robots.txt` and
- * `/sitemap.xml`, written as Next writes them (a port of
- * next/dist/build/webpack/loaders/metadata/resolve-route-data.js, without
+ * app/robots.ts and app/sitemap.ts served: `/robots.txt` and `/sitemap.xml`,
+ * written as Next.js wrote them (after its resolve-route-data.js, without
  * the sitemap's videos and languages, which this site doesn't use).
  */
-import type { MetadataRoute } from "next";
 import robots from "../app/robots";
 import sitemap from "../app/sitemap";
 
+type OneOrMore<T> = T | T[];
+
+export type Robots = {
+  rules: OneOrMore<{ userAgent?: OneOrMore<string>; allow?: OneOrMore<string>; disallow?: OneOrMore<string>; crawlDelay?: number }>;
+  sitemap?: OneOrMore<string>;
+  host?: string;
+};
+
+export type Sitemap = {
+  url: string;
+  lastModified?: string | Date;
+  changeFrequency?: "always" | "hourly" | "daily" | "weekly" | "monthly" | "yearly" | "never";
+  priority?: number;
+  images?: string[];
+}[];
+
 const list = <T,>(value: T | T[] | undefined) => (value === undefined ? [] : Array.isArray(value) ? value : [value]);
 
-export function robotsText(data: MetadataRoute.Robots) {
+export function robotsText(data: Robots) {
   let content = "";
   for (const rule of list(data.rules)) {
     for (const agent of list(rule.userAgent ?? "*")) content += `User-Agent: ${agent}\n`;
@@ -24,7 +38,7 @@ export function robotsText(data: MetadataRoute.Robots) {
   return content;
 }
 
-export function sitemapXml(data: MetadataRoute.Sitemap) {
+export function sitemapXml(data: Sitemap) {
   const hasImages = data.some((item) => item.images?.length);
   let content = '<?xml version="1.0" encoding="UTF-8"?>\n';
   content += '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"';

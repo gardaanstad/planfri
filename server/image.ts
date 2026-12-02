@@ -6,7 +6,7 @@
  * `/_vercel/image` does this instead (vercel.json).
  */
 import sharp from "sharp";
-import { deviceSizes, imageSizes } from "../shims/next/image";
+import { deviceSizes, imageMaxAge, imageSizes } from "../shims/next/image";
 
 const widths = new Set([...deviceSizes, ...imageSizes]);
 const cache = new Map<string, { body: Uint8Array; type: string }>();
@@ -42,7 +42,7 @@ export async function optimizeImage(request: Request, fetchLocal: (path: string)
   return new Response(image.body as Uint8Array<ArrayBuffer>, {
     headers: {
       "Content-Type": image.type,
-      "Cache-Control": "public, max-age=14400, must-revalidate",
+      "Cache-Control": `public, max-age=${imageMaxAge}, must-revalidate`,
       Vary: "Accept",
       "Content-Security-Policy": "script-src 'none'; frame-src 'none'; sandbox;",
     },

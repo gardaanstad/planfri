@@ -1,6 +1,6 @@
 /**
- * The embeds other sites frame (app/embed/page.tsx and
- * app/embed/prosjekt/[id]/page.tsx): a map of projects, or one's card.
+ * The embeds other sites frame (`/embed` and `/embed/prosjekt/<id>`): a
+ * map of projects, or one's card.
  */
 import type { ComponentProps } from "react";
 import { EmbedMap, EmbedProject } from "../../app/components/embed";

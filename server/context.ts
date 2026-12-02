@@ -27,7 +27,7 @@ export function requestContext() {
 
 /**
  * `fn`'s result once per request and arguments, as React's `cache()` gives
- * in Next's server components (outside them, as here, it memoizes nothing).
+ * in server components (outside them, as here, it memoizes nothing).
  */
 export function perRequest<A extends unknown[], R>(fn: (...args: A) => R) {
   return (...args: A): R => {

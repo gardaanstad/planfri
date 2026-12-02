@@ -1,4 +1,4 @@
-/** Account settings (app/konto/page.tsx). */
+/** Account settings. */
 import type { ComponentProps } from "react";
 import AccountSettings from "../../app/components/account-settings";
 import AuthShell from "../../app/components/auth-shell";

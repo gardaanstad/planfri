@@ -1,15 +1,19 @@
-/**
- * Åpne data (app/apne-data/page.tsx, with the site's origin as a prop).
- * Keep the two the same until Next.js is removed and this is the only one.
- */
+/** Åpne data, with the site's origin as a prop. */
 import Link from "next/link";
 import type { ReactNode } from "react";
+import type { Metadata } from "../../server/metadata";
 import AuthShell from "../../app/components/auth-shell";
 import { categoryTree, statusOrder, statuses } from "../../app/lib/data";
 import { openDataFields, openDataFormats, openDataLicence } from "../../app/lib/open-data";
 import { textLink } from "../../app/lib/ui";
 import { datasetGraph } from "../../app/lib/structured-data";
 import { JsonLd } from "../../app/components/json-ld";
+
+export const metadata: Metadata = {
+  title: "Åpne data · Planfri",
+  description:
+    "Last ned prosjektene på Planfri som GeoJSON eller CSV, hent dem fra et API, eller bygg inn et kart.",
+};
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (

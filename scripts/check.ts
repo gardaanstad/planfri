@@ -51,7 +51,7 @@ const results = await Promise.all([
   lintable.length
     ? run("lint", [bin("eslint"), "--cache", "--cache-location", "node_modules/.cache/eslint", ...lintable])
     : Promise.resolve({ name: "lint", ok: true, output: "" }),
-  run("typecheck", ["sh", "-c", `"${bin("next")}" typegen >/dev/null && "${bin("tsc")}" --noEmit`]),
+  run("typecheck", [bin("tsc"), "--noEmit"]),
 ]);
 
 for (const { name, ok, output } of results) {

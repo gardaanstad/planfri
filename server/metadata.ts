@@ -1,27 +1,53 @@
 /**
- * Next.js's metadata objects (the `Metadata` that app/lib/share.ts's
- * `pageMetadata` builds) as the head tags Next renders for them, in Next's
- * order. Covers the fields this app sets; add to it when a page sets more.
+ * A page's metadata (what app/lib/share.ts's `pageMetadata` builds, and
+ * server/pages.tsx's loaders give) and the head tags it renders to, in the
+ * order Next.js wrote them. Covers the fields this site sets; add to both
+ * when a page sets more.
  *
- * A page's metadata goes over the root's key by key, as Next merges them
- * (server/render.tsx): a page that sets only `title` keeps the root's
- * description and preview tags.
+ * A page's metadata goes over the root's key by key (server/render.tsx): a
+ * page that sets only `title` keeps the root's description and preview tags.
  */
-import type { Metadata } from "next";
 import type { HeadTag } from "../web/document";
 
-type Image = { url: string | URL; width?: number | string; height?: number | string; alt?: string; type?: string };
+type Url = string | URL;
+type Image = { url: Url; width?: number | string; height?: number | string; alt?: string; type?: string };
+type Images = Url | Image | (Url | Image)[];
 
-/** Next writes the site's root as its origin, without the trailing slash. */
+/** `null` leaves out what the root would give. */
+export type Metadata = {
+  /** What relative URLs below resolve against: the site's origin. */
+  metadataBase?: URL | null;
+  title?: string | null;
+  description?: string | null;
+  robots?: string | { index?: boolean; follow?: boolean } | null;
+  alternates?: { canonical?: Url | null; types?: Record<string, Url | null> } | null;
+  openGraph?: {
+    title?: string;
+    description?: string;
+    url?: Url;
+    siteName?: string;
+    locale?: string;
+    type?: "website" | "article" | "profile";
+    images?: Images;
+  } | null;
+  twitter?: {
+    card?: "summary" | "summary_large_image";
+    title?: string;
+    description?: string;
+    images?: Images;
+  } | null;
+};
+
+/** The site's root is written as its origin, without the trailing slash, as Next did. */
 function absolute(url: string | URL, base: string | URL | null | undefined) {
   const resolved = base ? new URL(url, base) : new URL(url);
   return resolved.pathname === "/" && !resolved.search && !resolved.hash ? resolved.origin : resolved.href;
 }
 
-function images(value: unknown): Image[] {
+function images(value: Images | undefined): Image[] {
   if (!value) return [];
   return (Array.isArray(value) ? value : [value]).map((image) =>
-    typeof image === "string" || image instanceof URL ? { url: image } : (image as Image),
+    typeof image === "string" || image instanceof URL ? { url: image } : image,
   );
 }
 
@@ -35,8 +61,7 @@ export function metadataTags(metadata: Metadata): HeadTag[] {
     tags.push({ tag: "meta", attrs: Object.fromEntries(set.map(([key, value]) => [key, String(value)])) });
   };
 
-  // Titles are strings here; Next's templates aren't used.
-  if (typeof metadata.title === "string" && metadata.title) tags.push({ tag: "title", text: metadata.title });
+  if (metadata.title) tags.push({ tag: "title", text: metadata.title });
   meta({ name: "description", content: metadata.description });
 
   const robots = metadata.robots;
@@ -55,13 +80,13 @@ export function metadataTags(metadata: Metadata): HeadTag[] {
   for (const [type, href] of Object.entries(alternates?.types ?? {}))
     if (href) tags.push({ tag: "link", attrs: { rel: "alternate", type, href: absolute(String(href), base) } });
 
-  const og = metadata.openGraph as (Record<string, unknown> & { images?: unknown }) | null | undefined;
+  const og = metadata.openGraph;
   if (og) {
-    meta({ property: "og:title", content: og.title as string });
-    meta({ property: "og:description", content: og.description as string });
-    if (og.url) meta({ property: "og:url", content: absolute(og.url as string, base) });
-    meta({ property: "og:site_name", content: og.siteName as string });
-    meta({ property: "og:locale", content: og.locale as string });
+    meta({ property: "og:title", content: og.title });
+    meta({ property: "og:description", content: og.description });
+    if (og.url) meta({ property: "og:url", content: absolute(og.url, base) });
+    meta({ property: "og:site_name", content: og.siteName });
+    meta({ property: "og:locale", content: og.locale });
     for (const image of images(og.images)) {
       meta({ property: "og:image", content: absolute(image.url, base) });
       meta({ property: "og:image:type", content: image.type });
@@ -69,14 +94,14 @@ export function metadataTags(metadata: Metadata): HeadTag[] {
       meta({ property: "og:image:height", content: image.height });
       meta({ property: "og:image:alt", content: image.alt });
     }
-    meta({ property: "og:type", content: og.type as string });
+    meta({ property: "og:type", content: og.type });
   }
 
-  const twitter = metadata.twitter as (Record<string, unknown> & { images?: unknown }) | null | undefined;
+  const twitter = metadata.twitter;
   if (twitter) {
-    meta({ name: "twitter:card", content: twitter.card as string });
-    meta({ name: "twitter:title", content: twitter.title as string });
-    meta({ name: "twitter:description", content: twitter.description as string });
+    meta({ name: "twitter:card", content: twitter.card });
+    meta({ name: "twitter:title", content: twitter.title });
+    meta({ name: "twitter:description", content: twitter.description });
     for (const image of images(twitter.images)) {
       meta({ name: "twitter:image", content: absolute(image.url, base) });
       meta({ name: "twitter:image:alt", content: image.alt });

@@ -1,11 +1,11 @@
 /**
- * Every Next.js route handler (`app/**\/route.ts`) on Hono, at the same path
+ * Every route handler (`app/**\/route.ts`) on Hono, at the path
  * and methods, found by glob: a new route.ts needs no wiring here.
  *
- * Folder names become the path as Next reads them: `(group)` folders drop
+ * Folder names become the path as Next.js read them: `(group)` folders drop
  * out, `[id]` is a parameter and `[...all]` the rest of the path. Handlers
- * get `(request, { params })` with `params` a Promise, as in Next, its
- * values still percent-encoded as Next leaves them.
+ * get `(request, { params })` with `params` a Promise, as in Next.js, its
+ * values still percent-encoded.
  */
 import type { Hono } from "hono";
 
@@ -16,7 +16,6 @@ const methods = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"] as 
 const modules = {
   ...import.meta.glob("/app/**/route.{ts,tsx}"),
   // Folders starting with a dot are left out of the glob above.
-  // @ts-expect-error -- `exhaustive` (Vite 6+) is missing from the ImportMeta types in use.
   ...import.meta.glob("/app/.well-known/**/route.ts", { exhaustive: true }),
 } as Record<string, () => Promise<RouteModule>>;
 
@@ -45,14 +44,14 @@ export const routes: Route[] = Object.entries(modules)
     const path = `/${segments.map((s) => ("literal" in s ? s.literal : s.rest ? "*" : `:${s.param}`)).join("/")}`;
     return { path, segments, load };
   })
-  // Literal paths before parameters, as Next matches them.
+  // Literal paths before parameters.
   .sort((a, b) => specificity(b) - specificity(a));
 
 function specificity(route: Route) {
   return route.segments.reduce((sum, s, i) => sum + ("literal" in s ? 3 : s.rest ? 1 : 2) * 10 ** (8 - i), 0);
 }
 
-/** The route's params from the raw (still encoded) path, as Next passes them. */
+/** The route's params from the raw (still encoded) path. */
 function paramsOf(route: Route, pathname: string) {
   const parts = pathname.split("/").slice(1);
   const params: Record<string, string | string[]> = {};
@@ -68,7 +67,7 @@ export function mountRoutes(app: Hono) {
     app.all(route.path, async (c, next) => {
       const handlers = await route.load();
       const method = c.req.method as (typeof methods)[number];
-      // HEAD falls back to GET, and OPTIONS answers with the methods, as in Next.
+      // HEAD falls back to GET, and OPTIONS answers with the methods.
       const handler = handlers[method] ?? (method === "HEAD" ? handlers.GET : undefined);
       if (!handler) {
         const allowed = methods.filter((m) => handlers[m]);

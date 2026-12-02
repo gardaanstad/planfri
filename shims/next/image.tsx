@@ -16,9 +16,19 @@ import { useState, type CSSProperties, type ImgHTMLAttributes, type Ref } from "
 declare const __IMAGE_PATH__: string;
 export const imagePath = typeof __IMAGE_PATH__ === "string" ? __IMAGE_PATH__ : "/_image";
 
-/** Next's defaults; vercel.json's `images.sizes` lists the same widths. */
-export const deviceSizes = [640, 750, 828, 1080, 1200, 1920, 2048, 3840];
-export const imageSizes = [32, 48, 64, 96, 128, 256, 384];
+/**
+ * Vercel bills each width of each photo it makes, so few widths: the
+ * thumbnails (88 px, 176 at 2x) take 96 and 256, the galleries (at most
+ * 560 px in the sidebar, 1120 in the lightbox, or a phone's width) the
+ * rest. vercel.json's `images.sizes` lists the same widths.
+ */
+export const deviceSizes = [640, 1080, 1920];
+export const imageSizes = [96, 256];
+/**
+ * Uploads never change, so a made one is kept the longest Vercel keeps
+ * any, 31 days (vercel.json's `images.minimumCacheTTL`).
+ */
+export const imageMaxAge = 2678400;
 const allSizes = [...deviceSizes, ...imageSizes].sort((a, b) => a - b);
 /** Next 16 allows only quality 75 unless configured; so does vercel.json. */
 const quality = 75;
@@ -88,7 +98,7 @@ export default function Image({ ref, onError, ...props }: ImageProps) {
   const [showAltText, setShowAltText] = useState(false);
   const { props: img, fill } = getImageProps(props, { showAltText });
   return (
-    // eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text -- the caller's alt is in img
+    // eslint-disable-next-line jsx-a11y/alt-text -- the caller's alt is in img
     <img
       {...img}
       ref={ref}

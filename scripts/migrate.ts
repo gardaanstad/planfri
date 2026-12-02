@@ -1,10 +1,10 @@
-import { loadEnvConfig } from "@next/env";
+import { loadEnv } from "../server/load-env";
 import { createClient } from "@libsql/client";
 import { drizzle } from "drizzle-orm/libsql";
 import { migrate } from "drizzle-orm/libsql/migrator";
 import { databaseConfig } from "../app/lib/db/config";
 import { repairSlugs } from "../app/lib/db/slugs";
-loadEnvConfig(process.cwd());
+loadEnv();
 const { url, authToken } = databaseConfig();
 const client = createClient({ url, authToken, timeout: 5000, concurrency: 1 });
 if (url.startsWith("file:")) await client.execute("PRAGMA journal_mode = WAL");

@@ -1,6 +1,6 @@
 /**
  * Measures first load and scrolling/panning smoothness against a running
- * production server (`next build && next start`). Medians over N runs.
+ * production server (`bun run build && bun run start`). Medians over N runs.
  *
  *   bun scripts/perf.ts http://localhost:3977 [--runs 5] [--profile desktop|mobile|both]
  *                       [--path /] [--no-interaction] [--json out.json]

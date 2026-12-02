@@ -1,8 +1,8 @@
 /**
- * The whole HTML document, as app/layout.tsx renders it: <html>, the head
+ * The whole HTML document: <html>, the head
  * (web/head.ts and the page's own tags) and the providers every page sits
  * in. Rendered on the server (server/render.tsx) and hydrated as a whole in
- * the browser (web/entry-client.tsx), as Next does.
+ * the browser (web/entry-client.tsx).
  */
 import type { ComponentProps, ReactNode } from "react";
 import { preinit, preloadModule } from "react-dom";
@@ -61,7 +61,6 @@ export function Document({ data, children }: { data: PageData; children: ReactNo
       // The scripts in the head set a variable and an attribute on it before hydration.
       suppressHydrationWarning
     >
-      {/* eslint-disable-next-line @next/next/no-head-element -- this is the document */}
       <head>
         <meta charSet="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
