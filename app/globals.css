@@ -227,14 +227,15 @@
  * `motion-safe:` never applying and `motion-reduce:` always, and scripts
  * ask `instantInterface` (lib/media.ts) rather than the system setting.
  * Transitions step straight to their end. The map and what rides on it
- * keep moving with its camera; spinners and the logo's loop still turn.
+ * keep moving with its camera; spinners and the logo's loop still turn,
+ * and toasts come and go as their own rules say (`.toast`).
  */
 @custom-variant motion-safe (&:not(*));
 @custom-variant motion-reduce (&:where(*));
 @layer base {
-  *:not([data-project-map] *):not([data-sheet-motion]),
-  *:not([data-project-map] *):not([data-sheet-motion])::before,
-  *:not([data-project-map] *):not([data-sheet-motion])::after {
+  *:not([data-project-map] *):not([data-sheet-motion], .toast, .toast > *),
+  *:not([data-project-map] *):not([data-sheet-motion], .toast, .toast > *)::before,
+  *:not([data-project-map] *):not([data-sheet-motion], .toast, .toast > *)::after {
     transition-duration: 0s !important;
     transition-delay: 0s !important;
   }

@@ -290,11 +290,11 @@ rule here.
 ### Toasts and tooltips
 
 - **Toasts** use the inverse colours, square, `shadow-float`,
-  `text-ui`. A success leads with a check on an `on-inverse` disc, an error
-  with an alert icon, an info toast with nothing. One action at most
+  `text-ui`. A success leads with a bare check, an error
+  with an alert icon (both 18px, `on-inverse/75`), an info toast with nothing. One action at most
   (usually "Angre", `font-medium`), plus close. They stack with the newest
   in front and fan out on hover. Bottom centre on desktop, top on phones;
-  swipe away.
+  swipe away. They move (see Motion).
 - Feedback a control's own label can give stays there instead of a toast
   ("Kopier lenke" turns to "Lenke kopiert").
 - **Tooltips** (`data-tooltip`, `TooltipLayer`) name icon-only controls and
@@ -781,9 +781,9 @@ variant); never use `@media (hover)` by hand.
 ## Motion
 
 **The interface doesn't move.** What changes is there at once: panels,
-menus, dialogs, tooltips, toasts, folds, list rows and scrolls, as a
+menus, dialogs, tooltips, folds, list rows and scrolls, as a
 drawing is either on the sheet or not. No slides, fades, wipes or steps,
-but for phones' sheets and drawers (below).
+but for phones' sheets and drawers and toasts (below).
 
 - Every reduced-motion branch is the one taken: `motion-safe:` never
   applies, `motion-reduce:` always does, and scripts ask
@@ -799,6 +799,10 @@ but for phones' sheets and drawers (below).
   fading with it. Only the sheet itself moves (`data-sheet-motion`), never
   what it holds; it follows the system's reduced motion too (the
   `sheet-motion:` and `sheet-still:` variants, `sheetMotion()`).
+- **Toasts** slide in from their edge and out to it, or to the side
+  they're swiped to, and the stack eases as it fans out and closes up
+  (`.toast` in globals.css). They follow the system's reduced motion, only
+  fading then.
 - **Kept in time, without motion**: a linked comment's highlight is on
   for 1.6s, then off.
 - Code that waits on an animation must still finish when there is none

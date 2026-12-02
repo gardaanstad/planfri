@@ -97,9 +97,7 @@ function Toasts({ top }: { top: boolean }) {
         {toast.type === "error" ? (
           <CircleAlert size={18} className="shrink-0 text-on-inverse/75" />
         ) : toast.type === "info" ? null : (
-          <span className="grid size-5 shrink-0 place-items-center rounded-none bg-on-inverse text-inverse">
-            <Check size={13} strokeWidth={3} />
-          </span>
+          <Check size={18} className="shrink-0 text-on-inverse/75" />
         )}
         <Toast.Title className="min-w-0 flex-1 py-2 text-ui leading-snug font-medium text-pretty" />
         <Toast.Action
