@@ -1014,20 +1014,34 @@ const shoreSteps = [
 /**
  * The outer water lines show far out, where the coast is drawn smooth, and
  * close in; between, round an archipelago's thousand skerries, they'd run
- * together into blots, and only the shore's own line shows.
+ * together into blots, and only the shore's own line shows. Farther out
+ * still, the fjords crowd in the same way, so there the lines draw in to
+ * the shore and fade, and the coast keeps a crisp edge.
  */
 const shoreOpacity = (opacity: number): maplibregl.ExpressionSpecification => [
   "interpolate",
   ["linear"],
   ["zoom"],
+  5.5,
+  opacity * 0.35,
   7,
-  opacity,
-  8.5,
+  opacity * 0.6,
+  8,
   0,
   12.5,
   0,
   13.5,
   opacity,
+];
+/** A water line's distance from the shore, drawn in as the map zooms out. */
+const shoreOffset = (offset: number): maplibregl.ExpressionSpecification => [
+  "interpolate",
+  ["linear"],
+  ["zoom"],
+  5.5,
+  offset * 0.45,
+  8,
+  offset,
 ];
 function shoreLines(
   water: maplibregl.LayerSpecification,
@@ -1052,7 +1066,7 @@ function shoreLines(
     paint: {
       "line-color": drawnTones[tone].shore,
       "line-width": width,
-      "line-offset": offset,
+      "line-offset": index === 0 ? offset : shoreOffset(offset),
       "line-opacity": index === 0 ? opacity : shoreOpacity(opacity),
     },
   }));
