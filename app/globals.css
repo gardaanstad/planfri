@@ -36,10 +36,10 @@
   --color-brand: #161714;
   --color-brand-strong: #34352f;
   --color-on-brand: #f7f6f1;
-  --color-brand-sleeper: #7d7f77;
-  --color-brand-rail: #f7f6f1;
+  --color-brand-sleeper: #a3a59c;
   --color-brand-deck: #f7f6f1;
   --color-brand-deck-side: #a3a59c;
+  --color-brand-deck-shade: #6b6d65;
   /* Tooltips and toasts: the page's colours swapped. */
   --color-inverse: var(--color-ink);
   --color-on-inverse: var(--color-surface);
@@ -169,10 +169,9 @@
   --animate-highlight: highlight 1.6s steps(1, jump-end);
   --animate-panel-in: none;
 
-  /* The header logo while hovered (brand-mark.tsx): the rail runs under the
-     bridge by one sleeper, the road's centre line by one dash, and loop. */
-  --animate-mark-rail: mark-rail 600ms linear infinite;
-  --animate-mark-road: mark-road 450ms linear infinite;
+  /* The header logo while hovered (brand-mark.tsx): the sleepers run along
+     the deck by one sleeper, and loop. */
+  --animate-mark-rail: mark-rail 450ms linear infinite;
 
   --animate-panel-fade-in: none;
   /* A photo's spinner, held back a moment so a quick load shows none: it
@@ -190,12 +189,7 @@
   }
   @keyframes mark-rail {
     to {
-      translate: 10.43px -6.02px;
-    }
-  }
-  @keyframes mark-road {
-    to {
-      stroke-dashoffset: -7.8;
+      translate: 5.18px 2.99px;
     }
   }
   @keyframes sheet-in {
@@ -330,10 +324,10 @@
       --color-brand: #ebe9e0;
       --color-brand-strong: #ffffff;
       --color-on-brand: #0e0e0c;
-      --color-brand-sleeper: #8b8b83;
-      --color-brand-rail: #0e0e0c;
+      --color-brand-sleeper: #5c5c55;
       --color-brand-deck: #0e0e0c;
       --color-brand-deck-side: #5c5c55;
+      --color-brand-deck-shade: #8f8f87;
       --color-scrim: #000000;
       /*
        * A step lighter on black, so the four marks read alike (about 6:1 to
