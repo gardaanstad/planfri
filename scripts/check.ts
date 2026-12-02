@@ -23,7 +23,14 @@ const git = (...args: string[]) => spawnSync("git", args, { cwd: dir, encoding: 
 
 spawnSync("bun", [join(dir, "scripts", "preview.ts"), "start"], { cwd: dir, stdio: "ignore" });
 
-const base = git("merge-base", "HEAD", "origin/main").trim() || "HEAD";
+// The branch this one lands on (see scripts/land.sh): main, or a .land-branch file's.
+const landBranch = existsSync(join(dir, ".land-branch"))
+  ? readFileSync(join(dir, ".land-branch"), "utf8")
+      .split("\n")
+      .map((line) => line.trim())
+      .find((line) => line && !line.startsWith("#"))
+  : undefined;
+const base = git("merge-base", "HEAD", `origin/${landBranch ?? "main"}`).trim() || "HEAD";
 const changed = [
   ...new Set([...git("diff", "--name-only", base).split("\n"), ...git("ls-files", "--others", "--exclude-standard").split("\n")]),
 ].filter((file) => file && existsSync(join(dir, file)));

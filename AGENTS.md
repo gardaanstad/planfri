@@ -56,7 +56,7 @@ Headless Chromium on Linux hints fonts to the pixel grid, which wrecks the type'
 
 Land only when asked. Otherwise stop after `bun run check` and leave the work uncommitted.
 
-To land: run the pre-landing checks (see Testing) and fix what fails, commit, then run `scripts/land.sh` from your worktree. It rebases on `origin/main`, queues behind other agents, reruns lint and typecheck if main moved, and pushes. Never push anything yourself, and never merge main into your branch.
+To land: run the pre-landing checks (see Testing) and fix what fails, commit, then run `scripts/land.sh` from your worktree. It rebases on the target branch, queues behind other agents, reruns lint and typecheck if the target moved, and pushes to it. The target is `main`, unless the worktree has a `.land-branch` file: a long-lived branch (such as `industrial-redesign`) commits one naming itself, so branches made from it land back on it. Never push anything yourself, never merge main into your branch, and never add, edit or remove `.land-branch` unless asked.
 
 On exit 1, follow its last lines and rerun. For conflicts: resolve, `git add`, `GIT_EDITOR=true git rebase --continue`, rerun.
 
