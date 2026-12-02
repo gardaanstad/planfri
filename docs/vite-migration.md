@@ -62,7 +62,11 @@ and the dev server draws the map in about 2 s instead of about 10 s.
   else to it. Vercel serves files before rewrites, so `/assets/*` and
   `public/` never reach it. Not Vercel's zero-config Hono (it serves statics
   from `public/` only) and not Nitro: the plain function plus `vercel.json`
-  is smaller and clearer.
+  is smaller and clearer. `api/package.json` (`"type": "module"`) must stay:
+  without it Vercel compiles the function to ESM syntax but loads it as
+  CommonJS, and every request fails with `FUNCTION_INVOCATION_FAILED`. The
+  function imports the app on its first request and, on previews, answers a
+  failure to load it with the error rather than crashing.
 - **The whole document renders and hydrates as one React tree**, as Next does,
   with `renderToReadableStream`, awaiting `allReady` so the HTML is complete
   (link previewers and search engines see every tag in the head; this
@@ -134,7 +138,11 @@ and the dev server draws the map in about 2 s instead of about 10 s.
   `next typegen` until stage 5 (the page files still need them).
 - [ ] **4. Vercel.** `api/server.ts` and `vercel.json` (images, headers,
   rewrites, region, function files) are in, and the preview of 7d96d63
-  built and deployed. Still to check, signed in to the preview: that the
+  built and deployed, but every request failed with
+  `FUNCTION_INVOCATION_FAILED` (the function loaded as CommonJS; fixed with
+  `api/package.json`, checked by building it with Vercel's own `@vercel/node`
+  builder and serving pages from it on Node 22.11 and 24). Still to check,
+  signed in to the preview: that the
   function serves pages, the API, sign-in, images (`/_vercel/image`) and
   share images, that a rewritten request keeps its own URL, and the
   frame-ancestors headers on `/embed` and elsewhere. Previews sit behind Vercel's login;
