@@ -6,7 +6,7 @@ import { cn } from "../lib/cn";
 import { headerBar, headerCell } from "../lib/ui";
 
 /**
- * Desktop: how the sidebar sits beside the map. The explorer list is its
+ * Desktop: how the sidebar floats over the map. The explorer list is its
  * base layer; panels (a project, Lagret, Forslag, a profile) stack on top
  * and share the mode. A collapsed sidebar still shows panels at normal width.
  */
@@ -15,8 +15,9 @@ export type SidebarMode = "collapsed" | "normal";
 /**
  * Every sidebar change of size shares one transition: the timing of the
  * panels' slide (`--animate-panel-in`). Layers are clipped from the visible
- * width before to the one after. The layer in view also changes its width
- * when given `widths`, so its content moves along with the edge.
+ * width before to the one after, their ring of paper (`shadow-popover`)
+ * kept on the sides still in sight. The layer in view also changes its
+ * width when given `widths`, so its content moves along with the edge.
  */
 export const sidebarTiming = {
   duration: 320,
@@ -29,7 +30,10 @@ export function animateVisibleWidth(
   widths?: [from: number, to: number],
 ) {
   const frame = (visible: number, width?: number) => ({
-    clipPath: `inset(0 ${Math.max(0, (width ?? element.offsetWidth) - visible)}px 0 0)`,
+    clipPath:
+      visible > 0
+        ? `inset(-3px ${Math.max(0, (width ?? element.offsetWidth) - visible)}px -3px -3px)`
+        : "inset(0 100% 0 0)",
     ...(width !== undefined && { width: `${width}px` }),
   });
   // Held at the end until the layout settles, so the clip never lifts early.

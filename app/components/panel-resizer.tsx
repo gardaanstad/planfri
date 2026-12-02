@@ -4,7 +4,7 @@ import { cn } from "../lib/cn";
 
 const storageKey = "planfri-panel-width";
 // The narrow sidebar's layout, whole: its list count, order and views on
-// one line.
+// one line, and its bar with room to type in the search.
 const minWidth = 360;
 const maxWidth = 760;
 // The map keeps at least this much of the window.
@@ -43,7 +43,7 @@ function storeWidth(width: number | null) {
 }
 
 /**
- * The divider between the desktop list and the map. Dragging writes the
+ * The desktop sidebar's right edge, over the map. Dragging writes the
  * width to `--panel-width` on `panel` once per frame, without re-rendering;
  * React only hears the final width. Arrow keys, Home and End resize too, and
  * a double click returns to the default width.
@@ -57,6 +57,7 @@ export default function PanelResizer({
   onResizeEnd,
   className,
 }: {
+  /** Takes the width, as `--panel-width`, for all that is sized by it. */
   panel: RefObject<HTMLElement | null>;
   /** Marked with `data-resizing` while dragging, for cursor and selection. */
   root: RefObject<HTMLElement | null>;
@@ -154,8 +155,7 @@ export default function PanelResizer({
         if (event.button !== 0 || !panel.current) return;
         event.preventDefault();
         event.currentTarget.setPointerCapture(event.pointerId);
-        // The width set, not the panel's: collapsed, it measures nothing.
-        const from = width ?? panel.current.getBoundingClientRect().width;
+        const from = width ?? defaultWidth();
         drag.current = { start: event.clientX, from, to: Math.round(from) };
         root.current?.setAttribute("data-resizing", "");
         onResizeStart?.();
@@ -177,8 +177,7 @@ export default function PanelResizer({
       onLostPointerCapture={end}
       onDoubleClick={() => commit(null)}
       onKeyDown={(event) => {
-        const current =
-          width ?? panel.current?.getBoundingClientRect().width ?? 0;
+        const current = width ?? defaultWidth();
         const step = event.shiftKey ? largeKeyStep : keyStep;
         const next =
           event.key === "ArrowLeft"

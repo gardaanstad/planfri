@@ -117,7 +117,9 @@ export default function MapFrame({
       ))}
       {pointer && (
         <span
-          className="absolute bottom-1.5 left-5.5 whitespace-pre tabular-nums [text-shadow:0_0_2px_var(--map-halo),0_0_2px_var(--map-halo)]"
+          // Beside the scale, clear of what lies over the map's left edge
+          // (`--map-start`), as it is.
+          className="absolute bottom-1.5 left-[calc(var(--map-start,0px)+1.375rem)] whitespace-pre tabular-nums [text-shadow:0_0_2px_var(--map-halo),0_0_2px_var(--map-halo)]"
           data-map-pointer=""
         >
           {`${decimal.format(Math.abs(pointer.lat))}° ${pointer.lat < 0 ? "S" : "N"}   ${decimal.format(Math.abs(pointer.lng))}° ${pointer.lng < 0 ? "V" : "Ø"}`}

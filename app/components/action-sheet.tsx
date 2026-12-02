@@ -89,28 +89,25 @@ export const sheetTitle = "text-heading text-ink";
 export const sheetTitleGap = "mt-0.5";
 
 /**
- * The track and knob of an on/off switch, for a row that is one. On, it's
- * solid ink with a paper knob at its end; off, a faint outline with a faint
- * knob at its start, so it reads as off at a glance. No accent: the
- * switch's state, not an action.
+ * The track and knob of an on/off switch, for a row that is one: a square
+ * knob 3px in from the track's frame all round, its run exactly the
+ * track's. On, the track is solid ink with a paper knob at its end; off,
+ * the frame in ink with an ink knob at its start on paper, so it reads as
+ * off at a glance without fading. No accent: the switch's state, not an
+ * action.
  */
 export function SwitchTrack({ on }: { on: boolean }) {
   return (
     <span
       className={cn(
-        "flex h-5 w-8.5 shrink-0 items-center border p-0.5",
-        on ? "border-ink bg-ink" : "border-ink/35 bg-transparent",
-        // A row that can't be used: fainter still.
+        "flex h-5 w-9 shrink-0 items-center border border-ink p-[3px]",
+        on ? "bg-ink" : "bg-surface",
+        // A row that can't be used: fainter.
         "[:disabled_&]:opacity-45 [[aria-disabled=true]_&]:opacity-45",
       )}
       aria-hidden="true"
     >
-      <span
-        className={cn(
-          "size-3.5",
-          on ? "translate-x-4 bg-surface" : "bg-ink/35",
-        )}
-      />
+      <span className={cn("size-3", on ? "translate-x-4 bg-surface" : "bg-ink")} />
     </span>
   );
 }

@@ -92,7 +92,8 @@ export const menuItem = cn(
   "relative flex min-h-9 items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-ink outline-none select-none",
   "after:absolute after:inset-0 [&:has(+[role=separator])]:after:-bottom-1.75 [[role=separator]+&]:after:-top-1.5",
   "pointer-fine:data-highlighted:bg-surface-muted focus-visible:bg-surface-muted pointer-coarse:min-h-11",
-  "[&>svg:first-child]:shrink-0 [&>svg:first-child]:text-muted",
+  // Its icon in ink, as its words: a menu's rows are all to hand.
+  "[&>svg:first-child]:shrink-0 [&>svg:first-child]:text-ink",
 );
 
 /** Destroys something, in a menu or on its own: the row and its icon in danger. */

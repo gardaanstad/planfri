@@ -5,11 +5,11 @@ import type { Unread } from "../app/lib/unread";
 import type { AlertPage } from "../app/lib/alerts";
 import { alert } from "../app/lib/db/schema";
 import {
-  accountMenuItem,
   cookieHeaders,
   db,
   member,
   mutation,
+  openAccountPlace,
   openSaved,
   shot,
   signIn,
@@ -411,10 +411,10 @@ test("Varsler pages by 50, newest first", async ({ page, context, request }) => 
   await signIn(context, reader);
   await page.goto("/");
   await expect(async () => {
-    await page.getByRole("button", { name: "Konto", exact: true }).click();
-    await accountMenuItem(page, /^Varsler/).click({ timeout: 1000 });
+    await openAccountPlace(page, "Varsler", 1000);
   }).toPass();
-  const list = page.locator('[data-sidebar-panel="alerts"] [data-alerts]');
+  // Desktop: the inbox up from the pill's bell.
+  const list = page.locator("[data-alerts-popup] [data-alerts]");
   await expect(list.locator("[data-alert]")).toHaveCount(50);
   await list.getByRole("button", { name: "Vis eldre" }).click();
   await expect(list.locator("[data-alert]")).toHaveCount(53);
@@ -447,20 +447,24 @@ for (const [viewport, project] of [
 
     await signIn(context, reader);
     await page.goto("/");
+    // Phones count them on the avatar; desktop marks the pill's bell and
+    // counts them in its name.
     const trigger = page.getByRole("button", {
-      name: "Konto (1 nytt varsel)",
+      name: mobile ? "Konto (1 nytt varsel)" : "Varsler (1 nytt)",
     });
-    await expect(trigger.locator("[data-alerts-badge]")).toHaveText("1");
+    if (mobile)
+      await expect(trigger.locator("[data-alerts-badge]")).toHaveText("1");
+    else await expect(trigger.locator("[data-alerts-badge]")).toBeVisible();
     await shot(page, `alerts-badge-${viewport.width}`);
     // The server renders the header, so a press can land before hydration.
     await expect(async () => {
-      await trigger.click();
-      await accountMenuItem(page, /^Varsler/).click({ timeout: 1000 });
+      await openAccountPlace(page, "Varsler", 1000);
     }).toPass();
+    // Desktop: a dropdown from the bell, as an inbox.
     const list = page.locator(
       mobile
         ? '[data-panel-drawer="alerts"] [data-alerts]'
-        : '[data-sidebar-panel="alerts"] [data-alerts]',
+        : "[data-alerts-popup] [data-alerts]",
     );
     const rows = list.locator("[data-alert]");
     await expect(rows).toHaveCount(1);
@@ -490,6 +494,8 @@ for (const [viewport, project] of [
     await page
       .getByRole("button", { name: "Lukk prosjekt", exact: true })
       .click();
+    // Desktop's inbox closed as the project opened: open it again.
+    if (!mobile) await openAccountPlace(page, "Varsler");
     await expect(row).not.toHaveAttribute("data-unread");
     await expect
       .poll(async () => (await readAlerts(request, reader)).alerts[0].read)
@@ -501,11 +507,12 @@ for (const [viewport, project] of [
     expect(await alertCount(request, reader)).toBe(2);
     await page.goto("/");
     await expect(
-      page.getByRole("button", { name: "Konto (2 nye varsler)" }),
+      page.getByRole("button", {
+        name: mobile ? "Konto (2 nye varsler)" : "Varsler (2 nye)",
+      }),
     ).toBeVisible();
     await expect(async () => {
-      await page.getByRole("button", { name: "Konto (2 nye varsler)" }).click();
-      await accountMenuItem(page, /^Varsler/).click({ timeout: 1000 });
+      await openAccountPlace(page, "Varsler", 1000);
     }).toPass();
     await expect(rows).toHaveCount(3);
     await expect(list.locator("[data-alert][data-unread]")).toHaveCount(2);

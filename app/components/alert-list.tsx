@@ -19,14 +19,18 @@ const post = (body: unknown) =>
  * "Varsler": the member's alerts, newest first, each read through its
  * kind's entry in `alertKinds` and laid out as a comment in "Nytt". Opening
  * it marks them seen, clearing the account's badge; a row keeps its unread
- * dot until it's opened. Self-contained inside a titled `Panel`.
+ * dot until it's opened. Self-contained inside a titled `Panel`, or, as a
+ * `popup`, in the desktop pill's dropdown: a short head, the rows scrolling
+ * under it, and "Merk alle som lest" at its foot.
  */
 export default function AlertList({
   onOpen,
   onHover,
+  popup = false,
 }: {
   onOpen: (projectId: string, target: FeedTarget) => void;
   onHover?: (id: string, hovering: boolean) => void;
+  popup?: boolean;
 }) {
   const { activity, alerts: unseen, refresh } = useCommunity();
   const [state, setState] = useState<Loaded | "error" | null>(null);
@@ -126,9 +130,28 @@ export default function AlertList({
       aria-labelledby="alerts-title"
       data-alerts=""
     >
-      <PanelHeader id="alerts-title" title="Varsler" />
+      {popup ? (
+        <div className="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-ink px-4">
+          <h2 id="alerts-title" className="text-body font-semibold text-ink">
+            Varsler
+          </h2>
+          {/* Those not yet opened, until "Merk alle som lest". */}
+          {unread > 0 && (
+            <span className="text-ui text-muted" data-alerts-unread="">
+              {unread} {unread === 1 ? "ulest" : "uleste"}
+            </span>
+          )}
+        </div>
+      ) : (
+        <PanelHeader id="alerts-title" title="Varsler" />
+      )}
       <div
-        className={cn(panelScroll, underHeader)}
+        className={
+          popup
+            ? // The last row's rule gives way to the foot's.
+              "scroller min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 [&_li:last-child]:border-b-0"
+            : cn(panelScroll, underHeader)
+        }
         data-drawer-scroll
       >
         {state === null ? (
@@ -145,12 +168,18 @@ export default function AlertList({
             level={2}
             icon={<Bell size={24} />}
             title="Ingen varsler ennå"
-            description="Når noen svarer på kommentarene dine, ser du det her."
+            // The inbox says no more than that.
+            description={
+              popup
+                ? undefined
+                : "Når noen svarer på kommentarene dine, ser du det her."
+            }
           />
         ) : (
           <>
-            {/* A count row, as Lagret's and the comments' heads. */}
-            {unread > 0 && (
+            {/* A count row, as Lagret's and the comments' heads; in the
+                popup, its foot marks them read instead. */}
+            {unread > 0 && !popup && (
               <div className="-mr-2 flex min-h-11 items-center justify-between gap-3 text-ui text-muted">
                 <span>{unread} {unread === 1 ? "ulest" : "uleste"}</span>
                 <button
@@ -173,7 +202,7 @@ export default function AlertList({
               ))}
             </ol>
             {state.more && (
-              <div className="flex justify-center pt-3">
+              <div className={cn("flex justify-center pt-3", popup && "pb-3")}>
                 <button
                   type="button"
                   className={cn(textButton, "text-sm")}
@@ -187,6 +216,15 @@ export default function AlertList({
           </>
         )}
       </div>
+      {popup && unread > 0 && (
+        <button
+          type="button"
+          className="flex h-11 shrink-0 items-center justify-center border-t border-ink text-ui font-medium text-ink hover:bg-ink/[0.05]"
+          onClick={() => markRead("all")}
+        >
+          Merk alle som lest
+        </button>
+      )}
     </section>
   );
 }

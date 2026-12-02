@@ -388,8 +388,8 @@ test("members suggest corrections and tips; moderators review a diff, approve, a
   const review = await moderatorContext.newPage();
   await review.setViewportSize({ width: 1280, height: 900 });
   await review.goto("/");
-  // The queue waits in the avatar's menu, with its count.
-  await review.getByRole("button", { name: "Konto", exact: true }).click();
+  // The queue waits in the settings' menu, with its count.
+  await review.getByRole("button", { name: "Innstillinger", exact: true }).click();
   const nav = review.getByRole("menuitem", { name: /^Forslag/ });
   await expect(nav).toContainText(/\d+/);
   await nav.click();
@@ -509,7 +509,7 @@ test("members suggest corrections and tips; moderators review a diff, approve, a
   expect(unseen.reviewed).toBe(2);
   await page.goto("/");
   await expect(
-    page.getByRole("button", { name: "Konto (2 behandlet)" }),
+    page.getByRole("button", { name: "Innstillinger (2 behandlet)" }),
   ).toBeVisible();
   await page.goto("/forslag");
   await expect(own.first()).toContainText("Ny");
@@ -691,7 +691,7 @@ test("Ettersyn lists projects to check for moderators only; Ser riktig ut silenc
   await expect(memberPage.getByRole("heading", { name: "Mine forslag" })).toBeVisible();
   await expect(memberPage.getByRole("button", { name: /^Ettersyn/ })).toHaveCount(0);
   await memberPage.goto("/");
-  await memberPage.getByRole("button", { name: "Konto", exact: true }).click();
+  await memberPage.getByRole("button", { name: "Innstillinger", exact: true }).click();
   await expect(accountMenuItem(memberPage, /^Mine forslag/)).toBeVisible();
   await expect(accountMenuItem(memberPage, /Ettersyn/)).toHaveCount(0);
   await memberContext.close();
@@ -701,8 +701,8 @@ test("Ettersyn lists projects to check for moderators only; Ser riktig ut silenc
   const page = await moderatorContext.newPage();
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/");
-  // Beside Forslag in the avatar's menu, with the serious issues' count.
-  await page.getByRole("button", { name: "Konto", exact: true }).click();
+  // Beside Forslag in the settings' menu, with the serious issues' count.
+  await page.getByRole("button", { name: "Innstillinger", exact: true }).click();
   const nav = page.getByRole("menuitem", { name: /^Ettersyn/ });
   await expect(nav.locator("span").last()).toHaveText(/^\d+$/);
   await nav.click();

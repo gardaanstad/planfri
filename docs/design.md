@@ -55,31 +55,78 @@ the screen being truly small (dialogs, button stacking).
 
 ### Desktop
 
-- The **sidebar** (results list) sits beside the **map**. Its width is
-  resizable and remembered; the 12px grab strip lies over the map, just
-  outside the edge, so it never covers the list's scrollbar. Below 450px it goes **narrow**: Kategori and
-  Status fold into one filter button, labels down to their icons. Logg inn
-  keeps its name at every width.
-- The sidebar **collapses** with the toggle beside the logo ("Skjul
-  prosjektlisten" / "Vis prosjektlisten"), leaving the map; collapsed,
-  panels still open at their normal width, over the map's left edge. The
-  toggle and logo then sit on a card floating 8px in from the corner,
-  framed in ink and shadowed as the map's controls are; they stay exactly
-  where the header had them.
-- The tabs' line heads the list and scrolls away with it, its rule running
-  from side to side as the header's does: past the gutter, and on desktop
-  on across the scrollbar's gutter (`gutterRule`, moved with the scroll).
-- The list's **tabs** (Prosjekter / Nytt) are a drawing's tabs: the one
-  shown stands on the tabs' line's rule, framed in ink on three sides and
-  open into the list below; the other is its name alone. The line's
-  controls stand level with the names, quiet as a place page's sort: the
-  search and filters as muted icons, the place set as the tabs' names
-  are, in ink. The search opens over them, written on the rule. In the
-  count's row the sort keeps its mono capitals and the Kompakt / Utvidet
-  pair is a framed segmented pair (`segmentedFrame`), the view shown
-  filled in ink. Their icons are drawn square (`drawn-icons.tsx`, or square line ends).
+- The **sidebar** (results list) floats over the **map**, which runs on
+  under it at the window's full size: a sheet framed in ink with a ring of
+  paper (`shadow-popover`), 18px in from the window's top, left and bottom
+  as the map's controls are (`sidebarInset`), its **bar** above it and the
+  account's **pill** below, each 8px apart, as the search is from the
+  filters. The pill is as wide and framed as the sheet and as tall as the
+  bar's tiles (44px), its buttons sized as the bar's filters: 42px cells,
+  34px washes 4px clear of the frame all round. At its start, the avatar and the name, a chip
+  washed under the pointer as the buttons are, the avatar kept apart from
+  the wash by a 2px ring of paper so the two tints never meet. It opens a
+  card up
+  from it previewing one's profile (a hatched band as its cover, the
+  avatar standing on its rule, the name, place, when they joined and the
+  start of their bio), then "Gå til profil" and, last, "Logg ut". At its
+  end, icons alone: Lagret, held washed with its icon filled while it
+  shows, a second press leaving it; Varsler, a dot on the bell while
+  there's something new, opening an inbox up from it (the alerts as
+  rows, their unread count in its head, "Merk alle som lest" at its
+  foot; a row opens its project and closes it); and Innstillinger,
+  whose menu holds Mørk modus, the way to every setting and one's
+  suggestions (a moderator's Moderatormodus, Forslag and Ettersyn), the
+  button marked while suggestions wait. Signed out, the pill holds Logg
+  inn and Innstillinger, with Mørk modus alone. The logo isn't on it for now; the collapsed corner
+  card still carries it. The map frames, lists and names what the sidebar
+  leaves in sight (`leftInset`), collapsed too, so nothing shifts as it
+  comes back. The map's scale and the pointer's position, at its bottom
+  left, stand past the sidebar (`--map-start`), at the map's own edge
+  while it's collapsed with no panel open. The page itself never scrolls under it (`overflow: hidden` on
+  the root while the explorer shows), so a menu's scroll lock never
+  reserves a scrollbar's gutter and narrows the map. Its width is
+  resizable and remembered (`--panel-width` on
+  the sidebar itself: set on the page, it would restyle every shape on the
+  map each frame of a resize); the 12px grab strip
+  lies over the map, just outside the sheet's edge, so it never covers the
+  list's scrollbar. Below 450px it goes **narrow**: the sort's name folds to
+  its icon and a long place gives way. Logg inn keeps its name at every
+  width.
+- The **bar** stands over the map above the sheet and stays as the list
+  scrolls. Its pieces are tiles framed as the sheet is (`mapTile`), 44px
+  tall, their controls in ink, each washed under the pointer in a 34px
+  square 4px clear of the frame all round, never the whole tile
+  (`cellWash`; the place's wash as tall, and as far from the frame): the
+  toggle ("Skjul prosjektlisten", a square-drawn panel icon, heavier than
+  the rest), then, at the bar's far end, one box holding the search,
+  always there, a short faint rule, the filters (Kategori and Status, in a
+  popover) and the place, as written and in the search's type ("Oslo").
+  The search has a set width: a wider sidebar opens room between the box
+  and the toggle, a narrower one shrinks the search. The search is its own
+  part of the box, 4px in from the frame as the washes are: washed faintly
+  under the pointer and a step more while typing, the filters and place
+  left as they are. Escape empties the search, then
+  leaves it; "/" goes to it.
+- The sidebar **collapses** with that toggle, leaving the map; collapsed,
+  panels still open in the sheet's place. The pill goes with the list: the
+  toggle that brings it back ("Vis prosjektlisten") and the logo stand on
+  a card in the top-left corner, framed as the tiles are, the toggle
+  filling the 44px square its tile did, so it never moves as one hands
+  over to the other. Focus passes from one toggle to the other.
+- On desktop the list has **no tabs** for now: it shows the projects, Nytt
+  only on phones. The count's row heads the sheet: the count in mono but as
+  written ("67 på kartet"), the sort in its mono capitals and the Kompakt
+  / Utvidet pair a framed segmented pair (`segmentedFrame`), the view
+  shown filled in ink.
+- On phones the list's **tabs** (Prosjekter / Nytt) are a drawing's tabs,
+  heading the list and scrolling away with it: the one shown stands on
+  the tabs' line's rule, framed in ink on three sides and open into the
+  list below; the other is its name alone. The line's filters and place
+  stand level with the names. Icons are drawn square (`drawn-icons.tsx`,
+  or square line ends).
 - **Panels** (a project, a profile, Lagret, Forslag, the editor) stack as
-  layers over the list in the sidebar. They open and close at once. The list stays
+  layers over the list in the sidebar's sheet, each framed as it is; the
+  pill below stays in sight. They open and close at once. The list stays
   mounted underneath, scroll position kept.
 - Escape, Back and ✕ close the panel on top.
 - A panel's own actions (save, suggest a change, share) sit in its ⋯ menu,
@@ -87,14 +134,14 @@ the screen being truly small (dialogs, button stacking).
   is editing (a profile) shows a pencil button beside ✕ instead.
 - One's own profile edits in place in its panel: a "Rediger profil" view
   with back, wherever the profile was opened from.
-- The list's header (logo, account; stuck at the top of the list's sheet
-  on phones too) and every panel's header are **title blocks** (see
-  [Headers](#headers)), the content scrolling below them, never under; a
-  break line marks the list's bottom while there is more. See
-  [Edges](#edges).
-- Drawing a project takes the **map area** beside the sidebar
-  (`DrawSurfaceContext`), its tools in a small bar floating over the
-  map's top.
+- On phones the list's header (logo, account) is stuck at the top of its
+  sheet; on desktop the list starts with its count's row, the logo and
+  account on the pill below. Every panel's header is a **title block** (see
+  [Headers](#headers)), the content scrolling below it, never under. The
+  list's bottom on desktop is the sheet's frame alone, with no break line.
+- Drawing a project takes the **map area** right of the sidebar, 18px
+  clear of it and ruled off in ink (`DrawSurfaceContext`), its tools in a
+  small bar floating over the map's top.
 - Content gutter inside panels is **24px** each side (`px-gutter-scroll`,
   which accounts for the scrollbar).
 - **Scrollbars** are drawn too, with a mouse or trackpad: a square 4px bar
@@ -251,7 +298,7 @@ rule here.
   text-ui shadow-popover`. 208px wide at least; `min-w-60` for menus with long rows
   or switches.
 - **Rows** (`menuItem`, `menuItemDanger`): 36px (44px on a coarse
-  pointer), `px-2.5 py-1.5`, 10px gap, a 16px muted icon.
+  pointer), `px-2.5 py-1.5`, 10px gap, a 16px icon in ink, as its words.
   Highlight is `bg-surface-muted`, the same for hover and keyboard.
   Rows take the pointer cursor, like buttons. A row that destroys (Slett
   prosjekt, Slett) is `menuItemDanger`; Logg
@@ -646,8 +693,8 @@ gradient.
 - **Under a footer** (a drawer's switch row, the edit dock): the footer is
   paper, ruled off in `ink` along the side the content passes under,
   drawn whole the moment anything is under it (`--edge-in` above 0).
-- **Where content is cut** (`cut`: the list's bottom on desktop, a sheet
-  running past the screen's bottom, a choice drawer's last rows): a 12px
+- **Where content is cut** (`cut`: a sheet running past the screen's
+  bottom, a choice drawer's last rows): a 12px
   strip of paper along the edge carries a **break line** (`BreakLine`), a
   rule with a zigzag in it, the drawing's mark for "continues".
 - **Cut-off text** (a project's description before "Les mer"): clamped
@@ -721,9 +768,10 @@ variant); never use `@media (hover)` by hand.
   about what it holds (the row's pill above, the chips below).
 - **On/off settings** (dark mode, moderator mode, map overlays, hiding
   projects): a switch (`SwitchTrack`) at the row's end, in menus and
-  drawers alike. Never a check. On, it's solid ink with a paper knob at
-  its end; off, a faint ink outline with a faint knob at its start; never
-  the accent. A row that can't be used makes it fainter still.
+  drawers alike. Never a check. A 36×20 track framed in ink, its square
+  knob 3px in from the frame all round. On, the track is solid ink with a
+  paper knob at its end; off, paper with an ink knob at its start, never
+  faded; never the accent. A row that can't be used makes it faint.
 - **A state an action toggles** (saving): in menus and sheets the label
   says what pressing does next ("Lagre", "Fjern fra lagrede"); no mark. On a
   card, the save toggle may name its state ("Lagret", accent, icon filled),

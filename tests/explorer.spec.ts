@@ -193,7 +193,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     await foldList(page);
     const [rule, tabs] = await Promise.all([
       drawer.locator("[data-sheet-rule] > span").boundingBox(),
-      drawer.getByRole("navigation", { name: "Liste" }).locator("..").boundingBox(),
+      drawer.locator("[data-tabs-line]").boundingBox(),
     ]);
     expect(Math.abs(rule!.y + rule!.height - (tabs!.y + tabs!.height))).toBeLessThanOrEqual(1);
   });
@@ -1541,7 +1541,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       page.getByRole("button", { name: "Filtre", exact: true }),
       page.locator("[data-filter-popover]"),
       // Clear of the popover, which covers the list's first rows.
-      page.getByRole("link", { name: "Planfri hjem" }),
+      page.getByRole("button", { name: "Skjul prosjektlisten", exact: true }),
     );
     // Closed, the list is back to hand.
     const url = page.url();
@@ -1694,7 +1694,8 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await context.close();
   });
 
-  test("Nytt in two places the map shows lists the news of both", async ({
+  // Nytt has no tab on desktop for now; phones keep it.
+  test.fixme("Nytt in two places the map shows lists the news of both", async ({
     page,
   }) => {
     // Between Oslo and Bærum, the view names both.
@@ -1718,7 +1719,8 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       await expect(rows.filter({ hasText: title }).first()).toBeVisible();
   });
 
-  test("Nytt lists what last happened on each project, and opens at it", async ({
+  // Nytt has no tab on desktop for now; phones keep it.
+  test.fixme("Nytt lists what last happened on each project, and opens at it", async ({
     page,
   }) => {
     await page.goto("/");
@@ -1806,24 +1808,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     const count = Number(
       (await inOslo.getAttribute("aria-label"))!.match(/^\d+/)![0],
     );
-    // "Nytt" shows every project in the place, not just those in view.
-    const nytt = page
-      .getByRole("navigation", { name: "Liste" })
-      .getByRole("button", { name: /^Nytt/ });
-    await expect(async () => {
-      await nytt.click();
-      await expect(nytt).toHaveAttribute("aria-pressed", "true", {
-        timeout: 1000,
-      });
-    }).toPass();
-    await expect(listRegion(page).locator("[data-feed-id]")).toHaveCount(
-      count,
-    );
-    await expect(inOslo).toHaveCount(0);
-    await page
-      .getByRole("navigation", { name: "Liste" })
-      .getByRole("button", { name: "Prosjekter" })
-      .click();
+    expect(count).toBeGreaterThan(0);
     // A press on the place zooms the map out to all of it, which brings its
     // projects into view.
     const url = page.url();
@@ -1892,7 +1877,6 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       name: "Foreslå prosjekt",
     });
     // With too few rows to fill the list, it stays at the bottom.
-    await page.getByRole("button", { name: "Søk", exact: true }).click();
     await page
       .getByRole("textbox", { name: "Søk etter prosjekt eller sted" })
       .fill("zzzzqqq");
@@ -1917,35 +1901,57 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     }).toPass();
   });
 
-  test("the list starts under its ruled header, and marks its end while there is more", async ({
+  test("the sidebar's bar stands over the list, and the account's pill below it", async ({
     page,
   }) => {
     await page.goto("/");
     const list = listRegion(page);
     await expect(list.getByRole("link", { name: / · / }).first()).toBeVisible();
-    // Whether the bottom's break line is drawn (see `EdgeBlur`).
-    const cut = () =>
-      page
-        .locator("[data-list-fade=bottom]")
-        .evaluate((element) =>
-          Number(getComputedStyle(element).getPropertyValue("--edge-in")),
-        );
-    // At the top: more below, and the list starts below the header.
-    await expect.poll(cut).toBe(1);
-    const header = await page.locator("[data-explorer-header]").boundingBox();
-    const tabs = await list.getByRole("navigation", { name: "Liste" }).boundingBox();
-    expect(tabs!.y).toBeGreaterThanOrEqual(header!.y + header!.height - 1);
-    await shot(page, "desktop-list-break-line");
-    // At the end, nothing more: no break line.
+    // The toggle, the search and the filters stand over the map above the
+    // list, 8px clear of it, and stay as it scrolls. No tabs on desktop.
+    const bar = page.locator("[data-sidebar-bar]");
+    const barBox = (await bar.boundingBox())!;
+    const listBox = (await list.boundingBox())!;
+    expect(barBox.y + barBox.height).toBeLessThanOrEqual(listBox.y - 8);
+    await expect(page.getByRole("navigation", { name: "Liste" })).toHaveCount(0);
     await list.evaluate((element) => (element.scrollTop = element.scrollHeight));
-    await expect.poll(cut).toBe(0);
+    expect((await bar.boundingBox())!.y).toBe(barBox.y);
+    // The search sits with the filters, nearer them than the toggle.
+    const [toggle, field, filters] = await Promise.all([
+      page.locator("[data-sidebar-toggle=list]").boundingBox(),
+      page.locator("[data-search-field]").boundingBox(),
+      page.getByRole("button", { name: "Filtre", exact: true }).boundingBox(),
+    ]);
+    expect(field!.x - (toggle!.x + toggle!.width)).toBeGreaterThan(
+      filters!.x - (field!.x + field!.width),
+    );
+    // The count is written as it reads, not in capitals.
+    await expect(page.locator("[data-list-count]")).toHaveCSS("text-transform", "none");
+    // No break line at the bottom: the sheet's frame closes it.
+    await expect(page.locator("[data-explorer-layer] [data-edge-blur]")).toHaveCount(0);
+    const pill = (await page.locator("[data-explorer-pill]").boundingBox())!;
+    expect(pill.y).toBeGreaterThanOrEqual(listBox.y + listBox.height);
+    await shot(page, "desktop-list-sheet");
   });
 
-  test("the search opens out of its button over the right 60% of the tabs' line", async ({
-    page,
-  }) => {
-    // It moves as it opens, and still takes focus at once.
-    await page.emulateMedia({ reducedMotion: "no-preference" });
+  test("a menu leaves the page, and the map, their width", async ({ page }) => {
+    await page.goto("/");
+    // The page never scrolls, so Base UI's lock, which reserves a
+    // scrollbar's gutter where one shows, leaves it alone.
+    const layout = () =>
+      page.evaluate(() => ({
+        overflow: getComputedStyle(document.documentElement).overflowY,
+        gutter: document.documentElement.style.scrollbarGutter,
+        map: Math.round(document.querySelector("main")!.getBoundingClientRect().width),
+      }));
+    const before = await layout();
+    expect(before.overflow).toBe("hidden");
+    await page.getByRole("button", { name: "Innstillinger", exact: true }).click();
+    await expect(page.getByRole("menu", { name: "Innstillinger" })).toBeVisible();
+    expect(await layout()).toEqual(before);
+  });
+
+  test("the search is a box of its own in the sidebar's bar", async ({ page }) => {
     await page.goto("/");
     const filters = page.getByRole("region", {
       name: "Filtrer prosjekter",
@@ -1954,81 +1960,32 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     const search = filters.getByRole("textbox", {
       name: "Søk etter prosjekt eller sted",
     });
-    const button = filters.getByRole("button", { name: "Søk", exact: true });
-    const place = filters.getByRole("button", { name: /^Sted/ });
-    const tabs = page.getByRole("navigation", { name: "Liste" });
-    // A button between the tabs and the filters, the place after them.
-    await expect(search).toBeHidden();
-    await expect(button).toBeVisible();
-    const [buttonBox, placeBox, tabsBox] = await Promise.all([
-      button.boundingBox(),
-      place.boundingBox(),
-      tabs.boundingBox(),
-    ]);
-    expect(buttonBox!.x).toBeGreaterThan(tabsBox!.x + tabsBox!.width);
-    expect(buttonBox!.x).toBeLessThan(placeBox!.x);
-    // Opened, it takes focus and covers the line's right 60%, the filters
-    // and place with it, the tabs still in sight.
-    await button.click();
+    // Always there; a press anywhere in its box focuses it.
+    await expect(search).toBeVisible();
+    await page.locator("[data-search-field]").click({ position: { x: 4, y: 4 } });
     await expect(search).toBeFocused();
-    const field = page.locator("[data-search-field]");
-    const [fieldBox, lineBox] = await Promise.all([
-      field.boundingBox(),
-      tabs.locator("..").boundingBox(),
-    ]);
-    // The line runs out to the list's sides; the field starts a rem past
-    // its 40%, clear of "Nytt".
-    const start = lineBox!.x + lineBox!.width * 0.4 + 16;
-    expect(Math.abs(fieldBox!.x - start)).toBeLessThanOrEqual(1);
-    expect(fieldBox!.x + fieldBox!.width).toBeGreaterThanOrEqual(
-      placeBox!.x + placeBox!.width,
-    );
-    await expect(tabs.getByRole("button", { name: /^Nytt/ })).toBeVisible();
-    await expect(button).toHaveAttribute("aria-expanded", "true");
     await search.fill("Bergen");
     await expect(page.getByRole("status", { name: /^\d+ treff$/ })).toBeVisible();
     await shot(page, "desktop-search-active");
-    // A press outside closes it, focused or not, and keeps the search,
-    // which the button marks.
-    await page.locator("[data-list-count]").click({ position: { x: 4, y: 4 } });
-    await expect(search).toBeHidden();
-    await expect(button).toHaveAttribute("data-active", "true");
-    await button.click();
-    await expect(search).toHaveValue("Bergen");
-    await field.click({ position: { x: 200, y: 4 } });
-    await expect(search).toBeFocused();
-    await page.locator("[data-list-count]").click({ position: { x: 4, y: 4 } });
-    await expect(search).toBeHidden();
-    // Enter closes it too, keeping the search, even with one hit.
-    await button.click();
-    await search.fill(project.title);
+    // Enter leaves it, keeping the search.
     await search.press("Enter");
-    await expect(search).toBeHidden();
-    await expect(button).toBeFocused();
-    await expect(button).toHaveAttribute("data-active", "true");
-    await expect(page).not.toHaveURL(atProject);
-    await button.click();
-    await expect(search).toHaveValue(project.title);
-    await page.locator("[data-list-count]").click({ position: { x: 4, y: 4 } });
-    await expect(search).toBeHidden();
-    // "/" opens it too; its ✕ empties it, then closes it.
+    await expect(search).not.toBeFocused();
+    await expect(search).toHaveValue("Bergen");
+    // "/" goes back to it; its ✕ empties it and keeps it focused.
     await page.keyboard.press("/");
     await expect(search).toBeFocused();
     await filters.getByRole("button", { name: "Tøm søk", exact: true }).click();
     await expect(search).toHaveValue("");
     await expect(search).toBeFocused();
     await expect(page.getByRole("status", { name: /^\d+ treff$/ })).toBeHidden();
-    await filters.getByRole("button", { name: "Lukk søk", exact: true }).click();
-    await expect(search).toBeHidden();
-    await expect(button).toBeFocused();
-    // Escape empties it and closes it, back on its button.
-    await button.click();
+    await expect(filters.getByRole("button", { name: "Tøm søk", exact: true })).toHaveCount(0);
+    // Escape empties it, then leaves it.
     await search.fill("Oslo");
     await search.press("Escape");
-    await expect(search).toBeHidden();
-    await expect(page.locator("#project-search")).toHaveValue("");
-    await expect(button).toBeFocused();
-    await expect(button).not.toHaveAttribute("data-active");
+    await expect(search).toHaveValue("");
+    await expect(search).toBeFocused();
+    await search.press("Escape");
+    await expect(search).not.toBeFocused();
   });
 
   test("no strip between neighbouring tabs or views is dead to the pointer", async ({
@@ -2060,26 +2017,11 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       await noDeadGap(first, second);
     }
     await page.goto("/");
-    await probe(
-      page.locator("[data-explorer-layer] [data-list-tab=projects]"),
-      page.locator("[data-explorer-layer] [data-list-tab=feed]"),
-    );
     const views = page.getByRole("group", { name: "Visning" });
     await probe(
       views.getByRole("button", { name: "Kompakt" }),
       views.getByRole("button", { name: "Utvidet" }),
     );
-    // The tabs meet, and the other's reach runs up over the room above it:
-    // hovering there inks it as the chosen one.
-    const projects = page.locator("[data-explorer-layer] [data-list-tab=projects]");
-    const feed = page.locator("[data-explorer-layer] [data-list-tab=feed]");
-    const ink = await projects.evaluate((element) => getComputedStyle(element).color);
-    const box = (await feed.boundingBox())!;
-    const projectsBox = (await projects.boundingBox())!;
-    expect(Math.abs(projectsBox.x + projectsBox.width - box.x)).toBeLessThanOrEqual(1);
-    await expect(feed).not.toHaveCSS("color", ink);
-    await page.mouse.move(box.x + box.width / 2, box.y - 4);
-    await expect(feed).toHaveCSS("color", ink);
 
     await page.goto(`${await addressOf(seedProjects[0].id)}`);
     const tabs = page.locator("#project-sections").getByRole("button");
@@ -2206,6 +2148,9 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     page,
   }) => {
     await page.goto(oslo);
+    // Once the map has narrowed the list to its view, the rows stay put
+    // under the pointer.
+    await expect(card(page, "Nyhavna")).toHaveCount(0);
     const row = listRegion(page).locator(`[data-card-id="${project.id}"]`);
     const box = (await row.boundingBox())!;
     // Above the card link's reach, just under the border of the card before.
@@ -2227,19 +2172,17 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await expect(page).toHaveURL(new RegExp(`${await addressOf(project.id)}`));
   });
 
-  test("the sort sits beside the count, under the tabs, and status shows what it hides", async ({
+  test("the sort sits beside the count, at the list's head, and status shows what it hides", async ({
     page,
   }) => {
     await page.goto("/");
     const count = page.getByRole("status", { name: /prosjekter?$/ });
     const sort = page.getByRole("button", { name: /^Sorter prosjekter:/ });
-    const tab = page
-      .getByRole("navigation", { name: "Liste" })
-      .getByRole("button", { name: /^Nytt/ });
-    const [countBox, sortBox, tabBox] = await Promise.all([
+    const bar = page.locator("[data-sidebar-bar]");
+    const [countBox, sortBox, barBox] = await Promise.all([
       count.boundingBox(),
       sort.boundingBox(),
-      tab.boundingBox(),
+      bar.boundingBox(),
     ]);
     expect(
       Math.abs(
@@ -2247,7 +2190,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       ),
     ).toBeLessThanOrEqual(2);
     expect(sortBox!.x).toBeGreaterThan(countBox!.x + countBox!.width);
-    expect(countBox!.y).toBeGreaterThan(tabBox!.y + tabBox!.height);
+    expect(countBox!.y).toBeGreaterThan(barBox!.y + barBox!.height);
     // Every status shows by default.
     const menu = await openFilter(page, "Status");
     // Rows as in the other menus, sized for a pointer, tinting at once.
@@ -2455,10 +2398,10 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
   test("the list follows the map, and search can frame matches outside it", async ({
     page,
   }) => {
-    // A first visit opens on southern Norway, centred between Kristiansand
-    // and Trondheim.
+    // A first visit opens on southern Norway, framed in what the sidebar
+    // leaves in sight: the map's centre stands west of it.
     await page.goto("/");
-    await expect.poll(() => mapParam(page)).toMatch(/^60\.\d+,10\.75\d*,[56](\.5)?$/);
+    await expect.poll(() => mapParam(page)).toMatch(/^60\.\d+,\d+\.\d+,[56](\.5)?$/);
     await expect(card(page, "Nyhavna")).toBeVisible();
     await expect(card(page, project.title)).toBeVisible();
     // A shared view opens where it was shared, and narrows the list.
@@ -2471,7 +2414,6 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     const search = page.getByRole("textbox", {
       name: "Søk etter prosjekt eller sted",
     });
-    await page.getByRole("button", { name: "Søk", exact: true }).click();
     await search.fill("Bergen");
     await expect(card(page, "Bybanen til Åsane")).toBeVisible();
     await expect.poll(() => mapParam(page)).toMatch(/^60\./);
@@ -2533,6 +2475,11 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     page,
   }) => {
     await page.goto(oslo);
+    // The pointer starts at the window's corner, over the map now that it
+    // runs on under the sidebar, and may hover what lies there: off it, on
+    // the account's pill, nothing shows.
+    await page.mouse.move(250, 770);
+    await expect(page.locator(".project-tooltip")).toHaveCount(0);
     const tooltip = page.locator(".project-tooltip");
     const shape = page.locator(`path[data-project-id="${project.id}"]`);
     const box = (await shape.boundingBox())!;
@@ -2551,6 +2498,11 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
 
   test("pressing a shape keeps its tooltip at the pointer", async ({ page }) => {
     await page.goto(oslo);
+    // The pointer starts at the window's corner, over the map now that it
+    // runs on under the sidebar, and may hover what lies there: off it, on
+    // the account's pill, nothing shows.
+    await page.mouse.move(250, 770);
+    await expect(page.locator(".project-tooltip")).toHaveCount(0);
     const tooltip = page.locator(".project-tooltip");
     const shape = page.locator(`path[data-project-id="${project.id}"]`);
     const box = (await shape.boundingBox())!;
@@ -2974,21 +2926,15 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await expect(tooltip).toHaveText("Kompakt");
     await page.mouse.move(0, 0);
     await expect(tooltip).toBeHidden();
-    // At its narrowest, the header still fits, the toggle in its place.
+    // At its narrowest, the pill still fits, the toggle before the tabs.
     const right = (selector: string) =>
       page
         .locator(selector)
         .first()
         .evaluate((element) => element.getBoundingClientRect().right);
-    expect(await right("[data-explorer-nav]")).toBeLessThanOrEqual(min);
-    await expect
-      .poll(async () =>
-        Math.abs(
-          (await right("[data-explorer-toggle]")) -
-            (await right("[data-toggle-slot]")),
-        ),
-      )
-      .toBeLessThanOrEqual(1);
+    // The pill stands 18px in, as the list does; the bar fits too.
+    expect(await right("[data-explorer-nav]")).toBeLessThanOrEqual(18 + min);
+    expect(await right("[data-sidebar-bar] > section")).toBeLessThanOrEqual(18 + min);
     await page.reload();
     await expect.poll(width).toBe(min);
     // A double click returns to the default width.
@@ -3000,7 +2946,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     page,
   }) => {
     await page.goto(oslo);
-    const header = page.locator("[data-explorer-header]");
+    const header = page.locator("[data-explorer-pill]");
     const filters = page.getByRole("region", {
       name: "Filtrer prosjekter",
       exact: true,
@@ -3009,11 +2955,11 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       name: "Bredde på prosjektlisten",
     });
     const login = header.getByRole("button", { name: "Logg inn", exact: true });
-    // The tabs close up as the sidebar turns narrow.
+    // Below 450px the sidebar is narrow (`narrow:`).
     const narrow = () =>
       page
-        .locator("[data-explorer-layer] [data-list-tab=feed]")
-        .evaluate((tab) => getComputedStyle(tab).paddingLeft === "12px");
+        .locator("[data-explorer-layer]")
+        .evaluate((layer) => layer.getBoundingClientRect().width < 450);
     const filterButton = filters.getByRole("button", {
       name: "Filtre",
       exact: true,
@@ -3022,15 +2968,14 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       name: "Søk etter prosjekt eller sted",
     });
     const place = filters.getByRole("button", { name: /^Sted: / });
-    const searchButton = filters.getByRole("button", { name: "Søk", exact: true });
-    // No menu of extras: signed out, the theme is one button beside
-    // logging in (signed in, it's in the account menu).
+    // No menu of extras: signed out, the pill holds logging in and the
+    // settings' button, which has dark mode.
     await expect(header.getByRole("button", { name: "Flere valg" })).toHaveCount(0);
     await expect(header.getByRole("switch", { name: "Mørk modus" })).toHaveCount(0);
-    await expect(header.getByRole("button", { name: "Mørk modus", exact: true })).toBeVisible();
-    // The filter and search buttons show at every width.
+    await expect(header.getByRole("button", { name: "Innstillinger", exact: true })).toBeVisible();
+    // The filter button and the search show at every width.
     await expect(filterButton).toBeVisible();
-    await expect(searchButton).toBeVisible();
+    await expect(search).toBeVisible();
     expect(await narrow()).toBe(false);
     await expect(login).toHaveText("Logg inn");
     await shot(page, "sidebar-full");
@@ -3042,12 +2987,12 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     // Logging in keeps its name at every width.
     await expect(login).toHaveText("Logg inn");
     await expect(place).toBeVisible();
-    await expect(searchButton).toBeVisible();
+    await expect(search).toBeVisible();
     // One step back, it is full again.
     await page.keyboard.press("ArrowRight");
     await expect.poll(narrow).toBe(false);
-    // At its narrowest, nothing wraps, the place keeps its name, the search
-    // keeps room to type, and the toggle stands in its place.
+    // At its narrowest, nothing wraps, the place keeps its name, and the
+    // search keeps room to type.
     await page.keyboard.press("Home");
     const min = Number(await handle.getAttribute("aria-valuemin"));
     const right = (selector: string) =>
@@ -3055,34 +3000,12 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
         .locator(selector)
         .first()
         .evaluate((element) => element.getBoundingClientRect().right);
-    expect(await right("[data-explorer-nav]")).toBeLessThanOrEqual(min);
-    await expect
-      .poll(async () =>
-        Math.abs(
-          (await right("[data-explorer-toggle]")) -
-            (await right("[data-toggle-slot]")),
-        ),
-      )
-      .toBeLessThanOrEqual(1);
-    expect(await right("[data-explorer-layer] [data-list-tab=feed]")).toBeLessThan(
-      (await searchButton.boundingBox())!.x,
-    );
+    // The pill and the bar stand 18px in, as the list does.
+    expect(await right("[data-explorer-nav]")).toBeLessThanOrEqual(18 + min);
+    expect(await right("[data-sidebar-bar] > section")).toBeLessThanOrEqual(18 + min);
+    expect((await search.boundingBox())!.width).toBeGreaterThan(100);
     await expect(place).not.toHaveText("");
     await shot(page, "sidebar-narrow");
-    // The search opens with room to type, over the end of the tabs if it
-    // must; Escape closes it, back on its button.
-    await searchButton.click();
-    await expect(search).toBeVisible();
-    await expect(search).toBeFocused();
-    expect((await search.boundingBox())!.width).toBeGreaterThan(100);
-    await shot(page, "sidebar-narrow-search");
-    await search.press("Escape");
-    await expect(search).toBeHidden();
-    await expect(searchButton).toBeFocused();
-    // "/" opens it too.
-    await page.keyboard.press("/");
-    await expect(search).toBeFocused();
-    await page.keyboard.press("Escape");
     // The filter button holds category and status.
     await filterButton.click();
     const popover = page.getByRole("dialog", { name: "Filtre", exact: true });
@@ -3179,25 +3102,23 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       "inert",
       "",
     );
-    // It takes the sidebar's whole height, header included.
+    // It takes the list's whole sheet, 18px in from the window, over the
+    // account's pill, which it leaves in sight.
+    const sheet = (await page.locator("[data-sidebar-sheet]").boundingBox())!;
     await expect
       .poll(async () => {
         const box = await layer.boundingBox();
-        return box && [Math.round(box.y), Math.round(box.height)];
+        return (
+          box &&
+          [box.x, box.y, box.width, box.height].map(Math.round)
+        );
       })
-      .toEqual([0, 800]);
+      .toEqual([18, 18, sheet.width, sheet.height].map(Math.round));
     await expect(
-      page.getByRole("link", { name: "Planfri hjem", exact: true }),
-    ).toHaveCount(0);
-    const inner = await page
-      .locator("#project-panel")
-      .evaluate((element) => element.clientWidth);
-    await expect
-      .poll(async () => {
-        const box = await layer.boundingBox();
-        return box && [Math.round(box.x), Math.round(box.width)];
-      })
-      .toEqual([0, inner]);
+      page
+        .locator("[data-explorer-pill]")
+        .getByRole("button", { name: "Innstillinger", exact: true }),
+    ).toBeVisible();
     await expect(
       page.getByRole("region", { name: "Prosjektkart" }).first(),
     ).toBeVisible();
@@ -3241,48 +3162,51 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       name: "Skjul prosjektlisten",
       exact: true,
     });
-    const before = await toggle.boundingBox();
-    const brandBefore = await page
-      .locator("[data-explorer-brand]")
-      .getByRole("link", { name: "Planfri hjem", exact: true })
-      .boundingBox();
     const mapWidth = async () =>
       Math.round(
         (await page.getByRole("region", { name: "Prosjektkart" }).first().boundingBox())!
           .width,
       );
-    const narrow = await mapWidth();
+    // The map runs on under the floating list, which stands as far in from
+    // the window's top as from its side.
+    expect(await mapWidth()).toBe(1280);
+    const sheet = (await page.locator("[data-explorer-layer]").boundingBox())!;
+    expect([sheet.x, sheet.y].map(Math.round)).toEqual([18, 18]);
+    // The toggle stands first in the bar, before the search.
+    const before = (await toggle.boundingBox())!;
+    const beforeWash = (await toggle.locator("> span").boundingBox())!;
+    expect(before.x).toBeLessThan(
+      (await page.locator("[data-search-field]").boundingBox())!.x,
+    );
     await toggle.click();
     await expect(panel).toHaveAttribute("data-sidebar-mode", "collapsed");
-    // The list slides away over a map already at its new size.
-    await expect.poll(mapWidth).toBe(1280);
     await expect(listRegion(page)).toBeHidden();
-    expect(narrow).toBeLessThan(1280);
+    await expect(page.locator("[data-explorer-pill]")).toHaveCount(0);
+    expect(await mapWidth()).toBe(1280);
     await shot(page, "sidebar-collapsed");
-    // The toggle stays put, left of the logo, which stays put too.
+    // A card in the corner keeps the logo, the toggle left of it, and
+    // takes the focus the toggle had.
     const expand = page.getByRole("button", {
       name: "Vis prosjektlisten",
       exact: true,
     });
-    const logo = page.locator("[data-explorer-brand]").getByRole("link", {
-      name: "Planfri hjem",
-      exact: true,
-    });
+    const card = page.locator("[data-sidebar-tab]");
+    const logo = card.getByRole("link", { name: "Planfri hjem", exact: true });
     await expect(logo).toBeVisible();
-    await expect
-      .poll(async () => {
-        const [box, mark] = [await expand.boundingBox(), await logo.boundingBox()];
-        return (
-          box &&
-          mark && [
-            Math.round(box.x) === Math.round(before!.x),
-            Math.round(box.y) === Math.round(before!.y),
-            box.x + box.width <= mark.x,
-            Math.round(mark.x) === Math.round(brandBefore!.x),
-          ]
-        );
-      })
-      .toEqual([true, true, true, true]);
+    await expect(expand).toBeFocused();
+    const [box, mark, corner] = [
+      await expand.boundingBox(),
+      await logo.boundingBox(),
+      await card.boundingBox(),
+    ];
+    expect([corner!.x, corner!.y].map(Math.round)).toEqual([18, 18]);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(mark!.x);
+    // The toggle stays put as the card takes over from the bar: its wash
+    // and icon stand where they stood.
+    const wash = (await expand.locator("> span").boundingBox())!;
+    expect([wash.x, wash.y, wash.width, wash.height].map(Math.round)).toEqual(
+      [beforeWash.x, beforeWash.y, beforeWash.width, beforeWash.height].map(Math.round),
+    );
     // A project picked on the map opens as the usual sidebar panel...
     // Other tests' projects can lie on top of it, so no pointer here.
     await page
@@ -3296,7 +3220,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
         const box = await layer.boundingBox();
         return box && [Math.round(box.x), Math.round(box.y), box.width < 700];
       })
-      .toEqual([0, 0, true]);
+      .toEqual([18, 18, true]);
     // ...and closing it returns to the collapsed list, also after a reload.
     await page.getByRole("button", { name: "Lukk prosjekt", exact: true }).click();
     await expect(layer).toHaveCount(0);
@@ -3307,7 +3231,8 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await expect(expand).toBeVisible();
     await expand.click();
     await expect(listRegion(page)).toBeVisible();
-    await expect.poll(mapWidth).toBe(narrow);
+    await expect(toggle).toBeFocused();
+    expect(await mapWidth()).toBe(1280);
   });
 
   for (const motion of ["reduce", "no-preference"] as const)
@@ -3317,13 +3242,13 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       await page.emulateMedia({ reducedMotion: motion });
       await page.goto(oslo);
       const map = page.locator(".leaflet-container");
-      // Beside the list, the map starts where the sidebar ends.
-      const sidebar = (await map.boundingBox())!.x;
+      const panel = page.locator("#project-panel");
+      // The map runs on under the list, which covers it up to its edge.
+      const edge = (await panel.boundingBox())!;
+      const sidebar = edge.x + edge.width;
       expect(sidebar).toBeGreaterThan(300);
       await page.getByRole("button", { name: "Skjul prosjektlisten", exact: true }).click();
-      const panel = page.locator("#project-panel");
       await expect(panel).toHaveAttribute("data-sidebar-mode", "collapsed");
-      await expect.poll(async () => (await map.boundingBox())!.x).toBe(0);
       const listed = page.locator(`[data-card-id="${project.id}"]`);
       await expect(listed).not.toHaveAttribute("data-off-map");
       // Dragged until the shape lies where the sidebar will be when it's
@@ -3365,7 +3290,6 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       const before = await rows();
       await page.getByRole("button", { name: "Vis prosjektlisten", exact: true }).click();
       await expect(panel).toHaveAttribute("data-sidebar-mode", "normal");
-      await expect.poll(async () => (await map.boundingBox())!.x).toBe(sidebar);
       await page.waitForTimeout(300);
       expect(
         await page.evaluate(() => (window as unknown as { changes: string[] }).changes),
@@ -3411,54 +3335,29 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     expect(await page.evaluate(() => (window as unknown as { shown: string[] }).shown)).toEqual([]);
   });
 
-  test("the base map moves with the list's edge, in the same frame", async ({
+  test("the map keeps its size as the list collapses and expands", async ({
     page,
   }) => {
     await page.emulateMedia({ reducedMotion: "no-preference" });
-    // Specs run without the base map unless they ask for it.
-    await page.addInitScript(() => localStorage.setItem("planfri:basemap", "on"));
     await page.goto(oslo);
-    const basemap = page.locator("[data-basemap]");
-    await expect(page.locator(".leaflet-gl-layer")).toBeAttached();
-    await page.getByRole("button", { name: "Skjul prosjektlisten", exact: true }).click();
     const panel = page.locator("#project-panel");
-    await expect(panel).toHaveAttribute("data-sidebar-mode", "collapsed");
-    await expect(basemap).toHaveAttribute("data-basemap", "idle", { timeout: 20_000 });
-    // Checked as the map takes its new size, before that frame is painted:
-    // the base map's canvas already has the size and place to match.
+    // The list floats over the map, so the map never lays out again.
     await page.locator(".leaflet-container").evaluate((element) => {
-      const misfits: number[][] = [];
-      Object.assign(window, { misfits });
-      new ResizeObserver(() => {
-        const map = element.getBoundingClientRect();
-        const layer = element.querySelector(".leaflet-gl-layer")!;
-        const gl = layer.getBoundingClientRect();
-        const canvas = layer.querySelector("canvas")!;
-        const width = canvas.width / devicePixelRatio;
-        misfits.push(
-          [
-            gl.left - (map.left - map.width * 0.15),
-            gl.width - map.width * 1.3,
-            width - map.width * 1.3,
-          ].map(Math.round),
-        );
-      }).observe(element);
+      const sizes: number[] = [];
+      Object.assign(window, { sizes });
+      new ResizeObserver(() =>
+        sizes.push(Math.round(element.getBoundingClientRect().width)),
+      ).observe(element);
     });
+    await page.getByRole("button", { name: "Skjul prosjektlisten", exact: true }).click();
+    await expect(panel).toHaveAttribute("data-sidebar-mode", "collapsed");
     await page.getByRole("button", { name: "Vis prosjektlisten", exact: true }).click();
     await expect(panel).toHaveAttribute("data-sidebar-mode", "normal");
-    // The first entry is from before; the second, the map taking its size.
-    await expect
-      .poll(() =>
-        page.evaluate(
-          () => (window as unknown as { misfits: number[][] }).misfits.length,
-        ),
-      )
-      .toBeGreaterThan(1);
-    const misfits = await page.evaluate(
-      () => (window as unknown as { misfits: number[][] }).misfits,
-    );
-    for (const misfit of misfits)
-      for (const value of misfit) expect(Math.abs(value)).toBeLessThanOrEqual(1);
+    await page.waitForTimeout(500);
+    // The first entry is from before.
+    expect(
+      await page.evaluate(() => (window as unknown as { sizes: number[] }).sizes),
+    ).toEqual([1280]);
   });
 });
 
@@ -3974,16 +3873,24 @@ test.describe("desktop sidebar panels", () => {
         .boundingBox();
       return found && [found.x, found.y, Math.round(found.width), found.height];
     };
-    // Covering the sidebar: the width is relative to the sidebar's, read
-    // each time, since the sidebar widens to fit its header as it hydrates.
+    // Covering the list's sheet: how far each edge stands from the sheet's,
+    // read each time, as the sidebar settles its width as it hydrates.
     const besideMap = async (name: string) => {
       const found = await box(name);
-      const inner = await sidebar.evaluate((element) => element.clientWidth);
-      return found && [found[0], found[1], found[2] - inner, found[3]];
+      const sheet = (await page.locator("[data-sidebar-sheet]").boundingBox())!;
+      return (
+        found &&
+        [
+          found[0] - sheet.x,
+          found[1] - sheet.y,
+          found[2] - Math.round(sheet.width),
+          found[3] - sheet.height,
+        ].map(Math.round)
+      );
     };
 
     // Forslag: a panel on its own URL, covering the whole sidebar.
-    await page.getByRole("button", { name: "Konto", exact: true }).click();
+    await page.getByRole("button", { name: "Innstillinger", exact: true }).click();
     await accountMenuItem(page, /^Forslag/).click();
     const suggestions = page.locator('[data-sidebar-panel="suggestions"]');
     await expect(suggestions).toBeVisible();
@@ -3991,7 +3898,7 @@ test.describe("desktop sidebar panels", () => {
     await expect(
       suggestions.getByRole("heading", { name: "Forslag", exact: true }),
     ).toBeVisible();
-    await expect.poll(() => besideMap("suggestions")).toEqual([0, 0, 0, 800]);
+    await expect.poll(() => besideMap("suggestions")).toEqual([0, 0, 0, 0]);
     await expect(page.getByRole("dialog")).toHaveCount(0);
     // No full-page mode.
     await expect(
@@ -4010,14 +3917,14 @@ test.describe("desktop sidebar panels", () => {
     await openSaved(page);
     const saved = page.locator('[data-sidebar-panel="saved"]');
     await expect(saved).toBeVisible();
-    await expect.poll(() => besideMap("saved")).toEqual([0, 0, 0, 800]);
+    await expect.poll(() => besideMap("saved")).toEqual([0, 0, 0, 0]);
     await page.keyboard.press("Escape");
     await expect(saved).toHaveCount(0);
     await openOwnProfile(page);
     const account = page.locator('[data-sidebar-panel="account"]');
     await expect(account).toBeVisible();
     await expect(account.locator("[data-account-panel]")).toBeVisible();
-    await expect.poll(() => besideMap("account")).toEqual([0, 0, 0, 800]);
+    await expect.poll(() => besideMap("account")).toEqual([0, 0, 0, 0]);
     await account.getByRole("button", { name: "Lukk", exact: true }).click();
     await expect(account).toHaveCount(0);
     await expect(sidebar).toHaveAttribute("data-sidebar-mode", "normal");
@@ -4079,22 +3986,24 @@ test.describe("the list holds what the uncovered map shows", () => {
       await page.goto("/");
       const box = (await page.locator(".leaflet-container").boundingBox())!;
       const aside = (await page.locator("#project-panel").boundingBox())!;
-      // The map starts where the sidebar ends: none of it lies behind.
-      expect(Math.round(box.x)).toBe(Math.round(aside.x + aside.width));
-      await show(page, await viewWith(page, east, [-8, 300]));
+      // The map runs on under the floating sidebar; the list takes what it
+      // leaves in sight, from its edge on.
+      expect(Math.round(box.x)).toBe(0);
+      const edge = aside.x + aside.width - box.x;
+      await show(page, await viewWith(page, east, [edge - 8, 300]));
       await expect(listed(page, area.title)).toHaveCount(0);
-      await show(page, await viewWith(page, east, [8, 300]));
+      await show(page, await viewWith(page, east, [edge + 8, 300]));
       await expect(listed(page, area.title)).toBeVisible();
       // Just past the right and bottom edges is out too.
       const west = area.geometry.reduce((a, b) => (b[1] < a[1] ? b : a));
       await show(page, await viewWith(page, west, [box.width + 8, 300]));
       await expect(listed(page, area.title)).toHaveCount(0);
       const south = area.geometry.reduce((a, b) => (b[0] < a[0] ? b : a));
-      await show(page, await viewWith(page, south, [300, -8]));
+      await show(page, await viewWith(page, south, [edge + 300, -8]));
       await expect(listed(page, area.title)).toHaveCount(0);
-      await show(page, await viewWith(page, north, [300, box.height + 8]));
+      await show(page, await viewWith(page, north, [edge + 300, box.height + 8]));
       await expect(listed(page, area.title)).toHaveCount(0);
-      await show(page, await viewWith(page, north, [300, box.height - 8]));
+      await show(page, await viewWith(page, north, [edge + 300, box.height - 8]));
       await expect(listed(page, area.title)).toBeVisible();
     });
 
@@ -4103,15 +4012,18 @@ test.describe("the list holds what the uncovered map shows", () => {
     }) => {
       await page.goto("/");
       const box = (await page.locator(".leaflet-container").boundingBox())!;
+      const aside = (await page.locator("#project-panel").boundingBox())!;
+      // The middle of what the sidebar leaves in sight.
+      const centre = (aside.x + aside.width + box.width) / 2;
       // Within the line's extent, but well clear of its bend.
       const [start, , , end] = line.geometry;
       const corner: [number, number] = [end[0] + 0.004, start[1] - 0.004];
-      await show(page, await viewWith(page, corner, [box.width / 2, box.height / 2]));
+      await show(page, await viewWith(page, corner, [centre, box.height / 2]));
       await expect(listed(page, line.title)).toHaveCount(0);
       // No corner in view, only the middle of a side passing through.
       const [a, b] = line.geometry;
       const middle: [number, number] = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-      await show(page, await viewWith(page, middle, [box.width / 2, box.height / 2]));
+      await show(page, await viewWith(page, middle, [centre, box.height / 2]));
       await expect(listed(page, line.title)).toBeVisible();
     });
   });
@@ -4263,15 +4175,14 @@ test("search, filters, saving and menus act as the mouse goes down", async ({
     await page.mouse.down();
   };
 
-  // The search button opens the field, which takes focus and keeps it past
-  // the release.
+  // A press on the search's box focuses it and keeps it past the release.
   const field = page.getByLabel("Søk etter prosjekt eller sted");
-  await press(filters.getByRole("button", { name: "Søk", exact: true }));
+  await press(page.locator("[data-search-field]"));
   await expect(field).toBeFocused();
   await page.mouse.up();
   await expect(field).toBeFocused();
   await page.keyboard.press("Escape");
-  await expect(field).toBeHidden();
+  await expect(field).not.toBeFocused();
 
   // The filter button opens its popover, and its rows open.
   const filterButton = filters.getByRole("button", {

@@ -130,9 +130,10 @@
   display: none;
 }
 
+/* Clear of what lies over the map's left edge (`--map-start`). */
 [data-project-map] .leaflet-control-scale {
   margin-bottom: 20px !important;
-  margin-left: 22px !important;
+  margin-left: calc(var(--map-start, 0px) + 22px) !important;
 }
 
 [data-project-map][data-drawing="true"] .leaflet-control-scale {

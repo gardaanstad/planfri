@@ -11,6 +11,7 @@ import { seedProjects } from "../scripts/seed-data";
 import { projectPhotos, type Project } from "../app/lib/data";
 import {
   accountMenuItem,
+  openAccountPlace,
   expectDropdown,
   member,
   mutation,
@@ -182,7 +183,7 @@ test.describe("login prompt", () => {
     page,
   }) => {
     await page.goto("/");
-    const header = page.locator("[data-explorer-header]");
+    const header = page.locator("[data-explorer-pill]");
     const login = header.getByRole("button", { name: "Logg inn", exact: true });
     await expect(login).toBeVisible();
     await expect(login).toHaveText("Logg inn");
@@ -193,7 +194,7 @@ test.describe("login prompt", () => {
       return Math.round(rect.top + rect.height / 2);
     };
     expect(await login.evaluate(middle)).toBe(
-      await page.locator("[data-sidebar-toggle]").evaluate(middle),
+      await header.getByRole("button", { name: "Innstillinger", exact: true }).evaluate(middle),
     );
     await shot(page, "header-logged-out");
     await login.click();
@@ -207,24 +208,30 @@ test.describe("login prompt", () => {
     await expect(login).toBeFocused();
   });
 
-  test("signed out, the theme switches from beside the log-in button and stays", async ({
+  test("signed out, the theme switches from the pill's settings and stays", async ({
     page,
   }) => {
     await page.emulateMedia({ colorScheme: "light" });
     await page.goto("/");
-    const header = page.locator("[data-explorer-header]");
+    const header = page.locator("[data-explorer-pill]");
     const root = page.locator("html");
-    await header.getByRole("button", { name: "Mørk modus", exact: true }).click();
+    const settings = header.getByRole("button", { name: "Innstillinger", exact: true });
+    const menu = page.getByRole("menu", { name: "Innstillinger" });
+    const dark = menu.getByRole("menuitemcheckbox", { name: "Mørk modus" });
+    await settings.click();
+    // Signed out, dark mode is all it holds.
+    await expect(menu.getByRole("menuitem")).toHaveCount(0);
+    await dark.click();
     await expect(root).toHaveAttribute("data-theme", "dark");
-    const light = header.getByRole("button", { name: "Lys modus", exact: true });
-    await expect(light).toBeVisible();
+    await expect(dark).toHaveAttribute("aria-checked", "true");
     // Kept: the server renders it on the next visit.
     await page.reload();
     await expect(root).toHaveAttribute("data-theme", "dark");
-    await light.click();
+    await settings.click();
+    await dark.click();
     // Back to what the system shows, it follows the system again.
     await expect(root).not.toHaveAttribute("data-theme", /.+/);
-    await expect(header.getByRole("button", { name: "Mørk modus", exact: true })).toBeVisible();
+    await expect(dark).toHaveAttribute("aria-checked", "false");
   });
 
   test("actions that need an account say why in a toast", async ({ page }) => {
@@ -748,10 +755,11 @@ test.describe("desktop headers", () => {
       const close = await panel
         .locator("[data-sidebar-close]")
         .evaluate((element) => element.getBoundingClientRect().top);
+      const top = await panel.evaluate((element) => element.getBoundingClientRect().top);
       expect(Math.abs(title.top - reference.top)).toBeLessThanOrEqual(1);
       expect(Math.abs(title.left - reference.left)).toBeLessThanOrEqual(1);
       // Close is a cell at the bar's top.
-      expect(close).toBe(0);
+      expect(close).toBe(top);
     };
     await page.goto("/forslag");
     await expect(page.locator('[data-sidebar-panel="suggestions"]')).toBeVisible();
@@ -798,8 +806,7 @@ test.describe("flows stay in the explorer", () => {
     await signIn(context, person);
     // Settings open from the menu in the account panel, in place.
     await page.goto("/?kart=59.9100,10.7500,13");
-    await page.getByRole("button", { name: "Konto", exact: true }).click();
-    await accountMenuItem(page, "Innstillinger").click();
+    await openAccountPlace(page, "Innstillinger");
     const account = page.locator('[data-sidebar-panel="account"]');
     await expect(
       account.getByRole("heading", { name: "Innstillinger" }),
@@ -822,55 +829,52 @@ test.describe("flows stay in the explorer", () => {
 test.describe("account menu", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 
-  test("the avatar opens a menu of one's own places, and logs out", async ({
+  test("the account's pill opens one's own places, and logs out", async ({
     page,
     context,
   }) => {
     const person = await member({ username: uniqueName("menu") });
     await signIn(context, person);
     await page.goto("/?kart=59.9100,10.7500,13");
+    const pill = page.locator("[data-explorer-pill]");
     const trigger = page.getByRole("button", { name: "Konto", exact: true });
     await trigger.click();
+    // The avatar's card previews the profile, with the way to all of it,
+    // and logging out last.
     const menu = page.getByRole("menu", { name: "Konto" });
-    await expect(menu.getByRole("menuitem")).toHaveText([
-      /Din profil$/,
-      // Settings are an icon beside the profile.
-      "",
-      "Lagret",
-      "Varsler",
-      "Mine forslag",
-      "Logg ut",
-    ]);
-    // Members have no moderator's view to leave; dark mode is the one switch.
-    await expect(menu.getByRole("menuitemcheckbox")).toHaveText(["Mørk modus"]);
-    await expect(
-      menu.getByRole("menuitem", { name: "Innstillinger" }),
-    ).toBeVisible();
+    await expect(menu.locator("[data-profile-card]")).toContainText(person.username!);
+    await expect(menu.locator("[data-profile-card]")).toContainText("Medlem siden");
+    await expect(menu.getByRole("menuitem")).toHaveText(["Gå til profil", "Logg ut"]);
     await shot(page, "account-menu");
-
-    await menu.getByRole("menuitem", { name: "Innstillinger" }).click();
+    await menu.getByRole("menuitem", { name: "Gå til profil" }).click();
     const account = page.locator('[data-sidebar-panel="account"]');
+    await expect(account.locator("[data-public-profile]")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
+
+    // Settings: dark mode, the way to every setting, and their suggestions.
+    // Members have no moderator's view to leave.
+    const settingsButton = pill.getByRole("button", { name: "Innstillinger", exact: true });
+    const settingsMenu = page.getByRole("menu", { name: "Innstillinger" });
+    await settingsButton.click();
+    await expect(settingsMenu.getByRole("menuitem")).toHaveText([
+      "Innstillinger",
+      "Mine forslag",
+    ]);
+    await expect(settingsMenu.getByRole("menuitemcheckbox")).toHaveText(["Mørk modus"]);
+    await settingsMenu.getByRole("menuitem", { name: "Mine forslag" }).click();
+    await expect(page.locator('[data-sidebar-panel="suggestions"]')).toBeVisible();
+    await page.keyboard.press("Escape");
+    await settingsButton.click();
+    await settingsMenu.getByRole("menuitem", { name: "Innstillinger" }).click();
     await expect(
       account.getByRole("heading", { name: "Innstillinger" }),
     ).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(account).toHaveCount(0);
-    await expect(trigger).toBeFocused();
-
-    await trigger.click();
-    await menu.getByRole("menuitem", { name: "Lagret" }).click();
-    const saved = page.locator('[data-sidebar-panel="saved"]');
-    await expect(saved).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(saved).toHaveCount(0);
-
-    // Their own suggestions, and dark mode.
-    await trigger.click();
-    await menu.getByRole("menuitem", { name: "Mine forslag" }).click();
-    await expect(page.locator('[data-sidebar-panel="suggestions"]')).toBeVisible();
-    await page.keyboard.press("Escape");
-    await trigger.click();
-    const dark = menu.getByRole("menuitemcheckbox", { name: "Mørk modus" });
+    await expect(settingsButton).toBeFocused();
+    await settingsButton.click();
+    const dark = settingsMenu.getByRole("menuitemcheckbox", { name: "Mørk modus" });
     await expect(dark).toHaveAttribute("aria-checked", "false");
     await dark.click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
@@ -881,7 +885,25 @@ test.describe("account menu", () => {
     await expect(page.locator("html")).not.toHaveAttribute("data-theme", "dark");
     await page.keyboard.press("Escape");
 
-    // Logging out asks first, and can log out every other device too.
+    // What they saved is a button of its own, pressed while it shows, and
+    // a second press leaves it.
+    const savedButton = pill.getByRole("button", { name: "Lagret", exact: true });
+    await savedButton.click();
+    const saved = page.locator('[data-sidebar-panel="saved"]');
+    await expect(saved).toBeVisible();
+    await expect(savedButton).toHaveAttribute("aria-pressed", "true");
+    await savedButton.click();
+    await expect(saved).toHaveCount(0);
+    await expect(savedButton).toHaveAttribute("aria-pressed", "false");
+    // Their alerts open as an inbox up from the bell.
+    await pill.getByRole("button", { name: /^Varsler/ }).click();
+    const inbox = page.locator("[data-alerts-popup]");
+    await expect(inbox.getByRole("heading", { name: "Varsler", exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(inbox).toHaveCount(0);
+
+    // Logging out, from the avatar's card, asks first, and can log out
+    // every other device too.
     await trigger.click();
     await menu.getByRole("menuitem", { name: "Logg ut" }).click();
     const prompt = page.getByRole("dialog", { name: "Logg ut?" });
@@ -918,16 +940,16 @@ test.describe("account menu", () => {
     const list = page.getByRole("region", { name: "Prosjektliste" });
     const add = list.getByRole("button", { name: "Legg til prosjekt", exact: true });
     const suggest = list.getByRole("button", { name: "Foreslå prosjekt", exact: true });
-    // The header keeps no adding or queue of its own: the list's end adds,
-    // and the queue is in the avatar's menu, under moderator mode.
-    const header = page.locator("[data-explorer-header]");
+    // The pill keeps no adding or queue of its own: the list's end adds,
+    // and the queue is in the settings' menu, under moderator mode.
+    const header = page.locator("[data-explorer-pill]");
     await expect(add).toBeVisible();
     await expect(header.getByRole("button", { name: "Legg til prosjekt" })).toHaveCount(0);
     await expect(header.getByRole("link", { name: /^Forslag/ })).toHaveCount(0);
     const osm = () => page.request.get("/api/osm-candidates");
     expect((await osm()).status()).not.toBe(403);
 
-    const trigger = page.getByRole("button", { name: "Konto", exact: true });
+    const trigger = page.getByRole("button", { name: "Innstillinger", exact: true });
     const queue = accountMenuItem(page, /^Forslag/);
     await trigger.click();
     const toggle = accountMenuItem(page, "Moderatormodus");

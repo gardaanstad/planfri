@@ -137,6 +137,32 @@ export function accountMenuItem(page: Page, name: string | RegExp) {
     .or(page.getByRole("menuitemcheckbox", { name }))
     .or(page.getByRole("dialog", { name: "Konto" }).getByRole("switch", { name }));
 }
+/**
+ * Opens one of one's own places: on desktop from the account's pill
+ * (Lagret and Varsler are buttons there, Innstillinger is in its settings
+ * menu), on phones from the avatar's sheet.
+ */
+export async function openAccountPlace(
+  page: Page,
+  name: "Lagret" | "Varsler" | "Innstillinger",
+  /** For the item in a menu just opened, retried by the caller. */
+  timeout?: number,
+) {
+  const pill = page.locator("[data-explorer-pill]");
+  if (await pill.isVisible()) {
+    if (name !== "Innstillinger")
+      return pill.getByRole("button", { name: new RegExp(`^${name}`) }).click();
+    await pill.getByRole("button", { name: "Innstillinger", exact: true }).click();
+    return page
+      .getByRole("menu", { name: "Innstillinger" })
+      .getByRole("menuitem", { name: "Innstillinger" })
+      .click({ timeout });
+  }
+  await page.getByRole("button", { name: /^Konto/ }).first().click();
+  await accountMenuItem(page, name === "Varsler" ? /^Varsler/ : name).click({
+    timeout,
+  });
+}
 /** Desktop: one of a project's actions, from its "Flere valg" menu. */
 export async function projectAction(page: Page, name: string) {
   const actions = page.locator("[data-project-actions]");
@@ -148,13 +174,15 @@ export async function projectAction(page: Page, name: string) {
 }
 /** Opens the saved projects from the avatar's menu. */
 export async function openSaved(page: Page) {
-  await page.getByRole("button", { name: "Konto", exact: true }).click();
-  await accountMenuItem(page, /^Lagret$/).click();
+  await openAccountPlace(page, "Lagret");
 }
-/** Opens one's own profile from the avatar's menu. */
+/**
+ * Opens one's own profile from the avatar: its sheet on phones, its card
+ * previewing the profile on desktop.
+ */
 export async function openOwnProfile(page: Page) {
   await page.getByRole("button", { name: "Konto", exact: true }).click();
-  await accountMenuItem(page, /Din profil/).click();
+  await accountMenuItem(page, /Din profil|Gå til profil/).click();
 }
 
 /** A name no other test uses, valid as a username. */

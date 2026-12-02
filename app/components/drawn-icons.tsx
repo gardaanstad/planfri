@@ -43,3 +43,20 @@ export function ExpandedListIcon(props: IconProps) {
     </Drawn>
   );
 }
+
+/**
+ * The sidebar's toggle: a sheet with its left column ruled off, a chevron
+ * in the rest pointing where the column goes, in (`collapse`) or out.
+ * Drawn heavier than the rest, as it carries the layout.
+ */
+export function SidebarIcon({
+  collapse,
+  ...props
+}: IconProps & { collapse?: boolean }) {
+  return (
+    <Drawn strokeWidth={2.5} {...props}>
+      <path d="M3 3h18v18H3zM9 3v18" />
+      <path d={collapse ? "M16 9l-3 3 3 3" : "M13 9l3 3-3 3"} />
+    </Drawn>
+  );
+}

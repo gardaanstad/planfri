@@ -15,7 +15,7 @@ import {
 import {
   cookieHeaders,
   db,
-  accountMenuItem,
+  openAccountPlace,
   expectDropdown,
   member,
   mutation,
@@ -698,8 +698,7 @@ for (const viewport of [
     // Desktop markup comes first here; phones wait for the drawer to replace it.
     if (viewport.width < 800)
       await expect(page.locator("[data-explorer-drawer]")).toBeVisible();
-    // The avatar opens a menu; the panel returns focus to it.
-    const trigger = page.getByRole("button", { name: "Konto", exact: true });
+    // The avatar opens a menu, and that the profile.
     await openOwnProfile(page);
     const panel = page.locator("[data-account-panel]");
     await expect(panel).toBeVisible();
@@ -799,8 +798,7 @@ for (const viewport of [
         .getByRole("button", { name: "Lukk", exact: true })
         .click();
     await expect(panel).toHaveCount(0);
-    await trigger.click();
-    await accountMenuItem(page, "Innstillinger").click();
+    await openAccountPlace(page, "Innstillinger");
     // In the account's panel, opening on the account's tab.
     const settings = panel;
     await expect(settings.getByText("Koblet til Google")).toBeVisible();
@@ -837,8 +835,11 @@ for (const viewport of [
           );
         }),
       ).toBe(true);
+      // Back on the settings' button it was opened from.
       await page.keyboard.press("Escape");
-      await expect(trigger).toBeFocused();
+      await expect(
+        page.getByRole("button", { name: "Innstillinger", exact: true }),
+      ).toBeFocused();
     }
     await page.goto(`/profil/${person.username}`);
     await expect(
@@ -1002,6 +1003,7 @@ test("the desktop account menu is a dropdown", async ({ page, context }) => {
     page,
     page.getByRole("button", { name: "Konto", exact: true }),
     page.getByRole("menu", { name: "Konto" }),
-    page.getByRole("link", { name: "Planfri hjem" }),
+    // Clear of the menu, which opens up from the pill.
+    page.getByRole("button", { name: "Skjul prosjektlisten", exact: true }),
   );
 });

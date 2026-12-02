@@ -608,7 +608,7 @@ function MapLegend({
   offset,
   uncertain,
 }: {
-  offset?: { top?: number; left?: number };
+  offset?: { top?: number | string; left?: number | string };
   /** Tidsreise: projects whose status that year can't be told are faint. */
   uncertain?: boolean;
 }) {
@@ -1359,7 +1359,10 @@ type Props = {
    * Reported bounds leave them out, and framing keeps clear of them.
    */
   bottomInset?: () => number;
-  /** Pixels along the left that a panel lying over the map covers. */
+  /**
+   * Pixels along the left that something lying over the map covers, such
+   * as the desktop sidebar. Framing keeps clear of them.
+   */
   leftInset?: () => number;
   /** Something else sits above the drawer for now: the credits fold away. */
   foldCredits?: boolean;
@@ -1407,7 +1410,7 @@ type Props = {
   /** What the statuses' colours and lines mean, in the top-left corner. */
   legend?: boolean;
   /** How far the legend steps in, past what lies over the map's corner. */
-  legendOffset?: { top?: number; left?: number };
+  legendOffset?: { top?: number | string; left?: number | string };
   /** Tidsreise is on: the legend explains faint, uncertain projects. */
   legendUncertain?: boolean;
 };
@@ -2565,9 +2568,10 @@ export default function ProjectMap({
     const map = mapRef.current;
     if (!ready || !map || draw) return;
     const inset = () => handlers.current.bottomInset?.() ?? 0;
+    const leftInset = () => handlers.current.leftInset?.() ?? 0;
     const showNorway = (animate: boolean) =>
       map.fitBounds(norwayBounds, {
-        paddingTopLeft: [16, 16],
+        paddingTopLeft: [16 + leftInset(), 16],
         paddingBottomRight: [16, 16 + inset()],
         animate,
       });
@@ -2608,7 +2612,16 @@ export default function ProjectMap({
         zoom: map.getZoom(),
       };
       storeMapView(view);
-      handlers.current.onViewChange?.({ ...view, bounds: boundsAbove(inset()) });
+      // What lies over the left edge (the desktop sidebar) is out of sight
+      // too: the first view is reported before the explorer can measure it.
+      const left = leftInset();
+      handlers.current.onViewChange?.({
+        ...view,
+        bounds: boundsAbove(
+          inset(),
+          left && left + map.getContainer().getBoundingClientRect().left,
+        ),
+      });
     };
     report();
     map.on("moveend", report);
@@ -2638,7 +2651,10 @@ export default function ProjectMap({
     let wantedHighlight = highlightedRef.current;
     let highlightFrame = 0;
     handlers.current.onReady?.({
-      fit(points, { bottom = inset(), left = 0, top = 0, maxZoom = 15 } = {}) {
+      fit(
+        points,
+        { bottom = inset(), left = leftInset(), top = 0, maxZoom = 15 } = {},
+      ) {
         if (!points.length) return;
         settled(() => {
           const bounds = L.latLngBounds(points);
@@ -2663,8 +2679,9 @@ export default function ProjectMap({
       center(points, { bottom = inset(), maxZoom = 14 } = {}) {
         if (!points.length) return;
         settled(() => {
+          const left = leftInset();
           const bounds = L.latLngBounds(points);
-          const padding = L.point(128, 128 + bottom);
+          const padding = L.point(128 + left, 128 + bottom);
           const framing = Math.min(
             map.getBoundsZoom(bounds, false, padding),
             maxZoom,
@@ -2677,7 +2694,7 @@ export default function ProjectMap({
               .project(bounds.getSouthWest(), zoom)
               .add(map.project(bounds.getNorthEast(), zoom))
               .divideBy(2)
-              .add([0, bottom / 2]),
+              .add([-left / 2, bottom / 2]),
             zoom,
           );
           moveTo(target, zoom);
@@ -3160,7 +3177,7 @@ export default function ProjectMap({
     // part of the map no sheet covers.
     const zoomToGroup = (list: Project[]) => {
       const bounds = L.latLngBounds(list.flatMap((project) => project.geometry));
-      const topLeft = L.point(48, 48);
+      const topLeft = L.point(48 + (handlers.current.leftInset?.() ?? 0), 48);
       const bottomRight = L.point(48, 48 + (handlers.current.bottomInset?.() ?? 0));
       const zoom = Math.min(
         Math.max(
