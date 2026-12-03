@@ -1,5 +1,7 @@
 import "server-only";
-import { and, desc, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
+import { createHash } from "node:crypto";
+import { and, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
+import type { BatchItem } from "drizzle-orm/batch";
 import { alias } from "drizzle-orm/sqlite-core";
 import { getDb } from "../db/client";
 import {
@@ -14,16 +16,10 @@ import {
   projectSlug,
 } from "../db/schema";
 import { pickSlug, slugBase, slugOwners, withSlug } from "../db/slugs";
-import {
-  projectEvents,
-  type Comment,
-  type Point,
-  type Project,
-} from "../data";
+import { projectEvents, type Comment, type Project } from "../data";
 import type {
   CommentList,
   CommunityData,
-  LatestComment,
   ProjectActivity,
 } from "../community";
 import { HttpError } from "./http";
@@ -32,7 +28,9 @@ import { credit, readCredits } from "./credits";
 import { serverNow } from "./clock";
 import { countUnseenAlerts, dropCommentAlerts, replyAlert } from "./alerts";
 import { seriousProjects } from "../project-checks";
-import { checkRows } from "./project-checks";
+import { checkRows, readSilences } from "./project-checks";
+import { projectSnapshot } from "./project-snapshot";
+import { readViews, type ProjectViewRow } from "./unread";
 import {
   type Actor,
   recordedAfter,
@@ -42,179 +40,119 @@ import {
 
 const week = 7 * 24 * 60 * 60 * 1000;
 
-/**
- * Comment counts per project, with each project's newest comments: those
- * within a week of its newest, newest first. One project's if `projectId`
- * is given.
- */
+/** Comment counts per project: all, and the past week's. One project's if `projectId` is given. */
 async function readActivity(projectId?: string) {
-  const db = getDb();
   const weekAgo = new Date(serverNow().getTime() - week).toISOString();
-  // Deleted comments keep their place in threads with their text emptied.
-  const live = and(
-    ne(comment.text, ""),
-    projectId ? eq(comment.projectId, projectId) : undefined,
-  );
-  const withNewest = db
+  const rows = await getDb()
     .select({
-      id: comment.id,
       projectId: comment.projectId,
-      author:
-        sql<string>`coalesce(${user.username}, ${comment.seedAuthor}, 'slettet_bruker')`.as(
-          "author",
-        ),
-      text: comment.text,
-      date: comment.date,
-      newest:
-        sql<string>`max(${comment.date}) over (partition by ${comment.projectId})`.as(
-          "newest",
-        ),
+      comments: sql<number>`count(*)`,
+      recent: sql<number>`coalesce(sum(${comment.date} >= ${weekAgo}), 0)`,
     })
     .from(comment)
-    .leftJoin(user, eq(comment.userId, user.id))
-    .where(live)
-    .as("with_newest");
-  const [rows, recentRows] = await Promise.all([
-    db
-      .select({
-        projectId: comment.projectId,
-        comments: sql<number>`count(*)`,
-        recent: sql<number>`coalesce(sum(${comment.date} >= ${weekAgo}), 0)`,
-      })
-      .from(comment)
-      .where(live)
-      .groupBy(comment.projectId),
-    db
-      .select()
-      .from(withNewest)
-      .where(
-        sql`${withNewest.date} = ${withNewest.newest} or ${withNewest.date} >= strftime('%Y-%m-%dT%H:%M:%S', ${withNewest.newest}, '-7 days')`,
-      )
-      .orderBy(desc(withNewest.date), withNewest.id),
-  ]);
-  const recent = new Map<string, LatestComment[]>();
-  for (const { id, projectId, author, text, date } of recentRows) {
-    const list = recent.get(projectId) ?? [];
-    list.push({
-      id,
-      author,
-      date,
-      text:
-        text.length > latestLength
-          ? `${text.slice(0, latestLength).trimEnd()}…`
-          : text,
-    });
-    recent.set(projectId, list);
-  }
+    // Deleted comments keep their place in threads with their text emptied.
+    .where(
+      and(
+        ne(comment.text, ""),
+        projectId ? eq(comment.projectId, projectId) : undefined,
+      ),
+    )
+    .groupBy(comment.projectId);
   return Object.fromEntries(
-    rows.map(({ projectId, ...counts }) => {
-      const list = recent.get(projectId) ?? [];
-      return [
-        projectId,
-        {
-          ...counts,
-          latest: list.slice(0, latestShown),
-          latestMore: Math.max(0, list.length - latestShown),
-        },
-      ];
-    }),
+    rows.map(({ projectId, ...counts }) => [projectId, counts]),
   ) as Record<string, ProjectActivity>;
 }
-// Enough for two lines of a comment in "Nytt", and its few newest.
-const latestLength = 200;
-const latestShown = 3;
 
-/** Degrees to six decimals, about 10 cm: past what the map can show. */
-const degrees = (value: number) => Math.round(value * 1e6) / 1e6;
-const shortPoint = ([lat, lng]: Point): Point => [degrees(lat), degrees(lng)];
+/** Who reads the community: a member, a moderator acting as one, or anyone. */
+export type Viewer = { userId?: string; moderator?: boolean };
 
-/**
- * A project with its coordinates rounded: drawn shapes are stored to the
- * last bit, and every page's first HTML carries every project's shape.
- */
-function shortCoordinates(data: Project): Project {
-  return {
-    ...data,
-    center: shortPoint(data.center),
-    geometry: data.geometry.map(shortPoint),
-  };
-}
+/** A community read, with the tag the client sends back to ask if it changed. */
+export type CommunityRead = {
+  data: CommunityData;
+  etag: string;
+  /** `data` as JSON, the projects' part as the snapshot holds it. */
+  json: () => string;
+};
 
 /**
  * Everything the explorer shows. `suggestions` counts pending suggestions:
  * the whole queue for moderators, the viewer's own for everyone else.
  * Approved suggestions credit their members on projects and updates.
+ *
+ * What's the same for everyone is asked for at once, while `viewer` (the
+ * session) is still being read; the member's own once it is. `views`, the
+ * member's opened projects, may come from the caller, which reads unread
+ * marks off the same rows.
  */
 export async function readCommunity(
-  userId?: string,
-  moderator = false,
-): Promise<CommunityData> {
+  viewer: Viewer | Promise<Viewer>,
+  { views }: { views?: Promise<ProjectViewRow[]> } = {},
+): Promise<CommunityRead> {
   const db = getDb();
+  const shared = Promise.all([projectSnapshot(), readActivity()]);
+  // Awaited below; a failed session read mustn't leave it unhandled.
+  shared.catch(() => {});
+  const { userId, moderator = false } = await viewer;
   const [
-    projects,
-    activity,
-    saved,
+    [snapshot, activity],
+    viewed,
     votes,
     [pending],
     [reviewed],
-    credits,
     alerts,
+    silences,
   ] = await Promise.all([
-      db.select().from(project),
-      readActivity(),
-      userId
-        ? db
-            .select({ projectId: projectView.projectId })
-            .from(projectView)
-            .where(
-              and(eq(projectView.userId, userId), eq(projectView.saved, true)),
-            )
-        : [],
-      userId ? db.select().from(vote).where(eq(vote.userId, userId)) : [],
-      userId
-        ? db
-            .select({ count: sql<number>`count(*)` })
-            .from(suggestion)
-            .where(
-              and(
-                eq(suggestion.status, "pending"),
-                moderator ? undefined : eq(suggestion.userId, userId),
-              ),
-            )
-        : [{ count: 0 }],
-      userId && !moderator
-        ? db
-            .select({ count: sql<number>`count(*)` })
-            .from(suggestion)
-            .where(
-              and(
-                eq(suggestion.userId, userId),
-                isNotNull(suggestion.reviewedAt),
-                isNull(suggestion.seenAt),
-              ),
-            )
-        : [{ count: 0 }],
-      readCredits(),
-      userId ? countUnseenAlerts(userId) : 0,
-    ]);
-  return {
-    projects: projects.map((row) =>
-      // Drift as stored with the project: never a scan of its revisions.
-      withSlug(
-        withRecorded(credit(shortCoordinates(row.data), credits), row.recorded),
-        row.slug,
-      ),
-    ),
+    shared,
+    userId ? (views ?? readViews(userId)) : [],
+    userId ? db.select().from(vote).where(eq(vote.userId, userId)) : [],
+    userId
+      ? db
+          .select({ count: sql<number>`count(*)` })
+          .from(suggestion)
+          .where(
+            and(
+              eq(suggestion.status, "pending"),
+              moderator ? undefined : eq(suggestion.userId, userId),
+            ),
+          )
+      : [{ count: 0 }],
+    userId && !moderator
+      ? db
+          .select({ count: sql<number>`count(*)` })
+          .from(suggestion)
+          .where(
+            and(
+              eq(suggestion.userId, userId),
+              isNotNull(suggestion.reviewedAt),
+              isNull(suggestion.seenAt),
+            ),
+          )
+      : [{ count: 0 }],
+    userId ? countUnseenAlerts(userId) : 0,
+    moderator ? readSilences() : undefined,
+  ]);
+  // All but the projects: the member's own, and the comment counts.
+  const rest: Omit<CommunityData, "projects"> = {
     activity,
-    saved: saved.map((row) => row.projectId),
+    saved: viewed.filter((row) => row.saved).map((row) => row.projectId),
     votes: Object.fromEntries(votes.map((row) => [row.commentId, row.value])),
     suggestions: pending?.count ?? 0,
-    /** The member's suggestions reviewed since they last looked. */
     reviewed: reviewed?.count ?? 0,
     alerts,
-    checks: moderator
-      ? seriousProjects(await checkRows(projects.map((row) => row.data)))
+    checks: silences
+      ? seriousProjects(
+          checkRows(
+            snapshot.rows.map((row) => row.data),
+            silences,
+          ),
+        )
       : 0,
+  };
+  const restJson = JSON.stringify(rest);
+  return {
+    data: { projects: snapshot.list, ...rest },
+    etag: `"${createHash("sha1").update(snapshot.hash).update(restJson).digest("base64url")}"`,
+    json: () => `{"projects":${snapshot.projectsJson},${restJson.slice(1)}`,
   };
 }
 
@@ -224,50 +162,64 @@ const author = sql<string>`coalesce(${user.username}, ${comment.seedAuthor}, 'sl
  * A list of comments, oldest first. References to updates that are gone,
  * and to parents that are, read as none. A deleted comment that others
  * replied to stays in its project's list, without author or text.
+ *
+ * `{ slug }` reads the discussion of the project a page's address names,
+ * now or before a rename, without first asking which project that is.
  */
-export async function readComments(list: CommentList): Promise<Comment[]> {
+export async function readComments(
+  list: CommentList | { slug: string },
+): Promise<Comment[]> {
   const db = getDb();
   const parent = alias(comment, "parent");
-  const at = list.indexOf(":");
-  const key = list.slice(at + 1);
-  const rows = await db
-    .select({
-      id: comment.id,
-      projectId: comment.projectId,
-      updateId: comment.updateId,
-      parentId: parent.id,
-      author,
-      text: comment.text,
-      date: comment.date,
-      votes: sql<number>`${comment.seedVotes} + coalesce(sum(${vote.value}), 0)`,
-    })
-    .from(comment)
-    .leftJoin(user, eq(comment.userId, user.id))
-    .leftJoin(parent, eq(comment.parentId, parent.id))
-    .leftJoin(vote, eq(vote.commentId, comment.id))
-    .where(
-      list.startsWith("project:")
-        ? eq(comment.projectId, key)
-        : and(sql`${author} = ${key}`, ne(comment.text, "")),
-    )
-    .groupBy(comment.id)
-    .orderBy(comment.date, comment.id);
-  const ids = [...new Set(rows.map((row) => row.projectId))];
-  const projects = ids.length
-    ? await db
-        .select({ data: project.data })
-        .from(project)
-        .where(inArray(project.id, ids))
-    : [];
-  const updateIds = new Map(
-    projects.map(({ data }) => [
-      data.id,
-      new Set(projectEvents(data).map((update) => update.id)),
-    ]),
-  );
+  let which;
+  if (typeof list !== "string")
+    which = eq(
+      comment.projectId,
+      db
+        .select({ id: projectSlug.projectId })
+        .from(projectSlug)
+        .where(eq(projectSlug.slug, list.slug)),
+    );
+  else {
+    const key = list.slice(list.indexOf(":") + 1);
+    which = list.startsWith("project:")
+      ? eq(comment.projectId, key)
+      : and(sql`${author} = ${key}`, ne(comment.text, ""));
+  }
+  const [rows, snapshot] = await Promise.all([
+    db
+      .select({
+        id: comment.id,
+        projectId: comment.projectId,
+        updateId: comment.updateId,
+        parentId: parent.id,
+        author,
+        text: comment.text,
+        date: comment.date,
+        votes: sql<number>`${comment.seedVotes} + coalesce(sum(${vote.value}), 0)`,
+      })
+      .from(comment)
+      .leftJoin(user, eq(comment.userId, user.id))
+      .leftJoin(parent, eq(comment.parentId, parent.id))
+      .leftJoin(vote, eq(vote.commentId, comment.id))
+      .where(which)
+      .groupBy(comment.id)
+      .orderBy(comment.date, comment.id),
+    projectSnapshot(),
+  ]);
+  const updateIds = new Map<string, Set<string>>();
+  const updatesOf = (projectId: string) => {
+    let ids = updateIds.get(projectId);
+    if (!ids) {
+      const data = snapshot.rows.find((row) => row.data.id === projectId)?.data;
+      ids = new Set(data ? projectEvents(data).map((update) => update.id) : []);
+      updateIds.set(projectId, ids);
+    }
+    return ids;
+  };
   return rows.map((row) => ({
     ...row,
-    updateId: updateIds.get(row.projectId)?.has(row.updateId)
+    updateId: updatesOf(row.projectId).has(row.updateId)
       ? row.updateId
       : undefined,
     parentId: row.parentId ?? undefined,
@@ -322,6 +274,9 @@ export async function findProject(id: string) {
  * revision crediting `by` and what its revisions now say of its budget and
  * year, and each is returned, this one first. Without `membership`, a
  * project's membership stays as stored, whatever `partOf` and `sections` say.
+ * `also` joins the batch: what an approved suggestion records of itself,
+ * which credits its member, lands with the revision that tells readers of
+ * the projects to read them again (see `projectSnapshot`).
  *
  * Edit and creation times always come from the server.
  */
@@ -330,6 +285,7 @@ export async function saveProject(
   create: boolean,
   by: Actor,
   membership = false,
+  also: BatchItem<"sqlite">[] = [],
 ): Promise<Project[]> {
   const db = getDb();
   const at = serverNow();
@@ -415,6 +371,7 @@ export async function saveProject(
       write(item, index + 1),
       revisionInsert(db, "edit", item, by, { at }),
     ]),
+    ...also,
   ]);
   const [credits, slugs] = await Promise.all([
     readCredits(),

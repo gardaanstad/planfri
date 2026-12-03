@@ -6,11 +6,11 @@
 import chunks from "virtual:client-manifest";
 import type { PageName } from "../web/pages";
 import { createApp, type AppOptions } from "./app";
-import type { Assets } from "./render";
+import type { Assets, PageContext } from "./render";
 
 const entry = "web/entry-client.tsx";
 
-/** A chunk and everything it imports statically. */
+/** A chunk and everything it imports statically; nothing for a key the build doesn't have. */
 function closure(key: string, seen = new Set<string>()) {
   if (seen.has(key) || !chunks[key]) return seen;
   seen.add(key);
@@ -18,12 +18,51 @@ function closure(key: string, seen = new Set<string>()) {
   return seen;
 }
 
-const filesOf = (page: PageName) => [...closure(entry), ...closure(`web/pages/${page}.tsx`)].map((key) => chunks[key]);
+/**
+ * Code a page loads once it runs, worth fetching alongside its own: the
+ * map (its Leaflet half; MapLibre stays for later).
+ */
+const later: Partial<Record<PageName, string[]>> = {
+  explore: ["app/components/project-map.tsx"],
+  embed: ["app/components/project-map.tsx"],
+};
+/**
+ * On a project's address the explorer opens on its post, a chunk of its own
+ * elsewhere: the server draws it open, so its stylesheet is the page's, and
+ * the explorer waits for its code before hydrating (explorer.tsx), so it's
+ * fetched as the page's own modules are.
+ */
+const projectPost = "app/components/project-post.tsx";
+
+const urls = (files: Iterable<string>) => [...new Set(files)].map((file) => `/${file}`);
+function keysOf(page: PageName, { project }: PageContext) {
+  const keys = new Set([...closure(entry), ...closure(`web/pages/${page}.tsx`)]);
+  return page === "explore" && project ? closure(projectPost, keys) : keys;
+}
+function laterKeys(page: PageName) {
+  const seen = new Set<string>();
+  for (const key of later[page] ?? []) closure(key, seen);
+  return seen;
+}
+const cssOf = (keys: Iterable<string>) => [...keys].flatMap((key) => chunks[key].css ?? []);
 
 export const assets: Assets = {
   bootstrap: [`/${chunks[entry].file}`],
-  styles: (page) => [...new Set(filesOf(page).flatMap((chunk) => chunk.css ?? []))].map((file) => `/${file}`),
-  modules: (page) => [...new Set(filesOf(page).map((chunk) => chunk.file))].filter((file) => file !== chunks[entry].file).map((file) => `/${file}`),
+  styles: (page, context) => urls(cssOf(keysOf(page, context))),
+  // The entry first, at the usual priority: its script tag is at the end of
+  // the body, and the page hydrates once it has run (docs/vite-migration.md,
+  // "Preloads"). The script finds the preloaded module, not fetching it again.
+  modules: (page, context) =>
+    urls([entry, ...keysOf(page, context)].map((key) => chunks[key].file)),
+  later: (page, context) => {
+    const now = keysOf(page, context);
+    const keys = [...laterKeys(page)].filter((key) => !now.has(key));
+    const styles = new Set(cssOf(now));
+    return {
+      scripts: urls(keys.map((key) => chunks[key].file)),
+      styles: urls(cssOf(keys).filter((file) => !styles.has(file))),
+    };
+  },
 };
 
 export function createProductionApp(options: Omit<AppOptions, "assets" | "production"> = {}) {

@@ -1,7 +1,6 @@
 import {
   devices,
   expect,
-  test,
   type Locator,
   type Page,
 } from "@playwright/test";
@@ -11,11 +10,12 @@ import { seedProjects } from "../scripts/seed-data";
 import { projectPhotos, type Project } from "../app/lib/data";
 import {
   accountMenuItem,
+  openAccountPlace,
   expectDropdown,
   member,
   mutation,
   openDiscussion,
-  openOwnProfile,
+  apart,
   openSaved,
   origin,
   projectAction,
@@ -26,6 +26,7 @@ import {
   uniqueName,
   addressOf,
   seedPath,
+  test,
 } from "./support";
 
 const project = seedProjects[0];
@@ -35,6 +36,11 @@ const photoless = seedProjects.find(
   (item) => projectPhotos(item).length === 0,
 )!;
 const photolessPath = seedPath(photoless);
+/** A section's row naming its programme, pressed open to its sections. */
+async function unfoldProgramme(post: Locator) {
+  const toggle = post.locator("[data-programme-toggle]");
+  if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+}
 /** Where a heading's capitals and first letter are on the page. */
 const capitals = (heading: Locator) =>
   heading.evaluate((element) => {
@@ -65,10 +71,6 @@ const capitals = (heading: Locator) =>
         first.actualBoundingBoxLeft / scale,
     };
   });
-const top = (page: Page, selector: string) =>
-  page.locator(selector).evaluate((element) =>
-    Math.round(element.getBoundingClientRect().top),
-  );
 
 /**
  * The room between the project's title and its meta row, with the title as
@@ -77,7 +79,7 @@ const top = (page: Page, selector: string) =>
  */
 const titleGaps = async (post: Locator) => {
   await expect(post.locator("[data-project-meta]")).toBeVisible();
-  return post.evaluate((element) => {
+  return post.evaluate(async (element) => {
     const title = element.querySelector<HTMLElement>("#project-card-title")!;
     const meta = element.querySelector("[data-meta-row]")!;
     element.querySelector("[data-project-scroll]")!.scrollTop = 0;
@@ -94,6 +96,11 @@ const titleGaps = async (post: Locator) => {
     const short = measure();
     title.textContent =
       "Et prosjekt med et navn langt nok til å gå over flere linjer";
+    // The header floats over the scroll, which makes room for it as it
+    // grows (`useFloatingHeader` measures it as it resizes).
+    await new Promise((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(resolve)),
+    );
     return { short, long: measure() };
   });
 };
@@ -187,7 +194,7 @@ test.describe("login prompt", () => {
     page,
   }) => {
     await page.goto("/");
-    const header = page.locator("[data-explorer-header]");
+    const header = page.locator("[data-explorer-pill]");
     const login = header.getByRole("button", { name: "Logg inn", exact: true });
     await expect(login).toBeVisible();
     await expect(login).toHaveText("Logg inn");
@@ -198,7 +205,7 @@ test.describe("login prompt", () => {
       return Math.round(rect.top + rect.height / 2);
     };
     expect(await login.evaluate(middle)).toBe(
-      await page.locator("[data-sidebar-toggle]").evaluate(middle),
+      await header.getByRole("button", { name: "Innstillinger", exact: true }).evaluate(middle),
     );
     await shot(page, "header-logged-out");
     await login.click();
@@ -210,6 +217,36 @@ test.describe("login prompt", () => {
     await page.keyboard.press("Escape");
     await expect(prompt).toHaveCount(0);
     await expect(login).toBeFocused();
+  });
+
+  test("signed out, the theme switches from the pill's settings menu and stays", async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.goto("/");
+    const header = page.locator("[data-explorer-pill]");
+    const root = page.locator("html");
+    // Signed out too, the settings menu holds dark mode (and the views),
+    // not a button of its own.
+    await expect(header.locator("[data-theme-toggle]")).toHaveCount(0);
+    const settings = header.getByRole("button", { name: "Innstillinger", exact: true });
+    const dark = page
+      .getByRole("menu", { name: "Innstillinger" })
+      .getByRole("menuitemcheckbox", { name: "Mørk modus" });
+    await settings.click();
+    await expect(dark).toHaveAttribute("aria-checked", "false");
+    await dark.click();
+    await expect(root).toHaveAttribute("data-theme", "dark");
+    await expect(dark).toHaveAttribute("aria-checked", "true");
+    // Kept: the server renders it on the next visit.
+    await page.reload();
+    await expect(root).toHaveAttribute("data-theme", "dark");
+    await settings.click();
+    await expect(dark).toHaveAttribute("aria-checked", "true");
+    await dark.click();
+    // Back to what the system shows, it follows the system again.
+    await expect(root).not.toHaveAttribute("data-theme", /.+/);
+    await expect(dark).toHaveAttribute("aria-checked", "false");
   });
 
   test("actions that need an account say why in a toast", async ({ page }) => {
@@ -478,285 +515,39 @@ test.describe("mobile panels", () => {
     expect(long.gap).toBe(short.gap);
   });
 
-  test("a sheet's header stands as far below its top as it is in from its sides", async ({
+  test("a project's header floats over its sheet, under its grip, as every panel's", async ({
     page,
   }) => {
     await page.goto(photolessPath);
     const drawer = page.locator('[data-panel-drawer="project"]');
     await expect(drawer.locator("[data-project-post]")).toBeVisible();
-    const edges = await drawer.evaluate((element) => {
-      const rect = element.getBoundingClientRect();
-      return { top: rect.top, left: rect.left, right: rect.right };
-    });
-    const title = await capitals(drawer.locator("#project-card-title"));
-    expect(Math.abs(title.top - edges.top - (title.left - edges.left))).toBeLessThanOrEqual(1.5);
-    // The close glyph's ink: lucide's X spans the middle 12 of its 24 units.
-    const close = await drawer
-      .locator("[data-project-close] svg")
-      .evaluate((element) => {
-        const rect = element.getBoundingClientRect();
-        const inset = rect.width / 4;
-        return { top: rect.top + inset, right: rect.right - inset };
-      });
-    expect(
-      Math.abs(close.top - edges.top - (edges.right - close.right)),
-    ).toBeLessThanOrEqual(1);
-
-    // A drawer's title, under its grip, the same.
-    await drawer.getByRole("button", { name: "Handlinger" }).click();
-    await page
-      .getByRole("dialog", { name: "Handlinger" })
-      .getByRole("button", { name: "Lagre, krever innlogging" })
-      .click();
-    await page
-      .locator(".toast")
-      .getByRole("button", { name: "Logg inn", exact: true })
-      .click();
-    const prompt = page.getByRole("dialog", { name: "Logg inn" });
-    const sheet = await prompt.locator("> div:not([data-base-ui-portal])").evaluate((element) => {
-      const rect = element.getBoundingClientRect();
-      return { top: rect.top, left: rect.left };
-    });
-    const heading = await capitals(prompt.getByRole("heading", { name: "Logg inn" }));
-    expect(Math.abs(heading.top - sheet.top - (heading.left - sheet.left))).toBeLessThanOrEqual(1.5);
+    const header = (await drawer.locator("[data-project-header]").boundingBox())!;
+    const title = (await drawer.locator("#project-card-title").boundingBox())!;
+    const close = (await drawer.locator("[data-project-close]").boundingBox())!;
+    // The title's first line and close stand level at the header's top.
+    expect(Math.abs(title.y + 16 - (close.y + close.height / 2))).toBeLessThanOrEqual(3);
+    expect(close.y - header.y).toBeLessThanOrEqual(10);
+    // Its content scrolls under it, through the header's blur: no sheet
+    // of its own below it.
+    await expect(drawer.locator("[data-project-header] > [data-edge-blur=top]")).toHaveCount(1);
+    const scroll = (await drawer.locator("[data-project-scroll]").boundingBox())!;
+    expect(Math.round(scroll.y)).toBeLessThanOrEqual(Math.round(header.y));
   });
 
-  test("project actions are a sheet; locked ones say why in a toast", async ({ page }) => {
-    await page.goto(projectPath);
-    const drawer = page.locator('[data-panel-drawer="project"]');
-    await expect(drawer.locator("[data-project-post]")).toBeVisible();
-    // The project's actions gather in a sheet; those needing an account
-    // are greyed out, and say why when chosen.
-    await drawer.getByRole("button", { name: "Handlinger" }).click();
-    const actions = page.getByRole("dialog", { name: "Handlinger" });
-    await expect(actions).toBeVisible();
-    const save = actions.getByRole("button", { name: "Lagre, krever innlogging" });
-    await expect(save).toHaveAttribute("data-locked", "true");
-    await expect(
-      actions.getByRole("button", { name: "Foreslå endring, krever innlogging" }),
-    ).toHaveAttribute("data-locked", "true");
-    await expect(
-      actions.getByRole("button", { name: "Kopier lenke", exact: true }),
-    ).not.toHaveAttribute("data-locked");
-    await expect
-      .poll(() =>
-        actions.locator("> div").evaluate((element) =>
-          Math.round(window.innerHeight - element.getBoundingClientRect().bottom),
-        ),
-      )
-      .toBe(0);
-    await shot(page, "mobile-actions-sheet");
-    await save.click();
-    await expect(actions).toHaveCount(0);
-    const toast = page
-      .locator(".toast")
-      .filter({ hasText: "Du må være logget inn for å lagre prosjekter." });
-    await expect(toast).toBeVisible();
-    const prompt = page.getByRole("dialog", { name: "Logg inn" });
-    await expect(prompt).toHaveCount(0);
-    await toast.getByRole("button", { name: "Logg inn", exact: true }).click();
-    // Along the bottom edge, like the filter menus.
-    const sheet = prompt.locator("> div:not([data-base-ui-portal])");
-    await expect
-      .poll(() =>
-        sheet.evaluate(
-          (element) =>
-            Math.round(window.innerHeight - element.getBoundingClientRect().bottom),
-        ),
-      )
-      .toBe(0);
-    await shot(page, "mobile-login-prompt");
-  });
-
-  test("panels open as drawers over the explorer, which stays put", async ({
-    page,
-    context,
-  }) => {
-    const person = await member({ username: uniqueName("drawer") });
-    await signIn(context, person);
-    await page.goto("/");
-    const explorer = "[data-explorer-drawer]";
-    await expect(page.locator(explorer)).toBeVisible();
-    // Up to full height, so a moving drawer below would show.
-    await page
-      .getByRole("button", { name: "Utvid prosjektlisten", exact: true })
-      .click();
-    await expect.poll(() => top(page, explorer)).toBeLessThan(40);
-    const before = await top(page, explorer);
-    const scale = () =>
-      page
-        .locator(explorer)
-        .evaluate((element) => getComputedStyle(element).transform);
-    const transform = await scale();
-
-    await openOwnProfile(page);
-    const account = page.locator('[data-panel-drawer="account"]');
-    await expect(account.locator("[data-account-panel]")).toBeVisible();
-    await expect.poll(() => top(page, '[data-panel-drawer="account"]')).toBeGreaterThan(before);
-    expect(await top(page, explorer)).toBe(before);
-    expect(await scale()).toBe(transform);
-    await shot(page, "mobile-profile-drawer");
-
-    await account.getByRole("button", { name: "Lukk", exact: true }).click();
-    await expect(account).toHaveCount(0);
-    expect(await top(page, explorer)).toBe(before);
-
-    // A project opened from the list rests over the map instead, the list
-    // come down to the same height behind it.
-    await page
-      .getByRole("region", { name: "Prosjektliste", exact: true })
-      .getByRole("link", { name: new RegExp(project.title) })
-      .first()
-      .click();
-    const projectDrawer = page.locator('[data-panel-drawer="project"]');
-    await expect(projectDrawer.locator("[data-project-post]")).toBeVisible();
-    await expect
-      .poll(() => top(page, explorer))
-      .toBeCloseTo(page.viewportSize()!.height * (1 - 0.58), -1);
-    await page
-      .getByRole("button", { name: "Lukk prosjekt", exact: true })
-      .click();
-    await expect(projectDrawer).toHaveCount(0);
-  });
-
-  test("profiles rest at the middle or full height, settings at the full one; logging out is a sheet", async ({
-    page,
-    context,
-  }) => {
-    await signIn(context, await member({ username: uniqueName("sheet") }));
-    await page.goto("/");
-    await expect(page.locator("[data-explorer-drawer]")).toBeVisible();
-    const height = page.viewportSize()!.height;
-    const selector = '[data-panel-drawer="account"]';
-    await openOwnProfile(page);
-    const account = page.locator(selector);
-    await expect(account.locator("[data-account-panel]")).toBeVisible();
-    // Like a project, it opens at the middle height over the list…
-    await expect(account).toHaveAttribute("data-snap", "partial");
-    await expect
-      .poll(() => top(page, selector))
-      .toBeCloseTo(height * (1 - 0.58), -1);
-    await shot(page, "mobile-own-profile-middle");
-    // …and rises to the full height, with no folded height below the middle.
-    await account.locator("[data-public-profile]").hover();
-    await page.mouse.wheel(0, 200);
-    await expect(account).not.toHaveAttribute("data-snap");
-    await expect.poll(() => top(page, selector)).toBeLessThan(60);
-    await shot(page, "mobile-own-profile-full");
-    await account.getByRole("button", { name: "Lukk", exact: true }).click();
-    await expect(account).toHaveCount(0);
-
-    // Settings stand on their own: the account's drawer, at the full height
-    // only.
-    await page.getByRole("button", { name: "Konto", exact: true }).click();
-    await accountMenuItem(page, "Innstillinger").click();
-    const settings = account;
-    await expect(
-      settings
-        .locator("[data-panel-header]")
-        .getByRole("heading", { name: "Innstillinger" }),
-    ).toBeVisible();
-    await expect(settings).not.toHaveAttribute("data-snap");
-    await expect.poll(() => top(page, selector)).toBeLessThan(60);
-    await shot(page, "mobile-account-settings");
-    // Logging out asks how: here, or on every device.
-    await settings.getByRole("button", { name: "Logg ut", exact: true }).click();
-    const prompt = page.getByRole("dialog", { name: "Logg ut" });
-    await expect(
-      prompt.getByRole("button", { name: /^Logg ut på alle enheter/ }),
-    ).toBeVisible();
-    await shot(page, "mobile-sign-out");
-    await prompt.getByRole("button", { name: "Logg ut", exact: true }).click();
-    await expect(prompt).toHaveCount(0);
-    await expect(settings).toHaveCount(0);
-    await expect(page.getByText("Du er logget ut")).toBeVisible();
-    await expect(
-      page.getByRole("button", { name: "Logg inn", exact: true }).first(),
-    ).toBeVisible();
-  });
-
-  test("Forslag opens as a drawer on its own URL", async ({ page, context }) => {
-    const person = await member({ username: uniqueName("forslag") });
-    await signIn(context, person);
-    await page.goto("/forslag");
-    const drawer = page.locator('[data-panel-drawer="suggestions"]');
-    await expect(
-      drawer.getByRole("heading", { name: "Mine forslag" }),
-    ).toBeVisible();
-    await expect(page.locator("[data-explorer-drawer]")).toBeVisible();
-    await shot(page, "mobile-forslag-drawer");
-    await drawer.getByRole("button", { name: "Lukk", exact: true }).click();
-    await expect(drawer).toHaveCount(0);
-    await expect(page).toHaveURL(/:\d+\/(\?|$)/);
-  });
-
-  test("a project's photo leads it, its actions over it and its title under it", async ({
+  test("Vis mindre sticks to the bottom at once, as a paper bar", async ({
     page,
   }) => {
-    await page.goto(projectPath);
-    const post = page.locator('[data-panel-drawer="project"] [data-project-post]');
-    const gallery = post.getByRole("group", { name: `Bilder av ${project.title}` });
-    const title = post.locator("#project-card-title");
-    await expect(title).toHaveText(project.title);
-    const box = (locator: Locator) =>
-      locator.evaluate((element) => {
-        const { top, left, right, bottom } = element.getBoundingClientRect();
-        return { top, left, right, bottom };
-      });
-    const photo = await box(gallery);
-    // It runs to the sheet's edges, inside its border.
-    const sheet = await box(page.locator('[data-panel-drawer="project"]'));
-    expect(photo.left).toBeCloseTo(sheet.left, 0);
-    expect(photo.right).toBeCloseTo(sheet.right, 0);
-    expect(photo.top - sheet.top).toBeLessThanOrEqual(1);
-    const close = await box(post.locator("[data-project-close]"));
-    // The buttons sit on the photo's corner.
-    expect(close.top).toBeGreaterThan(photo.top);
-    expect(close.right).toBeLessThan(photo.right);
-    expect((await box(title)).top).toBeGreaterThan(photo.bottom);
-    // The bar turns solid under the photo, and takes the title once it has
-    // scrolled under it.
-    const bar = post.locator("[data-bar-title]");
-    await expect(bar).toBeHidden();
-    await post
-      .locator("[data-project-scroll]")
-      .evaluate((element) => (element.scrollTop = 600));
-    await expect(bar).toBeVisible();
-    await expect(bar).toHaveText(project.title);
-    await expect(post.locator("header")).toHaveAttribute("data-solid", "true");
-  });
-
-  test("Vis mindre floats over the post from the start", async ({ page }) => {
-    // Short enough that the whole description runs past the fold.
-    await page.setViewportSize({ width: 390, height: 340 });
-    await page.goto(projectPath);
-    const drawer = page.locator('[data-panel-drawer="project"]');
-    const more = drawer.getByRole("button", { name: "Les mer", exact: true });
-    // Read down to it, under the photo: at the bottom of the view.
-    await more.evaluate((element) => element.scrollIntoView({ block: "end" }));
-    await more.click();
-    const less = drawer.getByRole("button", { name: "Vis mindre", exact: true });
-    await expect(less).toHaveAttribute("data-stuck", "true");
-  });
-
-  test("Vis mindre turns into the floating pill as it slides there", async ({
-    page,
-  }) => {
-    await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.setViewportSize({ width: 390, height: 340 });
     await page.goto(projectPath);
     const drawer = page.locator('[data-panel-drawer="project"]');
     const toggle = drawer.locator('[aria-controls^="intro-"]');
     await toggle.evaluate((element) => element.scrollIntoView({ block: "end" }));
     await toggle.click();
-    // Stuck while it still slides, not once it lands.
-    await expect(toggle).toHaveAttribute("data-moving", "true");
-    expect(await toggle.getAttribute("data-stuck")).toBe("true");
-    await expect(toggle).not.toHaveAttribute("data-moving");
+    // Stuck at once: nothing slides there.
     await expect(toggle).toHaveAttribute("data-stuck", "true");
+    await expect(toggle).not.toHaveAttribute("data-moving");
     await toggle.click();
     await expect(toggle).toHaveAttribute("data-stuck", "false");
-    await expect(toggle).not.toHaveAttribute("data-moving");
     await expect(toggle).toHaveAccessibleName("Les mer");
   });
 });
@@ -773,8 +564,8 @@ test.describe("desktop headers", () => {
     const actions = post.locator("[data-project-actions]");
     const menu = actions.getByRole("button", { name: "Flere valg" });
     await expect(menu).toBeVisible();
-    // Nothing else shares the bar with the title.
-    await expect(actions.getByRole("button")).toHaveCount(2);
+    // Saving has a cell of its own; nothing else shares the bar.
+    await expect(actions.getByRole("button")).toHaveCount(3);
     const box = (selector: string) =>
       post.locator(selector).first().evaluate((element) => {
         const rect = element.getBoundingClientRect();
@@ -785,25 +576,27 @@ test.describe("desktop headers", () => {
     expect(Math.round((await box("[data-overflow-menu]")).middle)).toBe(
       Math.round(close.middle),
     );
-    // The title's capitals sit level with them, as far below the panel's
-    // top as they are in from its side.
-    const title = await capitals(post.locator("#project-card-title"));
-    expect(Math.abs(title.top - title.left)).toBeLessThanOrEqual(1);
-    expect(title.top).toBeGreaterThanOrEqual(close.top);
-    expect(title.bottom).toBeLessThanOrEqual(close.bottom);
+    // The buttons stand at the header's top, level with the title's
+    // first line.
+    const bar = await box("[data-project-header]");
+    const title = await box("#project-card-title");
+    expect(close.top - bar.top).toBeLessThanOrEqual(12);
+    expect(Math.abs(title.top + 16 - close.middle)).toBeLessThanOrEqual(3);
     await shot(page, "desktop-project-header");
 
     await menu.click();
     const items = page.getByRole("menu").locator("[data-overflow-action]");
+    // Saving has its own cell beside it, so the menu holds the rest.
     await expect(items).toHaveText([
-      "Lagre",
       "Foreslå endring",
       "Kopier lenke",
       "Bygg inn",
       "Endringer",
     ]);
     await shot(page, "desktop-project-header-menu");
-    await page.getByRole("menuitemcheckbox", { name: "Lagre" }).click();
+    await page.keyboard.press("Escape");
+    // Signed out, saving asks to log in.
+    await actions.getByRole("button", { name: "Lagre", exact: true }).click();
     await expect(page.locator(".toast")).toContainText("lagre prosjekter");
   });
 
@@ -833,7 +626,7 @@ test.describe("desktop headers", () => {
     );
   });
 
-  test("a project's photo leads it on desktop under its title and place", async ({
+  test("a project's photo follows its place, figures and phases on desktop", async ({
     page,
   }) => {
     await page.goto(projectPath);
@@ -844,44 +637,41 @@ test.describe("desktop headers", () => {
     await expect(gallery).toBeVisible();
     // The title in the bar, beside its buttons.
     expect(await post.locator("header #project-card-title").count()).toBe(1);
-    expect(await top(gallery)).toBeGreaterThan(
+    expect(await top(post.locator("[data-project-plate]"))).toBeGreaterThan(
       await top(post.locator("[data-meta-row]").first()),
     );
     expect(await top(post.locator("[data-phase-strip]"))).toBeGreaterThan(
-      await top(gallery),
+      await top(post.locator("[data-project-plate]")),
+    );
+    expect(await top(gallery)).toBeGreaterThan(
+      await top(post.locator("[data-phase-strip]")),
     );
   });
 
-  test("members suggest a change from under the intro", async ({
+  test("members suggest the figures a project lacks from under the intro", async ({
     page,
     context,
   }) => {
     await signIn(context, await member({ username: uniqueName("corrector") }));
     await page.goto(projectPath);
     const post = page.locator("[data-project-post]");
+    // The seed's projects have no budget.
     const line = post.locator("[data-suggest-change]");
-    await expect(line).toContainText("Ser du noe som er feil eller mangler?");
+    await expect(line).toHaveText("Mangler budsjett. Foreslå endring");
+    // Nothing missing is left out of the figures, not shown as a dash.
+    await expect(post.locator("[data-project-plate]")).not.toContainText("–");
+    await expect(post.locator('[data-figure="budget"]')).toHaveCount(0);
     await line.getByRole("button", { name: "Foreslå endring" }).click();
     await expect(post.getByRole("textbox", { name: "Prosjektnavn" })).toBeVisible();
   });
 
-  test("the hint to suggest a change closes for one project", async ({
+  test("guests asked to suggest what's missing are asked to log in", async ({
     page,
-    context,
   }) => {
-    await signIn(context, await member({ username: uniqueName("hinted") }));
     await page.goto(projectPath);
     const line = page.locator("[data-project-post] [data-suggest-change]");
-    await expect(line).toBeVisible();
-    await line.getByRole("button", { name: "Skjul forslag om endring" }).click();
-    await expect(line).toHaveCount(0);
-    await page.reload();
-    await expect(page.locator("#project-card-title")).toBeVisible();
-    await expect(line).toHaveCount(0);
-    // Other projects still offer it.
-    const other = seedProjects.find((item) => item.id !== project.id)!;
-    await page.goto(`${await addressOf(other.id)}`);
-    await expect(line).toBeVisible();
+    await line.getByRole("button", { name: "Foreslå endring" }).click();
+    await expect(page.locator(".toast")).toContainText("foreslå endringer");
   });
 
   test("a project loaded on its own page stands out on the map", async ({
@@ -908,7 +698,7 @@ test.describe("desktop headers", () => {
     const someone = await member({ username: uniqueName("delete_member") });
     const id = `test-project-${randomUUID()}`;
     const title = `Slettes ${id.slice(-6)}`;
-    const fresh = { ...project, id, title, updates: [] };
+    const fresh = { ...apart(project), id, title, updates: [] };
     const post = (data: unknown, account = moderator) =>
       mutation(request, "/api/community", data, account);
     expect((await post({ action: "project", project: fresh, create: true })).ok()).toBe(true);
@@ -965,25 +755,34 @@ test.describe("desktop headers", () => {
     expect((await post({ action: "delete-project", projectId: id })).status()).toBe(404);
   });
 
-  test("Lagret and Forslag carry their title where a project does", async ({
+  test("Lagret and Forslag carry their title in the same place", async ({
     page,
     context,
   }) => {
+    // Forslag is the moderators'.
     await signIn(
       context,
-      await member({ username: uniqueName("titled") }),
+      await member({
+        username: uniqueName("titled"),
+        email: "titled-moderator@example.test",
+      }),
     );
-    await page.goto(photolessPath);
-    const reference = await capitals(page.locator("#project-card-title"));
+    let reference: Awaited<ReturnType<typeof capitals>> | undefined;
+    let closeReference: number | undefined;
     const level = async (name: string) => {
       const panel = page.locator(`[data-sidebar-panel="${name}"]`);
       const title = await capitals(panel.getByRole("heading", { level: 1 }));
       const close = await panel
         .locator("[data-sidebar-close]")
         .evaluate((element) => element.getBoundingClientRect().top);
+      const top = await panel.evaluate((element) => element.getBoundingClientRect().top);
+      reference ??= title;
       expect(Math.abs(title.top - reference.top)).toBeLessThanOrEqual(1);
       expect(Math.abs(title.left - reference.left)).toBeLessThanOrEqual(1);
-      expect(close).toBe(10);
+      // Close stands in the same place in both, within the header's top.
+      closeReference ??= close - top;
+      expect(Math.abs(close - top - closeReference)).toBeLessThanOrEqual(1);
+      expect(close - top).toBeLessThan(title.bottom - top);
     };
     await page.goto("/forslag");
     await expect(page.locator('[data-sidebar-panel="suggestions"]')).toBeVisible();
@@ -1030,8 +829,7 @@ test.describe("flows stay in the explorer", () => {
     await signIn(context, person);
     // Settings open from the menu in the account panel, in place.
     await page.goto("/?kart=59.9100,10.7500,13");
-    await page.getByRole("button", { name: "Konto", exact: true }).click();
-    await accountMenuItem(page, "Innstillinger").click();
+    await openAccountPlace(page, "Innstillinger");
     const account = page.locator('[data-sidebar-panel="account"]');
     await expect(
       account.getByRole("heading", { name: "Innstillinger" }),
@@ -1054,55 +852,54 @@ test.describe("flows stay in the explorer", () => {
 test.describe("account menu", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 
-  test("the avatar opens a menu of one's own places, and logs out", async ({
+  test("the account's pill opens one's own places, and logs out", async ({
     page,
     context,
   }) => {
     const person = await member({ username: uniqueName("menu") });
     await signIn(context, person);
     await page.goto("/?kart=59.9100,10.7500,13");
+    const pill = page.locator("[data-explorer-pill]");
     const trigger = page.getByRole("button", { name: "Konto", exact: true });
     await trigger.click();
+    // The avatar's card previews the profile, with the way to all of it,
+    // and logging out last.
     const menu = page.getByRole("menu", { name: "Konto" });
-    await expect(menu.getByRole("menuitem")).toHaveText([
-      /Din profil$/,
-      // Settings are an icon beside the profile.
-      "",
-      "Lagret",
-      "Varsler",
-      "Mine forslag",
-      "Logg ut",
-    ]);
-    // Members have no moderator's view to leave; dark mode is the one switch.
-    await expect(menu.getByRole("menuitemcheckbox")).toHaveText(["Mørk modus"]);
-    await expect(
-      menu.getByRole("menuitem", { name: "Innstillinger" }),
-    ).toBeVisible();
+    await expect(menu.locator("[data-profile-card]")).toContainText(person.username!);
+    await expect(menu.locator("[data-profile-card]")).toContainText("Medlem siden");
+    await expect(menu.getByRole("menuitem")).toHaveText(["Gå til profil", "Logg ut"]);
     await shot(page, "account-menu");
-
-    await menu.getByRole("menuitem", { name: "Innstillinger" }).click();
+    await menu.getByRole("menuitem", { name: "Gå til profil" }).click();
     const account = page.locator('[data-sidebar-panel="account"]');
+    await expect(account.locator("[data-public-profile]")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
+
+    // Settings: the list's views, dark mode and the way to every setting,
+    // in that order. Members have no suggestions page, nor a moderator's
+    // view to leave.
+    const settingsButton = pill.getByRole("button", { name: "Innstillinger", exact: true });
+    const settingsMenu = page.getByRole("menu", { name: "Innstillinger" });
+    await settingsButton.click();
+    await expect(
+      settingsMenu.locator('[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]'),
+    ).toHaveText(["Kompakt", "Utvidet", "Mørk modus", "Innstillinger"]);
+    await expect(settingsMenu.getByRole("menuitem")).toHaveText(["Innstillinger"]);
+    await expect(settingsMenu.getByRole("menuitemcheckbox")).toHaveText(["Mørk modus"]);
+    await expect(
+      settingsMenu.getByRole("group", { name: "Visning" }).getByRole("menuitemradio"),
+    ).toHaveText(["Kompakt", "Utvidet"]);
+    await expect(settingsMenu.getByText(/forslag|Ettersyn/i)).toHaveCount(0);
+    await expect(pill.locator("[data-queue-button]")).toHaveCount(0);
+    await settingsMenu.getByRole("menuitem", { name: "Innstillinger" }).click();
     await expect(
       account.getByRole("heading", { name: "Innstillinger" }),
     ).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(account).toHaveCount(0);
-    await expect(trigger).toBeFocused();
-
-    await trigger.click();
-    await menu.getByRole("menuitem", { name: "Lagret" }).click();
-    const saved = page.locator('[data-sidebar-panel="saved"]');
-    await expect(saved).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(saved).toHaveCount(0);
-
-    // Their own suggestions, and dark mode.
-    await trigger.click();
-    await menu.getByRole("menuitem", { name: "Mine forslag" }).click();
-    await expect(page.locator('[data-sidebar-panel="suggestions"]')).toBeVisible();
-    await page.keyboard.press("Escape");
-    await trigger.click();
-    const dark = menu.getByRole("menuitemcheckbox", { name: "Mørk modus" });
+    await expect(settingsButton).toBeFocused();
+    await settingsButton.click();
+    const dark = settingsMenu.getByRole("menuitemcheckbox", { name: "Mørk modus" });
     await expect(dark).toHaveAttribute("aria-checked", "false");
     await dark.click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
@@ -1113,7 +910,25 @@ test.describe("account menu", () => {
     await expect(page.locator("html")).not.toHaveAttribute("data-theme", "dark");
     await page.keyboard.press("Escape");
 
-    // Logging out asks first, and can log out every other device too.
+    // What they saved is a button of its own, pressed while it shows, and
+    // a second press leaves it.
+    const savedButton = pill.getByRole("button", { name: "Lagret", exact: true });
+    await savedButton.click();
+    const saved = page.locator('[data-sidebar-panel="saved"]');
+    await expect(saved).toBeVisible();
+    await expect(savedButton).toHaveAttribute("aria-pressed", "true");
+    await savedButton.click();
+    await expect(saved).toHaveCount(0);
+    await expect(savedButton).toHaveAttribute("aria-pressed", "false");
+    // Their alerts open as an inbox up from the bell.
+    await pill.getByRole("button", { name: /^Varsler/ }).click();
+    const inbox = page.locator("[data-alerts-popup]");
+    await expect(inbox.getByRole("heading", { name: "Varsler", exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(inbox).toHaveCount(0);
+
+    // Logging out, from the avatar's card, asks first, and can log out
+    // every other device too.
     await trigger.click();
     await menu.getByRole("menuitem", { name: "Logg ut" }).click();
     const prompt = page.getByRole("dialog", { name: "Logg ut?" });
@@ -1150,21 +965,31 @@ test.describe("account menu", () => {
     const list = page.getByRole("region", { name: "Prosjektliste" });
     const add = list.getByRole("button", { name: "Legg til prosjekt", exact: true });
     const suggest = list.getByRole("button", { name: "Foreslå prosjekt", exact: true });
-    // The header keeps no adding or queue of its own: the list's end adds,
-    // and the queue is in the avatar's menu, under moderator mode.
-    const header = page.locator("[data-explorer-header]");
+    // The pill keeps no adding of its own: the list's end adds. The queue,
+    // with Ettersyn, is a button of the pill's, under moderator mode, left
+    // of Lagret.
+    const header = page.locator("[data-explorer-pill]");
     await expect(add).toBeVisible();
     await expect(header.getByRole("button", { name: "Legg til prosjekt" })).toHaveCount(0);
-    await expect(header.getByRole("link", { name: /^Forslag/ })).toHaveCount(0);
+    const queue = header.locator("[data-queue-button]");
+    await expect(queue).toHaveAccessibleName(/^Forslag( \(\d+\))?$/);
+    await expect(queue).toHaveAttribute("data-tooltip", "Forslag og ettersyn");
+    await expect(queue).toHaveAttribute("aria-pressed", "false");
+    const saved = header.getByRole("button", { name: "Lagret", exact: true });
+    expect((await queue.boundingBox())!.x).toBeLessThan((await saved.boundingBox())!.x);
     const osm = () => page.request.get("/api/osm-candidates");
     expect((await osm()).status()).not.toBe(403);
 
-    const trigger = page.getByRole("button", { name: "Konto", exact: true });
-    const queue = accountMenuItem(page, /^Forslag/);
+    // Moderatormodus is last in the settings' menu, after a separator.
+    const trigger = page.getByRole("button", { name: "Innstillinger", exact: true });
     await trigger.click();
+    const settingsMenu = page.getByRole("menu", { name: "Innstillinger" });
+    await expect(
+      settingsMenu.locator('[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]'),
+    ).toHaveText(["Kompakt", "Utvidet", "Mørk modus", "Innstillinger", "Moderatormodus"]);
+    await expect(settingsMenu.getByRole("separator")).toHaveCount(2);
     const toggle = accountMenuItem(page, "Moderatormodus");
     await expect(toggle).toHaveAttribute("aria-checked", "true");
-    await expect(queue).toBeVisible();
     await toggle.click();
     await expect(add).toHaveCount(0);
     await expect(suggest).toBeVisible();
@@ -1179,10 +1004,17 @@ test.describe("account menu", () => {
     await toggle.click();
     await expect(add).toBeVisible();
     expect((await osm()).status()).not.toBe(403);
-    // The menu stays open, and the queue comes back into it.
+    // The menu stays open, and the queue's button comes back.
     await expect(toggle).toHaveAttribute("aria-checked", "true");
+    await page.keyboard.press("Escape");
+    await expect(queue).toBeVisible();
+    // It opens the queue, pressed while it shows; a second press closes it.
     await queue.click();
     await expect(page.locator('[data-sidebar-layer="suggestions"]')).toBeVisible();
+    await expect(queue).toHaveAttribute("aria-pressed", "true");
+    await queue.click();
+    await expect(page.locator('[data-sidebar-layer="suggestions"]')).toHaveCount(0);
+    await expect(queue).toHaveAttribute("aria-pressed", "false");
   });
 });
 
@@ -1271,7 +1103,7 @@ async function viewPhotos(page: Page, name: string) {
   const previous = viewer.getByRole("button", { name: "Forrige bilde" });
   const next = viewer.getByRole("button", { name: "Neste bilde" });
   await expect(viewer.getByText("1 / 3")).toBeVisible();
-  await expect(previous).toBeDisabled();
+  await expect(previous).toBeEnabled();
   const photo = viewer.locator(
     'img[alt="Nye sitteplasser og grønt mot fjorden"]',
   );
@@ -1304,7 +1136,9 @@ async function viewPhotos(page: Page, name: string) {
   await shot(page, `${name}-photo-viewer-credit`);
   await next.click();
   await expect(viewer.getByText("3 / 3")).toBeVisible();
-  await expect(next).toBeDisabled();
+  // Past the last, on round to the first.
+  await next.click();
+  await expect(viewer.getByText("1 / 3")).toBeVisible();
   await viewer.getByRole("button", { name: "Lukk" }).click();
   await expect(viewer).toHaveCount(0);
 }
@@ -1387,7 +1221,7 @@ test.describe("programmes", () => {
     const tag = randomUUID().slice(0, 6);
     const id = (name: string) => `test-${name}-${tag}`;
     const section = (index: number, overrides: Partial<Project>): Project => ({
-      ...project,
+      ...apart(project),
       id: id(`section-${index}`),
       title: `Strekning ${index} ${tag}`,
       geometry: stretch(index),
@@ -1418,7 +1252,7 @@ test.describe("programmes", () => {
       }),
       // Related from its own side; the section shows it too.
       {
-        ...project,
+        ...apart(project),
         id: id("station"),
         title: `Stasjonen ${tag}`,
         geometry: stretch(4),
@@ -1432,7 +1266,7 @@ test.describe("programmes", () => {
       section(4, { status: "proposed", year: "", phaseDates: { proposed: "2020" } }),
       // It lists its sections in its own order, not by when each began.
       {
-        ...project,
+        ...apart(project),
         id: id("programme"),
         title: `Programmet ${tag}`,
         description: "Et program i flere delstrekninger.",
@@ -1480,10 +1314,10 @@ test.describe("programmes", () => {
       new RegExp(`Strekning 3 ${tag}.*Planlegges.*ferdig 2032`),
       new RegExp(`Strekning 2 ${tag}.*Under bygging.*ferdig 2027`),
     ]);
-    // What they add up to, under the title.
-    const meta = post.locator("[data-project-meta]");
-    await expect(meta.locator("[data-programme-budget]")).toHaveText("5,5 mrd. kr totalt");
-    await expect(meta.locator("[data-programme-span]")).toHaveText("2010–2032");
+    // What they add up to and when the last is done, on its plate.
+    const plate = post.locator("[data-project-meta] [data-project-plate]");
+    await expect(plate).toContainText("Sum budsjett5,5 mrd. kr");
+    await expect(plate).toContainText("Planlagt ferdig2032");
     // Each phase a bar on the shared axis; the finished section ends in a dot.
     await expect(
       sections.locator(`[data-project-link="${id("section-2")}"] [data-phase="construction"]`).first(),
@@ -1521,6 +1355,7 @@ test.describe("programmes", () => {
     );
     await page.goto(`${await addressOf(id("section-1"))}`);
     const post = page.locator("[data-project-post]");
+    await unfoldProgramme(post);
     await expect(post.locator("[data-part-of]").getByRole("link")).toHaveText(
       new RegExp(`^Programmet ${tag}2010–2032$`),
     );
@@ -1545,6 +1380,7 @@ test.describe("programmes", () => {
     ).toHaveText([new RegExp(`Strekning 1 ${tag}`)]);
     // "Del av" leads to the programme.
     await page.goto(`${await addressOf(id("section-3"))}`);
+    await unfoldProgramme(post);
     await post.locator("[data-part-of]").getByRole("link").click();
     await expect(page).toHaveURL(new RegExp(`${await addressOf(id("programme"))}`));
     await expect(post.locator("[data-programme-sections]")).toBeVisible();
@@ -1622,6 +1458,7 @@ test.describe("programmes", () => {
       new RegExp(`Strekning 2 ${tag}`),
     ]);
     await post.locator("[data-programme-sections]").getByRole("link", { name: new RegExp(`Strekning 2 ${tag}`) }).click();
+    await unfoldProgramme(post);
     await expect(post.locator("[data-sibling-sections]").getByRole("link")).toHaveText([
       new RegExp(`Strekning 4 ${tag}`),
       new RegExp(`Strekning 1 ${tag}`),
@@ -1662,6 +1499,7 @@ test.describe("programmes", () => {
     await page.locator("[data-edit-dock]").getByRole("button", { name: "Lagre" }).click();
     await expect(page.getByText("2 endringer er lagret")).toBeVisible();
     const post = page.locator("[data-project-post]");
+    await unfoldProgramme(post);
     await expect(post.locator("[data-part-of]").getByRole("link")).toHaveText(
       new RegExp(`^Programmet ${tag}`),
     );

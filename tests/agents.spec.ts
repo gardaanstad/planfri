@@ -1,10 +1,10 @@
-import { expect, test, type APIRequestContext } from "@playwright/test";
+import { expect, type APIRequestContext } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import type { Project } from "../app/lib/data";
 import { slugify } from "../app/lib/data";
 import { pickSlug, slugBase } from "../app/lib/db/slugs";
 import { seedProjects } from "../scripts/seed-data";
-import { member, mutation, origin, uniqueName } from "./support";
+import { member, mutation, origin, uniqueName, test } from "./support";
 
 const follo = seedProjects.find((project) => project.id === "follobanen")!;
 
@@ -150,7 +150,7 @@ test("places and categories have pages of their own", async ({ request }) => {
   const oslo = await request.get("/sted/oslo");
   expect(oslo.status()).toBe(200);
   const html = await oslo.text();
-  expect(html).toContain("<title>Infrastruktur og byutvikling i Oslo · Planfri</title>");
+  expect(html).toContain("<title>Byutvikling og infrastruktur i Oslo · Planfri</title>");
   expect(html).toContain(`<link rel="canonical" href="${origin}/sted/oslo"/>`);
   expect(html).toContain('href="/prosjekt/follobanen"');
   expect(html).toContain('href="/?sted=Oslo"');

@@ -3,26 +3,39 @@ import { useLayoutEffect, useState, type RefObject } from "react";
 import { reducedMotion } from "../lib/media";
 import { animateVisibleWidth, type SidebarMode } from "./sidebar-panel";
 
-/** The width panels take beside the map: as resized, or a share of the window. */
+/**
+ * How far the floating sidebar, its account pill and the collapsed corner
+ * card stand in from the window's edges, and apart from each other: as far
+ * as the map's own controls (`inset-4.5` in CSS).
+ */
+export const sidebarInset = 18;
+
+/** The sidebar's width before anyone resizes it: a share of the window. */
+export const defaultSidebarWidth = "clamp(452px,32vw,480px)";
+
+/**
+ * The width the sidebar takes over the map: as resized (`--panel-width` on
+ * the sidebar, see `PanelResizer`), or a share of the window.
+ */
 export function panelWidth(aside: HTMLElement | null) {
   const set = parseFloat(aside?.style.getPropertyValue("--panel-width") || "");
-  return set || Math.round(Math.min(Math.max(innerWidth * 0.36, 380), 540));
+  return set || Math.round(Math.min(Math.max(innerWidth * 0.32, 452), 480));
 }
 
 /**
  * Desktop: animates the sidebar as it collapses or expands, one for the
- * whole sidebar whichever panel is on top.
+ * whole sidebar whichever panel is on top. The map lies under it at full
+ * size either way, so only the sidebar moves.
  */
 export function useSidebarMode({
   panelRef,
   sidebarMode,
-  collapsed,
 }: {
+  /** The sidebar: holds its layers and its width. */
   panelRef: RefObject<HTMLElement | null>;
   sidebarMode: SidebarMode;
-  collapsed: boolean;
 }) {
-  // The mode a change is animating from; the layout holds both until then.
+  // The mode a change is animating from; the layers show until then.
   const [modeFrom, setModeFrom] = useState<SidebarMode | null>(null);
   /** The next change of mode animates, unless motion is reduced. */
   function animateFrom() {
@@ -58,7 +71,6 @@ export function useSidebarMode({
   return {
     modeFrom,
     animateFrom,
-    asideCollapsed: collapsed || modeFrom === "collapsed",
     explorerHidden: sidebarMode === "collapsed" && !modeFrom,
   };
 }

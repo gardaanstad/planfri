@@ -11,25 +11,33 @@ import Image from "next/image";
 import { ChevronLeft, ChevronRight, LoaderCircle, X } from "lucide-react";
 import { photoCredit, type ProjectImage } from "../lib/data";
 import { CreditLine } from "./photo-credit";
-import { cn } from "../lib/cn";
+import { cx } from "../lib/cn";
 import { reducedMotion } from "../lib/media";
+import { defaultMaxWidth } from "./panel-resizer";
 
-const track = cn(
+const track = cx(
   "flex h-full snap-x snap-mandatory overflow-x-auto overflow-y-hidden overscroll-x-contain",
   "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
 );
 const slide = "relative h-full w-full shrink-0 snap-center snap-always";
-const arrow = cn(
-  "absolute top-1/2 z-1 inline-flex -translate-y-1/2 items-center justify-center rounded-full",
+// The gallery's steps: soft discs over the photo, halfway down its sides,
+// shown under the pointer (always to touch). No backdrop blur: on a phone
+// the photo runs to the sheet's edges, and Chrome's spills past them while
+// the sheet floats.
+const arrow = cx(
+  "absolute top-1/2 z-1 inline-flex size-8.5 -translate-y-1/2 items-center justify-center rounded-full",
+  "bg-surface/92 text-ink shadow-control hover:bg-surface",
+  // 44px to touch around the 34px disc.
+  "after:absolute after:-inset-1.25",
   "transition-opacity duration-150 motion-reduce:transition-none",
-  "disabled:cursor-default",
+  "opacity-0 group-hover/gallery:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100",
 );
 
 /**
  * A scroll-snapped strip of slides: swiping scrolls natively, the arrows and
- * keys step one slide. At either end the arrow pointing off the end is
- * disabled, handing focus to the other one. `snappy` swaps the glide for a
- * quick fade where there is a mouse.
+ * keys step one slide, on from the last to the first and back from the
+ * first to the last. `snappy` swaps the glide for a quick fade where there
+ * is a mouse.
  */
 function useSlides(count: number, start = 0, snappy = false) {
   const ref = useRef<HTMLDivElement>(null);
@@ -37,25 +45,11 @@ function useSlides(count: number, start = 0, snappy = false) {
   // While an arrow or key scrolls, the slides passed on the way don't count.
   const heading = useRef<number | null>(null);
   const go = useCallback(
-    (next: number, smooth = true) => {
+    (to: number, smooth = true) => {
       const strip = ref.current;
-      if (!strip || next < 0 || next >= count) return;
-      const active = document.activeElement;
-      const end = next === 0 ? "prev" : next === count - 1 ? "next" : null;
-      // The arrows sit anywhere in the gallery, not only beside the strip.
-      const gallery = strip.closest("[data-slides]");
-      if (
-        end &&
-        gallery &&
-        active instanceof HTMLElement &&
-        active.dataset.arrow === end &&
-        gallery.contains(active)
-      )
-        gallery
-          .querySelector<HTMLElement>(
-            `[data-arrow="${end === "prev" ? "next" : "prev"}"]`,
-          )
-          ?.focus({ preventScroll: true });
+      if (!strip || count === 0) return;
+      // Past either end, round to the other.
+      const next = ((to % count) + count) % count;
       const still = reducedMotion();
       const glide =
         smooth &&
@@ -106,28 +100,33 @@ function noSelect(event: React.MouseEvent) {
   if (event.detail > 1) event.preventDefault();
 }
 
+/**
+ * A gallery of more than one photo: ‹ and › over the photo halfway down its
+ * sides, stepping round from either end, and which of how many in its
+ * bottom right corner.
+ */
 function Arrows({
   index,
   count,
   go,
-  className,
   size,
 }: {
   index: number;
   count: number;
   go: (index: number) => void;
-  className: string;
   size: number;
 }) {
   if (count < 2) return null;
   return (
-    <>
+    <div data-gallery-strip="">
+      <span className="pointer-events-none absolute right-2.5 bottom-2.5 inline-flex h-5.5 items-center rounded-full bg-scrim/55 px-2 text-xs font-medium whitespace-nowrap text-white tabular-nums">
+        {index + 1} / {count}
+      </span>
       <button
         type="button"
-        className={cn(arrow, className, "left-2.5")}
+        className={cx(arrow, "left-2.5")}
         aria-label="Forrige bilde"
         data-arrow="prev"
-        disabled={index === 0}
         onMouseDown={noSelect}
         onClick={() => go(index - 1)}
       >
@@ -135,16 +134,15 @@ function Arrows({
       </button>
       <button
         type="button"
-        className={cn(arrow, className, "right-2.5")}
+        className={cx(arrow, "right-2.5")}
         aria-label="Neste bilde"
         data-arrow="next"
-        disabled={index === count - 1}
         onMouseDown={noSelect}
         onClick={() => go(index + 1)}
       >
         <ChevronRight size={size} aria-hidden="true" />
       </button>
-    </>
+    </div>
   );
 }
 
@@ -176,7 +174,7 @@ function useLoaded() {
 function Pending({ className }: { className?: string }) {
   return (
     <span
-      className={cn(
+      className={cx(
         "pointer-events-none absolute inset-0 flex animate-pending-in items-center justify-center",
         className,
       )}
@@ -191,28 +189,44 @@ function Pending({ className }: { className?: string }) {
   );
 }
 
+/**
+ * What a gallery in the panel is fetched for: a phone's width, or the
+ * panel's default width at most. A panel widened by hand still takes the
+ * same file, a little soft at 2x, rather than every gallery asking for the
+ * next width up (1920 at 2x) for room it doesn't have.
+ */
+export const panelImageSizes = `(max-width: 768px) 100vw, ${defaultMaxWidth}px`;
+
 /** Inline gallery: one image at a time, opening the lightbox on press. */
 export default function ImageGallery({
   images,
   label,
-  sizes,
+  sizes = panelImageSizes,
   className,
   decoding,
   cover = false,
+  bleed = false,
   onPress,
 }: {
   images: ProjectImage[];
   label: string;
-  sizes: string;
+  /** The `sizes` its images are fetched by; the panel's by default. */
+  sizes?: string;
   /** "sync" paints a loaded photo in the frame it appears in. */
   decoding?: "sync" | "async";
   /** Sizes the frame, e.g. its aspect ratio. */
   className?: string;
   /**
    * The first image is the project's cover, in view as the gallery opens:
-   * loaded at once.
+   * loaded at once and first, as the page's main image. Only one gallery
+   * on a page has it.
    */
   cover?: boolean;
+  /**
+   * Runs to the sheet's edges, as a project's lead photo on phones: square,
+   * the sheet's own corners rounding it.
+   */
+  bleed?: boolean;
   /** Takes a press instead of the lightbox. */
   onPress?: () => void;
 }) {
@@ -231,84 +245,68 @@ export default function ImageGallery({
   if (images.length === 0) return null;
   const many = images.length > 1;
   return (
-    <figure>
+    // The container a photo's height is taken from (`photo-3-2`).
+    <figure className="@container">
       <div
-        className={cn(
-          "group relative overflow-hidden rounded-xl bg-surface-muted",
-          className,
-        )}
         role="group"
         data-slides
         aria-roledescription={many ? "bildegalleri" : undefined}
         aria-label={label}
+        // The arrows and count stand on the photo's frame.
+        className="group/gallery relative"
       >
-        {!loaded.has(index) && <Pending className="text-muted" />}
-        <div ref={ref} className={track} {...scroll}>
-          {images.map((image, i) => (
-            <button
-              key={`${image.src}-${i}`}
-              type="button"
-              className={cn(
-                slide,
-                !onPress && "cursor-zoom-in",
-                "focus-visible:-outline-offset-3",
-              )}
-              aria-label={
-                [image.alt, many && `${i + 1} av ${images.length}`]
-                  .filter(Boolean)
-                  .join(", ") || "Bilde"
-              }
-              tabIndex={i === index ? undefined : -1}
-              onClick={() => {
-                if (onPress) onPress();
-                else setOpen(i);
-              }}
-            >
-              <Image
-                src={image.src}
-                alt={image.alt || ""}
-                fill
-                sizes={sizes}
-                decoding={decoding}
-                loading={cover && i === 0 ? "eager" : undefined}
-                {...watch(i)}
-                onLoad={() => mark(i)}
-                className="object-cover"
-              />
-            </button>
-          ))}
+        <div
+          className={cx(
+            "relative overflow-hidden bg-surface-muted",
+            !bleed && "rounded-xl",
+            className,
+          )}
+        >
+          {!loaded.has(index) && <Pending className="text-muted" />}
+          <div ref={ref} className={track} {...scroll}>
+            {images.map((image, i) => (
+              <button
+                key={`${image.src}-${i}`}
+                type="button"
+                className={cx(
+                  slide,
+                  !onPress && "cursor-zoom-in",
+                  "focus-visible:-outline-offset-3",
+                )}
+                aria-label={
+                  [image.alt, many && `${i + 1} av ${images.length}`]
+                    .filter(Boolean)
+                    .join(", ") || "Bilde"
+                }
+                tabIndex={i === index ? undefined : -1}
+                onClick={() => {
+                  if (onPress) onPress();
+                  else setOpen(i);
+                }}
+              >
+                <Image
+                  src={image.src}
+                  alt={image.alt || ""}
+                  fill
+                  sizes={sizes}
+                  decoding={decoding}
+                  loading={cover && i === 0 ? "eager" : undefined}
+                  // React's preload of it in the head takes this too.
+                  fetchPriority={cover && i === 0 ? "high" : undefined}
+                  {...watch(i)}
+                  onLoad={() => mark(i)}
+                  className="object-cover"
+                />
+              </button>
+            ))}
+          </div>
         </div>
         <Arrows
           index={index}
           count={images.length}
           go={go}
           size={18}
-          className={cn(
-            // No backdrop blur: on a phone the photo runs to the sheet's
-            // edges, and Chrome's spills past them while the sheet floats.
-            "size-8.5 bg-surface/92 text-ink shadow-control enabled:hover:bg-surface",
-            // 44px to touch around the 34px disc.
-            "after:absolute after:-inset-1.25",
-            "disabled:bg-surface/60 disabled:text-ink/30 disabled:shadow-none",
-            "opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100",
-          )}
         />
-        {many && (
-          <div
-            className="pointer-events-none absolute inset-x-0 bottom-2.5 flex justify-center gap-1.25"
-            aria-hidden="true"
-          >
-            {images.map((image, i) => (
-              <span
-                key={`${image.src}-${i}`}
-                className={cn(
-                  "h-1.5 w-1.5 rounded-full bg-white/60 shadow-[0_0_3px_rgb(0_0_0/0.3)] transition-[width,background-color] duration-200 motion-reduce:transition-none",
-                  i === index && "w-4 bg-white",
-                )}
-              />
-            ))}
-          </div>
-        )}
       </div>
       {open !== null && (
         <Lightbox
@@ -327,7 +325,7 @@ export default function ImageGallery({
 
 /** One line of text that truncates, showing the rest in a tooltip on hover. */
 /** The lightbox's round buttons, washed white over the scrim. */
-const roundButton = cn(
+const roundButton = cx(
   "relative inline-flex size-9 shrink-0 items-center justify-center rounded-full text-white",
   "enabled:hover:bg-white/15",
   "disabled:cursor-default disabled:opacity-45",
@@ -485,7 +483,7 @@ function Lightbox({
   return (
     <dialog
       ref={dialog}
-      className={cn(
+      className={cx(
         "fixed inset-0 m-0 flex h-dvh max-h-none w-screen max-w-none touch-none items-center justify-center overflow-hidden p-0 text-white select-none",
         // Neutral, not the scrim's green: nothing tints the photo.
         "bg-black/90 backdrop-blur-xl backdrop:bg-transparent motion-safe:animate-lightbox-in",
@@ -537,7 +535,7 @@ function Lightbox({
       {/* A 3:2 frame as large as fits with its bars, which keep to its edges. */}
       <div
         ref={column}
-        className={cn(
+        className={cx(
           "flex flex-col [--bars:120px]",
           "w-[min(1120px,calc(100vw-96px),calc((100dvh-var(--bars)-48px)*1.5))]",
           "max-md:w-[min(calc(100vw-16px),calc((100dvh-var(--bars)-env(safe-area-inset-top)-env(safe-area-inset-bottom)-32px)*1.5))]",
@@ -555,7 +553,7 @@ function Lightbox({
               images.map((image, i) => (
                 <div
                   key={`${image.src}-${i}`}
-                  className={cn(
+                  className={cx(
                     "col-start-1 row-start-1 flex min-w-0 flex-col justify-center gap-0.5",
                     i !== index && "invisible",
                   )}
@@ -574,10 +572,7 @@ function Lightbox({
           </div>
           <button
             type="button"
-            className={cn(
-              roundButton,
-              "-mr-1.5 max-md:mr-0",
-            )}
+            className={cx(roundButton, "-mr-1.5 max-md:mr-0")}
             aria-label="Lukk"
             data-tooltip="Lukk"
             onClick={close}
@@ -590,7 +585,7 @@ function Lightbox({
           {!loaded.has(index) && <Pending className="text-white/70" />}
           <div
             ref={ref}
-            className={cn(
+            className={cx(
               track,
               "absolute inset-y-0 -inset-x-3 touch-pan-x focus-visible:outline-none",
             )}
@@ -600,7 +595,7 @@ function Lightbox({
             {images.map((image, i) => (
               <div
                 key={`${image.src}-${i}`}
-                className={cn(slide, "flex items-center justify-center px-3")}
+                className={cx(slide, "flex items-center justify-center px-3")}
                 aria-hidden={i !== index}
               >
                 <Image
@@ -611,7 +606,7 @@ function Lightbox({
                   sizes="(max-width: 768px) 100vw, 1120px"
                   loading={Math.abs(i - index) <= 1 ? "eager" : "lazy"}
                   // Sized to the photo itself, so its corners round.
-                  className={cn(
+                  className={cx(
                     "rounded-xl",
                     tall[i] ? "h-full w-auto" : "h-auto w-full",
                   )}
@@ -638,9 +633,7 @@ function Lightbox({
               type="button"
               className={roundButton}
               aria-label="Forrige bilde"
-              data-tooltip="Forrige bilde"
               data-arrow="prev"
-              disabled={index === 0}
               onMouseDown={noSelect}
               onClick={() => go(index - 1)}
             >
@@ -659,9 +652,7 @@ function Lightbox({
               type="button"
               className={roundButton}
               aria-label="Neste bilde"
-              data-tooltip="Neste bilde"
               data-arrow="next"
-              disabled={index === images.length - 1}
               onMouseDown={noSelect}
               onClick={() => go(index + 1)}
             >

@@ -16,14 +16,15 @@ import {
   formatEventDate,
   formatPhaseDate,
   isPost,
-  type Project,
+  type ListProject,
+  type ListUpdate,
   projectEvents,
   projectPhases,
   projectPosts,
   type ProjectUpdate,
   type Status,
 } from "../lib/data";
-import { cn } from "../lib/cn";
+import { cx } from "../lib/cn";
 import {
   heldTrack,
   phaseDate,
@@ -39,7 +40,7 @@ import { showYear, yearDrift, yearDriftText } from "../lib/drift";
 import { driftSummary } from "./drift-note";
 
 /** When each phase began, or for "Ferdig" the year it's done or due. */
-function shownPhaseDate(project: Project, status: Status) {
+function shownPhaseDate(project: ListProject, status: Status) {
   const date = phaseDate(project, status);
   return date && formatPhaseDate(date);
 }
@@ -72,12 +73,12 @@ export type TimelineEditing = {
    * too, as they are: an edit never changes one.
    */
   milestones: ProjectUpdate[];
-  milestoneInvalid: (milestone: ProjectUpdate) => boolean;
+  milestoneInvalid: (milestone: ListUpdate) => boolean;
   /**
    * The stored date a milestone is placed by: while its date is being typed,
    * the one it last read clearly as.
    */
-  placedBy: (milestone: ProjectUpdate) => string | undefined;
+  placedBy: (milestone: ListUpdate) => string | undefined;
   changeMilestone: (id: string, patch: Partial<ProjectUpdate>) => void;
   removeMilestone: (id: string) => void;
   /** Adds a milestone, dated as typed where the line was pressed, if it can be told. */
@@ -387,8 +388,9 @@ const sameLayout = (a: Layout, b: Layout) =>
  * An inline field on the line: reads as its text until it's used. It keeps
  * the line's small type even on phones, so the editor lays out as it shows.
  */
-const inlineInput = cn(
-  "-mx-1 block rounded-sm bg-transparent px-1 tabular-nums outline-none",
+// Pulled out by its padding (`-mx-1`) unless centred, as its users say.
+const inlineInput = cx(
+  "block rounded-sm bg-transparent px-1 tabular-nums outline-none",
   "placeholder:text-muted/70 hover:bg-ink/[0.05]",
   "focus:bg-surface focus:ring-2 focus:ring-accent/35",
   "aria-invalid:text-danger aria-invalid:underline aria-invalid:decoration-dotted",
@@ -413,13 +415,27 @@ const inlineInput = cn(
 export default function PhaseTimeline({
   project,
   label = "Fase",
-  className = "mt-3",
+  className = "mt-3 text-2xs",
   open,
   edit,
+  phasesOnly = false,
+  eventTicks = false,
 }: {
-  project: Project;
+  project: ListProject;
   label?: string;
+  /** Its margin and type size (`text-2xs`, or the card's `text-xs`). */
   className?: string;
+  /**
+   * Phases named, events dots alone, each named on hover and pressed for
+   * its entry, as the project's head shows them. A phase with no date goes
+   * unnamed.
+   */
+  eventTicks?: boolean;
+  /**
+   * The phases alone, as a list's card shows them: no events or posts,
+   * each step named by its year alone, no drift.
+   */
+  phasesOnly?: boolean;
   open?: {
     /** The entries Oppdateringer lists (see `timelineEntries`). */
     ids: ReadonlySet<string>;
@@ -429,27 +445,31 @@ export default function PhaseTimeline({
 }) {
   const now = useNow();
   const phases = projectPhases(project);
-  const years = edit ? undefined : yearDrift(project);
+  const years = edit || phasesOnly ? undefined : yearDrift(project);
   const yearNote = years && yearDriftText(years);
   const yearSummary = years && driftSummary(years, showYear);
   const current = phases.indexOf(project.status);
   const texts = phases.map((status) => ({
-    label: phaseLabels[status],
+    label: phasesOnly ? "" : phaseLabels[status],
     // Editing, a step keeps room for its field.
     date: edit
       ? edit.undatable(status)
         ? ""
         : edit.value(status).padEnd(5, "0")
-      : shownPhaseDate(project, status),
+      : phasesOnly
+        ? phaseDate(project, status).slice(0, 4)
+        : shownPhaseDate(project, status),
   }));
   const last = phases.length - 1;
   // Events, placed by their dates. While one's date is being typed it stays
   // where it last read clearly.
   const milestones = edit
     ? [...edit.milestones, ...projectPosts(project)]
-    : projectEvents(project);
+    : phasesOnly
+      ? []
+      : projectEvents(project);
   /** Editing, the editor for an event; posts stay as they are. */
-  const editorOf = (milestone: ProjectUpdate) =>
+  const editorOf = (milestone: ListUpdate) =>
     isPost(milestone) ? undefined : edit;
   const times = milestones.map((milestone) => {
     const editor = editorOf(milestone);
@@ -539,9 +559,16 @@ export default function PhaseTimeline({
     fit();
   }, [shape]);
   const dated = Boolean(
-    edit || milestones.length || texts.some(({ date }) => date),
+    edit ||
+      (milestones.length && !eventTicks) ||
+      texts.some(({ date }) => date),
   );
-  const height = Math.max(dated ? 48 : 32, layout?.bottom ?? 0);
+  // Phases alone: one line of years under the line, if any is dated.
+  const height = phasesOnly
+    ? dated
+      ? labelTop + 16
+      : labelTop
+    : Math.max(dated ? 48 : 32, layout?.bottom ?? 0);
   const rowTop = (row: number) =>
     layout?.rowTops[row] ?? labelTop + row * (rowHeight + rowGap);
   // The order the line names its events in, most important first.
@@ -609,7 +636,7 @@ export default function PhaseTimeline({
     );
   /** "Nå" pill classes: set in the phase's tone, else dashed until hovered. */
   const nowPill = (checked: boolean, idle: string) =>
-    cn(
+    cx(
       "rounded-full border px-1.5 text-2xs leading-4 font-semibold transition-opacity",
       "peer-focus-visible:opacity-100 peer-focus-visible:ring-2 peer-focus-visible:ring-accent",
       checked
@@ -650,25 +677,37 @@ export default function PhaseTimeline({
     data?: Record<string, string>,
     layer = "z-1",
   ) => {
+    // Phases alone, as a card shows them: its dots, nothing to press.
+    if (phasesOnly)
+      return (
+        <span
+          aria-hidden="true"
+          className={cx("pointer-events-none absolute top-1.25 -translate-1/2", layer)}
+          style={style}
+          {...data}
+        >
+          <i className={cx("block rounded-full", dotStyle(state))} />
+        </span>
+      );
     const remove = action && "remove" in action && action.remove;
     const mark = (
       <i
         aria-hidden="true"
-        className={cn(
+        className={cx(
           "block rounded-full",
           dotStyle(state),
           remove && "transition-opacity group-hover/dot:opacity-0",
         )}
       />
     );
-    const place = cn("absolute top-1.25 -translate-1/2", layer);
+    const place = cx("absolute top-1.25 -translate-1/2", layer);
     if (action && "opensLabel" in action)
       return (
         <button
           type="button"
           tabIndex={-1}
           aria-hidden="true"
-          className={cn(
+          className={cx(
             place,
             "peer/dot flex size-5 cursor-pointer items-center justify-center rounded-full outline-none pointer-coarse:size-8",
           )}
@@ -682,7 +721,7 @@ export default function PhaseTimeline({
     return action ? (
       <button
         type="button"
-        className={cn(
+        className={cx(
           place,
           "group/dot flex size-5 cursor-pointer items-center justify-center rounded-full outline-none",
           "focus-visible:ring-2 focus-visible:ring-accent pointer-coarse:size-8",
@@ -704,7 +743,11 @@ export default function PhaseTimeline({
         )}
       </button>
     ) : (
-      <span className={place} style={style} {...data}>
+      <span
+        className={cx(place, !data?.["data-tooltip"] && "pointer-events-none")}
+        style={style}
+        {...data}
+      >
         {mark}
       </span>
     );
@@ -729,7 +772,7 @@ export default function PhaseTimeline({
       <button
         type="button"
         {...props}
-        className={cn(
+        className={cx(
           props.className,
           "cursor-pointer rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-accent",
           // Its name underlined under the pointer, on it or on its dot.
@@ -764,7 +807,7 @@ export default function PhaseTimeline({
       <>
         {edit && (
           <label
-            className={cn(
+            className={cx(
               "group/now absolute -top-6 flex cursor-pointer",
               align,
             )}
@@ -810,16 +853,20 @@ export default function PhaseTimeline({
             : opening(phaseEntryId(status)),
           { "data-phase-dot": status },
         )}
-        {hanging(
+        {eventTicks && !edit && !texts[index].date ? (
+          // Undated, it goes unnamed on the line, but not unread.
+          <span className="sr-only">{texts[index].label}</span>
+        ) : hanging(
           phaseEntryId(status),
           {
-            className: cn("absolute top-4 whitespace-nowrap", align),
+            className: cx("absolute top-4 whitespace-nowrap", align),
             "data-step-label": "",
           },
           <>
+            {!phasesOnly && (
             <span
               data-name=""
-              className={cn(
+              className={cx(
                 "block decoration-border-strong underline-offset-2",
                   index === current
                   ? "font-medium text-ink"
@@ -830,17 +877,18 @@ export default function PhaseTimeline({
             >
               {texts[index].label}
             </span>
+            )}
             {edit
               ? !edit.undatable(status) && (
                   <input
                     id={id || undefined}
-                    className={cn(
+                    className={cx(
                       inlineInput,
                       "text-muted",
                       edge === "start"
-                        ? "text-left"
+                        ? "-mx-1 text-left"
                         : edge === "end"
-                          ? "ml-auto text-right"
+                          ? "-mx-1 ml-auto text-right"
                           : "mx-auto text-center",
                     )}
                     aria-label={dateNames[status]}
@@ -884,7 +932,7 @@ export default function PhaseTimeline({
    * falls in, the line passed as far as it.
    */
   const nowLabel = (
-    milestone: ProjectUpdate,
+    milestone: ListUpdate,
     place: TrackPlace,
     left: string,
     name: string,
@@ -927,7 +975,7 @@ export default function PhaseTimeline({
         {radio}
         <span
           aria-hidden="true"
-          className={cn(
+          className={cx(
             "size-2.5 rounded-full border border-dashed border-border-strong bg-surface opacity-0 transition-opacity",
             "group-hover/now:border-solid group-hover/now:border-ink-soft group-hover/now:opacity-100 group-hover/stretch:opacity-100 pointer-coarse:opacity-45",
             "peer-focus-visible:opacity-100 peer-focus-visible:ring-2 peer-focus-visible:ring-accent",
@@ -937,7 +985,7 @@ export default function PhaseTimeline({
     );
   };
 
-  const milestone = (milestone: ProjectUpdate, index: number) => {
+  const milestone = (milestone: ListUpdate, index: number) => {
     const place = places[index]!;
     const fitted = layout?.labels[milestone.id];
     const passed = passedMilestone(index);
@@ -953,7 +1001,7 @@ export default function PhaseTimeline({
     // An event with no room to be named: named on hover, as a post is, its
     // label kept unseen to be measured.
     const unnamed = Boolean(
-      !edit && layout && !(milestone.id in layout.labels),
+      !edit && (eventTicks || (layout && !(milestone.id in layout.labels))),
     );
     // Posts come often and close together: a dot each, named on hover, so
     // the labels stay for the events that shape the timeline.
@@ -1018,13 +1066,18 @@ export default function PhaseTimeline({
             {
               "data-milestone-dot": milestone.id,
               ...nudged,
-              ...(unnamed && !linked ? { "data-tooltip": tooltip } : {}),
+              ...(unnamed
+                ? linked
+                  ? { "data-opens": milestone.id }
+                  : { "data-tooltip": tooltip }
+                : {}),
             },
             // Over the phases' dots, should they meet.
             "z-2",
           )}
           {unnamed && !linked && <span className="sr-only">{tooltip}</span>}
           {unnamed ? (
+            !eventTicks && (
             <span
               aria-hidden="true"
               className="pointer-events-none invisible absolute top-0 left-0 w-max max-w-[12em] text-center"
@@ -1036,11 +1089,12 @@ export default function PhaseTimeline({
               </span>
               <span className="block whitespace-nowrap">{date}</span>
             </span>
+            )
           ) : (
             hanging(
               milestone.id,
               {
-                className: cn(
+                className: cx(
                   "absolute z-1 text-center",
                   edit ? "whitespace-nowrap" : "w-max max-w-[12em]",
                   // Unseen until it's been fitted in.
@@ -1061,7 +1115,7 @@ export default function PhaseTimeline({
               editor ? (
                 <>
                   <input
-                    className={cn(
+                    className={cx(
                       inlineInput,
                       "mx-auto max-w-[16em] text-center",
                       passed ? "text-ink-soft" : "text-muted",
@@ -1080,7 +1134,7 @@ export default function PhaseTimeline({
                     }
                   />
                   <input
-                    className={cn(
+                    className={cx(
                       inlineInput,
                       "mx-auto text-center text-muted",
                     )}
@@ -1105,7 +1159,7 @@ export default function PhaseTimeline({
                 <>
                   <span
                     data-name=""
-                    className={cn(
+                    className={cx(
                       "line-clamp-2 text-balance wrap-break-word decoration-border-strong underline-offset-2",
                       passed ? "text-ink-soft" : "text-muted",
                     )}
@@ -1125,6 +1179,21 @@ export default function PhaseTimeline({
     );
   };
 
+  /**
+   * What a stretch of the line is, for its tooltip: the phase and the years
+   * it runs, from its step's date to the next one's.
+   */
+  const stretchTip = (status: Status, index: number) => {
+    const name = statusNames[status];
+    const from = texts[index]?.date;
+    const to = index < last ? texts[index + 1]?.date : undefined;
+    if (from && to)
+      return `${name} ${from}${from.includes(" ") || to.includes(" ") ? " – " : "–"}${to}`;
+    if (from) return `${name} fra ${from}`;
+    if (to) return `${name} til ${to}`;
+    return name;
+  };
+
   const milestonesOn = (index: number) =>
     milestones.flatMap((item, order) =>
       places[order]!.index === index ? [milestone(item, order)] : [],
@@ -1133,7 +1202,7 @@ export default function PhaseTimeline({
   const strip = (
     <ol
       ref={listRef}
-      className={cn("relative flex", edit && "mt-6")}
+      className={cx("relative flex", edit && "mt-6")}
       style={{ height }}
       aria-label={label}
       data-phase-strip={project.status}
@@ -1152,7 +1221,7 @@ export default function PhaseTimeline({
         >
           <span
             aria-hidden="true"
-            className={cn(
+            className={cx(
               "absolute inset-x-0 top-1.25 h-0.5 -translate-y-1/2 overflow-hidden rounded-full",
               index === last && index === current
                 ? tone.dot
@@ -1183,7 +1252,7 @@ export default function PhaseTimeline({
           >
             {index === track.active?.index && (
               <span
-                className={cn(
+                className={cx(
                   "absolute inset-y-0 left-0 rounded-full motion-safe:transition-[width] motion-safe:duration-700 motion-safe:ease-out",
                   tone.dot,
                 )}
@@ -1199,6 +1268,16 @@ export default function PhaseTimeline({
               />
             )}
           </span>
+          {!edit && (
+            // Named on hover anywhere along it, under the dots on it.
+            <span
+              aria-hidden="true"
+              className="absolute inset-x-0 -top-1 h-4"
+              data-tooltip={stretchTip(status, index)}
+              data-tooltip-follow=""
+              data-stretch-tip=""
+            />
+          )}
           {edit && (
             // Pressing the line puts a milestone where it's pressed.
             <button
@@ -1251,7 +1330,7 @@ export default function PhaseTimeline({
   );
 
   return (
-    <div className={cn("text-2xs leading-4", className)}>
+    <div className={cx(className, "leading-4")}>
       {edit ? (
         <div role="radiogroup" aria-label="Status">
           {strip}

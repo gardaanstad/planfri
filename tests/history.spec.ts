@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext } from "@playwright/test";
+import { expect, type APIRequestContext } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import type { ProjectHistory } from "../app/lib/history";
 import type { Project } from "../app/lib/data";
@@ -15,19 +15,21 @@ import { project as projectTable, projectRevision } from "../app/lib/db/schema";
 import {
   cookieHeaders,
   db,
+  apart,
   member,
   mutation,
   projectAction,
   signIn,
   uniqueName,
   addressOf,
+  test,
 } from "./support";
 
 type Account = Awaited<ReturnType<typeof member>>;
 
 function freshProject(overrides: Partial<Project> = {}): Project {
   return {
-    ...seedProjects[0],
+    ...apart(seedProjects[0]),
     id: `test-history-${randomUUID()}`,
     title: `Historikkprosjekt ${randomUUID().slice(0, 6)}`,
     status: "construction",
@@ -301,9 +303,13 @@ test("the drift summary is stored with the project as each revision is written",
   ]);
 
   // The community read takes it from the project row, never the revisions:
-  // with them gone, it reads the same.
+  // with them gone, it reads the same. Moved to no project rather than
+  // deleted: the server's project snapshot is named by the newest
+  // revision's rowid, which deleting it would hand to the next write, so
+  // other specs would read a snapshot from before.
   await db
-    .delete(projectRevision)
+    .update(projectRevision)
+    .set({ projectId: `${created.id}-gone` })
     .where(eq(projectRevision.projectId, created.id));
   expect(budgets((await readProject(request, created.id))?.recorded)).toEqual([
     4_200_000_000, 6_000_000_000, 7_000_000_000,
@@ -397,7 +403,7 @@ test("a project shows how its budget and year drifted, and its changes", async (
   await expect(page.locator("[data-project-meta]")).toContainText("7,8 mrd. kr");
 });
 
-test("the line under the title keeps the budget and its drift together at any width", async ({
+test("the figure line shows the budget whole, its drift after it, at any width", async ({
   page,
   request,
 }) => {
@@ -409,8 +415,7 @@ test("the line under the title keeps the budget and its drift together at any wi
     request,
     moderator,
     freshProject({
-      district: "Majorstuen – Carl Berners plass",
-      city: "Oslo",
+      district: "Dombås – Hjerkinn – Kongsvoll",
       developer: "Statens vegvesen, Nye Veier og Bane NOR",
       website: "https://www.vegvesen.no/vegprosjekter/e18",
       budget: 7_800_000_000,
@@ -424,26 +429,34 @@ test("the line under the title keeps the budget and its drift together at any wi
     await page.setViewportSize({ width, height: 800 });
     await page.goto(`${await addressOf(created.id)}`);
     const meta = page.locator("[data-project-meta]:visible");
-    const budget = meta.locator("[data-project-budget]");
-    await expect(budget).toBeVisible();
-    const drift = meta.getByRole("button", { name: /\+86 % siden 2017/ });
-    await expect(drift).toBeVisible();
-    // One line: the drift sits beside its budget, never under it; and
-    // nothing runs past the line's edge.
-    const { apart, overflow } = await meta.evaluate((element) => {
-      const middle = (selector: string) => {
-        const box = element.querySelector(selector)!.getBoundingClientRect();
-        return box.top + box.height / 2;
-      };
-      const edge = element.getBoundingClientRect().right + 0.5;
+    // The line over the figures leaves the budget to them, and names the
+    // developer as such.
+    await expect(meta.locator("[data-meta-row]")).not.toContainText("mrd.");
+    await expect(meta.locator("[data-meta-developer]")).toContainText(
+      "Byggherre Statens vegvesen",
+    );
+    const budget = meta.locator('[data-project-plate] [data-figure="budget"]');
+    await expect(budget).toContainText("Budsjett7,8 mrd. kr");
+    const drift = budget.getByRole("button", { name: /\+86 % siden 2017/ });
+    await expect(drift).toHaveText("+86 %");
+    // After the figure, the figure whole, and nothing past the column.
+    const { after, cut, overflow } = await drift.evaluate((button) => {
+      const value = button
+        .closest("[data-figure]")!
+        .querySelector("dt + dd")!;
+      const note = button.getBoundingClientRect();
+      const figure = value.getBoundingClientRect();
+      const column = button
+        .closest("[data-project-meta]")!
+        .getBoundingClientRect();
       return {
-        apart: Math.abs(middle("[data-project-budget]") - middle("[data-drift]")),
-        overflow: [...element.querySelectorAll("p > *")].some(
-          (item) => item.getBoundingClientRect().right > edge,
-        ),
+        after: note.left >= figure.right - 0.5 || note.top >= figure.bottom - 0.5,
+        cut: value.scrollWidth > value.clientWidth,
+        overflow: note.right > column.right + 0.5,
       };
     });
-    expect(apart).toBeLessThan(2);
+    expect(after).toBe(true);
+    expect(cut).toBe(false);
     expect(overflow).toBe(false);
   }
 });

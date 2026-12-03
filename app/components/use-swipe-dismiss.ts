@@ -1,6 +1,6 @@
 "use client";
 import { followPush } from "../lib/background-push";
-import { reducedMotion } from "../lib/media";
+import { sheetMotion } from "../lib/media";
 
 import { useEffect, useEffectEvent, type RefObject } from "react";
 
@@ -149,7 +149,7 @@ export function useSwipeDismiss({
       start = null;
       origin = null;
       if (!began || offset <= 0) {
-        if (offset) place(0, reducedMotion() ? "none" : settle);
+        if (offset) place(0, !sheetMotion() ? "none" : settle);
         return;
       }
       const height = panel.offsetHeight;
@@ -166,7 +166,7 @@ export function useSwipeDismiss({
         overall >= closeVelocity ||
         offset > Math.max(height * closeFraction, startDistance);
       if (!closes) {
-        place(0, reducedMotion() ? "none" : settle);
+        place(0, !sheetMotion() ? "none" : settle);
         return;
       }
       leaving = true;
@@ -177,7 +177,7 @@ export function useSwipeDismiss({
         // The sheet is gone by the next frame; it opens again from rest.
         requestAnimationFrame(reset);
       };
-      if (reducedMotion()) return finish();
+      if (!sheetMotion()) return finish();
       const remaining = Math.max(0, height - offset);
       const speed = clamp(velocity, minReleaseVelocity, maxReleaseVelocity);
       const duration = clamp(remaining / speed, minLeaveMs, maxLeaveMs);

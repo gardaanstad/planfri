@@ -13,23 +13,23 @@ import {
 } from "@/app/lib/server/community";
 import {
   api,
-  conditionalJson,
   HttpError,
   moderates,
   json,
   readBody,
   requireUser,
+  taggedJson,
 } from "@/app/lib/server/http";
 export function GET(request: Request) {
   return api(async () => {
-    const session = await readSession(request.headers);
-    return conditionalJson(
-      request,
-      await readCommunity(
-        session?.user.id,
-        !!session && moderates(session.user, request.headers),
-      ),
+    // What's everyone's is asked for while the session is read.
+    const read = await readCommunity(
+      readSession(request.headers).then((session) => ({
+        userId: session?.user.id,
+        moderator: !!session && moderates(session.user, request.headers),
+      })),
     );
+    return taggedJson(request, read.etag, read.json);
   });
 }
 /** Each change answers with only what it changed. */

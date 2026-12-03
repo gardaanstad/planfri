@@ -1,31 +1,30 @@
 "use client";
 
 import Link from "next/link";
-import { useId, type Ref } from "react";
-import { CalendarDays, MapPin, MessageCircle, Pencil } from "lucide-react";
-import { cn } from "../lib/cn";
+import { useId } from "react";
+import { MessageCircle } from "lucide-react";
+import { cx } from "../lib/cn";
 import RelativeTime from "./relative-time";
 import { type Profile } from "../lib/profiles";
 import { projectHref } from "../lib/data";
 import { useComments, useCommunity } from "./community-provider";
 import { authorComments } from "../lib/community";
 import { useAuth } from "./auth-provider";
-import { iconButton } from "../lib/ui";
 import ProfileAvatar from "./profile-avatar";
 import EmptyState from "./empty-state";
 
 export function ProfileContent({
   profile: initialProfile,
   header = true,
-  onEdit,
-  editRef,
   onOpenComment,
 }: {
   profile: Profile;
-  /** False when the panel's header already shows the avatar and name. */
+  /**
+   * The who-block at the top of the body: the account card's tinted
+   * cover, the avatar standing on its edge, name, place and bio. False
+   * when the panel's header already shows the avatar and name.
+   */
   header?: boolean;
-  onEdit?: () => void;
-  editRef?: Ref<HTMLButtonElement>;
   /** Opens a comment in its project in place instead of navigating. */
   onOpenComment?: (projectId: string, commentId: string) => void;
 }) {
@@ -46,58 +45,64 @@ export function ProfileContent({
     year: "numeric",
   }).format(new Date(profile.joined));
   const meta = (
-    <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs leading-4.5 text-muted [&>span]:inline-flex [&>span]:min-w-0 [&>span]:items-center [&>span]:gap-1 [&_svg]:shrink-0">
-      {profile.location && (
-        <span className="wrap-anywhere">
-          <MapPin size={14} aria-hidden="true" />
-          {profile.location}
-        </span>
-      )}
-      <span>
-        <CalendarDays size={14} aria-hidden="true" />
-        Medlem siden {joined}
-      </span>
-      {profile.example && <span>Eksempelprofil</span>}
+    <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs leading-4.5 text-muted [&>span]:min-w-0">
+      {[
+        `Medlem siden ${joined}`,
+        profile.location,
+        profile.example && "Eksempelprofil",
+      ]
+        .filter(Boolean)
+        .map((part, index) => (
+          <span key={index} className="wrap-anywhere">
+            {index > 0 && (
+              <span aria-hidden="true" className="mr-1.5">
+                ·
+              </span>
+            )}
+            {part}
+          </span>
+        ))}
     </p>
   );
 
   return (
     <div data-public-profile>
       {header ? (
-        <header className="flex items-center gap-3">
-          <ProfileAvatar
-            name={profile.username}
-            tone={profile.tone}
-            className="size-12 text-lg"
-          />
-          <div className="min-w-0 flex-1">
-            <h3 className="text-heading wrap-anywhere">{profile.username}</h3>
+        <header data-profile-who="">
+          {/* A soft band of the accent as a cover, on the content's width,
+              the avatar standing on its edge, ringed in the surface: as the
+              account's card. */}
+          <div aria-hidden="true" className="h-16 rounded-xl bg-accent-soft" />
+          <span className="relative -mt-9 ml-3 inline-flex rounded-full bg-surface p-[3px]">
+            <ProfileAvatar
+              name={profile.username}
+              tone={profile.tone}
+              className="size-16 text-2xl"
+            />
+          </span>
+          {/* In line with the avatar's face, as on the account's card. */}
+          <div className="px-[15px]">
+            <h2 className="mt-1.5 text-heading wrap-anywhere text-ink">
+              {profile.username}
+            </h2>
             {meta}
+            {profile.bio && (
+              <p className="mt-3 text-body leading-[1.65] whitespace-pre-wrap wrap-anywhere text-ink-soft">
+                {profile.bio}
+              </p>
+            )}
           </div>
-          {ownProfile && onEdit && (
-            <button
-              ref={editRef}
-              type="button"
-              onClick={onEdit}
-              className={cn(iconButton, "-mr-2.5 size-10 rounded-lg")}
-              aria-label="Rediger profil"
-              data-tooltip="Rediger profil"
-              data-press=""
-            >
-              <Pencil size={18} aria-hidden="true" />
-            </button>
-          )}
         </header>
       ) : (
         meta
       )}
-      {profile.bio && (
+      {!header && profile.bio && (
         <p className="mt-3 text-body leading-[1.65] whitespace-pre-wrap wrap-anywhere text-ink-soft">
           {profile.bio}
         </p>
       )}
 
-      <section className="mt-5" aria-labelledby={`${id}-contributions`}>
+      <section className="mt-6" aria-labelledby={`${id}-contributions`}>
         <h2
           id={`${id}-contributions`}
           className="border-b border-border pb-2 text-item"
@@ -129,8 +134,8 @@ export function ProfileContent({
                       event.preventDefault();
                       onOpenComment(comment.projectId, comment.id);
                     }}
-                    className={cn(
-                      "-mx-2.5 my-1 block rounded-lg px-2.5 py-2",
+                    className={cx(
+                      "-mx-2 my-1 block rounded-lg px-2 py-2",
                       "hover:bg-ink/[0.05] pointer-coarse:active:bg-ink/[0.05] dark:hover:bg-surface-muted/65 dark:pointer-coarse:active:bg-surface-muted/65",
                     )}
                   >

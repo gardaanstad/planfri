@@ -22,7 +22,6 @@ export function POST(request: Request) {
     const member = await requireUser(request);
     // Every opened project lands here, so it has its own, wider allowance.
     await throttle(member.id, { key: `seen:${member.id}`, limit: 120 });
-    await markProjectSeen(member.id, body.projectId, body.readAt);
-    return json(await readUnread(member.id));
+    return json(await markProjectSeen(member.id, body.projectId, body.readAt));
   });
 }

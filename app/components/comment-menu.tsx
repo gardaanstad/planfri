@@ -2,19 +2,18 @@
 import { useState } from "react";
 import { Menu } from "@base-ui/react/menu";
 import { Ellipsis, Trash2 } from "lucide-react";
-import { cn } from "../lib/cn";
-import { DropdownPopup } from "./dropdown";
+import { cx } from "../lib/cn";
+import { DropdownMenu, DropdownPopup, DropdownTrigger } from "./dropdown";
 import { mobileQuery, useMediaQuery } from "../lib/media";
 import {
   dangerButton,
-  menuItem,
   menuItemDanger,
   secondaryButton,
 } from "../lib/ui";
 import ActionSheet from "./action-sheet";
 import Dialog from "./dialog";
 
-const trigger = cn(
+const trigger = cx(
   "grid size-8 place-items-center rounded-md p-0 text-muted max-sm:size-9",
   "hover:bg-ink/[0.05] hover:text-ink",
   "data-popup-open:bg-ink/[0.05] data-popup-open:text-ink aria-expanded:bg-ink/[0.05] aria-expanded:text-ink",
@@ -52,25 +51,25 @@ export default function CommentMenu({
           <Ellipsis size={16} aria-hidden="true" />
         </button>
       ) : (
-        <Menu.Root>
-          <Menu.Trigger
+        <DropdownMenu>
+          <DropdownTrigger
             className={trigger}
             aria-label={label}
             data-tooltip={label}
             data-comment-menu=""
           >
             <Ellipsis size={16} aria-hidden="true" />
-          </Menu.Trigger>
+          </DropdownTrigger>
           <DropdownPopup aria-label={label}>
             <Menu.Item
-              className={cn(menuItem, menuItemDanger)}
+              className={menuItemDanger}
               onClick={() => setConfirming(true)}
             >
               <Trash2 size={16} aria-hidden="true" />
               Slett
             </Menu.Item>
           </DropdownPopup>
-        </Menu.Root>
+        </DropdownMenu>
       )}
       {sheetOpen && (
         <ActionSheet

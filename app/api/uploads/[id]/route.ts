@@ -18,12 +18,13 @@ export async function GET(
     )
       return new Response("Not found", { status: 404 });
   }
-  // Uploads never change: a new picture gets a new id.
+  // Uploads never change: a new picture gets a new id. Vercel's CDN keeps
+  // public ones too (s-maxage).
   return new Response(new Uint8Array(image.data), {
     headers: {
       "Content-Type": image.type,
       "Cache-Control": image.public
-        ? "public, max-age=31536000, immutable"
+        ? "public, max-age=31536000, s-maxage=31536000, immutable"
         : "private, no-store",
       "X-Content-Type-Options": "nosniff",
     },

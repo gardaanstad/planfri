@@ -2,12 +2,13 @@
 import { Link2, Plus, X } from "lucide-react";
 import { useState } from "react";
 import type { Estimate } from "../lib/data";
-import { cn } from "../lib/cn";
-import { bareField, httpsLink, storedDate, validDate } from "./project-edit";
+import { cx } from "../lib/cn";
+import { bareFill, bareText, httpsLink, storedDate, validDate } from "./project-edit";
 import { BudgetInput } from "./project-fields";
 
 /** A detail's field, as "Kilder og detaljer" has them. */
-const field = cn(bareField, "min-h-9 text-ui leading-normal max-md:text-base");
+const fieldText = cx(bareText, "min-h-9 text-ui leading-5 max-md:text-base");
+const field = cx(fieldText, bareFill);
 
 const names = {
   budget: {
@@ -54,7 +55,7 @@ export default function EstimateInput(props: Props) {
     set(estimates.map((estimate, at) => (at === index ? { ...estimate, ...patch } : estimate)));
   const name = names[kind];
   return (
-    <div className={cn("pb-1", className)} data-estimates={kind}>
+    <div className={cx("pb-1", className)} data-estimates={kind}>
       {estimates.length > 0 && (
         <ul className="divide-y divide-border border-t border-border" aria-label={name.add}>
           {estimates.map((estimate, index) => {
@@ -82,7 +83,7 @@ export default function EstimateInput(props: Props) {
                 <div className="flex items-center gap-2">
                   {kind === "budget" ? (
                     <BudgetInput
-                      className={cn(field, "flex-1")}
+                      className={cx(field, "flex-1")}
                       label={`${name.value} ${index + 1}`}
                       value={estimate.value as number}
                       invalid={valueInvalid}
@@ -90,7 +91,7 @@ export default function EstimateInput(props: Props) {
                     />
                   ) : (
                     <input
-                      className={cn(field, "flex-1 tabular-nums")}
+                      className={cx(field, "flex-1 tabular-nums")}
                       aria-label={`${name.value} ${index + 1}`}
                       aria-invalid={valueInvalid || undefined}
                       inputMode="numeric"
@@ -105,7 +106,7 @@ export default function EstimateInput(props: Props) {
                     i
                   </span>
                   <input
-                    className={cn(field, "w-22 shrink-0 tabular-nums")}
+                    className={cx(fieldText, "w-22 min-w-0 shrink-0 text-ink tabular-nums")}
                     aria-label={`Når ${kind === "budget" ? "beløpet" : "året"} ble oppgitt`}
                     aria-invalid={dateInvalid || undefined}
                     inputMode="decimal"
@@ -116,7 +117,7 @@ export default function EstimateInput(props: Props) {
                   />
                   <button
                     type="button"
-                    className={cn(
+                    className={cx(
                       "relative -mr-1.5 grid size-8 shrink-0 place-items-center rounded-lg text-muted",
                       "hover:bg-ink/[0.05] hover:text-ink after:absolute after:-inset-1.5 pointer-coarse:size-9",
                     )}
@@ -148,7 +149,7 @@ export default function EstimateInput(props: Props) {
       )}
       <button
         type="button"
-        className={cn(
+        className={cx(
           "relative -ml-1 inline-flex min-h-8 items-center gap-1 rounded-md px-1 text-ui text-muted hover:text-ink",
           "pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-1.5",
         )}

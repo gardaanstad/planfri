@@ -1,13 +1,29 @@
-import { cn } from "./cn";
-
-export const controlBase = [
-  "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4",
-  "text-sm font-medium",
-  "disabled:pointer-events-none disabled:opacity-45",
-].join(" ");
+import { cx } from "./cn";
 
 /**
- * An outlined pill with a label: a project's actions. Beside the filter
+ * A button with a label: its shape and type without its size, which
+ * `controlSize` gives (`controlBase` holds both). A button at a size of its
+ * own takes `button(tone, size)` rather than overriding these.
+ */
+const controlShape = "inline-flex items-center justify-center gap-2 font-medium disabled:pointer-events-none";
+const controlFrame = cx(controlShape, "disabled:opacity-45");
+/** A button's usual size: 44px tall. A size names its height, radius, padding and type. */
+export const controlSize = "min-h-11 rounded-xl px-4 text-sm";
+export const controlBase = cx(controlFrame, controlSize);
+
+/**
+ * A button in one of the tones below at a size of its own, such as
+ * `button(secondaryTone, "min-h-9 rounded-lg px-3 text-ui")`. The size gives
+ * all four of the height, radius, padding and type, since classes setting
+ * the same property don't override one another (see `cx`).
+ */
+export const button = (tone: string, size: string) => cx(controlFrame, tone, size);
+
+/** A filled tone's button (`primaryTone`, `dangerTone`): faded while disabled, as every button. */
+export const filledButton = button;
+
+/**
+ * An outlined button with a label: a project's actions. Beside the filter
  * pills, so the same height and type.
  */
 export const pillButton = [
@@ -17,17 +33,73 @@ export const pillButton = [
 ].join(" ");
 
 /**
- * The sort menu at the end of a count row (projects, comments, saved):
- * muted text, its chevron on the content's edge.
+ * A `ChoiceSelect` as a bare word, not a field: no frame or fill, washed
+ * under the pointer, its menu at its end. Add the trigger's height,
+ * padding, type and ink (`sortChoice`, the list's place).
  */
-export const sortChoice = [
-  "-mr-2 w-auto shrink-0",
-  "[&_[data-slot=choice-trigger]]:min-h-9 [&_[data-slot=choice-trigger]]:gap-1.5 [&_[data-slot=choice-trigger]]:border-transparent [&_[data-slot=choice-trigger]]:bg-transparent! [&_[data-slot=choice-trigger]]:px-2 [&_[data-slot=choice-trigger]]:text-ui [&_[data-slot=choice-trigger]]:text-muted",
+const bareChoiceFrame = cx(
+  "w-auto",
+  "[&_[data-slot=choice-trigger]]:gap-1.5 [&_[data-slot=choice-trigger]]:border-transparent [&_[data-slot=choice-trigger]]:bg-transparent!",
   "md:[&_[data-slot=choice-trigger]]:hover:bg-ink/[0.05]! md:[&_[data-slot=choice-trigger]]:hover:text-ink",
   // Hover tints and colours at once.
   "[&_[data-slot=choice-trigger]]:transition-none",
-  "[&_[data-slot=choice-menu]]:right-0 [&_[data-slot=choice-menu]]:left-auto [&_[data-slot=choice-menu]]:min-w-[205px] [&_[data-slot=choice-menu][data-open=false]]:hidden",
-].join(" ");
+  "[&_[data-slot=choice-menu]]:left-auto [&_[data-slot=choice-menu]]:min-w-[205px] [&_[data-slot=choice-menu][data-open=false]]:hidden",
+);
+export const bareChoice = cx(bareChoiceFrame, "[&_[data-slot=choice-menu]]:right-0");
+
+/**
+ * The sort menu at the end of a count row (projects, comments, saved):
+ * muted words in sentence case, as a control is (capitals only name a
+ * figure), inking under the pointer. `sortChoice` has its chevron on the
+ * content's edge, the trigger reaching 8px past it, and its menu's right
+ * edge there too, not past the sheet's; `sortChoiceFlush` keeps it in.
+ */
+const sortTrigger = cx(
+  "shrink-0",
+  "[&_[data-slot=choice-trigger]]:min-h-9 [&_[data-slot=choice-trigger]]:px-2 [&_[data-slot=choice-trigger]]:text-muted",
+);
+const sortType =
+  "[&_[data-slot=choice-trigger]]:font-sans [&_[data-slot=choice-trigger]]:text-ui [&_[data-slot=choice-trigger]]:normal-case [&_[data-slot=choice-trigger]]:tracking-normal";
+/** `sortChoiceFlush` but for its type, for a row that sets its own. */
+export const sortChoiceFrame = cx(bareChoice, sortTrigger);
+export const sortChoiceFlush = cx(sortChoiceFrame, sortType);
+export const sortChoice = cx(
+  "-mr-2",
+  bareChoiceFrame,
+  sortTrigger,
+  sortType,
+  "[&_[data-slot=choice-menu]]:right-2",
+);
+
+/**
+ * A note on the sheet (the list's welcome, an open consultation): a quiet
+ * inset box on the accent's tint (`noteFrame`), no rule or flag.
+ */
+export const noteFrame = "flex items-stretch rounded-xl bg-accent-soft/60";
+
+/**
+ * Two or three options side by side (Prosjekt / Program, Område / Trasé):
+ * a segmented control, the chosen one a raised pill in a quiet track, set
+ * in ink and medium (`aria-pressed` or `aria-checked`).
+ */
+export const segmentedFrame = "inline-flex items-stretch gap-0.5 rounded-lg bg-surface-muted p-0.5";
+export const segmentedCell = cx(
+  "relative inline-flex items-center justify-center gap-1.5 rounded-md text-muted",
+  "hover:text-ink",
+  "aria-pressed:font-medium aria-pressed:bg-surface aria-pressed:text-ink aria-pressed:shadow-xs",
+  "aria-checked:bg-surface aria-checked:font-medium aria-checked:text-ink aria-checked:shadow-xs",
+  "pointer-coarse:min-h-10",
+);
+/** `segmentedCell` at its usual height and padding. */
+export const segmentedOption = cx(segmentedCell, "min-h-8 px-3");
+
+/**
+ * A tab's label (a project's Oppdateringer / Kommentarer, Innstillinger's
+ * sections): words in sentence case, medium, muted until current. Capitals
+ * aren't for controls.
+ */
+export const tabLabel =
+  "font-sans text-sm leading-5 font-medium whitespace-nowrap text-muted";
 
 /**
  * A phone's sheets and drawers of controls: a long press there means the
@@ -39,25 +111,31 @@ export const unselectable =
 /**
  * A desktop dropdown (Base UI `Menu.Popup`, through `DropdownPopup`):
  * actions or settings. Menus with long rows or switches widen it with
- * `min-w-60`. No motion: it's there as the mouse goes down.
+ * `min-w-60` (`wide` on `DropdownPopup`). No motion: it's there as the mouse
+ * goes down. `menuPopupFrame` is it but for its width and padding.
  */
-export const menuPopup =
-  "min-w-52 rounded-xl border border-border bg-surface p-1.5 text-ui shadow-popover outline-none";
+export const menuPopupFrame =
+  "rounded-xl border border-border bg-surface text-ui shadow-popover outline-none";
+export const menuPopup = cx(menuPopupFrame, "min-w-52 p-1.5");
 
 /**
  * A row in `menuPopup`: the same wash for hover and the keyboard. Beside a
  * `menuSeparator` it reaches over half the separator's space (6px margins
  * and its 1px line), so a press there lands on a row.
  */
-export const menuItem = cn(
-  "relative flex min-h-9 items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-ink outline-none select-none",
+const menuItemBase = cx(
+  "relative flex min-h-9 items-center gap-2.5 rounded-lg px-2.5 py-1.5 outline-none select-none",
   "after:absolute after:inset-0 [&:has(+[role=separator])]:after:-bottom-1.75 [[role=separator]+&]:after:-top-1.5",
   "pointer-fine:data-highlighted:bg-surface-muted focus-visible:bg-surface-muted pointer-coarse:min-h-11",
-  "[&>svg:first-child]:shrink-0 [&>svg:first-child]:text-muted",
+  "[&>svg:first-child]:shrink-0",
 );
+export const menuItem = cx(menuItemBase, "text-ink [&>svg:first-child]:text-muted");
 
-/** Destroys something, in a menu or on its own: the row and its icon in danger. */
-export const menuItemDanger = "text-danger [&>svg:first-child]:text-danger";
+/** A row that destroys something: the row and its icon in danger. */
+export const menuItemDanger = cx(menuItemBase, "text-danger [&>svg:first-child]:text-danger");
+
+/** A row a guest can't use yet: muted, its icons fainter. */
+export const menuItemLocked = cx(menuItemBase, "text-muted [&>svg]:text-muted/60");
 
 /**
  * A hairline between groups in `menuPopup`, out to its edges. A border
@@ -70,56 +148,61 @@ export const menuSeparator = "-mx-1.5 my-1.5 h-0 border-t border-border";
 export const countBadge =
   "inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-accent px-1.25 text-2xs leading-none font-semibold text-on-accent tabular-nums";
 
-export const primaryButton = [
-  controlBase,
-  "border border-accent bg-accent text-on-accent shadow-xs",
-  "hover:border-accent-strong hover:bg-accent-strong",
-].join(" ");
+export const primaryTone =
+  "border border-accent bg-accent text-on-accent shadow-xs hover:border-accent-strong hover:bg-accent-strong";
+export const primaryButton = button(primaryTone, controlSize);
 
-export const secondaryButton = [
-  controlBase,
-  "border border-border-strong bg-transparent text-ink",
-  "hover:bg-surface-muted",
-].join(" ");
+/** `secondaryTone` on the paper, for a button over a wash. */
+export const secondaryBorder = "border border-border-strong text-ink hover:bg-surface-muted";
+export const secondaryTone = cx(secondaryBorder, "bg-transparent");
+export const secondaryButton = button(secondaryTone, controlSize);
 
-/** The rounded comment and update composer; its border carries focus. */
-export const composer = cn(
-  "flex items-end gap-1.5 rounded-[20px] border border-border-strong bg-surface p-1",
-  "transition-[border-color,box-shadow] duration-150 motion-reduce:transition-none",
+/**
+ * The comment and update composer; its border carries focus. One that
+ * opens out into a form (an update's) takes `composerFrame` and lays its
+ * contents out itself.
+ */
+export const composerFrame = cx(
+  "flex border border-border-strong bg-surface p-1",
   "focus-within:border-ink/35 focus-within:shadow-[0_1px_2px_rgb(20_28_24/0.06)]",
 );
+export const composerMotion =
+  "transition-[border-color,box-shadow] duration-150 motion-reduce:transition-none";
+export const composer = cx(composerFrame, "items-end gap-1.5 rounded-[20px]", composerMotion);
 
-/** A borderless field inside the composer; 16px on mobile so iOS won't zoom. */
-export const composerField = cn(
-  "min-h-8 min-w-0 flex-1 py-1.25 pr-1 pl-3 text-sm leading-normal outline-none",
+/**
+ * A borderless field inside the composer; 16px on mobile so iOS won't zoom.
+ * `composerText` is its type and padding alone, for one sized otherwise.
+ */
+export const composerText = cx(
+  "py-1.25 pr-1 pl-3 text-sm leading-normal outline-none",
   "placeholder:text-muted max-md:text-base",
 );
+export const composerField = cx("min-h-8 min-w-0 flex-1", composerText);
 
 /** Round send button at the end of a comment or update composer. */
-export const composerSend = cn(
-  primaryButton,
-  "size-8 min-h-0 shrink-0 rounded-full p-0 shadow-none",
+export const composerSend = cx(
+  "inline-flex items-center justify-center gap-2 text-sm font-medium disabled:pointer-events-none",
+  "border border-accent bg-accent text-on-accent hover:border-accent-strong hover:bg-accent-strong",
+  "size-8 min-h-0 shrink-0 rounded-full p-0",
   "disabled:border-transparent disabled:bg-ink/[0.08] disabled:text-muted disabled:opacity-100",
 );
 
-export const dangerButton = [
-  controlBase,
-  "border border-danger bg-danger text-on-danger shadow-xs",
-  "hover:border-danger-strong hover:bg-danger-strong",
-].join(" ");
+export const dangerTone =
+  "border border-danger bg-danger text-on-danger shadow-xs hover:border-danger-strong hover:bg-danger-strong";
+export const dangerButton = button(dangerTone, controlSize);
 
 /** A destructive action that asks before it acts: outlined, not filled. */
-export const dangerOutlineButton = [
-  controlBase,
-  "border border-danger/35 bg-transparent text-danger",
-  "hover:border-danger/60 hover:bg-danger-soft hover:text-danger-strong",
-].join(" ");
+export const dangerOutlineButton = button(
+  "border border-danger/35 bg-transparent text-danger hover:border-danger/60 hover:bg-danger-soft hover:text-danger-strong",
+  controlSize,
+);
 
-export const textButton = [
-  controlBase,
-  "min-h-11 rounded-lg border border-transparent px-2 text-accent",
-  "hover:text-accent-strong hover:underline hover:underline-offset-4",
-].join(" ");
+/** A link-like button: its words in accent (`textTone`), its size `textSize`. */
+export const textHover = "border border-transparent hover:text-accent-strong hover:underline hover:underline-offset-4";
+export const textTone = cx(textHover, "text-accent");
+export const textSize = "min-h-11 rounded-lg px-2 text-sm";
+export const textButton = button(textTone, textSize);
 
 /** Inline link text: a faint underline that darkens on hover. */
 export const textLink =
@@ -151,29 +234,43 @@ export const mapControlButton = [
 export const mapControlDivider = "my-0.5 w-6 shrink-0 border-border";
 
 /**
+ * A square button holding an icon: `iconFrame` and a size (`iconSize`),
+ * and the wash and ink under the pointer (`iconHover`), which a button of
+ * another kind (a danger) replaces.
+ */
+/**
  * A muted control in a header: fades to ink, as the title, once content
  * passes under the header's blur, whose wash would wash muted out (see
  * `over-blur` in globals.css). Hovered or open, it's ink at once.
  */
-export const overBlurInk = cn(
+export const overBlurInk = cx(
   "over-blur:not-aria-pressed:text-[color-mix(in_oklab,var(--color-ink)_calc(var(--over-blur)*100%),var(--color-muted))]",
   "hover:[--over-blur:1] data-popup-open:[--over-blur:1]",
 );
 
-export const iconButton = [
-  "inline-flex size-11 shrink-0 items-center justify-center rounded-xl border border-transparent text-muted",
-  "hover:bg-ink/[0.05] hover:text-ink",
+export const iconFrame = cx(
+  "inline-flex shrink-0 items-center justify-center border border-transparent text-muted",
   "aria-pressed:text-accent",
   overBlurInk,
   "disabled:pointer-events-none disabled:opacity-45",
-].join(" ");
+);
+export const iconHover = "hover:bg-ink/[0.05] hover:text-ink";
+export const iconSize = "size-11 rounded-xl";
+export const iconButton = cx(iconFrame, iconHover, iconSize);
 
-export const fieldControl = [
-  "min-h-11 w-full rounded-xl border border-border-strong bg-surface px-3 text-base text-ink outline-none",
+/**
+ * A text field: `fieldFrame` with a size (`fieldSize`: its height, radius,
+ * padding and type) and its border's tone (`fieldTone`, or a danger's).
+ */
+export const fieldFrame = cx(
+  "w-full border bg-surface text-ink outline-none",
   "placeholder:text-muted/80",
-  "focus:border-accent/55 focus:ring-3 focus:ring-accent/12",
+  "focus:ring-3",
   "disabled:cursor-not-allowed disabled:bg-surface-muted disabled:text-muted disabled:opacity-45",
-].join(" ");
+);
+export const fieldTone = "border-border-strong focus:border-accent/55 focus:ring-accent/12";
+export const fieldSize = "min-h-11 rounded-xl px-3 text-base";
+export const fieldControl = cx(fieldFrame, fieldTone, fieldSize);
 
 export const avatarTone = {
   sage: "bg-avatar-sage text-avatar-sage-ink",
@@ -181,26 +278,50 @@ export const avatarTone = {
   blue: "bg-avatar-blue text-avatar-blue-ink",
 } as const;
 
+/**
+ * A status's mark: a dot in its colour (`statusTone[status].mark`), 8px, or
+ * another size by `statusMarkSized`. A phase's bar on a timeline takes
+ * `bar` (`barFill` without its edge).
+ */
+const statusMarkShape = "inline-block shrink-0 rounded-full";
+const statusMark = cx(statusMarkShape, "size-2");
+
 export const statusTone = {
   proposed: {
+    mark: cx(statusMark, "bg-status-proposed"),
+    markFill: "bg-status-proposed",
+    bar: "rounded-full bg-status-proposed/45",
+    barFill: "bg-status-proposed/45",
     dot: "bg-status-proposed",
     fill: "fill-status-proposed",
     ring: "ring-status-proposed/25",
     badge: "border-status-proposed/30 text-status-proposed-ink",
   },
   planned: {
+    mark: cx(statusMark, "bg-status-planned"),
+    markFill: "bg-status-planned",
+    bar: "rounded-full bg-status-planned",
+    barFill: "bg-status-planned",
     dot: "bg-status-planned",
     fill: "fill-status-planned",
     ring: "ring-status-planned/20",
     badge: "border-status-planned/25 text-status-planned-ink",
   },
   construction: {
+    mark: cx(statusMark, "bg-status-construction"),
+    markFill: "bg-status-construction",
+    bar: "rounded-full bg-status-construction",
+    barFill: "bg-status-construction",
     dot: "bg-status-construction",
     fill: "fill-status-construction",
     ring: "ring-status-construction/20",
     badge: "border-status-construction/30 text-status-construction-ink",
   },
   completed: {
+    mark: cx(statusMark, "bg-status-completed"),
+    markFill: "bg-status-completed",
+    bar: "rounded-full bg-status-completed",
+    barFill: "bg-status-completed",
     dot: "bg-status-completed",
     fill: "fill-status-completed",
     ring: "ring-status-completed/20",
@@ -208,11 +329,49 @@ export const statusTone = {
   },
 } as const;
 
+/** A status's dot at another size than 8px, such as `size-2.5`. */
+export const statusMarkSized = (status: keyof typeof statusTone, size: string) =>
+  cx(statusMarkShape, size, statusTone[status].markFill);
+
 /**
  * A panel's title (a project, Lagret, Forslag): the largest type in the
  * sidebar, set beside the panel's controls.
  */
 export const panelTitle = "text-display max-md:text-[1.5rem]";
+
+/**
+ * Desktop: what stands over the map apart from the sheets (the sidebar's
+ * bar, the corner card collapsed, a project's header): a card bordered and
+ * shadowed as the map's controls are.
+ */
+export const mapTile = "rounded-[14px] border border-border bg-surface shadow-control";
+/**
+ * A control in a tile or the sidebar's header and foot: its hit area fills
+ * its cell, its wash under the pointer (`cellWash`) 36px and `rounded-lg`,
+ * as main's toolbar buttons. Muted, inking under the pointer, while open
+ * or set. `tileCellShape` is it but for its colour.
+ */
+export const tileCellShape = "group/cell relative flex shrink-0 items-center justify-center";
+export const tileCell = cx(
+  tileCellShape,
+  "text-muted hover:text-ink data-popup-open:text-ink data-active:text-ink aria-pressed:text-ink",
+);
+const cellWashTone =
+  "inline-flex items-center justify-center rounded-lg group-hover/cell:bg-ink/[0.05] pointer-coarse:group-active/cell:bg-ink/[0.05]";
+export const cellWash = cx(cellWashTone, "size-9");
+/**
+ * A tile's square control whose icon is its only child (a menu's trigger):
+ * the cell the tile's inner height, its wash drawn under the icon, 4px in.
+ */
+export const tileButtonBase = cx(
+  tileCell,
+  "h-full before:absolute before:inset-1 before:rounded-lg before:content-['']",
+  "hover:before:bg-ink/[0.05] data-popup-open:before:bg-ink/[0.05] aria-expanded:before:bg-ink/[0.05]",
+  "pointer-coarse:active:before:bg-ink/[0.05] disabled:pointer-events-none disabled:opacity-45",
+  "[&>svg]:relative",
+);
+/** `tileButtonBase` at a tile's usual width; a wider tile sets its own. */
+export const tileButton = cx(tileButtonBase, "w-[42px]");
 
 /**
  * A title that may run to several lines: breaks between words, never
@@ -224,6 +383,13 @@ export const panelTitle = "text-display max-md:text-[1.5rem]";
  */
 export const wrapTitle =
   "wrap-anywhere hyphens-auto [hyphenate-limit-chars:10_4_4]";
+
+/**
+ * Room above a line-clamped title's first line, inside the clip and given
+ * back outside it: tight leading puts the ring of a capital Å above the
+ * line's box, where the clamp would cut it.
+ */
+export const clampRoom = "-mt-1 pt-1";
 
 /**
  * How far a panel title's line sits below the top of its controls. On
@@ -239,18 +405,26 @@ export const panelTitleTop = { desktop: "pt-2.25", mobile: "pt-1.5" };
  */
 export const panelTitleBottom = { desktop: "mb-1.25", mobile: "mb-1.5" };
 
+/** A panel's scrolling body, under its header (`underHeader`). */
+export const panelScroll =
+  "min-h-0 flex-1 overflow-y-auto overscroll-contain px-4.5 pb-8 scroller md:px-gutter-scroll";
+
 /**
  * A scroller under a header floating over it (`useFloatingHeader`): it
  * starts below the header and scrolls on under it, and what it scrolls to
  * stops below it. `underHeaderGap` adds 4px of the scroller's own.
  */
-/** A panel's scrolling body, under its header (`underHeader`). */
-export const panelScroll =
-  "min-h-0 flex-1 overflow-y-auto overscroll-contain px-4.5 pb-8 scrollbar-thin md:px-gutter-scroll";
-
-export const underHeader = "pt-(--header-height) scroll-pt-(--header-height)";
-export const underHeaderGap =
-  "pt-[calc(var(--header-height,0px)+4px)] scroll-pt-(--header-height)";
+// The scrollbar starts below the header, clear of it (where scrollbars are
+// drawn: see globals.css).
+const trackUnderHeader = "[&::-webkit-scrollbar-track]:mt-(--header-height)";
+export const underHeader = cx(
+  "pt-(--header-height) scroll-pt-(--header-height)",
+  trackUnderHeader,
+);
+export const underHeaderGap = cx(
+  "pt-[calc(var(--header-height,0px)+4px)] scroll-pt-(--header-height)",
+  trackUnderHeader,
+);
 
 /**
  * Whether an element's focus came from the keyboard: visible to the browser,

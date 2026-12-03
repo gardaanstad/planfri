@@ -2,21 +2,20 @@
 
 import { useId, useRef, useState } from "react";
 import { Check, LoaderCircle } from "lucide-react";
-import { authClient } from "../lib/auth-client";
+import { refreshSession, type SessionUser } from "../lib/session-store";
 import { apiRequest, errorMessage } from "../lib/api-client";
 import type { Profile } from "../lib/profiles";
-import { cn } from "../lib/cn";
+import { cx } from "../lib/cn";
 import { fieldControl, primaryButton } from "../lib/ui";
 
 export default function ProfileEditor({
   user,
   onSaved,
 }: {
-  user: typeof authClient.$Infer.Session.user;
+  user: SessionUser;
   /** Leaves the editor once the profile is saved. */
   onSaved?: () => void;
 }) {
-  const { refetch } = authClient.useSession();
   const id = useId();
   const [bio, setBio] = useState(user.bio || "");
   const [location, setLocation] = useState(user.location || "");
@@ -64,17 +63,26 @@ export default function ProfileEditor({
             setBio(profile.bio);
             setLocation(profile.location);
             setSaved({ bio: profile.bio, location: profile.location });
-            await refetch({ query: { disableCookieCache: true } });
+            await refreshSession();
             onSaved?.();
             return "Profilen er oppdatert.";
           });
         }}
       >
-        <fieldset disabled={!!busy} className="space-y-4">
+        <fieldset disabled={!!busy} className="space-y-5">
           <div>
-            <label htmlFor={`${id}-bio`} className="text-sm font-medium">
-              Om deg
-            </label>
+            {/* The count of what's left sits with the label it counts for. */}
+            <div className="flex items-baseline justify-between gap-3">
+              <label htmlFor={`${id}-bio`} className="text-ui font-medium text-ink">
+                Om deg
+              </label>
+              <p
+                id={`${id}-bio-help`}
+                className="text-xs tabular-nums text-muted"
+              >
+                {bio.length}/280
+              </p>
+            </div>
             <textarea
               data-base-ui-swipe-ignore
               id={`${id}-bio`}
@@ -86,21 +94,15 @@ export default function ProfileEditor({
               maxLength={280}
               rows={3}
               aria-describedby={`${id}-bio-help`}
-              className={cn(
+              className={cx(
                 fieldControl,
-                "mt-2 block resize-none py-2.5 leading-6",
+                "mt-1.5 block resize-none py-2.5 leading-6",
               )}
               placeholder="Hva engasjerer deg i nabolaget?"
             />
-            <p
-              id={`${id}-bio-help`}
-              className="mt-1.5 text-right text-xs tabular-nums text-muted"
-            >
-              {bio.length}/280
-            </p>
           </div>
           <div>
-            <label htmlFor={`${id}-location`} className="text-sm font-medium">
+            <label htmlFor={`${id}-location`} className="text-ui font-medium text-ink">
               Sted
             </label>
             <input
@@ -112,14 +114,14 @@ export default function ProfileEditor({
                 setFeedback(null);
               }}
               maxLength={80}
-              className={cn(fieldControl, "mt-2")}
+              className={cx(fieldControl, "mt-1.5")}
               placeholder="For eksempel Tøyen, Oslo"
             />
           </div>
           <button
             type="submit"
             disabled={!!busy || !dirty}
-            className={cn(primaryButton, "w-full")}
+            className={cx(primaryButton, "max-md:w-full")}
           >
             {busy && (
               <LoaderCircle
@@ -139,7 +141,7 @@ export default function ProfileEditor({
           {feedback && (
             <p
               role={feedback.error ? "alert" : "status"}
-              className={cn(
+              className={cx(
                 "flex items-start gap-2",
                 feedback.error ? "text-danger" : "text-accent",
               )}

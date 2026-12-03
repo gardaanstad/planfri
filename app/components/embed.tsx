@@ -9,7 +9,7 @@ import {
   projectHref,
   projectPlace,
 } from "../lib/data";
-import { cn } from "../lib/cn";
+import { cx } from "../lib/cn";
 import { shareStatus } from "../lib/share";
 import { statusTone, textLink, wrapTitle } from "../lib/ui";
 import { BrandMark } from "./brand-mark";
@@ -35,7 +35,7 @@ function PlanfriLink({ href, label = "Se på Planfri" }: { href: string; label?:
       href={href}
       target="_blank"
       rel="noopener"
-      className={cn(textLink, "inline-flex items-center gap-1 text-ui font-medium")}
+      className={cx(textLink, "inline-flex items-center gap-1 text-ui font-medium")}
       data-embed-link=""
     >
       {label}
@@ -64,18 +64,18 @@ export function EmbedProject({ project, site }: { project: Project; site: string
       </div>
       <div className="shrink-0 border-t border-border px-4 pt-3 pb-3">
         <p className="text-xs text-muted">{projectPlace(project)}</p>
-        <h1 className={cn("mt-0.5 line-clamp-2 text-item text-pretty", wrapTitle)}>
+        <h1 className={cx("-mt-0.5 line-clamp-2 pt-1 text-item text-pretty", wrapTitle)}>
           <a href={href} target="_blank" rel="noopener" className="hover:underline">
             {project.title}
           </a>
         </h1>
         <p className="mt-1 inline-flex items-center gap-1.5 text-ui text-muted">
-          <i className={cn("size-2 shrink-0 rounded-full", statusTone[project.status].dot)} />
+          <i className={cx("size-2 shrink-0 rounded-full", statusTone[project.status].dot)} />
           {shareStatus(project)}
           {year && <span>· {year}</span>}
           {project.budget ? <span>· {formatBudget(project.budget)}</span> : null}
         </p>
-        <PhaseTimeline project={project} className="mt-2" />
+        <PhaseTimeline project={project} className="mt-2 text-2xs" />
         <div className="mt-3 flex items-center justify-between gap-3">
           <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted">
             <BrandMark className="size-5" />

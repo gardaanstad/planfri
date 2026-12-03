@@ -8,7 +8,7 @@ Each session starts this worktree's dev server in the background with `bun scrip
 
 # Testing
 
-While iterating, the user previews your work between turns, so a turn ends as soon as the change is ready to look at. End each turn that changed code with `bun run check` (about 10 s): it has the dev server compile your edits, lints the changed files, typechecks, and lists the spec lines that mention text you removed or changed (labels, names, `data-*` attributes). Fix what it reports; where a listed spec asserts on something you changed on purpose, update the spec, without running it. Don't run specs, the full `bun run lint` or `bun run typecheck` while iterating.
+While iterating, the user previews your work between turns, so a turn ends as soon as the change is ready to look at. End each turn that changed code with `bun run check` (a few seconds): it has the dev server compile your edits, lints the changed files, typechecks, and lists the spec lines that mention text you removed or changed (labels, names, `data-*` attributes). Fix what it reports; where a listed spec asserts on something you changed on purpose, update the spec, without running it. Don't run specs, the full `bun run lint` or `bun run typecheck` while iterating.
 
 Before landing (see Landing), run `bun run lint`, `bun run typecheck`, and the specs for what the branch changed: `bun run test tests/explorer.spec.ts -g "<test name>"`. Grep `tests/` for the text, roles or `data-*` attributes you touched to find them. `bun run test` runs the Playwright specs against a production build. Each worktree has its own port, database and build, so worktrees never block each other.
 
@@ -19,6 +19,9 @@ Before landing (see Landing), run `bun run lint`, `bun run typecheck`, and the s
 - `saved.spec.ts`: read state, unread marks, saving, Lagret
 - `suggestions.spec.ts`: suggestions and moderation, Ettersyn
 - `history.spec.ts`: project revisions, and budget and year drift
+- `time-travel.spec.ts`: Tidsreise's steps through a project's phases, year by year (no browser)
+- `consultations.spec.ts`: open consultations (høringer): deadlines, the list's chip, the page's notice, a correction adding one
+- `open-data.spec.ts`: the GeoJSON and CSV exports, and a project's embed
 - `uploads.spec.ts`: photo uploads
 - `osm-candidates.spec.ts`: OpenStreetMap candidates
 - `osm-snap.spec.ts`: snapping drawings to OpenStreetMap (network partly without a browser)
@@ -34,9 +37,10 @@ Before landing, run the full suite instead, in the background, when the branch t
 
 Writing specs:
 
+- Projects a spec makes for itself come from `apart()` in `tests/support.ts`, not a seed spread as it is: a copy left on its seed's spot lies over it on the map and counts in Oslo, and specs looking there break depending on what ran before.
 - They run with reduced motion. A spec about motion starts with `await page.emulateMedia({ reducedMotion: "no-preference" })`.
 - No traces by default; rerun with `--trace on` to get one. `TEST_SCREENSHOTS=<dir>` saves the screenshots taken with `shot()`.
-- Pages are server-rendered, so a click can land before hydration. Never fix that with retries or timeouts: register listeners in a layout effect, or wait for a visible ready sign. Check a flake fix with `--repeat-each 60 --workers 12`.
+- Import `test` from `tests/support.ts`, not `@playwright/test`: its pages' `goto`, `reload`, `goBack` and `goForward` return once the page has hydrated (`data-hydrated` on `<html>`, set by `web/document.tsx`). Pages are server-rendered, so input before that is lost; after a navigation they don't make (a link clicked to another page, `waitUntil: "commit"`), call `hydrated(page)`. Never fix that with retries or timeouts: register listeners in a layout effect, or wait for the ready sign. Check a flake fix with `--repeat-each 60 --workers 12`.
 
 # Screenshots
 

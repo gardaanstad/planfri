@@ -1,7 +1,7 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { seedProjects } from "../scripts/seed-data";
-import { cookieHeaders, member, mutation, origin, png, projectAction, shot, signIn, uniqueName, offset, addressOf } from "./support";
+import { apart, cookieHeaders, member, mutation, origin, png, projectAction, shot, signIn, uniqueName, offset, addressOf, test } from "./support";
 
 
 test("only real images are stored; members' photos stay private", async ({
@@ -57,7 +57,7 @@ test("only real images are stored; members' photos stay private", async ({
           {
             action: "project",
             create: true,
-            project: { ...seedProjects[0], id: `test-${randomUUID()}`, image },
+            project: apart(seedProjects[0], { id: `test-${randomUUID()}`, image }),
           },
           moderator,
         )
@@ -141,7 +141,7 @@ test("moderators add photos while editing a project and choose the cover", async
     email: "upload-edit-moderator@example.test",
   });
   const project = {
-    ...seedProjects[0],
+    ...apart(seedProjects[0]),
     id: `test-${randomUUID()}`,
     image: "/images/park.jpg",
     imageCredit: "Fotograf",

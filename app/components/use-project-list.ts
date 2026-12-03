@@ -5,7 +5,7 @@ import {
   projectAddedAt,
   projectInBounds,
   type Bounds,
-  type Project,
+  type ListProject,
 } from "../lib/data";
 import type { ProjectActivity } from "../lib/community";
 import { inPlace as placeHas, projectPlaces } from "../lib/places";
@@ -35,7 +35,7 @@ export function useProjectList({
   place,
   nearby = "",
 }: {
-  projects: Project[];
+  projects: ListProject[];
   activity: Record<string, ProjectActivity>;
   query: string;
   status: string[];
@@ -104,26 +104,26 @@ export function useProjectList({
   // Whether a project is in the list's area: the map's view, or the place.
   // A programme is wherever any of its sections is.
   const inArea = useMemo(() => {
-    const inside = (project: Project) =>
+    const inside = (project: ListProject) =>
       bounds
         ? projectInBounds(project, bounds)
         : !place || placeHas(placesOf.get(project.id), place);
-    return (project: Project): boolean => {
+    return (project: ListProject): boolean => {
       const sections = sectionLists.get(project.id);
       return sections?.length ? sections.some(inside) : inside(project);
     };
   }, [bounds, place, placesOf, sectionLists]);
   const [listed, offMap] = useMemo(() => {
     // "Aktuelt" ranks by discussion over the past week, then by latest update.
-    const compare = (a: Project, b: Project) =>
+    const compare = (a: ListProject, b: ListProject) =>
       sort === "title"
         ? byTitle(a.title, b.title)
         : sort === "added"
           ? newestFirst(projectAddedAt(a), projectAddedAt(b))
           : (activity[b.id]?.recent ?? 0) - (activity[a.id]?.recent ?? 0) ||
             newestFirst(a.updated, b.updated);
-    const shown: Project[] = [];
-    const rest: Project[] = [];
+    const shown: ListProject[] = [];
+    const rest: ListProject[] = [];
     for (const project of searchHits) {
       if (inArea(project)) shown.push(project);
       else if (bounds && nearby && placeHas(placesOf.get(project.id), nearby))

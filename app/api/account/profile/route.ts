@@ -3,7 +3,13 @@ import { profileSchema } from "@/app/lib/account-schemas";
 import { getDb } from "@/app/lib/db/client";
 import { user } from "@/app/lib/db/schema";
 import { publicProfile } from "@/app/lib/server/accounts";
-import { api, json, readBody, requireUser } from "@/app/lib/server/http";
+import {
+  accountChanged,
+  api,
+  json,
+  readBody,
+  requireUser,
+} from "@/app/lib/server/http";
 import { serverNow } from "@/app/lib/server/clock";
 export function PATCH(request: Request) {
   return api(async () => {
@@ -14,6 +20,6 @@ export function PATCH(request: Request) {
       .set({ ...data, updatedAt: serverNow() })
       .where(eq(user.id, member.id))
       .returning();
-    return json({ profile: publicProfile(updated) });
+    return accountChanged(request, json({ profile: publicProfile(updated) }));
   });
 }

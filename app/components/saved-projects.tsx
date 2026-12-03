@@ -2,11 +2,11 @@
 import { useMemo, useState } from "react";
 import { ArrowDownUp, Bookmark } from "lucide-react";
 import type { ProjectActivity } from "../lib/community";
-import type { Project } from "../lib/data";
+import type { ListProject } from "../lib/data";
 import type { CardDensity } from "../lib/explore-state";
 import { type ProjectNews, unreadCount } from "../lib/unread";
-import { cn } from "../lib/cn";
-import { sortChoice, underHeader, panelScroll } from "../lib/ui";
+import { cx } from "../lib/cn";
+import { sortChoiceFlush, underHeader, panelScroll } from "../lib/ui";
 import ChoiceSelect from "./choice-select";
 import EmptyState from "./empty-state";
 import { PanelHeader } from "./panel";
@@ -29,7 +29,7 @@ export default function SavedProjects({
   onHover,
 }: {
   /** The saved projects, in any order. */
-  projects: Project[];
+  projects: ListProject[];
   activity: Record<string, ProjectActivity>;
   density: CardDensity;
   news: ReadonlyMap<string, ProjectNews>;
@@ -39,11 +39,11 @@ export default function SavedProjects({
 }) {
   const [sort, setSort] = useState<"activity" | "title">("activity");
   const sorted = useMemo(() => {
-    const fresh = (project: Project) => {
+    const fresh = (project: ListProject) => {
       const item = news.get(project.id);
       return item ? unreadCount(item) > 0 : false;
     };
-    const latest = (project: Project) =>
+    const latest = (project: ListProject) =>
       Math.max(time(news.get(project.id)?.latest), time(project.updated));
     return [...projects].sort((a, b) =>
       sort === "title"
@@ -67,7 +67,7 @@ export default function SavedProjects({
             <ChoiceSelect
               label="Sorter lagrede prosjekter"
               value={sort}
-              className={cn(sortChoice, "mr-0")}
+              className={cx(sortChoiceFlush, "mr-0")}
               icon={<ArrowDownUp size={14} />}
               onChange={(value) => setSort(value as typeof sort)}
               options={[
@@ -79,7 +79,7 @@ export default function SavedProjects({
         }
       />
       <div
-        className={cn(panelScroll, underHeader)}
+        className={cx(panelScroll, underHeader)}
         data-saved-scroll=""
         data-drawer-scroll
       >

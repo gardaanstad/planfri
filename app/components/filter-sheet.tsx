@@ -8,8 +8,8 @@ import {
   type RefObject,
 } from "react";
 import { flushSync } from "react-dom";
-import { ChevronDown, Search, X } from "lucide-react";
-import { cn } from "../lib/cn";
+import { ChevronDown } from "lucide-react";
+import { cx } from "../lib/cn";
 import { reducedMotion, trackKeyboard } from "../lib/media";
 import { useBackgroundPush } from "../lib/background-push";
 import {
@@ -21,7 +21,7 @@ import {
   slideSheetAway,
 } from "./action-sheet";
 import { useSwipeDismiss } from "./use-swipe-dismiss";
-import { useDropdownShield } from "./dropdown";
+import { useDropdownShield } from "./dropdown-shield";
 import { unselectable } from "../lib/ui";
 
 export type FilterSection = {
@@ -31,14 +31,6 @@ export type FilterSection = {
   summary: ReactNode;
   /** Its options, shown once its row is chosen. */
   content: ReactNode;
-};
-
-/** A search field over the sections (phones, where it has no room of its own). */
-export type FilterSearch = {
-  value: string;
-  onChange: (value: string) => void;
-  /** Focused as the sheet opens, rather than the sheet itself. */
-  focus?: boolean;
 };
 
 // Options fold in the sheets' own easing.
@@ -165,14 +157,14 @@ function FilterRows({
     return (
       <div
         key={section.id}
-        className={cn(
+        className={cx(
           "flex min-h-0 flex-col",
           open || going ? "shrink" : "shrink-0",
           // A line under the open options before it, fading as they fold;
           // its room stays, so nothing moves as it comes and goes. Clear
           // of it, so a row's tint doesn't touch it.
           index > 0 &&
-            cn(
+            cx(
               "border-t pt-1 transition-[border-color] duration-300 motion-reduce:transition-none",
               previous === active ? "border-border" : "border-transparent",
             ),
@@ -180,14 +172,14 @@ function FilterRows({
         data-filter-group={section.id}
         data-open={open || undefined}
       >
-        <div className={cn("shrink-0", compact ? "px-1.5" : "px-2")}>
+        <div className={cx("shrink-0", compact ? "px-1.5" : "px-2")}>
           {/* Hover and press tint at once, as the options do. */}
           <button
             type="button"
             data-filter-section={section.id}
             aria-expanded={open}
             data-press=""
-            className={cn(
+            className={cx(
               "flex w-full items-center rounded-lg text-left -outline-offset-2",
               // Reaching up across the line and its room, to the options or
               // row above, and down to the options under it.
@@ -214,7 +206,7 @@ function FilterRows({
             <ChevronDown
               size={compact ? 14 : 18}
               aria-hidden="true"
-              className={cn(
+              className={cx(
                 "shrink-0 text-muted transition-transform duration-300 ease-out-soft motion-reduce:transition-none",
                 open && "rotate-180",
               )}
@@ -231,7 +223,7 @@ function FilterRows({
             ref={(element) => {
               if (open && scroller) scroller.current = element;
             }}
-            className={cn(
+            className={cx(
               `min-h-0 overflow-y-auto overscroll-contain`,
               compact ? "pt-0.5 pb-1.5" : "pt-1.5",
             )}
@@ -244,64 +236,10 @@ function FilterRows({
   });
 }
 
-/** The sheet's search field, a field like the others. */
-function SearchField({
-  search,
-  onSubmit,
-}: {
-  search: FilterSearch;
-  onSubmit: () => void;
-}) {
-  const input = useRef<HTMLInputElement>(null);
-  return (
-    <div
-      className={cn(
-        "flex h-11 items-center gap-2 rounded-xl border border-border-strong bg-surface pl-3.5 text-muted",
-        "transition-[border-color,box-shadow] duration-150 focus-within:border-accent/55 focus-within:ring-3 focus-within:ring-accent/12 motion-reduce:transition-none",
-        !search.value && "pr-3.5",
-      )}
-      data-search-field=""
-    >
-      <Search className="shrink-0" size={18} aria-hidden="true" />
-      <input
-        ref={input}
-        className="h-full min-w-0 flex-1 border-0 bg-transparent p-0 text-base text-ink outline-none shadow-none placeholder:truncate placeholder:text-sm placeholder:text-muted"
-        id="project-search"
-        enterKeyHint="search"
-        autoComplete="off"
-        value={search.value}
-        onChange={(event) => search.onChange(event.target.value)}
-        placeholder="Søk prosjekt eller sted"
-        aria-label="Søk etter prosjekt eller sted"
-        onKeyDown={(event) => {
-          if (event.key !== "Enter") return;
-          event.preventDefault();
-          onSubmit();
-        }}
-      />
-      {search.value && (
-        <button
-          type="button"
-          className="flex size-11 shrink-0 items-center justify-center rounded-xl text-muted [-webkit-tap-highlight-color:transparent]"
-          aria-label="Tøm søk"
-          data-press=""
-          onClick={() => {
-            search.onChange("");
-            input.current?.focus({ preventScroll: true });
-          }}
-        >
-          <X size={16} aria-hidden="true" />
-        </button>
-      )}
-    </div>
-  );
-}
-
 export default function FilterSheet({
   label,
   title,
   sections,
-  search,
   onReset,
   onClose,
 }: {
@@ -309,9 +247,7 @@ export default function FilterSheet({
   /** Shown at its top, under the handle. */
   title: string;
   sections: FilterSection[];
-  /** A search field between the title and the sections. */
-  search?: FilterSearch;
-  /** Undoes the search and filters: given while any is set. */
+  /** Undoes the filters: given while any is set. */
   onReset?: () => void;
   onClose: () => void;
 }) {
@@ -323,27 +259,21 @@ export default function FilterSheet({
   const trigger = useRef<Element | null>(null);
   const closing = useRef(false);
   const releasePush = useBackgroundPush(true);
-  // Read once, as it opens.
-  const [focusSearch] = useState(!!search?.focus);
 
   useLayoutEffect(() => {
     const dialog = ref.current;
     trigger.current = document.activeElement;
     dialog?.showModal();
-    // It rides above the on-screen keyboard, the search's or the system's.
+    // It rides above the on-screen keyboard.
     const untrack = dialog ? trackKeyboard(dialog) : undefined;
-    if (focusSearch)
-      dialog
-        ?.querySelector<HTMLElement>("#project-search")
-        ?.focus({ preventScroll: true });
-    else if (openedByKeyboard(trigger.current))
+    if (openedByKeyboard(trigger.current))
       dialog?.querySelector<HTMLElement>("[data-filter-section]")?.focus();
     else dialog?.focus();
     return () => {
       untrack?.();
       dialog?.close();
     };
-  }, [focusSearch]);
+  }, []);
 
   useSwipeDismiss({
     enabled: true,
@@ -379,7 +309,7 @@ export default function FilterSheet({
       // Its swipes are its own, not those of the drawer it opened from.
       data-base-ui-swipe-ignore=""
       tabIndex={-1}
-      className={cn(
+      className={cx(
         "m-auto mb-(--keyboard,0px) w-full max-w-none overflow-visible border-0 bg-transparent p-0 text-ink outline-none",
         sheetBackdrop,
         unselectable,
@@ -400,7 +330,7 @@ export default function FilterSheet({
           className="absolute inset-x-0 top-full -z-10 h-dvh bg-surface"
         />
         <div
-          className={cn(
+          className={cx(
             // Short of the top, over the keyboard too.
             "flex max-h-[min(85dvh,calc(100dvh-var(--keyboard,0px)-24px),640px)] flex-col overflow-hidden rounded-t-sheet border-t border-border bg-surface shadow-bar",
             // The home bar's inset, until the keyboard covers it.
@@ -414,12 +344,12 @@ export default function FilterSheet({
           >
             <SheetGrip />
             <div
-              className={cn(sheetTitleGap, "flex items-center self-stretch")}
+              className={cx(sheetTitleGap, "flex items-center self-stretch")}
             >
               <span
                 aria-hidden="true"
                 data-slot="filter-title"
-                className={cn(sheetTitle, "px-1")}
+                className={cx(sheetTitle, "px-1")}
               >
                 {title}
               </span>
@@ -441,11 +371,6 @@ export default function FilterSheet({
               )}
             </div>
           </div>
-          {search && (
-            <div className="shrink-0 px-4 pb-2">
-              <SearchField search={search} onSubmit={() => close(true)} />
-            </div>
-          )}
           <FilterRows
             sections={sections}
             active={active}
@@ -567,7 +492,7 @@ export function FilterPopover({
         role="dialog"
         aria-label={label}
         data-filter-popover=""
-        className={cn(
+        className={cx(
           // Shows at once, as the other menus do.
           "fixed inset-auto top-0 left-0 m-0 w-80 flex-col overflow-visible border-0 bg-transparent p-0 text-ink open:flex",
         )}

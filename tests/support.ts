@@ -7,11 +7,80 @@ import { eq } from "drizzle-orm";
 import { type Project, projectHref, slugify } from "../app/lib/data";
 import type {
   APIRequestContext,
+  Browser,
   BrowserContext,
   Locator,
   Page,
 } from "@playwright/test";
-import { expect } from "@playwright/test";
+import { expect, test as base } from "@playwright/test";
+/**
+ * Waits for the page to be live: the server renders it whole, so without
+ * this a click or keystroke right after a navigation can land before React
+ * has hydrated and be lost. A page without the page's data (JSON, Markdown,
+ * an image) has nothing to hydrate. The sign is web/document.tsx's.
+ */
+export async function hydrated(page: Page) {
+  await page.waitForFunction(
+    () =>
+      !document.getElementById("page-data") ||
+      document.documentElement.hasAttribute("data-hydrated"),
+  );
+}
+
+const navigations = ["goto", "reload", "goBack", "goForward"] as const;
+const waiting = new WeakSet<Page>();
+/**
+ * Makes the page's navigations return once it has hydrated, unless asked to
+ * return at `commit`. Idempotent.
+ */
+function waitsForHydration(page: Page) {
+  if (waiting.has(page)) return;
+  waiting.add(page);
+  for (const name of navigations) {
+    const navigate = page[name].bind(page) as (...args: unknown[]) => Promise<unknown>;
+    // goto takes the URL first; the others only their options.
+    const optionsAt = name === "goto" ? 1 : 0;
+    (page as unknown as Record<string, unknown>)[name] = async (...args: unknown[]) => {
+      const response = await navigate(...args);
+      const options = args[optionsAt] as { waitUntil?: string } | undefined;
+      if (options?.waitUntil !== "commit") await hydrated(page);
+      return response;
+    };
+  }
+}
+function contextWaitsForHydration(context: BrowserContext) {
+  for (const page of context.pages()) waitsForHydration(page);
+  context.on("page", waitsForHydration);
+  return context;
+}
+
+/**
+ * Playwright's `test`, with every page's `goto`, `reload`, `goBack` and
+ * `goForward` returning once the page has hydrated (`hydrated`): the
+ * fixture's page, others in its context, and pages and contexts a spec opens
+ * itself from `browser`. Specs import `test` from here.
+ */
+export const test = base.extend({
+  context: async ({ context }, provide) => {
+    await provide(contextWaitsForHydration(context));
+  },
+  browser: [
+    async ({ browser }, provide) => {
+      const newContext = browser.newContext.bind(browser);
+      const newPage = browser.newPage.bind(browser);
+      browser.newContext = async (...args: Parameters<Browser["newContext"]>) =>
+        contextWaitsForHydration(await newContext(...args));
+      browser.newPage = async (...args: Parameters<Browser["newPage"]>) => {
+        const page = await newPage(...args);
+        waitsForHydration(page);
+        return page;
+      };
+      await provide(browser);
+    },
+    { scope: "worker" },
+  ],
+});
+
 export const origin = `http://127.0.0.1:${process.env.TEST_PORT}`;
 export const secret = "test-only-secret-never-use-in-production-72f9d1";
 export const db = drizzle(
@@ -137,9 +206,36 @@ export function accountMenuItem(page: Page, name: string | RegExp) {
     .or(page.getByRole("menuitemcheckbox", { name }))
     .or(page.getByRole("dialog", { name: "Konto" }).getByRole("switch", { name }));
 }
-/** Desktop: one of a project's actions, from its "Flere valg" menu. */
+/**
+ * Opens one of one's own places: on desktop from the account's pill
+ * (Lagret and Varsler are buttons there, Innstillinger is in its settings
+ * menu), on phones from the avatar's sheet.
+ */
+export async function openAccountPlace(
+  page: Page,
+  name: "Lagret" | "Varsler" | "Innstillinger",
+) {
+  const pill = page.locator("[data-explorer-pill]");
+  if (await pill.isVisible()) {
+    if (name !== "Innstillinger")
+      return pill.getByRole("button", { name: new RegExp(`^${name}`) }).click();
+    await pill.getByRole("button", { name: "Innstillinger", exact: true }).click();
+    return page
+      .getByRole("menu", { name: "Innstillinger" })
+      .getByRole("menuitem", { name: "Innstillinger" })
+      .click();
+  }
+  await page.getByRole("button", { name: /^Konto/ }).first().click();
+  await accountMenuItem(page, name === "Varsler" ? /^Varsler/ : name).click();
+}
+/**
+ * Desktop: one of a project's actions, from its "Flere valg" menu; saving
+ * has its own cell beside it.
+ */
 export async function projectAction(page: Page, name: string) {
   const actions = page.locator("[data-project-actions]");
+  if (name === "Lagre" || name === "Fjern fra lagrede")
+    return actions.getByRole("button", { name, exact: true }).click();
   await actions.getByRole("button", { name: "Flere valg" }).click();
   await page
     .getByRole("menuitem", { name, exact: true })
@@ -148,13 +244,15 @@ export async function projectAction(page: Page, name: string) {
 }
 /** Opens the saved projects from the avatar's menu. */
 export async function openSaved(page: Page) {
-  await page.getByRole("button", { name: "Konto", exact: true }).click();
-  await accountMenuItem(page, /^Lagret$/).click();
+  await openAccountPlace(page, "Lagret");
 }
-/** Opens one's own profile from the avatar's menu. */
+/**
+ * Opens one's own profile from the avatar: its sheet on phones, its card
+ * previewing the profile on desktop.
+ */
 export async function openOwnProfile(page: Page) {
   await page.getByRole("button", { name: "Konto", exact: true }).click();
-  await accountMenuItem(page, /Din profil/).click();
+  await accountMenuItem(page, /Din profil|Gå til profil/).click();
 }
 
 /** A name no other test uses, valid as a username. */
@@ -219,20 +317,13 @@ export async function swipeDown(page: Page, target: Locator) {
   });
 }
 
-/**
- * Opens a project's comments: a project with updates opens on them. The
- * server renders the tab, so a click can land before hydration.
- */
+/** Opens a project's comments: a project with updates opens on them. */
 export async function openDiscussion(page: Page) {
   const tab = page
     .locator("#project-sections")
     .getByRole("button", { name: /^Kommentarer/ });
-  await expect(async () => {
-    await tab.click();
-    await expect(tab).toHaveAttribute("aria-pressed", "true", {
-      timeout: 1000,
-    });
-  }).toPass();
+  await tab.click();
+  await expect(tab).toHaveAttribute("aria-pressed", "true");
 }
 
 /**
@@ -316,3 +407,27 @@ export async function addressOf(id: string) {
  * so each has its title's slug as it is.
  */
 export const seedPath = (seed: Pick<Project, "title">) => `/prosjekt/${slugify(seed.title)}`;
+
+/**
+ * A spec's own project, made from a seed (or another such project) and
+ * moved out of the way of the specs that look at the map: to Dovre, where
+ * no seed lies and no spec looks, so it neither sits on a seed's shape nor
+ * counts in Oslo. `overrides` win, a spec's own geometry included.
+ */
+export function apart<T extends Project>(seed: T, overrides: Partial<Project> = {}): T {
+  const [lat, lng] = [62.0, 9.0];
+  return {
+    ...seed,
+    district: "",
+    city: "Dovre",
+    center: [lat, lng],
+    geometryType: "area",
+    geometry: [
+      [lat - 0.001, lng - 0.002],
+      [lat + 0.001, lng - 0.002],
+      [lat + 0.001, lng + 0.002],
+      [lat - 0.001, lng + 0.002],
+    ],
+    ...overrides,
+  };
+}

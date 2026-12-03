@@ -1,19 +1,12 @@
 /** Åpne data, with the site's origin as a prop. */
 import Link from "next/link";
 import type { ReactNode } from "react";
-import type { Metadata } from "../../server/metadata";
 import AuthShell from "../../app/components/auth-shell";
 import { categoryTree, statusOrder, statuses } from "../../app/lib/data";
 import { openDataFields, openDataFormats, openDataLicence } from "../../app/lib/open-data";
 import { textLink } from "../../app/lib/ui";
 import { datasetGraph } from "../../app/lib/structured-data";
 import { JsonLd } from "../../app/components/json-ld";
-
-export const metadata: Metadata = {
-  title: "Åpne data · Planfri",
-  description:
-    "Last ned prosjektene på Planfri som GeoJSON eller CSV, hent dem fra et API, eller bygg inn et kart.",
-};
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -34,7 +27,7 @@ function Code({ children }: { children: ReactNode }) {
 
 function Example({ children }: { children: string }) {
   return (
-    <pre className="overflow-x-auto rounded-lg bg-surface-muted px-3 py-2 font-mono text-xs leading-5 whitespace-pre text-ink scrollbar-thin">
+    <pre className="rounded-lg bg-surface-muted px-3 py-2 font-mono text-xs leading-5 whitespace-pre-wrap break-all text-ink">
       {children}
     </pre>
   );

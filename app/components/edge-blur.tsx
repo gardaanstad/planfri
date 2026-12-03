@@ -1,7 +1,7 @@
 "use client";
 
 import { useLayoutEffect, type ComponentProps, type RefObject } from "react";
-import { cn } from "../lib/cn";
+import { cx } from "../lib/cn";
 
 /**
  * Where content runs on past a scroller's edge, it passes under a
@@ -146,6 +146,7 @@ export function EdgeBlur({
   edge,
   shown,
   corners,
+  flush = false,
   className,
   ...props
 }: ComponentProps<"div"> & {
@@ -154,19 +155,22 @@ export function EdgeBlur({
   shown?: boolean;
   /** Rounded corners, such as a sheet's (see above). */
   corners?: string;
+  /** Out to the right edge, where touch scrollbars run, already clear of one. */
+  flush?: boolean;
 }) {
   return (
     // Empty, so nothing for assistive tech to skip.
     <div
       data-edge-blur={edge}
       data-in={shown ? "" : undefined}
-      className={cn(
-        // Short of the scrollbar's gutter (`scrollbar-thin`), so the
+      className={cx(
+        // Short of the scrollbar's gutter (`scroller`), so the
         // scrollbar stands clear of it, whole. Where scrollbars overlay
         // (no gutter), a mouse still gets one, which a blur over it would
         // cover (Firefox): it stops short of its width there too. Touch
         // scrollbars only flash while scrolling, so it runs to the edge.
-        "pointer-events-none absolute left-0 right-[var(--scrollbar-thin,0px)] pointer-fine:right-[max(var(--scrollbar-thin,0px),0.5rem)] hidden data-in:block",
+        "pointer-events-none absolute left-0 pointer-fine:right-[max(var(--scrollbar-size,0px),0.5rem)] hidden data-in:block",
+        flush ? "right-0" : "right-[var(--scrollbar-size,0px)]",
         className,
       )}
       {...props}
@@ -174,12 +178,12 @@ export function EdgeBlur({
       {layers[edge].map((layer, index) => (
         <div
           key={layer}
-          className={cn("absolute inset-0", corners, radii[index])}
+          className={cx("absolute inset-0", corners, radii[index])}
           style={{ maskImage: layer }}
         />
       ))}
       <div
-        className={cn("absolute inset-0 opacity-(--edge-in)", corners)}
+        className={cx("absolute inset-0 opacity-(--edge-in)", corners)}
         style={{ backgroundImage: washes[edge] }}
       />
     </div>

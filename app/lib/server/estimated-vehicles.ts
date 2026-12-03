@@ -7,6 +7,7 @@ import {
   type EstimatedJourney,
   inEstimatedRegion,
   journeyEnd,
+  journeySpan,
   journeyStart,
   parseEstimatedTimetable,
   type PatternShape,
@@ -49,6 +50,11 @@ const modes: Record<string, VehicleMode> = {
 
 const requestor = randomUUID();
 const journeys = new Map<string, EstimatedJourney>();
+/**
+ * Each trip's first and last time, kept as it's read: of the day's trips
+ * only those running now are placed, on every request.
+ */
+const spans = new Map<string, [start: number, end: number] | null>();
 /** Each trip's pattern, null where Entur has none. */
 const patternOf = new Map<string, string | null>();
 const lineOf = new Map<string, LineInfo>();
@@ -147,13 +153,17 @@ async function refresh() {
         { headers: { "ET-Client-Name": clientName }, cache: "no-store", signal: AbortSignal.timeout(30_000) },
       );
       if (!response.ok) throw new Error(`Entur ${response.status}`);
-      for (const journey of parseEstimatedTimetable(await response.text())) journeys.set(journey.trip, journey);
+      for (const journey of parseEstimatedTimetable(await response.text())) {
+        journeys.set(journey.trip, journey);
+        spans.set(journey.trip, journeySpan(journey));
+      }
     }),
   );
   for (const [trip, journey] of journeys) {
     const end = journeyEnd(journey);
     if (end === null || end < now - 60_000) {
       journeys.delete(trip);
+      spans.delete(trip);
       patternOf.delete(trip);
     }
   }
@@ -189,6 +199,9 @@ export async function estimatedVehicles(area: VehicleArea, buses: boolean) {
   const vehicles: Vehicle[] = [];
   const seen = new Set<string>();
   for (const journey of journeys.values()) {
+    // Not yet set off, or done: placeJourney would find it nowhere.
+    const span = spans.get(journey.trip);
+    if (!span || now < span[0] || now > span[1]) continue;
     const pattern = patternOf.get(journey.trip);
     const shape = pattern ? shapes.get(pattern) : undefined;
     const line = lineOf.get(journey.line);

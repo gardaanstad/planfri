@@ -1,6 +1,6 @@
 "use client";
-import { type CSSProperties, useEffect, useRef } from "react";
-import { ChevronRight } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import {
   datedPhases,
   dateTime,
@@ -8,7 +8,7 @@ import {
   formatBudget,
   projectHref,
   projectPlace,
-  type Project,
+  type ListProject,
   type Status,
   statuses,
 } from "../lib/data";
@@ -20,18 +20,16 @@ import {
   sectionsOf,
 } from "../lib/programmes";
 import { highlightProject, openProject } from "../lib/project-overlay";
-import { cn } from "../lib/cn";
-import { budgetDrift, budgetDriftText, showBudget } from "../lib/drift";
-import DriftNote from "./drift-note";
+import { cx } from "../lib/cn";
 import { keyboardFocused, menuSeparator, statusTone } from "../lib/ui";
 import { useCommunity } from "./community-provider";
 import { openInPlace } from "./project-card";
 import { useNow } from "./relative-time";
 
 /** A row that opens another project, washing as list rows do. */
-const rowLink = cn(
+const rowLink = cx(
   "relative block rounded-lg py-2 outline-none",
-  "before:absolute before:inset-y-0 before:-inset-x-2.5 before:-z-1 before:rounded-lg",
+  "before:absolute before:inset-y-0 before:-inset-x-2 before:-z-1 before:rounded-lg",
   "hover:before:bg-ink/[0.05] pointer-coarse:active:before:bg-ink/[0.05]",
   "focus-visible:before:outline-2 focus-visible:before:outline-focus",
 );
@@ -41,9 +39,10 @@ const rowLink = cn(
  * padding, its wash rounding inside the card's corners. Its reach
  * (`after:`) is stretched over the space between rows by each use.
  */
-const cardRow = cn(
-  "relative block rounded-lg px-2.5 py-2 outline-none",
-  "after:absolute after:inset-x-0 after:top-0 after:bottom-0",
+// Its display and its reach's top and bottom are its users'.
+const cardRow = cx(
+  "relative rounded-lg px-2.5 py-2 outline-none",
+  "after:absolute after:inset-x-0",
   "hover:bg-ink/[0.05] pointer-coarse:active:bg-ink/[0.05]",
   "focus-visible:outline-2 focus-visible:outline-focus",
 );
@@ -58,7 +57,7 @@ function ProjectLink({
   children,
   ...props
 }: {
-  project: Project;
+  project: ListProject;
   className?: string;
   children: React.ReactNode;
 } & Omit<React.ComponentProps<"a">, "href" | "onClick">) {
@@ -98,7 +97,7 @@ function ProjectLink({
 }
 
 /** When a section's work runs, in years: "2019–2025", "fra 2021", "ferdig 2030". */
-function yearSpan(project: Project) {
+function yearSpan(project: ListProject) {
   const first = datedPhases
     .map((phase) => project.phaseDates?.[phase])
     .find(Boolean)
@@ -110,7 +109,7 @@ function yearSpan(project: Project) {
 }
 
 /** A project in a list of others: its status, title and where. */
-function ProjectRow({ project }: { project: Project }) {
+function ProjectRow({ project }: { project: ListProject }) {
   const years = yearSpan(project);
   return (
     <li>
@@ -120,7 +119,7 @@ function ProjectRow({ project }: { project: Project }) {
         </span>
         <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs leading-4.5 text-muted">
           <i
-            className={cn("size-2 shrink-0 rounded-full", statusTone[project.status].dot)}
+            className={statusTone[project.status].mark}
             aria-hidden="true"
           />
           <span className="truncate">
@@ -138,7 +137,7 @@ function LinkList({
   title,
   projects,
   ...props
-}: { title: string; projects: Project[] } & React.ComponentProps<"section">) {
+}: { title: string; projects: ListProject[] } & React.ComponentProps<"section">) {
   if (!projects.length) return null;
   return (
     <section className="mt-6" aria-label={title} {...props}>
@@ -177,7 +176,7 @@ function spanLabel(name: string, start: number, end: number, running: boolean) {
  * When a section is done, beside its status: "ferdig 2027" while it's due,
  * the year alone once it is.
  */
-function doneWhen(section: Project) {
+function doneWhen(section: ListProject) {
   const year = finishYear(section);
   if (!year) return "";
   return section.status === "completed" ? year : `ferdig ${year}`;
@@ -191,63 +190,6 @@ const phaseNames: Record<Status, string> = {
 };
 
 /**
- * What a programme costs and when it runs, as items in the row under its
- * title: its own budget, with how far it has moved, else what its sections'
- * budgets add up to; then the first start to the last finish, once every
- * section has a year it's done.
- */
-export function ProgrammeFigures({
-  programme,
-  sections,
-  mobile,
-}: {
-  programme: Project;
-  sections: Project[];
-  mobile: boolean;
-}) {
-  const totals = programmeTotals(sections);
-  const budget = programme.budget ?? (totals.budget || undefined);
-  const drift = programme.budget === undefined ? undefined : budgetDrift(programme);
-  const driftText = drift && budgetDriftText(drift);
-  // Only once every section says when it's done.
-  const span =
-    totals.first && totals.last && !totals.undated
-      ? `${totals.first}–${totals.last}`
-      : undefined;
-  return (
-    <>
-      {budget !== undefined && (
-        <span className="whitespace-nowrap" data-programme-budget="">
-          <span data-project-budget="">
-            <span className="tabular-nums">{formatBudget(budget)}</span> totalt
-          </span>
-          {drift && driftText && (
-            <span
-              className="inline-flex items-center before:w-4 before:shrink-0 before:text-center before:content-['·']"
-              data-budget-drift=""
-            >
-              <DriftNote
-                text={driftText}
-                shortText={driftText.split(" siden ")[0]}
-                title="Budsjett"
-                drift={drift}
-                show={showBudget}
-                mobile={mobile}
-              />
-            </span>
-          )}
-        </span>
-      )}
-      {span && (
-        <span className="tabular-nums" data-programme-span="">
-          {span}
-        </span>
-      )}
-    </>
-  );
-}
-
-/**
  * A programme's sections in order, each with when its phases run as bars
  * along one time axis (a small Gantt chart): in a programme's page, where
  * a project has its phase timeline. Each opens its section.
@@ -257,8 +199,8 @@ export function ProgrammeSections({
   sections,
   className,
 }: {
-  programme: Project;
-  sections: Project[];
+  programme: ListProject;
+  sections: ListProject[];
   className?: string;
 }) {
   // Until the reader's clock is known (the server's render, hydration),
@@ -297,8 +239,39 @@ export function ProgrammeSections({
       (!showToday || Math.abs(place - todayAt) > 0.12)
     );
   });
+  // Today, one line from the first bar down to the axis's "Nå".
+  const chart = useRef<HTMLDivElement>(null);
+  const [todayTop, setTodayTop] = useState<number>();
+  useLayoutEffect(() => {
+    const box = chart.current;
+    if (!box || !charted) return;
+    const measure = () => {
+      const bar = box.querySelector("[data-section-bar]");
+      if (bar)
+        setTodayTop(
+          bar.getBoundingClientRect().top - box.getBoundingClientRect().top,
+        );
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [charted]);
   return (
-    <div className={className} data-programme-sections="" data-phase-strip="">
+    <div
+      ref={chart}
+      className={cx("relative isolate", className)}
+      data-programme-sections=""
+      data-phase-strip=""
+    >
+      {charted && todayTop !== undefined && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute bottom-5 z-1 w-px -translate-x-1/2 bg-ink/35"
+          style={{ left: at(now), top: todayTop - 4 }}
+          data-programme-today=""
+        />
+      )}
       <ol className="isolate -my-2" aria-label="Delstrekninger">
         {sections.map((section, index) => {
           const { spans, done, due } = timelines[index];
@@ -319,7 +292,7 @@ export function ProgrammeSections({
                   </span>
                   <span className="flex shrink-0 items-center gap-1.5 text-xs leading-4.5 whitespace-nowrap text-muted tabular-nums">
                     <i
-                      className={cn("size-2 shrink-0 rounded-full", statusTone[section.status].dot)}
+                      className={statusTone[section.status].mark}
                       aria-hidden="true"
                     />
                     {[statuses[section.status].label, when].filter(Boolean).join(" · ")}
@@ -329,6 +302,7 @@ export function ProgrammeSections({
                   <span
                     className="relative mt-1.5 block h-2 rounded-full bg-ink/[0.05]"
                     aria-hidden="true"
+                    data-section-bar=""
                   >
                     {spans.flatMap(({ phase, from: start, to: end }) => {
                       const label = spanLabel(
@@ -348,7 +322,7 @@ export function ProgrammeSections({
                       return parts.map((part) => (
                         <span
                           key={`${phase}-${part.start}`}
-                          className={cn(
+                          className={cx(
                             "absolute inset-y-0 rounded-[3px] border-x border-surface",
                             // Easier to point at than the bar is tall.
                             "before:absolute before:-inset-y-1.5 before:inset-x-0",
@@ -367,7 +341,7 @@ export function ProgrammeSections({
                     })}
                     {done !== undefined && (
                       <span
-                        className={cn(
+                        className={cx(
                           "absolute top-1/2 size-2.5 -translate-1/2 rounded-full ring-2 ring-surface",
                           statusTone.completed.dot,
                         )}
@@ -378,16 +352,13 @@ export function ProgrammeSections({
                     )}
                     {due !== undefined && (
                       <span
+                        // Due: the same dot, hollow, as it's still ahead.
                         className="absolute top-1/2 size-2.5 -translate-1/2 rounded-full border-2 border-status-completed bg-surface"
                         style={{ left: at(due) }}
                         data-phase-due=""
                         data-tooltip={`Ferdig ${year(due)}`}
                       />
                     )}
-                    <span
-                      className="pointer-events-none absolute -inset-y-1 w-px bg-ink/35"
-                      style={{ left: at(now) } as CSSProperties}
-                    />
                   </span>
                 )}
               </ProjectLink>
@@ -416,7 +387,7 @@ export function ProgrammeSections({
               className="absolute -translate-x-1/2 font-medium text-ink-soft"
               style={{ left: at(now) }}
             >
-              I dag
+              Nå
             </span>
           )}
           {year(latest) !== year(from) && (
@@ -429,18 +400,19 @@ export function ProgrammeSections({
 }
 
 /**
- * The programme a section belongs to, as a card of its own: the programme
- * at its head, with what its sections add up to, then every section in
- * order, this one marked where it stands and the others opening.
+ * The programme a section belongs to, as one ruled row: "Del 3 av 3 i
+ * Ferjefri E39". Pressed, it unfolds the programme, with what its sections
+ * add up to, then every section in order, this one marked where it stands
+ * and the others opening.
  */
 function ProgrammeMembership({
   project,
   programme,
   sections,
 }: {
-  project: Project;
-  programme: Project;
-  sections: Project[];
+  project: ListProject;
+  programme: ListProject;
+  sections: ListProject[];
 }) {
   const totals = programmeTotals(sections);
   // A programme is only done when all of it is: while any section has no
@@ -456,16 +428,39 @@ function ProgrammeMembership({
   const summary = [span, programme.budget ? formatBudget(programme.budget) : ""]
     .filter(Boolean)
     .join(" · ");
+  const [open, setOpen] = useState(false);
+  const place = sections.findIndex((section) => section.id === project.id);
+  const listId = `programme-membership-${project.id}`;
   return (
     <section
-      className="mt-6 rounded-xl border border-border p-1.5"
+      className="mt-5 border-b border-border"
       aria-label={`Del av ${programme.title}`}
       data-programme-membership=""
     >
+      <button
+        type="button"
+        className={cx(
+          "flex min-h-11 w-full items-center gap-2 border-t border-border text-left text-ui text-muted",
+          "hover:text-ink [&>svg]:shrink-0 [&>svg]:text-muted aria-expanded:[&>svg]:rotate-180",
+        )}
+        aria-expanded={open}
+        aria-controls={listId}
+        data-programme-toggle=""
+        onClick={() => setOpen(!open)}
+      >
+        <span className="min-w-0 flex-1">
+          <span className="tabular-nums">
+            {place >= 0 ? `Del ${place + 1} av ${sections.length} i ` : "Del av "}
+          </span>
+          <span className="font-medium text-ink">{programme.title}</span>
+        </span>
+        <ChevronDown size={16} aria-hidden="true" />
+      </button>
+      <div id={listId} hidden={!open} className="-mx-2.5 pb-2">
       <div data-part-of="">
         <ProjectLink
           project={programme}
-          className={cn(cardRow, "flex items-center gap-3 after:-bottom-1.75")}
+          className={cx(cardRow, "flex items-center gap-3 after:top-0 after:-bottom-1.75")}
           data-project-link={programme.id}
         >
           <span className="min-w-0 flex-1">
@@ -489,7 +484,7 @@ function ProgrammeMembership({
           const body = (
             <span className="flex items-start gap-3">
               <span
-                className={cn(
+                className={cx(
                   "w-4 shrink-0 text-right text-xs leading-5 tabular-nums",
                   current ? "font-medium text-ink" : "text-muted",
                 )}
@@ -503,7 +498,7 @@ function ProgrammeMembership({
                 </span>
                 <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs leading-4.5 text-muted">
                   <i
-                    className={cn("size-2 shrink-0 rounded-full", statusTone[section.status].dot)}
+                    className={statusTone[section.status].mark}
                     aria-hidden="true"
                   />
                   <span className="truncate">
@@ -518,7 +513,7 @@ function ProgrammeMembership({
           // and the first row's the space below the hairline.
           const before = sections[index - 1]?.id;
           const after = sections[index + 1]?.id;
-          const reach = cn(
+          const reach = cx(
             index === 0
               ? "after:-top-1.5"
               : before === project.id
@@ -542,7 +537,7 @@ function ProgrammeMembership({
               ) : (
                 <ProjectLink
                   project={section}
-                  className={cn(cardRow, reach)}
+                  className={cx(cardRow, "block", reach)}
                   data-project-link={section.id}
                 >
                   {body}
@@ -552,6 +547,7 @@ function ProgrammeMembership({
           );
         })}
       </ol>
+      </div>
     </section>
   );
 }
@@ -560,7 +556,7 @@ function ProgrammeMembership({
  * How the project hangs together with others: a programme's lack of
  * sections, a section's siblings, and projects linked as related either way round.
  */
-export default function ProjectRelations({ project }: { project: Project }) {
+export default function ProjectRelations({ project }: { project: ListProject }) {
   const { projects } = useCommunity();
   const sections = sectionsOf(project, projects);
   const programme = programmeOf(project, projects);

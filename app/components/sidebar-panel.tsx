@@ -2,21 +2,21 @@
 
 import { useEffect, useEffectEvent, type ReactNode } from "react";
 import { ArrowLeft, X } from "lucide-react";
-import { cn } from "../lib/cn";
-import { iconButton } from "../lib/ui";
+import { cx } from "../lib/cn";
+import { iconFrame, iconHover } from "../lib/ui";
 
 /**
- * Desktop: how the sidebar sits beside the map. The explorer list is its
+ * Desktop: how the sidebar floats over the map. The explorer list is its
  * base layer; panels (a project, Lagret, Forslag, a profile) stack on top
  * and share the mode. A collapsed sidebar still shows panels at normal width.
  */
 export type SidebarMode = "collapsed" | "normal";
 
 /**
- * Every sidebar change of size shares one transition: the timing of the
- * panels' slide (`--animate-panel-in`). Layers are clipped from the visible
- * width before to the one after. The layer in view also changes its width
- * when given `widths`, so its content moves along with the edge.
+ * Every sidebar change of size shares one transition. Layers are clipped from the visible
+ * width before to the one after, their shadow kept on the sides still in
+ * sight. The layer in view also changes its width when given `widths`, so
+ * its content moves along with the edge.
  */
 export const sidebarTiming = {
   duration: 320,
@@ -29,7 +29,10 @@ export function animateVisibleWidth(
   widths?: [from: number, to: number],
 ) {
   const frame = (visible: number, width?: number) => ({
-    clipPath: `inset(0 ${Math.max(0, (width ?? element.offsetWidth) - visible)}px 0 0)`,
+    clipPath:
+      visible > 0
+        ? `inset(-80px ${Math.max(0, (width ?? element.offsetWidth) - visible)}px -80px -80px)`
+        : "inset(0 100% 0 0)",
     ...(width !== undefined && { width: `${width}px` }),
   });
   // Held at the end until the layout settles, so the clip never lifts early.
@@ -40,32 +43,32 @@ export function animateVisibleWidth(
 }
 
 /**
- * How a closing panel leaves: sliding back out, the opening motion in
- * reverse on the same timing (`--animate-panel-in`), so it gets going just
- * as quickly.
+ * How a closing panel leaves: back into a blur, smaller and fading, the
+ * opening pop (`--animate-panel-in`) in reverse, twice as quick, so the sidebar
+ * under it is back to hand at once.
  */
+const panelGone = { opacity: 0, filter: "blur(8px)", transform: "scale(0.97)" };
 export function animatePanelOut(element: HTMLElement) {
-  const { transform } = getComputedStyle(element);
-  return element.animate(
-    [{ transform }, { transform: "translateX(-100%)" }],
-    { ...sidebarTiming, fill: "forwards" },
-  );
+  const { opacity, filter, transform } = getComputedStyle(element);
+  return element.animate([{ opacity, filter, transform }, panelGone], {
+    duration: 110,
+    easing: "cubic-bezier(0.4, 0, 1, 1)",
+    fill: "forwards",
+  });
 }
 
-/** A panel opened again while closing returns from where it got to. */
+/** A panel opened again while closing comes back from where it got to. */
 export function animatePanelBack(element: HTMLElement, exit: Animation) {
-  const { transform } = getComputedStyle(element);
+  const { opacity, filter, transform } = getComputedStyle(element);
   exit.cancel();
   return element.animate(
-    [{ transform }, { transform: "none" }],
-    sidebarTiming,
+    [{ opacity, filter, transform }, { opacity: 1, filter: "none", transform: "none" }],
+    // The opening pop's timing (`--animate-panel-in`).
+    { duration: 220, easing: sidebarTiming.easing },
   );
 }
 
-export const controlButton = cn(
-  iconButton,
-  "rounded-lg",
-);
+export const controlButton = cx(iconFrame, iconHover, "size-11 rounded-lg");
 
 /**
  * Escape on the panel on top of the stack. Menus and dialogs over it take
@@ -117,34 +120,34 @@ export function SidebarPanel({
       data-sidebar-panel={name}
     >
       {bar && (
-      <div
-        // The list's header height, so controls stay put as panels open.
-        className="flex h-16 shrink-0 items-center gap-0.5 px-3"
-      >
-        {onBack && (
-          <button
-            type="button"
-            className={cn(controlButton, "text-muted")}
-            onClick={onBack}
-            aria-label="Tilbake"
-            data-tooltip="Tilbake"
-          >
-            <ArrowLeft size={20} />
-          </button>
-        )}
-        <div className="ml-auto flex items-center gap-0.5">
-          <button
-            type="button"
-            className={controlButton}
-            onClick={onClose}
-            aria-label={closeLabel}
-            data-tooltip={closeLabel}
-            data-sidebar-close=""
-          >
-            <X size={20} />
-          </button>
+        <div
+          // The list's header height, so controls stay put as panels open.
+          className="flex h-16 shrink-0 items-center gap-0.5 px-3"
+        >
+          {onBack && (
+            <button
+              type="button"
+              className={cx(controlButton, "text-muted")}
+              onClick={onBack}
+              aria-label="Tilbake"
+              data-tooltip="Tilbake"
+            >
+              <ArrowLeft size={20} />
+            </button>
+          )}
+          <div className="ml-auto flex items-center gap-0.5">
+            <button
+              type="button"
+              className={controlButton}
+              onClick={onClose}
+              aria-label={closeLabel}
+              data-tooltip={closeLabel}
+              data-sidebar-close=""
+            >
+              <X size={20} />
+            </button>
+          </div>
         </div>
-      </div>
       )}
       <div className="flex min-h-0 flex-1 flex-col">
         {children}

@@ -1,5 +1,5 @@
 import { Check } from "lucide-react";
-import { cn } from "../lib/cn";
+import { cx } from "../lib/cn";
 
 /**
  * One choice of several: a ring on every row, filled in the middle once
@@ -25,7 +25,7 @@ export function Radio({
       aria-hidden="true"
       data-slot="choice-radio"
       // Its edge's smoothing may fall past a box at a fractional place.
-      className={cn(
+      className={cx(
         "shrink-0 overflow-visible",
         chosen ? "text-ink" : "text-ink/35",
         className,
@@ -65,7 +65,7 @@ export function Checkbox({
       aria-hidden="true"
       data-slot="choice-checkbox"
       data-chosen={chosen || undefined}
-      className={cn(
+      className={cx(
         "inline-flex shrink-0 items-center justify-center rounded-sm border-[1.5px]",
         "transition-[background-color,border-color] duration-150 motion-reduce:transition-none",
         large ? "size-4.5" : "size-[15px]",

@@ -134,7 +134,8 @@
   --animate-scrim-in: scrim-in 200ms ease-out;
   --animate-highlight: highlight 2.4s ease-out;
   /* A project sidebar sliding out from the left edge, and back. */
-  --animate-panel-in: panel-slide 320ms var(--ease-out-soft);
+  /* A panel taking the sidebar's place: popping in out of a blur. */
+  --animate-panel-in: panel-pop 220ms var(--ease-out-soft);
 
   /* The header logo while hovered (brand-mark.tsx): the rail runs under the
      bridge by one sleeper, the road's centre line by one dash, and loop. */
@@ -153,9 +154,16 @@
       opacity: 0;
     }
   }
-  @keyframes panel-slide {
+  /*
+   * Desktop: a panel comes in where the sidebar is, as the sidebar turning
+   * to a new page: out of a blur, a touch small, quickly. Reduced motion
+   * skips it (the explorer stills its animations).
+   */
+  @keyframes panel-pop {
     from {
-      transform: translateX(-100%);
+      opacity: 0;
+      filter: blur(10px);
+      transform: scale(0.97);
     }
   }
 
@@ -411,6 +419,29 @@
   inherits: true;
   initial-value: 0;
 }
+/*
+ * The desktop sidebar's width as it's resized (`PanelResizer` writes
+ * `--panel-width` on the aside each frame, which sizes itself by
+ * `--sidebar-width`). Inherited, each frame of a drag would restyle every
+ * row in the list. Unset, `var()` takes its fallback.
+ */
+@property --panel-width {
+  syntax: "*";
+  inherits: false;
+}
+@property --sidebar-width {
+  syntax: "*";
+  inherits: false;
+}
+/*
+ * While it's dragged, the list's rows out of sight skip their layout, so
+ * each frame lays out only those in sight; each keeps the height it last
+ * had (`contain-intrinsic-size: auto`), so nothing moves as a drag starts.
+ * Only then: a row swapped in as the map moves would come back at a guess.
+ */
+[data-resizing] [data-card-id] {
+  content-visibility: auto;
+}
 /* What of a drawer shows, for its `ScrollFade`, which inherits it. */
 @property --drawer-visible-bottom {
   syntax: "<length>";
@@ -489,10 +520,84 @@
  * Every scrolling panel, list and drawer. The gutter is kept whether or not
  * content overflows, so a scrollbar appearing never shifts the layout.
  */
-@utility scrollbar-thin {
-  scrollbar-width: thin;
-  scrollbar-color: var(--color-border-strong) transparent;
+@utility scroller {
   scrollbar-gutter: stable;
+  /* They scroll only down: what hangs past the gutter is cut, never scrolled to. */
+  overflow-x: clip;
+  /* Where the drawn scrollbars below don't apply, the browser's own, thin. */
+  @supports not selector(::-webkit-scrollbar) {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
+  @media not ((hover: hover) and (pointer: fine)) {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
+}
+
+/*
+ * Scrollbars are drawn, with a mouse or trackpad: a slim rounded bar on no
+ * track, no arrows, widening and firming under the pointer. Chromium and
+ * Safari draw these, in a 10px gutter everywhere, which `--scrollbar-size`
+ * (web/head.ts) says too. Setting `scrollbar-width` or `scrollbar-color`
+ * on a scroller or its ancestors turns them off in Chromium, so those stay
+ * out of their way. Touch keeps its overlay bars; Firefox draws its own,
+ * thin, in the same tone.
+ */
+@layer base {
+  :root {
+    --scrollbar-thumb: color-mix(in srgb, var(--color-ink) 22%, transparent);
+    --scrollbar-thumb-hover: color-mix(in srgb, var(--color-ink) 38%, transparent);
+    --scrollbar-thumb-active: color-mix(in srgb, var(--color-ink) 50%, transparent);
+  }
+  @supports not selector(::-webkit-scrollbar) {
+    :root {
+      scrollbar-color: var(--scrollbar-thumb) transparent;
+    }
+  }
+  @media (hover: hover) and (pointer: fine) {
+    ::-webkit-scrollbar {
+      width: 10px;
+      height: 10px;
+      background: transparent;
+    }
+    ::-webkit-scrollbar-track,
+    ::-webkit-scrollbar-corner {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-button {
+      display: none;
+    }
+    /* 4px in the 10px gutter, 6px under the pointer, round at its ends. */
+    ::-webkit-scrollbar-thumb {
+      min-width: 32px;
+      min-height: 32px;
+      border: 3px solid transparent;
+      border-radius: 9999px;
+      background-color: var(--scrollbar-thumb);
+      background-clip: padding-box;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      border-width: 2px;
+      background-color: var(--scrollbar-thumb-hover);
+    }
+    ::-webkit-scrollbar-thumb:active {
+      border-width: 2px;
+      background-color: var(--scrollbar-thumb-active);
+    }
+  }
+}
+
+/*
+ * A photo's height at 3:2 or 2:1 of its width, rounded down to a whole
+ * pixel, so what follows never lands on a half pixel. Its figure is the
+ * container (`ImageGallery`).
+ */
+@utility photo-3-2 {
+  height: round(down, calc(100cqw * 2 / 3), 1px);
+}
+@utility photo-2-1 {
+  height: round(down, calc(100cqw / 2), 1px);
 }
 
 /*
@@ -537,6 +642,13 @@
       translate 500ms var(--push-ease),
       clip-path 0s;
   }
+  /*
+   * The list's sheet at full height can go no higher: no grip crowding the
+   * bar over it. Dragging its head still brings it down.
+   */
+  [data-floating="false"] > [data-explorer-drawer] [data-sheet-grip]:not(dialog *) {
+    visibility: hidden;
+  }
   @media (prefers-reduced-motion: reduce) {
     :root,
     body {
@@ -546,18 +658,36 @@
 }
 
 /*
+ * Desktop: the explorer fills the window and never scrolls the page; its
+ * lists scroll inside it. Locked here, the page never shows a scrollbar,
+ * not even while a popup settles past the window's edge, and Base UI's
+ * menus and popovers find it locked and leave it be. Their own lock
+ * reserved a scrollbar's gutter whenever one was showing, narrowing the
+ * page, and the map with it, while they were open.
+ */
+@media (width >= 48rem) {
+  :root:has([data-explorer-root]) {
+    overflow: hidden;
+  }
+}
+
+/*
  * The sidebar's content gutter: 24px from each edge of the panel. Inside a
- * `scrollbar-thin` scroller the reserved gutter counts toward the right one,
- * so text ends under the header's icons whatever the platform's scrollbar.
- * `--scrollbar-thin` is measured in layout.tsx.
+ * `scroller` the reserved gutter counts toward the right one, so text ends
+ * under the header's icons whatever the platform's scrollbar.
+ * `--scrollbar-size` is measured in web/head.ts.
  */
 @utility px-gutter-scroll {
   padding-left: 1.5rem;
-  padding-right: max(0.75rem, calc(1.5rem - var(--scrollbar-thin, 0px)));
+  padding-right: max(0.75rem, calc(1.5rem - var(--scrollbar-size, 0px)));
 }
 @utility mx-gutter-scroll {
   margin-left: 1.5rem;
-  margin-right: max(0.75rem, calc(1.5rem - var(--scrollbar-thin, 0px)));
+  margin-right: max(0.75rem, calc(1.5rem - var(--scrollbar-size, 0px)));
+}
+@utility -mx-gutter-scroll {
+  margin-left: -1.5rem;
+  margin-right: calc(-1 * max(0.75rem, calc(1.5rem - var(--scrollbar-size, 0px))));
 }
 
 /*
@@ -691,4 +821,13 @@
       transform: translateY(var(--stack-y)) scale(var(--scale));
     }
   }
+}
+
+/*
+ * The first visit's welcome, closed in an earlier visit: hidden from the
+ * first paint by the head script's mark (web/head.ts) until hydration
+ * drops it. Outside the layers, so it wins over the row's own `grid`.
+ */
+:root[data-welcome-dismissed] [data-welcome] {
+  display: none;
 }

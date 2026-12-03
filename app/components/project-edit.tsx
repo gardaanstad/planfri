@@ -27,11 +27,11 @@ import {
   withEvents,
 } from "../lib/data";
 import { consultationSummary, isDay } from "../lib/consultations";
-import { cn } from "../lib/cn";
+import { cx } from "../lib/cn";
 import { EdgeBlur } from "./edge-blur";
 import { useCommunity } from "./community-provider";
 import { reducedMotion } from "../lib/media";
-import { controlBase, primaryButton } from "../lib/ui";
+import { button, dangerTone, filledButton, primaryTone } from "../lib/ui";
 
 export type FieldId =
   | "title"
@@ -298,7 +298,7 @@ export const validDate = (date: string) =>
   /^\d{4}(-(0[1-9]|1[0-2]))?$/.test(date);
 
 /** An event's date as stored: a year or a month, or a consultation's day. */
-export const validEventDate = (event: ProjectUpdate) =>
+export const validEventDate = (event: Pick<ProjectUpdate, "date" | "consultation">) =>
   validDate(event.date) || (Boolean(event.consultation) && isDay(event.date));
 
 /** What's wrong with the consultations among `events`, if anything. */
@@ -556,28 +556,34 @@ export const useProjectEdit = () => useContext(ProjectEditContext);
  * danger when it can't be saved. Fields themselves have no box, so a
  * project being written reads as the page it will be.
  */
-export const rail = cn(
+export const rail = cx(
   "relative before:pointer-events-none before:absolute before:inset-y-1 before:-left-3 before:w-0.5 before:rounded-full max-md:before:-left-2.5",
   "before:bg-transparent before:transition-colors before:duration-150 motion-reduce:before:transition-none",
   "focus-within:before:bg-ink/40!",
   "data-changed:before:bg-accent! data-invalid:before:bg-danger!",
 );
 
-/** A field with no box of its own, on the page as the text it holds. */
-export const bareField = cn(
-  "block w-full min-w-0 border-0 bg-transparent p-0 text-ink outline-none",
+/**
+ * A field with no box of its own, on the page as the text it holds:
+ * `bareText` with its width and ink (`bareFill`), which a field of another
+ * width or ink sets instead.
+ */
+export const bareText = cx(
+  "block border-0 bg-transparent p-0 outline-none",
   "placeholder:text-muted/75 aria-invalid:placeholder:text-danger/60",
 );
+export const bareFill = "w-full min-w-0 text-ink";
+export const bareField = cx(bareText, bareFill);
 
 /** A fact row's field: reading size, 16px on phones so iOS doesn't zoom. */
-export const factInput = cn(bareField, "min-h-11 text-body max-md:text-base");
+export const factInput = cx(bareField, "min-h-11 text-body max-md:text-base");
 
 function RevertButton({ id, className }: { id: FieldId; className?: string }) {
   const edit = useProjectEdit();
   return (
     <button
       type="button"
-      className={cn(
+      className={cx(
         "relative inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-accent",
         "hover:bg-accent/10 hover:text-accent-strong",
         "after:absolute after:-inset-1.5 pointer-coarse:size-9",
@@ -638,7 +644,7 @@ export function EditField({
   const { changed, error } = state;
   return (
     <div
-      className={cn(rail, className)}
+      className={cx(rail, className)}
       data-field={id}
       data-changed={changed || undefined}
       data-invalid={error ? true : undefined}
@@ -687,7 +693,7 @@ export function FactRow({
   const { changed, error } = state;
   return (
     <div
-      className={cn(
+      className={cx(
         rail,
         "grid grid-cols-[7.5rem_minmax(0,1fr)_auto] items-center gap-x-3 border-b border-border max-xs:grid-cols-[6.25rem_minmax(0,1fr)_auto]",
         "transition-colors duration-150 motion-reduce:transition-none",
@@ -697,10 +703,9 @@ export function FactRow({
       data-invalid={error ? true : undefined}
     >
       <span
-        className={cn(
-          "flex min-h-11 items-center gap-2 self-start text-ui text-muted [&>svg]:shrink-0",
-          changed && "text-ink",
-          error && "text-danger",
+        className={cx(
+          "flex min-h-11 items-center gap-2 self-start text-ui [&>svg]:shrink-0",
+          error ? "text-danger" : changed ? "text-ink" : "text-muted",
         )}
         aria-hidden="true"
       >
@@ -736,21 +741,15 @@ const plainList = (items: string[]) =>
     ? `${items.slice(0, -1).join(", ")} og ${items.at(-1)}`
     : (items[0] ?? "");
 
-const dockButton = cn(
-  controlBase,
-  "min-h-10 shrink-0 rounded-xl px-4 text-sm whitespace-nowrap pointer-coarse:min-h-11",
+const dockSize = "min-h-10 shrink-0 rounded-xl text-sm whitespace-nowrap pointer-coarse:min-h-11";
+export const primaryDockButton = filledButton(primaryTone, cx(dockSize, "px-4"));
+export const quietDockButton = button(
+  "border border-transparent text-muted hover:bg-ink/[0.05] hover:text-ink",
+  cx(dockSize, "px-3"),
 );
-export const primaryDockButton = cn(primaryButton, dockButton);
-export const quietDockButton = cn(
-  dockButton,
-  "border border-transparent px-3 font-medium text-muted hover:bg-ink/[0.05] hover:text-ink",
-);
-const dangerDockButton = cn(
-  dockButton,
-  "border border-danger bg-danger text-on-danger hover:border-danger-strong hover:bg-danger-strong",
-);
+const dangerDockButton = filledButton(dangerTone, cx(dockSize, "px-4"));
 /** A status that jumps to the first field needing attention. */
-const dockProblem = cn(
+const dockProblem = cx(
   "inline-flex min-h-10 min-w-0 items-center gap-2 rounded-xl px-2.5 text-ui font-medium text-danger",
   "hover:bg-danger-soft pointer-coarse:min-h-11 [&>svg]:shrink-0",
 );
@@ -775,7 +774,7 @@ function Dock({
 }) {
   return (
     <div
-      className={cn(
+      className={cx(
         "pointer-events-none sticky bottom-0 z-30 mt-auto px-3 pt-8 pb-[calc(12px+env(safe-area-inset-bottom))] md:px-4",
       )}
       data-base-ui-swipe-ignore
@@ -784,11 +783,7 @@ function Dock({
           header: from the dock's foot to the gap above it, so the dock
           stands clear of the text running on behind it. Inside the
           scroller, so already clear of its scrollbar. */}
-      <EdgeBlur
-        edge="bottom"
-        shown
-        className="inset-y-0 right-0 [--edge-in:1]"
-      />
+      <EdgeBlur edge="bottom" shown flush className="inset-y-0 [--edge-in:1]" />
       <div
         className="pointer-events-auto relative mx-auto max-w-xl overflow-hidden rounded-2xl border border-border bg-surface shadow-float dark:border-border-strong"
         role="region"
@@ -799,9 +794,9 @@ function Dock({
         {trayId && (
           <div
             id={trayId}
-            className={cn(
-              "grid grid-rows-[0fr] opacity-0 transition-[grid-template-rows,opacity] duration-250 ease-out-soft motion-reduce:transition-none",
-              tray && "grid-rows-[1fr] opacity-100",
+            className={cx(
+              "grid transition-[grid-template-rows,opacity] duration-250 ease-out-soft motion-reduce:transition-none",
+              tray ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
             )}
             inert={!tray}
           >
@@ -866,7 +861,7 @@ export function EditBar({
         </div>
       )}
       <ul
-        className="max-h-[min(40dvh,320px)] overflow-y-auto overscroll-contain scrollbar-thin"
+        className="max-h-[min(40dvh,320px)] overflow-y-auto overscroll-contain scroller"
         aria-label="Endringer"
       >
         {changed.map((id) => (
@@ -903,7 +898,7 @@ export function EditBar({
       </ul>
       {suggestion && (
         <textarea
-          className={cn(
+          className={cx(
             "mx-0.5 mt-2 block field-sizing-content max-h-40 min-h-11 w-[calc(100%-4px)] resize-none rounded-xl bg-surface-muted px-3 py-2.5 text-ui text-ink outline-none max-md:text-base",
             "placeholder:text-muted focus:ring-3 focus:ring-accent/12",
           )}
@@ -1044,10 +1039,10 @@ function ProgressRing({ done, total }: { done: number; total: number }) {
         />
       </svg>
       <span
-        className={cn(
-          "inline-flex size-6 scale-50 items-center justify-center rounded-full bg-accent text-on-accent opacity-0",
+        className={cx(
+          "inline-flex size-6 items-center justify-center rounded-full bg-accent text-on-accent",
           "transition-[opacity,transform] duration-250 ease-out-soft motion-reduce:transition-none",
-          complete && "scale-100 opacity-100",
+          complete ? "scale-100 opacity-100" : "scale-50 opacity-0",
         )}
       >
         <Check size={14} />
@@ -1141,7 +1136,7 @@ export function CreateBar({
             )}
           </div>
           {/* Phones close it from the header's ✕; the status needs the room. */}
-          <button type="button" className={cn(quietDockButton, "max-md:hidden")} onClick={onCancel}>
+          <button type="button" className={cx(quietDockButton, "max-md:hidden")} onClick={onCancel}>
             Avbryt
           </button>
           <button

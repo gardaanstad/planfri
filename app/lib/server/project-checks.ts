@@ -12,8 +12,10 @@ import {
 } from "../project-checks";
 import { HttpError } from "./http";
 import { serverNow } from "./clock";
+import { projectSnapshot } from "./project-snapshot";
 
-async function readSilences() {
+/** Moderators' "Ser riktig ut", by project. */
+export async function readSilences() {
   const rows = await getDb().select().from(checkSilence);
   const silences: Record<string, CheckSilence[]> = {};
   for (const row of rows)
@@ -26,17 +28,25 @@ async function readSilences() {
 }
 
 /** The queue over `projects`, as the server reads it now. */
-export async function checkRows(projects: Project[]) {
-  return checkQueue(projects, serverNow().getTime(), await readSilences());
+export function checkRows(
+  projects: Project[],
+  silences: Awaited<ReturnType<typeof readSilences>>,
+) {
+  return checkQueue(projects, serverNow().getTime(), silences);
 }
 
 /** Every project with issues no moderator has silenced. */
 export async function readCheckQueue(): Promise<CheckQueueRow[]> {
-  const projects = await getDb()
-    .select({ data: project.data, slug: project.slug })
-    .from(project);
+  const [snapshot, silences] = await Promise.all([
+    projectSnapshot(),
+    readSilences(),
+  ]);
+  const projects = snapshot.rows;
   const slugs = new Map(projects.map((row) => [row.data.id, row.slug ?? undefined]));
-  const rows = await checkRows(projects.map((row) => row.data));
+  const rows = checkRows(
+    projects.map((row) => row.data),
+    silences,
+  );
   return rows.map(({ project: data, ...row }) => ({
     ...row,
     project: {

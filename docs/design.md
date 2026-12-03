@@ -5,6 +5,19 @@ How Planfri looks and behaves, as rules to follow. The tokens live in
 Use those before writing new classes; a value that isn't here or there is a
 deviation and needs a reason.
 
+Join classes with `cx` (`app/lib/cn.ts`), which only joins them: there is
+no tailwind-merge. Two classes that set the same property never override
+one another by their order, since Tailwind orders its rules by property,
+not as they are written. So pick one per case (`active ? "text-ink" :
+"text-muted"`), and where a shared class needs another size or look, build
+on its parts (`button(tone, size)` with `primaryTone` or `secondaryTone`
+and `controlSize`; `iconFrame` + `iconHover` + `iconSize`; `fieldFrame` +
+`fieldTone` + `fieldSize`; `menuPopupFrame`; `sortChoiceFrame`) rather
+than adding a class against it. A component's `className` adds to its own
+classes; one whose callers vary a property takes that as a prop or as a
+default `className` they replace (`ProfileAvatar`'s size, `Dialog`'s
+width).
+
 The interface is in Norwegian Bokmål, calm and quiet: a green-tinted neutral
 palette, one accent, few borders, no decoration. The map is the page; every
 list, project and menu sits over or beside it.
@@ -22,8 +35,8 @@ list, project and menu sits over or beside it.
   only; touch gets a press wash instead. Phones get sheets, desktop gets
   anchored menus and dialogs.
 - **Nothing jumps.** Things that change size fold, things that appear fade or
-  slide, and a scrollbar appearing never shifts layout (`scrollbar-thin`
-  keeps its gutter). With reduced motion, only opacity changes.
+  slide, and a scrollbar appearing never shifts layout (`scroller` keeps its
+  gutter). With reduced motion, only opacity changes.
 - **Content runs under its edges.** Headers have no surface or rule of
   their own: what scrolls passes under a progressive blur instead
   (`EdgeBlur`), and where more runs on past an end, it blurs out there
@@ -49,43 +62,125 @@ the screen being truly small (dialogs, button stacking).
 
 ### Desktop
 
-- The **sidebar** (results list) sits beside the **map**. Its width is
-  resizable and remembered; the 12px grab strip lies over the map, just
-  outside the edge, so it never covers the list's scrollbar. Below 450px it goes **narrow**: Kategori and
-  Status fold into one filter button, labels down to their icons. Logg inn
-  keeps its name at every width.
-- The sidebar **collapses** with the toggle beside the logo ("Skjul
-  prosjektlisten" / "Vis prosjektlisten"), leaving the map; collapsed,
-  panels still open at their normal width, over the map's left edge. The
-  toggle and logo then sit on a card floating 8px in from the corner,
-  bordered and shadowed as the map's controls are, `rounded-[14px]`; they
-  stay exactly where the header had them.
-- The list header's **toolbar buttons** (search, filters, the Kompakt /
-  Utvidet pair) are 36px squares, `rounded-lg`, rising to 44px on a coarse
-  pointer.
+- The **sidebar** (results list) floats over the **map**, which runs on
+  under it at the window's full size: a floating panel
+  (`rounded-[18px]`, `border`, `shadow-panel`, cast by the lowest layer
+  showing alone, so panels stacked on it never darken it twice or shade
+  the account's card), 18px in from the window's
+  top, left and bottom as the map's controls are (`sidebarInset`). The
+  account's **foot** is a card of its own under it (`mapTile`), 8px below.
+- The map frames, lists and names what the sidebar leaves in sight
+  (`leftInset`), collapsed too, so nothing shifts as it comes back. The
+  map's scale, at its bottom left, stands past the sidebar (`--map-start`).
+  The page itself never scrolls (`overflow: hidden` on the root while the
+  explorer shows), so a menu's scroll lock never reserves a scrollbar's
+  gutter and narrows the map.
+- Its **width** is resizable and remembered, `clamp(452px, 32vw, 480px)`
+  until set, so never narrow by default. It's `--panel-width` on the
+  sidebar itself (set on the page, it would restyle every shape on the map
+  each frame of a resize), registered with `@property` as not inherited
+  (inherited, each frame would restyle every row in the list); while it's
+  dragged, rows out of sight skip their layout (`content-visibility: auto`
+  under `data-resizing`, each keeping its last height). The 12px grab strip
+  runs down the column's right edge, the foot included, just outside it,
+  over the map, so it never covers the list's scrollbar. Below 450px it
+  goes **narrow**: a long place gives way. Logg inn keeps
+  its name at every width.
+- The **bar** heads the sheet, 52px, floating over the list
+  (`useFloatingHeader`): the toggle ("Skjul prosjektlisten"), the logo
+  (32px, where the collapsed corner card has it), a hairline, the search
+  across the free width, a hairline, then the sort ("Sorter prosjekter",
+  its menu from its end, an accent dot while it isn't the default), Filtre
+  (Kategori and Status, in a popover) and the place ("Oslo"). Its controls are `tileCell`s, muted,
+  inking under the pointer, each washing `ink/[0.05]` in a 36px
+  `rounded-lg` square (`cellWash`). The sort and Filtre are icons alone,
+  named by their tooltips, at every width. The search is
+  its own part of the bar: washed faintly under the pointer and a step more
+  while typing. Escape empties it, then leaves it.
+- The **foot** is 52px, its controls 8px in from its edges. At its start,
+  the avatar and name, washed under the pointer in a 36px box rounded
+  concentric with the card's corner (`rounded-md`, 14px less 8); it opens a card up from it previewing one's profile
+  (a band of `accent-soft` as its cover, the avatar standing on its edge,
+  the name, place, "Medlem siden …" and the start of the bio), then "Gå
+  til profil" and "Logg ut". At its end, a moderator's Forslag (the queue
+  and Ettersyn in one panel, "Forslag og ettersyn", an accent dot while
+  suggestions wait or projects need a look, held washed while it shows,
+  a second press leaving it), then Lagret, Varsler and Innstillinger,
+  icons alone, each named by its tooltip. Lagret is held washed with
+  its icon filled while it shows, a second press leaving it. Varsler puts
+  an accent dot on the bell while there's something new and opens an inbox
+  up from it (`AlertsPopover`, built as `FilterPopover` is): a row opens
+  its project and closes it. The alerts are fetched as the pointer comes
+  to the bell, so it opens at its full height. Innstillinger's menu holds,
+  top to bottom, the list's view (see [the view
+  switch](#selected-pressed-set)), Mørk modus and the way to every setting,
+  then a moderator's Moderatormodus. Signed out, the foot holds Logg inn,
+  the logo's green pill, and Innstillinger's menu with the view and Mørk
+  modus alone. Members have no page of their own suggestions: Forslag is
+  the moderators' queue (`/forslag` opens the explorer for anyone else).
+- The sidebar **collapses** with the toggle, leaving the map; collapsed,
+  panels still open in the sheet's place. The foot goes with the list: the
+  toggle that brings it back ("Vis prosjektlisten") and the logo, its
+  wordmark beside it, stand on a card in the top-left corner (`mapTile`),
+  exactly where the bar had them.
+- The list has **no tabs** (no Nytt) and **no count**: it shows the
+  projects, the rows and the map saying how many (a screen reader hears
+  it, from a status kept out of sight). It opens with the welcome note
+  until that's closed, then the **quick filters** (`StatusKey`), then the
+  rows. In Tidsreise, "N åpner i år" stands under the year's slider, a
+  press listing only those.
 - **Panels** (a project, a profile, Lagret, Forslag, the editor) stack as
-  layers over the list in the sidebar. They slide in from the left edge
-  (`animate-panel-in`, 320ms) and slide back out on close. The list stays
+  layers over the list in the sidebar's place, each a floating panel; the
+  foot below stays in sight. They come in where the sidebar
+  is, as the sidebar turning to a new page: out of a blur (10px), from a
+  touch smaller (97%) and faded, in 220ms (`animate-panel-in`, the
+  `panel-pop` keyframes); closing, back into it in 110ms
+  (`animatePanelOut`). The list stays
   mounted underneath, scroll position kept.
 - Escape, Back and ✕ close the panel on top.
 - A panel's own actions (save, suggest a change, share) sit in its ⋯ menu,
   beside ✕, so the title has the bar to itself. A panel whose only action
   is editing (a profile) shows a pencil button beside ✕ instead.
+- **A project's header** is a panel's (`PanelHeader`'s build, in
+  `project-post-header.tsx`): floating over its scroll, the title wrapping
+  to three lines at most, then save (a bookmark; on phones, in the ⋯
+  sheet instead), ⋯ and ✕,
+  staying at the top as the title wraps.
 - One's own profile edits in place in its panel: a "Rediger profil" view
   with back, wherever the profile was opened from.
-- The list's header (logo, account; stuck at the top of the list's sheet
-  on phones too) and every panel's header float over their scroll (`useFloatingHeader`); the list blurs out along its bottom
-  while there is more. See [Edges](#edges).
+- Every other panel's header floats over its scroll (`useFloatingHeader`);
+  the list blurs out along its bottom while there is more. See
+  [Edges](#edges).
 - Drawing a project takes the **map area** beside the sidebar
   (`DrawSurfaceContext`), its tools in a small bar floating over the
   map's top.
-- Content gutter inside panels is **24px** each side (`px-gutter-scroll`,
-  which accounts for the scrollbar).
+- Content gutter inside panels and the list is **24px** each side
+  (`px-gutter-scroll`, which accounts for the scrollbar).
 
 ### Phones
 
 - The map fills the screen. The results list is a **sheet** (see below)
   resting at its middle height.
+- The **bar** stands over the map's top: one card, 44px tall and round at
+  its ends as the sheets are (`rounded-sheet`), so the avatar, 6px in all
+  round, sits concentric in its end, as does "Logg inn"; 8px in
+  from the screen's sides and 8px below its top (and the safe area). It
+  holds the search (16px, washed a step while typing, ✕ to empty it), a
+  hairline, then the account: the avatar with its marks, or signed out a
+  settings button (the views and Mørk modus, in a drawer) and the "Logg
+  inn" pill. Typing in the search takes the list to full height to show
+  what it finds; Enter leaves it and Escape empties it, then leaves it. The
+  list's sheet stops under the bar at full height; a panel takes its place
+  while one is open. The legend stands under it.
+- The list's **head** is one line, 58px, stuck at the sheet's top, its
+  controls 14px down, clear of the grip: the
+  place the list shows as its title, then the sort, named, and the
+  filters' button at its end. No count: the rows and the map say how many.
+  The views (Kompakt / Utvidet) are in the account's drawer. Under it the
+  status filter, then the welcome note.
+- The map has no zoom buttons on touch, where two fingers zoom: only
+  Kartlag shows. Its credits ride with the controls, folded behind ⓘ
+  ("Kartkilder"); moving the map folds them again.
 - Panels are sheets of their own, stacked over the list's sheet; the one
   under stays where it was.
 - Content gutter is **18px** (`px-4.5`).
@@ -116,9 +211,10 @@ A sheet is a non-modal drawer that holds a page and rests at set heights.
 - **Heights**: `middle` (58% of the screen, map above) and `full`, for
   pages that go with the map: the list, a project opened from the map, a
   profile, the account. A sheet that sits over the map may also **fold**
-  down to its header (the list to its filters at 124px, a project to its
-  header and phase timeline) when the map is touched; a tap on a folded
-  sheet unfolds it a step.
+  down to its header (the list to its head at 72px, still floating 8px
+  clear of the bottom, a project to its
+  header alone) when the map is touched; a tap on a folded sheet
+  unfolds it a step.
 - Below full height, a wheel or trackpad scroll on a sheet unfolds it a
   step, as a tap on a folded one does.
 - **Full height only** for pages that stand on their own: Lagret, Forslag,
@@ -131,15 +227,16 @@ A sheet is a non-modal drawer that holds a page and rests at set heights.
   strip (`gripStrip`) that the content rises all the way under, to the
   sheet's top edge, the grip drawn over it; only the grip's middle takes a
   press. Nothing solid sits behind the grip: content scrolls up under it.
+  Sheets keep their grips behind a modal drawer; the list at full height,
+  which can go no higher, has none.
 - **Header** (`PanelHeader`): back (if any), the title, the panel's actions,
   close. Its ink stands as far below the sheet's top edge as it is in from
   the sides: the title's capitals and the close glyph alike. It floats over
   the content, with no surface or border of its own; content scrolling
   under it blurs in behind it (see [Edges](#edges)), right up to the
   sheet's top edge, its blur rounded to the sheet's corners.
-- A project led by its photo takes the photo to the sheet's edges, its ⋯
-  and ✕ on discs over it; scrolled past, the title docks into the header
-  and the blur comes in as the photo leaves.
+- A project with photos leads with them under the header, edge to edge,
+  the sheet's corners rounding them.
 - Below full height, a swipe on the content moves the sheet; at full height
   it scrolls. A blur along the screen's bottom edge says there is more.
 - Swiping below the lowest height closes it. Never a scrim: the map stays
@@ -159,14 +256,16 @@ components built on it).
   `title`. Its capitals stand as far below the top edge as they are in from
   the side (`sheetTitleGap` from the grip).
 - **Untitled when it's a menu of actions** from a control that names it
-  (a project's ⋯, the account avatar, a comment's ⋯).
+  (a project's ⋯, a comment's ⋯). The account's drawer is headed by who
+  one is instead (see [Components](#components)).
 - **Grip** (`SheetGrip`): 36×4px, `ink/15`, darkening under a pointer. No
   close button on phones: it closes by a swipe down, a tap on the scrim,
   Escape, or choosing a row. A drawer that must be answered (choosing a
   username) has no grip and doesn't close.
 - **Short forms** on phones (login) are drawers built on `BottomSheet`,
   swiping closed like every drawer.
-- **Scrim**: `scrim/25`, fading in; the page behind is pushed back.
+- **Scrim**: `scrim/25` (`scrim-dim`), fading in; the page behind is
+  pushed back.
 - **Rows** (`ActionSheet`): 48px tall (`min-h-12`), `text-body`, a 20px
   muted icon on the left, 12px gap. Destructive rows are in `danger`, icon
   too. A group divides from the one above with a hairline. Guests see
@@ -201,8 +300,8 @@ components built on it).
 Base UI `Menu` with `DropdownPopup` (`dropdown.tsx`) and the shared
 classes in `ui.ts`; never a hand-built `role="menu"`.
 
-Every desktop dropdown, menus, `ChoiceSelect` and `FilterPopover` alike,
-behaves one way:
+Every desktop dropdown, menus, `ChoiceSelect`, `FilterPopover` and
+`AlertsPopover` alike, behaves one way:
 
 - **At once**: it opens and closes as the mouse goes down, with no motion.
 - **It takes the pointer**: while it's open, a clear layer covers
@@ -227,7 +326,7 @@ rule here.
   Rows take the pointer cursor, like buttons. A row that destroys (Slett
   prosjekt, Slett) is `menuItemDanger`; Logg
   ut is neutral, since it can be undone. A row that opens a page may end its
-  label in a chevron (Din profil).
+  label in a chevron (Gå til profil).
 - **Separators** (`menuSeparator`): a hairline out to the popup's edges.
   The rows on either side reach over half its space each (`menuItem`), so
   no press between groups is dead.
@@ -238,8 +337,9 @@ rule here.
   Escape, a press outside or a second press on the trigger.
 - **The map's context menu** (`MapContextMenu`): right-clicking the map
   opens a menu at the pointer, to start a project there ("Legg til
-  prosjekt her" / "Foreslå prosjekt her") or open the spot in Google Maps
-  ("Åpne Google Maps her").
+  prosjekt her" / "Foreslå prosjekt her"), copy its coordinates ("Kopier
+  koordinater", as `59,9139° N  10,7522° Ø`) or open the spot in Google
+  Maps ("Åpne Google Maps her").
 
 ### Dialogs
 
@@ -274,15 +374,21 @@ rule here.
   (`data-tooltip-delay="long"`: a clipped card title, a stat) after 600ms;
   moving to another tooltipped control within 500ms skips the delay.
 - Every icon-only control's tooltip is the same text as its `aria-label`,
-  ✕ included.
+  ✕ included, but for a project's ✕, which stands beside its title.
+- A control whose name shows beside its icon (a card's comments) has no
+  tooltip while the name shows: the name carries
+  `data-tooltip-label`, and a narrow layout hiding it brings the tooltip
+  back. The status chips have none.
 - Tooltips are desktop only. Anything a phone can't hover says what it is
   in words instead, except a count beside an icon that names itself
   (comments, updates, votes): its accessible name says it.
 
 ## Typography
 
-IBM Plex Sans throughout (`font-sans`), Geist Mono for code and coordinates.
-`antialiased`. Numbers that line up or change in place are `tabular-nums`.
+IBM Plex Sans throughout (`font-sans`), Geist Mono (`font-mono`) for code,
+coordinates and raw input only. `antialiased`. Numbers that line up or
+change in place (figures, counts, years, budgets) are `tabular-nums`, in
+sans.
 
 ### Roles
 
@@ -291,7 +397,7 @@ once. Never build a heading from `text-* font-semibold`.
 
 | Role            | Size / leading | Tracking | Weight | For                                    |
 | --------------- | -------------- | -------- | ------ | -------------------------------------- |
-| `text-display`  | 26px / 1.16    | −0.02em  | 600    | A page's or panel's title: a project, Lagret, Forslag, Innstillinger (`panelTitle`; 24px on phones) |
+| `text-display`  | 26px / 1.16    | −0.02em  | 600    | A page's or panel's title: a project, Lagret, Forslag, Innstillinger, a place's page (`panelTitle`; 24px on phones) |
 | `text-title`    | 20px / 1.3     | −0.015em | 600    | A dialog's title, a profile's name     |
 | `text-heading`  | 18px / 1.35    | −0.01em  | 600    | A section or entry inside a page; a drawer's title |
 | `text-item`     | 16px / 1.35    | −0.005em | 600    | A row's or card's title; a compact bar's question; an entry's title on phones |
@@ -300,7 +406,8 @@ A desktop menu or popover may name itself in a first line set
 `text-body font-semibold`: a label, not a heading.
 
 Titles that can wrap use `wrapTitle` with `text-balance` or `text-pretty`,
-and a line clamp where room is fixed.
+and a line clamp where room is fixed, with `clampRoom` so the clamp doesn't
+cut a capital Å's ring above the first line.
 
 ### Text sizes
 
@@ -325,6 +432,8 @@ markers.
 - Colour carries hierarchy: titles `ink`, reading text `ink-soft`, metadata
   and placeholders `muted`. The accent is for links, unread marks and the
   primary action, not for emphasis in text.
+- Tabs, the sort and the count are words in sentence case, as written;
+  nothing in the interface is set in capitals.
 
 ## Colour
 
@@ -338,7 +447,7 @@ Tailwind's palette (`text-white` only on photos, over `scrim`).
 | `surface-subtle`           | Quiet inset boxes; trigger hover               |
 | `surface-muted`            | Row and menu hover/press wash; disabled fields |
 | `ink` / `ink-soft` / `muted` | Titles / reading text / metadata             |
-| `accent` / `-strong` / `-soft` | Primary action, links, unread; its hover; its tint |
+| `accent` / `-strong` / `-soft` | Primary action, links, unread; its hover; its tint (notes, the profile card's cover) |
 | `danger` / `-strong` / `-soft` | Destructive actions; their hover; their tint |
 | `brand` / `-strong` / `on-brand`, `brand-*` | The logo (`BrandMark`, with the mark's own `brand-*`) and the "Logg inn" pill only |
 | `warning`                  | Caution text                                   |
@@ -351,37 +460,61 @@ Tailwind's palette (`text-white` only on photos, over `scrim`).
 | `diff-*`                   | Suggestion diffs                               |
 
 Status colours are mirrored in `statuses` (`lib/data.ts`) for Leaflet;
-change both together. Use `statusTone` for status dots, fills and badges.
+change both together. Use `statusTone` for status dots (`mark`,
+`statusMarkSized`), a timeline's bars (`bar`, `barFill`), fills and
+badges. A status named in text leads with its dot.
 
-On the map a project's area fills in its status colour. A
-Byutviklingsområde, a whole district such as Ensjøbyen, instead draws as a
-boundary: a thin line in its status colour with a soft band inside it, no
-fill and no dashes, beneath every other project so those inside it still
-take the click. Anywhere inside the boundary hovers and opens it.
+**Projects on the map**: a project's area fills in its status colour. Once
+decided on, a line's shape says its kind and its colour the status, solid:
+a road is a double line, the status colour either side of a core in the
+base map's tone; a railway, metro or tramway a band of its colour with
+short dashes in that tone down its middle; anything else a plain line,
+3.5px (5px open). Each lies on a soft casing in the map's tone. A proposal
+is a plain dashed line in its neutral grey whatever its kind. They stack by kind and
+status: dots over lines over areas, and within each, Under bygging over
+Planlegges over Ferdigstilt over Foreslått. Proposals lie beneath every
+project decided on, lighter, and come up only when opened (a hovered one
+stays where it is); others come up while hovered and go back after. The
+logo and "Planfri hjem" go back to the whole of Norway (`showNorway`). The
+legend (Tegnforklaring) names the statuses by their lines, then the kinds
+(Vei, Bane), then the forms a project takes (Punkt, Område, Gruppe,
+Byutviklingsområde) in a neutral grey, hairlines between.
+
+A Byutviklingsområde, a whole district such as Ensjøbyen, instead draws as
+a boundary: a thin line in its status colour with a soft band inside it,
+no fill and no dashes, beneath every other project so those inside it
+still take the click. Anywhere inside the boundary hovers and opens it.
 
 The transit layer is context, so it stays under the projects and takes no
-accent: lines in their operators' colours over the base map's roads and
-under its labels, a white pill (dark in the dark theme) across a station's
-strands, names in `ink` with a halo. A picked station is marked with an
-`accent` halo in its pill's shape (both ends of a picked stretch), one
-under the pointer with a thin ring in `ink`, and a line brought out (a
-picked stretch's, or from a panel) leaves the rest at a sixth of their
-strength. A corridor under the pointer
-is named in a tooltip as a project's is: a badge and its route for every
-line on it, by code; a station whose name the map leaves out, by its name
-and mode. Stations and lines take a press's hand, and no tooltip shows
-while the map moves. Live vehicles stay quieter than the lines they run
-on: a 12 px dot in its line's colour with a halo and an arrow, buses a
-9 px dot under the rest, shown only from zoom 13 and their arrows from 14;
-line codes show only close in (zoom 15, buses 16), and a code that would
-overlap another is left out. Vehicles of lines not brought out fade to a
-quarter and lose their codes. While the layer is on, the layer menu lists
-two switches set in under it, "Linjer" and "Kjøretøy", their icons
-unframed and muted, to show its lines (stations and names with them) and
-its vehicles apart. A vehicle's card opens on it
-with a press, `rounded-xl` with the card's border and `shadow-popover`,
-over the projects while open. Projects take the pointer before vehicles,
-and vehicles before lines.
+accent. While projects share the map the network steps back: its strands'
+colours mixed toward the paper (not faded, which shows dots where strands
+overlap), badges, stations and names a little lighter; lines brought out
+and a station picked or hovered keep their full strength. Lines in their
+operators' colours over the base map's roads and under its labels (trains
+in one deep navy and trams in one blue, so lines sharing a way merge; the
+metro keeps its lines apart), a white pill (dark in the dark theme) across
+a station's strands, names in `ink` with a halo. A picked station is
+marked with an `accent` halo in its pill's shape (both ends of a picked
+stretch), one under the pointer with a thin ring in `ink`, and a line
+brought out (a picked stretch's, or from a panel) leaves the rest at a
+sixth of their strength. A corridor under the pointer is named in a
+tooltip as a project's is: a badge and its route for every line on it, by
+code; a station whose name the map leaves out, by its name and mode.
+Stations and lines take a press's hand, and no tooltip shows while the map
+moves. Live vehicles stay quieter than the lines they run on: a train,
+metro or tram a capsule in its line's colour turned the way it runs, a
+chevron in it pointing ahead (a rounded square when its heading isn't
+known), put on its own strand of its line and gliding along the track
+between reports; a bus a smaller dot with an arrow, where it says it is.
+Trains show from zoom 9, metros and trams from 12, buses from 13 and their
+arrows from 14; line codes show only close in (zoom 15, buses 16), and a
+code that would overlap another is left out. Vehicles of lines not brought
+out fade to a quarter and lose their codes. While the layer is on, the
+layer menu lists two switches set in under it, "Linjer" and "Kjøretøy",
+their icons unframed and muted, to show its lines (stations and names with
+them) and its vehicles apart. A vehicle's card opens on it with a press,
+with the card's border and `shadow-popover`, over the projects while open.
+Projects take the pointer before vehicles, and vehicles before lines.
 
 A picked station opens as a **panel**, in a project's place (picking one
 closes an open project, and opening a project closes it): a sidebar layer
@@ -390,7 +523,7 @@ the map controls as a project over the map does; the map moves the
 station clear of it. A tap on the map away from stations closes the sheet;
 on desktop the panel stays. Its `PanelHeader` holds the station's name;
 under it a `text-xs muted` line of modes and what the list shows, then
-tabs (Avganger, Linjer) drawn as Innstillinger's. Rows are the list's,
+tabs (Avganger, Linjer). Rows are the list's,
 hairlines between: a line badge, the destination in `text-body` with its
 platform (or "også …" for other ends) under it, and the time or frequency
 at the end in `font-medium` (late: the timetable's time struck through
@@ -409,6 +542,11 @@ are named in a last `text-xs muted` line.
 Dark mode: canvas and surface are pure black; borders do the lifting that
 shadows do in light mode. Every new colour needs a dark value in the
 `@variant dark` block.
+
+**Choosing the theme**: signed in, "Mørk modus" in the settings menu (the
+account drawer on phones) and under Visning in Innstillinger; signed out,
+in Innstillinger's menu at the end of the sidebar's foot (its drawer on
+phones).
 
 ## Sizing and spacing
 
@@ -437,9 +575,9 @@ pressing anywhere in the run is on one of them.
   it: a tab's underline, a row's wash, a chip's border.
 - The reach is part of the element, so `hover:`, `active:` and the tooltip
   follow it with no extra code. Focus outlines stay on the element.
-- Examples: the place picker's rows, `ChoiceSelect`'s rows, the list's tabs
-  (Prosjekter / Nytt), the project's tabs (Oppdateringer / Kommentarer) and
-  the density switch (Kompakt / Utvidet).
+- Examples: the place picker's rows, `ChoiceSelect`'s rows, the project's
+  tabs (Oppdateringer / Kommentarer) and the density switch (Kompakt /
+  Utvidet).
 
 ### Controls
 
@@ -453,7 +591,10 @@ pressing anywhere in the run is on one of them.
 | `textLink`            | Inline link in text: faint underline that darkens       |
 | `pillButton`          | Outlined pill, 36px, `text-ui`: a project's actions, beside filter pills |
 | `iconButton`          | 44px, borderless, muted icon                            |
+| `tileCell`, `cellWash`, `tileButton` | A control in a tile or the sidebar's bar and foot: its hit area its cell, a 36px `rounded-lg` wash under the pointer |
+| `segmentedOption`     | Two or three options side by side (Prosjekt / Program): the chosen one a raised pill in a `surface-muted` track (`segmentedFrame`) |
 | `mapControls`         | The map's controls: a 44px-wide `rounded-xl` box, bordered, `shadow-control`, of square `mapControlButton`s (`rounded-lg`), groups split by `mapControlDivider` |
+| `mapTile` | A card over the map (`rounded-[14px]`, `shadow-control`) |
 | `fieldControl`        | Text input: 44px, `rounded-xl`, `border-strong`         |
 | `composer`            | The round comment box; its border carries focus         |
 
@@ -483,21 +624,23 @@ only when the row is destructive (`danger`).
 | ---------------------- | ------------------------------------------ |
 | `rounded-sm` 4px       | Tiny marks: checkboxes, map labels         |
 | `rounded-md` 6px       | Segments, tooltips, map hints              |
-| `rounded-lg` 8px       | Rows, menu items, header and toolbar buttons, map controls' buttons |
-| `rounded-xl` 12px      | Buttons, fields and choice triggers, icon buttons, the map's controls, menus, photos, cards' hover wash |
+| `rounded-lg` 8px       | Rows, menu items, header, toolbar and tile buttons' washes, map controls' buttons |
+| `rounded-xl` 12px      | Buttons, fields and choice triggers, icon buttons, the map's controls and legend, menus, photos, notes, cards' hover wash |
+| `rounded-[14px]`       | Cards over the map (`mapTile`): the sidebar's foot, the corner card; standalone pages' back card |
 | `rounded-2xl` 16px     | Toasts                                     |
+| `rounded-[18px]`       | The sidebar's sheet and its panels, floating over the map |
 | `rounded-[20px]`       | The composer, concentric with its 32px round send |
 | `rounded-dialog` 18px  | Dialogs, and the cards standing in for them on desktop |
-| `rounded-sheet` 22px   | Every sheet and drawer from a phone's bottom edge |
-| `rounded-panel` 24px   | Floating panels; standalone pages' card    |
+| `rounded-sheet` 22px   | Every sheet and drawer from a phone's bottom edge; the phones' bar over the map |
+| `rounded-panel` 24px   | Standalone pages' card                     |
 | `rounded-full`         | Pills, chips, avatars, dots, badges, the composer's send |
 
 ### Elevation
 
 Shadows share the ink-green shadow colour; pick by role, not by look:
-`control` (map buttons), `overlay`, `popover` (menus), `float` (toasts,
-floating bars), `bar` (bottom sheets, cast upward), `card`, `panel`,
-`dialog`.
+`control` (map buttons, cards over the map), `overlay`, `popover` (menus),
+`float` (toasts, floating bars), `bar` (bottom sheets, cast upward),
+`card`, `panel` (the sidebar, a project's sheet), `dialog`.
 
 ### Edges
 
@@ -530,13 +673,20 @@ plain fade. Headers stay readable over it; what's under them reads as
   avatar takes on a `shadow-control`, so neither sinks into the wash. In
   step with the scroll, not over time: none at the top, in full once the
   first image reaches the header's bottom (`setOverBlur`, `--over-blur`;
-  `overBlurInk`, which `iconButton` has built in). A hover still inks at
+  `overBlurInk`, which `iconFrame` has built in). A hover still inks at
   once.
-- **Scrollbars** stay clear of it: it stops short of a `scrollbar-thin`
-  gutter (`--scrollbar-thin`), so the scrollbar runs whole and unblurred
-  beside it. Where scrollbars overlay (no gutter, as in Firefox and Zen), it
-  stops 8px short of the edge with a fine pointer anyway; on touch it runs
-  to the edge.
+- **Scrollbars** are drawn with a mouse or trackpad (globals.css): a 4px
+  rounded bar of `ink` at 22% in a 10px gutter, no track or arrows,
+  widening to 6px and firming under the pointer. Touch keeps its overlay
+  bars and Firefox its own, thin, in the same tone. Every scrolling panel
+  takes `scroller` (the gutter kept, `--scrollbar-size`); never set
+  `scrollbar-width` or `scrollbar-color` on one, which turns the drawn bars
+  off in Chromium. Under a floating header, the bar starts below it
+  (`underHeader` sets the track's top margin). They stay clear of the blur: it stops short of the gutter, so the scrollbar runs
+  whole and unblurred beside it. Where scrollbars overlay (no gutter, as in
+  Firefox and Zen), it stops 8px short of the edge with a fine pointer
+  anyway; on touch it runs to the edge (`flush` where it's clear of one
+  already). Every scrolling panel takes `scroller`.
 - **Rounding**: nothing that holds a blur may clip round (`overflow-hidden`
   with a radius, or `clip-path`): Chrome then drops its masks or its blur.
   Round the blur itself (`corners`) and clip the scroller beside it.
@@ -550,18 +700,18 @@ variant); never use `@media (hover)` by hand.
 
 - **Menu items, outlined buttons**: wash to `bg-surface-muted`.
 - **Borderless buttons** (icon buttons, the place, the sort, the search and
-  filter buttons): wash to `bg-ink/[0.05]` (translucent, so it works on any
-  surface), text or icon from `muted` to `ink`. The place and sort tint at
-  once.
+  filter buttons, a tile's cells): wash to `bg-ink/[0.05]` (translucent, so
+  it works on any surface), text or icon from `muted` to `ink`. The place
+  and sort tint at once.
 - **Text controls** (tabs, stats): `muted` → `ink`, no wash.
 - **Links**: underline darkens (`textLink`) or appears (`textButton`).
 - **Filled buttons**: to their `-strong` colour.
 - **Destructive outlined**: to `danger-soft` with a firmer border.
-- **List rows and cards** (projects, Nytt, suggestions, a profile's
-  comments): the borderless buttons' `ink/[0.05]` wash, `surface-muted/65`
-  in dark mode, bleeding 12px past the text (8px on phones), so the text
-  edge never moves. A touch shows the same wash while pressed
-  (`pointer-coarse:active:`).
+- **List rows and cards** (projects, suggestions, a place's rows, a
+  profile's comments): the borderless buttons' `ink/[0.05]` wash,
+  `surface-muted/65` in dark mode, bleeding 12px past the text (8px on
+  phones), so the text edge never moves. A touch shows the same wash while
+  pressed (`pointer-coarse:active:`).
 - A control filled with `surface-muted` deepens to `ink/[0.08]`.
 - Hover and keyboard highlight look the same.
 
@@ -584,7 +734,10 @@ variant); never use `@media (hover)` by hand.
 ### Selected, pressed, set
 
 - **Single choice** (sort, layer): a radio at the row's end, ring always
-  shown, filled when chosen; the chosen row in `font-medium`.
+  shown, filled when chosen; the chosen row in `font-medium`. A menu that
+  goes somewhere (the place) has no radios: where one is shows in `ink`
+  and `font-medium`, nothing at the row's end (`ChoiceSelect`'s
+  `current`).
 - **Multiple choice** (status): a checkbox (`Checkbox`, beside `Radio` in
   `choice-mark.tsx`) at the row's end, always shown: an empty `rounded-sm`
   box in `border-strong` unchosen, filled accent with a check chosen;
@@ -601,6 +754,24 @@ variant); never use `@media (hover)` by hand.
   so a tap goes straight to its chosen look. No checks. The
   chips line up with the row's icon; each of the card's corners is round
   about what it holds (the row's pill above, the chips below).
+- **The quick filters** (`StatusKey`, "Hurtigfiltre"): Planlegges and
+  Under bygging ("Bygges" on the chip, read out in full), the key to those
+  status dots too, then Samferdsel and Byutvikling. A chip each, its mark
+  (a status's dot, a category's 12px icon) and name, 28px tall, round,
+  outlined in `border-strong`. A status's press follows the status
+  filter's rule: with all shown, a press shows that one alone; with one
+  alone, a press on it shows all again; otherwise it adds or takes away
+  its status, never leaving none. A category's press adds or takes away
+  that main category (all of it), as the filter's own row does. Picked, a
+  chip is set as a chosen chip is (`ink` border, `ink/[0.08]`,
+  `font-medium`), its width kept as it was (`SteadyLabel` reserves the
+  medium weight's), so nothing beside it moves; a status left out goes
+  muted with its dot faded. Foreslått and Ferdigstilt, and every other
+  category, are in Filtre. On desktop one row, which scrolls sideways,
+  out to the sheet's edges, where they don't fit (a narrow sidebar). On
+  phones 32px tall, each taking a share of the row, 4px apart and reaching
+  a little into the gutter, the categories without their icons; on the
+  smallest phones (`xs`) a step smaller (`text-2xs`). No tooltips.
 - **On/off settings** (dark mode, moderator mode, map overlays, hiding
   projects): a switch (`SwitchTrack`) at the row's end, in menus and
   drawers alike. Never a check.
@@ -612,18 +783,20 @@ variant); never use `@media (hover)` by hand.
   (48px on phones), a muted icon, the label in `text-body` with an optional
   `text-xs muted` line under it, then a radio or switch at the end, as
   above. Groups are named in `text-item`.
-- **The view switch** (list view): on desktop a pair of 36px icon buttons
-  (Kompakt / Utvidet) after the sort, a hairline rule between; the chosen
-  one washed `ink/[0.08]`, its icon in `ink`. On phones, a `ChoiceSelect`
-  in the count row.
-- **Tabs**: `text-sm font-medium muted`; the current one in `ink` with a
-  2px `ink` underline on the tab bar's hairline.
+- **The view switch** (list view): on desktop in Innstillinger's menu, a
+  group of its own ("Visning") under Mørk modus, Kompakt and Utvidet as
+  rows with their icons and a radio at the end, the chosen one in
+  `font-medium`; the menu stays open as one is chosen, so the two can be
+  compared. On phones, in the account's
+  drawer (signed out, the settings drawer).
+- **Tabs** (`tabLabel`): `text-sm font-medium muted`; the current one in
+  `ink` with a 2px `ink` underline on the tab bar's hairline.
 - **Icon toggles** (save, vote up): the icon in `accent` when pressed;
   vote down in `danger`.
 - **A set filter**: its pill gets a firmer border and medium weight.
 - **A set control**: an icon button whose filter, search or map overlay is
   set carries an 8px accent dot at its corner, cut out of the surface by a
-  ring.
+  ring; so does the bell while alerts are new.
 - **Unread**: a 6px accent dot, with a count in accent ("• 2 nye").
 
 ### Focus
@@ -663,14 +836,15 @@ variant); never use `@media (hover)` by hand.
 | Dialog enter, content fade    | 180ms    | ease-out            |
 | Narrow/wide fold              | 220ms    | `ease-out-soft`     |
 | Choice group opening          | 250ms    | `ease-out-soft`     |
-| Panel slide, drawer enter     | 320ms    | `ease-out-soft`     |
+| Panel pop in / out (blur, scale 97%, fade) | 220 / 110ms | `ease-out-soft` / ease-in |
+| Drawer enter, sidebar collapse | 320ms | `ease-out-soft` |
+| Sheets coming back from under a project's | 280ms | `ease-out-soft` |
 | Sheet between heights         | 450ms    | Base UI's drawer    |
 | Page push back / return       | 500 / 520ms | `--push-ease` / `ease-out-soft` |
 | Theme cross-fade              | 360ms    | `ease-out-soft`     |
 | Account view, dock stage (`preview-in`): fade, 7px rise | 180ms | ease-out |
 | Toast stack: transform / opacity | 420 / 260ms | `ease-out-soft` / default |
 | Lightbox fade; a drawer's scrim | 160ms; 200ms | default        |
-| Photo-led header's discs and grip giving way to the bar | 240ms | `ease-out-soft` |
 | A linked comment's highlight fading out | 2.4s | default        |
 | The logo's rail and road, while hovered | loops | (still with reduced motion) |
 
@@ -678,38 +852,61 @@ variant); never use `@media (hover)` by hand.
   that eases lags behind the pointer.
 - Reduced motion: no slides, scales or translations; opacity fades only.
   Every transition has `motion-reduce:transition-none` or a reduced-motion
-  branch.
+  branch (`reducedMotion()`, `sheetMotion()` in `lib/media.ts`).
 - Don't scale pages of text; it shimmers. Fade them.
+- Code that waits on an animation must still finish when there is none
+  (`finished` of an animation that never ran, no `transitionend`).
 
 ## Components
 
-- **Count row**: the list's count ("N synlige prosjekter · P i sted"), the
-  reset link and the sort at its end (`sortChoice`: muted, borderless,
-  chevron on the content edge). The same row heads comments and Lagret.
-- **List rows** (compact): a `text-xs muted` place line, the `text-item`
-  title (up to three lines, two in a narrow sidebar), then status and
-  stats; no photo, so the default list loads no images. **Cards**
-  (expanded) add a two-line `text-sm ink-soft` excerpt, photos and the
-  comment, update and save actions. A photo that hasn't loaded shows a
-  muted spinner in its frame, faded in after 300ms so a quick load shows
-  none (white in the lightbox). No thumbnails anywhere: photos come only
-  at gallery widths. Hovering a row or card, or focusing it
-  from the keyboard, highlights its project on the map.
-- **Nytt**: no count row; one row per project, at what last happened on
-  it. "Siden sist" (projects opened before with unread news) comes first,
-  then "I dag", "I går", "Siste uke", "Siste måned", "Tidligere", each under
-  the list's centred group heading (as "Ikke synlige på kartet"). A row
-  has the project's name and time in `text-xs muted` on top; an update or
-  a new project its icon and its title on up to two lines, no photo;
-  comments the writer's avatar (20px) by name and time. Every row presses to the
-  dividers; grouped comments each press on their own. Opening the tab
-  clears its unread dot, which comes back only with news newer than the
-  last visit.
+- **Count row**: a count ("72 prosjekter") with the sort at its end
+  (`sortChoice`: muted, borderless, chevron on the content edge) heads
+  comments, Lagret and a place's page. The explorer's list has none: on
+  desktop its sort is in the bar, on phones in the list's head.
+- **List rows** (compact): a `text-xs muted` place line (its name alone,
+  no pin; a programme's "3 delstrekninger" at its end), the `text-item`
+  title (up to three lines, two in a narrow sidebar), then the status by
+  its dot and name, the finish year and the budget in one quiet line
+  parted by middle dots, a missing one left out, with the counts at the
+  line's end. No photo, so the default list loads no images. **Cards**
+  (expanded) put the budget and the phases on one line in place of those
+  values: the budget first, then two phases at most by the timeline's
+  names, the ones that matter: the one it's in, marked by its dot in `ink`
+  and `font-medium`, then Byggestart while that's ahead and dated, else the
+  last dated, most often Ferdig ("Planstart 2024 → Byggestart 2028",
+  "Byggestart 2020 → Ferdig 2030"; the one it's in alone once it's in the
+  last), a 12px arrow between, in one row centred on the words. Then a two-line `text-sm
+  ink-soft` excerpt, photos, and the comment and save actions (no updates),
+  quiet until hovered. A photo that hasn't loaded shows a muted spinner in
+  its frame, faded in after 300ms so a quick load shows none (white in the
+  lightbox). No thumbnails anywhere: photos come only at gallery widths.
+  Hovering a row or card, or focusing it from the keyboard, highlights its
+  project on the map.
+- **Project page**: under the title, two lines. Where it is, who builds it
+  ("Byggherre …") and its site, muted; then its **plate** (`ProjectPlate`):
+  the status by its dot and name, when it's done ("Ferdig" / "Planlagt
+  ferdig") and its budget, names muted and figures in ink, a budget that
+  has moved saying by how much beside it, pressed for every earlier
+  figure. A figure it lacks is left out, never a dash; a shelved proposal
+  says "Lagt på is" after its status. What it lacks is named under them
+  with a way to fill it in ("Mangler budsjett og ferdigår. Foreslå
+  endring"). Then the phase timeline, or for a programme what its sections
+  add up to and its sections over one time axis. A section of a programme
+  names it in one row between hairlines ("Del 3 av 3 i Ferjefri E39");
+  pressed, it unfolds the programme, then every section in order, this one
+  marked.
+- **Phase timeline** (`PhaseTimeline`): the phases on a line, those passed
+  solid, the one it's in in its status colour as far as time has come,
+  those ahead hollow; phases named with their dates, events dots alone,
+  each named on hover and pressed for its entry in Oppdateringer.
+- **Galleries**: ‹ and › on soft discs halfway down the photo's sides,
+  shown under the pointer (always on touch), stepping round from the last
+  photo to the first and back; "2 / 3" in the bottom right corner. Nothing
+  else stands on a photo.
 - **Project page**: "Les mer" / "Vis mindre" (and phones' "Skjul
   kommentarer") stick to the bottom while their spot is below, as a
   floating pill (`bg-surface`, `border`, `shadow-float`). The update
-  composer grows out of its pill. The title in the header clamps to two
-  lines once scrolled past the intro.
+  composer grows out of its pill.
 - **Filter sheet** (`FilterSheet`, and `FilterPopover` on desktop): its
   sections fold, each a row with its name and a summary of what's set at
   the end, all closed as it opens. Options open by growing from nothing and
@@ -718,15 +915,61 @@ variant); never use `@media (hover)` by hand.
   phones the sheet rides above the on-screen keyboard (`trackKeyboard`).
   On desktop the category rows sit snug as a menu's, a chosen card a
   little apart from the next.
-- **Account menu**: its first row is split, "Din profil" with an
-  Innstillinger icon button beside it.
-- **Innstillinger**: the Visning tab holds theme, list view and the map
-  legend ("Tegnforklaring"). Deleting the account asks in place, in a
-  `danger-soft` box, for the username to be typed before "Slett konto
-  permanent" acts.
-- **Standalone pages** (/logg-inn, /konto, /personvern; `AuthShell`): a
-  centred card (`rounded-panel`, `shadow-card`) on `canvas`, under the logo
-  and name as the header sets them.
+- **Account menu**: on phones a drawer headed by who one is (the avatar,
+  the name, "Se profil" under it), then Lagret and Varsler, a moderator's
+  Moderatormodus and Forslag ("Med ettersyn", counting both), the list's
+  view, Mørk modus and Innstillinger, then "Logg
+  ut". On desktop, the foot's profile card and settings menu (see
+  [Desktop](#desktop)).
+- **Innstillinger** is one page, no tabs: Visning (theme, list view and
+  the map legend, "Tegnforklaring"), Konto (the Google account it signs
+  in with, logging out, Personvern) and, set apart at the end, Slett
+  konto, which asks in place, in a `danger-soft` box, for the username to
+  be typed before "Slett konto permanent" acts. The profile is edited on
+  the profile itself.
+- **A profile** opens with a who-block: the account card's `accent-soft`
+  cover, the avatar standing on its edge, then name, place and bio.
+- **Forslag and Ettersyn** list their rows with no frame of their own,
+  hairlines between, the wash bleeding past the text as the list's does;
+  their counts are `countBadge`s and match what's listed. Ettersyn groups
+  its rows under "Bør sjekkes" (facts likely wrong, such as phases dated
+  out of order) and "Mangler opplysninger".
+- **Notes** (`noteFrame`: the list's welcome, an open consultation): a
+  quiet `rounded-xl` box on `accent-soft`, its ✕ at the top right.
+- **Standalone pages** (/logg-inn, /konto, /personvern, /apne-data, a
+  place's or a category's page; `AuthShell`): a card (`rounded-panel`,
+  `shadow-card`) on `canvas`, centred for a short form, from the top for a
+  page to read (edge to edge on small screens). Back (a chevron, "Tilbake")
+  and the mark and name stand on a card in the top-left corner, as the
+  explorer's do with its list collapsed: 8px in, 48px tall,
+  `rounded-[14px]`, `shadow-control`. Beside a page to read with room for
+  it (`xl`), the card stays put and the page starts level with it;
+  otherwise it scrolls away with the page.
+- **A place's or a category's page** (`ProjectCollection`): a
+  `text-display` headline in the words people search with ("Byutvikling
+  og infrastruktur i Oslo", "Jernbaneprosjekter i Norge"; `placeHeadline`,
+  `categoryHeadline`); the intro, ending in a link to the same projects on
+  the map ("Se dem på kartet"); a plate of how many stand in each status,
+  four quiet `surface-muted` cells, each leading to its section. A count
+  row ("72 prosjekter") with the sort (Status, Ferdig, Nyeste, Alfabetisk;
+  kept in `?sorter=`). By Status, projects sit under `text-heading`
+  headings with their dot and, at the end, their count; sorted otherwise,
+  under the count row. Either is held at the top of the screen while its
+  rows pass (`StickyHead`), and once held the page's title rides above it
+  in a quiet line that presses back to the top; that line keeps its room
+  while the head isn't held, so nothing moves as it shows. Rows: place and
+  category in `text-xs muted` (status, when sorted otherwise, and budget
+  at the line's end), the title in `text-item`, two lines of the
+  description in `text-sm ink-soft`, then the project's phase timeline
+  drawn small across the row (`PhaseLine`): each phase's dot, the one it's
+  in larger in its colour, its name over its year under it. The whole row
+  presses, as the list's cards do.
+- **A project opened from a place's or a category's page** has a row
+  above its title in the header: a chevron and the page's title in
+  `text-ui font-medium muted`, leading back to the
+  page (by the history when it's the entry before, so it comes back as it
+  was left). Opened any other way, the header is as always
+  (`lib/collection-origin.ts`).
 - **Photo viewer** (the gallery's lightbox): neutral `black/90`, not the
   scrim's green, so nothing tints the photo; blurred behind. One centred
   column: a 3:2 frame as large as fits, the photo in it sized to itself with

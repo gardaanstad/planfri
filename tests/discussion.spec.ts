@@ -1,4 +1,4 @@
-import { expect, type Locator, test } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import type { Comment } from "../app/lib/data";
 import { seedProjects } from "../scripts/seed-data";
@@ -9,6 +9,7 @@ import {
 } from "../app/lib/discussion";
 import {
   expectDropdown,
+  apart,
   member,
   mutation,
   openDiscussion,
@@ -18,9 +19,22 @@ import {
   uniqueName,
   addressOf,
   seedPath,
+  test,
 } from "./support";
 
 const project = seedProjects[0];
+
+/**
+ * A project's timeline with its events named, as its embed draws it, in a
+ * page of its own as wide as the project panel's line. The panel's own
+ * line names its phases alone, its events dots.
+ */
+async function namedTimeline(page: Page, id: string) {
+  const embed = await page.context().newPage();
+  await embed.setViewportSize({ width: 465, height: 800 });
+  await embed.goto(`/embed${await addressOf(id)}`);
+  return embed.getByRole("list", { name: "Fase" });
+}
 const path = seedPath(project);
 
 test("recent activity includes old parent conversations with new nested replies", () => {
@@ -276,7 +290,7 @@ test("moderators set a project's phase, dates and milestones on its timeline, wi
   });
   const id = `test-project-${randomUUID()}`;
   const fresh = {
-    ...project,
+    ...apart(project),
     id,
     title: "Test av tidslinjen",
     status: "planned" as const,
@@ -368,24 +382,36 @@ test("moderators set a project's phase, dates and milestones on its timeline, wi
     /^Byggestart, apr. 2024/,
     "Ferdig, 2029",
   ]);
-  await expect(phases.locator("[data-milestone]")).toHaveText([
+  // Events are dots on the panel's line, named under the pointer and
+  // pressed for their entries.
+  await expect(phases.locator("[data-milestone-label]")).toHaveCount(0);
+  await expect(
+    phases.getByRole("button", { name: "Plan vedtatt · juni 2022" }),
+  ).toBeVisible();
+  await expect(
+    phases.getByRole("button", { name: "Anbud · mars 2024" }),
+  ).toBeVisible();
+  await phases.scrollIntoViewIfNeeded();
+  await shot(page, "timeline-milestones");
+  // Named, as the embed names them: Plan vedtatt sits by its dot; Anbud,
+  // crowded, hangs below it.
+  const named = await namedTimeline(page, id);
+  await expect(named.locator("[data-milestone]")).toHaveText([
     "Plan vedtatt, juni 2022",
     "Anbud, mars 2024",
   ]);
-  // Plan vedtatt sits by its dot; Anbud, crowded, hangs below it.
   const top = (name: string) =>
-    phases
+    named
       .locator("[data-milestone-label]", { hasText: name })
       .evaluate((element) => element.getBoundingClientRect().top);
-  const stepTop = await phases
+  const stepTop = await named
     .locator("[data-step-label]")
     .first()
     .evaluate((element) => element.getBoundingClientRect().top);
   expect(await top("Plan vedtatt")).toBeCloseTo(stepTop, 0);
   expect(await top("Anbud")).toBeGreaterThan(stepTop + 20);
-  await expect(phases.locator("[data-milestone-leader]").first()).toBeVisible();
-  await phases.scrollIntoViewIfNeeded();
-  await shot(page, "timeline-milestones");
+  await expect(named.locator("[data-milestone-leader]").first()).toBeVisible();
+  await named.page().close();
   // Back on the line, it's the first step again.
   await projectAction(page, "Rediger prosjekt");
   await timeline.getByRole("button", { name: "Legg til Foreslått" }).click();
@@ -428,9 +454,11 @@ test("moderators set a project's phase, dates and milestones on its timeline, wi
     /^Foreslått/,
     "Byggestart, apr. 2024",
   ]);
-  await expect(phases.locator("[data-milestone]")).toHaveText([
-    "Plan vedtatt, juni 2022",
-  ]);
+  // The one event left, a dot on the line, named under the pointer.
+  await expect(phases.locator("[data-milestone]")).toHaveCount(1);
+  await expect(
+    phases.getByRole("button", { name: "Plan vedtatt · juni 2022" }),
+  ).toBeVisible();
   await expect(phases).toHaveAttribute("data-phase-strip", "construction");
 });
 
@@ -445,7 +473,7 @@ test("Nå stands at the latest event that has happened, or where a moderator put
   });
   const id = `test-project-${randomUUID()}`;
   const fresh = {
-    ...project,
+    ...apart(project),
     id,
     title: "Test av Nå",
     status: "construction" as const,
@@ -518,7 +546,7 @@ test("the timeline's line is passed as far as the latest event that has happened
   });
   const id = `test-project-${randomUUID()}`;
   const fresh = {
-    ...project,
+    ...apart(project),
     id,
     title: "Hendelser etter planstart",
     status: "planned" as const,
@@ -542,10 +570,8 @@ test("the timeline's line is passed as far as the latest event that has happened
       )
     ).ok(),
   ).toBe(true);
-  await page.goto(`${await addressOf(id)}`);
-  const phases = page
-    .locator("[data-project-meta]")
-    .getByRole("list", { name: "Fase" });
+  // Its events named, as the embed draws them.
+  const phases = await namedTimeline(page, id);
   // Passed up to Kontrakt, partway along the stretch from Planstart.
   const reached = Number(
     await phases
@@ -612,7 +638,7 @@ test("a leader hides behind only the line of a label it would cross, a name, and
   });
   const id = `test-project-${randomUUID()}`;
   const fresh = {
-    ...project,
+    ...apart(project),
     id,
     title: "Leder forbi datoen",
     status: "planned" as const,
@@ -636,10 +662,8 @@ test("a leader hides behind only the line of a label it would cross, a name, and
       )
     ).ok(),
   ).toBe(true);
-  await page.goto(`${await addressOf(id)}`);
-  const phases = page
-    .locator("[data-project-meta]")
-    .getByRole("list", { name: "Fase" });
+  // Its events named, as the embed draws them.
+  const phases = await namedTimeline(page, id);
   // Too wide to sit beside Byggestart, it hangs below, its leader passing
   // "Byggestart" but not "2032".
   const leaders = phases.locator(
@@ -673,7 +697,7 @@ test("on a crowded timeline, what has happened stays before a phase not yet reac
   const id = `test-project-${randomUUID()}`;
   const months = ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10"];
   const fresh = {
-    ...project,
+    ...apart(project),
     id,
     title: "Mange hendelser",
     status: "planned" as const,
@@ -700,10 +724,8 @@ test("on a crowded timeline, what has happened stays before a phase not yet reac
       )
     ).ok(),
   ).toBe(true);
-  await page.goto(`${await addressOf(id)}`);
-  const phases = page
-    .locator("[data-project-meta]")
-    .getByRole("list", { name: "Fase" });
+  // Its events named, as the embed draws them.
+  const phases = await namedTimeline(page, id);
   await expect(
     phases.locator('[data-phase="planned"] [data-milestone-dot]'),
   ).toHaveCount(12);
@@ -724,8 +746,8 @@ test("on a crowded timeline, what has happened stays before a phase not yet reac
   expect(tops.length).toBeLessThanOrEqual(2);
   expect(await named.count()).toBeLessThan(12);
   await expect(
-    phases.getByRole("button", { name: /^Møte nummer \d+ · / }).first(),
-  ).toBeVisible();
+    phases.locator('[data-tooltip^="Møte nummer"]').first(),
+  ).toBeAttached();
 });
 
 test("Oppdateringer tells the timeline's events and the phases reached, the next one first, and the line opens each", async ({
@@ -738,17 +760,9 @@ test("Oppdateringer tells the timeline's events and the phases reached, the next
   });
   const id = `test-project-${randomUUID()}`;
   const fresh = {
-    ...project,
+    ...apart(project),
     id,
     title: "Hendelser i oppdateringene",
-    // Out of the way of the specs that look at the map in Oslo.
-    center: [62.0, 9.0] as [number, number],
-    geometry: [
-      [61.999, 8.998],
-      [62.001, 8.998],
-      [62.001, 9.002],
-      [61.999, 9.002],
-    ] as [number, number][],
     status: "construction" as const,
     year: "2099",
     phaseDates: { planned: "2020", construction: "2024-04" },
@@ -799,16 +813,17 @@ test("Oppdateringer tells the timeline's events and the phases reached, the next
   await expect(recent).toHaveText("for 3 dager siden");
   await expect(recent).toHaveAttribute("data-tooltip", /\d{4}$/);
   await expect(recent).toHaveCSS("user-select", "none");
-  // Posts and events newest first, the phases reached among them; a phase
-  // nothing dates last. Later events and Ferdig wait on the line alone.
+  // Posts and events newest first, the phases reached among them as one
+  // line each, its date and name; a phase nothing dates last. Later events
+  // and Ferdig wait on the line alone.
   await expect(entries.locator("h3")).toHaveText([
     "Første del åpner",
     "Første tunnel er ferdig",
     "Riggen er på plass",
     "Spaden i jorda",
-    "Byggestart",
+    "apr. 2024 · Byggestart",
     "Plan vedtatt",
-    "Planstart",
+    "2020 · Planstart",
     "Foreslått",
   ]);
   await expect(panel.locator("#update-phase-construction")).toContainText(
@@ -818,7 +833,8 @@ test("Oppdateringer tells the timeline's events and the phases reached, the next
   const phases = page
     .locator("[data-project-meta]")
     .getByRole("list", { name: "Fase" });
-  await expect(phases.locator("[data-opens]")).toHaveCount(8);
+  // Every entry but Foreslått, which no date names on the line.
+  await expect(phases.locator("[data-opens]")).toHaveCount(7);
   // Posts a week apart, on a line of decades, each still show a dot.
   const dotX = (id: string) =>
     phases.locator(`[data-milestone-dot="${id}"]`).evaluate((dot) => {
@@ -840,7 +856,7 @@ test("Oppdateringer tells the timeline's events and the phases reached, the next
     )
     .toBeGreaterThanOrEqual(-0.5);
   await expect(
-    phases.locator('[data-milestone-label="senere"]'),
+    phases.locator('[data-milestone-dot="senere"]'),
   ).not.toHaveAttribute("data-opens");
   // From the other tab, a step or an event on the line opens its entry.
   await page
@@ -916,7 +932,7 @@ test("moderators edit the reference page and publish sourced updates without new
   });
   const id = `test-project-${randomUUID()}`;
   const fresh = {
-    ...project,
+    ...apart(project),
     id,
     title: "Test av prosjektkunnskap",
     updates: [],
@@ -1122,7 +1138,7 @@ test("an update nobody has commented on offers a quiet Kommenter that opens its 
   });
   const id = `test-project-${randomUUID()}`;
   const fresh = {
-    ...project,
+    ...apart(project),
     id,
     title: "Uten kommentarer",
     updates: [
@@ -1196,9 +1212,10 @@ test("replies under an update stay in their thread there", async ({
   const text = `Nytt perspektiv ${randomUUID()} https://example.org/source`;
   await section.getByRole("textbox", { name: /^Svar til / }).fill(text);
   await section.getByRole("button", { name: "Send svar", exact: true }).click();
-  await expect(first.getByText(text, { exact: true })).toBeVisible();
+  const reply = first.getByText(text, { exact: true });
+  await expect(reply).toBeVisible();
   await expect(
-    first.getByRole("link", {
+    reply.getByRole("link", {
       name: "https://example.org/source",
       exact: true,
     }),
@@ -1294,11 +1311,8 @@ test("a vote shows at once and goes back if the server refuses it", async ({
   const up = votes.getByRole("button", { name: /^Stem opp/ });
   const count = votes.locator("[aria-live]");
   const before = Number(await count.textContent());
-  // The server renders the button, so a click can land before hydration.
-  await expect(async () => {
-    await up.click();
-    await expect(up).toHaveAttribute("aria-pressed", "true", { timeout: 1000 });
-  }).toPass();
+  await up.click();
+  await expect(up).toHaveAttribute("aria-pressed", "true");
   await expect(count).toHaveText(String(before + 1));
   await votes.getByRole("button", { name: /^Stem ned/ }).click();
   await expect(votes).toHaveAttribute("data-vote", "-1");
@@ -1406,12 +1420,8 @@ test("the menu on your own comment deletes it, from a dropdown or a phone's shee
   const menu = thread
     .getByRole("button", { name: "Valg for kommentaren" })
     .first();
-  await expect(async () => {
-    await menu.click();
-    await expect(page.getByRole("menuitem", { name: "Slett" })).toBeVisible({
-      timeout: 1000,
-    });
-  }).toPass();
+  await menu.click();
+  await expect(page.getByRole("menuitem", { name: "Slett" })).toBeVisible();
   await shot(page, "comment-menu");
   await page.getByRole("menuitem", { name: "Slett" }).click();
   const confirm = page.getByRole("dialog", { name: "Slette kommentaren?" });

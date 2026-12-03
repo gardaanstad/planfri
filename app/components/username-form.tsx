@@ -4,8 +4,8 @@ import { useEffect, useState } from "react";
 import { Check, LoaderCircle } from "lucide-react";
 import { checkUsername } from "../lib/account-rules";
 import { apiRequest, errorMessage } from "../lib/api-client";
-import { authClient } from "../lib/auth-client";
-import { cn } from "../lib/cn";
+import { refreshSession } from "../lib/session-store";
+import { cx } from "../lib/cn";
 import { fieldControl, primaryButton } from "../lib/ui";
 /** Where the explorer is now, panel, filters and map included. */
 export function currentPath() {
@@ -61,7 +61,7 @@ export default function UsernameForm() {
         method: "POST",
         body: JSON.stringify({ username: normalized }),
       });
-      await authClient.getSession({ query: { disableCookieCache: true } });
+      await refreshSession();
       navigateWithFreshSession(currentPath());
     } catch (error) {
       setError(errorMessage(error, "Prøv igjen."));
@@ -110,7 +110,7 @@ export default function UsernameForm() {
           aria-invalid={
             !!username && (!validation.success || available === false)
           }
-          className={cn(fieldControl, "pl-7.5")}
+          className={cx(fieldControl, "pl-7.5")}
           placeholder="ditt_brukernavn"
         />
       </div>
@@ -133,7 +133,7 @@ export default function UsernameForm() {
         type="submit"
         disabled={pending || !ready}
         aria-busy={checking || pending}
-        className={cn(primaryButton, "mt-4 w-full")}
+        className={cx(primaryButton, "mt-4 w-full")}
       >
         {(checking || pending) && (
           <LoaderCircle

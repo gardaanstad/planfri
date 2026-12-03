@@ -7,9 +7,9 @@ import {
   readRawInput,
   type RawInputField,
 } from "../lib/raw-input";
-import { cn } from "../lib/cn";
+import { cx } from "../lib/cn";
 import { useCommunity } from "./community-provider";
-import { fieldControl, pillButton } from "../lib/ui";
+import { fieldFrame, fieldTone, pillButton } from "../lib/ui";
 import {
   fields,
   invalidFields,
@@ -155,10 +155,10 @@ export default function RawInput({
           </p>
           <textarea
             id={`${ids}-text`}
-            className={cn(
-              fieldControl,
+            className={cx(
+              fieldFrame,
               "block field-sizing-content max-h-80 min-h-24 resize-none rounded-lg px-3 py-2 font-mono text-xs leading-relaxed max-sm:text-base",
-              error && "border-danger focus:border-danger focus:ring-danger/12",
+              error ? "border-danger focus:border-danger focus:ring-danger/12" : fieldTone,
             )}
             aria-describedby={`${ids}-hint${error ? ` ${ids}-error` : ""}`}
             aria-invalid={error ? true : undefined}
@@ -219,7 +219,7 @@ export default function RawInput({
       ) : (
         <button
           type="button"
-          className={cn(pillButton, "[&>svg]:text-muted")}
+          className={cx(pillButton, "[&>svg]:text-muted")}
           onClick={() => void pasteClipboard()}
         >
           <ClipboardPaste size={16} aria-hidden="true" />

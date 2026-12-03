@@ -1,0 +1,186 @@
+diff --git a/dialog/portal/DialogPortal.d.mts b/dialog/portal/DialogPortal.d.mts
+index 5128ea5f61c250809992ecb3406c57271e8a0c7b..c70d09a2152f5ed8cfd11697f53d9c1e496e0ff3 100644
+--- a/dialog/portal/DialogPortal.d.mts
++++ b/dialog/portal/DialogPortal.d.mts
+@@ -15,6 +15,12 @@ export interface DialogPortalProps extends BaseUIComponentProps<'div', DialogPor
+    * @default false
+    */
+   keepMounted?: boolean | undefined;
++  /**
++   * Render the portal's element in place instead of into `container`, so it
++   * renders on the server too.
++   * @default false
++   */
++  inline?: boolean | undefined;
+   /**
+    * A parent element to render the portal element into.
+    */
+diff --git a/dialog/portal/DialogPortal.d.ts b/dialog/portal/DialogPortal.d.ts
+index 32ffdfd67f4c2d6aa2341c9bc5da18dc7b892639..18071fbb0660d1a08b72b51ad0b0431440c59fdf 100644
+--- a/dialog/portal/DialogPortal.d.ts
++++ b/dialog/portal/DialogPortal.d.ts
+@@ -15,6 +15,12 @@ export interface DialogPortalProps extends BaseUIComponentProps<'div', DialogPor
+    * @default false
+    */
+   keepMounted?: boolean | undefined;
++  /**
++   * Render the portal's element in place instead of into `container`, so it
++   * renders on the server too.
++   * @default false
++   */
++  inline?: boolean | undefined;
+   /**
+    * A parent element to render the portal element into.
+    */
+diff --git a/dialog/portal/DialogPortal.js b/dialog/portal/DialogPortal.js
+index cfa2dcaa2b3a3648eb9b2ccb48ddfbafef9f679a..14be1b327512c09d645f5dec8ab339651623a80f 100644
+--- a/dialog/portal/DialogPortal.js
++++ b/dialog/portal/DialogPortal.js
+@@ -23,6 +23,7 @@ var _jsxRuntime = require("react/jsx-runtime");
+ const DialogPortal = exports.DialogPortal = /*#__PURE__*/React.forwardRef(function DialogPortal(props, forwardedRef) {
+   const {
+     keepMounted = false,
++    inline = false,
+     ...portalProps
+   } = props;
+   const store = (0, _DialogRootContext.useDialogRootContext)();
+@@ -33,6 +34,31 @@ const DialogPortal = exports.DialogPortal = /*#__PURE__*/React.forwardRef(functi
+   if (!shouldRender) {
+     return null;
+   }
++  // `inline`: the portal's element renders in place rather than in
++  // `container`, so it renders on the server too.
++  if (inline) {
++    const {
++      container,
++      render,
++      className,
++      style,
++      children,
++      ...elementProps
++    } = portalProps;
++    return /*#__PURE__*/(0, _jsxRuntime.jsx)(_DialogPortalContext.DialogPortalContext.Provider, {
++      value: keepMounted,
++      children: /*#__PURE__*/(0, _jsxRuntime.jsxs)("div", {
++        ref: forwardedRef,
++        className: typeof className === 'function' ? className({}) : className,
++        style: typeof style === 'function' ? style({}) : style,
++        ...elementProps,
++        children: [mounted && modal === true && /*#__PURE__*/(0, _jsxRuntime.jsx)(_InternalBackdrop.InternalBackdrop, {
++          ref: store.context.internalBackdropRef,
++          inert: (0, _inertValue.inertValue)(!open)
++        }), children]
++      })
++    });
++  }
+   return /*#__PURE__*/(0, _jsxRuntime.jsx)(_DialogPortalContext.DialogPortalContext.Provider, {
+     value: keepMounted,
+     children: /*#__PURE__*/(0, _jsxRuntime.jsxs)(_floatingUiReact.FloatingPortal, {
+diff --git a/dialog/portal/DialogPortal.mjs b/dialog/portal/DialogPortal.mjs
+index 014516e7ea01c271ee3c8806d79a5b89b03bd2eb..f5a34304357f7151a8be6e44867741365f398749 100644
+--- a/dialog/portal/DialogPortal.mjs
++++ b/dialog/portal/DialogPortal.mjs
+@@ -18,6 +18,7 @@ import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
+ export const DialogPortal = /*#__PURE__*/React.forwardRef(function DialogPortal(props, forwardedRef) {
+   const {
+     keepMounted = false,
++    inline = false,
+     ...portalProps
+   } = props;
+   const store = useDialogRootContext();
+@@ -28,6 +29,31 @@ export const DialogPortal = /*#__PURE__*/React.forwardRef(function DialogPortal(
+   if (!shouldRender) {
+     return null;
+   }
++  // `inline`: the portal's element renders in place rather than in
++  // `container`, so it renders on the server too.
++  if (inline) {
++    const {
++      container,
++      render,
++      className,
++      style,
++      children,
++      ...elementProps
++    } = portalProps;
++    return /*#__PURE__*/_jsx(DialogPortalContext.Provider, {
++      value: keepMounted,
++      children: /*#__PURE__*/_jsxs("div", {
++        ref: forwardedRef,
++        className: typeof className === 'function' ? className({}) : className,
++        style: typeof style === 'function' ? style({}) : style,
++        ...elementProps,
++        children: [mounted && modal === true && /*#__PURE__*/_jsx(InternalBackdrop, {
++          ref: store.context.internalBackdropRef,
++          inert: inertValue(!open)
++        }), children]
++      })
++    });
++  }
+   return /*#__PURE__*/_jsx(DialogPortalContext.Provider, {
+     value: keepMounted,
+     children: /*#__PURE__*/_jsxs(FloatingPortal, {
+diff --git a/dialog/root/useRenderDialogRoot.js b/dialog/root/useRenderDialogRoot.js
+index b2b72f41a3b0b01f2afd51d2827610662b9aea73..fbf5e2720f01f452ee8600962064aa40ad44136a 100644
+--- a/dialog/root/useRenderDialogRoot.js
++++ b/dialog/root/useRenderDialogRoot.js
+@@ -49,6 +49,10 @@ function useRenderDialogRoot(mode, props) {
+   const store = (0, _popups.usePopupRootStore)((floatingId, floatingNested) => new _DialogStore.DialogStore({
+     open: defaultOpen,
+     openProp,
++    // Open as it mounts, it is mounted from the first render, as
++    // `useOpenStateTransitions` has it, rather than once a layout effect
++    // syncs it: so an open popup renders on the server too.
++    mounted: (openProp ?? defaultOpen) === true,
+     activeTriggerId: defaultTriggerIdProp,
+     triggerIdProp,
+     ...rootState
+diff --git a/dialog/root/useRenderDialogRoot.mjs b/dialog/root/useRenderDialogRoot.mjs
+index 49111df0463159391d3ade4c2cd767715695a7e4..86d73610a427adfcc6f8f1d7619344521edf8582 100644
+--- a/dialog/root/useRenderDialogRoot.mjs
++++ b/dialog/root/useRenderDialogRoot.mjs
+@@ -43,6 +43,10 @@ export function useRenderDialogRoot(mode, props) {
+   const store = usePopupRootStore((floatingId, floatingNested) => new DialogStore({
+     open: defaultOpen,
+     openProp,
++    // Open as it mounts, it is mounted from the first render, as
++    // `useOpenStateTransitions` has it, rather than once a layout effect
++    // syncs it: so an open popup renders on the server too.
++    mounted: (openProp ?? defaultOpen) === true,
+     activeTriggerId: defaultTriggerIdProp,
+     triggerIdProp,
+     ...rootState
+diff --git a/drawer/portal/DrawerPortal.d.mts b/drawer/portal/DrawerPortal.d.mts
+index a3ff983266a7372a351c57658192262c9bfd8c77..4ea3d0cf9e1f14968bf7bc5317cb52e4e26d8775 100644
+--- a/drawer/portal/DrawerPortal.d.mts
++++ b/drawer/portal/DrawerPortal.d.mts
+@@ -15,6 +15,12 @@ export interface DrawerPortalProps extends BaseUIComponentProps<'div', DrawerPor
+    * @default false
+    */
+   keepMounted?: boolean | undefined;
++  /**
++   * Render the portal's element in place instead of into `container`, so it
++   * renders on the server too.
++   * @default false
++   */
++  inline?: boolean | undefined;
+   /**
+    * A parent element to render the portal element into.
+    */
+diff --git a/drawer/portal/DrawerPortal.d.ts b/drawer/portal/DrawerPortal.d.ts
+index 7ed4e04c106002b5d6b23a21368be9475e697f93..3bdc1ad3909680f229a52a6ab2aa728503b5b2d1 100644
+--- a/drawer/portal/DrawerPortal.d.ts
++++ b/drawer/portal/DrawerPortal.d.ts
+@@ -15,6 +15,12 @@ export interface DrawerPortalProps extends BaseUIComponentProps<'div', DrawerPor
+    * @default false
+    */
+   keepMounted?: boolean | undefined;
++  /**
++   * Render the portal's element in place instead of into `container`, so it
++   * renders on the server too.
++   * @default false
++   */
++  inline?: boolean | undefined;
+   /**
+    * A parent element to render the portal element into.
+    */

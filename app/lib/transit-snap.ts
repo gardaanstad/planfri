@@ -63,7 +63,7 @@ type NetworkFeature = {
   geometry: { type: string; coordinates: unknown };
 };
 
-/** The corridors of public/transit/network.json, ready to snap to. */
+/** The corridors of public/transit/edges.json, ready to snap to. */
 export function snapNetwork(features: NetworkFeature[]): SnapNetwork {
   const corridors: Corridor[] = [];
   const nodes: number[][] = [];

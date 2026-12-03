@@ -7,9 +7,9 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { ChevronRight, X } from "lucide-react";
+import { ChevronRight, LogIn, X } from "lucide-react";
 import { Radio } from "./choice-mark";
-import { cn } from "../lib/cn";
+import { cx } from "../lib/cn";
 import { reducedMotion, sheetLeave } from "../lib/media";
 import { useBackgroundPush } from "../lib/background-push";
 import { keyboardFocused, unselectable } from "../lib/ui";
@@ -50,11 +50,14 @@ export type SheetAction = {
 /**
  * The handle at the top of every sheet and drawer from a phone's bottom
  * edge. It darkens under a pointer over its strip (`group/handle`).
+ * `data-sheet-grip` lets globals.css hide it where it can't be taken hold
+ * of (the list at full height).
  */
 export function SheetGrip() {
   return (
     <span
       aria-hidden="true"
+      data-sheet-grip=""
       className="h-1 w-9 shrink-0 rounded-full bg-ink/15 transition-colors group-hover/handle:bg-ink/25 motion-reduce:transition-none"
     />
   );
@@ -80,14 +83,16 @@ export const sheetTitleGap = "mt-0.5";
 export function SwitchTrack({ on }: { on: boolean }) {
   return (
     <span
-      className={cn(
+      className={cx(
         "flex h-5 w-8.5 shrink-0 items-center rounded-full p-0.5 transition-colors duration-150 motion-reduce:transition-none",
         on ? "bg-accent" : "bg-border-strong",
+        // A row that can't be used: fainter.
+        "[:disabled_&]:opacity-45 [[aria-disabled=true]_&]:opacity-45",
       )}
       aria-hidden="true"
     >
       <span
-        className={cn(
+        className={cx(
           "size-4 rounded-full bg-surface shadow-xs transition-transform duration-150 motion-reduce:transition-none",
           on && "translate-x-3.5",
         )}
@@ -202,7 +207,7 @@ export function BottomSheet({
       // Its swipes are its own, not those of a drawer it opened from.
       data-base-ui-swipe-ignore=""
       tabIndex={-1}
-      className={cn(
+      className={cx(
         "m-auto mb-0 w-full max-w-none overflow-visible border-0 bg-transparent p-0 text-ink outline-none",
         sheetBackdrop,
         unselectable,
@@ -217,7 +222,7 @@ export function BottomSheet({
     >
       <div
         ref={sheet}
-        className={cn(
+        className={cx(
           "flex flex-col rounded-t-sheet border-t border-border bg-surface px-2 pb-[calc(10px+env(safe-area-inset-bottom))] shadow-bar motion-safe:animate-sheet-in",
           className,
         )}
@@ -225,7 +230,7 @@ export function BottomSheet({
         <div className="flex shrink-0 flex-col items-center px-1 pt-2 pb-3">
           <SheetGrip />
           {title && (
-            <h2 className={cn(sheetTitle, sheetTitleGap, "self-start px-2")}>{title}</h2>
+            <h2 className={cx(sheetTitle, sheetTitleGap, "self-start px-2")}>{title}</h2>
           )}
         </div>
         <SheetCloseContext value={close}>{children}</SheetCloseContext>
@@ -290,7 +295,7 @@ function SheetActions({
       {actions.map((action) => (
         <li
           key={action.id}
-          className={cn(
+          className={cx(
             action.aside && "flex items-center gap-1",
             action.divided && "mt-1.5 border-t border-border pt-1.5",
           )}
@@ -305,13 +310,16 @@ function SheetActions({
             aria-pressed={action.pressed ?? action.selected}
             role={action.checked !== undefined ? "switch" : undefined}
             aria-checked={action.checked}
-            className={cn(
+            className={cx(
               "flex min-h-12 w-full items-center gap-3 rounded-lg px-3 text-left text-body -outline-offset-2",
               "transition-colors duration-150 motion-reduce:transition-none",
               rowPress,
-              "[&>svg]:shrink-0 [&>svg]:text-muted",
-              action.locked && "text-muted [&>svg]:text-muted/60",
-              action.danger && "text-danger [&>svg]:text-danger",
+              "[&>svg]:shrink-0",
+              action.danger
+                ? "text-danger [&>svg]:text-danger"
+                : action.locked
+                  ? "text-muted [&>svg]:text-muted/60"
+                  : "[&>svg]:text-muted",
               action.selected && "font-medium",
             )}
             onClick={() =>
@@ -333,6 +341,10 @@ function SheetActions({
               )}
             </span>
             {action.trailing}
+            {/* Locked for guests: using it asks them to log in. */}
+            {action.locked && (
+              <LogIn size={18} className="ml-auto text-muted/60" aria-hidden="true" />
+            )}
             {action.checked !== undefined && (
               <SwitchTrack on={action.checked} />
             )}
@@ -345,7 +357,7 @@ function SheetActions({
               type="button"
               data-sheet-action={action.aside.id}
               aria-label={action.aside.label}
-              className={cn(
+              className={cx(
                 "flex size-12 shrink-0 items-center justify-center rounded-lg text-muted -outline-offset-2",
                 "transition-colors duration-150 motion-reduce:transition-none",
                 rowPress,

@@ -1,7 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { cn } from "../lib/cn";
+import { cx } from "../lib/cn";
 import {
   formatDate,
   formatDateYear,
@@ -62,7 +62,7 @@ export default function RelativeTime({
     <time
       dateTime={date}
       // A relative time reads as a label, its date in the tooltip.
-      className={cn(className, text === relative && "select-none")}
+      className={cx(className, text === relative && "select-none")}
       data-tooltip={text === relative ? formatDateYear(date) : undefined}
     >
       {text}

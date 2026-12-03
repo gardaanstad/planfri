@@ -1,20 +1,21 @@
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, type APIRequestContext, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { seedProjects } from "../scripts/seed-data";
 import type { Unread } from "../app/lib/unread";
 import type { AlertPage } from "../app/lib/alerts";
 import { alert } from "../app/lib/db/schema";
 import {
-  accountMenuItem,
   cookieHeaders,
   db,
   member,
   mutation,
+  openAccountPlace,
   openSaved,
   shot,
   signIn,
   uniqueName,
   addressOf,
+  test,
 } from "./support";
 
 // Projects no other spec comments on, one set per test, so each test's
@@ -203,13 +204,8 @@ for (const [viewport, project, saved] of [
     const title = card.getByRole("link", {
       name: new RegExp(`^${project.title} ·`),
     });
-    // The server renders the list, so a click can land before hydration.
-    await expect(async () => {
-      await title.click();
-      await expect(
-        page.locator("[data-highlighted]", { hasText: news }),
-      ).toBeVisible({ timeout: 1000 });
-    }).toPass();
+    await title.click();
+    await expect(page.locator("[data-highlighted]", { hasText: news })).toBeVisible();
     await page
       .getByRole("button", { name: "Lukk prosjekt", exact: true })
       .click();
@@ -242,17 +238,12 @@ for (const [viewport, project, saved] of [
   });
 }
 
-/** Desktop: saving, in a project's menu. */
-function saveMenu(page: Page) {
+/** Desktop: saving, a cell of its own in a project's header. */
+function saveButton(page: Page) {
+  const actions = page.locator("[data-project-actions]");
   return {
-    menu: page
-      .locator("[data-project-actions]")
-      .getByRole("button", { name: "Flere valg" }),
-    save: page.getByRole("menuitemcheckbox", { name: "Lagre", exact: true }),
-    unsave: page.getByRole("menuitemcheckbox", {
-      name: "Fjern fra lagrede",
-      exact: true,
-    }),
+    save: actions.getByRole("button", { name: "Lagre", exact: true }),
+    unsave: actions.getByRole("button", { name: "Fjern fra lagrede", exact: true }),
   };
 }
 
@@ -270,20 +261,12 @@ test("opening a project page starts its read state; saving can be undone", async
     .poll(async () => entry(await readUnread(request, reader), project.id))
     .toMatchObject({ comments: 0 });
 
-  const { menu, save, unsave } = saveMenu(page);
-  // The server renders the menu's button, so a click can land before
-  // hydration.
-  await expect(async () => {
-    await menu.click();
-    await save.click({ timeout: 1000 });
-  }).toPass();
+  const { save, unsave } = saveButton(page);
+  await save.click();
   await expect(page.getByText(`Lagret ${project.title}`)).toBeVisible();
-  await menu.click();
-  await expect(unsave).toHaveAttribute("aria-checked", "true");
-  await page.keyboard.press("Escape");
+  await expect(unsave).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "Angre" }).click();
-  await menu.click();
-  await expect(save).toHaveAttribute("aria-checked", "false");
+  await expect(save).toHaveAttribute("aria-pressed", "false");
 
   await save.click();
   // The first toast may still be on its way out.
@@ -311,18 +294,13 @@ test("saving shows at once and goes back if the server refuses it", async ({
     await route.fulfill({ status: 500, json: { error: "Serveren svarte ikke." } });
   });
   await page.goto(`${await addressOf(project.id)}`);
-  const { menu, save } = saveMenu(page);
-  // The server renders the menu's button, so a click can land before
-  // hydration.
-  await expect(async () => {
-    await menu.click();
-    await save.click({ timeout: 1000 });
-  }).toPass();
+  const { save, unsave } = saveButton(page);
+  await save.click();
   await expect(page.getByText(`Lagret ${project.title}`)).toBeVisible();
+  await expect(unsave).toHaveAttribute("aria-pressed", "true");
   release();
   await expect(page.getByText("Serveren svarte ikke.")).toBeVisible();
-  await menu.click();
-  await expect(save).toHaveAttribute("aria-checked", "false");
+  await expect(save).toHaveAttribute("aria-pressed", "false");
 });
 
 async function alertCount(request: APIRequestContext, account: Account) {
@@ -410,11 +388,9 @@ test("Varsler pages by 50, newest first", async ({ page, context, request }) => 
 
   await signIn(context, reader);
   await page.goto("/");
-  await expect(async () => {
-    await page.getByRole("button", { name: "Konto", exact: true }).click();
-    await accountMenuItem(page, /^Varsler/).click({ timeout: 1000 });
-  }).toPass();
-  const list = page.locator('[data-sidebar-panel="alerts"] [data-alerts]');
+  await openAccountPlace(page, "Varsler");
+  // Desktop: the inbox up from the pill's bell.
+  const list = page.locator("[data-alerts-popup] [data-alerts]");
   await expect(list.locator("[data-alert]")).toHaveCount(50);
   await list.getByRole("button", { name: "Vis eldre" }).click();
   await expect(list.locator("[data-alert]")).toHaveCount(53);
@@ -447,20 +423,21 @@ for (const [viewport, project] of [
 
     await signIn(context, reader);
     await page.goto("/");
+    // Phones count them on the avatar; desktop marks the pill's bell and
+    // counts them in its name.
     const trigger = page.getByRole("button", {
-      name: "Konto (1 nytt varsel)",
+      name: mobile ? "Konto (1 nytt varsel)" : "Varsler (1 nytt)",
     });
-    await expect(trigger.locator("[data-alerts-badge]")).toHaveText("1");
+    if (mobile)
+      await expect(trigger.locator("[data-alerts-badge]")).toHaveText("1");
+    else await expect(trigger.locator("[data-alerts-badge]")).toBeVisible();
     await shot(page, `alerts-badge-${viewport.width}`);
-    // The server renders the header, so a press can land before hydration.
-    await expect(async () => {
-      await trigger.click();
-      await accountMenuItem(page, /^Varsler/).click({ timeout: 1000 });
-    }).toPass();
+    await openAccountPlace(page, "Varsler");
+    // Desktop: a dropdown from the bell, as an inbox.
     const list = page.locator(
       mobile
         ? '[data-panel-drawer="alerts"] [data-alerts]'
-        : '[data-sidebar-panel="alerts"] [data-alerts]',
+        : "[data-alerts-popup] [data-alerts]",
     );
     const rows = list.locator("[data-alert]");
     await expect(rows).toHaveCount(1);
@@ -471,12 +448,15 @@ for (const [viewport, project] of [
     await expect(row).toContainText(project.title);
     await expect(row).toContainText("Du skrev: «Min kommentar");
     // Opening the list clears the badge, here and on the server, but the
-    // row stays unread until it's opened. (The header is under the panel
-    // now, hidden from the accessibility tree.)
-    await expect(page.locator("[data-account-menu]").first()).toHaveAttribute(
-      "aria-label",
-      "Konto",
-    );
+    // row stays unread until it's opened. (Desktop: the header is under the
+    // panel now, hidden from the accessibility tree; phones: the bar gives
+    // way to the panel.)
+    if (mobile) await expect(page.locator("[data-map-bar]")).toHaveCount(0);
+    else
+      await expect(page.locator("[data-account-menu]").first()).toHaveAttribute(
+        "aria-label",
+        "Konto",
+      );
     await expect(page.locator("[data-alerts-badge]")).toHaveCount(0);
     expect(await alertCount(request, reader)).toBe(0);
     await shot(page, `alerts-${viewport.width}`);
@@ -490,23 +470,30 @@ for (const [viewport, project] of [
     await page
       .getByRole("button", { name: "Lukk prosjekt", exact: true })
       .click();
+    // Desktop's inbox closed as the project opened: open it again.
+    if (!mobile) await openAccountPlace(page, "Varsler");
     await expect(row).not.toHaveAttribute("data-unread");
     await expect
       .poll(async () => (await readAlerts(request, reader)).alerts[0].read)
       .toBe(true);
 
+    // Desktop: closed first, so the replies to come aren't seen in it as
+    // they arrive.
+    if (!mobile) {
+      await page.keyboard.press("Escape");
+      await expect(page.locator("[data-alerts-popup]")).toHaveCount(0);
+    }
     // Later replies raise it again; "Merk alle som lest" reads them all.
     await commentAs(request, neighbour, project.id, "Ett til", mine);
     await commentAs(request, neighbour, project.id, "Og ett til", mine);
     expect(await alertCount(request, reader)).toBe(2);
     await page.goto("/");
     await expect(
-      page.getByRole("button", { name: "Konto (2 nye varsler)" }),
+      page.getByRole("button", {
+        name: mobile ? "Konto (2 nye varsler)" : "Varsler (2 nye)",
+      }),
     ).toBeVisible();
-    await expect(async () => {
-      await page.getByRole("button", { name: "Konto (2 nye varsler)" }).click();
-      await accountMenuItem(page, /^Varsler/).click({ timeout: 1000 });
-    }).toPass();
+    await openAccountPlace(page, "Varsler");
     await expect(rows).toHaveCount(3);
     await expect(list.locator("[data-alert][data-unread]")).toHaveCount(2);
     await shot(page, `alerts-unread-${viewport.width}`);

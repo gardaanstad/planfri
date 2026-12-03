@@ -3,11 +3,14 @@
 import {
   type ComponentProps,
   type CSSProperties,
+  type MouseEvent as ReactMouseEvent,
   Fragment,
   type ReactNode,
   type RefObject,
+  lazy,
   memo,
   startTransition,
+  Suspense,
   useCallback,
   useEffect,
   useEffectEvent,
@@ -22,28 +25,35 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
   ArrowDownUp,
+  Bell,
+  Bookmark,
   BusFront,
   CalendarClock,
   Construction,
-  Route,
-  TramFront,
-  List as ListIcon,
-  PanelLeft,
-  PanelLeftClose,
   GalleryVertical,
+  Inbox,
   LayoutList,
+  List as ListIcon,
+  LocateFixed,
   Map as MapIcon,
   MapPin,
-  Shapes,
+  Moon,
+  PanelLeft,
+  PanelLeftClose,
   Plus,
+  Route,
   Search,
   SearchX,
+  Settings,
+  Shapes,
   SlidersHorizontal,
+  TramFront,
   User,
   X,
 } from "lucide-react";
 import {
   type Bounds,
+  type ListProject,
   type Project,
   projectHref,
   projectInBounds,
@@ -63,17 +73,14 @@ import {
   storedCollapsed,
   storeDensity,
   storedDensity,
-  storedFeedVisit,
   storedLegend,
   storedProjectsHidden,
-  storeFeedVisit,
   storeLegend,
   storeProjectsHidden,
   storedPinnedPlaces,
   storePinnedPlaces,
   subscribeCollapsed,
   subscribeDensity,
-  subscribeFeedVisit,
   subscribeLegend,
   subscribeProjectsHidden,
   subscribePinnedPlaces,
@@ -86,7 +93,6 @@ import OffMapGroup from "./off-map-group";
 import {
   extentPoints,
   findPlace,
-  inPlace as inPlaceNamed,
   mainCities,
   placeExtent,
   placeInView,
@@ -97,30 +103,22 @@ import {
 import { errorMessage } from "../lib/api-client";
 import { profileHref } from "../lib/profiles";
 import { useAuth } from "./auth-provider";
-import { useCommunity } from "./community-provider";
-import AccountMenu from "./account-menu";
+import { useCommunity, usePrefetchRecord } from "./community-provider";
+import AccountMenu, { SettingsMenu } from "./account-menu";
+import AlertsPopover from "./alerts-popover";
 import { BrandMark } from "./brand-mark";
 import ProfileAvatar from "./profile-avatar";
-import { useNow } from "./relative-time";
 import ChoiceSelect from "./choice-select";
 import FilterSheet, { FilterPopover, type FilterSection } from "./filter-sheet";
 import CategoryFilter from "./category-filter";
 import { useOsmModeStored, useOsmReview } from "./osm-review";
 import { useTransit } from "./use-transit";
-import ProjectPost from "./project-post";
 import ProjectCard, { type CardTarget } from "./project-card";
-import {
-  FeedHeading,
-  FeedRow,
-  feedEntries,
-  feedSections,
-  type FeedTarget,
-} from "./activity-feed";
 import { useListMotion } from "./use-list-motion";
 import PanelResizer from "./panel-resizer";
 import { useUnread } from "./unread-provider";
-import { unreadCount } from "../lib/unread";
-import EmptyState, { EmptyAction } from "./empty-state";
+import EmptyState, { EmptyAction, LoadingState } from "./empty-state";
+import ActionSheet, { type SheetAction } from "./action-sheet";
 import { notify } from "./toast";
 import {
   Drawer,
@@ -129,7 +127,6 @@ import {
   DrawerDescription,
   DrawerVirtualKeyboardProvider,
   SheetLayer,
-  sheetShadowClasses,
   type DrawerMotion,
   type DrawerSnapPoint,
 } from "./drawer";
@@ -141,7 +138,6 @@ import {
   mobileDrawerClasses,
   Panel,
   PanelDrawer,
-  PanelShell,
   ScrollFade,
   visibleBottomClasses,
 } from "./panel";
@@ -151,29 +147,30 @@ import { framePoints, sectionsOf } from "../lib/programmes";
 import { highlightProjectEvent, openProjectEvent } from "../lib/project-overlay";
 import { useProjectList } from "./use-project-list";
 import { usePanelLayers, type Layer } from "./use-panel-layers";
-import { panelWidth, useSidebarMode } from "./use-sidebar-mode";
+import {
+  defaultSidebarWidth,
+  panelWidth,
+  sidebarInset,
+  useSidebarMode,
+} from "./use-sidebar-mode";
 import { useUrlSync } from "./use-url-sync";
+import type { OpenDataFilters } from "../lib/open-data";
 import { useTimeTravel } from "./use-time-travel";
 import YearSlider from "./year-slider";
 import { isOpening } from "../lib/time-travel";
 import { replaceUrl, whenNextSettled } from "../lib/explore-history";
-import { routeParam, routeProjectId } from "../lib/explore-route";
-import { cn } from "../lib/cn";
-import { mobileQuery, reducedMotion, useMediaQuery } from "../lib/media";
+import {
+  isExplorerPath,
+  pathSegments,
+  routeParam,
+  routeProjectId,
+} from "../lib/explore-route";
+import { cx } from "../lib/cn";
+import { mobileQuery, useMediaQuery } from "../lib/media";
 import { openProfileEvent } from "../lib/profile-overlay";
 import type { SidebarMode } from "./sidebar-panel";
 import { DrawSurfaceContext } from "./draw-surface";
 import WelcomeRow from "./welcome-row";
-import {
-  countBadge,
-  overBlurInk,
-  primaryButton,
-  sortChoice,
-  statusTone,
-  textButton,
-  underHeader,
-  unselectable,
-} from "../lib/ui";
 import {
   EdgeBlur,
   edgeReach,
@@ -183,6 +180,22 @@ import {
   sheetEdgeCorners,
   useFloatingHeader,
 } from "./edge-blur";
+import StatusKey from "./status-key";
+import { toggleTheme, useTheme } from "./theme-toggle";
+import {
+  countBadge,
+  cellWash,
+  mapTile,
+  tileCell,
+  tileButton,
+  bareChoice,
+  filledButton,
+  primaryTone,
+  sortChoiceFrame,
+  underHeader,
+  statusTone,
+  unselectable,
+} from "../lib/ui";
 import { useDocumentTitle } from "./use-document-title";
 
 const densityOptions = [
@@ -190,25 +203,20 @@ const densityOptions = [
   { value: "expanded", label: "Utvidet", Icon: GalleryVertical },
 ] as const;
 
-// The selects' options and icons are made once: a select only redraws when
-// what it shows changes, not each time the list follows the map.
-const densityChoices = densityOptions.map(({ value, label, Icon }) => ({
-  value,
-  label,
-  icon: <Icon size={18} aria-hidden="true" />,
-}));
-const pickDensity = (value: string) => storeDensity(value as ListDensity);
-// Phones: the view's trigger shows the chosen view's symbol, at the sort's size.
-const densityIcons = Object.fromEntries(
-  densityOptions.map(({ value, Icon }) => [
-    value,
-    <Icon key={value} size={14} aria-hidden="true" />,
-  ]),
-) as Record<ListDensity, ReactNode>;
+// Phones: the views as rows of the account's drawer (or, signed out, of
+// settings'), the one shown marked.
+const densityRows = (density: ListDensity): SheetAction[] =>
+  densityOptions.map(({ value, label, Icon }) => ({
+    id: `view-${value}`,
+    label,
+    icon: <Icon size={20} aria-hidden="true" />,
+    selected: density === value,
+    onSelect: () => storeDensity(value),
+  }));
 const statusOptions = statusOrder.map((value) => ({
   value,
   label: statuses[value].label,
-  dot: statusTone[value].dot,
+  mark: statusTone[value].mark,
 }));
 const sortIcon = <ArrowDownUp size={14} />;
 
@@ -221,10 +229,14 @@ type PostTarget = {
   section?: "discussion" | "updates";
 };
 // A project opened over the map rests at this height, the map above it, and
-// so does the list as the page opens (its static shell is sized to match).
+// so does the list as the page opens (`explorerDrawerClasses` places it
+// there for the server's HTML).
 const middleSnapPoint = 0.58;
-// The compact drawer shows just the header and filters along the bottom edge.
-const compactSnapPoint = "124px";
+// The compact drawer shows just its head, floating 8px clear of the
+// screen's bottom as the sheet does below full height: its edge (1px), the
+// grip's room (14px) and the place, the order and the filters (44px), then
+// 5px under them. The search and the account stand over the map in the bar.
+const compactSnapPoint = "72px";
 /**
  * The window's height, kept from its last resize. Chrome lays the page out
  * to answer `innerHeight`, and the drawer's motion asks on every write to
@@ -272,17 +284,17 @@ const timeTravelSnapPoints: DrawerSnapPoint[] = [
 // own 450ms otherwise.
 const meetTime = 340;
 // A project over the map rests at the middle height or the full one. A touch
-// on the map folds it down to its header and phase timeline (a height in
+// on the map folds it down to its header's tiles (a height in
 // pixels, measured; see `foldHeight`), over the folded list. The folded
 // height is a stop only while it rests there: a swipe down from the middle
 // height closes the project in one go.
 const projectSnapPoints: DrawerSnapPoint[] = [middleSnapPoint, 1];
 /** Folded, a project's snap point is its height in pixels. */
 const isFolded = (point: DrawerSnapPoint) => typeof point === "string";
-/** Below the phase timeline's labels, as below the folded list's filters. */
-const foldPadding = 14;
-/** The floating drawer's gap below it; see `useFloatingGap`. */
-const sheetGap = 8;
+/** The place menu's first option: the map round where one is. */
+const nearMeValue = "\u0000near";
+/** How far round one's position "Nær meg" frames, in km. */
+const nearMeReach = 10;
 type PlaceSelectProps = Omit<
   Extract<ComponentProps<typeof ChoiceSelect>, { multiple?: false }>,
   "pins"
@@ -300,7 +312,10 @@ function PlaceSelect({ options, ...props }: PlaceSelectProps) {
     () => noPinnedPlaces,
   );
   const ordered = useMemo(() => {
-    const byValue = new Map(options.map((option) => [option.value, option]));
+    // "Nær meg" leads, above the pinned places, a line under it.
+    const near = options[0]?.value === nearMeValue ? options[0] : null;
+    const rows = near ? options.slice(1) : options;
+    const byValue = new Map(rows.map((option) => [option.value, option]));
     const first = pinned.flatMap((name) => {
       const option = byValue.get(name);
       return option?.pinnable ? [{ ...option, divider: false }] : [];
@@ -309,14 +324,17 @@ function PlaceSelect({ options, ...props }: PlaceSelectProps) {
     // A line above the first left, and any a pinned option took along.
     const rest: typeof options = [];
     let divider = first.length > 0;
-    for (const option of options) {
+    for (const option of rows) {
       if (firstValues.has(option.value)) divider ||= !!option.divider;
       else {
         rest.push({ ...option, divider: divider || option.divider });
         divider = false;
       }
     }
-    return [...first, ...rest];
+    const listed = [...first, ...rest];
+    if (!near) return listed;
+    const [next, ...after] = listed;
+    return next ? [near, { ...next, divider: true }, ...after] : [near];
   }, [options, pinned]);
   const pins = useMemo(
     () => ({
@@ -339,41 +357,24 @@ const projectDrawer = () =>
   ].at(-1);
 
 /**
- * How much of the open project's drawer shows folded: down to the end of
- * its phase timeline, scrolled to its title, past any photos above it. Never
- * lower than the folded list, which it covers, nor near the middle height.
+ * How much of the open project's drawer shows folded: its header
+ * alone, the title and its buttons, out of the map's way. Never lower than
+ * the folded list, which it covers.
  */
 function foldHeight(): DrawerSnapPoint {
   const drawer = projectDrawer();
-  const scroller = drawer?.querySelector("[data-project-scroll]");
-  const title = scroller?.querySelector("#project-card-title");
-  const bar = drawer?.querySelector("[data-project-post] > header");
-  scroller?.scrollTo({
-    // A photo leads the post: folded past it, the title stands just under
-    // the bar floating over the scroll.
-    top:
-      title && bar
-        ? title.getBoundingClientRect().top -
-          bar.getBoundingClientRect().bottom +
-          scroller.scrollTop -
-          6
-        : 0,
-    behavior: "instant",
-  });
-  const strip = drawer?.querySelector("[data-phase-strip]");
-  if (!drawer || !strip) return compactSnapPoint;
+  const bar = drawer?.querySelector("[data-project-header]");
+  if (!drawer || !bar) return compactSnapPoint;
   const popup = drawer.closest("[data-slot=drawer-popup]") ?? drawer;
+  // 8px under the header: the room a
+  // flick down needs to close it.
   const height = Math.round(
-    strip.getBoundingClientRect().bottom -
-      popup.getBoundingClientRect().top +
-      foldPadding +
-      sheetGap,
+    bar.getBoundingClientRect().bottom - popup.getBoundingClientRect().top + 8,
   );
-  const most = Math.round(window.innerHeight * middleSnapPoint) - 48;
-  return `${Math.max(compactMapInset, Math.min(height, most))}px`;
+  return `${Math.max(compactMapInset, height)}px`;
 }
 // The map controls ride a drawer's top edge, 14px clear of its border.
-const controlsSlotClasses = cn(
+const controlsSlotClasses = cx(
   "absolute inset-x-0 bottom-full h-0",
   "transition-[opacity,visibility] duration-150 motion-reduce:transition-none",
   "data-covered:invisible data-covered:opacity-0",
@@ -381,7 +382,7 @@ const controlsSlotClasses = cn(
 );
 /** Hides the map controls in a slot while its drawer would cover them. */
 /** A row of the list, and whether it is out of the map's view. */
-type ListRow = { project: Project; offMap: boolean };
+type ListRow = { project: ListProject; offMap: boolean };
 const rowKey = (row: ListRow) => row.project.id;
 
 /**
@@ -394,7 +395,6 @@ function ListRows({
   items,
   scroller,
   renderCard,
-  hidden,
   offMapLabel,
   empty,
 }: {
@@ -402,10 +402,8 @@ function ListRows({
   scroller: RefObject<HTMLElement | null>;
   /** With the row's place in its list. */
   renderCard: (row: ListRow, index: number) => ReactNode;
-  /** Kept moving out of sight, as in "Nytt", which shows its own rows. */
-  hidden: boolean;
   offMapLabel: string;
-  /** Shown once the last rows are gone, unless null. */
+  /** Shown once the last rows are gone. */
   empty: ReactNode;
 }) {
   const rows = useListMotion(items, rowKey, scroller, "data-card-id");
@@ -415,16 +413,16 @@ function ListRows({
     <>
       {/* Kept when empty, so rows filtered out can fade in it. */}
       <ol className="relative" data-list-motion="">
-        {!hidden && inView.map(renderCard)}
+        {inView.map(renderCard)}
       </ol>
       {/* A list of their own, so a project coming into view is one row
           moving across rather than every row before it moving down. */}
-      {!hidden && outOfView.length > 0 && (
+      {outOfView.length > 0 && (
         <OffMapGroup label={offMapLabel}>
           {outOfView.map(renderCard)}
         </OffMapGroup>
       )}
-      {(hidden || rows.length === 0) && empty}
+      {rows.length === 0 && empty}
     </>
   );
 }
@@ -453,71 +451,110 @@ function useControlsSlot() {
   );
   return { slot, node, follow };
 }
-const primaryCta = cn(primaryButton, "rounded-lg px-4 text-xs");
-const quietAction = cn(textButton, "min-h-11 text-xs");
+const primaryCta = filledButton(primaryTone, "min-h-11 rounded-lg px-4 text-xs");
+/** A `textButton` muted and small, at the list's end. */
+const quietAction = cx(
+  "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-transparent px-2 text-xs font-medium text-muted",
+  "hover:text-ink hover:underline hover:underline-offset-4",
+  "disabled:pointer-events-none disabled:opacity-45",
+);
 /**
- * Marks the avatar when a member's suggestions have been reviewed, or, for a
- * moderator, when suggestions wait in the queue in its menu.
+ * Marks a moderator's avatar (phones) or Forslag button (desktop) while
+ * suggestions wait in the queue or projects need a look.
  */
-const reviewedDot =
-  "absolute -top-0.5 -right-0.5 size-2.75 rounded-full border-2 border-surface bg-accent";
+const queueMark = "absolute size-2.75 rounded-full border-2 border-surface bg-accent";
+const queueDot = cx(queueMark, "-top-0.5 -right-0.5");
 /**
  * Counts a member's unseen alerts on their avatar: the one mark it carries
- * then, standing for the reviewed dot too (the menu's rows tell them apart).
+ * then, standing for the queue's dot too (the menu's rows tell them apart).
  */
-const alertsBadge = cn(
+const alertsBadge = cx(
   countBadge,
   "absolute -top-1.5 -right-2 box-content border-2 border-surface",
 );
-/** The avatar's name: "Konto (2 nye varsler, 1 behandlet)". */
-function accountLabel(alerts: number, reviewed: number) {
-  const marks = [
-    alerts > 0 && `${alerts} ${alerts === 1 ? "nytt varsel" : "nye varsler"}`,
-    reviewed > 0 && `${reviewed} behandlet`,
-  ].filter(Boolean);
-  return `Konto${marks.length ? ` (${marks.join(", ")})` : ""}`;
+/** The avatar's name: "Konto (2 nye varsler)". */
+function accountLabel(alerts: number) {
+  return `Konto${alerts > 0 ? ` (${alerts} ${alerts === 1 ? "nytt varsel" : "nye varsler"})` : ""}`;
 }
 
-const noProjects: Project[] = [];
+const noProjects: ListProject[] = [];
 
-// Desktop: the place, borderless at the end of the tabs' line, its chevron
-// on the list's edge; its hover tints at once, as the sort's does.
-const placeChoiceClasses = [
-  "-mr-2.5 min-w-0 shrink",
-  "[&_[data-slot=choice-trigger]]:min-h-9 [&_[data-slot=choice-trigger]]:gap-1.5 [&_[data-slot=choice-trigger]]:rounded-lg [&_[data-slot=choice-trigger]]:border-transparent! [&_[data-slot=choice-trigger]]:bg-transparent [&_[data-slot=choice-trigger]]:px-2.5 [&_[data-slot=choice-trigger]]:text-item [&_[data-slot=choice-trigger]]:transition-none",
-  "[&_[data-slot=choice-trigger]]:hover:bg-ink/[0.05]! [&_[data-slot=choice-trigger]>svg]:text-muted",
-  "[&_[data-slot=choice-menu][data-open=false]]:hidden",
-].join(" ");
+/**
+ * Desktop: the sidebar's sheet, and each panel laid over it: a floating
+ * panel over the map (the sidebar's look, positioned by its caller). Only
+ * the lowest one showing casts the shadow (`sheetShadow`): stacked, theirs
+ * would add up, and a panel's, raised over the account's card, would fall
+ * on it.
+ */
+const sidebarSheet =
+  "overflow-hidden rounded-[18px] border border-border bg-surface";
+const sheetShadow = "shadow-panel";
+
+// Phones: the list head's place and sort, as written and in medium, the
+// place in ink: it says where the list is.
+const headChoice =
+  "[&_[data-slot=choice-trigger]]:text-sm [&_[data-slot=choice-trigger]]:leading-5 [&_[data-slot=choice-trigger]]:font-medium";
+
+// Desktop: the place at the end of the search's box, beside the filters:
+// in ink, in the search's own type, its wash as tall as the filters'
+// (`cellWash`).
+const placeTileClasses = cx(
+  bareChoice,
+  // Its own width beside the search, which takes the rest; a very long
+  // name gives way at 14 characters.
+  "mr-0 min-w-0 shrink-0",
+  "[&_[data-slot=choice-trigger]]:h-9 [&_[data-slot=choice-trigger]]:min-h-0 [&_[data-slot=choice-trigger]]:rounded-lg [&_[data-slot=choice-trigger]]:px-2.5 [&_[data-slot=choice-trigger]]:text-ui [&_[data-slot=choice-trigger]]:font-normal [&_[data-slot=choice-trigger]]:text-ink",
+  // Centred, a place's lowercase sits below the chevron's middle: a pixel
+  // up puts its x-height level with it.
+  "[&_[data-slot=choice-trigger]>span]:-translate-y-px",
+  // One line, ended in "…" by the label itself, which clips instead while
+  // the pill grows to a longer name (not `truncate`: it would keep the "…").
+  "[&_[data-slot=choice-trigger]>span]:max-w-[14ch] [&_[data-slot=choice-trigger]>span]:whitespace-nowrap",
+);
+
+// Desktop: the sort in the bar, left of the filters: its icon alone, named
+// by its tooltip, in a 36px wash as the filters' (`cellWash`), its menu
+// from the trigger's end.
+const barSortClasses = cx(
+  bareChoice,
+  "flex h-full w-[42px] shrink-0 items-center justify-center",
+  "[&_[data-slot=choice-trigger]]:size-9 [&_[data-slot=choice-trigger]]:min-h-0 [&_[data-slot=choice-trigger]]:justify-center [&_[data-slot=choice-trigger]]:rounded-lg [&_[data-slot=choice-trigger]]:px-0 [&_[data-slot=choice-trigger]]:text-muted",
+  "[&_[data-slot=choice-trigger][aria-expanded=true]]:bg-ink/[0.05]! [&_[data-slot=choice-trigger][aria-expanded=true]]:text-ink",
+  "[&_[data-slot=choice-trigger]>span]:hidden [&_[data-slot=choice-trigger]>svg:last-child]:hidden",
+);
 
 // The sort's name, which folds away to leave its icon.
 const sortLabel =
-  "[&_[data-slot=choice-trigger]>span]:max-w-24 [&_[data-slot=choice-trigger]>span]:transition-[max-width,margin,opacity] [&_[data-slot=choice-trigger]>span]:duration-220 [&_[data-slot=choice-trigger]>span]:ease-out-soft";
-const sortLabelFolded =
-  "[&_[data-slot=choice-trigger]>span]:max-w-0 [&_[data-slot=choice-trigger]>span]:-ml-1.5 [&_[data-slot=choice-trigger]>span]:opacity-0";
-const sortLabelNarrow =
-  "narrow:[&_[data-slot=choice-trigger]>span]:max-w-0 narrow:[&_[data-slot=choice-trigger]>span]:-ml-1.5 narrow:[&_[data-slot=choice-trigger]>span]:opacity-0";
-
-// Mobile filters read as inline text; the menus carry the structure.
-const inlineChoiceClasses = [
+  "[&_[data-slot=choice-trigger]>span]:transition-[max-width,margin,opacity] [&_[data-slot=choice-trigger]>span]:duration-220 [&_[data-slot=choice-trigger]>span]:ease-out-soft";
+const sortLabelShown = "[&_[data-slot=choice-trigger]>span]:max-w-24";
+// Phones: the place, in the head's type and in ink, a touch target's height.
+const inlineChoiceClasses = cx(
+  bareChoice,
   "min-w-0 shrink",
-  "[&_[data-slot=choice-trigger]]:min-h-11 [&_[data-slot=choice-trigger]]:gap-1.5 [&_[data-slot=choice-trigger]]:rounded-lg [&_[data-slot=choice-trigger]]:border-transparent! [&_[data-slot=choice-trigger]]:bg-transparent [&_[data-slot=choice-trigger]]:px-2 [&_[data-slot=choice-trigger]]:text-item",
-  "[&_[data-slot=choice-trigger]>svg]:text-muted",
-  "[&_[data-slot=choice-option]]:min-h-11 [&_[data-slot=choice-menu][data-open=false]]:hidden",
-  "max-xs:[&_[data-slot=choice-trigger]]:gap-1 max-xs:[&_[data-slot=choice-trigger]]:px-1.5 max-xs:[&_[data-slot=choice-trigger]]:text-body",
-].join(" ");
+  headChoice,
+  "[&_[data-slot=choice-trigger]]:min-h-11 [&_[data-slot=choice-trigger]]:px-2 [&_[data-slot=choice-trigger]]:text-ink [&_[data-slot=choice-option]]:min-h-11",
+);
 // Panels open in drawers of their own over it (see panel.tsx); it stays
-// where it is under them, only dimmed, peeking out above them at full height.
-const explorerDrawerClasses = cn(
+// where it is under them, only dimmed. At full height it stops 8px under
+// the bar (`mapBar`), which stays over it.
+const explorerDrawerClasses = cx(
   mobileDrawerClasses,
-  "[--drawer-content-max-height:calc(100dvh_-_12px_-_env(safe-area-inset-top))]!",
+  "[--drawer-content-max-height:calc(100dvh_-_60px_-_env(safe-area-inset-top))]!",
   "data-panel-open:brightness-95",
+  // As the page opens, at the middle height (`middleSnapPoint`): its
+  // height, 60px short of the screen's, less the 58% that shows. The
+  // server renders it there; see `useMeasured` in drawer.tsx.
+  "data-unmeasured:[--drawer-initial-offset:calc(42dvh_-_60px_-_env(safe-area-inset-top))]",
 );
 
-// Sized to the snap point the drawer rests at, so the list's end shows; see
-// `restOffset` on DrawerContent.
+// Sized to the snap point the drawer rests at, so the list's end shows in
+// it; see `restOffset` on DrawerContent. Never shorter than its head
+// (58px) and the room under it, which is all it shows folded.
 const mobileDrawerInnerClasses = [
-  "min-h-0 flex-none overflow-hidden",
-  "h-[calc(100%_-_12px_-_var(--drawer-rest-offset)_-_var(--sheet-gap,0px))]",
+  "min-h-[63px] flex-none overflow-hidden",
+  "h-[calc(100%_-_var(--drawer-rest-offset)_-_var(--sheet-gap,0px))]",
+  // As the page opens, for the offset it opens at.
+  "in-data-unmeasured:[--drawer-rest-offset:var(--drawer-initial-offset)]",
   "pb-[env(safe-area-inset-bottom)]",
 ].join(" ");
 
@@ -540,7 +577,28 @@ const TransitPanel = dynamic(() => import("./transit-panel").then((m) => m.Trans
 const TransitSectionPanel = dynamic(() =>
   import("./transit-panel").then((m) => m.TransitSectionPanel),
 );
+// An open project: its code (with the discussion, relations and the
+// editor's state) loads ahead while the page is idle (`panelModules`), or
+// with the page when the URL opens one: the server preloads it, and this
+// module waits for it, so the page hydrates the project the server
+// rendered in place. Rendered by React.lazy only until it has loaded:
+// a lazy component suspends on its first render even then, and an update
+// reaching the server's HTML before it resumed would render it anew.
+type PostModule = typeof import("./project-post");
+let postCode: Promise<PostModule> | null = null;
+let postModule: PostModule | null = null;
+const loadPost = () =>
+  (postCode ??= import("./project-post").then((loaded) => (postModule = loaded)));
+const LazyPost = lazy(loadPost);
+if (typeof window !== "undefined" && window.location.pathname.startsWith("/prosjekt/"))
+  await loadPost().catch(() => {});
+function ProjectPost(props: ComponentProps<PostModule["default"]>) {
+  const Loaded = postModule?.default;
+  return Loaded ? <Loaded {...props} /> : <LazyPost {...props} />;
+}
 const panelModules = [
+  loadPost,
+  () => import("./project-fields"),
   () => import("./saved-projects"),
   () => import("./alert-list"),
   () => import("./profile-overlay"),
@@ -648,15 +706,6 @@ export default memo(function Explorer({
 }) {
   usePreloadPanels();
   const isMobile = useMediaQuery(mobileQuery, mobileHint);
-  // The drawer lives in a portal that only mounts in the browser. Until it
-  // does, a static copy in the same place shows its contents, then both swap
-  // in one render so nothing shifts or flashes.
-  const [drawerReady, setDrawerReady] = useState(false);
-  // Likewise for a panel the page was opened on.
-  const [panelsReady, setPanelsReady] = useState(
-    !initialProjectId && !initialProfile && !initialPanel,
-  );
-  const panelReady = useCallback(() => setPanelsReady(true), []);
   // The list opens at the middle height, the map above it. Projects open in
   // their own drawer above it.
   const [snapPoint, setSnapPoint] = useState<DrawerSnapPoint | null>(
@@ -704,7 +753,6 @@ export default memo(function Explorer({
   const projectTriggerRef = useRef<HTMLElement | SVGElement | null>(null);
   const {
     user,
-    pending: authPending,
     canModerate,
     setMemberView,
     requireLogin,
@@ -718,9 +766,8 @@ export default memo(function Explorer({
     refresh,
     suggest,
     suggestions,
-    reviewed,
     alerts,
-    checks,
+    checks = 0,
   } = useCommunity();
   /** A project's page, named by its title. */
   const pathOf = (id: string) =>
@@ -730,28 +777,29 @@ export default memo(function Explorer({
     parseExploreState(new URLSearchParams(initialSearch)),
   );
   const [query, setQuery] = useState(initial.query);
-  // Phones: the filter sheet, which holds the search too, opened on it
-  // when asked for the search.
-  const [filterSheetOpen, setFilterSheetOpen] = useState<boolean | "search">(
-    false,
-  );
+  // Phones: the filter sheet; desktop: the filter popover.
+  const [filterSheetOpen, setFilterSheetOpen] = useState(false);
   // Desktop, in a narrow sidebar: the search opened out of its button over
   // the tabs. Wider, the field always shows and this changes nothing.
-  const [searchOpen, setSearchOpen] = useState(false);
   const [status, setStatus] = useState<string[]>(initial.status);
   const [category, setCategory] = useState<string[]>(initial.category);
   const [sort, setSort] = useState(initial.sort);
   const [savedOnly, setSavedOnly] = useState(false);
   // "Varsler", from the account menu.
   const [alertsOpen, setAlertsOpen] = useState(false);
-  // The list's tab: the projects, or what's new on them ("Nytt").
-  const [tab, setTab] = useState<"projects" | "feed">("projects");
-  const feedOn = tab === "feed";
-  // Desktop: the suggestion list as a sidebar panel (`/forslag`).
-  // Guests opening its link get the login prompt over the list instead.
-  const [suggestionsOpen, setSuggestionsOpen] = useState(
+  // Desktop: the suggestion queue as a sidebar panel (`/forslag`), for
+  // moderators alone: members have no page of their suggestions. Guests
+  // opening its link get the login prompt over the list instead.
+  const [suggestionsAsked, setSuggestionsOpen] = useState(
     initialPanel === "suggestions" && Boolean(user?.username),
   );
+  const suggestionsOpen = suggestionsAsked && canModerate;
+  // Its address, opened by someone who can't see it, is the explorer's.
+  useEffect(() => {
+    if (!suggestionsAsked || canModerate || !user) return;
+    if (window.location.pathname === "/forslag")
+      window.history.replaceState({}, "", `/${window.location.search}`);
+  }, [suggestionsAsked, canModerate, user]);
   // Which of its tabs it opens on: the queue, or Ettersyn.
   const [suggestionsTab, setSuggestionsTab] = useState<"checks">();
   const [selectedId, setSelectedId] = useState<string | null>(
@@ -801,14 +849,20 @@ export default memo(function Explorer({
   const collapsed = collapsedPref || osmFocus;
   const sidebarMode: SidebarMode = collapsed ? "collapsed" : "normal";
   const panelRef = useRef<HTMLElement>(null);
-  // While animating, the sidebar holds the larger of both layouts: out of
-  // the map's way while collapsing or expanding, so the map resizes once,
-  // not every frame.
-  const { modeFrom, animateFrom, asideCollapsed, explorerHidden } =
-    useSidebarMode({ panelRef, sidebarMode, collapsed });
-  // Collapsed, a resized panel only changes what lies over the map, so what
-  // stands clear of it (legend, Tidsreise) lays out again once it settles.
+  const rootRef = useRef<HTMLDivElement>(null);
+  const { modeFrom, animateFrom, explorerHidden } = useSidebarMode({
+    panelRef,
+    sidebarMode,
+  });
+  // A resized sidebar only changes what lies over the map, so what stands
+  // clear of it (legend, Tidsreise, the drawing map) lays out again once it
+  // settles.
   const [, setPanelResized] = useState(0);
+  // The toggle in the tabs' line, and the one on the collapsed corner card:
+  // each hands focus to the other.
+  const listToggleRef = useRef<HTMLButtonElement>(null);
+  const cornerToggleRef = useRef<HTMLButtonElement>(null);
+  const toggleFocus = useRef(false);
   // The place shown in "Velg sted". It follows the map's view, and picking
   // one moves the map there.
   const [place, setPlace] = useState(
@@ -824,9 +878,11 @@ export default memo(function Explorer({
   );
   const [modal, setModal] = useState<"profile" | null>(null);
   const [signOutOpen, setSignOutOpen] = useState(false);
+  // Phones, signed out: the account tile's settings drawer.
+  const [settingsSheetOpen, setSettingsSheetOpen] = useState(false);
   // Phones: a profile's drawer, and one's own, rests at the middle height or
   // the full one; swiped down from the middle, it closes. One the page was
-  // opened on stands at full height, where its static copy was.
+  // opened on stands at full height, as the server renders it.
   const [profileSnap, setProfileSnap] = useState<DrawerSnapPoint>(
     initialProfile ? 1 : middleSnapPoint,
   );
@@ -853,20 +909,32 @@ export default memo(function Explorer({
   const editorClose = useRef<(() => void) | null>(null);
   const editorDirty = useRef<(() => boolean) | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
-  const searchButtonRef = useRef<HTMLButtonElement>(null);
-  const searchFieldRef = useRef<HTMLDivElement>(null);
+  // What was typed into the search before the page hydrated: React leaves
+  // the field's text as it hydrates, but not in `query`, so the next render
+  // would wipe it.
+  useLayoutEffect(() => {
+    const typed = searchRef.current?.value;
+    if (typed) setQuery(typed);
+  }, []);
   const filterButtonRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLElement>(null);
   const listContentRef = useRef<HTMLDivElement>(null);
   const listTopFade = useRef<HTMLDivElement>(null);
   const listBottomFade = useRef<HTMLDivElement>(null);
-  const explorerHeader = useRef<HTMLElement>(null);
-  // Desktop: the list scrolls on under the header, into its blur.
-  useFloatingHeader(explorerHeader, !isMobile);
-  const rootRef = useRef<HTMLDivElement>(null);
+  const sidebarHeader = useRef<HTMLElement>(null);
+  useFloatingHeader(sidebarHeader, !isMobile);
 
   // The map is the place filter: the list holds what its view covers.
   const mapApi = useRef<MapApi | null>(null);
+  // What was asked of the map before it was up (a place picked, a search's
+  // hits framed): the page hydrates before the map's code is in, so on a
+  // slow phone a pick can come first. Done once the map is ready, in place
+  // of the address's own framing.
+  const beforeMap = useRef<((api: MapApi) => void) | null>(null);
+  const withMap = (act: (api: MapApi) => void) => {
+    if (mapApi.current) act(mapApi.current);
+    else beforeMap.current = act;
+  };
   // Every view the map settles on lands in this ref. React only hears of
   // one when the projects in it change.
   const mapViewRef = useRef<MapViewChange | null>(null);
@@ -929,9 +997,8 @@ export default memo(function Explorer({
           bottom: height,
         };
       }
-      // Collapsed, panels lie over the map's left edge.
-      if (sidebarMode !== "collapsed") return null;
-      return { left: 0, right: sidebarWidth(), top: 0, bottom: window.innerHeight };
+      // Its panel lies in the sidebar, over the map's left edge.
+      return { left: 0, right: sidebarCover(), top: 0, bottom: window.innerHeight };
     },
     closeOnMapTap: isMobile,
   });
@@ -1021,44 +1088,13 @@ export default memo(function Explorer({
 
   const openSearch = useCallback(() => {
     if (postId || profileName || modal || savedOnly || suggestionsOpen) return;
-    // Phones search in the filter sheet.
-    if (isMobile) return setFilterSheetOpen("search");
-    // It opens out of its button: from where that sits in the line.
-    const field = searchFieldRef.current;
-    const button = searchButtonRef.current?.getBoundingClientRect();
-    const line = field?.getBoundingClientRect();
-    if (field && button && line?.width) {
-      field.style.setProperty("--from-left", `${button.left - line.left}px`);
-      field.style.setProperty("--from-right", `${line.right - button.right}px`);
-    }
-    flushSync(() => {
-      setSearchOpen(true);
-      // A collapsed list comes back to be listedProjects.
-      if (storedCollapsed()) storeCollapsed(false);
-    });
+    // A collapsed list comes back to show what it finds.
+    if (!isMobile)
+      flushSync(() => {
+        if (storedCollapsed()) storeCollapsed(false);
+      });
     searchRef.current?.focus({ preventScroll: true });
   }, [isMobile, modal, postId, profileName, savedOnly, suggestionsOpen]);
-
-  function closeSearch() {
-    flushSync(() => {
-      setQuery("");
-      setSearchOpen(false);
-    });
-    // Back to the button it opened from.
-    searchButtonRef.current?.focus({ preventScroll: true });
-  }
-
-  // A press anywhere outside the open search closes it, focused or not; what
-  // it found stays.
-  useEffect(() => {
-    if (!searchOpen) return;
-    const press = (event: PointerEvent) => {
-      if (!searchFieldRef.current?.contains(event.target as Node))
-        setSearchOpen(false);
-    };
-    document.addEventListener("pointerdown", press, true);
-    return () => document.removeEventListener("pointerdown", press, true);
-  }, [searchOpen]);
 
   const { syncUrl, syncSoon, withSearch } = useUrlSync({
     state: {
@@ -1098,15 +1134,21 @@ export default memo(function Explorer({
     };
     if (isMobile) return;
     const project = projects.find((item) => item.id === id);
-    // Collapsed, the panel lies over the map's left edge.
+    // Clear of the panel, over the map's left edge (`leftInset`).
     if (frame && project)
-      mapApi.current?.fit(framePoints(project, projects), {
-        left: sidebarMode === "collapsed" ? sidebarWidth() : 0,
-      });
+      mapApi.current?.fit(framePoints(project, projects));
   }
-  /** The width panels take beside the map. */
-  function sidebarWidth() {
-    return panelWidth(panelRef.current);
+  /** Desktop: how far over the map's left edge the sidebar reaches. */
+  function sidebarCover() {
+    return sidebarInset + panelWidth(panelRef.current);
+  }
+  /**
+   * The same as CSS, for what lays out beside it, without measuring: the
+   * server and the first render know only the default width.
+   */
+  function sidebarCoverCss() {
+    const set = panelRef.current?.style.getPropertyValue("--panel-width");
+    return `calc(${set || defaultSidebarWidth} + ${sidebarInset}px)`;
   }
   function leavePostView() {
     const view = postView.current;
@@ -1135,6 +1177,9 @@ export default memo(function Explorer({
   }
 
   const onPopState = useEffectEvent(() => {
+    // Stepped back out of the explorer, to a page of its own: Next.js takes
+    // it from here.
+    if (!isExplorerPath(pathSegments(window.location.pathname))) return;
     // Entries keep the query string they had; the current filters win once
     // Next.js has handled the step, which can take a fetch after a reload.
     // Until then the URL stays put: replacing it mid-step makes Next.js
@@ -1338,8 +1383,11 @@ export default memo(function Explorer({
         ? shown
         : projects.filter((project) => projectInBounds(project, bounds));
     const key = listed.map((project) => project.id).join();
+    // Desktop: an open project holds the list where it was (frozenBounds);
+    // the view it settles on applies once the project closes.
+    const held = !isMobile && postView.current && frozenBounds;
     const settle = () => {
-      if (key !== inViewKey.current) {
+      if (!held && key !== inViewKey.current) {
         inViewKey.current = key;
         setViewBounds(bounds);
       }
@@ -1358,16 +1406,15 @@ export default memo(function Explorer({
    * leaves in sight, at every height, so raising the list over the map
    * keeps the rows it had rather than swapping out those it comes up over.
    * On desktop it holds what the sidebar leaves in sight, collapsed too, so
-   * expanding it shuffles nothing. Taken from where the map lies rather than
-   * the mode: the map takes its new width before this sees the new mode.
+   * expanding it shuffles nothing.
    */
   function listBoundsOf(view: MapViewChange) {
     if (!mapApi.current) return view.bounds;
     if (isMobile) return mapApi.current.boundsAbove(compactMapInset);
-    return mapApi.current.boundsAbove(0, sidebarWidth());
+    return mapApi.current.boundsAbove(0, sidebarCover());
   }
   /** Beside the map, "Velg sted" names the place the view shows. */
-  function followPlace(view: MapViewChange, shown?: Project[]) {
+  function followPlace(view: MapViewChange, shown?: ListProject[]) {
     // An open project's framing is passing. Under the full drawer the map
     // is out of sight.
     if (postView.current) return;
@@ -1432,17 +1479,60 @@ export default memo(function Explorer({
       setSnapPoint(point);
       mapInset.current = listMapInset(point);
     }
-    if (found) mapApi.current?.fit(extentPoints(found), { maxZoom: 14 });
-    else mapApi.current?.showNorway();
+    if (found) withMap((api) => api.fit(extentPoints(found), { maxZoom: 14 }));
+    else withMap((api) => api.showNorway());
   }
   const pickPlaceLatest = useRef(goToPlace);
   useLayoutEffect(() => {
     pickPlaceLatest.current = goToPlace;
   });
   const choosePlace = useCallback(
-    (name: string) => pickPlaceLatest.current(name),
+    (name: string) =>
+      name === nearMeValue ? locateLatest.current() : pickPlaceLatest.current(name),
     [],
   );
+  // "Nær meg": the map about 10 km round where one is, the place no
+  // filter (Norge) until the view names one.
+  const [locating, setLocating] = useState(false);
+  function locate() {
+    const failed = () => {
+      setLocating(false);
+      notify("Fikk ikke tilgang til posisjonen din.", { error: true });
+    };
+    if (!("geolocation" in navigator)) return failed();
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      ({ coords: { latitude, longitude } }) => {
+        setLocating(false);
+        // No place filter: the view names the place it comes to.
+        setPlace("");
+        placeHold.current = null;
+        if (isMobile) {
+          const point =
+            snapPoint === compactSnapPoint ? compactSnapPoint : middleSnapPoint;
+          setSnapPoint(point);
+          mapInset.current = listMapInset(point);
+        }
+        const lat = nearMeReach / 111.32;
+        const lng = lat / Math.cos((latitude * Math.PI) / 180);
+        mapApi.current?.fit(
+          [
+            [latitude - lat, longitude - lng],
+            [latitude - lat, longitude + lng],
+            [latitude + lat, longitude - lng],
+            [latitude + lat, longitude + lng],
+          ],
+          { maxZoom: 14 },
+        );
+      },
+      failed,
+      { timeout: 15000, maximumAge: 300000 },
+    );
+  }
+  const locateLatest = useRef(locate);
+  useLayoutEffect(() => {
+    locateLatest.current = locate;
+  });
   function onMapReady(api: MapApi) {
     mapApi.current = api;
     mapUp();
@@ -1451,6 +1541,14 @@ export default memo(function Explorer({
     if (isMobile && mapViewRef.current) onMapView(mapViewRef.current);
     // A card hovered while the map loaded.
     api.highlight(hoveredId.current);
+    // Asked for while it loaded: that, rather than the address's framing
+    // (a linked project still opens, unframed).
+    const asked = beforeMap.current;
+    beforeMap.current = null;
+    if (asked) {
+      if (initialProjectId) enterPostView(initialProjectId, false);
+      return asked(api);
+    }
     // A linked place, without a view of its own, frames the map.
     if (place && !initial.view && !initialProjectId) return goToPlace(place);
     // A project link frames its project, unless the URL already places the map.
@@ -1476,14 +1574,6 @@ export default memo(function Explorer({
   function movePost(point: DrawerSnapPoint) {
     const from = postSnap?.point;
     setPostSnap((current) => current && { ...current, point });
-    // Unfolded, back to the photos it folded past.
-    if (from !== undefined && isFolded(from) && !isFolded(point))
-      projectDrawer()
-        ?.querySelector("[data-project-scroll]")
-        ?.scrollTo({
-          top: 0,
-          behavior: reducedMotion() ? "instant" : "smooth",
-        });
     if (listStaysFolded.current) return;
     if (isFolded(point)) {
       // Folded before the list was up behind it: it stays down, under the
@@ -1518,10 +1608,12 @@ export default memo(function Explorer({
       setSnapPoint(compactSnapPoint);
   }
   /** Frames projects on the part of the map the mobile drawer leaves open. */
-  function fitProjects(list: Project[], bottom?: number) {
-    mapApi.current?.fit(
-      list.flatMap((project) => framePoints(project, projects)),
-      { bottom, maxZoom: 14 },
+  function fitProjects(list: ListProject[], bottom?: number) {
+    withMap((api) =>
+      api.fit(
+        list.flatMap((project) => framePoints(project, projects)),
+        { bottom, maxZoom: 14 },
+      ),
     );
   }
   // A search frames its hits once the typing pauses, so a place's name
@@ -1538,7 +1630,7 @@ export default memo(function Explorer({
     );
     const extent = named && placeExtent(named.name);
     if (extent)
-      return mapApi.current?.fit(extentPoints(extent), { bottom, maxZoom: 14 });
+      return withMap((api) => api.fit(extentPoints(extent), { bottom, maxZoom: 14 }));
     if (searchHits.length) fitProjects(searchHits, bottom);
   });
   useEffect(() => {
@@ -1693,6 +1785,16 @@ export default memo(function Explorer({
   }, [postId]);
 
   function openPost(id: string, target: PostTarget = {}, overMap = false) {
+    // Its code not loaded yet (it loads ahead while the page is idle): it
+    // opens once it has, whole, rather than as an empty sheet that can't
+    // take focus or Escape.
+    if (!postModule) {
+      void loadPost().then(
+        () => openLatest.current(id, target, overMap),
+        () => {},
+      );
+      return;
+    }
     // The project folded over the map, tapped on it: it unfolds.
     if (isMobile && overMap && id === postId && postSnap?.id === id) {
       if (isFolded(postSnap.point)) movePost(middleSnapPoint);
@@ -1777,15 +1879,18 @@ export default memo(function Explorer({
   }
 
   function toggleCollapsed() {
+    toggleFocus.current =
+      document.activeElement?.hasAttribute("data-sidebar-toggle") ?? false;
     animateFrom();
     storeCollapsed(sidebarMode !== "collapsed");
   }
-  useEffect(() => {
-    if (isMobile || !mapApi.current) return;
-    mapApi.current.syncSize();
-    // Runs once the map has its new width: at the start of collapsing, and
-    // the end of expanding.
-  }, [asideCollapsed, sidebarMode, isMobile]);
+  // Focus moves on to the toggle standing in the new mode.
+  useLayoutEffect(() => {
+    if (!toggleFocus.current) return;
+    toggleFocus.current = false;
+    const toggle = sidebarMode === "collapsed" ? cornerToggleRef : listToggleRef;
+    toggle.current?.focus({ preventScroll: true });
+  }, [sidebarMode]);
 
   // Opening a project, from anywhere, remembers it and reads what is new on
   // it, and so does activity that arrives while it stays open.
@@ -1864,23 +1969,25 @@ export default memo(function Explorer({
     setSnapPoint(1);
   }
 
+  /** The logo's link: the list afresh, over all of Norway. */
+  function goHome(event: ReactMouseEvent) {
+    event.preventDefault();
+    resetFilters();
+    const norway = () => mapApi.current?.showNorway();
+    if (postId) closePost(undefined, norway);
+    else norway();
+    showList();
+  }
   const brand = (
     <Link
-      className={cn(
+      className={cx(
         "group flex min-h-11 items-center whitespace-nowrap font-bold text-ink",
         "text-xl tracking-[-0.025em]",
         isMobile ? "gap-1.5" : "gap-2",
       )}
       href="/"
       aria-label="Planfri hjem"
-      onClick={(event) => {
-        event.preventDefault();
-        resetFilters();
-        const norway = () => mapApi.current?.showNorway();
-        if (postId) closePost(undefined, norway);
-        else norway();
-        showList();
-      }}
+      onClick={goHome}
     >
       {/* On desktop as tall as the toggle's wash and the log-in button. */}
       <BrandMark className={isMobile ? "size-6" : "size-8"} />
@@ -1888,141 +1995,126 @@ export default memo(function Explorer({
     </Link>
   );
 
-  // Desktop: a field over the right 60% of the tabs' line, opened out of
-  // its button and covering the controls there; the tabs stay in sight,
-  // but for the end of "Nytt" in a narrow sidebar. It
-  // closes on Escape, on its ✕ once empty, on a press anywhere outside it,
-  // and as focus leaves it.
+  // Desktop: the logo alone after the toggle, as large and as far from it
+  // as on the corner card collapsed (`brand`), so it stays put as the
+  // sidebar folds. A hairline parts it from the search, as one parts the
+  // search from the filters.
+  const brandCell = (
+    <>
+      <Link
+        className="group flex h-full shrink-0 items-center pr-3 pl-1.5"
+        href="/"
+        aria-label="Planfri hjem"
+        data-tooltip="Planfri hjem"
+        data-explorer-brand=""
+        onClick={goHome}
+      >
+        <BrandMark className="size-8" />
+      </Link>
+      <span aria-hidden="true" className="h-5 w-px shrink-0 self-center bg-border" />
+    </>
+  );
+  // Desktop: the search, the start of the box it shares with the filters
+  // and place in the sidebar's bar. Escape empties it, then leaves it.
   const desktopSearch = (
     <div
-      ref={searchFieldRef}
-      id="project-search-field"
-      className={cn(
-        // Past the line's end as far as the place's hover wash reaches, so
-        // nothing under it shows or hovers there; the field itself ends on
-        // the list's edge.
-        "absolute inset-y-0 -right-2.5 left-[40%] z-20 flex items-center bg-surface pr-2.5 pl-2",
-        // Out of its button and back. Shown at once, so it takes focus;
-        // hidden only once it has gone.
-        "duration-200 ease-out-soft motion-reduce:transition-none",
-        searchOpen
-          ? "visible opacity-100 transition-[clip-path,opacity] [clip-path:inset(0_round_0)]"
-          : "invisible opacity-0 transition-[clip-path,opacity,visibility] [clip-path:inset(calc(50%-18px)_var(--from-right,0px)_calc(50%-18px)_var(--from-left,0px)_round_8px)]",
+      className={cx(
+        // The bar's free width, so it stays put as the place beside it
+        // changes its name.
+        "relative isolate flex h-full min-w-0 flex-1 cursor-text items-center gap-2 pl-3 text-ink",
+        // Its own part of the bar, as tall as the buttons' washes: washed
+        // faintly under the pointer, a step more while typing.
+        "before:pointer-events-none before:absolute before:inset-x-1 before:inset-y-2 before:-z-10 before:rounded-lg",
+        "not-focus-within:hover:before:bg-ink/[0.04] focus-within:before:bg-ink/[0.06]",
       )}
       data-search-field=""
-      inert={!searchOpen}
-      // A press around the words keeps them focused.
+      // A press around the words focuses them.
       onMouseDown={(event) => {
         if ((event.target as Element).closest("input, button")) return;
         event.preventDefault();
         searchRef.current?.focus({ preventScroll: true });
       }}
-      onBlur={(event) => {
-        const next = event.relatedTarget;
-        if (next && !event.currentTarget.contains(next)) setSearchOpen(false);
-      }}
       onKeyDown={(event) => {
         if (event.key !== "Escape") return;
         event.preventDefault();
         event.stopPropagation();
-        closeSearch();
+        if (query) setQuery("");
+        else searchRef.current?.blur();
       }}
     >
-      <div
-        className={cn(
-          "flex h-9 min-w-0 flex-1 cursor-text items-center gap-2 rounded-lg border border-border-strong bg-surface pr-1 pl-2.5 text-muted",
-          "transition-[border-color,box-shadow,color] duration-150 motion-reduce:transition-none",
-          "focus-within:border-accent/55 focus-within:text-ink focus-within:ring-3 focus-within:ring-accent/12",
-        )}
-      >
-        <Search className="shrink-0" size={16} aria-hidden="true" />
-        <input
-          ref={searchRef}
-          className="h-full min-w-0 flex-1 border-0 bg-transparent p-0 text-ui text-ink outline-none shadow-none placeholder:truncate placeholder:text-muted"
-          id="project-search"
-          enterKeyHint="search"
-          autoComplete="off"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="Søk prosjekt eller sted"
-          aria-label="Søk etter prosjekt eller sted"
-          onKeyDown={(event) => {
-            // Enter closes it, keeping what it found.
-            if (event.key !== "Enter") return;
-            event.preventDefault();
-            setSearchOpen(false);
-            searchButtonRef.current?.focus({ preventScroll: true });
-          }}
-        />
-        {/* Empties it, then, empty, closes it. Its 26px reaches the
-            field's height, and 44px on a coarse pointer. */}
+      <Search className="shrink-0 text-muted" size={16} aria-hidden="true" />
+      {/* The placeholder drawn under the field, so a narrow sidebar can
+          shorten it to "Søk" (`narrow:` is a container query). */}
+      {!query && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 right-0 left-[37px] flex items-center truncate text-ui text-muted"
+          data-search-placeholder=""
+        >
+          <span className="truncate narrow:hidden">Søk prosjekt eller sted</span>
+          <span className="hidden narrow:inline">Søk</span>
+        </span>
+      )}
+      <input
+        ref={searchRef}
+        className="h-full min-w-0 flex-1 border-0 bg-transparent p-0 text-ui text-ink outline-none shadow-none"
+        id="project-search"
+        enterKeyHint="search"
+        autoComplete="off"
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+        aria-label="Søk etter prosjekt eller sted"
+        onKeyDown={(event) => {
+          // Enter leaves it, keeping what it found.
+          if (event.key !== "Enter") return;
+          event.preventDefault();
+          searchRef.current?.blur();
+        }}
+      />
+      {query && (
         <button
           type="button"
-          className={cn(
-            "relative flex size-6.5 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted hover:bg-ink/[0.05] hover:text-ink",
-            "after:absolute after:-inset-x-0.5 after:-inset-y-[5px] pointer-coarse:after:-inset-[9px]",
-          )}
-          aria-label={query ? "Tøm søk" : "Lukk søk"}
-          data-tooltip={query ? "Tøm søk" : "Lukk søk"}
+          className={cx(tileCell, "h-full w-[38px] cursor-pointer")}
+          aria-label="Tøm søk"
+          data-tooltip="Tøm søk"
           onClick={() => {
-            if (!query) return closeSearch();
             setQuery("");
             searchRef.current?.focus({ preventScroll: true });
           }}
         >
-          <X size={16} aria-hidden="true" />
+          <span className={cellWash}>
+            <X size={16} aria-hidden="true" />
+          </span>
         </button>
-      </div>
+      )}
     </div>
   );
-  // Desktop: what opens the search, its dot marking one that is set, as the
-  // filters' button does.
-  const searchSet = !!needle;
-  const searchButton = (
-    <button
-      ref={searchButtonRef}
-      type="button"
-      className={cn(
-        // 36px on a fine pointer, 44px on a coarse one.
-        "relative flex size-9 shrink-0 items-center justify-center rounded-lg text-muted pointer-coarse:size-11",
-        "hover:bg-ink/[0.05] hover:text-ink",
-        searchSet && "text-ink",
-      )}
-      aria-label="Søk"
-      aria-expanded={searchOpen}
-      aria-controls="project-search-field"
-      data-active={searchSet || undefined}
-      data-tooltip="Søk"
-      data-press=""
-      onClick={openSearch}
-    >
-      <Search size={16} aria-hidden="true" />
-      {searchSet && (
-        <span
-          aria-hidden="true"
-          className="absolute top-1.5 right-1 size-2 rounded-full border-[1.5px] border-surface bg-accent box-content pointer-coarse:top-2.5 pointer-coarse:right-2"
-        />
-      )}
-    </button>
-  );
   // Category and status gather in one sheet (phones) or popover, behind
-  // this button; on phones, the search too, which its magnifier names.
-  const filtersSet = isMobile
-    ? filtersChanged
-    : statusChanged || category.length > 0;
+  // this button; on phones the sheet holds the search too.
+  const filtersSet = statusChanged || category.length > 0;
+  /** Undoes the filters, not the search, which has its own ✕. */
+  function resetStatusAndCategory() {
+    setStatus(defaultStatus);
+    setCategory([]);
+  }
   const filterButton = (
     <button
       ref={filterButtonRef}
       type="button"
-      className={cn(
-        // Hover tints and colours at once, as the sort beside it does.
-        "relative flex shrink-0 items-center justify-center text-muted",
+      className={
         isMobile
-          ? "size-11 rounded-full [-webkit-tap-highlight-color:transparent]"
-          : "size-9 rounded-lg hover:bg-ink/[0.05] hover:text-ink pointer-coarse:size-11",
-        filtersSet && "text-ink",
-      )}
-      aria-label={isMobile ? "Søk og filtre" : "Filtre"}
+          ? // At the end of the list's head, after the order, muted as it
+            // is, its icon on the gutter.
+            cx(
+              "relative -mr-2.5 flex size-11 shrink-0 items-center justify-center [-webkit-tap-highlight-color:transparent]",
+              filtersSet ? "text-ink" : "text-muted",
+            )
+          : // After the search, its wash 4px clear of the frame above and
+            // below, as of the separator before it; named beside its icon
+            // unless the sidebar is narrow.
+            cx(tileCell, "h-full min-w-[42px] px-1")
+      }
+      aria-label="Filtre"
       aria-haspopup="dialog"
       aria-expanded={!!filterSheetOpen}
       data-active={filtersSet || undefined}
@@ -2033,25 +2125,26 @@ export default memo(function Explorer({
         : { popoverTarget: "project-filters" })}
     >
       {isMobile ? (
-        <span className="relative" aria-hidden="true">
-          <SlidersHorizontal size={20} />
-          {/* The magnifier sits in the corner, cut out of the sliders. */}
-          <span className="absolute -right-0.75 -bottom-0.75 flex rounded-full bg-surface p-px">
-            <Search size={11} strokeWidth={2.75} />
-          </span>
+        <span className={cellWash}>
+          <SlidersHorizontal size={18} aria-hidden="true" />
         </span>
       ) : (
-        <SlidersHorizontal size={16} aria-hidden="true" />
+        <span className={cellWash}>
+          <span className="relative flex">
+            <SlidersHorizontal size={18} aria-hidden="true" />
+            {filtersSet && (
+              <span
+                aria-hidden="true"
+                className="absolute -top-1.5 -right-2 size-2 box-content rounded-full border-[1.5px] border-surface bg-accent"
+              />
+            )}
+          </span>
+        </span>
       )}
-      {filtersSet && (
+      {isMobile && filtersSet && (
         <span
           aria-hidden="true"
-          className={cn(
-            "absolute size-2 rounded-full border-[1.5px] border-surface bg-accent box-content",
-            isMobile
-              ? "top-2.5 right-2"
-              : "top-1.5 right-1 pointer-coarse:top-2.5 pointer-coarse:right-2",
-          )}
+          className="absolute top-2 right-2 size-2 box-content rounded-full border-[1.5px] border-surface bg-accent"
         />
       )}
     </button>
@@ -2069,6 +2162,11 @@ export default memo(function Explorer({
       pinnable: true,
     });
     return [
+      {
+        value: nearMeValue,
+        label: locating ? "Finner deg …" : "Nær meg",
+        icon: <LocateFixed size={16} aria-hidden="true" />,
+      },
       { value: "", label: "Norge" },
       ...mainCities.map(option),
       ...places
@@ -2077,7 +2175,7 @@ export default memo(function Explorer({
         .sort((a, b) => a.localeCompare(b, "nb"))
         .map((name, index) => ({ ...option(name), divider: index === 0 })),
     ];
-  }, [place, placesOf, projects]);
+  }, [locating, place, placesOf, projects]);
   // With every match in sight, the view is as good as all of Norway.
   const allInView = useMemo(
     () =>
@@ -2085,35 +2183,29 @@ export default memo(function Explorer({
       matching.every((project) => projectInBounds(project, listBounds)),
     [listBounds, matching],
   );
-  const placeFallback = allInView ? "Norge" : "Velg sted";
+  // A search looks through all of Norway, whatever the view.
+  const placeFallback = allInView || searching ? "Norge" : "Velg sted";
   // Every status shown is no filter; the last one shown can't be hidden.
   const statusValue = status.length ? status : statusOrder;
+  // Ticks as boxes do: one ticked off hides its status. (The chips under
+  // the count press otherwise, see `pressStatus`.)
   const pickStatus = useCallback((next: string[]) => {
     if (next.length === 0) return;
     setStatus(next);
   }, []);
-  // Phones: at the end of the tabs' line, the filters, then the place, its
-  // chevron on the list's edge.
-  const mobileFilters = (
-    <section
-      className="-mr-2 ml-auto flex min-w-0 items-center"
-      aria-label="Filtrer prosjekter"
-    >
-      {filterButton}
+  // Phones: the place the list shows, leading the sheet's head as its
+  // title, its name on the gutter.
+  const mobilePlace = (
       <PlaceSelect
         label="Sted"
         goTo
+        current={place}
         value={place}
-        triggerLabel={place || placeFallback}
+        triggerLabel={locating ? "Finner deg …" : place || placeFallback}
         onChange={choosePlace}
-        className={cn(
-          inlineChoiceClasses,
-          "[&_[data-slot=choice-trigger]>span:nth-of-type(2)]:hidden",
-          !place && "[&_[data-slot=choice-trigger]]:font-medium",
-        )}
+        className={cx(inlineChoiceClasses, "mr-0 -ml-2")}
         options={placeOptions}
       />
-    </section>
   );
   const shownStatuses = statusOrder.filter((value) =>
     statusValue.includes(value),
@@ -2122,7 +2214,7 @@ export default memo(function Explorer({
     {
       id: "category",
       label: "Kategori",
-      summary: category.length ? categorySummary(category) : null,
+      summary: category.length ? categorySummary(category) : "Alle",
       content: (
         <CategoryFilter
           compact={!isMobile}
@@ -2158,13 +2250,9 @@ export default memo(function Explorer({
       label="Filtre"
       title="Filtrer prosjekter"
       onClose={() => setFilterSheetOpen(false)}
-      onReset={filtersChanged ? resetFilters : undefined}
+      // Undoes the filters, not the search, which has its own ✕.
+      onReset={filtersSet ? resetStatusAndCategory : undefined}
       sections={filterSections}
-      search={{
-        value: query,
-        onChange: setQuery,
-        focus: filterSheetOpen === "search",
-      }}
     />
   );
   const filterPopover = (
@@ -2174,191 +2262,56 @@ export default memo(function Explorer({
       anchor={filterButtonRef}
       onOpenChange={setFilterSheetOpen}
       // The search has its own field here, and stays.
-      onReset={
-        filtersSet
-          ? () => {
-              setStatus(defaultStatus);
-              setCategory([]);
-            }
-          : undefined
-      }
+      onReset={filtersSet ? resetStatusAndCategory : undefined}
       sections={filterSections}
     />
   );
 
-  const sortFilter = (
+  const sortFilter = isMobile ? (
     <ChoiceSelect
       label="Sorter prosjekter"
       value={sort}
-      // Beside the longer count, or in a narrow sidebar, the order keeps its
-      // icon alone, its name folding away; the menu names it.
-      className={cn(
-        sortChoice,
-        // Beside the view switch, not at the edge: no overhang.
-        "mr-0",
-        sortLabel,
-        outsideHits > 0 ? sortLabelFolded : sortLabelNarrow,
-        // Phones: its icon alone, as the view button's beside it.
-        "max-md:[&_[data-slot=choice-trigger]>span]:sr-only",
-      )}
+      // Phones: named, with the head to itself but for the place.
+      className={cx(sortChoiceFrame, "mr-0", sortLabel, sortLabelShown, headChoice)}
       icon={sortIcon}
-      triggerTooltip={isMobile ? undefined : "Sorter prosjekter"}
-      triggerDot={!isMobile && sort !== defaultSort}
+      onChange={setSort}
+      options={sortOptions}
+    />
+  ) : (
+    <ChoiceSelect
+      label="Sorter prosjekter"
+      value={sort}
+      className={barSortClasses}
+      icon={<ArrowDownUp size={18} />}
+      triggerTooltip="Sorter prosjekter"
+      triggerDot={sort !== defaultSort}
       onChange={setSort}
       options={sortOptions}
     />
   );
-  // Phones: one button naming the view, its views in a sheet.
-  // Phones: one button showing the view's symbol, its views in a sheet,
-  // which name them.
-  const densityMenu = (
-    <ChoiceSelect
-      label="Visning"
-      value={density}
-      onChange={pickDensity}
-      icon={densityIcons[density]}
-      className={cn(sortChoice, "[&_[data-slot=choice-trigger]>span]:sr-only")}
-      options={densityChoices}
-    />
-  );
-  // Desktop: the views as a pair of icon buttons after the sort, a rule
-  // between, square as the search and filter buttons above them. The row's
-  // 6px gap sits on both sides of the rule, so the washes on either side
-  // stand 6px from it in any state; the two views sit 4px apart.
-  const densitySwitch = (
-    <>
-      <span aria-hidden="true" className="h-4 w-px shrink-0 bg-border" />
-      <div className="flex shrink-0 gap-1" role="group" aria-label="Visning">
-        {densityOptions.map(({ value, label, Icon }) => (
-          <button
-            key={value}
-            type="button"
-            className={cn(
-              // 36px on a fine pointer, 44px on a coarse one.
-              "relative inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-muted pointer-coarse:size-11",
-              // Each reaches halfway across the 4px to the other.
-              "after:absolute after:inset-y-0",
-              value === "compact"
-                ? "after:left-0 after:-right-0.5"
-                : "after:-left-0.5 after:right-0",
-              // Hover tints at once, as the sort beside it.
-              "hover:bg-ink/[0.05] hover:text-ink",
-              "aria-pressed:bg-ink/[0.08] aria-pressed:text-ink",
-            )}
-            aria-label={label}
-            aria-pressed={density === value}
-            data-tooltip={label}
-            data-press=""
-            onClick={() => storeDensity(value)}
-          >
-            <Icon size={16} aria-hidden="true" />
-          </button>
-        ))}
-      </div>
-    </>
-  );
+
   const placeFilter = (
     <PlaceSelect
       label="Sted"
       smoothWidth
       goTo
+      current={place}
       menuAlign="end"
       value={place}
       onChange={choosePlace}
-      triggerLabel={place || placeFallback}
-      className={cn(
-        placeChoiceClasses,
-        // Always named; narrow, a long name gives way.
-        "shrink-0 narrow:shrink",
-      )}
+      triggerLabel={locating ? "Finner deg …" : place || placeFallback}
+      className={placeTileClasses}
       options={placeOptions}
     />
   );
-  // Desktop: after the tabs, the search, the filters, then the place; the
-  // search opens over all of them.
-  const desktopFilters = (
-    <section
-      className="ml-auto flex min-w-0 items-center gap-0.5"
-      aria-label="Filtrer prosjekter"
-    >
-      {desktopSearch}
-      {searchButton}
-      {filterButton}
-      {placeFilter}
-    </section>
-  );
 
   const shown = listedProjects.length;
-  // Beside the map, the place the view is on, and how many match there.
-  const countPlace = listBounds && place && !searching ? place : "";
-  const inPlace = useMemo(
-    () =>
-      countPlace
-        ? searchHits.filter((project) =>
-            inPlaceNamed(placesOf.get(project.id), countPlace),
-          ).length
-        : 0,
-    [countPlace, placesOf, searchHits],
-  );
-  // Only while some of the place is out of view, which a press brings in.
-  const showInPlace = !!countPlace && offMapProjects.length > 0;
-  // The matches in the place the map is on, or in all of Norway: what
-  // "Nytt" shows, not just those in view.
-  const placeProjects = useMemo(
-    () =>
-      place
-        ? searchHits.filter((project) =>
-            inPlaceNamed(placesOf.get(project.id), place),
-          )
-        : searchHits,
-    [place, placesOf, searchHits],
-  );
-  const feedProjects = feedOn ? placeProjects : noProjects;
-  // The newest news when "Nytt" was last open; unknown until read from
-  // this browser, so the dot never shows only to go.
-  const feedVisit = useSyncExternalStore(
-    subscribeFeedVisit,
-    storedFeedVisit,
-    () => null,
-  );
-  // Open, "Nytt" has been seen up to its newest news, the dot gone.
-  useEffect(() => {
-    if (!feedOn || feedVisit === null) return;
-    let newest = feedVisit;
-    for (const item of news.values())
-      newest = Math.max(newest, Date.parse(item.latest ?? "") || 0);
-    if (newest > feedVisit) storeFeedVisit(newest);
-  }, [feedOn, feedVisit, news]);
-  // "Nytt" gets a dot while any of them has unread news that came after it
-  // was last open.
-  const feedUnread = useMemo(
-    () =>
-      feedVisit !== null &&
-      !feedOn &&
-      placeProjects.some((project) => {
-        const item = news.get(project.id);
-        return (
-          !!item &&
-          unreadCount(item) > 0 &&
-          (Date.parse(item.latest ?? "") || 0) > feedVisit
-        );
-      }),
-    [feedOn, feedVisit, news, placeProjects],
-  );
-  const inPlaceLabel = `${inPlace} i ${countPlace}`;
   const projectsWord = (count: number) =>
     count === 1 ? "prosjekt" : "prosjekter";
-  // What the list holds, in words: a search's hits; what's on
-  // the map, then, when the place it's on has more out of view, how many
-  // there, which shows them below.
+  // What the list holds, in words, for screen readers (desktop shows no
+  // count: the rows and the map say it): a search's hits, the projects in
+  // a Tidsreise year, or what's on the map.
   const hitsLabel = shown === 0 ? "Ingen treff" : `${shown} treff`;
-  // Tidsreise: how many there are in the year, and how many are done in it,
-  // which pressed lists only those.
-  const opening = useMemo(
-    () => (timeTravel.on ? yearListed.filter(isOpening).length : 0),
-    [timeTravel.on, yearListed],
-  );
-  // The year is in the row above it; the count says how many there are then.
   const yearCount = `${yearListed.length} ${projectsWord(yearListed.length)}`;
   const yearLabel = `${yearCount} i ${timeTravel.year}`;
   const listCount = searching ? (
@@ -2366,70 +2319,54 @@ export default memo(function Explorer({
       {hitsLabel}
     </span>
   ) : timeTravel.on ? (
-    <span className="flex min-w-0 items-center whitespace-nowrap">
-      <span role="status" aria-label={yearLabel} data-year-count="">
-        {yearCount}
-      </span>
-      {(opening > 0 || openingOnly) && (
-        <>
-          <span className="px-1.5" aria-hidden="true">
-            ·
-          </span>
-          <button
-            type="button"
-            className={cn(
-              "relative min-w-0 truncate underline-offset-3 hover:text-ink hover:underline",
-              openingOnly ? "font-medium text-ink underline" : "text-muted",
-              "pointer-coarse:after:absolute pointer-coarse:after:-inset-2",
-            )}
-            aria-pressed={openingOnly}
-            aria-label={`${opening} åpner i ${timeTravel.year}`}
-            data-year-opening=""
-            onClick={() => timeTravel.setOpeningOnly(!openingOnly)}
-          >
-            {`${opening} åpner`}
-          </button>
-        </>
-      )}
+    <span role="status" aria-label={yearLabel} data-year-count="">
+      {yearCount}
     </span>
   ) : outsideHits > 0 ? (
-    <span className="flex min-w-0 items-center whitespace-nowrap">
-      <span role="status" aria-label={`${shown} på kartet`}>
-        {`${shown} på kartet`}
-      </span>
-      {showInPlace && (
-        <>
-          <span className="px-1.5" aria-hidden="true">
-            ·
-          </span>
-          <button
-            type="button"
-            className={cn(
-              "relative min-w-0 truncate text-muted underline-offset-3 hover:text-ink hover:underline",
-              // Fingers get room past the line.
-              "pointer-coarse:after:absolute pointer-coarse:after:-inset-2",
-            )}
-            aria-label={`${inPlace} ${projectsWord(inPlace)} i ${countPlace}`}
-            data-in-place=""
-            // Out to the whole place, so all of it is on the map.
-            onClick={() => goToPlace(countPlace)}
-          >
-            {inPlaceLabel}
-          </button>
-        </>
-      )}
+    <span role="status" aria-label={`${shown} på kartet`}>
+      {`${shown} på kartet`}
     </span>
   ) : (
     <span role="status" aria-label={`${shown} ${projectsWord(shown)}`}>
       {`${shown} ${projectsWord(shown)}`}
     </span>
   );
-  // Only filters can be undone; an empty stretch of map has no action.
-  const emptyActions = filtersChanged && [
-    <EmptyAction key="reset" onClick={resetFilters}>
-      Nullstill filtre
-    </EmptyAction>,
-  ];
+  // Tidsreise: how many are done in its year, which pressed lists only
+  // those; under the year's slider, on desktop.
+  const opening = useMemo(
+    () => (timeTravel.on ? yearListed.filter(isOpening).length : 0),
+    [timeTravel.on, yearListed],
+  );
+  const openingToggle = !isMobile && timeTravel.on && (opening > 0 || openingOnly) && (
+    <button
+      type="button"
+      className={cx(
+        "relative -mx-2 mb-1 inline-flex h-8 w-fit items-center rounded-lg px-2 text-ui",
+        "hover:bg-ink/[0.05] hover:text-ink",
+        openingOnly ? "bg-ink/[0.08] font-medium text-ink" : "text-muted",
+      )}
+      aria-pressed={openingOnly}
+      aria-label={`${opening} åpner i ${timeTravel.year}`}
+      data-year-opening=""
+      onClick={() => timeTravel.setOpeningOnly(!openingOnly)}
+    >
+      {`${opening} åpner i ${timeTravel.year}`}
+    </button>
+  );
+  // Only a search and filters can be undone, each by its own name; an
+  // empty stretch of map has no action.
+  const emptyActions = [
+    needle && (
+      <EmptyAction key="query" onClick={() => setQuery("")}>
+        Tøm søket
+      </EmptyAction>
+    ),
+    filtersSet && (
+      <EmptyAction key="reset" onClick={resetStatusAndCategory}>
+        Nullstill filtre
+      </EmptyAction>
+    ),
+  ].filter(Boolean);
   // In Tidsreise a year may have none: that's no filter's doing.
   const nothingMatches =
     matching.length === 0 && !savedOnly && !timeTravel.on;
@@ -2459,31 +2396,50 @@ export default memo(function Explorer({
     },
     [openCard],
   );
-  const feed = useMemo(
-    () => (feedOn ? feedEntries(feedProjects, activity) : []),
-    [activity, feedOn, feedProjects],
-  );
-  const now = useNow();
-  const sections = useMemo(
-    () => feedSections(feed, news, now),
-    [feed, news, now],
-  );
-  // A row opens at what it shows, over the map like a card.
-  const openFeedRow = useCallback((id: string, target: FeedTarget) => {
-    if (target.updateId || target.commentId) openLatest.current(id, target);
-    else openLatest.current(id, {}, true);
-  }, []);
   const saveLatest = useRef(toggleSave);
   useLayoutEffect(() => {
     saveLatest.current = toggleSave;
   });
   const saveCard = useCallback((id: string) => saveLatest.current(id), []);
+  // What the list shows, for "Last ned data", read as it downloads: the
+  // menu doesn't render again with every key typed in the search.
+  const downloadLatest = useRef<Partial<OpenDataFilters>>({});
+  useLayoutEffect(() => {
+    downloadLatest.current = { query, status, category, bounds: searching ? null : listBounds };
+  });
+  const downloadFilters = useCallback(() => downloadLatest.current, []);
+  // The open project's, stable so it renders only with what it shows.
+  const openPostLatest = useRef({ id: post?.id, panelClosing, closePost });
+  useLayoutEffect(() => {
+    openPostLatest.current = { id: post?.id, panelClosing, closePost };
+  });
+  const closeOpenPost = useCallback(() => {
+    if (!openPostLatest.current.panelClosing) openPostLatest.current.closePost();
+  }, []);
+  const saveOpenPost = useCallback(() => {
+    const { id } = openPostLatest.current;
+    if (id) saveLatest.current(id);
+  }, []);
+  // A project's full record, read ahead while a pointer rests on its card.
+  const prefetchRecord = usePrefetchRecord();
+  const prefetchLatest = useRef({ projects, timer: 0 });
+  useLayoutEffect(() => {
+    prefetchLatest.current.projects = projects;
+  });
   const hoverCard = useCallback((id: string, hovering: boolean) => {
     const current = hoveredId.current;
     const next = hovering ? id : current === id ? null : current;
     hoveredId.current = next;
     mapApi.current?.highlight(next);
-  }, []);
+    const ahead = prefetchLatest.current;
+    window.clearTimeout(ahead.timer);
+    // Not every card a pointer sweeps over on its way.
+    if (hovering)
+      ahead.timer = window.setTimeout(() => {
+        const project = ahead.projects.find((item) => item.id === id);
+        if (project) prefetchRecord(project);
+      }, 150);
+  }, [prefetchRecord]);
   // A project pointed at in a panel, such as a programme's section.
   useEffect(() => {
     const onHighlight = (event: Event) => {
@@ -2509,7 +2465,7 @@ export default memo(function Explorer({
   // "Ingen prosjekter her": the empty state stands in for the count.
   const nothingHere =
     !filtersChanged &&
-    (feedOn ? feedProjects.length === 0 : listItems.length === 0);
+    listItems.length === 0;
   const renderCard = ({ project, offMap }: ListRow) => (
     <ProjectCard
       key={project.id}
@@ -2524,12 +2480,180 @@ export default memo(function Explorer({
       onHover={hoverCard}
     />
   );
+  // Desktop: what collapses the sidebar, a tile at the start of its bar,
+  // and what brings it back, the first cell of the corner card left in its
+  // place. Both fill the same 44px square, so the toggle stays put as one
+  // hands over to the other.
+  const sidebarToggle = (where: "list" | "corner") => {
+    const label =
+      where === "corner" ? "Vis prosjektlisten" : "Skjul prosjektlisten";
+    return (
+      <button
+        ref={where === "corner" ? cornerToggleRef : listToggleRef}
+        type="button"
+        className={cx(
+          tileCell,
+          // A cell of the column's bar, or of the corner card, the logo
+          // 6px after it.
+          "h-full w-11",
+        )}
+        aria-label={label}
+        data-tooltip={label}
+        aria-expanded={where === "list"}
+        aria-controls="project-panel"
+        data-sidebar-toggle={where}
+        data-press=""
+        onClick={toggleCollapsed}
+      >
+        <span className={cellWash}>
+          {where === "list" ? (
+            <PanelLeftClose size={18} aria-hidden="true" />
+          ) : (
+            <PanelLeft size={18} aria-hidden="true" />
+          )}
+        </span>
+      </button>
+    );
+  };
+  // The page's heading, unless a project or profile has its own.
+  const listHeading =
+    postId || profileName ? (
+      <h2 className="sr-only">Prosjekter</h2>
+    ) : (
+      <h1 className="sr-only">Prosjekter</h1>
+    );
+  // Phones: the list sheet's head, stuck at its top, the grip hung in the
+  // room above it: the place the list shows, the order and the filters at
+  // its end. No count: the rows and the map say how many. The views are in
+  // the account's drawer. Folded, the sheet is this line alone.
+  const listHead = (
+    <div
+      // The controls under the grip, clear of it: 14px down from the edge.
+      className="relative flex h-[58px] shrink-0 items-end gap-x-3 px-4.5"
+      data-list-head=""
+    >
+      {listHeading}
+      <section
+        className="flex h-11 min-w-0 flex-1 items-center gap-x-1"
+        aria-label="Filtrer prosjekter"
+      >
+        {mobilePlace}
+        <div className="ml-auto flex shrink-0 items-center">
+          {listItems.length > 0 && sortFilter}
+          {filterButton}
+        </div>
+      </section>
+    </div>
+  );
+  // Phones: the search, the bar's box over the map. Typing in it takes the
+  // list to its full height, under the bar, to show what it finds; Enter
+  // leaves it, keeping them, and ✕ empties it.
+  const mobileSearch = (
+    <div
+      className={cx(
+        "relative isolate flex min-w-0 flex-1 items-center gap-2.5 pl-3.5 text-ink",
+        // Washed a step while typing, 4px in from the bar's edge, rounded
+        // concentric with it.
+        "before:pointer-events-none before:absolute before:inset-1 before:-z-10 before:rounded-[17px] focus-within:before:bg-ink/[0.05]",
+      )}
+      data-search-field=""
+    >
+      <Search className="shrink-0 text-muted" size={18} aria-hidden="true" />
+      <input
+        ref={searchRef}
+        // 16px, so iOS doesn't zoom; the placeholder a step smaller.
+        className="h-full min-w-0 flex-1 border-0 bg-transparent p-0 text-base text-ink outline-none shadow-none placeholder:truncate placeholder:text-sm placeholder:text-muted"
+        id="project-search"
+        enterKeyHint="search"
+        autoComplete="off"
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+        onFocus={() => setSnapPoint(1)}
+        placeholder="Søk prosjekt eller sted"
+        aria-label="Søk etter prosjekt eller sted"
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            searchRef.current?.blur();
+          } else if (event.key === "Escape") {
+            event.preventDefault();
+            if (query) setQuery("");
+            else searchRef.current?.blur();
+          }
+        }}
+      />
+      {query && (
+        <button
+          type="button"
+          className={cx(tileCell, "h-full w-[42px]")}
+          aria-label="Tøm søk"
+          onClick={() => {
+            setQuery("");
+            searchRef.current?.focus({ preventScroll: true });
+          }}
+        >
+          <span className={cellWash}>
+            <X size={18} aria-hidden="true" />
+          </span>
+        </button>
+      )}
+    </div>
+  );
+  // Desktop: the sidebar's bar, over the map above the list: the toggle,
+  // then, at the far end, one box holding the search, the filters and the
+  // place, a short faint rule between the search and the rest.
+  // The sheet's header: the toggle and the logo, then the search across
+  // the rest, the filters and the place at its end, hairlines between the
+  // three. It floats over the list, which scrolls on under its blur
+  // (`useFloatingHeader`).
+  const sidebarBar = (
+    <header
+      ref={sidebarHeader}
+      className={cx(floatingHeader, "flex h-13 shrink-0 items-stretch px-1")}
+      data-sidebar-bar=""
+    >
+      <EdgeBlur
+        edge="top"
+        data-list-fade="top"
+        className="top-0 -z-1"
+        style={{ bottom: -edgeReach }}
+      />
+      {listHeading}
+      {sidebarToggle("list")}
+      {brandCell}
+      <section
+        className="flex min-w-0 flex-1 items-center"
+        aria-label="Filtrer prosjekter"
+      >
+        {desktopSearch}
+        {/* As far from the sort's wash as the search's is on its other side. */}
+        <span aria-hidden="true" className="mr-1 h-5 w-px shrink-0 bg-border" />
+        {sortFilter}
+        {filterButton}
+        {placeFilter}
+      </section>
+    </header>
+  );
+  // The key to the status marks, and the status filter at a press: under
+  // the count, or at the top of a phone's list.
+  const statusKey = (
+    <StatusKey
+      value={status}
+      onChange={setStatus}
+      category={category}
+      onCategory={setCategory}
+      // Desktop: out to the sheet's edges, so a row too long scrolls under
+      // them. Phones: made to fit the row.
+      compact={isMobile}
+      className={isMobile ? undefined : "-mx-gutter-scroll px-gutter-scroll pt-3"}
+    />
+  );
   /**
    * The list's edges blur what runs on past them, as every sheet's do: in
    * full once a blur's reach or more is left that way, gone at that end.
    * On desktop the top is the header's (see `useFloatingHeader`), the bottom
-   * the list's own; on phones, the top is the header's, stuck at the
-   * sheet's top, and the drawer has the bottom.
+   * the list's own; on phones, the top is the head's, stuck at the sheet's
+   * top, and the drawer has the bottom.
    */
   function updateListFades() {
     const scroller = listRef.current;
@@ -2549,63 +2673,24 @@ export default memo(function Explorer({
     if (listContentRef.current) observer.observe(listContentRef.current);
     return () => observer.disconnect();
   }, [isMobile]);
-  // The projects, or what's new on them, as the project page's tabs are.
-  const listTabs = (
-    [
-      { id: "projects", label: "Prosjekter" },
-      { id: "feed", label: "Nytt" },
-    ] as const
-  ).map(({ id, label }) => (
-    <button
-      key={id}
-      type="button"
-      className={cn(
-        "relative -mb-px flex items-center gap-1.5 border-b-2 border-transparent",
-        "text-sm leading-normal font-medium whitespace-nowrap text-muted",
-        "hover:text-ink",
-        "aria-pressed:border-ink aria-pressed:text-ink",
-        // Each reaches halfway across the gap to the other, so none is dead.
-        "after:absolute after:inset-y-0",
-        id === "projects"
-          ? "after:left-0 after:-right-2.5 narrow:after:-right-2"
-          : "after:-left-2.5 after:right-0 narrow:after:-left-2",
-      )}
-      aria-pressed={tab === id}
-      aria-label={
-        id === "feed" && feedUnread ? `${label}, med uleste` : undefined
-      }
-      data-list-tab={id}
-      data-press=""
-      onClick={() => setTab(id)}
-    >
-      {label}
-      {id === "feed" && feedUnread && (
-        <i
-          className="size-1.5 shrink-0 rounded-full bg-accent"
-          aria-hidden="true"
-          data-unread-mark=""
-        />
-      )}
-    </button>
-  ));
   // On phones the header scrolls away with the rows.
   const projectResults = (header?: ReactNode) => (
     <section
       ref={listRef}
       data-drawer-scroll
-      className={cn(
+      className={cx(
         "overflow-y-auto overscroll-contain",
-        "group/list min-h-0 min-w-0 flex-1 bg-surface scrollbar-thin max-md:bg-transparent",
+        "group/list min-h-0 min-w-0 flex-1 bg-surface scroller max-md:bg-transparent",
         // Desktop: under the header floating over it. Phones: what it
-        // scrolls to stops below the header stuck at its top.
-        underHeader,
-        "max-md:scroll-pt-12",
+        // scrolls to stops below the head stuck at its top.
+        !isMobile && underHeader,
+        "max-md:scroll-pt-14",
       )}
       aria-label="Prosjektliste"
       onScroll={updateListFades}
     >
       {header && (
-        // Phones: the header stays at the sheet's top, as on desktop, the
+        // Phones: the head stays at the sheet's top, as on desktop, the
         // rows passing under its blur.
         <div className="sticky top-0 z-20 isolate" data-list-header="">
           <EdgeBlur
@@ -2621,7 +2706,7 @@ export default memo(function Explorer({
       )}
       <div
         ref={listContentRef}
-        className={cn(
+        className={cx(
           // At least as tall as the list, so on desktop "Foreslå prosjekt"
           // sits at the bottom however few rows there are. On phones it
           // follows the last row, as the drawer's height keeps changing.
@@ -2629,82 +2714,29 @@ export default memo(function Explorer({
         )}
       >
         {isMobile ? filterSheet : filterPopover}
-        {/* The list's tabs, with what decides the projects in both: the
-            search (desktop), the filters and the place. */}
-        <div className="relative flex min-h-12 items-stretch justify-between gap-x-3 border-b border-border max-md:min-h-11 max-md:gap-x-2 narrow:gap-x-2">
-          {/* The page's heading, unless a project or profile has its own. */}
-          {postId || profileName ? (
-            <h2 className="sr-only">Prosjekter</h2>
-          ) : (
-            <h1 className="sr-only">Prosjekter</h1>
-          )}
-          <nav
-            className="flex shrink-0 items-stretch gap-5 narrow:gap-4"
-            aria-label="Liste"
-          >
-            {listTabs}
-          </nav>
-          {isMobile ? mobileFilters : desktopFilters}
-        </div>
-        {/* Tidsreise: the year, right under the tabs, so on phones it
+        {/* Tidsreise: the year, right under the head, so on phones it
             stays in sight with the list folded down (see
             `timeTravelFold`). Off, it isn't there at all. */}
         {timeTravel.on && (
           <YearSlider {...timeTravel.slider} />
         )}
-        {!feedOn && !searching && <WelcomeRow />}
-        {/* What the list holds, with the projects' order and layout at its
-            end; on desktop, a way back from the filters before them (on
-            phones, that is in the filter sheet). Ruled below, its text
-            centred between the rules, so the first row has a line above it
-            too. Gone when "Ingen prosjekter her" says it all, and in
-            "Nytt", whose rows speak for themselves. */}
-        {!nothingHere && !feedOn && (
-          <div
-            className="flex min-h-11 items-center justify-between gap-x-2 border-b border-border py-1 text-ui text-muted tabular-nums max-md:py-0"
-            data-list-count=""
-          >
-            {listCount}
-            <div className="flex shrink-0 items-center gap-1.5 max-md:gap-0">
-              {sortFilter}
-              {isMobile ? densityMenu : densitySwitch}
-            </div>
-          </div>
-        )}
-        {feedOn && feedProjects.length > 0 && (
-          <div>
-            {sections.map(({ key, label, entries }, index) => (
-              <section
-                key={key}
-                aria-labelledby={label ? `feed-${index}` : undefined}
-              >
-                {label && <FeedHeading id={`feed-${index}`} label={label} />}
-                <ol aria-label={label || "Nytt"}>
-                  {entries.map((entry) => (
-                    <FeedRow
-                      key={entry.project.id}
-                      entry={entry}
-                      news={news.get(entry.project.id)}
-                      onOpen={openFeedRow}
-                      onHover={hoverCard}
-                    />
-                  ))}
-                </ol>
-              </section>
-            ))}
-          </div>
-        )}
+        {openingToggle}
+        {!nothingHere && isMobile && statusKey}
+        {!searching && <WelcomeRow />}
+        {/* Desktop: what the list holds, for screen readers alone: the
+            rows and the map say it to the eye. */}
+        {!isMobile && <div className="sr-only">{listCount}</div>}
+        {/* The key to the status marks, and the status filter at a press:
+            at the top of the list. */}
+        {!nothingHere && !isMobile && statusKey}
         <ListRows
           items={listItems}
           scroller={listRef}
           renderCard={renderCard}
-          hidden={feedOn}
           offMapLabel={`Utenfor kartet i ${place}`}
           empty={
-            feedOn && feedProjects.length > 0 ? null : (
-              // Fades in as the last rows fade out over it; a tab shows
-              // it at once.
-              <div className={feedOn ? undefined : "animate-panel-fade-in"}>
+            // Fades in as the last rows fade out over it.
+            <div className="animate-panel-fade-in">
                 <EmptyState
                   level={2}
                   icon={
@@ -2727,7 +2759,6 @@ export default memo(function Explorer({
                   )}
                 </EmptyState>
               </div>
-            )
           }
         />
         {!nothingHere && (
@@ -2736,10 +2767,7 @@ export default memo(function Explorer({
               the plus lines up with the rows' text. */}
             <button
               type="button"
-              className={cn(
-                quietAction,
-                "-ml-3 gap-1.5 text-muted hover:text-ink",
-              )}
+              className={cx(quietAction, "-ml-3")}
               onClick={() => openEditorHere()}
             >
               <Plus size={16} aria-hidden="true" />
@@ -2749,8 +2777,8 @@ export default memo(function Explorer({
                 download. Pulled out as the plus is, to end with the rows. */}
             <DataDownload
               mobile={isMobile}
-              className={cn(quietAction, "-mr-3 gap-1.5 text-muted hover:text-ink")}
-              filters={{ query, status, category, bounds: searching ? null : listBounds }}
+              className={cx(quietAction, "-mr-3")}
+              filters={downloadFilters}
             />
           </div>
         )}
@@ -2773,22 +2801,30 @@ export default memo(function Explorer({
   );
 
   const projectPost = post && (
-    <ProjectPost
-      key={post.id}
-      project={post}
-      initialUpdateId={postTarget.updateId}
-      initialCommentId={postTarget.commentId}
-      initialSection={postTarget.section}
-      initialEdit={postTarget.edit}
-      closeOnEscape={!panelClosing && topLayer === "project"}
-      onClose={() => {
-        if (!panelClosing) closePost();
-      }}
-      mobile={isMobile}
-      saved={savedIds.has(post.id)}
-      onSave={() => toggleSave(post.id)}
-      onNotify={notify}
-    />
+    // Opened before its code has loaded (it loads ahead while the page is
+    // idle): its sheet, waiting.
+    <Suspense
+      fallback={
+        <div className="flex min-h-0 flex-1 flex-col">
+          <LoadingState className="flex-1 py-10">Henter prosjektet …</LoadingState>
+        </div>
+      }
+    >
+      <ProjectPost
+        key={post.id}
+        project={post}
+        initialUpdateId={postTarget.updateId}
+        initialCommentId={postTarget.commentId}
+        initialSection={postTarget.section}
+        initialEdit={postTarget.edit}
+        closeOnEscape={!panelClosing && topLayer === "project"}
+        onClose={closeOpenPost}
+        mobile={isMobile}
+        saved={savedIds.has(post.id)}
+        onSave={saveOpenPost}
+        onNotify={notify}
+      />
+    </Suspense>
   );
 
   const missingProject = (
@@ -2828,11 +2864,17 @@ export default memo(function Explorer({
   function openEditorHere() {
     const view = mapViewRef.current;
     if (!view) return openEditor();
-    const [city] = view.zoom >= 9 ? projectPlaces("", view.center) : [];
-    openEditor(city ? { city } : undefined, {
-      center: view.center,
-      zoom: view.zoom,
-    });
+    // Desktop: the middle of what the sidebar leaves in sight, where the
+    // drawing map opens beside it, not the map's own middle under it.
+    const shown =
+      !isMobile && mapApi.current
+        ? mapApi.current.boundsAbove(0, sidebarCover())
+        : null;
+    const center: [number, number] = shown
+      ? [(shown.south + shown.north) / 2, (shown.west + shown.east) / 2]
+      : view.center;
+    const [city] = view.zoom >= 9 ? projectPlaces("", center) : [];
+    openEditor(city ? { city } : undefined, { center, zoom: view.zoom });
   }
   function openProfile(start: "profile" | "settings" = "profile") {
     rememberTrigger("account");
@@ -2885,12 +2927,6 @@ export default memo(function Explorer({
     setSnapPoint(compactSnapPoint);
   }
 
-  const drawerPopupRef = (node: HTMLDivElement | null) => {
-    drawerContentRef.current = node;
-    // A transition: the list renders into the drawer in slices while its
-    // static copy still shows, then both swap in one commit.
-    if (node) startTransition(() => setDrawerReady(true));
-  };
   function signedOut(everywhere = false) {
     setSignOutOpen(false);
     setModal(null);
@@ -2909,54 +2945,96 @@ export default memo(function Explorer({
         : "Moderatormodus er på",
     );
   }
-  const profileButtonClass = cn(
-    "inline-flex size-11 shrink-0 items-center justify-center rounded-full bg-transparent text-xs font-semibold text-muted",
-    "hover:bg-ink/[0.05] hover:text-ink data-popup-open:bg-ink/[0.05]",
-    // The avatar, not its hit area, meets the content's edge.
-    "-mr-1",
-    // Over the header's blur, as the header's icon buttons.
-    overBlurInk,
+  const dark = useTheme() === "dark";
+  // Phones: a square cell of the bar's account tile, the avatar its wash.
+  // Desktop: the avatar and the name, a pill at the card's start, washed as
+  // its buttons are and held so while its card is open.
+  const profileButtonClass = isMobile
+    ? cx(tileButton, "text-xs font-semibold")
+    : cx(
+        // `tileCell`, from its start.
+        "group/cell relative flex h-full min-w-0 shrink-0 items-center justify-start text-xs font-semibold text-ink",
+      );
+  // Logging in is the account's one action signed out: filled in the
+  // logo's green, rather than outlined so it doesn't echo the filter pills.
+  // The button keeps the row's hit area around it.
+  const loginButton = (
+    <button
+      type="button"
+      className="group/login inline-flex h-full shrink-0 items-center justify-center"
+      aria-label="Logg inn"
+      aria-haspopup="dialog"
+      data-login-button=""
+      data-press=""
+      onClick={() => openLogin()}
+    >
+      <span
+        className={cx(
+          // The logo's own tile (see `BrandMark`): its corner 23% of its
+          // size, as the logo's.
+          "inline-flex items-center bg-brand font-medium text-on-brand",
+          "md:group-hover/login:bg-brand-strong",
+          isMobile
+            ? // In the bar's round end, 6px in, round as it.
+              "mr-[5px] h-8 rounded-full px-3.5 text-ui"
+            : "ml-0.5 h-8 rounded-[calc(2rem*0.23)] px-3 text-body",
+        )}
+        data-login-pill=""
+      >
+        {/* Centred, a 15px label's baseline sits 2.25px above the 20px
+            brand's; a pixel down meets it halfway, the capitals still
+            close to centred in the pill. */}
+        <span className="inline-block translate-y-px whitespace-nowrap">
+          Logg inn
+        </span>
+      </span>
+    </button>
   );
   const profileButton = user?.username ? (
     <AccountMenu
       username={user.username}
       mobile={isMobile}
       triggerClassName={profileButtonClass}
-      triggerLabel={accountLabel(alerts, reviewed)}
-      triggerTooltip={isMobile || authPending ? undefined : `@${user.username}`}
+      // On desktop the alerts and the queue have buttons of their own.
+      triggerLabel={isMobile ? accountLabel(alerts) : "Konto"}
       trigger={
+        !isMobile ? (
+          // Washed under the pointer as the card's buttons are, 8px in from
+          // the card's edges all round and rounded concentric with its
+          // corner (14px less 8).
+          <span className="inline-flex h-9 min-w-0 items-center gap-2 rounded-md pr-3 pl-1 group-hover/cell:bg-ink/[0.05] group-data-popup-open/cell:bg-ink/[0.05]">
+            <ProfileAvatar
+              name={user.username}
+              className="size-7 text-xs"
+            />
+            <span className="truncate text-ui font-medium text-ink">
+              {user.username}
+            </span>
+          </span>
+        ) : (
         <span className="relative">
-          <ProfileAvatar
-            name={user.username}
-            // Lifted off the header's blur as the list scrolls under it.
-            className={cn(
-              "relative size-9 text-sm",
-              "after:absolute after:inset-0 after:rounded-full after:shadow-control after:opacity-(--over-blur)",
-            )}
-          />
+          <ProfileAvatar name={user.username} className="relative size-8 text-sm" />
           {alerts > 0 ? (
             <span className={alertsBadge} data-alerts-badge="">
               {alerts > 99 ? "99+" : alerts}
             </span>
           ) : (
-            (reviewed > 0 || (canModerate && suggestions > 0)) && (
-              <span className={reviewedDot} />
-            )
+            canModerate &&
+            suggestions + checks > 0 && <span className={queueDot} />
           )}
         </span>
+        )
       }
-      suggestions={suggestions}
-      reviewed={reviewed}
+      queued={suggestions + checks}
       alerts={alerts}
       onAlerts={showAlerts}
       onSuggestions={() => openSuggestions()}
-      checks={checks}
-      onChecks={() => openSuggestions("checks")}
       onProfile={() => openProfile()}
       onSaved={showSaved}
       onSettings={() => openProfile("settings")}
       onMemberView={switchMemberView}
       onSignOut={() => setSignOutOpen(true)}
+      display={isMobile ? densityRows(density) : undefined}
     />
   ) : user ? (
     <button
@@ -2965,96 +3043,146 @@ export default memo(function Explorer({
       aria-haspopup="dialog"
       aria-expanded={modal === "profile"}
       data-press=""
-      data-tooltip={isMobile || authPending ? undefined : "Din profil"}
+      data-tooltip={isMobile ? undefined : "Din profil"}
       onClick={() => openProfile()}
     >
       <User size={18} />
     </button>
+  ) : !isMobile ? (
+    loginButton
   ) : (
-    // Signed out, logging in is the header's one action: filled in the
-    // logo's green, rather than outlined so it doesn't echo the filter pills,
-    // with a body of its own beside the larger brand. The button keeps the row's
-    // 44px hit area around it.
-    <button
-      type="button"
-      className={cn(
-        "group/login inline-flex h-11 shrink-0 items-center justify-center",
-        // On phones it nests in the sheet's top right corner: as far in
-        // from the right edge (18px or 14px of padding) as down from the
-        // top (see the pill below).
-        isMobile && "-mr-[1.5px] max-xs:mr-[2.5px]",
-      )}
-      aria-label="Logg inn"
-      aria-haspopup="dialog"
-      data-login-button=""
-      data-press=""
-      onClick={() => openLogin()}
-    >
-      <span
-        className={cn(
-          // The logo's own tile (see `BrandMark`).
-          "inline-flex items-center bg-brand px-3 font-medium text-on-brand",
-          // Desktop's label is a step larger, nearer the brand beside it;
-          // its 12px sides match the room above and below its capitals.
-          isMobile ? "text-ui" : "text-body",
-          "md:group-hover/login:bg-brand-strong",
-          // The logo's corner: 23% of its size, 32px on desktop and 24px on
-          // phones. A phone's also nests in the sheet's top right corner,
-          // which wants the sheet's radius less the gap between them: 22px
-          // less 5.5px leaves 16.5px, from the sheet's 1px border, the grip
-          // strip's 8px and half of the 15px the row has to spare once the
-          // button is 29px tall. The margins above match it on the right.
-          isMobile
-            ? "h-[29px] rounded-[calc(1.5rem*0.23)]"
-            : "h-8 rounded-[calc(2rem*0.23)]",
-        )}
-        data-login-pill=""
+    // Signed out on phones, settings stand beside logging in in the bar's
+    // account tile, as on desktop's pill: a drawer with the list's views
+    // and dark mode. Signed in, the account's drawer holds them.
+    <>
+      <button
+        type="button"
+        className={tileButton}
+        aria-label="Innstillinger"
+        aria-haspopup="dialog"
+        aria-expanded={settingsSheetOpen}
+        data-press=""
+        onClick={() => setSettingsSheetOpen(true)}
       >
-        {/* Centred, a 15px label's baseline sits 2.25px above the 20px
-            brand's; a pixel down meets it halfway, the capitals still
-            close to centred in the pill. */}
-        <span
-          className={cn(
-            "whitespace-nowrap",
-            !isMobile && "inline-block translate-y-px",
-          )}
-        >
-          Logg inn
-        </span>
-      </span>
-    </button>
+        <Settings size={18} aria-hidden="true" />
+      </button>
+      {loginButton}
+      {settingsSheetOpen && (
+        <ActionSheet
+          label="Innstillinger"
+          actions={[
+            ...densityRows(density),
+            {
+              id: "theme",
+              label: "Mørk modus",
+              icon: <Moon size={20} />,
+              checked: dark,
+              onSelect: toggleTheme,
+              keepsOpen: true,
+              divided: true,
+            },
+          ]}
+          onClose={() => setSettingsSheetOpen(false)}
+        />
+      )}
+    </>
   );
-  const sidebarToggle = (
-    <button
-      type="button"
-      // The 44px hit area holds a wash the logo's size and corner (see
-      // `BrandMark`), as tall as the log-in button too. It shows at once on
-      // hover, as the log-in button's does.
-      className="group/toggle inline-flex size-11 shrink-0 items-center justify-center text-muted hover:text-ink"
-      aria-label={
-        sidebarMode === "collapsed"
-          ? "Vis prosjektlisten"
-          : "Skjul prosjektlisten"
-      }
-      data-tooltip={
-        sidebarMode === "collapsed"
-          ? "Vis prosjektlisten"
-          : "Skjul prosjektlisten"
-      }
-      aria-expanded={sidebarMode !== "collapsed"}
-      aria-controls="project-panel"
-      data-sidebar-toggle=""
-      data-press=""
-      onClick={toggleCollapsed}
-    >
-      <span className="inline-flex size-8 items-center justify-center rounded-[calc(2rem*0.23)] group-hover/toggle:bg-ink/[0.05]">
-        {sidebarMode === "collapsed" ? (
-          <PanelLeft size={18} />
-        ) : (
-          <PanelLeftClose size={18} />
-        )}
-      </span>
-    </button>
+  // Desktop: the pill's buttons, icons alone at its end: what one saved,
+  // one's alerts, and settings with dark mode. Signed out, settings alone.
+  // Held washed while its dropdown is open, or, for Lagret, while it shows.
+  // Sized as the bar's filters: a 42px cell filling the card's height, its
+  // 36px wash centred in it.
+  const pillButton = cx(
+    tileCell,
+    "h-full w-[42px] data-popup-open:[&>span:first-child]:bg-ink/[0.08]",
+  );
+  // Lagret and Varsler named beside their icons, unless the sidebar is
+  // narrow: their wash takes the words in.
+  const pillLabelled = cx(tileCell, "h-full min-w-[42px] data-popup-open:[&>span:first-child]:bg-ink/[0.08]");
+  const alertsName = `Varsler${alerts > 0 ? ` (${alerts} ${alerts === 1 ? "nytt" : "nye"})` : ""}`;
+  // Moderators: Forslag and Ettersyn as one button, its panel holding
+  // both, marked while suggestions wait or projects need a look.
+  const queued = suggestions + checks;
+  const queueName = `Forslag${queued > 0 ? ` (${queued})` : ""}`;
+  const pillActions = (
+    <div className="flex items-stretch" data-pill-actions="">
+      {canModerate && (
+        <button
+          type="button"
+          className={pillLabelled}
+          aria-label={queueName}
+          aria-pressed={suggestionsOpen}
+          data-tooltip="Forslag og ettersyn"
+          data-press=""
+          data-queue-button=""
+          onClick={() => (suggestionsOpen ? closeSuggestions() : openSuggestions())}
+        >
+          <span className={cx(cellWash, "relative", suggestionsOpen && "bg-ink/[0.08]")}>
+            <Inbox size={18} aria-hidden="true" />
+            {queued > 0 && (
+              <span className={cx(queueMark, "top-1 right-1")} data-queue-dot="" />
+            )}
+          </span>
+        </button>
+      )}
+      {user && (
+        <>
+          {/* Shown, it's held washed with its icon filled, and a second
+              press leaves it. */}
+          <button
+            type="button"
+            className={pillLabelled}
+            aria-label="Lagret"
+            aria-pressed={savedOnly}
+            data-tooltip="Lagret"
+            data-press=""
+            onClick={() => (savedOnly ? setSavedOnly(false) : showSaved())}
+          >
+            <span className={cx(cellWash, savedOnly && "bg-ink/[0.08]")}>
+              <Bookmark
+                size={18}
+                fill={savedOnly ? "currentColor" : "none"}
+                aria-hidden="true"
+              />
+            </span>
+          </button>
+          <AlertsPopover
+            triggerClassName={pillLabelled}
+            triggerLabel={alertsName}
+            trigger={
+              <span className={cellWash}>
+                <span className="relative flex">
+                  <Bell size={18} aria-hidden="true" />
+                  {/* New ones mark the bell, as a set filter marks its
+                      button; the inbox's head counts them. */}
+                  {alerts > 0 && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute -top-1 -right-1 box-content size-2 rounded-full border-[1.5px] border-surface bg-accent"
+                      data-alerts-badge=""
+                    />
+                  )}
+                </span>
+              </span>
+            }
+            onOpen={(id, target) => openPost(id, target)}
+            onHover={hoverCard}
+          />
+        </>
+      )}
+      <SettingsMenu
+        triggerClassName={pillButton}
+        trigger={
+          <span className={cellWash}>
+            <Settings size={18} aria-hidden="true" />
+          </span>
+        }
+        // The list's view, here rather than over the list.
+        views={{ value: density, options: densityOptions, onChange: storeDensity }}
+        onSettings={user ? () => openProfile("settings") : undefined}
+        onMemberView={user?.username ? switchMemberView : undefined}
+      />
+    </div>
   );
   /** What closes each panel: its close button, Escape, or a swipe down. */
   function closeLayer(layer: Layer) {
@@ -3241,49 +3369,9 @@ export default memo(function Explorer({
         covered={liveLayers.length > 0}
         aria-hidden={liveLayers.length > 0 || undefined}
       >
-        {projectResults(
-          <div className="px-4.5 pt-2 pb-0.5 max-xs:px-3.5">
-            <div className="flex h-11 items-center justify-between">
-              {brand}
-              {profileButton}
-            </div>
-          </div>,
-        )}
+        {projectResults(listHead)}
       </CoveredLayer>
     </>
-  );
-  const drawerShell = isMobile && !drawerReady && (
-    <div
-      aria-hidden="true"
-      className={cn(
-        explorerDrawerClasses,
-        sheetShadowClasses,
-        // Its own layer, like the drawer's popup, so its contents snap to
-        // the same pixels: in place, the drawer's copy draws nothing larger,
-        // and its first paint stays the page's largest.
-        "fixed inset-x-0 bottom-0 z-[900] flex flex-col will-change-transform",
-        snapPoint === 1
-          ? "h-[calc(100dvh-12px-env(safe-area-inset-top))]"
-          : "inset-x-2 bottom-2 rounded-b-sheet",
-        snapPoint === middleSnapPoint && "h-[calc(58dvh-8px)]",
-        snapPoint === compactSnapPoint && "h-[116px]",
-      )}
-    >
-      <div className={gripStrip}>
-        <span className={gripTarget}>
-          <DrawerGrip />
-        </span>
-      </div>
-      <div
-        data-slot="drawer-content"
-        className={cn(
-          "flex flex-col overflow-hidden",
-          mobileDrawerInnerClasses,
-        )}
-      >
-        {drawerBody}
-      </div>
-    </div>
   );
   // Phones: the panel drawers, bottom to top. Ones replaced by another
   // stay open under it until it is up.
@@ -3291,9 +3379,6 @@ export default memo(function Explorer({
     ...held.filter((layer) => !layers.includes(layer)),
     ...layers,
   ];
-  const panelShell = isMobile && !panelsReady && topLayer && (
-    <PanelShell>{layerContent(topLayer)}</PanelShell>
-  );
   /** Heights a panel's drawer rests at; without them, the full one. */
   function layerSnap(layer: Layer) {
     if (layer === "transit")
@@ -3336,8 +3421,6 @@ export default memo(function Explorer({
         index={index}
         open={liveLayers.includes(layer) || held.includes(layer)}
         active={layer === topLayer}
-        ready={panelsReady}
-        onReady={panelReady}
         onDismiss={() => {
           if (liveLayers.includes(layer)) closeLayer(layer);
         }}
@@ -3398,184 +3481,134 @@ export default memo(function Explorer({
   return (
     <DrawSurfaceContext value={isMobile ? null : drawSurface}>
       <div
-        className={cn(
-          "flex h-dvh min-h-0 overflow-hidden bg-canvas motion-reduce:[&_*]:transition-none motion-reduce:[&_*]:animate-none",
+        className={cx(
+          "relative flex h-dvh min-h-0 overflow-hidden bg-canvas motion-reduce:[&_*]:transition-none motion-reduce:[&_*]:animate-none",
           isMobile ? "flex-col" : "flex-row",
           // While the panel is resized: one cursor, no selection, map at rest.
           "data-resizing:cursor-col-resize data-resizing:select-none [&[data-resizing]_[data-project-map]]:pointer-events-none",
         )}
         ref={rootRef}
+        // Desktop: the page doesn't scroll under it (see globals.css).
+        data-explorer-root=""
       >
         {!isMobile && (
+          // The sidebar floats over the map, which runs on under it: a
+          // floating sheet, as far in from the window's top as from its side,
+          // the account's card below it. What lies between lets the map be.
           <aside
             ref={panelRef}
             id="project-panel"
-            className={cn(
-              "relative z-10 flex h-full shrink-0 flex-col bg-surface",
-              // Collapsed, it leaves the map the whole width; panels lie over it.
-              asideCollapsed
-                ? "w-0"
-                : "w-(--sidebar-width) border-r border-border shadow-[1px_0_12px_rgb(20_28_24/0.05)]",
-            )}
+            className="pointer-events-none absolute inset-y-4.5 left-4.5 z-10 flex w-(--sidebar-width) flex-col"
+            // The width (`--panel-width`, see `PanelResizer`) is set here,
+            // not on the page: a change there would restyle the map's every
+            // shape each frame of a resize.
             style={
               {
-                "--sidebar-width": "var(--panel-width,clamp(380px,36vw,540px))",
+                "--sidebar-width": `var(--panel-width,${defaultSidebarWidth})`,
               } as CSSProperties
             }
             aria-label="Prosjekter"
             data-sidebar-mode={sidebarMode}
           >
-            {(sidebarMode === "collapsed" || modeFrom === "collapsed") && (
-              // A card floating over the map, bordered and shadowed as the
-              // map's own controls are, behind the toggle and the logo (see
-              // below), which stand where the header has them; its 8px inset
-              // and 48px height fit them. Its edge fades with the list.
-              // Rounded 14px, the logo's corner plus the room around it.
+            {sidebarMode === "collapsed" && (
+              // Collapsed, the toggle and the logo stand on a card in the
+              // corner, bordered and shadowed as the map's controls are, each
+              // exactly where the sheet's header had them. Panels cover it.
               <div
-                className={cn(
-                  "absolute top-2 left-2 z-30 flex h-12 items-center gap-1.5 rounded-[14px] border bg-surface pr-4",
-                  // Without the toggle, the logo gets the same room each side.
-                  osmFocus ? "pl-[15px]" : "pl-[3px]",
-                  "transition-[box-shadow,border-color] duration-320 ease-out-soft starting:border-transparent starting:shadow-none",
-                  sidebarMode === "collapsed"
-                    ? "border-border shadow-control"
-                    : "border-transparent",
+                className={cx(
+                  mapTile,
+                  // As tall as the sheet's header and its border, so the toggle's
+                  // wash stands where it stood.
+                  "pointer-events-auto absolute top-0 left-0 z-30 flex h-[54px] items-stretch pr-4",
+                  // Its logo 6px in, from the toggle or the edge.
+                  osmFocus ? "pl-2.5" : "gap-1.5 pl-1",
+                  // Its edge comes in as the sheet leaves it.
+                  "transition-[box-shadow,border-color] duration-320 ease-out-soft starting:border-transparent starting:shadow-none motion-reduce:transition-none",
                 )}
-                aria-hidden="true"
+                inert={liveLayers.length > 0}
+                aria-hidden={liveLayers.length > 0 || undefined}
                 data-sidebar-tab=""
               >
-                {/* Room for the toggle and the logo, sized as they are. */}
-                <span hidden={osmFocus} className="size-11 shrink-0" />
-                <span className="invisible flex items-center gap-2 text-xl font-bold tracking-[-0.025em] whitespace-nowrap">
-                  <span className="size-8" />
-                  Planfri
-                </span>
+                {!osmFocus && sidebarToggle("corner")}
+                <div className="flex" data-explorer-brand="">
+                  {brand}
+                </div>
               </div>
             )}
-            {/*
-              The sidebar toggle: before the logo, where a panel has its back
-              button, in the header and the corner tab alike, so it stays put
-              while the sidebar collapses or expands. One button for both keeps
-              focus on it. Panels cover it.
-            */}
-            <div
-              className="absolute top-2.5 left-3 z-[35]"
-              hidden={osmFocus}
-              data-explorer-toggle=""
-            >
-              {sidebarToggle}
-            </div>
-            {/*
-              The logo, beside the toggle and drawn once for the header and
-              the corner card alike, so it never shifts as one hands over to
-              the other. Panels cover it, and leave it inert as the list.
-            */}
-            <div
-              className={cn(
-                "absolute top-2.5 z-[35]",
-                osmFocus ? "left-6" : "left-[62px]",
-              )}
-              inert={liveLayers.length > 0}
-              aria-hidden={liveLayers.length > 0 || undefined}
-              data-explorer-brand=""
-            >
-              {brand}
-            </div>
-            {/* The base layer: stays mounted under panels, so it keeps its scroll. */}
-            <CoveredLayer
-              className={cn(
-                // The container `narrow:` measures (see globals.css).
-                "@container/sidebar absolute inset-y-0 left-0 flex flex-col bg-surface",
-                asideCollapsed ? "w-(--sidebar-width)" : "w-full",
-                explorerHidden && "invisible",
-              )}
-              data-explorer-layer=""
-              // Live again as soon as a panel starts sliding away, so focus
-              // can return to the card it was opened from.
-              covered={sidebarMode === "collapsed" || liveLayers.length > 0}
-              aria-hidden={liveLayers.length > 0 || undefined}
-            >
-              <header
-                ref={explorerHeader}
-                // The toggle's glyph and the log-in button or avatar meet
-                // the list's edges, 24px in, as a panel's back and close
-                // buttons do. It floats over the list, which scrolls on
-                // under its blur.
-                className={cn(
-                  floatingHeader,
-                  "flex h-16 shrink-0 items-center gap-1.5 pr-6 pl-3",
+            <div className="relative min-h-0 flex-1" data-sidebar-sheet="">
+              {/* The base layer: stays mounted under panels, so it keeps its scroll. */}
+              <CoveredLayer
+                className={cx(
+                  // The container `narrow:` measures (see globals.css).
+                  "@container/sidebar pointer-events-auto absolute inset-0 flex flex-col",
+                  sidebarSheet,
+                  explorerHidden ? "invisible" : sheetShadow,
                 )}
-                data-explorer-header=""
+                data-explorer-layer=""
+                // Live again as soon as a panel starts sliding away, so focus
+                // can return to the card it was opened from.
+                covered={sidebarMode === "collapsed" || liveLayers.length > 0}
+                aria-hidden={liveLayers.length > 0 || undefined}
               >
-                <EdgeBlur
-                  edge="top"
-                  data-list-fade="top"
-                  className="top-0 -z-1"
-                  style={{ bottom: -edgeReach }}
-                />
-                {/* The sidebar toggle stands here (see above). */}
-                <span
-                  aria-hidden="true"
-                  className="size-11 shrink-0"
-                  data-toggle-slot=""
-                />
-                {/* The logo stands here (see above). */}
+                {sidebarBar}
+                {projectResults()}
+              </CoveredLayer>
+              {layers.map((layer, index) => (
+                // Panels cover the list, sheets of their own laid on it, and
+                // slide in from the left.
+                <div
+                  key={layer === "project" ? `project-${panelPostId}` : layer}
+                  className={cx(
+                    sidebarSheet,
+                    // Over a collapsed sidebar, the first panel casts it.
+                    explorerHidden && index === 0 && sheetShadow,
+                    "pointer-events-auto absolute inset-0 flex animate-panel-in flex-col",
+                  )}
+                  style={{ zIndex: 40 + index }}
+                  data-sidebar-layer={layer}
+                  data-project-layer={layer === "project" ? "" : undefined}
+                  data-exiting={exiting.includes(layer) || undefined}
+                  inert={layer !== topLayer}
+                >
+                  {layerContent(layer)}
+                </div>
+              ))}
+            </div>
+            {sidebarMode === "normal" && (
+              // The account, on a card of its own under the sheet: the
+              // avatar and name (or logging in) at its start, its buttons at
+              // its end. Panels leave it be.
+              <div
+                className={cx(
+                  mapTile,
+                  "@container/sidebar pointer-events-auto relative mt-2 flex h-13 shrink-0 items-stretch justify-between gap-2 px-2",
+                )}
+                data-explorer-pill=""
+              >
                 <nav
-                  className="ml-auto flex items-center"
+                  className="flex items-stretch"
                   aria-label="Konto"
                   data-explorer-nav=""
                 >
                   {profileButton}
                 </nav>
-              </header>
-              <div className="relative min-h-0 flex-1">
-                <div className="absolute inset-0 flex flex-col">
-                  {projectResults()}
-                </div>
+                {pillActions}
               </div>
-            </CoveredLayer>
-            {layers.map((layer, index) => (
-              // Panels cover the whole sidebar, header included, and slide
-              // out from its left edge.
-              <div
-                key={layer === "project" ? `project-${panelPostId}` : layer}
-                className={cn(
-                  "absolute inset-y-0 left-0 flex flex-col overflow-hidden bg-surface",
-                  "animate-panel-in shadow-[10px_0_30px_rgb(20_28_24/0.10)]",
-                  asideCollapsed
-                    ? "w-(--sidebar-width) border-r border-border"
-                    : "w-full",
-                )}
-                style={{ zIndex: 40 + index }}
-                data-sidebar-layer={layer}
-                data-project-layer={layer === "project" ? "" : undefined}
-                data-exiting={exiting.includes(layer) || undefined}
-                inert={layer !== topLayer}
-              >
-                {layerContent(layer)}
-              </div>
-            ))}
-            {sidebarMode === "normal" && !modeFrom && (
-              <PanelResizer
-                panel={panelRef}
-                root={rootRef}
-                controls="project-panel"
-                onResizeStart={() => mapApi.current?.beginResize()}
-                onResize={() => mapApi.current?.syncSize()}
-                onResizeEnd={() => mapApi.current?.endResize()}
-              />
             )}
-            {sidebarMode === "collapsed" &&
-              !modeFrom &&
-              liveLayers.length > 0 && (
-                // Collapsed, panels lie over the map at the sidebar's width,
-                // so the handle stands on their edge and the map keeps its size.
+            {/* The column's right edge, the sheet and its foot alike. */}
+            {!modeFrom &&
+              (sidebarMode === "normal" || liveLayers.length > 0) && (
                 <PanelResizer
-                  className="right-auto left-(--sidebar-width)"
+                  className="pointer-events-auto"
                   panel={panelRef}
                   root={rootRef}
                   controls="project-panel"
-                  onResizeEnd={() => setPanelResized((n) => n + 1)}
+                  onResizeStart={() => mapApi.current?.beginResize()}
+                  // The list takes what the sidebar now leaves in sight.
+                  onResizeEnd={() => {
+                    mapApi.current?.endResize();
+                    setPanelResized((n) => n + 1);
+                  }}
                 />
               )}
           </aside>
@@ -3588,11 +3621,32 @@ export default memo(function Explorer({
           <section
             className="relative isolate h-full min-h-0 w-full min-w-0 flex-1"
             aria-label="Prosjektkart"
+            // Desktop: where the map starts in sight, past the sidebar or a
+            // panel, for the scale and the pointer's position at its
+            // bottom left; collapsed with none open, the map's own edge.
+            style={
+              isMobile
+                ? undefined
+                : ({
+                    "--map-start":
+                      sidebarMode === "collapsed" && liveLayers.length === 0
+                        ? "0px"
+                        : sidebarCoverCss(),
+                  } as CSSProperties)
+            }
           >
-            {/* Desktop: a project being drawn takes the map area. */}
+            {/* Desktop: a project being drawn takes the map beside the
+                sidebar. */}
             <div
               ref={setDrawSurface}
-              className="absolute inset-0 z-[700] empty:hidden"
+              className="absolute inset-y-0 right-0 z-[700] empty:hidden"
+              style={
+                {
+                  left: isMobile ? 0 : `calc(${sidebarCoverCss()} + ${sidebarInset}px)`,
+                  // The drawing map starts in sight at its own edge.
+                  "--map-start": "0px",
+                } as CSSProperties
+              }
               data-draw-surface=""
             />
             <ProjectMap
@@ -3605,12 +3659,9 @@ export default memo(function Explorer({
               onGestureStart={onMapGesture}
               onUserMove={onMapMove}
               bottomInset={isMobile ? mobileMapInset : undefined}
-              // Collapsed, panels lie over the map's left edge.
-              leftInset={
-                !isMobile && sidebarMode === "collapsed"
-                  ? sidebarWidth
-                  : undefined
-              }
+              // The sidebar lies over the map's left edge, collapsed too, so
+              // what it frames stays put as it comes back.
+              leftInset={isMobile ? undefined : sidebarCover}
               foldCredits={isMobile && nothingMatches}
               controlsContainer={
                 isMobile
@@ -3629,17 +3680,47 @@ export default memo(function Explorer({
               onContextMenu={isMobile ? undefined : setMapMenu}
               legend={legendShown}
               legendUncertain={timeTravel.on}
-              // Collapsed, the corner tab or a panel lies over the map's
+              // The sidebar, a panel or the corner card lies over the map's
               // top-left corner.
               legendOffset={
-                isMobile || sidebarMode !== "collapsed"
-                  ? undefined
-                  : liveLayers.length > 0
-                    ? { left: sidebarWidth() }
-                    : { top: 64 }
+                isMobile
+                  ? // Under the bar.
+                    { top: 52 }
+                  : sidebarMode === "collapsed" && liveLayers.length === 0
+                    ? // 18px under the corner card.
+                      { top: 72 }
+                    : { left: sidebarCoverCss() }
               }
               overlays={mapOverlays}
             />
+            {/* Phones: the bar, tiles over the map's top as the desktop
+                sidebar's are: the search, then the account. The list's
+                sheet stops under it at full height; a panel takes its
+                place, as it does on desktop. */}
+            {isMobile && liveLayers.length === 0 && (
+              <div
+                // One tile: the search, a hairline, the account. Rounded as
+                // the sheets are (`rounded-sheet`, half its 44px), so the
+                // avatar, 6px in all round, sits concentric in its end.
+                className={cx(
+                  "rounded-sheet border border-border bg-surface shadow-control",
+                  "absolute inset-x-2 top-[calc(8px+env(safe-area-inset-top))] z-[650] flex h-11 items-stretch",
+                )}
+                data-map-bar=""
+              >
+                <div role="search" className="flex min-w-0 flex-1 items-stretch">
+                  {mobileSearch}
+                </div>
+                <span aria-hidden="true" className="h-5 w-px shrink-0 self-center bg-border" />
+                <div
+                  // Signed out, logging in ends it.
+                  className="flex shrink-0 items-stretch"
+                  data-account-tile=""
+                >
+                  {profileButton}
+                </div>
+              </div>
+            )}
             <MapContextMenu
               at={mapMenu}
               canModerate={canModerate}
@@ -3660,15 +3741,15 @@ export default memo(function Explorer({
               // map, as the bar for new roads and railways does (under it
               // while that's on), clear of the corner card and of a panel.
               <div
-                className={cn(
+                className={cx(
                   "absolute z-[660] -translate-x-1/2 animate-backdrop-in rounded-xl border border-border bg-surface pr-2 pl-3.5 shadow-popover",
                   osm.on ? "bottom-8" : "top-3",
                 )}
                 style={
                   liveLayers.length > 0
                     ? {
-                        left: `calc(50% + ${sidebarWidth() / 2}px)`,
-                        width: `min(520px, calc(100% - ${sidebarWidth()}px - 48px))`,
+                        left: `calc(50% + ${sidebarCoverCss()} / 2)`,
+                        width: `min(520px, calc(100% - ${sidebarCoverCss()} - 48px))`,
                       }
                     : { left: "50%", width: "min(520px, calc(100% - 400px))" }
                 }
@@ -3689,181 +3770,6 @@ export default memo(function Explorer({
           </section>
         </main>
 
-        {drawerShell}
-        {isMobile && (
-          <SheetLayer>
-            <Drawer
-              open
-              modal={false}
-              disablePointerDismissal
-              snapPoints={
-                timeTravel.on ? timeTravelSnapPoints : drawerSnapPoints
-              }
-              snapToSequentialPoints
-              snapPoint={
-                timeTravel.on && snapPoint === compactSnapPoint
-                  ? timeTravelFold
-                  : snapPoint
-              }
-              onSnapPointChange={(point, details) => {
-                // Reject dismissal before Base UI restores the previous snap point.
-                // The navigation drawer always settles at its compact height.
-                if (point === null) {
-                  details.cancel();
-                  minimizeDrawer();
-                  return;
-                }
-                if (point === compactSnapPoint || point === timeTravelFold) {
-                  minimizeDrawer();
-                  return;
-                }
-                setSnapPoint(point);
-              }}
-              onOpenChange={(open, details) => {
-                if (open) return;
-                details.cancel();
-                // Escape belongs to the panel or dialog on top, if any.
-                if (
-                  details.reason === "escape-key" &&
-                  (liveLayers.length || document.querySelector("dialog[open]"))
-                )
-                  return;
-                minimizeDrawer();
-              }}
-            >
-              <DrawerVirtualKeyboardProvider>
-                <DrawerContent
-                  ref={drawerPopupRef}
-                  restOffset
-                  floating={snapPoint !== 1}
-                  onMotion={followDrawer}
-                  edge={
-                    <>
-                      <div
-                        ref={controlsSlotNode}
-                        data-map-controls-slot=""
-                        className={cn(
-                          controlsSlotClasses,
-                          "peer",
-                          // A panel covers the map, all but a sliver.
-                          "group-data-map-covered/drawer-popup:invisible group-data-map-covered/drawer-popup:opacity-0",
-                        )}
-                      />
-                      {/* Nothing matches: a note riding the drawer's top edge,
-                      level with the controls and gone with them, the credits
-                      folded for it. Pressed, it clears the filters. */}
-                      {nothingMatches && (
-                        <div
-                          className={cn(
-                            controlsSlotClasses,
-                            "pointer-events-none peer-data-covered:invisible peer-data-covered:opacity-0",
-                            "group-data-map-covered/drawer-popup:invisible group-data-map-covered/drawer-popup:opacity-0",
-                          )}
-                        >
-                          <button
-                            type="button"
-                            data-base-ui-swipe-ignore=""
-                            aria-label="Ingen treff med filtrene, nullstill filtre"
-                            className="pointer-events-auto absolute bottom-[19px] left-1/2 flex h-9 max-w-[calc(100%-7rem)] -translate-x-1/2 animate-panel-fade-in items-center gap-2 rounded-full border border-border bg-surface px-3.5 text-ui font-medium whitespace-nowrap text-ink shadow-popover hover:bg-surface-muted active:bg-surface-muted"
-                            onClick={resetFilters}
-                          >
-                            <SearchX
-                              size={16}
-                              className="shrink-0 text-muted"
-                              aria-hidden="true"
-                            />
-                            <span className="truncate">
-                              Ingen treff med filtrene
-                            </span>
-                            <X
-                              size={14}
-                              className="-mr-1 shrink-0 text-muted"
-                              aria-hidden="true"
-                            />
-                          </button>
-                        </div>
-                      )}
-                      {/* For the list's own rows. It stays while a panel is over
-                      it, so it is already there as a closing panel leaves. */}
-                      <ScrollFade shown={snapPoint === middleSnapPoint} />
-                    </>
-                  }
-                  data-explorer-drawer=""
-                  data-panel-open={liveLayers.length > 0 || undefined}
-                  data-map-covered={liveLayers.length > 0 || undefined}
-                  viewportClassName={
-                    snapInstantly
-                      ? "transition-none"
-                      : meetQuickly
-                        ? "duration-340"
-                        : undefined
-                  }
-                  className={cn(
-                    explorerDrawerClasses,
-                    visibleBottomClasses,
-                    snapInstantly && "transition-none",
-                    meetQuickly && "duration-340",
-                    // Let Base UI swipe the drawer before its content starts scrolling,
-                    // unless the content is scrolled already (`useScrolledMark`).
-                    snapPoint !== 1 &&
-                      "[&_[data-drawer-scroll]:not([data-scrolled])]:overflow-y-hidden",
-                  )}
-                  contentClassName={cn(mobileDrawerInnerClasses, unselectable)}
-                  initialFocus={false}
-                  finalFocus={false}
-                  onWheel={(event) => {
-                    if (
-                      snapPoint === 1 ||
-                      event.ctrlKey ||
-                      event.deltaY <= 4 ||
-                      Math.abs(event.deltaX) > Math.abs(event.deltaY) ||
-                      (event.target instanceof Element &&
-                        event.target.closest("[popover], dialog"))
-                    ) {
-                      return;
-                    }
-
-                    setSnapPoint(1);
-                  }}
-                  handle={
-                    <div className={gripStrip}>
-                      <button
-                        ref={drawerHandleRef}
-                        className={cn(
-                          gripTarget,
-                          "group/handle p-0",
-                          "transition-opacity duration-150 hover:text-accent motion-reduce:transition-none",
-                          "group-data-panel-open/drawer-popup:opacity-0",
-                        )}
-                        aria-label={
-                          snapPoint === 1
-                            ? "Vis mer av kartet"
-                            : "Utvid prosjektlisten"
-                        }
-                        onClick={() =>
-                          snapPoint === 1 ? minimizeDrawer() : setSnapPoint(1)
-                        }
-                      >
-                        <DrawerGrip />
-                      </button>
-                    </div>
-                  }
-                >
-                  <DrawerTitle className="sr-only">
-                    Utforsk prosjekter
-                  </DrawerTitle>
-                  <DrawerDescription className="sr-only">
-                    Dra eller trykk på håndtaket for å endre høyden. Utforsk
-                    kart, prosjekter og dem du har lagret.
-                  </DrawerDescription>
-                  {drawerReady && drawerBody}
-                </DrawerContent>
-              </DrawerVirtualKeyboardProvider>
-            </Drawer>
-            {panelDrawers}
-          </SheetLayer>
-        )}
-        {panelShell}
         {signOutOpen && (
           <SignOutPrompt
             mobile={isMobile}
@@ -3872,6 +3778,179 @@ export default memo(function Explorer({
           />
         )}
       </div>
+      {/* Phones: the list's drawer and the panels', beside the root (see
+          `SheetLayer`). */}
+      {isMobile && (
+        <SheetLayer>
+          <Drawer
+            open
+            modal={false}
+            disablePointerDismissal
+            snapPoints={
+              timeTravel.on ? timeTravelSnapPoints : drawerSnapPoints
+            }
+            snapToSequentialPoints
+            snapPoint={
+              timeTravel.on && snapPoint === compactSnapPoint
+                ? timeTravelFold
+                : snapPoint
+            }
+            onSnapPointChange={(point, details) => {
+              // Reject dismissal before Base UI restores the previous snap point.
+              // The navigation drawer always settles at its compact height.
+              if (point === null) {
+                details.cancel();
+                minimizeDrawer();
+                return;
+              }
+              if (point === compactSnapPoint || point === timeTravelFold) {
+                minimizeDrawer();
+                return;
+              }
+              setSnapPoint(point);
+            }}
+            onOpenChange={(open, details) => {
+              if (open) return;
+              details.cancel();
+              // Escape belongs to the panel or dialog on top, if any.
+              if (
+                details.reason === "escape-key" &&
+                (liveLayers.length || document.querySelector("dialog[open]"))
+              )
+                return;
+              minimizeDrawer();
+            }}
+          >
+            <DrawerVirtualKeyboardProvider>
+              <DrawerContent
+                ref={drawerContentRef}
+                restOffset
+                floating={snapPoint !== 1}
+                onMotion={followDrawer}
+                edge={
+                  <>
+                    <div
+                      ref={controlsSlotNode}
+                      data-map-controls-slot=""
+                      className={cx(
+                        controlsSlotClasses,
+                        "peer",
+                        // A panel covers the map, all but a sliver.
+                        "group-data-map-covered/drawer-popup:invisible group-data-map-covered/drawer-popup:opacity-0",
+                      )}
+                    />
+                    {/* Nothing matches: a note riding the drawer's top edge,
+                    level with the controls and gone with them, the credits
+                    folded for it. Pressed, it clears the filters. */}
+                    {nothingMatches && (
+                      <div
+                        className={cx(
+                          controlsSlotClasses,
+                          "pointer-events-none peer-data-covered:invisible peer-data-covered:opacity-0",
+                          "group-data-map-covered/drawer-popup:invisible group-data-map-covered/drawer-popup:opacity-0",
+                        )}
+                      >
+                        <button
+                          type="button"
+                          data-base-ui-swipe-ignore=""
+                          aria-label="Ingen treff med filtrene, nullstill filtre"
+                          className="pointer-events-auto absolute bottom-[19px] left-1/2 flex h-9 max-w-[calc(100%-7rem)] -translate-x-1/2 animate-panel-fade-in items-center gap-2 rounded-full border border-border bg-surface px-3.5 text-ui font-medium whitespace-nowrap text-ink shadow-popover hover:bg-surface-muted active:bg-surface-muted"
+                          onClick={resetFilters}
+                        >
+                          <SearchX
+                            size={16}
+                            className="shrink-0 text-muted"
+                            aria-hidden="true"
+                          />
+                          <span className="truncate">
+                            Ingen treff med filtrene
+                          </span>
+                          <X
+                            size={14}
+                            className="-mr-1 shrink-0 text-muted"
+                            aria-hidden="true"
+                          />
+                        </button>
+                      </div>
+                    )}
+                    {/* For the list's own rows. It stays while a panel is over
+                    it, so it is already there as a closing panel leaves. */}
+                    <ScrollFade
+                      shown={snapPoint === middleSnapPoint}
+                      ruled={snapPoint !== 1}
+                    />
+                  </>
+                }
+                data-explorer-drawer=""
+                data-panel-open={liveLayers.length > 0 || undefined}
+                data-map-covered={liveLayers.length > 0 || undefined}
+                motion={snapInstantly ? "instant" : meetQuickly ? "quick" : undefined}
+                className={cx(
+                  explorerDrawerClasses,
+                  visibleBottomClasses,
+                  // Let Base UI swipe the drawer before its content starts scrolling,
+                  // unless the content is scrolled already (`useScrolledMark`).
+                  snapPoint !== 1 &&
+                    "[&_[data-drawer-scroll]:not([data-scrolled])]:overflow-y-hidden",
+                )}
+                contentClassName={cx(mobileDrawerInnerClasses, unselectable)}
+                initialFocus={false}
+                finalFocus={false}
+                onWheel={(event) => {
+                  if (
+                    snapPoint === 1 ||
+                    event.ctrlKey ||
+                    event.deltaY <= 4 ||
+                    Math.abs(event.deltaX) > Math.abs(event.deltaY) ||
+                    (event.target instanceof Element &&
+                      event.target.closest("[popover], dialog"))
+                  ) {
+                    return;
+                  }
+
+                  setSnapPoint(1);
+                }}
+                handle={
+                  <div className={gripStrip}>
+                    <button
+                      ref={drawerHandleRef}
+                      className={cx(
+                        gripTarget,
+                        "group/handle p-0",
+                        "transition-opacity duration-150 hover:text-accent motion-reduce:transition-none",
+                        "group-data-panel-open/drawer-popup:opacity-0",
+                        // At full height it can only come down: the grip
+                        // goes, its press (and the head's drag) stays.
+                        snapPoint === 1 && "[&>*]:opacity-0",
+                      )}
+                      aria-label={
+                        snapPoint === 1
+                          ? "Vis mer av kartet"
+                          : "Utvid prosjektlisten"
+                      }
+                      onClick={() =>
+                        snapPoint === 1 ? minimizeDrawer() : setSnapPoint(1)
+                      }
+                    >
+                      <DrawerGrip />
+                    </button>
+                  </div>
+                }
+              >
+                <DrawerTitle className="sr-only">
+                  Utforsk prosjekter
+                </DrawerTitle>
+                <DrawerDescription className="sr-only">
+                  Dra eller trykk på håndtaket for å endre høyden. Utforsk
+                  kart, prosjekter og dem du har lagret.
+                </DrawerDescription>
+                {drawerBody}
+              </DrawerContent>
+            </DrawerVirtualKeyboardProvider>
+          </Drawer>
+          {panelDrawers}
+        </SheetLayer>
+      )}
     </DrawSurfaceContext>
   );
 });

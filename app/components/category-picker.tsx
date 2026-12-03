@@ -6,9 +6,9 @@ import {
   type Category,
   normalizeCategories,
 } from "../lib/data";
-import { cn } from "../lib/cn";
+import { cx } from "../lib/cn";
 import CategoryIcon from "./category-icon";
-import ChoiceSelect from "./choice-select";
+import ChoiceSelect, { choiceTriggerFrame } from "./choice-select";
 
 /**
  * The category menu's options, from the tree: main categories, their
@@ -29,12 +29,16 @@ export default function CategoryPicker({
   value,
   onChange,
   className,
-  triggerClassName,
+  triggerClassName = choiceTriggerFrame,
+  invalid = false,
 }: {
   value: Category[];
   onChange: (value: Category[]) => void;
   className?: string;
+  /** The trigger's frame, fill, size and type (see `ChoiceSelect`). */
   triggerClassName?: string;
+  /** Missing, once errors show: its words in danger. */
+  invalid?: boolean;
 }) {
   const labels = categoryLabels(value);
   return (
@@ -45,16 +49,16 @@ export default function CategoryPicker({
       onChange={(next) => onChange(normalizeCategories(next))}
       options={categoryOptions}
       triggerLabel={labels.join(", ") || "Velg kategori"}
-      className={cn(
+      className={cx(
         // Field labels around it are bold; the menu reads like the filter's.
-        "w-full font-normal",
+        "w-full shrink-0 font-normal",
         // The labels say it all; no count badge.
         "[&_[data-slot=choice-trigger]>span:nth-of-type(2)]:hidden",
         className,
       )}
-      triggerClassName={cn(
+      triggerClassName={cx(
         "font-normal",
-        !labels.length && "text-muted",
+        invalid ? "text-danger/70" : labels.length ? "text-ink" : "text-muted",
         triggerClassName,
       )}
     />

@@ -7,6 +7,9 @@ export const mobileQuery = "(width < 48rem)";
 export const reducedMotion = () =>
   window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+/** Whether phones' sheets move between heights: unless the system asks for reduced motion. */
+export const sheetMotion = () => !reducedMotion();
+
 /** Whether `query` matches, following changes; `serverValue` before hydration. */
 export function useMediaQuery(query: string, serverValue = false) {
   const subscribe = useCallback(

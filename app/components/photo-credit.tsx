@@ -8,7 +8,7 @@ import {
   type PhotoCredit,
   type ProjectImage,
 } from "../lib/data";
-import { cn } from "../lib/cn";
+import { cx } from "../lib/cn";
 import { mobileQuery, useMediaQuery } from "../lib/media";
 import { fieldControl, primaryButton, secondaryButton, textButton } from "../lib/ui";
 import { BottomSheet, useSheetClose } from "./action-sheet";
@@ -79,7 +79,7 @@ export function CreditLine({
   const date = credit.date && formatPhotoDate(credit.date);
   return (
     <span
-      className={cn("min-w-0 truncate", className)}
+      className={cx("min-w-0 truncate", className)}
       data-photo-credit=""
       // Cut short, it's told in full in a tooltip. React's enter fires
       // before the shared tooltip layer looks for it.
@@ -284,7 +284,7 @@ function Fields({
         </div>
         <div className="min-w-0 pt-0.5">
           {heading}
-          <p className={cn("text-ui text-muted", heading && "mt-1")}>
+          <p className={cx("text-ui text-muted", heading && "mt-1")}>
             Hvor bildet er fra. Alt er valgfritt.
           </p>
         </div>
@@ -297,7 +297,7 @@ function Fields({
           <input
             id={`${id}-name`}
             data-credit-name=""
-            className={cn(fieldControl, "mt-2")}
+            className={cx(fieldControl, "mt-2")}
             placeholder="Fotograf, byrå eller utbygger"
             maxLength={300}
             value={name}
@@ -310,7 +310,7 @@ function Fields({
           </label>
           <input
             id={`${id}-date`}
-            className={cn(fieldControl, "mt-2")}
+            className={cx(fieldControl, "mt-2")}
             placeholder="2024, 3.2024 eller 12.3.2024"
             inputMode="decimal"
             maxLength={10}
@@ -320,7 +320,7 @@ function Fields({
             onChange={(event) => setDate(event.target.value)}
           />
           {attempted && dateError && (
-            <p id={`${id}-date-error`} className={cn(hint, "text-danger")}>
+            <p id={`${id}-date-error`} className={cx(hint, "text-danger")}>
               {dateError}
             </p>
           )}
@@ -333,7 +333,7 @@ function Fields({
             id={`${id}-source`}
             type="url"
             inputMode="url"
-            className={cn(fieldControl, "mt-2")}
+            className={cx(fieldControl, "mt-2")}
             placeholder="https://…"
             maxLength={2000}
             aria-invalid={(attempted && Boolean(sourceError)) || undefined}
@@ -342,7 +342,7 @@ function Fields({
             onChange={(event) => setSource(event.target.value)}
           />
           {attempted && sourceError && (
-            <p id={`${id}-source-error`} className={cn(hint, "text-danger")}>
+            <p id={`${id}-source-error`} className={cx(hint, "text-danger")}>
               {sourceError}
             </p>
           )}
@@ -352,7 +352,7 @@ function Fields({
         {credit && (
           <button
             type="button"
-            className={cn(textButton, "mr-auto max-sm:mr-0")}
+            className={cx(textButton, "mr-auto max-sm:mr-0")}
             onClick={() => onSave(undefined)}
           >
             Fjern kreditering

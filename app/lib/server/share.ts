@@ -1,58 +1,56 @@
 import "server-only";
-import { cache } from "react";
-import { and, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
+import { and, eq, isNotNull, ne, sql } from "drizzle-orm";
 import { getDb } from "../db/client";
-import { comment, project, projectSlug, user } from "../db/schema";
-import { withSlug } from "../db/slugs";
+import { comment, projectSlug, user } from "../db/schema";
 import type { Project } from "../data";
 import { getSeedProfile } from "../profiles";
 import { findProfile } from "./accounts";
-import { readOpenProjects } from "./open-data";
+import { projectSnapshot } from "./project-snapshot";
 
 /**
  * A project for its page's preview tags and image, with its slug; none if
  * it's not there. A programme reads as the explorer reads it: where it
  * stands, its years and dates, taken from its sections.
  */
-export const readSharedProject = cache(async (id: string) => {
-  if (!id) return undefined;
-  const [row] = await getDb()
-    .select({ data: project.data, slug: project.slug })
-    .from(project)
-    .where(eq(project.id, id));
-  if (!row?.data.programme) return row && withSlug(row.data, row.slug);
-  return (await readOpenProjects()).find((item) => item.id === id);
-});
+export async function readSharedProject(id: string) {
+  return id ? (await projectSnapshot()).openProject(id) : undefined;
+}
 
 /**
  * The project a page's address names by its slug, now or before a rename;
- * see `lib/db/slugs.ts`.
+ * see `lib/db/slugs.ts`. The slug's owner and the projects are asked for
+ * together.
  */
-export const readRouteProject = cache(async (slug: string) => {
+export async function readRouteProject(slug: string) {
   if (!slug) return undefined;
-  const [named] = await getDb()
-    .select({ id: projectSlug.projectId })
-    .from(projectSlug)
-    .where(eq(projectSlug.slug, slug));
-  return named ? readSharedProject(named.id) : undefined;
-});
+  const [[named], snapshot] = await Promise.all([
+    getDb()
+      .select({ id: projectSlug.projectId })
+      .from(projectSlug)
+      .where(eq(projectSlug.slug, slug)),
+    projectSnapshot(),
+  ]);
+  return named ? snapshot.openProject(named.id) : undefined;
+}
 
 /** A programme's sections, in its order, for its preview image. */
 export async function readSharedSections(programme: Project) {
   const ids = programme.programme ? (programme.sections ?? []) : [];
   if (!ids.length) return [];
-  const rows = await getDb()
-    .select({ data: project.data })
-    .from(project)
-    .where(inArray(project.id, ids));
-  const byId = new Map(rows.map((row) => [row.data.id, row.data]));
+  const byId = new Map(
+    (await projectSnapshot()).rows.map((row) => [row.data.id, row.data]),
+  );
   return ids.flatMap((id) => byId.get(id) ?? []);
 }
 
-/** A member's public profile, or an illustrative one's. */
-export const readSharedProfile = cache(async (username: string) =>
-  username ? getSeedProfile(username) || (await findProfile(username)) : null,
-);
+/**
+ * A member's public profile, or an illustrative one's. Not memoised: a
+ * page reads it once (React's `cache()` memoises only in server
+ * components, which this site doesn't have).
+ */
+export async function readSharedProfile(username: string) {
+  return username ? getSeedProfile(username) || (await findProfile(username)) : null;
+}
 
 /** Members with a comment to show on their profile, and their latest's date. */
 export async function readProfileDates() {
@@ -67,11 +65,12 @@ export async function readProfileDates() {
 
 /** Every project's shape and status, for the site's preview image. */
 export async function readProjectShapes() {
-  const rows = await getDb().select({ data: project.data }).from(project);
-  return rows.map(({ data: { status, geometry, geometryType, center } }) => ({
-    status,
-    geometry,
-    geometryType,
-    center,
-  }));
+  return (await projectSnapshot()).rows.map(
+    ({ data: { status, geometry, geometryType, center } }) => ({
+      status,
+      geometry,
+      geometryType,
+      center,
+    }),
+  );
 }

@@ -1,10 +1,10 @@
 "use client";
 import { type RefObject, useEffect, useRef, useState } from "react";
-import { cn } from "../lib/cn";
+import { cx } from "../lib/cn";
 
 const storageKey = "planfri-panel-width";
 // The narrow sidebar's layout, whole: its list count, order and views on
-// one line.
+// one line, and its bar with room to type in the search.
 const minWidth = 360;
 const maxWidth = 760;
 // The map keeps at least this much of the window.
@@ -12,9 +12,18 @@ const minMap = 360;
 const keyStep = 16;
 const largeKeyStep = 64;
 
-/** The width the panel has before anyone resizes it: 36% of the window. */
+/**
+ * The widest the panel is before anyone resizes it, on a wide window; what
+ * its photos are fetched for (`panelImageSizes` in image-gallery.tsx).
+ */
+export const defaultMaxWidth = 480;
+
+/**
+ * The width the panel has before anyone resizes it: 32% of the window, but
+ * never narrow (450px inside its 1px border), where the bar's and the foot's names give way.
+ */
 function defaultWidth() {
-  return Math.round(Math.min(Math.max(window.innerWidth * 0.36, 380), 540));
+  return Math.round(Math.min(Math.max(window.innerWidth * 0.32, 452), defaultMaxWidth));
 }
 function bounds() {
   const min = minWidth;
@@ -43,7 +52,7 @@ function storeWidth(width: number | null) {
 }
 
 /**
- * The divider between the desktop list and the map. Dragging writes the
+ * The desktop sidebar's right edge, over the map. Dragging writes the
  * width to `--panel-width` on `panel` once per frame, without re-rendering;
  * React only hears the final width. Arrow keys, Home and End resize too, and
  * a double click returns to the default width.
@@ -57,6 +66,7 @@ export default function PanelResizer({
   onResizeEnd,
   className,
 }: {
+  /** Takes the width, as `--panel-width`, for all that is sized by it. */
   panel: RefObject<HTMLElement | null>;
   /** Marked with `data-resizing` while dragging, for cursor and selection. */
   root: RefObject<HTMLElement | null>;
@@ -140,10 +150,11 @@ export default function PanelResizer({
       aria-valuenow={width ?? undefined}
       tabIndex={0}
       data-panel-resizer=""
-      className={cn(
+      className={cx(
         // The grab area lies wholly over the map, so it never covers the
-        // list's scrollbar, however thin the browser draws it.
-        "group/resizer absolute inset-y-0 -right-3 z-30 flex w-3 cursor-col-resize touch-none justify-start outline-none",
+        // list's scrollbar, however thin the browser draws it. Above the
+        // panels laid over the list (z 40 up), so its line runs whole.
+        "group/resizer absolute inset-y-0 -right-3 z-[100] flex w-3 cursor-col-resize touch-none justify-start outline-none",
         // A hairline on the panel's edge that thickens on hover, focus and drag.
         "before:-ml-px before:h-full before:w-0.5 before:bg-transparent before:transition-colors before:duration-150",
         "hover:before:bg-accent/45 focus-visible:before:w-[3px] focus-visible:before:bg-accent",
@@ -154,8 +165,7 @@ export default function PanelResizer({
         if (event.button !== 0 || !panel.current) return;
         event.preventDefault();
         event.currentTarget.setPointerCapture(event.pointerId);
-        // The width set, not the panel's: collapsed, it measures nothing.
-        const from = width ?? panel.current.getBoundingClientRect().width;
+        const from = width ?? defaultWidth();
         drag.current = { start: event.clientX, from, to: Math.round(from) };
         root.current?.setAttribute("data-resizing", "");
         onResizeStart?.();
@@ -177,8 +187,7 @@ export default function PanelResizer({
       onLostPointerCapture={end}
       onDoubleClick={() => commit(null)}
       onKeyDown={(event) => {
-        const current =
-          width ?? panel.current?.getBoundingClientRect().width ?? 0;
+        const current = width ?? defaultWidth();
         const step = event.shiftKey ? largeKeyStep : keyStep;
         const next =
           event.key === "ArrowLeft"

@@ -1,6 +1,6 @@
 "use client";
 import { ArrowUpRight, ScrollText } from "lucide-react";
-import type { Project, ProjectUpdate } from "../lib/data";
+import type { ListProject, Project, ProjectUpdate } from "../lib/data";
 import {
   closingSoonDays,
   consultationStart,
@@ -12,7 +12,7 @@ import {
   openConsultations,
   osloDay,
 } from "../lib/consultations";
-import { cn } from "../lib/cn";
+import { cx } from "../lib/cn";
 import { pillButton, textLink } from "../lib/ui";
 import { useNow } from "./relative-time";
 
@@ -31,7 +31,7 @@ export function ConsultationChip({
   project,
   className,
 }: {
-  project: Project;
+  project: ListProject;
   className?: string;
 }) {
   const today = useOsloToday();
@@ -42,7 +42,7 @@ export function ConsultationChip({
   const soon = daysLeft(deadline, today) < closingSoonDays;
   return (
     <span
-      className={cn(
+      className={cx(
         "relative z-1 inline-flex h-5 shrink-0 items-center gap-1 rounded-full px-1.75 text-2xs leading-none font-medium whitespace-nowrap",
         soon
           ? "bg-danger-soft text-danger"
@@ -81,7 +81,7 @@ export function ConsultationNotice({ project }: { project: Project }) {
           >
             <div className="min-w-0 flex-1">
               <p
-                className={cn(
+                className={cx(
                   "flex w-fit items-center gap-1.5 text-xs font-medium",
                   soon ? "text-danger" : "text-muted",
                 )}
@@ -103,7 +103,7 @@ export function ConsultationNotice({ project }: { project: Project }) {
                 href={update.sourceUrl}
                 target="_blank"
                 rel="noreferrer"
-                className={cn(pillButton, "bg-surface")}
+                className={cx(pillButton, "shrink-0 bg-surface")}
               >
                 Les og gi innspill
                 <ArrowUpRight size={16} aria-hidden="true" />
@@ -135,10 +135,10 @@ export function ConsultationLine({ update }: { update: ProjectUpdate }) {
           : `Høringsfrist ${formatDay(deadline)}`;
   return (
     <p
-      className="mb-2 flex flex-wrap items-center gap-x-3 text-ui leading-normal text-muted max-md:mb-1.5 max-md:text-xs"
+      className="mb-2 flex flex-wrap items-center gap-x-3 text-ui leading-5 text-muted max-md:mb-1.5 max-md:text-xs"
       data-consultation={state ?? ""}
     >
-      <span className={cn(state === "open" && "text-ink-soft")}>
+      <span className={cx(state === "open" && "text-ink-soft")}>
         {text}
         {by && ` · ${by}`}
       </span>
@@ -147,7 +147,7 @@ export function ConsultationLine({ update }: { update: ProjectUpdate }) {
           href={update.sourceUrl}
           target="_blank"
           rel="noreferrer"
-          className={cn(
+          className={cx(
             "inline-flex items-center gap-0.5 font-medium text-accent-strong",
             textLink,
           )}

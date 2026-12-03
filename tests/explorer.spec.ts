@@ -1,15 +1,12 @@
 import {
   devices,
   expect,
-  test,
   type Locator,
   type Page,
 } from "@playwright/test";
 import { seedProjects } from "../scripts/seed-data";
-import { projectPosts } from "../app/lib/data";
 import { mainCities, placeInView, projectPlaces } from "../app/lib/places";
 import {
-  accountMenuItem,
   expectDropdown,
   member,
   mutation,
@@ -23,6 +20,7 @@ import {
   uniqueName,
   addressOf,
   seedPath,
+  test,
 } from "./support";
 
 const project = seedProjects[0];
@@ -31,16 +29,27 @@ const projectPath = seedPath(project);
 const atProject = new RegExp(`${projectPath}(\\?|$)`);
 const atList = /:\d+\/(\?|$)/;
 
-/** The explorer's drawer folded down to its filters. */
+/** The explorer's drawer folded down to its head. */
 const compact = "compact";
+/** Phones: the list's folded height, and its full one's room above it for the bar. */
+const compactHeight = 72;
+const barRoom = 60;
+/** Phones: the filters' button, at the end of the list sheet's head. */
+const filtersButton = (page: Page) =>
+  page
+    .getByRole("region", { name: "Filtrer prosjekter", exact: true })
+    .getByRole("button", { name: "Filtre", exact: true });
 
 async function expectDrawerHeight(
   page: Page,
   fraction: number | typeof compact,
   drawer: "explorer" | "project" | "saved" = "explorer",
 ) {
-  if (fraction === compact)
-    fraction = 124 / (await page.evaluate(() => window.innerHeight));
+  const height = await page.evaluate(() => window.innerHeight);
+  if (fraction === compact) fraction = compactHeight / height;
+  // At full height the list stops under the bar.
+  else if (fraction === 1 && drawer === "explorer")
+    fraction = (height - barRoom) / height;
   // Panels other than projects are drawers named by `data-panel-drawer`.
   const selector =
     drawer === "saved"
@@ -120,6 +129,26 @@ async function openFilter(page: Page, section: "Kategori" | "Status") {
   });
 }
 
+// Desktop: the settings menu in the account's foot, where the list's views are.
+async function openSettings(page: Page) {
+  await page.locator("[data-explorer-pill] [data-settings-menu]").click();
+  const views = page.getByRole("group", { name: "Visning" });
+  await expect(views).toBeVisible();
+  return views;
+}
+
+// Desktop: picks the list's view in the settings menu, which stays open
+// on it, so the two can be compared, and closes it.
+async function chooseView(page: Page, view: "Kompakt" | "Utvidet") {
+  const views = await openSettings(page);
+  const choice = views.getByRole("menuitemradio", { name: view });
+  await choice.click();
+  await expect(choice).toBeChecked();
+  await expect(views).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(views).toBeHidden();
+}
+
 async function expectMenuFits(menu: Locator) {
   await expect(menu).toBeVisible();
   await expect
@@ -142,7 +171,11 @@ async function swipeUp(page: Page, target: Locator) {
   const box = await target.boundingBox();
   if (!box) throw new Error("Swipe target is not visible");
   const x = box.x + box.width / 2;
-  const y = Math.min(box.y + box.height - 20, page.viewportSize()!.height - 60);
+  // Never lower than the folded list's top edge.
+  const y = Math.min(
+    box.y + box.height - 20,
+    page.viewportSize()!.height - compactHeight + 2,
+  );
   await touchMove(page, { x, y }, { x, y: y - Math.min(320, y - 40) });
 }
 
@@ -167,6 +200,66 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     isMobile: true,
     hasTouch: true,
     userAgent: devices["Pixel 7"].userAgent,
+  });
+
+  test("the list's sheet floats over the map at its middle height, its grip at its top, folded to its head", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    await expectDrawerHeight(page, 0.58);
+    const drawer = page.locator("[data-explorer-drawer]");
+    // At the middle height it stands 8px clear of the screen's sides.
+    const box = (await drawer.boundingBox())!;
+    const width = page.viewportSize()!.width;
+    expect(Math.round(box.x)).toBe(8);
+    expect(Math.round(box.width)).toBe(width - 16);
+    // The grip sits inside the sheet's top, over the head's row: no more
+    // than its own height into the row's room to press.
+    const [edge, grip, row] = await Promise.all([
+      drawer.boundingBox(),
+      drawer.locator("[data-sheet-grip]").first().boundingBox(),
+      drawer.locator("[data-list-head] section").boundingBox(),
+    ]);
+    expect(grip!.y).toBeGreaterThan(edge!.y);
+    expect(grip!.y + grip!.height).toBeLessThanOrEqual(row!.y + grip!.height + 1);
+    // Folded, its head is all of it.
+    await foldList(page);
+    const [folded, foldedHead] = await Promise.all([
+      drawer.boundingBox(),
+      drawer.locator("[data-list-head]").boundingBox(),
+    ]);
+    expect(foldedHead!.y + foldedHead!.height).toBeLessThanOrEqual(
+      folded!.y + folded!.height + 1,
+    );
+  });
+
+  test("the list's sheet glides between its heights, and moves at once under reduced motion", async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.goto("/");
+    await expectDrawerHeight(page, 0.58);
+    const drawer = page.locator("[data-explorer-drawer]");
+    // How long the sheet takes to move, unlike the still interface around it.
+    const duration = () =>
+      drawer.evaluate((element) =>
+        Math.max(...getComputedStyle(element).transitionDuration.split(",").map(parseFloat)),
+      );
+    expect(await duration()).toBeGreaterThan(0.3);
+    await page.getByRole("button", { name: "Utvid prosjektlisten", exact: true }).click();
+    // On its way, it passes between the heights.
+    await expect
+      .poll(() =>
+        drawer.evaluate((element) =>
+          element.getAnimations().some((animation) => animation instanceof CSSTransition),
+        ),
+      )
+      .toBe(true);
+    await expectDrawerHeight(page, 1);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    expect(
+      await drawer.evaluate((element) => getComputedStyle(element).transitionProperty),
+    ).toBe("none");
   });
 
   test("a tap beside an alignment still opens it", async ({ page }) => {
@@ -314,8 +407,15 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     await page
       .getByRole("button", { name: "Utvid prosjektlisten", exact: true })
       .click();
-    await page.getByRole("button", { name: /^Visning/ }).click();
-    await page.getByRole("option", { name: "Utvidet" }).click();
+    // The views are in settings, beside Logg inn.
+    await page
+      .locator("[data-map-bar]")
+      .getByRole("button", { name: "Innstillinger", exact: true })
+      .click();
+    await page
+      .getByRole("dialog", { name: "Innstillinger" })
+      .getByRole("button", { name: "Utvidet" })
+      .click();
     const card = page
       .getByRole("region", { name: "Prosjektliste", exact: true })
       .locator("[data-card-id]")
@@ -338,8 +438,15 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     await page
       .getByRole("button", { name: "Utvid prosjektlisten", exact: true })
       .click();
-    await page.getByRole("button", { name: /^Visning/ }).click();
-    await page.getByRole("option", { name: "Utvidet" }).click();
+    // The views are in settings, beside Logg inn.
+    await page
+      .locator("[data-map-bar]")
+      .getByRole("button", { name: "Innstillinger", exact: true })
+      .click();
+    await page
+      .getByRole("dialog", { name: "Innstillinger" })
+      .getByRole("button", { name: "Utvidet" })
+      .click();
     const card = page
       .getByRole("region", { name: "Prosjektliste", exact: true })
       .locator("[data-card-id]")
@@ -391,41 +498,34 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     expect(await firstMoveCancelled(gallery, 12, 2)).toBe(true);
   });
 
-  test("the tabs share a line with the filters and place, the count with the order and views; views come from a sheet", async ({
+  test("the sheet's head holds the place, the order and the filters on one line, no count; the views are in settings' drawer", async ({
     page,
   }) => {
-    // Zoomed in on central Oslo: the count names the view and Oslo.
     await page.goto("/?kart=59.9100,10.7500,14");
     await page
       .getByRole("button", { name: "Utvid prosjektlisten", exact: true })
       .click();
     const list = page.getByRole("region", { name: "Prosjektliste", exact: true });
-    const inOslo = list.getByRole("button", {
-      name: /^\d+ prosjekte?r? i Oslo$/,
-    });
-    await expect(inOslo).toBeVisible();
-    await expect(inOslo).toHaveText(/^\d+ i Oslo$/);
-    await expect(page.getByRole("group", { name: "Visning" })).toHaveCount(0);
-    const views = page.getByRole("button", { name: /^Visning/ });
-    await expect(views).toHaveText("Kompakt");
+    // The rows and the map say how many; phones have no count.
+    await expect(list.locator("[data-card-id]").first()).toBeVisible();
+    await expect(list.getByRole("status")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Visning/ })).toHaveCount(0);
     const sort = page.getByRole("button", { name: /^Sorter prosjekter:/ });
-    const tabs = page.getByRole("navigation", { name: "Liste" });
-    const nytt = tabs.getByRole("button", { name: /^Nytt/ });
     const filters = page.getByRole("region", {
       name: "Filtrer prosjekter",
       exact: true,
     });
-    const filterButton = filters.getByRole("button", {
-      name: "Søk og filtre",
-      exact: true,
-    });
+    const filterButton = filtersButton(page);
     const placeButton = filters.getByRole("button", { name: /^Sted/ });
+    const bar = page.locator("[data-map-bar]");
 
-    // The tabs, then the filters and the place at the line's end; the
-    // count below, the order and the views at its end.
-    const [viewsBox, sortBox, nyttBox, countBox, filterBox, placeBox, listBox] =
+    // The place, then the order and the filters at the line's end, the
+    // rows under it; the search stands over the map, in the bar the full
+    // list stops under.
+    const firstRow = list.locator("[data-card-id]").first();
+    const [sortBox, filterBox, placeBox, listBox, rowBox, barBox] =
       await Promise.all(
-        [views, sort, nytt, inOslo, filterButton, placeButton, list].map(
+        [sort, filterButton, placeButton, list, firstRow, bar].map(
           (locator) => locator.boundingBox(),
         ),
       );
@@ -433,44 +533,35 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
       box!.y + box!.height / 2;
     const right = (box: { x: number; width: number } | null) =>
       box!.x + box!.width;
-    expect(Math.abs(middle(filterBox) - middle(nyttBox))).toBeLessThan(2);
-    expect(Math.abs(middle(placeBox) - middle(nyttBox))).toBeLessThan(2);
-    expect(right(nyttBox)).toBeLessThanOrEqual(filterBox!.x);
-    expect(right(filterBox)).toBeLessThanOrEqual(placeBox!.x + 1);
-    expect(right(listBox) - right(placeBox)).toBeLessThan(18);
-    expect(Math.abs(middle(viewsBox) - middle(sortBox))).toBeLessThan(1);
-    expect(Math.abs(middle(countBox) - middle(sortBox))).toBeLessThan(2);
-    expect(right(countBox)).toBeLessThanOrEqual(sortBox!.x);
-    expect(sortBox!.y).toBeGreaterThan(nyttBox!.y + nyttBox!.height - 1);
+    expect(Math.abs(middle(placeBox) - middle(sortBox))).toBeLessThan(2);
+    expect(Math.abs(middle(filterBox) - middle(sortBox))).toBeLessThan(1);
+    expect(placeBox!.x - listBox!.x).toBeLessThan(18);
+    expect(right(placeBox)).toBeLessThanOrEqual(sortBox!.x);
+    expect(right(sortBox)).toBeLessThanOrEqual(filterBox!.x + 1);
+    expect(right(listBox) - right(filterBox)).toBeLessThan(18);
+    expect(rowBox!.y).toBeGreaterThan(sortBox!.y + sortBox!.height - 1);
+    expect(barBox!.y + barBox!.height).toBeLessThan(listBox!.y);
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(320);
     await shot(page, "mobile-list-rows");
 
-    // The sheet lists the card layouts.
-    await expect(async () => {
-      await views.click();
-      await expect(
-        page.getByRole("listbox", { name: "Visning", exact: true }),
-      ).toBeVisible({ timeout: 1000 });
-    }).toPass();
-    const sheet = page.getByRole("listbox", { name: "Visning", exact: true });
-    await expect(sheet.getByRole("option")).toHaveText(["Kompakt", "Utvidet"]);
-    await expect(sheet.getByRole("option", { name: "Kompakt" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
-    await shot(page, "mobile-views-sheet");
+    // Signed out, settings beside Logg inn hold the card layouts and dark
+    // mode.
+    await bar.getByRole("button", { name: "Innstillinger", exact: true }).click();
+    const sheet = page.getByRole("dialog", { name: "Innstillinger" });
+    const compactRow = sheet.getByRole("button", { name: "Kompakt" });
+    const expandedRow = sheet.getByRole("button", { name: "Utvidet" });
+    await expect(compactRow).toHaveAttribute("aria-pressed", "true");
+    await expect(expandedRow).toHaveAttribute("aria-pressed", "false");
+    await expect(sheet.getByRole("switch", { name: "Mørk modus" })).toBeVisible();
+    await shot(page, "mobile-settings-sheet");
+    await expandedRow.click();
+    await expect(sheet).toBeHidden();
+    await bar.getByRole("button", { name: "Innstillinger", exact: true }).click();
+    await expect(expandedRow).toHaveAttribute("aria-pressed", "true");
     await page.keyboard.press("Escape");
     await expect(sheet).toBeHidden();
-
-    // "Nytt" is a tab: the order and the views step aside.
-    await nytt.click();
-    await expect(nytt).toHaveAttribute("aria-pressed", "true");
-    await expect(list.locator("[data-feed-id]").first()).toBeVisible();
-    await expect(sort).toHaveCount(0);
-    await expect(views).toHaveCount(0);
-    await shot(page, "mobile-views-feed");
   });
 
   test("Les mer takes a project at the middle height to the full height", async ({
@@ -522,7 +613,8 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     const controls = page.locator("[data-map-controls]");
     await expect(controls).toBeVisible();
     const drawer = page.locator("[data-project-drawer]");
-    // A fade along the screen's bottom edge says the project goes on below.
+    // A blur along the sheet's bottom edge, above its floating gap,
+    // says the project goes on below.
     const fade = drawer.locator("[data-scroll-fade]");
     await expect
       .poll(() =>
@@ -530,7 +622,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
           Math.abs(Math.round(window.innerHeight - element.getBoundingClientRect().bottom)),
         ),
       )
-      .toBe(0);
+      .toBeLessThanOrEqual(8);
     await shot(page, "mobile-project-fade");
     await drawer.locator("[data-project-scroll]").hover();
     await page.mouse.wheel(0, 300);
@@ -586,6 +678,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     await drawer.locator("[data-project-scroll]").hover();
     await page.mouse.wheel(0, 300);
     await expectDrawerHeight(page, 1, "project");
+    // Edge to edge at full height, its text keeping the lines it had.
     await expect.poll(width).toBeGreaterThan(narrow);
     expect(await lines()).toEqual(floating);
     const top = await middleOf(drawer.getByRole("heading", { level: 1 }));
@@ -612,21 +705,21 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     const drawer = page.locator("[data-project-drawer]");
     await expectDrawerHeight(page, 0.58, "project");
     await expectDrawerHeight(page, 0.58);
-    // A finger across the map above it folds it down to its header and
-    // phase timeline, labels and all, and folds the list down under it; the
-    // project stays open.
+    // A finger across the map above it folds it down to its header, the
+    // title and its buttons, what's under it out of sight below, and
+    // folds the list down under it; the project stays open.
     await touchMove(page, { x: 160, y: 100 }, { x: 100, y: 140 }, { steps: 10 });
     await expect(drawer).toHaveAttribute("data-snap", "folded");
     await expectDrawerHeight(page, compact);
-    const phases = drawer.locator("[data-phase-strip]");
+    await expect(drawer.locator("[data-project-close]")).toBeInViewport();
     await expect
       .poll(() =>
-        phases.evaluate(
-          (element) =>
-            window.innerHeight - element.getBoundingClientRect().bottom,
-        ),
+        drawer
+          .locator("[data-project-header]")
+          .evaluate((element) => window.innerHeight - element.getBoundingClientRect().bottom),
       )
-      .toBeGreaterThanOrEqual(8 + 10);
+      // The folded sheet floats 8px over the bottom, its header's room inside it.
+      .toBeLessThanOrEqual(20);
     await expect
       .poll(() =>
         drawer.evaluate(
@@ -642,11 +735,12 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     await drawer.locator(":scope > [aria-hidden]").tap();
     await expectDrawerHeight(page, 0.58, "project");
     await expectDrawerHeight(page, 0.58);
-    // Folded again, a swipe down closes it, and the list comes back up to
-    // the middle height.
+    // Folded again, a flick down closes it, short as it is, and the list
+    // comes back up to the middle height.
     await touchMove(page, { x: 160, y: 100 }, { x: 100, y: 140 }, { steps: 10 });
     await expect(drawer).toHaveAttribute("data-snap", "folded");
-    await swipeDown(page, drawer.locator(":scope > [aria-hidden]"));
+    const grip = await middleOf(drawer.locator(":scope > [aria-hidden]"));
+    await touchMove(page, grip, { x: grip.x, y: viewport.height - 2 }, { steps: 3 });
     await expect(page).toHaveURL(atList);
     await expect(drawer).toBeHidden();
     await expectDrawerHeight(page, 0.58);
@@ -835,7 +929,8 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     await expect(list).toHaveAttribute("data-scrolled", "");
     const box = (await list.boundingBox())!;
     const x = box.x + box.width / 2;
-    const y = box.y + 40;
+    // On the rows, below the head stuck at the list's top.
+    const y = box.y + 100;
     // A short swipe down scrolls the list, not the drawer.
     await touchMove(page, { x, y }, { x, y: y + 80 }, { steps: 12 });
     await expectDrawerHeight(page, 0.58);
@@ -856,23 +951,25 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
   }) => {
     await page.goto("/");
     await expectDrawerHeight(page, 0.58);
+    // The page hydrates before the map's code has come.
+    await expect(page.locator(".leaflet-container")).toBeVisible();
     // A finger across the map above the list, not on the list itself.
     await touchMove(page, { x: 160, y: 100 }, { x: 100, y: 140 }, { steps: 10 });
     await expectDrawerHeight(page, compact);
   });
 
-  test("the map credits fold behind a button once the map is moved", async ({
+  test("the map credits start folded behind a button and fold again once the map is moved", async ({
     page,
   }) => {
     await page.goto("/");
     const credits = page.locator("#map-credits");
     const toggle = page.getByRole("button", { name: "Kartkilder" });
-    await expect(credits).toContainText("OpenStreetMap");
-    await expect(toggle).toHaveAttribute("aria-expanded", "true");
-    await touchMove(page, { x: 160, y: 100 }, { x: 100, y: 140 }, { steps: 10 });
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await expect(credits).toBeHidden();
     await toggle.click();
-    await expect(credits).toBeVisible();
+    await expect(credits).toContainText("OpenStreetMap");
+    await touchMove(page, { x: 160, y: 100 }, { x: 100, y: 140 }, { steps: 10 });
+    await expect(credits).toBeHidden();
   });
 
   test("zooming the map folds the list down from the middle height", async ({
@@ -884,6 +981,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
       exact: true,
     });
     await expectDrawerHeight(page, 0.58);
+    await expect(page.locator(".leaflet-container")).toBeVisible();
     // Two fingers spread apart on the map above the list.
     const session = await page.context().newCDPSession(page);
     const pinch = (type: "touchStart" | "touchMove" | "touchEnd", spread = 0) =>
@@ -1009,10 +1107,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     // The list's own drawer is part of the page, not a sheet over it.
     await expect(root).not.toHaveAttribute("data-pushed");
     expect(await pageScale()).toBe("none");
-    await page
-      .getByRole("region", { name: "Filtrer prosjekter", exact: true })
-      .getByRole("button", { name: "Søk og filtre", exact: true })
-      .click();
+    await filtersButton(page).click();
     const sheet = page.getByRole("dialog", { name: "Filtre", exact: true });
     await expect(sheet).toBeVisible();
     await expect(root).toHaveAttribute("data-pushed");
@@ -1036,7 +1131,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
       exact: true,
     });
     // A tap still chooses.
-    await filters.getByRole("button", { name: "Søk og filtre", exact: true }).click();
+    await filtersButton(page).click();
     const sheet = page.getByRole("dialog", { name: "Filtre", exact: true });
     await sheet.getByRole("button", { name: /^Status/ }).click();
     const status = sheet.getByRole("listbox", {
@@ -1073,9 +1168,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     // A quick drag down closes it, from a list that doesn't scroll.
     await drag(page, status.getByRole("option").first(), 220);
     await expect(sheet).toBeHidden();
-    await expect(
-      filters.getByRole("button", { name: "Søk og filtre", exact: true }),
-    ).toHaveAttribute("data-active");
+    await expect(filtersButton(page)).toHaveAttribute("data-active");
     // A list that scrolls closes from its top.
     await filters.getByRole("button", { name: /^Sted/ }).click();
     const place = page.getByRole("listbox", { name: "Sted", exact: true });
@@ -1206,15 +1299,8 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     page,
   }) => {
     await page.goto("/");
-    const filters = page.getByRole("region", {
-      name: "Filtrer prosjekter",
-      exact: true,
-    });
     // Category and status share one sheet, behind one button.
-    const filterButton = filters.getByRole("button", {
-      name: "Søk og filtre",
-      exact: true,
-    });
+    const filterButton = filtersButton(page);
     await expect(filterButton).not.toHaveAttribute("data-active");
     await filterButton.click();
     const sheet = page.getByRole("dialog", { name: "Filtre", exact: true });
@@ -1230,7 +1316,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     await expect(
       sheet.getByRole("listbox", { name: "Kategori", exact: true }),
     ).toBeHidden();
-    await expect(categoryRow).toHaveText("Kategori");
+    await expect(categoryRow).toHaveText("KategoriAlle");
     await expect(statusRow).toHaveAttribute("aria-expanded", "false");
     // A row opens its options; the other row stays.
     await statusRow.click();
@@ -1287,7 +1373,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     });
     await reset.click();
     await expect(reset).toHaveCount(0);
-    await expect(categoryRow).toHaveText("Kategori");
+    await expect(categoryRow).toHaveText("KategoriAlle");
     await expect(sheet).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(sheet).toBeHidden();
@@ -1296,15 +1382,18 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
       page,
       page.getByRole("button", { name: "Utvid prosjektlisten", exact: true }),
     );
-    await expectDrawerHeight(page, 124 / viewport.height);
-    // The search sits in the same sheet, over the sections.
+    await expectDrawerHeight(page, compactHeight / viewport.height);
+    // The filters' sheet holds no search: that's the bar's, over the map.
     await filterButton.click();
-    const search = sheet.getByRole("textbox", {
-      name: "Søk etter prosjekt eller sted",
-    });
-    await expect(search).toBeVisible();
-    const searchBox = await search.boundingBox();
-    expect(searchBox!.y).toBeLessThan((await categoryRow.boundingBox())!.y);
+    await expect(sheet.getByRole("textbox")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+    const search = page
+      .locator("[data-map-bar]")
+      .getByRole("textbox", { name: "Søk etter prosjekt eller sted" });
+    // Typing in it takes the list to its full height, under the bar.
+    await search.click();
+    await expectDrawerHeight(page, 1);
     await shot(page, "mobile-search-open");
     await search.fill("Ingen slike prosjekter");
     await expect(
@@ -1312,23 +1401,25 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
         .getByRole("region", { name: "Prosjektliste", exact: true })
         .getByRole("heading", { name: "Ingen treff", exact: true }),
     ).toBeVisible();
-    // Enter only closes the sheet, even with one hit.
+    // Enter only leaves the field, even with one hit, keeping the search;
+    // the filters' button marks only the filters.
     await search.fill(project.title);
     await search.press("Enter");
-    await expect(sheet).toBeHidden();
+    await expect(search).not.toBeFocused();
     await expect(page).not.toHaveURL(atProject);
-    // The filters' button marks the search kept behind it.
-    await expect(filterButton).toHaveAttribute("data-active");
+    await expect(search).toHaveValue(project.title);
+    await expect(filterButton).not.toHaveAttribute("data-active");
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.keyboard.press("/");
     await expect(search).toBeFocused();
-    await expect(search).toHaveValue(project.title);
-    await sheet.getByRole("button", { name: "Tøm søk", exact: true }).click();
+    await page
+      .locator("[data-map-bar]")
+      .getByRole("button", { name: "Tøm søk", exact: true })
+      .click();
     await expect(search).toHaveValue("");
     await expect(search).toBeFocused();
     await search.press("Escape");
-    await expect(sheet).toBeHidden();
-    await expect(filterButton).not.toHaveAttribute("data-active");
+    await expect(search).not.toBeFocused();
     await expect
       .poll(() =>
         page.evaluate(
@@ -1470,19 +1561,32 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
   }) => {
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.goto(oslo);
+    // The map's count narrows the sort's trigger: measured once it shows.
+    await expect(page.getByRole("status", { name: /^\d+ på kartet$/ })).toBeVisible();
+    // The list moves to what the map shows: measured once its rows are
+    // still.
+    await expect
+      .poll(() =>
+        listRegion(page).evaluate(
+          (element) => element.getAnimations({ subtree: true }).length,
+        ),
+      )
+      .toBe(0);
     const first = listRegion(page).locator("[data-card-id] a").first();
     await expectDropdown(
       page,
       page.getByRole("button", { name: /^Sorter prosjekter:/ }),
       page.getByRole("listbox", { name: "Sorter prosjekter", exact: true }),
-      first,
+      // The second row: the menu, dropping from the count row, covers the
+      // first one's middle.
+      listRegion(page).locator("[data-card-id] a").nth(1),
     );
     await expectDropdown(
       page,
       page.getByRole("button", { name: "Filtre", exact: true }),
       page.locator("[data-filter-popover]"),
       // Clear of the popover, which covers the list's first rows.
-      page.getByRole("link", { name: "Planfri hjem" }),
+      page.getByRole("button", { name: "Skjul prosjektlisten", exact: true }),
     );
     // Closed, the list is back to hand.
     const url = page.url();
@@ -1611,14 +1715,14 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
           .locator("[data-explorer-drawer]")
           .evaluate((element) => window.innerHeight - element.getBoundingClientRect().top),
       )
-      .toBeGreaterThan(160);
+      .toBeGreaterThan(compactHeight + 40);
     await expect
       .poll(() =>
         page
           .locator("[data-explorer-drawer]")
           .evaluate((element) => window.innerHeight - element.getBoundingClientRect().top),
       )
-      .toBeLessThan(180);
+      .toBeLessThan(compactHeight + 60);
     // The whole row, down to its rule, above the screen's bottom.
     const box = (await row.boundingBox())!;
     expect(box.y + box.height).toBeLessThanOrEqual(740);
@@ -1635,145 +1739,25 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await context.close();
   });
 
-  test("Nytt in two places the map shows lists the news of both", async ({
-    page,
-  }) => {
-    // Between Oslo and Bærum, the view names both.
-    await page.goto("/?kart=59.9050,10.5900,12");
-    await expect(
-      page
-        .getByRole("region", { name: "Filtrer prosjekter", exact: true })
-        .getByRole("button", { name: "Sted", exact: true }),
-    ).toHaveText("Oslo og Bærum");
-    const nytt = page
-      .getByRole("navigation", { name: "Liste" })
-      .getByRole("button", { name: /^Nytt/ });
-    await expect(async () => {
-      await nytt.click();
-      await expect(nytt).toHaveAttribute("aria-pressed", "true", {
-        timeout: 1000,
-      });
-    }).toPass();
-    const rows = listRegion(page).locator("[data-feed-id]");
-    for (const title of ["Sandvika sentrum", "Fornebubanen"])
-      await expect(rows.filter({ hasText: title }).first()).toBeVisible();
-  });
-
-  test("Nytt lists what last happened on each project, and opens at it", async ({
-    page,
-  }) => {
-    await page.goto("/");
-    const nytt = page
-      .getByRole("navigation", { name: "Liste" })
-      .getByRole("button", { name: /^Nytt/ });
-    // The server renders the tabs, so a click can land before hydration.
-    await expect(async () => {
-      await nytt.click();
-      await expect(nytt).toHaveAttribute("aria-pressed", "true", {
-        timeout: 1000,
-      });
-    }).toPass();
-    // Its order is what happened last, so the sort and the views go.
-    await expect(
-      page.getByRole("button", { name: /^Sorter prosjekter:/ }),
-    ).toHaveCount(0);
-    await expect(page.getByRole("group", { name: "Visning" })).toHaveCount(0);
-    // The rows speak for themselves; no count above them.
-    await expect(page.locator("[data-list-count]")).toHaveCount(0);
-    const rows = listRegion(page).locator("[data-feed-id]");
-    await expect(rows.first()).toBeVisible();
-    await expect(listRegion(page).locator("[data-card-id]")).toHaveCount(0);
-    // Ordered by each row's newest happening, whose time comes first.
-    const dates = await rows.evaluateAll((items) =>
-      items.map((item) =>
-        Date.parse(item.querySelector("time")!.getAttribute("datetime")!),
-      ),
-    );
-    expect(dates).toEqual([...dates].sort((a, b) => b - a));
-    await shot(page, "list-feed");
-    // Comments close together gather under their project, each its own
-    // press, opening at itself.
-    const group = rows.filter({ has: page.locator("[data-feed-comment]") }).first();
-    await expect(group.locator("[data-feed-comment]")).not.toHaveCount(1);
-    const second = group.locator("[data-feed-comment]").nth(1);
-    const commentId = await second.getAttribute("data-feed-comment");
-    await second.click();
-    await expect(
-      page.locator(`[data-comment-id="${commentId}"]`).first(),
-    ).toBeInViewport();
-    await page.goBack();
-    // What happened leads; the project is quietly above it. Other specs add
-    // updates, so the newest may be an update or a seeded comment.
-    const row = listRegion(page)
-      .locator("[data-event=update], [data-event=comment]")
-      .first();
-    const id = await row.getAttribute("data-feed-id");
-    const kind = await row.getAttribute("data-event");
-    const seed = seedProjects.find((item) => item.id === id);
-    if (seed)
-      await expect(row.locator("[data-feed-context]")).toHaveText(seed.title);
-    if (seed && kind === "update")
-      await expect(row).toContainText(projectPosts(seed)[0].title);
-    await row.getByRole("button").first().click();
-    await expect(page).toHaveURL(new RegExp(`${await addressOf(id!)}`));
-    const pressed = page
-      .locator("#project-sections")
-      .getByRole("button", { pressed: true });
-    if (kind === "update") await expect(pressed).toHaveText(/^Oppdateringer/);
-    else {
-      // A comment opens where it lives: in the discussion, or under the
-      // update it answers, in Oppdateringer.
-      await expect(pressed).toHaveText(/^(Kommentarer|Oppdateringer)/);
-      await expect(
-        page.locator("[data-comment-id]").filter({ visible: true }).first(),
-      ).toBeInViewport();
-    }
-  });
-
-  test("matches outside the map are counted beside the list's own", async ({
+  test("what's on the map is counted for screen readers alone, with no count row", async ({
     page,
   }) => {
     // Zoomed in on central Oslo: fewer in view than in Oslo.
     await page.goto("/?kart=59.9100,10.7500,14");
     const visible = page.getByRole("status", { name: /^\d+ på kartet$/ });
-    const inOslo = page.getByRole("button", {
-      name: /^\d+ prosjekte?r? i Oslo$/,
-    });
-    // In words: so many on the map, so many in the place.
+    // In words, to a screen reader: so many on the map.
     await expect(visible).toHaveText(/^\d+ på kartet$/);
-    await expect(inOslo).toHaveText(/^\d+ i Oslo$/);
-    await expect(page.getByText(/totalt/)).toHaveCount(0);
-    await shot(page, "list-count-place");
-    const count = Number(
-      (await inOslo.getAttribute("aria-label"))!.match(/^\d+/)![0],
-    );
-    // "Nytt" shows every project in the place, not just those in view.
-    const nytt = page
-      .getByRole("navigation", { name: "Liste" })
-      .getByRole("button", { name: /^Nytt/ });
-    await expect(async () => {
-      await nytt.click();
-      await expect(nytt).toHaveAttribute("aria-pressed", "true", {
-        timeout: 1000,
-      });
-    }).toPass();
-    await expect(listRegion(page).locator("[data-feed-id]")).toHaveCount(
-      count,
-    );
-    await expect(inOslo).toHaveCount(0);
-    await page
-      .getByRole("navigation", { name: "Liste" })
-      .getByRole("button", { name: "Prosjekter" })
-      .click();
-    // A press on the place zooms the map out to all of it, which brings its
-    // projects into view.
-    const url = page.url();
-    await inOslo.click();
-    await expect(page).not.toHaveURL(url);
-    await expect(inOslo).toHaveCount(0);
+    await expect(
+      visible.locator("xpath=ancestor::div[contains(@class, 'sr-only')]"),
+    ).toHaveCount(1);
+    // No row shows it, nor a way out to the place: the out of view ones
+    // follow under their own heading.
+    await expect(page.locator("[data-list-count]")).toHaveCount(0);
+    await expect(page.locator("[data-in-place]")).toHaveCount(0);
     await expect(
       listRegion(page).getByRole("list", { name: "Utenfor kartet i Oslo" }),
-    ).toHaveCount(0);
+    ).toBeVisible();
+    await shot(page, "list-count-place");
   });
 
   test("the place's projects out of view follow the list's, under their own heading, at full strength", async ({
@@ -1833,7 +1817,6 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       name: "Foreslå prosjekt",
     });
     // With too few rows to fill the list, it stays at the bottom.
-    await page.getByRole("button", { name: "Søk", exact: true }).click();
     await page
       .getByRole("textbox", { name: "Søk etter prosjekt eller sted" })
       .fill("zzzzqqq");
@@ -1850,58 +1833,99 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       expect(gap).toBeGreaterThanOrEqual(0);
       expect(gap).toBeLessThan(48);
     }).toPass();
-    await expect(async () => {
-      await missing.click();
-      await expect(page.locator(".toast")).toContainText("foreslå prosjekter", {
-        timeout: 1000,
-      });
-    }).toPass();
+    await missing.click();
+    await expect(page.locator(".toast")).toContainText("foreslå prosjekter");
   });
 
-  test("the list blurs under the header once scrolled, and at its end while there is more", async ({
+  test("the sidebar's bar floats over the list, which blurs under it once scrolled and at its end while there is more; the account's card below", async ({
     page,
   }) => {
     await page.goto("/");
     const list = listRegion(page);
     await expect(list.getByRole("link", { name: / · / }).first()).toBeVisible();
+    // The toggle, the logo, the search and the filters head the sheet,
+    // floating over the list's top, and stay as it scrolls. No tabs on
+    // desktop.
+    const bar = page.locator("[data-sidebar-bar]");
+    const barBox = (await bar.boundingBox())!;
+    const listBox = (await list.boundingBox())!;
+    expect(barBox.y).toBeGreaterThanOrEqual(listBox.y - 1);
+    await expect(
+      bar.getByRole("link", { name: "Planfri hjem", exact: true }),
+    ).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "Liste" })).toHaveCount(0);
+    // No count row: the list's first row starts below the bar.
+    await expect(page.locator("[data-list-count]")).toHaveCount(0);
+    const firstRow = (await list.locator("[data-card-id]").first().boundingBox())!;
+    expect(firstRow.y).toBeGreaterThanOrEqual(barBox.y + barBox.height - 1);
+    // The search takes the bar's free width, from the logo to the sort,
+    // then the filters.
+    const [logo, field, sort, filters] = await Promise.all([
+      bar.getByRole("link", { name: "Planfri hjem", exact: true }).boundingBox(),
+      page.locator("[data-search-field]").boundingBox(),
+      bar.getByRole("button", { name: /^Sorter prosjekter:/ }).boundingBox(),
+      page.getByRole("button", { name: "Filtre", exact: true }).boundingBox(),
+    ]);
+    expect(field!.x - (logo!.x + logo!.width)).toBeLessThanOrEqual(1);
+    expect(sort!.x - (field!.x + field!.width)).toBeLessThanOrEqual(12);
+    expect(filters!.x).toBeGreaterThanOrEqual(sort!.x + sort!.width - 1);
     // How far an edge's blur has come in (see `EdgeBlur`): the top is the
-    // header's, floating over the list.
+    // bar's, floating over the list.
     const fade = (edge: "top" | "bottom") =>
       page
-        .locator(`[data-list-fade=${edge}]`)
+        .locator(`[data-explorer-layer] [data-list-fade=${edge}]`)
         .evaluate((element) =>
           Number(getComputedStyle(element).getPropertyValue("--edge-in")),
         );
-    // At the top: more below only, and the list starts below the header.
     await expect.poll(() => fade("top")).toBe(0);
     await expect.poll(() => fade("bottom")).toBe(1);
-    const header = await page.locator("[data-explorer-header]").boundingBox();
-    const tabs = await list.getByRole("navigation", { name: "Liste" }).boundingBox();
-    expect(tabs!.y).toBeGreaterThanOrEqual(header!.y + header!.height - 1);
-    // A little way down, the top blurs in part of the way.
-    await list.evaluate((element) => {
-      element.scrollTop = 16;
-      element.dispatchEvent(new Event("scroll"));
-    });
-    await expect.poll(() => fade("top")).toBeCloseTo(0.5, 1);
     await list.evaluate((element) => (element.scrollTop = 200));
     await expect.poll(() => fade("top")).toBe(1);
-    await expect.poll(() => fade("bottom")).toBe(1);
-    await shot(page, "desktop-list-both-fades");
-    // Near the end the bottom blurs out, gone there.
-    await list.evaluate((element) => {
-      element.scrollTop = element.scrollHeight - element.clientHeight - 16;
-    });
-    await expect.poll(() => fade("bottom")).toBeCloseTo(0.5, 1);
+    expect((await bar.boundingBox())!.y).toBe(barBox.y);
     await list.evaluate((element) => (element.scrollTop = element.scrollHeight));
     await expect.poll(() => fade("bottom")).toBe(0);
+    // The account's card stands below the sheet.
+    const pill = (await page.locator("[data-explorer-pill]").boundingBox())!;
+    expect(pill.y).toBeGreaterThanOrEqual(listBox.y + listBox.height);
+    await shot(page, "desktop-list-sheet");
   });
 
-  test("the search opens out of its button over the right 60% of the tabs' line", async ({
+  test("a menu leaves the page, and the map, their width", async ({ page }) => {
+    await page.goto("/");
+    // The page never scrolls, so Base UI's lock, which reserves a
+    // scrollbar's gutter where one shows, leaves it alone.
+    const layout = () =>
+      page.evaluate(() => ({
+        overflow: getComputedStyle(document.documentElement).overflowY,
+        gutter: document.documentElement.style.scrollbarGutter,
+        map: Math.round(document.querySelector("main")!.getBoundingClientRect().width),
+      }));
+    const before = await layout();
+    expect(before.overflow).toBe("hidden");
+    await page.getByRole("button", { name: /^Sted/ }).first().click();
+    await expect(page.getByRole("listbox", { name: "Sted" })).toBeVisible();
+    expect(await layout()).toEqual(before);
+  });
+
+  test("signed out, the account's bar has the settings menu: dark mode and the views", async ({
     page,
   }) => {
-    // It moves as it opens, and still takes focus at once.
-    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.goto("/");
+    const pill = page.locator("[data-explorer-pill]");
+    await expect(pill.locator("[data-theme-toggle]")).toHaveCount(0);
+    const settings = pill.getByRole("button", { name: "Innstillinger", exact: true });
+    await expect(settings).toBeVisible();
+    const views = await openSettings(page);
+    await expect(views.getByRole("menuitemradio")).toHaveText(["Kompakt", "Utvidet"]);
+    // Signed out, nothing but dark mode and the views.
+    await expect(page.getByRole("menuitem")).toHaveCount(0);
+    const dark = page.getByRole("menuitemcheckbox", { name: "Mørk modus" });
+    await expect(dark).not.toBeChecked();
+    await dark.click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  });
+
+  test("the search is a box of its own in the sidebar's bar", async ({ page }) => {
     await page.goto("/");
     const filters = page.getByRole("region", {
       name: "Filtrer prosjekter",
@@ -1910,82 +1934,35 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     const search = filters.getByRole("textbox", {
       name: "Søk etter prosjekt eller sted",
     });
-    const button = filters.getByRole("button", { name: "Søk", exact: true });
-    const place = filters.getByRole("button", { name: /^Sted/ });
-    const tabs = page.getByRole("navigation", { name: "Liste" });
-    // A button between the tabs and the filters, the place after them.
-    await expect(search).toBeHidden();
-    await expect(button).toBeVisible();
-    const [buttonBox, placeBox, tabsBox] = await Promise.all([
-      button.boundingBox(),
-      place.boundingBox(),
-      tabs.boundingBox(),
-    ]);
-    expect(buttonBox!.x).toBeGreaterThan(tabsBox!.x + tabsBox!.width);
-    expect(buttonBox!.x).toBeLessThan(placeBox!.x);
-    // Opened, it takes focus and covers the line's right 60%, the filters
-    // and place with it, the tabs still in sight.
-    await button.click();
+    // Always there; a press anywhere in its box focuses it.
+    await expect(search).toBeVisible();
+    await page.locator("[data-search-field]").click({ position: { x: 4, y: 4 } });
     await expect(search).toBeFocused();
-    const field = page.locator("[data-search-field]");
-    const [fieldBox, lineBox] = await Promise.all([
-      field.boundingBox(),
-      tabs.locator("..").boundingBox(),
-    ]);
-    const start = lineBox!.x + lineBox!.width * 0.4;
-    expect(Math.abs(fieldBox!.x - start)).toBeLessThanOrEqual(1);
-    expect(fieldBox!.x + fieldBox!.width).toBeGreaterThanOrEqual(
-      placeBox!.x + placeBox!.width,
-    );
-    await expect(tabs.getByRole("button", { name: /^Nytt/ })).toBeVisible();
-    await expect(button).toHaveAttribute("aria-expanded", "true");
     await search.fill("Bergen");
     await expect(page.getByRole("status", { name: /^\d+ treff$/ })).toBeVisible();
     await shot(page, "desktop-search-active");
-    // A press outside closes it, focused or not, and keeps the search,
-    // which the button marks.
-    await page.locator("[data-list-count]").click({ position: { x: 4, y: 4 } });
-    await expect(search).toBeHidden();
-    await expect(button).toHaveAttribute("data-active", "true");
-    await button.click();
-    await expect(search).toHaveValue("Bergen");
-    await field.click({ position: { x: 200, y: 4 } });
-    await expect(search).toBeFocused();
-    await page.locator("[data-list-count]").click({ position: { x: 4, y: 4 } });
-    await expect(search).toBeHidden();
-    // Enter closes it too, keeping the search, even with one hit.
-    await button.click();
-    await search.fill(project.title);
+    // Enter leaves it, keeping the search.
     await search.press("Enter");
-    await expect(search).toBeHidden();
-    await expect(button).toBeFocused();
-    await expect(button).toHaveAttribute("data-active", "true");
-    await expect(page).not.toHaveURL(atProject);
-    await button.click();
-    await expect(search).toHaveValue(project.title);
-    await page.locator("[data-list-count]").click({ position: { x: 4, y: 4 } });
-    await expect(search).toBeHidden();
-    // "/" opens it too; its ✕ empties it, then closes it.
+    await expect(search).not.toBeFocused();
+    await expect(search).toHaveValue("Bergen");
+    // "/" goes back to it; its ✕ empties it and keeps it focused.
     await page.keyboard.press("/");
     await expect(search).toBeFocused();
     await filters.getByRole("button", { name: "Tøm søk", exact: true }).click();
     await expect(search).toHaveValue("");
     await expect(search).toBeFocused();
     await expect(page.getByRole("status", { name: /^\d+ treff$/ })).toBeHidden();
-    await filters.getByRole("button", { name: "Lukk søk", exact: true }).click();
-    await expect(search).toBeHidden();
-    await expect(button).toBeFocused();
-    // Escape empties it and closes it, back on its button.
-    await button.click();
+    await expect(filters.getByRole("button", { name: "Tøm søk", exact: true })).toHaveCount(0);
+    // Escape empties it, then leaves it.
     await search.fill("Oslo");
     await search.press("Escape");
-    await expect(search).toBeHidden();
-    await expect(page.locator("#project-search")).toHaveValue("");
-    await expect(button).toBeFocused();
-    await expect(button).not.toHaveAttribute("data-active");
+    await expect(search).toHaveValue("");
+    await expect(search).toBeFocused();
+    await search.press("Escape");
+    await expect(search).not.toBeFocused();
   });
 
-  test("no strip between neighbouring tabs or views is dead to the pointer", async ({
+  test("no strip between neighbouring tabs is dead to the pointer", async ({
     page,
   }) => {
     // Every point across the gap between two neighbours hits one of them.
@@ -2003,6 +1980,8 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
         },
         { from: Math.ceil(a!.x + a!.width), to: Math.floor(b!.x), y },
       );
+      // Neighbours that meet leave no gap at all.
+      if (b!.x - (a!.x + a!.width) < 1) return;
       expect(hits.length).toBeGreaterThan(1);
       expect(hits.filter((hit) => hit.startsWith("none"))).toEqual([]);
     }
@@ -2011,53 +1990,30 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       await second.evaluate((element) => (element.dataset.gapProbe = "second"));
       await noDeadGap(first, second);
     }
-    await page.goto("/");
-    await probe(
-      page.locator("[data-explorer-layer] [data-list-tab=projects]"),
-      page.locator("[data-explorer-layer] [data-list-tab=feed]"),
-    );
-    const views = page.getByRole("group", { name: "Visning" });
-    await probe(
-      views.getByRole("button", { name: "Kompakt" }),
-      views.getByRole("button", { name: "Utvidet" }),
-    );
-    // The reach is the tab's own: hovering the gap inks it as the chosen one.
-    const projects = page.locator("[data-explorer-layer] [data-list-tab=projects]");
-    const feed = page.locator("[data-explorer-layer] [data-list-tab=feed]");
-    const ink = await projects.evaluate((element) => getComputedStyle(element).color);
-    const box = (await feed.boundingBox())!;
-    await expect(feed).not.toHaveCSS("color", ink);
-    await page.mouse.move(box.x - 2, box.y + box.height / 2);
-    await expect(feed).toHaveCSS("color", ink);
-
     await page.goto(`${await addressOf(seedProjects[0].id)}`);
     const tabs = page.locator("#project-sections").getByRole("button");
     await expect(tabs.first()).toBeVisible();
+    // Below the project's head: brought into view, where the pointer can be.
+    await tabs.first().scrollIntoViewIfNeeded();
     await probe(tabs.nth(0), tabs.nth(1));
   });
 
   test("the list switches between expanded cards and compact rows", async ({
     page,
   }) => {
-    await page.goto("/");
+    // Central Oslo, where the projects other specs make don't come first.
+    await page.goto(oslo);
     const list = page.getByRole("region", { name: "Prosjektliste", exact: true });
-    const views = page.getByRole("group", { name: "Visning" });
-    const expanded = views.getByRole("button", { name: "Utvidet" });
-    const compact = views.getByRole("button", { name: "Kompakt" });
-    // Compact rows are the default, and come first.
-    await expect(compact).toHaveAttribute("aria-pressed", "true");
-    const [expandedBox, compactBox] = await Promise.all([
-      expanded.boundingBox(),
-      compact.boundingBox(),
-    ]);
-    expect(compactBox!.x).toBeLessThan(expandedBox!.x);
-    // The server renders the switch, so a click can land before hydration.
-    await expect(async () => {
-      await expanded.click();
-      await expect(expanded).toHaveAttribute("aria-pressed", "true", {
-        timeout: 1000,
-      });
-    }).toPass();
+    // The views are in the settings menu, compact rows the default and
+    // first.
+    const views = await openSettings(page);
+    await expect(views.getByRole("menuitemradio")).toHaveText(["Kompakt", "Utvidet"]);
+    await expect(views.getByRole("menuitemradio", { name: "Kompakt" })).toBeChecked();
+    const expanded = () => chooseView(page, "Utvidet");
+    const compact = () => chooseView(page, "Kompakt");
+    await page.keyboard.press("Escape");
+    await expect(views).toBeHidden();
+    await expanded();
 
     // Expanded cards add the description and a carousel of every photo.
     const cards = list.locator("[data-card-id]");
@@ -2106,15 +2062,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       img.dataset.kept = "";
     });
 
-    // The switch acts as the mouse button goes down, and shows it at once.
-    await page.emulateMedia({ reducedMotion: "no-preference" });
-    expect(
-      await compact.evaluate((button) => getComputedStyle(button).transitionDuration),
-    ).toBe("0s");
-    await compact.hover();
-    await page.mouse.down();
-    await expect(compact).toHaveAttribute("aria-pressed", "true");
-    await page.mouse.up();
+    await compact();
 
     // Compact rows share one height, with no description or gallery.
     await expect(cards.first()).toHaveAttribute("data-density", "compact");
@@ -2135,24 +2083,27 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
 
     // Back to expanded, the photos are the ones already shown, not loaded
     // anew with a blank frame.
-    await expanded.click();
+    await expanded();
     await expect(cards.first()).toHaveAttribute("data-density", "expanded");
     await expect(
       first.getByRole("group", { name: /^Bilder av / }).locator("img[data-kept]"),
     ).toBeVisible();
-    await compact.click();
+    await compact();
 
     // The choice is kept in this browser.
     await page.reload();
     await expect(
-      page.getByRole("group", { name: "Visning" }).getByRole("button", { name: "Kompakt" }),
-    ).toHaveAttribute("aria-pressed", "true");
+      (await openSettings(page)).getByRole("menuitemradio", { name: "Kompakt" }),
+    ).toBeChecked();
   });
 
   test("the strip between two cards opens the card it hovers", async ({
     page,
   }) => {
     await page.goto(oslo);
+    // Once the map has narrowed the list to its view, the rows stay put
+    // under the pointer.
+    await expect(card(page, "Nyhavna")).toHaveCount(0);
     const row = listRegion(page).locator(`[data-card-id="${project.id}"]`);
     const box = (await row.boundingBox())!;
     // Above the card link's reach, just under the border of the card before.
@@ -2174,27 +2125,27 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await expect(page).toHaveURL(new RegExp(`${await addressOf(project.id)}`));
   });
 
-  test("the sort sits beside the count, under the tabs, and status shows what it hides", async ({
+  test("the sort is an icon in the sidebar's bar, left of the filters, and status shows what it hides", async ({
     page,
   }) => {
     await page.goto("/");
-    const count = page.getByRole("status", { name: /prosjekter?$/ });
-    const sort = page.getByRole("button", { name: /^Sorter prosjekter:/ });
-    const tab = page
-      .getByRole("navigation", { name: "Liste" })
-      .getByRole("button", { name: /^Nytt/ });
-    const [countBox, sortBox, tabBox] = await Promise.all([
-      count.boundingBox(),
+    const bar = page.locator("[data-sidebar-bar]");
+    const sort = bar.getByRole("button", { name: /^Sorter prosjekter:/ });
+    const filters = bar.getByRole("button", { name: "Filtre", exact: true });
+    const [sortBox, filtersBox] = await Promise.all([
       sort.boundingBox(),
-      tab.boundingBox(),
+      filters.boundingBox(),
     ]);
+    // Side by side, on one line, the sort first.
     expect(
       Math.abs(
-        countBox!.y + countBox!.height / 2 - (sortBox!.y + sortBox!.height / 2),
+        sortBox!.y + sortBox!.height / 2 - (filtersBox!.y + filtersBox!.height / 2),
       ),
     ).toBeLessThanOrEqual(2);
-    expect(sortBox!.x).toBeGreaterThan(countBox!.x + countBox!.width);
-    expect(countBox!.y).toBeGreaterThan(tabBox!.y + tabBox!.height);
+    expect(filtersBox!.x).toBeGreaterThanOrEqual(sortBox!.x + sortBox!.width - 1);
+    // Its icon alone, named by its tooltip; no count row under the bar.
+    await expect(sort).toHaveAttribute("data-tooltip", "Sorter prosjekter");
+    await expect(page.locator("[data-list-count]")).toHaveCount(0);
     // Every status shows by default.
     const menu = await openFilter(page, "Status");
     // Rows as in the other menus, sized for a pointer, tinting at once.
@@ -2222,18 +2173,18 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await menu.getByRole("option", { name: /^Under bygging/ }).click();
     await expect(menu.getByRole("option", { selected: true })).toHaveCount(1);
     await expect(page).toHaveURL(/status=construction/);
-    // The reset is in the popover's first line; the list has none of its own.
+    // The reset is in the popover's first line, and only there: the list
+    // names no filters.
     const popover = page.locator("[data-filter-popover]");
     const popoverReset = popover.getByRole("button", {
       name: "Nullstill filtre",
       exact: true,
     });
     await expect(popoverReset).toBeVisible();
+    await expect(page.locator("[data-list-filters]")).toHaveCount(0);
     await expect(
-      page
-        .locator("[data-list-count]")
-        .getByRole("button", { name: "Nullstill filtre", exact: true }),
-    ).toHaveCount(0);
+      page.getByRole("button", { name: "Nullstill filtre", exact: true }),
+    ).toHaveCount(1);
     await shot(page, "desktop-filter-reset");
     // All of them is no filter, and the default.
     await menu.getByRole("option", { name: /^Foreslått/ }).click();
@@ -2265,12 +2216,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       name: "Filtrer prosjekter",
       exact: true,
     });
-    const reset = page.getByRole("button", {
-      name: "Nullstill filtre",
-      exact: true,
-    });
     // No place filter: the map is the place.
-    await expect(reset).toBeHidden();
     const filterButton = filters.getByRole("button", {
       name: "Filtre",
       exact: true,
@@ -2281,10 +2227,8 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await status.getByRole("option", { name: /^Planlegges/ }).click();
     await status.getByRole("option", { name: /^Ferdigstilt/ }).click();
     await page.keyboard.press("Escape");
-    // One filter set reads as set on the filter button, and the reset is in
-    // the popover alone.
+    // One filter set reads as set on the filter button.
     await expect(filterButton).toHaveAttribute("data-active", "true");
-    await expect(reset).toBeHidden();
     // Main categories first; a chosen one opens its subcategories.
     const [main, sub] = project.categories;
     // Opened again, it opens with its sections closed, not where it was
@@ -2355,10 +2299,22 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     const cards = listRegion(page).locator("[data-card-id]");
     await expect(cards.first()).toBeVisible();
     // Other specs add projects as they run; only the seed's are known here.
-    const ids = await cards.evaluateAll((items) =>
-      items.map((item) => item.getAttribute("data-card-id")),
-    );
-    const listed = seedProjects.filter((seed) => ids.includes(seed.id));
+    // The list swaps its rows in a transition, after the address has
+    // changed: read it once the rows outside the filter have left.
+    const seedListed = async () => {
+      const ids = await cards.evaluateAll((items) =>
+        items.map((item) => item.getAttribute("data-card-id")),
+      );
+      return seedProjects.filter((seed) => ids.includes(seed.id));
+    };
+    await expect
+      .poll(async () =>
+        (await seedListed())
+          .filter((seed) => !seed.categories.includes(sub))
+          .map((seed) => seed.id),
+      )
+      .toEqual([]);
+    const listed = await seedListed();
     expect(listed.length).toBeGreaterThan(0);
     for (const seed of listed) expect(seed.categories).toContain(sub);
     await openFilter(page, "Kategori");
@@ -2402,10 +2358,10 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
   test("the list follows the map, and search can frame matches outside it", async ({
     page,
   }) => {
-    // A first visit opens on southern Norway, centred between Kristiansand
-    // and Trondheim.
+    // A first visit opens on southern Norway, framed in what the sidebar
+    // leaves in sight: the map's centre stands west of it.
     await page.goto("/");
-    await expect.poll(() => mapParam(page)).toMatch(/^60\.\d+,10\.75\d*,[56](\.5)?$/);
+    await expect.poll(() => mapParam(page)).toMatch(/^60\.\d+,\d+\.\d+,[56](\.5)?$/);
     await expect(card(page, "Nyhavna")).toBeVisible();
     await expect(card(page, project.title)).toBeVisible();
     // A shared view opens where it was shared, and narrows the list.
@@ -2418,7 +2374,6 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     const search = page.getByRole("textbox", {
       name: "Søk etter prosjekt eller sted",
     });
-    await page.getByRole("button", { name: "Søk", exact: true }).click();
     await search.fill("Bergen");
     await expect(card(page, "Bybanen til Åsane")).toBeVisible();
     await expect.poll(() => mapParam(page)).toMatch(/^60\./);
@@ -2480,6 +2435,11 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     page,
   }) => {
     await page.goto(oslo);
+    // The pointer starts at the window's corner, over the map now that it
+    // runs on under the sidebar, and may hover what lies there: off it, on
+    // the account's pill, nothing shows.
+    await page.mouse.move(250, 770);
+    await expect(page.locator(".project-tooltip")).toHaveCount(0);
     const tooltip = page.locator(".project-tooltip");
     const shape = page.locator(`path[data-project-id="${project.id}"]`);
     const box = (await shape.boundingBox())!;
@@ -2498,6 +2458,11 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
 
   test("pressing a shape keeps its tooltip at the pointer", async ({ page }) => {
     await page.goto(oslo);
+    // The pointer starts at the window's corner, over the map now that it
+    // runs on under the sidebar, and may hover what lies there: off it, on
+    // the account's pill, nothing shows.
+    await page.mouse.move(250, 770);
+    await expect(page.locator(".project-tooltip")).toHaveCount(0);
     const tooltip = page.locator(".project-tooltip");
     const shape = page.locator(`path[data-project-id="${project.id}"]`);
     const box = (await shape.boundingBox())!;
@@ -2911,31 +2876,22 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await page.keyboard.press("Home");
     const min = Number(await handle.getAttribute("aria-valuemin"));
     await expect.poll(width).toBe(min);
-    // The views are symbols alone; a tooltip names them.
+    // The sort is a symbol alone; a tooltip names it.
     const tooltip = page.locator("[role=tooltip][popover]");
-    await page
-      .getByRole("group", { name: "Visning" })
-      .getByRole("button", { name: "Kompakt" })
-      .hover();
+    await page.getByRole("button", { name: /^Sorter prosjekter:/ }).hover();
     await expect(tooltip).toBeVisible();
-    await expect(tooltip).toHaveText("Kompakt");
+    await expect(tooltip).toHaveText("Sorter prosjekter");
     await page.mouse.move(0, 0);
     await expect(tooltip).toBeHidden();
-    // At its narrowest, the header still fits, the toggle in its place.
+    // At its narrowest, the pill still fits, the toggle before the tabs.
     const right = (selector: string) =>
       page
         .locator(selector)
         .first()
         .evaluate((element) => element.getBoundingClientRect().right);
-    expect(await right("[data-explorer-nav]")).toBeLessThanOrEqual(min);
-    await expect
-      .poll(async () =>
-        Math.abs(
-          (await right("[data-explorer-toggle]")) -
-            (await right("[data-toggle-slot]")),
-        ),
-      )
-      .toBeLessThanOrEqual(1);
+    // The pill stands 18px in, as the list does; the bar fits too.
+    expect(await right("[data-explorer-nav]")).toBeLessThanOrEqual(18 + min);
+    expect(await right("[data-sidebar-bar] > section")).toBeLessThanOrEqual(18 + min);
     await page.reload();
     await expect.poll(width).toBe(min);
     // A double click returns to the default width.
@@ -2947,7 +2903,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     page,
   }) => {
     await page.goto(oslo);
-    const header = page.locator("[data-explorer-header]");
+    const header = page.locator("[data-explorer-pill]");
     const filters = page.getByRole("region", {
       name: "Filtrer prosjekter",
       exact: true,
@@ -2956,11 +2912,11 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       name: "Bredde på prosjektlisten",
     });
     const login = header.getByRole("button", { name: "Logg inn", exact: true });
-    // The tabs close up as the sidebar turns narrow.
+    // Below 450px the sidebar is narrow (`narrow:`).
     const narrow = () =>
       page
-        .getByRole("navigation", { name: "Liste", exact: true })
-        .evaluate((nav) => getComputedStyle(nav).columnGap === "16px");
+        .locator("[data-explorer-layer]")
+        .evaluate((layer) => layer.getBoundingClientRect().width < 450);
     const filterButton = filters.getByRole("button", {
       name: "Filtre",
       exact: true,
@@ -2969,13 +2925,16 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       name: "Søk etter prosjekt eller sted",
     });
     const place = filters.getByRole("button", { name: /^Sted: / });
-    const searchButton = filters.getByRole("button", { name: "Søk", exact: true });
-    // No menu of extras: dark mode is in the account menu.
+    // No menu of extras: signed out, the pill holds logging in and the
+    // settings menu.
     await expect(header.getByRole("button", { name: "Flere valg" })).toHaveCount(0);
-    await expect(header.getByRole("switch", { name: "Mørk modus" })).toHaveCount(0);
-    // The filter and search buttons show at every width.
+    await expect(header.locator("[data-theme-toggle]")).toHaveCount(0);
+    await expect(
+      header.getByRole("button", { name: "Innstillinger", exact: true }),
+    ).toBeVisible();
+    // The filter button and the search show at every width.
     await expect(filterButton).toBeVisible();
-    await expect(searchButton).toBeVisible();
+    await expect(search).toBeVisible();
     expect(await narrow()).toBe(false);
     await expect(login).toHaveText("Logg inn");
     await shot(page, "sidebar-full");
@@ -2987,12 +2946,12 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     // Logging in keeps its name at every width.
     await expect(login).toHaveText("Logg inn");
     await expect(place).toBeVisible();
-    await expect(searchButton).toBeVisible();
+    await expect(search).toBeVisible();
     // One step back, it is full again.
     await page.keyboard.press("ArrowRight");
     await expect.poll(narrow).toBe(false);
-    // At its narrowest, nothing wraps, the place keeps its name, the search
-    // keeps room to type, and the toggle stands in its place.
+    // At its narrowest, nothing wraps, the place keeps its name, and the
+    // search keeps room to type.
     await page.keyboard.press("Home");
     const min = Number(await handle.getAttribute("aria-valuemin"));
     const right = (selector: string) =>
@@ -3000,34 +2959,13 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
         .locator(selector)
         .first()
         .evaluate((element) => element.getBoundingClientRect().right);
-    expect(await right("[data-explorer-nav]")).toBeLessThanOrEqual(min);
-    await expect
-      .poll(async () =>
-        Math.abs(
-          (await right("[data-explorer-toggle]")) -
-            (await right("[data-toggle-slot]")),
-        ),
-      )
-      .toBeLessThanOrEqual(1);
-    expect(await right("[data-explorer-layer] [data-list-tab=feed]")).toBeLessThan(
-      (await searchButton.boundingBox())!.x,
-    );
+    // The pill and the bar stand 18px in, as the list does.
+    expect(await right("[data-explorer-nav]")).toBeLessThanOrEqual(18 + min);
+    expect(await right("[data-sidebar-bar] > section")).toBeLessThanOrEqual(18 + min);
+    // (The sort beside the filters takes 42px of it: some 70px are left.)
+    expect((await search.boundingBox())!.width).toBeGreaterThan(64);
     await expect(place).not.toHaveText("");
     await shot(page, "sidebar-narrow");
-    // The search opens with room to type, over the end of the tabs if it
-    // must; Escape closes it, back on its button.
-    await searchButton.click();
-    await expect(search).toBeVisible();
-    await expect(search).toBeFocused();
-    expect((await search.boundingBox())!.width).toBeGreaterThan(100);
-    await shot(page, "sidebar-narrow-search");
-    await search.press("Escape");
-    await expect(search).toBeHidden();
-    await expect(searchButton).toBeFocused();
-    // "/" opens it too.
-    await page.keyboard.press("/");
-    await expect(search).toBeFocused();
-    await page.keyboard.press("Escape");
     // The filter button holds category and status.
     await filterButton.click();
     const popover = page.getByRole("dialog", { name: "Filtre", exact: true });
@@ -3059,11 +2997,8 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     const titles = page.locator("[data-card-id] h2 a");
     await expect(titles.first()).toBeVisible();
     // Every title, in either view, stops at two lines.
-    for (const density of ["Kompakt", "Utvidet"]) {
-      await page
-        .getByRole("group", { name: "Visning" })
-        .getByRole("button", { name: density })
-        .click();
+    for (const density of ["Kompakt", "Utvidet"] as const) {
+      await chooseView(page, density);
       const clamps = await titles.evaluateAll((buttons) =>
         buttons.map(
           (button) =>
@@ -3124,25 +3059,23 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       "inert",
       "",
     );
-    // It takes the sidebar's whole height, header included.
+    // It takes the list's whole sheet, 18px in from the window, over the
+    // account's pill, which it leaves in sight.
+    const sheet = (await page.locator("[data-sidebar-sheet]").boundingBox())!;
     await expect
       .poll(async () => {
         const box = await layer.boundingBox();
-        return box && [Math.round(box.y), Math.round(box.height)];
+        return (
+          box &&
+          [box.x, box.y, box.width, box.height].map(Math.round)
+        );
       })
-      .toEqual([0, 800]);
+      .toEqual([18, 18, sheet.width, sheet.height].map(Math.round));
     await expect(
-      page.getByRole("link", { name: "Planfri hjem", exact: true }),
-    ).toHaveCount(0);
-    const inner = await page
-      .locator("#project-panel")
-      .evaluate((element) => element.clientWidth);
-    await expect
-      .poll(async () => {
-        const box = await layer.boundingBox();
-        return box && [Math.round(box.x), Math.round(box.width)];
-      })
-      .toEqual([0, inner]);
+      page
+        .locator("[data-explorer-pill]")
+        .getByRole("button", { name: "Innstillinger", exact: true }),
+    ).toBeVisible();
     await expect(
       page.getByRole("region", { name: "Prosjektkart" }).first(),
     ).toBeVisible();
@@ -3186,48 +3119,51 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       name: "Skjul prosjektlisten",
       exact: true,
     });
-    const before = await toggle.boundingBox();
-    const brandBefore = await page
-      .locator("[data-explorer-brand]")
-      .getByRole("link", { name: "Planfri hjem", exact: true })
-      .boundingBox();
     const mapWidth = async () =>
       Math.round(
         (await page.getByRole("region", { name: "Prosjektkart" }).first().boundingBox())!
           .width,
       );
-    const narrow = await mapWidth();
+    // The map runs on under the floating list, which stands as far in from
+    // the window's top as from its side.
+    expect(await mapWidth()).toBe(1280);
+    const sheet = (await page.locator("[data-explorer-layer]").boundingBox())!;
+    expect([sheet.x, sheet.y].map(Math.round)).toEqual([18, 18]);
+    // The toggle stands first in the bar, before the search.
+    const before = (await toggle.boundingBox())!;
+    const beforeWash = (await toggle.locator("> span").boundingBox())!;
+    expect(before.x).toBeLessThan(
+      (await page.locator("[data-search-field]").boundingBox())!.x,
+    );
     await toggle.click();
     await expect(panel).toHaveAttribute("data-sidebar-mode", "collapsed");
-    // The list slides away over a map already at its new size.
-    await expect.poll(mapWidth).toBe(1280);
     await expect(listRegion(page)).toBeHidden();
-    expect(narrow).toBeLessThan(1280);
+    await expect(page.locator("[data-explorer-pill]")).toHaveCount(0);
+    expect(await mapWidth()).toBe(1280);
     await shot(page, "sidebar-collapsed");
-    // The toggle stays put, left of the logo, which stays put too.
+    // A card in the corner keeps the logo, the toggle left of it, and
+    // takes the focus the toggle had.
     const expand = page.getByRole("button", {
       name: "Vis prosjektlisten",
       exact: true,
     });
-    const logo = page.locator("[data-explorer-brand]").getByRole("link", {
-      name: "Planfri hjem",
-      exact: true,
-    });
+    const card = page.locator("[data-sidebar-tab]");
+    const logo = card.getByRole("link", { name: "Planfri hjem", exact: true });
     await expect(logo).toBeVisible();
-    await expect
-      .poll(async () => {
-        const [box, mark] = [await expand.boundingBox(), await logo.boundingBox()];
-        return (
-          box &&
-          mark && [
-            Math.round(box.x) === Math.round(before!.x),
-            Math.round(box.y) === Math.round(before!.y),
-            box.x + box.width <= mark.x,
-            Math.round(mark.x) === Math.round(brandBefore!.x),
-          ]
-        );
-      })
-      .toEqual([true, true, true, true]);
+    await expect(expand).toBeFocused();
+    const [box, mark, corner] = [
+      await expand.boundingBox(),
+      await logo.boundingBox(),
+      await card.boundingBox(),
+    ];
+    expect([corner!.x, corner!.y].map(Math.round)).toEqual([18, 18]);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(mark!.x);
+    // The toggle stays put as the card takes over from the bar: its wash
+    // and icon stand where they stood.
+    const wash = (await expand.locator("> span").boundingBox())!;
+    expect([wash.x, wash.y, wash.width, wash.height].map(Math.round)).toEqual(
+      [beforeWash.x, beforeWash.y, beforeWash.width, beforeWash.height].map(Math.round),
+    );
     // A project picked on the map opens as the usual sidebar panel...
     // Other tests' projects can lie on top of it, so no pointer here.
     await page
@@ -3241,7 +3177,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
         const box = await layer.boundingBox();
         return box && [Math.round(box.x), Math.round(box.y), box.width < 700];
       })
-      .toEqual([0, 0, true]);
+      .toEqual([18, 18, true]);
     // ...and closing it returns to the collapsed list, also after a reload.
     await page.getByRole("button", { name: "Lukk prosjekt", exact: true }).click();
     await expect(layer).toHaveCount(0);
@@ -3252,7 +3188,8 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await expect(expand).toBeVisible();
     await expand.click();
     await expect(listRegion(page)).toBeVisible();
-    await expect.poll(mapWidth).toBe(narrow);
+    await expect(toggle).toBeFocused();
+    expect(await mapWidth()).toBe(1280);
   });
 
   for (const motion of ["reduce", "no-preference"] as const)
@@ -3262,13 +3199,13 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       await page.emulateMedia({ reducedMotion: motion });
       await page.goto(oslo);
       const map = page.locator(".leaflet-container");
-      // Beside the list, the map starts where the sidebar ends.
-      const sidebar = (await map.boundingBox())!.x;
+      const panel = page.locator("#project-panel");
+      // The map runs on under the list, which covers it up to its edge.
+      const edge = (await panel.boundingBox())!;
+      const sidebar = edge.x + edge.width;
       expect(sidebar).toBeGreaterThan(300);
       await page.getByRole("button", { name: "Skjul prosjektlisten", exact: true }).click();
-      const panel = page.locator("#project-panel");
       await expect(panel).toHaveAttribute("data-sidebar-mode", "collapsed");
-      await expect.poll(async () => (await map.boundingBox())!.x).toBe(0);
       const listed = page.locator(`[data-card-id="${project.id}"]`);
       await expect(listed).not.toHaveAttribute("data-off-map");
       // Dragged until the shape lies where the sidebar will be when it's
@@ -3310,7 +3247,6 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       const before = await rows();
       await page.getByRole("button", { name: "Vis prosjektlisten", exact: true }).click();
       await expect(panel).toHaveAttribute("data-sidebar-mode", "normal");
-      await expect.poll(async () => (await map.boundingBox())!.x).toBe(sidebar);
       await page.waitForTimeout(300);
       expect(
         await page.evaluate(() => (window as unknown as { changes: string[] }).changes),
@@ -3356,54 +3292,29 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     expect(await page.evaluate(() => (window as unknown as { shown: string[] }).shown)).toEqual([]);
   });
 
-  test("the base map moves with the list's edge, in the same frame", async ({
+  test("the map keeps its size as the list collapses and expands", async ({
     page,
   }) => {
     await page.emulateMedia({ reducedMotion: "no-preference" });
-    // Specs run without the base map unless they ask for it.
-    await page.addInitScript(() => localStorage.setItem("planfri:basemap", "on"));
     await page.goto(oslo);
-    const basemap = page.locator("[data-basemap]");
-    await expect(page.locator(".leaflet-gl-layer")).toBeAttached();
-    await page.getByRole("button", { name: "Skjul prosjektlisten", exact: true }).click();
     const panel = page.locator("#project-panel");
-    await expect(panel).toHaveAttribute("data-sidebar-mode", "collapsed");
-    await expect(basemap).toHaveAttribute("data-basemap", "idle", { timeout: 20_000 });
-    // Checked as the map takes its new size, before that frame is painted:
-    // the base map's canvas already has the size and place to match.
+    // The list floats over the map, so the map never lays out again.
     await page.locator(".leaflet-container").evaluate((element) => {
-      const misfits: number[][] = [];
-      Object.assign(window, { misfits });
-      new ResizeObserver(() => {
-        const map = element.getBoundingClientRect();
-        const layer = element.querySelector(".leaflet-gl-layer")!;
-        const gl = layer.getBoundingClientRect();
-        const canvas = layer.querySelector("canvas")!;
-        const width = canvas.width / devicePixelRatio;
-        misfits.push(
-          [
-            gl.left - (map.left - map.width * 0.15),
-            gl.width - map.width * 1.3,
-            width - map.width * 1.3,
-          ].map(Math.round),
-        );
-      }).observe(element);
+      const sizes: number[] = [];
+      Object.assign(window, { sizes });
+      new ResizeObserver(() =>
+        sizes.push(Math.round(element.getBoundingClientRect().width)),
+      ).observe(element);
     });
+    await page.getByRole("button", { name: "Skjul prosjektlisten", exact: true }).click();
+    await expect(panel).toHaveAttribute("data-sidebar-mode", "collapsed");
     await page.getByRole("button", { name: "Vis prosjektlisten", exact: true }).click();
     await expect(panel).toHaveAttribute("data-sidebar-mode", "normal");
-    // The first entry is from before; the second, the map taking its size.
-    await expect
-      .poll(() =>
-        page.evaluate(
-          () => (window as unknown as { misfits: number[][] }).misfits.length,
-        ),
-      )
-      .toBeGreaterThan(1);
-    const misfits = await page.evaluate(
-      () => (window as unknown as { misfits: number[][] }).misfits,
-    );
-    for (const misfit of misfits)
-      for (const value of misfit) expect(Math.abs(value)).toBeLessThanOrEqual(1);
+    await page.waitForTimeout(500);
+    // The first entry is from before.
+    expect(
+      await page.evaluate(() => (window as unknown as { sizes: number[] }).sizes),
+    ).toEqual([1280]);
   });
 });
 
@@ -3452,14 +3363,19 @@ test.describe("the place menu", () => {
     const labels = await menu
       .getByRole("option")
       .evaluateAll((options) => options.map((option) => option.dataset.label));
-    const main = 1 + mainCities.length;
-    expect(labels.slice(0, main)).toEqual(["Norge", ...mainCities]);
+    // "Nær meg" leads, ruled off from the places.
+    expect(labels[0]).toBe("Nær meg");
+    await expect(
+      menu.locator('[data-label="Nær meg"] + [role="separator"]'),
+    ).toHaveCount(1);
+    const main = 2 + mainCities.length;
+    expect(labels.slice(1, main)).toEqual(["Norge", ...mainCities]);
     const rest = labels.slice(main) as string[];
     expect(rest.length).toBeGreaterThan(0);
     expect(rest).toEqual([...rest].sort((a, b) => a.localeCompare(b, "nb")));
     expect(rest).not.toContain("Stavanger");
     // A line sets the rest apart.
-    await expect(menu.getByRole("separator")).toHaveCount(1);
+    await expect(menu.getByRole("separator")).toHaveCount(2);
     await expect(
       menu.locator('[data-label="Stavanger"] + [role="separator"]'),
     ).toHaveCount(1);
@@ -3479,7 +3395,9 @@ test.describe("the place menu", () => {
     const labels = () =>
       menu
         .getByRole("option")
-        .evaluateAll((options) => options.map((o) => o.dataset.label));
+        .evaluateAll((options) =>
+          options.map((o) => o.dataset.label).filter((label) => label !== "Nær meg"),
+        );
     const pin = (name: string) =>
       menu.getByRole("button", { name: `Fest ${name}`, exact: true });
     const unpin = (name: string) =>
@@ -3568,6 +3486,8 @@ test.describe("the place follows the map", () => {
     test("picking a place moves the map; zooming names the place; clearing shows Norway", async ({
       page,
     }) => {
+      // A picked place holds for a while: the clock skips past it.
+      await page.clock.install();
       // Finished projects left out, so the places named are as measured.
       await page.goto(
         "/?kart=59.9100,10.8500,9&status=proposed,planned,construction",
@@ -3590,7 +3510,7 @@ test.describe("the place follows the map", () => {
       await expect(listed(page, seedProjects[0].title)).toHaveCount(0);
       // Zooming out of Bergen clears it once the view is wide. A picked
       // place holds while the map moves to it.
-      await page.waitForTimeout(1600);
+      await page.clock.fastForward(1600);
       const zoomOut = page.getByRole("button", { name: "Zoom ut", exact: true });
       await expect(async () => {
         await zoomOut.click();
@@ -3602,7 +3522,7 @@ test.describe("the place follows the map", () => {
       await options.getByRole("option", { name: /^Vestland/ }).click();
       await expect(place(page, "Vestland")).toBeVisible();
       await expect.poll(() => zoomOf(page)).toBeLessThan(9);
-      await page.waitForTimeout(1600);
+      await page.clock.fastForward(1600);
       await expect(place(page, "Vestland")).toBeVisible();
       const framed = zoomOf(page);
       await expect(async () => {
@@ -3680,10 +3600,9 @@ test.describe("the place follows the map", () => {
       expect(after.at(-1)).toMatchObject({ fits: true, overflow: "ellipsis" });
     });
 
-    test("a place named late in a slow frame still resizes its pill from the start", async ({
+    test("a place named late in a slow frame resizes its pill at once", async ({
       page,
     }) => {
-      await page.emulateMedia({ reducedMotion: "no-preference" });
       await page.goto("/?sted=Vestland");
       await expect.poll(() => latOf(page)).toBeCloseTo(60.9, 0);
       await place(page, "Vestland").click();
@@ -3691,32 +3610,27 @@ test.describe("the place follows the map", () => {
         .getByRole("listbox", { name: "Sted", exact: true })
         .getByRole("option", { name: /^Oslo/ });
       await expect(option).toBeVisible();
-      // Picked at the end of a long frame, as a pan ending names a place: by
-      // the first frame drawn after, the resizing has barely begun.
-      const first = await option.evaluate(
+      // Picked at the end of a long frame, as a pan ending names a place: the
+      // next frame drawn has the pill at its new width, nothing easing there.
+      const resizing = await option.evaluate(
         (option) =>
-          new Promise<number>((resolve) => {
+          new Promise<boolean>((resolve) => {
             requestAnimationFrame(() => {
               const until = performance.now() + 200;
               while (performance.now() < until);
               (option as HTMLElement).click();
-              const look = () => {
-                const motion = document
-                  .getAnimations()
-                  .find(
-                    (animation) =>
-                      animation.id === "choice-width" &&
-                      animation.playState === "running",
-                  );
-                if (motion) resolve(Number(motion.currentTime));
-                else requestAnimationFrame(look);
-              };
-              requestAnimationFrame(look);
+              requestAnimationFrame(() =>
+                resolve(
+                  document
+                    .getAnimations()
+                    .some((animation) => animation.id === "choice-width"),
+                ),
+              );
             });
           }),
       );
+      expect(resizing).toBe(false);
       await expect(place(page, "Oslo")).toHaveText("Oslo");
-      expect(first).toBeLessThan(60);
     });
 
     test("a linked place frames the map", async ({ page }) => {
@@ -3733,27 +3647,6 @@ test.describe("the place follows the map", () => {
       isMobile: true,
       hasTouch: true,
       userAgent: devices["Pixel 7"].userAgent,
-    });
-
-    test("the count says what's in view in words; the place's zooms the map out to it", async ({
-      page,
-    }) => {
-      await page.goto("/?kart=59.9100,10.7500,14");
-      const drawer = page.locator("[data-explorer-drawer]");
-      const visible = drawer.getByRole("status", {
-        name: /^\d+ på kartet$/,
-      });
-      await expect(visible).toHaveText(/^\d+ på kartet$/);
-      // The place's count zooms the map out to the whole place, as on
-      // desktop, the drawer kept at its middle height above it.
-      await expectDrawerHeight(page, 0.58);
-      const inPlace = drawer.getByRole("button", {
-        name: /^\d+ prosjekte?r? i Oslo$/,
-      });
-      await inPlace.tap();
-      await expect.poll(() => zoomOf(page)).toBeLessThan(14);
-      await expectDrawerHeight(page, 0.58);
-      await expect(inPlace).toHaveCount(0);
     });
 
     test("a picked place keeps the drawer's height, coming down from full, framed above it", async ({
@@ -3840,7 +3733,9 @@ test.describe("the place follows the map", () => {
       const labels = () =>
         sheet
           .getByRole("option")
-          .evaluateAll((options) => options.map((o) => o.dataset.label));
+          .evaluateAll((options) =>
+          options.map((o) => o.dataset.label).filter((label) => label !== "Nær meg"),
+        );
       await expect(sheet).toBeVisible();
       // Until switched on, no pins; the switch stays in view at the bottom.
       await expect(sheet.locator("[data-slot=choice-pin]")).toHaveCount(0);
@@ -3926,24 +3821,31 @@ test.describe("desktop sidebar panels", () => {
         .boundingBox();
       return found && [found.x, found.y, Math.round(found.width), found.height];
     };
-    // Covering the sidebar: the width is relative to the sidebar's, read
-    // each time, since the sidebar widens to fit its header as it hydrates.
+    // Covering the list's sheet: how far each edge stands from the sheet's,
+    // read each time, as the sidebar settles its width as it hydrates.
     const besideMap = async (name: string) => {
       const found = await box(name);
-      const inner = await sidebar.evaluate((element) => element.clientWidth);
-      return found && [found[0], found[1], found[2] - inner, found[3]];
+      const sheet = (await page.locator("[data-sidebar-sheet]").boundingBox())!;
+      return (
+        found &&
+        [
+          found[0] - sheet.x,
+          found[1] - sheet.y,
+          found[2] - Math.round(sheet.width),
+          found[3] - sheet.height,
+        ].map(Math.round)
+      );
     };
 
     // Forslag: a panel on its own URL, covering the whole sidebar.
-    await page.getByRole("button", { name: "Konto", exact: true }).click();
-    await accountMenuItem(page, /^Forslag/).click();
+    await page.locator("[data-explorer-pill] [data-queue-button]").click();
     const suggestions = page.locator('[data-sidebar-panel="suggestions"]');
     await expect(suggestions).toBeVisible();
     await expect(page).toHaveURL(/\/forslag\?kart=/);
     await expect(
       suggestions.getByRole("heading", { name: "Forslag", exact: true }),
     ).toBeVisible();
-    await expect.poll(() => besideMap("suggestions")).toEqual([0, 0, 0, 800]);
+    await expect.poll(() => besideMap("suggestions")).toEqual([0, 0, 0, 0]);
     await expect(page.getByRole("dialog")).toHaveCount(0);
     // No full-page mode.
     await expect(
@@ -3962,14 +3864,14 @@ test.describe("desktop sidebar panels", () => {
     await openSaved(page);
     const saved = page.locator('[data-sidebar-panel="saved"]');
     await expect(saved).toBeVisible();
-    await expect.poll(() => besideMap("saved")).toEqual([0, 0, 0, 800]);
+    await expect.poll(() => besideMap("saved")).toEqual([0, 0, 0, 0]);
     await page.keyboard.press("Escape");
     await expect(saved).toHaveCount(0);
     await openOwnProfile(page);
     const account = page.locator('[data-sidebar-panel="account"]');
     await expect(account).toBeVisible();
     await expect(account.locator("[data-account-panel]")).toBeVisible();
-    await expect.poll(() => besideMap("account")).toEqual([0, 0, 0, 800]);
+    await expect.poll(() => besideMap("account")).toEqual([0, 0, 0, 0]);
     await account.getByRole("button", { name: "Lukk", exact: true }).click();
     await expect(account).toHaveCount(0);
     await expect(sidebar).toHaveAttribute("data-sidebar-mode", "normal");
@@ -4031,22 +3933,24 @@ test.describe("the list holds what the uncovered map shows", () => {
       await page.goto("/");
       const box = (await page.locator(".leaflet-container").boundingBox())!;
       const aside = (await page.locator("#project-panel").boundingBox())!;
-      // The map starts where the sidebar ends: none of it lies behind.
-      expect(Math.round(box.x)).toBe(Math.round(aside.x + aside.width));
-      await show(page, await viewWith(page, east, [-8, 300]));
+      // The map runs on under the floating sidebar; the list takes what it
+      // leaves in sight, from its edge on.
+      expect(Math.round(box.x)).toBe(0);
+      const edge = aside.x + aside.width - box.x;
+      await show(page, await viewWith(page, east, [edge - 8, 300]));
       await expect(listed(page, area.title)).toHaveCount(0);
-      await show(page, await viewWith(page, east, [8, 300]));
+      await show(page, await viewWith(page, east, [edge + 8, 300]));
       await expect(listed(page, area.title)).toBeVisible();
       // Just past the right and bottom edges is out too.
       const west = area.geometry.reduce((a, b) => (b[1] < a[1] ? b : a));
       await show(page, await viewWith(page, west, [box.width + 8, 300]));
       await expect(listed(page, area.title)).toHaveCount(0);
       const south = area.geometry.reduce((a, b) => (b[0] < a[0] ? b : a));
-      await show(page, await viewWith(page, south, [300, -8]));
+      await show(page, await viewWith(page, south, [edge + 300, -8]));
       await expect(listed(page, area.title)).toHaveCount(0);
-      await show(page, await viewWith(page, north, [300, box.height + 8]));
+      await show(page, await viewWith(page, north, [edge + 300, box.height + 8]));
       await expect(listed(page, area.title)).toHaveCount(0);
-      await show(page, await viewWith(page, north, [300, box.height - 8]));
+      await show(page, await viewWith(page, north, [edge + 300, box.height - 8]));
       await expect(listed(page, area.title)).toBeVisible();
     });
 
@@ -4055,15 +3959,18 @@ test.describe("the list holds what the uncovered map shows", () => {
     }) => {
       await page.goto("/");
       const box = (await page.locator(".leaflet-container").boundingBox())!;
+      const aside = (await page.locator("#project-panel").boundingBox())!;
+      // The middle of what the sidebar leaves in sight.
+      const centre = (aside.x + aside.width + box.width) / 2;
       // Within the line's extent, but well clear of its bend.
       const [start, , , end] = line.geometry;
       const corner: [number, number] = [end[0] + 0.004, start[1] - 0.004];
-      await show(page, await viewWith(page, corner, [box.width / 2, box.height / 2]));
+      await show(page, await viewWith(page, corner, [centre, box.height / 2]));
       await expect(listed(page, line.title)).toHaveCount(0);
       // No corner in view, only the middle of a side passing through.
       const [a, b] = line.geometry;
       const middle: [number, number] = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-      await show(page, await viewWith(page, middle, [box.width / 2, box.height / 2]));
+      await show(page, await viewWith(page, middle, [centre, box.height / 2]));
       await expect(listed(page, line.title)).toBeVisible();
     });
   });
@@ -4105,7 +4012,7 @@ test.describe("the list holds what the uncovered map shows", () => {
       await page.goto("/");
       await expectDrawerHeight(page, 0.58);
       // The list holds what the folded drawer leaves in sight, at every height.
-      const top = 844 - 124;
+      const top = 844 - compactHeight;
       const south = area.geometry.reduce((a, b) => (b[0] < a[0] ? b : a));
       await show(page, await viewWith(page, north, [195, top + 8]));
       await expect(listed(page, area.title)).toHaveCount(0);
@@ -4148,13 +4055,8 @@ test("menus, the sidebar and projects open as the mouse goes down", async ({
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");
   const sort = page.getByRole("button", { name: /^Sorter prosjekter:/ });
-  // The server renders the menu, so a click can land before hydration.
-  await expect(async () => {
-    await sort.click();
-    await expect(sort).toHaveAttribute("aria-expanded", "true", {
-      timeout: 1000,
-    });
-  }).toPass();
+  await sort.click();
+  await expect(sort).toHaveAttribute("aria-expanded", "true");
   await page.keyboard.press("Escape");
   await expect(sort).toHaveAttribute("aria-expanded", "false");
 
@@ -4202,12 +4104,8 @@ test("search, filters, saving and menus act as the mouse goes down", async ({
     exact: true,
   });
   const sort = page.getByRole("button", { name: /^Sorter prosjekter:/ });
-  await expect(async () => {
-    await sort.click();
-    await expect(sort).toHaveAttribute("aria-expanded", "true", {
-      timeout: 1000,
-    });
-  }).toPass();
+  await sort.click();
+  await expect(sort).toHaveAttribute("aria-expanded", "true");
   await page.keyboard.press("Escape");
   const press = async (target: Locator) => {
     const box = (await target.boundingBox())!;
@@ -4215,15 +4113,14 @@ test("search, filters, saving and menus act as the mouse goes down", async ({
     await page.mouse.down();
   };
 
-  // The search button opens the field, which takes focus and keeps it past
-  // the release.
+  // A press on the search's box focuses it and keeps it past the release.
   const field = page.getByLabel("Søk etter prosjekt eller sted");
-  await press(filters.getByRole("button", { name: "Søk", exact: true }));
+  await press(page.locator("[data-search-field]"));
   await expect(field).toBeFocused();
   await page.mouse.up();
   await expect(field).toBeFocused();
   await page.keyboard.press("Escape");
-  await expect(field).toBeHidden();
+  await expect(field).not.toBeFocused();
 
   // The filter button opens its popover, and its rows open.
   const filterButton = filters.getByRole("button", {
@@ -4246,10 +4143,7 @@ test("search, filters, saving and menus act as the mouse goes down", async ({
   await expect(popover).toBeHidden();
 
   // A card's save, in the expanded view, then the project's.
-  await page
-    .getByRole("group", { name: "Visning" })
-    .getByRole("button", { name: "Utvidet" })
-    .click();
+  await chooseView(page, "Utvidet");
   const card = page.locator("[data-card-id]").first();
   const cardSave = card.locator("[data-save]");
   await press(cardSave);
@@ -4266,9 +4160,9 @@ test("search, filters, saving and menus act as the mouse goes down", async ({
     .locator("[data-project-actions]")
     .getByRole("button", { name: "Flere valg" });
   await press(menu);
-  await expect(page.getByRole("menuitemcheckbox", { name: "Lagre" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Kopier lenke" })).toBeVisible();
   await page.mouse.up();
-  await expect(page.getByRole("menuitemcheckbox", { name: "Lagre" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Kopier lenke" })).toBeVisible();
 });
 
 test.describe("the first visit", () => {
@@ -4296,27 +4190,23 @@ test.describe("the first visit", () => {
     await expect(page.locator("[data-welcome]")).toHaveCount(0);
   });
   for (const width of [390, 1280])
-    test(`its wash keeps its rounded ends at ${width}px`, async ({ page }) => {
+    test(`its note is drawn whole at ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 844 });
       await page.goto("/");
       const section = page.locator("[data-welcome] section");
       await expect(section).toBeVisible();
-      // The wash reaches 8px (phones) or 12px past the row; whatever clips
-      // the row must leave room for it, without a clip-margin to lean on.
-      // Read once the page has hydrated and laid out its own copy.
+      // Flagged by its hatched band inside the list's gutter: whatever clips
+      // the row (it folds away) leaves the whole note showing. Read once the
+      // page has hydrated and laid out its own copy.
       const measure = () =>
         section.evaluate((element) => {
-          const reach = -parseFloat(getComputedStyle(element, "::before").left);
           const row = element.getBoundingClientRect();
-          let room = Infinity;
-          // The row itself counts: its own clip would cut its wash.
-          for (let node: Element | null = element; node; node = node.parentElement) {
+          for (let node = element.parentElement; node; node = node.parentElement) {
             if (getComputedStyle(node).overflowX === "visible") continue;
             const box = node.getBoundingClientRect();
-            room = Math.min(room, row.left - box.left, box.right - row.right);
-            break;
+            return row.left >= box.left && row.right <= box.right && row.width > 0;
           }
-          return room >= reach && reach > 0;
+          return true;
         });
       await expect.poll(measure).toBe(true);
       await shot(page, `welcome-${width}`);

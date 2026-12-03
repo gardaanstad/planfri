@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
-import type { Project } from "../lib/data";
+import type { ListProject } from "../lib/data";
 import {
   storedTimeTravel,
   storeTimeTravel,
@@ -17,7 +17,7 @@ export function useTimeTravel({
   projects,
   initialYear,
 }: {
-  projects: Project[];
+  projects: ListProject[];
   initialYear?: number;
 }) {
   const stored = useSyncExternalStore(

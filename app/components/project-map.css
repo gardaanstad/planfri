@@ -6,6 +6,34 @@
  * Application-owned map controls use Tailwind utilities.
  */
 /*
+ * The little of maplibre-gl.css (5.24.0) the base map needs: its container
+ * clips, its canvas sits at the corner, and the control corners MapLibre
+ * makes anyway stay out of the way. The rest of that sheet styles controls,
+ * popups and markers this map never makes (most of it inline SVG), and the
+ * base map takes no pointer of its own (`interactive: false`).
+ */
+.maplibregl-map {
+  overflow: hidden;
+  position: relative;
+  -webkit-tap-highlight-color: rgb(0 0 0 / 0);
+}
+
+.maplibregl-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.maplibregl-ctrl-top-left,
+.maplibregl-ctrl-top-right,
+.maplibregl-ctrl-bottom-left,
+.maplibregl-ctrl-bottom-right {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+}
+
+/*
  * Colours that follow the base map rather than the page: a halo around
  * shapes and handles in the map's own tone, and the drawing outline. The
  * street map stays light in dark mode. Leaflet writes `stroke` attributes;
@@ -21,7 +49,13 @@
   --map-draw: #5fb38c;
 }
 
+/*
+ * OpenStreetMap's candidates, while drawing, are cased as projects are. A
+ * road's core and a railway's dashes are in the map's tone too.
+ */
 [data-project-map] .project-casing,
+[data-project-map] .project-stripes,
+[data-project-map] .osm-casing,
 [data-project-map] .project-dot {
   stroke: var(--map-halo);
 }
@@ -52,9 +86,10 @@
   display: none;
 }
 
+/* Clear of what lies over the map's left edge (`--map-start`). */
 [data-project-map] .leaflet-control-scale {
   margin-bottom: 20px !important;
-  margin-left: 22px !important;
+  margin-left: calc(var(--map-start, 0px) + 22px) !important;
 }
 
 [data-project-map][data-drawing="true"] .leaflet-control-scale {

@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext } from "@playwright/test";
+import { expect, type APIRequestContext } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import type { Project, ProjectUpdate } from "../app/lib/data";
 import {
@@ -8,7 +8,7 @@ import {
   osloDay,
 } from "../app/lib/consultations";
 import { seedProjects } from "../scripts/seed-data";
-import { member, mutation, origin, signIn, uniqueName, addressOf } from "./support";
+import { apart, member, mutation, origin, signIn, uniqueName, addressOf, test } from "./support";
 
 type Account = Awaited<ReturnType<typeof member>>;
 
@@ -34,14 +34,13 @@ async function publish(
   title: string,
   updates: ProjectUpdate[],
 ) {
-  const project: Project = {
-    ...seedProjects[0],
+  const project: Project = apart(seedProjects[0], {
     id: `test-project-${randomUUID()}`,
     title,
     status: "planned",
     year: "2030",
     updates,
-  };
+  });
   const response = await mutation(
     request,
     "/api/community",

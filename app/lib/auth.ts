@@ -1,6 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { headers } from "next/headers";
+import { getCookies } from "better-auth/cookies";
 import { createAppAuth } from "./auth-config";
 import { getDb } from "./db/client";
 
@@ -42,13 +43,40 @@ export function getAuth() {
 }
 /**
  * Reads the session without renewing it; renewal happens through
- * /api/auth/get-session, which can send cookies.
+ * /api/auth/get-session, which can send cookies. From the signed cookie it
+ * is cached in while that lasts (`cookieCache` in auth-config.ts), or with
+ * `fresh`, from the database: what a write acts on.
  */
-export function readSession(requestHeaders: Headers) {
+export function readSession(requestHeaders: Headers, fresh = false) {
   return getAuth().api.getSession({
     headers: requestHeaders,
-    query: { disableRefresh: true },
+    query: { disableRefresh: true, disableCookieCache: fresh },
   });
+}
+/**
+ * `Set-Cookie` values that expire the cached session the request carries,
+ * so the next read takes the account from the database: for a response to
+ * a change of the account's own fields (a username, a profile).
+ */
+export function forgetCachedSession(requestHeaders: Headers) {
+  const { name, attributes } = getCookies(getAuth().options).sessionData;
+  const sent = (requestHeaders.get("cookie") ?? "")
+    .split(";")
+    .map((pair) => pair.split("=")[0].trim())
+    // Long ones are split into numbered chunks (`name.0`, `name.1`).
+    .filter((cookie) => cookie === name || cookie.startsWith(`${name}.`));
+  return sent.map((cookie) =>
+    [
+      `${cookie}=`,
+      "Max-Age=0",
+      `Path=${attributes.path ?? "/"}`,
+      attributes.secure ? "Secure" : "",
+      "HttpOnly",
+      `SameSite=${attributes.sameSite ?? "Lax"}`,
+    ]
+      .filter(Boolean)
+      .join("; "),
+  );
 }
 /** The current page request's session, looked up once per render. */
 export const getPageSession = cache(async () => readSession(await headers()));

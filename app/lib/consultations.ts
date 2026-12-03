@@ -8,7 +8,7 @@
  * Days are Norwegian days: a deadline is open through the end of its day in
  * Europe/Oslo, wherever the reader is.
  */
-import type { Project, ProjectUpdate } from "./data";
+import type { ListProject, ListUpdate, ProjectUpdate } from "./data";
 
 export type ConsultationState = "upcoming" | "open" | "closed";
 
@@ -41,15 +41,17 @@ export function consultationStart(update: Pick<ProjectUpdate, "date">) {
       : date;
 }
 
-export const isConsultation = (
-  update: ProjectUpdate,
-): update is ProjectUpdate & {
+export type Consultation<U extends ListUpdate = ProjectUpdate> = U & {
   consultation: NonNullable<ProjectUpdate["consultation"]>;
-} => Boolean(update.consultation?.deadline);
+};
+
+export const isConsultation = <U extends ListUpdate>(
+  update: U,
+): update is Consultation<U> => Boolean(update.consultation?.deadline);
 
 /** Whether it has yet to open, is open, or has closed, on `today`. */
 export function consultationState(
-  update: ProjectUpdate,
+  update: ListUpdate,
   today: string,
 ): ConsultationState {
   if (!isConsultation(update)) return "closed";
@@ -62,17 +64,15 @@ export const daysLeft = (deadline: string, today: string) =>
   dayNumber(deadline) - dayNumber(today);
 
 /** The project's consultations open on `today`, the first to close first. */
-export function openConsultations(project: Project, today: string) {
-  return project.updates
-    .filter(
-      (update) =>
-        isConsultation(update) && consultationState(update, today) === "open",
-    )
-    .sort((a, b) =>
-      a.consultation!.deadline.localeCompare(b.consultation!.deadline),
-    ) as (ProjectUpdate & {
-    consultation: NonNullable<ProjectUpdate["consultation"]>;
-  })[];
+export function openConsultations<P extends ListProject>(
+  project: P,
+  today: string,
+): Consultation<P["updates"][number]>[] {
+  const updates: P["updates"][number][] = project.updates;
+  return updates
+    .filter(isConsultation)
+    .filter((update) => consultationState(update, today) === "open")
+    .sort((a, b) => a.consultation.deadline.localeCompare(b.consultation.deadline));
 }
 
 /** Within this many days of its deadline, a consultation is closing soon. */

@@ -22,6 +22,8 @@ export const checkIds = [
   "start-passed",
   "overdue",
   "finish-passed",
+  // Its dates contradict each other.
+  "phase-order",
   // Not on the map as it should be.
   "drawing",
   // Nothing new for a long while.
@@ -61,6 +63,7 @@ const severities: Record<CheckId, CheckSeverity> = {
   "start-passed": "serious",
   overdue: "serious",
   "finish-passed": "serious",
+  "phase-order": "serious",
   drawing: "serious",
   stale: "minor",
   "no-finish": "minor",
@@ -81,6 +84,7 @@ const checkFields: Record<CheckId, (keyof Project)[]> = {
   "start-passed": ["status", "shelved", "phaseDates"],
   overdue: ["status", "year", "skippedPhases"],
   "finish-passed": ["status", "year", "skippedPhases"],
+  "phase-order": ["status", "phaseDates", "year", "skippedPhases"],
   drawing: ["geometry", "geometryType"],
   stale: [],
   "no-finish": ["status", "year", "skippedPhases"],
@@ -192,6 +196,31 @@ export function lastChange(project: Project, now: number) {
   }
   return times.length ? Math.max(...times) : undefined;
 }
+/** A phase date's span, as its first and last month (`2015` is all of it). */
+function dateSpan(date: string) {
+  const [year, month] = date.split("-").map(Number);
+  return month
+    ? { from: year * 12 + month, to: year * 12 + month }
+    : { from: year * 12 + 1, to: year * 12 + 12 };
+}
+
+/**
+ * The first phase dated before one that comes ahead of it on the
+ * timeline (planning begun in 2015 for a project proposed in 2017),
+ * with that one.
+ */
+export function phaseOutOfOrder(project: Project) {
+  const dated = projectPhases(project)
+    .map((phase) => ({ phase, date: phaseDate(project, phase) }))
+    .filter(({ date }) => /^\d{4}(-\d{2})?$/.test(date));
+  for (let later = 1; later < dated.length; later++)
+    for (let earlier = 0; earlier < later; earlier++)
+      if (
+        dateSpan(dated[later].date).to < dateSpan(dated[earlier].date).from
+      )
+        return { earlier: dated[earlier], later: dated[later] };
+  return undefined;
+}
 
 const statusName = (project: Project) => statuses[project.status].label;
 
@@ -235,6 +264,13 @@ export function projectChecks(
     add("overdue", `Under bygging, men skulle vært ferdig ${formatPhaseDate(finish)}`);
   if (own && status === "planned" && finish && periodPassed(finish, now))
     add("finish-passed", `Ferdig ${formatPhaseDate(finish)} er passert, men står som Planlegges`);
+
+  const order = own ? phaseOutOfOrder(project) : undefined;
+  if (order)
+    add(
+      "phase-order",
+      `${phaseLabels[order.later.phase]} ${formatPhaseDate(order.later.date)} er før ${phaseLabels[order.earlier.phase]} ${formatPhaseDate(order.earlier.date)}`,
+    );
 
   if (own && !project.geometry.length) add("drawing", "Mangler tegning i kartet");
   else if (own && degenerateDrawing(project))

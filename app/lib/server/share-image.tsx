@@ -1,7 +1,7 @@
 import "server-only";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { ImageResponse } from "next/og";
+import { renderPixels } from "next/og";
 import sharp from "sharp";
 import {
   dateTime,
@@ -458,12 +458,15 @@ function ProjectMap({ projects }: { projects: SharedShape[] }) {
 }
 
 /**
- * The drawing as a JPEG: Satori draws PNGs, a photo's runs to 2 MB, and
- * WhatsApp shows no preview image past about 600 kB.
+ * The drawing as a JPEG: a PNG of a photo runs to 2 MB, and WhatsApp shows
+ * no preview image past about 600 kB. Encoded from resvg's pixels as they
+ * are, without a PNG between.
  */
 async function jpeg(element: React.ReactElement, headers: HeadersInit) {
-  const png = await new ImageResponse(element, { ...shareImageSize, fonts }).arrayBuffer();
-  const body = await sharp(png).jpeg({ quality: 84, mozjpeg: true }).toBuffer();
+  const image = await renderPixels(element, { ...shareImageSize, fonts });
+  const body = await sharp(image.pixels, { raw: { width: image.width, height: image.height, channels: 4 } })
+    .jpeg({ quality: 84, mozjpeg: true })
+    .toBuffer();
   return new Response(new Uint8Array(body), {
     headers: { ...Object.fromEntries(new Headers(headers)), "Content-Type": shareImageType },
   });

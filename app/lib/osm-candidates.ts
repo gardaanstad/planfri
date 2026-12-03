@@ -8,6 +8,7 @@ import {
   type Category,
   lineMidpoint,
   type Point,
+  type ListProject,
   type Project,
   railCategories,
   type Status,
@@ -220,7 +221,7 @@ export function osmTitles(candidates: OsmCandidate[]) {
   );
 }
 
-export type OsmMatch = { project: Project; share: number };
+export type OsmMatch = { project: ListProject; share: number };
 const otherTransport = [
   "Vei",
   ...railCategories,
@@ -233,7 +234,7 @@ const otherTransport = [
  * Projects that can be this kind of line: rail and transit for railways,
  * roads for roads, or transport not narrowed to anything.
  */
-function sameKind(project: Project, kind: OsmKind) {
+function sameKind(project: ListProject, kind: OsmKind) {
   const { categories } = project;
   if (
     kind === "rail" &&
@@ -254,7 +255,7 @@ function sameKind(project: Project, kind: OsmKind) {
  */
 export function matchProject(
   candidate: OsmCandidate,
-  projects: Project[],
+  projects: ListProject[],
 ): OsmMatch | null {
   const box = extent(candidate.path);
   // ~400 m, for alignments drawn by hand.

@@ -1,0 +1,191 @@
+import "server-only";
+import { createHash } from "node:crypto";
+import { sql } from "drizzle-orm";
+import { getDb } from "../db/client";
+import { project, projectRevision } from "../db/schema";
+import { withSlug } from "../db/slugs";
+import type { ListProject, Point, Project, Recorded } from "../data";
+import { listProject } from "../list-project";
+import { withProgrammes } from "../programmes";
+import { credit, creditRows, creditsFrom } from "./credits";
+import { withRecorded } from "./revisions";
+
+/** A project row as stored. */
+export type StoredProject = {
+  data: Project;
+  recorded: Recorded | null;
+  slug: string | null;
+};
+
+/**
+ * Every project, read once per process and kept until it changes: the
+ * explorer's every page and poll, and the open data, places, categories,
+ * sitemap and agents' pages all read the whole table.
+ *
+ * `version` is the newest project revision's rowid. Every change to a
+ * project row writes a revision in the same batch (`saveProject`,
+ * `deleteProject`, and an approved suggestion through `saveProject`, which
+ * also records what credits the member), so a request that finds the
+ * version where the snapshot has it holds what the database holds. Credits
+ * also follow accounts renamed or deleted, which write no revision: a
+ * snapshot is read again once it's `maxAge` old whatever the version says.
+ * Scripts that write projects without a revision (migrations, samples)
+ * show within that time too.
+ */
+export type ProjectSnapshot = {
+  version: number;
+  /** As stored. */
+  rows: StoredProject[];
+  /** As a project's panel reads them: credited, coordinates shortened. */
+  projects: Project[];
+  /**
+   * As the explorer's list, map and filters read them: `projects` without
+   * what only a project's own page reads (see `lib/list-project.ts`).
+   */
+  list: ListProject[];
+  /** `list` as JSON, and its hash, for the community read and its tag. */
+  projectsJson: string;
+  hash: string;
+  /**
+   * One of `projects`, as JSON too, and the `rev` its list form names: a
+   * project's full record. None if it's not there.
+   */
+  record: (id: string) => { project: Project; json: string; rev: string } | undefined;
+  /** As the open data reads them: programmes standing off their sections. */
+  open: () => Project[];
+  /** One project in the open data's form; none if it's not there. */
+  openProject: (id: string) => Project | undefined;
+};
+
+const maxAge = 5 * 60_000;
+
+/** Degrees to six decimals, about 10 cm: past what the map can show. */
+const degrees = (value: number) => Math.round(value * 1e6) / 1e6;
+export const shortPoint = ([lat, lng]: Point): Point => [degrees(lat), degrees(lng)];
+
+/**
+ * A project with its coordinates rounded: drawn shapes are stored to the
+ * last bit, and every page's first HTML carries every project's shape.
+ */
+function shortCoordinates(data: Project): Project {
+  return {
+    ...data,
+    center: shortPoint(data.center),
+    geometry: data.geometry.map(shortPoint),
+  };
+}
+
+const versionQuery = () =>
+  getDb()
+    .select({ version: sql<number>`coalesce(max(rowid), 0)` })
+    .from(projectRevision);
+
+/**
+ * The version now. Callers in the same turn of the event loop (a page's
+ * reads, started together) share one query: nothing can have been written
+ * and answered between them.
+ */
+let asking: Promise<number> | undefined;
+function currentVersion() {
+  if (!asking) {
+    asking = versionQuery().then(([row]) => row.version);
+    setImmediate(() => {
+      asking = undefined;
+    });
+  }
+  return asking;
+}
+
+type Held = ProjectSnapshot & { readAt: number };
+// On globalThis: in development, modules evaluated again share it.
+const store = globalThis as typeof globalThis & {
+  planfriProjects?: {
+    held?: Held;
+    reading?: { since: number; snapshot: Promise<Held> };
+  };
+};
+const state = (store.planfriProjects ??= {});
+
+async function read(): Promise<Held> {
+  const db = getDb();
+  const readAt = performance.now();
+  // One batch, one transaction: the version names what the rows hold.
+  const [[{ version }], rows, credited] = await db.batch([
+    versionQuery(),
+    db
+      .select({ data: project.data, recorded: project.recorded, slug: project.slug })
+      .from(project),
+    creditRows(),
+  ]);
+  const credits = creditsFrom(credited);
+  const projects = rows.map((row) =>
+    // Drift as stored with the project: never a scan of its revisions.
+    withSlug(
+      withRecorded(credit(shortCoordinates(row.data), credits), row.recorded),
+      row.slug,
+    ),
+  );
+  const records = new Map(
+    projects.map((item) => {
+      const json = JSON.stringify(item);
+      // Short: every project in every list carries it.
+      const rev = createHash("sha1").update(json).digest("base64url").slice(0, 10);
+      return [item.id, { project: item, json, rev }];
+    }),
+  );
+  const list = projects.map((item) => listProject(item, records.get(item.id)!.rev));
+  const projectsJson = JSON.stringify(list);
+  let open: Project[] | undefined;
+  let openById: Map<string, Project> | undefined;
+  const readOpen = () =>
+    (open ??= withProgrammes(
+      rows.map((row) => withSlug(withRecorded(row.data, row.recorded), row.slug)),
+    ));
+  return {
+    version,
+    rows,
+    projects,
+    list,
+    projectsJson,
+    hash: createHash("sha1").update(projectsJson).digest("base64url"),
+    record: (id) => records.get(id),
+    open: readOpen,
+    openProject: (id) =>
+      (openById ??= new Map(readOpen().map((item) => [item.id, item]))).get(id),
+    readAt,
+  };
+}
+
+/** Reads the projects, or joins a read that began after `since`. */
+function readFrom(since: number) {
+  const reading = state.reading;
+  if (reading && reading.since >= since) return reading.snapshot;
+  const started = performance.now();
+  const snapshot = read().then((next) => {
+    if (!state.held || next.readAt > state.held.readAt) state.held = next;
+    return next;
+  });
+  const entry = { since: started, snapshot };
+  state.reading = entry;
+  void snapshot
+    .finally(() => {
+      if (state.reading === entry) state.reading = undefined;
+    })
+    .catch(() => {});
+  return snapshot;
+}
+
+/**
+ * The projects as the database holds them now: the snapshot held, if the
+ * version still names it, for one small query; else read anew.
+ */
+export async function projectSnapshot(): Promise<ProjectSnapshot> {
+  const since = performance.now();
+  const held = state.held;
+  if (!held || since - held.readAt > maxAge) return readFrom(since);
+  const version = await currentVersion();
+  if (version === held.version) return held;
+  // Another instance changed them. A read that began before the version
+  // was asked may predate the change; one after can't.
+  return readFrom(since);
+}

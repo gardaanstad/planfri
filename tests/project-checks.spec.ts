@@ -84,7 +84,9 @@ test("a passed Ferdig flags Under bygging and Planlegges, each once", () => {
   expect(checks({ year: "2026" })).toEqual([]);
   expect(checks({ status: "planned", year: "2024", phaseDates: { planned: "2020" } })).toEqual(["finish-passed"]);
   // Done is done.
-  expect(checks({ status: "completed", year: "2020" })).toEqual([]);
+  expect(
+    checks({ status: "completed", year: "2020", phaseDates: { planned: "2014", construction: "2017" } }),
+  ).toEqual([]);
   // Without a Ferdig on its timeline, nothing is due.
   expect(checks({ year: "", skippedPhases: ["proposed", "completed"] })).toEqual([]);
 });

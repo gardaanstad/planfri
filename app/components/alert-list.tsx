@@ -3,9 +3,17 @@ import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { Bell } from "lucide-react";
 import { apiRequest } from "../lib/api-client";
 import { alertKind, type Alert, type AlertPage } from "../lib/alerts";
-import { cn } from "../lib/cn";
-import { keyboardFocused, textButton, underHeader, panelScroll } from "../lib/ui";
+import { cx } from "../lib/cn";
+import {
+  button,
+  keyboardFocused,
+  panelScroll,
+  textButton,
+  textTone,
+  underHeader,
+} from "../lib/ui";
 import { Entry, wash, type FeedTarget } from "./activity-feed";
+import { useAuth } from "./auth-provider";
 import { useCommunity } from "./community-provider";
 import EmptyState, { LoadingState } from "./empty-state";
 import { PanelHeader } from "./panel";
@@ -15,26 +23,67 @@ type Loaded = { alerts: Alert[]; more?: string };
 const post = (body: unknown) =>
   apiRequest("/api/alerts", { method: "POST", body: JSON.stringify(body) });
 
+// The newest page as last read, and whose, so the list opens at once at
+// its height, read again as it opens.
+let cached: { user: string; loaded: Loaded } | null = null;
+let fetching: Promise<void> | null = null;
+let fetchedAt = 0;
 /**
- * "Varsler": the member's alerts, newest first, each read through its
- * kind's entry in `alertKinds` and laid out as a comment in "Nytt". Opening
- * it marks them seen, clearing the account's badge; a row keeps its unread
- * dot until it's opened. Self-contained inside a titled `Panel`.
+ * Reads the newest page ahead, without marking it seen: the desktop's bell
+ * calls it as the pointer comes, so its dropdown opens already filled.
  */
+export function prefetchAlerts(user: string) {
+  // Once in a while, not at every pass over the bell.
+  if (cached?.user === user && Date.now() - fetchedAt < 15_000) return;
+  fetchedAt = Date.now();
+  fetching ??= apiRequest<AlertPage>("/api/alerts")
+    .then((page) => {
+      cached = { user, loaded: page };
+    })
+    .catch(() => {
+      /* The list reads it as it opens. */
+    })
+    .finally(() => {
+      fetching = null;
+    });
+}
+
 export default function AlertList({
   onOpen,
   onHover,
+  popup = false,
 }: {
   onOpen: (projectId: string, target: FeedTarget) => void;
   onHover?: (id: string, hovering: boolean) => void;
+  popup?: boolean;
 }) {
   const { activity, alerts: unseen, refresh } = useCommunity();
-  const [state, setState] = useState<Loaded | "error" | null>(null);
+  const user = useAuth().user?.id ?? "";
+  const [state, setState] = useState<Loaded | "error" | null>(() =>
+    cached?.user === user ? cached.loaded : null,
+  );
   const [loadingMore, setLoadingMore] = useState(false);
   const marked = useRef(false);
+  // What was read here: a read that was asked for before these were marked
+  // may answer after, and mustn't mark them unread again.
+  const readHere = useRef<{ ids: Set<string>; until?: string }>({ ids: new Set() });
+  const withReadHere = (page: Loaded): Loaded => {
+    const { ids, until } = readHere.current;
+    if (!ids.size && !until) return page;
+    return {
+      ...page,
+      alerts: page.alerts.map((item) =>
+        !item.read && (ids.has(item.id) || (until !== undefined && item.date <= until))
+          ? { ...item, read: true }
+          : item,
+      ),
+    };
+  };
   const unseenRef = useRef(unseen);
+  const shownRef = useRef(state);
   useEffect(() => {
     unseenRef.current = unseen;
+    shownRef.current = state;
   });
 
   // The newest page again whenever the community's comments change (its
@@ -43,8 +92,9 @@ export default function AlertList({
   useEffect(() => {
     let current = true;
     void apiRequest<AlertPage>("/api/alerts")
-      .then(async (page) => {
+      .then(async (read) => {
         if (!current) return;
+        const page = { ...read, ...withReadHere(read) };
         setState((state) => {
           if (!state || state === "error") return page;
           const ids = new Set(page.alerts.map((item) => item.id));
@@ -76,6 +126,14 @@ export default function AlertList({
   }, [activity, refresh]);
 
   const markRead = useCallback((ids: "all" | string) => {
+    if (ids === "all") {
+      // Everything shown so far: what's newer than the newest is news.
+      const shown = shownRef.current;
+      readHere.current.until =
+        shown && shown !== "error" && shown.alerts.length
+          ? shown.alerts.reduce((newest, item) => (item.date > newest ? item.date : newest), "")
+          : new Date().toISOString();
+    } else readHere.current.ids.add(ids);
     setState((state) =>
       state && state !== "error"
         ? {
@@ -118,6 +176,11 @@ export default function AlertList({
     }
   }
 
+  // Kept for the next time it opens.
+  useEffect(() => {
+    if (state && state !== "error") cached = { user, loaded: state };
+  }, [state, user]);
+
   const loaded = state && state !== "error" ? state : null;
   const unread = loaded?.alerts.filter((item) => !item.read).length ?? 0;
   return (
@@ -126,9 +189,21 @@ export default function AlertList({
       aria-labelledby="alerts-title"
       data-alerts=""
     >
-      <PanelHeader id="alerts-title" title="Varsler" />
+      {popup ? (
+        // The button that opened it already says what it is.
+        <h2 id="alerts-title" className="sr-only">
+          Varsler
+        </h2>
+      ) : (
+        <PanelHeader id="alerts-title" title="Varsler" />
+      )}
       <div
-        className={cn(panelScroll, underHeader)}
+        className={
+          popup
+            ? // The last row's rule gives way to the foot's.
+              "scroller min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 [&_li:last-child]:border-b-0"
+            : cx(panelScroll, underHeader)
+        }
         data-drawer-scroll
       >
         {state === null ? (
@@ -145,17 +220,19 @@ export default function AlertList({
             level={2}
             icon={<Bell size={24} />}
             title="Ingen varsler ennå"
+            // Replies are the only kind there is (`alertKinds`).
             description="Når noen svarer på kommentarene dine, ser du det her."
           />
         ) : (
           <>
-            {/* A count row, as Lagret's and the comments' heads. */}
-            {unread > 0 && (
+            {/* A count row, as Lagret's and the comments' heads; in the
+                popup, its foot marks them read instead. */}
+            {unread > 0 && !popup && (
               <div className="-mr-2 flex min-h-11 items-center justify-between gap-3 text-ui text-muted">
                 <span>{unread} {unread === 1 ? "ulest" : "uleste"}</span>
                 <button
                   type="button"
-                  className={cn(textButton, "text-ui")}
+                  className={button(textTone, "min-h-11 rounded-lg px-2 text-ui")}
                   onClick={() => markRead("all")}
                 >
                   Merk alle som lest
@@ -173,10 +250,10 @@ export default function AlertList({
               ))}
             </ol>
             {state.more && (
-              <div className="flex justify-center pt-3">
+              <div className={cx("flex justify-center pt-3", popup && "pb-3")}>
                 <button
                   type="button"
-                  className={cn(textButton, "text-sm")}
+                  className={textButton}
                   disabled={loadingMore}
                   onClick={() => void showOlder()}
                 >
@@ -187,6 +264,21 @@ export default function AlertList({
           </>
         )}
       </div>
+      {popup && unread > 0 && (
+        <div className="flex h-11 shrink-0 items-center justify-between gap-3 border-t border-border pr-2 pl-4 text-ui">
+          {/* Those not yet opened, until they're marked read. */}
+          <span className="text-muted" data-alerts-unread="">
+            {unread} {unread === 1 ? "ulest" : "uleste"}
+          </span>
+          <button
+            type="button"
+            className="h-8 rounded-lg px-2 font-medium text-ink hover:bg-ink/[0.05]"
+            onClick={() => markRead("all")}
+          >
+            Merk alle som lest
+          </button>
+        </div>
+      )}
     </section>
   );
 }
@@ -213,7 +305,7 @@ const AlertRow = memo(function AlertRow({
   const said = [headline.actor, headline.text].filter(Boolean).join(" ");
   return (
     <li
-      className={cn(
+      className={cx(
         "relative isolate border-b border-border py-3.5",
         wash,
         "before:inset-y-1.5 hover:before:bg-ink/[0.05] pointer-coarse:active:before:bg-ink/[0.05] dark:hover:before:bg-surface-muted/65 dark:pointer-coarse:active:before:bg-surface-muted/65",
@@ -234,7 +326,7 @@ const AlertRow = memo(function AlertRow({
     >
       <button
         type="button"
-        className={cn(
+        className={cx(
           // The whole row, to the dividers, as Nytt's rows.
           "absolute inset-x-[-12px] inset-y-0 z-1 outline-none max-md:inset-x-[-8px]",
           "after:absolute after:inset-x-0 after:inset-y-1.5 after:rounded-xl focus-visible:after:outline-2 focus-visible:after:outline-focus",

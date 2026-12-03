@@ -4,29 +4,9 @@
  */
 import type { ComponentProps } from "react";
 import ProjectCollection from "../../app/components/project-collection";
-import { textLink } from "../../app/lib/ui";
 
-export type CollectionProps = Omit<ComponentProps<typeof ProjectCollection>, "kicker"> & {
-  /** "Kategori", or "Kategori i" and a link to the main category. */
-  kicker: { text: string; link?: { name: string; href: string } };
-};
+export type CollectionProps = ComponentProps<typeof ProjectCollection>;
 
-export default function CollectionPage({ kicker, ...props }: CollectionProps) {
-  return (
-    <ProjectCollection
-      {...props}
-      kicker={
-        kicker.link ? (
-          <>
-            {kicker.text}{" "}
-            <a href={kicker.link.href} className={textLink}>
-              {kicker.link.name}
-            </a>
-          </>
-        ) : (
-          kicker.text
-        )
-      }
-    />
-  );
+export default function CollectionPage(props: CollectionProps) {
+  return <ProjectCollection {...props} />;
 }

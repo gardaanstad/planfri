@@ -72,6 +72,7 @@ import {
   normalizeCategories,
   parseBudget,
   type PhaseSources,
+  type ListProject,
   type Project,
   type ProjectUpdate,
   skippablePhases,
@@ -242,7 +243,7 @@ export function readRawInput(
   pasted: string,
   draft: Project,
   /** The projects on Planfri, which `partOf` and `related` name. */
-  projects: Project[] = [],
+  projects: ListProject[] = [],
 ): RawInputResult {
   const raw = objectIn(pasted);
   if (!raw || !Object.keys(raw).some((key) => known.has(key)))

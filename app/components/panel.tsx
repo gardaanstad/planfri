@@ -13,15 +13,15 @@ import {
   type Ref,
 } from "react";
 import { ArrowLeft, X } from "lucide-react";
-import { cn } from "../lib/cn";
-import { iconButton, panelTitle, panelTitleTop } from "../lib/ui";
+import { cx } from "../lib/cn";
+import { iconFrame, iconHover, panelTitle, panelTitleTop } from "../lib/ui";
 import { SheetGrip } from "./action-sheet";
 import {
   Drawer,
   DrawerContent,
   DrawerTitle,
   DrawerVirtualKeyboardProvider,
-  sheetShadowClasses,
+  useHydrating,
   type DrawerMotion,
   type DrawerSnapPoint,
 } from "./drawer";
@@ -33,7 +33,6 @@ import {
   useFloatingHeader,
 } from "./edge-blur";
 import {
-  controlButton,
   SidebarPanel,
   usePanelEscape,
 } from "./sidebar-panel";
@@ -45,21 +44,26 @@ import {
  * over the explorer's drawer, which stays where it was (`PanelDrawer`).
  */
 
-export const mobileDrawerClasses = [
+/**
+ * A phone's drawer: `drawerSheet`, its surface (`drawerSurface`) and its
+ * layer.
+ */
+const drawerSheet = [
   // Rendered into the sheet layer, they cast its shadow; see `SheetLayer`.
-  "z-[800] rounded-t-sheet border-t border-border bg-surface text-ink",
+  "rounded-t-sheet border-border text-ink",
   "[--drawer-content-height:100dvh] [--drawer-bleed-background:var(--color-surface)]",
   "motion-reduce:transition-none motion-reduce:[&_*]:transition-none motion-reduce:[&_*]:animate-none",
 ].join(" ");
+const drawerSurface = "border-t bg-surface";
+export const mobileDrawerClasses = cx("z-[800]", drawerSurface, drawerSheet);
 // Panels sit a little lower than the explorer, so it shows behind them.
-export const panelDrawerClasses = cn(
-  mobileDrawerClasses,
-  "[--drawer-content-max-height:calc(100dvh_-_22px_-_env(safe-area-inset-top))]!",
-);
+const panelDrawerHeight =
+  "[--drawer-content-max-height:calc(100dvh_-_22px_-_env(safe-area-inset-top))]!";
 /** Holds a drawer's `ScrollFade` to the screen's bottom edge. */
 export const visibleBottomClasses =
-  "[--drawer-visible-bottom:calc(var(--drawer-snap-point-offset)+var(--drawer-swipe-movement-y))]";
-export const panelDrawerInnerClasses =
+  "[--drawer-visible-bottom:calc(var(--drawer-initial-offset,var(--drawer-snap-point-offset))+var(--drawer-swipe-movement-y))]";
+/** A panel drawer's content. */
+const panelDrawerInnerClasses =
   "flex min-h-0 flex-1 flex-col overflow-hidden pb-[env(safe-area-inset-bottom)]";
 
 /** The same grip as every other sheet's. */
@@ -82,7 +86,7 @@ export const gripTarget =
 const gripBar = (
   <div
     aria-hidden="true"
-    className={cn(
+    className={cx(
       gripStrip,
       // A project led by its photo: the grip is drawn white on the photo
       // until the bar's blur comes in over it.
@@ -110,13 +114,19 @@ const gripBar = (
  * by its strength (`--edge-in`), not its opacity, under which it would blur
  * nothing.
  */
-export function ScrollFade({ shown }: { shown: boolean }) {
+export function ScrollFade({
+  shown,
+}: {
+  shown: boolean;
+  /** No longer drawn: the sheet's own edge closes it. Kept for callers. */
+  ruled?: boolean;
+}) {
   return (
     <EdgeBlur
       edge="bottom"
       shown
       data-scroll-fade={shown ? "" : undefined}
-      className={cn(
+      className={cx(
         "bottom-0 z-10 h-16",
         "[--drawer-visible-bottom:inherit] translate-y-[calc(-1*var(--drawer-visible-bottom))]",
         "transition-[--edge-in,translate] duration-450 ease-[cubic-bezier(0.22,1,0.36,1)] group-data-swiping/drawer-popup:transition-[--edge-in] motion-reduce:transition-none",
@@ -176,8 +186,6 @@ export function PanelDrawer({
   open,
   active,
   index,
-  ready,
-  onReady,
   onDismiss,
   onOpened,
   onClosed,
@@ -195,9 +203,6 @@ export function PanelDrawer({
   active: boolean;
   /** Its place in the stack, from the bottom. */
   index: number;
-  /** Whether the content renders; until then a static copy stands in. */
-  ready: boolean;
-  onReady: () => void;
   /** Swiped down. */
   onDismiss: () => void;
   onOpened?: () => void;
@@ -230,8 +235,12 @@ export function PanelDrawer({
 }) {
   // Mounted open, Base UI shows a drawer in place. One opened after the page
   // has loaded mounts closed and opens on the next frame, so it slides up;
-  // one the page was opened on stands where its static copy was.
-  const [entered, setEntered] = useState(!ready);
+  // one the page was opened on, rendered by the server, stands in place.
+  const opensInPlace = useHydrating();
+  const [entered, setEntered] = useState(opensInPlace);
+  // Come to rest after sliding in; a page opened on it starts there.
+  const [settled, setSettled] = useState(opensInPlace);
+  const popupRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
     if (entered) return;
     const frame = requestAnimationFrame(() => setEntered(true));
@@ -265,21 +274,30 @@ export function PanelDrawer({
         if (details.reason === "escape-key") return details.cancel();
         onDismiss();
       }}
-      onOpenChangeComplete={(next) => (next ? onOpened?.() : onClosed())}
+      onOpenChangeComplete={(next) => {
+        setSettled(next);
+        if (next) onOpened?.();
+        else onClosed();
+      }}
     >
       <DrawerVirtualKeyboardProvider>
         <DrawerContent
           ref={(node) => {
-            if (node) onReady();
+            popupRef.current =
+              node?.closest<HTMLElement>("[data-slot=drawer-popup]") ?? node;
           }}
           data-panel-drawer={name}
           data-project-drawer={name === "project" ? "" : undefined}
+          data-settled={(open && settled) || undefined}
           data-snap={
             snap?.folded ? "folded" : snap && snap.point !== 1 ? "partial" : undefined
           }
           floating={snap ? snap.point !== 1 : undefined}
-          className={cn(
-            panelDrawerClasses,
+          className={cx(
+            "z-[800]",
+            drawerSheet,
+            panelDrawerHeight,
+            drawerSurface,
             snap && visibleBottomClasses,
             snap &&
               snap.point !== 1 &&
@@ -318,87 +336,71 @@ export function PanelDrawer({
               return;
             snap.onChange(unfold ?? 1);
           }}
-          viewportClassName={stackLayers[Math.min(index, stackLayers.length - 1)]}
-          contentClassName={panelDrawerInnerClasses}
+          layer={stackLayers[Math.min(index, stackLayers.length - 1)]}
+          contentClassName={cx(panelDrawerInnerClasses, "select-text")}
           initialFocus={false}
           finalFocus={false}
           handle={gripBar}
           edge={
             <>
               {edge}
-              {snap && (
-                <ScrollFade shown={snap.point !== 1 && !snap.folded} />
-              )}
+              {snap && <ScrollFade shown={snap.point !== 1 && !snap.folded} />}
             </>
           }
           onMotion={onMotion}
         >
           <DrawerTitle className="sr-only">{title}</DrawerTitle>
-          {ready && (
-            <div className="contents" inert={!active}>
-              <PanelExpandContext
-                value={
-                  snap && snap.point !== 1 ? () => snap.onChange(1) : null
-                }
-              >
-                {children}
-              </PanelExpandContext>
-            </div>
-          )}
+          <div className="contents" inert={!active}>
+            <PanelExpandContext
+              value={snap && snap.point !== 1 ? () => snap.onChange(1) : null}
+            >
+              {children}
+            </PanelExpandContext>
+          </div>
         </DrawerContent>
       </DrawerVirtualKeyboardProvider>
     </Drawer>
   );
 }
 
-/**
- * Before the drawers mount in the browser, a static copy of the panel on
- * top stands where its drawer will be, so a page opened on a panel shows it
- * from the first paint.
- */
-export function PanelShell({ children }: { children: ReactNode }) {
-  return (
-    <div
-      aria-hidden="true"
-      className={cn(
-        panelDrawerClasses,
-        sheetShadowClasses,
-        "fixed inset-x-0 bottom-0 z-[900] flex h-[calc(100dvh-22px-env(safe-area-inset-top))] flex-col",
-      )}
-    >
-      {gripBar}
-      <div data-slot="drawer-content" className={panelDrawerInnerClasses}>
-        {children}
-      </div>
-    </div>
-  );
-}
-
-const mobileControl = cn(
-  iconButton,
+// Built from `iconButton`'s parts: `cx` doesn't merge, so a size or a
+// radius given over `iconButton`'s own wouldn't reliably win.
+const mobileTone = cx(
+  iconFrame,
+  iconHover,
   "rounded-lg pointer-coarse:active:bg-ink/[0.05] dark:pointer-coarse:active:bg-surface-muted/65",
 );
+const mobileControl = cx(mobileTone, "size-11");
 /**
  * A phone header's buttons: drawn at 40px, which the title's line is set
  * by, and reaching 44px.
  */
-const mobileHeaderControl = cn(
-  mobileControl,
+const mobileHeaderControl = cx(
+  mobileTone,
   "relative size-10 after:absolute after:-inset-0.5",
 );
+/** A desktop header's buttons. */
+const desktopHeaderControl = cx(iconFrame, iconHover, "size-11 rounded-lg");
+/** A panel header's buttons, for a header built apart from `PanelHeader` (a project's). */
+export const headerControl = (mobile: boolean) =>
+  mobile ? mobileHeaderControl : desktopHeaderControl;
 
 export type PanelFrame = {
   mobile: boolean;
   onClose: () => void;
   onBack?: () => void;
   closeLabel: string;
+  /** Leaves the close button without a tooltip, as a project's has none. */
+  closeUntipped?: boolean;
 };
 export const PanelFrameContext = createContext<PanelFrame | null>(null);
 
 /**
  * The header of a panel whose content names itself (Lagret, Forslag, a new
  * project): back, the title, and the panel's controls on one row, laid out
- * like a project's header. Render it above the content's scroller.
+ * like a project's header. Render it above the content's scroller
+ * (`underHeader`): it floats over it, a blur coming in under it as the
+ * content scrolls.
  */
 export function PanelHeader({
   title,
@@ -422,15 +424,15 @@ export function PanelHeader({
 }) {
   const frame = use(PanelFrameContext);
   if (!frame) throw new Error("PanelHeader must be used within a Panel.");
-  const { mobile, onClose, closeLabel } = frame;
+  const { mobile, onClose, closeLabel, closeUntipped } = frame;
   const onBack = back ?? frame.onBack;
-  const control = mobile ? mobileHeaderControl : controlButton;
+  const control = mobile ? mobileHeaderControl : desktopHeaderControl;
   const header = useRef<HTMLElement>(null);
   useFloatingHeader(header);
   return (
     <header
       ref={header}
-      className={cn(
+      className={cx(
         // Over the content's scroll (`underHeader`), which passes under its
         // blur; no surface or border of its own. On phones it rises under
         // the grip into the sheet's rounded corners (see `gripStrip`).
@@ -450,7 +452,7 @@ export function PanelHeader({
         <button
           type="button"
           // The arrow's glyph, not its hit area, on the content's edge.
-          className={cn(control, "-mr-1.5 text-muted", mobile ? "-ml-2.5" : "-ml-3")}
+          className={cx(control, "-mr-1.5", mobile ? "-ml-2.5" : "-ml-3")}
           onClick={onBack}
           aria-label="Tilbake"
           data-tooltip={mobile ? undefined : "Tilbake"}
@@ -459,7 +461,7 @@ export function PanelHeader({
         </button>
       )}
       <div
-        className={cn(
+        className={cx(
           "flex min-w-0 flex-1 items-center gap-2.5",
           mobile ? panelTitleTop.mobile : panelTitleTop.desktop,
         )}
@@ -469,23 +471,20 @@ export function PanelHeader({
           id={id}
           ref={headingRef}
           tabIndex={headingRef ? -1 : undefined}
-          className={cn(
-            "m-0 min-w-0 truncate text-ink outline-none",
-            panelTitle,
-          )}
+          className={cx("m-0 min-w-0 truncate text-ink outline-none", panelTitle)}
         >
           {title}
         </h1>
       </div>
       {/* The close glyph stands as far in from the side as it is below the top. */}
       <div
-        className={cn(
+        className={cx(
           "flex shrink-0 items-center",
           mobile ? "-mr-2.25" : "gap-0.5",
         )}
       >
         {actions && (
-          <div className={cn("flex items-center", mobile ? "mr-1" : "mr-1.5")}>
+          <div className={cx("flex items-center", mobile ? "mr-1" : "mr-1.5")}>
             {actions}
           </div>
         )}
@@ -494,7 +493,7 @@ export function PanelHeader({
           className={control}
           onClick={onClose}
           aria-label={closeLabel}
-          data-tooltip={mobile ? undefined : closeLabel}
+          data-tooltip={mobile || closeUntipped ? undefined : closeLabel}
           data-sidebar-close=""
         >
           <X size={20} />
@@ -513,8 +512,8 @@ export function PanelHeaderButton({
   return (
     <button
       type="button"
-      className={cn(
-        frame?.mobile ? mobileHeaderControl : controlButton,
+      className={cx(
+        frame?.mobile ? mobileHeaderControl : desktopHeaderControl,
         className,
       )}
       {...props}
@@ -609,7 +608,7 @@ export function Panel({
         {onBack && (
           <button
             type="button"
-            className={cn(mobileControl, "text-muted")}
+            className={mobileControl}
             onClick={onBack}
             aria-label="Tilbake"
           >
@@ -618,7 +617,7 @@ export function Panel({
         )}
         <button
           type="button"
-          className={cn(mobileControl, "ml-auto")}
+          className={cx(mobileControl, "ml-auto")}
           onClick={onClose}
           aria-label={closeLabel}
           data-sidebar-close=""

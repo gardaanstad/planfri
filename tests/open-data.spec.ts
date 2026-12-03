@@ -1,8 +1,8 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { project } from "../app/lib/db/schema";
 import { openDataFields, parseBbox } from "../app/lib/open-data";
-import { db, member, mutation, origin, uniqueName } from "./support";
+import { db, member, mutation, origin, uniqueName, test } from "./support";
 
 const geojson = `${origin}/api/data/prosjekter.geojson`;
 const csv = `${origin}/api/data/prosjekter.csv`;
@@ -19,16 +19,21 @@ async function features(query = ""): Promise<Feature[]> {
 }
 
 test("the GeoJSON export holds every published project, drawn in lng/lat", async () => {
+  // Other specs add and delete projects meanwhile: the export holds every
+  // project there both before and after it, and none there at neither.
+  const ids = async () =>
+    new Set((await db.select({ id: project.id }).from(project)).map((row) => row.id));
+  const before = await ids();
   const response = await fetch(geojson);
   expect(response.headers.get("content-type")).toContain("application/geo+json");
   expect(response.headers.get("access-control-allow-origin")).toBe("*");
   expect(response.headers.get("cache-control")).toContain("public");
   const body = await response.json();
   expect(body.type).toBe("FeatureCollection");
-  const rows = await db.select({ id: project.id, data: project.data }).from(project);
-  expect(body.features.map((feature: Feature) => feature.id).sort()).toEqual(
-    rows.map((row) => row.id).sort(),
-  );
+  const after = await ids();
+  const exported = new Set<string>(body.features.map((feature: Feature) => feature.id));
+  expect([...before].filter((id) => after.has(id) && !exported.has(id))).toEqual([]);
+  expect([...exported].filter((id) => !before.has(id) && !after.has(id))).toEqual([]);
   const follo = body.features.find((feature: Feature) => feature.id === "follobanen");
   expect(follo.geometry.type).toBe("LineString");
   // Longitude first: Oslo lies near 10.7° E, 59.9° N.
@@ -134,6 +139,12 @@ test("a project's embed renders it and may be framed anywhere", async ({ page })
 
   const map = await fetch(`${origin}/embed?sted=Oslo&status=construction`);
   expect(map.headers.get("content-security-policy")).toBe("frame-ancestors *");
+  // The map of projects draws them.
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto(`${origin}/embed?status=construction`);
+  await expect(page.locator("[data-project-id], [data-project-dot], [data-cluster]").first()).toBeAttached();
+  expect(errors).toEqual([]);
   // Everything else may only be framed by Planfri itself.
   const explorer = await fetch(`${origin}/prosjekt/follobanen`);
   expect(explorer.headers.get("content-security-policy")).toBe("frame-ancestors 'self'");

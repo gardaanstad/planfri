@@ -485,12 +485,12 @@ export function vehicleLayer(
       const left = x + (item.bus ? codeGap.bus : codeGap.other);
       context.fillStyle = haloColor;
       context.beginPath();
-      context.roundRect(left - 1.5, y - 9.5, width + 3, 19, 6.5);
+      context.roundRect(left - 1.5, y - 9.5, width + 3, 19, 0);
       context.fill();
       const color = shown(item.color);
       context.fillStyle = color;
       context.beginPath();
-      context.roundRect(left, y - 8, width, 16, 5);
+      context.roundRect(left, y - 8, width, 16, 0);
       context.fill();
       context.fillStyle = color === item.color ? item.ink : textOn(color);
       context.fillText(item.code, left + 5, y + 0.5);
@@ -630,7 +630,8 @@ export function vehicleLayer(
   /** Covers the view and draws it, after any move or zoom. */
   const place = () => {
     const size = map.getSize();
-    const ratio = window.devicePixelRatio || 1;
+    // At most twice the CSS pixels, as the base map under it.
+    const ratio = Math.min(window.devicePixelRatio || 1, 2);
     const topLeft = map.containerPointToLayerPoint([0, 0]);
     const origin = map.getPixelOrigin();
     const zoom = map.getZoom();

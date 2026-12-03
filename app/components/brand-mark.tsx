@@ -1,4 +1,4 @@
-import { cn } from "../lib/cn";
+import { cx as cn } from "../lib/cn";
 
 /**
  * The logo in the header: a road bridge over a railway, drawn isometric.

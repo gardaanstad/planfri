@@ -1,19 +1,11 @@
 "use client";
 import { use, useState } from "react";
-import {
-  Banknote,
-  Building2,
-  Layers,
-  Link2,
-  MapPin,
-  Shapes,
-  Waypoints,
-} from "lucide-react";
+import { Banknote, Building2, Layers, Link2, MapPin, Shapes, Waypoints } from "lucide-react";
 import { DrawSurfaceContext } from "./draw-surface";
 import type { Point, Project } from "../lib/data";
 import { formatBudget, parseBudget, unknownDeveloper } from "../lib/data";
 import type { MapView } from "../lib/explore-state";
-import { cn } from "../lib/cn";
+import { cx } from "../lib/cn";
 import CategoryPicker from "./category-picker";
 import EstimateInput from "./estimate-input";
 import DrawingMap from "./drawing-map";
@@ -26,6 +18,7 @@ import RawInput from "./raw-input";
 import TimelineInput from "./timeline-input";
 import {
   bareField,
+  bareText,
   EditField,
   factInput,
   FactRow,
@@ -55,7 +48,7 @@ export function TitleField({
     <EditField id="title" className={className}>
       <textarea
         {...invalid}
-        className={cn(
+        className={cx(
           bareField,
           "field-sizing-content min-h-0 resize-none",
           titleClassName,
@@ -197,12 +190,12 @@ export default function ProjectFields({
         <FactRow id="categories" label="Kategori" icon={<Shapes size={16} />}>
           <CategoryPicker
             className="[&_[data-slot=choice-menu]]:-left-2"
-            triggerClassName={cn(
+            triggerClassName={cx(
               "min-h-11 rounded-none border-transparent bg-transparent px-0 text-body max-md:text-base",
               "md:hover:border-transparent md:hover:bg-transparent md:aria-expanded:border-transparent",
               "[&>svg:last-child]:text-muted",
-              edit.showErrors && !draft.categories.length && "text-danger/70",
             )}
+            invalid={edit.showErrors && !draft.categories.length}
             value={draft.categories}
             onChange={(categories) => set({ categories })}
           />
@@ -214,7 +207,7 @@ export default function ProjectFields({
                 {...placeInvalid}
                 className={factInput}
                 aria-label="Sted"
-                placeholder="By eller kommune"
+                placeholder="Kommune"
                 value={draft.city}
                 onChange={(city) => (onCity ? onCity(city) : set({ city }))}
               />
@@ -224,7 +217,7 @@ export default function ProjectFields({
               aria-hidden="true"
             />
             <input
-              className={cn(factInput, "flex-1")}
+              className={cx(factInput, "flex-1")}
               aria-label="Område / bydel"
               placeholder="Bydel"
               maxLength={80}
@@ -306,7 +299,7 @@ export default function ProjectFields({
       </div>
       {draft.programme ? (
         <EditField id="sections" label="Delstrekninger">
-          <p className="mb-2 text-ui leading-normal text-muted" data-programme-note="">
+          <p className="mb-2 text-ui leading-5 text-muted" data-programme-note="">
             Et program tegnes ikke selv: det får sted på kartet, status og
             årstall fra delstrekningene, i rekkefølgen her.
           </p>
@@ -357,9 +350,9 @@ export default function ProjectFields({
       )}
       <EditField id="description" label="Beskrivelse" optional>
         <textarea
-          className={cn(
-            bareField,
-            "field-sizing-content min-h-24 resize-none text-body leading-[1.65] text-ink-soft max-md:text-base",
+          className={cx(
+            bareText,
+            "field-sizing-content min-h-24 w-full min-w-0 resize-none text-body leading-[1.65] text-ink-soft max-md:text-base",
           )}
           aria-label="Beskrivelse"
           placeholder="Hva bygges, hvor, og hvorfor?"
@@ -372,7 +365,7 @@ export default function ProjectFields({
           <Link2 size={14} aria-hidden="true" className="shrink-0" />
           <input
             {...descriptionInvalid}
-            className={cn(factInput, "text-ui max-md:text-base")}
+            className={cx(bareField, "min-h-11 text-ui max-md:text-base")}
             aria-label="Tekstens kilde"
             type="url"
             inputMode="url"

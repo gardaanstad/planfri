@@ -49,14 +49,15 @@ export function mirroredSvg(map: L.Map, name: string, zIndex: string) {
   // See project-map.css: the SVG goes transparent, the canvas lets the
   // pointer through to it.
   pane.classList.add("is-mirrored");
-  const renderer = L.svg({ pane: name });
+  // The transparent SVG reaches half a screen past the view, so a pan
+  // re-projects it about half as often as Leaflet's 0.1 would.
+  const renderer = L.svg({ pane: name, padding: 0.5 });
   const canvas = L.canvas({ pane: name, padding: 0.2 });
   const drawing = canvas as unknown as CanvasInternals;
   const twins = new Map<Element, Twin>();
 
-  const paint = (element: Element) => {
-    const twin = twins.get(element);
-    if (!twin) return;
+  type Look = { look: L.PathOptions; hidden: boolean; painted: string };
+  const read = (element: Element): Look => {
     const style = getComputedStyle(element);
     const dashes = style.strokeDasharray;
     const look: L.PathOptions = {
@@ -72,9 +73,14 @@ export function mirroredSvg(map: L.Map, name: string, zIndex: string) {
       lineJoin: style.strokeLinejoin as L.LineJoinShape,
     };
     const hidden = style.display === "none";
+    return { look, hidden, painted: `${JSON.stringify(look)} ${hidden}` };
+  };
+  const apply = (element: Element, { look, hidden, painted: seen }: Look) => {
+    const twin = twins.get(element);
+    if (!twin) return;
     // A district's band is clipped to its outline, which has its geometry.
     const clipped = element.hasAttribute("clip-path");
-    const painted = `${JSON.stringify(look)} ${hidden} ${clipped}`;
+    const painted = `${seen} ${clipped}`;
     if (painted === twin.painted) return;
     twin.painted = painted;
     twin.hidden = hidden;
@@ -82,8 +88,29 @@ export function mirroredSvg(map: L.Map, name: string, zIndex: string) {
     // Undefined would leave the old dashes in place.
     twin.setStyle({ ...look, dashArray: look.dashArray ?? (null as unknown as string) });
   };
+  const paint = (element: Element) => {
+    if (twins.has(element)) apply(element, read(element));
+  };
+  /**
+   * Every path, as when a project opens or the base map's tone changes.
+   * Paths alike in their attributes (classes, inline style, Leaflet's
+   * presentation attributes) look alike, so each such set reads its
+   * computed style once; the hovered and focused path read their own.
+   */
   const paintAll = () => {
-    for (const element of twins.keys()) paint(element);
+    const own = new Set<Element>(pane.querySelectorAll(":hover"));
+    if (document.activeElement) own.add(document.activeElement);
+    const alike = new Map<string, Look>();
+    for (const element of twins.keys()) {
+      if (own.has(element)) {
+        paint(element);
+        continue;
+      }
+      const key = looks.map((name) => element.getAttribute(name) ?? "").join("\u0000");
+      let look = alike.get(key);
+      if (!look) alike.set(key, (look = read(element)));
+      apply(element, look);
+    }
   };
   // The canvas stacks its paths in the order the SVG does.
   const restack = () => {
@@ -137,6 +164,7 @@ export function mirroredSvg(map: L.Map, name: string, zIndex: string) {
     removePath(layer);
   };
 
+  const root = pane.closest("[data-project-map]");
   // Changes to the paths are read in one go after each batch of them, so
   // drawing many projects reads styles once.
   const observer = new MutationObserver((records) => {
@@ -149,7 +177,10 @@ export function mirroredSvg(map: L.Map, name: string, zIndex: string) {
         for (const node of record.addedNodes)
           if (node instanceof SVGPathElement) changed.add(node);
       } else if (record.target instanceof SVGPathElement) changed.add(record.target);
-      else everything = true;
+      // The map's root (a project open, the base map's tone) or the pane
+      // restyle every path. Leaflet restyling its renderers' <svg> and
+      // <canvas> as the map moves changes no path's look.
+      else if (record.target === root || record.target === pane) everything = true;
     }
     if (moved) restack();
     if (everything) paintAll();
@@ -162,7 +193,6 @@ export function mirroredSvg(map: L.Map, name: string, zIndex: string) {
     attributeFilter: looks,
   });
   // A project open, and the base map's tone, restyle every path.
-  const root = pane.closest("[data-project-map]");
   if (root)
     observer.observe(root, {
       attributes: true,

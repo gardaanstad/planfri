@@ -5,17 +5,15 @@ import { useEffect, useRef, useState } from "react";
 import { useAuth } from "./auth-provider";
 import GoogleSignIn from "./google-sign-in";
 import AccountSettings from "./account-settings";
-import ProfileAvatar from "./profile-avatar";
 import ProfileEditor from "./profile-editor";
 import { ProfileContent } from "./profile-page";
 import { PanelHeader, PanelHeaderButton, usePanelExpand } from "./panel";
 import { currentPath } from "./username-form";
 import { accountProfile } from "../lib/profiles";
-import { cn } from "../lib/cn";
-import { LoadingState } from "./empty-state";
+import { cx } from "../lib/cn";
 import { accountView, underHeaderGap, panelScroll } from "../lib/ui";
 
-const scroll = cn(panelScroll, underHeaderGap);
+const scroll = cx(panelScroll, underHeaderGap);
 
 /**
  * One's own profile, which edits in place, or one's settings: a
@@ -30,7 +28,7 @@ export default function AccountPanel({
   /** Signed out in place; without it the page reloads where it is. */
   onSignedOut?: () => void;
 }) {
-  const { user, pending } = useAuth();
+  const { user } = useAuth();
   const [view, setView] = useState<"profile" | "edit" | "settings">(
     initialView,
   );
@@ -57,7 +55,7 @@ export default function AccountPanel({
   }, [view]);
 
   const shown = (name: typeof activeView) =>
-    cn(
+    cx(
       "min-h-0 flex-1 flex-col",
       accountView,
       activeView === name ? "flex" : "hidden",
@@ -70,36 +68,26 @@ export default function AccountPanel({
     >
       <div className={shown("signin")}>
         <PanelHeader title="Logg inn" />
-        <div data-drawer-scroll className={cn(scroll, "flex flex-col")}>
-          {pending ? (
-            <LoadingState className="flex-1">Henter profilen din …</LoadingState>
-          ) : (
-            <div className="space-y-3">
-              <span
-                aria-hidden="true"
-                className="grid size-14 place-items-center rounded-full bg-accent-soft text-accent"
-              >
-                <UserRound size={24} />
-              </span>
-              {!user && <GoogleSignIn next={currentPath()} />}
-              <p className="text-xs leading-5 text-muted">
-                E-posten din vises aldri.
-              </p>
-            </div>
-          )}
+        <div data-drawer-scroll className={cx(scroll, "flex flex-col")}>
+          <div className="space-y-3">
+            <span
+              aria-hidden="true"
+              className="grid size-14 place-items-center rounded-full bg-accent-soft text-accent"
+            >
+              <UserRound size={24} />
+            </span>
+            {!user && <GoogleSignIn next={currentPath()} />}
+            <p className="text-xs leading-5 text-muted">
+              E-posten din vises aldri.
+            </p>
+          </div>
         </div>
       </div>
       {user?.username && (
         <>
           <div className={shown("profile")}>
             <PanelHeader
-              title={user.username}
-              icon={
-                <ProfileAvatar
-                  name={user.username}
-                  className="size-9 text-base"
-                />
-              }
+              title="Profil"
               actions={
                 <PanelHeaderButton
                   ref={editTrigger}
@@ -114,7 +102,6 @@ export default function AccountPanel({
             <div data-drawer-scroll className={scroll}>
               <ProfileContent
                 profile={accountProfile({ ...user, username: user.username })}
-                header={false}
               />
             </div>
           </div>

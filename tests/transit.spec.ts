@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
+import { test } from "./support";
 import { frequency } from "../app/lib/entur";
 import {
   buildTransit,
@@ -697,7 +698,27 @@ const trip = {
     },
   },
 };
+/**
+ * The base map, blank: the transit layer is drawn by it, but its streets,
+ * fetched from OpenFreeMap and drawn by software WebGL, only slow the specs.
+ * Station names go without their glyphs.
+ */
+async function blankBasemap(page: Page) {
+  await page.route("https://tiles.openfreemap.org/**", (route) =>
+    new URL(route.request().url()).pathname.startsWith("/styles/")
+      ? route.fulfill({
+          json: {
+            version: 8,
+            sources: {},
+            layers: [{ id: "background", type: "background" }],
+            glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
+          },
+        })
+      : route.fulfill({ status: 404 }),
+  );
+}
 async function entur(page: Page) {
+  await blankBasemap(page);
   await page.route("https://api.entur.io/journey-planner/v3/graphql", (route) => {
     const query = String(route.request().postDataJSON()?.query ?? "");
     if (query.includes("estimatedCalls(date")) return route.fulfill({ json: trip });
@@ -1026,6 +1047,35 @@ test("the transit layer turns on from the layer menu, and a station shows its de
   await board.getByRole("button", { name: "Lukk avganger", exact: true }).click();
   await expect(board).toBeHidden();
 
+  // Kept on in this browser.
+  await page.reload();
+  await expect(map).toHaveAttribute("data-transit", "");
+  await page.getByRole("button", { name: "Kartlag", exact: true }).click();
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-checked", "false");
+  await expect(map).not.toHaveAttribute("data-transit", "");
+  await expect(page.locator("[data-overlay-on]")).toHaveCount(0);
+});
+
+test("vehicles open their cards, and the layer menu hides vehicles and lines apart", async ({
+  page,
+}) => {
+  // Drawn by the base map, which specs leave out unless they ask; the layer
+  // on from before, as kept in this browser.
+  await page.addInitScript(() => {
+    localStorage.setItem("planfri:basemap", "on");
+    localStorage.setItem("planfri-map-transit", "1");
+  });
+  await entur(page);
+  // Centred on Grønland's station.
+  await page.goto("/?kart=59.91279,10.76017,15");
+  const map = page.locator("[data-project-map]");
+  await expect(map).toHaveAttribute("data-transit", "");
+  await expect(map).toHaveAttribute("data-transit-network", "loaded", { timeout: 20_000 });
+  await expect(map).toHaveAttribute("data-basemap", "idle", { timeout: 20_000 });
+  const view = (await page.locator(".leaflet-container").boundingBox())!;
+  const board = page.getByRole("region", { name: "Avganger fra Grønland" });
+
   // Vehicles, buses too this close in. A press opens a vehicle's card:
   // where it's going, how late, how full.
   await expect(map.locator(".transit-vehicles")).toHaveAttribute("data-vehicles", "3");
@@ -1081,14 +1131,6 @@ test("the transit layer turns on from the layer menu, and a station shows its de
   await expect(board).toBeVisible();
   await page.keyboard.press("Escape");
 
-  // Kept on in this browser.
-  await page.reload();
-  await expect(map).toHaveAttribute("data-transit", "");
-  await page.getByRole("button", { name: "Kartlag", exact: true }).click();
-  await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-checked", "false");
-  await expect(map).not.toHaveAttribute("data-transit", "");
-  await expect(page.locator("[data-overlay-on]")).toHaveCount(0);
 });
 
 test("a press on a line shows the lines running that stretch, and how often each way", async ({ page }) => {

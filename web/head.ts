@@ -37,19 +37,23 @@ type Font = {
   family: string;
   /** The CSS variable globals.css reads (`--font-sans`, `--font-mono`). */
   variable: string;
-  weight: string;
+  /** The weights every file covers, unless a file names its own. */
+  weight?: string;
   stretch?: string;
   /** Arial adjusted to the font's metrics, shown until it loads, as next/font did. */
-  fallback: { ascent: string; descent: string; lineGap: string; sizeAdjust: string };
-  /** Each file and the characters it covers; `preload` ones go in the `Link` header. */
-  files: { url: string; range: string; preload?: boolean }[];
+  fallback?: { ascent: string; descent: string; lineGap: string; sizeAdjust: string };
+  /** Shown until it loads when there's no adjusted Arial. */
+  fallbackFamilies?: string[];
+  /** Each file, its weight and the characters it covers; `preload` ones go in the `Link` header. */
+  files: { url: string; weight?: string; range?: string; preload?: boolean }[];
 };
 
 export const fonts: Font[] = [
   {
     family: "IBM Plex Sans",
     variable: "--font-plex-sans",
-    weight: "100 700",
+    // Trimmed to the weights the site sets (scripts/fonts.ts).
+    weight: "400 600",
     stretch: "100%",
     fallback: { ascent: "101.32%", descent: "27.18%", lineGap: "0.0%", sizeAdjust: "101.17%" },
     files: [
@@ -81,14 +85,18 @@ export const fonts: Font[] = [
 
 /** The fonts' @font-face rules and variables, for a <style> in the head. */
 export const fontCss = fonts
-  .map(({ family, variable, weight, stretch, fallback, files }) =>
+  .map(({ family, variable, weight, stretch, fallback, fallbackFamilies, files }) =>
     [
       ...files.map(
-        ({ url, range }) =>
-          `@font-face{font-family:"${family}";font-style:normal;font-weight:${weight};${stretch ? `font-stretch:${stretch};` : ""}font-display:swap;src:url(${url}) format("woff2");unicode-range:${range}}`,
+        (file) =>
+          `@font-face{font-family:"${family}";font-style:normal;font-weight:${file.weight ?? weight};${stretch ? `font-stretch:${stretch};` : ""}font-display:swap;src:url(${file.url}) format("woff2")${file.range ? `;unicode-range:${file.range}` : ""}}`,
       ),
-      `@font-face{font-family:"${family} Fallback";src:local(Arial);ascent-override:${fallback.ascent};descent-override:${fallback.descent};line-gap-override:${fallback.lineGap};size-adjust:${fallback.sizeAdjust}}`,
-      `:root{${variable}:"${family}", "${family} Fallback"}`,
+      ...(fallback
+        ? [
+            `@font-face{font-family:"${family} Fallback";src:local(Arial);ascent-override:${fallback.ascent};descent-override:${fallback.descent};line-gap-override:${fallback.lineGap};size-adjust:${fallback.sizeAdjust}}`,
+          ]
+        : []),
+      `:root{${variable}:${[`"${family}"`, ...(fallback ? [`"${family} Fallback"`] : []), ...(fallbackFamilies ?? [])].join(", ")}}`,
     ].join("\n"),
   )
   .join("\n");
@@ -115,9 +123,11 @@ export const viewportMeta = [
 /** Inline scripts that run before the page paints, in this order. */
 export const headScripts = [
   // How wide a thin scrollbar is here (0 where they overlay), for
-  // `px-gutter-scroll`: the same box as a `scrollbar-thin` scroller's,
+  // `px-gutter-scroll`: the same box as a `scroller`'s,
   // off-screen rather than hidden, since hidden boxes get no scrollbar.
-  `(()=>{const d=document.createElement("div");d.style.cssText="position:absolute;top:-200px;width:100px;height:100px;overflow-y:scroll;scrollbar-width:thin;scrollbar-gutter:stable";document.documentElement.append(d);document.documentElement.style.setProperty("--scrollbar-thin",d.offsetWidth-d.clientWidth+"px");d.remove()})()`,
+  // Where globals.css draws its own (Chromium and Safari with a fine
+  // pointer), they are 10px, whether or not the stylesheet has loaded yet.
+  `(()=>{const r=document.documentElement;if(matchMedia("(hover:hover) and (pointer:fine)").matches&&CSS.supports("selector(::-webkit-scrollbar)")){r.style.setProperty("--scrollbar-size","10px");return}const d=document.createElement("div");d.style.cssText="position:absolute;top:-200px;width:100px;height:100px;overflow-y:scroll;scrollbar-width:thin;scrollbar-gutter:stable";r.append(d);r.style.setProperty("--scrollbar-size",d.offsetWidth-d.clientWidth+"px");d.remove()})()`,
   // Whether the last input was a press (`data-pointer`) or the keyboard, so
   // focus rings show for the keyboard only. Browsers count focus a script
   // moves as visible after a tap, or after a click on something that doesn't
@@ -131,5 +141,9 @@ export const headScripts = [
   // scroller that can still scroll that way, so dragging the map, a sheet or
   // a card never leaves the page. The map claims all of its moves itself
   // (project-map.tsx).
+  // The first visit's welcome (welcome-row.tsx) is rendered on the server
+  // for everyone; where it has been closed, globals.css hides it from the
+  // first paint by this mark, until the list drops it as it hydrates.
+  `try{localStorage.getItem("planfri-welcome-dismissed")==="1"&&document.documentElement.setAttribute("data-welcome-dismissed","")}catch{}`,
   `(()=>{let s=null;const o={capture:true,passive:false};addEventListener("touchstart",e=>{const t=e.touches[0];s=e.touches.length===1?{x:t.clientX,y:t.clientY}:null},{capture:true,passive:true});addEventListener("touchmove",e=>{if(!s)return;const t=e.touches[0],dx=t.clientX-s.x,dy=t.clientY-s.y;if(!dx&&!dy)return;s=null;if(!e.cancelable||Math.abs(dx)<=Math.abs(dy))return;for(let n=e.target;n instanceof Element;n=n.parentElement){if(n.matches("input,textarea,select,[contenteditable]"))return;const x=getComputedStyle(n).overflowX;if((x==="auto"||x==="scroll")&&(dx>0?n.scrollLeft>0:n.scrollLeft<n.scrollWidth-n.clientWidth-1))return}e.preventDefault()},o)})()`,
 ];

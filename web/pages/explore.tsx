@@ -13,10 +13,14 @@ import NotFound from "./not-found";
 
 export type ExploreProps = {
   community: ComponentProps<typeof CommunityProvider>["initialData"];
+  /** The community read's tag, for the client's first poll. */
+  communityTag?: string;
   userId?: string;
   member?: string;
   unread: ComponentProps<typeof UnreadProvider>["initialUnread"];
   comments?: ComponentProps<typeof CommunityProvider>["initialComments"];
+  /** The full record of the page's project, which the list leaves short. */
+  records?: ComponentProps<typeof CommunityProvider>["initialRecords"];
   mobileHint: boolean;
   routeProject?: string;
   structuredData?: unknown;
@@ -25,7 +29,13 @@ export type ExploreProps = {
 
 export default function ExplorePage(props: ExploreProps) {
   return (
-    <CommunityProvider initialData={props.community} initialUserId={props.userId} initialComments={props.comments}>
+    <CommunityProvider
+      initialData={props.community}
+      initialTag={props.communityTag}
+      initialUserId={props.userId}
+      initialComments={props.comments}
+      initialRecords={props.records}
+    >
       <UnreadProvider initialUnread={props.unread} initialUserId={props.member}>
         <ExplorerShell mobileHint={props.mobileHint} routeProject={props.routeProject} />
         {props.notFound ? <NotFound /> : props.structuredData ? <JsonLd data={props.structuredData} /> : null}

@@ -1,13 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import AuthShell from "../../app/components/auth-shell";
-import { pageMetadata } from "../../app/lib/share";
-export const metadata = pageMetadata({
-  title: "Personvern · Planfri",
-  description:
-    "Hva Planfri lagrer om deg, hvorfor, og hvordan du får det slettet.",
-  path: "/personvern",
-});
 const contact = "gardaanstad@gmail.com";
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (

@@ -14,7 +14,8 @@ import { NavigationSignal } from "../shims/next/navigation";
 import { runWithRequest } from "./context";
 import { optimizeImage } from "./image";
 import { robotsResponse, sitemapResponse } from "./metadata-routes";
-import { explorerPage, loadRoot, notFoundMetadata404, pageRoutes, type PageResult } from "./pages";
+import { isExplorerPath } from "../app/lib/explore-route";
+import { explorerPage, loadRoot, notFoundMetadata404, pageRoutes, signedOutRoot, type PageResult } from "./pages";
 import { renderPage, type Assets } from "./render";
 import { mountRoutes } from "./routes";
 
@@ -45,6 +46,17 @@ function wantsMarkdown(accept: string | undefined) {
   };
   const markdown = rank("text/markdown");
   return markdown > 0 && markdown > rank("text/html");
+}
+
+/**
+ * Whether a path no route took is a file or a probe for one (`/wp-login.php`,
+ * `/.env`, `/.git/config`), not a page: those get a plain 404, rather than
+ * the explorer's not-found page, which reads every project. The explorer's
+ * own paths keep theirs.
+ */
+function notAPage(segments: string[]) {
+  if (isExplorerPath(segments)) return false;
+  return segments.some((segment) => segment.startsWith(".")) || /\.[a-z0-9]+$/i.test(segments.at(-1) ?? "");
 }
 
 /** A loader's notFound() as the not-found page, alone; its redirect() as a redirect. */
@@ -120,15 +132,28 @@ export function createApp({ assets, serveStatic, compress: compressed, productio
 
   /**
    * A page, or what its loader's notFound() or redirect() asks for. The
-   * root's props (the session, theme) load alongside the page's own.
+   * root's props (the session, theme) load alongside the page's own; a
+   * signed-out page's are anyone's.
    */
-  async function page(load: () => Promise<PageResult>) {
-    const [result, root] = await Promise.all([load().catch(navigation), loadRoot()]);
+  async function page(load: () => Promise<PageResult>, options?: { signedOut: true }) {
+    const [result, root] = await Promise.all([
+      load().catch(navigation),
+      options?.signedOut ? signedOutRoot() : loadRoot(),
+    ]);
     return result instanceof Response ? result : renderPage(result, root, assets);
   }
 
   // Pages answer any method, as Next.js's did.
-  for (const [path, load] of pageRoutes) app.all(path, (c) => page(() => load(c)));
+  for (const [path, load, options] of pageRoutes) app.all(path, (c) => page(() => load(c), options));
+
+  // An API that isn't there, or a file: a plain 404 (see notAPage).
+  app.all("/api/*", (c) => c.json({ error: "Finnes ikke." }, 404));
+  app.all("*", async (c, next) => {
+    const segments = new URL(c.req.url).pathname.split("/").filter(Boolean);
+    if (!notAPage(segments)) return next();
+    return c.text("Not found", 404);
+  });
+
   // Every other path is the explorer's: its views, or its not-found page.
   app.all("*", (c) => page(() => explorerPage(c)));
 

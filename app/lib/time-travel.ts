@@ -1,4 +1,4 @@
-import { type Project, projectPhases, type Status } from "./data";
+import { type ListProject, projectPhases, type Status } from "./data";
 import { phaseDate } from "./phase-track";
 
 /**
@@ -44,7 +44,7 @@ const yearOf = (date: string) => {
 };
 
 /** When each of the project's phases begins, as a window of years. */
-function phaseWindows(project: Project, nowYear: number) {
+function phaseWindows(project: ListProject, nowYear: number) {
   const phases = projectPhases(project);
   const current = phases.indexOf(project.status);
   const dated = phases.map((phase, index) => {
@@ -89,7 +89,7 @@ function phaseWindows(project: Project, nowYear: number) {
  * comment above for how missing dates are filled in.
  */
 export function statusInYear(
-  project: Project,
+  project: ListProject,
   year: number,
   nowYear: number,
 ): YearStatus | null {
@@ -115,7 +115,7 @@ export const yearsBack = 30;
  * The slider's years: from the earliest date there is (at most `yearsBack`
  * years ago) to the last Ferdig year.
  */
-export function yearRange(projects: Project[], nowYear: number) {
+export function yearRange(projects: ListProject[], nowYear: number) {
   let min = nowYear;
   let max = nowYear;
   for (const project of projects) {
@@ -133,16 +133,16 @@ export function yearRange(projects: Project[], nowYear: number) {
 // copy kept per status, so stepping through the years hands the map the
 // same object for a project whose status hasn't changed, and it redraws
 // only those that have.
-const copies = new WeakMap<Project, Map<string, Project>>();
-const uncertain = new WeakSet<Project>();
-const opening = new WeakSet<Project>();
+const copies = new WeakMap<ListProject, Map<string, ListProject>>();
+const uncertain = new WeakSet<ListProject>();
+const opening = new WeakSet<ListProject>();
 
 /** Drawn faint: a later phase may have begun by then too. */
-export const isUncertain = (project: Project) => uncertain.has(project);
+export const isUncertain = (project: ListProject) => uncertain.has(project);
 /** Done in the year shown. */
-export const isOpening = (project: Project) => opening.has(project);
+export const isOpening = (project: ListProject) => opening.has(project);
 
-function asOf(project: Project, { status, certain, opens }: YearStatus) {
+function asOf(project: ListProject, { status, certain, opens }: YearStatus) {
   if (status === project.status && certain && !opens) return project;
   const key = `${status}${certain ? "" : "?"}${opens ? "!" : ""}`;
   let kept = copies.get(project);
@@ -159,11 +159,11 @@ function asOf(project: Project, { status, certain, opens }: YearStatus) {
 
 /** The projects there in `year`, each in its status then. */
 export function projectsInYear(
-  projects: Project[],
+  projects: ListProject[],
   year: number,
   nowYear: number,
-): Project[] {
-  const shown: Project[] = [];
+): ListProject[] {
+  const shown: ListProject[] = [];
   for (const project of projects) {
     const then = statusInYear(project, year, nowYear);
     if (then) shown.push(asOf(project, then));

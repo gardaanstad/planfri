@@ -29,8 +29,8 @@ import {
   X,
 } from "lucide-react";
 import { apiRequest, errorMessage } from "../lib/api-client";
-import { cn } from "../lib/cn";
-import { DropdownPopup } from "./dropdown";
+import { cx } from "../lib/cn";
+import { DropdownMenu, DropdownPopup, DropdownTrigger } from "./dropdown";
 import {
   diffLists,
   diffOrder,
@@ -64,11 +64,15 @@ import {
   tipTitle,
 } from "../lib/suggestions";
 import {
-  dangerButton,
-  fieldControl,
+  tabLabel,
+  button,
+  filledButton,
+  dangerTone,
+  fieldFrame,
+  fieldTone,
   menuItem,
-  secondaryButton,
-  textButton,
+  secondaryTone,
+  textTone,
   underHeaderGap,
   panelScroll,
 } from "../lib/ui";
@@ -78,6 +82,7 @@ import BackLink from "./back-link";
 import ProfileAvatar from "./profile-avatar";
 import { fields, useProjectTitle, type FieldId } from "./project-edit";
 import { useCommunity } from "./community-provider";
+import { withRecord } from "../lib/list-project";
 import RelativeTime from "./relative-time";
 import { notify } from "./toast";
 
@@ -107,17 +112,34 @@ type Review = (mutation: SuggestionMutation) => Promise<void>;
 type Overrides = { title?: string; description?: string; text?: string };
 
 const fieldOrder = Object.keys(fields) as FieldId[];
-const input = cn(
-  fieldControl,
-  "min-h-10 rounded-lg px-2.5 text-ui max-md:text-base",
-);
+const inputSize = "rounded-lg px-2.5 text-ui max-md:text-base";
+const input = cx(fieldFrame, fieldTone, inputSize, "min-h-10");
+const textarea = cx(fieldFrame, fieldTone, inputSize, "min-h-28 resize-y py-2");
 const fieldLabel = "block text-xs font-medium text-muted";
 /** Removed and added text, styled like a code review. */
-const removed =
-  "rounded-[3px] bg-diff-remove px-px text-diff-remove-ink line-through decoration-diff-remove-ink/45 box-decoration-clone";
-const added =
-  "rounded-[3px] bg-diff-add px-px text-diff-add-ink no-underline box-decoration-clone";
-const chip = "inline-flex min-h-6 items-center rounded-md px-1.75 text-ui";
+const removedTone =
+  "rounded-[3px] bg-diff-remove text-diff-remove-ink line-through decoration-diff-remove-ink/45 box-decoration-clone";
+const addedTone =
+  "rounded-[3px] bg-diff-add text-diff-add-ink no-underline box-decoration-clone";
+const removed = cx(removedTone, "px-px");
+const added = cx(addedTone, "px-px");
+const chipFrame = "inline-flex min-h-6 items-center px-1.75 text-ui";
+const chip = cx(chipFrame, "rounded-md");
+/** A whole item removed or added, as a chip. */
+const removedChip = cx(chipFrame, removedTone.replace("rounded-[3px]", "rounded-md"));
+const addedChip = cx(chipFrame, addedTone.replace("rounded-[3px]", "rounded-md"));
+
+/**
+ * A row of the review lists (Forslag, Ettersyn): no frame of its own, the
+ * rows parted by hairlines, the wash bleeding 12px past the text (8px on
+ * phones) while closed.
+ */
+const listRow = "-mx-3 rounded-xl px-3 max-md:-mx-2 max-md:px-2";
+const rowWash = (expanded: boolean) =>
+  !expanded && [
+    "hover:bg-ink/[0.05] pointer-coarse:active:bg-ink/[0.05]",
+    "dark:hover:bg-surface-muted/65 dark:pointer-coarse:active:bg-surface-muted/65",
+  ];
 
 const kindIcons: Record<SuggestionKind, typeof Plus> = {
   project: Plus,
@@ -144,20 +166,21 @@ export function changeCount(count: number) {
   return `${count} ${count === 1 ? "endring" : "endringer"}`;
 }
 
+/** A status as everywhere else: its mark in colour, its name muted. */
 const statusChip: Record<SuggestionStatus, string> = {
-  pending: "text-status-construction-ink [&>i]:bg-status-construction",
-  approved: "text-status-completed-ink [&>i]:bg-status-completed",
-  rejected: "text-danger [&>i]:bg-danger",
+  pending: "[&>i]:bg-status-construction",
+  approved: "[&>i]:bg-status-completed",
+  rejected: "[&>i]:bg-danger",
 };
 function StatusBadge({ status }: { status: SuggestionStatus }) {
   return (
     <span
-      className={cn(
-        "inline-flex h-6 shrink-0 items-center gap-1.5 text-xs font-medium",
+      className={cx(
+        "inline-flex h-6 shrink-0 items-center gap-1.5 text-xs text-muted",
         statusChip[status],
       )}
     >
-      <i className="size-1.75 rounded-full" aria-hidden="true" />
+      <i className="size-2 rounded-full" aria-hidden="true" />
       {statusLabels[status]}
     </span>
   );
@@ -218,7 +241,7 @@ function TextDiff({ before, after }: { before: string; after: string }) {
           data-marker={line.marker || undefined}
         >
           <span
-            className={cn(
+            className={cx(
               "text-center font-mono text-ui leading-[1.65] font-semibold select-none",
               line.marker === "+" ? "text-diff-add-ink" : "text-diff-remove-ink",
             )}
@@ -227,7 +250,7 @@ function TextDiff({ before, after }: { before: string; after: string }) {
             {line.marker}
           </span>
           <p
-            className={cn(
+            className={cx(
               "text-ui leading-[1.65] whitespace-pre-wrap wrap-anywhere",
               line.marker ? "text-ink" : "text-ink-soft",
             )}
@@ -260,7 +283,7 @@ function GeometryDiff({ before, after }: { before: Project; after: Project }) {
       >
         <path
           d={oldPath}
-          className={cn(
+          className={cx(
             "stroke-diff-remove-ink/80 [stroke-dasharray:5_4]",
             before.geometryType === "area" ? "fill-diff-remove/70" : "fill-none",
           )}
@@ -270,7 +293,7 @@ function GeometryDiff({ before, after }: { before: Project; after: Project }) {
         />
         <path
           d={newPath}
-          className={cn(
+          className={cx(
             "stroke-diff-add-ink",
             after.geometryType === "area" ? "fill-diff-add/70" : "fill-none",
           )}
@@ -306,7 +329,7 @@ function ValueChange({ before, after }: { before: string; after: string }) {
     <span className="flex min-w-0 flex-wrap items-center gap-1.5 wrap-anywhere">
       {before !== "–" && (
         <>
-          <del className={cn(chip, removed, "px-1.75")}>{before}</del>
+          <del className={removedChip}>{before}</del>
           <ArrowRight
             size={14}
             className="shrink-0 text-muted"
@@ -314,7 +337,7 @@ function ValueChange({ before, after }: { before: string; after: string }) {
           />
         </>
       )}
-      <ins className={cn(chip, added, "px-1.75")}>{after}</ins>
+      <ins className={addedChip}>{after}</ins>
     </span>
   );
 }
@@ -325,12 +348,12 @@ function ListChange({ before, after }: { before: string[]; after: string[] }) {
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-1.5 wrap-anywhere">
       {gained.map((item) => (
-        <ins key={`+${item}`} className={cn(chip, added, "px-1.75")}>
+        <ins key={`+${item}`} className={addedChip}>
           {item}
         </ins>
       ))}
       {lost.map((item) => (
-        <del key={`-${item}`} className={cn(chip, removed, "px-1.75")}>
+        <del key={`-${item}`} className={removedChip}>
           {item}
         </del>
       ))}
@@ -350,7 +373,7 @@ function OrderChange({ before, after }: { before: string[]; after: string[] }) {
       {gained.length > 0 && (
         <span className="flex flex-wrap items-center gap-1.5" data-added="">
           {gained.map((item) => (
-            <ins key={item} className={cn(chip, added, "px-1.75")}>
+            <ins key={item} className={addedChip}>
               {place(item)}
             </ins>
           ))}
@@ -359,7 +382,7 @@ function OrderChange({ before, after }: { before: string[]; after: string[] }) {
       {lost.length > 0 && (
         <span className="flex flex-wrap items-center gap-1.5" data-removed="">
           {lost.map((item) => (
-            <del key={item} className={cn(chip, removed, "px-1.75")}>
+            <del key={item} className={removedChip}>
               {item}
             </del>
           ))}
@@ -369,7 +392,7 @@ function OrderChange({ before, after }: { before: string[]; after: string[] }) {
         <span className="flex flex-wrap items-center gap-1.5" data-moved="">
           <span className="text-xs text-muted">Flyttet</span>
           {moved.map((item) => (
-            <span key={item} className={cn(chip, "bg-surface-muted px-1.75 text-ink")}>
+            <span key={item} className={cx(chip, "bg-surface-muted px-1.75 text-ink")}>
               {place(item)}
             </span>
           ))}
@@ -426,7 +449,7 @@ function PhotoDiff({ before, after }: { before: Project; after: Project }) {
       {tiles.map(({ src, state }, index) => (
         <li
           key={src}
-          className={cn(
+          className={cx(
             "relative aspect-4/3 overflow-hidden rounded-lg bg-surface-muted",
             state === "added" && "ring-2 ring-diff-add-ink",
             state === "removed" && "opacity-50 ring-2 ring-diff-remove-ink",
@@ -484,7 +507,7 @@ function TimelineDiff({ before, after }: { before: Project; after: Project }) {
             <ValueChange before={change.before ?? "–"} after={change.after} />
           ) : (
             <span className="flex min-w-0 flex-wrap items-center gap-1.5 wrap-anywhere">
-              <del className={cn(chip, removed, "px-1.75")}>{change.before}</del>
+              <del className={removedChip}>{change.before}</del>
               <span className="text-xs text-muted">fjernet</span>
             </span>
           )}
@@ -578,7 +601,7 @@ function FieldMenu({
     return (
       <button
         type="button"
-        className={cn(textButton, "-my-1 -mr-2 min-h-7 px-2 text-xs")}
+        className={button(textTone, "-my-1 -mr-2 min-h-7 rounded-lg px-2 text-xs")}
         onClick={() => onExclude(false)}
       >
         <RotateCcw size={12} aria-hidden="true" />
@@ -586,9 +609,9 @@ function FieldMenu({
       </button>
     );
   return (
-    <Menu.Root>
-      <Menu.Trigger
-        className={cn(
+    <DropdownMenu>
+      <DropdownTrigger
+        className={cx(
           "-my-1 -mr-1.5 grid size-7 place-items-center rounded-md text-muted",
           "opacity-0 transition-opacity duration-150 group-hover/field:opacity-100 focus-visible:opacity-100",
           "hover:bg-ink/[0.05] hover:text-ink data-popup-open:bg-ink/[0.05] data-popup-open:opacity-100",
@@ -597,7 +620,7 @@ function FieldMenu({
         aria-label={`Valg for ${label.toLowerCase()}`}
       >
         <Ellipsis size={16} aria-hidden="true" />
-      </Menu.Trigger>
+      </DropdownTrigger>
       <DropdownPopup>
         <Menu.Item
           className={menuItem}
@@ -607,7 +630,7 @@ function FieldMenu({
           Ikke ta med denne endringen
         </Menu.Item>
       </DropdownPopup>
-    </Menu.Root>
+    </DropdownMenu>
   );
 }
 
@@ -623,10 +646,12 @@ function CorrectionBody({
   onExclude: (field: FieldId, excluded: boolean) => void;
 }) {
   const { data } = suggestion;
-  // As read in the explorer, with the programme it's in.
+  // As read in the explorer, with the programme it's in: the list's form
+  // laid over the record the suggestion came with.
   const { projects } = useCommunity();
-  const project =
-    projects.find((item) => item.id === suggestion.project?.id) ?? suggestion.project;
+  const record = suggestion.project;
+  const listed = record && projects.find((item) => item.id === record.id);
+  const project = listed ? withRecord(listed, record) : record;
   if (!project) return null;
   // The queue compares with the project as it is now; elsewhere, with how it
   // was when the suggestion was sent.
@@ -655,9 +680,9 @@ function CorrectionBody({
           >
             <div className="mb-1.5 flex min-h-6 items-center gap-2">
               <h3
-                className={cn(
-                  "text-xs font-medium text-ink",
-                  out && "text-muted line-through decoration-muted/60",
+                className={cx(
+                  "text-xs font-medium",
+                  out ? "text-muted line-through decoration-muted/60" : "text-ink",
                 )}
               >
                 {fields[field].label}
@@ -685,7 +710,7 @@ function CorrectionBody({
               )}
             </div>
             <div
-              className={cn(
+              className={cx(
                 "min-w-0 transition-opacity duration-150 motion-reduce:transition-none",
                 out && "opacity-40 grayscale",
               )}
@@ -741,7 +766,7 @@ function ProjectBody({
           <label className={fieldLabel}>
             Prosjektnavn
             <input
-              className={cn(input, "mt-1")}
+              className={cx(input, "mt-1")}
               maxLength={160}
               value={overrides.title ?? project.title}
               onChange={(event) =>
@@ -752,7 +777,7 @@ function ProjectBody({
           <label className={fieldLabel}>
             Beskrivelse
             <textarea
-              className={cn(input, "mt-1 min-h-28 resize-y py-2")}
+              className={cx(textarea, "mt-1")}
               maxLength={10_000}
               value={overrides.description ?? project.description}
               onChange={(event) =>
@@ -767,7 +792,7 @@ function ProjectBody({
         </p>
       )}
       <PreviewMap project={project} />
-      <dl className="grid grid-cols-[104px_minmax(0,1fr)] text-ui leading-normal max-md:grid-cols-[88px_minmax(0,1fr)]">
+      <dl className="grid grid-cols-[104px_minmax(0,1fr)] text-ui leading-5 max-md:grid-cols-[88px_minmax(0,1fr)]">
         {facts
           // Links to other projects only when there are some.
           .filter(
@@ -815,7 +840,7 @@ function TipBody({
         <label className={fieldLabel}>
           Overskrift
           <input
-            className={cn(input, "mt-1 font-medium")}
+            className={cx(input, "mt-1 font-medium")}
             maxLength={200}
             value={overrides.title ?? tipTitle(data.text)}
             onChange={(event) =>
@@ -828,7 +853,7 @@ function TipBody({
         <label className={fieldLabel}>
           Tekst
           <textarea
-            className={cn(input, "mt-1 min-h-28 resize-y py-2")}
+            className={cx(textarea, "mt-1")}
             maxLength={10_000}
             value={overrides.text ?? data.text}
             onChange={(event) =>
@@ -877,7 +902,7 @@ function Note({ author, note }: { author: string; note: string }) {
   );
 }
 
-const iconAction = cn(
+const iconAction = cx(
   // 36px as drawn, 44px to touch: half the 8px gap between the two, and as
   // much at the row's end and before them, where nothing else is.
   "relative grid size-9 shrink-0 place-items-center rounded-full border after:absolute after:-inset-1",
@@ -958,19 +983,14 @@ function SuggestionRow({
 
   return (
     <article
-      className={cn(
-        !expanded && [
-            "hover:bg-ink/[0.05] pointer-coarse:active:bg-ink/[0.05]",
-            "dark:hover:bg-surface-muted/65 dark:pointer-coarse:active:bg-surface-muted/65",
-          ],
-      )}
       aria-labelledby={`${bodyId}-title`}
       data-suggestion={suggestion.kind}
       data-expanded={expanded || undefined}
+      className={cx(listRow, rowWash(expanded))}
     >
       <button
         type="button"
-        className="flex w-full items-center gap-3 px-4 py-3 text-left outline-offset-[-2px] max-md:px-3.5"
+        className="flex w-full items-center gap-3 py-3 text-left outline-offset-[-2px]"
         aria-expanded={expanded}
         aria-controls={bodyId}
         onClick={onToggle}
@@ -1008,7 +1028,7 @@ function SuggestionRow({
         <ChevronDown
           size={16}
           aria-hidden="true"
-          className={cn(
+          className={cx(
             "shrink-0 text-muted transition-transform duration-280 ease-out-soft motion-reduce:transition-none",
             expanded && "rotate-180",
           )}
@@ -1017,7 +1037,7 @@ function SuggestionRow({
       {/* Height animates through the grid track, so nothing is measured. */}
       <div
         id={bodyId}
-        className={cn(
+        className={cx(
           "grid transition-[grid-template-rows,opacity,visibility] duration-280 ease-out-soft motion-reduce:transition-none",
           expanded
             ? "visible grid-rows-[1fr] opacity-100"
@@ -1028,7 +1048,7 @@ function SuggestionRow({
       >
         <div className="min-h-0 overflow-hidden">
           {mounted && (
-            <div className="space-y-4 px-4 pb-4 pl-15 max-md:px-3.5">
+            <div className="space-y-4 pb-4 pl-11 max-md:pl-0">
               {suggestion.kind === "project" && (
                 <ProjectBody
                   project={suggestion.data.project}
@@ -1072,7 +1092,7 @@ function SuggestionRow({
                 <div className="flex flex-wrap items-center gap-2">
                   <input
                     ref={reasonRef}
-                    className={cn(input, "min-w-0 flex-1 basis-60")}
+                    className={cx(input, "min-w-0 flex-1 basis-60")}
                     aria-label="Begrunnelse"
                     placeholder="Begrunnelse (valgfritt)"
                     maxLength={300}
@@ -1086,14 +1106,14 @@ function SuggestionRow({
                   <div className="ml-auto flex gap-2">
                     <button
                       type="button"
-                      className={cn(secondaryButton, tallReach, "min-h-9 rounded-lg px-3 text-ui")}
+                      className={cx(button(secondaryTone, "min-h-9 rounded-lg px-3 text-ui"), tallReach)}
                       onClick={() => setRejecting(false)}
                     >
                       Avbryt
                     </button>
                     <button
                       type="button"
-                      className={cn(dangerButton, tallReach, "min-h-9 rounded-lg px-3 text-ui")}
+                      className={cx(filledButton(dangerTone, "min-h-9 rounded-lg px-3 text-ui"), tallReach)}
                       disabled={busy}
                       onClick={reject}
                     >
@@ -1109,7 +1129,10 @@ function SuggestionRow({
                 {queue && suggestion.kind !== "correction" && (
                   <button
                     type="button"
-                    className={cn(textButton, "min-h-8 px-1.5 text-ui", tallReach, "after:-inset-y-1.5")}
+                    className={cx(
+                      button(textTone, "min-h-8 rounded-lg px-1.5 text-ui"),
+                      "relative after:absolute after:inset-x-0 after:-inset-y-1.5",
+                    )}
                     aria-pressed={editing}
                     onClick={() => setEditing(!editing)}
                   >
@@ -1145,10 +1168,10 @@ function SuggestionRow({
                   <div className="ml-auto flex items-center gap-2">
                     <button
                       type="button"
-                      className={cn(
+                      className={cx(
                         iconAction,
-                        "border-danger/35 bg-surface text-danger hover:border-danger hover:bg-danger-soft",
-                        rejecting && "border-danger bg-danger-soft",
+                        "text-danger hover:border-danger hover:bg-danger-soft",
+                        rejecting ? "border-danger bg-danger-soft" : "border-danger/35 bg-surface",
                       )}
                       aria-label="Avvis"
                       aria-pressed={rejecting}
@@ -1160,7 +1183,7 @@ function SuggestionRow({
                     </button>
                     <button
                       type="button"
-                      className={cn(
+                      className={cx(
                         iconAction,
                         "border-accent bg-accent text-on-accent hover:border-accent-strong hover:bg-accent-strong",
                       )}
@@ -1306,7 +1329,7 @@ export default function SuggestionList({
     <Root
       className={
         embedded
-          ? cn(panelScroll, underHeaderGap)
+          ? cx(panelScroll, underHeaderGap)
           : "min-h-dvh bg-canvas px-5 py-5 sm:px-10 sm:py-8 max-sm:px-3"
       }
       data-suggestion-list=""
@@ -1320,17 +1343,21 @@ export default function SuggestionList({
           </>
         )}
         {tabs.length > 0 && (
+          // Phones: the tabs scroll sideways rather than run past the gutter.
           <nav
-            className={cn("mb-4 flex gap-6 border-b border-border", !embedded && "px-1")}
+            className={cx(
+              "mb-2 flex gap-5 overflow-x-auto border-b border-border [scrollbar-width:none]",
+              !embedded && "px-1",
+            )}
             aria-label="Forslag"
           >
             {tabs.map(({ id, label, count }) => (
               <button
                 type="button"
                 key={id}
-                className={cn(
-                  "-mb-px flex min-h-11 items-center gap-1.75 border-b-2 border-transparent",
-                  "text-sm font-medium whitespace-nowrap text-muted",
+                className={cx(
+                  "-mb-px flex min-h-11 shrink-0 items-center gap-1.75 border-b-2 border-transparent",
+                  tabLabel,
                   "hover:text-ink",
                   "aria-pressed:border-ink aria-pressed:text-ink",
                 )}
@@ -1342,7 +1369,10 @@ export default function SuggestionList({
               >
                 {label}
                 {count !== undefined && (
-                  <span className="rounded-full bg-surface-muted px-1.75 py-px text-xs font-semibold text-muted tabular-nums">
+                  <span
+                    className="rounded-full bg-surface-muted px-1.75 py-px text-xs font-semibold text-muted tabular-nums"
+                    data-tooltip={id === "checks" ? "Bør sjekkes" : undefined}
+                  >
                     {count}
                   </span>
                 )}
@@ -1358,7 +1388,7 @@ export default function SuggestionList({
             onChange={onChange}
           />
         ) : (
-        <div className="overflow-hidden rounded-xl border border-border bg-surface shadow-xs">
+        <div>
           {!lists ? (
             <LoadingState className="min-h-40" error={loadError}>
               Henter forslag …

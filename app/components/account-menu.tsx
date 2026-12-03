@@ -1,29 +1,29 @@
 "use client";
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ComponentType, type ReactNode } from "react";
 import { Menu } from "@base-ui/react/menu";
 import {
+  Bell,
   Bookmark,
   ChevronRight,
-  ClipboardCheck,
   Inbox,
   LogOut,
-  Bell,
   Moon,
   Settings,
   ShieldCheck,
+  UserRound,
 } from "lucide-react";
 import { useAuth } from "./auth-provider";
 import { toggleTheme, useTheme } from "./theme-toggle";
 import ActionSheet, { SwitchTrack, type SheetAction } from "./action-sheet";
 import ProfileAvatar from "./profile-avatar";
-import { cn } from "../lib/cn";
-import { DropdownPopup } from "./dropdown";
+import { DropdownMenu, DropdownPopup, DropdownTrigger } from "./dropdown";
+import { Radio } from "./choice-mark";
+import { cx } from "../lib/cn";
 import {
   countBadge,
   menuItem as item,
   menuSeparator as separator,
 } from "../lib/ui";
-
 
 function Count({ count }: { count: number }) {
   return count > 0 ? (
@@ -32,12 +32,15 @@ function Count({ count }: { count: number }) {
 }
 
 /**
- * The signed-in member's menu from their avatar: their profile, with
- * settings beside it, what they saved, their alerts and their
- * suggestions, dark mode, then
- * logging out. Moderators switch moderator mode off to view the app as a
- * member, and, with it on, reach the suggestion queue just below it. A
- * dropdown on desktop, a sheet on phones.
+ * The signed-in member's menu from their avatar. On phones, a sheet headed
+ * by who they are (avatar, name, "Se profil"), then what they saved, their
+ * alerts and their suggestions, how the list is laid out, dark mode and the
+ * settings, then logging out. Moderators switch
+ * moderator mode off to view the app as a member, and, with it on, reach
+ * the suggestion queue and Ettersyn just below it. On desktop, a card up
+ * from the account's pill previewing their profile, with the way to all of
+ * it and logging out; the pill's own buttons hold the rest (what they
+ * saved, their alerts, and `SettingsMenu`).
  */
 export default function AccountMenu({
   username,
@@ -50,14 +53,12 @@ export default function AccountMenu({
   onSaved,
   onSettings,
   onMemberView,
-  suggestions,
-  reviewed,
+  queued,
   alerts,
   onAlerts,
   onSuggestions,
-  checks = 0,
-  onChecks,
   onSignOut,
+  display = [],
 }: {
   username: string;
   mobile: boolean;
@@ -69,25 +70,19 @@ export default function AccountMenu({
   onSaved: () => void;
   onSettings: () => void;
   onMemberView: (on: boolean) => void;
-  /** Suggestions waiting for a moderator. */
-  suggestions: number;
-  /** A member's suggestions reviewed since they last looked. */
-  reviewed: number;
+  /** Moderators: suggestions waiting, and projects with a serious issue in Ettersyn. */
+  queued: number;
   /** The member's alerts not yet seen in "Varsler". */
   alerts: number;
   onAlerts: () => void;
+  /** Moderators: Forslag, with Ettersyn in it. */
   onSuggestions: () => void;
-  /** Moderators: projects with a serious issue in Ettersyn. */
-  checks?: number;
-  onChecks?: () => void;
   onSignOut: () => void;
+  /** Phones: how the list is laid out, chosen above dark mode. */
+  display?: SheetAction[];
 }) {
-  const { isModerator, memberView, canModerate } = useAuth();
+  const { user, isModerator, memberView, canModerate } = useAuth();
   const dark = useTheme() === "dark";
-  // Moderators get the queue; members their own suggestions.
-  const suggestionsName = canModerate ? "Forslag" : "Mine forslag";
-  const suggestionsCount = canModerate ? suggestions : reviewed;
-  const suggestionsLabel = `${suggestionsName}${suggestionsCount > 0 ? ` (${suggestionsCount})` : ""}`;
   const [sheetOpen, setSheetOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   // A panel opened from the menu returns focus to the avatar, not to the
@@ -98,18 +93,19 @@ export default function AccountMenu({
   }
   if (mobile) {
     const actions: SheetAction[] = [
+      // The sheet's head: who they are, the way to their profile under the
+      // name. Named "Din profil" for screen readers.
       {
         id: "profile",
-        label: "Din profil",
-        icon: <ProfileAvatar name={username} className="size-6 text-2xs" />,
-        opens: true,
+        label: username,
+        icon: (
+          <>
+            <ProfileAvatar name={username} className="size-10 text-sm" />
+            <span className="sr-only">Din profil,</span>
+          </>
+        ),
+        detail: "Se profil",
         onSelect: onProfile,
-        aside: {
-          id: "settings",
-          label: "Innstillinger",
-          icon: <Settings size={20} />,
-          onSelect: onSettings,
-        },
       },
       {
         id: "saved",
@@ -125,17 +121,6 @@ export default function AccountMenu({
         trailing: <Count count={alerts} />,
         onSelect: onAlerts,
       },
-      ...(!canModerate
-        ? [
-            {
-              id: "suggestions",
-              label: suggestionsName,
-              icon: <Inbox size={20} />,
-              trailing: <Count count={reviewed} />,
-              onSelect: onSuggestions,
-            },
-          ]
-        : []),
       ...(isModerator
         ? [
             {
@@ -154,23 +139,14 @@ export default function AccountMenu({
             {
               id: "suggestions",
               label: "Forslag",
+              detail: "Med ettersyn",
               icon: <Inbox size={20} />,
-              trailing: <Count count={suggestions} />,
+              trailing: <Count count={queued} />,
               onSelect: onSuggestions,
             },
-            ...(onChecks
-              ? [
-                  {
-                    id: "checks",
-                    label: "Ettersyn",
-                    icon: <ClipboardCheck size={20} />,
-                    trailing: <Count count={checks} />,
-                    onSelect: onChecks,
-                  },
-                ]
-              : []),
           ]
         : []),
+      ...display.map((action, index) => ({ ...action, divided: index === 0 })),
       {
         id: "theme",
         label: "Mørk modus",
@@ -178,7 +154,13 @@ export default function AccountMenu({
         checked: dark,
         onSelect: toggleTheme,
         keepsOpen: true,
-        divided: true,
+        divided: display.length === 0,
+      },
+      {
+        id: "settings",
+        label: "Innstillinger",
+        icon: <Settings size={20} />,
+        onSelect: onSettings,
       },
       {
         id: "sign-out",
@@ -214,9 +196,16 @@ export default function AccountMenu({
     );
   }
 
+  // Desktop: a card previewing the profile, with the way to the whole of
+  // it, and logging out.
+  const joined = user?.createdAt
+    ? new Intl.DateTimeFormat("nb-NO", { month: "long", year: "numeric" }).format(
+        new Date(user.createdAt),
+      )
+    : "";
   return (
-    <Menu.Root>
-      <Menu.Trigger
+    <DropdownMenu>
+      <DropdownTrigger
         ref={button}
         className={triggerClassName}
         aria-label={triggerLabel}
@@ -225,67 +214,151 @@ export default function AccountMenu({
         data-account-menu=""
       >
         {trigger}
-      </Menu.Trigger>
-      <DropdownPopup aria-label="Konto" className="min-w-60">
-        <div className="flex gap-1">
-          <Menu.Item
-            // Reaches across the gap to settings, and with it, down over the
-            // separator below the pair, so none is dead.
-            className={cn(
-              item,
-              "min-w-0 flex-1 after:-right-1 after:-bottom-1.75",
+      </DropdownTrigger>
+      {/* Up from the pill at the window's foot, along its start. */}
+      <DropdownPopup
+        aria-label="Konto"
+        side="top"
+        align="start"
+        className="w-72 overflow-hidden"
+      >
+        <div data-profile-card="">
+          {/* A soft band of the accent as a cover, the avatar standing on
+              its edge, ringed in the card's surface. */}
+          <div
+            aria-hidden="true"
+            className="-mx-1.5 -mt-1.5 h-14 bg-accent-soft"
+          />
+          <div className="px-2.5 pb-3">
+            <span className="-mt-8 inline-flex rounded-full bg-surface p-[3px]">
+              <ProfileAvatar name={username} className="size-14 text-xl" />
+            </span>
+            <p className="mt-1.5 text-heading wrap-anywhere text-ink">{username}</p>
+            <p className="mt-0.5 text-xs leading-4.5 text-muted">
+              {[user?.location, joined && `Medlem siden ${joined}`]
+                .filter(Boolean)
+                .join(" · ")}
+            </p>
+            {user?.bio && (
+              <p className="mt-2 line-clamp-3 text-ui leading-5 text-ink-soft wrap-anywhere">
+                {user.bio}
+              </p>
             )}
-            onClick={() => run(onProfile)}
-          >
-            <ProfileAvatar
-              name={username}
-              className="-mx-0.5 size-5 text-2xs"
-            />
-            Din profil
-            <ChevronRight
-              size={14}
-              className="-ml-1 shrink-0 text-muted"
-              aria-hidden="true"
-            />
-          </Menu.Item>
-          <Menu.Item
-            className={cn(
-              item,
-              "w-9 justify-center px-0 py-0 after:-bottom-1.75 pointer-coarse:w-11",
-            )}
-            aria-label="Innstillinger"
-            data-tooltip="Innstillinger"
-            onClick={() => run(onSettings)}
-          >
-            <Settings size={16} aria-hidden="true" />
-          </Menu.Item>
+          </div>
         </div>
         <Menu.Separator className={separator} />
-        <Menu.Item className={item} onClick={() => run(onSaved)}>
-          <Bookmark size={16} aria-hidden="true" />
-          Lagret
+        <Menu.Item className={item} onClick={() => run(onProfile)}>
+          <UserRound size={16} aria-hidden="true" />
+          <span className="flex-1">Gå til profil</span>
+          <ChevronRight size={14} className="shrink-0 text-muted" aria-hidden="true" />
         </Menu.Item>
-        <Menu.Item
+        <Menu.Separator className={separator} />
+        <Menu.Item className={item} onClick={() => run(onSignOut)}>
+          <LogOut size={16} aria-hidden="true" />
+          Logg ut
+        </Menu.Item>
+      </DropdownPopup>
+    </DropdownMenu>
+  );
+}
+
+/** One of the list's views, as the settings menu offers them. */
+export type ViewOption<V extends string> = {
+  value: V;
+  label: string;
+  Icon: ComponentType<{ size?: number; "aria-hidden"?: boolean | "true" }>;
+};
+
+/**
+ * Desktop: the settings' button on the account's pill, and its menu up from
+ * it: the list's view (Kompakt / Utvidet, a radio at each row's end), dark
+ * mode and, signed in, the way to all the settings; a moderator's
+ * Moderatormodus last.
+ */
+export function SettingsMenu<V extends string>({
+  triggerClassName,
+  trigger,
+  triggerLabel = "Innstillinger",
+  views,
+  onSettings,
+  onMemberView,
+}: {
+  triggerClassName: string;
+  trigger: ReactNode;
+  triggerLabel?: string;
+  /** The list's views, the one shown and the way to change it. */
+  views?: { value: V; options: readonly ViewOption<V>[]; onChange: (value: V) => void };
+  /** Opens the settings; none while signed out. */
+  onSettings?: () => void;
+  /** Moderators: viewing the app as a member, or not. */
+  onMemberView?: (on: boolean) => void;
+}) {
+  const { isModerator, memberView } = useAuth();
+  const dark = useTheme() === "dark";
+  const button = useRef<HTMLButtonElement>(null);
+  // A panel opened from the menu returns focus to the button, not to the
+  // item that is gone once the menu closes.
+  function run(action: () => void) {
+    button.current?.focus({ preventScroll: true });
+    action();
+  }
+  return (
+    <DropdownMenu>
+      <DropdownTrigger
+        ref={button}
+        className={triggerClassName}
+        aria-label={triggerLabel}
+        data-tooltip="Innstillinger"
+        data-settings-menu=""
+      >
+        {trigger}
+      </DropdownTrigger>
+      <DropdownPopup aria-label="Innstillinger" side="top" align="end" wide>
+        {views && (
+          <>
+            <Menu.RadioGroup
+              aria-label="Visning"
+              value={views.value}
+              onValueChange={(value) => views.onChange(value as V)}
+            >
+              {views.options.map(({ value, label, Icon }) => (
+                <Menu.RadioItem
+                  key={value}
+                  className={item}
+                  value={value}
+                  // Stays open, so the two can be compared.
+                  closeOnClick={false}
+                  data-view={value}
+                >
+                  <Icon size={16} aria-hidden="true" />
+                  <span
+                    className={cx("mr-3 flex-1", views.value === value && "font-medium")}
+                  >
+                    {label}
+                  </span>
+                  <Radio chosen={views.value === value} />
+                </Menu.RadioItem>
+              ))}
+            </Menu.RadioGroup>
+            <Menu.Separator className={separator} />
+          </>
+        )}
+        <Menu.CheckboxItem
           className={item}
-          aria-label={`Varsler${alerts > 0 ? ` (${alerts} ${alerts === 1 ? "nytt" : "nye"})` : ""}`}
-          onClick={() => run(onAlerts)}
+          checked={dark}
+          onCheckedChange={toggleTheme}
         >
-          <Bell size={16} aria-hidden="true" />
-          <span className="flex-1">Varsler</span>
-          <Count count={alerts} />
-        </Menu.Item>
-        {!canModerate && (
-          <Menu.Item
-            className={item}
-            aria-label={suggestionsLabel}
-            onClick={() => run(onSuggestions)}
-          >
-            <Inbox size={16} aria-hidden="true" />
-            <span className="flex-1">{suggestionsName}</span>
-            <Count count={reviewed} />
+          <Moon size={16} aria-hidden="true" />
+          <span className="mr-3 flex-1">Mørk modus</span>
+          <SwitchTrack on={dark} />
+        </Menu.CheckboxItem>
+        {onSettings && (
+          <Menu.Item className={item} onClick={() => run(onSettings)}>
+            <Settings size={16} aria-hidden="true" />
+            Innstillinger
           </Menu.Item>
         )}
-        {isModerator && (
+        {isModerator && onMemberView && (
           <>
             <Menu.Separator className={separator} />
             <Menu.CheckboxItem
@@ -299,45 +372,7 @@ export default function AccountMenu({
             </Menu.CheckboxItem>
           </>
         )}
-        {canModerate && (
-          <Menu.Item
-            className={item}
-            aria-label={suggestionsLabel}
-            onClick={() => run(onSuggestions)}
-          >
-            <Inbox size={16} aria-hidden="true" />
-            <span className="flex-1">Forslag</span>
-            <Count count={suggestions} />
-          </Menu.Item>
-        )}
-        {canModerate && onChecks && (
-          <Menu.Item
-            className={item}
-            aria-label={`Ettersyn${checks > 0 ? ` (${checks})` : ""}`}
-            onClick={() => run(onChecks)}
-          >
-            <ClipboardCheck size={16} aria-hidden="true" />
-            <span className="flex-1">Ettersyn</span>
-            <Count count={checks} />
-          </Menu.Item>
-        )}
-        <Menu.Separator className={separator} />
-        <Menu.CheckboxItem
-          className={item}
-          checked={dark}
-          onCheckedChange={toggleTheme}
-        >
-          <Moon size={16} aria-hidden="true" />
-          <span className="mr-3 flex-1">Mørk modus</span>
-          <SwitchTrack on={dark} />
-        </Menu.CheckboxItem>
-        <Menu.Separator className={separator} />
-        <Menu.Item className={item} onClick={() => run(onSignOut)}
-        >
-          <LogOut size={16} aria-hidden="true" />
-          Logg ut
-        </Menu.Item>
       </DropdownPopup>
-    </Menu.Root>
+    </DropdownMenu>
   );
 }

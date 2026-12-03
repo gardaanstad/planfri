@@ -8,7 +8,7 @@ import {
   X,
   MessageCircle,
 } from "lucide-react";
-import { type Comment, isPost, type ProjectUpdate } from "../lib/data";
+import { type Comment, isPost, type ListUpdate } from "../lib/data";
 import RelativeTime from "./relative-time";
 import {
   commentCounts,
@@ -17,8 +17,8 @@ import {
 } from "../lib/discussion";
 import { useAuth } from "./auth-provider";
 import { takeLoginIntent } from "../lib/login-intent";
-import { useCommunity } from "./community-provider";
-import { cn } from "../lib/cn";
+import { useCommunity, useVotes } from "./community-provider";
+import { cx } from "../lib/cn";
 import { mobileQuery } from "../lib/media";
 import { errorMessage } from "../lib/api-client";
 import {
@@ -36,7 +36,7 @@ import styles from "./project-discussion.module.css";
 
 // 32px (36px on phones) as drawn, reaching 44px: up and down over the gaps
 // to the count and their neighbours (see each button).
-const voteButton = cn(
+const voteButton = cx(
   "relative grid size-8 place-items-center rounded-md p-0 text-muted max-md:size-9",
   "after:absolute after:-inset-y-1.5 max-md:after:-inset-y-1",
   "hover:bg-ink/[0.05] hover:not-aria-pressed:text-ink",
@@ -82,7 +82,7 @@ export default function ProjectDiscussion({
   projectId: string;
   comments: Comment[];
   /** The project's events, newest first; each has comments of its own. */
-  updates: ProjectUpdate[];
+  updates: ListUpdate[];
   /** A comment opened as the first unread: scrolled to and marked. */
   initialCommentId?: string;
   /**
@@ -95,10 +95,11 @@ export default function ProjectDiscussion({
   /** Set when the order is chosen elsewhere, beside the section's tabs. */
   sort?: DiscussionSort;
   onSortChange?: (sort: DiscussionSort) => void;
-  onNotify: (message: string) => void;
+  onNotify: (message: string, options?: { error?: boolean }) => void;
 }) {
   const { user, requireLogin, openLogin } = useAuth();
-  const { votes, mutate } = useCommunity();
+  const { mutate } = useCommunity();
+  const votes = useVotes();
   const [draft, setDraft] = useState("");
   const [replyTo, setReplyTo] = useState<string | null>(null);
   const [replyText, setReplyText] = useState("");
@@ -280,7 +281,7 @@ export default function ProjectDiscussion({
         parentId ? "Svaret ditt er lagt til" : "Kommentaren din er lagt til",
       );
     } catch (error) {
-      onNotify(errorMessage(error, "Kunne ikke sende kommentaren."));
+      onNotify(errorMessage(error, "Kunne ikke sende kommentaren."), { error: true });
     } finally {
       sendingRef.current = false;
       setSending(false);
@@ -292,7 +293,7 @@ export default function ProjectDiscussion({
     try {
       await mutate({ action: "vote", commentId, value });
     } catch (error) {
-      onNotify(errorMessage(error, "Kunne ikke lagre stemmen."));
+      onNotify(errorMessage(error, "Kunne ikke lagre stemmen."), { error: true });
     }
   }
   async function removeComment(commentId: string) {
@@ -301,7 +302,7 @@ export default function ProjectDiscussion({
       if (replyTo === commentId) setReplyTo(null);
       onNotify("Kommentaren er slettet");
     } catch (error) {
-      onNotify(errorMessage(error, "Kunne ikke slette kommentaren."));
+      onNotify(errorMessage(error, "Kunne ikke slette kommentaren."), { error: true });
     }
   }
   function renderComment(comment: Comment, depth = 0): React.ReactNode {
@@ -315,12 +316,12 @@ export default function ProjectDiscussion({
     const replyLabel = `${replyCount} svar`;
     return (
       <div
-        className={cn(styles.thread, depth === 0 ? "py-2" : "pt-2.5")}
+        className={cx(styles.thread, depth === 0 ? "py-2" : "pt-2.5")}
         key={comment.id}
         data-comment-id={comment.id}
       >
         <div
-          className={cn(
+          className={cx(
             styles.self,
             "relative min-w-0",
             comment.id === initialCommentId &&
@@ -351,7 +352,7 @@ export default function ProjectDiscussion({
                     <ChevronDown
                       size={16}
                       aria-hidden="true"
-                      className={cn(
+                      className={cx(
                         "ml-auto shrink-0 self-center text-muted transition-opacity duration-200 motion-reduce:transition-none",
                         !shut && "opacity-0",
                       )}
@@ -394,7 +395,7 @@ export default function ProjectDiscussion({
                     >
                       <button
                         type="button"
-                        className={cn(
+                        className={cx(
                           voteButton,
                           "aria-pressed:text-accent",
                           // Over half the count; on phones the reply is left of it.
@@ -409,7 +410,7 @@ export default function ProjectDiscussion({
                         <ArrowUp size={16} />
                       </button>
                       <span
-                        className={cn(
+                        className={cx(
                           "min-w-4.5 text-center text-xs font-medium tabular-nums",
                           vote === 1 && "text-accent",
                           vote === -1 && "text-danger",
@@ -421,7 +422,7 @@ export default function ProjectDiscussion({
                       </span>
                       <button
                         type="button"
-                        className={cn(
+                        className={cx(
                           voteButton,
                           "aria-pressed:text-danger",
                           "after:-left-2.25",
@@ -438,7 +439,7 @@ export default function ProjectDiscussion({
                     </div>
                     <button
                       type="button"
-                      className={cn(
+                      className={cx(
                         "relative inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-muted",
                         "after:absolute after:-inset-y-1.5 max-md:after:-inset-y-1",
                         // Half the gaps to its neighbours: votes and menu here,
@@ -482,7 +483,7 @@ export default function ProjectDiscussion({
                   {replyTo === comment.id && (
                     <form
                       id={replyFormId}
-                      className={cn(
+                      className={cx(
                         composer,
                         "mt-1 mb-0.5 ml-9 motion-safe:animate-menu-enter max-md:ml-0",
                       )}
@@ -515,7 +516,7 @@ export default function ProjectDiscussion({
                         required
                         maxLength={2000}
                         autoFocus
-                        className={cn(
+                        className={cx(
                           composerField,
                           "block max-h-65 resize-none max-md:placeholder:text-ui",
                           "max-md:placeholder-shown:pt-2 max-md:placeholder-shown:pb-0.5",
@@ -528,7 +529,7 @@ export default function ProjectDiscussion({
                       )}
                       <button
                         type="button"
-                        className={cn(
+                        className={cx(
                           "relative grid size-8 shrink-0 place-items-center rounded-full text-muted",
                           "after:absolute after:-inset-y-1.5 after:-left-0.75 after:-right-0.75",
                           "hover:bg-ink/[0.05] hover:text-ink",
@@ -569,7 +570,7 @@ export default function ProjectDiscussion({
           )}
         </div>
         {replies.length > 0 && (
-          <div className={cn(styles.replies, styles.fold)} inert={shut}>
+          <div className={cx(styles.replies, styles.fold)} inert={shut}>
             <div className={styles.clip}>
               {folded ? (
                 <div className={styles.branch} data-folded>
@@ -580,7 +581,7 @@ export default function ProjectDiscussion({
                   />
                   <button
                     type="button"
-                    className={cn(
+                    className={cx(
                       "inline-flex h-8 items-center gap-1 rounded-full border border-border-strong px-3 text-xs font-medium text-muted",
                       "hover:border-muted hover:text-ink",
                     )}
@@ -619,7 +620,7 @@ export default function ProjectDiscussion({
 
   const loginLine = !user?.username && (
     <p
-      className={cn(
+      className={cx(
         "text-center text-ui leading-normal text-muted max-md:text-xs",
         // As far above the first comment as below the tabs (pt-4.5, md:pt-5),
         // less the thread's own 8px; under an update, as far as below its
@@ -631,7 +632,7 @@ export default function ProjectDiscussion({
     >
       <button
         type="button"
-        className={cn(textLink, "font-medium text-ink")}
+        className={cx(textLink, "font-medium text-ink")}
         onClick={() => {
           const intent = { type: "comment", projectId } as const;
           if (user) requireLogin("Du må være logget inn for å kommentere.", intent);
@@ -647,7 +648,7 @@ export default function ProjectDiscussion({
   return (
     <section
       aria-label={scoped ? "Kommentarer til oppdateringen" : "Kommentarer"}
-      className={cn(scoped && "pt-3.5 max-md:pt-3")}
+      className={cx(scoped && "pt-3.5 max-md:pt-3")}
       data-scoped={scoped || undefined}
     >
       {!scoped && notice}
@@ -665,7 +666,7 @@ export default function ProjectDiscussion({
               scoped ? "Kommenter oppdateringen" : "Kommenter prosjektet"
             }
             placeholder="Skriv en kommentar"
-            className={cn(
+            className={cx(
               composerField,
               "block max-h-65 resize-none max-md:placeholder:text-ui",
               // The smaller placeholder sits at the top of the line; down to
@@ -714,7 +715,7 @@ export default function ProjectDiscussion({
       )}
       {/* Reading comes first; joining in is a quiet line among them. */}
       {thread.length > 0 && loginLine}
-      <div className={cn(user?.username && "mt-3")}>
+      <div className={cx(user?.username && "mt-3")}>
         {thread.map((comment) => renderComment(comment))}
         {thread.length === 0 &&
           (scoped ? (

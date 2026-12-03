@@ -1,9 +1,9 @@
 "use client";
-import { useState } from "react";
+import { memo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Menu } from "@base-ui/react/menu";
 import { BookOpen, Download, FileJson, FileSpreadsheet } from "lucide-react";
-import { cn } from "../lib/cn";
+import { cx } from "../lib/cn";
 import {
   openDataFormats,
   openDataSearch,
@@ -12,7 +12,7 @@ import {
 } from "../lib/open-data";
 import { menuItem, menuSeparator } from "../lib/ui";
 import ActionSheet from "./action-sheet";
-import { DropdownPopup } from "./dropdown";
+import { DropdownMenu, DropdownPopup, DropdownTrigger } from "./dropdown";
 
 const label = "Last ned data";
 const aboutHref = "/apne-data";
@@ -33,12 +33,13 @@ function download(format: OpenDataFormat, filters: Partial<OpenDataFilters>) {
  * map's view) as GeoJSON or CSV, and the page about the open data. A menu on
  * desktop, a drawer on phones. It sits at the list's end, out of the way.
  */
-export default function DataDownload({
+export default memo(function DataDownload({
   filters,
   mobile,
   className,
 }: {
-  filters: Partial<OpenDataFilters>;
+  /** What the list shows, read as a format is picked. */
+  filters: () => Partial<OpenDataFilters>;
   mobile: boolean;
   /** The trigger's look: it shows its icon and label. */
   className: string;
@@ -70,14 +71,14 @@ export default function DataDownload({
                 label: "GeoJSON",
                 detail: "Kart og GIS, med tegningene",
                 icon: <FileJson size={20} />,
-                onSelect: () => download("geojson", filters),
+                onSelect: () => download("geojson", filters()),
               },
               {
                 id: "csv",
                 label: "CSV",
                 detail: "Regneark, én rad per prosjekt",
                 icon: <FileSpreadsheet size={20} />,
-                onSelect: () => download("csv", filters),
+                onSelect: () => download("csv", filters()),
               },
               {
                 id: "about",
@@ -92,19 +93,19 @@ export default function DataDownload({
       </>
     );
   return (
-    <Menu.Root>
-      <Menu.Trigger
-        className={cn(className, "data-popup-open:text-ink")}
+    <DropdownMenu>
+      <DropdownTrigger
+        className={cx(className, "data-popup-open:text-ink")}
         data-data-download=""
       >
         <Download size={16} aria-hidden="true" />
         <span className="narrow:sr-only">{label}</span>
-      </Menu.Trigger>
-      <DropdownPopup className="min-w-60">
+      </DropdownTrigger>
+      <DropdownPopup wide>
         <div className="px-2.5 pt-1 pb-1.5 text-body font-semibold">{label}</div>
         <Menu.Item
           className={menuItem}
-          onClick={() => download("geojson", filters)}
+          onClick={() => download("geojson", filters())}
           data-download-format="geojson"
         >
           <FileJson size={16} />
@@ -112,7 +113,7 @@ export default function DataDownload({
         </Menu.Item>
         <Menu.Item
           className={menuItem}
-          onClick={() => download("csv", filters)}
+          onClick={() => download("csv", filters())}
           data-download-format="csv"
         >
           <FileSpreadsheet size={16} />
@@ -128,6 +129,6 @@ export default function DataDownload({
           Om åpne data
         </Menu.Item>
       </DropdownPopup>
-    </Menu.Root>
+    </DropdownMenu>
   );
-}
+});

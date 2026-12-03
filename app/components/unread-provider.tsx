@@ -133,9 +133,8 @@ export function UnreadProvider({
     [unread, news, load],
   );
 
-  return (
-    <Context.Provider value={{ news, markSeen }}>{children}</Context.Provider>
-  );
+  const value = useMemo(() => ({ news, markSeen }), [news, markSeen]);
+  return <Context.Provider value={value}>{children}</Context.Provider>;
 }
 export function useUnread() {
   const context = useContext(Context);

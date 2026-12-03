@@ -9,19 +9,10 @@ import {
 import { createPortal } from "react-dom";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import "maplibre-gl/dist/maplibre-gl.css";
 import type maplibregl from "maplibre-gl";
 import "./project-map.css";
 import { useTheme } from "./theme-toggle";
-import {
-  Building2,
-  Info,
-  Layers,
-  LoaderCircle,
-  Minus,
-  Plus,
-  X,
-} from "lucide-react";
+import { Building2, Info, Layers, LoaderCircle, Minus, Plus, X } from "lucide-react";
 import {
   categoryLabels,
   finishYear,
@@ -31,13 +22,14 @@ import {
   lineMidpoint,
   norwayBounds,
   type Point,
-  type Project,
+  type ListProject,
   type Status,
   statusOrder,
   statuses,
   transportMode,
   type ViewBounds,
 } from "../lib/data";
+import { projectPoints } from "../lib/project-filters";
 import { isUncertain } from "../lib/time-travel";
 import {
   type MapView,
@@ -64,14 +56,19 @@ import {
   type Spot,
   type XY,
 } from "../lib/osm-snap";
-import { snapSource, type SnapStatus } from "../lib/osm-snap-source";
-import { cn } from "../lib/cn";
+import type { SnapStatus } from "../lib/osm-snap-source";
+import { cx } from "../lib/cn";
 import { extentPoints, placeExtent } from "../lib/places";
 import { mobileQuery, reducedMotion, useMediaQuery } from "../lib/media";
 import ActionSheet, { SwitchTrack, type SheetAction } from "./action-sheet";
 import { Radio } from "./choice-mark";
-import { useDropdownShield } from "./dropdown";
-import { iconButton, mapControlButton, mapControlDivider, mapControls } from "../lib/ui";
+import { useDropdownShield } from "./dropdown-shield";
+import {
+  iconButton,
+  mapControlButton,
+  mapControlDivider,
+  mapControls,
+} from "../lib/ui";
 import type { SectionLine } from "../lib/entur";
 import type { TransitLine, TransitMode } from "../lib/transit";
 import { mirroredSvg } from "./project-canvas";
@@ -85,6 +82,16 @@ import type { TransitMarks } from "./transit-state";
 type TransitKit = typeof import("./transit-map");
 let transitCode: Promise<TransitKit> | null = null;
 const loadTransitKit = () => (transitCode ??= import("./transit-map"));
+
+/**
+ * Snapping's tile reader (vector tiles, pbf), loaded once a drawing snaps:
+ * the map costs nothing more without it.
+ */
+type SnapKit = typeof import("../lib/osm-snap-source");
+let snapCode: Promise<SnapKit> | null = null;
+let snapLoaded: SnapKit | null = null;
+const loadSnapKit = () =>
+  (snapCode ??= import("../lib/osm-snap-source").then((kit) => (snapLoaded = kit)));
 
 type MapLayer = "standard" | "streets" | "osm";
 
@@ -174,45 +181,41 @@ L.Polyline.mergeOptions({ noClip: true });
     layer._path.style.setProperty("--fill-opacity", String(fillOpacity));
   };
 }
-const dashes: Partial<Record<Status, { area: string; line: string }>> = {
+// An area's edge is dotted while proposed and dashed while planned.
+const areaDashes: Partial<Record<Status, string>> = {
   // Round caps add the stroke width to each dash: short dashes, wide gaps.
-  proposed: { area: "3, 9", line: "3, 12" },
-  planned: { area: "7, 5", line: "8, 6" },
+  proposed: "3, 9",
+  planned: "7, 5",
 };
+// A proposal's line is dashed in its neutral grey, whatever its kind:
+// plainer and quieter than a line decided on. Square ends, so the dashes
+// are as long as they say.
+const proposedDashes = "7, 5";
 const lineWeight = (selected: boolean) => (selected ? 5 : 3.5);
 const shapeStyle = (line: boolean, selected: boolean) => ({
   weight: line ? lineWeight(selected) : 2.5,
   fillOpacity: selected ? 0.34 : 0.2,
 });
 const dotRadius = (selected: boolean) => (selected ? 8 : 6);
-// Rail and road read as on OpenStreetMap. A road is a band in its status
-// colour, white every other stretch inside a thin border; a railway, metro
-// or tramway is square dashes with nothing between them, until it stands
-// out: then it widens over a casing, its dashes where they were. A road
-// not yet built is narrower with shorter stretches; a planned one's are
-// tinted rather than white, and a proposed one is faded like the rest.
-const unbuilt = (project: Project) =>
-  project.status === "proposed" || project.status === "planned";
-const roadWeight = (selected: boolean, built = true) =>
-  built ? (selected ? 8.5 : 7) : selected ? 7 : 5.5;
-const roadStripes = (selected: boolean, project: Project) => {
-  const built = !unbuilt(project);
-  return {
-    weight: roadWeight(selected, built) - 2.5,
-    dashArray: built ? "9, 9" : "6, 6",
-    opacity: project.status === "planned" ? 0.55 : 1,
-  };
-};
-// Zoomed out, a short railway shows only a dash or two; it draws solid
-// until its dash pairs number at least this many.
-const railMinDashes = 6;
-const railWeight = (selected: boolean) => (selected ? 7.5 : 5);
-const railCasing = (selected: boolean) => ({
-  weight: railWeight(selected) + 4,
-  opacity: selected ? 0.95 : 0,
-});
-const lineMode = (project: Project) =>
-  project.geometryType === "line" ? transportMode(project.categories) : null;
+// Once decided on, a line's shape says its kind and its colour its status,
+// solid. A road is a double line, its status colour either side of a core
+// in the base map's tone; a railway, metro or tramway a band of its colour
+// with short dashes in that tone down its middle, as maps draw railways;
+// anything else a plain line. Each over a soft casing in the map's tone.
+const roadWeight = (selected: boolean) => (selected ? 9.5 : 8);
+const railWeight = (selected: boolean) => (selected ? 6.5 : 5);
+/** A railway's dashes, a little longer than the band is wide. */
+const railDashes = "6, 5";
+/** A line's kind, once decided on: a proposal is drawn plain. */
+const lineMode = (project: ListProject) =>
+  project.geometryType === "line" && project.status !== "proposed"
+    ? transportMode(project.categories)
+    : null;
+/** A road's core, or a railway's dashes, inside its band. */
+const lineInlay = (selected: boolean, mode: "road" | "rail") =>
+  mode === "road"
+    ? { weight: roadWeight(selected) - 4.5 }
+    : { weight: railWeight(selected) - 3, dashArray: railDashes };
 // A district (Byutviklingsområde) covers many projects, so it draws as a
 // boundary: a thin line and a soft band inside it, never a fill or dashes.
 // The whole area inside takes the pointer.
@@ -221,22 +224,13 @@ const districtBand = (selected: boolean) => ({
   weight: selected ? 20 : 14,
   opacity: selected ? 0.3 : 0.2,
 });
-const projectStyle = (project: Project, selected: boolean) => {
+const projectStyle = (project: ListProject, selected: boolean) => {
   if (isDistrict(project))
     return { weight: districtWeight(selected), fillOpacity: 0 };
   const base = shapeStyle(project.geometryType === "line", selected);
   const mode = lineMode(project);
-  if (mode === "road")
-    return {
-      ...base,
-      weight: roadWeight(selected, !unbuilt(project)),
-      dashArray: undefined,
-    };
-  if (mode === "rail") {
-    // Dashes as long as the resting line is wide, so they stay put.
-    const dash = railWeight(false);
-    return { ...base, weight: railWeight(selected), dashArray: `${dash}, ${dash}` };
-  }
+  if (mode === "road") return { ...base, weight: roadWeight(selected) };
+  if (mode === "rail") return { ...base, weight: railWeight(selected) };
   return base;
 };
 
@@ -409,7 +403,19 @@ const tooltipOptions: L.TooltipOptions = {
   className: "project-tooltip",
 };
 
-function projectTooltip(project: Project) {
+/** A group's count and what to do about it, over the balloon (desktop). */
+function clusterTooltip(count: number) {
+  const tooltip = document.createElement("div");
+  const title = document.createElement("strong");
+  title.className = "block text-ui font-semibold";
+  title.textContent = `${count} prosjekter`;
+  const meta = document.createElement("span");
+  meta.className = "mt-0.5 block text-xs text-muted";
+  meta.textContent = "Zoom inn for å se dem";
+  tooltip.append(title, meta);
+  return tooltip;
+}
+function projectTooltip(project: ListProject) {
   const tooltip = document.createElement("div");
   const title = document.createElement("strong");
   title.className = "block text-ui font-semibold";
@@ -454,13 +460,15 @@ const layerOptions: ReadonlyArray<{
 ];
 
 // Rows as in the other menus: a tint at once on hover, a radio by each layer.
-const layerOptionButton = cn(
+const layerOptionButton = cx(
   "flex min-h-11 w-full items-center gap-2.5 rounded-lg px-1.5 py-1 text-left text-ui text-ink -outline-offset-2",
   "hover:bg-surface-muted focus-visible:bg-surface-muted aria-pressed:font-medium",
 );
 // A map layer's preview, or an overlay's icon in the same frame.
+// (`cx` doesn't merge, so the background is the caller's: `bg-surface`
+// under a swatch, `bg-surface-muted` behind an icon.)
 const layerThumb =
-  "flex h-8 w-10 shrink-0 items-center justify-center rounded-md border border-border bg-surface";
+  "flex h-8 w-10 shrink-0 items-center justify-center rounded-md border border-border";
 // A part of an overlay: its icon unframed, its label under the overlay's.
 const nestedThumb = "flex h-8 w-10 shrink-0 items-center justify-center text-muted";
 
@@ -577,22 +585,118 @@ export type MapOverlay = {
 };
 /**
  * What the map's colours and lines mean: a status each, its line as the map
- * draws it (proposed dotted, planned dashed, the rest solid).
+ * draws it (proposed dotted, planned dashed, the rest solid); then the
+ * kinds of line, and the forms a project takes, drawn in a neutral grey.
  */
 function MapLegend({
   offset,
   uncertain,
 }: {
-  offset?: { top?: number; left?: number };
+  offset?: { top?: number | string; left?: number | string };
   /** Tidsreise: projects whose status that year can't be told are faint. */
   uncertain?: boolean;
 }) {
+  // A sample of a line as the map draws it (see `projectStyle`): a road a
+  // double line, a railway a band with dashes down its middle, in the
+  // legend's own surface as the map draws them in its tone.
+  const sample = (color: string, kind?: "road" | "rail", faint = false, dashes?: string) => (
+    <svg
+      width="26"
+      height="10"
+      viewBox="0 0 26 10"
+      aria-hidden="true"
+      className={cx("shrink-0", faint && "opacity-35")}
+      style={{ color }}
+    >
+      <line
+        x1={kind || dashes ? 2 : 3}
+        y1="5"
+        x2={kind || dashes ? 24 : 23}
+        y2="5"
+        stroke="currentColor"
+        strokeWidth={kind === "road" ? 8 : kind === "rail" ? 5 : 3.5}
+        strokeLinecap={kind || dashes ? "butt" : "round"}
+        strokeDasharray={dashes}
+      />
+      {kind && (
+        <line
+          x1="2"
+          y1="5"
+          x2="24"
+          y2="5"
+          stroke="var(--color-surface)"
+          strokeWidth={kind === "road" ? 3.5 : 2}
+          strokeDasharray={kind === "rail" ? railDashes.replace(",", "") : undefined}
+          strokeDashoffset={kind === "rail" ? -2 : undefined}
+        />
+      )}
+    </svg>
+  );
+  // Samples of a project's form, in a neutral grey (the status is above).
+  const neutral = "var(--color-muted)";
+  const form = (shape: ReactNode) => (
+    <svg width="26" height="16" viewBox="0 0 26 16" aria-hidden="true" className="shrink-0">
+      {shape}
+    </svg>
+  );
+  const forms: [label: string, shape: ReactNode][] = [
+    [
+      "Punkt",
+      <circle key="dot" cx="13" cy="8" r="5" fill={neutral} stroke="var(--map-halo)" strokeWidth="2" />,
+    ],
+    [
+      "Område",
+      <rect
+        key="area"
+        x="3"
+        y="3"
+        width="20"
+        height="10"
+        rx="1.5"
+        fill={neutral}
+        fillOpacity="0.2"
+        stroke={neutral}
+        strokeWidth="2"
+      />,
+    ],
+    [
+      "Gruppe",
+      <g key="group">
+        <circle
+          cx="13"
+          cy="8"
+          r="7.25"
+          fill="var(--color-surface)"
+          stroke="var(--color-border)"
+          strokeWidth="1"
+        />
+        <text
+          x="13"
+          y="8.5"
+          textAnchor="middle"
+          dominantBaseline="middle"
+          fill="var(--color-ink)"
+          className="text-[8px] font-semibold tabular-nums"
+        >
+          3
+        </text>
+      </g>,
+    ],
+    [
+      "Byutviklingsområde",
+      <g key="district">
+        <rect x="5" y="5" width="16" height="6" fill="none" stroke={neutral} strokeWidth="4" strokeOpacity="0.2" />
+        <rect x="3" y="3" width="20" height="10" rx="1.5" fill="none" stroke={neutral} strokeWidth="1.25" />
+      </g>,
+    ],
+  ];
+  const row = "flex items-center gap-2";
   return (
     <div
       // In the map's top-left corner, as far in as the controls are from
       // the right; clear of the corner tab or a panel over the map.
-      className={cn(
-        "absolute top-4.5 left-4.5 z-600 flex flex-col gap-1.5 rounded-xl border border-border bg-surface px-3 py-2.5 text-xs leading-4 text-ink-soft shadow-popover",
+      className={cx(
+        "absolute top-4.5 left-4.5 z-600 flex flex-col rounded-xl border border-border bg-surface text-xs leading-4 text-ink-soft shadow-popover",
         "max-lg:top-3.75 max-lg:left-3.75 max-sm:top-[calc(12px+env(safe-area-inset-top))] max-sm:left-3",
       )}
       style={
@@ -605,53 +709,43 @@ function MapLegend({
       aria-label="Tegnforklaring"
       data-map-legend=""
     >
-      {statusOrder.map((status) => (
-        <span key={status} className="flex items-center gap-2">
-          <svg
-            width="26"
-            height="8"
-            viewBox="0 0 26 8"
-            aria-hidden="true"
-            className="shrink-0"
-            style={{ color: statuses[status].color }}
-          >
-            <line
-              x1="3"
-              y1="4"
-              x2="23"
-              y2="4"
-              stroke="currentColor"
-              strokeWidth="3.5"
-              strokeLinecap="round"
-              strokeDasharray={dashes[status]?.line.replace(",", "")}
-            />
-          </svg>
-          {statuses[status].label}
+      <span className="flex flex-col gap-1.5 px-3 py-2.5">
+        {statusOrder.map((status) => (
+          <span key={status} className={row}>
+            {sample(
+              statuses[status].color,
+              undefined,
+              false,
+              status === "proposed" ? proposedDashes.replace(",", "") : undefined,
+            )}
+            {statuses[status].label}
+          </span>
+        ))}
+        {uncertain && (
+          <span className={row} data-legend-uncertain="">
+            {sample(statuses.planned.color, undefined, true)}
+            Usikker status
+          </span>
+        )}
+      </span>
+      <span className="flex flex-col gap-1.5 border-t border-border px-3 py-2.5">
+        <span className={row}>
+          {sample(neutral, "road")}
+          Vei
         </span>
-      ))}
-      {uncertain && (
-        <span className="flex items-center gap-2" data-legend-uncertain="">
-          <svg
-            width="26"
-            height="8"
-            viewBox="0 0 26 8"
-            aria-hidden="true"
-            className="shrink-0 opacity-35"
-            style={{ color: statuses.planned.color }}
-          >
-            <line
-              x1="3"
-              y1="4"
-              x2="23"
-              y2="4"
-              stroke="currentColor"
-              strokeWidth="3.5"
-              strokeLinecap="round"
-            />
-          </svg>
-          Usikker status
+        <span className={row}>
+          {sample(neutral, "rail")}
+          Bane
         </span>
-      )}
+      </span>
+      <span className="flex flex-col gap-1.5 border-t border-border px-3 py-2.5" data-legend-forms="">
+        {forms.map(([label, shape]) => (
+          <span key={label} className={row}>
+            {form(shape)}
+            {label}
+          </span>
+        ))}
+      </span>
     </div>
   );
 }
@@ -872,9 +966,15 @@ function shield(layer: maplibregl.SymbolLayerSpecification, tone: BaseTone) {
     paint: { "text-color": text },
   } as maplibregl.SymbolLayerSpecification;
 }
+/**
+ * A place's Norwegian name, else its name in Latin letters: abroad, a name
+ * in its own script would fetch that script's glyphs (Cyrillic, Arabic,
+ * Devanagari…), most of a phone's first load of fonts.
+ */
 const norwegianName: maplibregl.ExpressionSpecification = [
   "coalesce",
   ["get", "name:no"],
+  ["get", "name:latin"],
   ["get", "name"],
 ];
 /**
@@ -984,11 +1084,11 @@ if (typeof window !== "undefined" && basemapEnabled()) warmBasemap();
 // Stable defaults, so drawing maps don't rebuild their layers on each render.
 /** The layers drawn for one project. */
 type DrawnProject = {
-  project: Project;
+  project: ListProject;
   shape: L.Polygon | L.Polyline;
   /** Alignments only: a casing under the line, and a wider band to hit. */
   casing?: L.Polyline;
-  /** Roads only: the white stretches inside the band. */
+  /** Roads and railways: the core or the dashes inside the band. */
   stripes?: L.Polyline;
   /** Districts only: the soft band inside the boundary. */
   band?: L.Polygon;
@@ -999,13 +1099,11 @@ type DrawnProject = {
   dot: L.CircleMarker;
   /** An alignment's extent, which decides whether it can join a group. */
   bounds?: L.LatLngBounds;
-  /** Rails only: its length in zoom-0 pixels. */
-  length?: number;
   /** Where it groups, in zoom-0 pixels: distances at zoom z shrink by 2^z. */
   anchor: L.Point;
 };
 
-const noProjects: Project[] = [];
+const noProjects: ListProject[] = [];
 const noPoints: Point[] = [];
 const noSelect = () => {};
 const noOverlays: MapOverlay[] = [];
@@ -1016,9 +1114,27 @@ const isSelected = (
   group: { current: Set<string> },
   id: string,
 ) => id === selected.current || group.current.has(id);
+/** Lower to higher: what's being built lies over what's planned, then built, then proposed. */
+const statusStack: Record<Status, number> = {
+  proposed: 0,
+  completed: 1,
+  planned: 2,
+  construction: 3,
+};
+/**
+ * Drawing order, lowest first: areas beneath alignments (dots have a pane
+ * over both), and within each, by status.
+ */
+const byStack = (a: DrawnProject, b: DrawnProject) =>
+  Number(a.project.geometryType === "line") - Number(b.project.geometryType === "line") ||
+  statusStack[a.project.status] - statusStack[b.project.status];
+/** A project's layers to the top of their panes, in drawing order. */
+const raise = ({ casing, band, shape, stripes, reach, hit }: DrawnProject) => {
+  for (const layer of [casing, band, shape, stripes, reach, hit]) layer?.bringToFront();
+};
 
 type Props = {
-  projects?: Project[];
+  projects?: ListProject[];
   /** Drawing maps open on this place's preset view. */
   city?: string;
   /**
@@ -1040,7 +1156,10 @@ type Props = {
    * Reported bounds leave them out, and framing keeps clear of them.
    */
   bottomInset?: () => number;
-  /** Pixels along the left that a panel lying over the map covers. */
+  /**
+   * Pixels along the left that something lying over the map covers, such
+   * as the desktop sidebar. Framing keeps clear of them.
+   */
   leftInset?: () => number;
   /** Something else sits above the drawer for now: the credits fold away. */
   foldCredits?: boolean;
@@ -1088,7 +1207,7 @@ type Props = {
   /** What the statuses' colours and lines mean, in the top-left corner. */
   legend?: boolean;
   /** How far the legend steps in, past what lies over the map's corner. */
-  legendOffset?: { top?: number; left?: number };
+  legendOffset?: { top?: number | string; left?: number | string };
   /** Tidsreise is on: the legend explains faint, uncertain projects. */
   legendUncertain?: boolean;
 };
@@ -1130,7 +1249,7 @@ export default function ProjectMap({
   // Each project's layers, in drawing order, kept while the project is
   // unchanged so filtering touches only the projects that come and go.
   const drawnRef = useRef(new Map<string, DrawnProject>());
-  const drawProjectsRef = useRef<(projects: Project[]) => void>(() => {});
+  const drawProjectsRef = useRef<(projects: ListProject[]) => void>(() => {});
   // Regroups projects, e.g. so the selected one leaves its group.
   const clusterRef = useRef(() => {});
   // The group each grouped project is drawn in, as of the last grouping.
@@ -1255,9 +1374,9 @@ export default function ProjectMap({
   // Whether the live vehicles of the area in view are still on their way.
   const [vehiclesLoading, setVehiclesLoading] = useState(false);
   // On a drawer the map's credits ride with the controls, folded behind a
-  // button once the map is moved. They show in full until then.
+  // button: a tap opens them, and moving the map folds them again.
   const docked = controlsContainer !== undefined;
-  const [creditsOpen, setCreditsOpen] = useState(!foldCredits);
+  const [creditsOpen, setCreditsOpen] = useState(false);
   // Folded as something takes their place; they stay folded after.
   const [creditsFolded, setCreditsFolded] = useState(foldCredits);
   if (creditsFolded !== foldCredits) {
@@ -1597,6 +1716,9 @@ export default function ProjectMap({
         // every frame for 300 ms after each tile came in, which made panning
         // into new tiles stutter in Firefox.
         fadeDuration: 0,
+        // A 3x phone's canvas at full density is 5 MP to fill each frame;
+        // at 2x the map looks the same and costs less than half.
+        pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
       } as L.LeafletMaplibreGLOptions) as L.MaplibreGL & GlLayerInternals;
       // The bridge follows a resize a frame later and lets MapLibre redraw
       // after another: for a frame or two the base map sat in the wrong place
@@ -1678,6 +1800,14 @@ export default function ProjectMap({
       const gl = base.getMaplibreMap();
       glRef.current = gl;
       glStyle.current = null;
+      // Once its style is in, it's drawn for the map's size as laid out by
+      // then: a map opened as a panel slides in (the editor's) could
+      // otherwise sit blank until first moved.
+      gl.once("load", () => {
+        if (removed) return;
+        map.invalidateSize({ pan: false });
+        refresh();
+      });
       gl.on("styleimagemissing", ({ id }: { id: string }) => {
         if (!kitRef.current?.addTransitImage(gl, id)) addShield(gl, id);
       });
@@ -1712,6 +1842,10 @@ export default function ProjectMap({
       remove();
     };
   }, [ready, layer]);
+  // With projects on the map, the network steps back behind them: the
+  // style starts so, then follows (`setTransitQuiet`).
+  const quietTransit = projects.length > 0;
+  const transitQuiet = useRef(quietTransit);
   // The overview's two tones share their tiles, so switching between them
   // only repaints: the map changes colour with the page, without reloading.
   useEffect(() => {
@@ -1729,17 +1863,26 @@ export default function ProjectMap({
     // The layer's style comes with its code.
     if (transitOn && !kit) return;
     const standard = layer === "standard";
-    if (!transitOn)
-      gl.getContainer().closest("[data-project-map]")?.removeAttribute("data-transit-network");
+    const root = gl.getContainer().closest("[data-project-map]");
+    if (!transitOn) root?.removeAttribute("data-transit-network");
+    // Not drawn until the new style is; `idle` says when (for tests).
+    root?.setAttribute("data-basemap", "loading");
     gl.setStyle(baseStyle, {
       diff: last !== null,
       transformStyle: (_, next) => {
         const local = localize(next, standard, baseTone);
-        return transitOn && kit ? kit.withTransit(local, baseTone, transitNetwork) : local;
+        return transitOn && kit
+          ? kit.withTransit(local, baseTone, transitNetwork, transitQuiet.current)
+          : local;
       },
     });
     glStyle.current = { style: baseStyle, tone: baseTone, transit: transitOn, network: transitNetwork };
   }, [ready, layer, baseStyle, baseTone, glCount, transitOn, transitNetwork, kit]);
+  useEffect(() => {
+    transitQuiet.current = quietTransit;
+    const gl = glRef.current;
+    if (ready && gl && transitOn && kit) kit.setTransitQuiet(gl, quietTransit);
+  }, [ready, transitOn, glCount, kit, quietTransit]);
   // Marks on the map (the picked station, lines brought out), as feature
   // state: it repaints without re-reading the network. A network read
   // afresh, as the base map's style is rebuilt, starts unmarked.
@@ -1776,7 +1919,10 @@ export default function ProjectMap({
     };
     // A style rebuilt in place (the page's tone) keeps the network and its
     // marks, but not the paint that fades it.
-    const restyle = () => marker?.restyle();
+    const restyle = () => {
+      marker?.restyle();
+      kit.setTransitQuiet(gl, transitQuiet.current);
+    };
     gl.on("sourcedata", fresh);
     gl.on("styledata", restyle);
     return () => {
@@ -2243,9 +2389,10 @@ export default function ProjectMap({
     if (!ready || !map || draw) return;
     const ownMap = map;
     const inset = () => handlers.current.bottomInset?.() ?? 0;
+    const leftInset = () => handlers.current.leftInset?.() ?? 0;
     const showNorway = (animate: boolean) =>
       map.fitBounds(norwayBounds, {
-        paddingTopLeft: [16, 16],
+        paddingTopLeft: [16 + leftInset(), 16],
         paddingBottomRight: [16, 16 + inset()],
         animate,
       });
@@ -2290,7 +2437,16 @@ export default function ProjectMap({
         zoom: map.getZoom(),
       };
       storeMapView(view);
-      handlers.current.onViewChange?.({ ...view, bounds: boundsAbove(inset()) });
+      // What lies over the left edge (the desktop sidebar) is out of sight
+      // too: the first view is reported before the explorer can measure it.
+      const left = leftInset();
+      handlers.current.onViewChange?.({
+        ...view,
+        bounds: boundsAbove(
+          inset(),
+          left && left + map.getContainer().getBoundingClientRect().left,
+        ),
+      });
     };
     report();
     map.on("moveend", report);
@@ -2320,7 +2476,10 @@ export default function ProjectMap({
     let wantedHighlight = highlightedRef.current;
     let highlightFrame = 0;
     handlers.current.onReady?.({
-      fit(points, { bottom = inset(), left = 0, top = 0, maxZoom = 15 } = {}) {
+      fit(
+        points,
+        { bottom = inset(), left = leftInset(), top = 0, maxZoom = 15 } = {},
+      ) {
         if (!points.length) return;
         settled(() => {
           const bounds = L.latLngBounds(points);
@@ -2345,8 +2504,9 @@ export default function ProjectMap({
       center(points, { bottom = inset(), maxZoom = 14 } = {}) {
         if (!points.length) return;
         settled(() => {
+          const left = leftInset();
           const bounds = L.latLngBounds(points);
-          const padding = L.point(128, 128 + bottom);
+          const padding = L.point(128 + left, 128 + bottom);
           const framing = Math.min(
             map.getBoundsZoom(bounds, false, padding),
             maxZoom,
@@ -2359,7 +2519,7 @@ export default function ProjectMap({
               .project(bounds.getSouthWest(), zoom)
               .add(map.project(bounds.getNorthEast(), zoom))
               .divideBy(2)
-              .add([0, bottom / 2]),
+              .add([-left / 2, bottom / 2]),
             zoom,
           );
           moveTo(target, zoom);
@@ -2428,19 +2588,21 @@ export default function ProjectMap({
     // Thin and dashed alignments get an invisible, wider band to hit: a
     // finger lands within 24px of the line either side.
     const hitWeight = window.matchMedia("(pointer: coarse)").matches ? 48 : 18;
-    const select = (project: Project, shape: L.Path) => {
+    const select = (project: ListProject, shape: L.Path) => {
       const element = shape.getElement();
       // Focus comes back here when the project closes; a pointer shows no ring.
       if (element instanceof SVGElement)
         element.focus({ preventScroll: true, focusVisible: false } as FocusOptions);
       handlers.current.onSelect(project.id);
     };
-    const add = (project: Project): DrawnProject => {
+    const add = (project: ListProject): DrawnProject => {
       const color = statuses[project.status].color;
       const selected = isSelected(selectedRef, groupRef, project.id);
       const line = project.geometryType === "line";
+      // A programme's line has no drawing of its own (its sections have):
+      // it stands at its centre, as a dot.
+      const drawing = project.geometry.length > 0;
       const district = isDistrict(project);
-      const mode = lineMode(project);
       // Proposed projects step back, shelved ones further; see project-map.css.
       // In Tidsreise, one whose status that year can't be told is faint.
       const faded =
@@ -2449,13 +2611,14 @@ export default function ProjectMap({
           : project.shelved
             ? " is-proposed is-shelved"
             : " is-proposed") + (isUncertain(project) ? " is-uncertain" : "");
+      const mode = lineMode(project);
       const options = {
         className: faded.trim() || undefined,
         renderer: shapes.renderer,
         color,
         bubblingMouseEvents: false,
         fillColor: color,
-        dashArray: dashes[project.status]?.area,
+        dashArray: areaDashes[project.status],
         ...projectStyle(project, selected),
         ...(district && {
           className: `project-district${faded}`,
@@ -2465,16 +2628,13 @@ export default function ProjectMap({
           lineJoin: "round" as const,
         }),
       };
-      // A casing in the base map's tone keeps thin alignments crisp. Rails
-      // show it only when they stand out, so the map shows between their
-      // dashes.
+      // A casing in the base map's tone keeps alignments crisp.
       const casing = line
         ? L.polyline(project.geometry, {
             className: `project-casing${faded}`,
             renderer: shapes.renderer,
             weight: options.weight + 4,
             opacity: 0.95,
-            ...(mode === "rail" && railCasing(selected)),
             lineCap: "round",
             lineJoin: "round",
             interactive: false,
@@ -2483,29 +2643,24 @@ export default function ProjectMap({
       const shape = line
         ? L.polyline(project.geometry, {
             ...options,
-            // Square ends for square dashes; a road's band is solid.
-            lineCap:
-              (project.status === "planned" && !mode) || mode === "rail"
-                ? "butt"
-                : "round",
+            // Square ends, so a proposal's dashes are as long as they say.
+            lineCap: project.status === "proposed" ? "butt" : "round",
             lineJoin: "round",
-            // Rail and road keep their pattern; colour tells the status.
-            dashArray: mode ? options.dashArray : dashes[project.status]?.line,
+            dashArray: project.status === "proposed" ? proposedDashes : undefined,
           })
         : L.polygon(project.geometry, options);
       shape.addTo(group);
-      const stripes =
-        mode === "road"
-          ? L.polyline(project.geometry, {
-              className: `project-stripes${faded}`,
-              renderer: shapes.renderer,
-              color: "#fff",
-              lineCap: "butt",
-              lineJoin: "round",
-              interactive: false,
-              ...roadStripes(selected, project),
-            }).addTo(group)
-          : undefined;
+      // In the base map's tone, from project-map.css.
+      const stripes = mode
+        ? L.polyline(project.geometry, {
+            className: `project-stripes${faded}`,
+            renderer: shapes.renderer,
+            lineCap: "butt",
+            lineJoin: "round",
+            interactive: false,
+            ...lineInlay(selected, mode),
+          }).addTo(group)
+        : undefined;
       shape.on("click", (event) => {
         L.DomEvent.stopPropagation(event);
         select(project, shape);
@@ -2592,7 +2747,7 @@ export default function ProjectMap({
         shape.bindTooltip(projectTooltip(project), tooltipOptions);
       // Zoomed out, areas are a few pixels wide and alignments a scribble.
       const dot = L.circleMarker(
-        line ? lineMidpoint(project.geometry) : project.center,
+        line && drawing ? lineMidpoint(project.geometry) : project.center,
         {
           // Slides along with the tiles while the map zooms; see dotSvg.
           className: `project-dot leaflet-zoom-animated${faded}`,
@@ -2641,19 +2796,8 @@ export default function ProjectMap({
         reach,
         hit,
         dot,
-        bounds: line ? L.latLngBounds(project.geometry) : undefined,
-        length:
-          mode === "rail"
-            ? project.geometry.reduce(
-                (sum, point, index, points) =>
-                  index
-                    ? sum +
-                      map.project(point, 0).distanceTo(map.project(points[index - 1], 0))
-                    : sum,
-                0,
-              )
-            : undefined,
-        anchor: map.project(line ? dot.getLatLng() : project.center, 0),
+        bounds: line && drawing ? L.latLngBounds(project.geometry) : undefined,
+        anchor: map.project(dot.getLatLng(), 0),
       };
     };
     const remove = ({ shape, casing, stripes, band, reach, hit, dot }: DrawnProject) => {
@@ -2749,6 +2893,11 @@ export default function ProjectMap({
               bubblingMouseEvents: false,
             })
               .addTo(clusters)
+              .bindTooltip(clusterTooltip(list.length), {
+                ...tooltipOptions,
+                sticky: false,
+                offset: [0, -4],
+              })
               .on("click", (event) => {
                 L.DomEvent.stopPropagation(event);
                 zoomToGroup(list);
@@ -2771,6 +2920,7 @@ export default function ProjectMap({
           clusters.removeLayer(marker);
           groupMarkers.delete(key);
         }
+      let dotted = false;
       for (const {
         project,
         shape,
@@ -2780,34 +2930,70 @@ export default function ProjectMap({
         reach,
         hit,
         dot,
-        length,
       } of drawn.values()) {
-        if (length !== undefined) {
-          // A CSS dash pattern outlasts the attribute Leaflet restyles.
-          const element = shape.getElement();
-          const short = length * 2 ** zoom < railMinDashes * 2 * railWeight(false);
-          if (element instanceof SVGElement)
-            element.style.strokeDasharray = short ? "none" : "";
-        }
         const ungrouped = !grouped.has(project.id);
-        const dotted = zoom < dotZoomOf(project);
+        const small = zoom < dotZoomOf(project);
         // A project shows as its shape or its dot, never both.
-        const shown = ungrouped && !dotted;
+        const shown = ungrouped && !small;
         for (const layer of [shape, casing, stripes, band, reach, hit]) {
           const element = layer?.getElement();
           if (element instanceof SVGElement)
             element.style.display = shown ? "" : "none";
           if (!shown) layer?.closeTooltip();
         }
-        if (ungrouped && dotted) dots.addLayer(dot);
-        else dots.removeLayer(dot);
+        if (!(ungrouped && small)) dots.removeLayer(dot);
+        else if (!dots.hasLayer(dot)) {
+          dots.addLayer(dot);
+          dotted = true;
+        }
+      }
+      // New dots land on top; all of them restack by status, the open and
+      // hovered ones over the rest.
+      if (dotted)
+        for (const entry of stacked())
+          if (dots.hasLayer(entry.dot)) entry.dot.bringToFront();
+    };
+    /** Whether a project is drawn over the rest: open, or hovered unless a proposal. */
+    const isUp = ({ project }: DrawnProject) =>
+      isSelected(selectedRef, groupRef, project.id) ||
+      (project.status !== "proposed" && project.id === highlightedRef.current);
+    /** The projects in drawing order, lowest first. */
+    const stacked = () =>
+      [...drawn.values()].sort((a, b) => Number(isUp(a)) - Number(isUp(b)) || byStack(a, b));
+    const layersOf = ({ casing, band, shape, stripes, reach, hit, dot }: DrawnProject) => [
+      casing,
+      band,
+      shape,
+      stripes,
+      reach,
+      hit,
+      dots.hasLayer(dot) ? dot : undefined,
+    ];
+    /** A project's layers back to their place in the drawing order. */
+    const settle = (entry: DrawnProject) => {
+      const order = stacked();
+      const above = order.slice(order.indexOf(entry) + 1);
+      for (const layer of layersOf(entry)) {
+        const element = layer?.getElement();
+        const parent = element?.parentNode;
+        if (!element || !parent) continue;
+        let next: Element | null = null;
+        find: for (const other of above)
+          for (const layer of layersOf(other)) {
+            const candidate = layer?.getElement();
+            if (candidate?.parentNode === parent) {
+              next = candidate;
+              break find;
+            }
+          }
+        if (element.nextSibling !== next) parent.insertBefore(element, next);
       }
     };
     // Zooms in far enough to frame the group, at least one step, in the
     // part of the map no sheet covers.
-    const zoomToGroup = (list: Project[]) => {
-      const bounds = L.latLngBounds(list.flatMap((project) => project.geometry));
-      const topLeft = L.point(48, 48);
+    const zoomToGroup = (list: ListProject[]) => {
+      const bounds = L.latLngBounds(list.flatMap(projectPoints));
+      const topLeft = L.point(48 + (handlers.current.leftInset?.() ?? 0), 48);
       const bottomRight = L.point(48, 48 + (handlers.current.bottomInset?.() ?? 0));
       const zoom = Math.min(
         Math.max(
@@ -2830,7 +3016,7 @@ export default function ProjectMap({
     const style = (id: string | null) => {
       const entry = id ? drawn.get(id) : undefined;
       if (!id || !entry) return;
-      const { project, shape, casing, stripes, band, reach, hit, dot } = entry;
+      const { project, shape, casing, stripes, band, dot } = entry;
       const selected = isSelected(selectedRef, groupRef, id);
       const emphasized = selected || id === highlightedRef.current;
       // The open project stays at full strength; the rest step back.
@@ -2838,12 +3024,9 @@ export default function ProjectMap({
         layer?.getElement()?.classList.toggle("is-selected", selected);
       const shapeOptions = projectStyle(project, emphasized);
       shape.setStyle(shapeOptions);
-      casing?.setStyle(
-        lineMode(project) === "rail"
-          ? railCasing(emphasized)
-          : { weight: shapeOptions.weight + 4 },
-      );
-      stripes?.setStyle(roadStripes(emphasized, project));
+      casing?.setStyle({ weight: shapeOptions.weight + 4 });
+      const mode = lineMode(project);
+      if (mode) stripes?.setStyle(lineInlay(emphasized, mode));
       band?.setStyle(districtBand(emphasized));
       dot.setRadius(dotRadius(emphasized));
       const group = groupOf.get(id);
@@ -2854,18 +3037,19 @@ export default function ProjectMap({
           "is-highlighted",
           groupOf.get(highlightedRef.current ?? "") === group,
         );
-      if (!emphasized || group) return;
+      if (group) return;
+      // Open or hovered, a project comes up (a proposal only while open),
+      // and goes back to its place after.
+      const up = isUp(entry);
       const element = shape.getElement();
       const wasFocused = element === document.activeElement;
-      casing?.bringToFront();
-      band?.bringToFront();
-      shape.bringToFront();
-      stripes?.bringToFront();
-      reach?.bringToFront();
-      hit?.bringToFront();
+      if (up) {
+        raise(entry);
+        if (dots.hasLayer(dot)) dot.bringToFront();
+      } else settle(entry);
       if (wasFocused && element instanceof SVGElement)
         element.focus({ preventScroll: true });
-      shape.closeTooltip();
+      if (up) shape.closeTooltip();
     };
     // A hovered card's project shows its tooltip centred over it: over the
     // group it sits in, its dot, the midpoint of its line or the top of its
@@ -2897,7 +3081,7 @@ export default function ProjectMap({
       );
       const pixels = point
         ? []
-        : project.geometry.map((latLng) => map.latLngToContainerPoint(latLng));
+        : projectPoints(project).map((latLng) => map.latLngToContainerPoint(latLng));
       const shown = point
         ? inSight.contains(map.latLngToContainerPoint((group ?? dot).getLatLng()))
         : line
@@ -2943,7 +3127,7 @@ export default function ProjectMap({
       if (!map.hasLayer(hint)) hint.addTo(map);
     };
     // Projects that stay keep their layers; changed ones are drawn afresh.
-    const drawProjects = (projects: Project[]) => {
+    const drawProjects = (projects: ListProject[]) => {
       const wanted = new Map(projects.map((project) => [project.id, project]));
       let changed = false;
       for (const [id, entry] of drawn)
@@ -2958,22 +3142,16 @@ export default function ProjectMap({
       );
       const added = order.length > kept;
       changed ||= added;
-      // Grouping and stacking follow the order the projects come in.
+      // Grouping follows the order the projects come in; stacking goes by
+      // kind and status (see byStack).
       const before = [...drawn.keys()].join();
       drawn.clear();
       for (const entry of order) drawn.set(entry.project.id, entry);
       if (!changed && before === [...drawn.keys()].join()) return;
-      // New shapes land on top; the rest move to stack as if drawn afresh.
-      if (added && kept) {
+      // New shapes land on top; all of them restack as if drawn afresh.
+      if (added) {
         const focused = document.activeElement;
-        for (const { casing, shape, stripes, band, reach, hit } of order) {
-          casing?.bringToFront();
-          band?.bringToFront();
-          shape.bringToFront();
-          stripes?.bringToFront();
-          reach?.bringToFront();
-          hit?.bringToFront();
-        }
+        for (const entry of [...order].sort(byStack)) raise(entry);
         if (focused instanceof SVGElement && focused !== document.activeElement)
           focused.focus({ preventScroll: true });
       }
@@ -3068,7 +3246,7 @@ export default function ProjectMap({
     const casings = osmLines.map((item) =>
       L.polyline(item.candidate.lines, {
         pane: "osm",
-        className: "project-casing",
+        className: "osm-casing",
         weight: osmLineWeight(false) + 4,
         opacity: item.state === "dismissed" ? 0.4 : 0.9,
         lineCap: "round",
@@ -3156,10 +3334,29 @@ export default function ProjectMap({
   useEffect(() => {
     snapStatus.current = onSnapStatus;
   }, [onSnapStatus]);
+  const [snapKit, setSnapKit] = useState(snapLoaded);
+  useEffect(() => {
+    if (!draw || !snap || snapKit) return;
+    let gone = false;
+    // Until it's in, the drawing goes unsnapped, as while lines load.
+    snapStatus.current?.("loading");
+    loadSnapKit().then(
+      (kit) => {
+        if (!gone) setSnapKit(kit);
+      },
+      () => {
+        snapCode = null;
+        if (!gone) snapStatus.current?.("error");
+      },
+    );
+    return () => {
+      gone = true;
+    };
+  }, [draw, snap, snapKit]);
   useEffect(() => {
     const map = mapRef.current;
-    if (!ready || !map || !draw || !snap) return;
-    const source = snapSource();
+    if (!ready || !map || !draw || !snap || !snapKit) return;
+    const source = snapKit.snapSource();
     const outlines = geometryType === "area";
     const report = () =>
       snapStatus.current?.(
@@ -3176,7 +3373,7 @@ export default function ProjectMap({
       map.off("moveend", load);
       unsubscribe();
     };
-  }, [ready, draw, snap, geometryType]);
+  }, [ready, draw, snap, snapKit, geometryType]);
   useEffect(() => {
     const map = mapRef.current;
     if (!ready || !map || !draw) return;
@@ -3216,8 +3413,12 @@ export default function ProjectMap({
     // Snapping to OpenStreetMap: off while Alt is held, for a free point.
     let free = false;
     const families = area ? allFamilies : lineFamilies;
+    // Snapping's code, if it's in. If not, it's awaited below and the drawing
+    // goes unsnapped until it lands, without being drawn again then: a
+    // handle held as it lands would otherwise be dropped.
+    let kit = snap ? snapLoaded : null;
     const network = (): SnapNetwork | null =>
-      snap && !free ? snapSource().network(map.getZoom()) : null;
+      snap && !free && kit ? kit.snapSource().network(map.getZoom()) : null;
     const unit = () => pixel(map.getZoom());
     const ring = L.marker([0, 0], {
       icon: snapIcon,
@@ -3465,12 +3666,27 @@ export default function ProjectMap({
     window.addEventListener("keydown", key);
     window.addEventListener("keyup", key);
     // New lines in view while the pointer rests: show what it snaps to.
-    const unsubscribe = snap
-      ? snapSource().subscribe(() => {
+    let unsubscribe = () => {};
+    let disposed = false;
+    const listen = (loaded: SnapKit) => {
+      kit = loaded;
+      unsubscribe = loaded.snapSource().subscribe(() => {
+        if (pointer && !editing) track(pointer);
+      });
+    };
+    if (kit) listen(kit);
+    else if (snap)
+      // The effect above reports a failure.
+      loadSnapKit().then(
+        (loaded) => {
+          if (disposed) return;
+          listen(loaded);
           if (pointer && !editing) track(pointer);
-        })
-      : () => {};
+        },
+        () => {},
+      );
     return () => {
+      disposed = true;
       map.off("click", add);
       element.removeEventListener("mousemove", track);
       element.removeEventListener("mouseleave", leave);
@@ -3484,7 +3700,7 @@ export default function ProjectMap({
     ...layerOptions.map(({ value, label, swatch }) => ({
       id: value,
       label,
-      icon: <span className={cn(layerThumb, swatch)} />,
+      icon: <span className={cx(layerThumb, "bg-surface", swatch)} />,
       selected: layer === value,
       onSelect: () => setLayer(value),
       // The sheet stays open, so layers can be compared and overlays set.
@@ -3494,7 +3710,7 @@ export default function ProjectMap({
       id: `overlay-${index}`,
       label: overlay.label,
       icon: (
-        <span className={overlay.nested ? nestedThumb : cn(layerThumb, "bg-surface-muted")}>
+        <span className={overlay.nested ? nestedThumb : cx(layerThumb, "bg-surface-muted")}>
           {overlay.icon}
         </span>
       ),
@@ -3509,11 +3725,11 @@ export default function ProjectMap({
       data-map-controls=""
       // On a drawer, a press here is not a swipe of it.
       data-base-ui-swipe-ignore=""
-      className={cn(
-        "absolute right-4.5 z-600 flex flex-col items-end gap-2 max-lg:right-3.75 max-sm:right-3 max-sm:gap-1.5",
+      className={cx(
+        "absolute z-600 flex flex-col items-end gap-2 max-sm:gap-1.5",
         compact || draw
           ? "right-2 bottom-6 max-lg:right-2 max-sm:right-2 max-sm:bottom-6"
-          : "bottom-10 max-sm:bottom-8",
+          : "right-4.5 bottom-10 max-lg:right-3.75 max-sm:right-3 max-sm:bottom-8",
       )}
     >
       {layersOpen && !compact && !mobile && layerShield}
@@ -3554,7 +3770,7 @@ export default function ProjectMap({
               // The menu stays open, so layers can be compared.
               onClick={() => setLayer(value)}
             >
-              <span className={cn(layerThumb, swatch)} aria-hidden="true" />
+              <span className={cx(layerThumb, "bg-surface", swatch)} aria-hidden="true" />
               {label}
               <Radio chosen={layer === value} className="mr-1 ml-auto" />
             </button>
@@ -3572,7 +3788,7 @@ export default function ProjectMap({
                   onClick={overlay.onToggle}
                 >
                   <span
-                    className={overlay.nested ? nestedThumb : cn(layerThumb, "bg-surface-muted")}
+                    className={overlay.nested ? nestedThumb : cx(layerThumb, "bg-surface-muted")}
                     aria-hidden="true"
                   >
                     {overlay.icon}
@@ -3602,7 +3818,7 @@ export default function ProjectMap({
           hidden={compact}
           // No press effect: the menu opening is the response. The reach
           // takes in the hairline below.
-          className={cn(
+          className={cx(
             mapControlButton,
             "after:-bottom-0.75",
             // Phones show no open state, the sheet covering the button.
@@ -3626,11 +3842,15 @@ export default function ProjectMap({
             />
           )}
         </button>
-        {!compact && <hr className={mapControlDivider} />}
+        {/* Touch zooms with two fingers: there, only Kartlag shows. */}
+        {!compact && <hr className={cx(mapControlDivider, "pointer-coarse:hidden")} />}
         <button
           type="button"
           // Alone, it heads the box; else its reach takes in the gap above.
-          className={cn(mapControlButton, compact ? "after:-top-0.75" : "after:-top-0.5")}
+          className={cx(
+            mapControlButton,
+            compact ? "after:-top-0.75" : "after:-top-0.5 pointer-coarse:hidden",
+          )}
           aria-label="Zoom inn"
           data-tooltip="Zoom inn"
           onClick={() => {
@@ -3642,7 +3862,7 @@ export default function ProjectMap({
         </button>
         <button
           type="button"
-          className={mapControlButton}
+          className={cx(mapControlButton, !compact && "pointer-coarse:hidden")}
           aria-label="Zoom ut"
           data-tooltip="Zoom ut"
           onClick={() => {
@@ -3707,7 +3927,7 @@ export default function ProjectMap({
     >
       <div
         ref={container}
-        className={cn(
+        className={cx(
           "absolute inset-0 h-full w-full bg-surface-muted! font-sans!",
           draw && "cursor-crosshair!",
         )}
@@ -3735,7 +3955,7 @@ export default function ProjectMap({
           {mapMessage}
           <button
             type="button"
-            className={cn(iconButton, "-my-2 -mr-2")}
+            className={cx(iconButton, "-my-2 -mr-2")}
             aria-label="Lukk kartmelding"
             data-tooltip="Lukk kartmelding"
             onClick={() => setMapMessage("")}

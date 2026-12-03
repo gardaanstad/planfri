@@ -30,8 +30,8 @@ type Layer = maplibregl.LayerSpecification;
 export type TransitTone = "light" | "dark";
 
 /**
- * The network, read twice: corridors from one source, stations and names
- * from another. Feature state set on a source is checked against every
+ * The network in two sources: corridors (edges.json) from one, stations
+ * and names (marks.json) from another. Feature state set on a source is checked against every
  * layer drawing it, so stations fading need not go through every strand.
  */
 export const transitSource = "transit";
@@ -119,7 +119,7 @@ const palette: Record<
     one: { rail: transitModeColors.rail, tram: transitModeColors.tram },
     ink: "#1c2420",
     halo: "rgba(255,255,255,0.96)",
-    accent: "#1f5a43",
+    accent: "#161714",
   },
   dark: {
     casing: "#050505",
@@ -127,7 +127,7 @@ const palette: Record<
     one: transitModeColorsDark,
     ink: "#e6ebe8",
     halo: "rgba(0,0,0,0.9)",
-    accent: "#5fb38c",
+    accent: "#ebe9e0",
   },
 };
 
@@ -143,6 +143,45 @@ const palette: Record<
  * it, drawn only while lines are brought out, showing just the lit ones.
  */
 const faded = 0.16;
+/**
+ * While projects share the map, the network steps back behind them: the
+ * strands' colours mixed toward the paper (not faded, which shows dots
+ * where translucent strands overlap), badges, stations and names a little
+ * lighter. Lines brought out, and the station picked or hovered, keep their
+ * full strength. Set with `setTransitQuiet`.
+ */
+export const transitQuietState = "transitQuiet";
+const quiet: Expression = ["boolean", ["global-state", transitQuietState], false];
+const quietStrength = 0.45;
+const quietMarks = 0.75;
+const paperRgb: Record<TransitTone, [number, number, number]> = {
+  light: [247, 246, 241],
+  dark: [14, 14, 12],
+};
+/** A colour mixed toward the paper, `quietStrength` of it left. */
+function towardPaper(color: Expression | string, tone: TransitTone): Expression {
+  const rgba: Expression = ["to-rgba", ["to-color", color]];
+  const channel = (i: number): Expression => [
+    "+",
+    ["*", quietStrength, ["at", i, ["var", "c"]]],
+    (1 - quietStrength) * paperRgb[tone][i],
+  ];
+  return ["let", "c", rgba, ["rgba", channel(0), channel(1), channel(2), 1]];
+}
+/**
+ * Lets the network step back while projects share the map, or come forward.
+ * Only a change is set: setting it restyles the map, which fires
+ * `styledata`, where it's set again. Before the style is in, MapLibre
+ * throws: it's set once the style loads.
+ */
+export function setTransitQuiet(map: maplibregl.Map, on: boolean) {
+  try {
+    if (map.getGlobalState()[transitQuietState] === on) return;
+    map.setGlobalStateProperty(transitQuietState, on);
+  } catch {
+    map.once("style.load", () => setTransitQuiet(map, on));
+  }
+}
 const dim: Expression = ["boolean", ["feature-state", "dim"], false];
 const hovered: Expression = ["boolean", ["feature-state", "hovered"], false];
 const lit = (slot: number): Expression => [
@@ -151,13 +190,23 @@ const lit = (slot: number): Expression => [
   1,
 ];
 const litAny: Expression = [">", ["number", ["feature-state", "lit"], 0], 0];
-const markOpacity: Expression = ["case", dim, ["case", litAny, 1, faded * 2], 1];
+const picked: Expression = ["boolean", ["feature-state", "picked"], false];
+const markOpacity: Expression = [
+  "case",
+  dim,
+  ["case", litAny, 1, faded * 2],
+  ["any", hovered, picked],
+  1,
+  ["case", quiet, quietMarks, 1],
+];
 /** At once, as feature state is. */
 const instant = { duration: 0 };
 const litSuffix = "-lit";
 
 /** The paint that fades strands and badges while lines are brought out, or brings them back. */
-export function transitDimming(dimmed: boolean): [layer: string, property: string, value: number][] {
+export function transitDimming(
+  dimmed: boolean,
+): [layer: string, property: string, value: number | Expression][] {
   return [
     ...modes.flatMap((mode) =>
       Array.from({ length: slots[mode] }, (_, slot): [string, string, number][] => [
@@ -165,7 +214,7 @@ export function transitDimming(dimmed: boolean): [layer: string, property: strin
         [`transit-${mode}-${slot}${litSuffix}`, "line-opacity", dimmed ? 1 : 0],
       ]).flat(),
     ),
-    ["transit-badges", "icon-opacity", dimmed ? faded : 1],
+    ["transit-badges", "icon-opacity", dimmed ? faded : ["case", quiet, quietMarks, 1]],
   ];
 }
 
@@ -192,7 +241,7 @@ function transitLayers(tone: TransitTone) {
       filter: ["all", is("k", "e"), is("m", "rail")],
       layout: { "line-join": "round", "line-cap": "round" },
       paint: {
-        "line-color": colors.overview,
+        "line-color": ["case", quiet, towardPaper(colors.overview, tone), colors.overview],
         "line-width": ramp([[4, 0.8], [6, 1.1], [8, 1.5]]),
         "line-opacity": 0.9,
       },
@@ -249,7 +298,17 @@ function transitLayers(tone: TransitTone) {
         {
           ...strand,
           id: `transit-${mode}-${i}`,
-          paint: { ...paint, "line-color": strandColor(mode, i), "line-width": ramp(width), "line-opacity": 1 },
+          paint: {
+            ...paint,
+            "line-color": [
+              "case",
+              quiet,
+              towardPaper(strandColor(mode, i), tone),
+              strandColor(mode, i),
+            ],
+            "line-width": ramp(width),
+            "line-opacity": 1,
+          },
         },
         // Its twin, laid out as it is so the map draws both from one set of
         // shapes: unseen until lines are brought out, then only theirs, the
@@ -324,7 +383,7 @@ function transitLayers(tone: TransitTone) {
         "icon-padding": 8,
         "icon-size": ["interpolate", ["linear"], ["zoom"], gl(12), 0.9, gl(16), 1],
       },
-      paint: { "icon-opacity": 1, "icon-opacity-transition": instant },
+      paint: { "icon-opacity": ["case", quiet, quietMarks, 1], "icon-opacity-transition": instant },
     },
     {
       id: transitLabelLayer,
@@ -432,6 +491,8 @@ export function withTransit(
   tone: TransitTone,
   /** Whether its lines, stations and names show; hidden, the network stays loaded. */
   shown = true,
+  /** Whether it starts stepped back (`setTransitQuiet`). */
+  quiet = false,
 ): maplibregl.StyleSpecification {
   const { lines, symbols } = transitLayers(tone);
   const hide = (layer: Layer) =>
@@ -449,19 +510,23 @@ export function withTransit(
   );
   return {
     ...style,
+    // Whether the network steps back (`setTransitQuiet`); the map keeps
+    // what it was set to.
+    state: { ...style.state, [transitQuietState]: { default: quiet } },
     // The raster map has no fonts of its own.
     glyphs: style.glyphs ?? "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
     sources: {
       ...style.sources,
       [source]: {
         type: "geojson",
-        data: transitFiles.network,
+        // Corridors and marks are files of their own, so MapLibre's worker
+        // reads and indexes each once.
+        data: transitFiles.edges,
         // Offset strands reach past their tile.
         buffer: 96,
         tolerance: 0.3,
-        filter: is("k", "e"),
       },
-      [markSource]: { type: "geojson", data: transitFiles.network, filter: ["!=", get("k"), "e"] },
+      [markSource]: { type: "geojson", data: transitFiles.marks },
     },
     layers: [...base.slice(0, at), ...lines.map(hide), ...base.slice(at), ...symbols.map(hide)],
   };
@@ -497,7 +562,7 @@ function pill(map: maplibregl.Map, id: string, tone: TransitTone, n: number) {
   const context = canvas(length + pad * 2, thick + pad * 2);
   if (!context) return;
   context.beginPath();
-  context.roundRect(pad + border / 2, pad + border / 2, length - border, thick - border, (thick - border) / 2);
+  context.roundRect(pad + border / 2, pad + border / 2, length - border, thick - border, 0);
   context.fillStyle = tone === "light" ? "#ffffff" : "#161816";
   context.fill();
   context.lineWidth = border;
@@ -526,7 +591,7 @@ function badge(map: maplibregl.Map, id: string, tone: TransitTone, spec: string)
   if (!context) return;
   // A backing so the chips read over the strands.
   context.beginPath();
-  context.roundRect(0, 0, width, height + pad * 2, 5);
+  context.roundRect(0, 0, width, height + pad * 2, 0);
   context.fillStyle = tone === "light" ? "#ffffff" : "#050505";
   context.fill();
   context.font = font;
@@ -535,7 +600,7 @@ function badge(map: maplibregl.Map, id: string, tone: TransitTone, spec: string)
   let x = pad;
   chips.forEach(({ code, color }, i) => {
     context.beginPath();
-    context.roundRect(x, pad, widths[i], height, 4);
+    context.roundRect(x, pad, widths[i], height, 0);
     context.fillStyle = color;
     context.fill();
     context.fillStyle = textOn(color);
@@ -558,7 +623,7 @@ function ring(map: maplibregl.Map, id: string, tone: TransitTone, n: number) {
   if (!context) return;
   const ink = palette[tone].ink;
   context.beginPath();
-  context.roundRect(pad + border / 2, pad + border / 2, length - border, thick - border, (thick - border) / 2);
+  context.roundRect(pad + border / 2, pad + border / 2, length - border, thick - border, 0);
   context.globalAlpha = 0.1;
   context.fillStyle = ink;
   context.fill();
@@ -582,7 +647,7 @@ function halo(map: maplibregl.Map, id: string, tone: TransitTone, n: number) {
   if (!context) return;
   const accent = palette[tone].accent;
   context.beginPath();
-  context.roundRect(pad + border / 2, pad + border / 2, length - border, thick - border, (thick - border) / 2);
+  context.roundRect(pad + border / 2, pad + border / 2, length - border, thick - border, 0);
   context.globalAlpha = 0.2;
   context.fillStyle = accent;
   context.fill();

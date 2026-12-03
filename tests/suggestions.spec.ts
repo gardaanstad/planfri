@@ -1,11 +1,11 @@
-import { expect, test, type APIRequestContext } from "@playwright/test";
+import { expect, type APIRequestContext } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import type { Project } from "../app/lib/data";
 import { seedProjects } from "../scripts/seed-data";
 import type { SuggestionLists } from "../app/lib/suggestions";
 import { eq } from "drizzle-orm";
 import { project as projectTable } from "../app/lib/db/schema";
-import { accountMenuItem, cookieHeaders, db, member, mutation, origin, png, projectAction, shot, signIn, uniqueName, offset, addressOf } from "./support";
+import { accountMenuItem, apart, cookieHeaders, db, member, mutation, origin, png, projectAction, shot, signIn, uniqueName, offset, addressOf, test } from "./support";
 
 type Account = Awaited<ReturnType<typeof member>>;
 
@@ -16,7 +16,7 @@ async function freshProject(
   title = `Forslagsprosjekt ${randomUUID().slice(0, 6)}`,
 ) {
   const project: Project = {
-    ...seedProjects[0],
+    ...apart(seedProjects[0]),
     id: `test-project-${randomUUID()}`,
     title,
     status: "planned",
@@ -35,9 +35,11 @@ async function freshProject(
   return project;
 }
 
+/** A project's full record: the community read carries only its list form. */
 async function readProject(request: APIRequestContext, id: string) {
-  const data = await (await request.get("/api/community")).json();
-  return (data.projects as Project[]).find((project) => project.id === id)!;
+  const response = await request.get(`/api/projects/${encodeURIComponent(id)}`);
+  expect(response.ok()).toBe(true);
+  return (await response.json()) as Project;
 }
 
 async function lists(request: APIRequestContext, account: Account) {
@@ -377,21 +379,23 @@ test("members suggest corrections and tips; moderators review a diff, approve, a
   await send.click();
   await expect(page.getByText("Tipset er sendt")).toBeVisible();
 
+  // Members have no page of their own suggestions: its address is the
+  // explorer's.
   await page.goto("/forslag");
-  await expect(page.getByRole("heading", { name: "Mine forslag" })).toBeVisible();
-  const own = page.locator("article").filter({ hasText: project.title });
-  await expect(own).toHaveCount(2);
-  await expect(own.first()).toContainText("Venter");
+  await expect(page).toHaveURL(/:\d+\/(\?|$)/);
+  await expect(page.getByRole("region", { name: "Prosjektliste", exact: true })).toBeVisible();
+  await expect(page.locator('[data-sidebar-panel="suggestions"]')).toHaveCount(0);
 
   const moderatorContext = await browser.newContext({ baseURL: origin });
   await signIn(moderatorContext, moderator);
   const review = await moderatorContext.newPage();
   await review.setViewportSize({ width: 1280, height: 900 });
   await review.goto("/");
-  // The queue waits in the avatar's menu, with its count.
-  await review.getByRole("button", { name: "Konto", exact: true }).click();
-  const nav = review.getByRole("menuitem", { name: /^Forslag/ });
-  await expect(nav).toContainText(/\d+/);
+  // The queue is a button on the account's pill, its count in its name and
+  // a dot on it.
+  const nav = review.locator("[data-explorer-pill] [data-queue-button]");
+  await expect(nav).toHaveAccessibleName(/^Forslag \(\d+\)$/);
+  await expect(nav.locator("[data-queue-dot]")).toBeVisible();
   await nav.click();
   // The queue page may still be compiling on its first visit in dev.
   await expect(review).toHaveURL(/\/forslag/, { timeout: 20_000 });
@@ -502,22 +506,13 @@ test("members suggest corrections and tips; moderators review a diff, approve, a
   );
   await visitor.close();
 
-  // The member sees that their suggestions were reviewed, once.
-  const unseen = await (
-    await request.get("/api/community", { headers: cookieHeaders(person) })
-  ).json();
-  expect(unseen.reviewed).toBe(2);
+  // The member's pill carries no mark of their suggestions being reviewed.
   await page.goto("/");
   await expect(
-    page.getByRole("button", { name: "Konto (2 behandlet)" }),
+    page.getByRole("button", { name: "Innstillinger", exact: true }),
   ).toBeVisible();
-  await page.goto("/forslag");
-  await expect(own.first()).toContainText("Ny");
-  await expect(own.first()).toContainText("Godkjent");
-  const seen = await (
-    await request.get("/api/community", { headers: cookieHeaders(person) })
-  ).json();
-  expect(seen.reviewed).toBe(0);
+  await expect(page.getByRole("button", { name: /behandlet/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Konto", exact: true })).toBeVisible();
   await memberContext.close();
 });
 
@@ -616,9 +611,12 @@ test("members suggest new projects; moderators edit and publish them", async ({
   await expect(card).toHaveCount(0);
 
   const after = await (await request.get("/api/community")).json();
-  const published = (after.projects as Project[]).find(
-    (project) => project.title === `${title} (ny)`,
-  )!;
+  const published = await readProject(
+    request,
+    (after.projects as Project[]).find(
+      (project) => project.title === `${title} (ny)`,
+    )!.id,
+  );
   expect(published).toMatchObject({
     city: "Lysaker",
     description: "En ny bru over fjorden.",
@@ -688,12 +686,12 @@ test("Ettersyn lists projects to check for moderators only; Ser riktig ut silenc
   const memberPage = await memberContext.newPage();
   await memberPage.setViewportSize({ width: 1280, height: 900 });
   await memberPage.goto("/forslag");
-  await expect(memberPage.getByRole("heading", { name: "Mine forslag" })).toBeVisible();
+  await expect(memberPage).toHaveURL(/:\d+\/(\?|$)/);
+  await expect(memberPage.locator('[data-sidebar-panel="suggestions"]')).toHaveCount(0);
   await expect(memberPage.getByRole("button", { name: /^Ettersyn/ })).toHaveCount(0);
-  await memberPage.goto("/");
-  await memberPage.getByRole("button", { name: "Konto", exact: true }).click();
-  await expect(accountMenuItem(memberPage, /^Mine forslag/)).toBeVisible();
-  await expect(accountMenuItem(memberPage, /Ettersyn/)).toHaveCount(0);
+  await expect(memberPage.locator("[data-queue-button]")).toHaveCount(0);
+  await memberPage.getByRole("button", { name: "Innstillinger", exact: true }).click();
+  await expect(accountMenuItem(memberPage, /forslag|Ettersyn/i)).toHaveCount(0);
   await memberContext.close();
 
   const moderatorContext = await browser.newContext({ baseURL: origin });
@@ -701,13 +699,14 @@ test("Ettersyn lists projects to check for moderators only; Ser riktig ut silenc
   const page = await moderatorContext.newPage();
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/");
-  // Beside Forslag in the avatar's menu, with the serious issues' count.
-  await page.getByRole("button", { name: "Konto", exact: true }).click();
-  const nav = page.getByRole("menuitem", { name: /^Ettersyn/ });
-  await expect(nav.locator("span").last()).toHaveText(/^\d+$/);
-  await nav.click();
+  // A tab of Forslag's, its serious issues counted on the queue's button.
+  const queueButton = page.locator("[data-explorer-pill] [data-queue-button]");
+  await expect(queueButton).toHaveAccessibleName(/^Forslag \(\d+\)$/);
+  await expect(queueButton.locator("[data-queue-dot]")).toBeVisible();
+  await queueButton.click();
   await expect(page).toHaveURL(/\/forslag/, { timeout: 20_000 });
-  await expect(page.getByRole("button", { name: /^Ettersyn/ })).toHaveAttribute(
+  await page.getByRole("button", { name: /^Ettersyn( \d+)?$/ }).click();
+  await expect(page.getByRole("button", { name: /^Ettersyn( \d+)?$/ })).toHaveAttribute(
     "aria-pressed",
     "true",
   );

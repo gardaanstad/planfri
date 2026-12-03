@@ -1,4 +1,4 @@
-import { MessageCircleReply, type LucideIcon } from "lucide-react";
+import { type LucideIcon, MessageCircleReply } from "lucide-react";
 
 /**
  * One alert as "Varsler" shows it. The server reads every kind the same way

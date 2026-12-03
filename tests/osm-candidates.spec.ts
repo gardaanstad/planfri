@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { externalCache } from "../app/lib/db/schema";
 import type { Point, Project } from "../app/lib/data";
 import { buildOsmCandidates, type OverpassWay } from "../app/lib/osm-build";
@@ -14,7 +14,7 @@ import {
   osmTitles,
   samples,
 } from "../app/lib/osm-candidates";
-import { cookieHeaders, db, member, mutation, shot, signIn, uniqueName } from "./support";
+import { cookieHeaders, db, member, mutation, shot, signIn, uniqueName, test } from "./support";
 
 
 /** Evenly spaced points from one place to another. */

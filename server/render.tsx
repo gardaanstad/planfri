@@ -11,43 +11,72 @@ import { requestContext } from "./context";
 import { metadataTags } from "./metadata";
 import { rootMetadata, type PageResult } from "./pages";
 
+/** What decides a page's code besides its kind: whether it opens on a project. */
+export type PageContext = { project?: boolean };
+
 /** Where the browser finds the client's code: the build's manifest, or Vite's dev server. */
 export type Assets = {
   /** Module scripts to run, in order. */
   bootstrap: string[];
-  /** Stylesheets the page needs before it paints. */
-  styles: (page: PageName) => string[];
-  /** Modules worth fetching early, the page's own among them. */
-  modules: (page: PageName) => string[];
+  /**
+   * Stylesheets the page needs before it paints: on a project's address, the
+   * project's post too, which the server draws open.
+   */
+  styles: (page: PageName, context: PageContext) => string[];
+  /**
+   * The page's own modules, the entry first; on a project's address the
+   * project's post too, which the explorer waits for before it hydrates.
+   */
+  modules: (page: PageName, context: PageContext) => string[];
+  /** Code the page loads once it runs (the map): its scripts and stylesheets, fetched early. */
+  later: (page: PageName, context: PageContext) => { scripts: string[]; styles: string[] };
 };
 
-/** JSON for a <script>: no `</script>`, and dates kept as dates. */
+/**
+ * The page's data as JSON for a `<script type="application/json">`: no `<`
+ * (so no `</script>`), nor U+2028/2029. Dates go as ISO strings; the client
+ * makes the few it knows of dates again (web/entry-client.tsx).
+ */
 export function serializeData(data: unknown) {
-  return JSON.stringify(data, function (key, value) {
-    return this[key] instanceof Date ? { $date: value } : value;
-  }).replace(/[<\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+  return JSON.stringify(data).replace(
+    /[<\u2028\u2029]/g,
+    (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  );
 }
+
+/**
+ * Pages are the viewer's own: browsers check before showing one again, and
+ * no shared cache keeps one (not `no-store`, which kept pages out of the
+ * back/forward cache).
+ */
+const pageCacheControl = "private, no-cache";
 
 export async function renderPage(result: PageResult, root: RootProps, assets: Assets) {
   const url = new URL(requestContext().request.url);
   // The page's code first: in development, loading it finds its stylesheets.
   const Page = await loadPage(result.page);
+  // The explorer opened on a project (`/prosjekt/<slug>`) loads its post first.
+  const context = { project: result.page === "explore" && !!result.props.routeProject };
   const data: PageData = {
     url: url.pathname + url.search,
     page: result.page,
     props: result.props,
     head: metadataTags({ ...rootMetadata(), ...result.metadata }),
     root,
-    assets: { styles: assets.styles(result.page), modules: assets.modules(result.page) },
   };
   let failed: unknown;
   const stream = await renderToReadableStream(
-    <Document data={data}>
+    <Document
+      data={data}
+      resources={{
+        styles: assets.styles(result.page, context),
+        modules: assets.modules(result.page, context),
+        later: assets.later(result.page, context),
+      }}
+    >
       <Page {...result.props} />
     </Document>,
     {
-      bootstrapScriptContent: `self.__PAGE__=${serializeData(data)}`,
-      bootstrapModules: assets.bootstrap,
       onError(error) {
         failed = error;
         console.error(error);
@@ -57,11 +86,20 @@ export async function renderPage(result: PageResult, root: RootProps, assets: As
   // The whole page at once, as link previewers and search engines want it.
   await stream.allReady;
   if (failed && !result.status) console.error(`Rendered ${url.pathname} with errors.`);
-  return new Response(stream, {
+  // The data, then the scripts, at the end of <body>, as React's
+  // `bootstrapModules` writes them (`async`): the data must come first, and
+  // React writes its scripts before anything added here. The parser has the
+  // data by the time it finds the script.
+  const html = await new Response(stream).text();
+  const end = html.lastIndexOf("</body>");
+  const scripts =
+    `<script type="application/json" id="page-data">${serializeData(data)}</script>` +
+    assets.bootstrap.map((src) => `<script type="module" src="${src}" async=""></script>`).join("");
+  return new Response(html.slice(0, end) + scripts + html.slice(end), {
     status: result.status ?? 200,
     headers: {
       "Content-Type": "text/html; charset=utf-8",
-      "Cache-Control": "private, no-cache, no-store, max-age=0, must-revalidate",
+      "Cache-Control": result.cacheControl ?? pageCacheControl,
       Link: fontPreloadHeader,
     },
   });

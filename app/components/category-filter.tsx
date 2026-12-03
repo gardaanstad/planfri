@@ -2,7 +2,7 @@
 
 import { memo, type KeyboardEvent } from "react";
 import { categoryTree, type MainCategory } from "../lib/data";
-import { cn } from "../lib/cn";
+import { cx } from "../lib/cn";
 import CategoryIcon from "./category-icon";
 
 type Node = (typeof categoryTree)[number];
@@ -75,15 +75,15 @@ export default memo(function CategoryFilter({
         aria-selected={on}
         data-label={label}
         tabIndex={-1}
-        className={cn(
+        className={cx(
           // Outlined, as the app's pills; hover is at once.
           "relative inline-flex items-center rounded-full border whitespace-nowrap text-ink -outline-offset-2",
           compact ? "h-7.5 px-2.5 text-ui" : "h-9 px-3 text-sm",
           // Reaches 44px on a coarse pointer.
           "pointer-coarse:after:absolute pointer-coarse:after:-inset-y-1 pointer-coarse:after:inset-x-0",
           on
-            ? cn("border-ink font-medium", chipChosen)
-            : cn("border-border-strong", chipWash),
+            ? cx("border-ink font-medium", chipChosen)
+            : cx("border-border-strong", chipWash),
         )}
         onClick={onClick}
       >
@@ -128,7 +128,7 @@ export default memo(function CategoryFilter({
       aria-label="Kategori"
       aria-multiselectable
       data-category-filter=""
-      className={cn("flex flex-col", compact ? "px-1.5" : "gap-1 px-2 pb-1")}
+      className={cx("flex flex-col", compact ? "px-1.5" : "gap-1 px-2 pb-1")}
       onKeyDown={navigate}
     >
       {categoryTree.map((node, index) => {
@@ -140,7 +140,7 @@ export default memo(function CategoryFilter({
             aria-label={node.name}
             data-category-group={node.name}
             data-open={open}
-            className={cn(
+            className={cx(
               // Outlined while chosen; a plain row, the same size, while not.
               // Each corner round about what it holds: the row's pill at the
               // top, the last chips at the bottom.
@@ -149,7 +149,7 @@ export default memo(function CategoryFilter({
               compact
                 ? // Snug while a row, so they sit as a menu's rows do; a
                   // card stands a little apart from the next.
-                  cn(
+                  cx(
                     "rounded-t-[21px] rounded-b-[25px] p-0.5 pointer-coarse:rounded-t-[25px]",
                     open && "my-0.5",
                   )
@@ -163,7 +163,7 @@ export default memo(function CategoryFilter({
               aria-selected={open}
               data-label={node.name}
               tabIndex={index === 0 ? 0 : -1}
-              className={cn(
+              className={cx(
                 // A rectangle to hover, as menu rows are; a pill once open.
                 // Only its shape eases; hover is there at once.
                 "flex w-full items-center text-left text-ink -outline-offset-2",
@@ -173,7 +173,7 @@ export default memo(function CategoryFilter({
                 // the ends to the section rows above and below.
                 "relative before:absolute before:-inset-x-px",
                 compact
-                  ? cn(
+                  ? cx(
                       index === 0
                         ? "before:-top-[3px]"
                         : open
@@ -183,7 +183,7 @@ export default memo(function CategoryFilter({
                         ? "before:-bottom-[3px]"
                         : "before:-bottom-[9px]",
                     )
-                  : cn(
+                  : cx(
                       index === 0 ? "before:-top-[9px]" : "before:-top-[7px]",
                       index < categoryTree.length - 1
                         ? "before:-bottom-[7px]"
@@ -209,13 +209,13 @@ export default memo(function CategoryFilter({
               <CategoryIcon
                 category={node.name}
                 size={compact ? 16 : 20}
-                className={cn("shrink-0", open ? "text-ink" : "text-muted")}
+                className={cx("shrink-0", open ? "text-ink" : "text-muted")}
               />
               <span className="min-w-0 truncate">{node.name}</span>
             </button>
             {/* Rows ease from 0fr to 1fr, so the card opens smoothly. */}
             <div
-              className={cn(
+              className={cx(
                 "grid transition-[grid-template-rows,opacity,visibility]",
                 ease,
                 open
@@ -228,7 +228,7 @@ export default memo(function CategoryFilter({
                 {/* In from the card's edge as the icon above, and as far
                     up from its bottom. */}
                 <div
-                  className={cn(
+                  className={cx(
                     "flex flex-wrap gap-1.5",
                     compact ? "px-2 pt-1.5 pb-1.75" : "p-2",
                   )}

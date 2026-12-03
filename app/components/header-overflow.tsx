@@ -2,17 +2,19 @@
 
 import { Fragment, type ReactNode } from "react";
 import { Menu } from "@base-ui/react/menu";
-import { Ellipsis } from "lucide-react";
-import { cn } from "../lib/cn";
+import { Ellipsis, LogIn } from "lucide-react";
+import { cx } from "../lib/cn";
 import {
   countBadge,
-  iconButton,
+  iconFrame,
+  iconHover,
   menuItem as item,
   menuItemDanger,
+  menuItemLocked,
   menuSeparator,
 } from "../lib/ui";
 import { SwitchTrack } from "./action-sheet";
-import { DropdownPopup } from "./dropdown";
+import { DropdownMenu, DropdownPopup, DropdownTrigger } from "./dropdown";
 
 export type OverflowAction = {
   id: string;
@@ -30,18 +32,31 @@ export type OverflowAction = {
   pressed?: boolean;
   /** Destructive, such as deleting: in the danger colour. */
   danger?: boolean;
+  /** Signed out: muted, and using it asks to log in first. */
+  locked?: boolean;
 };
 
 /** A header's "more" menu: a project's actions, say. */
-export function OverflowMenu({ actions }: { actions: OverflowAction[] }) {
+export function OverflowMenu({
+  actions,
+  className,
+}: {
+  actions: OverflowAction[];
+  /** In place of the icon button's look, such as a header's cell. */
+  className?: string;
+}) {
   const news = actions.some((action) => (action.count ?? 0) > 0);
   return (
-    <Menu.Root>
-      <Menu.Trigger
-        className={cn(
-          iconButton,
-          "relative rounded-lg text-muted hover:text-ink data-popup-open:bg-ink/[0.05] data-popup-open:text-ink",
-        )}
+    <DropdownMenu>
+      <DropdownTrigger
+        className={
+          className ??
+          cx(
+            iconFrame,
+            iconHover,
+            "relative size-11 rounded-lg data-popup-open:bg-ink/[0.05] data-popup-open:text-ink",
+          )
+        }
         aria-label="Flere valg"
         data-overflow-menu=""
       >
@@ -52,12 +67,15 @@ export function OverflowMenu({ actions }: { actions: OverflowAction[] }) {
             className="absolute top-2 right-2 size-2.5 rounded-full border-2 border-surface bg-accent"
           />
         )}
-      </Menu.Trigger>
+      </DropdownTrigger>
       <DropdownPopup>
         {actions.map((action, index) => {
-          const end =
+          const end = action.locked ? (
+            // Locked for guests: using it asks them to log in.
+            <LogIn size={16} className="ml-auto text-muted/60" aria-hidden="true" />
+          ) :
             (action.count ?? 0) > 0 ? (
-              <span className={cn(countBadge, "ml-auto")}>
+              <span className={cx(countBadge, "ml-auto")}>
                 {action.count! > 99 ? "99+" : action.count}
               </span>
             ) : action.checked !== undefined ? (
@@ -65,8 +83,7 @@ export function OverflowMenu({ actions }: { actions: OverflowAction[] }) {
                 <SwitchTrack on={action.checked} />
               </span>
             ) : null;
-          const label =
-            action.count && action.count > 0
+          const label = action.count && action.count > 0
               ? `${action.label} (${action.count})`
               : undefined;
           const separator = action.danger && index > 0 && (
@@ -78,13 +95,15 @@ export function OverflowMenu({ actions }: { actions: OverflowAction[] }) {
               {separator}
             <Menu.Item
               key={action.id}
-              className={cn(
-                item,
-                action.danger && menuItemDanger,
-              )}
+              className={
+                action.locked ? menuItemLocked : action.danger ? menuItemDanger : item
+              }
               onClick={action.onSelect}
               aria-label={label}
+              // Named as it reads; that it asks to log in, said after.
+              aria-description={action.locked ? "Krever innlogging" : undefined}
               data-overflow-action={action.id}
+              data-locked={action.locked || undefined}
             >
               {action.icon}
               {action.label}
@@ -94,12 +113,15 @@ export function OverflowMenu({ actions }: { actions: OverflowAction[] }) {
           ) : (
             <Menu.CheckboxItem
               key={action.id}
-              className={item}
+              className={action.locked ? menuItemLocked : item}
               checked={toggle}
               closeOnClick
               onCheckedChange={action.onSelect}
               aria-label={label}
+              // Named as it reads; that it asks to log in, said after.
+              aria-description={action.locked ? "Krever innlogging" : undefined}
               data-overflow-action={action.id}
+              data-locked={action.locked || undefined}
             >
               {action.icon}
               {action.label}
@@ -108,6 +130,6 @@ export function OverflowMenu({ actions }: { actions: OverflowAction[] }) {
           );
         })}
       </DropdownPopup>
-    </Menu.Root>
+    </DropdownMenu>
   );
 }

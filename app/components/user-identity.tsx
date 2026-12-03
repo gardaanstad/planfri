@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { MapPin } from "lucide-react";
-import { cn } from "../lib/cn";
+import { cx } from "../lib/cn";
 import { keyboardFocused } from "../lib/ui";
 import {
   getProfile,
@@ -167,7 +167,7 @@ export default function UserIdentity({
         />
       </a>
       <div
-          className={cn(
+          className={cx(
             "flex min-h-4.5 min-w-0 items-baseline gap-1.5",
             // Taller only where nothing else is: never over the line below.
             onRowClick && (children ? "-mt-2 pt-2" : "-my-2 py-2"),
@@ -178,7 +178,7 @@ export default function UserIdentity({
           <a
             ref={triggerRef}
             href={profileHref(username)}
-            className={cn(
+            className={cx(
               "min-w-0 shrink-0 rounded-sm text-left text-ui leading-[18px] font-medium text-ink [overflow-wrap:anywhere]",
               "underline-offset-[3px] hover:underline focus-visible:underline aria-expanded:underline",
             )}
@@ -246,7 +246,7 @@ export default function UserIdentity({
           href={profileHref(username)}
           data-press=""
           onClick={go}
-          className={cn(
+          className={cx(
             "mt-3 flex min-h-9 items-center justify-center gap-1.5 rounded-lg bg-surface-muted text-ui font-medium text-ink",
             "hover:bg-ink/[0.08]",
           )}
