@@ -31,7 +31,7 @@ import {
   CalendarClock,
   Construction,
   GalleryVertical,
-  Inbox,
+  ShieldCheck,
   LayoutList,
   List as ListIcon,
   LocateFixed,
@@ -104,7 +104,8 @@ import { errorMessage } from "../lib/api-client";
 import { profileHref } from "../lib/profiles";
 import { useAuth } from "./auth-provider";
 import { useCommunity, usePrefetchRecord } from "./community-provider";
-import AccountMenu, { SettingsMenu } from "./account-menu";
+import AccountMenu, { ModeratorMenu, SettingsMenu } from "./account-menu";
+import UserList from "./user-list";
 import AlertsPopover from "./alerts-popover";
 import { BrandMark } from "./brand-mark";
 import ProfileAvatar from "./profile-avatar";
@@ -754,6 +755,7 @@ export default memo(function Explorer({
   const {
     user,
     canModerate,
+    isModerator,
     setMemberView,
     requireLogin,
     openLogin,
@@ -787,6 +789,9 @@ export default memo(function Explorer({
   const [savedOnly, setSavedOnly] = useState(false);
   // "Varsler", from the account menu.
   const [alertsOpen, setAlertsOpen] = useState(false);
+  // Moderators: Brukere, every registered user, from the shield's menu.
+  const [usersAsked, setUsersOpen] = useState(false);
+  const usersOpen = usersAsked && canModerate;
   // Desktop: the suggestion queue as a sidebar panel (`/forslag`), for
   // moderators alone: members have no page of their suggestions. Guests
   // opening its link get the login prompt over the list instead.
@@ -1337,7 +1342,9 @@ export default memo(function Explorer({
         ? "saved"
         : alertsOpen
           ? "alerts"
-          : null;
+          : usersOpen
+            ? "users"
+            : null;
   const liveLayers: Layer[] = [
     ...(section ? [section] : []),
     ...(transit.pick ? ["transit" as const] : []),
@@ -2892,6 +2899,7 @@ export default memo(function Explorer({
     if (postId) closePost();
     setModal(null);
     setAlertsOpen(false);
+    setUsersOpen(false);
     setSavedOnly(true);
   }
   /** The account menu opens the member's alerts. */
@@ -2900,7 +2908,18 @@ export default memo(function Explorer({
     if (postId) closePost();
     setModal(null);
     setSavedOnly(false);
+    setUsersOpen(false);
     setAlertsOpen(true);
+  }
+  /** Moderators: Brukere, from the shield's menu. */
+  function showUsers() {
+    rememberTrigger("users");
+    if (postId) closePost();
+    if (suggestionsOpen) closeSuggestions();
+    setModal(null);
+    setSavedOnly(false);
+    setAlertsOpen(false);
+    setUsersOpen(true);
   }
   /** Desktop: Forslag opens as a panel, on its own URL. */
   function openSuggestions(tab?: "checks") {
@@ -2909,6 +2928,7 @@ export default memo(function Explorer({
     setModal(null);
     setSavedOnly(false);
     setAlertsOpen(false);
+    setUsersOpen(false);
     setSuggestionsOpen(true);
     window.history.pushState(
       { suggestionsOverlay: true },
@@ -2932,6 +2952,7 @@ export default memo(function Explorer({
     setModal(null);
     setSavedOnly(false);
     setAlertsOpen(false);
+    setUsersOpen(false);
     if (suggestionsOpen) closeSuggestions();
     notify(everywhere ? "Du er logget ut på alle enheter" : "Du er logget ut");
   }
@@ -3029,6 +3050,7 @@ export default memo(function Explorer({
       alerts={alerts}
       onAlerts={showAlerts}
       onSuggestions={() => openSuggestions()}
+      onUsers={showUsers}
       onProfile={() => openProfile()}
       onSaved={showSaved}
       onSettings={() => openProfile("settings")}
@@ -3100,30 +3122,32 @@ export default memo(function Explorer({
   // narrow: their wash takes the words in.
   const pillLabelled = cx(tileCell, "h-full min-w-[42px] data-popup-open:[&>span:first-child]:bg-ink/[0.08]");
   const alertsName = `Varsler${alerts > 0 ? ` (${alerts} ${alerts === 1 ? "nytt" : "nye"})` : ""}`;
-  // Moderators: Forslag and Ettersyn as one button, its panel holding
-  // both, marked while suggestions wait or projects need a look.
+  // Moderators: a shield with Moderatormodus, Forslag and Ettersyn (one
+  // panel) and Brukere, marked while suggestions wait or projects need a
+  // look.
   const queued = suggestions + checks;
-  const queueName = `Forslag${queued > 0 ? ` (${queued})` : ""}`;
+  const queueName = `Moderator${queued > 0 ? ` (${queued})` : ""}`;
   const pillActions = (
     <div className="flex items-stretch" data-pill-actions="">
-      {canModerate && (
-        <button
-          type="button"
-          className={pillLabelled}
-          aria-label={queueName}
-          aria-pressed={suggestionsOpen}
-          data-tooltip="Forslag og ettersyn"
-          data-press=""
-          data-queue-button=""
-          onClick={() => (suggestionsOpen ? closeSuggestions() : openSuggestions())}
-        >
-          <span className={cx(cellWash, "relative", suggestionsOpen && "bg-ink/[0.08]")}>
-            <Inbox size={18} aria-hidden="true" />
-            {queued > 0 && (
-              <span className={cx(queueMark, "top-1 right-1")} data-queue-dot="" />
-            )}
-          </span>
-        </button>
+      {isModerator && (
+        <ModeratorMenu
+          triggerClassName={pillButton}
+          triggerLabel={canModerate ? queueName : "Moderator"}
+          trigger={
+            <span
+              className={cx(cellWash, "relative", (suggestionsOpen || usersOpen) && "bg-ink/[0.08]")}
+            >
+              <ShieldCheck size={18} aria-hidden="true" />
+              {canModerate && queued > 0 && (
+                <span className={cx(queueMark, "top-1 right-1")} data-queue-dot="" />
+              )}
+            </span>
+          }
+          queued={queued}
+          onSuggestions={() => (suggestionsOpen ? closeSuggestions() : openSuggestions())}
+          onUsers={() => (usersOpen ? setUsersOpen(false) : showUsers())}
+          onMemberView={switchMemberView}
+        />
       )}
       {user && (
         <>
@@ -3180,7 +3204,6 @@ export default memo(function Explorer({
         // The list's view, here rather than over the list.
         views={{ value: density, options: densityOptions, onChange: storeDensity }}
         onSettings={user ? () => openProfile("settings") : undefined}
-        onMemberView={user?.username ? switchMemberView : undefined}
       />
     </div>
   );
@@ -3191,6 +3214,7 @@ export default memo(function Explorer({
     if (layer === "account") return setModal(null);
     if (layer === "saved") return setSavedOnly(false);
     if (layer === "alerts") return setAlertsOpen(false);
+    if (layer === "users") return setUsersOpen(false);
     if (layer === "transit") return transit.close();
     if (layer === "editor")
       return editorClose.current ? editorClose.current() : setEditorOpen(false);
@@ -3207,6 +3231,7 @@ export default memo(function Explorer({
         ? `Strekningen ${panelPick.ends.map((end) => end.name).join(" – ")}`
         : `Avganger fra ${panelPick?.name ?? ""}`,
     suggestions: "Forslag",
+    users: "Brukere",
     editor: canModerate ? "Nytt prosjekt" : "Foreslå prosjekt",
   };
   /**
@@ -3263,6 +3288,12 @@ export default memo(function Explorer({
               onOpen={(id, target) => openPost(id, target)}
               onHover={hoverCard}
             />
+          </Panel>
+        );
+      case "users":
+        return (
+          <Panel {...frame} titled>
+            <UserList onOpenProfile={showProfile} />
           </Panel>
         );
       case "transit":

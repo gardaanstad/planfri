@@ -14,6 +14,7 @@ export type Layer =
   | "saved"
   | "alerts"
   | "suggestions"
+  | "users"
   | "account"
   | "transit"
   | "project"
@@ -23,6 +24,7 @@ const layerOrder: Layer[] = [
   "saved",
   "alerts",
   "suggestions",
+  "users",
   "account",
   "transit",
   "project",

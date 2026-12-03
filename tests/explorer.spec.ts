@@ -3838,7 +3838,8 @@ test.describe("desktop sidebar panels", () => {
     };
 
     // Forslag: a panel on its own URL, covering the whole sidebar.
-    await page.locator("[data-explorer-pill] [data-queue-button]").click();
+    await page.locator("[data-explorer-pill] [data-moderator-menu]").click();
+    await page.getByRole("menuitem", { name: /^Ettersyn og forslag/ }).click();
     const suggestions = page.locator('[data-sidebar-panel="suggestions"]');
     await expect(suggestions).toBeVisible();
     await expect(page).toHaveURL(/\/forslag\?kart=/);

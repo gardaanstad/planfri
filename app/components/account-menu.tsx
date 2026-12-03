@@ -11,6 +11,7 @@ import {
   Settings,
   ShieldCheck,
   UserRound,
+  UsersRound,
 } from "lucide-react";
 import { useAuth } from "./auth-provider";
 import { toggleTheme, useTheme } from "./theme-toggle";
@@ -57,6 +58,7 @@ export default function AccountMenu({
   alerts,
   onAlerts,
   onSuggestions,
+  onUsers,
   onSignOut,
   display = [],
 }: {
@@ -77,6 +79,8 @@ export default function AccountMenu({
   onAlerts: () => void;
   /** Moderators: Forslag, with Ettersyn in it. */
   onSuggestions: () => void;
+  /** Moderators: Brukere, every registered user. */
+  onUsers: () => void;
   onSignOut: () => void;
   /** Phones: how the list is laid out, chosen above dark mode. */
   display?: SheetAction[];
@@ -143,6 +147,12 @@ export default function AccountMenu({
               icon: <Inbox size={20} />,
               trailing: <Count count={queued} />,
               onSelect: onSuggestions,
+            },
+            {
+              id: "users",
+              label: "Brukere",
+              icon: <UsersRound size={20} />,
+              onSelect: onUsers,
             },
           ]
         : []),
@@ -272,8 +282,7 @@ export type ViewOption<V extends string> = {
 /**
  * Desktop: the settings' button on the account's pill, and its menu up from
  * it: the list's view (Kompakt / Utvidet, a radio at each row's end), dark
- * mode and, signed in, the way to all the settings; a moderator's
- * Moderatormodus last.
+ * mode and, signed in, the way to all the settings.
  */
 export function SettingsMenu<V extends string>({
   triggerClassName,
@@ -281,7 +290,6 @@ export function SettingsMenu<V extends string>({
   triggerLabel = "Innstillinger",
   views,
   onSettings,
-  onMemberView,
 }: {
   triggerClassName: string;
   trigger: ReactNode;
@@ -290,10 +298,7 @@ export function SettingsMenu<V extends string>({
   views?: { value: V; options: readonly ViewOption<V>[]; onChange: (value: V) => void };
   /** Opens the settings; none while signed out. */
   onSettings?: () => void;
-  /** Moderators: viewing the app as a member, or not. */
-  onMemberView?: (on: boolean) => void;
 }) {
-  const { isModerator, memberView } = useAuth();
   const dark = useTheme() === "dark";
   const button = useRef<HTMLButtonElement>(null);
   // A panel opened from the menu returns focus to the button, not to the
@@ -358,18 +363,75 @@ export function SettingsMenu<V extends string>({
             Innstillinger
           </Menu.Item>
         )}
-        {isModerator && onMemberView && (
+      </DropdownPopup>
+    </DropdownMenu>
+  );
+}
+
+/**
+ * Desktop: a moderator's shield on the account's pill, and its menu up from
+ * it: Moderatormodus, and with it on, Ettersyn og forslag (the queue, its
+ * count beside it) and Brukere, the panel of every registered user. The
+ * shield carries the queue's dot while suggestions wait or projects need a
+ * look.
+ */
+export function ModeratorMenu({
+  triggerClassName,
+  trigger,
+  triggerLabel,
+  queued,
+  onSuggestions,
+  onUsers,
+  onMemberView,
+}: {
+  triggerClassName: string;
+  trigger: ReactNode;
+  triggerLabel: string;
+  queued: number;
+  onSuggestions: () => void;
+  onUsers: () => void;
+  onMemberView: (on: boolean) => void;
+}) {
+  const { memberView, canModerate } = useAuth();
+  const button = useRef<HTMLButtonElement>(null);
+  // A panel opened from the menu returns focus to the shield.
+  function run(action: () => void) {
+    button.current?.focus({ preventScroll: true });
+    action();
+  }
+  return (
+    <DropdownMenu>
+      <DropdownTrigger
+        ref={button}
+        className={triggerClassName}
+        aria-label={triggerLabel}
+        data-tooltip="Moderator"
+        data-moderator-menu=""
+      >
+        {trigger}
+      </DropdownTrigger>
+      <DropdownPopup aria-label="Moderator" side="top" align="end" wide>
+        <Menu.CheckboxItem
+          className={item}
+          checked={!memberView}
+          onCheckedChange={(on) => onMemberView(!on)}
+        >
+          <ShieldCheck size={16} aria-hidden="true" />
+          <span className="mr-3 flex-1">Moderatormodus</span>
+          <SwitchTrack on={!memberView} />
+        </Menu.CheckboxItem>
+        {canModerate && (
           <>
             <Menu.Separator className={separator} />
-            <Menu.CheckboxItem
-              className={item}
-              checked={!memberView}
-              onCheckedChange={(on) => onMemberView(!on)}
-            >
-              <ShieldCheck size={16} aria-hidden="true" />
-              <span className="mr-3 flex-1">Moderatormodus</span>
-              <SwitchTrack on={!memberView} />
-            </Menu.CheckboxItem>
+            <Menu.Item className={item} onClick={() => run(onSuggestions)}>
+              <Inbox size={16} aria-hidden="true" />
+              <span className="mr-3 flex-1">Ettersyn og forslag</span>
+              <Count count={queued} />
+            </Menu.Item>
+            <Menu.Item className={item} onClick={() => run(onUsers)}>
+              <UsersRound size={16} aria-hidden="true" />
+              Brukere
+            </Menu.Item>
           </>
         )}
       </DropdownPopup>

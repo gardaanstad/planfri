@@ -102,10 +102,12 @@ the screen being truly small (dialogs, button stacking).
   concentric with the card's corner (`rounded-md`, 14px less 8); it opens a card up from it previewing one's profile
   (a band of `accent-soft` as its cover, the avatar standing on its edge,
   the name, place, "Medlem siden …" and the start of the bio), then "Gå
-  til profil" and "Logg ut". At its end, a moderator's Forslag (the queue
-  and Ettersyn in one panel, "Forslag og ettersyn", an accent dot while
-  suggestions wait or projects need a look, held washed while it shows,
-  a second press leaving it), then Lagret, Varsler and Innstillinger,
+  til profil" and "Logg ut". At its end, a moderator's shield ("Moderator", an accent dot while
+  suggestions wait or projects need a look, held washed while Forslag
+  shows), its menu up from it holding Moderatormodus, then, with it on,
+  Ettersyn og forslag (the queue and Ettersyn in one panel, its count
+  beside it) and Brukere (a panel of every registered user: when they joined
+  and were last active, and what they've done; a row opens their profile); then Lagret, Varsler and Innstillinger,
   icons alone, each named by its tooltip. Lagret is held washed with
   its icon filled while it shows, a second press leaving it. Varsler puts
   an accent dot on the bell while there's something new and opens an inbox
@@ -113,8 +115,7 @@ the screen being truly small (dialogs, button stacking).
   its project and closes it. The alerts are fetched as the pointer comes
   to the bell, so it opens at its full height. Innstillinger's menu holds,
   top to bottom, the list's view (see [the view
-  switch](#selected-pressed-set)), Mørk modus and the way to every setting,
-  then a moderator's Moderatormodus. Signed out, the foot holds Logg inn,
+  switch](#selected-pressed-set)), Mørk modus and the way to every setting. Signed out, the foot holds Logg inn,
   the logo's green pill, and Innstillinger's menu with the view and Mørk
   modus alone. Members have no page of their own suggestions: Forslag is
   the moderators' queue (`/forslag` opens the explorer for anyone else).
@@ -129,7 +130,7 @@ the screen being truly small (dialogs, button stacking).
   until that's closed, then the **quick filters** (`StatusKey`), then the
   rows. In Tidsreise, "N åpner i år" stands under the year's slider, a
   press listing only those.
-- **Panels** (a project, a profile, Lagret, Forslag, the editor) stack as
+- **Panels** (a project, a profile, Lagret, Forslag, Brukere, the editor) stack as
   layers over the list in the sidebar's place, each a floating panel; the
   foot below stays in sight. They come in where the sidebar
   is, as the sidebar turning to a new page: out of a blur (10px), from a

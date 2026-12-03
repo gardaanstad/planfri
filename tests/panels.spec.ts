@@ -890,7 +890,7 @@ test.describe("account menu", () => {
       settingsMenu.getByRole("group", { name: "Visning" }).getByRole("menuitemradio"),
     ).toHaveText(["Kompakt", "Utvidet"]);
     await expect(settingsMenu.getByText(/forslag|Ettersyn/i)).toHaveCount(0);
-    await expect(pill.locator("[data-queue-button]")).toHaveCount(0);
+    await expect(pill.locator("[data-moderator-menu]")).toHaveCount(0);
     await settingsMenu.getByRole("menuitem", { name: "Innstillinger" }).click();
     await expect(
       account.getByRole("heading", { name: "Innstillinger" }),
@@ -965,56 +965,70 @@ test.describe("account menu", () => {
     const list = page.getByRole("region", { name: "Prosjektliste" });
     const add = list.getByRole("button", { name: "Legg til prosjekt", exact: true });
     const suggest = list.getByRole("button", { name: "Foreslå prosjekt", exact: true });
-    // The pill keeps no adding of its own: the list's end adds. The queue,
-    // with Ettersyn, is a button of the pill's, under moderator mode, left
-    // of Lagret.
+    // The pill keeps no adding of its own: the list's end adds. A
+    // moderator's shield, left of Lagret, holds Moderatormodus, the queue
+    // with Ettersyn, and Brukere.
     const header = page.locator("[data-explorer-pill]");
     await expect(add).toBeVisible();
     await expect(header.getByRole("button", { name: "Legg til prosjekt" })).toHaveCount(0);
-    const queue = header.locator("[data-queue-button]");
-    await expect(queue).toHaveAccessibleName(/^Forslag( \(\d+\))?$/);
-    await expect(queue).toHaveAttribute("data-tooltip", "Forslag og ettersyn");
-    await expect(queue).toHaveAttribute("aria-pressed", "false");
+    const shield = header.locator("[data-moderator-menu]");
+    await expect(shield).toHaveAccessibleName(/^Moderator( \(\d+\))?$/);
+    await expect(shield).toHaveAttribute("data-tooltip", "Moderator");
     const saved = header.getByRole("button", { name: "Lagret", exact: true });
-    expect((await queue.boundingBox())!.x).toBeLessThan((await saved.boundingBox())!.x);
+    expect((await shield.boundingBox())!.x).toBeLessThan((await saved.boundingBox())!.x);
     const osm = () => page.request.get("/api/osm-candidates");
     expect((await osm()).status()).not.toBe(403);
 
-    // Moderatormodus is last in the settings' menu, after a separator.
-    const trigger = page.getByRole("button", { name: "Innstillinger", exact: true });
-    await trigger.click();
-    const settingsMenu = page.getByRole("menu", { name: "Innstillinger" });
+    // The settings' menu no longer holds Moderatormodus.
+    await page.getByRole("button", { name: "Innstillinger", exact: true }).click();
     await expect(
-      settingsMenu.locator('[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]'),
-    ).toHaveText(["Kompakt", "Utvidet", "Mørk modus", "Innstillinger", "Moderatormodus"]);
-    await expect(settingsMenu.getByRole("separator")).toHaveCount(2);
+      page
+        .getByRole("menu", { name: "Innstillinger" })
+        .locator('[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]'),
+    ).toHaveText(["Kompakt", "Utvidet", "Mørk modus", "Innstillinger"]);
+    await page.keyboard.press("Escape");
+
+    await shield.click();
+    const moderatorMenu = page.getByRole("menu", { name: "Moderator" });
+    const items = moderatorMenu.locator('[role="menuitem"], [role="menuitemcheckbox"]');
+    await expect(items).toHaveText(["Moderatormodus", /^Ettersyn og forslag/, "Brukere"]);
     const toggle = accountMenuItem(page, "Moderatormodus");
     await expect(toggle).toHaveAttribute("aria-checked", "true");
     await toggle.click();
     await expect(add).toHaveCount(0);
     await expect(suggest).toBeVisible();
+    // Viewing as a member, the shield holds only the switch back.
+    await expect(items).toHaveText(["Moderatormodus"]);
     // The server gives a member's rights too, and keeps them over reloads.
     expect((await osm()).status()).toBe(403);
+    expect((await page.request.get("/api/users")).status()).toBe(403);
     await page.reload();
     await expect(suggest).toBeVisible();
-    await trigger.click();
+    await shield.click();
     await expect(toggle).toHaveAttribute("aria-checked", "false");
-    await expect(queue).toHaveCount(0);
 
     await toggle.click();
     await expect(add).toBeVisible();
     expect((await osm()).status()).not.toBe(403);
-    // The menu stays open, and the queue's button comes back.
+    // The menu stays open, with the queue back in it.
     await expect(toggle).toHaveAttribute("aria-checked", "true");
-    await page.keyboard.press("Escape");
-    await expect(queue).toBeVisible();
-    // It opens the queue, pressed while it shows; a second press closes it.
-    await queue.click();
+    await expect(items).toHaveText(["Moderatormodus", /^Ettersyn og forslag/, "Brukere"]);
+    // Ettersyn og forslag opens the queue, the shield held washed while it
+    // shows.
+    await moderatorMenu.getByRole("menuitem", { name: /^Ettersyn og forslag/ }).click();
     await expect(page.locator('[data-sidebar-layer="suggestions"]')).toBeVisible();
-    await expect(queue).toHaveAttribute("aria-pressed", "true");
-    await queue.click();
+    await shield.click();
+    await moderatorMenu.getByRole("menuitem", { name: /^Ettersyn og forslag/ }).click();
     await expect(page.locator('[data-sidebar-layer="suggestions"]')).toHaveCount(0);
-    await expect(queue).toHaveAttribute("aria-pressed", "false");
+
+    // Brukere is a panel of every registered user; a row opens their
+    // profile over it.
+    await shield.click();
+    await moderatorMenu.getByRole("menuitem", { name: "Brukere" }).click();
+    const users = page.locator('[data-sidebar-panel="users"]');
+    await expect(users.getByRole("heading", { name: "Brukere", exact: true })).toBeVisible();
+    await users.getByRole("button", { name: moderator.username, exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/profil/${moderator.username}`));
   });
 });
 

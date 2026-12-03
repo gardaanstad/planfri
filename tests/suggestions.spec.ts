@@ -391,12 +391,13 @@ test("members suggest corrections and tips; moderators review a diff, approve, a
   const review = await moderatorContext.newPage();
   await review.setViewportSize({ width: 1280, height: 900 });
   await review.goto("/");
-  // The queue is a button on the account's pill, its count in its name and
-  // a dot on it.
-  const nav = review.locator("[data-explorer-pill] [data-queue-button]");
-  await expect(nav).toHaveAccessibleName(/^Forslag \(\d+\)$/);
+  // The queue is in the moderator's menu on the account's pill, the
+  // shield carrying its count in its name and a dot.
+  const nav = review.locator("[data-explorer-pill] [data-moderator-menu]");
+  await expect(nav).toHaveAccessibleName(/^Moderator \(\d+\)$/);
   await expect(nav.locator("[data-queue-dot]")).toBeVisible();
   await nav.click();
+  await review.getByRole("menuitem", { name: /^Ettersyn og forslag/ }).click();
   // The queue page may still be compiling on its first visit in dev.
   await expect(review).toHaveURL(/\/forslag/, { timeout: 20_000 });
   await expect(review.getByRole("button", { name: /Til behandling/ })).toHaveAttribute(
@@ -689,7 +690,7 @@ test("Ettersyn lists projects to check for moderators only; Ser riktig ut silenc
   await expect(memberPage).toHaveURL(/:\d+\/(\?|$)/);
   await expect(memberPage.locator('[data-sidebar-panel="suggestions"]')).toHaveCount(0);
   await expect(memberPage.getByRole("button", { name: /^Ettersyn/ })).toHaveCount(0);
-  await expect(memberPage.locator("[data-queue-button]")).toHaveCount(0);
+  await expect(memberPage.locator("[data-moderator-menu]")).toHaveCount(0);
   await memberPage.getByRole("button", { name: "Innstillinger", exact: true }).click();
   await expect(accountMenuItem(memberPage, /forslag|Ettersyn/i)).toHaveCount(0);
   await memberContext.close();
@@ -700,10 +701,11 @@ test("Ettersyn lists projects to check for moderators only; Ser riktig ut silenc
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/");
   // A tab of Forslag's, its serious issues counted on the queue's button.
-  const queueButton = page.locator("[data-explorer-pill] [data-queue-button]");
-  await expect(queueButton).toHaveAccessibleName(/^Forslag \(\d+\)$/);
+  const queueButton = page.locator("[data-explorer-pill] [data-moderator-menu]");
+  await expect(queueButton).toHaveAccessibleName(/^Moderator \(\d+\)$/);
   await expect(queueButton.locator("[data-queue-dot]")).toBeVisible();
   await queueButton.click();
+  await page.getByRole("menuitem", { name: /^Ettersyn og forslag/ }).click();
   await expect(page).toHaveURL(/\/forslag/, { timeout: 20_000 });
   await page.getByRole("button", { name: /^Ettersyn( \d+)?$/ }).click();
   await expect(page.getByRole("button", { name: /^Ettersyn( \d+)?$/ })).toHaveAttribute(
