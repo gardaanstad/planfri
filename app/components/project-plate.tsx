@@ -41,7 +41,9 @@ export default function ProjectPlate({
     >
       <div className="inline-flex min-w-0 items-baseline gap-1.5" data-figure="status">
         <dt className="sr-only">Status</dt>
-        <dd className="inline-flex items-baseline gap-1.5 font-medium [&>i]:shrink-0 [&>i]:self-start [&>i]:mt-[3px]">
+        {/* The mark centred on the name's first line (20px), as an icon
+            is beside its words, and stays there if the shelved note wraps. */}
+        <dd className="inline-flex items-baseline gap-1.5 font-medium [&>i]:mt-[5px] [&>i]:shrink-0 [&>i]:self-start">
           <i className={statusTone[project.status].mark} aria-hidden="true" />
           {statuses[project.status].label}
           {shelved && (
