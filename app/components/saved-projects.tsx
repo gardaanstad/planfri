@@ -67,7 +67,7 @@ export default function SavedProjects({
             <ChoiceSelect
               label="Sorter lagrede prosjekter"
               value={sort}
-              className={cn(sortChoice, "mr-0")}
+              className={cn(sortChoice, "mr-0 [&_[data-slot=choice-menu]]:right-0")}
               icon={<ArrowsVerticalIcon size={14} />}
               onChange={(value) => setSort(value as typeof sort)}
               options={[

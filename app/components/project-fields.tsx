@@ -214,7 +214,7 @@ export default function ProjectFields({
                 {...placeInvalid}
                 className={factInput}
                 aria-label="Sted"
-                placeholder="By eller kommune"
+                placeholder="Kommune"
                 value={draft.city}
                 onChange={(city) => (onCity ? onCity(city) : set({ city }))}
               />

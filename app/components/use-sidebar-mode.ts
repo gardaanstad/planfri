@@ -11,7 +11,7 @@ import { animateVisibleWidth, type SidebarMode } from "./sidebar-panel";
 export const sidebarInset = 18;
 
 /** The sidebar's width before anyone resizes it: a share of the window. */
-export const defaultSidebarWidth = "clamp(380px,36vw,540px)";
+export const defaultSidebarWidth = "clamp(450px,32vw,480px)";
 
 /**
  * The width the sidebar takes over the map: as resized (`--panel-width` on
@@ -19,7 +19,7 @@ export const defaultSidebarWidth = "clamp(380px,36vw,540px)";
  */
 export function panelWidth(aside: HTMLElement | null) {
   const set = parseFloat(aside?.style.getPropertyValue("--panel-width") || "");
-  return set || Math.round(Math.min(Math.max(innerWidth * 0.36, 380), 540));
+  return set || Math.round(Math.min(Math.max(innerWidth * 0.32, 380), 480));
 }
 
 /**

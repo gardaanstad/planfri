@@ -11,14 +11,12 @@ import {
 import {
   AsleepIcon,
   CarouselVerticalIcon,
-  ColorPaletteIcon,
   ListBoxesIcon,
   ListIcon,
   LogoutIcon,
   ScreenIcon,
   SunIcon,
   TrashCanIcon,
-  UserIcon,
 } from "./icons";
 import { type Icon } from "./icon";
 import { navigateWithFreshSession } from "../lib/auth-navigation";
@@ -35,7 +33,6 @@ import {
   type ListDensity,
 } from "../lib/explore-state";
 import {
-  tabLabel,
   accountView,
   dangerButton,
   fieldControl,
@@ -57,34 +54,23 @@ import { storeLoginIntent } from "../lib/login-intent";
 
 type User = typeof authClient.$Infer.Session.user;
 
-/** The settings' tabs, in order; they open on the account. */
-export type SettingsTab = "account" | "display";
-
-const tabs: { id: SettingsTab; label: string; icon: Icon }[] = [
-  { id: "account", label: "Konto", icon: UserIcon },
-  { id: "display", label: "Visning", icon: ColorPaletteIcon },
-];
-
 /**
- * One's settings, in tabs: the account (the Google account it signs in
- * with, logging out and, set apart at the end, deleting it) and how the
- * app looks in this browser. The profile is edited on the profile itself. On its own page
- * (`/konto`), or in the account panel under its header.
+ * One's settings, on one page: how the app looks in this browser, the
+ * account (the Google account it signs in with, logging out, Personvern)
+ * and, set apart at the end, deleting it. The profile is edited on the
+ * profile itself. On its own page (`/konto`), or in the account panel
+ * under its header.
  */
 export default function AccountSettings({
   user,
   variant = "page",
-  initialTab = "account",
   onSignedOut,
 }: {
   user: User;
   variant?: "page" | "panel";
-  initialTab?: SettingsTab;
   /** Signed out in place; otherwise the page reloads where it is. */
   onSignedOut?: () => void;
 }) {
-  const id = useId();
-  const [tab, setTab] = useState<SettingsTab>(initialTab);
   return (
     <div
       data-drawer-scroll={variant === "panel" ? "" : undefined}
@@ -98,7 +84,7 @@ export default function AccountSettings({
       )}
     >
       {variant === "page" && (
-        <header className="mb-4">
+        <header className="mb-6">
           <h1 className="text-display">Innstillinger</h1>
           <div className="mt-3 flex items-center gap-2.5">
             <ProfileAvatar name={user.username!} className="size-8 text-xs" />
@@ -108,96 +94,18 @@ export default function AccountSettings({
           </div>
         </header>
       )}
-      {/* Drawn as the project page's tabs, on the bar's hairline. */}
-      <div
-        role="tablist"
-        aria-label="Innstillinger"
-        className="flex items-center gap-6 border-b border-border"
-        onKeyDown={(event) => {
-          const at = tabs.findIndex(({ id: tabId }) => tabId === tab);
-          const next =
-            event.key === "ArrowRight"
-              ? (at + 1) % tabs.length
-              : event.key === "ArrowLeft"
-                ? (at - 1 + tabs.length) % tabs.length
-                : event.key === "Home"
-                  ? 0
-                  : event.key === "End"
-                    ? tabs.length - 1
-                    : null;
-          if (next === null) return;
-          event.preventDefault();
-          setTab(tabs[next].id);
-          document.getElementById(`${id}-${tabs[next].id}-tab`)?.focus();
-        }}
-      >
-        {tabs.map(({ id: tabId, label, icon: Icon }, index) => (
-          <button
-            type="button"
-            role="tab"
-            key={tabId}
-            id={`${id}-${tabId}-tab`}
-            className={cn(
-              "relative -mb-px flex min-h-11 items-center justify-center gap-1.75 border-b-2 border-transparent",
-              // Each reaches halfway across the gap to its neighbours, so
-              // none is dead.
-              "after:absolute after:inset-y-0",
-              index > 0 ? "after:-left-3" : "after:left-0",
-              index < tabs.length - 1 ? "after:-right-3" : "after:right-0",
-              tabLabel,
-              "hover:text-ink",
-              "aria-selected:border-ink aria-selected:text-ink max-xs:[&>svg]:hidden",
-            )}
-            aria-selected={tab === tabId}
-            aria-controls={`${id}-${tabId}`}
-            tabIndex={tab === tabId ? 0 : -1}
-            data-settings-tab={tabId}
-            data-press=""
-            onClick={() => setTab(tabId)}
-          >
-            <Icon size={16} aria-hidden="true" />
-            <span>{label}</span>
-          </button>
-        ))}
-      </div>
-      {/* Every tab stays mounted, so a half-typed confirmation survives a
-          look elsewhere. */}
-      <div className="pt-5">
-        <TabBody id={`${id}-account`} shown={tab === "account"}>
-          <AccountTab
-            user={user}
-            embedded={variant !== "page"}
-            onSignedOut={onSignedOut}
-          />
-        </TabBody>
-        <TabBody id={`${id}-display`} shown={tab === "display"}>
-          <DisplayTab />
-        </TabBody>
-      </div>
+      <DisplaySettings />
+      <AccountSection
+        user={user}
+        embedded={variant !== "page"}
+        onSignedOut={onSignedOut}
+      />
     </div>
   );
 }
 
-function TabBody({
-  id,
-  shown,
-  children,
-}: {
-  id: string;
-  shown: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <div
-      id={id}
-      role="tabpanel"
-      aria-labelledby={`${id}-tab`}
-      hidden={!shown}
-    >
-      {children}
-    </div>
-  );
-}
+/** Groups after the first are ruled off by a hairline. */
+const groupRule = "mt-6 border-t border-border pt-5";
 
 /** A group of settings: its name, what it's about, then its rows. */
 function SettingGroup({
@@ -205,15 +113,17 @@ function SettingGroup({
   description,
   children,
   className,
+  ...rest
 }: {
   title: string;
   description?: ReactNode;
   children: ReactNode;
   className?: string;
+  "data-settings-group"?: string;
 }) {
   const id = useId();
   return (
-    <section aria-labelledby={id} className={className}>
+    <section aria-labelledby={id} className={className} {...rest}>
       <h2 id={id} className="text-item text-ink">
         {title}
       </h2>
@@ -222,6 +132,16 @@ function SettingGroup({
       )}
       <div className="mt-2">{children}</div>
     </section>
+  );
+}
+
+/** A named set of rows inside a group: its name small and muted. */
+function SubGroup({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="mt-3 first:mt-1">
+      <h3 className="text-ui font-medium text-muted">{title}</h3>
+      <div className="mt-0.5">{children}</div>
+    </div>
   );
 }
 
@@ -378,7 +298,7 @@ const densityOptions: {
 ];
 
 /** How the app looks, kept in this browser. */
-function DisplayTab() {
+function DisplaySettings() {
   const theme = useThemeChoice();
   const density = useSyncExternalStore(
     subscribeDensity,
@@ -391,24 +311,28 @@ function DisplayTab() {
     () => false,
   );
   return (
-    <div className="space-y-7">
-      <SettingGroup title="Tema">
+    <SettingGroup
+      title="Visning"
+      description="Lagres i denne nettleseren."
+      data-settings-group="display"
+    >
+      <SubGroup title="Tema">
         <ChoiceRows
           label="Tema"
           value={theme}
           options={themeOptions}
           onChange={chooseTheme}
         />
-      </SettingGroup>
-      <SettingGroup title="Prosjektlisten">
+      </SubGroup>
+      <SubGroup title="Prosjektlisten">
         <ChoiceRows
           label="Prosjektlisten"
           value={density}
           options={densityOptions}
           onChange={storeDensity}
         />
-      </SettingGroup>
-      <SettingGroup title="Kart">
+      </SubGroup>
+      <SubGroup title="Kart">
         <SwitchRow
           label="Tegnforklaring"
           detail="Hva fargene på kartet betyr"
@@ -416,11 +340,8 @@ function DisplayTab() {
           on={legend}
           onChange={storeLegend}
         />
-      </SettingGroup>
-      <p className="text-xs leading-5 text-muted">
-        Visningen lagres i denne nettleseren.
-      </p>
-    </div>
+      </SubGroup>
+    </SettingGroup>
   );
 }
 
@@ -429,7 +350,7 @@ const memberSince = new Intl.DateTimeFormat("nb-NO", {
   year: "numeric",
 });
 
-function AccountTab({
+function AccountSection({
   user,
   embedded,
   onSignedOut,
@@ -484,7 +405,7 @@ function AccountTab({
 
   return (
     <>
-      <SettingGroup title="Innlogging">
+      <SettingGroup title="Konto" className={groupRule} data-settings-group="account">
         <div className="flex flex-col">
           <div className={rowLayout}>
             <GoogleMark className={mobile ? "size-5" : "size-4"} />
@@ -504,7 +425,7 @@ function AccountTab({
             <RowLabel label="Logg ut" />
           </button>
         </div>
-        <p className="mt-3 text-xs leading-5 text-muted">
+        <p className="mt-2 text-xs leading-5 text-muted">
           {created && !Number.isNaN(created.getTime()) && (
             <>Medlem siden {memberSince.format(created)}. </>
           )}
@@ -518,7 +439,8 @@ function AccountTab({
       <SettingGroup
         title="Slett konto"
         description="Kontoen, profilen, kommentarene, stemmene og fulgte prosjekter slettes permanent. Svar fra andre beholdes."
-        className="mt-7 border-t border-border pt-6"
+        className="mt-14 border-t border-border pt-5"
+        data-settings-group="delete"
       >
         {!deleting ? (
           <div className="flex flex-col">

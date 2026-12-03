@@ -90,12 +90,15 @@ function Entry({
   revision,
   before,
   newest,
+  only = false,
   open,
   onToggle,
 }: {
   revision: Revision;
   before: Revision | undefined;
   newest: boolean;
+  /** The history's one revision. */
+  only?: boolean;
   open: boolean;
   onToggle: () => void;
 }) {
@@ -132,8 +135,9 @@ function Entry({
       >
         <span className="min-w-0 flex-1">
           <span className="block text-ui font-medium text-ink">
-            {revisionLabel(revision)}
-            {newest && (
+            {/* The only one: the page's first version, when is said below. */}
+            {only ? "Første versjon" : revisionLabel(revision)}
+            {newest && !only && (
               <span className="ml-1.5 text-xs font-normal text-muted">Nå</span>
             )}
           </span>
@@ -260,6 +264,7 @@ export default function ProjectHistory({
                 revision={revision}
                 before={revisions[index + 1]}
                 newest={index === 0}
+                only={revisions.length === 1 && !history.more}
                 open={opened.has(revision.id)}
                 onToggle={() =>
                   setOpened((opened) => {

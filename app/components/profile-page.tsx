@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useId, type Ref } from "react";
-import { ChatIcon, EditIcon } from "./icons";
+import { useId } from "react";
+import { ChatIcon } from "./icons";
 import { cn } from "../lib/cn";
 import RelativeTime from "./relative-time";
 import { type Profile } from "../lib/profiles";
@@ -10,22 +10,21 @@ import { projectHref } from "../lib/data";
 import { useComments, useCommunity } from "./community-provider";
 import { authorComments } from "../lib/community";
 import { useAuth } from "./auth-provider";
-import { iconButton } from "../lib/ui";
 import ProfileAvatar from "./profile-avatar";
 import EmptyState from "./empty-state";
 
 export function ProfileContent({
   profile: initialProfile,
   header = true,
-  onEdit,
-  editRef,
   onOpenComment,
 }: {
   profile: Profile;
-  /** False when the panel's header already shows the avatar and name. */
+  /**
+   * The who-block at the top of the body: the account card's hatched
+   * cover, the avatar standing on its rule, name, place and bio. False
+   * when the panel's header already shows the avatar and name.
+   */
   header?: boolean;
-  onEdit?: () => void;
-  editRef?: Ref<HTMLButtonElement>;
   /** Opens a comment in its project in place instead of navigating. */
   onOpenComment?: (projectId: string, commentId: string) => void;
 }) {
@@ -46,56 +45,67 @@ export function ProfileContent({
     year: "numeric",
   }).format(new Date(profile.joined));
   const meta = (
-    <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs leading-4.5 text-muted [&>span]:inline-flex [&>span]:min-w-0 [&>span]:items-center [&>span]:gap-1 [&_svg]:shrink-0">
-      {profile.location && (
-        <span className="wrap-anywhere">
-          {profile.location}
-        </span>
-      )}
-      <span>
-        Medlem siden {joined}
-      </span>
-      {profile.example && <span>Eksempelprofil</span>}
+    <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs leading-4.5 text-muted [&>span]:min-w-0">
+      {[
+        `Medlem siden ${joined}`,
+        profile.location,
+        profile.example && "Eksempelprofil",
+      ]
+        .filter(Boolean)
+        .map((part, index) => (
+          <span key={index} className="wrap-anywhere">
+            {index > 0 && (
+              <span aria-hidden="true" className="mr-1.5">
+                ·
+              </span>
+            )}
+            {part}
+          </span>
+        ))}
     </p>
   );
 
   return (
     <div data-public-profile>
       {header ? (
-        <header className="flex items-center gap-3">
-          <ProfileAvatar
-            name={profile.username}
-            tone={profile.tone}
-            className="size-12 text-lg"
+        <header data-profile-who="">
+          {/* A drawing's hatched band as a cover, between ink rules on
+              the content's width, the avatar standing on its lower rule,
+              framed in paper: as the account's card. */}
+          <div
+            aria-hidden="true"
+            className="h-16 border-y border-ink text-ink/25 hatch-diagonal"
           />
-          <div className="min-w-0 flex-1">
-            <h3 className="text-heading wrap-anywhere">{profile.username}</h3>
+          <span className="relative -mt-9 ml-3 inline-flex bg-surface p-[3px]">
+            <ProfileAvatar
+              name={profile.username}
+              tone={profile.tone}
+              className="size-16 text-2xl"
+            />
+          </span>
+          {/* In line with the avatar's face, as on the account's card. */}
+          <div className="px-[15px]">
+            <h2 className="mt-1.5 text-heading wrap-anywhere text-ink">
+              {profile.username}
+            </h2>
             {meta}
+            {profile.bio && (
+              <p className="mt-3 text-body leading-[1.65] whitespace-pre-wrap wrap-anywhere text-ink-soft">
+                {profile.bio}
+              </p>
+            )}
           </div>
-          {ownProfile && onEdit && (
-            <button
-              ref={editRef}
-              type="button"
-              onClick={onEdit}
-              className={cn(iconButton, "-mr-2.5 size-10 rounded-lg")}
-              aria-label="Rediger profil"
-              data-tooltip="Rediger profil"
-              data-press=""
-            >
-              <EditIcon size={18} aria-hidden="true" />
-            </button>
-          )}
         </header>
       ) : (
         meta
       )}
-      {profile.bio && (
+      {!header && profile.bio && (
         <p className="mt-3 text-body leading-[1.65] whitespace-pre-wrap wrap-anywhere text-ink-soft">
           {profile.bio}
         </p>
       )}
 
-      <section className="mt-5" aria-labelledby={`${id}-contributions`}>
+      <section className="mt-6" aria-labelledby={`${id}-contributions`}>
         <h2
           id={`${id}-contributions`}
           className="border-b border-border pb-2 text-item"

@@ -7,7 +7,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { ChevronRightIcon, CloseIcon } from "./icons";
+import { ChevronRightIcon, CloseIcon, LoginIcon } from "./icons";
 import { Radio } from "./choice-mark";
 import { cn } from "../lib/cn";
 import { sheetLeave, sheetMotion } from "../lib/media";
@@ -49,8 +49,8 @@ export type SheetAction = {
 
 /**
  * The handle at the top of every sheet and drawer from a phone's bottom
- * edge: a bar in the rule's ink, sitting on the top edge's rule, across
- * it, so it reads as the place to take hold. It keeps the 12px a grip has
+ * edge: a short bar in the rule's ink, softened, sitting across the top
+ * edge's rule, so it reads as the place to take hold. It keeps the 12px a grip has
  * under the edge, so what follows stands where it did.
  */
 export function SheetGrip() {
@@ -59,10 +59,10 @@ export function SheetGrip() {
       aria-hidden="true"
       data-sheet-grip=""
       className={[
-        // Centred on the 1px rule above its box: 2px over it, 2px under.
-        "relative z-10 -mt-[3px] mb-[10px] h-[5px] w-11 shrink-0",
-        // In the rule's own ink.
-        "bg-ink",
+        // Centred on the 1px rule above its box: 1px over it, 1px under.
+        "relative z-10 -mt-[2px] mb-[11px] h-[3px] w-8 shrink-0",
+        // The rule's ink, softened: a tab to take, not the darkest mark.
+        "bg-ink/55",
       ].join(" ")}
     />
   );
@@ -96,8 +96,8 @@ export const sheetTitleGap = "mt-0.5";
  * The track and knob of an on/off switch, for a row that is one: a square
  * knob 3px in from the track's frame all round, its run exactly the
  * track's. On, the track is solid ink with a paper knob at its end; off,
- * the frame in ink with an ink knob at its start on paper, so it reads as
- * off at a glance without fading. No accent: the switch's state, not an
+ * the frame in ink with a hollow knob, drawn in outline, at its start on
+ * paper, so it reads as off at a glance without fading. No accent: the switch's state, not an
  * action.
  */
 export function SwitchTrack({ on }: { on: boolean }) {
@@ -111,7 +111,12 @@ export function SwitchTrack({ on }: { on: boolean }) {
       )}
       aria-hidden="true"
     >
-      <span className={cn("size-3", on ? "translate-x-4 bg-surface" : "bg-ink")} />
+      <span
+        className={cn(
+          "size-3",
+          on ? "translate-x-4 bg-surface" : "border border-ink bg-transparent",
+        )}
+      />
     </span>
   );
 }
@@ -361,6 +366,10 @@ function SheetActions({
               )}
             </span>
             {action.trailing}
+            {/* Locked for guests: using it asks them to log in. */}
+            {action.locked && (
+              <LoginIcon size={18} className="ml-auto text-muted/60" aria-hidden="true" />
+            )}
             {action.checked !== undefined && (
               <SwitchTrack on={action.checked} />
             )}

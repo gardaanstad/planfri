@@ -6,6 +6,7 @@ import { alertKind, type Alert, type AlertPage } from "../lib/alerts";
 import { cn } from "../lib/cn";
 import { keyboardFocused, textButton, underHeader, panelScroll } from "../lib/ui";
 import { Entry, wash, type FeedTarget } from "./activity-feed";
+import { useAuth } from "./auth-provider";
 import { useCommunity } from "./community-provider";
 import EmptyState, { LoadingState } from "./empty-state";
 import { PanelHeader } from "./panel";
@@ -15,14 +16,31 @@ type Loaded = { alerts: Alert[]; more?: string };
 const post = (body: unknown) =>
   apiRequest("/api/alerts", { method: "POST", body: JSON.stringify(body) });
 
+// The newest page as last read, and whose, so the list opens at once at
+// its height, read again as it opens.
+let cached: { user: string; loaded: Loaded } | null = null;
+let fetching: Promise<void> | null = null;
+let fetchedAt = 0;
 /**
- * "Varsler": the member's alerts, newest first, each read through its
- * kind's entry in `alertKinds` and laid out as a comment in "Nytt". Opening
- * it marks them seen, clearing the account's badge; a row keeps its unread
- * dot until it's opened. Self-contained inside a titled `Panel`, or, as a
- * `popup`, in the desktop pill's dropdown: a short head, the rows scrolling
- * under it, and "Merk alle som lest" at its foot.
+ * Reads the newest page ahead, without marking it seen: the desktop's bell
+ * calls it as the pointer comes, so its dropdown opens already filled.
  */
+export function prefetchAlerts(user: string) {
+  // Once in a while, not at every pass over the bell.
+  if (cached?.user === user && Date.now() - fetchedAt < 15_000) return;
+  fetchedAt = Date.now();
+  fetching ??= apiRequest<AlertPage>("/api/alerts")
+    .then((page) => {
+      cached = { user, loaded: page };
+    })
+    .catch(() => {
+      /* The list reads it as it opens. */
+    })
+    .finally(() => {
+      fetching = null;
+    });
+}
+
 export default function AlertList({
   onOpen,
   onHover,
@@ -33,7 +51,10 @@ export default function AlertList({
   popup?: boolean;
 }) {
   const { activity, alerts: unseen, refresh } = useCommunity();
-  const [state, setState] = useState<Loaded | "error" | null>(null);
+  const user = useAuth().user?.id ?? "";
+  const [state, setState] = useState<Loaded | "error" | null>(() =>
+    cached?.user === user ? cached.loaded : null,
+  );
   const [loadingMore, setLoadingMore] = useState(false);
   const marked = useRef(false);
   const unseenRef = useRef(unseen);
@@ -122,6 +143,11 @@ export default function AlertList({
     }
   }
 
+  // Kept for the next time it opens.
+  useEffect(() => {
+    if (state && state !== "error") cached = { user, loaded: state };
+  }, [state, user]);
+
   const loaded = state && state !== "error" ? state : null;
   const unread = loaded?.alerts.filter((item) => !item.read).length ?? 0;
   return (
@@ -131,17 +157,10 @@ export default function AlertList({
       data-alerts=""
     >
       {popup ? (
-        <div className="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-ink px-4">
-          <h2 id="alerts-title" className="text-body font-semibold text-ink">
-            Varsler
-          </h2>
-          {/* Those not yet opened, until "Merk alle som lest". */}
-          {unread > 0 && (
-            <span className="text-ui text-muted" data-alerts-unread="">
-              {unread} {unread === 1 ? "ulest" : "uleste"}
-            </span>
-          )}
-        </div>
+        // The button that opened it already says what it is.
+        <h2 id="alerts-title" className="sr-only">
+          Varsler
+        </h2>
       ) : (
         <PanelHeader id="alerts-title" title="Varsler" />
       )}
@@ -168,12 +187,8 @@ export default function AlertList({
             level={2}
             icon={<NotificationIcon size={24} />}
             title="Ingen varsler ennå"
-            // The inbox says no more than that.
-            description={
-              popup
-                ? undefined
-                : "Når noen svarer på kommentarene dine, ser du det her."
-            }
+            // Replies are the only kind there is (`alertKinds`).
+            description="Når noen svarer på kommentarene dine, ser du det her."
           />
         ) : (
           <>
@@ -217,13 +232,19 @@ export default function AlertList({
         )}
       </div>
       {popup && unread > 0 && (
-        <button
-          type="button"
-          className="flex h-11 shrink-0 items-center justify-center border-t border-ink text-ui font-medium text-ink hover:bg-ink/[0.05]"
-          onClick={() => markRead("all")}
-        >
-          Merk alle som lest
-        </button>
+        <div className="flex h-11 shrink-0 items-center justify-between gap-3 border-t border-border pr-2 pl-4 text-ui">
+          {/* Those not yet opened, until they're marked read. */}
+          <span className="text-muted" data-alerts-unread="">
+            {unread} {unread === 1 ? "ulest" : "uleste"}
+          </span>
+          <button
+            type="button"
+            className="h-8 px-2 font-medium text-ink hover:bg-ink/[0.05]"
+            onClick={() => markRead("all")}
+          >
+            Merk alle som lest
+          </button>
+        </div>
       )}
     </section>
   );

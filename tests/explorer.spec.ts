@@ -33,7 +33,7 @@ const atList = /:\d+\/(\?|$)/;
 /** The explorer's drawer folded down to its head. */
 const compact = "compact";
 /** Phones: the list's folded height, and its full one's room above it for the bar. */
-const compactHeight = 62;
+const compactHeight = 54;
 const barRoom = 60;
 /** Phones: the filters' button, at the end of the list sheet's head. */
 const filtersButton = (page: Page) =>
@@ -152,7 +152,11 @@ async function swipeUp(page: Page, target: Locator) {
   const box = await target.boundingBox();
   if (!box) throw new Error("Swipe target is not visible");
   const x = box.x + box.width / 2;
-  const y = Math.min(box.y + box.height - 20, page.viewportSize()!.height - 60);
+  // Never lower than the folded list's top edge.
+  const y = Math.min(
+    box.y + box.height - 20,
+    page.viewportSize()!.height - compactHeight + 2,
+  );
   await touchMove(page, { x, y }, { x, y: y - Math.min(320, y - 40) });
 }
 
@@ -179,19 +183,19 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     userAgent: devices["Pixel 7"].userAgent,
   });
 
-  test("the list's sheet is paper laid on the map: framed while it floats, its grip a bar on its edge, folded to its head", async ({
+  test("the list's sheet is paper laid on the map: edge to edge, ruled along its top, its grip a bar on its edge, folded to its head", async ({
     page,
   }) => {
     await page.goto("/");
     await expectDrawerHeight(page, 0.58);
     const drawer = page.locator("[data-explorer-drawer]");
-    // Floating, it's ruled in ink at its sides as along its top.
+    // It runs edge to edge at every height, ruled in ink along its top
+    // alone: no slivers of map beside it.
+    const box = (await drawer.boundingBox())!;
+    expect([box.x, box.width]).toEqual([0, page.viewportSize()!.width]);
     expect(
-      await drawer.evaluate((element) => {
-        const style = getComputedStyle(element);
-        return [style.borderLeftWidth, style.borderLeftColor === style.borderTopColor];
-      }),
-    ).toEqual(["1px", true]);
+      await drawer.evaluate((element) => getComputedStyle(element).borderTopWidth),
+    ).toBe("1px");
     // The grip sits on the top edge's rule, across it.
     const [edge, grip] = await Promise.all([
       drawer.boundingBox(),
@@ -616,7 +620,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
       .toMatch(/^59\.\d+,10\.7500,13$/);
   });
 
-  test("a project's text keeps its lines as its drawer grows to full width", async ({
+  test("a project's text keeps its lines as its drawer goes to full height", async ({
     page,
   }) => {
     await page.goto("/");
@@ -653,7 +657,8 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     await drawer.locator("[data-project-scroll]").hover();
     await page.mouse.wheel(0, 300);
     await expectDrawerHeight(page, 1, "project");
-    await expect.poll(width).toBeGreaterThan(narrow);
+    // Edge to edge at every height: its width holds.
+    expect(await width()).toBe(narrow);
     expect(await lines()).toEqual(floating);
     const top = await middleOf(drawer.getByRole("heading", { level: 1 }));
     await touchMove(page, top, { x: top.x, y: top.y + 200 });
@@ -929,18 +934,18 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     await expectDrawerHeight(page, compact);
   });
 
-  test("the map credits fold behind a button once the map is moved", async ({
+  test("the map credits start folded behind a button and fold again once the map is moved", async ({
     page,
   }) => {
     await page.goto("/");
     const credits = page.locator("#map-credits");
     const toggle = page.getByRole("button", { name: "Kartkilder" });
-    await expect(credits).toContainText("OpenStreetMap");
-    await expect(toggle).toHaveAttribute("aria-expanded", "true");
-    await touchMove(page, { x: 160, y: 100 }, { x: 100, y: 140 }, { steps: 10 });
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await expect(credits).toBeHidden();
     await toggle.click();
-    await expect(credits).toBeVisible();
+    await expect(credits).toContainText("OpenStreetMap");
+    await touchMove(page, { x: 160, y: 100 }, { x: 100, y: 140 }, { steps: 10 });
+    await expect(credits).toBeHidden();
   });
 
   test("zooming the map folds the list down from the middle height", async ({
@@ -1286,7 +1291,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     await expect(
       sheet.getByRole("listbox", { name: "Kategori", exact: true }),
     ).toBeHidden();
-    await expect(categoryRow).toHaveText("Kategori");
+    await expect(categoryRow).toHaveText("KategoriAlle");
     await expect(statusRow).toHaveAttribute("aria-expanded", "false");
     // A row opens its options; the other row stays.
     await statusRow.click();
@@ -1343,7 +1348,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     });
     await reset.click();
     await expect(reset).toHaveCount(0);
-    await expect(categoryRow).toHaveText("Kategori");
+    await expect(categoryRow).toHaveText("KategoriAlle");
     await expect(sheet).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(sheet).toBeHidden();
@@ -1536,7 +1541,9 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       page,
       page.getByRole("button", { name: /^Sorter prosjekter:/ }),
       page.getByRole("listbox", { name: "Sorter prosjekter", exact: true }),
-      first,
+      // The second row: the menu, dropping from the count row, covers the
+      // first one's middle.
+      listRegion(page).locator("[data-card-id] a").nth(1),
     );
     await expectDropdown(
       page,
@@ -1812,24 +1819,26 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await page.goto("/");
     const list = listRegion(page);
     await expect(list.getByRole("link", { name: / · / }).first()).toBeVisible();
-    // The toggle, the search and the filters stand over the map above the
-    // list, 8px clear of it, and stay as it scrolls. No tabs on desktop.
+    // The toggle, the logo, the search and the filters head the column,
+    // ruled off over the list, and stay as it scrolls. No tabs on desktop.
     const bar = page.locator("[data-sidebar-bar]");
     const barBox = (await bar.boundingBox())!;
     const listBox = (await list.boundingBox())!;
-    expect(barBox.y + barBox.height).toBeLessThanOrEqual(listBox.y - 8);
+    expect(barBox.y + barBox.height).toBeLessThanOrEqual(listBox.y);
+    await expect(
+      bar.getByRole("link", { name: "Planfri hjem", exact: true }),
+    ).toBeVisible();
     await expect(page.getByRole("navigation", { name: "Liste" })).toHaveCount(0);
     await list.evaluate((element) => (element.scrollTop = element.scrollHeight));
     expect((await bar.boundingBox())!.y).toBe(barBox.y);
-    // The search sits with the filters, nearer them than the toggle.
-    const [toggle, field, filters] = await Promise.all([
-      page.locator("[data-sidebar-toggle=list]").boundingBox(),
+    // The search takes the bar's free width, from the logo to the filters.
+    const [logo, field, filters] = await Promise.all([
+      bar.getByRole("link", { name: "Planfri hjem", exact: true }).boundingBox(),
       page.locator("[data-search-field]").boundingBox(),
       page.getByRole("button", { name: "Filtre", exact: true }).boundingBox(),
     ]);
-    expect(field!.x - (toggle!.x + toggle!.width)).toBeGreaterThan(
-      filters!.x - (field!.x + field!.width),
-    );
+    expect(field!.x - (logo!.x + logo!.width)).toBeLessThanOrEqual(1);
+    expect(filters!.x - (field!.x + field!.width)).toBeLessThanOrEqual(12);
     // The count is written as it reads, not in capitals.
     await expect(page.locator("[data-list-count]")).toHaveCSS("text-transform", "none");
     // No break line at the bottom: the sheet's frame closes it.
@@ -1851,9 +1860,24 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       }));
     const before = await layout();
     expect(before.overflow).toBe("hidden");
-    await page.getByRole("button", { name: "Innstillinger", exact: true }).click();
-    await expect(page.getByRole("menu", { name: "Innstillinger" })).toBeVisible();
+    await page.getByRole("button", { name: /^Sted/ }).first().click();
+    await expect(page.getByRole("listbox", { name: "Sted" })).toBeVisible();
     expect(await layout()).toEqual(before);
+  });
+
+  test("signed out, the account's bar switches dark mode itself", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    const pill = page.locator("[data-explorer-pill]");
+    await expect(
+      pill.getByRole("button", { name: "Innstillinger", exact: true }),
+    ).toHaveCount(0);
+    const dark = pill.getByRole("button", { name: "Mørk modus", exact: true });
+    await expect(dark).toHaveAttribute("aria-pressed", "false");
+    await dark.click();
+    await expect(dark).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   });
 
   test("the search is a box of its own in the sidebar's bar", async ({ page }) => {
@@ -2123,18 +2147,20 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await menu.getByRole("option", { name: /^Under bygging/ }).click();
     await expect(menu.getByRole("option", { selected: true })).toHaveCount(1);
     await expect(page).toHaveURL(/status=construction/);
-    // The reset is in the popover's first line; the list has none of its own.
+    // The reset is in the popover's first line, and the count row names
+    // the filter with one of its own.
     const popover = page.locator("[data-filter-popover]");
     const popoverReset = popover.getByRole("button", {
       name: "Nullstill filtre",
       exact: true,
     });
     await expect(popoverReset).toBeVisible();
+    await expect(page.locator("[data-list-filters]")).toHaveText(/Under bygging/);
     await expect(
       page
         .locator("[data-list-count]")
         .getByRole("button", { name: "Nullstill filtre", exact: true }),
-    ).toHaveCount(0);
+    ).toBeVisible();
     await shot(page, "desktop-filter-reset");
     // All of them is no filter, and the default.
     await menu.getByRole("option", { name: /^Foreslått/ }).click();
@@ -2166,7 +2192,8 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       name: "Filtrer prosjekter",
       exact: true,
     });
-    const reset = page.getByRole("button", {
+    // The count row's reset, there while a filter is set.
+    const reset = page.locator("[data-list-count]").getByRole("button", {
       name: "Nullstill filtre",
       exact: true,
     });
@@ -2182,10 +2209,10 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await status.getByRole("option", { name: /^Planlegges/ }).click();
     await status.getByRole("option", { name: /^Ferdigstilt/ }).click();
     await page.keyboard.press("Escape");
-    // One filter set reads as set on the filter button, and the reset is in
-    // the popover alone.
+    // One filter set reads as set on the filter button, and the count row
+    // names it beside a reset.
     await expect(filterButton).toHaveAttribute("data-active", "true");
-    await expect(reset).toBeHidden();
+    await expect(reset).toBeVisible();
     // Main categories first; a chosen one opens its subcategories.
     const [main, sub] = project.categories;
     // Opened again, it opens with its sections closed, not where it was
@@ -2698,9 +2725,10 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     ).toHaveCount(0);
     await expect(shape).toBeFocused();
     expect(await stroke()).toEqual(drawn);
-    // Once the keyboard is used, the focused shape takes the accent ring.
+    // Once the keyboard is used, the focused shape takes the focus ring, in
+    // ink.
     await page.keyboard.press("Shift");
-    await expect.poll(async () => (await stroke())[1]).toBe("rgb(31, 90, 67)");
+    await expect.poll(async () => (await stroke())[1]).toBe("rgb(22, 23, 20)");
     expect((await stroke())[0]).toBe("none");
   });
 
@@ -2873,11 +2901,11 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       name: "Søk etter prosjekt eller sted",
     });
     const place = filters.getByRole("button", { name: /^Sted: / });
-    // No menu of extras: signed out, the pill holds logging in and the
-    // settings' button, which has dark mode.
+    // No menu of extras: signed out, the pill holds logging in and dark
+    // mode's own button.
     await expect(header.getByRole("button", { name: "Flere valg" })).toHaveCount(0);
     await expect(header.getByRole("switch", { name: "Mørk modus" })).toHaveCount(0);
-    await expect(header.getByRole("button", { name: "Innstillinger", exact: true })).toBeVisible();
+    await expect(header.getByRole("button", { name: "Mørk modus", exact: true })).toBeVisible();
     // The filter button and the search show at every width.
     await expect(filterButton).toBeVisible();
     await expect(search).toBeVisible();
@@ -3022,7 +3050,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await expect(
       page
         .locator("[data-explorer-pill]")
-        .getByRole("button", { name: "Innstillinger", exact: true }),
+        .getByRole("button", { name: "Mørk modus", exact: true }),
     ).toBeVisible();
     await expect(
       page.getByRole("region", { name: "Prosjektkart" }).first(),
@@ -3311,14 +3339,19 @@ test.describe("the place menu", () => {
     const labels = await menu
       .getByRole("option")
       .evaluateAll((options) => options.map((option) => option.dataset.label));
-    const main = 1 + mainCities.length;
-    expect(labels.slice(0, main)).toEqual(["Norge", ...mainCities]);
+    // "Nær meg" leads, ruled off from the places.
+    expect(labels[0]).toBe("Nær meg");
+    await expect(
+      menu.locator('[data-label="Nær meg"] + [role="separator"]'),
+    ).toHaveCount(1);
+    const main = 2 + mainCities.length;
+    expect(labels.slice(1, main)).toEqual(["Norge", ...mainCities]);
     const rest = labels.slice(main) as string[];
     expect(rest.length).toBeGreaterThan(0);
     expect(rest).toEqual([...rest].sort((a, b) => a.localeCompare(b, "nb")));
     expect(rest).not.toContain("Stavanger");
     // A line sets the rest apart.
-    await expect(menu.getByRole("separator")).toHaveCount(1);
+    await expect(menu.getByRole("separator")).toHaveCount(2);
     await expect(
       menu.locator('[data-label="Stavanger"] + [role="separator"]'),
     ).toHaveCount(1);
@@ -3338,7 +3371,9 @@ test.describe("the place menu", () => {
     const labels = () =>
       menu
         .getByRole("option")
-        .evaluateAll((options) => options.map((o) => o.dataset.label));
+        .evaluateAll((options) =>
+          options.map((o) => o.dataset.label).filter((label) => label !== "Nær meg"),
+        );
     const pin = (name: string) =>
       menu.getByRole("button", { name: `Fest ${name}`, exact: true });
     const unpin = (name: string) =>
@@ -3671,7 +3706,9 @@ test.describe("the place follows the map", () => {
       const labels = () =>
         sheet
           .getByRole("option")
-          .evaluateAll((options) => options.map((o) => o.dataset.label));
+          .evaluateAll((options) =>
+          options.map((o) => o.dataset.label).filter((label) => label !== "Nær meg"),
+        );
       await expect(sheet).toBeVisible();
       // Until switched on, no pins; the switch stays in view at the bottom.
       await expect(sheet.locator("[data-slot=choice-pin]")).toHaveCount(0);
@@ -4139,18 +4176,16 @@ test.describe("the first visit", () => {
     await expect(page.locator("[data-welcome]")).toHaveCount(0);
   });
   for (const width of [390, 1280])
-    test(`its frame is drawn whole at ${width}px`, async ({ page }) => {
+    test(`its note is drawn whole at ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 844 });
       await page.goto("/");
       const section = page.locator("[data-welcome] section");
       await expect(section).toBeVisible();
-      // Framed in ink inside the list's gutter: whatever clips the row (it
-      // folds away) leaves the whole frame showing. Read once the page has
-      // hydrated and laid out its own copy.
+      // Flagged by its hatched band inside the list's gutter: whatever clips
+      // the row (it folds away) leaves the whole note showing. Read once the
+      // page has hydrated and laid out its own copy.
       const measure = () =>
         section.evaluate((element) => {
-          const style = getComputedStyle(element);
-          if (style.borderLeftWidth !== "1px" || style.borderRightWidth !== "1px") return false;
           const row = element.getBoundingClientRect();
           for (let node = element.parentElement; node; node = node.parentElement) {
             if (getComputedStyle(node).overflowX === "visible") continue;

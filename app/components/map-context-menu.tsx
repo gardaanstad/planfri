@@ -1,15 +1,25 @@
 "use client";
 import { Menu } from "@base-ui/react/menu";
-import { AddIcon, LaunchIcon } from "./icons";
+import { useEffect, useRef, useState } from "react";
+import { AddIcon, CheckmarkIcon, CopyIcon, LaunchIcon } from "./icons";
 import type { Point } from "../lib/data";
 import { menuItem } from "../lib/ui";
 import { DropdownPopup } from "./dropdown";
 
 /**
  * The desktop map's right-click menu, opened at the pointer: starts a
- * project on the spot, added by moderators and suggested by members, or
- * opens Google Maps at the same place and zoom.
+ * project on the spot, added by moderators and suggested by members,
+ * copies the spot's coordinates, or opens Google Maps at the same place and
+ * zoom.
  */
+const decimal = new Intl.NumberFormat("nb-NO", {
+  minimumFractionDigits: 4,
+  maximumFractionDigits: 4,
+});
+/** A point as the map once showed the pointer's: `59,9139° N  10,7522° Ø`. */
+export const formatCoordinates = ([lat, lng]: Point) =>
+  `${decimal.format(Math.abs(lat))}° ${lat < 0 ? "S" : "N"}  ${decimal.format(Math.abs(lng))}° ${lng < 0 ? "V" : "Ø"}`;
+
 export default function MapContextMenu({
   at,
   canModerate,
@@ -22,6 +32,19 @@ export default function MapContextMenu({
   onClose: () => void;
   onCreate: () => void;
 }) {
+  // The spot whose coordinates were copied: a new spot starts uncopied.
+  const [copiedAt, setCopiedAt] = useState<typeof at>(null);
+  const copied = at !== null && copiedAt === at;
+  // It closes a moment after saying so.
+  const close = useRef(onClose);
+  useEffect(() => {
+    close.current = onClose;
+  });
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => close.current(), 1200);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
   const anchor = at && {
     getBoundingClientRect: () => DOMRect.fromRect({ x: at.x, y: at.y, width: 0, height: 0 }),
   };
@@ -49,6 +72,24 @@ export default function MapContextMenu({
           <AddIcon size={16} aria-hidden="true" />
           {canModerate ? "Legg til prosjekt her" : "Foreslå prosjekt her"}
         </Menu.Item>
+        {at && (
+          <Menu.Item
+            className={menuItem}
+            closeOnClick={false}
+            onClick={() => {
+              void navigator.clipboard
+                ?.writeText(formatCoordinates(at.point))
+                .then(() => setCopiedAt(at));
+            }}
+          >
+            {copied ? (
+              <CheckmarkIcon size={16} aria-hidden="true" />
+            ) : (
+              <CopyIcon size={16} aria-hidden="true" />
+            )}
+            {copied ? "Koordinater kopiert" : "Kopier koordinater"}
+          </Menu.Item>
+        )}
         {googleMaps && (
           <Menu.LinkItem
             className={menuItem}

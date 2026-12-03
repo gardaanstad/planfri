@@ -397,7 +397,7 @@ test("a project shows how its budget and year drifted, and its changes", async (
   await expect(page.locator("[data-project-meta]")).toContainText("7,8 mrd. kr");
 });
 
-test("the plate shows the budget whole, and its drift beside its name or under it, at any width", async ({
+test("the figure line shows the budget whole, its drift after it, at any width", async ({
   page,
   request,
 }) => {
@@ -424,27 +424,33 @@ test("the plate shows the budget whole, and its drift beside its name or under i
     await page.setViewportSize({ width, height: 800 });
     await page.goto(`${await addressOf(created.id)}`);
     const meta = page.locator("[data-project-meta]:visible");
-    // The line over the plate leaves the budget to it.
+    // The line over the figures leaves the budget to them, and names the
+    // developer as such.
     await expect(meta.locator("[data-meta-row]")).not.toContainText("mrd.");
-    const plate = meta.locator("[data-project-plate]");
-    const drift = plate.getByRole("button", { name: /\+86 % siden 2017/ });
+    await expect(meta.locator("[data-meta-developer]")).toContainText(
+      "Byggherre Statens vegvesen",
+    );
+    const budget = meta.locator('[data-project-plate] [data-figure="budget"]');
+    await expect(budget).toContainText("Budsjett7,8 mrd. kr");
+    const drift = budget.getByRole("button", { name: /\+86 % siden 2017/ });
     await expect(drift).toHaveText("+86 %");
-    // Across from the cell's name where there's room, else under the
-    // figure; the figure whole either way, and nothing past the cell's edge.
-    const { apart, under, cut, overflow } = await drift.evaluate((button) => {
-      const element = button.closest("dl > div")!;
-      const name = element.querySelector("dt")!.getBoundingClientRect();
+    // After the figure, the figure whole, and nothing past the column.
+    const { after, cut, overflow } = await drift.evaluate((button) => {
+      const value = button
+        .closest("[data-figure]")!
+        .querySelector("dt + dd")!;
       const note = button.getBoundingClientRect();
-      const value = element.querySelector("dd")!;
+      const figure = value.getBoundingClientRect();
+      const column = button
+        .closest("[data-project-meta]")!
+        .getBoundingClientRect();
       return {
-        apart: Math.abs(name.top - note.top),
-        under: note.top >= value.getBoundingClientRect().bottom - 0.5,
+        after: note.left >= figure.right - 0.5 || note.top >= figure.bottom - 0.5,
         cut: value.scrollWidth > value.clientWidth,
-        overflow: note.right > element.getBoundingClientRect().right + 0.5,
+        overflow: note.right > column.right + 0.5,
       };
     });
-    if (width > 390) expect(apart).toBeLessThan(3);
-    else expect(under).toBe(true);
+    expect(after).toBe(true);
     expect(cut).toBe(false);
     expect(overflow).toBe(false);
   }

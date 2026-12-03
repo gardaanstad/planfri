@@ -61,7 +61,7 @@ function ArticlePreview({ src, size, title }: { src: string; size: Size; title: 
       </figcaption>
       <div
         ref={frame}
-        className="relative overflow-hidden rounded-xl border border-border bg-surface"
+        className="relative overflow-hidden rounded-xl border border-ink bg-surface"
         style={{ height: pageHeight * scale || undefined }}
         aria-hidden="true"
       >

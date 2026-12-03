@@ -18,17 +18,20 @@ export const pillButton = [
 
 /**
  * The sort menu at the end of a count row (projects, comments, saved):
- * muted, in the count's mono capitals (`text-label`), its chevron on the
- * content's edge.
+ * muted words in sentence case, as a control is (capitals only name a
+ * figure), inking under the pointer; its chevron on the content's edge,
+ * and its menu's right edge there too, not past the sheet's.
  */
 export const sortChoice = [
   "-mr-2 w-auto shrink-0",
   "[&_[data-slot=choice-trigger]]:min-h-9 [&_[data-slot=choice-trigger]]:gap-1.5 [&_[data-slot=choice-trigger]]:border-transparent [&_[data-slot=choice-trigger]]:bg-transparent! [&_[data-slot=choice-trigger]]:px-2 [&_[data-slot=choice-trigger]]:text-muted",
-  "[&_[data-slot=choice-trigger]]:font-mono [&_[data-slot=choice-trigger]]:text-label [&_[data-slot=choice-trigger]]:uppercase",
+  "[&_[data-slot=choice-trigger]]:font-sans [&_[data-slot=choice-trigger]]:text-ui [&_[data-slot=choice-trigger]]:normal-case [&_[data-slot=choice-trigger]]:tracking-normal",
   "md:[&_[data-slot=choice-trigger]]:hover:bg-ink/[0.05]! md:[&_[data-slot=choice-trigger]]:hover:text-ink",
   // Hover tints and colours at once.
   "[&_[data-slot=choice-trigger]]:transition-none",
-  "[&_[data-slot=choice-menu]]:right-0 [&_[data-slot=choice-menu]]:left-auto [&_[data-slot=choice-menu]]:min-w-[205px] [&_[data-slot=choice-menu][data-open=false]]:hidden",
+  // The trigger reaches 8px past the content's edge (`-mr-2`); the menu
+  // stops at the edge.
+  "[&_[data-slot=choice-menu]]:right-2 [&_[data-slot=choice-menu]]:left-auto [&_[data-slot=choice-menu]]:min-w-[205px] [&_[data-slot=choice-menu][data-open=false]]:hidden",
 ].join(" ");
 
 /**
@@ -38,13 +41,12 @@ export const sortChoice = [
 export const hatchRule = "h-2 border-y border-ink text-ink/40 hatch-diagonal";
 
 /**
- * A note on the sheet (the list's welcome, an open consultation): framed
- * in ink, with a band of hatching down its left edge (`noteFlag`), as a
- * drawing flags a note.
+ * A note on the sheet (the list's welcome, an open consultation): no frame
+ * of its own, flagged by a narrow band of hatching down its left edge
+ * (`noteFlag`), as a drawing flags a note in its margin.
  */
-export const noteFrame = "flex items-stretch border border-ink bg-surface";
-export const noteFlag =
-  "w-2 shrink-0 border-r border-ink text-ink/40 hatch-diagonal";
+export const noteFrame = "flex items-stretch";
+export const noteFlag = "w-1 shrink-0 text-ink/40 hatch-diagonal";
 
 /**
  * Two or three options side by side (Prosjekt / Program, Område / Trasé):
@@ -62,11 +64,12 @@ export const segmentedOption = cn(
 );
 
 /**
- * A tab's label (the list's Prosjekter / Nytt, a project's Oppdateringer /
- * Kommentarer): condensed capitals, muted until current.
+ * A tab's label (a project's Oppdateringer / Kommentarer, Innstillinger's
+ * sections): words in sentence case, medium, muted until current. Capitals
+ * are for naming figures (`text-label`), not for controls.
  */
 export const tabLabel =
-  "font-condensed text-sm leading-5 font-semibold tracking-[0.05em] whitespace-nowrap uppercase text-muted";
+  "font-sans text-sm leading-5 font-medium whitespace-nowrap text-muted";
 
 /**
  * A phone's sheets and drawers of controls: a long press there means the
@@ -110,10 +113,18 @@ export const menuSeparator = "-mx-1.5 my-1.5 h-0 border-t border-border";
 export const countBadge =
   "inline-flex h-4.5 min-w-4.5 items-center justify-center rounded-sm bg-accent px-1.25 font-mono text-2xs leading-none font-medium text-on-accent tabular-nums";
 
+/**
+ * Disabled, a filled button is no slab, faded or not: it empties to an
+ * outline with muted words, at full strength, so it reads as not yet.
+ */
+const filledDisabled =
+  "disabled:border-border-strong disabled:bg-transparent disabled:text-muted disabled:opacity-100";
+
 export const primaryButton = [
   controlBase,
   "border border-accent bg-accent text-on-accent",
   "hover:border-accent-strong hover:bg-accent-strong",
+  filledDisabled,
 ].join(" ");
 
 export const secondaryButton = [
@@ -146,6 +157,7 @@ export const dangerButton = [
   controlBase,
   "border border-danger bg-danger text-on-danger",
   "hover:border-danger-strong hover:bg-danger-strong",
+  filledDisabled,
 ].join(" ");
 
 /** A destructive action that asks before it acts: outlined, not filled. */
@@ -173,7 +185,7 @@ export const accountView =
  * buttons, a rule (`mapControlDivider`) between groups.
  */
 export const mapControls =
-  "flex w-11 shrink-0 flex-col items-center rounded-xl border border-ink bg-surface p-0.5 shadow-control";
+  "flex w-11 shrink-0 flex-col items-center rounded-xl border border-ink bg-surface p-0.5";
 
 /**
  * A square button in `mapControls`, its corners following the box's. Its
@@ -266,60 +278,58 @@ export const panelTitle = "text-title";
  * A panel's header, as a drawing's title block: a bar ruled off below in
  * ink and always drawn, never coming in with the scroll. Its title has a
  * cell of its own, as much room above the text as below; each control is
- * a square cell the bar's full height (`headerCell`), split off by an ink
- * rule. On phones it stands under the sheet's grip.
+ * a square cell the bar's full height (`headerCell`), unruled, its wash a
+ * square 4px in. On phones it stands under the sheet's grip, the sheet's
+ * own top rule above it.
  */
 export const headerBar =
-  "relative z-20 flex min-h-13 shrink-0 items-stretch border-b border-ink bg-surface max-md:mt-5 max-md:border-t";
+  "relative z-20 flex min-h-13 shrink-0 items-stretch border-b border-ink bg-surface max-md:mt-5";
 /** The title's cell in `headerBar`, taking what the controls leave. */
 // 13px above and below a 26px line: one line fills the 52px bar exactly,
 // so a wrapped title adds only its lines, never more room.
+// In from the side as far as the content's gutter on desktop (12px).
 export const headerTitleCell =
-  "flex min-w-0 flex-1 items-center gap-2.5 py-[13px] pr-4 pl-6 max-md:pl-4.5";
-/** A control in `headerBar`: a square cell, ruled off on its left. */
+  "flex min-w-0 flex-1 items-center gap-2.5 py-[13px] pr-4 pl-3 max-md:pl-4.5";
+/**
+ * A control in `headerBar`: a square cell, no rule beside it; under the
+ * pointer or open, a wash 4px in from its edges, as a tile's (`tileButton`).
+ */
 export const headerCell = cn(
-  "relative grid w-13 shrink-0 place-items-center self-stretch rounded-none border-l border-ink text-ink",
-  "hover:bg-surface-muted data-popup-open:bg-surface-muted aria-expanded:bg-surface-muted",
-  "pointer-coarse:active:bg-surface-muted disabled:pointer-events-none disabled:opacity-45",
+  "relative grid w-13 shrink-0 place-items-center self-stretch rounded-none text-ink",
+  "before:absolute before:inset-1 before:content-['']",
+  "hover:before:bg-surface-muted data-popup-open:before:bg-surface-muted aria-expanded:before:bg-surface-muted",
+  "pointer-coarse:active:before:bg-surface-muted disabled:pointer-events-none disabled:opacity-45",
+  "[&>svg]:relative",
 );
-/** Cells that hold other controls (a sort menu): ruled off, padded. */
-export const headerGroupCell = "flex shrink-0 items-center border-l border-ink px-1.5";
+/** Cells that hold other controls (a sort menu): padded, unruled. */
+export const headerGroupCell = "flex shrink-0 items-center px-1.5";
 
 /**
  * Desktop: what stands over the map apart from the sheets (the sidebar's
- * bar of tiles, the corner card collapsed, a project's header), framed in
- * ink with the sheet's ring of paper (`shadow-popover`).
+ * bar of tiles, the corner card collapsed, a project's header): a plain
+ * ink frame on paper. Popovers keep their ring of paper; tiles don't.
  */
-export const mapTile = "border border-ink bg-surface shadow-popover";
+export const mapTile = "border border-ink bg-surface";
 /** A sheet laid over the map: a `mapTile` that holds a scroller. */
 export const mapSheet = cn(mapTile, "relative flex min-h-0 flex-1 flex-col overflow-hidden");
 /**
- * Phones: a frame that grows into the screen's sides with its drawer, as
- * the drawer's own does: in ink while it floats, gone at full height.
- * `start` and `end` frame one side alone, for tiles side by side.
+ * Phones: drawers run edge to edge at every height, so what meets the
+ * screen's sides has no frame there. `start` and `end` open one side
+ * alone, for tiles side by side.
  */
-const floatingSides = {
-  both: "border-x-transparent in-data-[floating=true]:border-x-ink",
-  start: "border-l-transparent in-data-[floating=true]:border-l-ink",
-  end: "border-r-transparent in-data-[floating=true]:border-r-ink",
+const screenSides = {
+  start: "border-l-transparent",
+  end: "border-r-transparent",
 };
 /**
  * Phones: the sheet of a drawer whose parts stand apart (a project's,
- * under its header's tiles): ruled in ink along its top, and its sides
- * while it floats; its bottom is the drawer's (`ScrollFade`).
+ * under its header's tiles): ruled in ink along its top alone, edge to
+ * edge; its bottom is the drawer's (`ScrollFade`).
  */
-export const mobileSheet = cn(
-  "relative flex min-h-0 flex-1 flex-col overflow-hidden border-x border-t border-ink bg-surface shadow-popover",
-  floatingSides.both,
-  "transition-[border-color] duration-450 ease-out-soft sheet-still:transition-none",
-);
+export const mobileSheet =
+  "relative flex min-h-0 flex-1 flex-col overflow-hidden border-t border-ink bg-surface shadow-popover";
 /** Phones: a tile riding a drawer above its sheet, at one of its sides. */
-export const mobileTile = (side: "start" | "end") =>
-  cn(
-    mapTile,
-    floatingSides[side],
-    "transition-[border-color] duration-450 ease-out-soft sheet-still:transition-none",
-  );
+export const mobileTile = (side: "start" | "end") => cn(mapTile, screenSides[side]);
 /**
  * A control in a tile, in ink: its hit area fills its cell, its wash under
  * the pointer (`cellWash`) 34px square, 4px clear of a 44px tile's frame

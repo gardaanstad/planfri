@@ -2,10 +2,11 @@ import { TickIcon } from "./drawn-icons";
 import { cn } from "../lib/cn";
 
 /**
- * One choice of several: a ring on every row, filled in the middle once
- * chosen, both in the chosen row's ink. `large` on phones' sheets.
+ * One choice of several: a square on every row, outlined, its frame in ink
+ * with a small ink square in the middle once chosen. Square as everything
+ * else is; a box filled with a tick (`Checkbox`) is the many-choice mark.
+ * `large` on phones' sheets.
  */
-// Drawn, not boxed, so the dot sits exactly in the middle at any scale.
 export function Radio({
   chosen,
   large = false,
@@ -15,40 +16,26 @@ export function Radio({
   large?: boolean;
   className?: string;
 }) {
-  const size = large ? 18 : 15;
-  const middle = size / 2;
   return (
-    <svg
-      width={size}
-      height={size}
-      viewBox={`0 0 ${size} ${size}`}
+    <span
       aria-hidden="true"
       data-slot="choice-radio"
-      // Its edge's smoothing may fall past a box at a fractional place.
+      data-chosen={chosen || undefined}
       className={cn(
-        "shrink-0 overflow-visible",
-        chosen ? "text-ink" : "text-ink/35",
+        "inline-flex shrink-0 items-center justify-center border-[1.5px]",
+        large ? "size-4.5" : "size-3.5",
+        chosen ? "border-ink" : "border-border-strong",
         className,
       )}
     >
-      <circle
-        cx={middle}
-        cy={middle}
-        r={middle - 1}
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={2}
-      />
-      {chosen && (
-        <circle cx={middle} cy={middle} r={large ? 5 : 4} fill="currentColor" />
-      )}
-    </svg>
+      {chosen && <span className={cn("bg-ink", large ? "size-2" : "size-1.5")} />}
+    </span>
   );
 }
 
 /**
  * One choice among several that can all be chosen: a box on every row,
- * filled in the accent with a check once chosen. Sized as `Radio`, `large`
+ * filled in ink with a paper tick once chosen. Sized as `Radio`, `large`
  * on phones' sheets.
  */
 export function Checkbox({

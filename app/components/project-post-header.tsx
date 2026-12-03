@@ -135,12 +135,35 @@ function projectActions(
 }
 
 /**
- * Desktop: the actions in a menu beside the close button, so the title has
- * the bar to itself.
+ * Desktop: saving as a cell of its own, then the actions in a menu,
+ * beside the close button, so the title has the bar to itself. Signed out,
+ * saving asks to log in, as the menu's rows do.
  */
 function DesktopActions(props: ProjectActionsProps) {
   const actions = projectActions(props, 16);
-  return actions.length ? <OverflowMenu actions={actions} className={tileButton} /> : null;
+  // Kept in the menu too, where it has always been.
+  const save = actions.find((action) => action.id === "save");
+  const label = props.saved ? "Fjern fra lagrede" : "Lagre";
+  return (
+    <>
+      {save && (
+        <button
+          type="button"
+          className={tileButton}
+          aria-label={label}
+          aria-pressed={props.saved}
+          data-tooltip={label}
+          data-project-save=""
+          onClick={props.onSave}
+        >
+          {props.saved ? <BookmarkFilledIcon size={20} /> : <BookmarkIcon size={20} />}
+        </button>
+      )}
+      {actions.length > 0 && (
+        <OverflowMenu actions={actions} className={tileButton} />
+      )}
+    </>
+  );
 }
 
 /**
@@ -281,8 +304,8 @@ export default function ProjectPostHeader({
           data-project-close=""
           className={mobile ? mobileCell : tileButton}
           onClick={onClose}
+          // Its ✕ says it, beside the title: no tooltip.
           aria-label="Lukk prosjekt"
-          data-tooltip={mobile ? undefined : "Lukk prosjekt"}
         >
           <CloseIcon size={20} />
         </button>

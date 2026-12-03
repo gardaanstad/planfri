@@ -71,11 +71,20 @@ export default function ProfileEditor({
           });
         }}
       >
-        <fieldset disabled={!!busy} className="space-y-4">
+        <fieldset disabled={!!busy} className="space-y-5">
           <div>
-            <label htmlFor={`${id}-bio`} className="text-sm font-medium">
-              Om deg
-            </label>
+            {/* The count of what's left sits with the label it counts for. */}
+            <div className="flex items-baseline justify-between gap-3">
+              <label htmlFor={`${id}-bio`} className="text-ui font-medium text-ink">
+                Om deg
+              </label>
+              <p
+                id={`${id}-bio-help`}
+                className="font-mono text-2xs tabular-nums text-muted"
+              >
+                {bio.length}/280
+              </p>
+            </div>
             <textarea
               data-base-ui-swipe-ignore
               id={`${id}-bio`}
@@ -89,19 +98,13 @@ export default function ProfileEditor({
               aria-describedby={`${id}-bio-help`}
               className={cn(
                 fieldControl,
-                "mt-2 block resize-none py-2.5 leading-6",
+                "mt-1.5 block resize-none py-2.5 leading-6",
               )}
               placeholder="Hva engasjerer deg i nabolaget?"
             />
-            <p
-              id={`${id}-bio-help`}
-              className="mt-1.5 text-right text-xs tabular-nums text-muted"
-            >
-              {bio.length}/280
-            </p>
           </div>
           <div>
-            <label htmlFor={`${id}-location`} className="text-sm font-medium">
+            <label htmlFor={`${id}-location`} className="text-ui font-medium text-ink">
               Sted
             </label>
             <input
@@ -113,14 +116,14 @@ export default function ProfileEditor({
                 setFeedback(null);
               }}
               maxLength={80}
-              className={cn(fieldControl, "mt-2")}
+              className={cn(fieldControl, "mt-1.5")}
               placeholder="For eksempel Tøyen, Oslo"
             />
           </div>
           <button
             type="submit"
             disabled={!!busy || !dirty}
-            className={cn(primaryButton, "w-full")}
+            className={cn(primaryButton, "max-md:w-full")}
           >
             {busy && (
               <LoaderIcon

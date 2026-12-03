@@ -12,7 +12,7 @@ import {
   type ReactNode,
 } from "react";
 import { flushSync } from "react-dom";
-import { ChevronDownIcon, EditIcon, PinFilledIcon, PinIcon } from "./icons";
+import { CheckmarkIcon, ChevronDownIcon, EditIcon, PinFilledIcon, PinIcon } from "./icons";
 import { cn } from "../lib/cn";
 import { mobileQuery, instantInterface, sheetLeave, sheetMotion } from "../lib/media";
 import { useBackgroundPush } from "../lib/background-push";
@@ -93,6 +93,12 @@ type ChoiceSelectBase = {
    */
   goTo?: boolean;
   /**
+   * With `goTo`: the option standing for where one is now (the place the
+   * list shows), marked in ink and medium weight with a tick at its end,
+   * as `aria-current` rather than chosen.
+   */
+  current?: string;
+  /**
    * Options kept at hand. On desktop a pinnable option shows a pin beside
    * it on hover. Phones have no hover: there a switch named `editLabel`,
    * held at the sheet's bottom, shows each pinnable option's pin, until
@@ -155,6 +161,7 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
     inline = false,
     compact = false,
     goTo = false,
+    current,
     pins,
   } = props;
   const multiple = props.multiple === true;
@@ -286,8 +293,19 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
         below < Math.min(listbox.scrollHeight, 320) && above > below;
       popup.dataset.side = upward ? "top" : "bottom";
       popup.style.maxHeight = `${Math.min(grouped ? 480 : 380, Math.max(80, upward ? above : below))}px`;
+      // Kept inside the frame it opens from (the list's sheet clips what
+      // hangs past it), as far as the frame is wide enough.
+      let frame: Element | null = root.current.parentElement;
+      while (frame && getComputedStyle(frame).overflowX === "visible")
+        frame = frame.parentElement;
+      const bounds = frame?.getBoundingClientRect();
+      const lo = Math.max(gutter, bounds ? bounds.left : 0);
+      const hi = Math.min(
+        window.innerWidth - gutter,
+        bounds ? bounds.right : window.innerWidth,
+      );
       const start = menuAlign === "end" ? rect.right - width : rect.left;
-      popup.style.left = `${Math.max(gutter, Math.min(start, window.innerWidth - width - gutter))}px`;
+      popup.style.left = `${Math.max(lo, Math.min(start, hi - width))}px`;
       // Anchored by the edge nearest the trigger, so the menu grows away
       // from it as choices open up underneath an option.
       if (upward) {
@@ -622,6 +640,7 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
     // A narrowed parent isn't chosen itself; its open group shows the picks.
     const open = marked.has(option.value);
     const chosen = open && !narrowed(option);
+    const here = goTo && current !== undefined && option.value === current;
     return (
       <button
         key={option.value}
@@ -631,6 +650,7 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
         data-label={option.label}
         role="option"
         aria-selected={chosen}
+        aria-current={here || undefined}
         // Inline, the first option is where Tab lands; arrows do the rest.
         tabIndex={inline && option.value === primary[0]?.value ? 0 : -1}
         className={cn(
@@ -657,6 +677,8 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
             "text-muted active:bg-transparent",
           // Grouped: an open main reads as chosen, narrowed or not.
           grouped && open && "font-medium",
+          // Where one is now, among places to go.
+          here && "font-medium text-ink",
         )}
         onContextMenu={
           editingRow ? (event) => event.preventDefault() : undefined
@@ -693,6 +715,13 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
           (grouped || multiple
             ? check(chosen, option.count === undefined)
             : radio(chosen, option.count === undefined))}
+        {here && !editingRow && (
+          <CheckmarkIcon
+            size={sheet ? 20 : 16}
+            aria-hidden="true"
+            className={cn("shrink-0 text-ink", option.count === undefined && "ml-auto")}
+          />
+        )}
       </button>
     );
   }
@@ -1016,13 +1045,13 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
         type="button"
         data-slot="choice-trigger"
         className={cn(
-          "group/trigger flex min-h-11 w-full items-center gap-2.5 whitespace-nowrap rounded-xl border border-border bg-surface px-3.25 text-left text-ui text-ink",
+          "group/trigger flex min-h-11 w-full items-center gap-2.5 whitespace-nowrap rounded-xl border border-border-strong bg-surface px-3.25 text-left text-ui text-ink",
           "transition-[color,border-color,background-color,box-shadow] duration-150 motion-reduce:transition-none",
           // Phones open a sheet over it, so the trigger keeps still: no
           // hover, press or open states, and no turning chevron.
           "[-webkit-tap-highlight-color:transparent]",
-          "md:hover:border-border-strong md:hover:bg-surface-muted",
-          "md:aria-expanded:border-border-strong",
+          "md:hover:border-ink md:hover:bg-surface-muted",
+          "md:aria-expanded:border-ink",
           triggerClassName,
         )}
         aria-label={
@@ -1117,12 +1146,11 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
             ref={sheetPanel}
             data-sheet-motion={sheet ? "" : undefined}
             className={cn(
-              "relative flex min-h-0 flex-col",
+              // Its own type, whatever row it opened from (the list's
+              // count is set in mono capitals).
+              "relative flex min-h-0 flex-col font-sans tracking-normal normal-case",
               sheet && [
                 "max-h-[55dvh] rounded-t-sheet border-t border-ink bg-surface",
-                // Its own type, whatever row it opened from (the list's
-                // count is set in mono capitals).
-                "font-sans normal-case",
                 "sheet-motion:animate-sheet-in",
               ],
             )}

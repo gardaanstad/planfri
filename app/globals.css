@@ -15,19 +15,27 @@
   --color-ink: #161714;
   --color-ink-soft: color-mix(in srgb, var(--color-ink) 80%, white);
   --color-muted: #4f514a;
-  --color-accent: #1f5a43;
-  --color-accent-strong: #17452f;
-  --color-accent-soft: #dcebe2;
-  --color-focus: color-mix(in srgb, var(--color-accent) 55%, white);
-  /* Lines are drawn in ink, not grey: hairlines and outlines alike. */
-  --color-border: #161714;
-  --color-border-strong: #161714;
+  /*
+   * Colour is status: the accent is ink, so a chosen or primary thing reads
+   * by weight and fill, and the only hues left say a phase or a danger.
+   */
+  --color-accent: var(--color-ink);
+  --color-accent-strong: #34352f;
+  --color-accent-soft: var(--color-surface-muted);
+  --color-focus: var(--color-ink);
+  /*
+   * Lines: a frame is ink (`border-ink`); a rule inside one (`border-border`)
+   * is ink at a fifth on paper, an outline (`border-border-strong`, fields,
+   * secondary buttons) a little over two fifths.
+   */
+  --color-border: color-mix(in srgb, var(--color-ink) 20%, var(--color-surface));
+  --color-border-strong: color-mix(in srgb, var(--color-ink) 42%, var(--color-surface));
   --color-danger: #a63f38;
   --color-danger-strong: #88332e;
   --color-danger-soft: #fbf0ee;
   --color-warning: #9a681e;
   /* Text and icons on solid accent and danger fills. */
-  --color-on-accent: #ffffff;
+  --color-on-accent: var(--color-surface);
   --color-on-danger: #ffffff;
   /*
    * The brand: the logo's tile and the Logg inn pill beside it, deeper
@@ -311,17 +319,17 @@
       --color-ink: #ebe9e0;
       --color-ink-soft: color-mix(in srgb, var(--color-ink) 80%, black);
       --color-muted: #aeada4;
-      --color-accent: #5fb38c;
-      --color-accent-strong: #86caa9;
-      --color-accent-soft: #15291f;
-      --color-focus: var(--color-accent);
-      --color-border: #cfcdc4;
-      --color-border-strong: #cfcdc4;
+      --color-accent: var(--color-ink);
+      --color-accent-strong: #ffffff;
+      --color-accent-soft: var(--color-surface-muted);
+      --color-focus: var(--color-ink);
+      --color-border: color-mix(in srgb, var(--color-ink) 22%, var(--color-surface));
+      --color-border-strong: color-mix(in srgb, var(--color-ink) 45%, var(--color-surface));
       --color-danger: #e5766d;
       --color-danger-strong: #f09a93;
       --color-danger-soft: #2b1513;
       --color-warning: #dda54f;
-      --color-on-accent: #04140c;
+      --color-on-accent: var(--color-surface);
       --color-on-danger: #1f0705;
       --color-brand: #ebe9e0;
       --color-brand-strong: #ffffff;
@@ -372,6 +380,29 @@
   syntax: "<length-percentage>";
   inherits: false;
   initial-value: 0px;
+}
+/*
+ * The desktop sidebar's width as it's resized (`PanelResizer` writes
+ * `--panel-width` on the aside each frame, which sizes itself by
+ * `--sidebar-width`). Inherited, each frame of a drag would restyle every
+ * row in the list. Unset, `var()` takes its fallback.
+ */
+@property --panel-width {
+  syntax: "*";
+  inherits: false;
+}
+@property --sidebar-width {
+  syntax: "*";
+  inherits: false;
+}
+/*
+ * While it's dragged, the list's rows out of sight skip their layout, so
+ * each frame lays out only those in sight; each keeps the height it last
+ * had (`contain-intrinsic-size: auto`), so nothing moves as a drag starts.
+ * Only then: a row swapped in as the map moves would come back at a guess.
+ */
+[data-resizing] [data-card-id] {
+  content-visibility: auto;
 }
 @property --translate-y {
   syntax: "<length-percentage>";
@@ -673,6 +704,20 @@
       scale 500ms var(--push-ease),
       translate 500ms var(--push-ease),
       clip-path 0s;
+  }
+  /*
+   * The sheets behind a modal sheet lose their grips: the one in front is
+   * the one to take hold of, so only its grip shows.
+   */
+  :root[data-pushed] [data-slot="drawer-popup"] [data-sheet-grip]:not(dialog *) {
+    visibility: hidden;
+  }
+  /*
+   * The list's sheet at full height can go no higher: no grip crowding the
+   * bar over it. Dragging its head still brings it down.
+   */
+  [data-floating="false"] > [data-explorer-drawer] [data-sheet-grip]:not(dialog *) {
+    visibility: hidden;
   }
   @media (prefers-reduced-motion: reduce) {
     :root,

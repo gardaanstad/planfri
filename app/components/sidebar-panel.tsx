@@ -121,7 +121,7 @@ export function SidebarPanel({
           {onBack && (
             <button
               type="button"
-              className={cn(headerCell, "border-r border-l-0")}
+              className={headerCell}
               onClick={onBack}
               aria-label="Tilbake"
               data-tooltip="Tilbake"

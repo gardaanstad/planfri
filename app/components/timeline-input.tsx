@@ -72,12 +72,11 @@ function thisMonth() {
   return `${now.getMonth() + 1}.${now.getFullYear()}`;
 }
 
+/** An add-action ("+ Hendelse"): a text button with a plus, no box. */
 const chip = cn(
-  "inline-flex min-h-7 items-center gap-1 rounded-xl border border-dashed border-border-strong px-2.5 text-2xs font-medium text-muted",
-  "hover:border-ink-soft hover:text-ink",
-  // 36px drawn to touch, reaching 44px above and below.
-  "relative pointer-coarse:min-h-9",
-  "pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-1",
+  "relative -ml-1 inline-flex min-h-8 items-center gap-1 px-1 text-ui text-muted hover:text-ink",
+  // Reaching 44px above and below to touch.
+  "pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-1.5",
 );
 
 /**
@@ -258,7 +257,7 @@ export default function TimelineInput({
           focus: added,
         }}
       />
-      <div className="mt-3 flex flex-wrap items-center gap-1.5">
+      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1">
         {skipped.map((phase) => (
           <button
             key={phase}
@@ -267,22 +266,19 @@ export default function TimelineInput({
             aria-label={`Legg til ${phaseLabels[phase]}`}
             onClick={() => setSkipped(phase, false)}
           >
-            <AddIcon size={12} aria-hidden="true" />
+            <AddIcon size={14} aria-hidden="true" />
             {phaseLabels[phase]}
           </button>
         ))}
         {draft.status === "proposed" && (
           <button
             type="button"
-            className={cn(
-              chip,
-              "aria-pressed:border-solid aria-pressed:border-ink-soft aria-pressed:text-ink",
-            )}
+            className={cn(chip, "aria-pressed:font-medium aria-pressed:text-ink")}
             aria-pressed={Boolean(draft.shelved)}
             data-tooltip="Et forslag som er lagt bort: vises som Foreslått, men svakere på kartet"
             onClick={() => change({ shelved: !draft.shelved || undefined })}
           >
-            {draft.shelved && <CheckmarkIcon size={12} aria-hidden="true" />}
+            {draft.shelved && <CheckmarkIcon size={14} aria-hidden="true" />}
             Lagt på is
           </button>
         )}
@@ -292,7 +288,7 @@ export default function TimelineInput({
           aria-label="Legg til hendelse"
           onClick={() => addMilestone()}
         >
-          <AddIcon size={12} aria-hidden="true" />
+          <AddIcon size={14} aria-hidden="true" />
           Hendelse
         </button>
         <button
@@ -302,31 +298,31 @@ export default function TimelineInput({
           data-tooltip="En offentlig høring, med frist og lenke"
           onClick={addConsultation}
         >
-          <AddIcon size={12} aria-hidden="true" />
+          <AddIcon size={14} aria-hidden="true" />
           Høring
-        </button>
-        <button
-          type="button"
-          className={cn(chip, "border-solid aria-expanded:[&>svg]:rotate-180")}
-          aria-expanded={detailsOpen}
-          aria-controls={detailsId}
-          onClick={() => setDetails(!detailsOpen)}
-        >
-          Kilder og detaljer
-          <ChevronDownIcon
-            size={12}
-            aria-hidden="true"
-            className="transition-transform"
-          />
         </button>
         <p className="ml-auto text-2xs leading-4 text-muted">
           År, eller måned og år som 3.2026
         </p>
       </div>
+      {/* A disclosure row: its name and a chevron on a hairline. */}
+      <button
+        type="button"
+        className={cn(
+          "mt-3 flex min-h-10 w-full items-center justify-between gap-3 border-t border-border text-left text-ui font-medium text-ink",
+          "hover:[&>svg]:text-ink aria-expanded:[&>svg]:rotate-180",
+        )}
+        aria-expanded={detailsOpen}
+        aria-controls={detailsId}
+        onClick={() => setDetails(!detailsOpen)}
+      >
+        Kilder og detaljer
+        <ChevronDownIcon size={16} aria-hidden="true" className="shrink-0 text-muted" />
+      </button>
       {detailsOpen && (
         <ul
           id={detailsId}
-          className="mt-3 divide-y divide-border border-y border-border"
+          className="divide-y divide-border border-y border-border"
           aria-label="Kilder og detaljer"
           data-timeline-details=""
         >

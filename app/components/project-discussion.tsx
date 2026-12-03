@@ -95,7 +95,7 @@ export default function ProjectDiscussion({
   /** Set when the order is chosen elsewhere, beside the section's tabs. */
   sort?: DiscussionSort;
   onSortChange?: (sort: DiscussionSort) => void;
-  onNotify: (message: string) => void;
+  onNotify: (message: string, options?: { error?: boolean }) => void;
 }) {
   const { user, requireLogin, openLogin } = useAuth();
   const { votes, mutate } = useCommunity();
@@ -280,7 +280,7 @@ export default function ProjectDiscussion({
         parentId ? "Svaret ditt er lagt til" : "Kommentaren din er lagt til",
       );
     } catch (error) {
-      onNotify(errorMessage(error, "Kunne ikke sende kommentaren."));
+      onNotify(errorMessage(error, "Kunne ikke sende kommentaren."), { error: true });
     } finally {
       sendingRef.current = false;
       setSending(false);
@@ -292,7 +292,7 @@ export default function ProjectDiscussion({
     try {
       await mutate({ action: "vote", commentId, value });
     } catch (error) {
-      onNotify(errorMessage(error, "Kunne ikke lagre stemmen."));
+      onNotify(errorMessage(error, "Kunne ikke lagre stemmen."), { error: true });
     }
   }
   async function removeComment(commentId: string) {
@@ -301,7 +301,7 @@ export default function ProjectDiscussion({
       if (replyTo === commentId) setReplyTo(null);
       onNotify("Kommentaren er slettet");
     } catch (error) {
-      onNotify(errorMessage(error, "Kunne ikke slette kommentaren."));
+      onNotify(errorMessage(error, "Kunne ikke slette kommentaren."), { error: true });
     }
   }
   function renderComment(comment: Comment, depth = 0): React.ReactNode {
@@ -385,7 +385,7 @@ export default function ProjectDiscussion({
               </UserIdentity>
               <div className={styles.fold} inert={shut}>
                 <div className={styles.clip}>
-                  <div className="mt-0.5 ml-7 flex items-center gap-1 text-xs text-muted max-md:-mr-1.5 max-md:ml-0 max-md:justify-end">
+                  <div className="mt-0.5 ml-7 flex items-center gap-1 text-xs text-muted max-md:-ml-2">
                     <div
                       className="flex items-center gap-0 text-muted"
                       role="group"
@@ -397,8 +397,8 @@ export default function ProjectDiscussion({
                         className={cn(
                           voteButton,
                           "aria-pressed:text-accent",
-                          // Over half the count; on phones the reply is left of it.
-                          "after:left-0 after:-right-2.25 max-md:after:-left-0.5",
+                          // Over half the count.
+                          "after:left-0 after:-right-2.25",
                         )}
                         aria-label={`Stem opp kommentaren fra ${comment.author}`}
                         aria-pressed={vote === 1}
@@ -425,7 +425,7 @@ export default function ProjectDiscussion({
                           voteButton,
                           "aria-pressed:text-danger",
                           "after:-left-2.25",
-                          own ? "after:-right-0.5" : "after:right-0 md:after:-right-0.5",
+                          "after:-right-0.5",
                         )}
                         aria-label={`Stem ned kommentaren fra ${comment.author}`}
                         aria-pressed={vote === -1}
@@ -441,12 +441,11 @@ export default function ProjectDiscussion({
                       className={cn(
                         "relative inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-muted",
                         "after:absolute after:-inset-y-1.5 max-md:after:-inset-y-1",
-                        // Half the gaps to its neighbours: votes and menu here,
-                        // the votes on phones, where it comes first.
+                        // Half the gaps to its neighbours: votes and menu.
                         own
-                          ? "after:-right-0.5 after:left-0 md:after:-left-0.5"
-                          : "after:right-0 after:left-0 md:after:-left-0.5 max-md:after:-right-0.5",
-                        "hover:bg-ink/[0.05] hover:text-ink max-md:order-first max-md:h-9",
+                          ? "after:-right-0.5 after:-left-0.5"
+                          : "after:right-0 after:-left-0.5",
+                        "hover:bg-ink/[0.05] hover:text-ink max-md:h-9",
                       )}
                       ref={(element) => {
                         if (element)

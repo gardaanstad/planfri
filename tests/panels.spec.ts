@@ -35,6 +35,11 @@ const photoless = seedProjects.find(
   (item) => projectPhotos(item).length === 0,
 )!;
 const photolessPath = seedPath(photoless);
+/** A section's row naming its programme, pressed open to its sections. */
+async function unfoldProgramme(post: Locator) {
+  const toggle = post.locator("[data-programme-toggle]");
+  if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+}
 /** Where a heading's capitals and first letter are on the page. */
 const capitals = (heading: Locator) =>
   heading.evaluate((element) => {
@@ -194,7 +199,7 @@ test.describe("login prompt", () => {
       return Math.round(rect.top + rect.height / 2);
     };
     expect(await login.evaluate(middle)).toBe(
-      await header.getByRole("button", { name: "Innstillinger", exact: true }).evaluate(middle),
+      await header.getByRole("button", { name: "Mørk modus", exact: true }).evaluate(middle),
     );
     await shot(page, "header-logged-out");
     await login.click();
@@ -208,30 +213,29 @@ test.describe("login prompt", () => {
     await expect(login).toBeFocused();
   });
 
-  test("signed out, the theme switches from the pill's settings and stays", async ({
+  test("signed out, the theme switches from the pill's own button and stays", async ({
     page,
   }) => {
     await page.emulateMedia({ colorScheme: "light" });
     await page.goto("/");
     const header = page.locator("[data-explorer-pill]");
     const root = page.locator("html");
-    const settings = header.getByRole("button", { name: "Innstillinger", exact: true });
-    const menu = page.getByRole("menu", { name: "Innstillinger" });
-    const dark = menu.getByRole("menuitemcheckbox", { name: "Mørk modus" });
-    await settings.click();
-    // Signed out, dark mode is all it holds.
-    await expect(menu.getByRole("menuitem")).toHaveCount(0);
+    // Signed out, dark mode is all the settings held: a button of its own.
+    await expect(
+      header.getByRole("button", { name: "Innstillinger", exact: true }),
+    ).toHaveCount(0);
+    const dark = header.getByRole("button", { name: "Mørk modus", exact: true });
+    await expect(dark).toHaveAttribute("aria-pressed", "false");
     await dark.click();
     await expect(root).toHaveAttribute("data-theme", "dark");
-    await expect(dark).toHaveAttribute("aria-checked", "true");
+    await expect(dark).toHaveAttribute("aria-pressed", "true");
     // Kept: the server renders it on the next visit.
     await page.reload();
     await expect(root).toHaveAttribute("data-theme", "dark");
-    await settings.click();
     await dark.click();
     // Back to what the system shows, it follows the system again.
     await expect(root).not.toHaveAttribute("data-theme", /.+/);
-    await expect(dark).toHaveAttribute("aria-checked", "false");
+    await expect(dark).toHaveAttribute("aria-pressed", "false");
   });
 
   test("actions that need an account say why in a toast", async ({ page }) => {
@@ -551,8 +555,8 @@ test.describe("desktop headers", () => {
     const actions = post.locator("[data-project-actions]");
     const menu = actions.getByRole("button", { name: "Flere valg" });
     await expect(menu).toBeVisible();
-    // Nothing else shares the bar with the title.
-    await expect(actions.getByRole("button")).toHaveCount(2);
+    // Saving has a cell of its own; nothing else shares the bar.
+    await expect(actions.getByRole("button")).toHaveCount(3);
     const box = (selector: string) =>
       post.locator(selector).first().evaluate((element) => {
         const rect = element.getBoundingClientRect();
@@ -584,7 +588,9 @@ test.describe("desktop headers", () => {
       "Endringer",
     ]);
     await shot(page, "desktop-project-header-menu");
-    await page.getByRole("menuitemcheckbox", { name: "Lagre" }).click();
+    await page.keyboard.press("Escape");
+    // Signed out, saving asks to log in.
+    await actions.getByRole("button", { name: "Lagre", exact: true }).click();
     await expect(page.locator(".toast")).toContainText("lagre prosjekter");
   });
 
@@ -614,7 +620,7 @@ test.describe("desktop headers", () => {
     );
   });
 
-  test("a project's photo leads it on desktop under its title and place", async ({
+  test("a project's photo follows its place, figures and phases on desktop", async ({
     page,
   }) => {
     await page.goto(projectPath);
@@ -625,44 +631,41 @@ test.describe("desktop headers", () => {
     await expect(gallery).toBeVisible();
     // The title in the bar, beside its buttons.
     expect(await post.locator("header #project-card-title").count()).toBe(1);
-    expect(await top(gallery)).toBeGreaterThan(
+    expect(await top(post.locator("[data-project-plate]"))).toBeGreaterThan(
       await top(post.locator("[data-meta-row]").first()),
     );
     expect(await top(post.locator("[data-phase-strip]"))).toBeGreaterThan(
-      await top(gallery),
+      await top(post.locator("[data-project-plate]")),
+    );
+    expect(await top(gallery)).toBeGreaterThan(
+      await top(post.locator("[data-phase-strip]")),
     );
   });
 
-  test("members suggest a change from under the intro", async ({
+  test("members suggest the figures a project lacks from under the intro", async ({
     page,
     context,
   }) => {
     await signIn(context, await member({ username: uniqueName("corrector") }));
     await page.goto(projectPath);
     const post = page.locator("[data-project-post]");
+    // The seed's projects have no budget.
     const line = post.locator("[data-suggest-change]");
-    await expect(line).toContainText("Ser du noe som er feil eller mangler?");
+    await expect(line).toHaveText("Mangler budsjett. Foreslå endring");
+    // Nothing missing is left out of the figures, not shown as a dash.
+    await expect(post.locator("[data-project-plate]")).not.toContainText("–");
+    await expect(post.locator('[data-figure="budget"]')).toHaveCount(0);
     await line.getByRole("button", { name: "Foreslå endring" }).click();
     await expect(post.getByRole("textbox", { name: "Prosjektnavn" })).toBeVisible();
   });
 
-  test("the hint to suggest a change closes for one project", async ({
+  test("guests asked to suggest what's missing are asked to log in", async ({
     page,
-    context,
   }) => {
-    await signIn(context, await member({ username: uniqueName("hinted") }));
     await page.goto(projectPath);
     const line = page.locator("[data-project-post] [data-suggest-change]");
-    await expect(line).toBeVisible();
-    await line.getByRole("button", { name: "Skjul forslag om endring" }).click();
-    await expect(line).toHaveCount(0);
-    await page.reload();
-    await expect(page.locator("#project-card-title")).toBeVisible();
-    await expect(line).toHaveCount(0);
-    // Other projects still offer it.
-    const other = seedProjects.find((item) => item.id !== project.id)!;
-    await page.goto(`${await addressOf(other.id)}`);
-    await expect(line).toBeVisible();
+    await line.getByRole("button", { name: "Foreslå endring" }).click();
+    await expect(page.locator(".toast")).toContainText("foreslå endringer");
   });
 
   test("a project loaded on its own page stands out on the map", async ({
@@ -1282,7 +1285,7 @@ test.describe("programmes", () => {
     // What they add up to and when the last is done, on its plate.
     const plate = post.locator("[data-project-meta] [data-project-plate]");
     await expect(plate).toContainText("Sum budsjett5,5 mrd. kr");
-    await expect(plate).toContainText("Ferdig2032");
+    await expect(plate).toContainText("Planlagt ferdig2032");
     // Each phase a bar on the shared axis; the finished section ends in a dot.
     await expect(
       sections.locator(`[data-project-link="${id("section-2")}"] [data-phase="construction"]`).first(),
@@ -1320,6 +1323,7 @@ test.describe("programmes", () => {
     );
     await page.goto(`${await addressOf(id("section-1"))}`);
     const post = page.locator("[data-project-post]");
+    await unfoldProgramme(post);
     await expect(post.locator("[data-part-of]").getByRole("link")).toHaveText(
       new RegExp(`^Programmet ${tag}2010–2032$`),
     );
@@ -1344,6 +1348,7 @@ test.describe("programmes", () => {
     ).toHaveText([new RegExp(`Strekning 1 ${tag}`)]);
     // "Del av" leads to the programme.
     await page.goto(`${await addressOf(id("section-3"))}`);
+    await unfoldProgramme(post);
     await post.locator("[data-part-of]").getByRole("link").click();
     await expect(page).toHaveURL(new RegExp(`${await addressOf(id("programme"))}`));
     await expect(post.locator("[data-programme-sections]")).toBeVisible();
@@ -1421,6 +1426,7 @@ test.describe("programmes", () => {
       new RegExp(`Strekning 2 ${tag}`),
     ]);
     await post.locator("[data-programme-sections]").getByRole("link", { name: new RegExp(`Strekning 2 ${tag}`) }).click();
+    await unfoldProgramme(post);
     await expect(post.locator("[data-sibling-sections]").getByRole("link")).toHaveText([
       new RegExp(`Strekning 4 ${tag}`),
       new RegExp(`Strekning 1 ${tag}`),
@@ -1461,6 +1467,7 @@ test.describe("programmes", () => {
     await page.locator("[data-edit-dock]").getByRole("button", { name: "Lagre" }).click();
     await expect(page.getByText("2 endringer er lagret")).toBeVisible();
     const post = page.locator("[data-project-post]");
+    await unfoldProgramme(post);
     await expect(post.locator("[data-part-of]").getByRole("link")).toHaveText(
       new RegExp(`^Programmet ${tag}`),
     );

@@ -65,6 +65,7 @@ import {
 } from "../lib/suggestions";
 import {
   tabLabel,
+  countBadge,
   dangerButton,
   fieldControl,
   menuItem,
@@ -120,6 +121,17 @@ const added =
   "rounded-none bg-diff-add px-px text-diff-add-ink no-underline box-decoration-clone";
 const chip = "inline-flex min-h-6 items-center rounded-md px-1.75 text-ui";
 
+/**
+ * A row of the review lists (Forslag, Ettersyn): no frame of its own, the
+ * rows parted by hairlines, the wash bleeding 8px past the text while closed.
+ */
+const listRow = "-mx-2 px-2";
+const rowWash = (expanded: boolean) =>
+  !expanded && [
+    "hover:bg-ink/[0.05] pointer-coarse:active:bg-ink/[0.05]",
+    "dark:hover:bg-surface-muted/65 dark:pointer-coarse:active:bg-surface-muted/65",
+  ];
+
 const kindIcons: Record<SuggestionKind, typeof AddIcon> = {
   project: AddIcon,
   correction: EditIcon,
@@ -130,7 +142,7 @@ function KindIcon({ kind }: { kind: SuggestionKind }) {
   const Icon = kindIcons[kind];
   return (
     <span
-      className="grid size-8 shrink-0 place-items-center rounded-none bg-surface-muted text-ink-soft"
+      className="grid size-5 shrink-0 place-items-center text-muted"
       data-kind={kind}
       data-tooltip={kindLabels[kind]}
     >
@@ -145,20 +157,21 @@ export function changeCount(count: number) {
   return `${count} ${count === 1 ? "endring" : "endringer"}`;
 }
 
+/** A status as everywhere else: its mark in colour, its name muted. */
 const statusChip: Record<SuggestionStatus, string> = {
-  pending: "text-status-construction-ink [&>i]:bg-status-construction",
-  approved: "text-status-completed-ink [&>i]:bg-status-completed",
-  rejected: "text-danger [&>i]:bg-danger",
+  pending: "[&>i]:bg-status-construction",
+  approved: "[&>i]:bg-status-completed",
+  rejected: "[&>i]:bg-danger",
 };
 function StatusBadge({ status }: { status: SuggestionStatus }) {
   return (
     <span
       className={cn(
-        "inline-flex h-6 shrink-0 items-center gap-1.5 text-xs font-medium",
+        "inline-flex h-6 shrink-0 items-center gap-1.5 text-xs text-muted",
         statusChip[status],
       )}
     >
-      <i className="size-1.75 rounded-none" aria-hidden="true" />
+      <i className="size-2 rounded-none" aria-hidden="true" />
       {statusLabels[status]}
     </span>
   );
@@ -704,7 +717,7 @@ function PreviewMap({ project }: { project: Project }) {
   // A programme has no drawing of its own.
   if (project.programme) return null;
   return (
-    <div className="h-52 overflow-hidden rounded-lg border border-border max-md:h-44">
+    <div className="h-52 overflow-hidden rounded-lg border border-ink max-md:h-44">
       <ProjectMap projects={[project]} city={project.city} compact frame />
     </div>
   );
@@ -959,19 +972,14 @@ function SuggestionRow({
 
   return (
     <article
-      className={cn(
-        !expanded && [
-            "hover:bg-ink/[0.05] pointer-coarse:active:bg-ink/[0.05]",
-            "dark:hover:bg-surface-muted/65 dark:pointer-coarse:active:bg-surface-muted/65",
-          ],
-      )}
       aria-labelledby={`${bodyId}-title`}
       data-suggestion={suggestion.kind}
       data-expanded={expanded || undefined}
+      className={cn(listRow, rowWash(expanded))}
     >
       <button
         type="button"
-        className="flex w-full items-center gap-3 px-4 py-3 text-left outline-offset-[-2px] max-md:px-3.5"
+        className="flex w-full items-center gap-3 py-3 text-left outline-offset-[-2px]"
         aria-expanded={expanded}
         aria-controls={bodyId}
         onClick={onToggle}
@@ -1029,7 +1037,7 @@ function SuggestionRow({
       >
         <div className="min-h-0 overflow-hidden">
           {mounted && (
-            <div className="space-y-4 px-4 pb-4 pl-15 max-md:px-3.5">
+            <div className="space-y-4 pb-4 pl-8 max-md:pl-0">
               {suggestion.kind === "project" && (
                 <ProjectBody
                   project={suggestion.data.project}
@@ -1321,8 +1329,12 @@ export default function SuggestionList({
           </>
         )}
         {tabs.length > 0 && (
+          // Phones: the tabs scroll sideways rather than run past the gutter.
           <nav
-            className={cn("mb-4 flex gap-6 border-b border-border", !embedded && "px-1")}
+            className={cn(
+              "mb-2 flex gap-5 overflow-x-auto border-b border-border [scrollbar-width:none]",
+              !embedded && "px-1",
+            )}
             aria-label="Forslag"
           >
             {tabs.map(({ id, label, count }) => (
@@ -1330,7 +1342,7 @@ export default function SuggestionList({
                 type="button"
                 key={id}
                 className={cn(
-                  "-mb-px flex min-h-11 items-center gap-1.75 border-b-2 border-transparent",
+                  "-mb-px flex min-h-11 shrink-0 items-center gap-1.75 border-b-2 border-transparent",
                   tabLabel,
                   "hover:text-ink",
                   "aria-pressed:border-ink aria-pressed:text-ink",
@@ -1343,7 +1355,10 @@ export default function SuggestionList({
               >
                 {label}
                 {count !== undefined && (
-                  <span className="rounded-xl bg-surface-muted px-1.75 py-px text-xs font-semibold text-muted tabular-nums">
+                  <span
+                    className={countBadge}
+                    data-tooltip={id === "checks" ? "Bør sjekkes" : undefined}
+                  >
                     {count}
                   </span>
                 )}
@@ -1359,7 +1374,7 @@ export default function SuggestionList({
             onChange={onChange}
           />
         ) : (
-        <div className="overflow-hidden border border-ink bg-surface">
+        <div>
           {!lists ? (
             <LoadingState className="min-h-40" error={loadError}>
               Henter forslag …

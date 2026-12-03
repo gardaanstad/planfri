@@ -5,7 +5,7 @@ import AuthShell from "../../app/components/auth-shell";
 
 export default function AccountPage({ user }: { user: ComponentProps<typeof AccountSettings>["user"] }) {
   return (
-    <AuthShell back={null}>
+    <AuthShell>
       <AccountSettings user={user} />
     </AuthShell>
   );

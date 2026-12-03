@@ -2,7 +2,7 @@
 
 import { Fragment, type ReactNode } from "react";
 import { Menu } from "@base-ui/react/menu";
-import { OverflowMenuHorizontalIcon } from "./icons";
+import { LoginIcon, OverflowMenuHorizontalIcon } from "./icons";
 import { cn } from "../lib/cn";
 import {
   countBadge,
@@ -30,7 +30,12 @@ export type OverflowAction = {
   pressed?: boolean;
   /** Destructive, such as deleting: in the danger colour. */
   danger?: boolean;
+  /** Signed out: muted, and using it asks to log in first. */
+  locked?: boolean;
 };
+
+/** A row a guest can't use yet: muted, its icon fainter. */
+const lockedItem = "text-muted [&>svg]:text-muted/60";
 
 /** A header's "more" menu: a project's actions, say. */
 export function OverflowMenu({
@@ -65,7 +70,10 @@ export function OverflowMenu({
       </DropdownTrigger>
       <DropdownPopup>
         {actions.map((action, index) => {
-          const end =
+          const end = action.locked ? (
+            // Locked for guests: using it asks them to log in.
+            <LoginIcon size={16} className="ml-auto text-muted/60" aria-hidden="true" />
+          ) :
             (action.count ?? 0) > 0 ? (
               <span className={cn(countBadge, "ml-auto")}>
                 {action.count! > 99 ? "99+" : action.count}
@@ -75,8 +83,7 @@ export function OverflowMenu({
                 <SwitchTrack on={action.checked} />
               </span>
             ) : null;
-          const label =
-            action.count && action.count > 0
+          const label = action.count && action.count > 0
               ? `${action.label} (${action.count})`
               : undefined;
           const separator = action.danger && index > 0 && (
@@ -91,10 +98,14 @@ export function OverflowMenu({
               className={cn(
                 item,
                 action.danger && menuItemDanger,
+                action.locked && lockedItem,
               )}
               onClick={action.onSelect}
               aria-label={label}
+              // Named as it reads; that it asks to log in, said after.
+              aria-description={action.locked ? "Krever innlogging" : undefined}
               data-overflow-action={action.id}
+              data-locked={action.locked || undefined}
             >
               {action.icon}
               {action.label}
@@ -104,12 +115,15 @@ export function OverflowMenu({
           ) : (
             <Menu.CheckboxItem
               key={action.id}
-              className={item}
+              className={cn(item, action.locked && lockedItem)}
               checked={toggle}
               closeOnClick
               onCheckedChange={action.onSelect}
               aria-label={label}
+              // Named as it reads; that it asks to log in, said after.
+              aria-description={action.locked ? "Krever innlogging" : undefined}
               data-overflow-action={action.id}
+              data-locked={action.locked || undefined}
             >
               {action.icon}
               {action.label}

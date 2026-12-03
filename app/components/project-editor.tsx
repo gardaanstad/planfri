@@ -162,7 +162,13 @@ export default function ProjectEditor({
     <ProjectEditContext value={edit}>
       <PanelHeader title={suggest ? "Foreslå prosjekt" : "Nytt prosjekt"} />
       <div
-        className={cn(`min-h-0 flex-1 overflow-y-auto overscroll-contain scroller`, underHeader)}
+        className={cn(
+          `min-h-0 flex-1 overflow-y-auto overscroll-contain scroller`,
+          underHeader,
+          // What scrolls into view stops clear of the dock (its card, 12px
+          // below it and 12px above).
+          "scroll-pb-24",
+        )}
         data-project-editor=""
         data-drawer-scroll
       >

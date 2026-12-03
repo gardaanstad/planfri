@@ -32,10 +32,10 @@ function Count({ count }: { count: number }) {
 }
 
 /**
- * The signed-in member's menu from their avatar. On phones, a sheet: their
- * profile, with settings beside it, what they saved, their alerts and
- * their suggestions, how the list is laid out and dark mode, then logging
- * out. Moderators switch
+ * The signed-in member's menu from their avatar. On phones, a sheet headed
+ * by who they are (avatar, name, "Se profil"), then what they saved, their
+ * alerts and their suggestions, how the list is laid out, dark mode and the
+ * settings, then logging out. Moderators switch
  * moderator mode off to view the app as a member, and, with it on, reach
  * the suggestion queue and Ettersyn just below it. On desktop, a card up
  * from the account's pill previewing their profile, with the way to all of
@@ -102,18 +102,19 @@ export default function AccountMenu({
   }
   if (mobile) {
     const actions: SheetAction[] = [
+      // The sheet's head: who they are, the way to their profile under the
+      // name. Named "Din profil" for screen readers.
       {
         id: "profile",
-        label: "Din profil",
-        icon: <ProfileAvatar name={username} className="size-6 text-2xs" />,
-        opens: true,
+        label: username,
+        icon: (
+          <>
+            <ProfileAvatar name={username} className="size-10 text-sm" />
+            <span className="sr-only">Din profil,</span>
+          </>
+        ),
+        detail: "Se profil",
         onSelect: onProfile,
-        aside: {
-          id: "settings",
-          label: "Innstillinger",
-          icon: <SettingsIcon size={20} />,
-          onSelect: onSettings,
-        },
       },
       {
         id: "saved",
@@ -184,6 +185,12 @@ export default function AccountMenu({
         onSelect: toggleTheme,
         keepsOpen: true,
         divided: display.length === 0,
+      },
+      {
+        id: "settings",
+        label: "Innstillinger",
+        icon: <SettingsIcon size={20} />,
+        onSelect: onSettings,
       },
       {
         id: "sign-out",

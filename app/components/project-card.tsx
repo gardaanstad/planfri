@@ -14,8 +14,8 @@ import { type ProjectNews, unreadCount, unreadSummary } from "../lib/unread";
 import { cn } from "../lib/cn";
 import { keyboardFocused, statusTone, wrapTitle } from "../lib/ui";
 import ImageGallery from "./image-gallery";
-import PhaseTimeline from "./phase-timeline";
 import { phaseDate } from "../lib/phase-track";
+import { phaseLabels } from "../lib/project-timeline";
 import { CommentIcon, SaveIcon } from "./drawn-icons";
 import { ConsultationChip } from "./consultation";
 
@@ -54,12 +54,12 @@ const cardStat = "relative z-1 inline-flex items-center gap-1.25 tabular-nums";
 // One line each, so a compact row keeps one height (18 + 2 + 22 + 4 + 18)
 // unless its title needs more.
 const meta = "flex min-w-0 items-center text-xs leading-4.5 text-muted";
-// Expanded: the actions under the photos, set as the tabs are (condensed,
-// semibold) but in sentence case, soft until hovered; above the card link.
+// Expanded: the actions under the photos, quiet: sans, regular, soft until
+// hovered; above the card link.
 // Under the pointer each washes a step darker than the card behind it, the
 // wash reaching past the text so nothing shifts off its edge.
 const action = cn(
-  "relative z-1 inline-flex h-6 items-center gap-1.5 font-condensed text-sm leading-5 font-semibold whitespace-nowrap text-ink-soft tabular-nums",
+  "relative z-1 inline-flex h-6 items-center gap-1.5 text-sm leading-5 whitespace-nowrap text-ink-soft tabular-nums",
   "hover:text-ink [&>svg]:shrink-0",
   "before:absolute before:-inset-x-1.5 before:inset-y-0 before:-z-1 hover:before:bg-ink/[0.07] dark:hover:before:bg-surface-muted",
   "after:absolute after:-inset-x-1.5 after:-inset-y-1.5 focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-focus",
@@ -127,11 +127,24 @@ export default memo(function ProjectCard({
   const expanded = density === "expanded";
   const fresh = news && unreadCount(news) > 0 ? news : undefined;
   const hasPhotos = projectPhotos(project).length > 0;
-  // A timeline only once two of its phases are dated: with one, it has
-  // nothing to measure between.
-  const timed =
-    projectPhases(project).filter((phase) => phaseDate(project, phase))
-      .length > 1;
+  // Expanded: its phases by the timeline's names and years, the one it's
+  // in among them however it's dated; other undated ones left out. The
+  // one it's in, undated, takes the status's name ("Under bygging").
+  const phases = projectPhases(project);
+  const now = phases.indexOf(project.status);
+  const steps = phases.flatMap((phase, index) => {
+    const year = phaseDate(project, phase).slice(0, 4);
+    if (!year && index !== now) return [];
+    return [
+      {
+        phase,
+        year,
+        label:
+          index === now && !year ? statuses[phase].label : phaseLabels[phase],
+        when: index < now ? "past" : index === now ? "now" : "next",
+      },
+    ];
+  });
   const [photosMounted, setPhotosMounted] = useState(expanded);
   if (expanded && !photosMounted) setPhotosMounted(true);
   const title = (
@@ -176,9 +189,9 @@ export default memo(function ProjectCard({
       </a>
     </h2>
   );
+  // The status in words; its mark is the band down the row's edge.
   const status = (
-    <span className="inline-flex min-w-0 items-center gap-1.5 whitespace-nowrap">
-      <i className={statusTone[project.status].mark} />
+    <span className="min-w-0 whitespace-nowrap">
       {statuses[project.status].label}
     </span>
   );
@@ -187,7 +200,7 @@ export default memo(function ProjectCard({
   // The plate's values without their names, in one quiet line parted by
   // faint hairlines; a year or budget the project lacks drops out.
   const figures = (
-    <span className="flex min-w-0 items-center overflow-hidden whitespace-nowrap [&>*+*]:ml-2.5 [&>*+*]:border-l [&>*+*]:border-ink/25 [&>*+*]:pl-2.5">
+    <span className="flex min-w-0 items-center overflow-hidden whitespace-nowrap [&>*+*]:ml-2.5 [&>*+*]:border-l [&>*+*]:border-border [&>*+*]:pl-2.5">
       {status}
       {year && <span className="font-mono tabular-nums">{year}</span>}
       {budget && <span className="font-mono tabular-nums">{budget}</span>}
@@ -213,7 +226,8 @@ export default memo(function ProjectCard({
       className={cn(
         // The same padding in both densities, so the place and title stay
         // put when switching.
-        "relative isolate border-b border-border py-3.5 max-md:py-3",
+        // Room on the left for the status band.
+        "relative isolate border-b border-border py-3.5 pl-4.5 max-md:py-3",
         !expanded && "flex items-center gap-4 max-md:gap-3",
         // Hover wash bleeds slightly past the text edge, like a list row.
         // Instant, so moving down the list reads as a pointer, not a fade.
@@ -222,15 +236,19 @@ export default memo(function ProjectCard({
         // As dark as the other hovers in light mode; a touch shows it too.
         "hover:before:bg-ink/[0.05] dark:hover:before:bg-surface-muted/65",
         "pointer-coarse:active:before:bg-ink/[0.05] dark:pointer-coarse:active:before:bg-surface-muted/65",
-        offMap && [
-          // Out of sight, these rows skip paint and hit tests: a place can
-          // list many more of them than the map shows. The margin keeps the
-          // hover wash, which bleeds past the row, from being clipped.
-          "[content-visibility:auto] [overflow-clip-margin:12px]",
-          expanded
-            ? "[contain-intrinsic-size:auto_440px]"
-            : "[contain-intrinsic-size:auto_92px]",
-        ],
+        // Its height remembered as laid out (until then the mean of its
+        // kind, with photos and without), for whenever it skips its layout:
+        // out of the map's view, or out of sight while the sidebar is
+        // dragged wider or narrower (`data-resizing`, see globals.css).
+        // The margin keeps the hover wash, which bleeds past the row, and
+        // focus rings from being clipped then.
+        "[overflow-clip-margin:12px]",
+        expanded
+          ? "[contain-intrinsic-size:auto_290px]"
+          : "[contain-intrinsic-size:auto_93px]",
+        // Out of sight, these rows skip paint and hit tests: a place can
+        // list many more of them than the map shows.
+        offMap && "[content-visibility:auto]",
       )}
       data-card-id={project.id}
       data-off-map={offMap || undefined}
@@ -260,6 +278,17 @@ export default memo(function ProjectCard({
         data-press=""
         onClick={() => onOpen(project.id)}
       />
+      {/* The status, as a band of its mark's hatching down the row's
+          edge: it scans down the list as a drawing's revision column, and
+          reads without colour. */}
+      <i
+        aria-hidden="true"
+        className={cn(
+          statusTone[project.status].mark,
+          "absolute top-4 bottom-4 left-0 h-auto w-1.5 max-md:top-3.5 max-md:bottom-3.5",
+        )}
+        data-status-band={project.status}
+      />
       {/* Compact rows have no photos. The expanded view's mount the first
           time it shows, so the compact list neither renders nor fetches
           them; once shown they stay mounted, hidden in the compact view, so
@@ -275,15 +304,52 @@ export default memo(function ProjectCard({
             </span>
           </p>
           {title}
-          <p className={cn(meta, "mt-1")}>{figures}</p>
-          {/* The project page's timeline, its phases alone. */}
-          {timed && (
-            <PhaseTimeline
-              project={project}
-              phasesOnly
-              className="mt-2.5 font-mono text-xs leading-4 tabular-nums"
-            />
-          )}
+          {/* One line for the budget, the status and the years: the
+              budget first, as it keeps its width and the phases don't,
+              then the phases in order, the one it's in set in ink, where
+              the compact row has the status and the year it's done. */}
+          <p
+            className="mt-1 text-xs leading-4.5 text-muted"
+            data-phase-line=""
+          >
+            {budget && (
+              <span className="mr-2.5 inline-block border-r border-border pr-2.5 font-mono whitespace-nowrap text-ink-soft tabular-nums">
+                {budget}
+              </span>
+            )}
+            {steps.map(({ phase, year, label, when }, index) => (
+              <Fragment key={phase}>
+                {index > 0 && (
+                  <span aria-hidden="true" className="px-1.5">
+                    →
+                  </span>
+                )}
+                <span
+                  className={cn(
+                    "whitespace-nowrap",
+                    when === "now" && "font-medium text-ink",
+                  )}
+                  data-phase={phase}
+                  data-current={when === "now" || undefined}
+                >
+                  {label}
+                  {year && (
+                    <>
+                      {" "}
+                      <span
+                        className={cn(
+                          "font-mono tabular-nums",
+                          when !== "now" && "text-ink-soft",
+                        )}
+                      >
+                        {year}
+                      </span>
+                    </>
+                  )}
+                </span>
+              </Fragment>
+            ))}
+          </p>
           {project.description && (
             <p className="mt-1.5 line-clamp-2 text-sm leading-5 text-ink-soft">
               {project.description.split("\n")[0]}
@@ -346,7 +412,7 @@ export default memo(function ProjectCard({
           {/* Shown with none too, as a way into the discussion. */}
           <button
             type="button"
-            className={action}
+            className={cn(action, commentCount === 0 && "text-muted")}
             aria-label={commentLabel}
             data-press=""
             // Named here, or in its tooltip where the word gives way.

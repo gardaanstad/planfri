@@ -53,10 +53,8 @@ export const mobileDrawerClasses = [
   // Rendered into the sheet layer, they stand on its ring of paper; see
   // `SheetLayer`.
   "z-[800] rounded-t-sheet border-t border-ink bg-surface text-ink",
-  // Floating, a sheet of paper laid on the map, framed in ink at its sides
-  // as along its top (its bottom is `ScrollFade`'s rule); grown to the
-  // screen's sides, the frame there goes.
-  "border-x border-x-transparent in-data-[floating=true]:border-x-ink",
+  // A sheet of paper laid across the map, edge to edge at every height:
+  // framed in ink along its top alone (see `floatingGap` in drawer.tsx).
   "[--drawer-content-height:100dvh] [--drawer-bleed-background:var(--color-surface)]",
   // The sheet glides; what it holds stays still, but for the sheets it
   // opens (see `sheet-motion`). Under reduced motion, nothing moves.
@@ -70,10 +68,16 @@ export const panelDrawerClasses = cn(
 /**
  * A drawer whose content frames its own parts (a project's header tiles
  * and its sheet, `mobileSheet`): the popup is bare, the map showing
- * between them. Its ring of paper is theirs.
+ * between them. Its ring of paper is theirs. At full height there's no map
+ * left to see: paper fills behind the tiles, the gap under them and the
+ * strip above them, so they read as a header on the page, not torn edges.
+ * Dragged, it is bare again, so the map shows as it comes down.
  */
-export const detachedDrawerClasses =
-  "border-t-0 border-x-0 bg-transparent shadow-none! data-[swipe-direction=down]:border-t-0";
+export const detachedDrawerClasses = cn(
+  "border-t-0 border-x-0 bg-transparent shadow-none! data-[swipe-direction=down]:border-t-0",
+  "not-data-snap:not-data-swiping:bg-surface",
+  "not-data-snap:not-data-swiping:before:absolute not-data-snap:not-data-swiping:before:inset-x-0 not-data-snap:not-data-swiping:before:bottom-full not-data-snap:not-data-swiping:before:h-[calc(22px+env(safe-area-inset-top))] not-data-snap:not-data-swiping:before:bg-surface not-data-snap:not-data-swiping:before:content-['']",
+);
 /** Holds a drawer's `ScrollFade` to the screen's bottom edge. */
 export const visibleBottomClasses =
   "[--drawer-visible-bottom:calc(var(--drawer-snap-point-offset)+var(--drawer-swipe-movement-y))]";
@@ -463,6 +467,8 @@ export type PanelFrame = {
   onClose: () => void;
   onBack?: () => void;
   closeLabel: string;
+  /** Leaves the close button without a tooltip, as a project's has none. */
+  closeUntipped?: boolean;
 };
 export const PanelFrameContext = createContext<PanelFrame | null>(null);
 
@@ -493,16 +499,16 @@ export function PanelHeader({
 }) {
   const frame = use(PanelFrameContext);
   if (!frame) throw new Error("PanelHeader must be used within a Panel.");
-  const { mobile, onClose, closeLabel } = frame;
+  const { mobile, onClose, closeLabel, closeUntipped } = frame;
   const onBack = back ?? frame.onBack;
   return (
     // A title block (`headerBar`): back, the title, then the panel's own
-    // controls and close, each in a ruled cell.
+    // controls and close, each in a square cell.
     <header className={headerBar} data-panel-header="">
       {onBack && (
         <button
           type="button"
-          className={cn(headerCell, "border-r border-l-0")}
+          className={headerCell}
           onClick={onBack}
           aria-label="Tilbake"
           data-tooltip={mobile ? undefined : "Tilbake"}
@@ -539,7 +545,7 @@ export function PanelHeader({
         className={headerCell}
         onClick={onClose}
         aria-label={closeLabel}
-        data-tooltip={mobile ? undefined : closeLabel}
+        data-tooltip={mobile || closeUntipped ? undefined : closeLabel}
         data-sidebar-close=""
       >
         <CloseIcon size={20} />
@@ -644,7 +650,7 @@ export function Panel({
         {onBack && (
           <button
             type="button"
-            className={cn(headerCell, "border-r border-l-0")}
+            className={headerCell}
             onClick={onBack}
             aria-label="Tilbake"
           >

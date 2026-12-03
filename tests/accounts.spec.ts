@@ -729,9 +729,16 @@ for (const viewport of [
     for (const name of [/^Lagret/, /^Forslag/, /^Innstillinger/])
       await expect(panel.getByRole("button", { name })).toHaveCount(0);
     await expect(page).toHaveURL(/:\d+\/(\?|$)/);
-    // Named in the panel's header, like any other panel.
+    // Named in the panel's header, like any other panel, and by name on
+    // the card under it.
     await expect(
       panel.locator("[data-panel-header]").getByRole("heading", {
+        name: "Profil",
+        exact: true,
+      }),
+    ).toBeVisible();
+    await expect(
+      panel.locator("[data-profile-who]").getByRole("heading", {
         name: person.username,
         exact: true,
       }),
@@ -799,19 +806,18 @@ for (const viewport of [
         .click();
     await expect(panel).toHaveCount(0);
     await openAccountPlace(page, "Innstillinger");
-    // In the account's panel, opening on the account's tab.
+    // In the account's panel: one page, the display first, then the account.
     const settings = panel;
     await expect(settings.getByText("Koblet til Google")).toBeVisible();
     await expect(
       settings.getByRole("heading", { name: "Innstillinger" }),
     ).toBeVisible();
-    await expect(settings.getByRole("tab")).toHaveText([
-      "Konto",
+    await expect(settings.getByRole("tab")).toHaveCount(0);
+    await expect(settings.getByRole("heading", { level: 2 })).toHaveText([
       "Visning",
+      "Konto",
+      "Slett konto",
     ]);
-    await expect(
-      settings.getByRole("tab", { name: "Konto", exact: true }),
-    ).toHaveAttribute("aria-selected", "true");
     await expect(
       settings.getByRole("button", { name: "Tilbake", exact: true }),
     ).toHaveCount(0);
@@ -857,28 +863,17 @@ for (const viewport of [
   });
 }
 
-test("settings switch tabs, and their display choices take hold at once", async ({
+test("settings show on one page, and their display choices take hold at once", async ({
   page,
   context,
 }) => {
   const person = await member({ username: uniqueName("tabs") });
   await signIn(context, person);
   await page.goto("/konto");
-  const tab = (name: string) => page.getByRole("tab", { name, exact: true });
-  await expect(tab("Konto")).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab")).toHaveCount(0);
   await expect(page.getByText("Koblet til Google")).toBeVisible();
 
-  // The arrows move along the tabs.
-  await tab("Konto").focus();
-  await page.keyboard.press("ArrowRight");
-  await expect(tab("Visning")).toBeFocused();
-  await expect(tab("Visning")).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByText("Koblet til Google")).toBeHidden();
-  await page.keyboard.press("ArrowLeft");
-  await expect(tab("Konto")).toHaveAttribute("aria-selected", "true");
-
-  await tab("Visning").click();
-  const display = page.getByRole("tabpanel", { name: "Visning" });
+  const display = page.getByRole("region", { name: "Visning" });
   const theme = display.getByRole("radiogroup", { name: "Tema" });
   await expect(theme.getByRole("radio", { name: /^Som enheten/ })).toBeChecked();
   await theme.getByRole("radio", { name: "Mørk", exact: true }).click();
@@ -905,7 +900,6 @@ test("settings switch tabs, and their display choices take hold at once", async 
   await shot(page, "settings-display");
   // Kept in this browser, as the list and the map read them.
   await page.reload();
-  await tab("Visning").click();
   await expect(list.getByRole("radio", { name: /^Utvidet/ })).toBeChecked();
   await expect(legend).toBeChecked();
 });
@@ -952,9 +946,10 @@ test("account settings contain account actions and deletion can be cancelled", a
   await expect(page.getByLabel("Bekreft brukernavn for sletting")).toHaveCount(
     0,
   );
+  // Back to the map, as on every page of its own.
   await expect(
     page.getByRole("link", { name: "Tilbake", exact: true }),
-  ).toHaveCount(0);
+  ).toHaveAttribute("href", "/");
 });
 
 test("a profile's comment opens at its place in the project", async ({

@@ -12,8 +12,8 @@ import { foldAway, useFoldAway } from "../lib/use-fold-away";
 
 /**
  * The first visit's welcome, at the top of the list: a note on the sheet,
- * framed in ink with a hatched band down its edge, a title and a few
- * words, its ✕ in a ruled cell. It stays until closed. Shown once
+ * unframed, flagged by a hatched band down its edge, a title and a few
+ * words, its ✕ a plain button at the top right. It stays until closed. Shown once
  * the browser says it hasn't been closed, unfolding into place the first
  * time; coming back to it from "Nytt", it's simply there. Closed, it
  * folds away.
@@ -45,16 +45,15 @@ export default function WelcomeRow() {
       data-welcome=""
     >
       <div className="min-h-0 overflow-hidden">
-        <div className="border-b border-border py-4 max-md:py-3.5">
-          {/* A note on the sheet: framed in ink, a band of hatching down its
-              edge as a drawing flags a note, and its ✕ in a cell of its own
-              as a title block's controls are. */}
+        <div className="py-4 max-md:py-3.5">
+          {/* A note on the sheet: a band of hatching down its edge, as a
+              drawing flags a note, and its ✕ at the top right. */}
           <section
-            className={noteFrame}
+            className={cn(noteFrame, "relative")}
             aria-labelledby="welcome-title"
           >
             <span aria-hidden="true" className={noteFlag} />
-            <div className="min-w-0 flex-1 py-3 pr-3 pl-4 max-md:pl-3.5">
+            <div className="min-w-0 flex-1 pr-9 pl-3.5">
               <h2
                 id="welcome-title"
                 className="text-item leading-5.5 text-pretty text-ink"
@@ -62,15 +61,17 @@ export default function WelcomeRow() {
                 Velkommen til Planfri
               </h2>
               <p className="mt-1 text-sm leading-5 text-pretty text-ink-soft">
-                Følg byggeprosjekter i hele Norge. Listen viser det som er på
-                kartet.
+                Kart over bygge- og samferdselsprosjekter i Norge: når de blir
+                ferdige, hva de koster og hva som skjer nå.
               </p>
             </div>
+            {/* 32px drawn, 44px to the touch. */}
             <button
               type="button"
               className={cn(
-                "grid w-11 shrink-0 place-items-center border-l border-ink text-muted",
-                "hover:bg-surface-muted hover:text-ink pointer-coarse:active:bg-surface-muted",
+                "absolute -top-1.5 -right-2 grid size-8 place-items-center text-muted",
+                "after:absolute after:-inset-1.5",
+                "hover:bg-ink/[0.05] hover:text-ink pointer-coarse:active:bg-ink/[0.05]",
               )}
               aria-label="Lukk velkomsten"
               data-tooltip="Lukk"

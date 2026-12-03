@@ -1,6 +1,6 @@
 "use client";
-import { type CSSProperties, useEffect, useRef } from "react";
-import { ChevronRightIcon } from "./icons";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ChevronDownIcon, ChevronRightIcon } from "./icons";
 import {
   datedPhases,
   dateTime,
@@ -21,7 +21,7 @@ import {
 } from "../lib/programmes";
 import { highlightProject, openProject } from "../lib/project-overlay";
 import { cn } from "../lib/cn";
-import { keyboardFocused, menuSeparator, statusTone } from "../lib/ui";
+import { keyboardFocused, statusTone } from "../lib/ui";
 import { useCommunity } from "./community-provider";
 import { openInPlace } from "./project-card";
 import { useNow } from "./relative-time";
@@ -238,8 +238,39 @@ export function ProgrammeSections({
       (!showToday || Math.abs(place - todayAt) > 0.12)
     );
   });
+  // Today, one dashed line from the first bar down to the axis's "Nå".
+  const chart = useRef<HTMLDivElement>(null);
+  const [todayTop, setTodayTop] = useState<number>();
+  useLayoutEffect(() => {
+    const box = chart.current;
+    if (!box || !charted) return;
+    const measure = () => {
+      const bar = box.querySelector("[data-section-bar]");
+      if (bar)
+        setTodayTop(
+          bar.getBoundingClientRect().top - box.getBoundingClientRect().top,
+        );
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [charted]);
   return (
-    <div className={className} data-programme-sections="" data-phase-strip="">
+    <div
+      ref={chart}
+      className={cn("relative isolate", className)}
+      data-programme-sections=""
+      data-phase-strip=""
+    >
+      {charted && todayTop !== undefined && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute bottom-5 z-1 border-l border-dashed border-ink"
+          style={{ left: at(now), top: todayTop - 6 }}
+          data-programme-today=""
+        />
+      )}
       <ol className="isolate -my-2" aria-label="Delstrekninger">
         {sections.map((section, index) => {
           const { spans, done, due } = timelines[index];
@@ -270,6 +301,7 @@ export function ProgrammeSections({
                   <span
                     className="relative mt-1.5 block h-2.5 shadow-[inset_0_0_0_1px_var(--color-ink)]"
                     aria-hidden="true"
+                    data-section-bar=""
                   >
                     {spans.flatMap(({ phase, from: start, to: end }) => {
                       const label = spanLabel(
@@ -327,10 +359,6 @@ export function ProgrammeSections({
                         data-tooltip={`Ferdig ${year(due)}`}
                       />
                     )}
-                    <span
-                      className="pointer-events-none absolute -inset-y-1.5 border-l border-dashed border-ink"
-                      style={{ left: at(now) } as CSSProperties}
-                    />
                   </span>
                 )}
               </ProjectLink>
@@ -365,7 +393,7 @@ export function ProgrammeSections({
               className="absolute -translate-x-1/2 font-medium text-ink-soft"
               style={{ left: at(now) }}
             >
-              I dag
+              Nå
             </span>
           )}
           {year(latest) !== year(from) && (
@@ -378,9 +406,10 @@ export function ProgrammeSections({
 }
 
 /**
- * The programme a section belongs to, as a card of its own: the programme
- * at its head, with what its sections add up to, then every section in
- * order, this one marked where it stands and the others opening.
+ * The programme a section belongs to, as one ruled row: "Del 3 av 3 i
+ * Ferjefri E39". Pressed, it unfolds the programme, with what its sections
+ * add up to, then every section in order, this one marked where it stands
+ * and the others opening.
  */
 function ProgrammeMembership({
   project,
@@ -405,12 +434,35 @@ function ProgrammeMembership({
   const summary = [span, programme.budget ? formatBudget(programme.budget) : ""]
     .filter(Boolean)
     .join(" · ");
+  const [open, setOpen] = useState(false);
+  const place = sections.findIndex((section) => section.id === project.id);
+  const listId = `programme-membership-${project.id}`;
   return (
     <section
-      className="mt-6 rounded-xl border border-border p-1.5"
+      className="mt-5 border-b border-border"
       aria-label={`Del av ${programme.title}`}
       data-programme-membership=""
     >
+      <button
+        type="button"
+        className={cn(
+          "flex min-h-11 w-full items-center gap-2 border-t border-border text-left text-ui text-muted",
+          "hover:text-ink [&>svg]:shrink-0 [&>svg]:text-muted aria-expanded:[&>svg]:rotate-180",
+        )}
+        aria-expanded={open}
+        aria-controls={listId}
+        data-programme-toggle=""
+        onClick={() => setOpen(!open)}
+      >
+        <span className="min-w-0 flex-1">
+          <span className="tabular-nums">
+            {place >= 0 ? `Del ${place + 1} av ${sections.length} i ` : "Del av "}
+          </span>
+          <span className="font-medium text-ink">{programme.title}</span>
+        </span>
+        <ChevronDownIcon size={16} aria-hidden="true" />
+      </button>
+      <div id={listId} hidden={!open} className="-mx-2.5 pb-2">
       <div data-part-of="">
         <ProjectLink
           project={programme}
@@ -426,7 +478,6 @@ function ProgrammeMembership({
           <ChevronRightIcon size={18} aria-hidden="true" className="shrink-0 text-muted" />
         </ProjectLink>
       </div>
-      <div className={menuSeparator} aria-hidden="true" />
       <ol
         className="flex flex-col gap-1"
         aria-label={`Delstrekninger i ${programme.title}`}
@@ -501,6 +552,7 @@ function ProgrammeMembership({
           );
         })}
       </ol>
+      </div>
     </section>
   );
 }

@@ -32,27 +32,29 @@ import { notify } from "./toast";
 const openLink =
   "relative inline-flex min-h-8 items-center gap-1 text-ui font-medium text-accent hover:underline hover:underline-offset-4 after:absolute after:inset-x-0 after:-inset-y-1.5";
 
+/**
+ * A row of the review lists (Forslag, Ettersyn): no frame of its own, the
+ * rows parted by hairlines, the wash bleeding 8px past the text while closed.
+ */
+const listRow = "-mx-2 px-2";
+const rowWash = (expanded: boolean) =>
+  !expanded && [
+    "hover:bg-ink/[0.05] pointer-coarse:active:bg-ink/[0.05]",
+    "dark:hover:bg-surface-muted/65 dark:pointer-coarse:active:bg-surface-muted/65",
+  ];
+
 const serious = (issues: CheckIssue[]) =>
   issues.some((issue) => issue.severity === "serious");
 
 /** "2 til", after the first issue on a closed row. */
 const more = (count: number) => (count > 0 ? ` · ${count} til` : "");
 
-function SeverityIcon({ issues }: { issues: CheckIssue[] }) {
+/** Read out per row; the group's head shows it. */
+function SeverityLabel({ issues }: { issues: CheckIssue[] }) {
   const high = serious(issues);
-  const Icon = high ? WarningAltIcon : CircleDashIcon;
-  const label = high ? "Bør sjekkes" : "Mangler opplysninger";
   return (
-    <span
-      className={cn(
-        "grid size-8 shrink-0 place-items-center rounded-none bg-surface-muted",
-        high ? "text-warning" : "text-ink-soft",
-      )}
-      data-severity={high ? "serious" : "minor"}
-      data-tooltip={label}
-    >
-      <Icon size={16} aria-hidden="true" />
-      <span className="sr-only">{label}</span>
+    <span className="sr-only" data-severity={high ? "serious" : "minor"}>
+      {high ? "Bør sjekkes" : "Mangler opplysninger"}
     </span>
   );
 }
@@ -62,8 +64,7 @@ function StatusLabel({ row }: { row: CheckQueueRow }) {
   return (
     <span
       className={cn(
-        "inline-flex h-6 shrink-0 items-center gap-1.5 text-xs font-medium",
-        statusTone[status].badge,
+        "inline-flex h-6 shrink-0 items-center gap-1.5 text-xs text-muted",
       )}
     >
       <i
@@ -143,25 +144,19 @@ function CheckRowView({
 
   return (
     <article
-      className={cn(
-        !expanded && [
-          "hover:bg-ink/[0.05] pointer-coarse:active:bg-ink/[0.05]",
-          "dark:hover:bg-surface-muted/65 dark:pointer-coarse:active:bg-surface-muted/65",
-        ],
-      )}
+      className={cn(listRow, rowWash(expanded))}
       aria-labelledby={`${bodyId}-title`}
       data-check-row={project.id}
       data-expanded={expanded || undefined}
     >
       <button
         type="button"
-        className="flex w-full items-center gap-3 px-4 py-3 text-left outline-offset-[-2px] max-md:px-3.5"
+        className="flex w-full items-center gap-3 py-3 text-left outline-offset-[-2px]"
         aria-expanded={expanded}
         aria-controls={bodyId}
         onClick={onToggle}
         data-row-toggle=""
       >
-        <SeverityIcon issues={issues} />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span
             id={`${bodyId}-title`}
@@ -169,6 +164,7 @@ function CheckRowView({
           >
             {project.title}
           </span>
+          <SeverityLabel issues={issues} />
           <span className="min-w-0 truncate text-xs text-muted" data-summary="">
             {first.reason}
             {more(issues.length - 1)}
@@ -197,7 +193,7 @@ function CheckRowView({
       >
         <div className="min-h-0 overflow-hidden">
           {mounted && (
-            <div className="space-y-4 px-4 pb-4 pl-15 max-md:px-3.5">
+            <div className="space-y-4 pb-4">
               <ul className="divide-y divide-border" aria-label="Avvik">
                 {issues.map((issue) => (
                   <li
@@ -345,41 +341,78 @@ export default function CheckQueue({
       });
   }
 
+  if (!rows)
+    return (
+      <LoadingState className="min-h-40" error={loadError}>
+        Henter ettersyn …
+      </LoadingState>
+    );
+  if (!rows.length)
+    return (
+      <EmptyState
+        level={2}
+        className="py-14"
+        icon={<CheckmarkIcon size={24} />}
+        title="Ingenting å sjekke"
+      />
+    );
+  // Wrong facts first, then what's missing: each under its own head, so the
+  // tab's count (the first group's) reads as what it counts.
+  const groups = [
+    {
+      id: "serious",
+      title: "Bør sjekkes",
+      icon: WarningAltIcon,
+      tone: "text-warning",
+      rows: rows.filter((row) => serious(row.issues)),
+    },
+    {
+      id: "minor",
+      title: "Mangler opplysninger",
+      icon: CircleDashIcon,
+      tone: "text-muted",
+      rows: rows.filter((row) => !serious(row.issues)),
+    },
+  ].filter((group) => group.rows.length);
   return (
-    <div className="overflow-hidden border border-ink bg-surface">
-      {!rows ? (
-        <LoadingState className="min-h-40" error={loadError}>
-          Henter ettersyn …
-        </LoadingState>
-      ) : rows.length ? (
-        <ul
-          className="list-none divide-y divide-border p-0"
-          onKeyDown={onKeyDown}
-          data-check-queue=""
+    <div onKeyDown={onKeyDown} data-check-queue="">
+      {groups.map(({ id, title, icon: Icon, tone, rows: groupRows }) => (
+        <section
+          key={id}
+          aria-labelledby={`check-group-${id}`}
+          className="mt-3 first:mt-0"
+          data-check-group={id}
         >
-          {rows.map((row) => (
-            <li key={row.project.id}>
-              <CheckRowView
-                row={row}
-                expanded={openId === row.project.id}
-                onToggle={() =>
-                  setOpenId(openId === row.project.id ? null : row.project.id)
-                }
-                onMutate={mutate}
-                onOpenProject={onOpenProject}
-                onEditProject={onEditProject}
-              />
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <EmptyState
-          level={2}
-          className="py-14"
-          icon={<CheckmarkIcon size={24} />}
-          title="Ingenting å sjekke"
-        />
-      )}
+          <h2
+            id={`check-group-${id}`}
+            className="flex min-h-9 items-center gap-2 border-b border-border text-ui font-medium text-ink"
+          >
+            <Icon size={16} aria-hidden="true" className={cn("shrink-0", tone)} />
+            {title}
+            <span className="font-mono text-2xs text-muted tabular-nums">
+              {groupRows.length}
+            </span>
+          </h2>
+          <ul className="list-none divide-y divide-border p-0">
+            {groupRows.map((row) => (
+              <li key={row.project.id}>
+                <CheckRowView
+                  row={row}
+                  expanded={openId === row.project.id}
+                  onToggle={() =>
+                    setOpenId(
+                      openId === row.project.id ? null : row.project.id,
+                    )
+                  }
+                  onMutate={mutate}
+                  onOpenProject={onOpenProject}
+                  onEditProject={onEditProject}
+                />
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
     </div>
   );
 }

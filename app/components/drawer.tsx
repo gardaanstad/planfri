@@ -148,6 +148,14 @@ function useDrawerMotion(
 }
 
 /**
+ * How far a floating drawer stands clear of the screen's sides and bottom.
+ * None: on a phone a sheet runs edge to edge at every height, framed only
+ * along its top, so no slivers of map show beside or under it. Set it back
+ * to 8 for sheets that float as cards; the hooks below then track it.
+ */
+const floatingGap: number = 0;
+
+/**
  * A floating drawer stands clear of the screen's edges by `--sheet-gap`. While
  * it is dragged, the gap follows it: whole at the height it rested at, none
  * at full height, in step in between. Let go, the gap eases on to its rest.
@@ -157,7 +165,7 @@ function useFloatingGap(content: HTMLElement | null, floating?: boolean) {
   React.useLayoutEffect(() => {
     floatingRef.current = floating;
   });
-  const tracking = floating !== undefined;
+  const tracking = floating !== undefined && floatingGap > 0;
   React.useEffect(() => {
     const popup = content?.closest<HTMLElement>("[data-slot=drawer-popup]");
     const viewport = popup?.parentElement;
@@ -208,7 +216,7 @@ function useFloatingGap(content: HTMLElement | null, floating?: boolean) {
         1,
         Math.max(0, (offset + movement) / (height - from)),
       );
-      viewport.style.setProperty("--sheet-gap", `${8 * share}px`);
+      viewport.style.setProperty("--sheet-gap", `${floatingGap * share}px`);
       viewport.style.setProperty(
         "--sheet-radius",
         `calc(var(--radius-sheet) * ${share})`,
@@ -273,7 +281,7 @@ function wrappingBox(node: Node, boxes: Map<Element, HTMLElement | null>) {
  */
 function pinLines(content: HTMLElement, viewport: HTMLElement) {
   const held = viewport.style.getPropertyValue("--sheet-gap");
-  viewport.style.setProperty("--sheet-gap", "8px");
+  viewport.style.setProperty("--sheet-gap", `${floatingGap}px`);
   const runs = new Map<HTMLElement, Text[]>();
   const boxes = new Map<Element, HTMLElement | null>();
   const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT);
@@ -336,7 +344,7 @@ function usePinnedLines(content: HTMLElement | null, floating?: boolean) {
     const viewport = content?.closest<HTMLElement>(
       "[data-slot=drawer-popup]",
     )?.parentElement;
-    if (!content || !viewport) return;
+    if (!content || !viewport || !floatingGap) return;
     if (floating === false && was === true) pinLines(content, viewport);
     if (!floating) return;
     // Shrinking, it stays pinned until its sides have come back in.
@@ -508,8 +516,13 @@ function DrawerContent({
           // viewport clips it a gap above it. The clip stays put on screen
           // while the popup moves, and eases with it as the gap closes. At
           // the sides it leaves the sheet's ring of paper, 3px of the 8.
+          // The gap is `floatingGap`: none, so phones' sheets meet the
+          // screen's edges at every height.
           floating !== undefined &&
-            "[--sheet-gap:0px] [--sheet-radius:0px] data-[floating=true]:[--sheet-gap:8px] data-[floating=true]:[--sheet-radius:var(--radius-sheet)] [clip-path:inset(0_calc(var(--sheet-gap)*0.625)_var(--sheet-gap)_round_0_0_var(--sheet-radius)_var(--sheet-radius))] transition-[clip-path] duration-450 ease-out-soft data-sheet-dragging:transition-none sheet-still:transition-none",
+            "[--sheet-gap:0px] [--sheet-radius:0px] [clip-path:inset(0_calc(var(--sheet-gap)*0.625)_var(--sheet-gap)_round_0_0_var(--sheet-radius)_var(--sheet-radius))] transition-[clip-path] duration-450 ease-out-soft data-sheet-dragging:transition-none sheet-still:transition-none",
+          floating !== undefined &&
+            floatingGap > 0 &&
+            "data-[floating=true]:[--sheet-gap:8px] data-[floating=true]:[--sheet-radius:var(--radius-sheet)]",
           viewportClassName,
         )}
       >

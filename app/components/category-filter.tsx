@@ -26,8 +26,8 @@ const chipChosen =
 
 /**
  * The filter's categories, in its sheet (phones) or popover: each main
- * category a row; chosen, it becomes an
- * outlined card with its subcategories as chips under it, "Alle" first.
+ * category a row; chosen, its subcategories open under it as chips, "Alle"
+ * first, in a group ruled down its left by a hairline from the icon.
  * The main row adds or removes the whole category. Inside, "Alle" is chosen
  * until chips narrow it; it widens it back, as unchoosing the last chip
  * does, and while chosen it removes the category, as the row does. A chosen chip is set as a filter pill is: a firmer border, a wash
@@ -83,7 +83,7 @@ export default memo(function CategoryFilter({
           "pointer-coarse:after:absolute pointer-coarse:after:-inset-y-1 pointer-coarse:after:inset-x-0",
           on
             ? cn("border-ink font-medium", chipChosen)
-            : cn("border-border-strong", chipWash),
+            : cn("border-border", chipWash),
         )}
         onClick={onClick}
       >
@@ -141,9 +141,8 @@ export default memo(function CategoryFilter({
             data-category-group={node.name}
             data-open={open}
             className={cn(
-              // Outlined while chosen; a plain row, the same size, while not.
-              // Square, as every control: its corners just off the row's.
-              "flex flex-col border transition-[border-color,margin] motion-reduce:transition-none",
+              // A plain row, chosen or not; its chips open under it.
+              "flex flex-col border border-transparent transition-[margin] motion-reduce:transition-none",
               ease,
               compact
                 ? // Snug while a row, so they sit as a menu's rows do; a
@@ -153,7 +152,6 @@ export default memo(function CategoryFilter({
                     open && "my-0.5",
                   )
                 : "rounded-xl p-1",
-              open ? "border-border" : "border-transparent",
             )}
           >
             <button
@@ -216,12 +214,14 @@ export default memo(function CategoryFilter({
               inert={!open}
             >
               <div className="min-h-0 overflow-hidden">
-                {/* In from the card's edge as the icon above, and as far
-                    up from its bottom. */}
+                {/* Ruled down from the icon's middle by a hairline, the
+                    chips in from it. */}
                 <div
                   className={cn(
-                    "flex flex-wrap gap-1.5",
-                    compact ? "px-2 pt-1.5 pb-1.75" : "p-2",
+                    "flex flex-wrap gap-1.5 border-l border-border",
+                    compact
+                      ? "mt-1 mb-1.5 ml-4 py-0.5 pr-2 pl-3"
+                      : "mt-1 mb-2 ml-4.5 py-0.5 pr-2 pl-3.5",
                   )}
                 >
                   {chip("Alle", open && !narrowed(node), () => all(node))}

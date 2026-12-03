@@ -34,7 +34,7 @@ function Code({ children }: { children: ReactNode }) {
 
 function Example({ children }: { children: string }) {
   return (
-    <pre className="overflow-x-auto rounded-lg bg-surface-muted px-3 py-2 font-mono text-xs leading-5 whitespace-pre text-ink scroller">
+    <pre className="rounded-lg bg-surface-muted px-3 py-2 font-mono text-xs leading-5 whitespace-pre-wrap break-all text-ink">
       {children}
     </pre>
   );

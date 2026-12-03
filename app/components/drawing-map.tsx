@@ -38,7 +38,7 @@ const ProjectMap = dynamic(() => import("./project-map"), { ssr: false });
 
 type Shape = "area" | "line";
 
-const segment = cn(segmentedOption, "text-xs font-medium");
+const segment = cn(segmentedOption, "text-xs");
 const toolButton = cn(iconButton, "size-9 rounded-lg pointer-coarse:size-11");
 const smallButton = cn(
   controlBase,
@@ -257,7 +257,7 @@ export default function DrawingMap({
               type="button"
               className={cn(
                 toolButton,
-                "aria-pressed:bg-ink/[0.06] aria-pressed:data-[idle]:text-muted",
+                "aria-pressed:bg-ink/[0.08] aria-pressed:data-[idle]:text-muted",
               )}
               aria-pressed={snap}
               data-idle={
@@ -369,7 +369,7 @@ export default function DrawingMap({
         >
           <div className="flex max-w-full justify-center gap-2">
             <div
-              className="pointer-events-auto flex min-h-11 max-w-full items-center gap-1 rounded-xl border border-ink bg-surface py-1 pr-1 pl-1 shadow-popover"
+              className="pointer-events-auto flex min-h-11 max-w-full items-center gap-1 rounded-xl border border-ink bg-surface py-1 pr-1 pl-1"
               role="toolbar"
               aria-label="Tegneverktøy"
               data-draw-tools=""
@@ -391,7 +391,7 @@ export default function DrawingMap({
                       enough && <CheckmarkIcon size={14} aria-hidden="true" />
                     )}
                     {points.length === 0
-                      ? "Klikk i kartet"
+                      ? "Tegn i kartet"
                       : `${points.length} ${points.length === 1 ? "punkt" : "punkter"}`}
                     {wrong && points.length > 0 && ` · minst ${minimum}`}
                   </span>
@@ -400,7 +400,7 @@ export default function DrawingMap({
             </div>
             {!clearing && (
               <div
-                className="pointer-events-auto flex min-h-11 items-center rounded-xl border border-ink bg-surface p-1 shadow-popover"
+                className="pointer-events-auto flex min-h-11 items-center rounded-xl border border-ink bg-surface p-1"
                 data-draw-clear=""
               >
                 {clearTool}
@@ -419,7 +419,7 @@ export default function DrawingMap({
       </div>
       <div
         className={cn(
-          "relative overflow-hidden rounded-xl border border-border",
+          "relative overflow-hidden rounded-xl border border-ink",
           maximized ? "min-h-0 flex-1" : "h-80 max-md:h-72",
           frameClassName,
         )}

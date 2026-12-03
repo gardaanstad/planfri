@@ -9,7 +9,8 @@ const dialogStyles = [
   "overflow-y-auto overscroll-contain rounded-dialog border border-ink bg-surface p-0 text-ink",
   "shadow-dialog scroller",
   "motion-safe:animate-dialog-enter",
-  "backdrop:bg-scrim/33 backdrop:backdrop-blur-[4px]",
+  // A plain dim, no blur: the page stays legible behind it.
+  "backdrop:bg-scrim/33",
   "max-sm:max-h-[calc(100dvh-32px)] max-sm:w-full max-sm:max-w-[calc(100vw-20px)]",
 ].join(" ");
 

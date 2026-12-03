@@ -115,3 +115,17 @@ export function SaveIcon(props: IconProps) {
     </Drawn>
   );
 }
+
+/**
+ * Where one is: a surveyor's station mark, a ring with a dot at its
+ * centre and four sight lines out to the grid's edge.
+ */
+export function LocateIcon(props: IconProps) {
+  return (
+    <Drawn name="locate" {...props}>
+      <circle cx="16" cy="16" r="8" />
+      <path d="M16 3v5M16 24v5M3 16h5M24 16h5" />
+      <circle cx="16" cy="16" r="1.5" fill="currentColor" stroke="none" />
+    </Drawn>
+  );
+}

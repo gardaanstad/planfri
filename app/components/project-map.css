@@ -13,7 +13,7 @@
  */
 [data-project-map] {
   --map-halo: #fff;
-  --map-draw: #1f5a43;
+  --map-draw: #161714;
   --map-ink: #161714;
   --map-casing: var(--map-ink);
 }
@@ -24,7 +24,7 @@
  */
 [data-project-map][data-base-tone="dark"] {
   --map-halo: #0e0e0c;
-  --map-draw: #5fb38c;
+  --map-draw: #ebe9e0;
   --map-ink: #e6e4dc;
   --map-casing: var(--map-halo);
 }
@@ -132,12 +132,8 @@
 
 /* Clear of what lies over the map's left edge (`--map-start`). */
 [data-project-map] .leaflet-control-scale {
-  margin-bottom: 20px !important;
-  margin-left: calc(var(--map-start, 0px) + 22px) !important;
-}
-
-[data-project-map][data-drawing="true"] .leaflet-control-scale {
   margin-bottom: 10px !important;
+  margin-left: calc(var(--map-start, 0px) + 22px) !important;
 }
 
 /*
@@ -323,7 +319,7 @@
   background: var(--color-surface) !important;
   border: 1px solid var(--color-ink) !important;
   border-radius: var(--radius-lg) !important;
-  box-shadow: var(--shadow-popover) !important;
+  box-shadow: none !important;
   color: var(--color-ink) !important;
   font-family: inherit;
   padding: 8px 12px !important;
@@ -381,7 +377,7 @@
 
 /*
  * Grouped projects: a count in place of their shapes, in a drawing's
- * balloon: an ink circle, the figure in mono.
+ * balloon: a 1px ink circle, flat as the frames, the figure in mono.
  */
 [data-project-map] .project-cluster {
   border-radius: 50%;
@@ -393,10 +389,9 @@
   place-items: center;
   width: 100%;
   height: 100%;
-  border: 1.5px solid var(--map-ink);
+  border: 1px solid var(--map-ink);
   border-radius: 50%;
   background: var(--color-surface);
-  box-shadow: var(--shadow-control);
   color: var(--color-ink);
   font-family: var(--font-mono);
   font-size: 12px;

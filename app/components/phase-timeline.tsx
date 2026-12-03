@@ -417,10 +417,17 @@ export default function PhaseTimeline({
   open,
   edit,
   phasesOnly = false,
+  eventTicks = false,
 }: {
   project: Project;
   label?: string;
   className?: string;
+  /**
+   * Phases named, events ticks alone, each named on hover and pressed for
+   * its entry, as the project's head shows them. A phase with no date goes
+   * unnamed.
+   */
+  eventTicks?: boolean;
   /**
    * The phases alone, as a list's card shows them: no events or posts,
    * each step named by its year alone, no drift.
@@ -549,7 +556,9 @@ export default function PhaseTimeline({
     fit();
   }, [shape]);
   const dated = Boolean(
-    edit || milestones.length || texts.some(({ date }) => date),
+    edit ||
+      (milestones.length && !eventTicks) ||
+      texts.some(({ date }) => date),
   );
   // Phases alone: one line of years under the line, if any is dated.
   const height = phasesOnly
@@ -861,7 +870,10 @@ export default function PhaseTimeline({
           undefined,
           status,
         )}
-        {hanging(
+        {eventTicks && !edit && !texts[index].date ? (
+          // Undated, it goes unnamed on the line, but not unread.
+          <span className="sr-only">{texts[index].label}</span>
+        ) : hanging(
           phaseEntryId(status),
           {
             className: cn("absolute top-4 whitespace-nowrap", align),
@@ -1008,7 +1020,7 @@ export default function PhaseTimeline({
     // An event with no room to be named: named on hover, as a post is, its
     // label kept unseen to be measured.
     const unnamed = Boolean(
-      !edit && layout && !(milestone.id in layout.labels),
+      !edit && (eventTicks || (layout && !(milestone.id in layout.labels))),
     );
     // Posts come often and close together: a dot each, named on hover, so
     // the labels stay for the events that shape the timeline.
@@ -1077,13 +1089,18 @@ export default function PhaseTimeline({
             {
               "data-milestone-dot": milestone.id,
               ...nudged,
-              ...(unnamed && !linked ? { "data-tooltip": tooltip } : {}),
+              ...(unnamed
+                ? linked
+                  ? { "data-opens": milestone.id }
+                  : { "data-tooltip": tooltip }
+                : {}),
             },
             // Over the phases' dots, should they meet.
             "z-2",
           )}
           {unnamed && !linked && <span className="sr-only">{tooltip}</span>}
           {unnamed ? (
+            !eventTicks && (
             <span
               aria-hidden="true"
               className="pointer-events-none invisible absolute top-0 left-0 w-max max-w-[12em] text-center"
@@ -1095,6 +1112,7 @@ export default function PhaseTimeline({
               </span>
               <span className="block whitespace-nowrap">{date}</span>
             </span>
+            )
           ) : (
             hanging(
               milestone.id,

@@ -14,6 +14,7 @@ export {
   transitCorridorLayers,
   transitLabelLayer,
   transitSources,
+  setTransitQuiet,
   transitStationLayer,
   withTransit,
 } from "./transit-style";

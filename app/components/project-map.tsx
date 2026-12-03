@@ -1,8 +1,8 @@
 "use client";
-import MapFrame from "./map-frame";
 import {
   type ReactNode,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -77,7 +77,6 @@ import {
   mapControlButton,
   mapControlDivider,
   mapControls,
-  statusTone,
 } from "../lib/ui";
 import type { SectionLine } from "../lib/entur";
 import type { TransitLine, TransitMode } from "../lib/transit";
@@ -415,7 +414,7 @@ const clusterRadius = 44;
 const clusterLineExtent = 64;
 
 function clusterIcon(count: number) {
-  const size = count < 10 ? 32 : count < 50 ? 38 : 44;
+  const size = count < 10 ? 26 : count < 50 ? 30 : 36;
   return L.divIcon({
     className: "project-cluster",
     iconSize: [size, size],
@@ -430,6 +429,18 @@ const tooltipOptions: L.TooltipOptions = {
   className: "project-tooltip",
 };
 
+/** A group's count and what to do about it, over the balloon (desktop). */
+function clusterTooltip(count: number) {
+  const tooltip = document.createElement("div");
+  const title = document.createElement("strong");
+  title.className = "block text-ui font-semibold";
+  title.textContent = `${count} prosjekter`;
+  const meta = document.createElement("span");
+  meta.className = "mt-0.5 block text-xs text-muted";
+  meta.textContent = "Zoom inn for å se dem";
+  tooltip.append(title, meta);
+  return tooltip;
+}
 function projectTooltip(project: Project) {
   const tooltip = document.createElement("div");
   const title = document.createElement("strong");
@@ -458,10 +469,10 @@ const layerOptions: ReadonlyArray<{
     value: "standard",
     label: "Oversiktskart",
     // The overview in little: a road's double line across paper, the sea
-    // in its corner lined in hachures (`drawnTones`).
+    // in its corner lined in hachures (`drawnTones`; flat in the dark).
     swatch: cn(
-      "bg-[linear-gradient(32deg,transparent_0_36%,#9a978d_36%_40%,var(--color-surface)_40%_50%,#9a978d_50%_54%,transparent_54%),linear-gradient(150deg,var(--color-surface)_0_62%,transparent_62%),repeating-linear-gradient(180deg,#e5eaea_0_3px,#b9c6ca_3px_4px)]",
-      "dark:bg-[linear-gradient(32deg,transparent_0_36%,#66655e_36%_40%,var(--color-surface)_40%_50%,#66655e_50%_54%,transparent_54%),linear-gradient(150deg,var(--color-surface)_0_62%,transparent_62%),repeating-linear-gradient(180deg,#141b1e_0_3px,#26353b_3px_4px)]",
+      "bg-[linear-gradient(32deg,transparent_0_36%,#9a978d_36%_40%,var(--color-surface)_40%_50%,#9a978d_50%_54%,transparent_54%),linear-gradient(150deg,var(--color-surface)_0_62%,transparent_62%),repeating-linear-gradient(180deg,#e8eded_0_3px,#d3dcdf_3px_4px)]",
+      "dark:bg-[linear-gradient(32deg,transparent_0_36%,#66655e_36%_40%,var(--color-surface)_40%_50%,#66655e_50%_54%,transparent_54%),linear-gradient(150deg,var(--color-surface)_0_62%,transparent_62%),linear-gradient(#1a252b,#1a252b)]",
     ),
   },
   {
@@ -483,10 +494,12 @@ const layerOptionButton = cn(
   "flex min-h-11 w-full items-center gap-2.5 rounded-lg px-1.5 py-1 text-left text-ui text-ink -outline-offset-2",
   "hover:bg-surface-muted focus-visible:bg-surface-muted aria-pressed:font-medium",
 );
-// A map layer's preview, or an overlay's icon in the same frame.
+// A map layer's preview, framed as a swatch.
 const layerThumb =
-  "flex h-8 w-10 shrink-0 items-center justify-center rounded-md border border-border bg-surface";
-// A part of an overlay: its icon unframed, its label under the overlay's.
+  "flex h-8 w-10 shrink-0 items-center justify-center rounded-md border border-border-strong bg-surface";
+// An overlay's icon, bare, in the swatches' column.
+const overlayThumb = "flex h-8 w-10 shrink-0 items-center justify-center text-ink";
+// A part of an overlay: its icon lighter, its label under the overlay's.
 const nestedThumb = "flex h-8 w-10 shrink-0 items-center justify-center text-muted";
 
 // The outline's colour follows the base map: `.draw-shape` in project-map.css.
@@ -602,7 +615,8 @@ export type MapOverlay = {
 };
 /**
  * What the map's colours and lines mean: a status each, its line as the map
- * draws it (proposed dotted, planned dashed, the rest solid).
+ * draws it (proposed dotted, planned dashed, the rest solid); then the
+ * kinds of line, and the forms a project takes, drawn in a neutral grey.
  */
 function MapLegend({
   offset,
@@ -654,13 +668,61 @@ function MapLegend({
       )}
     </svg>
   );
+  const hatch = `legend-hatch-${useId().replace(/:/g, "")}`;
+  // Samples of a project's form, in a neutral grey (the status is above).
+  const neutral = "var(--color-muted)";
+  const form = (shape: ReactNode) => (
+    <svg width="26" height="14" viewBox="0 0 26 14" aria-hidden="true" className="shrink-0">
+      {shape}
+    </svg>
+  );
+  const forms: [label: string, shape: ReactNode][] = [
+    [
+      "Punkt",
+      <circle key="dot" cx="13" cy="7" r="5" fill={neutral} stroke="var(--map-casing)" strokeWidth="1.5" />,
+    ],
+    [
+      "Område",
+      <g key="area">
+        <defs>
+          <pattern id={hatch} width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+            <line x1="0" y1="0" x2="0" y2="4" stroke={neutral} strokeWidth="1.5" />
+          </pattern>
+        </defs>
+        <rect x="3" y="2" width="20" height="10" fill={`url(#${hatch})`} stroke={neutral} strokeWidth="1.5" />
+      </g>,
+    ],
+    [
+      "Gruppe",
+      <g key="group">
+        <circle cx="13" cy="7" r="6.5" fill="var(--color-surface)" stroke="var(--map-ink)" strokeWidth="1" />
+        <text
+          x="13"
+          y="7.5"
+          textAnchor="middle"
+          dominantBaseline="middle"
+          fill="var(--color-ink)"
+          className="font-mono text-[8px]"
+        >
+          3
+        </text>
+      </g>,
+    ],
+    [
+      "Byutviklingsområde",
+      <g key="district">
+        <rect x="5" y="4" width="16" height="6" fill="none" stroke={neutral} strokeWidth="4" strokeOpacity="0.2" />
+        <rect x="3" y="2" width="20" height="10" fill="none" stroke={neutral} strokeWidth="1.25" />
+      </g>,
+    ],
+  ];
   return (
     <div
       // Clear of the corner tab or a panel over the map (`offset`).
       className={cn(
         // Floating in the map's top-left corner, as far in as the controls
         // are from the right.
-        "absolute top-4.5 left-4.5 z-600 flex flex-col border border-ink bg-surface text-xs leading-4 text-ink shadow-popover",
+        "absolute top-4.5 left-4.5 z-600 flex flex-col border border-ink bg-surface text-xs leading-4 text-ink",
         "max-lg:top-3.75 max-lg:left-3.75 max-sm:top-[calc(12px+env(safe-area-inset-top))] max-sm:left-3",
       )}
       style={
@@ -673,12 +735,11 @@ function MapLegend({
       aria-label="Tegnforklaring"
       data-map-legend=""
     >
-      <span className="border-b border-ink px-3 py-1.5 text-label">Tegnforklaring</span>
+      <span className="border-b border-border px-3 py-1.5 text-label">Tegnforklaring</span>
       <span className="flex flex-col gap-1.5 px-3 py-2.5">
         {statusOrder.map((status) => (
           <span key={status} className="flex items-center gap-2">
             {sample(`var(--map-status-${status})`, undefined, false, dashesOf(status)?.line)}
-            <i className={statusTone[status].mark} aria-hidden="true" />
             {statuses[status].label}
           </span>
         ))}
@@ -689,7 +750,7 @@ function MapLegend({
           </span>
         )}
       </span>
-      <span className="flex flex-col gap-1.5 border-t border-ink px-3 py-2.5">
+      <span className="flex flex-col gap-1.5 border-t border-border px-3 py-2.5">
         <span className="flex items-center gap-2">
           {sample("var(--color-ink)", "road")}
           Vei
@@ -698,6 +759,14 @@ function MapLegend({
           {sample("var(--color-ink)", "rail")}
           Bane
         </span>
+      </span>
+      <span className="flex flex-col gap-1.5 border-t border-border px-3 py-2.5" data-legend-forms="">
+        {forms.map(([label, shape]) => (
+          <span key={label} className="flex items-center gap-2">
+            {form(shape)}
+            {label}
+          </span>
+        ))}
       </span>
     </div>
   );
@@ -808,6 +877,25 @@ const osmStyle: maplibregl.StyleSpecification = {
   // changes the style in place.
   glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
 };
+/**
+ * OpenStreetMap while a project is drawn on it: its colours drawn back
+ * toward grey, so the drawing's own lines lead.
+ */
+const osmDrawingStyle: maplibregl.StyleSpecification = {
+  ...osmStyle,
+  layers: [
+    {
+      id: "osm",
+      type: "raster",
+      source: "osm",
+      paint: {
+        "raster-saturation": -0.7,
+        "raster-contrast": -0.05,
+        "raster-brightness-min": 0.03,
+      },
+    },
+  ],
+};
 const mapStyles: Record<MapLayer, string | maplibregl.StyleSpecification> = {
   standard: "https://tiles.openfreemap.org/styles/dark",
   streets: "https://tiles.openfreemap.org/styles/liberty",
@@ -819,9 +907,10 @@ type BaseTone = "light" | "dark";
  * tone, the dark one its negative. It is the drawing's base map, printed
  * pale under the projects as a plan's *grunnkart* is under its design:
  * paper land, buildings as pale blocks, roads in light greys (the major
- * ones double lines, a casing with a paper core), railways in grey and
- * paper dashes, parks and woods in flat green tints, and water lined with
- * fine hachures (`addLining`) inside its shore lines. Only the place names
+ * ones double lines, a casing with a paper core), railways as one thin
+ * pale line (dashes are the proposals'), parks and woods in flat green
+ * tints, and water a flat tint inside its shore lines, the sea lined with
+ * sparse hachures (`seaLining`) from city zoom. Only the place names
  * and the coast are firm; every line is lighter than any project's, so
  * the projects' colours are what the eye finds. Each layer keeps its place
  * in Dark's order.
@@ -830,7 +919,7 @@ const drawnTones: Record<
   BaseTone,
   {
     paper: string;
-    /** Water's tint and its hachures. */
+    /** Water's tint and the sea's hachures (the same in the dark: none). */
     water: readonly [string, string];
     /** The coast's own line, firmer than the hachures. */
     shore: string;
@@ -855,7 +944,7 @@ const drawnTones: Record<
   light: {
     // The page's paper (`surface`), so sidebar and map read as one sheet.
     paper: "#f7f6f1",
-    water: ["#e5eaea", "#c6d1d5"],
+    water: ["#e8eded", "#d3dcdf"],
     shore: "#9cadb4",
     parks: "#e6ebdd",
     woods: "#eef1e6",
@@ -866,8 +955,8 @@ const drawnTones: Record<
     minor: "#d3d0c6",
     casing: "#b8b5ab",
     motorway: "#9a978d",
-    rail: "#a7a49a",
-    minorRail: "#c5c2b8",
+    rail: "#c5c2b8",
+    minorRail: "#d6d3c9",
     border: "#9a978d",
     names: "#85867e",
     waterNames: "#6c858e",
@@ -875,8 +964,10 @@ const drawnTones: Record<
   },
   dark: {
     paper: "#0e0e0c",
-    water: ["#141b1e", "#1b2529"],
-    shore: "#2f434a",
+    // A step lighter and bluer than the land, flat: hachures don't read
+    // in the dark.
+    water: ["#1a252b", "#1a252b"],
+    shore: "#3d5560",
     parks: "#121711",
     woods: "#10130e",
     ice: "#141412",
@@ -886,8 +977,8 @@ const drawnTones: Record<
     minor: "#2f2e2a",
     casing: "#46453f",
     motorway: "#66655e",
-    rail: "#504f49",
-    minorRail: "#393834",
+    rail: "#45443e",
+    minorRail: "#36352f",
     border: "#57564f",
     names: "#74736c",
     waterNames: "#627b84",
@@ -900,7 +991,7 @@ function drawnOverview(tone: BaseTone): Record<string, Record<string, unknown>> 
   const t = drawnTones[tone];
   return {
     background: { "background-color": t.paper },
-    water: { "fill-pattern": lining(tone) },
+    water: { "fill-color": t.water[0] },
     waterway: { "line-color": t.water[1] },
     landcover_ice_shelf: { "fill-color": t.ice },
     landcover_glacier: { "fill-color": t.ice },
@@ -930,12 +1021,10 @@ function drawnOverview(tone: BaseTone): Record<string, Record<string, unknown>> 
       "line-color": ["interpolate", ["linear"], ["zoom"], 5.8, t.casing, 6, t.paper],
     },
     highway_motorway_subtle: { "line-color": t.minor },
-    railway_transit: { "line-color": t.minorRail },
-    railway_transit_dashline: { "line-color": t.paper },
-    railway_minor: { "line-color": t.minorRail },
-    railway_minor_dashline: { "line-color": t.paper },
-    railway: { "line-color": t.rail },
-    railway_dashline: { "line-color": t.paper },
+    // One thin solid line (the dashed lines are dropped in `localize`).
+    railway_transit: { "line-color": t.minorRail, "line-width": 1 },
+    railway_minor: { "line-color": t.minorRail, "line-width": 1 },
+    railway: { "line-color": t.rail, "line-width": 1 },
     highway_name_other: { "text-color": t.names, "text-halo-color": t.paper },
     boundary_state: { "line-color": t.minor },
     "boundary_country_z0-4": { "line-color": t.border },
@@ -956,14 +1045,13 @@ const lettering = (id: string): Record<string, unknown> | undefined =>
       : undefined;
 /**
  * Meridians and parallels over Norway and its seas, under the base map's
- * labels: every 5° far out, then 1°, 0.25° and 0.05° as the map zooms in
- * The frame's rulers (`MapFrame`) mark the same degrees.
+ * labels: every 5°, then 1° and 0.25° as the map zooms in. Zooms are
+ * MapLibre's, one less than Leaflet's (1° from Leaflet 8, 0.25° from 11).
  */
 const graticuleSteps = [
   { step: 5, minzoom: 0, weight: 0.8 },
-  { step: 1, minzoom: 5, weight: 0.6 },
-  { step: 0.25, minzoom: 8, weight: 0.5 },
-  { step: 0.05, minzoom: 11, weight: 0.5 },
+  { step: 1, minzoom: 7, weight: 0.6 },
+  { step: 0.25, minzoom: 10, weight: 0.5 },
 ] as const;
 let graticuleData: GeoJSON.FeatureCollection<GeoJSON.LineString> | undefined;
 function graticule() {
@@ -989,7 +1077,7 @@ function graticule() {
   return graticuleData;
 }
 function graticuleLayers(tone: BaseTone): maplibregl.LayerSpecification[] {
-  const color = tone === "light" ? "rgba(22,23,20,0.09)" : "rgba(235,233,224,0.06)";
+  const color = tone === "light" ? "rgba(22,23,20,0.055)" : "rgba(235,233,224,0.036)";
   return graticuleSteps.map(({ step, minzoom, weight }, index) => ({
     id: `planfri-graticule-${index}`,
     type: "line",
@@ -1012,21 +1100,19 @@ const shoreSteps = [
   { offset: 6.5, opacity: 0.28, width: 0.75 },
 ] as const;
 /**
- * The outer water lines show far out, where the coast is drawn smooth, and
- * close in; between, round an archipelago's thousand skerries, they'd run
- * together into blots, and only the shore's own line shows. Farther out
- * still, the fjords crowd in the same way, so there the lines draw in to
- * the shore and fade, and the coast keeps a crisp edge.
+ * The outer water lines show faintly far out, where the coast is drawn
+ * smooth, and close in; between, round an archipelago's thousand skerries,
+ * they'd run together into blots, and only the shore's own line shows.
+ * Zooms are MapLibre's, one less than Leaflet's: off from Leaflet 7,
+ * back from 13.5.
  */
 const shoreOpacity = (opacity: number): maplibregl.ExpressionSpecification => [
   "interpolate",
   ["linear"],
   ["zoom"],
-  5.5,
+  5,
   opacity * 0.35,
-  7,
-  opacity * 0.6,
-  8,
+  6,
   0,
   12.5,
   0,
@@ -1043,6 +1129,37 @@ const shoreOffset = (offset: number): maplibregl.ExpressionSpecification => [
   8,
   offset,
 ];
+/**
+ * The sea's hachures over its flat tint, light map only: none far out,
+ * where they'd fill half the screen and outshout the projects; they come
+ * in from Leaflet zoom 9 to 10 (MapLibre 8 to 9), where they read as an
+ * engraved harbour. Lakes and rivers stay a flat tint.
+ */
+function seaLining(
+  water: maplibregl.LayerSpecification,
+  tone: BaseTone,
+): maplibregl.LayerSpecification[] {
+  if (water.type !== "fill" || tone === "dark") return [];
+  return [
+    {
+      id: "planfri-sea-lining",
+      type: "fill",
+      source: water.source,
+      "source-layer": water["source-layer"],
+      filter: [
+        "all",
+        (water.filter ?? true) as maplibregl.ExpressionSpecification,
+        ["==", ["get", "class"], "ocean"],
+      ],
+      minzoom: 8,
+      paint: {
+        "fill-pattern": lining(tone),
+        "fill-opacity": ["interpolate", ["linear"], ["zoom"], 8, 0, 9, 1],
+        "fill-antialias": false,
+      },
+    },
+  ];
+}
 function shoreLines(
   water: maplibregl.LayerSpecification,
   tone: BaseTone,
@@ -1072,8 +1189,8 @@ function shoreLines(
   }));
 }
 /**
- * Hachures: a fine line every 5px across a tint, as an engraved map lines
- * its seas. Drawn at twice the density.
+ * Hachures: a fine line every 8px across the water's tint, as an engraved
+ * map lines its seas. Drawn at twice the density.
  */
 function addLining(gl: maplibregl.Map, id: string) {
   const match = /^planfri-water-(light|dark)$/.exec(id);
@@ -1083,7 +1200,7 @@ function addLining(gl: maplibregl.Map, id: string) {
   const ratio = 2;
   const canvas = document.createElement("canvas");
   canvas.width = 8 * ratio;
-  canvas.height = 5 * ratio;
+  canvas.height = 8 * ratio;
   const context = canvas.getContext("2d");
   if (!context) return;
   context.fillStyle = tint;
@@ -1180,6 +1297,8 @@ function localize(
     // Woods' pattern is missing from the sprite; the overview tints them
     // instead.
     if (layer.type === "fill" && missingImage(layer.paint?.["fill-pattern"])) return [];
+    // Railways as one solid line: dashes mean a proposal.
+    if (standard && layer.id.startsWith("railway") && layer.id.endsWith("_dashline")) return [];
     if (layer.type !== "symbol") return [layer];
     if (standard && layer.id === "highway_name_motorway") layer = shield(layer, tone);
     const named = JSON.stringify(layer.layout?.["text-field"] ?? "").includes("name");
@@ -1211,9 +1330,15 @@ function localize(
       filter: ["==", ["get", "class"], "grass"],
       paint: { "fill-color": drawnTones[tone].parks },
     });
-  // Shores lined as an engraved map lines them, over the sea's hachures.
+  // The sea's hachures, and its shores lined as an engraved map lines them.
   const water = layers.findIndex((layer) => layer.id === "water");
-  if (water >= 0) layers.splice(water + 1, 0, ...shoreLines(layers[water], tone));
+  if (water >= 0)
+    layers.splice(
+      water + 1,
+      0,
+      ...seaLining(layers[water], tone),
+      ...shoreLines(layers[water], tone),
+    );
   // The graticule lies under every label.
   const labels = layers.findIndex((layer) => layer.type === "symbol");
   const at = labels < 0 ? layers.length : labels;
@@ -1577,9 +1702,9 @@ export default function ProjectMap({
   // Whether the live vehicles of the area in view are still on their way.
   const [vehiclesLoading, setVehiclesLoading] = useState(false);
   // On a drawer the map's credits ride with the controls, folded behind a
-  // button once the map is moved. They show in full until then.
+  // button: a tap opens them, and moving the map folds them again.
   const docked = controlsContainer !== undefined;
-  const [creditsOpen, setCreditsOpen] = useState(!foldCredits);
+  const [creditsOpen, setCreditsOpen] = useState(false);
   // Folded as something takes their place; they stay folded after.
   const [creditsFolded, setCreditsFolded] = useState(foldCredits);
   if (creditsFolded !== foldCredits) {
@@ -1589,7 +1714,7 @@ export default function ProjectMap({
   // Shapes outlined to stand out from the base map; see project-map.css.
   const darkBase = useTheme() === "dark" && layer === "standard";
   const baseTone: BaseTone = darkBase ? "dark" : "light";
-  const baseStyle = mapStyles[layer];
+  const baseStyle = draw && layer === "osm" ? osmDrawingStyle : mapStyles[layer];
   const layerMenu = useRef<HTMLDivElement>(null);
   const layerButton = useRef<HTMLButtonElement>(null);
   // Phones choose a layer from a sheet; the sheet minds its own focus.
@@ -2000,6 +2125,14 @@ export default function ProjectMap({
       const gl = base.getMaplibreMap();
       glRef.current = gl;
       glStyle.current = null;
+      // Once its style is in, it's drawn for the map's size as laid out by
+      // then: a map opened as a panel slides in (the editor's) could
+      // otherwise sit blank until first moved.
+      gl.once("load", () => {
+        if (removed) return;
+        map.invalidateSize({ pan: false });
+        refresh();
+      });
       gl.on("styleimagemissing", ({ id }: { id: string }) => {
         if (kitRef.current?.addTransitImage(gl, id)) return;
         addShield(gl, id);
@@ -2036,6 +2169,10 @@ export default function ProjectMap({
       remove();
     };
   }, [ready, layer]);
+  // With projects on the map, the network steps back behind them: the
+  // style starts so, then follows (`setTransitQuiet`).
+  const quietTransit = projects.length > 0;
+  const transitQuiet = useRef(quietTransit);
   // The overview's two tones share their tiles, so switching between them
   // only repaints: the map changes colour with the page, without reloading.
   useEffect(() => {
@@ -2061,11 +2198,18 @@ export default function ProjectMap({
       diff: last !== null,
       transformStyle: (_, next) => {
         const local = localize(next, standard, baseTone);
-        return transitOn && kit ? kit.withTransit(local, baseTone, transitNetwork) : local;
+        return transitOn && kit
+          ? kit.withTransit(local, baseTone, transitNetwork, transitQuiet.current)
+          : local;
       },
     });
     glStyle.current = { style: baseStyle, tone: baseTone, transit: transitOn, network: transitNetwork };
   }, [ready, layer, baseStyle, baseTone, glCount, transitOn, transitNetwork, kit]);
+  useEffect(() => {
+    transitQuiet.current = quietTransit;
+    const gl = glRef.current;
+    if (ready && gl && transitOn && kit) kit.setTransitQuiet(gl, quietTransit);
+  }, [ready, transitOn, glCount, kit, quietTransit]);
   // Marks on the map (the picked station, lines brought out), as feature
   // state: it repaints without re-reading the network. A network read
   // afresh, as the base map's style is rebuilt, starts unmarked.
@@ -2102,7 +2246,10 @@ export default function ProjectMap({
     };
     // A style rebuilt in place (the page's tone) keeps the network and its
     // marks, but not the paint that fades it.
-    const restyle = () => marker?.restyle();
+    const restyle = () => {
+      marker?.restyle();
+      kit.setTransitQuiet(gl, transitQuiet.current);
+    };
     gl.on("sourcedata", fresh);
     gl.on("styledata", restyle);
     return () => {
@@ -3087,6 +3234,11 @@ export default function ProjectMap({
               bubblingMouseEvents: false,
             })
               .addTo(clusters)
+              .bindTooltip(clusterTooltip(list.length), {
+                ...tooltipOptions,
+                sticky: false,
+                offset: [0, -4],
+              })
               .on("click", (event) => {
                 L.DomEvent.stopPropagation(event);
                 zoomToGroup(list);
@@ -3861,7 +4013,7 @@ export default function ProjectMap({
       id: `overlay-${index}`,
       label: overlay.label,
       icon: (
-        <span className={overlay.nested ? nestedThumb : cn(layerThumb, "bg-surface-muted")}>
+        <span className={overlay.nested ? nestedThumb : overlayThumb}>
           {overlay.icon}
         </span>
       ),
@@ -3890,7 +4042,7 @@ export default function ProjectMap({
           // motion: it's there as the mouse goes down. It stays open as
           // layers are chosen, so they can be compared.
           popover="manual"
-          className="fixed inset-auto m-0 flex w-60 flex-col gap-0.5 overflow-visible rounded-xl border border-ink bg-surface p-1.5 text-ui text-ink shadow-popover"
+          className="fixed inset-auto m-0 flex w-60 flex-col gap-0.5 overflow-visible rounded-xl border border-ink bg-surface p-1.5 text-ui text-ink"
           ref={layerMenu}
           id="map-layer-options"
           role="group"
@@ -3939,7 +4091,7 @@ export default function ProjectMap({
                   onClick={overlay.onToggle}
                 >
                   <span
-                    className={overlay.nested ? nestedThumb : cn(layerThumb, "bg-surface-muted")}
+                    className={overlay.nested ? nestedThumb : overlayThumb}
                     aria-hidden="true"
                   >
                     {overlay.icon}
@@ -3993,11 +4145,15 @@ export default function ProjectMap({
             />
           )}
         </button>
-        {!compact && <hr className={mapControlDivider} />}
+        {/* Touch zooms with two fingers: there, only Kartlag shows. */}
+        {!compact && <hr className={cn(mapControlDivider, "pointer-coarse:hidden")} />}
         <button
           type="button"
           // Alone, it heads the box; else its reach takes in the gap above.
-          className={cn(mapControlButton, compact ? "after:-top-0.75" : "after:-top-0.5")}
+          className={cn(
+            mapControlButton,
+            compact ? "after:-top-0.75" : "after:-top-0.5 pointer-coarse:hidden",
+          )}
           aria-label="Zoom inn"
           data-tooltip="Zoom inn"
           onClick={() => {
@@ -4009,7 +4165,7 @@ export default function ProjectMap({
         </button>
         <button
           type="button"
-          className={mapControlButton}
+          className={cn(mapControlButton, !compact && "pointer-coarse:hidden")}
           aria-label="Zoom ut"
           data-tooltip="Zoom ut"
           onClick={() => {
@@ -4082,7 +4238,6 @@ export default function ProjectMap({
         role="region"
         aria-label={draw ? "Tegn prosjektområdet på kartet" : "Prosjektkart"}
       />
-      {!compact && <MapFrame map={mapRef} ready={ready} />}
       {legend && !compact && !draw && (
         <MapLegend offset={legendOffset} uncertain={legendUncertain} />
       )}
@@ -4098,7 +4253,7 @@ export default function ProjectMap({
           )}
       {mapMessage && (
         <div
-          className="absolute top-18.75 left-1/2 z-650 flex w-max max-w-[85%] -translate-x-1/2 items-center gap-2.5 rounded-md border border-ink bg-surface px-3.5 py-3 text-xs shadow-popover max-sm:top-16 max-sm:max-w-[calc(100%-28px)]"
+          className="absolute top-18.75 left-1/2 z-650 flex w-max max-w-[85%] -translate-x-1/2 items-center gap-2.5 rounded-md border border-ink bg-surface px-3.5 py-3 text-xs max-sm:top-16 max-sm:max-w-[calc(100%-28px)]"
           role="status"
         >
           {mapMessage}
@@ -4115,7 +4270,7 @@ export default function ProjectMap({
       )}
       {vehiclesLoading && !mapMessage && (
         <div
-          className="pointer-events-none absolute top-18.75 left-1/2 z-650 flex -translate-x-1/2 animate-backdrop-in items-center gap-2 rounded-xl border border-ink bg-surface py-1.5 pr-3 pl-2.5 text-xs text-muted shadow-popover max-sm:top-16"
+          className="pointer-events-none absolute top-18.75 left-1/2 z-650 flex -translate-x-1/2 animate-backdrop-in items-center gap-2 rounded-xl border border-ink bg-surface py-1.5 pr-3 pl-2.5 text-xs text-muted max-sm:top-16"
           role="status"
           data-vehicles-loading=""
         >

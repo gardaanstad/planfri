@@ -707,7 +707,7 @@ test("Ettersyn lists projects to check for moderators only; Ser riktig ut silenc
   await expect(nav.locator("span").last()).toHaveText(/^\d+$/);
   await nav.click();
   await expect(page).toHaveURL(/\/forslag/, { timeout: 20_000 });
-  await expect(page.getByRole("button", { name: /^Ettersyn/ })).toHaveAttribute(
+  await expect(page.getByRole("button", { name: /^Ettersyn( \d+)?$/ })).toHaveAttribute(
     "aria-pressed",
     "true",
   );

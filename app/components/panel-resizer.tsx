@@ -12,9 +12,12 @@ const minMap = 360;
 const keyStep = 16;
 const largeKeyStep = 64;
 
-/** The width the panel has before anyone resizes it: 36% of the window. */
+/**
+ * The width the panel has before anyone resizes it: 32% of the window, but
+ * never narrow (450px), where the bar's and the foot's names give way.
+ */
 function defaultWidth() {
-  return Math.round(Math.min(Math.max(window.innerWidth * 0.36, 380), 540));
+  return Math.round(Math.min(Math.max(window.innerWidth * 0.32, 450), 480));
 }
 function bounds() {
   const min = minWidth;

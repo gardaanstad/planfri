@@ -5,7 +5,6 @@ import { useEffect, useRef, useState } from "react";
 import { useAuth } from "./auth-provider";
 import GoogleSignIn from "./google-sign-in";
 import AccountSettings from "./account-settings";
-import ProfileAvatar from "./profile-avatar";
 import ProfileEditor from "./profile-editor";
 import { ProfileContent } from "./profile-page";
 import { PanelHeader, PanelHeaderButton, usePanelExpand } from "./panel";
@@ -93,13 +92,7 @@ export default function AccountPanel({
         <>
           <div className={shown("profile")}>
             <PanelHeader
-              title={user.username}
-              icon={
-                <ProfileAvatar
-                  name={user.username}
-                  className="size-9 text-base"
-                />
-              }
+              title="Profil"
               actions={
                 <PanelHeaderButton
                   ref={editTrigger}
@@ -114,7 +107,6 @@ export default function AccountPanel({
             <div data-drawer-scroll className={scroll}>
               <ProfileContent
                 profile={accountProfile({ ...user, username: user.username })}
-                header={false}
               />
             </div>
           </div>

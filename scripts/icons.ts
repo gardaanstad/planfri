@@ -25,6 +25,7 @@ const names = [
   "edit",
   "launch",
   "link",
+  "login",
   "logout",
   "maximize",
   "minimize",

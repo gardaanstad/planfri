@@ -13,7 +13,6 @@ import { underHeaderGap, panelScroll } from "../lib/ui";
 import { useAuth } from "./auth-provider";
 import EmptyState, { LoadingState } from "./empty-state";
 import { PanelHeader, PanelHeaderButton, usePanelExpand } from "./panel";
-import ProfileAvatar from "./profile-avatar";
 import ProfileEditor from "./profile-editor";
 import { ProfileContent } from "./profile-page";
 
@@ -106,16 +105,7 @@ export default function ProfileOverlay({
     >
       <PanelHeader
         id="profile-title"
-        title={profile?.username ?? username}
-        icon={
-          profile && (
-            <ProfileAvatar
-              name={profile.username}
-              tone={profile.tone}
-              className="size-9 text-base"
-            />
-          )
-        }
+        title="Profil"
         actions={
           own && (
             <PanelHeaderButton
@@ -131,11 +121,7 @@ export default function ProfileOverlay({
       />
       <div className={scroll} data-drawer-scroll>
         {profile ? (
-          <ProfileContent
-            profile={profile}
-            header={false}
-            onOpenComment={onOpenComment}
-          />
+          <ProfileContent profile={profile} onOpenComment={onOpenComment} />
         ) : profile === null ? (
           <EmptyState
             icon={<UserIcon size={24} />}

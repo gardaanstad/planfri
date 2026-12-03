@@ -20,18 +20,11 @@ import {
   CheckmarkIcon,
   ChevronDownIcon,
   ChevronRightIcon,
-  CloseIcon,
   EditIcon,
   ForumIcon,
   ImageIcon,
   TrashCanIcon,
 } from "./icons";
-import {
-  dismissSuggestHint,
-  storedSuggestHintDismissed,
-  subscribeSuggestHint,
-} from "../lib/explore-state";
-import { foldAway, useFoldAway } from "../lib/use-fold-away";
 import {
   arrangePhotos,
   creditPhoto,
@@ -73,7 +66,6 @@ import { errorMessage } from "../lib/api-client";
 import { cn } from "../lib/cn";
 import { instantInterface } from "../lib/media";
 import {
-  hatchRule,
   tabLabel,
   composer,
   composerField,
@@ -125,7 +117,7 @@ import {
 } from "./project-edit";
 import EmptyState, { EmptyAction, LoadingState } from "./empty-state";
 import ImageGallery from "./image-gallery";
-import ProjectPlate from "./project-plate";
+import ProjectPlate, { missingFigures } from "./project-plate";
 import ImagePicker from "./image-picker";
 import { usePhotoCredits } from "./photo-credit";
 import styles from "./project-post.module.css";
@@ -134,25 +126,31 @@ import { takeLoginIntent } from "../lib/login-intent";
 const cover =
   "relative photo-3-2 w-full overflow-hidden rounded-xl bg-surface-muted";
 /**
- * "Les mer" / "Skjul kommentarer", anchored to the page: its label framed on
- * a rule across the column. It sticks to the bottom (when `sticky`), where
- * it becomes a paper bar along the edge, the rule running through it.
+ * "Les mer" / "Skjul kommentarer": a text link under what it opens, at the
+ * column's left. It sticks to the bottom (when `sticky`), where it becomes a
+ * paper bar along the edge, ruled off from the text it covers.
  */
 const stickyToggle = cn(
-  "bottom-0 z-2 mt-1 mb-0.5 flex w-full items-center gap-2 py-1",
-  "before:h-px before:flex-1 before:bg-ink after:h-px after:flex-1 after:bg-ink",
-  "data-[stuck=true]:bg-surface data-[stuck=true]:py-2",
-  "[&>span]:flex [&>span]:h-8 [&>span]:items-center [&>span]:gap-1.5 [&>span]:border [&>span]:border-ink [&>span]:bg-surface [&>span]:px-3",
-  "[&>span]:text-ui [&>span]:font-medium [&>span]:text-ink not-data-moving:hover:[&>span]:bg-surface-muted",
+  "relative bottom-0 z-2 mt-1 mb-0.5 flex w-fit min-h-9 items-center py-1 text-left",
+  // Taller to touch than it reads.
+  "after:absolute after:-inset-x-1 after:-inset-y-1",
+  "data-[stuck=true]:w-full data-[stuck=true]:border-t data-[stuck=true]:border-border data-[stuck=true]:bg-surface data-[stuck=true]:py-2",
+  "[&>span]:flex [&>span]:items-center [&>span]:gap-1",
+  "[&>span]:text-ui [&>span]:font-medium [&>span]:text-ink [&>span]:underline [&>span]:decoration-border-strong [&>span]:decoration-1 [&>span]:underline-offset-3",
+  "not-data-moving:hover:[&>span]:decoration-current",
   "[&_svg]:text-muted",
 );
 /**
- * A way into an update's comments, a full-width cell outlined in ink: the
- * notice in Kommentarer and the toggle under each update look alike.
+ * A way into an update's comments, a quiet link: its icon, then the count
+ * underlined. The notice in Kommentarer and the toggle under each update
+ * look alike.
  */
 const commentsRow = cn(
-  "flex min-h-11 w-full items-center gap-2 border border-border-strong px-3.5 text-left text-ui font-medium text-ink",
-  "hover:bg-surface-muted pointer-coarse:active:bg-surface-muted",
+  "relative flex min-h-8 w-fit items-center gap-1.5 text-left text-ui font-medium text-ink-soft",
+  // 44px to touch.
+  "after:absolute after:-inset-x-1 after:-inset-y-1.5",
+  "[&>span]:underline [&>span]:decoration-border-strong [&>span]:decoration-1 [&>span]:underline-offset-3",
+  "hover:text-ink hover:[&>span]:decoration-current",
   "[&>svg]:shrink-0 [&>svg]:text-muted",
 );
 /** An update's source, a link closing its text's last line. */
@@ -203,7 +201,7 @@ type Props = {
   onSave: () => void;
   /** Phones: the header's actions sit in a sheet. */
   mobile?: boolean;
-  onNotify: (message: string) => void;
+  onNotify: (message: string, options?: { error?: boolean }) => void;
 };
 /** A suggester's username, quietly linked to their profile. */
 /**
@@ -223,6 +221,23 @@ function EntryHeading({
 }) {
   const update = entry.kind === "event" ? entry.event : undefined;
   const date = entry.kind === "event" ? entry.event.date : entry.date;
+  // A phase passed is a milestone on the rail, a line of its own: its date
+  // and its name, quieter than the news around it.
+  if (entry.kind === "phase")
+    return (
+      <h3
+        className="text-ui leading-[18px] text-muted first-letter:uppercase"
+        data-phase-entry=""
+      >
+        {date && (
+          <>
+            <span className="tabular-nums">{formatEventDate(date)}</span>
+            {" · "}
+          </>
+        )}
+        {phaseLabels[entry.phase]}
+      </h3>
+    );
   return (
     <>
       {onEdit && (
@@ -270,7 +285,7 @@ function EntryHeading({
           onEdit && "pr-9",
         )}
       >
-        {entry.kind === "event" ? entry.event.title : phaseLabels[entry.phase]}
+        {entry.event.title}
       </h3>
     </>
   );
@@ -436,19 +451,13 @@ function morph(
 }
 
 /**
- * Where it is, who builds it and its site, on the plate with its status,
- * year, kind and budget, then how far along it is, at a glance under the
- * title. The line wraps only between items, never inside one that fits a
- * line. A budget that has moved says by how much beside it, pressed for
- * every earlier figure. On desktop the photos come between the two. A programme gives what its
- * sections add up to on a line of its own, and its sections over one time
- * axis in place of the phases.
+ * Where it is, who builds it and its site, on one muted line; under it its
+ * figures (status, when it's done, budget) on another; then how far along it
+ * is, at a glance under the title. A budget that has moved says by how much
+ * beside it, pressed for every earlier figure. On desktop the photos follow
+ * the phases. A programme gives what its sections add up to, and its
+ * sections over one time axis in place of the phases.
  */
-// Each separator hangs in the space before its item, and the row is
-// clipped at its start, so a line that wraps never begins with one.
-const metaRow =
-  "-ml-4 flex flex-wrap items-center gap-y-1 [&>*]:inline-flex [&>*]:min-w-0 [&>*]:items-center [&>*]:before:w-4 [&>*]:before:shrink-0 [&>*]:before:text-center [&>*]:before:content-['·']";
-
 function ProjectMeta({
   project,
   timeline,
@@ -473,40 +482,43 @@ function ProjectMeta({
   // How far its own budget has moved; a sum has no history.
   const drift = budgetDrift(project);
   const driftNote = drift && budgetDriftText(drift);
-  // Where it is, then who builds it and its site, in boxes on the plate.
-  const tabs = [
-    <span key="place" data-meta-row="">
-      {projectPlace(project)}
-    </span>,
-    (developer || project.website) && (
-      <div key="developer" className={metaRow} data-meta-developer="">
+  // Each separator ends the item before it, so a wrapped line never
+  // starts with one.
+  const separator = <span aria-hidden="true">{"\u00a0· "}</span>;
+  return (
+    // A programme's sections end in their axis's small years, so they take
+    // a little more room below to stand as far from the text as from the
+    // row above.
+    <div className={programme ? "mb-4" : "mb-3"} data-project-meta="">
+      {/* Where it is, who builds it and its site. */}
+      <p
+        className="text-sm leading-5 text-pretty text-muted max-md:text-[13px]"
+        data-meta-row=""
+      >
+        <span>
+          {projectPlace(project)}
+          {(developer || project.website) && separator}
+        </span>
         {developer && (
-          <span data-tooltip="Byggherre">
-            <span className="sr-only">Byggherre: </span>
-            {developer}
+          <span data-meta-developer="">
+            Byggherre <span className="text-ink-soft">{developer}</span>
+            {project.website && separator}
           </span>
         )}
         {project.website && (
-          <span>
+          <span className="whitespace-nowrap">
             <a
               href={project.website}
               target="_blank"
               rel="noreferrer"
-              className={cn("inline-flex items-center gap-1", inlineLink)}
+              className={cn("inline-flex items-center gap-1 font-medium", inlineLink)}
             >
               Nettside
               <ArrowUpRightIcon size={14} aria-hidden="true" className="shrink-0" />
             </a>
           </span>
         )}
-      </div>
-    ),
-  ];
-  return (
-    // A programme's sections end in their axis's small years, so they take
-    // a little more room below to stand as far from the text as from the
-    // row above.
-    <div className={programme ? "mb-4" : "mb-3"} data-project-meta="">
+      </p>
       <ProjectPlate
         project={project}
         budget={budgetFigure}
@@ -518,8 +530,7 @@ function ProjectMeta({
         budgetNote={
           drift &&
           driftNote && (
-            // Across from the cell's name, small, so the figure keeps
-            // its width; the whole cell presses for every earlier one.
+            // After the figure, small; pressed for every earlier one.
             <DriftNote
               text={driftNote}
               title="Budsjett"
@@ -527,23 +538,18 @@ function ProjectMeta({
               show={showBudget}
               mobile={mobile}
               className={cn(
-                // Not positioned, so its target is the cell it stands in.
-                "static font-sans text-xs font-normal tracking-normal normal-case",
+                "relative font-sans text-xs font-normal tracking-normal normal-case",
                 "text-muted underline decoration-border-strong decoration-dotted underline-offset-3",
                 "hover:text-ink hover:decoration-current aria-expanded:text-ink",
-                "after:absolute after:inset-0",
+                "after:absolute after:-inset-x-1 after:-inset-y-2",
               )}
             >
               {driftNote.split(" siden ")[0]}
             </DriftNote>
           )
         }
-        // As far below the header's rule as the page's gutter is in from
-        // its side: 12px, 18px on phones.
-        className="mt-0"
-        tabs={tabs}
+        className="mt-2"
       />
-      {children}
       {programme ? (
         <ProgrammeSections
           programme={project}
@@ -554,67 +560,48 @@ function ProjectMeta({
         <PhaseTimeline
           project={project}
           open={timeline}
+          eventTicks
           className="mt-5 max-md:mt-4"
         />
       )}
+      {children}
     </div>
   );
 }
 
-const noDismissed: string[] = [];
-
 /**
- * "Ser du noe som er feil eller mangler? Foreslå endring", under a
- * project's intro, until its ✕ folds it away for that project in this
- * browser.
+ * The figures a project lacks, named under its head with a way to suggest
+ * them: "Mangler budsjett og ferdigår. Foreslå endring". None when it has
+ * them all.
  */
-function SuggestChangeHint({
-  projectId,
+function MissingFigures({
+  project,
   onSuggest,
 }: {
-  projectId: string;
+  project: Project;
   onSuggest: () => void;
 }) {
-  const dismissed = useSyncExternalStore(
-    subscribeSuggestHint,
-    storedSuggestHintDismissed,
-    () => noDismissed,
-  );
-  const [closing, close] = useFoldAway(() => dismissSuggestHint(projectId));
-  if (dismissed.includes(projectId)) return null;
+  const { projects } = useCommunity();
+  const sections = project.programme ? sectionsOf(project, projects) : [];
+  const budget =
+    project.budget ??
+    (sections.length ? programmeTotals(sections).budget || undefined : undefined);
+  const missing = missingFigures(project, budget);
+  if (!missing) return null;
   return (
-    <div
-      className={cn(foldAway.base, closing ? foldAway.closed : foldAway.open)}
-      inert={closing}
+    <p
+      className="pt-3 pb-1 text-xs leading-4.5 text-muted"
       data-suggest-change=""
     >
-      {/* Clips only while it folds, so the ✕'s wash isn't cut at rest; the
-          gaps around it are padding so they fold too. */}
-      <div className={cn("min-h-0", closing && "overflow-hidden")}>
-        <div className="flex items-center gap-2 pt-4 pb-1 text-xs leading-4.5 text-muted">
-          <p className="min-w-0 flex-1">
-            Ser du noe som er feil eller mangler?{" "}
-            <button
-              type="button"
-              className="relative font-medium text-ink underline decoration-border-strong decoration-1 underline-offset-3 transition-[text-decoration-color] duration-150 hover:decoration-current pointer-coarse:after:absolute pointer-coarse:after:-inset-2"
-              onClick={onSuggest}
-            >
-              Foreslå endring
-            </button>
-          </p>
-          <button
-            type="button"
-            className="-my-1.5 -mr-1.5 inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted hover:bg-ink/[0.06] hover:text-ink pointer-coarse:size-9 relative pointer-coarse:after:absolute pointer-coarse:after:-inset-1"
-            aria-label="Skjul forslag om endring"
-            data-tooltip="Skjul"
-            data-press=""
-            onClick={close}
-          >
-            <CloseIcon size={14} aria-hidden="true" />
-          </button>
-        </div>
-      </div>
-    </div>
+      Mangler {missing}.{" "}
+      <button
+        type="button"
+        className="relative font-medium text-ink underline decoration-border-strong decoration-1 underline-offset-3 transition-[text-decoration-color] duration-150 hover:decoration-current after:absolute after:-inset-x-1 after:-inset-y-2.5"
+        onClick={onSuggest}
+      >
+        Foreslå endring
+      </button>
+    </p>
   );
 }
 
@@ -889,6 +876,8 @@ function ProjectIntro({ project }: { project: Project }) {
 /**
  * Mobile "Skjul kommentarer" at the end of an update's comment section. Like
  * the intro's "Vis mindre", it sticks to the bottom until its spot scrolls in.
+ * Shown only while the toggle over the comments is out of view, so the two
+ * never show at once.
  */
 function CommentsDock({
   id,
@@ -900,8 +889,23 @@ function CommentsDock({
   onClose: () => void;
 }) {
   const [stuck, setStuck] = useState(false);
+  // Whether the toggle over the comments shows: if so, this stays away.
+  const [toggleShown, setToggleShown] = useState(true);
   const button = useRef<HTMLButtonElement>(null);
   const end = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const toggle = document.querySelector(
+      `[data-comments-toggle][aria-controls="update-comments-${CSS.escape(id)}"]`,
+    );
+    const scroller = toggle?.closest("[data-project-scroll]");
+    if (!open || !toggle || !scroller) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => setToggleShown(Boolean(entry?.isIntersecting)),
+      { root: scroller },
+    );
+    observer.observe(toggle);
+    return () => observer.disconnect();
+  }, [open, id]);
   useEffect(() => {
     const section = button.current?.closest<HTMLElement>(
       "[data-update-comments]",
@@ -941,7 +945,11 @@ function CommentsDock({
       <button
         ref={button}
         type="button"
-        className={cn(stickyToggle, "sticky sm:hidden [&_svg]:rotate-180")}
+        className={cn(
+          stickyToggle,
+          "sticky sm:hidden [&_svg]:rotate-180",
+          toggleShown && "hidden",
+        )}
         data-stuck={stuck}
         aria-expanded={open}
         aria-controls={`update-comments-${id}`}
@@ -974,7 +982,7 @@ function UpdateComposer({
   project: Project;
   onUpdate: (project: Project) => Promise<void>;
   onTip?: (tip: Tip) => Promise<void>;
-  onNotify: (message: string) => void;
+  onNotify: (message: string, options?: { error?: boolean }) => void;
   onPublished: (id: string) => void;
   /** No updates yet: the pill becomes the empty state's action. */
   empty?: boolean;
@@ -1074,6 +1082,7 @@ function UpdateComposer({
             ? "Kunne ikke sende tipset."
             : "Kunne ikke publisere oppdateringen.",
         ),
+        { error: true },
       );
     } finally {
       setPublishing(false);
@@ -1121,8 +1130,8 @@ function UpdateComposer({
         // Anchored to the column: a ruled row across it, where the
         // update composer then opens.
         className={cn(
-          "mb-6 flex h-11 w-full items-center gap-2 border border-ink bg-surface px-3 text-ui font-medium text-ink",
-          "hover:bg-surface-muted [&>svg]:text-muted",
+          "mb-5 flex h-11 w-full items-center gap-2 border-b border-border text-left text-ui font-medium text-ink",
+          "hover:border-ink-soft [&>svg]:text-muted hover:[&>svg]:text-ink",
         )}
         onClick={start}
       >
@@ -1527,7 +1536,7 @@ export default function ProjectPost({
       stopEditingUpdate(next.id);
       onNotify("Oppdateringen er lagret");
     } catch (error) {
-      onNotify(errorMessage(error, "Kunne ikke lagre oppdateringen."));
+      onNotify(errorMessage(error, "Kunne ikke lagre oppdateringen."), { error: true });
     }
   }
   const [copied, setCopied] = useState(false);
@@ -1693,6 +1702,7 @@ export default function ProjectPost({
             ? "Kunne ikke lagre endringene."
             : "Kunne ikke sende forslaget.",
         ),
+        { error: true },
       );
     } finally {
       setSavingEdit(false);
@@ -1700,7 +1710,10 @@ export default function ProjectPost({
   }
   const now = useNow();
   // Oppdateringer tells the timeline: each entry an event or phase on it.
-  const entries = timelineEntries(project, now);
+  // Phases still ahead are the head's to show, not news.
+  const entries = timelineEntries(project, now).filter(
+    (entry) => entry.kind === "event" || !entry.upcoming,
+  );
   const timeline = {
     ids: new Set(entries.map((entry) => entry.id)),
     onOpen: readUpdate,
@@ -1793,7 +1806,7 @@ export default function ProjectPost({
   const notice = newest && newestCount > 0 && (
     <button
       type="button"
-      className={cn(commentsRow, "mb-3")}
+      className={cn(commentsRow, "mb-3 -mt-1")}
       data-latest-comments=""
       data-press=""
       onClick={() => {
@@ -1802,7 +1815,7 @@ export default function ProjectPost({
       }}
     >
       <ForumIcon size={16} aria-hidden="true" />
-      <span className="min-w-0 flex-1">
+      <span className="min-w-0">
         {newestCount} {newestCount === 1 ? "kommentar" : "kommentarer"} under
         nyeste oppdatering
       </span>
@@ -1874,13 +1887,14 @@ export default function ProjectPost({
           </div>
         )}
         {(count > 0 || open) && (
-          <div className="mt-2.5">
+          <div className="mt-2">
             <button
               type="button"
               className={cn(
                 commentsRow,
                 "[&>svg:last-child]:transition-transform [&>svg:last-child]:duration-240 motion-reduce:[&>svg:last-child]:transition-none",
                 "aria-expanded:[&>svg:last-child]:rotate-180",
+                "-mb-1",
               )}
               data-comments-toggle=""
               aria-expanded={open}
@@ -1889,7 +1903,7 @@ export default function ProjectPost({
             >
               <ForumIcon size={16} aria-hidden="true" />
               {/* Said as the notice in Kommentarer says it. */}
-              <span className="min-w-0 flex-1 tabular-nums">
+              <span className="min-w-0 tabular-nums">
                 {open
                   ? "Skjul kommentarer"
                   : `${count} ${count === 1 ? "kommentar" : "kommentarer"}`}
@@ -1966,7 +1980,9 @@ export default function ProjectPost({
       onNotify("Lenke kopiert");
       setTimeout(() => setCopied(false), 2500);
     } catch {
-      onNotify("Kopier prosjektets lenke fra adressefeltet i nettleseren.");
+      onNotify("Kopier prosjektets lenke fra adressefeltet i nettleseren.", {
+        error: true,
+      });
     }
   }
   async function deleteProject() {
@@ -1978,7 +1994,7 @@ export default function ProjectPost({
       onNotify("Prosjektet er slettet");
     } catch (error) {
       setDeleting("confirm");
-      onNotify(errorMessage(error, "Kunne ikke slette prosjektet."));
+      onNotify(errorMessage(error, "Kunne ikke slette prosjektet."), { error: true });
     }
   }
   const photos = projectPhotos(project);
@@ -2014,6 +2030,7 @@ export default function ProjectPost({
           onClose,
           onBack: () => setHistory(false),
           closeLabel: "Lukk prosjekt",
+          closeUntipped: true,
         }}
       >
         {/* A sheet as the project's other panels are; on phones, the
@@ -2071,39 +2088,32 @@ export default function ProjectPost({
                       {gallery}
                     </div>
                   )}
-                  {/* Desktop: under the title and its row, over the phases. */}
+                  {/* Desktop: its place and figures, its phases, then its
+                      photos. */}
                   <ProjectMeta
                     project={project}
                     timeline={timeline}
                     mobile={mobile}
                   >
                     {!mobile && gallery && (
-                      <div className="mt-4">{gallery}</div>
+                      <div className="mt-5">{gallery}</div>
                     )}
                   </ProjectMeta>
                   <ProjectIntro project={project} />
                   <ConsultationNotice project={project} />
                   <ProjectRelations project={project} />
-                  {/* Members correct the page from here; moderators edit
-                      from the menu. */}
+                  {/* Members fill in what's missing from here; moderators
+                      edit from the menu. */}
                   {!canModerate && (
-                    <SuggestChangeHint
-                      key={project.id}
-                      projectId={project.id}
-                      onSuggest={startEditing}
-                    />
+                    <MissingFigures project={project} onSuggest={startEditing} />
                   )}
                 </>
               )}
             </section>
-            {/* The head marked off from what's written on it. */}
-            <div
-              aria-hidden="true"
-              className={cn(hatchRule, "mx-4.5 mt-2 mb-1 md:mx-gutter-scroll")}
-              hidden={Boolean(draft)}
-            />
+            {/* The head marked off from what's written on it by the tabs'
+                own rule. */}
             <nav
-              className="mx-4.5 border-b border-border md:mx-gutter-scroll"
+              className="mx-4.5 mt-3 border-b border-border md:mx-gutter-scroll"
               hidden={Boolean(draft)}
               id="project-sections"
               aria-label="Prosjektinnhold"
@@ -2249,7 +2259,7 @@ export default function ProjectPost({
                               ) : (
                                 <>
                                   {project.phaseSources?.[entry.phase] && (
-                                    <p className="mt-1.5 text-body leading-[1.6] max-md:mt-1">
+                                    <p className="mt-1 text-ui leading-normal">
                                       <SourceLink
                                         href={project.phaseSources[entry.phase]!}
                                       />

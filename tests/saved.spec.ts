@@ -504,6 +504,12 @@ for (const [viewport, project] of [
       .poll(async () => (await readAlerts(request, reader)).alerts[0].read)
       .toBe(true);
 
+    // Desktop: closed first, so the replies to come aren't seen in it as
+    // they arrive.
+    if (!mobile) {
+      await page.keyboard.press("Escape");
+      await expect(page.locator("[data-alerts-popup]")).toHaveCount(0);
+    }
     // Later replies raise it again; "Merk alle som lest" reads them all.
     await commentAs(request, neighbour, project.id, "Ett til", mine);
     await commentAs(request, neighbour, project.id, "Og ett til", mine);

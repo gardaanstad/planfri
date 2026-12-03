@@ -5,9 +5,10 @@ import { useSyncExternalStore } from "react";
 /**
  * Where a project was opened from, when that was a place's or a category's
  * page: its project page then offers the way back to it (see
- * `ProjectPostHeader`). Kept in memory only: the page hands it over as its
- * link takes the visitor into the explorer, so a project opened any other
- * way, or loaded on its own, never shows it.
+ * `ProjectPostHeader`). The page's links load a new document, so it's handed
+ * over in the tab's session storage, keyed by the project, and taken from
+ * there once the project's page boots. A project opened any other way, or
+ * loaded on its own, never shows it.
  */
 export type CollectionOrigin = {
   /** The project opened from the page. */
@@ -17,10 +18,39 @@ export type CollectionOrigin = {
   title: string;
 };
 
+const storageKey = (id: string) => `planfri:origin:${id}`;
+
 let origin: CollectionOrigin | null = null;
 
 export function rememberOrigin(next: CollectionOrigin) {
   origin = next;
+  try {
+    sessionStorage.setItem(storageKey(next.id), JSON.stringify(next));
+  } catch {
+    // Storage blocked: the way back shows only without a new document.
+  }
+}
+
+/** The origin handed over for project `id`, taken so it shows only once. */
+function takeStored(id: string) {
+  try {
+    const key = storageKey(id);
+    const stored = sessionStorage.getItem(key);
+    if (!stored) return;
+    sessionStorage.removeItem(key);
+    const parsed = JSON.parse(stored) as Partial<CollectionOrigin>;
+    if (
+      parsed.id === id &&
+      typeof parsed.href === "string" &&
+      // Only a page of this site.
+      parsed.href.startsWith("/") &&
+      !parsed.href.startsWith("//") &&
+      typeof parsed.title === "string"
+    )
+      origin = { id, href: parsed.href, title: parsed.title };
+  } catch {
+    // Unreadable: no way back.
+  }
 }
 
 const noSubscription = () => () => {};
@@ -29,7 +59,10 @@ const noSubscription = () => () => {};
 export function useCollectionOrigin(id: string) {
   const current = useSyncExternalStore(
     noSubscription,
-    () => origin,
+    () => {
+      if (origin?.id !== id) takeStored(id);
+      return origin;
+    },
     () => null,
   );
   return current?.id === id ? current : null;

@@ -20,16 +20,13 @@ const track = cn(
   "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
 );
 const slide = "relative h-full w-full shrink-0 snap-center snap-always";
-// The gallery's steps: narrow paper cells framed in ink, standing half on
-// the photo's side rules, halfway down, washing under the pointer or a
-// finger as a header's cells do. Placed by layout, not transforms, so
-// their rules land on whole pixels. The reach is wider than what's drawn.
+// The gallery's steps: narrow unframed cells of paper laid over the photo,
+// flush against its sides halfway down, firming under the pointer or a
+// finger. The reach is taller than what's drawn.
 const arrow = cn(
-  "pointer-events-auto relative grid h-8 w-6 place-items-center border border-ink bg-surface text-ink pointer-coarse:h-11 pointer-coarse:w-8",
-  // Wider only where the arrow stands half out; inside the frame, it'd
-  // reach past it.
-  "after:absolute after:inset-x-0 after:-inset-y-1.5 md:pointer-fine:after:-inset-x-2",
-  "hover:bg-surface-muted pointer-coarse:active:bg-surface-muted",
+  "pointer-events-auto relative grid h-8 w-6 place-items-center bg-surface/88 text-ink pointer-coarse:h-11 pointer-coarse:w-8",
+  "after:absolute after:inset-x-0 after:-inset-y-1.5",
+  "hover:bg-surface pointer-coarse:active:bg-surface",
 );
 // Holds an arrow halfway down the photo's side.
 const arrowSide =
@@ -103,12 +100,10 @@ function noSelect(event: React.MouseEvent) {
 }
 
 /**
- * A gallery of more than one photo: ‹ and › in cells standing half on the
- * photo's side rules, halfway down, and which of how many in mono in a
- * cell standing half on the rule under it, in the middle. On phones and
- * touch screens, and run to the screen's edges, the arrows keep inside the
- * frame, flush against its sides: half out, they'd push past a narrow
- * column's gutter and scroll it sideways.
+ * A gallery of more than one photo: ‹ and › on paper inside the photo,
+ * flush against its sides halfway down, and which of how many in mono on
+ * paper in its bottom right corner. Inside the frame, nothing reaches past
+ * a narrow column's gutter or onto what runs beside the photo.
  */
 function Arrows({
   index,
@@ -126,17 +121,17 @@ function Arrows({
   if (count < 2) return null;
   return (
     <div data-gallery-strip="">
-      <div className="pointer-events-none absolute inset-x-0 -bottom-2.5 flex justify-center">
-        <span className="flex h-5 items-center border border-ink bg-surface px-2 font-mono text-xs whitespace-nowrap text-ink-soft tabular-nums">
+      <div
+        className={cn(
+          "pointer-events-none absolute bottom-px flex",
+          bleed ? "right-0" : "right-px",
+        )}
+      >
+        <span className="flex h-5 items-center bg-surface/88 px-1.5 font-mono text-xs whitespace-nowrap text-ink-soft tabular-nums">
           {index + 1} / {count}
         </span>
       </div>
-      <div
-        className={cn(
-          arrowSide,
-          bleed ? "left-0" : "-left-3 max-md:left-0 pointer-coarse:left-0",
-        )}
-      >
+      <div className={cn(arrowSide, bleed ? "left-0" : "left-px")}>
         <button
           type="button"
           className={arrow}
@@ -148,12 +143,7 @@ function Arrows({
           <ChevronLeftIcon size={size} aria-hidden="true" />
         </button>
       </div>
-      <div
-        className={cn(
-          arrowSide,
-          bleed ? "right-0" : "-right-3 max-md:right-0 pointer-coarse:right-0",
-        )}
-      >
+      <div className={cn(arrowSide, bleed ? "right-0" : "right-px")}>
         <button
           type="button"
           className={arrow}
@@ -259,8 +249,7 @@ export default function ImageGallery({
   const many = images.length > 1;
   return (
     // The container a photo's height is taken from (`photo-3-2`).
-    // With more than one, room below for the count's half under the rule.
-    <figure className={cn("@container", many && "pb-2.5")}>
+    <figure className="@container">
       <div
         role="group"
         data-slides

@@ -13,7 +13,7 @@ import { isModerator, moderates } from "../app/lib/server/http";
 import { devLoginEnabled } from "../app/lib/server/dev-login";
 import { pageMetadata, shareDescription, shareImagePath, siteName } from "../app/lib/share";
 import { isExplorerPath } from "../app/lib/explore-route";
-import { categoryTree, isMainCategory, norwayBounds, projectHref, type Point, type Project } from "../app/lib/data";
+import { categoryTree, findRouteProject, isMainCategory, norwayBounds, projectHref, type Point, type Project } from "../app/lib/data";
 import { profileHref } from "../app/lib/profiles";
 import { markdownHref } from "../app/lib/project-markdown";
 import { collectionGraph, projectGraph, siteGraph } from "../app/lib/structured-data";
@@ -375,7 +375,12 @@ const embedMap: Loader = async (c) => {
 const embedProject: Loader = async (c) => {
   // The raw segment, decoded (or read as it came).
   const id = new URL(c.req.url).pathname.split("/").pop() ?? "";
-  const found = await readOpenProject(decode(id, id));
+  // Its page's slug, as every other route takes, or its id.
+  const key = decode(id, id);
+  const found =
+    (await readOpenProject(key)) ??
+    findRouteProject(key, await readOpenProjects()) ??
+    null;
   if (!found) notFound();
   // Only what the card shows: the photos and posts stay on Planfri.
   const shown = { ...found, image: "", images: undefined, description: "" };

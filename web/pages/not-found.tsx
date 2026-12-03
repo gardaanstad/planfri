@@ -15,12 +15,12 @@ export const metadata: Metadata = {
 /** A path, or a project, that isn't there. */
 export default function NotFound() {
   return (
-    <AuthShell back={null}>
+    <AuthShell>
       <h1 className="text-display text-ink">Fant ikke siden</h1>
       <p className="mt-2 mb-6 text-sm leading-6 text-muted">
         Prosjektet eller siden finnes ikke, eller er fjernet.
       </p>
-      <Link href="/" className={`${primaryButton} w-full`}>
+      <Link href="/" className={`${primaryButton} max-sm:w-full`}>
         Til kartet
       </Link>
     </AuthShell>
