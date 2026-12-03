@@ -19,16 +19,21 @@ async function features(query = ""): Promise<Feature[]> {
 }
 
 test("the GeoJSON export holds every published project, drawn in lng/lat", async () => {
+  // Other specs add and delete projects meanwhile: the export holds every
+  // project there both before and after it, and none there at neither.
+  const ids = async () =>
+    new Set((await db.select({ id: project.id }).from(project)).map((row) => row.id));
+  const before = await ids();
   const response = await fetch(geojson);
   expect(response.headers.get("content-type")).toContain("application/geo+json");
   expect(response.headers.get("access-control-allow-origin")).toBe("*");
   expect(response.headers.get("cache-control")).toContain("public");
   const body = await response.json();
   expect(body.type).toBe("FeatureCollection");
-  const rows = await db.select({ id: project.id, data: project.data }).from(project);
-  expect(body.features.map((feature: Feature) => feature.id).sort()).toEqual(
-    rows.map((row) => row.id).sort(),
-  );
+  const after = await ids();
+  const exported = new Set<string>(body.features.map((feature: Feature) => feature.id));
+  expect([...before].filter((id) => after.has(id) && !exported.has(id))).toEqual([]);
+  expect([...exported].filter((id) => !before.has(id) && !after.has(id))).toEqual([]);
   const follo = body.features.find((feature: Feature) => feature.id === "follobanen");
   expect(follo.geometry.type).toBe("LineString");
   // Longitude first: Oslo lies near 10.7° E, 59.9° N.

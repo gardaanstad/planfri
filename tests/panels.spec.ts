@@ -15,6 +15,7 @@ import {
   member,
   mutation,
   openDiscussion,
+  apart,
   openSaved,
   origin,
   projectAction,
@@ -692,7 +693,7 @@ test.describe("desktop headers", () => {
     const someone = await member({ username: uniqueName("delete_member") });
     const id = `test-project-${randomUUID()}`;
     const title = `Slettes ${id.slice(-6)}`;
-    const fresh = { ...project, id, title, updates: [] };
+    const fresh = { ...apart(project), id, title, updates: [] };
     const post = (data: unknown, account = moderator) =>
       mutation(request, "/api/community", data, account);
     expect((await post({ action: "project", project: fresh, create: true })).ok()).toBe(true);
@@ -1189,7 +1190,7 @@ test.describe("programmes", () => {
     const tag = randomUUID().slice(0, 6);
     const id = (name: string) => `test-${name}-${tag}`;
     const section = (index: number, overrides: Partial<Project>): Project => ({
-      ...project,
+      ...apart(project),
       id: id(`section-${index}`),
       title: `Strekning ${index} ${tag}`,
       geometry: stretch(index),
@@ -1220,7 +1221,7 @@ test.describe("programmes", () => {
       }),
       // Related from its own side; the section shows it too.
       {
-        ...project,
+        ...apart(project),
         id: id("station"),
         title: `Stasjonen ${tag}`,
         geometry: stretch(4),
@@ -1234,7 +1235,7 @@ test.describe("programmes", () => {
       section(4, { status: "proposed", year: "", phaseDates: { proposed: "2020" } }),
       // It lists its sections in its own order, not by when each began.
       {
-        ...project,
+        ...apart(project),
         id: id("programme"),
         title: `Programmet ${tag}`,
         description: "Et program i flere delstrekninger.",

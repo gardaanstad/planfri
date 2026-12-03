@@ -204,13 +204,8 @@ for (const [viewport, project, saved] of [
     const title = card.getByRole("link", {
       name: new RegExp(`^${project.title} ·`),
     });
-    // The server renders the list, so a click can land before hydration.
-    await expect(async () => {
-      await title.click();
-      await expect(
-        page.locator("[data-highlighted]", { hasText: news }),
-      ).toBeVisible({ timeout: 1000 });
-    }).toPass();
+    await title.click();
+    await expect(page.locator("[data-highlighted]", { hasText: news })).toBeVisible();
     await page
       .getByRole("button", { name: "Lukk prosjekt", exact: true })
       .click();
@@ -272,12 +267,8 @@ test("opening a project page starts its read state; saving can be undone", async
     .toMatchObject({ comments: 0 });
 
   const { menu, save, unsave } = saveMenu(page);
-  // The server renders the menu's button, so a click can land before
-  // hydration.
-  await expect(async () => {
-    await menu.click();
-    await save.click({ timeout: 1000 });
-  }).toPass();
+  await menu.click();
+  await save.click();
   await expect(page.getByText(`Lagret ${project.title}`)).toBeVisible();
   await menu.click();
   await expect(unsave).toHaveAttribute("aria-checked", "true");
@@ -313,12 +304,8 @@ test("saving shows at once and goes back if the server refuses it", async ({
   });
   await page.goto(`${await addressOf(project.id)}`);
   const { menu, save } = saveMenu(page);
-  // The server renders the menu's button, so a click can land before
-  // hydration.
-  await expect(async () => {
-    await menu.click();
-    await save.click({ timeout: 1000 });
-  }).toPass();
+  await menu.click();
+  await save.click();
   await expect(page.getByText(`Lagret ${project.title}`)).toBeVisible();
   release();
   await expect(page.getByText("Serveren svarte ikke.")).toBeVisible();
@@ -411,9 +398,7 @@ test("Varsler pages by 50, newest first", async ({ page, context, request }) => 
 
   await signIn(context, reader);
   await page.goto("/");
-  await expect(async () => {
-    await openAccountPlace(page, "Varsler", 1000);
-  }).toPass();
+  await openAccountPlace(page, "Varsler");
   // Desktop: the inbox up from the pill's bell.
   const list = page.locator("[data-alerts-popup] [data-alerts]");
   await expect(list.locator("[data-alert]")).toHaveCount(50);
@@ -457,10 +442,7 @@ for (const [viewport, project] of [
       await expect(trigger.locator("[data-alerts-badge]")).toHaveText("1");
     else await expect(trigger.locator("[data-alerts-badge]")).toBeVisible();
     await shot(page, `alerts-badge-${viewport.width}`);
-    // The server renders the header, so a press can land before hydration.
-    await expect(async () => {
-      await openAccountPlace(page, "Varsler", 1000);
-    }).toPass();
+    await openAccountPlace(page, "Varsler");
     // Desktop: a dropdown from the bell, as an inbox.
     const list = page.locator(
       mobile
@@ -521,9 +503,7 @@ for (const [viewport, project] of [
         name: mobile ? "Konto (2 nye varsler)" : "Varsler (2 nye)",
       }),
     ).toBeVisible();
-    await expect(async () => {
-      await openAccountPlace(page, "Varsler", 1000);
-    }).toPass();
+    await openAccountPlace(page, "Varsler");
     await expect(rows).toHaveCount(3);
     await expect(list.locator("[data-alert][data-unread]")).toHaveCount(2);
     await shot(page, `alerts-unread-${viewport.width}`);

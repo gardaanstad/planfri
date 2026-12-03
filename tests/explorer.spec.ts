@@ -1810,12 +1810,8 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       expect(gap).toBeGreaterThanOrEqual(0);
       expect(gap).toBeLessThan(48);
     }).toPass();
-    await expect(async () => {
-      await missing.click();
-      await expect(page.locator(".toast")).toContainText("foreslå prosjekter", {
-        timeout: 1000,
-      });
-    }).toPass();
+    await missing.click();
+    await expect(page.locator(".toast")).toContainText("foreslå prosjekter");
   });
 
   test("the sidebar's bar stands over the list, and the account's pill below it", async ({
@@ -1968,7 +1964,8 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
   test("the list switches between expanded cards and compact rows", async ({
     page,
   }) => {
-    await page.goto("/");
+    // Central Oslo, where the projects other specs make don't come first.
+    await page.goto(oslo);
     const list = page.getByRole("region", { name: "Prosjektliste", exact: true });
     const views = page.getByRole("group", { name: "Visning" });
     const expanded = views.getByRole("button", { name: "Utvidet" });
@@ -1980,13 +1977,8 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       compact.boundingBox(),
     ]);
     expect(compactBox!.x).toBeLessThan(expandedBox!.x);
-    // The server renders the switch, so a click can land before hydration.
-    await expect(async () => {
-      await expanded.click();
-      await expect(expanded).toHaveAttribute("aria-pressed", "true", {
-        timeout: 1000,
-      });
-    }).toPass();
+    await expanded.click();
+    await expect(expanded).toHaveAttribute("aria-pressed", "true");
 
     // Expanded cards add the description and a carousel of every photo.
     const cards = list.locator("[data-card-id]");
@@ -3479,6 +3471,8 @@ test.describe("the place follows the map", () => {
     test("picking a place moves the map; zooming names the place; clearing shows Norway", async ({
       page,
     }) => {
+      // A picked place holds for a while: the clock skips past it.
+      await page.clock.install();
       // Finished projects left out, so the places named are as measured.
       await page.goto(
         "/?kart=59.9100,10.8500,9&status=proposed,planned,construction",
@@ -3501,7 +3495,7 @@ test.describe("the place follows the map", () => {
       await expect(listed(page, seedProjects[0].title)).toHaveCount(0);
       // Zooming out of Bergen clears it once the view is wide. A picked
       // place holds while the map moves to it.
-      await page.waitForTimeout(1600);
+      await page.clock.fastForward(1600);
       const zoomOut = page.getByRole("button", { name: "Zoom ut", exact: true });
       await expect(async () => {
         await zoomOut.click();
@@ -3513,7 +3507,7 @@ test.describe("the place follows the map", () => {
       await options.getByRole("option", { name: /^Vestland/ }).click();
       await expect(place(page, "Vestland")).toBeVisible();
       await expect.poll(() => zoomOf(page)).toBeLessThan(9);
-      await page.waitForTimeout(1600);
+      await page.clock.fastForward(1600);
       await expect(place(page, "Vestland")).toBeVisible();
       const framed = zoomOf(page);
       await expect(async () => {
@@ -4046,13 +4040,8 @@ test("menus, the sidebar and projects open as the mouse goes down", async ({
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");
   const sort = page.getByRole("button", { name: /^Sorter prosjekter:/ });
-  // The server renders the menu, so a click can land before hydration.
-  await expect(async () => {
-    await sort.click();
-    await expect(sort).toHaveAttribute("aria-expanded", "true", {
-      timeout: 1000,
-    });
-  }).toPass();
+  await sort.click();
+  await expect(sort).toHaveAttribute("aria-expanded", "true");
   await page.keyboard.press("Escape");
   await expect(sort).toHaveAttribute("aria-expanded", "false");
 
@@ -4100,12 +4089,8 @@ test("search, filters, saving and menus act as the mouse goes down", async ({
     exact: true,
   });
   const sort = page.getByRole("button", { name: /^Sorter prosjekter:/ });
-  await expect(async () => {
-    await sort.click();
-    await expect(sort).toHaveAttribute("aria-expanded", "true", {
-      timeout: 1000,
-    });
-  }).toPass();
+  await sort.click();
+  await expect(sort).toHaveAttribute("aria-expanded", "true");
   await page.keyboard.press("Escape");
   const press = async (target: Locator) => {
     const box = (await target.boundingBox())!;

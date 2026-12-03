@@ -214,8 +214,6 @@ export function accountMenuItem(page: Page, name: string | RegExp) {
 export async function openAccountPlace(
   page: Page,
   name: "Lagret" | "Varsler" | "Innstillinger",
-  /** For the item in a menu just opened, retried by the caller. */
-  timeout?: number,
 ) {
   const pill = page.locator("[data-explorer-pill]");
   if (await pill.isVisible()) {
@@ -225,12 +223,10 @@ export async function openAccountPlace(
     return page
       .getByRole("menu", { name: "Innstillinger" })
       .getByRole("menuitem", { name: "Innstillinger" })
-      .click({ timeout });
+      .click();
   }
   await page.getByRole("button", { name: /^Konto/ }).first().click();
-  await accountMenuItem(page, name === "Varsler" ? /^Varsler/ : name).click({
-    timeout,
-  });
+  await accountMenuItem(page, name === "Varsler" ? /^Varsler/ : name).click();
 }
 /** Desktop: one of a project's actions, from its "Flere valg" menu. */
 export async function projectAction(page: Page, name: string) {
@@ -316,20 +312,13 @@ export async function swipeDown(page: Page, target: Locator) {
   });
 }
 
-/**
- * Opens a project's comments: a project with updates opens on them. The
- * server renders the tab, so a click can land before hydration.
- */
+/** Opens a project's comments: a project with updates opens on them. */
 export async function openDiscussion(page: Page) {
   const tab = page
     .locator("#project-sections")
     .getByRole("button", { name: /^Kommentarer/ });
-  await expect(async () => {
-    await tab.click();
-    await expect(tab).toHaveAttribute("aria-pressed", "true", {
-      timeout: 1000,
-    });
-  }).toPass();
+  await tab.click();
+  await expect(tab).toHaveAttribute("aria-pressed", "true");
 }
 
 /**
@@ -413,3 +402,27 @@ export async function addressOf(id: string) {
  * so each has its title's slug as it is.
  */
 export const seedPath = (seed: Pick<Project, "title">) => `/prosjekt/${slugify(seed.title)}`;
+
+/**
+ * A spec's own project, made from a seed (or another such project) and
+ * moved out of the way of the specs that look at the map: to Dovre, where
+ * no seed lies and no spec looks, so it neither sits on a seed's shape nor
+ * counts in Oslo. `overrides` win, a spec's own geometry included.
+ */
+export function apart<T extends Project>(seed: T, overrides: Partial<Project> = {}): T {
+  const [lat, lng] = [62.0, 9.0];
+  return {
+    ...seed,
+    district: "",
+    city: "Dovre",
+    center: [lat, lng],
+    geometryType: "area",
+    geometry: [
+      [lat - 0.001, lng - 0.002],
+      [lat + 0.001, lng - 0.002],
+      [lat + 0.001, lng + 0.002],
+      [lat - 0.001, lng + 0.002],
+    ],
+    ...overrides,
+  };
+}

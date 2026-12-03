@@ -15,6 +15,7 @@ import { project as projectTable, projectRevision } from "../app/lib/db/schema";
 import {
   cookieHeaders,
   db,
+  apart,
   member,
   mutation,
   projectAction,
@@ -28,7 +29,7 @@ type Account = Awaited<ReturnType<typeof member>>;
 
 function freshProject(overrides: Partial<Project> = {}): Project {
   return {
-    ...seedProjects[0],
+    ...apart(seedProjects[0]),
     id: `test-history-${randomUUID()}`,
     title: `Historikkprosjekt ${randomUUID().slice(0, 6)}`,
     status: "construction",
@@ -302,9 +303,13 @@ test("the drift summary is stored with the project as each revision is written",
   ]);
 
   // The community read takes it from the project row, never the revisions:
-  // with them gone, it reads the same.
+  // with them gone, it reads the same. Moved to no project rather than
+  // deleted: the server's project snapshot is named by the newest
+  // revision's rowid, which deleting it would hand to the next write, so
+  // other specs would read a snapshot from before.
   await db
-    .delete(projectRevision)
+    .update(projectRevision)
+    .set({ projectId: `${created.id}-gone` })
     .where(eq(projectRevision.projectId, created.id));
   expect(budgets((await readProject(request, created.id))?.recorded)).toEqual([
     4_200_000_000, 6_000_000_000, 7_000_000_000,
@@ -410,8 +415,7 @@ test("the figure line shows the budget whole, its drift after it, at any width",
     request,
     moderator,
     freshProject({
-      district: "Majorstuen – Carl Berners plass",
-      city: "Oslo",
+      district: "Dombås – Hjerkinn – Kongsvoll",
       developer: "Statens vegvesen, Nye Veier og Bane NOR",
       website: "https://www.vegvesen.no/vegprosjekter/e18",
       budget: 7_800_000_000,

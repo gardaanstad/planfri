@@ -17,6 +17,7 @@ import {
   db,
   openAccountPlace,
   expectDropdown,
+  apart,
   member,
   mutation,
   openDiscussion,
@@ -338,7 +339,7 @@ test("only configured moderators can publish projects", async ({ request }) => {
     email: "moderator@example.test",
   });
   const created = {
-    ...project,
+    ...apart(project),
     id: `test-${randomUUID()}`,
     title: "Testprosjekt",
   };

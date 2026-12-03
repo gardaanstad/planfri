@@ -9,6 +9,7 @@ import {
 } from "../app/lib/discussion";
 import {
   expectDropdown,
+  apart,
   member,
   mutation,
   openDiscussion,
@@ -289,7 +290,7 @@ test("moderators set a project's phase, dates and milestones on its timeline, wi
   });
   const id = `test-project-${randomUUID()}`;
   const fresh = {
-    ...project,
+    ...apart(project),
     id,
     title: "Test av tidslinjen",
     status: "planned" as const,
@@ -472,7 +473,7 @@ test("Nå stands at the latest event that has happened, or where a moderator put
   });
   const id = `test-project-${randomUUID()}`;
   const fresh = {
-    ...project,
+    ...apart(project),
     id,
     title: "Test av Nå",
     status: "construction" as const,
@@ -545,7 +546,7 @@ test("the timeline's line is passed as far as the latest event that has happened
   });
   const id = `test-project-${randomUUID()}`;
   const fresh = {
-    ...project,
+    ...apart(project),
     id,
     title: "Hendelser etter planstart",
     status: "planned" as const,
@@ -637,7 +638,7 @@ test("a leader hides behind only the line of a label it would cross, a name, and
   });
   const id = `test-project-${randomUUID()}`;
   const fresh = {
-    ...project,
+    ...apart(project),
     id,
     title: "Leder forbi datoen",
     status: "planned" as const,
@@ -696,7 +697,7 @@ test("on a crowded timeline, what has happened stays before a phase not yet reac
   const id = `test-project-${randomUUID()}`;
   const months = ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10"];
   const fresh = {
-    ...project,
+    ...apart(project),
     id,
     title: "Mange hendelser",
     status: "planned" as const,
@@ -759,17 +760,9 @@ test("Oppdateringer tells the timeline's events and the phases reached, the next
   });
   const id = `test-project-${randomUUID()}`;
   const fresh = {
-    ...project,
+    ...apart(project),
     id,
     title: "Hendelser i oppdateringene",
-    // Out of the way of the specs that look at the map in Oslo.
-    center: [62.0, 9.0] as [number, number],
-    geometry: [
-      [61.999, 8.998],
-      [62.001, 8.998],
-      [62.001, 9.002],
-      [61.999, 9.002],
-    ] as [number, number][],
     status: "construction" as const,
     year: "2099",
     phaseDates: { planned: "2020", construction: "2024-04" },
@@ -939,7 +932,7 @@ test("moderators edit the reference page and publish sourced updates without new
   });
   const id = `test-project-${randomUUID()}`;
   const fresh = {
-    ...project,
+    ...apart(project),
     id,
     title: "Test av prosjektkunnskap",
     updates: [],
@@ -1145,7 +1138,7 @@ test("an update nobody has commented on offers a quiet Kommenter that opens its 
   });
   const id = `test-project-${randomUUID()}`;
   const fresh = {
-    ...project,
+    ...apart(project),
     id,
     title: "Uten kommentarer",
     updates: [
@@ -1219,9 +1212,10 @@ test("replies under an update stay in their thread there", async ({
   const text = `Nytt perspektiv ${randomUUID()} https://example.org/source`;
   await section.getByRole("textbox", { name: /^Svar til / }).fill(text);
   await section.getByRole("button", { name: "Send svar", exact: true }).click();
-  await expect(first.getByText(text, { exact: true })).toBeVisible();
+  const reply = first.getByText(text, { exact: true });
+  await expect(reply).toBeVisible();
   await expect(
-    first.getByRole("link", {
+    reply.getByRole("link", {
       name: "https://example.org/source",
       exact: true,
     }),
@@ -1317,11 +1311,8 @@ test("a vote shows at once and goes back if the server refuses it", async ({
   const up = votes.getByRole("button", { name: /^Stem opp/ });
   const count = votes.locator("[aria-live]");
   const before = Number(await count.textContent());
-  // The server renders the button, so a click can land before hydration.
-  await expect(async () => {
-    await up.click();
-    await expect(up).toHaveAttribute("aria-pressed", "true", { timeout: 1000 });
-  }).toPass();
+  await up.click();
+  await expect(up).toHaveAttribute("aria-pressed", "true");
   await expect(count).toHaveText(String(before + 1));
   await votes.getByRole("button", { name: /^Stem ned/ }).click();
   await expect(votes).toHaveAttribute("data-vote", "-1");
@@ -1429,12 +1420,8 @@ test("the menu on your own comment deletes it, from a dropdown or a phone's shee
   const menu = thread
     .getByRole("button", { name: "Valg for kommentaren" })
     .first();
-  await expect(async () => {
-    await menu.click();
-    await expect(page.getByRole("menuitem", { name: "Slett" })).toBeVisible({
-      timeout: 1000,
-    });
-  }).toPass();
+  await menu.click();
+  await expect(page.getByRole("menuitem", { name: "Slett" })).toBeVisible();
   await shot(page, "comment-menu");
   await page.getByRole("menuitem", { name: "Slett" }).click();
   const confirm = page.getByRole("dialog", { name: "Slette kommentaren?" });

@@ -5,7 +5,7 @@ import { seedProjects } from "../scripts/seed-data";
 import type { SuggestionLists } from "../app/lib/suggestions";
 import { eq } from "drizzle-orm";
 import { project as projectTable } from "../app/lib/db/schema";
-import { accountMenuItem, cookieHeaders, db, member, mutation, origin, png, projectAction, shot, signIn, uniqueName, offset, addressOf, test } from "./support";
+import { accountMenuItem, apart, cookieHeaders, db, member, mutation, origin, png, projectAction, shot, signIn, uniqueName, offset, addressOf, test } from "./support";
 
 type Account = Awaited<ReturnType<typeof member>>;
 
@@ -16,7 +16,7 @@ async function freshProject(
   title = `Forslagsprosjekt ${randomUUID().slice(0, 6)}`,
 ) {
   const project: Project = {
-    ...seedProjects[0],
+    ...apart(seedProjects[0]),
     id: `test-project-${randomUUID()}`,
     title,
     status: "planned",

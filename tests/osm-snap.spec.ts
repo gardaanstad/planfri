@@ -9,7 +9,7 @@ import {
   type XY,
 } from "../app/lib/osm-snap";
 import { seedProjects } from "../scripts/seed-data";
-import { member, mutation, projectAction, signIn, uniqueName, addressOf, test } from "./support";
+import { apart, member, mutation, projectAction, signIn, uniqueName, addressOf, test } from "./support";
 
 // A small patch of world: cells of 1e-4, points joining within 1e-8.
 const network = () => new SnapNetwork(1e-4, 1e-8);
@@ -78,8 +78,8 @@ test("drawing snaps to OpenStreetMap's lines, follows them between clicks, and c
     email: "snapping-moderator@example.test",
   });
   const id = `test-project-${randomUUID()}`;
-  const start: Point = [59.95, 10.9];
-  const end: Point = [59.956, 10.92];
+  const start: Point = [62.05, 9.1];
+  const end: Point = [62.056, 9.12];
   expect(
     (
       await mutation(
@@ -87,14 +87,14 @@ test("drawing snaps to OpenStreetMap's lines, follows them between clicks, and c
         "/api/community",
         {
           action: "project",
-          project: {
-            ...seedProjects[0],
+          project: apart(seedProjects[0], {
             id,
             title: "Test av festing",
             updates: [],
             geometryType: "line",
             geometry: [start, end],
-          },
+            center: start,
+          }),
           create: true,
         },
         moderator,

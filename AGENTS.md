@@ -19,6 +19,9 @@ Before landing (see Landing), run `bun run lint`, `bun run typecheck`, and the s
 - `saved.spec.ts`: read state, unread marks, saving, Lagret
 - `suggestions.spec.ts`: suggestions and moderation, Ettersyn
 - `history.spec.ts`: project revisions, and budget and year drift
+- `time-travel.spec.ts`: Tidsreise's steps through a project's phases, year by year (no browser)
+- `consultations.spec.ts`: open consultations (høringer): deadlines, the list's chip, the page's notice, a correction adding one
+- `open-data.spec.ts`: the GeoJSON and CSV exports, and a project's embed
 - `uploads.spec.ts`: photo uploads
 - `osm-candidates.spec.ts`: OpenStreetMap candidates
 - `osm-snap.spec.ts`: snapping drawings to OpenStreetMap (network partly without a browser)
@@ -34,6 +37,7 @@ Before landing, run the full suite instead, in the background, when the branch t
 
 Writing specs:
 
+- Projects a spec makes for itself come from `apart()` in `tests/support.ts`, not a seed spread as it is: a copy left on its seed's spot lies over it on the map and counts in Oslo, and specs looking there break depending on what ran before.
 - They run with reduced motion. A spec about motion starts with `await page.emulateMedia({ reducedMotion: "no-preference" })`.
 - No traces by default; rerun with `--trace on` to get one. `TEST_SCREENSHOTS=<dir>` saves the screenshots taken with `shot()`.
 - Import `test` from `tests/support.ts`, not `@playwright/test`: its pages' `goto`, `reload`, `goBack` and `goForward` return once the page has hydrated (`data-hydrated` on `<html>`, set by `web/document.tsx`). Pages are server-rendered, so input before that is lost; after a navigation they don't make (a link clicked to another page, `waitUntil: "commit"`), call `hydrated(page)`. Never fix that with retries or timeouts: register listeners in a layout effect, or wait for the ready sign. Check a flake fix with `--repeat-each 60 --workers 12`.
