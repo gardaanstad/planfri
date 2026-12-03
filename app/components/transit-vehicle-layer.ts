@@ -9,9 +9,23 @@
  * draws whole every frame) never redraws for them. Line codes, shown only
  * close in where few vehicles fit, go on a 2D canvas over it, leaving out
  * any that would overlap another.
+ *
+ * A vehicle glides along a way of one or more legs (the track round a
+ * curve, see transit-snap.ts) at an even speed: the GPU is handed the leg
+ * it's on, and the next as it comes to it. One on a bundle of strands sits
+ * on its own, shifted sideways as far as the strands are spaced at the
+ * map's zoom.
  */
 import L from "leaflet";
-import { textOn, transitModeColors, transitModeColorsDark } from "../lib/transit";
+import {
+  ladderAt,
+  textOn,
+  type TransitMode,
+  transitModeColors,
+  transitModeColorsDark,
+  transitStrandSpacing,
+} from "../lib/transit";
+import { bearingOf } from "../lib/transit-snap";
 
 /** Buses show from this zoom, their arrows from the next. */
 export const busZoom = 13;
@@ -22,16 +36,22 @@ const busCodeZoom = 16;
 
 /** One vehicle as drawn. */
 export type Drawn = {
-  /** Where it glides from and to, in Leaflet's world pixels at zoom 0. */
-  fromX: number;
-  fromY: number;
-  toX: number;
-  toY: number;
+  /**
+   * The way it glides, in Leaflet's world pixels at zoom 0: x, y pairs from
+   * where it set off to where it's going, at an even speed; one pair where
+   * it stands.
+   */
+  path: number[];
+  /** Each point's shift sideways, in strands of `strands`' spacing, as x, y pairs; null for none. */
+  shifts: number[] | null;
+  strands: TransitMode | null;
   /** When it set off, by `performance.now()`, and how long it takes to get there. */
   start: number;
   glide: number;
-  /** Degrees clockwise from north, if known. */
+  /** Degrees clockwise from north, if known: where it stands, or all the way unless it turns. */
   bearing: number | null;
+  /** Turning with its way as it glides: 1 facing along it, -1 facing back (backing up), 0 not. */
+  turns: 1 | -1 | 0;
   bus: boolean;
   /** `#rrggbb`, and the ink its code is written in on it. */
   color: string;
@@ -41,10 +61,71 @@ export type Drawn = {
   open: boolean;
 };
 
-/** Where a vehicle is at `now`, in world pixels at zoom 0. */
-export function positionOf(item: Drawn, now: number): [number, number] {
-  const t = item.glide > 0 ? Math.min(1, Math.max(0, (now - item.start) / item.glide)) : 1;
-  return [item.fromX + (item.toX - item.fromX) * t, item.fromY + (item.toY - item.fromY) * t];
+const lengths = new WeakMap<number[], Float64Array>();
+/** How far along its path each point is. */
+function lengthsOf(path: number[]) {
+  let known = lengths.get(path);
+  if (!known) {
+    known = new Float64Array(path.length / 2);
+    for (let i = 1; i < known.length; i++)
+      known[i] = known[i - 1] + Math.hypot(path[i * 2] - path[i * 2 - 2], path[i * 2 + 1] - path[i * 2 - 1]);
+    lengths.set(path, known);
+  }
+  return known;
+}
+
+/** The leg a vehicle is on at `now`, and when it set off on it and comes to its end. */
+function legAt(item: Drawn, now: number) {
+  const along = lengthsOf(item.path);
+  const last = along.length - 1;
+  const total = along[last];
+  const f = item.glide > 0 ? Math.min(1, Math.max(0, (now - item.start) / item.glide)) : 1;
+  // There: at the end of the last leg.
+  if (!last || total <= 0 || f >= 1) {
+    const end = item.start + Math.max(0, item.glide);
+    return { leg: Math.max(0, last - 1), begin: end, end };
+  }
+  const at = f * total;
+  // Past legs without length, too, where only the shift steps.
+  let leg = 0;
+  while (leg < last - 1 && along[leg + 1] <= at) leg++;
+  const time = (distance: number) => item.start + (item.glide * distance) / total;
+  return { leg, begin: time(along[leg]), end: time(along[leg + 1]) };
+}
+
+/**
+ * Where a vehicle is at `now`: on its path, in world pixels at zoom 0, and
+ * its shift sideways, in strands.
+ */
+export function placeOf(item: Drawn, now: number): [x: number, y: number, sx: number, sy: number] {
+  const { path, shifts } = item;
+  const { leg, begin, end } = legAt(item, now);
+  const b = Math.min(leg + 1, path.length / 2 - 1);
+  const t = end > begin ? Math.min(1, Math.max(0, (now - begin) / (end - begin))) : now >= end ? 1 : 0;
+  const mix = (list: number[], k: number) => list[leg * 2 + k] + (list[b * 2 + k] - list[leg * 2 + k]) * t;
+  return [mix(path, 0), mix(path, 1), shifts ? mix(shifts, 0) : 0, shifts ? mix(shifts, 1) : 0];
+}
+
+/** How far apart a vehicle's strands are at a zoom, in CSS pixels. */
+const spacingAt = (item: Drawn, zoom: number) =>
+  item.strands ? ladderAt(transitStrandSpacing(item.strands), zoom) : 0;
+
+/**
+ * Where a vehicle is drawn at `now`, in world pixels at zoom 0: shifted
+ * onto its strand as the map spaces them at `zoom`.
+ */
+export function positionOf(item: Drawn, now: number, zoom: number): [number, number] {
+  const [x, y, sx, sy] = placeOf(item, now);
+  const k = spacingAt(item, zoom) / 2 ** zoom;
+  return [x + sx * k, y + sy * k];
+}
+
+/** Where a vehicle ends up, as `positionOf`. */
+function endOf(item: Drawn, zoom: number): [number, number] {
+  const { path, shifts } = item;
+  const i = path.length - 2;
+  const k = shifts ? spacingAt(item, zoom) / 2 ** zoom : 0;
+  return [path[i] + (shifts ? shifts[i] * k : 0), path[i + 1] + (shifts ? shifts[i + 1] * k : 0)];
 }
 
 // In CSS pixels. A dot: its colour's radius (half its width), its halo's,
@@ -75,6 +156,8 @@ layout(location = 1) in vec4 a_path;
 layout(location = 2) in vec4 a_motion;
 // Colour and opacity.
 layout(location = 3) in vec4 a_color;
+// The shift onto its strand at the leg's start and end, in CSS pixels.
+layout(location = 4) in vec4 a_shift;
 uniform vec2 u_offset;
 uniform float u_scale;
 uniform vec2 u_canvas;
@@ -101,7 +184,7 @@ void main() {
   vec4 disc = mix(u_otherDot, u_busDot, bus);
   vec4 arrow = mix(u_otherArrow, u_busArrow, bus);
   float t = a_motion.w > 0.0 ? clamp((u_now - a_motion.x) / a_motion.w, 0.0, 1.0) : 1.0;
-  vec2 at = mix(a_path.xy, a_path.zw, t) * u_scale + u_offset;
+  vec2 at = mix(a_path.xy, a_path.zw, t) * u_scale + u_offset + mix(a_shift.xy, a_shift.zw, t) * u_ratio;
   vec2 local = a_corner * disc.z;
   float c = cos(a_motion.y);
   float s = sin(a_motion.y);
@@ -216,8 +299,8 @@ const uniformNames = [
   "u_halo",
 ] as const;
 type Uniforms = Record<(typeof uniformNames)[number], WebGLUniformLocation | null>;
-/** Floats per vehicle: path, motion and colour. */
-const stride = 12;
+/** Floats per vehicle: path, motion, colour and shift. */
+const stride = 16;
 
 function build(gl: WebGL2RenderingContext) {
   const program = gl.createProgram();
@@ -244,7 +327,7 @@ function build(gl: WebGL2RenderingContext) {
   gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
   const instances = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, instances);
-  for (const location of [1, 2, 3]) {
+  for (const location of [1, 2, 3, 4]) {
     gl.enableVertexAttribArray(location);
     gl.vertexAttribPointer(location, 4, gl.FLOAT, false, stride * 4, (location - 1) * 16);
     gl.vertexAttribDivisor(location, 1);
@@ -306,6 +389,8 @@ export function vehicleLayer(
   let frame = 0;
   let until = 0;
   let lastDraw = 0;
+  // When the next vehicle comes to the end of a leg.
+  let nextLeg = Infinity;
 
   // The halo follows the base map's tone.
   let halo: [number, number, number] = [1, 1, 1];
@@ -356,8 +441,9 @@ export function vehicleLayer(
     for (let i = items.length - 1; i >= 0; i--) {
       const item = items[i];
       if (!item.code || item.faded || (item.bus && view.zoom < busCodeZoom)) continue;
-      const x = item.toX * scale - view.x;
-      const y = item.toY * scale - view.y;
+      const [toX, toY] = endOf(item, view.zoom);
+      const x = toX * scale - view.x;
+      const y = toY * scale - view.y;
       if (x < -80 || y < -20 || x > view.width + 20 || y > view.height + 20) continue;
       let width = widths.get(item.code);
       if (width === undefined) {
@@ -392,7 +478,7 @@ export function vehicleLayer(
     context.textBaseline = "middle";
     const scale = 2 ** view.zoom;
     for (const { item, width } of labeled) {
-      const [wx, wy] = positionOf(item, now);
+      const [wx, wy] = positionOf(item, now, view.zoom);
       // On whole device pixels, for crisp type.
       const x = Math.round((wx * scale - view.x) * ratio) / ratio;
       const y = Math.round((wy * scale - view.y) * ratio) / ratio;
@@ -457,7 +543,8 @@ export function vehicleLayer(
     let fastest = 0;
     for (const item of items) {
       if (item.glide <= 0 || now >= item.start + item.glide || !visible(item)) continue;
-      fastest = Math.max(fastest, Math.hypot(item.toX - item.fromX, item.toY - item.fromY) / item.glide);
+      const along = lengthsOf(item.path);
+      fastest = Math.max(fastest, along[along.length - 1] / item.glide);
     }
     const speed = fastest * 2 ** view.zoom * view.ratio;
     return speed > 0 ? Math.min(100, 0.5 / speed) : 100;
@@ -465,6 +552,11 @@ export function vehicleLayer(
   const tick = () => {
     frame = 0;
     const now = performance.now();
+    // A vehicle come to the end of a leg sets off on the next.
+    if (now >= nextLeg) {
+      upload();
+      dirty = true;
+    }
     // A move this frame may have drawn it already.
     if (dirty || now - lastDraw >= Math.max(2, pause(now))) draw();
     if (now < until) frame = requestAnimationFrame(tick);
@@ -475,7 +567,9 @@ export function vehicleLayer(
 
   const upload = () => {
     count = 0;
+    nextLeg = Infinity;
     if (!gl || !kit) return;
+    const now = performance.now();
     // Positions go to the GPU from a point near the view, as 32-bit floats
     // would blur them as whole world coordinates.
     const middle = map.project(map.getCenter(), 0);
@@ -484,18 +578,34 @@ export function vehicleLayer(
     items.forEach((item, i) => {
       const o = i * stride;
       const [r, g, b] = rgb(shown(item.color));
-      data[o] = item.fromX - anchor.x;
-      data[o + 1] = item.fromY - anchor.y;
-      data[o + 2] = item.toX - anchor.x;
-      data[o + 3] = item.toY - anchor.y;
-      data[o + 4] = (item.start - epoch) / 1000;
-      data[o + 5] = item.bearing === null ? -10 : (item.bearing * Math.PI) / 180;
+      // The leg it's on: the GPU glides it along that one.
+      const { path, shifts } = item;
+      const { leg, begin, end } = legAt(item, now);
+      const to = Math.min(leg + 1, path.length / 2 - 1);
+      if (to < path.length / 2 - 1 && end > now) nextLeg = Math.min(nextLeg, end);
+      const dx = path[to * 2] - path[leg * 2];
+      const dy = path[to * 2 + 1] - path[leg * 2 + 1];
+      const bearing =
+        item.turns && (dx || dy) ? bearingOf(dx, dy) + (item.turns < 0 ? 180 : 0) : item.bearing;
+      data[o] = path[leg * 2] - anchor.x;
+      data[o + 1] = path[leg * 2 + 1] - anchor.y;
+      data[o + 2] = path[to * 2] - anchor.x;
+      data[o + 3] = path[to * 2 + 1] - anchor.y;
+      data[o + 4] = (begin - epoch) / 1000;
+      data[o + 5] = bearing === null ? -10 : (bearing * Math.PI) / 180;
       data[o + 6] = (item.bus ? 1 : 0) + (item.open ? 2 : 0);
-      data[o + 7] = item.glide / 1000;
+      data[o + 7] = Math.max(0, end - begin) / 1000;
       data[o + 8] = r;
       data[o + 9] = g;
       data[o + 10] = b;
       data[o + 11] = item.faded ? 0.25 : 1;
+      if (shifts) {
+        const k = spacingAt(item, view.zoom);
+        data[o + 12] = shifts[leg * 2] * k;
+        data[o + 13] = shifts[leg * 2 + 1] * k;
+        data[o + 14] = shifts[to * 2] * k;
+        data[o + 15] = shifts[to * 2 + 1] * k;
+      }
     });
     gl.bindBuffer(gl.ARRAY_BUFFER, kit.instances);
     gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
@@ -533,7 +643,11 @@ export function vehicleLayer(
     center = map.getCenter();
     fit(canvas);
     L.DomUtil.setPosition(box, topLeft);
-    if (rezoomed) counted();
+    if (rezoomed) {
+      counted();
+      // Strands are spaced by the zoom.
+      upload();
+    }
     placeLabels();
     draw();
   };
@@ -596,7 +710,7 @@ export function vehicleLayer(
       for (let i = items.length - 1; i >= 0; i--) {
         const item = items[i];
         if (!visible(item)) continue;
-        const [wx, wy] = positionOf(item, now);
+        const [wx, wy] = positionOf(item, now, view.zoom);
         const away = Math.hypot(wx * scale - view.x - point.x, wy * scale - view.y - point.y);
         if (away <= (item.bus ? reach.bus : reach.other) + slack && away < nearest) {
           nearest = away;
@@ -606,7 +720,7 @@ export function vehicleLayer(
       if (best) return best;
       // A code beside a vehicle stands for it.
       for (const { item, width } of labeled) {
-        const [wx, wy] = positionOf(item, now);
+        const [wx, wy] = positionOf(item, now, view.zoom);
         const left = wx * scale - view.x + (item.bus ? codeGap.bus : codeGap.other);
         const y = wy * scale - view.y;
         if (point.x >= left && point.x <= left + width && Math.abs(point.y - y) <= 8) return item;

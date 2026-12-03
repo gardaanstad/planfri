@@ -16,10 +16,13 @@ import type maplibregl from "maplibre-gl";
 import {
   oneLineModes,
   textOn,
+  type TransitLadder,
   type TransitMode,
   transitFiles,
   transitModeColors,
   transitModeColorsDark,
+  transitStrandSpacing,
+  transitStrandWidths,
 } from "../lib/transit";
 
 type Expression = maplibregl.ExpressionSpecification;
@@ -39,18 +42,9 @@ const markSource = transitMarkSource;
 export const transitStationLayer = "transit-stations";
 export const transitLabelLayer = "transit-labels";
 
-type Ladder = [zoom: number, px: number][];
-/** A strand's width by zoom. Trains and trams, one line a corridor, a little wider. */
-const widths: Record<TransitMode, Ladder> = {
-  rail: [[8, 1.4], [10, 1.9], [12, 3], [14, 4.3], [16, 5.8], [19, 8.5]],
-  metro: [[10, 1.4], [12, 2.4], [14, 3.7], [16, 5.2], [19, 8]],
-  tram: [[11, 1.4], [13, 2.4], [15, 3.6], [17, 4.8], [19, 6.5]],
-  ferry: [[9, 1], [11, 1.5], [14, 2], [17, 2.8]],
-  cable: [[11, 1.2], [14, 2], [17, 3]],
-};
-/** From one strand's middle to the next. */
-const spacing = (mode: TransitMode): Ladder =>
-  widths[mode].map(([zoom, px]) => [zoom, px + Math.max(0.8, px * 0.22)]);
+type Ladder = TransitLadder;
+const widths = transitStrandWidths;
+const spacing = transitStrandSpacing;
 /** Where each mode starts to draw. */
 const minZoom: Record<TransitMode, number> = {
   rail: 8,
@@ -390,6 +384,9 @@ function transitLayers(tone: TransitTone) {
       layout: {
         ...pillLayout(tone, "transit-pill"),
         "icon-allow-overlap": true,
+        // Its room no wider than itself: names keep just clear of it, the
+        // smaller ones of the quieter stations too.
+        "icon-padding": 0,
         "symbol-sort-key": get("r"),
       },
       paint: { "icon-opacity": markOpacity },

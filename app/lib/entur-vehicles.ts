@@ -51,6 +51,9 @@ export type Vehicle = {
 
 export type VehicleArea = { south: number; west: number; north: number; east: number };
 
+/** Which vehicles an area is followed for: only trains (far out), all but buses, or all. */
+export type VehicleScope = "trains" | "transit" | "all";
+
 const occupancies: Record<string, string> = {
   EMPTY: "God plass",
   MANY_SEATS_AVAILABLE: "God plass",
@@ -71,6 +74,8 @@ const modes: Record<string, VehicleMode> = {
 };
 /** Entur's modes other than buses, each asked for on its own while buses are left out. */
 const railModes = ["RAIL", "METRO", "TRAM", "FERRY"];
+/** The modes asked for in a scope, null for all. */
+const modesIn = (scope: VehicleScope) => (scope === "all" ? [null] : scope === "trains" ? ["RAIL"] : railModes);
 /** Vehicles that haven't reported for this long are left out. */
 const maxAge = "PT5M";
 /** How long Entur gathers reports before sending them on. */
@@ -140,9 +145,9 @@ const boxOf = (area: VehicleArea) => ({
   maxLon: area.east,
 });
 
-/** The vehicles in an area now, buses too or not, read once over HTTP. */
-export async function readVehicles(area: VehicleArea, buses: boolean, signal?: AbortSignal) {
-  const asked = buses ? [null] : railModes;
+/** The vehicles of a scope in an area now, read once over HTTP. */
+export async function readVehicles(area: VehicleArea, scope: VehicleScope, signal?: AbortSignal) {
+  const asked = modesIn(scope);
   const query = `query ($box: BoundingBox!) { ${asked
     .map(
       (mode, i) =>
@@ -157,14 +162,14 @@ export async function readVehicles(area: VehicleArea, buses: boolean, signal?: A
  * Follows the vehicles in an area: `onVehicles` hears those there when the
  * area is followed, then whichever report again, a batch every few seconds.
  * `onLoading` hears whether a newly followed area's vehicles are still to
- * come. `follow` moves to another area, with buses or without, or stops
+ * come. `follow` moves to another area, for a scope of vehicles, or stops
  * with null; `stop` ends it all.
  */
 export function followVehicles(
   onVehicles: (vehicles: Vehicle[]) => void,
   onLoading?: (loading: boolean) => void,
 ) {
-  let want: { area: VehicleArea; buses: boolean } | null = null;
+  let want: { area: VehicleArea; scope: VehicleScope } | null = null;
   let socket: WebSocket | null = null;
   // Entur has taken the connection: subscriptions can go out.
   let ready = false;
@@ -199,7 +204,7 @@ export function followVehicles(
     ids = [];
     if (!want) return;
     const variables = { box: boxOf(want.area) };
-    for (const mode of want.buses ? [null] : railModes) {
+    for (const mode of modesIn(want.scope)) {
       const id = String(++count);
       ids.push(id);
       send({ id, type: "subscribe", payload: { query: subscription, variables: { ...variables, mode } } });
@@ -219,7 +224,7 @@ export function followVehicles(
     if (stopped || !want) return;
     controller = new AbortController();
     try {
-      heard(await readVehicles(want.area, want.buses, controller.signal));
+      heard(await readVehicles(want.area, want.scope, controller.signal));
     } catch (error) {
       if ((error as Error).name === "AbortError") return;
       // Vehicles are a nicety: try again next round.
@@ -231,17 +236,18 @@ export function followVehicles(
   const estimate = async () => {
     clearTimeout(estimating);
     estimateController?.abort();
-    // Nothing to ask for out of sight, or away from where they run.
-    if (stopped || !want || document.hidden || !inEstimatedRegion(want.area)) return;
+    // Nothing to ask for out of sight, away from where they run, or for
+    // trains alone: those placed by their timetables are no trains.
+    if (stopped || !want || document.hidden || want.scope === "trains" || !inEstimatedRegion(want.area)) return;
     const controller = new AbortController();
     estimateController = controller;
-    const { area, buses } = want;
+    const { area, scope } = want;
     const params = new URLSearchParams({
       s: area.south.toFixed(4),
       w: area.west.toFixed(4),
       n: area.north.toFixed(4),
       e: area.east.toFixed(4),
-      buses: buses ? "1" : "0",
+      buses: scope === "all" ? "1" : "0",
     });
     try {
       const response = await fetch(`/api/transit/estimated?${params}`, { signal: controller.signal });
@@ -300,8 +306,8 @@ export function followVehicles(
   };
 
   return {
-    follow(area: VehicleArea | null, buses: boolean) {
-      want = area ? { area, buses } : null;
+    follow(area: VehicleArea | null, scope: VehicleScope) {
+      want = area ? { area, scope } : null;
       load(Boolean(want));
       void estimate();
       if (!want) {

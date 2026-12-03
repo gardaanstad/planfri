@@ -1332,6 +1332,13 @@ const badgeCodes = 5;
 /** A station a section runs to: its name, and where it's drawn. */
 type SectionEnd = { name: string; at: XY };
 
+/**
+ * How far apart, in screen pixels at the zoom a station shows from, the
+ * stations around it are when it names itself at once. A Leaflet pixel at
+ * zoom 0 is 78 271 m at 60° N.
+ */
+const lonely = 80;
+
 type Placed = {
   stop: Stop;
   mode: TransitMode;
@@ -2327,6 +2334,19 @@ export function buildTransit(input: {
     }
     labelled.push({ ...p, lines: new Set(p.lines) });
   }
+  // A name shows a zoom after its station, but for a busy station's on the
+  // rails, and one's where no other station shows near by then: out in
+  // the country, a station and its name come together.
+  const crowded = (p: Placed) => {
+    const name = stationLabel(p.stop.parentName ?? p.stop.name);
+    const radius = (lonely * 78_271) / 2 ** p.zoom;
+    return placed.some(
+      (other) =>
+        other.zoom <= p.zoom &&
+        metres(other.at, p.at) < radius &&
+        stationLabel(other.stop.parentName ?? other.stop.name) !== name,
+    );
+  };
   for (const p of labelled)
     features.push({
       type: "Feature",
@@ -2336,7 +2356,7 @@ export function buildTransit(input: {
         name: stationLabel(p.stop.parentName ?? p.stop.name),
         m: p.mode,
         r: p.rank,
-        z: p.zoom + (p.mode === "rail" && p.rank >= 3 ? 0 : 1),
+        z: p.zoom + ((p.mode === "rail" && p.rank >= 3) || !crowded(p) ? 0 : 1),
         n: p.n,
         l: `|${[...p.lines].map((index) => lines[index].id).join("|")}|`,
       },

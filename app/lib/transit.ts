@@ -50,6 +50,36 @@ export const transitModeColorsDark: Partial<Record<TransitMode, string>> = {
  */
 export const oneLineModes: ReadonlySet<TransitMode> = new Set(["rail", "tram"]);
 
+/** A value by zoom (the explorer's, Leaflet's), in CSS pixels. */
+export type TransitLadder = [zoom: number, px: number][];
+
+/** A strand's width by zoom. Trains and trams, one line a corridor, a little wider. */
+export const transitStrandWidths: Record<TransitMode, TransitLadder> = {
+  rail: [[8, 1.4], [10, 1.9], [12, 3], [14, 4.3], [16, 5.8], [19, 8.5]],
+  metro: [[10, 1.4], [12, 2.4], [14, 3.7], [16, 5.2], [19, 8]],
+  tram: [[11, 1.4], [13, 2.4], [15, 3.6], [17, 4.8], [19, 6.5]],
+  ferry: [[9, 1], [11, 1.5], [14, 2], [17, 2.8]],
+  cable: [[11, 1.2], [14, 2], [17, 3]],
+};
+
+/** From one strand's middle to the next, by zoom. */
+export const transitStrandSpacing = (mode: TransitMode): TransitLadder =>
+  transitStrandWidths[mode].map(([zoom, px]) => [zoom, px + Math.max(0.8, px * 0.22)]);
+
+/**
+ * A ladder's value at a zoom, as the map's style interpolates it
+ * (exponentially, base 1.3), for what's drawn beside the style's lines.
+ */
+export function ladderAt(ladder: TransitLadder, zoom: number) {
+  if (zoom <= ladder[0][0]) return ladder[0][1];
+  for (let i = 1; i < ladder.length; i++) {
+    const [z1, v1] = ladder[i - 1];
+    const [z2, v2] = ladder[i];
+    if (zoom <= z2) return v1 + ((v2 - v1) * (1.3 ** (zoom - z1) - 1)) / (1.3 ** (z2 - z1) - 1);
+  }
+  return ladder[ladder.length - 1][1];
+}
+
 /** One line as the layer draws it and departures name it. */
 export type TransitLine = {
   /** Entur's line id, such as RUT:Line:3. */

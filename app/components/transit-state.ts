@@ -16,6 +16,7 @@
 import type maplibregl from "maplibre-gl";
 import type { SectionLine } from "../lib/entur";
 import { type TransitMode, type TransitSections, transitFiles } from "../lib/transit";
+import { type SnapNetwork, snapNetwork } from "../lib/transit-snap";
 import type { TransitSection } from "./project-map";
 import { transitDimming, transitMarkSource, transitSource } from "./transit-style";
 
@@ -28,14 +29,45 @@ export type TransitNetworkIndex = {
   stations: Map<string, number[]>;
 };
 
-type NetworkFeature = { id?: number; properties: Record<string, string | number> };
+type NetworkFeature = {
+  id?: number;
+  properties: Record<string, string | number>;
+  geometry: { type: string; coordinates: unknown };
+};
+
+let reading: Promise<NetworkFeature[]> | null = null;
+/** The network's features, read once; again after a failure. */
+function loadNetwork() {
+  reading ??= fetch(transitFiles.network)
+    .then((response) => {
+      if (!response.ok) throw new Error(`${response.status}`);
+      return response.json() as Promise<{ features: NetworkFeature[] }>;
+    })
+    .then(({ features }) => features)
+    .catch((error) => {
+      reading = null;
+      throw error;
+    });
+  return reading;
+}
+
+let snapping: Promise<SnapNetwork> | null = null;
+/** The network's corridors, to put live vehicles on their lines; read once, again after a failure. */
+export function loadSnapNetwork() {
+  snapping ??= loadNetwork()
+    .then(snapNetwork)
+    .catch((error) => {
+      snapping = null;
+      throw error;
+    });
+  return snapping;
+}
 
 let loading: Promise<TransitNetworkIndex> | null = null;
 /** The network's index, read once; again after a failure. */
 export function loadNetworkIndex() {
-  loading ??= fetch(transitFiles.network)
-    .then((response) => response.json() as Promise<{ features: NetworkFeature[] }>)
-    .then(({ features }) => {
+  loading ??= loadNetwork()
+    .then((features) => {
       const lines = new Map<string, Map<number, number>>();
       const stations = new Map<string, number[]>();
       const marks = new Set<number>();

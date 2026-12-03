@@ -11,6 +11,7 @@ import { sectionAt } from "../app/components/transit-state";
 import { transitModeColors } from "../app/lib/transit";
 import { countCrossings, orderStrands, type OrderChain, swapTargets } from "../app/lib/transit-order";
 import { decodePolyline, parseEstimatedTimetable, placeJourney, shapeOf } from "../app/lib/transit-estimate";
+import { metresPerPixel, shiftAt, snapNetwork, snapVehicle, wayBetween, worldPoint } from "../app/lib/transit-snap";
 
 type LatLon = [number, number];
 
@@ -354,6 +355,29 @@ test("a line passing a station without stopping still runs through it", () => {
     (feature) => feature.properties.k === "s" && feature.properties.name === "Midt",
   )!;
   expect(middleStation.properties.n).toBe(2);
+});
+
+test("a station's name comes with it out in the country, and a zoom later among others", () => {
+  // Three stations 1 km apart, then one 10 km on.
+  const far: LatLon = [59.92, 10.916];
+  const { network } = buildTransit({
+    lines: [
+      line(
+        "TST:Line:L",
+        "L",
+        "metro",
+        "8DC63F",
+        [...stations, place("NSR:StopPlace:4", "Langt ute", far)],
+        route(west, middle, east, far),
+      ),
+    ],
+    routes: [],
+  });
+  const zoom = (kind: string, name: string) =>
+    network.features.find((feature) => feature.properties.k === kind && feature.properties.name === name)!
+      .properties.z;
+  expect(zoom("t", "Midt")).toBe(Number(zoom("s", "Midt")) + 1);
+  expect(zoom("t", "Langt ute")).toBe(zoom("s", "Langt ute"));
 });
 
 test("a corridor names the stations each line runs it between, and the stops it runs from and to", () => {
@@ -844,6 +868,67 @@ test("a trip that reports no position is placed along its path by its live times
   expect(north.lon).toBeCloseTo(10.018, 4);
   expect(north.bearing).toBeCloseTo(0, 0);
   expect(at(4.5)).toBeNull();
+});
+
+test("a live vehicle near its line is put on its strand, and glides along the track", () => {
+  const corridor = (mode: string, path: LatLon[], ...strands: string[]) => ({
+    properties: {
+      k: "e",
+      m: mode,
+      n: strands.length,
+      ...Object.fromEntries(strands.map((lines, i) => [`l${i}`, `|${lines}|`])),
+    },
+    geometry: { type: "LineString", coordinates: path.map(([lat, lon]) => [lon, lat]) },
+  });
+  const corner: LatLon = [60, 10.018];
+  // Two metro lines side by side 1 km east, then one of them 1 km north;
+  // two tram lines in parallel streets 50 m apart.
+  const tramA = route([60.02, 10], [60.02, 10.018]);
+  const network = snapNetwork([
+    corridor("metro", route([60, 10], corner), "M:1", "M:2"),
+    corridor("metro", route(corner, [60.009, 10.018]), "M:2"),
+    corridor("tram", tramA, "T:11"),
+    corridor("tram", shifted(tramA, 50), "T:12"),
+  ]);
+  const metres = metresPerPixel(60);
+  const at = ([lat, lon]: LatLon) => worldPoint(lat, lon);
+  const snap = (point: LatLon, mode: "metro" | "tram", line: string, estimated = false) =>
+    snapVehicle(network, at(point), point[0], { mode, line, estimated, bearing: 90 });
+
+  // 20 m south of the bundle, half way along: on it, each line on its own
+  // strand, the first left (north) of the way the corridor runs, the second right.
+  const south = shifted([[60, 10.009]], -20)[0];
+  const second = snap(south, "metro", "M:2")!;
+  expect(second.corridor).toBe(0);
+  expect(second.off).toBeCloseTo(20, 0);
+  expect(second.heading).toBeCloseTo(90, 0);
+  expect(shiftAt(network, second, "M:2")[1]).toBeCloseTo(0.5, 2);
+  expect(shiftAt(network, snap(south, "metro", "M:1")!, "M:1")[1]).toBeCloseTo(-0.5, 2);
+  // Far off, in a depot: left be, unless placed by a timetable, whose paths stray further.
+  const far = shifted([[60, 10.009]], -100)[0];
+  expect(snap(far, "metro", "M:2")).toBeNull();
+  expect(snap(far, "metro", "M:2", true)?.corridor).toBe(0);
+  // Between two streets, nearer the other line's: still on its own.
+  const between = shifted([[60.02, 10.009]], 15)[0];
+  expect(snap(between, "tram", "T:12")?.corridor).toBe(3);
+  expect(snap(between, "tram", "T:11")?.corridor).toBe(2);
+
+  // From 100 m before the corner to 100 m past it: round the corner, not across.
+  const from = snap([60, 10.018 - 100 / 55_800], "metro", "M:2")!;
+  const to = snap([60 + 100 / 111_320, 10.018], "metro", "M:2")!;
+  const straight = Math.hypot(from.x - to.x, from.y - to.y);
+  const way = wayBetween(network, from, to, "M:2", straight * 3)!;
+  expect(way.length * metres).toBeGreaterThan(190);
+  expect(way.length * metres).toBeLessThan(210);
+  const [cx, cy] = at(corner);
+  const points = Array.from({ length: way.points.length / 2 }, (_, i) => [way.points[i * 2], way.points[i * 2 + 1]]);
+  expect(points.some(([x, y]) => Math.hypot(x - cx, y - cy) * metres < 1)).toBe(true);
+  // On its strand in the bundle, then alone in the middle.
+  expect(way.shifts[1]).toBeCloseTo(0.5, 2);
+  expect(way.shifts[way.shifts.length - 2]).toBeCloseTo(0, 5);
+  expect(way.shifts[way.shifts.length - 1]).toBeCloseTo(0, 5);
+  // Nothing short enough: no way.
+  expect(wayBetween(network, from, to, "M:2", straight)).toBeNull();
 });
 
 test("the transit layer turns on from the layer menu, and a station shows its departures", async ({

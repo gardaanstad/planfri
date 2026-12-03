@@ -1,0 +1,390 @@
+/**
+ * Puts the transit layer's live vehicles on their lines. Entur's positions
+ * come from GPS, a few metres to tens of metres off, or from a trip's
+ * timetable placed along its pattern's own path, which can run well apart
+ * from OpenStreetMap's track; and the diagram draws a double track as one
+ * line, and a bundle of lines side by side. So a vehicle is moved to the
+ * nearest point of a corridor its line runs, and onto its own strand
+ * there, if one is near enough; a corridor of its mode that its line
+ * doesn't run (the diagram leaves a rare line out where a busier one runs)
+ * takes it only nearer still. Anything further off, in a depot or on a
+ * diversion, stays where it says it is. A vehicle moving from one place
+ * to the next follows the track between them, round curves and through
+ * junctions, not the straight line across.
+ *
+ * Positions are Leaflet's world pixels at zoom 0 (spherical Mercator, 256
+ * across), as the vehicle layer draws them. A strand's place is a shift
+ * sideways from its corridor's middle, in strands, as transit-style.ts
+ * offsets them: the layer scales it by the spacing at the map's zoom.
+ */
+import type { TransitMode } from "./transit";
+
+/** Leaflet's world pixels at zoom 0 for a latitude and longitude. */
+export function worldPoint(lat: number, lon: number): [number, number] {
+  const s = Math.sin((Math.max(-85, Math.min(85, lat)) * Math.PI) / 180);
+  return [((lon + 180) / 360) * 256, (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * 256];
+}
+
+/** How many metres one world pixel at zoom 0 spans at a latitude. */
+export const metresPerPixel = (lat: number) => (40_075_016.686 / 256) * Math.cos((lat * Math.PI) / 180);
+
+/** Degrees clockwise from north of a step in world pixels (y grows south). */
+export const bearingOf = (dx: number, dy: number) => ((Math.atan2(dx, -dy) * 180) / Math.PI + 360) % 360;
+
+type Corridor = {
+  mode: TransitMode;
+  /** Each strand's lines, between bars: `|RUT:Line:1|RUT:Line:2|`. */
+  strands: string[];
+  /** Each strand's shift from the corridor's middle, in strands; and a line not on it, the bundle's. */
+  shifts: number[];
+  middle: number;
+  /** x, y pairs. */
+  xy: Float64Array;
+  /** How far along each point is, in world pixels. */
+  along: Float64Array;
+  /** The nodes at its first and last point. */
+  ends: [number, number];
+};
+
+export type SnapNetwork = {
+  corridors: Corridor[];
+  /** For each node, the corridors ending there. */
+  nodes: number[][];
+  /** Each grid cell's segments: corridor and segment, in pairs. */
+  grid: Map<number, number[]>;
+};
+
+/** A grid cell's side, in world pixels: some 120 m in southern Norway. */
+const cell = 0.0015;
+const cellKey = (gx: number, gy: number) => gx * 1_000_000 + gy;
+
+type NetworkFeature = {
+  properties: Record<string, string | number | undefined>;
+  geometry: { type: string; coordinates: unknown };
+};
+
+/** The corridors of public/transit/network.json, ready to snap to. */
+export function snapNetwork(features: NetworkFeature[]): SnapNetwork {
+  const corridors: Corridor[] = [];
+  const nodes: number[][] = [];
+  const nodeIds = new Map<string, number>();
+  const grid = new Map<number, number[]>();
+  const nodeAt = (point: number[], corridor: number) => {
+    const key = `${point[0]},${point[1]}`;
+    let id = nodeIds.get(key);
+    if (id === undefined) {
+      id = nodes.length;
+      nodeIds.set(key, id);
+      nodes.push([]);
+    }
+    nodes[id].push(corridor);
+    return id;
+  };
+  for (const feature of features) {
+    const p = feature.properties;
+    if (p.k !== "e" || feature.geometry.type !== "LineString") continue;
+    const coordinates = feature.geometry.coordinates as number[][];
+    if (coordinates.length < 2) continue;
+    const n = Number(p.n) || 1;
+    const middle = Number(p.o ?? 0) || 0;
+    const strands: string[] = [];
+    const shifts: number[] = [];
+    for (let i = 0; i < n; i++) {
+      strands.push(String(p[`l${i}`] ?? ""));
+      shifts.push(i - (n - 1) / 2 + middle + (Number(p[`d${i}`] ?? 0) || 0));
+    }
+    const xy = new Float64Array(coordinates.length * 2);
+    const along = new Float64Array(coordinates.length);
+    coordinates.forEach(([lon, lat], i) => {
+      const [x, y] = worldPoint(lat, lon);
+      xy[i * 2] = x;
+      xy[i * 2 + 1] = y;
+      if (i) along[i] = along[i - 1] + Math.hypot(x - xy[i * 2 - 2], y - xy[i * 2 - 1]);
+    });
+    const index = corridors.length;
+    corridors.push({
+      mode: p.m as TransitMode,
+      strands,
+      shifts,
+      middle,
+      xy,
+      along,
+      ends: [nodeAt(coordinates[0], index), nodeAt(coordinates[coordinates.length - 1], index)],
+    });
+    // Each segment goes in the cells it passes, found by stepping along it
+    // half a cell at a time: a lookup searches a cell further out.
+    for (let s = 0; s < coordinates.length - 1; s++) {
+      const [ax, ay, bx, by] = [xy[s * 2], xy[s * 2 + 1], xy[s * 2 + 2], xy[s * 2 + 3]];
+      const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / (cell / 2)));
+      let last = NaN;
+      for (let k = 0; k <= steps; k++) {
+        const key = cellKey(Math.floor((ax + ((bx - ax) * k) / steps) / cell), Math.floor((ay + ((by - ay) * k) / steps) / cell));
+        if (key === last) continue;
+        last = key;
+        let list = grid.get(key);
+        if (!list) grid.set(key, (list = []));
+        if (list[list.length - 2] !== index || list[list.length - 1] !== s) list.push(index, s);
+      }
+    }
+  }
+  return { corridors, nodes, grid };
+}
+
+/** A place on a corridor. */
+export type Snap = {
+  corridor: number;
+  /** Its segment, and how far along it, 0 to 1. */
+  segment: number;
+  t: number;
+  x: number;
+  y: number;
+  /** How far along the corridor, in world pixels. */
+  along: number;
+  /** How far it was moved, in metres. */
+  off: number;
+  /** Which way the corridor runs here, degrees clockwise from north. */
+  heading: number;
+};
+
+/**
+ * How far off, in metres, each mode's vehicles are taken onto their lines:
+ * trains' tracks run in bundles drawn as one; trams in streets, where GPS
+ * strays least far before another street is nearer; boats anywhere on
+ * the water. Those placed by a timetable, along a path of Entur's, twice
+ * as far.
+ */
+const reach: Record<TransitMode, number> = { rail: 80, metro: 60, tram: 40, ferry: 150, cable: 50 };
+
+/** Whether a corridor carries a line. */
+const carries = (corridor: Corridor, line: string) => {
+  const bar = `|${line}|`;
+  return corridor.strands.some((strand) => strand.includes(bar));
+};
+
+/**
+ * The place on the network a vehicle at world point (x, y) at latitude
+ * `lat` is shown at, or null where it's too far from any corridor of its
+ * mode to be taken onto one. `bearing`, if known, prefers corridors
+ * running its way at a junction; `last`, the corridor it was on, keeps
+ * it there between two that run close.
+ */
+export function snapVehicle(
+  network: SnapNetwork,
+  [x, y]: [number, number],
+  lat: number,
+  {
+    mode,
+    line,
+    bearing = null,
+    estimated = false,
+    last = null,
+  }: { mode: TransitMode; line: string; bearing?: number | null; estimated?: boolean; last?: number | null },
+): Snap | null {
+  const metres = metresPerPixel(lat);
+  const far = reach[mode] * (estimated ? 2 : 1);
+  const lineOf = new Map<number, boolean>();
+  const span = Math.ceil(far / metres / cell) + 1;
+  const gx = Math.floor(x / cell);
+  const gy = Math.floor(y / cell);
+  let best: Snap | null = null;
+  let bestScore = Infinity;
+  const seen = new Set<number>();
+  for (let i = gx - span; i <= gx + span; i++)
+    for (let j = gy - span; j <= gy + span; j++) {
+      const list = network.grid.get(cellKey(i, j));
+      if (!list) continue;
+      for (let k = 0; k < list.length; k += 2) {
+        const c = list[k];
+        const s = list[k + 1];
+        const corridor = network.corridors[c];
+        if (corridor.mode !== mode) continue;
+        const id = c * 100_000 + s;
+        if (seen.has(id)) continue;
+        seen.add(id);
+        let own = lineOf.get(c);
+        if (own === undefined) {
+          own = carries(corridor, line);
+          lineOf.set(c, own);
+        }
+        const { xy } = corridor;
+        const [ax, ay, bx, by] = [xy[s * 2], xy[s * 2 + 1], xy[s * 2 + 2], xy[s * 2 + 3]];
+        const dx = bx - ax;
+        const dy = by - ay;
+        const length2 = dx * dx + dy * dy;
+        const t = length2 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / length2)) : 0;
+        const px = ax + dx * t;
+        const py = ay + dy * t;
+        const off = Math.hypot(px - x, py - y) * metres;
+        // Another line's corridor takes it only from nearer.
+        if (off > (own ? far : far / 2)) continue;
+        const heading = bearingOf(dx, dy);
+        // Its own line much the likelier, the one it was on a little.
+        let score = off - (own ? far * 0.75 : 0) - (c === last ? 10 : 0);
+        if (bearing !== null && length2) {
+          // Across the way it heads, less likely its track.
+          const turn = ((heading - bearing) * Math.PI) / 180;
+          score += (1 - Math.abs(Math.cos(turn))) * far * 0.4;
+        }
+        if (score < bestScore) {
+          bestScore = score;
+          best = { corridor: c, segment: s, t, x: px, y: py, along: corridor.along[s] + Math.sqrt(length2) * t, off, heading };
+        }
+      }
+    }
+  return best;
+}
+
+/** A way along the network: x, y pairs, and each point's shift sideways, in strands, as x, y pairs. */
+export type Way = { points: number[]; shifts: number[]; length: number };
+
+/** A line's shift on a corridor: its strand's, or the bundle's middle where it isn't on it. */
+function shiftOn(corridor: Corridor, line: string) {
+  const bar = `|${line}|`;
+  const slot = corridor.strands.findIndex((strand) => strand.includes(bar));
+  return slot < 0 ? corridor.middle : corridor.shifts[slot];
+}
+
+/** The right of segment s of a corridor, as a unit step (y grows south). */
+function normalOf(corridor: Corridor, s: number): [number, number] {
+  const { xy } = corridor;
+  const dx = xy[s * 2 + 2] - xy[s * 2];
+  const dy = xy[s * 2 + 3] - xy[s * 2 + 1];
+  const length = Math.hypot(dx, dy) || 1;
+  return [-dy / length, dx / length];
+}
+
+/** The right at point i of a corridor, between the segments either side. */
+function normalAt(corridor: Corridor, i: number): [number, number] {
+  const last = corridor.along.length - 1;
+  const before = normalOf(corridor, Math.max(0, i - 1));
+  const after = normalOf(corridor, Math.min(last - 1, i));
+  const x = before[0] + after[0];
+  const y = before[1] + after[1];
+  const length = Math.hypot(x, y);
+  return length > 1e-9 ? [x / length, y / length] : after;
+}
+
+/** The segment `along` lies on. */
+function segmentAt(corridor: Corridor, along: number) {
+  const a = corridor.along;
+  let low = 0;
+  let high = a.length - 1;
+  while (high - low > 1) {
+    const mid = (low + high) >> 1;
+    if (a[mid] <= along) low = mid;
+    else high = mid;
+  }
+  return low;
+}
+
+/** Adds the stretch of a corridor from `from` to `to` (along it, either way) to a way, a line's strand shifted. */
+function addStretch(way: Way, corridor: Corridor, from: number, to: number, line: string) {
+  const shift = shiftOn(corridor, line);
+  const push = (x: number, y: number, normal: [number, number]) => {
+    way.points.push(x, y);
+    way.shifts.push(normal[0] * shift, normal[1] * shift);
+  };
+  const pointAt = (along: number) => {
+    const s = segmentAt(corridor, along);
+    const span = corridor.along[s + 1] - corridor.along[s];
+    const t = span > 0 ? Math.max(0, Math.min(1, (along - corridor.along[s]) / span)) : 0;
+    const { xy } = corridor;
+    push(xy[s * 2] + (xy[s * 2 + 2] - xy[s * 2]) * t, xy[s * 2 + 1] + (xy[s * 2 + 3] - xy[s * 2 + 1]) * t, normalOf(corridor, s));
+  };
+  pointAt(from);
+  const { along, xy } = corridor;
+  if (to >= from) {
+    for (let i = 0; i < along.length; i++)
+      if (along[i] > from && along[i] < to) push(xy[i * 2], xy[i * 2 + 1], normalAt(corridor, i));
+  } else {
+    for (let i = along.length - 1; i >= 0; i--)
+      if (along[i] < from && along[i] > to) push(xy[i * 2], xy[i * 2 + 1], normalAt(corridor, i));
+  }
+  pointAt(to);
+  way.length += Math.abs(to - from);
+}
+
+/**
+ * The way along the network from one place to another for a line's
+ * vehicle, no longer than `limit` world pixels, or null if there's none:
+ * along the one corridor both are on, or the shortest through the
+ * junctions between, by corridors of the same mode, its own line's first.
+ */
+export function wayBetween(network: SnapNetwork, a: Snap, b: Snap, line: string, limit: number): Way | null {
+  const way: Way = { points: [], shifts: [], length: 0 };
+  const first = network.corridors[a.corridor];
+  const target = network.corridors[b.corridor];
+  if (a.corridor === b.corridor) {
+    if (Math.abs(b.along - a.along) > limit) return null;
+    addStretch(way, first, a.along, b.along, line);
+    return way;
+  }
+  const mode = first.mode;
+  const total = (c: Corridor) => c.along[c.along.length - 1];
+  // Dijkstra over the nodes, from either end of a's corridor.
+  const cost = new Map<number, number>();
+  const came = new Map<number, { corridor: number; from: number } | null>();
+  const open: number[] = [];
+  const reach = (node: number, value: number, via: { corridor: number; from: number } | null) => {
+    if (value > limit || value >= (cost.get(node) ?? Infinity)) return;
+    cost.set(node, value);
+    came.set(node, via);
+    open.push(node);
+  };
+  reach(first.ends[0], a.along, null);
+  reach(first.ends[1], total(first) - a.along, null);
+  let best = Infinity;
+  let bestEnd = -1;
+  let bestNode = -1;
+  const done = new Set<number>();
+  while (open.length) {
+    let pick = 0;
+    for (let i = 1; i < open.length; i++) if (cost.get(open[i])! < cost.get(open[pick])!) pick = i;
+    const node = open.splice(pick, 1)[0];
+    if (done.has(node)) continue;
+    done.add(node);
+    const here = cost.get(node)!;
+    if (here >= best) break;
+    for (const [end, rest] of [
+      [0, b.along],
+      [1, total(target) - b.along],
+    ] as const)
+      if (target.ends[end] === node && here + rest < best) {
+        best = here + rest;
+        bestEnd = end;
+        bestNode = node;
+      }
+    for (const c of network.nodes[node]) {
+      if (c === a.corridor || c === b.corridor) continue;
+      const corridor = network.corridors[c];
+      if (corridor.mode !== mode) continue;
+      const next = corridor.ends[0] === node ? corridor.ends[1] : corridor.ends[0];
+      // Other lines' corridors a little dearer, so a line keeps to its own.
+      reach(next, here + total(corridor) * (carries(corridor, line) ? 1 : 1.2), { corridor: c, from: node });
+    }
+  }
+  if (bestNode < 0 || best > limit) return null;
+  // Back from b's corridor to a's.
+  const chain: { corridor: number; from: number; to: number }[] = [];
+  let node = bestNode;
+  for (let via = came.get(node); via; via = came.get(node)) {
+    chain.unshift({ corridor: via.corridor, from: via.from, to: node });
+    node = via.from;
+  }
+  addStretch(way, first, a.along, first.ends[0] === node && (first.ends[1] !== node || a.along < total(first) / 2) ? 0 : total(first), line);
+  for (const step of chain) {
+    const corridor = network.corridors[step.corridor];
+    const forward = corridor.ends[0] === step.from;
+    addStretch(way, corridor, forward ? 0 : total(corridor), forward ? total(corridor) : 0, line);
+  }
+  addStretch(way, target, bestEnd === 0 ? 0 : total(target), b.along, line);
+  return way;
+}
+
+/** A line's shift onto its strand at a place on the network, in strands, as an x, y step. */
+export function shiftAt(network: SnapNetwork, snap: Snap, line: string): [number, number] {
+  const corridor = network.corridors[snap.corridor];
+  const shift = shiftOn(corridor, line);
+  const [x, y] = normalOf(corridor, snap.segment);
+  return [x * shift, y * shift];
+}
