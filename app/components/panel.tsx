@@ -16,6 +16,7 @@ import {
 } from "react";
 import { ArrowLeftIcon, CloseIcon } from "./icons";
 import { cn } from "../lib/cn";
+import { sheetMotion } from "../lib/media";
 import {
   headerBar,
   headerCell,
@@ -66,6 +67,13 @@ export const panelDrawerClasses = cn(
   mobileDrawerClasses,
   "[--drawer-content-max-height:calc(100dvh_-_22px_-_env(safe-area-inset-top))]!",
 );
+/**
+ * A drawer whose content frames its own parts (a project's header tiles
+ * and its sheet, `mobileSheet`): the popup is bare, the map showing
+ * between them. Its ring of paper is theirs.
+ */
+export const detachedDrawerClasses =
+  "border-t-0 border-x-0 bg-transparent shadow-none! data-[swipe-direction=down]:border-t-0";
 /** Holds a drawer's `ScrollFade` to the screen's bottom edge. */
 export const visibleBottomClasses =
   "[--drawer-visible-bottom:calc(var(--drawer-snap-point-offset)+var(--drawer-swipe-movement-y))]";
@@ -200,6 +208,7 @@ export function PanelDrawer({
   snap,
   edge,
   onMotion,
+  detached = false,
   children,
 }: {
   name: string;
@@ -241,12 +250,48 @@ export function PanelDrawer({
   /** Rides the drawer's top edge; see `DrawerContent`. */
   edge?: ReactNode;
   onMotion?: (motion: DrawerMotion) => void;
+  /**
+   * Its content frames its own parts apart (see `detachedDrawerClasses`).
+   * Once it has slid in, the drawers under it hide (see globals.css), so
+   * the map shows between its parts and above it as it's dragged; they
+   * show again as it leaves.
+   */
+  detached?: boolean;
   children: ReactNode;
 }) {
   // Mounted open, Base UI shows a drawer in place. One opened after the page
   // has loaded mounts closed and opens on the next frame, so it slides up;
   // one the page was opened on stands where its static copy was.
   const [entered, setEntered] = useState(!ready);
+  // Come to rest after sliding in; a page opened on it starts there.
+  const [settled, setSettled] = useState(!ready);
+  const popupRef = useRef<HTMLElement | null>(null);
+  // Detached, it hid the sheets under it (see globals.css). As it leaves
+  // they come back, rising quickly into place rather than there at once.
+  const hidUnder = useRef(false);
+  useLayoutEffect(() => {
+    const hiding = detached && open && settled;
+    if (hiding) {
+      hidUnder.current = true;
+      return;
+    }
+    if (open || !hidUnder.current) return;
+    hidUnder.current = false;
+    if (!sheetMotion()) return;
+    let portal = popupRef.current?.closest("[data-slot=drawer-portal]")
+      ?.previousElementSibling;
+    for (; portal; portal = portal.previousElementSibling) {
+      const under = portal.querySelector<HTMLElement>("[data-slot=drawer-popup]");
+      // `translate` and opacity, apart from the transform Base UI moves it by.
+      under?.animate(
+        [
+          { translate: "0 48px", opacity: 0 },
+          { translate: "0 0", opacity: 1 },
+        ],
+        { duration: 280, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
+      );
+    }
+  }, [detached, open, settled]);
   useEffect(() => {
     if (entered) return;
     const frame = requestAnimationFrame(() => setEntered(true));
@@ -280,21 +325,30 @@ export function PanelDrawer({
         if (details.reason === "escape-key") return details.cancel();
         onDismiss();
       }}
-      onOpenChangeComplete={(next) => (next ? onOpened?.() : onClosed())}
+      onOpenChangeComplete={(next) => {
+        setSettled(next);
+        if (next) onOpened?.();
+        else onClosed();
+      }}
     >
       <DrawerVirtualKeyboardProvider>
         <DrawerContent
           ref={(node) => {
+            popupRef.current =
+              node?.closest<HTMLElement>("[data-slot=drawer-popup]") ?? node;
             if (node) onReady();
           }}
           data-panel-drawer={name}
           data-project-drawer={name === "project" ? "" : undefined}
+          data-detached={detached || undefined}
+          data-settled={(open && settled) || undefined}
           data-snap={
             snap?.folded ? "folded" : snap && snap.point !== 1 ? "partial" : undefined
           }
           floating={snap ? snap.point !== 1 : undefined}
           className={cn(
             panelDrawerClasses,
+            detached && detachedDrawerClasses,
             snap && visibleBottomClasses,
             snap &&
               snap.point !== 1 &&
@@ -334,7 +388,8 @@ export function PanelDrawer({
             snap.onChange(unfold ?? 1);
           }}
           viewportClassName={stackLayers[Math.min(index, stackLayers.length - 1)]}
-          contentClassName={panelDrawerInnerClasses}
+          // Detached, its parts' rings of paper stand past its edges.
+          contentClassName={cn(panelDrawerInnerClasses, detached && "overflow-visible")}
           initialFocus={false}
           finalFocus={false}
           handle={gripBar}
@@ -344,7 +399,9 @@ export function PanelDrawer({
               {snap && (
                 <ScrollFade
                   shown={snap.point !== 1 && !snap.folded}
-                  ruled={snap.point !== 1}
+                  // Folded, a detached drawer shows its tiles alone, framed
+                  // all round already.
+                  ruled={snap.point !== 1 && !(detached && snap.folded)}
                 />
               )}
             </>
@@ -374,18 +431,27 @@ export function PanelDrawer({
  * top stands where its drawer will be, so a page opened on a panel shows it
  * from the first paint.
  */
-export function PanelShell({ children }: { children: ReactNode }) {
+export function PanelShell({
+  detached = false,
+  children,
+}: {
+  detached?: boolean;
+  children: ReactNode;
+}) {
   return (
     <div
       aria-hidden="true"
       className={cn(
         panelDrawerClasses,
-        sheetShadowClasses,
+        detached ? detachedDrawerClasses : sheetShadowClasses,
         "fixed inset-x-0 bottom-0 z-[900] flex h-[calc(100dvh-22px-env(safe-area-inset-top))] flex-col",
       )}
     >
       {gripBar}
-      <div data-slot="drawer-content" className={panelDrawerInnerClasses}>
+      <div
+        data-slot="drawer-content"
+        className={cn(panelDrawerInnerClasses, detached && "overflow-visible")}
+      >
         {children}
       </div>
     </div>

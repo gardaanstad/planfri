@@ -228,7 +228,7 @@
 @custom-variant motion-safe (&:not(*));
 @custom-variant motion-reduce (&:where(*));
 @layer base {
-  *:not([data-project-map] *):not([data-sheet-motion], .toast, .toast > *),
+  *:not([data-project-map] *):not([data-sheet-motion], .toast, .toast > *, html, body),
   *:not([data-project-map] *):not([data-sheet-motion], .toast, .toast > *)::before,
   *:not([data-project-map] *):not([data-sheet-motion], .toast, .toast > *)::after {
     transition-duration: 0s !important;
@@ -239,7 +239,8 @@
 /*
  * Except phones' sheets, which move as a sheet of paper does when it's
  * pulled: they glide to the height they're let go at, slide up as they
- * open and down as they close, their scrim fading with them. Only the
+ * open and down as they close, their scrim fading with them, and the page
+ * behind a drawer easing back and forward with it (`data-pushed`). Only the
  * sheet itself (`data-sheet-motion`), never what it holds; and following
  * the system's reduced motion, as the map's camera does (`sheetMotion` in
  * lib/media.ts for scripts).
@@ -505,17 +506,9 @@
 @utility hatch-diagonal {
   background-image: repeating-linear-gradient(-45deg, currentColor 0 1.25px, transparent 1.25px 2.75px);
 }
-/*
- * What a modal sheet sets aside, hatched out as a drawing hatches what
- * isn't in play: fine ink lines over a light wash of the scrim.
- */
-@utility scrim-hatched {
-  background-color: color-mix(in srgb, var(--color-scrim) 16%, transparent);
-  background-image: repeating-linear-gradient(
-    -45deg,
-    color-mix(in srgb, var(--color-ink) 18%, transparent) 0 1px,
-    transparent 1px 6px
-  );
+/* What a modal sheet sets aside: dimmed, as a dialog's backdrop is. */
+@utility scrim-dim {
+  background-color: color-mix(in srgb, var(--color-scrim) 33%, transparent);
 }
 /* The same lines as `hatch-diagonal`, half as far apart again. */
 @utility hatch-sparse {
@@ -710,6 +703,18 @@
  */
 [data-sidebar-sheet]:has(> [data-detached][data-settled]:not([data-exiting]))
   > :is([data-explorer-layer], [data-sidebar-layer]:has(~ [data-detached][data-settled]:not([data-exiting]))) {
+  visibility: hidden;
+}
+
+/*
+ * Phones: the same for a project's drawer (`detached` in panel.tsx). Come to
+ * rest, the sheets under it hide, so only the map shows between its
+ * header's tiles and its sheet, and above it as it's dragged: they rest at
+ * its height, and would peek out over it at the least pull. They show again
+ * as it leaves, at once.
+ */
+[data-sheet-layer]
+  > :has(~ * [data-detached][data-settled]:not([data-ending-style])) {
   visibility: hidden;
 }
 

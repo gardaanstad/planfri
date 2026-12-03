@@ -82,6 +82,7 @@ import {
   secondaryButton,
   statusTone,
   mapSheet,
+  mobileSheet,
   underHeader,
 } from "../lib/ui";
 import ProjectPostHeader from "./project-post-header";
@@ -2015,8 +2016,9 @@ export default function ProjectPost({
           closeLabel: "Lukk prosjekt",
         }}
       >
-        {/* Desktop: a sheet as the project's other panels are. */}
-        <div className={mobile ? "contents" : mapSheet}>
+        {/* A sheet as the project's other panels are; on phones, the
+            drawer's whole (it frames none of its own, see `detached`). */}
+        <div className={mobile ? mobileSheet : mapSheet}>
           <ProjectHistory project={project} />
         </div>
         {feedback}
@@ -2025,8 +2027,8 @@ export default function ProjectPost({
   const content = (
     <ProjectEditContext value={edit}>
       <article
-        // Desktop: the header's tiles stand apart from the sheet below.
-        className={cn("relative flex h-full min-h-0 flex-col", !mobile && "gap-2")}
+        // The header's tiles stand apart from the sheet below.
+        className="relative flex h-full min-h-0 flex-col gap-2"
         data-project-post=""
       >
         <ProjectPostHeader
@@ -2035,7 +2037,7 @@ export default function ProjectPost({
           mobile={mobile}
           actions={actions}
         />
-        <div className={mobile ? "contents" : mapSheet} data-project-sheet="">
+        <div className={mobile ? mobileSheet : mapSheet} data-project-sheet="">
         <div
           ref={contentRef}
           className={cn(

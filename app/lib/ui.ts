@@ -294,6 +294,33 @@ export const mapTile = "border border-ink bg-surface shadow-popover";
 /** A sheet laid over the map: a `mapTile` that holds a scroller. */
 export const mapSheet = cn(mapTile, "relative flex min-h-0 flex-1 flex-col overflow-hidden");
 /**
+ * Phones: a frame that grows into the screen's sides with its drawer, as
+ * the drawer's own does: in ink while it floats, gone at full height.
+ * `start` and `end` frame one side alone, for tiles side by side.
+ */
+const floatingSides = {
+  both: "border-x-transparent in-data-[floating=true]:border-x-ink",
+  start: "border-l-transparent in-data-[floating=true]:border-l-ink",
+  end: "border-r-transparent in-data-[floating=true]:border-r-ink",
+};
+/**
+ * Phones: the sheet of a drawer whose parts stand apart (a project's,
+ * under its header's tiles): ruled in ink along its top, and its sides
+ * while it floats; its bottom is the drawer's (`ScrollFade`).
+ */
+export const mobileSheet = cn(
+  "relative flex min-h-0 flex-1 flex-col overflow-hidden border-x border-t border-ink bg-surface shadow-popover",
+  floatingSides.both,
+  "transition-[border-color] duration-450 ease-out-soft sheet-still:transition-none",
+);
+/** Phones: a tile riding a drawer above its sheet, at one of its sides. */
+export const mobileTile = (side: "start" | "end") =>
+  cn(
+    mapTile,
+    floatingSides[side],
+    "transition-[border-color] duration-450 ease-out-soft sheet-still:transition-none",
+  );
+/**
  * A control in a tile, in ink: its hit area fills its cell, its wash under
  * the pointer (`cellWash`) 34px square, 4px clear of a 44px tile's frame
  * all round.

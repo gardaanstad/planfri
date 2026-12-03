@@ -1092,7 +1092,7 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
                   "justify-end overscroll-contain sheet-motion:animate-scrim-in",
                   // Hatched out, as behind every sheet (`sheetBackdrop`),
                   // fading as it's dragged closed.
-                  "[--scrim-fade:calc(1-var(--sheet-progress))] before:pointer-events-none before:absolute before:inset-0 before:-z-1 before:scrim-hatched before:opacity-(--scrim-fade)",
+                  "[--scrim-fade:calc(1-var(--sheet-progress))] before:pointer-events-none before:absolute before:inset-0 before:-z-1 before:scrim-dim before:opacity-(--scrim-fade)",
                 ]
               : [
                   "max-w-[calc(100vw-28px)] origin-top -translate-y-1.25 scale-[0.98] opacity-0 transition-[opacity,transform,visibility] duration-200 ease-out motion-reduce:transition-none",
@@ -1119,7 +1119,7 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
             className={cn(
               "relative flex min-h-0 flex-col",
               sheet && [
-                "max-h-[55dvh] rounded-t-sheet border-t border-ink bg-surface shadow-popover",
+                "max-h-[55dvh] rounded-t-sheet border-t border-ink bg-surface",
                 // Its own type, whatever row it opened from (the list's
                 // count is set in mono capitals).
                 "font-sans normal-case",

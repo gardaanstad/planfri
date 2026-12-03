@@ -34,7 +34,8 @@ function Count({ count }: { count: number }) {
 /**
  * The signed-in member's menu from their avatar. On phones, a sheet: their
  * profile, with settings beside it, what they saved, their alerts and
- * their suggestions, dark mode, then logging out. Moderators switch
+ * their suggestions, how the list is laid out and dark mode, then logging
+ * out. Moderators switch
  * moderator mode off to view the app as a member, and, with it on, reach
  * the suggestion queue and Ettersyn just below it. On desktop, a card up
  * from the account's pill previewing their profile, with the way to all of
@@ -60,6 +61,7 @@ export default function AccountMenu({
   checks = 0,
   onChecks,
   onSignOut,
+  display = [],
 }: {
   username: string;
   mobile: boolean;
@@ -83,6 +85,8 @@ export default function AccountMenu({
   checks?: number;
   onChecks?: () => void;
   onSignOut: () => void;
+  /** Phones: how the list is laid out, chosen above dark mode. */
+  display?: SheetAction[];
 }) {
   const { user, isModerator, memberView, canModerate } = useAuth();
   const dark = useTheme() === "dark";
@@ -171,6 +175,7 @@ export default function AccountMenu({
               : []),
           ]
         : []),
+      ...display.map((action, index) => ({ ...action, divided: index === 0 })),
       {
         id: "theme",
         label: "Mørk modus",
@@ -178,7 +183,7 @@ export default function AccountMenu({
         checked: dark,
         onSelect: toggleTheme,
         keepsOpen: true,
-        divided: true,
+        divided: display.length === 0,
       },
       {
         id: "sign-out",

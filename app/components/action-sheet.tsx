@@ -49,17 +49,21 @@ export type SheetAction = {
 
 /**
  * The handle at the top of every sheet and drawer from a phone's bottom
- * edge: a tab hung from its top edge, ruled in ink and hatched, as a
- * drawing's pull tab, so it reads as the place to take hold. Its container
- * hangs it from the edge (no room above it). The hatching darkens under a
- * pointer over its strip (`group/handle`).
+ * edge: a bar in the rule's ink, sitting on the top edge's rule, across
+ * it, so it reads as the place to take hold. It keeps the 12px a grip has
+ * under the edge, so what follows stands where it did.
  */
 export function SheetGrip() {
   return (
     <span
       aria-hidden="true"
       data-sheet-grip=""
-      className="h-3 w-12 shrink-0 border-x border-b border-ink text-ink/35 hatch-diagonal transition-colors group-hover/handle:text-ink/60 motion-reduce:transition-none"
+      className={[
+        // Centred on the 1px rule above its box: 2px over it, 2px under.
+        "relative z-10 -mt-[3px] mb-[10px] h-[5px] w-11 shrink-0",
+        // In the rule's own ink.
+        "bg-ink",
+      ].join(" ")}
     />
   );
 }
@@ -78,7 +82,7 @@ export const sheetHeadRuled = "border-b border-ink";
  * doesn't inherit, so it reaches the backdrop as the fade worked out here.
  */
 export const sheetBackdrop =
-  "[--scrim-fade:calc(1-var(--sheet-progress))] backdrop:scrim-hatched backdrop:opacity-(--scrim-fade) sheet-motion:backdrop:animate-scrim-fade";
+  "[--scrim-fade:calc(1-var(--sheet-progress))] backdrop:scrim-dim backdrop:opacity-(--scrim-fade) sheet-motion:backdrop:animate-scrim-fade";
 
 /** A drawer's title, under its grip: what is being chosen or acted on. */
 export const sheetTitle = "text-heading text-ink";
@@ -236,7 +240,7 @@ export function BottomSheet({
         ref={sheet}
         data-sheet-motion=""
         className={cn(
-          "flex flex-col rounded-t-sheet border-t border-ink bg-surface px-2 pb-[calc(10px+env(safe-area-inset-bottom))] shadow-popover sheet-motion:animate-sheet-in",
+          "flex flex-col rounded-t-sheet border-t border-ink bg-surface px-2 pb-[calc(10px+env(safe-area-inset-bottom))] sheet-motion:animate-sheet-in",
           className,
         )}
       >

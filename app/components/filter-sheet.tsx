@@ -8,7 +8,7 @@ import {
   type RefObject,
 } from "react";
 import { flushSync } from "react-dom";
-import { ChevronDownIcon, CloseIcon, SearchIcon } from "./icons";
+import { ChevronDownIcon } from "./icons";
 import { cn } from "../lib/cn";
 import { instantInterface, trackKeyboard } from "../lib/media";
 import { useBackgroundPush } from "../lib/background-push";
@@ -33,14 +33,6 @@ export type FilterSection = {
   summary: ReactNode;
   /** Its options, shown once its row is chosen. */
   content: ReactNode;
-};
-
-/** A search field over the sections (phones, where it has no room of its own). */
-export type FilterSearch = {
-  value: string;
-  onChange: (value: string) => void;
-  /** Focused as the sheet opens, rather than the sheet itself. */
-  focus?: boolean;
 };
 
 // Options fold in the sheets' own easing.
@@ -246,64 +238,10 @@ function FilterRows({
   });
 }
 
-/** The sheet's search field, a field like the others. */
-function SearchField({
-  search,
-  onSubmit,
-}: {
-  search: FilterSearch;
-  onSubmit: () => void;
-}) {
-  const input = useRef<HTMLInputElement>(null);
-  return (
-    <div
-      className={cn(
-        "flex h-11 items-center gap-2 rounded-xl border border-border-strong bg-surface pl-3.5 text-muted",
-        "transition-[border-color,box-shadow] duration-150 focus-within:border-accent/55 focus-within:ring-3 focus-within:ring-accent/12 motion-reduce:transition-none",
-        !search.value && "pr-3.5",
-      )}
-      data-search-field=""
-    >
-      <SearchIcon className="shrink-0" size={18} aria-hidden="true" />
-      <input
-        ref={input}
-        className="h-full min-w-0 flex-1 border-0 bg-transparent p-0 text-base text-ink outline-none shadow-none placeholder:truncate placeholder:text-sm placeholder:text-muted"
-        id="project-search"
-        enterKeyHint="search"
-        autoComplete="off"
-        value={search.value}
-        onChange={(event) => search.onChange(event.target.value)}
-        placeholder="Søk prosjekt eller sted"
-        aria-label="Søk etter prosjekt eller sted"
-        onKeyDown={(event) => {
-          if (event.key !== "Enter") return;
-          event.preventDefault();
-          onSubmit();
-        }}
-      />
-      {search.value && (
-        <button
-          type="button"
-          className="flex size-11 shrink-0 items-center justify-center rounded-xl text-muted [-webkit-tap-highlight-color:transparent]"
-          aria-label="Tøm søk"
-          data-press=""
-          onClick={() => {
-            search.onChange("");
-            input.current?.focus({ preventScroll: true });
-          }}
-        >
-          <CloseIcon size={16} aria-hidden="true" />
-        </button>
-      )}
-    </div>
-  );
-}
-
 export default function FilterSheet({
   label,
   title,
   sections,
-  search,
   onReset,
   onClose,
 }: {
@@ -311,9 +249,7 @@ export default function FilterSheet({
   /** Shown at its top, under the handle. */
   title: string;
   sections: FilterSection[];
-  /** A search field between the title and the sections. */
-  search?: FilterSearch;
-  /** Undoes the search and filters: given while any is set. */
+  /** Undoes the filters: given while any is set. */
   onReset?: () => void;
   onClose: () => void;
 }) {
@@ -325,27 +261,21 @@ export default function FilterSheet({
   const trigger = useRef<Element | null>(null);
   const closing = useRef(false);
   const releasePush = useBackgroundPush(true);
-  // Read once, as it opens.
-  const [focusSearch] = useState(!!search?.focus);
 
   useLayoutEffect(() => {
     const dialog = ref.current;
     trigger.current = document.activeElement;
     dialog?.showModal();
-    // It rides above the on-screen keyboard, the search's or the system's.
+    // It rides above the on-screen keyboard.
     const untrack = dialog ? trackKeyboard(dialog) : undefined;
-    if (focusSearch)
-      dialog
-        ?.querySelector<HTMLElement>("#project-search")
-        ?.focus({ preventScroll: true });
-    else if (openedByKeyboard(trigger.current))
+    if (openedByKeyboard(trigger.current))
       dialog?.querySelector<HTMLElement>("[data-filter-section]")?.focus();
     else dialog?.focus();
     return () => {
       untrack?.();
       dialog?.close();
     };
-  }, [focusSearch]);
+  }, []);
 
   useSwipeDismiss({
     enabled: true,
@@ -405,7 +335,7 @@ export default function FilterSheet({
         <div
           className={cn(
             // Short of the top, over the keyboard too.
-            "flex max-h-[min(85dvh,calc(100dvh-var(--keyboard,0px)-24px),640px)] flex-col overflow-hidden rounded-t-sheet border-t border-ink bg-surface shadow-popover",
+            "flex max-h-[min(85dvh,calc(100dvh-var(--keyboard,0px)-24px),640px)] flex-col rounded-t-sheet border-t border-ink bg-surface",
             // The home bar's inset, until the keyboard covers it.
             "pb-[calc(10px+max(0px,env(safe-area-inset-bottom)-var(--keyboard,0px)))] sheet-motion:animate-sheet-in",
           )}
@@ -444,11 +374,6 @@ export default function FilterSheet({
               )}
             </div>
           </div>
-          {search && (
-            <div className="shrink-0 px-4 pt-3 pb-2">
-              <SearchField search={search} onSubmit={() => close(true)} />
-            </div>
-          )}
           <FilterRows
             sections={sections}
             active={active}

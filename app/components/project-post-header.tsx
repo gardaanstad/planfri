@@ -21,10 +21,9 @@ import type { Project } from "../lib/data";
 import { cn } from "../lib/cn";
 import { returnToOrigin, useCollectionOrigin } from "../lib/collection-origin";
 import {
-  headerBar,
-  headerCell,
   headerTitleCell,
   mapTile,
+  mobileTile,
   panelTitle,
   tileButton,
   wrapTitle,
@@ -144,6 +143,12 @@ function DesktopActions(props: ProjectActionsProps) {
   return actions.length ? <OverflowMenu actions={actions} className={tileButton} /> : null;
 }
 
+/**
+ * Phones: a square cell of the header's 52px tile, as tall as a title
+ * block's bar, its wash 4px clear of the frame.
+ */
+const mobileCell = cn(tileButton, "w-[50px]");
+
 /** Phones: one button opening a sheet with every action. */
 function MobileActions(props: ProjectActionsProps) {
   const [open, setOpen] = useState(false);
@@ -153,7 +158,7 @@ function MobileActions(props: ProjectActionsProps) {
     <>
       <button
         type="button"
-        className={headerCell}
+        className={mobileCell}
         aria-label="Handlinger"
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -174,15 +179,15 @@ function MobileActions(props: ProjectActionsProps) {
 }
 
 /**
- * A project's header, as every panel's (`headerBar`): its title in a cell
- * of its own, as much room above as below, then its actions (a menu on
- * desktop, a sheet's button on phones) and close, each a ruled cell.
- * Always drawn, ruled off below in ink; editing, the title is its field.
- * Opened from a place's or a category's page, a row above the title leads
- * back to it, ruled off from the title, the actions and close standing the
- * full height of both. On desktop the title and the controls are tiles over
- * the map instead, apart from each other and from the sheet below; the
- * controls stay square, at the top, however many lines the title takes.
+ * A project's header: tiles over the map, apart from each other and from
+ * the sheet below, as the desktop sidebar's bar is. The title has a tile of
+ * its own, as much room above as below; editing, the title is its field.
+ * Beside it, a tile holding its actions (a menu on desktop, a sheet's
+ * button on phones) and close, square cells at the top however many lines
+ * the title takes. Opened from a place's or a category's page, a row above
+ * the title leads back to it, ruled off from the title. On phones the tiles
+ * are a title block's height, the sheet's grip hung from the title's, and
+ * they ride the drawer: at full height they meet the screen's sides.
  */
 export default function ProjectPostHeader({
   project,
@@ -204,8 +209,11 @@ export default function ProjectPostHeader({
   const origin = useCollectionOrigin(project.id);
   const title = (
     // Desktop: one line fills the 44px tile, as the sidebar's bar is tall,
-    // the title 12px in from its frame, as the search is in its box.
-    <div className={cn(headerTitleCell, !mobile && "py-2 pl-3")}>
+    // the title 12px in from its frame, as the search is in its box. Phones:
+    // a title block's 52px, the grip clear above the words, the same 12px
+    // over and under a line and in from the frame: a tile of its own, it
+    // keeps to its frame, not to the gutter of the sheet below.
+    <div className={cn(headerTitleCell, mobile ? "py-3 max-md:pl-3" : "py-2 pl-3")}>
         {edit ? (
           <TitleField className="min-w-0 flex-1" titleClassName={panelTitle} />
         ) : (
@@ -223,16 +231,14 @@ export default function ProjectPostHeader({
         )}
     </div>
   );
-  // Desktop: the title is a tile of its own over the map, its controls
-  // another beside it, square whatever the title's lines; each of them as
-  // the sidebar's bar of tiles, set apart from the sheet below.
+  const titleTile = mobile ? mobileTile("start") : mapTile;
   return (
     <header
-      className={mobile ? headerBar : "flex shrink-0 items-start gap-2"}
+      className="relative z-20 flex shrink-0 items-start gap-2"
       data-project-header=""
     >
       {origin && !editing ? (
-        <div className={cn("flex min-w-0 flex-1 flex-col", !mobile && mapTile)}>
+        <div className={cn("flex min-w-0 flex-1 flex-col", titleTile)}>
           <Link
             href={origin.href}
             className={cn(
@@ -254,17 +260,15 @@ export default function ProjectPostHeader({
           </Link>
           {title}
         </div>
-      ) : mobile ? (
-        title
       ) : (
-        <div className={cn("flex min-w-0 flex-1", mapTile)}>{title}</div>
+        <div className={cn("flex min-w-0 flex-1", titleTile)}>{title}</div>
       )}
       <div
-        className={
-          mobile
-            ? "flex shrink-0 items-stretch"
-            : cn(mapTile, "flex h-11 shrink-0 items-stretch")
-        }
+        className={cn(
+          mobile ? mobileTile("end") : mapTile,
+          "flex shrink-0 items-stretch",
+          mobile ? "h-13" : "h-11",
+        )}
         data-project-actions=""
       >
         {mobile ? (
@@ -275,7 +279,7 @@ export default function ProjectPostHeader({
         <button
           type="button"
           data-project-close=""
-          className={mobile ? headerCell : tileButton}
+          className={mobile ? mobileCell : tileButton}
           onClick={onClose}
           aria-label="Lukk prosjekt"
           data-tooltip={mobile ? undefined : "Lukk prosjekt"}

@@ -113,16 +113,17 @@ the screen being truly small (dialogs, button stacking).
   a card in the top-left corner, framed as the tiles are, the toggle
   filling the 44px square its tile did, so it never moves as one hands
   over to the other. Focus passes from one toggle to the other.
-- On desktop the list has **no tabs** for now: it shows the projects, Nytt
-  only on phones. The count's row heads the sheet: the count in mono but as
+- The list has **no tabs**: it shows the projects. On desktop the
+  count's row heads the sheet: the count in mono but as
   written ("67 på kartet"), the sort in its mono capitals and the Kompakt
   / Utvidet pair a framed segmented pair (`segmentedFrame`), the view
   shown filled in ink.
-- On phones the list's **tabs** (Prosjekter / Nytt) are a drawing's tabs,
-  heading the list and scrolling away with it: the one shown stands on
-  the tabs' line's rule, framed in ink on three sides and open into the
-  list below; the other is its name alone. The line's filters and place
-  stand level with the names. Icons are sharp: see [Icons](#icons).
+- On phones the list's **head** is one line, stuck at the sheet's top
+  and ruled off in ink: the place the list shows, as its title in the
+  tabs' condensed capitals, then the sort, named, and the filters' button
+  at its end. No count: the rows and the map say how many. The views
+  (Kompakt / Utvidet) are in the account's drawer, or signed out in
+  settings'. Icons are sharp: see [Icons](#icons).
 - **Panels** (a project, a profile, Lagret, Forslag, the editor) stack as
   layers over the list in the sidebar's sheet, each framed as it is; the
   pill below stays in sight. They open and close at once. The list stays
@@ -133,9 +134,9 @@ the screen being truly small (dialogs, button stacking).
   is editing (a profile) shows a pencil button beside ✕ instead.
 - One's own profile edits in place in its panel: a "Rediger profil" view
   with back, wherever the profile was opened from.
-- On phones the list's header (logo, account) is stuck at the top of its
-  sheet; on desktop the list starts with its count's row, the logo and
-  account on the pill below. Every panel's header is a **title block** (see
+- On phones the list's sheet is headed by its line of place, sort and
+  filters, the search and account in the bar over the map; on desktop the list starts
+  with its count's row, the logo and account on the pill below. Every panel's header is a **title block** (see
   [Headers](#headers)), the content scrolling below it, never under. The
   list's bottom on desktop is the sheet's frame alone, with no break line.
 - Drawing a project takes the **map area** right of the sidebar, 18px
@@ -155,11 +156,23 @@ the screen being truly small (dialogs, button stacking).
 
 - The map fills the screen. The results list is a **sheet** (see below)
   resting at its middle height.
+- The **bar** stands over the map's top, as the desktop sidebar's does:
+  tiles framed in ink (`mapTile`), 44px tall, 8px in from the screen's
+  sides as a floating sheet is and 8px below its top (the safe area's).
+  One box holds the search, a field of its own (16px, washed a step while
+  typing, ✕ to empty it); typing in it takes the list to full height to
+  show what it finds, Enter leaves it and Escape empties it, then leaves
+  it. Beside it, the account's tile: the avatar filling a cell, its marks
+  on it, or signed out settings (the views and Mørk modus, in a drawer)
+  and Logg inn, filled in ink 4px clear of the frame. The list's sheet
+  stops 8px under the bar at full height, so the bar is always in reach
+  over it; a panel takes its place while one is open, as on desktop. The
+  legend stands under it.
 - Panels are sheets of their own, stacked over the list's sheet; the one
   under stays where it was.
 - Content gutter is **18px** (`px-4.5`).
 - Modal sheets and dialogs **push the page back** (`useBackgroundPush`): it
-  scales down slightly and rounds its corners against the scrim.
+  eases back a little as the drawer slides up, and forward as it goes.
 - Text fields are at least 16px (`text-base`) so iOS doesn't zoom.
 - Respect safe areas: `env(safe-area-inset-*)` on anything touching an edge.
 
@@ -185,10 +198,11 @@ A sheet is a non-modal drawer that holds a page and rests at set heights.
 - **Heights**: `middle` (58% of the screen, map above) and `full`, for
   pages that go with the map: the list, a project opened from the map, a
   profile, the account. A sheet that sits over the map may also **fold**
-  down to its header (the list to its title block and tabs at 107px, a
-  project to its header and phase timeline) when the map is touched; a tap
-  on a folded sheet unfolds it a step. Folded, a rule closes it along the
-  bottom: the folded list is exactly its title block, framed in ink.
+  down to its header (the list to its head at 62px, a project to its
+  header's tiles alone: the title and its buttons) when the map is
+  touched; a tap on a folded sheet unfolds it a step. Folded, a rule
+  closes the list along the bottom: it is exactly its head, framed in
+  ink.
 - Below full height, a wheel or trackpad scroll on a sheet unfolds it a
   step, as a tap on a folded one does.
 - **Full height only** for pages that stand on their own: Lagret, Forslag,
@@ -201,14 +215,26 @@ A sheet is a non-modal drawer that holds a page and rests at set heights.
   (the top edge; the sides while it floats; the break line or a plain
   rule along the bottom) and a 3px ring of paper round it, as the
   dropdowns have (`sheetShadowClasses`).
-- **Grip** (`SheetGrip`, the same as every drawer's): a pull tab hung
-  from the sheet's top edge, 48×12px, ruled in ink and hatched, darkening
-  under a pointer. It hangs in a 20px strip (`gripStrip`) that takes no
-  room; only the tab's middle 96px takes a press.
+- **Grip** (`SheetGrip`, the same as every drawer's): a bar, 44×5px, in
+  the rule's ink, sitting on the top edge's rule, across it. It hangs in a
+  20px strip (`gripStrip`) that takes no room; only its middle 96px takes
+  a press. In a drawer it keeps the 12px under the edge a grip has, so the title stands where it did.
 - **Header**: the title block every panel has (see [Headers](#headers)),
-  below the grip's strip, ruled above and below. The list's own title block
-  runs right up to the sheet's edge, the tab hanging between the mark and
-  its cells (the theme and Logg inn, filled in ink, or the avatar).
+  below the grip's strip, ruled above and below. The list's own head is
+  its line of place, sort and filters, 52px, running right up to the
+  sheet's edge, the controls standing at its foot, clear of the grip.
+- **A project's header stands apart**, as on desktop: the title a tile of
+  its own (a title block's 52px, the grip on its top edge, clear of the
+  words, which keep 12px from its frame rather than lining up with the
+  sheet's gutter) and beside it a tile holding ⋯ and ✕ as square cells, the
+  project's sheet 8px below, the map showing between them. The drawer
+  itself is bare (`detachedDrawerClasses`); its parts are framed
+  (`mobileTile`, `mobileSheet`) and ride it together. At full height they
+  meet the screen's sides, their frames there going as a sheet's do. Once
+  it has come to rest, the sheets under it hide so nothing shows through
+  the gaps, or above it as it's dragged, but the map; as it leaves they
+  come back, rising 48px into place and fading in over 280ms (at once
+  under reduced motion).
 - A project with photos leads with them under the header, edge to edge
   and flush with its rule; the title and ⋯ ✕ stay in the header.
 - Below full height, a swipe on the content moves the sheet; at full height
@@ -242,9 +268,9 @@ components built on it).
   answered (choosing a username) has no grip and doesn't close.
 - **Short forms** on phones (login) are drawers built on `BottomSheet`,
   swiping closed like every drawer.
-- **Scrim**: the page behind hatched out (`scrim-hatched`: fine diagonal
-  ink lines over a light wash), as a drawing hatches what isn't in play,
-  fading in; the page behind is pushed back.
+- **Scrim**: the page behind dimmed (`scrim-dim`: the scrim at 33%, as a
+  dialog's), fading in; the page behind is pushed back. A drawer's frame
+  is its ink rule alone, no ring of paper above it.
 - **Rows** (`ActionSheet`): 48px tall (`min-h-12`), `text-body`, a 20px
   muted icon on the left, 12px gap. Destructive rows are in `danger`, icon
   too. A group divides from the one above with a hairline. Guests see
@@ -607,8 +633,7 @@ pressing anywhere in the run is on one of them.
   it: a tab's underline, a row's wash, a chip's border.
 - The reach is part of the element, so `hover:`, `active:` and the tooltip
   follow it with no extra code. Focus outlines stay on the element.
-- Examples: the place picker's rows, `ChoiceSelect`'s rows, the list's tabs
-  (Prosjekter / Nytt, which meet), the project's tabs (Oppdateringer / Kommentarer) and
+- Examples: the place picker's rows, `ChoiceSelect`'s rows, the project's tabs (Oppdateringer / Kommentarer) and
   the density switch (Kompakt / Utvidet).
 
 ### Controls
@@ -731,7 +756,7 @@ variant); never use `@media (hover)` by hand.
 - **Links**: underline darkens (`textLink`) or appears (`textButton`).
 - **Filled buttons**: to their `-strong` colour.
 - **Destructive outlined**: to `danger-soft` with a firmer border.
-- **List rows and cards** (projects, Nytt, suggestions, a profile's
+- **List rows and cards** (projects, suggestions, a profile's
   comments): the borderless buttons' `ink/[0.05]` wash, `surface-muted/65`
   in dark mode, bleeding 8px past the text, 4px short of the sheet's frame, so the text
   edge never moves. A touch shows the same wash while pressed
@@ -853,8 +878,9 @@ but for phones' sheets and drawers and toasts (below).
 - **Phones' sheets**, as paper pulled across the desk: a sheet glides to
   the height it's let go at or sent to, its floating gap easing with it,
   and a drawer slides up as it opens and away as it closes, its scrim
-  fading with it. Only the sheet itself moves (`data-sheet-motion`), never
-  what it holds; it follows the system's reduced motion too (the
+  fading with it and the page behind easing back (`data-pushed`). Only the
+  sheet and the page move (`data-sheet-motion`), never what it
+  holds; it follows the system's reduced motion too (the
   `sheet-motion:` and `sheet-still:` variants, `sheetMotion()`).
 - **Toasts** slide in from their edge and out to it, or to the side
   they're swiped to, and the stack eases as it fans out and closes up
@@ -870,9 +896,8 @@ but for phones' sheets and drawers and toasts (below).
 - **Count row**: the list's count ("N synlige prosjekter · P i sted") in
   `text-label`, the reset link and the sort at its end (`sortChoice`:
   muted, borderless, chevron on the content edge). The same row heads
-  comments and Lagret. The list's header keeps its three lines (brand and
-  account; tabs with search, filters and place; count with sort, view and
-  download) and nothing more: no title block, no captions over controls.
+  comments and Lagret. On phones the list has none: its head holds the
+  place, sort and filters (see Phones). No captions over controls.
 - **List rows** (compact): a `text-xs muted` place line (its name alone,
   no pin), the `text-item`
   title (up to three lines, two in a narrow sidebar), then the plate's
@@ -899,16 +924,6 @@ but for phones' sheets and drawers and toasts (below).
   quick load shows none (white in the lightbox). No thumbnails anywhere: photos come only
   at gallery widths. Hovering a row or card, or focusing it
   from the keyboard, highlights its project on the map.
-- **Nytt**: no count row; one row per project, at what last happened on
-  it. "Siden sist" (projects opened before with unread news) comes first,
-  then "I dag", "I går", "Siste uke", "Siste måned", "Tidligere", each under
-  the list's centred group heading (as "Ikke synlige på kartet"). A row
-  has the project's name and time in `text-xs muted` on top; an update or
-  a new project its icon and its title on up to two lines, no photo;
-  comments the writer's avatar (20px) by name and time. Every row presses to the
-  dividers; grouped comments each press on their own. Opening the tab
-  clears its unread dot, which comes back only with news newer than the
-  last visit.
 - **Project page** reads as a drawing sheet. Under the title, the
   **plate** (`ProjectPlate`): Status (its mark), Ferdig, Kategori and
   Budsjett, in the order one asks about a project, a dash for any it

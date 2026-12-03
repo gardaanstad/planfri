@@ -475,12 +475,15 @@ for (const [viewport, project] of [
     await expect(row).toContainText(project.title);
     await expect(row).toContainText("Du skrev: «Min kommentar");
     // Opening the list clears the badge, here and on the server, but the
-    // row stays unread until it's opened. (The header is under the panel
-    // now, hidden from the accessibility tree.)
-    await expect(page.locator("[data-account-menu]").first()).toHaveAttribute(
-      "aria-label",
-      "Konto",
-    );
+    // row stays unread until it's opened. (Desktop: the header is under the
+    // panel now, hidden from the accessibility tree; phones: the bar gives
+    // way to the panel.)
+    if (mobile) await expect(page.locator("[data-map-bar]")).toHaveCount(0);
+    else
+      await expect(page.locator("[data-account-menu]").first()).toHaveAttribute(
+        "aria-label",
+        "Konto",
+      );
     await expect(page.locator("[data-alerts-badge]")).toHaveCount(0);
     expect(await alertCount(request, reader)).toBe(0);
     await shot(page, `alerts-${viewport.width}`);

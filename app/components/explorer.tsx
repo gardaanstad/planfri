@@ -39,7 +39,6 @@ import {
   SettingsAdjustIcon,
   SettingsIcon,
   ShapesIcon,
-  SunIcon,
   TramIcon,
   UserIcon,
 } from "./icons";
@@ -64,17 +63,14 @@ import {
   storedCollapsed,
   storeDensity,
   storedDensity,
-  storedFeedVisit,
   storedLegend,
   storedProjectsHidden,
-  storeFeedVisit,
   storeLegend,
   storeProjectsHidden,
   storedPinnedPlaces,
   storePinnedPlaces,
   subscribeCollapsed,
   subscribeDensity,
-  subscribeFeedVisit,
   subscribeLegend,
   subscribeProjectsHidden,
   subscribePinnedPlaces,
@@ -103,7 +99,6 @@ import AccountMenu, { SettingsMenu } from "./account-menu";
 import AlertsPopover from "./alerts-popover";
 import { BrandMark } from "./brand-mark";
 import ProfileAvatar from "./profile-avatar";
-import { useNow } from "./relative-time";
 import ChoiceSelect from "./choice-select";
 import FilterSheet, { FilterPopover, type FilterSection } from "./filter-sheet";
 import CategoryFilter from "./category-filter";
@@ -111,18 +106,11 @@ import { useOsmModeStored, useOsmReview } from "./osm-review";
 import { useTransit } from "./use-transit";
 import ProjectPost from "./project-post";
 import ProjectCard, { type CardTarget } from "./project-card";
-import {
-  FeedHeading,
-  FeedRow,
-  feedEntries,
-  feedSections,
-  type FeedTarget,
-} from "./activity-feed";
 import { useListMotion } from "./use-list-motion";
 import PanelResizer from "./panel-resizer";
 import { useUnread } from "./unread-provider";
-import { unreadCount } from "../lib/unread";
 import EmptyState, { EmptyAction } from "./empty-state";
+import ActionSheet, { type SheetAction } from "./action-sheet";
 import { notify } from "./toast";
 import {
   Drawer,
@@ -171,7 +159,7 @@ import {
   routeProjectId,
 } from "../lib/explore-route";
 import { cn } from "../lib/cn";
-import { mobileQuery, instantInterface, useMediaQuery } from "../lib/media";
+import { mobileQuery, useMediaQuery } from "../lib/media";
 import { openProfileEvent } from "../lib/profile-overlay";
 import type { SidebarMode } from "./sidebar-panel";
 import { DrawSurfaceContext } from "./draw-surface";
@@ -180,17 +168,15 @@ import {
   CompactListIcon,
   ExpandedListIcon,
   SidebarIcon,
-  SearchMarkIcon,
 } from "./drawn-icons";
 import { toggleTheme, useTheme } from "./theme-toggle";
 import {
-  tabLabel,
   countBadge,
   cellWash,
-  headerCell,
   mapSheet,
   mapTile,
   tileCell,
+  tileButton,
   primaryButton,
   segmentedFrame,
   segmentedOption,
@@ -206,21 +192,16 @@ const densityOptions = [
   { value: "expanded", label: "Utvidet", Icon: ExpandedListIcon },
 ] as const;
 
-// The selects' options and icons are made once: a select only redraws when
-// what it shows changes, not each time the list follows the map.
-const densityChoices = densityOptions.map(({ value, label, Icon }) => ({
-  value,
-  label,
-  icon: <Icon size={18} aria-hidden="true" />,
-}));
-const pickDensity = (value: string) => storeDensity(value as ListDensity);
-// Phones: the view's trigger shows the chosen view's symbol, at the sort's size.
-const densityIcons = Object.fromEntries(
-  densityOptions.map(({ value, Icon }) => [
-    value,
-    <Icon key={value} size={14} aria-hidden="true" />,
-  ]),
-) as Record<ListDensity, ReactNode>;
+// Phones: the views as rows of the account's drawer (or, signed out, of
+// settings'), the one shown marked.
+const densityRows = (density: ListDensity): SheetAction[] =>
+  densityOptions.map(({ value, label, Icon }) => ({
+    id: `view-${value}`,
+    label,
+    icon: <Icon size={20} aria-hidden="true" />,
+    selected: density === value,
+    onSelect: () => storeDensity(value),
+  }));
 const statusOptions = statusOrder.map((value) => ({
   value,
   label: statuses[value].label,
@@ -239,11 +220,12 @@ type PostTarget = {
 // A project opened over the map rests at this height, the map above it, and
 // so does the list as the page opens (its static shell is sized to match).
 const middleSnapPoint = 0.58;
-// The compact drawer shows just the header and filters along the bottom
-// edge, as a title block: its sheet's edge (1px), the header (52px and its
-// rule) and the tabs (44px and theirs), then the gap below it, so the rule
-// closing a folded sheet (`ScrollFade`) falls on the tabs' own.
-const compactSnapPoint = "107px";
+// The compact drawer shows just its head along the bottom edge: its sheet's
+// edge (1px), the head (52px and its rule: the place, the count, the order
+// and views), then the gap below it, so the rule closing a folded sheet
+// (`ScrollFade`) falls on the head's own.
+// The search, the filters and the account stand over the map in the bar.
+const compactSnapPoint = "62px";
 /**
  * The window's height, kept from its last resize. Chrome lays the page out
  * to answer `innerHeight`, and the drawer's motion asks on every write to
@@ -291,15 +273,13 @@ const timeTravelSnapPoints: DrawerSnapPoint[] = [
 // own 450ms otherwise.
 const meetTime = 340;
 // A project over the map rests at the middle height or the full one. A touch
-// on the map folds it down to its header and phase timeline (a height in
+// on the map folds it down to its header's tiles (a height in
 // pixels, measured; see `foldHeight`), over the folded list. The folded
 // height is a stop only while it rests there: a swipe down from the middle
 // height closes the project in one go.
 const projectSnapPoints: DrawerSnapPoint[] = [middleSnapPoint, 1];
 /** Folded, a project's snap point is its height in pixels. */
 const isFolded = (point: DrawerSnapPoint) => typeof point === "string";
-/** Below the phase timeline's labels, as below the folded list's filters. */
-const foldPadding = 14;
 /** The floating drawer's gap below it; see `useFloatingGap`. */
 const sheetGap = 8;
 type PlaceSelectProps = Omit<
@@ -358,37 +338,21 @@ const projectDrawer = () =>
   ].at(-1);
 
 /**
- * How much of the open project's drawer shows folded: its header, then its
- * phase timeline scrolled up to stand just under it, past any photos, meta
- * and plate above. Never lower than the folded list, which it covers, nor
- * near the middle height.
+ * How much of the open project's drawer shows folded: its header's tiles
+ * alone, the title and its buttons, out of the map's way. Never lower than
+ * the folded list, which it covers.
  */
 function foldHeight(): DrawerSnapPoint {
   const drawer = projectDrawer();
-  const scroller = drawer?.querySelector("[data-project-scroll]");
   const bar = drawer?.querySelector("[data-project-header]");
-  const timeline = scroller?.querySelector("[data-phase-strip]");
-  scroller?.scrollTo({
-    top:
-      timeline && bar
-        ? timeline.getBoundingClientRect().top -
-          bar.getBoundingClientRect().bottom +
-          scroller.scrollTop -
-          foldPadding
-        : 0,
-    behavior: "instant",
-  });
-  const strip = drawer?.querySelector("[data-phase-strip]");
-  if (!drawer || !strip) return compactSnapPoint;
+  if (!drawer || !bar) return compactSnapPoint;
   const popup = drawer.closest("[data-slot=drawer-popup]") ?? drawer;
   const height = Math.round(
-    strip.getBoundingClientRect().bottom -
+    bar.getBoundingClientRect().bottom -
       popup.getBoundingClientRect().top +
-      foldPadding +
       sheetGap,
   );
-  const most = Math.round(window.innerHeight * middleSnapPoint) - 48;
-  return `${Math.max(compactMapInset, Math.min(height, most))}px`;
+  return `${Math.max(compactMapInset, height)}px`;
 }
 // The map controls ride a drawer's top edge, 14px clear of its border.
 const controlsSlotClasses = cn(
@@ -412,7 +376,6 @@ function ListRows({
   items,
   scroller,
   renderCard,
-  hidden,
   offMapLabel,
   empty,
 }: {
@@ -420,10 +383,8 @@ function ListRows({
   scroller: RefObject<HTMLElement | null>;
   /** With the row's place in its list. */
   renderCard: (row: ListRow, index: number) => ReactNode;
-  /** Kept moving out of sight, as in "Nytt", which shows its own rows. */
-  hidden: boolean;
   offMapLabel: string;
-  /** Shown once the last rows are gone, unless null. */
+  /** Shown once the last rows are gone. */
   empty: ReactNode;
 }) {
   const rows = useListMotion(items, rowKey, scroller, "data-card-id");
@@ -433,16 +394,16 @@ function ListRows({
     <>
       {/* Kept when empty, so rows filtered out can fade in it. */}
       <ol className="relative" data-list-motion="">
-        {!hidden && inView.map(renderCard)}
+        {inView.map(renderCard)}
       </ol>
       {/* A list of their own, so a project coming into view is one row
           moving across rather than every row before it moving down. */}
-      {!hidden && outOfView.length > 0 && (
+      {outOfView.length > 0 && (
         <OffMapGroup label={offMapLabel}>
           {outOfView.map(renderCard)}
         </OffMapGroup>
       )}
-      {(hidden || rows.length === 0) && empty}
+      {rows.length === 0 && empty}
     </>
   );
 }
@@ -502,13 +463,6 @@ const noProjects: Project[] = [];
 // mitred joins, as `drawn-icons.tsx` draws its own.
 const drawnIcons =
   "[&_svg]:[stroke-linecap:square] [&_svg]:[stroke-linejoin:miter]";
-// A quiet icon control on the tabs' line (search, filters): muted, tinted
-// and in ink on hover.
-const lineIcon = cn(
-  "relative flex size-9 shrink-0 items-center justify-center text-muted pointer-coarse:size-11 max-md:size-11",
-  "[-webkit-tap-highlight-color:transparent] md:hover:bg-ink/[0.05] md:hover:text-ink",
-);
-
 // The place, at the end of the tabs' line, set as the tabs' names are and
 // in ink: it says where the list is. Its chevron on the list's edge.
 const placeChoiceClasses = cn(
@@ -543,17 +497,20 @@ const inlineChoiceClasses = cn(
   "[&_[data-slot=choice-trigger]]:min-h-11 [&_[data-slot=choice-option]]:min-h-11",
 );
 // Panels open in drawers of their own over it (see panel.tsx); it stays
-// where it is under them, only dimmed, peeking out above them at full height.
+// where it is under them, only dimmed. At full height it stops 8px under
+// the bar (`mapBar`), which stays over it.
 const explorerDrawerClasses = cn(
   mobileDrawerClasses,
-  "[--drawer-content-max-height:calc(100dvh_-_12px_-_env(safe-area-inset-top))]!",
+  "[--drawer-content-max-height:calc(100dvh_-_60px_-_env(safe-area-inset-top))]!",
   "data-panel-open:brightness-95",
 );
 
-// Sized to the snap point the drawer rests at, so the list's end shows; see
-// `restOffset` on DrawerContent.
+// Sized to the snap point the drawer rests at, so the list's end shows
+// clear of the break line along its bottom; see `restOffset` on
+// DrawerContent. Never shorter than its head (52px and its rule),
+// which is all it shows folded.
 const mobileDrawerInnerClasses = [
-  "min-h-0 flex-none overflow-hidden",
+  "min-h-[53px] flex-none overflow-hidden",
   "h-[calc(100%_-_12px_-_var(--drawer-rest-offset)_-_var(--sheet-gap,0px))]",
   "pb-[env(safe-area-inset-bottom)]",
 ].join(" ");
@@ -767,11 +724,8 @@ export default memo(function Explorer({
     parseExploreState(new URLSearchParams(initialSearch)),
   );
   const [query, setQuery] = useState(initial.query);
-  // Phones: the filter sheet, which holds the search too, opened on it
-  // when asked for the search.
-  const [filterSheetOpen, setFilterSheetOpen] = useState<boolean | "search">(
-    false,
-  );
+  // Phones: the filter sheet; desktop: the filter popover.
+  const [filterSheetOpen, setFilterSheetOpen] = useState(false);
   // Desktop, in a narrow sidebar: the search opened out of its button over
   // the tabs. Wider, the field always shows and this changes nothing.
   const [status, setStatus] = useState<string[]>(initial.status);
@@ -780,10 +734,6 @@ export default memo(function Explorer({
   const [savedOnly, setSavedOnly] = useState(false);
   // "Varsler", from the account menu.
   const [alertsOpen, setAlertsOpen] = useState(false);
-  // The list's tab: the projects, or what's new on them ("Nytt").
-  const [tab, setTab] = useState<"projects" | "feed">("projects");
-  // Its tabs show on phones only, for now.
-  const feedOn = tab === "feed" && isMobile;
   // Desktop: the suggestion list as a sidebar panel (`/forslag`).
   // Guests opening its link get the login prompt over the list instead.
   const [suggestionsOpen, setSuggestionsOpen] = useState(
@@ -867,6 +817,8 @@ export default memo(function Explorer({
   );
   const [modal, setModal] = useState<"profile" | null>(null);
   const [signOutOpen, setSignOutOpen] = useState(false);
+  // Phones, signed out: the account tile's settings drawer.
+  const [settingsSheetOpen, setSettingsSheetOpen] = useState(false);
   // Phones: a profile's drawer, and one's own, rests at the middle height or
   // the full one; swiped down from the middle, it closes. One the page was
   // opened on stands at full height, where its static copy was.
@@ -1054,12 +1006,11 @@ export default memo(function Explorer({
 
   const openSearch = useCallback(() => {
     if (postId || profileName || modal || savedOnly || suggestionsOpen) return;
-    // Phones search in the filter sheet.
-    if (isMobile) return setFilterSheetOpen("search");
     // A collapsed list comes back to show what it finds.
-    flushSync(() => {
-      if (storedCollapsed()) storeCollapsed(false);
-    });
+    if (!isMobile)
+      flushSync(() => {
+        if (storedCollapsed()) storeCollapsed(false);
+      });
     searchRef.current?.focus({ preventScroll: true });
   }, [isMobile, modal, postId, profileName, savedOnly, suggestionsOpen]);
 
@@ -1487,14 +1438,6 @@ export default memo(function Explorer({
   function movePost(point: DrawerSnapPoint) {
     const from = postSnap?.point;
     setPostSnap((current) => current && { ...current, point });
-    // Unfolded, back to the photos it folded past.
-    if (from !== undefined && isFolded(from) && !isFolded(point))
-      projectDrawer()
-        ?.querySelector("[data-project-scroll]")
-        ?.scrollTo({
-          top: 0,
-          behavior: instantInterface() ? "instant" : "smooth",
-        });
     if (listStaysFolded.current) return;
     if (isFolded(point)) {
       // Folded before the list was up behind it: it stays down, under the
@@ -1969,22 +1912,25 @@ export default memo(function Explorer({
     </div>
   );
   // Category and status gather in one sheet (phones) or popover, behind
-  // this button; on phones, the search too, which its magnifier names.
-  const filtersSet = isMobile
-    ? filtersChanged
-    : statusChanged || category.length > 0;
+  // this button; on phones the sheet holds the search too.
+  const filtersSet = statusChanged || category.length > 0;
   const filterButton = (
     <button
       ref={filterButtonRef}
       type="button"
       className={
         isMobile
-          ? cn(lineIcon, filtersSet && "text-ink")
-          : // Between the search and the place, its wash 4px clear of the
-            // frame above and below, as of the separator before it.
+          ? // At the end of the list's head, after the order, muted as it
+            // is, its icon on the gutter.
+            cn(
+              "relative -mr-2.5 flex size-11 shrink-0 items-center justify-center [-webkit-tap-highlight-color:transparent]",
+              filtersSet ? "text-ink" : "text-muted",
+            )
+          : // After the search, its wash 4px clear of the frame above and
+            // below, as of the separator before it.
             cn(tileCell, "h-full w-[42px]")
       }
-      aria-label={isMobile ? "Søk og filtre" : "Filtre"}
+      aria-label="Filtre"
       aria-haspopup="dialog"
       aria-expanded={!!filterSheetOpen}
       data-active={filtersSet || undefined}
@@ -1994,26 +1940,16 @@ export default memo(function Explorer({
         ? { onClick: () => setFilterSheetOpen(true) }
         : { popoverTarget: "project-filters" })}
     >
-      {isMobile ? (
-        <span className="relative" aria-hidden="true">
-          <SettingsAdjustIcon size={20} />
-          {/* The magnifier sits in the corner, cut out of the sliders. */}
-          <span className="absolute -right-0.75 -bottom-0.75 flex rounded-none bg-surface p-px">
-            <SearchMarkIcon size={11} strokeWidth={3.5} />
-          </span>
-        </span>
-      ) : (
-        <span className={cellWash}>
-          <SettingsAdjustIcon size={16} aria-hidden="true" />
-        </span>
-      )}
+      <span className={cellWash}>
+        <SettingsAdjustIcon size={isMobile ? 18 : 16} aria-hidden="true" />
+      </span>
       {filtersSet && (
         <span
           aria-hidden="true"
           className={cn(
-            "absolute size-2 border-[1.5px] border-surface bg-accent box-content",
+            "absolute size-2 box-content border-[1.5px] border-surface bg-accent",
             isMobile
-              ? "top-2 right-1.5"
+              ? "top-2 right-2"
               : "top-1.5 right-1.5 pointer-coarse:top-2.5 pointer-coarse:right-2.5",
           )}
         />
@@ -2056,24 +1992,18 @@ export default memo(function Explorer({
     if (next.length === 0) return;
     setStatus(next);
   }, []);
-  // Phones: at the end of the tabs' line, the filters, then the place, its
-  // chevron on the list's edge.
-  const mobileFilters = (
-    <section
-      className="ml-auto flex h-10 min-w-0 items-center self-end max-md:h-9"
-      aria-label="Filtrer prosjekter"
-    >
-      {filterButton}
+  // Phones: the place the list shows, leading the sheet's head as its
+  // title, its name on the gutter.
+  const mobilePlace = (
       <PlaceSelect
         label="Sted"
         goTo
         value={place}
         triggerLabel={place || placeFallback}
         onChange={choosePlace}
-        className={inlineChoiceClasses}
+        className={cn(inlineChoiceClasses, "mr-0 -ml-2")}
         options={placeOptions}
       />
-    </section>
   );
   const shownStatuses = statusOrder.filter((value) =>
     statusValue.includes(value),
@@ -2118,13 +2048,16 @@ export default memo(function Explorer({
       label="Filtre"
       title="Filtrer prosjekter"
       onClose={() => setFilterSheetOpen(false)}
-      onReset={filtersChanged ? resetFilters : undefined}
+      // Undoes the filters, not the search, which has its own ✕.
+      onReset={
+        filtersSet
+          ? () => {
+              setStatus(defaultStatus);
+              setCategory([]);
+            }
+          : undefined
+      }
       sections={filterSections}
-      search={{
-        value: query,
-        onChange: setQuery,
-        focus: filterSheetOpen === "search",
-      }}
     />
   );
   const filterPopover = (
@@ -2157,28 +2090,14 @@ export default memo(function Explorer({
         // Beside the views, not at the edge: no overhang.
         "mr-0",
         sortLabel,
-        outsideHits > 0 ? sortLabelFolded : sortLabelNarrow,
-        // Phones: its icon alone, as the view button's beside it.
-        "max-md:[&_[data-slot=choice-trigger]>span]:sr-only",
+        // Phones: named, with the head to itself but for the place.
+        !isMobile && (outsideHits > 0 ? sortLabelFolded : sortLabelNarrow),
       )}
       icon={sortIcon}
       triggerTooltip={isMobile ? undefined : "Sorter prosjekter"}
       triggerDot={!isMobile && sort !== defaultSort}
       onChange={setSort}
       options={sortOptions}
-    />
-  );
-  // Phones: one button naming the view, its views in a sheet.
-  // Phones: one button showing the view's symbol, its views in a sheet,
-  // which name them.
-  const densityMenu = (
-    <ChoiceSelect
-      label="Visning"
-      value={density}
-      onChange={pickDensity}
-      icon={densityIcons[density]}
-      className={cn(sortChoice, "[&_[data-slot=choice-trigger]>span]:sr-only")}
-      options={densityChoices}
     />
   );
   // Desktop: the views after the sort, a framed pair as every segmented
@@ -2240,49 +2159,6 @@ export default memo(function Explorer({
   );
   // Only while some of the place is out of view, which a press brings in.
   const showInPlace = !!countPlace && offMapProjects.length > 0;
-  // The matches in the place the map is on, or in all of Norway: what
-  // "Nytt" shows, not just those in view.
-  const placeProjects = useMemo(
-    () =>
-      place
-        ? searchHits.filter((project) =>
-            inPlaceNamed(placesOf.get(project.id), place),
-          )
-        : searchHits,
-    [place, placesOf, searchHits],
-  );
-  const feedProjects = feedOn ? placeProjects : noProjects;
-  // The newest news when "Nytt" was last open; unknown until read from
-  // this browser, so the dot never shows only to go.
-  const feedVisit = useSyncExternalStore(
-    subscribeFeedVisit,
-    storedFeedVisit,
-    () => null,
-  );
-  // Open, "Nytt" has been seen up to its newest news, the dot gone.
-  useEffect(() => {
-    if (!feedOn || feedVisit === null) return;
-    let newest = feedVisit;
-    for (const item of news.values())
-      newest = Math.max(newest, Date.parse(item.latest ?? "") || 0);
-    if (newest > feedVisit) storeFeedVisit(newest);
-  }, [feedOn, feedVisit, news]);
-  // "Nytt" gets a dot while any of them has unread news that came after it
-  // was last open.
-  const feedUnread = useMemo(
-    () =>
-      feedVisit !== null &&
-      !feedOn &&
-      placeProjects.some((project) => {
-        const item = news.get(project.id);
-        return (
-          !!item &&
-          unreadCount(item) > 0 &&
-          (Date.parse(item.latest ?? "") || 0) > feedVisit
-        );
-      }),
-    [feedOn, feedVisit, news, placeProjects],
-  );
   const inPlaceLabel = `${inPlace} i ${countPlace}`;
   const projectsWord = (count: number) =>
     count === 1 ? "prosjekt" : "prosjekter";
@@ -2397,20 +2273,6 @@ export default memo(function Explorer({
     },
     [openCard],
   );
-  const feed = useMemo(
-    () => (feedOn ? feedEntries(feedProjects, activity) : []),
-    [activity, feedOn, feedProjects],
-  );
-  const now = useNow();
-  const sections = useMemo(
-    () => feedSections(feed, news, now),
-    [feed, news, now],
-  );
-  // A row opens at what it shows, over the map like a card.
-  const openFeedRow = useCallback((id: string, target: FeedTarget) => {
-    if (target.updateId || target.commentId) openLatest.current(id, target);
-    else openLatest.current(id, {}, true);
-  }, []);
   const saveLatest = useRef(toggleSave);
   useLayoutEffect(() => {
     saveLatest.current = toggleSave;
@@ -2447,7 +2309,7 @@ export default memo(function Explorer({
   // "Ingen prosjekter her": the empty state stands in for the count.
   const nothingHere =
     !filtersChanged &&
-    (feedOn ? feedProjects.length === 0 : listItems.length === 0);
+    listItems.length === 0;
   const renderCard = ({ project, offMap }: ListRow) => (
     <ProjectCard
       key={project.id}
@@ -2494,45 +2356,6 @@ export default memo(function Explorer({
       </button>
     );
   };
-  // The projects, or what's new on them, as the project page's tabs are.
-  const listTabs = (
-    [
-      { id: "projects", label: "Prosjekter" },
-      { id: "feed", label: "Nytt" },
-    ] as const
-  ).map(({ id, label }) => (
-    <button
-      key={id}
-      type="button"
-      className={cn(
-        // A drawing's tab: the one shown stands on the line's rule, framed
-        // in ink on three sides, its paper open into the list below; the
-        // other is its name alone. They meet, so none is dead between.
-        "relative -mb-px flex h-10 items-center gap-1.5 border border-b-0 border-transparent px-3.5 max-md:h-9 max-md:px-3 narrow:px-3",
-        tabLabel,
-        "hover:text-ink",
-        "aria-pressed:border-ink aria-pressed:bg-surface aria-pressed:text-ink",
-        // Up to the rule above, over the gap the tab stands in.
-        "after:absolute after:inset-x-0 after:-top-2 after:bottom-0",
-      )}
-      aria-pressed={tab === id}
-      aria-label={
-        id === "feed" && feedUnread ? `${label}, med uleste` : undefined
-      }
-      data-list-tab={id}
-      data-press=""
-      onClick={() => setTab(id)}
-    >
-      {label}
-      {id === "feed" && feedUnread && (
-        <i
-          className="size-1.5 shrink-0 rounded-none bg-accent"
-          aria-hidden="true"
-          data-unread-mark=""
-        />
-      )}
-    </button>
-  ));
   // The page's heading, unless a project or profile has its own.
   const listHeading =
     postId || profileName ? (
@@ -2540,22 +2363,82 @@ export default memo(function Explorer({
     ) : (
       <h1 className="sr-only">Prosjekter</h1>
     );
-  // Phones: the list's tabs, with the filters and the place, heading the
-  // list and scrolling away with it, its rule out to the list's sides past
-  // the gutter.
-  const tabsRow = (
+  // Phones: the list sheet's head, stuck at its top, the grip hung in the
+  // room above it: the place the list shows, the order and the filters at
+  // its end. No count: the rows and the map say how many. The views are in
+  // the account's drawer. Folded, the sheet is this line alone.
+  const listHead = (
     <div
       className={cn(
-        "relative -mx-4.5 flex h-11 shrink-0 items-stretch justify-between gap-x-2 border-b border-border px-4.5",
+        "relative flex h-13 shrink-0 items-end gap-x-3 px-4.5",
         drawnIcons,
       )}
-      data-tabs-line=""
+      data-list-head=""
     >
       {listHeading}
-      <nav className="flex shrink-0 items-end" aria-label="Liste">
-        {listTabs}
-      </nav>
-      {mobileFilters}
+      <section
+        className="flex h-11 min-w-0 flex-1 items-center gap-x-1"
+        aria-label="Filtrer prosjekter"
+      >
+        {mobilePlace}
+        <div className="ml-auto flex shrink-0 items-center">
+          {!nothingHere && sortFilter}
+          {filterButton}
+        </div>
+      </section>
+    </div>
+  );
+  // Phones: the search, the bar's box over the map. Typing in it takes the
+  // list to its full height, under the bar, to show what it finds; Enter
+  // leaves it, keeping them, and ✕ empties it.
+  const mobileSearch = (
+    <div
+      className={cn(
+        "relative isolate flex min-w-0 flex-1 items-center gap-2.5 pl-3 text-ink",
+        // Washed a step while typing, 4px in from the frame as cells are.
+        "before:pointer-events-none before:absolute before:inset-1 before:-z-10 focus-within:before:bg-ink/[0.05]",
+      )}
+      data-search-field=""
+    >
+      <SearchIcon className="shrink-0" size={18} aria-hidden="true" />
+      <input
+        ref={searchRef}
+        // 16px, so iOS doesn't zoom; the placeholder a step smaller.
+        className="h-full min-w-0 flex-1 border-0 bg-transparent p-0 text-base text-ink outline-none shadow-none placeholder:truncate placeholder:text-sm placeholder:text-muted"
+        id="project-search"
+        enterKeyHint="search"
+        autoComplete="off"
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+        onFocus={() => setSnapPoint(1)}
+        placeholder="Søk prosjekt eller sted"
+        aria-label="Søk etter prosjekt eller sted"
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            searchRef.current?.blur();
+          } else if (event.key === "Escape") {
+            event.preventDefault();
+            if (query) setQuery("");
+            else searchRef.current?.blur();
+          }
+        }}
+      />
+      {query && (
+        <button
+          type="button"
+          className={cn(tileCell, "h-full w-[42px]")}
+          aria-label="Tøm søk"
+          onClick={() => {
+            setQuery("");
+            searchRef.current?.focus({ preventScroll: true });
+          }}
+        >
+          <span className={cellWash}>
+            <CloseIcon size={18} aria-hidden="true" />
+          </span>
+        </button>
+      )}
     </div>
   );
   // Desktop: the sidebar's bar, over the map above the list: the toggle,
@@ -2601,14 +2484,14 @@ export default memo(function Explorer({
       className={cn(
         "overflow-y-auto overscroll-contain",
         "group/list min-h-0 min-w-0 flex-1 bg-surface scroller max-md:bg-transparent",
-        // Phones: what it scrolls to stops below the header stuck at its top.
-        "max-md:scroll-pt-12",
+        // Phones: what it scrolls to stops below the head stuck at its top.
+        "max-md:scroll-pt-14",
       )}
       aria-label="Prosjektliste"
     >
       {header && (
-        // Phones: the header stays at the sheet's top, as on desktop: paper,
-        // ruled off below in ink, the rows passing under it.
+        // Phones: the head stays at the sheet's top: paper, ruled off below
+        // in ink, the rows passing under it.
         <div
           className="sticky top-0 z-20 border-b border-ink bg-surface"
           data-list-header=""
@@ -2625,68 +2508,39 @@ export default memo(function Explorer({
         )}
       >
         {isMobile ? filterSheet : filterPopover}
-        {isMobile && tabsRow}
-        {/* Tidsreise: the year, right under the tabs, so on phones it
+        {/* Tidsreise: the year, right under the head, so on phones it
             stays in sight with the list folded down (see
             `timeTravelFold`). Off, it isn't there at all. */}
         {timeTravel.on && (
           <YearSlider {...timeTravel.slider} />
         )}
-        {!feedOn && !searching && <WelcomeRow />}
-        {/* What the list holds, with the projects' order and layout at its
-            end; on desktop, a way back from the filters before them (on
-            phones, that is in the filter sheet). Ruled below, its text
-            centred between the rules, so the first row has a line above it
-            too. Gone when "Ingen prosjekter her" says it all, and in
-            "Nytt", whose rows speak for themselves. */}
-        {!nothingHere && !feedOn && (
+        {!searching && <WelcomeRow />}
+        {/* Desktop: what the list holds, with the projects' order and
+            layout at its end (on phones, in the sheet's head). Ruled below,
+            its text centred between the rules, so the first row has a line
+            above it too. Gone when "Ingen prosjekter her" says it all. */}
+        {!nothingHere && !isMobile && (
           <div
             // In the count's mono, but as written: "på kartet", not capitals
             // (`text-label` sets them after the utilities, hence `!`).
-            className={`flex min-h-11 items-center justify-between gap-x-2 border-b border-border py-1 text-label normal-case! text-muted tabular-nums max-md:py-0 ${drawnIcons}`}
+            className={`flex min-h-11 items-center justify-between gap-x-2 border-b border-border py-1 text-label normal-case! text-muted tabular-nums ${drawnIcons}`}
             data-list-count=""
           >
             {listCount}
-            <div className="flex shrink-0 items-center gap-2 max-md:gap-0">
+            <div className="flex shrink-0 items-center gap-2">
               {sortFilter}
-              {isMobile ? densityMenu : densitySwitch}
+              {densitySwitch}
             </div>
-          </div>
-        )}
-        {feedOn && feedProjects.length > 0 && (
-          <div>
-            {sections.map(({ key, label, entries }, index) => (
-              <section
-                key={key}
-                aria-labelledby={label ? `feed-${index}` : undefined}
-              >
-                {label && <FeedHeading id={`feed-${index}`} label={label} />}
-                <ol aria-label={label || "Nytt"}>
-                  {entries.map((entry) => (
-                    <FeedRow
-                      key={entry.project.id}
-                      entry={entry}
-                      news={news.get(entry.project.id)}
-                      onOpen={openFeedRow}
-                      onHover={hoverCard}
-                    />
-                  ))}
-                </ol>
-              </section>
-            ))}
           </div>
         )}
         <ListRows
           items={listItems}
           scroller={listRef}
           renderCard={renderCard}
-          hidden={feedOn}
           offMapLabel={`Utenfor kartet i ${place}`}
           empty={
-            feedOn && feedProjects.length > 0 ? null : (
-              // Fades in as the last rows fade out over it; a tab shows
-              // it at once.
-              <div className={feedOn ? undefined : "animate-panel-fade-in"}>
+            // Fades in as the last rows fade out over it.
+            <div className="animate-panel-fade-in">
                 <EmptyState
                   level={2}
                   icon={
@@ -2709,7 +2563,6 @@ export default memo(function Explorer({
                   )}
                 </EmptyState>
               </div>
-            )
           }
         />
         {!nothingHere && (
@@ -2884,11 +2737,11 @@ export default memo(function Explorer({
     );
   }
   const dark = useTheme() === "dark";
-  // Phones: a cell of the sheet's title block, ruled off on its left.
+  // Phones: a square cell of the bar's account tile, the avatar its wash.
   // Desktop: the avatar and the name, a chip at the pill's start, washed as
   // its buttons are (`cellWash`) and held so while its card is open.
   const profileButtonClass = isMobile
-    ? cn(headerCell, "text-xs font-semibold max-xs:w-12")
+    ? cn(tileButton, "text-xs font-semibold")
     : cn(tileCell, "h-full min-w-0 justify-start text-xs font-semibold");
   // Logging in is the account's one action signed out: filled in the
   // logo's ink, rather than outlined so it doesn't echo the filter pills.
@@ -2896,12 +2749,7 @@ export default memo(function Explorer({
   const loginButton = (
     <button
       type="button"
-      className={cn(
-        "group/login inline-flex shrink-0 items-center justify-center",
-        // On phones, the title block's last cell, filled in ink to its
-        // rules.
-        isMobile ? "self-stretch border-l border-ink" : "h-full",
-      )}
+      className="group/login inline-flex h-full shrink-0 items-center justify-center"
       aria-label="Logg inn"
       aria-haspopup="dialog"
       data-login-button=""
@@ -2911,27 +2759,18 @@ export default memo(function Explorer({
       <span
         className={cn(
           // The logo's own tile (see `BrandMark`).
-          "inline-flex items-center bg-brand px-3 font-medium text-on-brand",
-          // Desktop's label is a step larger, nearer the brand beside it;
-          // its 12px sides match the room above and below its capitals.
-          isMobile ? "text-ui" : "text-body",
-          "md:group-hover/login:bg-brand-strong",
-          isMobile
-            ? "h-full px-4.5 group-active/login:bg-brand-strong max-xs:px-3.5"
-            : // As tall as the pill's washes.
-              "h-[34px] rounded-none",
+          // As tall as the tiles' washes, 4px clear of the frame; its 12px
+          // sides match the room above and below its capitals.
+          "inline-flex h-[34px] items-center rounded-none bg-brand px-3 font-medium text-on-brand",
+          isMobile ? "text-sm" : "text-body",
+          "md:group-hover/login:bg-brand-strong pointer-coarse:group-active/login:bg-brand-strong",
         )}
         data-login-pill=""
       >
         {/* Centred, a 15px label's baseline sits 2.25px above the 20px
             brand's; a pixel down meets it halfway, the capitals still
             close to centred in the pill. */}
-        <span
-          className={cn(
-            "whitespace-nowrap",
-            !isMobile && "inline-block translate-y-px",
-          )}
-        >
+        <span className="inline-block translate-y-px whitespace-nowrap">
           Logg inn
         </span>
       </span>
@@ -2961,13 +2800,12 @@ export default memo(function Explorer({
           </span>
         ) : (
         <span className="relative">
-          <ProfileAvatar name={user.username} className="relative size-9 text-sm" />
-          {isMobile && alerts > 0 ? (
+          <ProfileAvatar name={user.username} className="relative size-[34px] text-sm" />
+          {alerts > 0 ? (
             <span className={alertsBadge} data-alerts-badge="">
               {alerts > 99 ? "99+" : alerts}
             </span>
           ) : (
-            isMobile &&
             (reviewed > 0 || (canModerate && suggestions > 0)) && (
               <span className={reviewedDot} />
             )
@@ -2987,6 +2825,7 @@ export default memo(function Explorer({
       onSettings={() => openProfile("settings")}
       onMemberView={switchMemberView}
       onSignOut={() => setSignOutOpen(true)}
+      display={isMobile ? densityRows(density) : undefined}
     />
   ) : user ? (
     <button
@@ -3000,43 +2839,44 @@ export default memo(function Explorer({
     >
       <UserIcon size={18} />
     </button>
+  ) : !isMobile ? (
+    loginButton
   ) : (
-    // Signed out, the theme stands beside logging in on phones, each a
-    // cell of the sheet's title block: signed in, it's in the account's
-    // menu. On desktop the pill's settings hold it.
-    !isMobile ? (
-      loginButton
-    ) : (
-    <span className="flex self-stretch">
-    <button
-      type="button"
-      className={
-        isMobile
-          ? cn(headerCell, "group/theme max-xs:w-12")
-          : "group/theme inline-flex size-11 shrink-0 items-center justify-center text-muted hover:text-ink"
-      }
-      aria-label={dark ? "Lys modus" : "Mørk modus"}
-      data-tooltip={isMobile ? undefined : dark ? "Lys modus" : "Mørk modus"}
-      data-theme-button=""
-      onClick={toggleTheme}
-    >
-      <span
-        className={
-          isMobile
-            ? "contents"
-            : "inline-flex size-8 items-center justify-center group-hover/theme:bg-ink/[0.05] pointer-coarse:group-active/theme:bg-ink/[0.05]"
-        }
+    // Signed out on phones, settings stand beside logging in in the bar's
+    // account tile, as on desktop's pill: a drawer with the list's views
+    // and dark mode. Signed in, the account's drawer holds them.
+    <>
+      <button
+        type="button"
+        className={tileButton}
+        aria-label="Innstillinger"
+        aria-haspopup="dialog"
+        aria-expanded={settingsSheetOpen}
+        data-press=""
+        onClick={() => setSettingsSheetOpen(true)}
       >
-        {dark ? (
-          <SunIcon size={isMobile ? 20 : 18} aria-hidden="true" />
-        ) : (
-          <AsleepIcon size={isMobile ? 20 : 18} aria-hidden="true" />
-        )}
-      </span>
-    </button>
-    {loginButton}
-    </span>
-    )
+        <SettingsIcon size={18} aria-hidden="true" />
+      </button>
+      {loginButton}
+      {settingsSheetOpen && (
+        <ActionSheet
+          label="Innstillinger"
+          actions={[
+            ...densityRows(density),
+            {
+              id: "theme",
+              label: "Mørk modus",
+              icon: <AsleepIcon size={20} />,
+              checked: dark,
+              onSelect: toggleTheme,
+              keepsOpen: true,
+              divided: true,
+            },
+          ]}
+          onClose={() => setSettingsSheetOpen(false)}
+        />
+      )}
+    </>
   );
   // Desktop: the pill's buttons, icons alone at its end: what one saved,
   // one's alerts, and settings with dark mode. Signed out, settings alone.
@@ -3312,18 +3152,7 @@ export default memo(function Explorer({
         covered={liveLayers.length > 0}
         aria-hidden={liveLayers.length > 0 || undefined}
       >
-        {projectResults(
-          // A title block, as a panel's header (`headerBar`): the mark and
-          // name, the grip hung from the sheet's edge beside them (see
-          // `gripStrip`), then the theme and logging in, or the account,
-          // each in a cell ruled off in ink.
-          <div className="flex h-13 items-stretch">
-            <div className="flex min-w-0 flex-1 items-center pl-4.5 max-xs:pl-3.5">
-              {brand}
-            </div>
-            {profileButton}
-          </div>,
-        )}
+        {projectResults(listHead)}
       </CoveredLayer>
     </>
   );
@@ -3338,10 +3167,10 @@ export default memo(function Explorer({
         // and its first paint stays the page's largest.
         "fixed inset-x-0 bottom-0 z-[900] flex flex-col will-change-transform",
         snapPoint === 1
-          ? "h-[calc(100dvh-12px-env(safe-area-inset-top))]"
+          ? "h-[calc(100dvh-60px-env(safe-area-inset-top))]"
           : "inset-x-2 bottom-2 rounded-b-sheet border-x-ink",
         snapPoint === middleSnapPoint && "h-[calc(58dvh-8px)]",
-        snapPoint === compactSnapPoint && "h-[99px]",
+        snapPoint === compactSnapPoint && "h-[54px]",
       )}
     >
       <div className={gripStrip}>
@@ -3367,7 +3196,9 @@ export default memo(function Explorer({
     ...layers,
   ];
   const panelShell = isMobile && !panelsReady && topLayer && (
-    <PanelShell>{layerContent(topLayer)}</PanelShell>
+    <PanelShell detached={topLayer === "project" && Boolean(projectPost)}>
+      {layerContent(topLayer)}
+    </PanelShell>
   );
   /** Heights a panel's drawer rests at; without them, the full one. */
   function layerSnap(layer: Layer) {
@@ -3465,6 +3296,8 @@ export default memo(function Explorer({
               : undefined
         }
         snap={layerSnap(layer)}
+        // A project's header stands apart from its sheet, as on desktop.
+        detached={layer === "project" && Boolean(projectPost)}
       >
         {layerContent(layer)}
       </PanelDrawer>
@@ -3679,7 +3512,8 @@ export default memo(function Explorer({
               // top-left corner.
               legendOffset={
                 isMobile
-                  ? undefined
+                  ? // Under the bar.
+                    { top: 52 }
                   : sidebarMode === "collapsed" && liveLayers.length === 0
                     ? // 18px under the corner card.
                       { top: 62 }
@@ -3687,6 +3521,30 @@ export default memo(function Explorer({
               }
               overlays={mapOverlays}
             />
+            {/* Phones: the bar, tiles over the map's top as the desktop
+                sidebar's are: the search, then the account. The list's
+                sheet stops under it at full height; a panel takes its
+                place, as it does on desktop. */}
+            {isMobile && liveLayers.length === 0 && (
+              <div
+                className="absolute inset-x-2 top-[calc(8px+env(safe-area-inset-top))] z-[650] flex h-11 gap-2"
+                data-map-bar=""
+              >
+                <div
+                  role="search"
+                  className={cn(mapTile, "flex min-w-0 flex-1 items-stretch", drawnIcons)}
+                >
+                  {mobileSearch}
+                </div>
+                <div
+                  // Signed out, logging in ends it, 4px clear of the frame.
+                  className={cn(mapTile, "flex shrink-0 items-stretch", !user && "pr-1")}
+                  data-account-tile=""
+                >
+                  {profileButton}
+                </div>
+              </div>
+            )}
             <MapContextMenu
               at={mapMenu}
               canModerate={canModerate}

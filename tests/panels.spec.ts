@@ -500,7 +500,7 @@ test.describe("mobile panels", () => {
     expect(long.gap).toBe(short.gap);
   });
 
-  test("a sheet's header is a ruled bar under its grip, the title centred in it", async ({
+  test("a project's header is tiles under its grip, apart from its sheet, the title centred in its own", async ({
     page,
   }) => {
     await page.goto(photolessPath);
@@ -516,6 +516,9 @@ test.describe("mobile panels", () => {
     const close = (await drawer.locator("[data-project-close]").boundingBox())!;
     expect(Math.abs(close.y - bar.y)).toBeLessThanOrEqual(1);
     expect(Math.abs(close.height - bar.height)).toBeLessThanOrEqual(2);
+    // The sheet stands 8px below, the map showing between.
+    const sheet = (await drawer.locator("[data-project-sheet]").boundingBox())!;
+    expect(Math.round(sheet.y - (bar.y + bar.height))).toBe(8);
   });
 
   test("Vis mindre sticks to the bottom at once, as a paper bar", async ({

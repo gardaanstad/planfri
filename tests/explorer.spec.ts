@@ -6,7 +6,6 @@ import {
   type Page,
 } from "@playwright/test";
 import { seedProjects } from "../scripts/seed-data";
-import { projectPosts } from "../app/lib/data";
 import { mainCities, placeInView, projectPlaces } from "../app/lib/places";
 import {
   accountMenuItem,
@@ -31,16 +30,27 @@ const projectPath = seedPath(project);
 const atProject = new RegExp(`${projectPath}(\\?|$)`);
 const atList = /:\d+\/(\?|$)/;
 
-/** The explorer's drawer folded down to its filters. */
+/** The explorer's drawer folded down to its head. */
 const compact = "compact";
+/** Phones: the list's folded height, and its full one's room above it for the bar. */
+const compactHeight = 62;
+const barRoom = 60;
+/** Phones: the filters' button, at the end of the list sheet's head. */
+const filtersButton = (page: Page) =>
+  page
+    .getByRole("region", { name: "Filtrer prosjekter", exact: true })
+    .getByRole("button", { name: "Filtre", exact: true });
 
 async function expectDrawerHeight(
   page: Page,
   fraction: number | typeof compact,
   drawer: "explorer" | "project" | "saved" = "explorer",
 ) {
-  if (fraction === compact)
-    fraction = 107 / (await page.evaluate(() => window.innerHeight));
+  const height = await page.evaluate(() => window.innerHeight);
+  if (fraction === compact) fraction = compactHeight / height;
+  // At full height the list stops under the bar.
+  else if (fraction === 1 && drawer === "explorer")
+    fraction = (height - barRoom) / height;
   // Panels other than projects are drawers named by `data-panel-drawer`.
   const selector =
     drawer === "saved"
@@ -169,7 +179,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     userAgent: devices["Pixel 7"].userAgent,
   });
 
-  test("the list's sheet is paper laid on the map: framed while it floats, its grip a tab hung from its edge, folded to its title block", async ({
+  test("the list's sheet is paper laid on the map: framed while it floats, its grip a bar on its edge, folded to its head", async ({
     page,
   }) => {
     await page.goto("/");
@@ -182,18 +192,18 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
         return [style.borderLeftWidth, style.borderLeftColor === style.borderTopColor];
       }),
     ).toEqual(["1px", true]);
-    // The grip hangs from the top edge.
+    // The grip sits on the top edge's rule, across it.
     const [edge, grip] = await Promise.all([
       drawer.boundingBox(),
       drawer.locator("[data-sheet-grip]").first().boundingBox(),
     ]);
-    expect(Math.abs(grip!.y - (edge!.y + 1))).toBeLessThanOrEqual(1);
-    // Folded, the title block and tabs are all of it, closed by a rule on
-    // the tabs' own.
+    expect(grip!.y).toBeLessThan(edge!.y);
+    expect(grip!.y + grip!.height).toBeGreaterThan(edge!.y + 1);
+    // Folded, its head is all of it, closed by a rule on the head's own.
     await foldList(page);
     const [rule, tabs] = await Promise.all([
       drawer.locator("[data-sheet-rule] > span").boundingBox(),
-      drawer.locator("[data-tabs-line]").boundingBox(),
+      drawer.locator("[data-list-head]").boundingBox(),
     ]);
     expect(Math.abs(rule!.y + rule!.height - (tabs!.y + tabs!.height))).toBeLessThanOrEqual(1);
   });
@@ -372,8 +382,15 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     await page
       .getByRole("button", { name: "Utvid prosjektlisten", exact: true })
       .click();
-    await page.getByRole("button", { name: /^Visning/ }).click();
-    await page.getByRole("option", { name: "Utvidet" }).click();
+    // The views are in settings, beside Logg inn.
+    await page
+      .locator("[data-map-bar]")
+      .getByRole("button", { name: "Innstillinger", exact: true })
+      .click();
+    await page
+      .getByRole("dialog", { name: "Innstillinger" })
+      .getByRole("button", { name: "Utvidet" })
+      .click();
     const card = page
       .getByRole("region", { name: "Prosjektliste", exact: true })
       .locator("[data-card-id]")
@@ -396,8 +413,15 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     await page
       .getByRole("button", { name: "Utvid prosjektlisten", exact: true })
       .click();
-    await page.getByRole("button", { name: /^Visning/ }).click();
-    await page.getByRole("option", { name: "Utvidet" }).click();
+    // The views are in settings, beside Logg inn.
+    await page
+      .locator("[data-map-bar]")
+      .getByRole("button", { name: "Innstillinger", exact: true })
+      .click();
+    await page
+      .getByRole("dialog", { name: "Innstillinger" })
+      .getByRole("button", { name: "Utvidet" })
+      .click();
     const card = page
       .getByRole("region", { name: "Prosjektliste", exact: true })
       .locator("[data-card-id]")
@@ -449,41 +473,34 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     expect(await firstMoveCancelled(gallery, 12, 2)).toBe(true);
   });
 
-  test("the tabs share a line with the filters and place, the count with the order and views; views come from a sheet", async ({
+  test("the sheet's head holds the place, the order and the filters on one line, no count; the views are in settings' drawer", async ({
     page,
   }) => {
-    // Zoomed in on central Oslo: the count names the view and Oslo.
     await page.goto("/?kart=59.9100,10.7500,14");
     await page
       .getByRole("button", { name: "Utvid prosjektlisten", exact: true })
       .click();
     const list = page.getByRole("region", { name: "Prosjektliste", exact: true });
-    const inOslo = list.getByRole("button", {
-      name: /^\d+ prosjekte?r? i Oslo$/,
-    });
-    await expect(inOslo).toBeVisible();
-    await expect(inOslo).toHaveText(/^\d+ i Oslo$/);
-    await expect(page.getByRole("group", { name: "Visning" })).toHaveCount(0);
-    const views = page.getByRole("button", { name: /^Visning/ });
-    await expect(views).toHaveText("Kompakt");
+    // The rows and the map say how many; phones have no count.
+    await expect(list.locator("[data-card-id]").first()).toBeVisible();
+    await expect(list.getByRole("status")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /^Visning/ })).toHaveCount(0);
     const sort = page.getByRole("button", { name: /^Sorter prosjekter:/ });
-    const tabs = page.getByRole("navigation", { name: "Liste" });
-    const nytt = tabs.getByRole("button", { name: /^Nytt/ });
     const filters = page.getByRole("region", {
       name: "Filtrer prosjekter",
       exact: true,
     });
-    const filterButton = filters.getByRole("button", {
-      name: "Søk og filtre",
-      exact: true,
-    });
+    const filterButton = filtersButton(page);
     const placeButton = filters.getByRole("button", { name: /^Sted/ });
+    const bar = page.locator("[data-map-bar]");
 
-    // The tabs, then the filters and the place at the line's end; the
-    // count below, the order and the views at its end.
-    const [viewsBox, sortBox, nyttBox, countBox, filterBox, placeBox, listBox] =
+    // The place, then the order and the filters at the line's end, the
+    // rows under it; the search stands over the map, in the bar the full
+    // list stops under.
+    const firstRow = list.locator("[data-card-id]").first();
+    const [sortBox, filterBox, placeBox, listBox, rowBox, barBox] =
       await Promise.all(
-        [views, sort, nytt, inOslo, filterButton, placeButton, list].map(
+        [sort, filterButton, placeButton, list, firstRow, bar].map(
           (locator) => locator.boundingBox(),
         ),
       );
@@ -491,44 +508,35 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
       box!.y + box!.height / 2;
     const right = (box: { x: number; width: number } | null) =>
       box!.x + box!.width;
-    expect(Math.abs(middle(filterBox) - middle(nyttBox))).toBeLessThan(2);
-    expect(Math.abs(middle(placeBox) - middle(nyttBox))).toBeLessThan(2);
-    expect(right(nyttBox)).toBeLessThanOrEqual(filterBox!.x);
-    expect(right(filterBox)).toBeLessThanOrEqual(placeBox!.x + 1);
-    expect(right(listBox) - right(placeBox)).toBeLessThan(18);
-    expect(Math.abs(middle(viewsBox) - middle(sortBox))).toBeLessThan(1);
-    expect(Math.abs(middle(countBox) - middle(sortBox))).toBeLessThan(2);
-    expect(right(countBox)).toBeLessThanOrEqual(sortBox!.x);
-    expect(sortBox!.y).toBeGreaterThan(nyttBox!.y + nyttBox!.height - 1);
+    expect(Math.abs(middle(placeBox) - middle(sortBox))).toBeLessThan(2);
+    expect(Math.abs(middle(filterBox) - middle(sortBox))).toBeLessThan(1);
+    expect(placeBox!.x - listBox!.x).toBeLessThan(18);
+    expect(right(placeBox)).toBeLessThanOrEqual(sortBox!.x);
+    expect(right(sortBox)).toBeLessThanOrEqual(filterBox!.x + 1);
+    expect(right(listBox) - right(filterBox)).toBeLessThan(18);
+    expect(rowBox!.y).toBeGreaterThan(sortBox!.y + sortBox!.height - 1);
+    expect(barBox!.y + barBox!.height).toBeLessThan(listBox!.y);
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(320);
     await shot(page, "mobile-list-rows");
 
-    // The sheet lists the card layouts.
-    await expect(async () => {
-      await views.click();
-      await expect(
-        page.getByRole("listbox", { name: "Visning", exact: true }),
-      ).toBeVisible({ timeout: 1000 });
-    }).toPass();
-    const sheet = page.getByRole("listbox", { name: "Visning", exact: true });
-    await expect(sheet.getByRole("option")).toHaveText(["Kompakt", "Utvidet"]);
-    await expect(sheet.getByRole("option", { name: "Kompakt" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
-    await shot(page, "mobile-views-sheet");
+    // Signed out, settings beside Logg inn hold the card layouts and dark
+    // mode.
+    await bar.getByRole("button", { name: "Innstillinger", exact: true }).click();
+    const sheet = page.getByRole("dialog", { name: "Innstillinger" });
+    const compactRow = sheet.getByRole("button", { name: "Kompakt" });
+    const expandedRow = sheet.getByRole("button", { name: "Utvidet" });
+    await expect(compactRow).toHaveAttribute("aria-pressed", "true");
+    await expect(expandedRow).toHaveAttribute("aria-pressed", "false");
+    await expect(sheet.getByRole("switch", { name: "Mørk modus" })).toBeVisible();
+    await shot(page, "mobile-settings-sheet");
+    await expandedRow.click();
+    await expect(sheet).toBeHidden();
+    await bar.getByRole("button", { name: "Innstillinger", exact: true }).click();
+    await expect(expandedRow).toHaveAttribute("aria-pressed", "true");
     await page.keyboard.press("Escape");
     await expect(sheet).toBeHidden();
-
-    // "Nytt" is a tab: the order and the views step aside.
-    await nytt.click();
-    await expect(nytt).toHaveAttribute("aria-pressed", "true");
-    await expect(list.locator("[data-feed-id]").first()).toBeVisible();
-    await expect(sort).toHaveCount(0);
-    await expect(views).toHaveCount(0);
-    await shot(page, "mobile-views-feed");
   });
 
   test("Les mer takes a project at the middle height to the full height", async ({
@@ -658,7 +666,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     expect(await lines()).toEqual(floating);
   });
 
-  test("a touch on the map folds a project over it down to its header", async ({
+  test("a touch on the map folds a project over it down to its header's tiles", async ({
     page,
   }) => {
     await page.goto("/?kart=59.9100,10.7500,13");
@@ -671,21 +679,20 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     const drawer = page.locator("[data-project-drawer]");
     await expectDrawerHeight(page, 0.58, "project");
     await expectDrawerHeight(page, 0.58);
-    // A finger across the map above it folds it down to its header and
-    // phase timeline, labels and all, and folds the list down under it; the
-    // project stays open.
+    // A finger across the map above it folds it down to its header's
+    // tiles, the title and its buttons, its sheet out of sight below, and
+    // folds the list down under it; the project stays open.
     await touchMove(page, { x: 160, y: 100 }, { x: 100, y: 140 }, { steps: 10 });
     await expect(drawer).toHaveAttribute("data-snap", "folded");
     await expectDrawerHeight(page, compact);
-    const phases = drawer.locator("[data-phase-strip]");
+    await expect(drawer.locator("[data-project-close]")).toBeInViewport();
     await expect
       .poll(() =>
-        phases.evaluate(
-          (element) =>
-            window.innerHeight - element.getBoundingClientRect().bottom,
-        ),
+        drawer
+          .locator("[data-project-sheet]")
+          .evaluate((element) => window.innerHeight - element.getBoundingClientRect().top),
       )
-      .toBeGreaterThanOrEqual(8 + 10);
+      .toBeLessThanOrEqual(8);
     await expect
       .poll(() =>
         drawer.evaluate(
@@ -701,11 +708,12 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     await drawer.locator(":scope > [aria-hidden]").tap();
     await expectDrawerHeight(page, 0.58, "project");
     await expectDrawerHeight(page, 0.58);
-    // Folded again, a swipe down closes it, and the list comes back up to
-    // the middle height.
+    // Folded again, a flick down closes it, short as it is, and the list
+    // comes back up to the middle height.
     await touchMove(page, { x: 160, y: 100 }, { x: 100, y: 140 }, { steps: 10 });
     await expect(drawer).toHaveAttribute("data-snap", "folded");
-    await swipeDown(page, drawer.locator(":scope > [aria-hidden]"));
+    const grip = await middleOf(drawer.locator(":scope > [aria-hidden]"));
+    await touchMove(page, grip, { x: grip.x, y: viewport.height - 2 }, { steps: 3 });
     await expect(page).toHaveURL(atList);
     await expect(drawer).toBeHidden();
     await expectDrawerHeight(page, 0.58);
@@ -894,7 +902,8 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     await expect(list).toHaveAttribute("data-scrolled", "");
     const box = (await list.boundingBox())!;
     const x = box.x + box.width / 2;
-    const y = box.y + 40;
+    // On the rows, below the head stuck at the list's top.
+    const y = box.y + 100;
     // A short swipe down scrolls the list, not the drawer.
     await touchMove(page, { x, y }, { x, y: y + 80 }, { steps: 12 });
     await expectDrawerHeight(page, 0.58);
@@ -1068,10 +1077,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     // The list's own drawer is part of the page, not a sheet over it.
     await expect(root).not.toHaveAttribute("data-pushed");
     expect(await pageScale()).toBe("none");
-    await page
-      .getByRole("region", { name: "Filtrer prosjekter", exact: true })
-      .getByRole("button", { name: "Søk og filtre", exact: true })
-      .click();
+    await filtersButton(page).click();
     const sheet = page.getByRole("dialog", { name: "Filtre", exact: true });
     await expect(sheet).toBeVisible();
     await expect(root).toHaveAttribute("data-pushed");
@@ -1095,7 +1101,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
       exact: true,
     });
     // A tap still chooses.
-    await filters.getByRole("button", { name: "Søk og filtre", exact: true }).click();
+    await filtersButton(page).click();
     const sheet = page.getByRole("dialog", { name: "Filtre", exact: true });
     await sheet.getByRole("button", { name: /^Status/ }).click();
     const status = sheet.getByRole("listbox", {
@@ -1132,9 +1138,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     // A quick drag down closes it, from a list that doesn't scroll.
     await drag(page, status.getByRole("option").first(), 220);
     await expect(sheet).toBeHidden();
-    await expect(
-      filters.getByRole("button", { name: "Søk og filtre", exact: true }),
-    ).toHaveAttribute("data-active");
+    await expect(filtersButton(page)).toHaveAttribute("data-active");
     // A list that scrolls closes from its top.
     await filters.getByRole("button", { name: /^Sted/ }).click();
     const place = page.getByRole("listbox", { name: "Sted", exact: true });
@@ -1265,15 +1269,8 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     page,
   }) => {
     await page.goto("/");
-    const filters = page.getByRole("region", {
-      name: "Filtrer prosjekter",
-      exact: true,
-    });
     // Category and status share one sheet, behind one button.
-    const filterButton = filters.getByRole("button", {
-      name: "Søk og filtre",
-      exact: true,
-    });
+    const filterButton = filtersButton(page);
     await expect(filterButton).not.toHaveAttribute("data-active");
     await filterButton.click();
     const sheet = page.getByRole("dialog", { name: "Filtre", exact: true });
@@ -1355,15 +1352,18 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
       page,
       page.getByRole("button", { name: "Utvid prosjektlisten", exact: true }),
     );
-    await expectDrawerHeight(page, 107 / viewport.height);
-    // The search sits in the same sheet, over the sections.
+    await expectDrawerHeight(page, compactHeight / viewport.height);
+    // The filters' sheet holds no search: that's the bar's, over the map.
     await filterButton.click();
-    const search = sheet.getByRole("textbox", {
-      name: "Søk etter prosjekt eller sted",
-    });
-    await expect(search).toBeVisible();
-    const searchBox = await search.boundingBox();
-    expect(searchBox!.y).toBeLessThan((await categoryRow.boundingBox())!.y);
+    await expect(sheet.getByRole("textbox")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+    const search = page
+      .locator("[data-map-bar]")
+      .getByRole("textbox", { name: "Søk etter prosjekt eller sted" });
+    // Typing in it takes the list to its full height, under the bar.
+    await search.click();
+    await expectDrawerHeight(page, 1);
     await shot(page, "mobile-search-open");
     await search.fill("Ingen slike prosjekter");
     await expect(
@@ -1371,23 +1371,25 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
         .getByRole("region", { name: "Prosjektliste", exact: true })
         .getByRole("heading", { name: "Ingen treff", exact: true }),
     ).toBeVisible();
-    // Enter only closes the sheet, even with one hit.
+    // Enter only leaves the field, even with one hit, keeping the search;
+    // the filters' button marks only the filters.
     await search.fill(project.title);
     await search.press("Enter");
-    await expect(sheet).toBeHidden();
+    await expect(search).not.toBeFocused();
     await expect(page).not.toHaveURL(atProject);
-    // The filters' button marks the search kept behind it.
-    await expect(filterButton).toHaveAttribute("data-active");
+    await expect(search).toHaveValue(project.title);
+    await expect(filterButton).not.toHaveAttribute("data-active");
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.keyboard.press("/");
     await expect(search).toBeFocused();
-    await expect(search).toHaveValue(project.title);
-    await sheet.getByRole("button", { name: "Tøm søk", exact: true }).click();
+    await page
+      .locator("[data-map-bar]")
+      .getByRole("button", { name: "Tøm søk", exact: true })
+      .click();
     await expect(search).toHaveValue("");
     await expect(search).toBeFocused();
     await search.press("Escape");
-    await expect(sheet).toBeHidden();
-    await expect(filterButton).not.toHaveAttribute("data-active");
+    await expect(search).not.toBeFocused();
     await expect
       .poll(() =>
         page.evaluate(
@@ -1670,14 +1672,14 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
           .locator("[data-explorer-drawer]")
           .evaluate((element) => window.innerHeight - element.getBoundingClientRect().top),
       )
-      .toBeGreaterThan(140);
+      .toBeGreaterThan(compactHeight + 40);
     await expect
       .poll(() =>
         page
           .locator("[data-explorer-drawer]")
           .evaluate((element) => window.innerHeight - element.getBoundingClientRect().top),
       )
-      .toBeLessThan(170);
+      .toBeLessThan(compactHeight + 60);
     // The whole row, down to its rule, above the screen's bottom.
     const box = (await row.boundingBox())!;
     expect(box.y + box.height).toBeLessThanOrEqual(740);
@@ -1692,103 +1694,6 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     const after = (await row.boundingBox())!;
     expect(Math.abs(after.y - box.y)).toBeLessThan(2);
     await context.close();
-  });
-
-  // Nytt has no tab on desktop for now; phones keep it.
-  test.fixme("Nytt in two places the map shows lists the news of both", async ({
-    page,
-  }) => {
-    // Between Oslo and Bærum, the view names both.
-    await page.goto("/?kart=59.9050,10.5900,12");
-    await expect(
-      page
-        .getByRole("region", { name: "Filtrer prosjekter", exact: true })
-        .getByRole("button", { name: "Sted", exact: true }),
-    ).toHaveText("Oslo og Bærum");
-    const nytt = page
-      .getByRole("navigation", { name: "Liste" })
-      .getByRole("button", { name: /^Nytt/ });
-    await expect(async () => {
-      await nytt.click();
-      await expect(nytt).toHaveAttribute("aria-pressed", "true", {
-        timeout: 1000,
-      });
-    }).toPass();
-    const rows = listRegion(page).locator("[data-feed-id]");
-    for (const title of ["Sandvika sentrum", "Fornebubanen"])
-      await expect(rows.filter({ hasText: title }).first()).toBeVisible();
-  });
-
-  // Nytt has no tab on desktop for now; phones keep it.
-  test.fixme("Nytt lists what last happened on each project, and opens at it", async ({
-    page,
-  }) => {
-    await page.goto("/");
-    const nytt = page
-      .getByRole("navigation", { name: "Liste" })
-      .getByRole("button", { name: /^Nytt/ });
-    // The server renders the tabs, so a click can land before hydration.
-    await expect(async () => {
-      await nytt.click();
-      await expect(nytt).toHaveAttribute("aria-pressed", "true", {
-        timeout: 1000,
-      });
-    }).toPass();
-    // Its order is what happened last, so the sort and the views go.
-    await expect(
-      page.getByRole("button", { name: /^Sorter prosjekter:/ }),
-    ).toHaveCount(0);
-    await expect(page.getByRole("group", { name: "Visning" })).toHaveCount(0);
-    // The rows speak for themselves; no count above them.
-    await expect(page.locator("[data-list-count]")).toHaveCount(0);
-    const rows = listRegion(page).locator("[data-feed-id]");
-    await expect(rows.first()).toBeVisible();
-    await expect(listRegion(page).locator("[data-card-id]")).toHaveCount(0);
-    // Ordered by each row's newest happening, whose time comes first.
-    const dates = await rows.evaluateAll((items) =>
-      items.map((item) =>
-        Date.parse(item.querySelector("time")!.getAttribute("datetime")!),
-      ),
-    );
-    expect(dates).toEqual([...dates].sort((a, b) => b - a));
-    await shot(page, "list-feed");
-    // Comments close together gather under their project, each its own
-    // press, opening at itself.
-    const group = rows.filter({ has: page.locator("[data-feed-comment]") }).first();
-    await expect(group.locator("[data-feed-comment]")).not.toHaveCount(1);
-    const second = group.locator("[data-feed-comment]").nth(1);
-    const commentId = await second.getAttribute("data-feed-comment");
-    await second.click();
-    await expect(
-      page.locator(`[data-comment-id="${commentId}"]`).first(),
-    ).toBeInViewport();
-    await page.goBack();
-    // What happened leads; the project is quietly above it. Other specs add
-    // updates, so the newest may be an update or a seeded comment.
-    const row = listRegion(page)
-      .locator("[data-event=update], [data-event=comment]")
-      .first();
-    const id = await row.getAttribute("data-feed-id");
-    const kind = await row.getAttribute("data-event");
-    const seed = seedProjects.find((item) => item.id === id);
-    if (seed)
-      await expect(row.locator("[data-feed-context]")).toHaveText(seed.title);
-    if (seed && kind === "update")
-      await expect(row).toContainText(projectPosts(seed)[0].title);
-    await row.getByRole("button").first().click();
-    await expect(page).toHaveURL(new RegExp(`${await addressOf(id!)}`));
-    const pressed = page
-      .locator("#project-sections")
-      .getByRole("button", { pressed: true });
-    if (kind === "update") await expect(pressed).toHaveText(/^Oppdateringer/);
-    else {
-      // A comment opens where it lives: in the discussion, or under the
-      // update it answers, in Oppdateringer.
-      await expect(pressed).toHaveText(/^(Kommentarer|Oppdateringer)/);
-      await expect(
-        page.locator("[data-comment-id]").filter({ visible: true }).first(),
-      ).toBeInViewport();
-    }
   });
 
   test("matches outside the map are counted beside the list's own", async ({
@@ -3682,27 +3587,6 @@ test.describe("the place follows the map", () => {
       userAgent: devices["Pixel 7"].userAgent,
     });
 
-    test("the count says what's in view in words; the place's zooms the map out to it", async ({
-      page,
-    }) => {
-      await page.goto("/?kart=59.9100,10.7500,14");
-      const drawer = page.locator("[data-explorer-drawer]");
-      const visible = drawer.getByRole("status", {
-        name: /^\d+ på kartet$/,
-      });
-      await expect(visible).toHaveText(/^\d+ på kartet$/);
-      // The place's count zooms the map out to the whole place, as on
-      // desktop, the drawer kept at its middle height above it.
-      await expectDrawerHeight(page, 0.58);
-      const inPlace = drawer.getByRole("button", {
-        name: /^\d+ prosjekte?r? i Oslo$/,
-      });
-      await inPlace.tap();
-      await expect.poll(() => zoomOf(page)).toBeLessThan(14);
-      await expectDrawerHeight(page, 0.58);
-      await expect(inPlace).toHaveCount(0);
-    });
-
     test("a picked place keeps the drawer's height, coming down from full, framed above it", async ({
       page,
     }) => {
@@ -4065,7 +3949,7 @@ test.describe("the list holds what the uncovered map shows", () => {
       await page.goto("/");
       await expectDrawerHeight(page, 0.58);
       // The list holds what the folded drawer leaves in sight, at every height.
-      const top = 844 - 107;
+      const top = 844 - compactHeight;
       const south = area.geometry.reduce((a, b) => (b[0] < a[0] ? b : a));
       await show(page, await viewWith(page, north, [195, top + 8]));
       await expect(listed(page, area.title)).toHaveCount(0);
