@@ -152,8 +152,9 @@ export default function PanelResizer({
       data-panel-resizer=""
       className={cx(
         // The grab area lies wholly over the map, so it never covers the
-        // list's scrollbar, however thin the browser draws it.
-        "group/resizer absolute inset-y-0 -right-3 z-30 flex w-3 cursor-col-resize touch-none justify-start outline-none",
+        // list's scrollbar, however thin the browser draws it. Above the
+        // panels laid over the list (z 40 up), so its line runs whole.
+        "group/resizer absolute inset-y-0 -right-3 z-[100] flex w-3 cursor-col-resize touch-none justify-start outline-none",
         // A hairline on the panel's edge that thickens on hover, focus and drag.
         "before:-ml-px before:h-full before:w-0.5 before:bg-transparent before:transition-colors before:duration-150",
         "hover:before:bg-accent/45 focus-visible:before:w-[3px] focus-visible:before:bg-accent",

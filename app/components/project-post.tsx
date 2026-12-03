@@ -2079,7 +2079,7 @@ function ProjectPost({
       >
         {/* A sheet as the project's other panels are; on phones, the
             drawer's whole (it frames none of its own, see `detached`). */}
-        <div className={mobile ? mobileSheet : mapSheet}>
+        <div className={mobile ? mobileSheet : mapSheet} data-project-sheet="">
           <ProjectHistory project={project} />
         </div>
         {feedback}

@@ -487,6 +487,11 @@ const noProjects: ListProject[] = [];
  * where the account's bar carries it on.
  */
 const columnTop = "shadow-popover [clip-path:inset(-3px_-3px_0_-3px)]";
+/** The same for a project's header and sheet, standing apart (`data-detached`). */
+const detachedRing = cx(
+  "[&_[data-project-header]>*]:shadow-popover",
+  "[&_[data-project-sheet]]:shadow-popover [&_[data-project-sheet]]:[clip-path:inset(-3px_-3px_0_-3px)]",
+);
 
 // Icons in the list's control rows drawn square: square line ends and
 // mitred joins, as `drawn-icons.tsx` draws its own.
@@ -3672,8 +3677,11 @@ export default memo(function Explorer({
                     !(layer === "project" && projectPost) &&
                       cx(mapTile, "min-h-0 flex-1 overflow-hidden"),
                     "pointer-events-auto absolute inset-0 flex animate-panel-in flex-col",
-                    // Its foot meets the account's bar.
-                    sidebarMode === "normal" && columnTop,
+                    // Its foot meets the account's bar. A project's ring
+                    // goes round its header's tiles and its sheet apart,
+                    // so the map shows between them.
+                    sidebarMode === "normal" &&
+                      (layer === "project" && projectPost ? detachedRing : columnTop),
                   )}
                   style={{ zIndex: 40 + index }}
                   data-sidebar-layer={layer}
