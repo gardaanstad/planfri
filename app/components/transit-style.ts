@@ -4,14 +4,23 @@
  * projects, so it follows every pan and zoom at no cost to them.
  *
  * Each corridor draws as a casing as wide as its strands, then one line per
- * strand, offset from the middle by its slot. Stations are pills turned
+ * strand, offset from the middle by its slot. Trains and trams have one
+ * strand a corridor (transit.ts's `oneLineModes`), in their mode's colour
+ * for the tone. Stations are pills turned
  * across their corridor, as long as it is wide; names and line badges are
  * placed by MapLibre around the base map's own labels, which give way.
  *
  * Zooms here are the explorer's (Leaflet's); the base map's are one less.
  */
 import type maplibregl from "maplibre-gl";
-import { textOn, type TransitMode, transitFiles } from "../lib/transit";
+import {
+  oneLineModes,
+  textOn,
+  type TransitMode,
+  transitFiles,
+  transitModeColors,
+  transitModeColorsDark,
+} from "../lib/transit";
 
 type Expression = maplibregl.ExpressionSpecification;
 type Layer = maplibregl.LayerSpecification;
@@ -31,11 +40,11 @@ export const transitStationLayer = "transit-stations";
 export const transitLabelLayer = "transit-labels";
 
 type Ladder = [zoom: number, px: number][];
-/** A strand's width by zoom. */
+/** A strand's width by zoom. Trains and trams, one line a corridor, a little wider. */
 const widths: Record<TransitMode, Ladder> = {
-  rail: [[8, 1.2], [10, 1.6], [12, 2.5], [14, 3.7], [16, 5.2], [19, 8]],
+  rail: [[8, 1.4], [10, 1.9], [12, 3], [14, 4.3], [16, 5.8], [19, 8.5]],
   metro: [[10, 1.4], [12, 2.4], [14, 3.7], [16, 5.2], [19, 8]],
-  tram: [[11, 1.2], [13, 2], [15, 3.2], [17, 4.4], [19, 6]],
+  tram: [[11, 1.4], [13, 2.4], [15, 3.6], [17, 4.8], [19, 6.5]],
   ferry: [[9, 1], [11, 1.5], [14, 2], [17, 2.8]],
   cable: [[11, 1.2], [14, 2], [17, 3]],
 };
@@ -105,18 +114,23 @@ function byMode(pick: (mode: TransitMode) => Ladder, value: (px: number) => Expr
 // The page's ink and accent (globals.css), for the base map's tone.
 const palette: Record<
   TransitTone,
-  { casing: string; overview: string; ink: string; halo: string; accent: string }
+  { casing: string; overview: string; ink: string; halo: string; accent: string;
+    /** The colour of every line of a mode drawn as one (`oneLineModes`). */
+    one: Partial<Record<TransitMode, string>>;
+  }
 > = {
   light: {
     casing: "#ffffff",
-    overview: "#6f7b85",
+    overview: transitModeColors.rail,
+    one: { rail: transitModeColors.rail, tram: transitModeColors.tram },
     ink: "#1c2420",
     halo: "rgba(255,255,255,0.96)",
     accent: "#1f5a43",
   },
   dark: {
     casing: "#050505",
-    overview: "#8a949c",
+    overview: transitModeColorsDark.rail!,
+    one: transitModeColorsDark,
     ink: "#e6ebe8",
     halo: "rgba(0,0,0,0.9)",
     accent: "#5fb38c",
@@ -171,6 +185,9 @@ export const transitCorridorLayers = (): string[] =>
 /** The layers, bottom up: lines go under the base map's labels, the rest on top. */
 function transitLayers(tone: TransitTone) {
   const colors = palette[tone];
+  /** A strand's colour: its lines', or its mode's where all of the mode's lines are one. */
+  const strandColor = (mode: TransitMode, slot: number): Expression | string =>
+    (oneLineModes.has(mode) && colors.one[mode]) || get(`c${slot}`);
   const lines: Layer[] = [
     // Zoomed out, railways are one quiet line each.
     {
@@ -238,7 +255,7 @@ function transitLayers(tone: TransitTone) {
         {
           ...strand,
           id: `transit-${mode}-${i}`,
-          paint: { ...paint, "line-color": get(`c${i}`), "line-width": ramp(width), "line-opacity": 1 },
+          paint: { ...paint, "line-color": strandColor(mode, i), "line-width": ramp(width), "line-opacity": 1 },
         },
         // Its twin, laid out as it is so the map draws both from one set of
         // shapes: unseen until lines are brought out, then only theirs, the
@@ -248,7 +265,7 @@ function transitLayers(tone: TransitTone) {
           id: `transit-${mode}-${i}${litSuffix}`,
           paint: {
             ...paint,
-            "line-color": get(`c${i}`),
+            "line-color": strandColor(mode, i),
             "line-width": ramp(width, (px) => ["case", lit(i), px, 0]),
             "line-opacity": 0,
           },

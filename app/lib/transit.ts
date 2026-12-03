@@ -21,14 +21,34 @@ export const transitModeLabels: Record<TransitMode, string> = {
   cable: "Bane",
 };
 
-/** A line's colour when neither Entur nor OpenStreetMap gives one. */
+/**
+ * A line's colour when neither Entur nor OpenStreetMap gives one, and every
+ * train's and tram's (see `oneLineModes`).
+ */
 export const transitModeColors: Record<TransitMode, string> = {
-  rail: "#5d6b78",
+  rail: "#16233f",
   metro: "#ec700c",
   tram: "#0b91ef",
   ferry: "#3d8fc6",
   cable: "#7a5c4a",
 };
+
+/**
+ * The trains' and trams' colours on the dark map, lifted to read on it:
+ * the layer's lines and the live vehicles both draw these there.
+ */
+export const transitModeColorsDark: Partial<Record<TransitMode, string>> = {
+  rail: "#9aabd3",
+  tram: "#2a9cf0",
+};
+
+/**
+ * Modes drawn as one line, as on Apple's maps: every line in the mode's
+ * colour, so lines sharing a way draw as one, and a corridor is a single
+ * strand however many run it. Trains in dark blue, trams in Oslo's tram
+ * blue. The metro keeps its lines apart, side by side in their colours.
+ */
+export const oneLineModes: ReadonlySet<TransitMode> = new Set(["rail", "tram"]);
 
 /** One line as the layer draws it and departures name it. */
 export type TransitLine = {

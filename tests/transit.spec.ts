@@ -8,6 +8,7 @@ import {
   type OsmTrack,
 } from "../app/lib/transit-build";
 import { sectionAt } from "../app/components/transit-state";
+import { transitModeColors } from "../app/lib/transit";
 import { countCrossings, orderStrands, type OrderChain, swapTargets } from "../app/lib/transit-order";
 import { decodePolyline, parseEstimatedTimetable, placeJourney, shapeOf } from "../app/lib/transit-estimate";
 
@@ -115,8 +116,8 @@ test("lines on a double track draw as one corridor, side by side", () => {
   const { network, index } = buildTransit({
     lines: [
       // Each runs out on one track and back on the other, 8 m apart.
-      line("TST:Line:A", "A", "rail", "8DC63F", stations, track, shifted(track, 8)),
-      line("TST:Line:B", "B", "rail", "DF2027", stations, shifted(track, 8), track),
+      line("TST:Line:A", "A", "metro", "8DC63F", stations, track, shifted(track, 8)),
+      line("TST:Line:B", "B", "metro", "DF2027", stations, shifted(track, 8), track),
     ],
     routes: [],
   });
@@ -140,6 +141,30 @@ test("lines on a double track draw as one corridor, side by side", () => {
     expect(lon).toBeGreaterThan(10.69);
   }
   expect(index.lines.map((entry) => entry.code)).toEqual(["A", "B"]);
+});
+
+test("trains and trams sharing a way draw as one line, in their mode's colour", () => {
+  const track = route(west, middle, east);
+  for (const [mode, color] of [
+    ["rail", transitModeColors.rail],
+    ["tram", transitModeColors.tram],
+  ] as const) {
+    const { network, index } = buildTransit({
+      lines: [
+        line("TST:Line:A", "A", mode, "8DC63F", stations, track, shifted(track, 8)),
+        line("TST:Line:B", "B", mode, "DF2027", stations, shifted(track, 8), track),
+      ],
+      routes: [],
+    });
+    const [corridor, ...more] = strands(network);
+    expect(more).toHaveLength(0);
+    expect(corridor.properties.n).toBe(1);
+    expect(corridor.properties.c0).toBe(color);
+    expect(corridor.properties.l0).toBe("|TST:Line:A|TST:Line:B|");
+    for (const station of network.features.filter((feature) => feature.properties.k === "s"))
+      expect(station.properties.n).toBe(1);
+    expect(index.lines.map((entry) => entry.color)).toEqual([color, color]);
+  }
 });
 
 test("a line takes its colour from OpenStreetMap, nearby and of its mode", () => {
@@ -183,7 +208,7 @@ test("at a fork, each line keeps to the side it leaves by", () => {
       line(
         "TST:Line:N",
         "N",
-        "rail",
+        "metro",
         "0054A6",
         [stations[0], stations[1], place("NSR:StopPlace:4", "Nord", north)],
         [...fork, ...route(middle, north).slice(1)],
@@ -191,7 +216,7 @@ test("at a fork, each line keeps to the side it leaves by", () => {
       line(
         "TST:Line:S",
         "S",
-        "rail",
+        "metro",
         "DF2027",
         [stations[0], stations[1], place("NSR:StopPlace:5", "Sør", south)],
         [...fork, ...route(middle, south).slice(1)],
@@ -213,8 +238,8 @@ test("a branch leaves its bundle from its strand's place, then eases to the midd
   const fork = route(west, middle);
   const { network } = buildTransit({
     lines: [
-      line("TST:Line:N", "N", "rail", "0054A6", [stations[0], stations[1], place("NSR:StopPlace:4", "Nord", north)], [...fork, ...route(middle, north).slice(1)]),
-      line("TST:Line:S", "S", "rail", "DF2027", [stations[0], stations[1], place("NSR:StopPlace:5", "Sør", south)], [...fork, ...route(middle, south).slice(1)]),
+      line("TST:Line:N", "N", "metro", "0054A6", [stations[0], stations[1], place("NSR:StopPlace:4", "Nord", north)], [...fork, ...route(middle, north).slice(1)]),
+      line("TST:Line:S", "S", "metro", "DF2027", [stations[0], stations[1], place("NSR:StopPlace:5", "Sør", south)], [...fork, ...route(middle, south).slice(1)]),
     ],
     routes: [],
   });
@@ -255,11 +280,11 @@ test("a branch leaves a junction along the trunk, as track leaves a switch, then
     routes: [],
   });
   // The junction: where the shared corridor ends, east of the west station.
-  const shared = strands(network).find((feature) => feature.properties.n === 2)!;
+  const shared = strands(network).find((feature) => String(feature.properties.l0).split("|").length === 4)!;
   const ends = shared.geometry.coordinates as [number, number][];
   const junction = ends[0][0] > ends[ends.length - 1][0] ? ends[0] : ends[ends.length - 1];
   // The branch's points, from the junction out.
-  const pieces = strands(network).filter((feature) => feature.properties.c0 === "#0054a6" && feature.properties.n === 1);
+  const pieces = strands(network).filter((feature) => feature.properties.l0 === "|TST:Line:N|");
   const points = pieces.flatMap((piece) => piece.geometry.coordinates as [number, number][]);
   const from = (p: [number, number]) => Math.hypot(p[1] - junction[1], (p[0] - junction[0]) / 2);
   points.sort((a, b) => from(a) - from(b));
@@ -282,11 +307,11 @@ test("a rare line is left out where a busier one runs, and drawn where it runs a
   const away: LatLon = [59.935, 10.736];
   const { network, report } = buildTransit({
     lines: [
-      line("TST:Line:B", "B", "rail", "8DC63F", stations, track),
+      line("TST:Line:B", "B", "metro", "8DC63F", stations, track),
       // A train a day each way, on the same track.
-      line("TST:Line:R", "R", "rail", "44C8F5", stations, shifted(track, 5), shifted(track, 5), 1),
+      line("TST:Line:R", "R", "metro", "44C8F5", stations, shifted(track, 5), shifted(track, 5), 1),
       // Another, on a branch of its own.
-      line("TST:Line:Q", "Q", "rail", "F58220", [stations[2], place("NSR:StopPlace:6", "Borte", away)], route(east, away), route(east, away), 1),
+      line("TST:Line:Q", "Q", "metro", "F58220", [stations[2], place("NSR:StopPlace:6", "Borte", away)], route(east, away), route(east, away), 1),
     ],
     routes: [],
   });
@@ -316,9 +341,9 @@ test("a line passing a station without stopping still runs through it", () => {
   const track = route(west, middle, east);
   const { network } = buildTransit({
     lines: [
-      line("TST:Line:L", "L", "rail", "8DC63F", stations, track),
+      line("TST:Line:L", "L", "metro", "8DC63F", stations, track),
       // The express stops only at the ends, on a track 40 m off.
-      line("TST:Line:X", "X", "rail", "44C8F5", [stations[0], stations[2]], shifted(track, 40)),
+      line("TST:Line:X", "X", "metro", "44C8F5", [stations[0], stations[2]], shifted(track, 40)),
     ],
     routes: [],
   });
@@ -335,8 +360,8 @@ test("a corridor names the stations each line runs it between, and the stops it 
   const track = route(west, middle, east);
   const { network, sections } = buildTransit({
     lines: [
-      line("TST:Line:L", "L", "rail", "8DC63F", stations, track),
-      line("TST:Line:X", "X", "rail", "44C8F5", [stations[0], stations[2]], shifted(track, 40)),
+      line("TST:Line:L", "L", "metro", "8DC63F", stations, track),
+      line("TST:Line:X", "X", "metro", "44C8F5", [stations[0], stations[2]], shifted(track, 40)),
     ],
     routes: [],
   });
@@ -359,7 +384,7 @@ test("a corridor names the stations each line runs it between, and the stops it 
 
   // Pressed between Vest and Midt: each line's own hop there, turned to
   // run from Vest's side.
-  const section = sectionAt(sections, h, "rail", [west[0] + 0.0002, (west[1] + middle[1]) / 2])!;
+  const section = sectionAt(sections, h, "metro", [west[0] + 0.0002, (west[1] + middle[1]) / 2])!;
   expect(section.ends.map((end) => end.name).sort()).toEqual(["Midt", "Vest"]);
   const fromWest = section.ends[0].name === "Vest";
   const hops = Object.fromEntries(section.lines.map((l) => [l.id, l.hops]));
@@ -410,11 +435,11 @@ test("lines crossing at a slant keep to their own ways, and pass each other's st
   const northEast: LatLon = [59.924, 10.736];
   const { network } = buildTransit({
     lines: [
-      line("TST:Line:L", "L", "rail", "8DC63F", stations, route(west, middle, east)),
+      line("TST:Line:L", "L", "metro", "8DC63F", stations, route(west, middle, east)),
       line(
         "TST:Line:X",
         "X",
-        "rail",
+        "metro",
         "44C8F5",
         [place("NSR:StopPlace:7", "Sørvest", southWest), place("NSR:StopPlace:8", "Nordøst", northEast)],
         route(southWest, northEast),
@@ -438,11 +463,11 @@ test("lines keep their places through junctions, each branching off on its own s
   const { network, report } = buildTransit({
     lines: [
       // Turns north at Midt.
-      line("TST:Line:A", "A", "rail", "0054A6", [...stations.slice(0, 2), place("NSR:StopPlace:4", "Nord", north)], route(west, middle, north)),
+      line("TST:Line:A", "A", "metro", "0054A6", [...stations.slice(0, 2), place("NSR:StopPlace:4", "Nord", north)], route(west, middle, north)),
       // Turns south at Øst.
-      line("TST:Line:B", "B", "rail", "DF2027", [...stations, place("NSR:StopPlace:5", "Sørøst", southEast)], route(west, middle, east, southEast)),
+      line("TST:Line:B", "B", "metro", "DF2027", [...stations, place("NSR:StopPlace:5", "Sørøst", southEast)], route(west, middle, east, southEast)),
       // Runs on east.
-      line("TST:Line:C", "C", "rail", "8DC63F", [...stations, place("NSR:StopPlace:6", "Fjern", far)], route(west, middle, east, far)),
+      line("TST:Line:C", "C", "metro", "8DC63F", [...stations, place("NSR:StopPlace:6", "Fjern", far)], route(west, middle, east, far)),
     ],
     routes: [],
   });
@@ -467,13 +492,13 @@ test("two lines that must cross cross once, where one branches off, not on the w
   const southEast: LatLon = [59.912, 10.75];
   const { network, report } = buildTransit({
     lines: [
-      line("TST:Line:A", "A", "rail", "0054A6", [place("NSR:StopPlace:7", "Nordvest", northWest), ...stations, place("NSR:StopPlace:5", "Sørøst", southEast)], route(northWest, west, middle, east, southEast)),
-      line("TST:Line:B", "B", "rail", "DF2027", [place("NSR:StopPlace:8", "Sørvest", southWest), ...stations, place("NSR:StopPlace:9", "Nordøst", northEast)], route(southWest, west, middle, east, northEast)),
-      line("TST:Line:C", "C", "rail", "8DC63F", stations.slice(0, 2), route(west, middle)),
+      line("TST:Line:A", "A", "metro", "0054A6", [place("NSR:StopPlace:7", "Nordvest", northWest), ...stations, place("NSR:StopPlace:5", "Sørøst", southEast)], route(northWest, west, middle, east, southEast)),
+      line("TST:Line:B", "B", "metro", "DF2027", [place("NSR:StopPlace:8", "Sørvest", southWest), ...stations, place("NSR:StopPlace:9", "Nordøst", northEast)], route(southWest, west, middle, east, northEast)),
+      line("TST:Line:C", "C", "metro", "8DC63F", stations.slice(0, 2), route(west, middle)),
     ],
     routes: [],
   });
-  expect(report).toContain("crossings: ferry 0, rail 1, metro 0, tram 0, cable 0");
+  expect(report).toContain("crossings: ferry 0, rail 0, metro 1, tram 0, cable 0");
   // A and B lie the same way round on both sides of Midt.
   const sides = strands(network)
     .filter((feature) => Number(feature.properties.n) > 1)
