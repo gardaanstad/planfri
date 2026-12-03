@@ -2567,6 +2567,7 @@ export default function ProjectMap({
   useEffect(() => {
     const map = mapRef.current;
     if (!ready || !map || draw) return;
+    const ownMap = map;
     const inset = () => handlers.current.bottomInset?.() ?? 0;
     const leftInset = () => handlers.current.leftInset?.() ?? 0;
     const showNorway = (animate: boolean) =>
@@ -2580,6 +2581,10 @@ export default function ProjectMap({
     if (start) map.setView(start.center, start.zoom, { animate: false });
     else if (!preview) showNorway(false);
     const boundsAbove = (bottom: number, left = 0): ViewBounds => {
+      // In development, Fast Refresh remakes the map, and the explorer asks
+      // the controller it had of the first view before onReady (below)
+      // hands over this one: that one measures the map there is now.
+      const map = mapRef.current ?? ownMap;
       const size = map.getSize();
       const from = left
         ? Math.max(0, left - map.getContainer().getBoundingClientRect().left)

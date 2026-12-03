@@ -21,8 +21,10 @@
  * whose tracks run on beside the others' before turning off joins them
  * until it turns, and a station beside a junction sits on it. What's left
  * is a network of corridors and the lines on each. Lines of one colour
- * share a strand (Vy's red regional trains, Ruter's red buses), and the
- * strands are ordered for the network as a whole (transit-order.ts): lines
+ * share a strand (the metro's, Ruter's red buses), and trains and trams
+ * are all one colour (transit.ts's `oneLineModes`), so theirs draw as a
+ * single line wherever they run together. The strands are ordered for the
+ * network as a whole (transit-order.ts): lines
  * keep their places from corridor to corridor, branch off to their own
  * side, and cross only where they must, then once, where one branches off
  * if they can; two that must cross on through a node swap over in a short
@@ -36,6 +38,7 @@
  */
 import {
   maxStrands,
+  oneLineModes,
   stationLabel,
   textOn,
   type TransitIndex,
@@ -1803,7 +1806,8 @@ const switchLength: Record<TransitMode, number> = {
 
 /**
  * Corridors leave and join a junction along its trunk, as track leaves a
- * switch: the trunk is the widest corridor there, and each one near its
+ * switch: the trunk is the widest corridor there (the one with most lines,
+ * of corridors one strand wide), and each one near its
  * line starts out along it, curving onto its own way over a short
  * stretch, short of any station on it. Traced corridors each leave along
  * their own track; this makes them meet the trunk without a corner.
@@ -1820,14 +1824,19 @@ function curveJunctions(runs: Run[], mode: TransitMode) {
     }
   });
   const lengths = runs.map((run) => pathMetres(run.points));
+  // Widest first, then with most lines: where every corridor is one strand
+  // (oneLineModes), the main line the branches leave.
+  const rank = runs.map((run) => [run.strands.length, run.strands.reduce((sum, s) => sum + s.lines.length, 0)]);
   const bends: { run: number; start: boolean; along: XY }[] = [];
   const near = Math.cos(80 * rad);
   for (const list of at.values()) {
     if (list.length < 2) continue;
     const trunk = list.reduce((best, item) => {
-      const width = runs[item.run].strands.length;
-      const bestWidth = runs[best.run].strands.length;
-      return width > bestWidth || (width === bestWidth && lengths[item.run] > lengths[best.run]) ? item : best;
+      const [width, count] = rank[item.run];
+      const [bestWidth, bestCount] = rank[best.run];
+      if (width !== bestWidth) return width > bestWidth ? item : best;
+      if (count !== bestCount) return count > bestCount ? item : best;
+      return lengths[item.run] > lengths[best.run] ? item : best;
     });
     const axis = heading(runs[trunk.run].points, !trunk.start, 60);
     for (const item of list) {
@@ -2061,10 +2070,9 @@ export function buildTransit(input: {
     if (!hops.size) continue;
     const weight = [...hops.values()].reduce((sum, hop) => sum + hop.weight, 0);
     const area = toBox([...hops.values()].flatMap((hop) => [hop.path[0], hop.path[hop.path.length - 1]]));
-    const color =
-      osmColor(source, mode, area, input.routes) ??
-      hex(source.presentation?.colour) ??
-      transitModeColors[mode];
+    const color = oneLineModes.has(mode)
+      ? transitModeColors[mode]
+      : (osmColor(source, mode, area, input.routes) ?? hex(source.presentation?.colour) ?? transitModeColors[mode]);
     lines.push({
       id: source.id,
       code: source.publicCode?.trim() || "",

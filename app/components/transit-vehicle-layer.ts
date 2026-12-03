@@ -11,6 +11,7 @@
  * any that would overlap another.
  */
 import L from "leaflet";
+import { textOn, transitModeColors, transitModeColorsDark } from "../lib/transit";
 
 /** Buses show from this zoom, their arrows from the next. */
 export const busZoom = 13;
@@ -46,19 +47,24 @@ export function positionOf(item: Drawn, now: number): [number, number] {
   return [item.fromX + (item.toX - item.fromX) * t, item.fromY + (item.toY - item.fromY) * t];
 }
 
-// In CSS pixels. A dot: its colour's radius, its halo's, and how far out
-// its quad reaches, arrow and all. An arrow: how far ahead of the centre
-// its tip and base are, and half its width. A bus's arrow is the dot's own
-// point, one mark rather than two, and the bus smaller still before its
-// arrow shows.
+// In CSS pixels. A dot: its colour's radius (half its width), its halo's,
+// and how far out its quad reaches, arrow and all. An arrow: how far ahead
+// of the centre its tip and base are, and half its width. A bus's arrow is
+// the dot's own point, one mark rather than two, and the bus smaller still
+// before its arrow shows.
+//
+// A train, metro or tram is a capsule turned the way it runs, as long as
+// `capsule` says (to its ends from the centre), with a chevron in it
+// pointing ahead: not a dot with a heading, which reads as the viewer's
+// own position. One whose heading isn't known is a rounded square.
 const shapes = {
   bus: { dot: [3, 4.5, 12], far: [2.25, 3.5, 12], arrow: [6.5, 1.2, 2.4] },
-  other: { dot: [4, 6, 16], arrow: [13, 7, 4] },
+  other: { dot: [4.5, 6, 16], capsule: 10 },
 };
 /** How far right of a vehicle its code starts. */
-const codeGap = { bus: 7, other: 9 };
+const codeGap = { bus: 7, other: 14 };
 /** How near a press must come to a vehicle, past its halo. */
-const reach = { bus: 6, other: 8 };
+const reach = { bus: 6, other: 10 };
 
 const vertexSource = `#version 300 es
 layout(location = 0) in vec2 a_corner;
@@ -75,7 +81,9 @@ uniform vec2 u_canvas;
 uniform float u_ratio;
 uniform float u_now;
 // Per kind: the dot (colour, halo, reach, shown) and the arrow (tip, base,
-// half width, and 0 for none, 1 apart from the dot, 2 its point).
+// half width, and 0 for none, 1 apart from the dot, 2 its point, 3 a
+// capsule as long as the tip says, 4 a capsule's square where the heading
+// isn't known).
 uniform vec4 u_busDot;
 uniform vec4 u_busArrow;
 uniform vec4 u_otherDot;
@@ -86,6 +94,8 @@ flat out vec4 v_dot;
 flat out vec4 v_arrow;
 flat out vec4 v_color;
 flat out float v_open;
+// Screen down, turned as v_ahead is: where the shadow falls.
+flat out vec2 v_down;
 void main() {
   float bus = mod(a_motion.z, 2.0);
   vec4 disc = mix(u_otherDot, u_busDot, bus);
@@ -99,7 +109,8 @@ void main() {
   // Turned so that ahead is up.
   v_ahead = vec2(local.x * c + local.y * s, local.y * c - local.x * s);
   v_dot = disc;
-  v_arrow = vec4(arrow.xyz, a_motion.y < -9.0 ? 0.0 : arrow.w);
+  v_arrow = vec4(arrow.xyz, a_motion.y < -9.0 ? (arrow.w > 2.5 ? 4.0 : 0.0) : arrow.w);
+  v_down = vec2(s, c);
   v_color = a_color;
   v_open = step(1.5, a_motion.z);
   vec2 px = at + local * u_ratio;
@@ -116,6 +127,7 @@ flat in vec4 v_dot;
 flat in vec4 v_arrow;
 flat in vec4 v_color;
 flat in float v_open;
+flat in vec2 v_down;
 uniform vec3 u_halo;
 uniform highp float u_ratio;
 out vec4 paint;
@@ -136,7 +148,42 @@ float cover(float d) {
 vec4 over(vec4 below, vec3 color, float alpha) {
   return vec4(color * alpha, alpha) + below * (1.0 - alpha);
 }
+// The distance to a segment from a to b.
+float segment(vec2 p, vec2 a, vec2 b) {
+  vec2 ab = b - a;
+  return length(p - a - ab * clamp(dot(p - a, ab) / dot(ab, ab), 0.0, 1.0));
+}
+// A capsule's distance: along p.y, ahead up, w either side and l to its
+// ends; or, with no heading, a rounded square w either side.
+float capsule(vec2 ahead, vec2 local, float w, float l, bool turned) {
+  if (turned) return length(vec2(ahead.x, ahead.y - clamp(ahead.y, w - l, l - w))) - w;
+  float r = w * 0.45;
+  vec2 q = abs(local) - vec2(w - r);
+  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+}
 void main() {
+  if (v_arrow.w > 2.5) {
+    bool turned = v_arrow.w < 3.5;
+    float body = capsule(v_ahead, v_local, v_dot.x, v_arrow.x, turned);
+    float rim = v_dot.y - v_dot.x;
+    float shadow = capsule(v_ahead - v_down, v_local - vec2(0.0, 1.0), v_dot.x, v_arrow.x, turned) - rim;
+    vec4 p = over(vec4(0.0), vec3(0.0), 0.2 * (1.0 - smoothstep(-1.0, 3.0, shadow)));
+    if (v_open > 0.5) p = over(p, v_color.rgb, 0.35 * cover(body - rim - 3.0));
+    p = over(p, vec3(0.0), 0.18 * cover(body - rim - 1.0));
+    p = over(p, u_halo, cover(body - rim));
+    p = over(p, v_color.rgb, cover(body));
+    if (turned) {
+      // The chevron, in the halo's colour, its point ahead.
+      vec2 tip = vec2(0.0, -2.6);
+      float chevron = min(
+        segment(v_ahead, tip, vec2(-2.4, 0.2)),
+        segment(v_ahead, tip, vec2(2.4, 0.2))
+      ) - 0.75;
+      p = over(p, u_halo, cover(chevron) * cover(body + 0.5));
+    }
+    paint = p * v_color.a;
+    return;
+  }
   float wedge = triangle(v_ahead + vec2(0.0, v_arrow.x), vec2(v_arrow.z, v_arrow.x - v_arrow.y));
   // The dot's colour, coming to a point where the arrow is its own.
   float body = length(v_local) - v_dot.x;
@@ -264,7 +311,12 @@ export function vehicleLayer(
   let halo: [number, number, number] = [1, 1, 1];
   let haloColor = "#ffffff";
   const parser = document.createElement("canvas").getContext("2d");
+  // On the dark map, trains wear their lines' lifted blue (transit.ts).
+  let dark = false;
+  const shown = (color: string) =>
+    dark && color === transitModeColors.rail ? transitModeColorsDark.rail! : color;
   const readHalo = () => {
+    dark = root.dataset.baseTone === "dark";
     if (!parser) return;
     parser.fillStyle = "#ffffff";
     parser.fillStyle = getComputedStyle(root).getPropertyValue("--map-halo").trim() || "#ffffff";
@@ -274,6 +326,8 @@ export function vehicleLayer(
   readHalo();
   const tone = new MutationObserver(() => {
     readHalo();
+    upload();
+    placeLabels();
     dirty = true;
     schedule();
   });
@@ -347,11 +401,12 @@ export function vehicleLayer(
       context.beginPath();
       context.roundRect(left - 1.5, y - 9.5, width + 3, 19, 0);
       context.fill();
-      context.fillStyle = item.color;
+      const color = shown(item.color);
+      context.fillStyle = color;
       context.beginPath();
       context.roundRect(left, y - 8, width, 16, 0);
       context.fill();
-      context.fillStyle = item.ink;
+      context.fillStyle = color === item.color ? item.ink : textOn(color);
       context.fillText(item.code, left + 5, y + 0.5);
     }
   };
@@ -380,7 +435,7 @@ export function vehicleLayer(
         gl.uniform4f(u.u_busDot, ...bus, zoom >= busZoom ? 1 : 0);
         gl.uniform4f(u.u_busArrow, ...(shapes.bus.arrow as [number, number, number]), pointed ? 2 : 0);
         gl.uniform4f(u.u_otherDot, ...(shapes.other.dot as [number, number, number]), 1);
-        gl.uniform4f(u.u_otherArrow, ...(shapes.other.arrow as [number, number, number]), 1);
+        gl.uniform4f(u.u_otherArrow, shapes.other.capsule, 0, 0, 3);
         gl.uniform3f(u.u_halo, ...halo);
         gl.enable(gl.BLEND);
         gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -428,7 +483,7 @@ export function vehicleLayer(
     const data = new Float32Array(items.length * stride);
     items.forEach((item, i) => {
       const o = i * stride;
-      const [r, g, b] = rgb(item.color);
+      const [r, g, b] = rgb(shown(item.color));
       data[o] = item.fromX - anchor.x;
       data[o + 1] = item.fromY - anchor.y;
       data[o + 2] = item.toX - anchor.x;

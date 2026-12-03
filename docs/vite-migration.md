@@ -32,9 +32,10 @@ and the dev server draws the map in about 2 s instead of about 10 s.
 | `server/metadata.ts` | The `Metadata` type pages give (Next's, cut to the fields this site sets) and the head tags it renders to. |
 | `server/metadata-routes.ts` | `robots.txt` and `sitemap.xml` from app/robots.ts and app/sitemap.ts, and their types. |
 | `server/load-env.ts` | The `.env` files, for `server/start.ts`, `drizzle.config.ts` and the db scripts (as `@next/env` read them). |
-| `server/context.ts` | The current request (AsyncLocalStorage) behind `headers()`, `cookies()`, `after()`. |
+| `server/context.ts` | The current request (AsyncLocalStorage, one per process on `globalThis` so a dev reload can't split it) behind `headers()`, `cookies()`, `after()`. |
 | `server/image.ts` | `/_image`, the sharp image optimizer used outside Vercel. |
-| `server/dev.ts` | Dev server: Vite middleware mode + the Hono app, server rendering like production. |
+| `server/dev.ts` | Dev server: Vite middleware mode + the Hono app, server rendering like production; its error page (see "Development errors"). |
+| `web/dev-error-boundary.tsx` | In development, catches render errors so the page doesn't blank (see "Development errors"). |
 | `server/start.ts`, `server/production.ts` | The built server (Node), and the app built for production (manifest → assets). |
 | `web/document.tsx` | The whole HTML document: `<html>`, head, providers. Hydrated as a whole. |
 | `web/head.ts` | **Fonts, icons, theme-color and inline head scripts, as data** (see "Fonts"). |
@@ -205,6 +206,31 @@ preloaded. The @font-face rules, the variables Tailwind reads
 `Link` header's preloads all come from it. A file may name its own weight
 (the condensed and mono files are one weight each) and leave out a unicode
 range (they are Latin-1 subsets).
+
+## Development errors
+
+Next's dev server kept a page up through a passing error; without help, a
+Vite page goes blank. Three things keep it up while an edit is half done:
+
+- **Error boundaries** (`web/dev-error-boundary.tsx`, development only)
+  around the page and around everything in `<body>`. Without one, an error
+  thrown while rendering, or in an effect, unmounts the whole document,
+  which only a reload brings back. Hot updates that cascade through modules
+  exporting more than components (a context with its hooks, as
+  community-provider) re-render between batches, and a half-updated tree
+  can throw for a moment ("useCommunity requires CommunityProvider"). Fast
+  Refresh retries a boundary that caught an error on the next update, so
+  the page comes back by itself.
+- **The server's error page** (`server/dev.ts`): a page that fails on the
+  server (a module that doesn't parse, a render that throws) shows its
+  stack, and loads again after the next edit to a code file
+  (`planfri:edit` over Vite's socket). Other requests get the stack as text.
+- Vite's own overlay for modules the browser can't load; it closes when they
+  load again.
+
+ProjectMap's controller measures whichever map is current, as Fast Refresh
+remakes the map and the explorer still holds the old controller until
+onReady.
 
 ## Known gaps
 
