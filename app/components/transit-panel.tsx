@@ -7,7 +7,7 @@ import {
   TrainIcon,
   WarningAltIcon,
 } from "./icons";
-import { cn } from "../lib/cn";
+import { cx } from "../lib/cn";
 import {
   type Departure,
   type DepartureMode,
@@ -105,24 +105,39 @@ function Failed({ retry }: { retry: () => void }) {
 /** A row's parts: the badge, what it says, and the time or frequency at its end. */
 /**
  * Runs `read` now and again `refreshEvery` after each run, until the
- * returned stop; `onFail` when a read fails. For an effect to return.
+ * returned stop; `onFail` when a read fails. For an effect to return. A
+ * hidden tab reads nothing: it reads once it shows again, and on from there.
  */
 function poll(read: (signal: AbortSignal) => Promise<void>, onFail: () => void) {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
+  // Due while hidden: read on showing.
+  let due = false;
   const run = async () => {
+    timer = undefined;
+    if (document.hidden) {
+      due = true;
+      return;
+    }
     try {
       await read(controller.signal);
     } catch (error) {
       if ((error as Error).name === "AbortError") return;
       onFail();
     }
-    timer = setTimeout(run, refreshEvery);
+    if (!controller.signal.aborted) timer = setTimeout(run, refreshEvery);
   };
+  const shown = () => {
+    if (document.hidden || !due) return;
+    due = false;
+    void run();
+  };
+  document.addEventListener("visibilitychange", shown);
   void run();
   return () => {
     controller.abort();
     clearTimeout(timer);
+    document.removeEventListener("visibilitychange", shown);
   };
 }
 
@@ -148,7 +163,7 @@ function HoverScroll({
 }) {
   return (
     <div
-      className={cn(panelScroll, underHeader)}
+      className={cx(panelScroll, underHeader)}
       data-drawer-scroll
       onPointerOver={(event) => {
         if (!(event.target as Element).closest(rows)) onLeave();
@@ -163,7 +178,7 @@ function HoverScroll({
 const rowBody = "flex min-h-14 w-full items-center gap-3 py-2 text-left";
 const rowEnd = "shrink-0 text-right text-body font-medium text-ink tabular-nums";
 /** A pressable row's wash, bleeding past the text so its edge never moves; pressed, it stays. */
-const rowWash = cn(
+const rowWash = cx(
   "relative isolate -outline-offset-2",
   "before:absolute before:inset-x-[-8px] before:inset-y-1 before:-z-1 before:rounded-xl",
   "hover:before:bg-ink/[0.05] dark:hover:before:bg-surface-muted/65",
@@ -196,7 +211,7 @@ function ServiceRow({
       <button
         type="button"
         aria-pressed={kept}
-        className={cn(rowBody, rowWash)}
+        className={cx(rowBody, rowWash)}
         onPointerEnter={(event) => {
           if (event.pointerType === "mouse") onHover(service.line.id);
         }}
@@ -254,7 +269,7 @@ function DepartureRow({
     <li className="border-b border-border" data-departure="">
       <button
         type="button"
-        className={cn(rowBody, rowWash)}
+        className={cx(rowBody, rowWash)}
         data-trip={departure.key}
         onPointerEnter={(event) => {
           if (event.pointerType === "mouse") onHover(departure.line.id);
@@ -266,9 +281,9 @@ function DepartureRow({
         <Badge line={departure.line} lines={lines} />
         <span className="min-w-0 flex-1">
           <span
-            className={cn(
-              "block truncate text-body text-ink",
-              departure.cancelled && "text-muted line-through",
+            className={cx(
+              "block truncate text-body",
+              departure.cancelled ? "text-muted line-through" : "text-ink",
             )}
           >
             {departure.destination}
@@ -315,7 +330,7 @@ function StopTime({ aimed, expected, passed }: { aimed: Date; expected: Date; pa
   const off = Math.abs(minutesBetween(aimed, expected)) >= 1;
   return (
     <span className="block text-right tabular-nums">
-      <span className={cn("block", off && !passed && "text-warning")}>{clock.format(expected)}</span>
+      <span className={cx("block", off && !passed && "text-warning")}>{clock.format(expected)}</span>
       {off && (
         <span className="block text-xs text-muted">
           <span className="sr-only">Rutetid </span>
@@ -426,11 +441,11 @@ function TripView({
     return (
       <li
         key={`${stop.id}-${index}`}
-        className={cn("relative grid grid-cols-[3.25rem_1.25rem_1fr_auto] gap-x-2.5", gone && "text-muted")}
+        className={cx("relative grid grid-cols-[3.25rem_1.25rem_1fr_auto] gap-x-2.5", gone && "text-muted")}
         aria-current={isHere ? "location" : undefined}
         data-trip-stop=""
       >
-        <span className={cn("pt-2.5 pb-3 text-body", isHere ? "font-semibold" : "", gone ? "text-muted" : "text-ink")}>
+        <span className={cx("pt-2.5 pb-3 text-body", isHere ? "font-semibold" : "", gone ? "text-muted" : "text-ink")}>
           <StopTime
             aimed={arrival ? stop.aimedArrival : stop.aimedDeparture}
             expected={arrival ? stop.expectedArrival : stop.expectedDeparture}
@@ -452,10 +467,9 @@ function TripView({
             />
           )}
           <span
-            className={cn(
-              "relative mt-3 rounded-full border-[3px] bg-surface",
-              isHere || isLast || isFirst ? "size-3.5" : "size-3",
-              !isHere && !isLast && !isFirst && "mt-3.25",
+            className={cx(
+              "relative rounded-full border-[3px] bg-surface",
+              isHere || isLast || isFirst ? "mt-3 size-3.5" : "mt-3.25 size-3",
             )}
             style={{
               borderColor: color,
@@ -477,7 +491,7 @@ function TripView({
         </span>
         <span className="min-w-0 pt-2.5 pb-3">
           <span
-            className={cn(
+            className={cx(
               "block text-body leading-snug",
               isHere || isLast ? "font-semibold" : "",
               gone ? "text-muted" : "text-ink",
@@ -514,7 +528,7 @@ function TripView({
         headingRef={heading}
         onBack={onBack}
       />
-      <div className={cn(panelScroll, underHeader)} data-drawer-scroll>
+      <div className={cx(panelScroll, underHeader)} data-drawer-scroll>
         <p className="text-xs text-muted">{meta.join(" · ")}</p>
         {!current && !failed && <LoadingState className="min-h-48">Henter turen …</LoadingState>}
         {failed && !current && <Failed retry={() => setAttempt((n) => n + 1)} />}
@@ -540,7 +554,7 @@ function TripView({
               ].map((item, index) => (
                 <div
                   key={item.label}
-                  className={cn("flex min-w-0 flex-col px-3", index > 0 && "border-l border-border-strong/70")}
+                  className={cx("flex min-w-0 flex-col px-3", index > 0 && "border-l border-border-strong/70")}
                 >
                   <dt className="truncate text-xs text-muted">{item.label}</dt>
                   <dd className="order-first text-heading leading-tight text-ink tabular-nums">{item.value}</dd>
@@ -570,7 +584,7 @@ function TripView({
                 >
                   <ChevronDownIcon
                     size={16}
-                    className={cn("transition-transform", showEarlier && "rotate-180")}
+                    className={cx("transition-transform", showEarlier && "rotate-180")}
                     aria-hidden="true"
                   />
                   {showEarlier
@@ -596,10 +610,10 @@ function TripView({
                         <button
                           type="button"
                           aria-current={chosen ? "true" : undefined}
-                          className={cn(
-                            "flex min-h-11 min-w-16 flex-col items-center justify-center rounded-xl border border-border px-3 py-1 text-ui font-medium text-ink tabular-nums",
+                          className={cx(
+                            "flex min-h-11 min-w-16 flex-col items-center justify-center rounded-xl border border-border px-3 py-1 text-ui font-medium tabular-nums",
                             "hover:bg-surface-muted aria-current:border-ink aria-current:bg-ink aria-current:text-surface",
-                            other.cancelled && "text-muted line-through",
+                            other.cancelled ? "text-muted line-through" : "text-ink",
                           )}
                           onClick={() => !chosen && onPick(other)}
                           data-press=""
@@ -779,7 +793,7 @@ export function TransitPanel({
               aria-selected={view === tab}
               aria-controls={`${id}-${tab}`}
               tabIndex={view === tab ? 0 : -1}
-              className={cn(
+              className={cx(
                 "relative -mb-px flex min-h-11 items-center border-b-2 border-transparent",
                 tabLabel,
                 "hover:text-ink aria-selected:border-ink aria-selected:text-ink",

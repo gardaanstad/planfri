@@ -9,7 +9,7 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { ChevronDownIcon } from "./icons";
-import { cn } from "../lib/cn";
+import { cx } from "../lib/cn";
 import { instantInterface, trackKeyboard } from "../lib/media";
 import { useBackgroundPush } from "../lib/background-push";
 import {
@@ -23,7 +23,7 @@ import {
   slideSheetAway,
 } from "./action-sheet";
 import { useSwipeDismiss } from "./use-swipe-dismiss";
-import { useDropdownShield } from "./dropdown";
+import { useDropdownShield } from "./dropdown-shield";
 import { unselectable } from "../lib/ui";
 
 export type FilterSection = {
@@ -159,14 +159,14 @@ function FilterRows({
     return (
       <div
         key={section.id}
-        className={cn(
+        className={cx(
           "flex min-h-0 flex-col",
           open || going ? "shrink" : "shrink-0",
           // A line under the open options before it, fading as they fold;
           // its room stays, so nothing moves as it comes and goes. Clear
           // of it, so a row's tint doesn't touch it.
           index > 0 &&
-            cn(
+            cx(
               "border-t pt-1 transition-[border-color] duration-300 motion-reduce:transition-none",
               previous === active ? "border-border" : "border-transparent",
             ),
@@ -174,14 +174,14 @@ function FilterRows({
         data-filter-group={section.id}
         data-open={open || undefined}
       >
-        <div className={cn("shrink-0", compact ? "px-1.5" : "px-2")}>
+        <div className={cx("shrink-0", compact ? "px-1.5" : "px-2")}>
           {/* Hover and press tint at once, as the options do. */}
           <button
             type="button"
             data-filter-section={section.id}
             aria-expanded={open}
             data-press=""
-            className={cn(
+            className={cx(
               "flex w-full items-center rounded-lg text-left -outline-offset-2",
               // Reaching up across the line and its room, to the options or
               // row above, and down to the options under it.
@@ -208,7 +208,7 @@ function FilterRows({
             <ChevronDownIcon
               size={compact ? 14 : 18}
               aria-hidden="true"
-              className={cn(
+              className={cx(
                 "shrink-0 text-muted transition-transform duration-300 ease-out-soft motion-reduce:transition-none",
                 open && "rotate-180",
               )}
@@ -225,7 +225,7 @@ function FilterRows({
             ref={(element) => {
               if (open && scroller) scroller.current = element;
             }}
-            className={cn(
+            className={cx(
               `min-h-0 overflow-y-auto overscroll-contain`,
               compact ? "pt-0.5 pb-1.5" : "pt-1.5",
             )}
@@ -312,7 +312,7 @@ export default function FilterSheet({
       // Its swipes are its own, not those of the drawer it opened from.
       data-base-ui-swipe-ignore=""
       tabIndex={-1}
-      className={cn(
+      className={cx(
         "m-auto mb-(--keyboard,0px) w-full max-w-none overflow-visible border-0 bg-transparent p-0 text-ink outline-none",
         sheetBackdrop,
         unselectable,
@@ -333,7 +333,7 @@ export default function FilterSheet({
           className="absolute inset-x-0 top-full -z-10 h-dvh bg-surface"
         />
         <div
-          className={cn(
+          className={cx(
             // Short of the top, over the keyboard too.
             "flex max-h-[min(85dvh,calc(100dvh-var(--keyboard,0px)-24px),640px)] flex-col rounded-t-sheet border-t border-ink bg-surface",
             // The home bar's inset, until the keyboard covers it.
@@ -343,16 +343,16 @@ export default function FilterSheet({
           {/* The handle and title, as the choice sheets have them. */}
           <div
             data-swipe-handle
-            className={cn(sheetHead, sheetHeadRuled, "px-4 pb-2.5")}
+            className={cx(sheetHead, sheetHeadRuled, "px-4 pb-2.5")}
           >
             <SheetGrip />
             <div
-              className={cn(sheetTitleGap, "flex items-center self-stretch")}
+              className={cx(sheetTitleGap, "flex items-center self-stretch")}
             >
               <span
                 aria-hidden="true"
                 data-slot="filter-title"
-                className={cn(sheetTitle, "px-1")}
+                className={cx(sheetTitle, "px-1")}
               >
                 {title}
               </span>
@@ -495,7 +495,7 @@ export function FilterPopover({
         role="dialog"
         aria-label={label}
         data-filter-popover=""
-        className={cn(
+        className={cx(
           // Shows at once, as the other menus do.
           "fixed inset-auto top-0 left-0 m-0 w-80 flex-col overflow-visible border-0 bg-transparent p-0 text-ink open:flex",
         )}

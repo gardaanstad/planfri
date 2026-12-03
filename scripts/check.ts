@@ -49,9 +49,20 @@ function run(name: string, command: string[]) {
 const bin = (name: string) => join(dir, "node_modules", ".bin", name);
 const results = await Promise.all([
   lintable.length
-    ? run("lint", [bin("eslint"), "--cache", "--cache-location", "node_modules/.cache/eslint", ...lintable])
+    ? run("lint", [
+        bin("eslint"),
+        "--cache",
+        "--cache-location",
+        "node_modules/.cache/eslint",
+        "--cache-strategy",
+        "content",
+        ...lintable,
+      ])
     : Promise.resolve({ name: "lint", ok: true, output: "" }),
-  run("typecheck", [bin("tsc"), "--noEmit"]),
+  // TypeScript 7, the native compiler (package.json's `typescript-7`):
+  // about 1 s incremental where tsc 5 took 6–9 s. typescript-eslint still
+  // runs on `typescript` (5), which has the JS API it needs.
+  run("typecheck", [join(dir, "node_modules", "typescript-7", "bin", "tsc"), "--noEmit"]),
 ]);
 
 for (const { name, ok, output } of results) {
@@ -69,9 +80,22 @@ for (const line of diff.split("\n")) {
   if (!target) continue;
   for (const token of tokens(line.slice(1))) target.add(token);
 }
-const gone = [...removed].filter(
-  (token) => !added.has(token) && spawnSync("git", ["grep", "-q", "-F", "--untracked", token, "--", ".", ":!tests"], { cwd: dir }).status !== 0,
-);
+// Read the files outside tests/ once and look for each token in them, rather
+// than a `git grep` per token (about 20 ms each, 1–2 s on a real branch).
+const candidates = [...removed].filter((token) => !added.has(token));
+const sources = candidates.length
+  ? git("ls-files", "--cached", "--others", "--exclude-standard", "--", ".", ":!tests")
+      .split("\n")
+      .filter((file) => file && existsSync(join(dir, file)))
+      .map((file) => {
+        try {
+          return readFileSync(join(dir, file), "utf8");
+        } catch {
+          return "";
+        }
+      })
+  : [];
+const gone = candidates.filter((token) => !sources.some((source) => source.includes(token)));
 
 function untrackedAsAdded() {
   return git("ls-files", "--others", "--exclude-standard")

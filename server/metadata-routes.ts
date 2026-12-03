@@ -45,8 +45,9 @@ export function sitemapXml(data: Sitemap) {
   if (hasImages) content += ' xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"';
   content += ">\n";
   for (const item of data) {
-    content += `<url>\n<loc>${item.url}</loc>\n`;
-    for (const image of item.images ?? []) content += `<image:image>\n<image:loc>${image}</image:loc>\n</image:image>\n`;
+    content += `<url>\n<loc>${escapeXml(item.url)}</loc>\n`;
+    for (const image of item.images ?? [])
+      content += `<image:image>\n<image:loc>${escapeXml(image)}</image:loc>\n</image:image>\n`;
     if (item.lastModified)
       content += `<lastmod>${item.lastModified instanceof Date ? item.lastModified.toISOString() : item.lastModified}</lastmod>\n`;
     if (item.changeFrequency) content += `<changefreq>${item.changeFrequency}</changefreq>\n`;
@@ -56,7 +57,19 @@ export function sitemapXml(data: Sitemap) {
   return content + "</urlset>\n";
 }
 
-const headers = (type: string) => ({ "Content-Type": type, "Cache-Control": "public, max-age=0, must-revalidate" });
+/** XML's five special characters as entities, for text and attributes alike. */
+const xmlEntities: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" };
+const escapeXml = (value: string) => value.replace(/[&<>"']/g, (c) => xmlEntities[c]);
+
+/**
+ * Browsers check each time; Vercel's CDN keeps them an hour, and serves the
+ * last one for a day while it reads a new one: crawlers ask often, and the
+ * sitemap reads every project.
+ */
+const headers = (type: string) => ({
+  "Content-Type": type,
+  "Cache-Control": "public, max-age=0, s-maxage=3600, stale-while-revalidate=86400",
+});
 
 export const robotsResponse = async () => new Response(robotsText(robots()), { headers: headers("text/plain") });
 export const sitemapResponse = async () =>

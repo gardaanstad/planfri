@@ -101,8 +101,12 @@ function rowOf(project: Project, now: number): CollectionRow {
   };
 }
 
-/** Every project's row, its band as of now. */
-function collectionRows(projects: Project[]) {
+/**
+ * Every project's row, its band as of now: worked out on the server
+ * (server/pages.tsx), which sends the rows, not the projects, so the
+ * browser hydrates with the same moment.
+ */
+export function collectionRows(projects: Project[]) {
   const now = Date.now();
   return projects.map((project) => rowOf(project, now));
 }
@@ -117,7 +121,7 @@ export default function ProjectCollection({
   title,
   intro,
   mapHref,
-  projects,
+  rows,
   groups = [],
   others,
   structuredData,
@@ -128,7 +132,8 @@ export default function ProjectCollection({
   intro: string;
   /** The same projects in the explorer. */
   mapHref: string;
-  projects: Project[];
+  /** Its projects' rows (collectionRows). */
+  rows: CollectionRow[];
   /** Narrower pages within this one: a county's cities, a category's subcategories. */
   groups?: { title: string; links: CollectionLink[] }[];
   /** Pages of the same kind, at the end. */
@@ -155,7 +160,7 @@ export default function ProjectCollection({
           {group.title}: <InlineLinks links={group.links} />
         </p>
       ))}
-      <CollectionList title={title} rows={collectionRows(projects)} showCategory={showCategory} />
+      <CollectionList title={title} rows={rows} showCategory={showCategory} />
       <p className="mt-10 border-t border-ink pt-4 text-xs leading-5 text-muted">
         {others.title}: <InlineLinks links={others.links} />
       </p>

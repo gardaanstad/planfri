@@ -4,7 +4,7 @@ import Image from "next/image";
 import { CameraIcon, CloseIcon, ImageIcon, StarIcon } from "./icons";
 import { LoaderIcon } from "./drawn-icons";
 import { errorMessage } from "../lib/api-client";
-import { cn } from "../lib/cn";
+import { cx } from "../lib/cn";
 import { uploadImage } from "../lib/upload-image";
 import { creditText, PhotoCreditForm, type PhotoCredits } from "./photo-credit";
 
@@ -119,7 +119,7 @@ export default function ImagePicker({
     <div ref={rootRef} id={id} className={className}>
       <ul className="grid list-none grid-cols-3 gap-2 p-0 max-xs:grid-cols-2">
         {value.map((src, index) => (
-          <li key={src} className={cn(tile, "bg-surface-muted")}>
+          <li key={src} className={cx(tile, "bg-surface-muted")}>
             <Image
               src={src}
               alt={`Bilde ${index + 1}`}
@@ -173,7 +173,7 @@ export default function ImagePicker({
         {Array.from({ length: pending }, (_, index) => (
           <li
             key={`pending-${index}`}
-            className={cn(tile, "grid place-items-center bg-surface-muted text-muted")}
+            className={cx(tile, "grid place-items-center bg-surface-muted text-muted")}
           >
             <LoaderIcon
               size={18}
@@ -187,7 +187,7 @@ export default function ImagePicker({
           <li className={tile}>
             <label
               htmlFor={inputId}
-              className={cn(
+              className={cx(
                 "flex size-full cursor-pointer flex-col items-center justify-center gap-1 rounded-lg",
                 "border border-dashed border-border-strong text-xs font-medium text-muted",
                 "hover:border-accent/50 hover:text-accent",
@@ -244,7 +244,7 @@ function CreditButton({
   return (
     <button
       type="button"
-      className={cn(
+      className={cx(
         "absolute bottom-1.5 left-1.5 flex h-6 max-w-[calc(100%-12px)] items-center gap-1 rounded-xl bg-scrim/60 text-2xs font-medium text-white",
         "hover:bg-scrim/80 after:absolute after:-inset-2",
         text ? "pr-2 pl-1.5" : "w-6 justify-center",

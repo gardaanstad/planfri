@@ -94,8 +94,7 @@ async function getProject(args: Record<string, unknown>) {
     string(args.id).trim().replace(/\.md$/, "").split("/").filter(Boolean).at(-1) ?? "",
   );
   // An id, as search_projects gives it, or a page's slug.
-  const byId = (await readOpenProjects()).find((project) => project.id === key);
-  const markdown = key ? await readProjectMarkdown(byId?.slug ?? key) : null;
+  const markdown = key ? await readProjectMarkdown(key, { id: true }) : null;
   return markdown ? text(markdown) : text(`Fant ikke prosjektet «${string(args.id)}».`, true);
 }
 

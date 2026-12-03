@@ -1,16 +1,7 @@
 /** The not-found page, alone or in the explorer's layout (server/app.ts). */
 import Link from "next/link";
-import type { Metadata } from "../../server/metadata";
 import AuthShell from "../../app/components/auth-shell";
 import { primaryButton } from "../../app/lib/ui";
-
-// Nothing here to preview.
-export const metadata: Metadata = {
-  title: "Fant ikke siden · Planfri",
-  description: null,
-  openGraph: null,
-  twitter: null,
-};
 
 /** A path, or a project, that isn't there. */
 export default function NotFound() {

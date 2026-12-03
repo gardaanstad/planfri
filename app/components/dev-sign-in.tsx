@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { secondaryButton } from "../lib/ui";
-import { cn } from "../lib/cn";
+import { cx } from "../lib/cn";
 
 const roles = [
   { role: "moderator", label: "Moderator" },
@@ -41,7 +41,7 @@ export default function DevSignIn({ next }: { next: string }) {
             type="button"
             disabled={!!pending}
             onClick={() => void signIn(role)}
-            className={cn(secondaryButton, "flex-1")}
+            className={cx(secondaryButton, "flex-1")}
           >
             {pending === role ? "Logger inn …" : label}
           </button>

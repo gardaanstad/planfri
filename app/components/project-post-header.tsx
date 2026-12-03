@@ -17,23 +17,25 @@ import {
   ShareIcon,
   TrashCanIcon,
 } from "./icons";
-import type { Project } from "../lib/data";
-import { cn } from "../lib/cn";
+import type { ListProject } from "../lib/data";
+import { cx } from "../lib/cn";
 import { returnToOrigin, useCollectionOrigin } from "../lib/collection-origin";
 import {
-  headerTitleCell,
+  headerTitleBase,
   mapTile,
   mobileTile,
   panelTitle,
   tileButton,
+  tileButtonBase,
   wrapTitle,
 } from "../lib/ui";
 import ActionSheet, { type SheetAction } from "./action-sheet";
 import { OverflowMenu } from "./header-overflow";
 import { useProjectEdit } from "./project-edit";
-import { TitleField } from "./project-fields";
 
 const EmbedCode = dynamic(() => import("./embed-code"));
+// Only in edit mode (see project-post.tsx's ProjectFields).
+const TitleField = dynamic(() => import("./project-fields").then((m) => m.TitleField));
 
 export type ProjectActionsProps = {
   /** Enters edit mode; members suggest their changes. */
@@ -56,7 +58,7 @@ export type ProjectActionsProps = {
 };
 
 type HeaderProps = {
-  project: Project;
+  project: ListProject;
   actions: ProjectActionsProps;
   onClose: () => void;
   /** Phones: the actions gather in a sheet behind one button. */
@@ -170,7 +172,7 @@ function DesktopActions(props: ProjectActionsProps) {
  * Phones: a square cell of the header's 52px tile, as tall as a title
  * block's bar, its wash 4px clear of the frame.
  */
-const mobileCell = cn(tileButton, "w-[50px]");
+const mobileCell = cx(tileButtonBase, "w-[50px]");
 
 /** Phones: one button opening a sheet with every action. */
 function MobileActions(props: ProjectActionsProps) {
@@ -236,14 +238,19 @@ export default function ProjectPostHeader({
     // a title block's 52px, the grip clear above the words, the same 12px
     // over and under a line and in from the frame: a tile of its own, it
     // keeps to its frame, not to the gutter of the sheet below.
-    <div className={cn(headerTitleCell, mobile ? "py-3 max-md:pl-3" : "py-2 pl-3")}>
+    <div
+      className={cx(
+        headerTitleBase,
+        mobile ? "py-3 pl-6 max-md:pl-3" : "py-2 pl-3 max-md:pl-4.5",
+      )}
+    >
         {edit ? (
           <TitleField className="min-w-0 flex-1" titleClassName={panelTitle} />
         ) : (
           <h1
             id="project-card-title"
             tabIndex={-1}
-            className={cn(
+            className={cx(
               "m-0 min-w-0 flex-1 line-clamp-3 text-balance text-ink outline-none",
               wrapTitle,
               panelTitle,
@@ -261,10 +268,10 @@ export default function ProjectPostHeader({
       data-project-header=""
     >
       {origin && !editing ? (
-        <div className={cn("flex min-w-0 flex-1 flex-col", titleTile)}>
+        <div className={cx("flex min-w-0 flex-1 flex-col", titleTile)}>
           <Link
             href={origin.href}
-            className={cn(
+            className={cx(
               // The chevron's stroke lines up with the title under it.
               "flex min-h-9 items-center gap-1 border-b border-ink pr-4 font-condensed text-ui font-semibold text-ink",
               mobile ? "pl-[13px]" : "pl-[7px]",
@@ -284,10 +291,10 @@ export default function ProjectPostHeader({
           {title}
         </div>
       ) : (
-        <div className={cn("flex min-w-0 flex-1", titleTile)}>{title}</div>
+        <div className={cx("flex min-w-0 flex-1", titleTile)}>{title}</div>
       )}
       <div
-        className={cn(
+        className={cx(
           mobile ? mobileTile("end") : mapTile,
           "flex shrink-0 items-stretch",
           mobile ? "h-13" : "h-11",

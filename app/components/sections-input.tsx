@@ -2,8 +2,8 @@
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { CloseIcon, DraggableIcon } from "./icons";
 import { type Project, statuses } from "../lib/data";
-import { cn } from "../lib/cn";
-import { statusTone } from "../lib/ui";
+import { cx } from "../lib/cn";
+import { statusMarkSized } from "../lib/ui";
 import { useCommunity } from "./community-provider";
 import ProjectPicker from "./project-picker";
 import { factInput } from "./project-edit";
@@ -113,12 +113,12 @@ export default function SectionsInput({
             return (
               <li
                 key={section.id}
-                className={cn(
-                  "relative flex items-center gap-1.5 border-b border-border bg-surface py-1",
+                className={cx(
+                  "relative flex items-center gap-1.5 border-b bg-surface py-1",
                   !dragged &&
                     drag &&
                     "transition-transform duration-150 ease-out-soft motion-reduce:transition-none",
-                  dragged && "z-10 rounded-lg border-transparent shadow-popover",
+                  dragged ? "z-10 rounded-lg border-transparent shadow-popover" : "border-border",
                 )}
                 style={{
                   transform: `translateY(${dragged ? drag.offset : shift(index)}px)`,
@@ -127,7 +127,7 @@ export default function SectionsInput({
               >
                 <button
                   type="button"
-                  className={cn(
+                  className={cx(
                     "inline-flex size-8 shrink-0 cursor-grab touch-none items-center justify-center rounded-md text-muted",
                     "hover:bg-ink/[0.05] hover:text-ink active:cursor-grabbing pointer-coarse:size-10",
                   )}
@@ -154,7 +154,7 @@ export default function SectionsInput({
                   <span className="block truncate text-ui text-ink">{section.title}</span>
                   <span className="flex items-center gap-1.5 text-xs text-muted">
                     <i
-                      className={cn(statusTone[section.status].mark, "size-2 border")}
+                      className={statusMarkSized(section.status, "size-2 border")}
                     />
                     {statuses[section.status].label}
                   </span>

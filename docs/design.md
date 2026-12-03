@@ -5,6 +5,16 @@ How Planfri looks and behaves, as rules to follow. The tokens live in
 Use those before writing new classes; a value that isn't here or there is a
 deviation and needs a reason.
 
+Join classes with `cx` (`app/lib/cn.ts`), which only joins them. Two classes
+that set the same property never override one another by their order:
+Tailwind orders its rules by property, not as they are written. So pick one
+per case (`active ? "text-ink" : "text-muted"`), and where a shared class
+needs another size or look, build on its parts (`button(tone, size)`,
+`iconFrame`, `fieldFrame`, `headerTitleBase`) rather than adding a class
+against it. A component's `className` adds to its own classes; one whose
+callers vary a property takes that as a prop or as a default `className`
+they replace (`ProfileAvatar`'s size, `Dialog`'s width).
+
 The interface is in Norwegian Bokmål, calm and quiet, and drawn like a
 working drawing (*arbeidstegning*): ink on paper, ruled lines, square
 corners, figures in mono, one accent. The map is the page; every list,
@@ -432,6 +442,9 @@ down to a whole pixel too (`photo-3-2`, `photo-2-1`). Mono and condensed
 run no smaller than 12px. Condensed and mono load from IBM's own hinted
 builds (`web/fonts`, Latin-1 subsets): Google's are unhinted, and at
 these sizes round capitals smudge into the row above them on Windows.
+Only the weights in use load: sans 400 to 600, condensed in semibold
+alone, mono regular and medium; any other weight is faked by the
+browser, so a new one needs its file (`docs/vite-migration.md`, Fonts).
 A figure standing alone or at a row's end is mono; a number inside a
 sentence stays in the sentence's face.
 

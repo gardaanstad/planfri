@@ -7,7 +7,7 @@
     "build": "vite build",
     "check": "bun scripts/check.ts",
     "start": "node dist/server/start.mjs",
-    "lint": "eslint",
+    "lint": "eslint --cache --cache-location node_modules/.cache/eslint --cache-strategy content",
     "setup": "bun scripts/setup.ts && bun run db:migrate && bun run db:sample",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "bun scripts/migrate.ts",
@@ -15,7 +15,7 @@
     "db:pull": "bun scripts/pull-prod.ts",
     "hub": "bun scripts/preview.ts hub",
     "test": "playwright test",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "node_modules/typescript-7/bin/tsc --noEmit"
   },
   "dependencies": {
     "@base-ui/react": "^1.8.0",
@@ -38,7 +38,6 @@
     "satori": "^0.64.3",
     "server-only": "^0.0.1",
     "sharp": "^0.35.4",
-    "tailwind-merge": "^3.6.0",
     "zod": "^4.6.1"
   },
   "devDependencies": {
@@ -46,7 +45,7 @@
     "@tailwindcss/vite": "^4.3.5",
     "@types/bun": "^1.4.5",
     "@types/leaflet": "^1.9.22",
-    "@types/node": "^20",
+    "@types/node": "^22",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@vitejs/plugin-react": "^6.3.1",
@@ -56,8 +55,9 @@
     "eslint-plugin-react": "^7.37.5",
     "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^16.4.0",
-    "tailwindcss": "^4",
+    "tailwindcss": "^4.3.5",
     "typescript": "^5",
+    "typescript-7": "npm:typescript@7.0.2",
     "typescript-eslint": "^8.69.0",
     "vite": "^8.4.1"
   },
@@ -69,5 +69,8 @@
   "trustedDependencies": [
     "sharp",
     "unrs-resolver"
-  ]
+  ],
+  "patchedDependencies": {
+    "@base-ui/react@1.8.0": "patches/@base-ui%2Freact@1.8.0.patch"
+  }
 }

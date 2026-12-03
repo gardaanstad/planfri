@@ -1,6 +1,6 @@
 "use client";
 import { type RefObject, useEffect, useRef, useState } from "react";
-import { cn } from "../lib/cn";
+import { cx } from "../lib/cn";
 
 const storageKey = "planfri-panel-width";
 // The narrow sidebar's layout, whole: its list count, order and views on
@@ -13,11 +13,17 @@ const keyStep = 16;
 const largeKeyStep = 64;
 
 /**
+ * The widest the panel is before anyone resizes it, on a wide window; what
+ * its photos are fetched for (`panelImageSizes` in image-gallery.tsx).
+ */
+export const defaultMaxWidth = 480;
+
+/**
  * The width the panel has before anyone resizes it: 32% of the window, but
  * never narrow (450px), where the bar's and the foot's names give way.
  */
 function defaultWidth() {
-  return Math.round(Math.min(Math.max(window.innerWidth * 0.32, 450), 480));
+  return Math.round(Math.min(Math.max(window.innerWidth * 0.32, 450), defaultMaxWidth));
 }
 function bounds() {
   const min = minWidth;
@@ -144,7 +150,7 @@ export default function PanelResizer({
       aria-valuenow={width ?? undefined}
       tabIndex={0}
       data-panel-resizer=""
-      className={cn(
+      className={cx(
         // The grab area lies wholly over the map, so it never covers the
         // list's scrollbar, however thin the browser draws it.
         "group/resizer absolute inset-y-0 -right-3 z-30 flex w-3 cursor-col-resize touch-none justify-start outline-none",

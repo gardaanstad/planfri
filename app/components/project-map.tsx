@@ -10,7 +10,6 @@ import {
 import { createPortal } from "react-dom";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import "maplibre-gl/dist/maplibre-gl.css";
 import type maplibregl from "maplibre-gl";
 import "./project-map.css";
 import { useTheme } from "./theme-toggle";
@@ -21,7 +20,7 @@ import {
   InformationIcon,
   LayersIcon,
   SubtractIcon,
-} from "./icons";
+} from "./icons-shared";
 import { LoaderIcon } from "./drawn-icons";
 import {
   categoryLabels,
@@ -32,13 +31,14 @@ import {
   lineMidpoint,
   norwayBounds,
   type Point,
-  type Project,
+  type ListProject,
   type Status,
   statusOrder,
   statuses,
   transportMode,
   type ViewBounds,
 } from "../lib/data";
+import { projectPoints } from "../lib/project-filters";
 import { isUncertain } from "../lib/time-travel";
 import {
   type MapView,
@@ -65,13 +65,13 @@ import {
   type Spot,
   type XY,
 } from "../lib/osm-snap";
-import { snapSource, type SnapStatus } from "../lib/osm-snap-source";
-import { cn } from "../lib/cn";
+import type { SnapStatus } from "../lib/osm-snap-source";
+import { cx } from "../lib/cn";
 import { extentPoints, placeExtent } from "../lib/places";
 import { mobileQuery, reducedMotion, useMediaQuery } from "../lib/media";
 import ActionSheet, { SwitchTrack, type SheetAction } from "./action-sheet";
 import { Radio } from "./choice-mark";
-import { useDropdownShield } from "./dropdown";
+import { useDropdownShield } from "./dropdown-shield";
 import {
   iconButton,
   mapControlButton,
@@ -91,6 +91,16 @@ import type { TransitMarks } from "./transit-state";
 type TransitKit = typeof import("./transit-map");
 let transitCode: Promise<TransitKit> | null = null;
 const loadTransitKit = () => (transitCode ??= import("./transit-map"));
+
+/**
+ * Snapping's tile reader (vector tiles, pbf), loaded once a drawing snaps:
+ * the map costs nothing more without it.
+ */
+type SnapKit = typeof import("../lib/osm-snap-source");
+let snapCode: Promise<SnapKit> | null = null;
+let snapLoaded: SnapKit | null = null;
+const loadSnapKit = () =>
+  (snapCode ??= import("../lib/osm-snap-source").then((kit) => (snapLoaded = kit)));
 
 type MapLayer = "standard" | "streets" | "osm";
 
@@ -219,7 +229,7 @@ const areaFill = (status: Status, selected: boolean) =>
 // colour with short paper dashes down its middle, as maps draw railways;
 // anything else a plain line.
 const lineWeight = (selected: boolean) => (selected ? 5 : 3.5);
-const shapeStyle = (project: Project, selected: boolean) =>
+const shapeStyle = (project: ListProject, selected: boolean) =>
   project.geometryType === "line"
     ? { weight: lineWeight(selected) }
     : { weight: selected ? 3 : 2, fillOpacity: areaFill(project.status, selected) };
@@ -227,14 +237,14 @@ const dotRadius = (selected: boolean) => (selected ? 8 : 6);
 const roadWeight = (selected: boolean) => (selected ? 9.5 : 8);
 const railWeight = (selected: boolean) => (selected ? 6.5 : 5);
 /** A line's kind, once decided on: a proposal is drawn plain. */
-const lineMode = (project: Project) =>
+const lineMode = (project: ListProject) =>
   project.geometryType === "line" && !dashesOf(project.status)
     ? transportMode(project.categories)
     : null;
 /** A railway's paper dashes, a little longer than the band is wide. */
 const railDashes = "6, 5";
 /** A road's paper core, or a railway's paper dashes, inside its band. */
-const lineOverlay = (selected: boolean, project: Project) => {
+const lineOverlay = (selected: boolean, project: ListProject) => {
   const mode = lineMode(project);
   if (mode === "road")
     return { weight: roadWeight(selected) - 4.5, dashArray: undefined, opacity: 1 };
@@ -250,7 +260,7 @@ const districtBand = (selected: boolean) => ({
   weight: selected ? 20 : 14,
   opacity: selected ? 0.3 : 0.2,
 });
-const projectStyle = (project: Project, selected: boolean) => {
+const projectStyle = (project: ListProject, selected: boolean) => {
   if (isDistrict(project))
     return { weight: districtWeight(selected), fillOpacity: 0 };
   const base = shapeStyle(project, selected);
@@ -441,7 +451,7 @@ function clusterTooltip(count: number) {
   tooltip.append(title, meta);
   return tooltip;
 }
-function projectTooltip(project: Project) {
+function projectTooltip(project: ListProject) {
   const tooltip = document.createElement("div");
   const title = document.createElement("strong");
   title.className = "block text-ui font-semibold";
@@ -470,7 +480,7 @@ const layerOptions: ReadonlyArray<{
     label: "Oversiktskart",
     // The overview in little: a road's double line across paper, the sea
     // in its corner lined in hachures (`drawnTones`; flat in the dark).
-    swatch: cn(
+    swatch: cx(
       "bg-[linear-gradient(32deg,transparent_0_36%,#9a978d_36%_40%,var(--color-surface)_40%_50%,#9a978d_50%_54%,transparent_54%),linear-gradient(150deg,var(--color-surface)_0_62%,transparent_62%),repeating-linear-gradient(180deg,#e8eded_0_3px,#d3dcdf_3px_4px)]",
       "dark:bg-[linear-gradient(32deg,transparent_0_36%,#66655e_36%_40%,var(--color-surface)_40%_50%,#66655e_50%_54%,transparent_54%),linear-gradient(150deg,var(--color-surface)_0_62%,transparent_62%),linear-gradient(#1a252b,#1a252b)]",
     ),
@@ -490,13 +500,14 @@ const layerOptions: ReadonlyArray<{
 ];
 
 // Rows as in the other menus: a tint at once on hover, a radio by each layer.
-const layerOptionButton = cn(
+const layerOptionButton = cx(
   "flex min-h-11 w-full items-center gap-2.5 rounded-lg px-1.5 py-1 text-left text-ui text-ink -outline-offset-2",
   "hover:bg-surface-muted focus-visible:bg-surface-muted aria-pressed:font-medium",
 );
-// A map layer's preview, framed as a swatch.
+// A map layer's preview, framed as a swatch, filled with its layer's
+// swatch over the paper.
 const layerThumb =
-  "flex h-8 w-10 shrink-0 items-center justify-center rounded-md border border-border-strong bg-surface";
+  "flex h-8 w-10 shrink-0 items-center justify-center rounded-md border border-border-strong";
 // An overlay's icon, bare, in the swatches' column.
 const overlayThumb = "flex h-8 w-10 shrink-0 items-center justify-center text-ink";
 // A part of an overlay: its icon lighter, its label under the overlay's.
@@ -639,7 +650,7 @@ function MapLegend({
       height="10"
       viewBox="0 0 26 10"
       aria-hidden="true"
-      className={cn("shrink-0", faint && "opacity-35")}
+      className={cx("shrink-0", faint && "opacity-35")}
       style={{ color }}
     >
       <line
@@ -719,7 +730,7 @@ function MapLegend({
   return (
     <div
       // Clear of the corner tab or a panel over the map (`offset`).
-      className={cn(
+      className={cx(
         // Floating in the map's top-left corner, as far in as the controls
         // are from the right.
         "absolute top-4.5 left-4.5 z-600 flex flex-col border border-ink bg-surface text-xs leading-4 text-ink",
@@ -1262,9 +1273,15 @@ function shield(layer: maplibregl.SymbolLayerSpecification, tone: BaseTone) {
     paint: { "text-color": text },
   } as maplibregl.SymbolLayerSpecification;
 }
+/**
+ * A place's Norwegian name, else its name in Latin letters: abroad, a name
+ * in its own script would fetch that script's glyphs (Cyrillic, Arabic,
+ * Devanagari…), most of a phone's first load of fonts.
+ */
 const norwegianName: maplibregl.ExpressionSpecification = [
   "coalesce",
   ["get", "name:no"],
+  ["get", "name:latin"],
   ["get", "name"],
 ];
 /**
@@ -1412,7 +1429,7 @@ if (typeof window !== "undefined" && basemapEnabled()) warmBasemap();
 // Stable defaults, so drawing maps don't rebuild their layers on each render.
 /** The layers drawn for one project. */
 type DrawnProject = {
-  project: Project;
+  project: ListProject;
   shape: L.Polygon | L.Polyline;
   /** Alignments and areas (not districts): an ink casing under the edge. */
   casing?: L.Polyline | L.Polygon;
@@ -1431,7 +1448,7 @@ type DrawnProject = {
   anchor: L.Point;
 };
 
-const noProjects: Project[] = [];
+const noProjects: ListProject[] = [];
 const noPoints: Point[] = [];
 const noSelect = () => {};
 const noOverlays: MapOverlay[] = [];
@@ -1462,7 +1479,7 @@ const raise = ({ casing, band, shape, stripes, reach, hit }: DrawnProject) => {
 };
 
 type Props = {
-  projects?: Project[];
+  projects?: ListProject[];
   /** Drawing maps open on this place's preset view. */
   city?: string;
   /**
@@ -1577,7 +1594,7 @@ export default function ProjectMap({
   // Each project's layers, in drawing order, kept while the project is
   // unchanged so filtering touches only the projects that come and go.
   const drawnRef = useRef(new Map<string, DrawnProject>());
-  const drawProjectsRef = useRef<(projects: Project[]) => void>(() => {});
+  const drawProjectsRef = useRef<(projects: ListProject[]) => void>(() => {});
   // Regroups projects, e.g. so the selected one leaves its group.
   const clusterRef = useRef(() => {});
   // The group each grouped project is drawn in, as of the last grouping.
@@ -2044,6 +2061,9 @@ export default function ProjectMap({
         // every frame for 300 ms after each tile came in, which made panning
         // into new tiles stutter in Firefox.
         fadeDuration: 0,
+        // A 3x phone's canvas at full density is 5 MP to fill each frame;
+        // at 2x the map looks the same and costs less than half.
+        pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
       } as L.LeafletMaplibreGLOptions) as L.MaplibreGL & GlLayerInternals;
       // The bridge follows a resize a frame later and lets MapLibre redraw
       // after another: for a frame or two the base map sat in the wrong place
@@ -2915,17 +2935,20 @@ export default function ProjectMap({
     // Thin and dashed alignments get an invisible, wider band to hit: a
     // finger lands within 24px of the line either side.
     const hitWeight = window.matchMedia("(pointer: coarse)").matches ? 48 : 18;
-    const select = (project: Project, shape: L.Path) => {
+    const select = (project: ListProject, shape: L.Path) => {
       const element = shape.getElement();
       // Focus comes back here when the project closes; a pointer shows no ring.
       if (element instanceof SVGElement)
         element.focus({ preventScroll: true, focusVisible: false } as FocusOptions);
       handlers.current.onSelect(project.id);
     };
-    const add = (project: Project): DrawnProject => {
+    const add = (project: ListProject): DrawnProject => {
       const color = statuses[project.status].color;
       const selected = isSelected(selectedRef, groupRef, project.id);
       const line = project.geometryType === "line";
+      // A programme's line has no drawing of its own (its sections have):
+      // it stands at its centre, as a dot.
+      const drawing = project.geometry.length > 0;
       const district = isDistrict(project);
       // Proposed projects step back, shelved ones further; see project-map.css.
       // In Tidsreise, one whose status that year can't be told is faint.
@@ -3088,7 +3111,7 @@ export default function ProjectMap({
         shape.bindTooltip(projectTooltip(project), tooltipOptions);
       // Zoomed out, areas are a few pixels wide and alignments a scribble.
       const dot = L.circleMarker(
-        line ? lineMidpoint(project.geometry) : project.center,
+        line && drawing ? lineMidpoint(project.geometry) : project.center,
         {
           // Slides along with the tiles while the map zooms; see dotSvg.
           className: `project-dot leaflet-zoom-animated ${tone}${faded}`,
@@ -3137,8 +3160,8 @@ export default function ProjectMap({
         reach,
         hit,
         dot,
-        bounds: line ? L.latLngBounds(project.geometry) : undefined,
-        anchor: map.project(line ? dot.getLatLng() : project.center, 0),
+        bounds: line && drawing ? L.latLngBounds(project.geometry) : undefined,
+        anchor: map.project(dot.getLatLng(), 0),
       };
     };
     const remove = ({ shape, casing, stripes, band, reach, hit, dot }: DrawnProject) => {
@@ -3332,8 +3355,8 @@ export default function ProjectMap({
     };
     // Zooms in far enough to frame the group, at least one step, in the
     // part of the map no sheet covers.
-    const zoomToGroup = (list: Project[]) => {
-      const bounds = L.latLngBounds(list.flatMap((project) => project.geometry));
+    const zoomToGroup = (list: ListProject[]) => {
+      const bounds = L.latLngBounds(list.flatMap(projectPoints));
       const topLeft = L.point(48 + (handlers.current.leftInset?.() ?? 0), 48);
       const bottomRight = L.point(48, 48 + (handlers.current.bottomInset?.() ?? 0));
       const zoom = Math.min(
@@ -3422,7 +3445,7 @@ export default function ProjectMap({
       );
       const pixels = point
         ? []
-        : project.geometry.map((latLng) => map.latLngToContainerPoint(latLng));
+        : projectPoints(project).map((latLng) => map.latLngToContainerPoint(latLng));
       const shown = point
         ? inSight.contains(map.latLngToContainerPoint((group ?? dot).getLatLng()))
         : line
@@ -3468,7 +3491,7 @@ export default function ProjectMap({
       if (!map.hasLayer(hint)) hint.addTo(map);
     };
     // Projects that stay keep their layers; changed ones are drawn afresh.
-    const drawProjects = (projects: Project[]) => {
+    const drawProjects = (projects: ListProject[]) => {
       const wanted = new Map(projects.map((project) => [project.id, project]));
       let changed = false;
       for (const [id, entry] of drawn)
@@ -3675,10 +3698,29 @@ export default function ProjectMap({
   useEffect(() => {
     snapStatus.current = onSnapStatus;
   }, [onSnapStatus]);
+  const [snapKit, setSnapKit] = useState(snapLoaded);
+  useEffect(() => {
+    if (!draw || !snap || snapKit) return;
+    let gone = false;
+    // Until it's in, the drawing goes unsnapped, as while lines load.
+    snapStatus.current?.("loading");
+    loadSnapKit().then(
+      (kit) => {
+        if (!gone) setSnapKit(kit);
+      },
+      () => {
+        snapCode = null;
+        if (!gone) snapStatus.current?.("error");
+      },
+    );
+    return () => {
+      gone = true;
+    };
+  }, [draw, snap, snapKit]);
   useEffect(() => {
     const map = mapRef.current;
-    if (!ready || !map || !draw || !snap) return;
-    const source = snapSource();
+    if (!ready || !map || !draw || !snap || !snapKit) return;
+    const source = snapKit.snapSource();
     const outlines = geometryType === "area";
     const report = () =>
       snapStatus.current?.(
@@ -3695,7 +3737,7 @@ export default function ProjectMap({
       map.off("moveend", load);
       unsubscribe();
     };
-  }, [ready, draw, snap, geometryType]);
+  }, [ready, draw, snap, snapKit, geometryType]);
   useEffect(() => {
     const map = mapRef.current;
     if (!ready || !map || !draw) return;
@@ -3735,8 +3777,12 @@ export default function ProjectMap({
     // Snapping to OpenStreetMap: off while Alt is held, for a free point.
     let free = false;
     const families = area ? allFamilies : lineFamilies;
+    // Snapping's code, if it's in. If not, it's awaited below and the drawing
+    // goes unsnapped until it lands, without being drawn again then: a
+    // handle held as it lands would otherwise be dropped.
+    let kit = snap ? snapLoaded : null;
     const network = (): SnapNetwork | null =>
-      snap && !free ? snapSource().network(map.getZoom()) : null;
+      snap && !free && kit ? kit.snapSource().network(map.getZoom()) : null;
     const unit = () => pixel(map.getZoom());
     const ring = L.marker([0, 0], {
       icon: snapIcon,
@@ -3984,12 +4030,27 @@ export default function ProjectMap({
     window.addEventListener("keydown", key);
     window.addEventListener("keyup", key);
     // New lines in view while the pointer rests: show what it snaps to.
-    const unsubscribe = snap
-      ? snapSource().subscribe(() => {
+    let unsubscribe = () => {};
+    let disposed = false;
+    const listen = (loaded: SnapKit) => {
+      kit = loaded;
+      unsubscribe = loaded.snapSource().subscribe(() => {
+        if (pointer && !editing) track(pointer);
+      });
+    };
+    if (kit) listen(kit);
+    else if (snap)
+      // The effect above reports a failure.
+      loadSnapKit().then(
+        (loaded) => {
+          if (disposed) return;
+          listen(loaded);
           if (pointer && !editing) track(pointer);
-        })
-      : () => {};
+        },
+        () => {},
+      );
     return () => {
+      disposed = true;
       map.off("click", add);
       element.removeEventListener("mousemove", track);
       element.removeEventListener("mouseleave", leave);
@@ -4003,7 +4064,7 @@ export default function ProjectMap({
     ...layerOptions.map(({ value, label, swatch }) => ({
       id: value,
       label,
-      icon: <span className={cn(layerThumb, swatch)} />,
+      icon: <span className={cx(layerThumb, "bg-surface", swatch)} />,
       selected: layer === value,
       onSelect: () => setLayer(value),
       // The sheet stays open, so layers can be compared and overlays set.
@@ -4028,11 +4089,11 @@ export default function ProjectMap({
       data-map-controls=""
       // On a drawer, a press here is not a swipe of it.
       data-base-ui-swipe-ignore=""
-      className={cn(
-        "absolute right-4.5 z-600 flex flex-col items-end gap-2 max-lg:right-3.75 max-sm:right-3 max-sm:gap-1.5",
+      className={cx(
+        "absolute z-600 flex flex-col items-end gap-2 max-sm:gap-1.5",
         compact || draw
           ? "right-2 bottom-6 max-lg:right-2 max-sm:right-2 max-sm:bottom-6"
-          : "bottom-10 max-sm:bottom-8",
+          : "right-4.5 bottom-10 max-lg:right-3.75 max-sm:right-3 max-sm:bottom-8",
       )}
     >
       {layersOpen && !compact && !mobile && layerShield}
@@ -4073,7 +4134,7 @@ export default function ProjectMap({
               // The menu stays open, so layers can be compared.
               onClick={() => setLayer(value)}
             >
-              <span className={cn(layerThumb, swatch)} aria-hidden="true" />
+              <span className={cx(layerThumb, "bg-surface", swatch)} aria-hidden="true" />
               {label}
               <Radio chosen={layer === value} className="mr-1 ml-auto" />
             </button>
@@ -4121,7 +4182,7 @@ export default function ProjectMap({
           hidden={compact}
           // No press effect: the menu opening is the response. The reach
           // takes in the hairline below.
-          className={cn(
+          className={cx(
             mapControlButton,
             "after:-bottom-0.75",
             // Phones show no open state, the sheet covering the button.
@@ -4146,11 +4207,11 @@ export default function ProjectMap({
           )}
         </button>
         {/* Touch zooms with two fingers: there, only Kartlag shows. */}
-        {!compact && <hr className={cn(mapControlDivider, "pointer-coarse:hidden")} />}
+        {!compact && <hr className={cx(mapControlDivider, "pointer-coarse:hidden")} />}
         <button
           type="button"
           // Alone, it heads the box; else its reach takes in the gap above.
-          className={cn(
+          className={cx(
             mapControlButton,
             compact ? "after:-top-0.75" : "after:-top-0.5 pointer-coarse:hidden",
           )}
@@ -4165,7 +4226,7 @@ export default function ProjectMap({
         </button>
         <button
           type="button"
-          className={cn(mapControlButton, !compact && "pointer-coarse:hidden")}
+          className={cx(mapControlButton, !compact && "pointer-coarse:hidden")}
           aria-label="Zoom ut"
           data-tooltip="Zoom ut"
           onClick={() => {
@@ -4231,7 +4292,7 @@ export default function ProjectMap({
     >
       <div
         ref={container}
-        className={cn(
+        className={cx(
           "absolute inset-0 h-full w-full bg-surface-muted! font-sans!",
           draw && "cursor-crosshair!",
         )}
@@ -4259,7 +4320,7 @@ export default function ProjectMap({
           {mapMessage}
           <button
             type="button"
-            className={cn(iconButton, "-my-2 -mr-2")}
+            className={cx(iconButton, "-my-2 -mr-2")}
             aria-label="Lukk kartmelding"
             data-tooltip="Lukk kartmelding"
             onClick={() => setMapMessage("")}

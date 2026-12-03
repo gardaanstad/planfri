@@ -1,12 +1,17 @@
 /**
- * Writes app/components/icons.tsx: the Carbon icons the app uses, copied
- * out of the pinned @carbon/icons package as components.
+ * Writes app/components/icons.tsx and icons-shared.tsx: the Carbon icons the
+ * app uses, copied out of the pinned @carbon/icons package as components.
  *
  *   bun scripts/icons.ts
  *
  * The package is fetched with `npm pack` into a temporary folder, so its
  * install scripts (IBM's telemetry) never run, and it isn't a dependency.
  * To add an icon, add its Carbon name to `names`; see docs/icons.md.
+ *
+ * The icons the pages outside the explorer use (`shared`) go in
+ * icons-shared.tsx, which those pages import from; icons.tsx re-exports
+ * them beside the rest. A module ships whole in one chunk, so this keeps
+ * the explorer's hundred icons off the light pages.
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -134,6 +139,43 @@ const names = [
   "wind-power",
 ];
 
+/**
+ * The icons used outside the explorer: the collection pages, Konto, the
+ * embed and its map, sign-in and the plain pages. A light page's component
+ * imports them from `./icons-shared`; add a name here when one needs
+ * another.
+ */
+const shared = new Set([
+  "add",
+  "arrow--up-right",
+  "arrows--vertical",
+  "asleep",
+  "building",
+  "carousel--vertical",
+  "checkmark",
+  "chevron--down",
+  "chevron--left",
+  "chevron--right",
+  "close",
+  "color-palette",
+  "devices",
+  "edit",
+  "information",
+  "layers",
+  "list",
+  "list--boxes",
+  "login",
+  "logout",
+  "pin",
+  "pin--filled",
+  "screen",
+  "subtract",
+  "sun",
+  "trash-can",
+  "user",
+]);
+for (const name of shared) if (!names.includes(name)) throw new Error(`"${name}" is shared but not in names`);
+
 const root = join(tmpdir(), `carbon-icons-${version}`);
 const svgRoot = join(root, "package", "svg", "32");
 if (!existsSync(svgRoot)) {
@@ -196,14 +238,19 @@ function body(name: string) {
   return shapes.length === 1 ? shapes[0] : `<>${shapes.join("")}</>`;
 }
 
-const out = [
+const header = [
   `// Written by scripts/icons.ts from @carbon/icons ${version} (Apache-2.0,`,
   "// © IBM Corp.). Don't edit it by hand; see docs/icons.md.",
   "",
   'import { carbonIcon } from "./icon";',
   "",
-  ...names.map((name) => `export const ${componentName(name)} = carbonIcon("${name}", ${body(name)});`),
-  "",
 ];
-writeFileSync(join(import.meta.dir, "..", "app", "components", "icons.tsx"), out.join("\n"));
-console.log(`Wrote ${names.length} icons to app/components/icons.tsx`);
+/** Pure, so an icon nothing imports is dropped from the build. */
+const line = (name: string) => `export const ${componentName(name)} = /*#__PURE__*/ carbonIcon("${name}", ${body(name)});`;
+const dir = join(import.meta.dir, "..", "app", "components");
+writeFileSync(join(dir, "icons-shared.tsx"), [...header, ...names.filter((name) => shared.has(name)).map(line), ""].join("\n"));
+writeFileSync(
+  join(dir, "icons.tsx"),
+  [...header, 'export * from "./icons-shared";', "", ...names.filter((name) => !shared.has(name)).map(line), ""].join("\n"),
+);
+console.log(`Wrote ${shared.size} icons to icons-shared.tsx and ${names.length - shared.size} more to icons.tsx in app/components`);

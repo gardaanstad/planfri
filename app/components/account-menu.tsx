@@ -346,7 +346,7 @@ export function SettingsMenu({
       >
         {trigger}
       </DropdownTrigger>
-      <DropdownPopup aria-label="Innstillinger" side="top" align="end" className="min-w-60">
+      <DropdownPopup aria-label="Innstillinger" side="top" align="end" wide>
         <Menu.CheckboxItem
           className={item}
           checked={dark}

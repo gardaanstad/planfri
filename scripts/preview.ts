@@ -248,7 +248,7 @@ async function ensureHub() {
 // ---------------------------------------------------------------------------
 // Hub
 
-type Socket = ServerWebSocket<{ target: string; headers: Record<string, string>; protocols: string[]; upstream?: WebSocket; queue: (string | Buffer)[] }>;
+type Socket = ServerWebSocket<{ target: string; headers: Record<string, string>; protocols: string[]; upstream?: WebSocket; queue: (string | Buffer<ArrayBuffer>)[] }>;
 
 async function hub() {
   if (await hubHealth()) {

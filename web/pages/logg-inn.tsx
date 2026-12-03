@@ -2,8 +2,8 @@
 import Link from "next/link";
 import AuthShell from "../../app/components/auth-shell";
 import GoogleSignIn from "../../app/components/google-sign-in";
-import { cn } from "../../app/lib/cn";
-import { noteFlag, noteFrame } from "../../app/lib/ui";
+import { cx } from "../../app/lib/cn";
+import { noteFlagFrame, noteFrame } from "../../app/lib/ui";
 
 export type LoginProps = { next: string; back: string; error: boolean; reauth: boolean };
 
@@ -17,8 +17,8 @@ export default function LoginPage({ next, back, error, reauth }: LoginProps) {
         Lagre og kommenter prosjekter.
       </p>
       {error && (
-        <p role="alert" className={cn(noteFrame, "mb-4 text-sm leading-6 text-danger")}>
-          <span aria-hidden="true" className={cn(noteFlag, "text-danger/70")} />
+        <p role="alert" className={cx(noteFrame, "mb-4 text-sm leading-6 text-danger")}>
+          <span aria-hidden="true" className={cx(noteFlagFrame, "text-danger/70")} />
           <span className="px-3.5 py-3">
             Innloggingen ble avbrutt eller kunne ikke fullføres. Prøv igjen når
             du er klar.

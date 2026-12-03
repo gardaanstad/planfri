@@ -2,9 +2,9 @@
 
 import { useMemo, useState } from "react";
 import { CloseIcon, LayersIcon } from "./icons";
-import { type Project, projectPlace, statuses } from "../lib/data";
-import { cn } from "../lib/cn";
-import { statusTone } from "../lib/ui";
+import { type ListProject, projectPlace, statuses } from "../lib/data";
+import { cx } from "../lib/cn";
+import { statusMarkSized } from "../lib/ui";
 import { useCommunity } from "./community-provider";
 import { comboboxMenu, comboboxOption, useCombobox } from "./use-combobox";
 
@@ -33,7 +33,7 @@ export default function ProjectPicker({
   value: string[];
   onChange: (ids: string[]) => void;
   /** Which projects can be picked. */
-  candidates: (project: Project) => boolean;
+  candidates: (project: ListProject) => boolean;
   multiple?: boolean;
   /** The field's classes, as the form's other fields. */
   className?: string;
@@ -52,7 +52,7 @@ export default function ProjectPicker({
   );
   const picked = value
     .map((id) => byId.get(id))
-    .filter((project): project is Project => Boolean(project));
+    .filter((project): project is ListProject => Boolean(project));
   const needle = fold(query);
   const matches = useMemo(
     () =>
@@ -78,7 +78,7 @@ export default function ProjectPicker({
     onChoose: (index) => pick(matches[index]),
     minWidth: 260,
   });
-  const pick = (project: Project) => {
+  const pick = (project: ListProject) => {
     onChange(multiple ? [...value, project.id] : [project.id]);
     // Picking several, the list stays open on what's typed for the next.
     if (multiple) return;
@@ -126,7 +126,7 @@ export default function ProjectPicker({
       {!full && (
         <input
           {...combobox.inputProps}
-          className={cn(className, chips && picked.length > 0 && "mt-1")}
+          className={cx(className, chips && picked.length > 0 && "mt-1")}
           aria-label={label}
           maxLength={80}
           placeholder={placeholder}
@@ -151,7 +151,7 @@ export default function ProjectPicker({
           <div
             key={project.id}
             {...combobox.optionProps(index)}
-            className={cn(
+            className={cx(
               comboboxOption(index === combobox.active),
               "flex-col justify-center",
             )}
@@ -165,7 +165,7 @@ export default function ProjectPicker({
             </span>
             <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted">
               <i
-                className={cn(statusTone[project.status].mark, "size-2 border")}
+                className={statusMarkSized(project.status, "size-2 border")}
               />
               <span className="truncate">
                 {[

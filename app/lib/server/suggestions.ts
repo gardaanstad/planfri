@@ -203,7 +203,14 @@ export async function approveSuggestion(
   } catch (error) {
     await getDb()
       .update(suggestion)
-      .set({ status: "pending", reviewerId: null, reviewedAt: null })
+      // As it was before the approval, should the project have been saved.
+      .set({
+        status: "pending",
+        reviewerId: null,
+        reviewedAt: null,
+        projectId: row.projectId,
+        data: row.data,
+      })
       .where(eq(suggestion.id, row.id));
     throw error;
   }
@@ -236,12 +243,10 @@ async function apply(
       ),
     };
     // A new project brings its programme, or a programme its sections.
-    await saveProject(projectSchema.parse(next) as Project, true, by, true);
+    await saveProject(projectSchema.parse(next) as Project, true, by, true, [
+      record(row, { projectId: next.id }),
+    ]);
     await publishUploads(projectImages(next));
-    await getDb()
-      .update(suggestion)
-      .set({ projectId: next.id })
-      .where(eq(suggestion.id, row.id));
     return;
   }
   if (!row.projectId) throw new HttpError(404, "Prosjektet finnes ikke.");
@@ -273,9 +278,13 @@ async function apply(
       false,
       by,
       "partOf" in changes || "sections" in changes,
+      [
+        record(row, {
+          data: { ...data, applied: Object.keys(changes) as CorrectionKey[] },
+        }),
+      ],
     );
     await publishUploads(projectImages(next));
-    await record(row, { ...data, applied: Object.keys(changes) as CorrectionKey[] });
     return;
   }
   if (row.kind === "update" && "text" in data) {
@@ -299,20 +308,21 @@ async function apply(
       }) as Project,
       false,
       by,
+      false,
+      [record(row, { data: { ...data, updateId } })],
     );
     if (data.image) await publishUploads([data.image]);
-    await record(row, { ...data, updateId });
     return;
   }
   throw new HttpError(400, "Ugyldig forslag.");
 }
 
-/** Keeps what an approval produced, which credits the member. */
-async function record(row: Row, data: Row["data"]) {
-  await getDb()
-    .update(suggestion)
-    .set({ data })
-    .where(eq(suggestion.id, row.id));
+/**
+ * Keeps what an approval produced, which credits the member: the project
+ * it made, or what it applied. Written in the project's batch.
+ */
+function record(row: Row, set: { projectId?: string; data?: Row["data"] }) {
+  return getDb().update(suggestion).set(set).where(eq(suggestion.id, row.id));
 }
 
 /** The member's reviews they haven't seen; returns their ids. */

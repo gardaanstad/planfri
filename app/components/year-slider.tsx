@@ -7,7 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { cn } from "../lib/cn";
+import { cx } from "../lib/cn";
 import styles from "./year-slider.module.css";
 
 // How long each year shows while playing.
@@ -94,7 +94,7 @@ export default function YearSlider({
   const away = year !== nowYear;
   return (
     <div
-      className={cn(
+      className={cx(
         "flex min-h-12 items-center gap-1 text-ink",
         !floating && "border-b border-border",
       )}
@@ -106,7 +106,7 @@ export default function YearSlider({
     >
       <button
         type="button"
-        className={cn(
+        className={cx(
           // As the count line's view buttons: 36px, 44px for a finger, its
           // icon lined up with the list's edge and close to the year.
           "relative -mr-3 -ml-2.5 inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-muted pointer-coarse:-mr-4 pointer-coarse:-ml-3.5 pointer-coarse:size-11",
@@ -127,7 +127,7 @@ export default function YearSlider({
       </button>
       <button
         type="button"
-        className={cn(
+        className={cx(
           "relative shrink-0 rounded-md px-1.5 py-0.5 font-mono text-sm font-medium tabular-nums",
           "after:absolute after:-inset-y-2 after:inset-x-0",
           away ? "hover:bg-ink/[0.05]" : "cursor-default",
@@ -182,7 +182,7 @@ export default function YearSlider({
           step={1}
           value={year}
           aria-label="År"
-          className={cn(styles.range, "absolute inset-x-0 -top-0.5")}
+          className={cx(styles.range, "absolute inset-x-0 -top-0.5")}
           style={{ "--fill": place(year) } as CSSProperties}
           onChange={(event) => {
             setPlaying(false);

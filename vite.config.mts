@@ -67,7 +67,7 @@ function planfri(): Plugin {
   };
 }
 
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   plugins: [planfri(), react(), tailwindcss()],
   resolve: {
     alias: [
@@ -83,6 +83,14 @@ export default defineConfig({
   // Dev: find the browser's dependencies from its entry up front, rather
   // than on the first visit, which would then reload.
   optimizeDeps: { entries: ["web/entry-client.tsx", "web/pages/*.tsx"] },
+  // Dev: compile the browser's side of the explorer as the server starts.
+  // Preview's first fetch only renders on the server, so without this the
+  // first visit still waited on the client's transforms (0.4–0.8 s).
+  server: {
+    warmup: {
+      clientFiles: ["web/entry-client.tsx", "web/pages/explore.tsx", "app/components/project-map.tsx"],
+    },
+  },
   build: {
     // Fonts and icons stay files.
     assetsInlineLimit: 0,
@@ -98,8 +106,18 @@ export default defineConfig({
       },
     },
     ssr: {
-      // Through the plugin above, which makes it an empty module here.
-      resolve: { noExternal: ["server-only"] },
+      // The build bundles the server's dependencies: loading a thousand
+      // files from node_modules took a cold start about a second
+      // (docs/vite-migration.md, "One server bundle"). Left out: native
+      // packages, which load their binaries by platform, and Leaflet, which
+      // reads `window` as it loads (the server never runs it). The dev
+      // server loads them from node_modules, as its module runner can't run
+      // CommonJS. `server-only` goes through the plugin above, an empty
+      // module here.
+      resolve:
+        command === "build"
+          ? { noExternal: true, external: ["sharp", "@libsql/client", "libsql", "@resvg/resvg-js", "leaflet"] }
+          : { noExternal: ["server-only"] },
       build: {
         outDir: `${out}/server`,
         copyPublicDir: false,
@@ -116,4 +134,4 @@ export default defineConfig({
       await builder.build(builder.environments.ssr);
     },
   },
-});
+}));

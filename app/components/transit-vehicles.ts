@@ -10,6 +10,7 @@
  * on it, which rides along with it, until pressed again or closed.
  */
 import L from "leaflet";
+import { createElement, Fragment, isValidElement, type ReactNode } from "react";
 import { followVehicles, type Vehicle, type VehicleMode } from "../lib/entur-vehicles";
 import { reducedMotion } from "../lib/media";
 import {
@@ -19,6 +20,7 @@ import {
   transitModeColors,
   transitModeLabels,
 } from "../lib/transit";
+import { CloseIcon } from "./icons";
 import { busRoute } from "./transit-route";
 import { busZoom, type Drawn, positionOf, vehicleLayer } from "./transit-vehicle-layer";
 
@@ -71,8 +73,29 @@ function describe(vehicle: Vehicle, line: TransitLine | undefined) {
   return tooltip;
 }
 
-const closeIcon =
-  '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>';
+/**
+ * An icon from ./icons as a DOM node, for the card Leaflet holds outside
+ * React: its components are plain SVG, so their elements are made here as
+ * React would, without a root.
+ */
+function iconNode(node: ReactNode): Node[] {
+  if (node == null || typeof node === "boolean") return [];
+  if (Array.isArray(node)) return node.flatMap(iconNode);
+  if (typeof node === "string" || typeof node === "number")
+    return [document.createTextNode(String(node))];
+  if (!isValidElement<Record<string, unknown>>(node)) return [];
+  const { type, props } = node;
+  if (type === Fragment) return iconNode(props.children as ReactNode);
+  if (typeof type === "function") return iconNode((type as (props: object) => ReactNode)(props));
+  if (typeof type !== "string") return [];
+  const element = document.createElementNS("http://www.w3.org/2000/svg", type);
+  for (const [name, value] of Object.entries(props))
+    if (name !== "children" && value != null && value !== false)
+      element.setAttribute(name === "className" ? "class" : name, String(value));
+  element.append(...iconNode(props.children as ReactNode));
+  return [element];
+}
+let closeIcon: Node | undefined;
 
 /** The card a press opens: the line, where it's going, how late and how full. */
 function fillCard(card: HTMLElement, vehicle: Vehicle, line: TransitLine | undefined) {
@@ -107,7 +130,8 @@ function fillCard(card: HTMLElement, vehicle: Vehicle, line: TransitLine | undef
     "-mt-1 -mr-1.5 grid size-7 shrink-0 place-items-center rounded-md text-muted hover:bg-ink/[0.05] hover:text-ink";
   close.setAttribute("aria-label", "Lukk");
   close.setAttribute("data-close", "");
-  close.innerHTML = closeIcon;
+  closeIcon ??= iconNode(createElement(CloseIcon, { size: 16 }))[0];
+  close.append(closeIcon.cloneNode(true));
   head.append(chip, text, close);
   const status = document.createElement("p");
   status.className = "mt-1.5 text-xs text-ink-soft";

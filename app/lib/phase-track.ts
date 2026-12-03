@@ -2,7 +2,7 @@ import {
   datePeriod,
   dateTime,
   finishYear,
-  type Project,
+  type ListProject,
   projectPhases,
   type Status,
 } from "./data";
@@ -66,14 +66,14 @@ function stretch(from: string, to: string) {
 }
 
 /** When a phase began, or for Ferdig the year it's done or due. */
-export function phaseDate(project: Project, phase: Status | undefined) {
+export function phaseDate(project: ListProject, phase: Status | undefined) {
   if (!phase) return "";
   if (phase === "completed") return finishYear(project);
   return project.phaseDates?.[phase] ?? "";
 }
 
 export function phaseTrack(
-  project: Project,
+  project: ListProject,
   /** Each of `projectPhases(project)`'s label and date, as shown under the line. */
   texts: { label: string; date: string }[],
   /** When its events fall, in ms. */
@@ -199,7 +199,7 @@ function estimatedSpans(
  * by its date, or where the line has it between those dated around it.
  * Unknown while none is dated.
  */
-export function phaseTimes(project: Project): (number | undefined)[] {
+export function phaseTimes(project: ListProject): (number | undefined)[] {
   const phases = projectPhases(project);
   const { spans } = phaseTrack(
     project,

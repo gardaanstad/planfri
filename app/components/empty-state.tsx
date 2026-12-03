@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Children, type ComponentProps, type ReactNode } from "react";
 import { LoaderIcon } from "./drawn-icons";
-import { cn } from "../lib/cn";
+import { cx } from "../lib/cn";
 import { textLink } from "../lib/ui";
 
 /**
@@ -13,13 +13,14 @@ export default function EmptyState({
   title,
   level = 3,
   description,
-  className,
+  className = "py-10",
   children,
 }: {
   icon: ReactNode;
   title: string;
   level?: 2 | 3;
   description?: ReactNode;
+  /** Its padding over and under (`py-10`), and whatever else. */
   className?: string;
   children?: ReactNode;
 }) {
@@ -27,8 +28,8 @@ export default function EmptyState({
   const actions = Children.toArray(children);
   return (
     <div
-      className={cn(
-        "flex flex-col items-center gap-2.5 px-4 py-10 text-center text-muted",
+      className={cx(
+        "flex flex-col items-center gap-2.5 px-4 text-center text-muted",
         className,
       )}
     >
@@ -64,7 +65,7 @@ export function LoadingState({
   return (
     <p
       role="status"
-      className={cn(
+      className={cx(
         "flex items-center justify-center gap-2 text-sm text-muted",
         className,
       )}
@@ -102,7 +103,7 @@ export function EmptyAction({
   const content = (
     <>
       {icon}
-      <span className={cn(textLink, "group-hover:decoration-current")}>
+      <span className={cx(textLink, "group-hover:decoration-current")}>
         {children}
       </span>
     </>
@@ -111,7 +112,7 @@ export function EmptyAction({
     return (
       <Link
         {...(props as ComponentProps<typeof Link>)}
-        className={cn(action, className)}
+        className={cx(action, className)}
       >
         {content}
       </Link>
@@ -120,7 +121,7 @@ export function EmptyAction({
     <button
       type="button"
       {...(props as ComponentProps<"button">)}
-      className={cn(action, className)}
+      className={cx(action, className)}
     >
       {content}
     </button>

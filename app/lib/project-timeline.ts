@@ -1,7 +1,8 @@
 import {
   dateTime,
   isPost,
-  type Project,
+  type ListProject,
+  type ListUpdate,
   projectEvents,
   projectPhases,
   type ProjectUpdate,
@@ -21,7 +22,7 @@ export const phaseLabels: Record<Status, string> = {
  * One point of a project's timeline as Oppdateringer tells it: a phase it
  * reached, or an event on the way, posts among them.
  */
-export type TimelineEntry = {
+export type TimelineEntry<U extends ListUpdate = ProjectUpdate> = {
   /** A stored event's own id; a phase's from `phaseEntryId`. */
   id: string;
   /** When it fell, or falls, in ms; unknown for a phase nothing dates. */
@@ -35,7 +36,7 @@ export type TimelineEntry = {
       /** A year or a month, or none. */
       date: string;
     }
-  | { kind: "event"; event: ProjectUpdate }
+  | { kind: "event"; event: U }
 );
 
 export const phaseEntryId = (phase: Status) => `phase-${phase}`;
@@ -48,15 +49,16 @@ export const phaseEntryId = (phase: Status) => `phase-${phase}`;
  * Without the reader's clock (`now` null, as on the server), only posts
  * among the events can be told to have happened, and nothing is next.
  */
-export function timelineEntries(
-  project: Project,
+export function timelineEntries<P extends ListProject>(
+  project: P,
   now: number | null,
-): TimelineEntry[] {
+): TimelineEntry<P["updates"][number]>[] {
+  type Entry = TimelineEntry<P["updates"][number]>;
   const phases = projectPhases(project);
   const current = phases.indexOf(project.status);
   const times = phaseTimes(project);
-  const happened: TimelineEntry[] = [];
-  const ahead: TimelineEntry[] = [];
+  const happened: Entry[] = [];
+  const ahead: Entry[] = [];
   phases.forEach((phase, index) => {
     const date = phaseDate(project, phase);
     const entry = {
@@ -91,7 +93,7 @@ export function timelineEntries(
         b.order - a.order,
     )
     .map(({ entry }) => entry);
-  const next = ahead.reduce<TimelineEntry | undefined>(
+  const next = ahead.reduce<Entry | undefined>(
     (soonest, entry) =>
       !soonest || entry.time! < soonest.time! ? entry : soonest,
     undefined,

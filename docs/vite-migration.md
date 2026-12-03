@@ -24,22 +24,22 @@ and the dev server draws the map in about 2 s instead of about 10 s.
 
 | Path | What |
 | --- | --- |
-| `vite.config.mts` | The build: client (`dist/client`) and server (`dist/server`), aliases for `next/*`, `NEXT_PUBLIC_*` defines, the `server-only` guard, the icons. |
+| `vite.config.mts` | The build: client (`dist/client`) and server (`dist/server`, its dependencies bundled), aliases for `next/*`, `NEXT_PUBLIC_*` defines, the `server-only` guard, the icons. |
 | `server/app.ts` | The Hono app: request context, trailing slashes, headers, Markdown negotiation, route handlers, image optimizer, pages. |
 | `server/routes.ts` | Mounts every `app/**/route.ts` by glob at the path its folders name: new route handlers need no wiring. |
 | `server/pages.tsx` | Each page's loader, by path: what it reads, as props, metadata and status. A new page is a loader here and a component in `web/pages/`. |
-| `server/render.tsx` | Renders a page's document to HTML with its data, scripts and styles. |
+| `server/render.tsx` | Renders a page's document to HTML with its data, scripts and styles, and its Cache-Control. |
 | `server/metadata.ts` | The `Metadata` type pages give (Next's, cut to the fields this site sets) and the head tags it renders to. |
 | `server/metadata-routes.ts` | `robots.txt` and `sitemap.xml` from app/robots.ts and app/sitemap.ts, and their types. |
 | `server/load-env.ts` | The `.env` files, for `server/start.ts`, `drizzle.config.ts` and the db scripts (as `@next/env` read them). |
 | `server/context.ts` | The current request (AsyncLocalStorage, one per process on `globalThis` so a dev reload can't split it) behind `headers()`, `cookies()`, `after()`. |
-| `server/image.ts` | `/_image`, the sharp image optimizer used outside Vercel. |
+| `server/image.ts` | `/_image`, the sharp image optimizer used outside Vercel (sharp loads on its first image). |
 | `server/dev.ts` | Dev server: Vite middleware mode + the Hono app, server rendering like production; its error page (see "Development errors"). |
 | `web/dev-error-boundary.tsx` | In development, catches render errors so the page doesn't blank (see "Development errors"). |
-| `server/start.ts`, `server/production.ts` | The built server (Node), and the app built for production (manifest → assets). |
+| `server/start.ts`, `server/production.ts` | The built server (Node), and the app built for production (manifest → assets: each page's styles and the modules it preloads). |
 | `web/document.tsx` | The whole HTML document: `<html>`, head, providers. Hydrated as a whole. |
 | `web/head.ts` | **Fonts, icons, theme-color and inline head scripts, as data** (see "Fonts"). |
-| `web/pages/` | One component per page kind, rendered from its loader's props on both sides; pages without a loader of their own (`personvern`, `apne-data`, `not-found`) export their `metadata` beside it. |
+| `web/pages/` | One component per page kind, rendered from its loader's props on both sides; the metadata of pages without a loader of their own (`personvern`, `apne-data`, `not-found`) is in `server/pages.tsx`, so each page module exports only its component and stays a Fast Refresh boundary. |
 | `web/entry-client.tsx` | Hydrates the document with the data the server sent. |
 | `shims/next/` | Stand-ins for the `next/*` modules app/ imports (`link`, `image`, `dynamic`, `navigation`, `headers`, `server`, `og`); `resolve.alias` in vite.config.mts and `paths` in tsconfig.json point `next/*` here. |
 | `scripts/compare-stacks.ts` | Diffs two running servers path by path: status, headers, head tags, bodies (production, still on Next until this branch lands, against a local build). |
@@ -79,8 +79,79 @@ and the dev server draws the map in about 2 s instead of about 10 s.
 - **The whole document renders and hydrates as one React tree**, as Next does,
   with `renderToReadableStream`, awaiting `allReady` so the HTML is complete
   (link previewers and search engines see every tag in the head; this
-  covers `htmlLimitedBots`' intent). The page's data goes along as JSON in
-  `self.__PAGE__`, escaped for `<` and U+2028/2029, with dates kept as dates.
+  covers `htmlLimitedBots`' intent). The page's data goes along as plain
+  JSON in `<script type="application/json" id="page-data">` (parsed faster
+  than an object literal; `<` and U+2028/2029 escaped), then the entry as a
+  module script, both added before `</body>` once the page has rendered.
+  JSON has no dates: the only ones a page sends are the user's `createdAt`
+  and `updatedAt` (better-auth's, in `root.user` and `/konto`'s props), and
+  web/entry-client.tsx makes those dates again. The explorer's data holds
+  every project in its list form, and on `/prosjekt/<slug>` that project's
+  full record too (`records`; see `app/lib/list-project.ts`). A loader that adds another
+  Date sends a string. The data leaves out the page's assets: `Preloads`
+  (web/document.tsx) runs on the server only, as the tags are in the HTML
+  by the time the page hydrates.
+- **Phones' drawers render on the server too.** Base UI draws a drawer only
+  through a portal, which never renders on the server, so static copies
+  stood in for the list's drawer and a panel's until the browser drew both
+  again. `patches/@base-ui%2Freact@1.8.0.patch` (bun's `patchedDependencies`)
+  gives `Dialog.Portal`, and so `Drawer.Portal`, an `inline` option that
+  renders its element in place, and has a dialog that is open as it mounts
+  count as mounted from its first render rather than from a layout effect.
+  The drawers stand in `SheetLayer` (drawer.tsx) and hydrate; Base UI
+  places a drawer at its snap point by measuring it, so until it has, the
+  list's sits at the offset its first snap point gives
+  (`--drawer-initial-offset`). Upgrading Base UI means redoing the patch:
+  `bun patch @base-ui/react`, edit, `bun patch --commit`.
+- **Preloads**: the page's stylesheets as `preinit` (they block its paint);
+  its modules as `modulepreload`; the code it loads once it runs (`later`
+  in server/production.ts: the map's Leaflet half on the explorer and
+  embeds, MapLibre left for later) as plain `preload`s, script and style, anonymous as
+  modules and Vite's stylesheet loader ask for them. Not `modulepreload`
+  for those: Chrome compiles a modulepreload as it arrives, which held up
+  hydration; and not `preinit` for the stylesheets, which would hold up the
+  paint. On a project's address `project-post` counts as the page's own
+  (`keysOf`): the server draws the project open, so its stylesheet is
+  `preinit` with the others (a preload alone left the server's panel
+  unstyled until the scripts ran), and the explorer waits for its code
+  before hydrating, so it's a `modulepreload`. The entry comes first among
+  the modulepreloads, at the usual priority, not the low one React's
+  `bootstrapModules` would give it (render.tsx writes the script tag itself,
+  at the end of the body, which finds the preloaded module rather than
+  fetching it again). Left to its script tag, it came in after the page's
+  other chunks and held up hydration; the load event waited on it, which
+  had hidden that specs typed and clicked before the page was live. They
+  now wait for the ready sign: the document's own effect sets
+  `data-hydrated` on `<html>` once it has hydrated (web/document.tsx), and
+  `test` from tests/support.ts makes `goto`, `reload`, `goBack` and
+  `goForward` return once it's there.
+- **Caching.** Pages are `private, no-cache`: browsers check before showing
+  one again, shared caches keep none, and the back/forward cache still
+  works (`no-store` turned it off). Vercel's CDN keeps a function's
+  response only with `s-maxage`: share images (a year when versioned, five
+  minutes otherwise), the site's share image (a day), sitemap and robots
+  (an hour, then stale while revalidating), public uploads (a year), OSM
+  lines (an hour), the open data and Markdown (five minutes), and the
+  embeds (five minutes, an hour stale; a loader's `cacheControl`). Embeds
+  render signed out (`signedOut` in `pageRoutes`, `signedOutRoot()`): other
+  sites' frames get no cookies of Planfri's, so reading the session or the
+  theme cookie would only make the shared copy depend on who asked first.
+- **Not found, cheaply**: `/api/*` paths no handler took answer a JSON 404,
+  and paths that name a file or a dot-folder (`/wp-login.php`, `/.env`)
+  outside the explorer's own a plain one, before the explorer's not-found
+  page, which reads every project.
+- **One server bundle.** The server build bundles its dependencies
+  (`ssr.resolve.noExternal: true`), except native packages, which load
+  their binaries by platform (`sharp`, `@libsql/client`, `libsql`,
+  `@resvg/resvg-js`), and Leaflet, which reads `window` as it loads.
+  Loading `dist/server/app.mjs` went from 1,007 files in about 1 s to
+  under 200 in about 0.3 s, a cold start's worth; the build takes 2 s more.
+  Only the build: the dev server's module runner can't run CommonJS, so it
+  loads dependencies from node_modules. On Vercel the function's file trace
+  finds the external packages' JS; vercel.json's `includeFiles` adds the
+  linux-x64-gnu binaries their loaders pick by name at run time (Vercel's
+  runtime is glibc), and `excludeFiles` drops the musl ones the trace finds
+  through literal requires (resvg's, sharp's): 73 MB of files → 50 MB.
 - **Pages split per kind**: `web/pages/index.ts` loads the page's component
   when it hydrates, so the account and place pages don't load the explorer.
 - **Dev renders on the server like production** (Vite middleware mode inside
@@ -116,13 +187,13 @@ and the dev server draws the map in about 2 s instead of about 10 s.
 | --- | --- |
 | `app/**/route.ts` handlers | Mounted as they are by `server/routes.ts` (`params` a Promise, values still percent-encoded as Next leaves them; HEAD falls back to GET; 405 with `Allow`). |
 | Pages, layouts, `generateMetadata` | A loader in `server/pages.tsx` + a component in `web/pages/`; metadata as `Metadata` objects (`server/metadata.ts`, Next's type cut to the fields used), merged over the root's key by key, as Next. |
-| `PageProps`, `RouteContext` (typed-route globals), `next typegen` | Gone; route handlers type `params` themselves. `bun run typecheck` is `tsc --noEmit`. |
+| `PageProps`, `RouteContext` (typed-route globals), `next typegen` | Gone; route handlers type `params` themselves. `bun run typecheck` is TypeScript 7 (`typescript-7`, the native compiler) with `--noEmit`; `typescript` (5) stays for typescript-eslint, which needs its JS API. |
 | eslint-config-next | Its plugins, configured in eslint.config.mjs (see Decisions). |
 | postcss.config.mjs (`@tailwindcss/postcss`) | `@tailwindcss/vite`; the CSS is byte for byte the same without it. |
 | `not-found.tsx`, `notFound()`, `redirect()` | `shims/next/navigation.tsx` throws a `NavigationSignal`; `server/app.ts` answers 404 with the not-found page (in the explorer's layout on its paths) or 307. |
 | `proxy.ts` | Hono: Markdown negotiation for `/prosjekt/:id`; the comment list comes from the path in the explorer's loader (`commentListHeader` and `parseCommentList` are gone). |
 | `next.config.ts` headers | Hono middleware (frame-ancestors, `/embed`, `/transit`); vercel.json for static files. Trailing slashes redirect (308). |
-| `next start` compression | Vercel compresses; `server/start.ts` gzips locally, but not responses with an ETag (it would weaken them, and `conditionalJson` compares exactly). |
+| `next start` compression | Vercel compresses; `server/start.ts` gzips locally, but not responses with an ETag (it would weaken them, and `conditionalJson` and `taggedJson` compare exactly). |
 | `next/font` | `web/head.ts`: @font-face from data, preloads in the `Link` header; the woff2 files Next downloaded are in `web/fonts/`. |
 | `next/image` | `shims/next/image.tsx` (`data-nimg`, srcset, sizes, preload as Next). |
 | `next/link` | A plain `<a>` with a string `href` (links that navigate in place already prevent the default). |
@@ -132,7 +203,7 @@ and the dev server draws the map in about 2 s instead of about 10 s.
 | `next/server` `after()` | `waitUntil` from `@vercel/functions` (keeps the function alive on Vercel; runs on its own elsewhere). |
 | `next/server` `userAgent` | `server/user-agent.ts`: phones, not tablets, for `mobileHint`. |
 | `react` `cache()` | Outside React Server Components it's a passthrough. server/pages.tsx reads the session through `perRequest()` (server/context.ts), once per request for the root and the page; loaders otherwise read what they need once. The root's reads run alongside the page's loader. |
-| `next/og` | `shims/next/og.ts` (Satori + resvg). |
+| `next/og` | `shims/next/og.ts` (Satori + resvg, rendering off the main thread; `renderPixels` gives the RGBA pixels, which share-image.tsx encodes as JPEG). |
 | `app/favicon.ico`, `app/icon.svg` | Emitted to the client root by the Vite plugin, linked from `web/head.ts`. |
 | `robots.ts`, `sitemap.ts` | Serialized as Next does in `server/metadata-routes.ts`, which types them. |
 | `NEXT_PUBLIC_*` | Vite `define`, from the build's environment. |
@@ -172,7 +243,7 @@ and the dev server draws the map in about 2 s instead of about 10 s.
 
 ```sh
 bun dev                           # dev server (server/dev.ts), server-rendered, on :3000
-bun run build                     # dist/client + dist/server, about 2 s
+bun run build                     # dist/client + dist/server, about 4 s
 bun run start                     # node dist/server/start.mjs (PORT, HOSTNAME)
 bun run test …                    # the specs against the Vite build (dist-test/)
 bun scripts/compare-stacks.ts https://<production> http://127.0.0.1:<port>
@@ -207,6 +278,16 @@ preloaded. The @font-face rules, the variables Tailwind reads
 (the condensed and mono files are one weight each) and leave out a unicode
 range (they are Latin-1 subsets).
 
+Only the weights the site sets are shipped: Plex Sans 400 to 600, Plex Sans
+Condensed in SemiBold alone (the headings, tabs and wordmark), Plex Mono in
+Regular and Medium. Plex Sans's files are variable, Google's subsets cut to
+400–600 by `bun scripts/fonts.ts` (fontTools' instancer, in place; the Latin
+subset 40 → 30 KB); a weight outside that range would be faked by the
+browser. Taking a new weight in means a file for it (or, for Plex Sans, the
+full files from Google and the script rerun with a wider range), its entry
+in `head.ts` and, for a family's only file, fallback metrics worked out
+anew from it (`head.ts` says how).
+
 ## Development errors
 
 Next's dev server kept a page up through a passing error; without help, a
@@ -240,8 +321,6 @@ onReady.
   their code, as in production.
 - The 404 page is rendered on the server; Next sent an error shell and drew
   it on the client. Same title and tags, same page once loaded.
-- `/embed` throws in Leaflet (`reading 'lat'`) in headless Chromium, as it
-  did under Next; not from the migration.
 - Under Next, the URL kept the view an entry was opened on for up to 2 s
   after a step (`whenNextSettled`); specs polling the URL could pass on
   that before the map settled. Without it they see where the map lands:
@@ -263,8 +342,14 @@ onReady.
   about 10 KB to every other page; inlining common chunks under 1–2 KB brings
   it to 52–59 files but duplicates 10 KB; `entriesAware` groups grow the
   other pages. What the explorer loads first is decided by its static
-  imports (project-post pulls in the editor's project-fields and
-  project-edit, about 30 KB), which is the redesign's ground.
+  imports. An open project (project-post, with the discussion, relations
+  and project-edit) loads apart, as do the editor's fields (project-fields,
+  with image-picker) and Better Auth's client: about 53 KB gzipped off
+  `/`. On a project's URL the server links project-post's stylesheet and
+  modulepreloads its code as the page's own, and
+  explorer.tsx waits for it at the top level (a top-level `await`, in the
+  browser on `/prosjekt/` only), so the page hydrates the server's project
+  in place rather than rendering it again.
 
 ## After both branches meet (the sweep)
 

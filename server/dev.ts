@@ -43,6 +43,7 @@ const assets: Assets = {
       .filter((id) => /\.css$/.test(id) && !id.includes("node_modules"))
       .map((id) => `/${relative(vite.config.root, id)}`),
   modules: () => [],
+  later: () => ({ scripts: [], styles: [] }),
 };
 
 let loaded: { exports: unknown; app: Hono } | undefined;

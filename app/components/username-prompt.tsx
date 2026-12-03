@@ -1,11 +1,11 @@
 "use client";
 import { useLayoutEffect, useRef, useState } from "react";
-import { authClient } from "../lib/auth-client";
+import { loadAuthClient } from "../lib/session-store";
 import { useBackgroundPush } from "../lib/background-push";
 import { navigateWithFreshSession } from "../lib/auth-navigation";
-import { cn } from "../lib/cn";
+import { cx } from "../lib/cn";
 import { trackKeyboard } from "../lib/media";
-import { textButton } from "../lib/ui";
+import { textHover } from "../lib/ui";
 import { useAuth } from "./auth-provider";
 import UsernameForm, { currentPath } from "./username-form";
 
@@ -42,7 +42,9 @@ function Prompt() {
   async function signOut() {
     if (signingOut) return;
     setSigningOut(true);
-    const result = await authClient.signOut().catch(() => null);
+    const result = await loadAuthClient()
+      .then((authClient) => authClient.signOut())
+      .catch(() => null);
     if (result && !result.error) navigateWithFreshSession(currentPath());
     else setSigningOut(false);
   }
@@ -52,7 +54,7 @@ function Prompt() {
       ref={ref}
       aria-labelledby="username-prompt-title"
       data-username-prompt=""
-      className={cn(
+      className={cx(
         "m-auto overflow-visible border-0 bg-transparent p-0 text-ink outline-none",
         "backdrop:bg-scrim/25 max-md:sheet-motion:backdrop:animate-scrim-fade",
         "max-md:mb-(--keyboard,0px) max-md:w-full max-md:max-w-none",
@@ -66,7 +68,7 @@ function Prompt() {
       }}
     >
       <div
-        className={cn(
+        className={cx(
           "bg-surface",
           "max-md:rounded-t-sheet max-md:border-t max-md:border-ink max-md:px-4 max-md:pt-3.5 max-md:pb-[calc(12px+env(safe-area-inset-bottom))] max-md:sheet-motion:animate-sheet-in",
           "md:rounded-dialog md:border md:border-ink md:p-6 md:pb-4 md:shadow-dialog md:motion-safe:animate-dialog-enter",
@@ -84,7 +86,12 @@ function Prompt() {
           type="button"
           disabled={signingOut}
           onClick={() => void signOut()}
-          className={cn(textButton, "mx-auto mt-2 flex text-xs text-muted")}
+          className={cx(
+            // `textButton`, muted and small, a block of its own.
+            "mx-auto mt-2 flex min-h-11 items-center justify-center gap-2 rounded-lg px-2 text-xs font-medium text-muted",
+            "disabled:pointer-events-none disabled:opacity-45",
+            textHover,
+          )}
         >
           {signingOut ? "Logger ut …" : "Logg ut"}
         </button>

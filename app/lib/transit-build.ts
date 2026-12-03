@@ -42,6 +42,7 @@ import {
   stationLabel,
   textOn,
   type TransitIndex,
+  type TransitNetworkIndexFile,
   type TransitLine,
   type TransitMode,
   transitModeColors,
@@ -101,8 +102,47 @@ type Feature = {
     | { type: "LineString"; coordinates: [number, number][] }
     | { type: "Point"; coordinates: [number, number] };
 };
+type Network = { type: "FeatureCollection"; features: Feature[] };
+
+/**
+ * The network as the site serves it: its corridors and its marks (stations
+ * and names) apart, one source each, and the index of which features show
+ * each line and station (see transit-state.ts).
+ */
+export function splitNetwork(network: Network) {
+  const edges = network.features.filter((feature) => feature.properties.k === "e");
+  const marks = network.features.filter((feature) => feature.properties.k !== "e");
+  return {
+    edges: { type: "FeatureCollection", features: edges } satisfies Network,
+    marks: { type: "FeatureCollection", features: marks } satisfies Network,
+    index: networkIndexOf(network.features),
+  };
+}
+
+/** Which features show each line and station; ids only, no geometry. */
+export function networkIndexOf(features: Feature[]): TransitNetworkIndexFile {
+  const lines: Record<string, number[]> = {};
+  const stations: Record<string, number[]> = {};
+  const marks: number[] = [];
+  const ids = (value: unknown) => String(value ?? "").split("|").filter(Boolean);
+  features.forEach((feature, place) => {
+    const id = feature.id ?? place;
+    const properties = feature.properties;
+    // A line's bits for this feature, gathered over its slots.
+    const shown = new Map<string, number>();
+    if (properties.k === "e")
+      for (let slot = 0; slot < Number(properties.n); slot++)
+        for (const line of ids(properties[`l${slot}`])) shown.set(line, (shown.get(line) ?? 0) | (1 << slot));
+    else for (const line of ids(properties.l)) shown.set(line, 1);
+    for (const [line, bits] of shown) (lines[line] ??= []).push(id, bits);
+    if (properties.k !== "e") marks.push(id);
+    if (properties.k === "s") (stations[String(properties.p)] ??= []).push(id);
+  });
+  return { marks, lines, stations };
+}
+
 export type TransitBuild = {
-  network: { type: "FeatureCollection"; features: Feature[] };
+  network: Network;
   index: TransitIndex;
   sections: TransitSections;
   /** What happened, for the script to print. */

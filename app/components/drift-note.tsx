@@ -1,7 +1,7 @@
 "use client";
-import { ArrowUpRightIcon } from "./icons";
+import { ArrowUpRightIcon } from "./icons-shared";
 import { type ReactNode, useId, useRef, useState } from "react";
-import { cn } from "../lib/cn";
+import { cx } from "../lib/cn";
 import {
   type Drift,
   type Figure,
@@ -74,7 +74,7 @@ export function FigureList<T>({
   const headingId = useId();
   const list = (
     <ol
-      className={cn("divide-y divide-border", !earlier && className)}
+      className={cx("divide-y divide-border", !earlier && className)}
       aria-labelledby={earlier ? headingId : undefined}
       data-figures=""
     >
@@ -89,7 +89,7 @@ export function FigureList<T>({
             data-figure={now ? "now" : "earlier"}
           >
             <span
-              className={cn(
+              className={cx(
                 "shrink-0 tabular-nums",
                 now ? "font-medium text-ink" : "text-ink-soft",
               )}
@@ -162,6 +162,7 @@ export default function DriftNote<T>({
   drift: Drift<T>;
   show: (value: T) => string;
   mobile: boolean;
+  /** Its look in place of its own, which is then the caller's to give whole. */
   className?: string;
   /**
    * In place of `text`, what the button shows, styled by the caller: the
@@ -188,15 +189,17 @@ export default function DriftNote<T>({
       <button
         ref={trigger}
         type="button"
-        className={cn(
-          "relative cursor-pointer rounded-sm",
-          !children && [
-            "text-muted underline decoration-border-strong decoration-dotted underline-offset-3",
-            "hover:text-ink hover:decoration-current aria-expanded:text-ink",
-            // Taller to touch than the line it's on.
-            "after:absolute after:-inset-x-1.5 after:-inset-y-1.5 pointer-coarse:after:-inset-y-3",
+        className={cx(
+          "cursor-pointer rounded-sm",
+          className ?? [
+            "relative",
+            !children && [
+              "text-muted underline decoration-border-strong decoration-dotted underline-offset-3",
+              "hover:text-ink hover:decoration-current aria-expanded:text-ink",
+              // Taller to touch than the line it's on.
+              "after:absolute after:-inset-x-1.5 after:-inset-y-1.5 pointer-coarse:after:-inset-y-3",
+            ],
           ],
-          className,
         )}
         aria-expanded={open}
         aria-haspopup="dialog"

@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext } from "@playwright/test";
+import { expect, type APIRequestContext } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import type { Project, ProjectUpdate } from "../app/lib/data";
 import {
@@ -8,7 +8,7 @@ import {
   osloDay,
 } from "../app/lib/consultations";
 import { seedProjects } from "../scripts/seed-data";
-import { member, mutation, origin, signIn, uniqueName, addressOf } from "./support";
+import { member, mutation, origin, signIn, uniqueName, addressOf, test } from "./support";
 
 type Account = Awaited<ReturnType<typeof member>>;
 

@@ -7,7 +7,8 @@
   "functions": {
     "api/server.ts": {
       "maxDuration": 300,
-      "includeFiles": "{dist/server/**,assets/fonts/**,app/icon.svg,node_modules/@resvg/**,node_modules/@libsql/**}"
+      "includeFiles": "{dist/server/**,assets/fonts/**,app/icon.svg,node_modules/@resvg/resvg-js/**,node_modules/@resvg/resvg-js-linux-x64-gnu/**,node_modules/@libsql/client/**,node_modules/@libsql/core/**,node_modules/@libsql/hrana-client/**,node_modules/@libsql/isomorphic-ws/**,node_modules/@libsql/linux-x64-gnu/**}",
+      "excludeFiles": "{node_modules/@resvg/resvg-js-linux-x64-musl/**,node_modules/@libsql/linux-x64-musl/**,node_modules/@img/sharp-linuxmusl-x64/**,node_modules/@img/sharp-libvips-linuxmusl-x64/**}"
     }
   },
   "rewrites": [{ "source": "/(.*)", "destination": "/api/server" }],
@@ -32,7 +33,7 @@
     }
   ],
   "images": {
-    "sizes": [640, 1080, 1920],
+    "sizes": [640, 1080, 1280, 1920],
     "qualities": [75],
     "formats": ["image/webp"],
     "minimumCacheTTL": 2678400,

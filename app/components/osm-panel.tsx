@@ -27,21 +27,24 @@ import {
   osmStatuses,
   osmStatusLabels,
 } from "../lib/osm-candidates";
-import { cn } from "../lib/cn";
+import { cx } from "../lib/cn";
 import { DropdownMenu, DropdownPopup, DropdownTrigger } from "./dropdown";
 import {
-  iconButton,
+  button,
+  filledButton,
+  iconFrame,
+  iconHover,
   menuItem,
   menuSeparator,
-  primaryButton,
-  secondaryButton,
+  primaryTone,
+  secondaryTone,
 } from "../lib/ui";
 import { Menu } from "@base-ui/react/menu";
 import { SwitchTrack } from "./action-sheet";
 import type { OsmReview } from "./osm-review";
 
-const smallIcon = cn(iconButton, "size-8 rounded-lg pointer-coarse:size-10");
-const filterChip = cn(
+const smallIcon = cx(iconFrame, iconHover, "size-8 rounded-lg pointer-coarse:size-10");
+const filterChip = cx(
   "group/chip inline-flex h-7 shrink-0 items-center gap-1.5 rounded-xl border border-transparent pr-2.5 pl-1.5 text-xs font-medium text-muted",
   "transition-[color,background-color,border-color] duration-150 motion-reduce:transition-none",
   "hover:bg-ink/[0.05] hover:text-ink aria-checked:text-ink",
@@ -58,7 +61,7 @@ const fetchedFormat = new Intl.DateTimeFormat("nb-NO", {
 function Box({ checked, color }: { checked: boolean; color?: string }) {
   return (
     <span
-      className={cn(
+      className={cx(
         "flex size-3.5 shrink-0 items-center justify-center rounded-sm border-[1.5px] text-surface",
         checked ? "border-transparent" : "border-border-strong bg-surface",
         checked && !color && "bg-accent",
@@ -78,7 +81,7 @@ function StatusSample({ status, on }: { status: OsmStatus; on: boolean }) {
       height="6"
       aria-hidden="true"
       // Phones keep the bar to two rows.
-      className={cn("shrink-0 max-sm:hidden", !on && "opacity-50")}
+      className={cx("shrink-0 max-sm:hidden", !on && "opacity-50")}
     >
       <line
         x1="3"
@@ -102,7 +105,7 @@ function MoreMenu({ review }: { review: OsmReview }) {
   return (
     <DropdownMenu>
       <DropdownTrigger
-        className={cn(smallIcon, "data-popup-open:bg-ink/[0.05] data-popup-open:text-ink")}
+        className={cx(smallIcon, "data-popup-open:bg-ink/[0.05] data-popup-open:text-ink")}
         aria-label="Flere valg"
         data-tooltip="Flere valg"
       >
@@ -110,7 +113,7 @@ function MoreMenu({ review }: { review: OsmReview }) {
       </DropdownTrigger>
       <DropdownPopup sideOffset={6} className="w-64">
         <Menu.CheckboxItem
-          className={cn(menuItem, disabled)}
+          className={cx(menuItem, disabled)}
           checked={review.showHidden}
           disabled={!hidden && !review.showHidden}
           closeOnClick
@@ -127,7 +130,7 @@ function MoreMenu({ review }: { review: OsmReview }) {
           <span className="text-xs text-muted tabular-nums">{hidden}</span>
         </Menu.CheckboxItem>
         <Menu.Item
-          className={cn(menuItem, disabled)}
+          className={cx(menuItem, disabled)}
           disabled={!hidden}
           onClick={() => void review.resetDismissed()}
         >
@@ -147,7 +150,7 @@ function MoreMenu({ review }: { review: OsmReview }) {
         </Menu.CheckboxItem>
         <Menu.Separator className={menuSeparator} />
         <Menu.Item
-          className={cn(menuItem, disabled)}
+          className={cx(menuItem, disabled)}
           disabled={review.refreshing}
           onClick={() => void review.refresh()}
         >
@@ -217,7 +220,7 @@ export function OsmPanel({
       role="region"
       aria-label="Nye veier og baner fra OpenStreetMap"
       data-osm-panel=""
-      className={cn("flex w-[min(460px,calc(100%-24px))] flex-col gap-2", className)}
+      className={cx("flex w-[min(460px,calc(100%-24px))] flex-col gap-2", className)}
     >
       <div className="rounded-xl border border-ink bg-surface py-1 pr-1 pl-1.5 shadow-popover">
         <div className="flex items-center gap-0.5">
@@ -321,7 +324,7 @@ export function OsmPanel({
                 {empty && (
                   <button
                     type="button"
-                    className={cn(primaryButton, "min-h-8 rounded-lg px-3 text-xs")}
+                    className={filledButton(primaryTone, "min-h-8 rounded-lg px-3 text-xs")}
                     onClick={() => void review.refresh()}
                   >
                     <RenewIcon size={14} aria-hidden="true" />
@@ -345,7 +348,7 @@ export function OsmPanel({
             <button
               type="button"
               // Over the card's padding, so the title row keeps its height.
-              className={cn(smallIcon, "-my-1.5 -mr-1.5")}
+              className={cx(smallIcon, "-my-1.5 -mr-1.5")}
               aria-label="Fjern valget"
               data-tooltip="Fjern valget"
               onClick={() => review.select(null)}
@@ -385,8 +388,8 @@ export function OsmPanel({
           <div className="mt-3 flex items-center gap-1.5">
             <button
               type="button"
-              className={cn(
-                exists ? secondaryButton : primaryButton,
+              className={button(
+                exists ? secondaryTone : primaryTone,
                 "min-h-9 rounded-lg px-3 text-ui",
               )}
               onClick={() => onCreate(osmDraft(candidate, selected.title))}
@@ -397,7 +400,7 @@ export function OsmPanel({
             {selected.state === "dismissed" ? (
               <button
                 type="button"
-                className={cn(secondaryButton, "min-h-9 rounded-lg px-3 text-ui")}
+                className={button(secondaryTone, "min-h-9 rounded-lg px-3 text-ui")}
                 onClick={() => review.restore(candidate.id)}
               >
                 <ViewIcon size={16} aria-hidden="true" />
@@ -407,7 +410,7 @@ export function OsmPanel({
               !exists && (
                 <button
                   type="button"
-                  className={cn(secondaryButton, "min-h-9 rounded-lg px-3 text-ui")}
+                  className={button(secondaryTone, "min-h-9 rounded-lg px-3 text-ui")}
                   onClick={() => void review.dismiss(candidate.id)}
                 >
                   <ViewOffIcon size={16} aria-hidden="true" />
@@ -416,7 +419,7 @@ export function OsmPanel({
               )
             )}
             <a
-              className={cn(smallIcon, "ml-auto")}
+              className={cx(smallIcon, "ml-auto")}
               href={`https://www.openstreetmap.org/way/${candidate.ways[0]}`}
               target="_blank"
               rel="noreferrer"

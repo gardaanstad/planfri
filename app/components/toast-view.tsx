@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { Toast } from "@base-ui/react/toast";
 import { CheckmarkIcon, CloseIcon, WarningIcon } from "./icons";
-import { cn } from "../lib/cn";
+import { cx } from "../lib/cn";
 import { mobileQuery, useMediaQuery } from "../lib/media";
 import { attachToasts } from "./toast";
 
@@ -89,7 +89,7 @@ function Toasts({ top }: { top: boolean }) {
       className="toast"
     >
       <Toast.Content
-        className={cn(
+        className={cx(
           "flex min-h-13 items-center gap-3 overflow-hidden py-1.5 pr-2 pl-4",
           "transition-opacity duration-200 data-behind:opacity-0 data-expanded:opacity-100",
         )}
@@ -101,7 +101,7 @@ function Toasts({ top }: { top: boolean }) {
         )}
         <Toast.Title className="min-w-0 flex-1 py-2 text-ui leading-snug font-medium text-pretty" />
         <Toast.Action
-          className={cn(
+          className={cx(
             "inline-flex min-h-10 shrink-0 items-center rounded-lg px-3 text-ui font-medium text-on-inverse",
             "hover:bg-on-inverse/12 active:bg-on-inverse/18",
             "focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-on-inverse",
@@ -110,7 +110,7 @@ function Toasts({ top }: { top: boolean }) {
         />
         <Toast.Close
           aria-label="Lukk melding"
-          className={cn(
+          className={cx(
             "relative -ml-1 inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-on-inverse/65",
             // A finger's reach, inside the toast's height.
             "pointer-coarse:after:absolute pointer-coarse:after:-inset-1.5",

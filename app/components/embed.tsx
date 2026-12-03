@@ -1,6 +1,6 @@
 "use client";
 import dynamic from "next/dynamic";
-import { ArrowUpRightIcon } from "./icons";
+import { ArrowUpRightIcon } from "./icons-shared";
 import {
   finishYear,
   formatBudget,
@@ -9,7 +9,7 @@ import {
   projectHref,
   projectPlace,
 } from "../lib/data";
-import { cn } from "../lib/cn";
+import { cx } from "../lib/cn";
 import { shareStatus } from "../lib/share";
 import { statusTone, textLink, wrapTitle } from "../lib/ui";
 import { BrandMark } from "./brand-mark";
@@ -35,7 +35,7 @@ function PlanfriLink({ href, label = "Se på Planfri" }: { href: string; label?:
       href={href}
       target="_blank"
       rel="noopener"
-      className={cn(textLink, "inline-flex items-center gap-1 text-ui font-medium")}
+      className={cx(textLink, "inline-flex items-center gap-1 text-ui font-medium")}
       data-embed-link=""
     >
       {label}
@@ -64,7 +64,7 @@ export function EmbedProject({ project, site }: { project: Project; site: string
       </div>
       <div className="shrink-0 border-t border-border px-4 pt-3 pb-3">
         <p className="text-xs text-muted">{projectPlace(project)}</p>
-        <h1 className={cn("mt-0.5 line-clamp-2 text-item text-pretty", wrapTitle)}>
+        <h1 className={cx("mt-0.5 line-clamp-2 text-item text-pretty", wrapTitle)}>
           <a href={href} target="_blank" rel="noopener" className="hover:underline">
             {project.title}
           </a>
@@ -75,7 +75,7 @@ export function EmbedProject({ project, site }: { project: Project; site: string
           {year && <span>· {year}</span>}
           {project.budget ? <span>· {formatBudget(project.budget)}</span> : null}
         </p>
-        <PhaseTimeline project={project} className="mt-2" />
+        <PhaseTimeline project={project} className="mt-2 text-2xs" />
         <div className="mt-3 flex items-center justify-between gap-3">
           <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted">
             <BrandMark className="size-5" />

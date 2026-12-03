@@ -18,12 +18,13 @@ export const imagePath = typeof __IMAGE_PATH__ === "string" ? __IMAGE_PATH__ : "
 
 /**
  * Vercel bills each width of each photo it makes, so few widths, all for
- * the galleries (at most 560 px in the sidebar, 1120 in the lightbox, or a
- * phone's width); smaller previews take the gallery's file too. No
- * thumbnail widths: nothing on the site shows a thumbnail. vercel.json's
- * `images.sizes` lists the same widths.
+ * the galleries: the panel's (540 px, 1080 at 2x), a phone's width (1080
+ * at 2x, 1280 for a 3x phone, which would otherwise jump to 1920 at nearly
+ * twice the bytes) and the lightbox's (1120, 1920 at 2x); smaller previews
+ * take the gallery's file too. No thumbnail widths: nothing on the site
+ * shows a thumbnail. vercel.json's `images.sizes` lists the same widths.
  */
-export const deviceSizes = [640, 1080, 1920];
+export const deviceSizes = [640, 1080, 1280, 1920];
 export const imageSizes: number[] = [];
 /**
  * Uploads never change, so a made one is kept the longest Vercel keeps

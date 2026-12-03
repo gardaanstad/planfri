@@ -1,7 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { ZodError } from "zod";
-import { readSession, siteURL } from "../auth";
+import { forgetCachedSession, readSession, siteURL } from "../auth";
 import { memberViewOn } from "../member-view";
 import { isDevModerator } from "./dev-login";
 
@@ -20,16 +20,35 @@ export function json(data: unknown, status = 200) {
   });
 }
 /**
+ * A response to a change of the account's own fields: it also expires the
+ * session's cached copy, which still has the old ones.
+ */
+export function accountChanged(request: Request, response: Response) {
+  for (const cookie of forgetCachedSession(request.headers))
+    response.headers.append("Set-Cookie", cookie);
+  return response;
+}
+/**
  * JSON with an ETag: a client that sends back the tag of what it holds gets
  * an empty 304 when nothing changed, sparing the transfer and its parsing.
  */
 export function conditionalJson(request: Request, data: unknown) {
   const body = JSON.stringify(data);
-  const etag = `"${createHash("sha1").update(body).digest("base64url")}"`;
+  return taggedJson(
+    request,
+    `"${createHash("sha1").update(body).digest("base64url")}"`,
+    () => body,
+  );
+}
+/**
+ * JSON tagged by the caller, who knows what changes it more cheaply than
+ * hashing the whole: the body is only made when the tag doesn't match.
+ */
+export function taggedJson(request: Request, etag: string, body: () => string) {
   const headers = { "Cache-Control": "private, no-store", ETag: etag };
   if (request.headers.get("if-none-match") === etag)
     return new Response(null, { status: 304, headers });
-  return new Response(body, {
+  return new Response(body(), {
     headers: { ...headers, "Content-Type": "application/json" },
   });
 }
@@ -76,8 +95,14 @@ export async function readBody(request: Request) {
     throw new HttpError(400, "Ugyldig forespørsel.");
   }
 }
+/**
+ * The signed-in member. A write reads the session from the database, past
+ * its cached cookie, so a session ended elsewhere can't act; a read may
+ * take the cookie.
+ */
 export async function requireUser(request: Request, onboarded = true) {
-  const session = await readSession(request.headers);
+  const writes = request.method !== "GET" && request.method !== "HEAD";
+  const session = await readSession(request.headers, writes);
   if (!session) throw new HttpError(401, "Logg inn for å fortsette.");
   if (!session.user.emailVerified)
     throw new HttpError(

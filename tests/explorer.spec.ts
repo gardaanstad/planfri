@@ -1,7 +1,6 @@
 import {
   devices,
   expect,
-  test,
   type Locator,
   type Page,
 } from "@playwright/test";
@@ -22,6 +21,7 @@ import {
   uniqueName,
   addressOf,
   seedPath,
+  test,
 } from "./support";
 
 const project = seedProjects[0];
@@ -929,6 +929,8 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
   }) => {
     await page.goto("/");
     await expectDrawerHeight(page, 0.58);
+    // The page hydrates before the map's code has come.
+    await expect(page.locator(".leaflet-container")).toBeVisible();
     // A finger across the map above the list, not on the list itself.
     await touchMove(page, { x: 160, y: 100 }, { x: 100, y: 140 }, { steps: 10 });
     await expectDrawerHeight(page, compact);
@@ -957,6 +959,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
       exact: true,
     });
     await expectDrawerHeight(page, 0.58);
+    await expect(page.locator(".leaflet-container")).toBeVisible();
     // Two fingers spread apart on the map above the list.
     const session = await page.context().newCDPSession(page);
     const pinch = (type: "touchStart" | "touchMove" | "touchEnd", spread = 0) =>
@@ -1536,6 +1539,8 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
   }) => {
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.goto(oslo);
+    // The map's count narrows the sort's trigger: measured once it shows.
+    await expect(page.getByRole("status", { name: /^\d+ på kartet$/ })).toBeVisible();
     const first = listRegion(page).locator("[data-card-id] a").first();
     await expectDropdown(
       page,
@@ -2283,10 +2288,22 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     const cards = listRegion(page).locator("[data-card-id]");
     await expect(cards.first()).toBeVisible();
     // Other specs add projects as they run; only the seed's are known here.
-    const ids = await cards.evaluateAll((items) =>
-      items.map((item) => item.getAttribute("data-card-id")),
-    );
-    const listed = seedProjects.filter((seed) => ids.includes(seed.id));
+    // The list swaps its rows in a transition, after the address has
+    // changed: read it once the rows outside the filter have left.
+    const seedListed = async () => {
+      const ids = await cards.evaluateAll((items) =>
+        items.map((item) => item.getAttribute("data-card-id")),
+      );
+      return seedProjects.filter((seed) => ids.includes(seed.id));
+    };
+    await expect
+      .poll(async () =>
+        (await seedListed())
+          .filter((seed) => !seed.categories.includes(sub))
+          .map((seed) => seed.id),
+      )
+      .toEqual([]);
+    const listed = await seedListed();
     expect(listed.length).toBeGreaterThan(0);
     for (const seed of listed) expect(seed.categories).toContain(sub);
     await openFilter(page, "Kategori");

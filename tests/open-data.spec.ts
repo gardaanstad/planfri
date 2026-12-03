@@ -1,8 +1,8 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { project } from "../app/lib/db/schema";
 import { openDataFields, parseBbox } from "../app/lib/open-data";
-import { db, member, mutation, origin, uniqueName } from "./support";
+import { db, member, mutation, origin, uniqueName, test } from "./support";
 
 const geojson = `${origin}/api/data/prosjekter.geojson`;
 const csv = `${origin}/api/data/prosjekter.csv`;
@@ -134,6 +134,12 @@ test("a project's embed renders it and may be framed anywhere", async ({ page })
 
   const map = await fetch(`${origin}/embed?sted=Oslo&status=construction`);
   expect(map.headers.get("content-security-policy")).toBe("frame-ancestors *");
+  // The map of projects draws them.
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto(`${origin}/embed?status=construction`);
+  await expect(page.locator("[data-project-id], [data-project-dot], [data-cluster]").first()).toBeAttached();
+  expect(errors).toEqual([]);
   // Everything else may only be framed by Planfri itself.
   const explorer = await fetch(`${origin}/prosjekt/follobanen`);
   expect(explorer.headers.get("content-security-policy")).toBe("frame-ancestors 'self'");

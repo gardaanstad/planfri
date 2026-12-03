@@ -4,12 +4,9 @@ import { getDb } from "../db/client";
 import { suggestion, user } from "../db/schema";
 import type { Project } from "../data";
 
-/**
- * Usernames of members whose approved suggestions shaped each project, and
- * of those whose tips became updates. Deleted or renamed accounts follow.
- */
-export async function readCredits() {
-  const rows = await getDb()
+/** The approved suggestions credits come from, their members' usernames. */
+export function creditRows() {
+  return getDb()
     .select({
       kind: suggestion.kind,
       projectId: suggestion.projectId,
@@ -26,6 +23,17 @@ export async function readCredits() {
       ),
     )
     .orderBy(asc(suggestion.reviewedAt));
+}
+
+export type Credits = {
+  projects: Map<string, string[]>;
+  updates: Map<string, string>;
+};
+
+/** Credits by project and by update, from `creditRows`. */
+export function creditsFrom(
+  rows: Awaited<ReturnType<typeof creditRows>>,
+): Credits {
   const projects = new Map<string, string[]>();
   const updates = new Map<string, string>();
   for (const { kind, projectId, updateId, username } of rows) {
@@ -40,10 +48,18 @@ export async function readCredits() {
   return { projects, updates };
 }
 
+/**
+ * Usernames of members whose approved suggestions shaped each project, and
+ * of those whose tips became updates. Deleted or renamed accounts follow.
+ */
+export async function readCredits() {
+  return creditsFrom(await creditRows());
+}
+
 /** Lays credits over projects as they are read; never stored with them. */
 export function credit(
   data: Project,
-  credits: Awaited<ReturnType<typeof readCredits>>,
+  credits: Credits,
 ): Project {
   const contributors = credits.projects.get(data.id);
   const tipped = data.updates.some((update) => credits.updates.has(update.id));

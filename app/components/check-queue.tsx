@@ -10,7 +10,7 @@ import {
 } from "./icons";
 import EmptyState, { LoadingState } from "./empty-state";
 import { apiRequest, errorMessage } from "../lib/api-client";
-import { cn } from "../lib/cn";
+import { cx } from "../lib/cn";
 import {
   finishYear,
   formatDateYear,
@@ -26,7 +26,7 @@ import type {
   CheckMutation,
   CheckQueueRow,
 } from "../lib/project-checks";
-import { statusTone, textButton } from "../lib/ui";
+import { button, statusMarkSized, textTone } from "../lib/ui";
 import { notify } from "./toast";
 
 const openLink =
@@ -63,12 +63,12 @@ function StatusLabel({ row }: { row: CheckQueueRow }) {
   const { status, shelved } = row.project;
   return (
     <span
-      className={cn(
+      className={cx(
         "inline-flex h-6 shrink-0 items-center gap-1.5 text-xs text-muted",
       )}
     >
       <i
-        className={cn(statusTone[status].mark, "size-2")}
+        className={statusMarkSized(status, "size-2 border-[1.5px]")}
         aria-hidden="true"
       />
       {statuses[status].label}
@@ -144,7 +144,7 @@ function CheckRowView({
 
   return (
     <article
-      className={cn(listRow, rowWash(expanded))}
+      className={cx(listRow, rowWash(expanded))}
       aria-labelledby={`${bodyId}-title`}
       data-check-row={project.id}
       data-expanded={expanded || undefined}
@@ -174,7 +174,7 @@ function CheckRowView({
         <ChevronDownIcon
           size={16}
           aria-hidden="true"
-          className={cn(
+          className={cx(
             "shrink-0 text-muted transition-transform duration-280 ease-out-soft motion-reduce:transition-none",
             expanded && "rotate-180",
           )}
@@ -182,7 +182,7 @@ function CheckRowView({
       </button>
       <div
         id={bodyId}
-        className={cn(
+        className={cx(
           "grid transition-[grid-template-rows,opacity,visibility] duration-280 ease-out-soft motion-reduce:transition-none",
           expanded
             ? "visible grid-rows-[1fr] opacity-100"
@@ -202,7 +202,7 @@ function CheckRowView({
                     data-check={issue.check}
                   >
                     <span
-                      className={cn(
+                      className={cx(
                         "size-1.75 shrink-0 rounded-none",
                         issue.severity === "serious"
                           ? "bg-warning"
@@ -215,9 +215,9 @@ function CheckRowView({
                     </span>
                     <button
                       type="button"
-                      className={cn(
-                        textButton,
-                        "-my-1 min-h-8 shrink-0 px-1.5 text-xs",
+                      className={button(
+                        textTone,
+                        "-my-1 min-h-8 shrink-0 rounded-lg px-1.5 text-xs",
                       )}
                       disabled={Boolean(busy)}
                       onClick={() => void silence(issue)}
@@ -255,7 +255,7 @@ function CheckRowView({
                 {onEditProject ? (
                   <button
                     type="button"
-                    className={cn(textButton, "min-h-8 px-1.5 text-ui")}
+                    className={button(textTone, "min-h-8 rounded-lg px-1.5 text-ui")}
                     onClick={() => onEditProject(project.id)}
                   >
                     <EditIcon size={14} aria-hidden="true" />
@@ -387,7 +387,7 @@ export default function CheckQueue({
             id={`check-group-${id}`}
             className="flex min-h-9 items-center gap-2 border-b border-border text-ui font-medium text-ink"
           >
-            <Icon size={16} aria-hidden="true" className={cn("shrink-0", tone)} />
+            <Icon size={16} aria-hidden="true" className={cx("shrink-0", tone)} />
             {title}
             <span className="font-mono text-2xs text-muted tabular-nums">
               {groupRows.length}

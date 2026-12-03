@@ -7,9 +7,9 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { ChevronRightIcon, CloseIcon, LoginIcon } from "./icons";
+import { ChevronRightIcon, CloseIcon, LoginIcon } from "./icons-shared";
 import { Radio } from "./choice-mark";
-import { cn } from "../lib/cn";
+import { cx } from "../lib/cn";
 import { sheetLeave, sheetMotion } from "../lib/media";
 import { useBackgroundPush } from "../lib/background-push";
 import { keyboardFocused, unselectable } from "../lib/ui";
@@ -103,7 +103,7 @@ export const sheetTitleGap = "mt-0.5";
 export function SwitchTrack({ on }: { on: boolean }) {
   return (
     <span
-      className={cn(
+      className={cx(
         "flex h-5 w-9 shrink-0 items-center border border-ink p-[3px]",
         on ? "bg-ink" : "bg-surface",
         // A row that can't be used: fainter.
@@ -112,7 +112,7 @@ export function SwitchTrack({ on }: { on: boolean }) {
       aria-hidden="true"
     >
       <span
-        className={cn(
+        className={cx(
           "size-3",
           on ? "translate-x-4 bg-surface" : "border border-ink bg-transparent",
         )}
@@ -228,7 +228,7 @@ export function BottomSheet({
       // Its swipes are its own, not those of a drawer it opened from.
       data-base-ui-swipe-ignore=""
       tabIndex={-1}
-      className={cn(
+      className={cx(
         "m-auto mb-0 w-full max-w-none overflow-visible border-0 bg-transparent p-0 text-ink outline-none",
         sheetBackdrop,
         unselectable,
@@ -244,21 +244,21 @@ export function BottomSheet({
       <div
         ref={sheet}
         data-sheet-motion=""
-        className={cn(
+        className={cx(
           "flex flex-col rounded-t-sheet border-t border-ink bg-surface px-2 pb-[calc(10px+env(safe-area-inset-bottom))] sheet-motion:animate-sheet-in",
           className,
         )}
       >
         <div
-          className={cn(
+          className={cx(
             sheetHead,
             "-mx-2 px-3 pb-3",
-            title && cn(sheetHeadRuled, "mb-1.5"),
+            title && cx(sheetHeadRuled, "mb-1.5"),
           )}
         >
           <SheetGrip />
           {title && (
-            <h2 className={cn(sheetTitle, sheetTitleGap, "self-start px-2")}>{title}</h2>
+            <h2 className={cx(sheetTitle, sheetTitleGap, "self-start px-2")}>{title}</h2>
           )}
         </div>
         <SheetCloseContext value={close}>{children}</SheetCloseContext>
@@ -323,7 +323,7 @@ function SheetActions({
       {actions.map((action) => (
         <li
           key={action.id}
-          className={cn(
+          className={cx(
             action.aside && "flex items-center gap-1",
             action.divided && "mt-1.5 border-t border-border pt-1.5",
           )}
@@ -338,13 +338,16 @@ function SheetActions({
             aria-pressed={action.pressed ?? action.selected}
             role={action.checked !== undefined ? "switch" : undefined}
             aria-checked={action.checked}
-            className={cn(
+            className={cx(
               "flex min-h-12 w-full items-center gap-3 rounded-lg px-3 text-left text-body -outline-offset-2",
               "transition-colors duration-150 motion-reduce:transition-none",
               rowPress,
-              "[&>svg]:shrink-0 [&>svg]:text-muted",
-              action.locked && "text-muted [&>svg]:text-muted/60",
-              action.danger && "text-danger [&>svg]:text-danger",
+              "[&>svg]:shrink-0",
+              action.danger
+                ? "text-danger [&>svg]:text-danger"
+                : action.locked
+                  ? "text-muted [&>svg]:text-muted/60"
+                  : "[&>svg]:text-muted",
               action.selected && "font-medium",
             )}
             onClick={() =>
@@ -382,7 +385,7 @@ function SheetActions({
               type="button"
               data-sheet-action={action.aside.id}
               aria-label={action.aside.label}
-              className={cn(
+              className={cx(
                 "flex size-12 shrink-0 items-center justify-center rounded-lg text-muted -outline-offset-2",
                 "transition-colors duration-150 motion-reduce:transition-none",
                 rowPress,

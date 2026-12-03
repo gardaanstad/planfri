@@ -20,8 +20,9 @@ import { collectionGraph, projectGraph, siteGraph } from "../app/lib/structured-
 import { authorComments, projectComments } from "../app/lib/community";
 import { readRouteProject, readSharedProfile } from "../app/lib/server/share";
 import { readComments, readCommunity } from "../app/lib/server/community";
-import { readUnread } from "../app/lib/server/unread";
+import { readUnread, readViews } from "../app/lib/server/unread";
 import { readOpenProject, readOpenProjects } from "../app/lib/server/open-data";
+import { projectSnapshot, shortPoint } from "../app/lib/server/project-snapshot";
 import { authBackHref, loginHref, safeReturnPath } from "../app/lib/account-rules";
 import {
   categoriesWithProjects,
@@ -39,11 +40,8 @@ import {
 import { filterOpenData, parseOpenDataFilters } from "../app/lib/open-data";
 import { extentPoints, placeExtent } from "../app/lib/places";
 import { exploreSearch } from "../app/lib/explore-state";
-import { collectionSummary, type CollectionLink } from "../app/components/project-collection";
+import { collectionRows, collectionSummary, type CollectionLink } from "../app/components/project-collection";
 import { searchOf } from "../app/embed/embed-theme";
-import { metadata as notFoundMetadata } from "../web/pages/not-found";
-import { metadata as privacyMetadata } from "../web/pages/personvern";
-import { metadata as openDataMetadata } from "../web/pages/apne-data";
 import type { RootProps } from "../web/document";
 import type { PageName } from "../web/pages";
 import type { ExploreProps } from "../web/pages/explore";
@@ -58,6 +56,8 @@ export type PageResult = {
   props: Record<string, unknown>;
   metadata: Metadata;
   status?: number;
+  /** Its own Cache-Control; pages are the viewer's own otherwise (server/render.tsx). */
+  cacheControl?: string;
 };
 
 type Loader = (c: Context) => Promise<PageResult>;
@@ -82,6 +82,21 @@ export async function loadRoot(): Promise<RootProps> {
   };
 }
 
+/**
+ * The root's props as anyone sees them, without the request's cookies: for
+ * pages shared caches keep (the embeds), which must not differ by viewer.
+ */
+export function signedOutRoot(): RootProps {
+  return {
+    user: null,
+    isModerator: false,
+    memberView: false,
+    googleEnabled: googleConfigured(),
+    devLogin: devLoginEnabled(),
+    theme: undefined,
+  };
+}
+
 /** Every page's metadata, under its own; read per request for the origin. */
 export function rootMetadata(): Metadata {
   return {
@@ -93,6 +108,31 @@ export function rootMetadata(): Metadata {
 }
 
 /** The not-found page, alone, or in the explorer's layout on its paths. */
+// The metadata of the pages without data of their own (web/pages/not-found,
+// personvern, apne-data). Kept here rather than beside each component: a
+// page module exporting more than its component isn't a Fast Refresh
+// boundary, so an edit to what it imports (app/lib/ui.ts) reloaded the page.
+
+// Nothing here to preview.
+const notFoundMetadata: Metadata = {
+  title: "Fant ikke siden · Planfri",
+  description: null,
+  openGraph: null,
+  twitter: null,
+};
+
+const privacyMetadata = pageMetadata({
+  title: "Personvern · Planfri",
+  description: "Hva Planfri lagrer om deg, hvorfor, og hvordan du får det slettet.",
+  path: "/personvern",
+});
+
+const openDataMetadata: Metadata = {
+  title: "Åpne data · Planfri",
+  description:
+    "Last ned prosjektene på Planfri som GeoJSON eller CSV, hent dem fra et API, eller bygg inn et kart.",
+};
+
 export const notFoundMetadata404: Metadata = { ...notFoundMetadata, robots: { index: false } };
 
 /** A path segment decoded, or `fallback` if it's malformed. */
@@ -119,28 +159,44 @@ export const explorerPage: Loader = async (c) => {
   const known = isExplorerPath(segments);
   // A project's or a profile's name: a project's slug, now or before a rename.
   const name = known && value !== undefined ? decode(value) : "";
-  const [session, project, profile] = await Promise.all([
-    pageSession(),
+  // One round of queries after the session: what's everyone's (the
+  // projects, the page's project and comments) is asked for while it's read.
+  const reading = pageSession();
+  const views = reading.then((session) => (session ? readViews(session.user.id) : []));
+  // Awaited by the reads below; one that fails first mustn't leave it unhandled.
+  views.catch(() => {});
+  const [session, project, profile, comments, read, unread, snapshot] = await Promise.all([
+    reading,
     kind === "prosjekt" && name ? readRouteProject(name) : undefined,
     kind === "profil" && name ? readSharedProfile(name) : undefined,
+    // A project's page, or a profile, renders with its comments.
+    !name ? null : readComments(kind === "prosjekt" ? { slug: name } : authorComments(name)),
+    readCommunity(
+      reading.then((session) => ({
+        userId: session?.user.id,
+        moderator: !!session && moderates(session.user, c.req.raw.headers),
+      })),
+      { views },
+    ),
+    reading.then((session) => (session?.user.username ? readUnread(session.user.id, { views }) : null)),
+    // The page's project's full record (see `lib/list-project.ts`).
+    kind === "prosjekt" && name ? projectSnapshot() : undefined,
   ]);
   const userId = session?.user.id;
   const member = session?.user.username ? userId : undefined;
-  // A project's page, or a profile, renders with its comments.
-  const list = !name ? null : kind === "prosjekt" ? projectComments(project?.id ?? name) : authorComments(name);
-  const [community, unread, comments] = await Promise.all([
-    readCommunity(userId, !!session && moderates(session.user, c.req.raw.headers)),
-    member ? readUnread(member) : null,
-    list ? readComments(list) : null,
-  ]);
+  const list = !name ? null : kind === "prosjekt" ? (project ? projectComments(project.id) : null) : authorComments(name);
   const page = (metadata: Metadata, more?: Partial<ExploreProps>): PageResult => ({
     page: "explore",
     props: {
-      community,
+      community: read.data,
+      // The poll's first read is empty if nothing changed since.
+      communityTag: read.etag,
       userId,
       member,
       unread,
       comments: list && comments ? { [list]: comments } : undefined,
+      // Its panel renders in full: the list leaves out what only it shows.
+      records: project && snapshot ? [snapshot.record(project.id)?.project].filter((item) => !!item) : undefined,
       // Phones get the mobile layout in the first HTML, so it doesn't swap after load.
       mobileHint: isMobile(c.req.header("user-agent")),
       routeProject: project?.id,
@@ -193,32 +249,31 @@ async function collectionProjects(belongs: (project: Project) => boolean) {
   return { all, projects, summary: collectionSummary(projects) };
 }
 
-/** A place's or a category's page: its heading names it in the head and to search engines. */
+/**
+ * A place's or a category's page: its heading names it in the head and to
+ * search engines. The browser gets each project's row, not the project.
+ */
 function collectionPage({
   heading,
   description,
   path,
   crumbs,
+  projects,
   ...props
-}: Omit<CollectionProps, "structuredData"> & {
+}: Omit<CollectionProps, "structuredData" | "rows"> & {
   heading: string;
   description: string;
   path: string;
   crumbs: { name: string; path: string }[];
+  projects: Project[];
 }): PageResult {
   return {
     page: "collection",
     metadata: pageMetadata({ title: `${heading} · ${siteName}`, description, path }),
     props: {
       ...props,
-      structuredData: collectionGraph({
-        site: siteURL(),
-        path,
-        title: heading,
-        description,
-        crumbs,
-        projects: props.projects,
-      }),
+      rows: collectionRows(projects),
+      structuredData: collectionGraph({ site: siteURL(), path, title: heading, description, crumbs, projects }),
     } satisfies CollectionProps,
   };
 }
@@ -324,13 +379,53 @@ const welcome: Loader = async (c) => redirect(authBackHref(safeReturnPath(c.req.
 // ---------------------------------------------------------------------------
 // Embeds: /embed and /embed/prosjekt/<id>
 
+/**
+ * Embeds render as anyone sees them (other sites' frames get no cookies of
+ * Planfri's), so Vercel's CDN keeps each a few minutes.
+ */
+const embedCacheControl = "public, s-maxage=300, stale-while-revalidate=3600";
+
+/** What neither the embed's map nor its card reads of a project. */
+const notEmbedded = [
+  "images",
+  "imageCredit",
+  "imageDate",
+  "imageSource",
+  "descriptionSource",
+  "website",
+  "budgetEstimates",
+  "yearEstimates",
+  "phaseSources",
+  "recorded",
+  "contributors",
+  "related",
+] as const satisfies (keyof Project)[];
+
+/**
+ * What an embed's map and card read of a project: its shape (rounded), its
+ * standing and timeline; not its texts, photos, sources or history.
+ */
+function embedded(project: Project): Project {
+  const shown: Project = {
+    ...project,
+    image: "",
+    description: "",
+    developer: "",
+    center: shortPoint(project.center),
+    geometry: project.geometry.map(shortPoint),
+  };
+  for (const key of notEmbedded) delete shown[key];
+  return shown;
+}
+
 const embedMap: Loader = async (c) => {
   const search = searchOf(c.req.queries() as Record<string, string[]>);
   const filters = parseOpenDataFilters(search);
-  const projects = filterOpenData(await readOpenProjects(), filters).map(
-    // What the map draws: no texts, photos or posts.
-    (project) => ({ ...project, image: "", images: undefined, description: "", updates: [] }),
-  );
+  // What the map draws: no posts either, and no programmes, as in the
+  // explorer: their sections are drawn instead.
+  const projects = filterOpenData(await readOpenProjects(), filters)
+    .filter((project) => !project.programme)
+    .map((project) => ({ ...embedded(project), updates: [] }));
   const { bounds, place } = filters;
   const extent = place ? placeExtent(place) : undefined;
   const framePoints: Point[] | undefined = bounds
@@ -364,6 +459,7 @@ const embedMap: Loader = async (c) => {
   return {
     page: "embed",
     metadata: { title: "Prosjektkart · Planfri", robots: { index: false } },
+    cacheControl: embedCacheControl,
     props: {
       kind: "map",
       tema: search.get("tema") ?? undefined,
@@ -382,19 +478,28 @@ const embedProject: Loader = async (c) => {
     findRouteProject(key, await readOpenProjects()) ??
     null;
   if (!found) notFound();
-  // Only what the card shows: the photos and posts stay on Planfri.
-  const shown = { ...found, image: "", images: undefined, description: "" };
+  // Only what the card shows: the photos stay on Planfri; its posts mark
+  // its timeline.
   return {
     page: "embed",
     metadata: { title: `${found.title} · Planfri`, robots: { index: false } },
-    props: { kind: "project", tema: c.req.query("tema"), project: { project: shown, site: siteURL() } } satisfies EmbedProps,
+    cacheControl: embedCacheControl,
+    props: {
+      kind: "project",
+      tema: c.req.query("tema"),
+      project: { project: embedded(found), site: siteURL() },
+    } satisfies EmbedProps,
   };
 };
 
 // ---------------------------------------------------------------------------
 
-/** Paths and their pages; anything else is the explorer's, or not found there. */
-export const pageRoutes: [path: string, loader: Loader][] = [
+/**
+ * Paths and their pages; anything else is the explorer's, or not found
+ * there. `signedOut` pages render without the session or cookies
+ * (signedOutRoot).
+ */
+export const pageRoutes: [path: string, loader: Loader, options?: { signedOut: true }][] = [
   ["/personvern", async () => ({ page: "personvern", props: {}, metadata: privacyMetadata })],
   ["/apne-data", async () => ({ page: "apne-data", props: { site: siteURL() }, metadata: openDataMetadata })],
   ["/sted/:slug", place],
@@ -402,6 +507,6 @@ export const pageRoutes: [path: string, loader: Loader][] = [
   ["/logg-inn", login],
   ["/konto", account],
   ["/velkommen", welcome],
-  ["/embed", embedMap],
-  ["/embed/prosjekt/:id", embedProject],
+  ["/embed", embedMap, { signedOut: true }],
+  ["/embed/prosjekt/:id", embedProject, { signedOut: true }],
 ];

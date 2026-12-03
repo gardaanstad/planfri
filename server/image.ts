@@ -3,9 +3,9 @@
  * `/_image?url=/api/uploads/…&w=640&q=75`, the source resized with sharp to
  * that width, as WebP for browsers that take it. Only the site's own images,
  * read through the app itself, so private uploads stay private. On Vercel,
- * `/_vercel/image` does this instead (vercel.json).
+ * `/_vercel/image` does this instead (vercel.json), so sharp (libvips) loads
+ * on the first image asked for here, not with the app.
  */
-import sharp from "sharp";
 import { deviceSizes, imageMaxAge, imageSizes } from "../shims/next/image";
 
 const widths = new Set([...deviceSizes, ...imageSizes]);
@@ -29,6 +29,7 @@ export async function optimizeImage(request: Request, fetchLocal: (path: string)
     const original = new Uint8Array(await upstream.arrayBuffer());
     if (type === "image/svg+xml" || type === "image/gif") image = { body: original, type };
     else {
+      const { default: sharp } = await import("sharp");
       const resized = sharp(original).rotate().resize({ width, withoutEnlargement: true });
       image = webp
         ? { body: new Uint8Array(await resized.webp({ quality }).toBuffer()), type: "image/webp" }

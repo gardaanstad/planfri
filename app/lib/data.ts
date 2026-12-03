@@ -181,6 +181,39 @@ export type Project = {
    */
   slug?: string;
 };
+/**
+ * An update as the explorer's list holds it: what's told in full, and
+ * where it's from, load with the project (see `ListProject`). `told` marks
+ * one that has a body.
+ */
+export type ListUpdate = Omit<ProjectUpdate, "body" | "sourceUrl"> & {
+  told?: true;
+};
+/**
+ * What a project's own page reads, below its first lines, and the list,
+ * the map and the filters don't.
+ */
+export const recordOnly = [
+  "description",
+  "descriptionSource",
+  "phaseSources",
+] as const;
+/**
+ * A project as every explorer page and poll carries it: what the list, the
+ * map, the filters and the sorts read, its description cut to the lede a
+ * card shows. A project's full record loads as it opens (see
+ * `lib/list-project.ts`). A `Project` is one too.
+ */
+export type ListProject = Omit<
+  Project,
+  (typeof recordOnly)[number] | "updates"
+> & {
+  /** The description's first paragraph, cut short: a card shows two lines. */
+  lede?: string;
+  /** Names the record it was cut from; see `lib/list-project.ts`. */
+  rev?: string;
+  updates: ListUpdate[];
+};
 export type Comment = {
   id: string;
   projectId: string;
@@ -203,7 +236,7 @@ export function hasPhoto(project: Pick<Project, "image">) {
     Boolean(project.image) && !project.image.startsWith("/images/kategori-")
   );
 }
-function isOriginUpdate(update: ProjectUpdate, projectId: string) {
+function isOriginUpdate(update: ListUpdate, projectId: string) {
   return update.origin === true || update.id === `${projectId}-origin`;
 }
 /**
@@ -211,21 +244,21 @@ function isOriginUpdate(update: ProjectUpdate, projectId: string) {
  * an event on the timeline dated by its year or month (as stored, `2019-03`,
  * or typed, `3.2019`), which may be told in full too.
  */
-export const isPost = (update: ProjectUpdate) =>
-  Boolean(update.body) &&
+export const isPost = (update: ListUpdate | ProjectUpdate) =>
+  Boolean(("told" in update && update.told) || ("body" in update && update.body)) &&
   !update.consultation &&
   /^\d{4}-\d{2}-\d{2}/.test(update.date);
 /**
  * Every event on the project's timeline, posts included, oldest first;
  * historical "Om prosjektet" entries excluded.
  */
-export function projectEvents(project: Project): ProjectUpdate[] {
+export function projectEvents<P extends ListProject>(project: P): P["updates"] {
   return project.updates
     .filter((update) => !isOriginUpdate(update, project.id))
     .sort((a, b) => dateTime(a.date) - dateTime(b.date));
 }
 /** The project's posts, newest first: its news, as cards and unread marks count it. */
-export function projectPosts(project: Project): ProjectUpdate[] {
+export function projectPosts<P extends ListProject>(project: P): P["updates"] {
   return projectEvents(project).filter(isPost).reverse();
 }
 /**
@@ -243,7 +276,7 @@ export function withEvents(
   ];
 }
 /** The cover as a photo, with its credit; none when the project has no photo. */
-function coverPhoto(project: Project): ProjectImage[] {
+function coverPhoto(project: ListProject): ProjectImage[] {
   if (!hasPhoto(project)) return [];
   return [
     {
@@ -258,7 +291,7 @@ function coverPhoto(project: Project): ProjectImage[] {
   ];
 }
 /** The project's own photos first, then every distinct photo from its updates. */
-export function projectPhotos(project: Project): ProjectImage[] {
+export function projectPhotos(project: ListProject): ProjectImage[] {
   const photos = coverPhoto(project);
   const more = [
     ...(project.images ?? []),
@@ -269,7 +302,7 @@ export function projectPhotos(project: Project): ProjectImage[] {
   return photos;
 }
 /** The project's own photos, cover first; update photos are left out. */
-export function ownPhotos(project: Project): ProjectImage[] {
+export function ownPhotos(project: ListProject): ProjectImage[] {
   return [...coverPhoto(project), ...(project.images ?? [])];
 }
 /**
@@ -413,7 +446,7 @@ export function centroid(points: Point[]): Point {
   ];
 }
 /** Older projects predate `created`; their first post stands in. */
-export function projectAddedAt(project: Project) {
+export function projectAddedAt(project: ListProject) {
   return (
     project.created ??
     project.updates
@@ -485,7 +518,7 @@ const maxDotZoom = 16;
  * Below this zoom the project shows as its dot: at the latest where every
  * alignment or area does, sooner when it's small enough to be a scribble.
  */
-export function dotZoomOf(project: Project) {
+export function dotZoomOf(project: ListProject) {
   const line = project.geometryType === "line";
   const { size } = projectedShape(project);
   // Zoom 0 draws the world 256 pixels wide, each zoom step twice that.
@@ -525,7 +558,7 @@ const mercator = ([lat, lng]: Point): Point => [
 // Projected once per project: the list checks every project on each frame
 // the map moves.
 const projected = new WeakMap<
-  Project,
+  ListProject,
   {
     points: Point[];
     min: Point;
@@ -536,7 +569,7 @@ const projected = new WeakMap<
     size: number;
   }
 >();
-function projectedShape(project: Project) {
+function projectedShape(project: ListProject) {
   let shape = projected.get(project);
   if (shape) return shape;
   const points = project.geometry.map(mercator);
@@ -582,7 +615,7 @@ function projectedShape(project: Project) {
  * a bend or a slanted alignment passing outside doesn't count. Zoomed out,
  * an alignment is its dot.
  */
-export function projectInBounds(project: Project, bounds: ViewBounds) {
+export function projectInBounds(project: ListProject, bounds: ViewBounds) {
   const [west, south] = mercator([bounds.south, bounds.west]);
   const [east, north] = mercator([bounds.north, bounds.east]);
   const inside = ([x, y]: Point) =>

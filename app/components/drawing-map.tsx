@@ -30,20 +30,19 @@ import {
   type MapView,
 } from "../lib/explore-state";
 import type { SnapStatus } from "../lib/osm-snap-source";
-import { cn } from "../lib/cn";
-import { controlBase, iconButton, segmentedFrame, segmentedOption } from "../lib/ui";
+import { cx } from "../lib/cn";
+import { button, iconFrame, iconHover, segmentedFrame, segmentedOption } from "../lib/ui";
 import { DrawSurfaceContext } from "./draw-surface";
 
 const ProjectMap = dynamic(() => import("./project-map"), { ssr: false });
 
 type Shape = "area" | "line";
 
-const segment = cn(segmentedOption, "text-xs");
-const toolButton = cn(iconButton, "size-9 rounded-lg pointer-coarse:size-11");
-const smallButton = cn(
-  controlBase,
-  "min-h-8 rounded-lg px-3 text-xs pointer-coarse:min-h-10",
-);
+const segment = cx(segmentedOption, "text-xs");
+const toolSize = "size-9 rounded-lg pointer-coarse:size-11";
+const toolButton = cx(iconFrame, iconHover, toolSize);
+const smallButton = (tone: string) =>
+  button(tone, "min-h-8 rounded-lg px-3 text-xs pointer-coarse:min-h-10");
 
 // What the snapping toggle says beside its name, as snapping stands.
 const snapNotes: Record<SnapStatus, string> = {
@@ -171,7 +170,7 @@ export default function DrawingMap({
     <button
       ref={clearButton}
       type="button"
-      className={cn(toolButton, "hover:bg-danger-soft hover:text-danger")}
+      className={cx(iconFrame, "hover:bg-danger-soft hover:text-danger", toolSize)}
       disabled={!points.length}
       onClick={() => setConfirmClear(true)}
       aria-label="Fjern alle punkter"
@@ -198,14 +197,13 @@ export default function DrawingMap({
         >
           <p
             id={`${ids}-clear`}
-            className={cn("mr-auto text-xs font-medium text-ink", surface && "pl-2")}
+            className={cx("mr-auto text-xs font-medium text-ink", surface && "pl-2")}
           >
             Fjerne alle {points.length} punkter?
           </p>
           <button
             type="button"
-            className={cn(
-              smallButton,
+            className={smallButton(
               "border border-danger/30 text-danger hover:bg-danger-soft",
             )}
             onClick={() => {
@@ -219,8 +217,7 @@ export default function DrawingMap({
           <button
             ref={keepClear}
             type="button"
-            className={cn(
-              smallButton,
+            className={smallButton(
               "border border-border-strong text-ink hover:bg-surface-muted",
             )}
             onClick={cancelClear}
@@ -255,7 +252,7 @@ export default function DrawingMap({
           <div className="ml-auto flex items-center gap-0.5">
             <button
               type="button"
-              className={cn(
+              className={cx(
                 toolButton,
                 "aria-pressed:bg-ink/[0.08] aria-pressed:data-[idle]:text-muted",
               )}
@@ -274,7 +271,7 @@ export default function DrawingMap({
               <MagnetIcon
                 size={18}
                 aria-hidden="true"
-                className={cn(
+                className={cx(
                   snap && snapStatus === "loading" && "motion-safe:animate-pulse",
                 )}
               />
@@ -323,8 +320,7 @@ export default function DrawingMap({
             {surface ? null : maximized ? (
               <button
                 type="button"
-                className={cn(
-                  smallButton,
+                className={smallButton(
                   "ml-1 border border-border-strong bg-surface text-ink hover:bg-surface-muted",
                 )}
                 onClick={minimize}
@@ -418,7 +414,7 @@ export default function DrawingMap({
         {toolsInner}
       </div>
       <div
-        className={cn(
+        className={cx(
           "relative overflow-hidden rounded-xl border border-ink",
           maximized ? "min-h-0 flex-1" : "h-80 max-md:h-72",
           frameClassName,
@@ -466,7 +462,7 @@ export default function DrawingMap({
       <dialog
         ref={dialog}
         aria-label="Tegn på kartet"
-        className={cn(
+        className={cx(
           "fixed inset-0 m-0 h-dvh max-h-none w-dvw max-w-none border-0 bg-surface text-ink",
           "open:flex open:flex-col open:gap-2",
           "px-[max(12px,env(safe-area-inset-left))] pt-[max(8px,env(safe-area-inset-top))] pb-[max(8px,env(safe-area-inset-bottom))]",

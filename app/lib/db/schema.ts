@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { relations, sql } from "drizzle-orm";
 import {
   blob,
   customType,
@@ -367,3 +367,18 @@ export const projectRevision = sqliteTable(
     index("project_revision_project_idx").on(t.projectId, t.createdAt),
   ],
 );
+
+/**
+ * For Better Auth's joins (`advanced.database.joins`): a session read with
+ * its user in one query, a user with their accounts.
+ */
+export const userRelations = relations(user, ({ many }) => ({
+  sessions: many(session),
+  accounts: many(account),
+}));
+export const sessionRelations = relations(session, ({ one }) => ({
+  user: one(user, { fields: [session.userId], references: [user.id] }),
+}));
+export const accountRelations = relations(account, ({ one }) => ({
+  user: one(user, { fields: [account.userId], references: [user.id] }),
+}));

@@ -8,11 +8,11 @@ import {
   type ReactNode,
 } from "react";
 import { flushSync } from "react-dom";
-import { cn } from "../lib/cn";
-import { menuPopup } from "../lib/ui";
+import { cx } from "../lib/cn";
+import { menuPopupFrame } from "../lib/ui";
 import AlertList, { prefetchAlerts } from "./alert-list";
 import type { FeedTarget } from "./activity-feed";
-import { useDropdownShield } from "./dropdown";
+import { useDropdownShield } from "./dropdown-shield";
 import { openedByKeyboard } from "./action-sheet";
 import { useAuth } from "./auth-provider";
 
@@ -142,9 +142,9 @@ export default function AlertsPopover({
           <div
             role="dialog"
             aria-label="Varsler"
-            className={cn(
-              menuPopup,
-              "flex min-h-0 flex-col overflow-hidden p-0",
+            className={cx(
+              menuPopupFrame,
+              "flex min-h-0 min-w-52 flex-col overflow-hidden p-0",
             )}
             data-alerts-popup=""
           >

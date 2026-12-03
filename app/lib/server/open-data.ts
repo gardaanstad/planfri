@@ -1,9 +1,6 @@
 import "server-only";
-import { getDb } from "../db/client";
-import { project } from "../db/schema";
 import { siteURL } from "../auth";
 import type { Project } from "../data";
-import { withSlug } from "../db/slugs";
 import {
   filterOpenData,
   openDataFormats,
@@ -12,26 +9,21 @@ import {
   toGeoJson,
   type OpenDataFormat,
 } from "../open-data";
-import { withProgrammes } from "../programmes";
-import { withRecorded } from "./revisions";
+import { projectSnapshot } from "./project-snapshot";
 
 /**
  * Every published project. The project table holds only what moderators
- * approved; suggestions, photos' uploaders and members live elsewhere.
+ * approved; suggestions, photos' uploaders and members live elsewhere. A
+ * programme as the explorer reads it: its standing from its sections; each
+ * project with how its budget and year have moved, and its slug. Shared:
+ * never changed by its readers.
  */
 export async function readOpenProjects(): Promise<Project[]> {
-  const rows = await getDb()
-    .select({ data: project.data, recorded: project.recorded, slug: project.slug })
-    .from(project);
-  // A programme as the explorer reads it: its standing from its sections;
-  // each project with how its budget and year have moved, and its slug.
-  return withProgrammes(
-    rows.map((row) => withSlug(withRecorded(row.data, row.recorded), row.slug)),
-  );
+  return (await projectSnapshot()).open();
 }
 
 export async function readOpenProject(id: string): Promise<Project | null> {
-  return (await readOpenProjects()).find((item) => item.id === id) ?? null;
+  return (await projectSnapshot()).openProject(id) ?? null;
 }
 
 /** Anyone may read the export, from any site. */

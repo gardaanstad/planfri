@@ -7,18 +7,18 @@ import {
   useState,
   type KeyboardEvent,
 } from "react";
-import { cn } from "../lib/cn";
+import { cx } from "../lib/cn";
 
 /** A combobox's list of options, in the top layer under (or over) its field. */
 export const comboboxMenu = (shown: boolean) =>
-  cn(
+  cx(
     "fixed inset-auto z-900 m-0 flex-col gap-1 overflow-y-auto overscroll-contain rounded-xl border border-ink bg-surface p-1.5 text-ink shadow-popover",
     shown ? "flex" : "hidden",
   );
 
 /** One option in a combobox's list; `active` while the arrows are on it. */
 export const comboboxOption = (active: boolean) =>
-  cn(
+  cx(
     "relative flex min-h-9 w-full shrink-0 cursor-default rounded-lg px-2.5 py-1.5 text-left",
     "pointer-coarse:min-h-11 hover:bg-surface-muted",
     "pointer-coarse:active:bg-ink/[0.05] dark:pointer-coarse:active:bg-surface-muted/65",

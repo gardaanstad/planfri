@@ -21,24 +21,47 @@ import {
   type MutationResult,
 } from "../lib/community";
 import type { CommunityMutation } from "../lib/community-rules";
-import type { Comment, Project } from "../lib/data";
+import type { Comment, ListProject, Project } from "../lib/data";
+import { listProject, recordUrl, withRecord } from "../lib/list-project";
 import { withProgrammes } from "../lib/programmes";
 import type { SuggestionInput, SuggestionMutation } from "../lib/suggestions";
 
 type CommentLists = Partial<Record<CommentList, Comment[]>>;
-type CommunityContext = CommunityData & {
-  /** Comment lists loaded so far; read them with `useComments`. */
-  comments: CommentLists;
-  /** Keeps a list loaded and current while the returned cleanup is pending. */
-  watch: (list: CommentList) => () => void;
+type CommunityContext = Omit<CommunityData, "votes"> & {
   mutate: (mutation: CommunityMutation) => Promise<void>;
   refresh: () => Promise<void>;
   /** Sends a member's suggestion to the moderation queue. */
   suggest: (suggestion: SuggestionInput) => Promise<void>;
 };
+/** A project's full record, and the list's `rev` it was read for. */
+type HeldRecord = { project: Project; rev: string | undefined };
+/**
+ * Projects' full records, read as they open (see `lib/list-project.ts`): a
+ * context of its own, so a record arriving re-renders only what reads it.
+ */
+type RecordsContext = {
+  records: Record<string, HeldRecord>;
+  /** Reads a project's record, unless the one held is its list form's. */
+  load: (project: ListProject) => void;
+};
+/**
+ * The discussions: comment lists and the member's votes. A context of its
+ * own, so loading a project's comments or casting a vote re-renders only
+ * what reads them, not everything that reads the projects.
+ */
+type CommentsContext = {
+  /** Comment lists loaded so far; read them with `useComments`. */
+  comments: CommentLists;
+  /** The member's votes, by comment, pending ones included. */
+  votes: Record<string, number>;
+  /** Keeps a list loaded and current while the returned cleanup is pending. */
+  watch: (list: CommentList) => () => void;
+};
 // Returning to the tab reads again only if the last request is this old.
 const STALE_AFTER = 30_000;
 const Context = createContext<CommunityContext | null>(null);
+const Comments = createContext<CommentsContext | null>(null);
+const Records = createContext<RecordsContext | null>(null);
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 // Polling mostly returns what is already shown; keeping unchanged parts by
 // reference spares the explorer and map from rebuilding on every read.
@@ -46,7 +69,7 @@ function reuse<T>(current: T, next: T) {
   return same(current, next) ? current : next;
 }
 /** Keeps each unchanged project by reference, and the list if all are. */
-function reuseProjects(current: Project[], next: Project[]) {
+function reuseProjects(current: ListProject[], next: ListProject[]) {
   const byId = new Map(current.map((project) => [project.id, project]));
   let changed = current.length !== next.length;
   const merged = next.map((project, index) => {
@@ -60,50 +83,102 @@ function reuseProjects(current: Project[], next: Project[]) {
   });
   return changed ? merged : current;
 }
-function merge(current: CommunityData, next: CommunityData): CommunityData {
-  return {
+type Held = Omit<CommunityData, "votes">;
+/** The read laid over what's held, unchanged parts kept; `current` if all are. */
+function merge(current: Held, next: Held): Held {
+  const merged: Held = {
     projects: reuseProjects(current.projects, next.projects),
     activity: reuse(current.activity, next.activity),
     saved: reuse(current.saved, next.saved),
-    votes: reuse(current.votes, next.votes),
     suggestions: next.suggestions,
     reviewed: next.reviewed,
     alerts: next.alerts,
     checks: next.checks,
   };
+  return (Object.keys(merged) as (keyof Held)[]).every(
+    (key) => merged[key] === current[key],
+  )
+    ? current
+    : merged;
 }
-/** Reads the community, or null if it's unchanged since the read tagged `etag`. */
-async function readCommunity(etag: string | null) {
-  const response = await fetch("/api/community", {
+/** A read without the member's votes, which the discussion's context holds. */
+function withoutVotes(data: CommunityData): Held {
+  const rest: Partial<CommunityData> = { ...data };
+  delete rest.votes;
+  return rest as Held;
+}
+/** Reads `url`, or null if it's unchanged since the read tagged `etag`. */
+async function readTagged<T>(url: string, etag: string | null | undefined) {
+  const response = await fetch(url, {
     cache: "no-store",
     headers: etag ? { "If-None-Match": etag } : {},
   });
   if (response.status === 304) return null;
   if (!response.ok) throw new Error("Noe gikk galt. Prøv igjen.");
   return {
-    data: (await response.json()) as CommunityData,
+    data: (await response.json()) as T,
     etag: response.headers.get("ETag"),
   };
+}
+/** The lists a read's comment counts say have changed. */
+function changedLists(
+  lists: Iterable<CommentList>,
+  before: Held["activity"],
+  after: Held["activity"],
+) {
+  const same = (id: string) =>
+    before[id]?.comments === after[id]?.comments &&
+    before[id]?.recent === after[id]?.recent;
+  const ids = new Set([...Object.keys(before), ...Object.keys(after)]);
+  const any = [...ids].some((id) => !same(id));
+  return [...lists].filter((list) =>
+    list.startsWith("project:")
+      ? !same(list.slice("project:".length))
+      : // A member's own list changes with any discussion.
+        any,
+  );
 }
 export function CommunityProvider({
   children,
   initialData,
+  initialTag,
   initialUserId,
   initialComments,
+  initialRecords,
 }: {
   children: ReactNode;
   initialData: CommunityData;
+  /** Records the page was rendered with: its project's. */
+  initialRecords?: Project[];
+  /** The server's tag for `initialData`, so the first poll can come back empty. */
+  initialTag?: string;
   initialUserId?: string;
   initialComments?: CommentLists;
 }) {
   const { user } = useAuth();
-  const [state, setState] = useState({
-    data: initialData,
+  const [state, setState] = useState(() => ({
+    data: withoutVotes(initialData),
     userId: initialUserId,
-  });
+  }));
+  // The member's confirmed votes: held apart, so a vote changes only the
+  // discussion's context.
+  const [confirmedVotes, setConfirmedVotes] = useState(initialData.votes);
   const [comments, setComments] = useState<CommentLists>(
     initialComments ?? {},
   );
+  const [records, setRecords] = useState<Record<string, HeldRecord>>(() => {
+    const revs = new Map(
+      initialData.projects.map((project) => [project.id, project.rev]),
+    );
+    return Object.fromEntries(
+      (initialRecords ?? []).map((project) => [
+        project.id,
+        { project, rev: revs.get(project.id) },
+      ]),
+    );
+  });
+  // Records being read, by the list's `rev` they're read for.
+  const loadingRecords = useRef(new Map<string, string | undefined>());
   // Saves and votes shown before the server confirms them, by project and
   // by comment.
   const [pendingSaves, setPendingSaves] = useState<Record<string, boolean>>(
@@ -120,13 +195,17 @@ export function CommunityProvider({
   // Whose data is held: the server's render needs no immediate refetch.
   const loadedFor = useRef(initialUserId);
   // The tag of the read held, sent back so an unchanged read is empty.
-  const etag = useRef<string | null>(null);
+  const etag = useRef<string | null>(initialTag ?? null);
+  // The comment counts held, to tell which watched lists a read changed.
+  const activity = useRef(initialData.activity);
   // When the last read or write went out, so returning to the tab reads
   // once, and only if the data is a while old.
   const lastRequest = useRef(0);
-  // How many readers each comment list has, and the latest read of each.
+  // How many readers each comment list has, the latest read of each, and
+  // the tag of the read held.
   const watched = useRef(new Map<CommentList, number>());
   const listRevision = useRef(new Map<CommentList, number>());
+  const listTags = useRef(new Map<CommentList, string>());
   // Lists the server rendered with, current for their first reader.
   const rendered = useRef(
     new Set(Object.keys(initialComments ?? {}) as CommentList[]),
@@ -134,10 +213,14 @@ export function CommunityProvider({
   useEffect(() => {
     identity.current = user?.id;
   }, [user?.id]);
+  useEffect(() => {
+    activity.current = state.data.activity;
+  }, [state.data.activity]);
 
   const setList = useCallback((list: CommentList, next: Comment[]) => {
-    // Supersedes any read of the list still under way.
+    // Supersedes any read of the list still under way, and its tag.
     listRevision.current.set(list, (listRevision.current.get(list) ?? 0) + 1);
+    listTags.current.delete(list);
     setComments((lists) => ({
       ...lists,
       [list]: lists[list] ? reuse(lists[list], next) : next,
@@ -146,19 +229,22 @@ export function CommunityProvider({
   const loadList = useCallback(async (list: CommentList) => {
     const version = (listRevision.current.get(list) ?? 0) + 1;
     listRevision.current.set(list, version);
-    const { comments } = await apiRequest<{ comments: Comment[] }>(
+    const read = await readTagged<{ comments: Comment[] }>(
       commentListUrl(list),
+      listTags.current.get(list),
     );
-    if (listRevision.current.get(list) === version)
-      setComments((lists) => ({
-        ...lists,
-        [list]: lists[list] ? reuse(lists[list], comments) : comments,
-      }));
+    if (!read || listRevision.current.get(list) !== version) return;
+    if (read.etag) listTags.current.set(list, read.etag);
+    else listTags.current.delete(list);
+    setComments((lists) => ({
+      ...lists,
+      [list]: lists[list] ? reuse(lists[list], read.data.comments) : read.data.comments,
+    }));
   }, []);
   const reloadWatched = useCallback(
-    (only?: (list: CommentList) => boolean) => {
+    (only: (list: CommentList) => boolean) => {
       for (const list of watched.current.keys())
-        if (!only || only(list))
+        if (only(list))
           void loadList(list).catch(() => {
             /* Keep the last successful read. */
           });
@@ -169,11 +255,20 @@ export function CommunityProvider({
     (list: CommentList) => {
       const readers = watched.current.get(list) ?? 0;
       watched.current.set(list, readers + 1);
-      // A list held from before shows at once and is read again.
-      if (!readers && !rendered.current.delete(list))
-        void loadList(list).catch(() => {
-          /* Readers show it as loading until a read succeeds. */
-        });
+      // A list held from before shows at once and is read again (empty if
+      // unchanged). A project's without comments needs no read: a comment
+      // since shows in the counts, and the next read of them loads it.
+      if (!readers && !rendered.current.delete(list)) {
+        if (
+          list.startsWith("project:") &&
+          !activity.current[list.slice("project:".length)]
+        )
+          setComments((lists) => (lists[list] ? lists : { ...lists, [list]: [] }));
+        else
+          void loadList(list).catch(() => {
+            /* Readers show it as loading until a read succeeds. */
+          });
+      }
       return () => {
         const left = (watched.current.get(list) ?? 1) - 1;
         if (left) watched.current.set(list, left);
@@ -187,18 +282,29 @@ export function CommunityProvider({
     const current = user?.id;
     const version = ++revision.current;
     lastRequest.current = Date.now();
-    reloadWatched();
-    const read = await readCommunity(
+    const read = await readTagged<CommunityData>(
+      "/api/community",
       loadedFor.current === current ? etag.current : null,
     );
     if (!read || identity.current !== current || revision.current !== version)
       return;
     loadedFor.current = current;
     etag.current = read.etag;
+    // Watched lists are read again only where the comment counts moved.
+    // Others' votes alone don't move them: those show as a list is opened.
+    const changed = changedLists(
+      watched.current.keys(),
+      activity.current,
+      read.data.activity,
+    );
+    activity.current = read.data.activity;
+    reloadWatched((list) => changed.includes(list));
+    const next = withoutVotes(read.data);
     setState((state) => ({
-      data: state.userId === current ? merge(state.data, read.data) : read.data,
+      data: state.userId === current ? merge(state.data, next) : next,
       userId: current,
     }));
+    setConfirmedVotes((votes) => reuse(votes, read.data.votes));
   }, [user?.id, reloadWatched]);
   useEffect(() => {
     const update = () => {
@@ -227,7 +333,7 @@ export function CommunityProvider({
   /** Lays a confirmed change over the data held. */
   const apply = useCallback(
     (result: MutationResult) => {
-      const update = (change: (data: CommunityData) => CommunityData) =>
+      const update = (change: (data: Held) => Held) =>
         setState((state) => ({ ...state, data: change(state.data) }));
       switch (result.action) {
         case "save":
@@ -240,29 +346,37 @@ export function CommunityProvider({
               : data.saved.filter((id) => id !== result.projectId),
           }));
         case "vote": {
-          update((data) => {
-            const votes = { ...data.votes, [result.commentId]: result.value };
+          setConfirmedVotes((current) => {
+            const votes = { ...current, [result.commentId]: result.value };
             if (!result.value) delete votes[result.commentId];
-            return { ...data, votes };
+            return votes;
           });
           return setComments((lists) => {
             const next: CommentLists = {};
             for (const [list, comments] of Object.entries(lists) as [
               CommentList,
               Comment[],
-            ][])
-              next[list] = comments.some((item) => item.id === result.commentId)
+            ][]) {
+              const has = comments.some((item) => item.id === result.commentId);
+              // Held no longer as the server tagged it.
+              if (has) listTags.current.delete(list);
+              next[list] = has
                 ? comments.map((item) =>
                     item.id === result.commentId
                       ? { ...item, votes: result.votes }
                       : item,
                   )
                 : comments;
+            }
             return next;
           });
         }
         case "comment":
         case "delete-comment":
+          activity.current = {
+            ...activity.current,
+            [result.projectId]: result.activity,
+          };
           update((data) => ({
             ...data,
             activity: { ...data.activity, [result.projectId]: result.activity },
@@ -270,16 +384,26 @@ export function CommunityProvider({
           setList(projectComments(result.projectId), result.comments);
           // The author's own list, if a profile shows it, has changed too.
           return reloadWatched((list) => list.startsWith("author:"));
-        case "project":
+        case "project": {
+          const saved = [result.project, ...(result.also ?? [])];
+          // Held as their own records until a read names them anew.
+          setRecords((records) => ({
+            ...records,
+            ...Object.fromEntries(
+              saved.map((project) => [project.id, { project, rev: undefined }]),
+            ),
+          }));
           return update((data) => {
             const projects = [...data.projects];
-            for (const saved of [result.project, ...(result.also ?? [])]) {
-              const index = projects.findIndex((item) => item.id === saved.id);
-              if (index < 0) projects.push(saved);
-              else projects[index] = saved;
+            for (const project of saved) {
+              const listed = listProject(project);
+              const index = projects.findIndex((item) => item.id === project.id);
+              if (index < 0) projects.push(listed);
+              else projects[index] = listed;
             }
             return { ...data, projects };
           });
+        }
         case "delete-project":
           return update((data) => {
             const activity = { ...data.activity };
@@ -394,9 +518,9 @@ export function CommunityProvider({
     return [...ids];
   }, [pendingSaves, state.data.saved]);
   const votes = useMemo(() => {
-    if (!Object.keys(pendingVotes).length) return state.data.votes;
-    return { ...state.data.votes, ...pendingVotes };
-  }, [pendingVotes, state.data.votes]);
+    if (!Object.keys(pendingVotes).length) return confirmedVotes;
+    return { ...confirmedVotes, ...pendingVotes };
+  }, [pendingVotes, confirmedVotes]);
   const personal = state.userId === user?.id && !!user;
   // A pending vote moves the comment's count by its difference from the
   // member's last confirmed vote.
@@ -410,57 +534,130 @@ export function CommunityProvider({
       next[list] = items.some((item) => item.id in pendingVotes)
         ? items.map((item) => {
             if (!(item.id in pendingVotes)) return item;
-            const change =
-              pendingVotes[item.id] - (state.data.votes[item.id] || 0);
+            const change = pendingVotes[item.id] - (confirmedVotes[item.id] || 0);
             return change ? { ...item, votes: item.votes + change } : item;
           })
         : items;
     return next;
-  }, [comments, pendingVotes, personal, state.data.votes]);
+  }, [comments, pendingVotes, personal, confirmedVotes]);
   // Programmes read where they stand off their sections.
   const projects = useMemo(
     () => withProgrammes(state.data.projects),
     [state.data.projects],
   );
+  const loadRecord = useCallback((project: ListProject) => {
+    const loading = loadingRecords.current;
+    if (loading.has(project.id) && loading.get(project.id) === project.rev)
+      return;
+    loading.set(project.id, project.rev);
+    void fetch(recordUrl(project.id, project.rev))
+      .then(async (response) => {
+        if (!response.ok) throw new Error(String(response.status));
+        const record = (await response.json()) as Project;
+        // The rev it's read for, unless the server answered with another.
+        const tag = response.headers.get("ETag")?.replace(/^(W\/)?"|"$/g, "");
+        if (loading.get(project.id) !== project.rev) return;
+        setRecords((records) => ({
+          ...records,
+          [project.id]: { project: record, rev: tag || project.rev },
+        }));
+      })
+      .catch(() => {
+        /* Its panel goes on showing the list's form; opening it again retries. */
+      })
+      .finally(() => {
+        if (loading.get(project.id) === project.rev) loading.delete(project.id);
+      });
+  }, []);
+  const recordsValue = useMemo(
+    () => ({ records, load: loadRecord }),
+    [records, loadRecord],
+  );
   const value = useMemo(
     () => ({
       ...state.data,
       projects,
-      comments: shownComments,
       saved: personal ? saved : [],
-      votes: personal ? votes : {},
       suggestions: personal ? state.data.suggestions : 0,
       reviewed: personal ? state.data.reviewed : 0,
       alerts: personal ? state.data.alerts : 0,
       checks: personal ? state.data.checks : 0,
-      watch,
       mutate,
       refresh,
       suggest,
     }),
-    [
-      state.data,
-      projects,
-      shownComments,
-      personal,
-      saved,
-      votes,
-      watch,
-      mutate,
-      refresh,
-      suggest,
-    ],
+    [state.data, projects, personal, saved, mutate, refresh, suggest],
   );
-  return <Context.Provider value={value}>{children}</Context.Provider>;
+  const discussion = useMemo(
+    () => ({
+      comments: shownComments,
+      votes: personal ? votes : {},
+      watch,
+    }),
+    [shownComments, personal, votes, watch],
+  );
+  return (
+    <Context.Provider value={value}>
+      <Records.Provider value={recordsValue}>
+        <Comments.Provider value={discussion}>{children}</Comments.Provider>
+      </Records.Provider>
+    </Context.Provider>
+  );
 }
 export function useCommunity() {
   const context = useContext(Context);
   if (!context) throw new Error("useCommunity requires CommunityProvider");
   return context;
 }
+function useRecords() {
+  const context = useContext(Records);
+  if (!context) throw new Error("useProjectRecord requires CommunityProvider");
+  return context;
+}
+/**
+ * A project's full record, laid under its list form, read while it's
+ * asked for; undefined until it first arrives. One held for an earlier
+ * `rev` shows while the current one is read.
+ */
+export function useProjectRecord(project: ListProject): Project | undefined {
+  const { records, load } = useRecords();
+  const held = records[project.id];
+  const current = !!held && held.rev === project.rev;
+  useEffect(() => {
+    // Read again only when the list names another record.
+    if (!current) load(project);
+  }, [current, project, load]);
+  return useMemo(
+    () => held && withRecord(project, held.project),
+    [project, held],
+  );
+}
+/** Reads a project's record ahead, as it's about to open. */
+export function usePrefetchRecord() {
+  const { records, load } = useRecords();
+  const held = useRef(records);
+  useEffect(() => {
+    held.current = records;
+  }, [records]);
+  return useCallback(
+    (project: ListProject) => {
+      if (held.current[project.id]?.rev !== project.rev) load(project);
+    },
+    [load],
+  );
+}
+function useDiscussion() {
+  const context = useContext(Comments);
+  if (!context) throw new Error("useComments requires CommunityProvider");
+  return context;
+}
 /** A comment list, loaded while it's read; undefined until it first is. */
 export function useComments(list: CommentList | null) {
-  const { comments, watch } = useCommunity();
+  const { comments, watch } = useDiscussion();
   useEffect(() => (list ? watch(list) : undefined), [list, watch]);
   return list ? comments[list] : undefined;
+}
+/** The member's votes, by comment, those on their way included. */
+export function useVotes() {
+  return useDiscussion().votes;
 }

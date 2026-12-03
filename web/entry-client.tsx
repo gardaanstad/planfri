@@ -14,16 +14,25 @@ addEventListener("vite:preloadError", (event) => {
   location.reload();
 });
 
-/** Dates went over as `{ $date }` (server/render.tsx): made dates again, in place. */
-function revive(value: unknown): unknown {
-  if (!value || typeof value !== "object") return value;
-  const object = value as Record<string, unknown>;
-  if (typeof object.$date === "string") return new Date(object.$date);
-  for (const key in object) object[key] = revive(object[key]);
-  return object;
+/**
+ * The page's data, as the server sent it (server/render.tsx). JSON has no
+ * dates: the user's, as better-auth gives them, are made dates again.
+ */
+function pageData(): PageData {
+  const data = JSON.parse(document.getElementById("page-data")!.textContent!) as PageData;
+  userDates(data.root.user);
+  // The account page's own copy of the user.
+  if (data.page === "konto") userDates(data.props.user as PageData["root"]["user"]);
+  return data;
 }
 
-const data = revive((self as unknown as { __PAGE__: PageData }).__PAGE__) as PageData;
+function userDates(user: PageData["root"]["user"]) {
+  if (!user) return;
+  user.createdAt = new Date(user.createdAt);
+  user.updatedAt = new Date(user.updatedAt);
+}
+
+const data = pageData();
 const Page = await loadPage(data.page);
 
 hydrateRoot(

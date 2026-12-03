@@ -1,9 +1,9 @@
 import Link from "next/link";
-import { ChevronLeftIcon } from "./icons";
+import { ChevronLeftIcon } from "./icons-shared";
 import type { ReactNode } from "react";
 
 import { BrandMark } from "./brand-mark";
-import { cn } from "../lib/cn";
+import { cx } from "../lib/cn";
 
 /**
  * A page of its own (Logg inn, Åpne data, a place's or a category's page),
@@ -33,7 +33,7 @@ export default function AuthShell({
       {/* The collapsed explorer's card: its 8px inset and 48px height. */}
       <nav
         aria-label="Planfri"
-        className={cn(
+        className={cx(
           "absolute top-2 left-2 z-30 flex h-12 items-center gap-1.5 border border-ink bg-surface pr-4 shadow-control",
           back === null ? "pl-[15px]" : "pl-[3px]",
           wide && "xl:fixed",
@@ -69,7 +69,7 @@ export default function AuthShell({
         // stays.
         <main className="flex flex-1 justify-center px-10 pt-16 pb-14 xl:pt-2 max-sm:px-0 max-sm:pb-0">
           <div
-            className={cn(
+            className={cx(
               "w-full border border-ink bg-surface px-8 pt-10 pb-10 shadow-card",
               "max-sm:border-x-0 max-sm:border-b-0 max-sm:px-4.5 max-sm:pt-7",
               column,

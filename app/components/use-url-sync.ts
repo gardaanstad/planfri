@@ -10,8 +10,10 @@ import { isExplorerPath, pathSegments } from "../lib/explore-route";
 
 /**
  * Filters and the map position live in the query string, for sharing and reloads. Each change replaces the entry, so
- * history only holds pages. The map's position is written once it has
- * rested, not after every move (`syncSoon`).
+ * history only holds pages. The map's position and the search as it's
+ * typed are written once they have rested, not after every move or key
+ * (`syncSoon`); a path made with `withSearch`, and leaving the page, write
+ * them at once.
  */
 export function useUrlSync({
   state,
@@ -46,15 +48,41 @@ export function useUrlSync({
     const search = searchFor();
     if (window.location.search !== search) replaceUrl(path + search);
   }, [searchFor]);
-  const { query, status, category, sort, year } = state;
-  useEffect(() => {
-    current.current = { query, status, category, sort, year };
-    syncUrl();
-  }, [query, status, category, sort, year, syncUrl]);
-  useEffect(() => () => window.clearTimeout(timer.current), []);
   const syncSoon = useCallback(() => {
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(syncUrl, 300);
+  }, [syncUrl]);
+  const { query, status, category, sort, year } = state;
+  useEffect(() => {
+    const last = current.current;
+    const typed =
+      last.query !== query &&
+      last.status === status &&
+      last.category === category &&
+      last.sort === sort &&
+      last.year === year;
+    current.current = { query, status, category, sort, year };
+    // The search as it's typed waits for a pause, as the map does: Safari
+    // throws after 100 replacements in 30 seconds.
+    if (typed) syncSoon();
+    else syncUrl();
+  }, [query, status, category, sort, year, syncUrl, syncSoon]);
+  useEffect(() => {
+    // Leaving the page (or the tab) writes what's pending, so the entry
+    // that's restored, shared or bookmarked is current.
+    const flush = () => {
+      if (timer.current) syncUrl();
+    };
+    const onHidden = () => {
+      if (document.visibilityState === "hidden") flush();
+    };
+    window.addEventListener("pagehide", flush);
+    document.addEventListener("visibilitychange", onHidden);
+    return () => {
+      window.clearTimeout(timer.current);
+      window.removeEventListener("pagehide", flush);
+      document.removeEventListener("visibilitychange", onHidden);
+    };
   }, [syncUrl]);
   const withSearch = useCallback(
     (path: string) => {

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useId } from "react";
 import { ChatIcon } from "./icons";
-import { cn } from "../lib/cn";
+import { cx } from "../lib/cn";
 import RelativeTime from "./relative-time";
 import { type Profile } from "../lib/profiles";
 import { projectHref } from "../lib/data";
@@ -137,7 +137,7 @@ export function ProfileContent({
                       event.preventDefault();
                       onOpenComment(comment.projectId, comment.id);
                     }}
-                    className={cn(
+                    className={cx(
                       "-mx-2 my-1 block rounded-lg px-2 py-2",
                       "hover:bg-ink/[0.05] pointer-coarse:active:bg-ink/[0.05] dark:hover:bg-surface-muted/65 dark:pointer-coarse:active:bg-surface-muted/65",
                     )}

@@ -5,7 +5,7 @@ import {
   isMainCategory,
   mainCategoryOf,
   matchesCategories,
-  type Project,
+  type ListProject,
   slugify,
   type Status,
 } from "./data";
@@ -28,33 +28,33 @@ export const placeBySlug = (slug: string) => placesBySlug.get(slug);
 export const categoryBySlug = (slug: string) => categoriesBySlug.get(slug);
 
 /** The places a project belongs to, smallest first: its city, then its county. */
-export const placesOf = (project: Project) =>
+export const placesOf = (project: ListProject) =>
   projectPlaces(project.city, project.center).flatMap(
     (name) => findPlace(name) ?? [],
   );
 
-export const inPlacePage = (project: Project, place: Place) =>
+export const inPlacePage = (project: ListProject, place: Place) =>
   inPlace(projectPlaces(project.city, project.center), place.name);
 
-export const inCategoryPage = (project: Project, category: Category) =>
+export const inCategoryPage = (project: ListProject, category: Category) =>
   matchesCategories(project.categories, [category]);
 
 /** Every place with a project, as "Sted" orders them: counties, then cities. */
-export function placesWithProjects(projects: Project[]) {
+export function placesWithProjects(projects: ListProject[]) {
   return places.filter((place) =>
     projects.some((project) => inPlacePage(project, place)),
   );
 }
 
 /** Every category with a project, mains each followed by their subcategories. */
-export function categoriesWithProjects(projects: Project[]) {
+export function categoriesWithProjects(projects: ListProject[]) {
   return categories.filter((category) =>
     projects.some((project) => inCategoryPage(project, category)),
   );
 }
 
 /** The category a project's page files it under first: its most specific. */
-export function primaryCategory(project: Project): Category | undefined {
+export function primaryCategory(project: ListProject): Category | undefined {
   const labels = categoryLabels(project.categories);
   return labels.find((name) => !isMainCategory(name)) ?? labels[0];
 }

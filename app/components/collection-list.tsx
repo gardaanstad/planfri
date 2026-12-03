@@ -3,13 +3,13 @@
 import Link from "next/link";
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { ArrowsVerticalIcon } from "./icons";
+import { ArrowsVerticalIcon } from "./icons-shared";
 import ChoiceSelect from "./choice-select";
 import { rememberOrigin } from "../lib/collection-origin";
-import { cn } from "../lib/cn";
+import { cx } from "../lib/cn";
 import { type Status, statuses } from "../lib/data";
 import { statusSections } from "../lib/landing";
-import { sortChoice, statusTone, wrapTitle } from "../lib/ui";
+import { sortChoice, statusMarkSized, statusTone, wrapTitle } from "../lib/ui";
 
 type TimelineStep = { phase: Status; label: string; year: string };
 
@@ -64,7 +64,9 @@ const sectionId = (status: Status) => statuses[status].label.toLocaleLowerCase("
 const bandTop = "top-1.5";
 const tick = "absolute top-0 h-4.5 w-px bg-ink";
 // The phase it's in: its tick longer and heavier, in its colour.
-const nowTick = "absolute -top-0.5 h-5.5 w-0.5 -translate-x-1/4";
+// Its middle on the phase's start, or its end on the line's end.
+const nowTickBase = "absolute -top-0.5 h-5.5 w-0.5";
+const nowTick = cx(nowTickBase, "-translate-x-1/4");
 
 /** A phase's name over its year, as the project page's timeline sets them. */
 function StepLabel({
@@ -78,7 +80,7 @@ function StepLabel({
 }) {
   return (
     <span
-      className={cn(
+      className={cx(
         "absolute top-6 flex flex-col whitespace-nowrap",
         align === "start" && "left-0 items-start",
         align === "middle" && "left-0 -translate-x-1/2 items-center",
@@ -86,7 +88,7 @@ function StepLabel({
       )}
     >
       <span
-        className={cn(
+        className={cx(
           "font-condensed text-xs leading-4 font-semibold",
           now ? "text-ink" : "text-muted",
         )}
@@ -127,7 +129,7 @@ function PhaseLine({ timeline, status }: { timeline: CollectionRow["timeline"]; 
         >
           <span
             aria-hidden="true"
-            className={cn(
+            className={cx(
               "absolute inset-x-0 h-1.5 overflow-hidden",
               bandTop,
               step.passed === 1
@@ -139,14 +141,14 @@ function PhaseLine({ timeline, status }: { timeline: CollectionRow["timeline"]; 
           >
             {step.passed > 0 && step.passed < 1 && (
               <span
-                className={cn("absolute inset-y-0 left-0", tone.bar)}
+                className={cx("absolute inset-y-0 left-0", tone.bar)}
                 style={{ width: `${step.passed * 100}%` }}
               />
             )}
           </span>
           <i
             aria-hidden="true"
-            className={cn(
+            className={cx(
               "left-0",
               step.phase === status ? [nowTick, tone.dot] : tick,
             )}
@@ -160,9 +162,9 @@ function PhaseLine({ timeline, status }: { timeline: CollectionRow["timeline"]; 
             <>
               <i
                 aria-hidden="true"
-                className={cn(
+                className={cx(
                   "right-0",
-                  end.phase === status ? [nowTick, tone.dot, "translate-x-1/4"] : tick,
+                  end.phase === status ? [nowTickBase, tone.dot, "translate-x-1/4"] : tick,
                 )}
               />
               <StepLabel step={end} now={end.phase === status} align="end" />
@@ -193,7 +195,7 @@ function Row({
           past the text, as the list's cards do. */}
       <Link
         href={row.href}
-        className={cn(
+        className={cx(
           "group relative isolate block py-5 max-md:py-4",
           "before:absolute before:-inset-x-2 before:inset-y-2 before:-z-1 max-md:before:inset-y-1.5",
           "hover:before:bg-ink/[0.05] dark:hover:before:bg-surface-muted/65",
@@ -230,7 +232,7 @@ function Row({
           )}
         </span>
         <span
-          className={cn(
+          className={cx(
             "mt-1 block text-item text-pretty text-ink decoration-1 underline-offset-3 group-hover:underline",
             wrapTitle,
           )}
@@ -361,7 +363,7 @@ export default function CollectionList({
       <ChoiceSelect
         label="Sorter prosjektene"
         value={sort}
-        className={cn(sortChoice, "ml-auto")}
+        className={cx(sortChoice, "ml-auto")}
         menuAlign="end"
         icon={<ArrowsVerticalIcon size={14} />}
         onChange={(value) => choose(value as Sort)}
@@ -380,7 +382,7 @@ export default function CollectionList({
         {statusSections.map((status, index) => (
           <div
             key={status}
-            className={cn(
+            className={cx(
               "relative min-w-0 border-ink",
               index > 0 && "border-l",
               index === 2 && "max-sm:border-l-0",
@@ -392,7 +394,7 @@ export default function CollectionList({
               {statuses[status].label}
             </dt>
             <dd
-              className={cn(
+              className={cx(
                 "px-2.5 pb-1.5 font-mono text-xl leading-7 font-medium tabular-nums",
                 counts[status] ? "text-ink" : "text-muted",
               )}
@@ -436,7 +438,7 @@ export default function CollectionList({
                     id={`${id}-title`}
                     className="flex items-center gap-2.5 pt-2.5 pb-2.5 text-heading text-ink"
                   >
-                    <i className={cn(statusTone[status].mark, "size-3")} aria-hidden="true" />
+                    <i className={statusMarkSized(status, "size-3 border-[1.5px]")} aria-hidden="true" />
                     {statuses[status].label}
                     <span className="ml-auto font-mono text-sm font-normal text-muted tabular-nums">
                       {shown.length}

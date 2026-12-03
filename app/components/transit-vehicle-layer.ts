@@ -520,7 +520,8 @@ export function vehicleLayer(
   /** Covers the view and draws it, after any move or zoom. */
   const place = () => {
     const size = map.getSize();
-    const ratio = window.devicePixelRatio || 1;
+    // At most twice the CSS pixels, as the base map under it.
+    const ratio = Math.min(window.devicePixelRatio || 1, 2);
     const topLeft = map.containerPointToLayerPoint([0, 0]);
     const origin = map.getPixelOrigin();
     const zoom = map.getZoom();

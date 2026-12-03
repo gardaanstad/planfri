@@ -1,4 +1,4 @@
-import { expect, type Locator, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import type { Comment } from "../app/lib/data";
 import { seedProjects } from "../scripts/seed-data";
@@ -18,6 +18,7 @@ import {
   uniqueName,
   addressOf,
   seedPath,
+  test,
 } from "./support";
 
 const project = seedProjects[0];

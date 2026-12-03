@@ -8,7 +8,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import type { Point, Project } from "../lib/data";
+import type { Point, ListProject } from "../lib/data";
 import { apiRequest, errorMessage } from "../lib/api-client";
 import {
   covered,
@@ -79,7 +79,7 @@ export function useOsmReview({
   allowed: boolean;
   /** Runs as the mode turns on or off, before anything changes. */
   beforeToggle?: () => void;
-  projects: Project[];
+  projects: ListProject[];
   /** Frames a candidate on the map. */
   onFrame: (points: Point[]) => void;
 }) {

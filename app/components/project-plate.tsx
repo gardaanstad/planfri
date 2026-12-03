@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
-import { cn } from "../lib/cn";
-import { finishYear, formatBudget, type Project, statuses } from "../lib/data";
+import { cx } from "../lib/cn";
+import { finishYear, formatBudget, type ListProject, statuses } from "../lib/data";
 import { statusTone } from "../lib/ui";
 
 /**
@@ -17,7 +17,7 @@ export default function ProjectPlate({
   budgetNote,
   className,
 }: {
-  project: Project;
+  project: ListProject;
   /** In place of the project's own, such as what a programme's sections add up to. */
   budget?: number;
   budgetName?: string;
@@ -33,7 +33,7 @@ export default function ProjectPlate({
   const shelved = project.status === "proposed" && project.shelved;
   return (
     <dl
-      className={cn(
+      className={cx(
         "flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm leading-5 text-ink max-md:text-[13px]",
         className,
       )}
@@ -72,7 +72,7 @@ export default function ProjectPlate({
  * The figures a project lacks, as the line under its head names them:
  * "budsjett og ferdigår". Empty when it has them all.
  */
-export function missingFigures(project: Project, budget = project.budget) {
+export function missingFigures(project: ListProject, budget = project.budget) {
   const missing = [
     !budget && "budsjett",
     project.status !== "proposed" && !project.year && "ferdigår",

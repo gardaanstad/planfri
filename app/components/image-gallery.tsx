@@ -12,10 +12,11 @@ import { ChevronLeftIcon, ChevronRightIcon, CloseIcon } from "./icons";
 import { LoaderIcon } from "./drawn-icons";
 import { photoCredit, type ProjectImage } from "../lib/data";
 import { CreditLine } from "./photo-credit";
-import { cn } from "../lib/cn";
+import { cx } from "../lib/cn";
 import { instantInterface } from "../lib/media";
+import { defaultMaxWidth } from "./panel-resizer";
 
-const track = cn(
+const track = cx(
   "flex h-full snap-x snap-mandatory overflow-x-auto overflow-y-hidden overscroll-x-contain",
   "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
 );
@@ -23,7 +24,7 @@ const slide = "relative h-full w-full shrink-0 snap-center snap-always";
 // The gallery's steps: narrow unframed cells of paper laid over the photo,
 // flush against its sides halfway down, firming under the pointer or a
 // finger. The reach is taller than what's drawn.
-const arrow = cn(
+const arrow = cx(
   "pointer-events-auto relative grid h-8 w-6 place-items-center bg-surface/88 text-ink pointer-coarse:h-11 pointer-coarse:w-8",
   "after:absolute after:inset-x-0 after:-inset-y-1.5",
   "hover:bg-surface pointer-coarse:active:bg-surface",
@@ -122,7 +123,7 @@ function Arrows({
   return (
     <div data-gallery-strip="">
       <div
-        className={cn(
+        className={cx(
           "pointer-events-none absolute bottom-px flex",
           bleed ? "right-0" : "right-px",
         )}
@@ -131,7 +132,7 @@ function Arrows({
           {index + 1} / {count}
         </span>
       </div>
-      <div className={cn(arrowSide, bleed ? "left-0" : "left-px")}>
+      <div className={cx(arrowSide, bleed ? "left-0" : "left-px")}>
         <button
           type="button"
           className={arrow}
@@ -143,7 +144,7 @@ function Arrows({
           <ChevronLeftIcon size={size} aria-hidden="true" />
         </button>
       </div>
-      <div className={cn(arrowSide, bleed ? "right-0" : "right-px")}>
+      <div className={cx(arrowSide, bleed ? "right-0" : "right-px")}>
         <button
           type="button"
           className={arrow}
@@ -187,7 +188,7 @@ function useLoaded() {
 function Pending({ className }: { className?: string }) {
   return (
     <span
-      className={cn(
+      className={cx(
         "pointer-events-none absolute inset-0 flex animate-pending-in items-center justify-center",
         className,
       )}
@@ -202,11 +203,19 @@ function Pending({ className }: { className?: string }) {
   );
 }
 
+/**
+ * What a gallery in the panel is fetched for: a phone's width, or the
+ * panel's default width at most. A panel widened by hand still takes the
+ * same file, a little soft at 2x, rather than every gallery asking for the
+ * next width up (1920 at 2x) for room it doesn't have.
+ */
+export const panelImageSizes = `(max-width: 768px) 100vw, ${defaultMaxWidth}px`;
+
 /** Inline gallery: one image at a time, opening the lightbox on press. */
 export default function ImageGallery({
   images,
   label,
-  sizes,
+  sizes = panelImageSizes,
   className,
   decoding,
   cover = false,
@@ -215,14 +224,16 @@ export default function ImageGallery({
 }: {
   images: ProjectImage[];
   label: string;
-  sizes: string;
+  /** The `sizes` its images are fetched by; the panel's by default. */
+  sizes?: string;
   /** "sync" paints a loaded photo in the frame it appears in. */
   decoding?: "sync" | "async";
   /** Sizes the frame, e.g. its aspect ratio. */
   className?: string;
   /**
    * The first image is the project's cover, in view as the gallery opens:
-   * loaded at once.
+   * loaded at once and first, as the page's main image. Only one gallery
+   * on a page has it.
    */
   cover?: boolean;
   /**
@@ -259,7 +270,7 @@ export default function ImageGallery({
         className="relative"
       >
         <div
-          className={cn(
+          className={cx(
             // Framed in ink as a print on the sheet; edge to edge, the rule
             // under it is the frame's only side in sight.
             "group relative overflow-hidden border-ink bg-surface-muted",
@@ -273,7 +284,7 @@ export default function ImageGallery({
               <button
                 key={`${image.src}-${i}`}
                 type="button"
-                className={cn(
+                className={cx(
                   slide,
                   !onPress && "cursor-zoom-in",
                   "focus-visible:-outline-offset-3",
@@ -296,6 +307,8 @@ export default function ImageGallery({
                   sizes={sizes}
                   decoding={decoding}
                   loading={cover && i === 0 ? "eager" : undefined}
+                  // React's preload of it in the head takes this too.
+                  fetchPriority={cover && i === 0 ? "high" : undefined}
                   {...watch(i)}
                   onLoad={() => mark(i)}
                   className="object-cover"
@@ -329,7 +342,7 @@ export default function ImageGallery({
 
 /** One line of text that truncates, showing the rest in a tooltip on hover. */
 /** The lightbox's round buttons, washed white over the scrim. */
-const roundButton = cn(
+const roundButton = cx(
   "relative inline-flex size-9 shrink-0 items-center justify-center rounded-none text-white",
   "enabled:hover:bg-white/15",
   "disabled:cursor-default disabled:opacity-45",
@@ -487,7 +500,7 @@ function Lightbox({
   return (
     <dialog
       ref={dialog}
-      className={cn(
+      className={cx(
         "fixed inset-0 m-0 flex h-dvh max-h-none w-screen max-w-none touch-none items-center justify-center overflow-hidden p-0 text-white select-none",
         // Neutral, not the scrim's green: nothing tints the photo.
         "bg-black/90 backdrop-blur-xl backdrop:bg-transparent motion-safe:animate-lightbox-in",
@@ -539,7 +552,7 @@ function Lightbox({
       {/* A 3:2 frame as large as fits with its bars, which keep to its edges. */}
       <div
         ref={column}
-        className={cn(
+        className={cx(
           "flex flex-col [--bars:120px]",
           "w-[min(1120px,calc(100vw-96px),calc((100dvh-var(--bars)-48px)*1.5))]",
           "max-md:w-[min(calc(100vw-16px),calc((100dvh-var(--bars)-env(safe-area-inset-top)-env(safe-area-inset-bottom)-32px)*1.5))]",
@@ -557,7 +570,7 @@ function Lightbox({
               images.map((image, i) => (
                 <div
                   key={`${image.src}-${i}`}
-                  className={cn(
+                  className={cx(
                     "col-start-1 row-start-1 flex min-w-0 flex-col justify-center gap-0.5",
                     i !== index && "invisible",
                   )}
@@ -576,7 +589,7 @@ function Lightbox({
           </div>
           <button
             type="button"
-            className={cn(roundButton, "-mr-1.5 max-md:mr-0")}
+            className={cx(roundButton, "-mr-1.5 max-md:mr-0")}
             aria-label="Lukk"
             data-tooltip="Lukk"
             onClick={close}
@@ -589,7 +602,7 @@ function Lightbox({
           {!loaded.has(index) && <Pending className="text-white/70" />}
           <div
             ref={ref}
-            className={cn(
+            className={cx(
               track,
               "absolute inset-y-0 -inset-x-3 touch-pan-x focus-visible:outline-none",
             )}
@@ -599,7 +612,7 @@ function Lightbox({
             {images.map((image, i) => (
               <div
                 key={`${image.src}-${i}`}
-                className={cn(slide, "flex items-center justify-center px-3")}
+                className={cx(slide, "flex items-center justify-center px-3")}
                 aria-hidden={i !== index}
               >
                 <Image
@@ -610,7 +623,7 @@ function Lightbox({
                   sizes="(max-width: 768px) 100vw, 1120px"
                   loading={Math.abs(i - index) <= 1 ? "eager" : "lazy"}
                   // Sized to the photo itself, so its corners round.
-                  className={cn(
+                  className={cx(
                     "rounded-xl",
                     tall[i] ? "h-full w-auto" : "h-auto w-full",
                   )}

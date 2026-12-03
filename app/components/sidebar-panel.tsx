@@ -2,7 +2,7 @@
 
 import { useEffect, useEffectEvent, type ReactNode } from "react";
 import { ArrowLeftIcon, CloseIcon } from "./icons";
-import { cn } from "../lib/cn";
+import { cx } from "../lib/cn";
 import { headerBar, headerCell } from "../lib/ui";
 
 /**
@@ -117,7 +117,7 @@ export function SidebarPanel({
     >
       {bar && (
         // A title block with no title: back and close in their cells.
-        <div className={cn(headerBar, "h-16")}>
+        <div className={cx(headerBar, "h-16")}>
           {onBack && (
             <button
               type="button"

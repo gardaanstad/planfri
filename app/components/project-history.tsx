@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronDownIcon, RecentlyViewedIcon } from "./icons";
 import { apiRequest } from "../lib/api-client";
-import { cn } from "../lib/cn";
+import { cx } from "../lib/cn";
 import { isPost, type Project, type ProjectUpdate } from "../lib/data";
 import {
   type ProjectHistory as History_,
@@ -123,7 +123,7 @@ function Entry({
     <li className="py-3" data-revision={revision.kind} data-revision-id={revision.id}>
       <button
         type="button"
-        className={cn(
+        className={cx(
           "group/rev relative flex w-full items-start gap-3 text-left",
           "after:absolute after:-inset-x-2 after:-inset-y-1.5",
           !expandable && "cursor-default",
@@ -151,7 +151,7 @@ function Entry({
           <ChevronDownIcon
             size={16}
             aria-hidden="true"
-            className={cn(
+            className={cx(
               "mt-0.5 shrink-0 text-muted transition-transform duration-150 group-hover/rev:text-ink motion-reduce:transition-none",
               open && "rotate-180",
             )}
@@ -200,7 +200,7 @@ function Entry({
 export default function ProjectHistory({
   project,
 }: {
-  project: Project;
+  project: Pick<Project, "id" | "title" | "updated">;
 }) {
   const [history, setHistory] = useState<History_ | null>();
   const [opened, setOpened] = useState<Set<string>>(new Set());
@@ -238,7 +238,7 @@ export default function ProjectHistory({
     >
       <PanelHeader id="project-history-title" title="Endringer" headingRef={heading} />
       <div
-        className={cn(panelScroll, underHeaderGap)}
+        className={cx(panelScroll, underHeaderGap)}
         data-drawer-scroll
       >
         <p className="text-ui text-muted">{project.title}</p>

@@ -140,6 +140,22 @@ export function journeyStart(journey: EstimatedJourney) {
   return null;
 }
 
+/**
+ * The earliest and latest of a trip's times, or null if it has none: it's
+ * placed (placeJourney) only between them.
+ */
+export function journeySpan(journey: EstimatedJourney): [start: number, end: number] | null {
+  let start = Infinity;
+  let end = -Infinity;
+  for (const call of journey.calls)
+    for (const at of [call.arrive, call.depart])
+      if (at !== null) {
+        if (at < start) start = at;
+        if (at > end) end = at;
+      }
+  return start <= end ? [start, end] : null;
+}
+
 /** A pattern's path and its stops along it, in metres from its start. */
 export type PatternShape = {
   quays: { id: string; lat: number; lon: number; at: number }[];
@@ -187,36 +203,42 @@ export function shapeOf(
   const straight = quays.map((quay) => [quay.latitude, quay.longitude] as [number, number]);
   const points = path && path.length >= 2 ? path : straight;
   const k = Math.cos(((points[0]?.[0] ?? 60) * Math.PI) / 180);
-  const xy = points.map(([lat, lon]) => [lon * metresPerDegree * k, lat * metresPerDegree]);
+  const n = points.length;
+  const xs = new Float64Array(n);
+  const ys = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    xs[i] = points[i][1] * metresPerDegree * k;
+    ys[i] = points[i][0] * metresPerDegree;
+  }
   const along = [0];
-  for (let i = 1; i < xy.length; i++)
-    along.push(along[i - 1] + Math.hypot(xy[i][0] - xy[i - 1][0], xy[i][1] - xy[i - 1][1]));
-  // The nearest point to (x, y) on segment i: how far off, and how far along.
-  const onSegment = (i: number, x: number, y: number) => {
-    const [ax, ay] = xy[i];
-    const [bx, by] = xy[i + 1];
-    const dx = bx - ax;
-    const dy = by - ay;
-    const length = dx * dx + dy * dy;
-    const t = length ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / length)) : 0;
-    return { off: Math.hypot(ax + dx * t - x, ay + dy * t - y), at: along[i] + Math.sqrt(length) * t };
-  };
+  for (let i = 1; i < n; i++) along.push(along[i - 1] + Math.hypot(xs[i] - xs[i - 1], ys[i] - ys[i - 1]));
+  // For each segment from where the last stop was found: how far off the
+  // stop its nearest point is, and how far along. Reused stop to stop.
+  const offs = new Float64Array(n);
+  const ats = new Float64Array(n);
   let from = 0;
   const measured = quays.map((quay) => {
     const x = quay.longitude * metresPerDegree * k;
     const y = quay.latitude * metresPerDegree;
-    if (xy.length < 2) return { id: quay.id, lat: quay.latitude, lon: quay.longitude, at: 0 };
+    if (n < 2 || from >= n - 1) return { id: quay.id, lat: quay.latitude, lon: quay.longitude, at: 0 };
     let least = Infinity;
-    const found: { off: number; at: number; segment: number }[] = [];
-    for (let i = from; i < xy.length - 1; i++) {
-      const hit = onSegment(i, x, y);
-      found.push({ ...hit, segment: i });
-      least = Math.min(least, hit.off);
+    for (let i = from; i < n - 1; i++) {
+      const ax = xs[i];
+      const ay = ys[i];
+      const dx = xs[i + 1] - ax;
+      const dy = ys[i + 1] - ay;
+      const length = dx * dx + dy * dy;
+      const t = length ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / length)) : 0;
+      offs[i] = Math.hypot(ax + dx * t - x, ay + dy * t - y);
+      ats[i] = along[i] + Math.sqrt(length) * t;
+      if (offs[i] < least) least = offs[i];
     }
     // The first pass about as near as the nearest.
-    const pick = found.find((hit) => hit.off <= Math.max(least * 1.5, least + 20)) ?? found[0];
-    if (pick) from = pick.segment;
-    return { id: quay.id, lat: quay.latitude, lon: quay.longitude, at: pick?.at ?? 0 };
+    const near = Math.max(least * 1.5, least + 20);
+    let pick = from;
+    while (offs[pick] > near) pick++;
+    from = pick;
+    return { id: quay.id, lat: quay.latitude, lon: quay.longitude, at: ats[pick] };
   });
   return { quays: measured, points, along };
 }

@@ -1,6 +1,6 @@
 "use client";
 import { ArrowUpRightIcon, DocumentIcon } from "./icons";
-import type { Project, ProjectUpdate } from "../lib/data";
+import type { ListProject, Project, ProjectUpdate } from "../lib/data";
 import {
   closingSoonDays,
   consultationStart,
@@ -12,8 +12,8 @@ import {
   openConsultations,
   osloDay,
 } from "../lib/consultations";
-import { cn } from "../lib/cn";
-import { noteFlag, noteFrame, pillButton, textLink } from "../lib/ui";
+import { cx } from "../lib/cn";
+import { noteFlagFrame, noteFrame, pillButton, textLink } from "../lib/ui";
 import { useNow } from "./relative-time";
 
 /** Today in Norway; null while server-rendered, as the reader's clock is. */
@@ -31,7 +31,7 @@ export function ConsultationChip({
   project,
   className,
 }: {
-  project: Project;
+  project: ListProject;
   className?: string;
 }) {
   const today = useOsloToday();
@@ -42,7 +42,7 @@ export function ConsultationChip({
   const soon = daysLeft(deadline, today) < closingSoonDays;
   return (
     <span
-      className={cn(
+      className={cx(
         // A stamp: mono capitals in an outline, red once it's close.
         "relative z-1 inline-flex h-5 shrink-0 items-center rounded-sm border px-1.5 font-mono text-2xs leading-none font-medium tracking-[0.04em] whitespace-nowrap uppercase",
         soon ? "border-danger text-danger" : "border-ink text-ink",
@@ -80,12 +80,12 @@ export function ConsultationNotice({ project }: { project: Project }) {
             {/* Flagged in danger while it's closing soon. */}
             <span
               aria-hidden="true"
-              className={cn(noteFlag, soon && "text-danger/70")}
+              className={cx(noteFlagFrame, soon ? "text-danger/70" : "text-ink/40")}
             />
             <div className="flex min-w-0 flex-1 items-center gap-x-4 gap-y-3 px-4 py-3.5 max-md:flex-col max-md:items-start max-md:px-3.5">
             <div className="min-w-0 flex-1">
               <p
-                className={cn(
+                className={cx(
                   "flex w-fit items-center gap-1.5 text-xs font-medium",
                   soon ? "text-danger" : "text-muted",
                 )}
@@ -107,7 +107,7 @@ export function ConsultationNotice({ project }: { project: Project }) {
                 href={update.sourceUrl}
                 target="_blank"
                 rel="noreferrer"
-                className={cn(pillButton, "shrink-0")}
+                className={cx(pillButton, "shrink-0")}
               >
                 Les og gi innspill
                 <ArrowUpRightIcon size={16} aria-hidden="true" />
@@ -143,7 +143,7 @@ export function ConsultationLine({ update }: { update: ProjectUpdate }) {
       className="mb-2 flex flex-wrap items-center gap-x-3 text-ui leading-5 text-muted max-md:mb-1.5 max-md:text-xs"
       data-consultation={state ?? ""}
     >
-      <span className={cn(state === "open" && "text-ink-soft")}>
+      <span className={cx(state === "open" && "text-ink-soft")}>
         {text}
         {by && ` · ${by}`}
       </span>
@@ -152,7 +152,7 @@ export function ConsultationLine({ update }: { update: ProjectUpdate }) {
           href={update.sourceUrl}
           target="_blank"
           rel="noreferrer"
-          className={cn(
+          className={cx(
             "inline-flex items-center gap-0.5 font-medium text-accent-strong",
             textLink,
           )}

@@ -29,9 +29,17 @@ The icons are drawn as the rest of the sheet is, like a working drawing:
 
 [IBM Carbon](https://carbondesignsystem.com/elements/icons/library/)
 (Apache 2.0), which draws to these rules on a 32-unit grid with 2-unit
-lines. Its SVGs are copied into `app/components/icons.tsx` by
-`scripts/icons.ts`; the package isn't a dependency (it runs telemetry on
-install). The generated file is checked in; don't edit it by hand.
+lines. Its SVGs are copied into `app/components/icons.tsx` and
+`icons-shared.tsx` by `scripts/icons.ts`; the package isn't a dependency
+(it runs telemetry on install). The generated files are checked in; don't
+edit them by hand.
+
+`icons-shared.tsx` holds the icons used outside the explorer (the
+collection pages, Konto, the embed and its map, sign-in, the plain pages),
+`icons.tsx` the rest, re-exporting the shared ones beside them. A module
+ships whole in one chunk, so this keeps the explorer's hundred icons off
+the light pages. Each icon is marked pure, so one nothing imports is
+dropped from the build.
 
 A handful of glyphs Carbon doesn't have, or that must take a stroke weight
 of their own, are drawn in `app/components/drawn-icons.tsx` to the same
@@ -59,6 +67,10 @@ import { CloseIcon, OverflowMenuHorizontalIcon } from "./icons";
   category's icon is chosen in `category-icon.tsx`.
 - Tests find an icon by its class, `icon-<carbon-name>`
   (`svg.icon-checkmark`).
+- In the explorer, import from `./icons`. A component a light page renders
+  (one reached from `web/pages/` other than `explore`, or the map) imports
+  from `./icons-shared`, and its icons are in `shared` in
+  `scripts/icons.ts`.
 
 ## Sizes
 
@@ -80,12 +92,16 @@ out below 16px (0.875px at 14, 0.75px at 12), so:
    `--filled` unless it's a state of an outline already in use, product
    glyphs (`ibm-…`, `watson-…`, `logo--…`), and icons that fail the look
    above (a glyph in a circle when a bare one exists).
-2. Add its Carbon name to `names` in `scripts/icons.ts`, in order.
+2. Add its Carbon name to `names` in `scripts/icons.ts`, in order, and
+   to `shared` too if a light page shows it.
 3. Run `bun scripts/icons.ts`. It fetches the pinned `@carbon/icons`
-   with `npm pack` (no install scripts run) and rewrites `icons.tsx`.
-4. Import `<Name>Icon` from `./icons`.
+   with `npm pack` (no install scripts run) and rewrites `icons.tsx` and
+   `icons-shared.tsx`.
+4. Import `<Name>Icon` from `./icons`, or `./icons-shared` (see
+   [Using one](#using-one)).
 
-A name no call site imports any more comes out of the list the same way.
+A name no call site imports any more comes out of the list the same way
+(and out of `shared` once no light page shows it).
 To move to a newer Carbon, change `version` in the script, rerun it and
 look over the icons in use: Carbon redraws some between releases.
 

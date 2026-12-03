@@ -51,7 +51,8 @@ export const fonts: Font[] = [
   {
     family: "IBM Plex Sans",
     variable: "--font-plex-sans",
-    weight: "100 700",
+    // Trimmed to the weights the site sets (scripts/fonts.ts).
+    weight: "400 600",
     stretch: "100%",
     fallback: { ascent: "101.32%", descent: "27.18%", lineGap: "0.0%", sizeAdjust: "101.17%" },
     files: [
@@ -69,16 +70,16 @@ export const fonts: Font[] = [
   // tabs) round capitals smudged into the pixel row above them on Windows at
   // 100% zoom.
   //
-  // Headings (the `text-*` heading roles) and tabs. The fallback's metrics
-  // are Medium's, as next/font/local worked them out.
+  // Headings (the `text-*` heading roles), tabs and the wordmark, all
+  // SemiBold, the one weight it comes in. The fallback's metrics are
+  // SemiBold's, worked out as next/font/local does (hhea's ascent, descent
+  // and line gap over the em, with Arial scaled to the width of a run of
+  // lowercase).
   {
     family: "IBM Plex Sans Condensed",
     variable: "--font-plex-condensed",
-    fallback: { ascent: "109.42%", descent: "29.36%", lineGap: "0.00%", sizeAdjust: "93.68%" },
-    files: [
-      { url: font("plex-condensed-medium-latin1"), weight: "500", preload: true },
-      { url: font("plex-condensed-semibold-latin1"), weight: "600", preload: true },
-    ],
+    fallback: { ascent: "107.71%", descent: "28.90%", lineGap: "0.00%", sizeAdjust: "95.16%" },
+    files: [{ url: font("plex-condensed-semibold-latin1"), weight: "600", preload: true }],
   },
   // Figures and labels (`text-label`), and code.
   {
@@ -150,5 +151,9 @@ export const headScripts = [
   // scroller that can still scroll that way, so dragging the map, a sheet or
   // a card never leaves the page. The map claims all of its moves itself
   // (project-map.tsx).
+  // The first visit's welcome (welcome-row.tsx) is rendered on the server
+  // for everyone; where it has been closed, globals.css hides it from the
+  // first paint by this mark, until the list drops it as it hydrates.
+  `try{localStorage.getItem("planfri-welcome-dismissed")==="1"&&document.documentElement.setAttribute("data-welcome-dismissed","")}catch{}`,
   `(()=>{let s=null;const o={capture:true,passive:false};addEventListener("touchstart",e=>{const t=e.touches[0];s=e.touches.length===1?{x:t.clientX,y:t.clientY}:null},{capture:true,passive:true});addEventListener("touchmove",e=>{if(!s)return;const t=e.touches[0],dx=t.clientX-s.x,dy=t.clientY-s.y;if(!dx&&!dy)return;s=null;if(!e.cancelable||Math.abs(dx)<=Math.abs(dy))return;for(let n=e.target;n instanceof Element;n=n.parentElement){if(n.matches("input,textarea,select,[contenteditable]"))return;const x=getComputedStyle(n).overflowX;if((x==="auto"||x==="scroll")&&(dx>0?n.scrollLeft>0:n.scrollLeft<n.scrollWidth-n.clientWidth-1))return}e.preventDefault()},o)})()`,
 ];

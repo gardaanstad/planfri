@@ -1,10 +1,10 @@
-import { expect, test, type APIRequestContext } from "@playwright/test";
+import { expect, type APIRequestContext } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import type { Project } from "../app/lib/data";
 import { slugify } from "../app/lib/data";
 import { pickSlug, slugBase } from "../app/lib/db/slugs";
 import { seedProjects } from "../scripts/seed-data";
-import { member, mutation, origin, uniqueName } from "./support";
+import { member, mutation, origin, uniqueName, test } from "./support";
 
 const follo = seedProjects.find((project) => project.id === "follobanen")!;
 

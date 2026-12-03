@@ -1,5 +1,5 @@
 import { TickIcon } from "./drawn-icons";
-import { cn } from "../lib/cn";
+import { cx } from "../lib/cn";
 
 /**
  * One choice of several: a square on every row, outlined, its frame in ink
@@ -21,14 +21,14 @@ export function Radio({
       aria-hidden="true"
       data-slot="choice-radio"
       data-chosen={chosen || undefined}
-      className={cn(
+      className={cx(
         "inline-flex shrink-0 items-center justify-center border-[1.5px]",
         large ? "size-4.5" : "size-3.5",
         chosen ? "border-ink" : "border-border-strong",
         className,
       )}
     >
-      {chosen && <span className={cn("bg-ink", large ? "size-2" : "size-1.5")} />}
+      {chosen && <span className={cx("bg-ink", large ? "size-2" : "size-1.5")} />}
     </span>
   );
 }
@@ -52,7 +52,7 @@ export function Checkbox({
       aria-hidden="true"
       data-slot="choice-checkbox"
       data-chosen={chosen || undefined}
-      className={cn(
+      className={cx(
         "inline-flex shrink-0 items-center justify-center rounded-sm border-[1.5px]",
         "transition-[background-color,border-color] duration-150 motion-reduce:transition-none",
         large ? "size-4.5" : "size-[15px]",

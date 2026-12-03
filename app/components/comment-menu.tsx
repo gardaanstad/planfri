@@ -2,19 +2,18 @@
 import { useState } from "react";
 import { Menu } from "@base-ui/react/menu";
 import { OverflowMenuHorizontalIcon, TrashCanIcon } from "./icons";
-import { cn } from "../lib/cn";
+import { cx } from "../lib/cn";
 import { DropdownMenu, DropdownPopup, DropdownTrigger } from "./dropdown";
 import { mobileQuery, useMediaQuery } from "../lib/media";
 import {
   dangerButton,
-  menuItem,
   menuItemDanger,
   secondaryButton,
 } from "../lib/ui";
 import ActionSheet from "./action-sheet";
 import Dialog from "./dialog";
 
-const trigger = cn(
+const trigger = cx(
   "grid size-8 place-items-center rounded-md p-0 text-muted max-sm:size-9",
   "hover:bg-ink/[0.05] hover:text-ink",
   "data-popup-open:bg-ink/[0.05] data-popup-open:text-ink aria-expanded:bg-ink/[0.05] aria-expanded:text-ink",
@@ -63,7 +62,7 @@ export default function CommentMenu({
           </DropdownTrigger>
           <DropdownPopup aria-label={label}>
             <Menu.Item
-              className={cn(menuItem, menuItemDanger)}
+              className={menuItemDanger}
               onClick={() => setConfirming(true)}
             >
               <TrashCanIcon size={16} aria-hidden="true" />

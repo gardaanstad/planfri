@@ -71,7 +71,8 @@ export type TransitIndex = {
 };
 
 /**
- * Properties of public/transit/network.json's features, short-keyed to keep
+ * Properties of the network's features (public/transit/edges.json and
+ * marks.json), short-keyed to keep
  * the file small. `k` tells them apart.
  *
  * - `e`, a corridor: one stretch of track or water and the lines on it,
@@ -87,7 +88,7 @@ export type TransitIndex = {
  * - `t`, a station's name, once per name and place, at the most important
  *   of the stations that share it.
  *
- * Every feature has a numeric `id`, its place in the file: the map sets
+ * Every feature has a numeric `id`, its place in the network: the map sets
  * hover, pick and highlight state by it, which repaints without re-reading
  * the network. Stations and names list their lines in `l` as corridors
  * do; `o` is a corridor piece's or station's shift, in strands, where a
@@ -96,11 +97,29 @@ export type TransitIndex = {
  */
 export type TransitFeatureKind = "e" | "s" | "t";
 
-/** The layer's files in public/, as the build writes them. */
+/**
+ * The layer's files in public/, as the build writes them. The network is
+ * written in two, each its own MapLibre source: its corridors (`edges`) and
+ * its stations and names (`marks`), each feature keeping its `id`; and
+ * `networkIndex`, which features show each line and station, for the map
+ * to mark them without reading the network itself.
+ */
 export const transitPaths = {
-  network: "/transit/network.json",
+  edges: "/transit/edges.json",
+  marks: "/transit/marks.json",
+  networkIndex: "/transit/network-index.json",
   lines: "/transit/lines.json",
   sections: "/transit/sections.json",
+};
+
+/** public/transit/network-index.json; see `networkIndexOf` in transit-build.ts. */
+export type TransitNetworkIndexFile = {
+  /** The ids of the stations and names (marks.json's features). */
+  marks: number[];
+  /** For each line, the features showing it: `[id, bits, id, bits, …]`, a corridor piece's bits its slots. */
+  lines: Record<string, number[]>;
+  /** Station features by the stop place departures are read for (a station's `p`). */
+  stations: Record<string, number[]>;
 };
 
 /**

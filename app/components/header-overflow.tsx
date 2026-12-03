@@ -3,12 +3,14 @@
 import { Fragment, type ReactNode } from "react";
 import { Menu } from "@base-ui/react/menu";
 import { LoginIcon, OverflowMenuHorizontalIcon } from "./icons";
-import { cn } from "../lib/cn";
+import { cx } from "../lib/cn";
 import {
   countBadge,
-  iconButton,
+  iconFrame,
+  iconHover,
   menuItem as item,
   menuItemDanger,
+  menuItemLocked,
   menuSeparator,
 } from "../lib/ui";
 import { SwitchTrack } from "./action-sheet";
@@ -34,9 +36,6 @@ export type OverflowAction = {
   locked?: boolean;
 };
 
-/** A row a guest can't use yet: muted, its icon fainter. */
-const lockedItem = "text-muted [&>svg]:text-muted/60";
-
 /** A header's "more" menu: a project's actions, say. */
 export function OverflowMenu({
   actions,
@@ -52,9 +51,10 @@ export function OverflowMenu({
       <DropdownTrigger
         className={
           className ??
-          cn(
-            iconButton,
-            "relative rounded-lg text-muted hover:text-ink data-popup-open:bg-ink/[0.05] data-popup-open:text-ink",
+          cx(
+            iconFrame,
+            iconHover,
+            "relative size-11 rounded-lg data-popup-open:bg-ink/[0.05] data-popup-open:text-ink",
           )
         }
         aria-label="Flere valg"
@@ -75,7 +75,7 @@ export function OverflowMenu({
             <LoginIcon size={16} className="ml-auto text-muted/60" aria-hidden="true" />
           ) :
             (action.count ?? 0) > 0 ? (
-              <span className={cn(countBadge, "ml-auto")}>
+              <span className={cx(countBadge, "ml-auto")}>
                 {action.count! > 99 ? "99+" : action.count}
               </span>
             ) : action.checked !== undefined ? (
@@ -95,11 +95,9 @@ export function OverflowMenu({
               {separator}
             <Menu.Item
               key={action.id}
-              className={cn(
-                item,
-                action.danger && menuItemDanger,
-                action.locked && lockedItem,
-              )}
+              className={
+                action.locked ? menuItemLocked : action.danger ? menuItemDanger : item
+              }
               onClick={action.onSelect}
               aria-label={label}
               // Named as it reads; that it asks to log in, said after.
@@ -115,7 +113,7 @@ export function OverflowMenu({
           ) : (
             <Menu.CheckboxItem
               key={action.id}
-              className={cn(item, action.locked && lockedItem)}
+              className={action.locked ? menuItemLocked : item}
               checked={toggle}
               closeOnClick
               onCheckedChange={action.onSelect}

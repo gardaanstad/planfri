@@ -1,9 +1,9 @@
 "use client";
 import { useEffect, useState } from "react";
 import { LoaderIcon } from "./drawn-icons";
-import { authClient } from "../lib/auth-client";
+import { loadAuthClient } from "../lib/session-store";
 import { safeReturnPath } from "../lib/account-rules";
-import { cn } from "../lib/cn";
+import { cx } from "../lib/cn";
 
 import { useAuth } from "./auth-provider";
 import DevSignIn from "./dev-sign-in";
@@ -13,7 +13,7 @@ export function GoogleMark({ className = "size-5" }: { className?: string }) {
     <svg
       aria-hidden="true"
       viewBox="0 0 48 48"
-      className={cn("shrink-0", className)}
+      className={cx("shrink-0", className)}
     >
       <path
         fill="#4285F4"
@@ -60,6 +60,7 @@ export default function GoogleSignIn({
     // New users choose a username over the page they return to.
     const callbackURL = destination;
     try {
+      const authClient = await loadAuthClient();
       const result = await authClient.signIn.social({
         provider: "google",
         callbackURL,
@@ -82,7 +83,7 @@ export default function GoogleSignIn({
         type="button"
         disabled={pending || !googleEnabled}
         onClick={() => void signIn()}
-        className={cn(
+        className={cx(
           "flex min-h-13 w-full items-center justify-center gap-3 rounded-xl border border-border-strong bg-surface px-5 text-sm font-medium text-ink hover:border-accent/50 hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-45",
         )}
       >

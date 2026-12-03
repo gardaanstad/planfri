@@ -1,10 +1,9 @@
 "use client";
 
 import * as React from "react";
-import { createPortal } from "react-dom";
 import { Drawer as DrawerPrimitive } from "@base-ui/react/drawer";
 
-import { cn } from "@/app/lib/cn";
+import { cx } from "@/app/lib/cn";
 
 type DrawerSnapPoint = DrawerPrimitive.Root.SnapPoint;
 
@@ -32,35 +31,37 @@ type DrawerMotion = {
  * a floating sheet's clip leaves the ring room at its sides.
  */
 const sheetShadowClasses = "shadow-popover";
-const SheetLayerContext = React.createContext<HTMLElement | null>(null);
+const SheetLayerContext = React.createContext(false);
+
+/**
+ * Phones: the layer the persistent drawers (the list, the panels) stand in,
+ * where they cast a shadow. They render in place in it, not through a
+ * portal (Base UI's `inline`, patches/), so the server renders them as the
+ * page opens and the browser hydrates them: nothing stands in for them, and
+ * nothing is drawn twice. Render it outside the explorer's root, whose
+ * reduced-motion classes would stop the sheets' own motion.
+ */
+function SheetLayer({ children }: { children: React.ReactNode }) {
+  return (
+    <div
+      data-sheet-layer=""
+      className="pointer-events-none fixed inset-0 z-50"
+    >
+      <SheetLayerContext.Provider value>{children}</SheetLayerContext.Provider>
+    </div>
+  );
+}
 
 const subscribeNever = () => () => {};
-
-/** Phones: renders its drawers into one layer, where they cast a shadow. */
-function SheetLayer({ children }: { children: React.ReactNode }) {
-  const [layer, setLayer] = React.useState<HTMLDivElement | null>(null);
-  const mounted = React.useSyncExternalStore(
+/**
+ * True while the page hydrates (and on the server): a drawer mounted then
+ * was rendered by the server, open where it stands.
+ */
+function useHydrating() {
+  return React.useSyncExternalStore(
     subscribeNever,
-    () => true,
     () => false,
-  );
-  if (!mounted) return null;
-  return (
-    <>
-      {createPortal(
-        <div
-          ref={setLayer}
-          data-sheet-layer=""
-          className="pointer-events-none fixed inset-0 z-50"
-        />,
-        document.body,
-      )}
-      {layer && (
-        <SheetLayerContext.Provider value={layer}>
-          {children}
-        </SheetLayerContext.Provider>
-      )}
-    </>
+    () => true,
   );
 }
 
@@ -115,6 +116,8 @@ function useDrawerMotion(
       content.style.setProperty("--drawer-rest-offset", `${offset}px`);
     };
     const read = () => {
+      // Hydrating, Base UI hasn't placed it yet; see `data-unmeasured`.
+      if (popup.hasAttribute("data-unmeasured")) return;
       const { offset, movement } = drawerMotion(popup);
       const swiping = popup.hasAttribute("data-swiping");
       report({ visible: height - offset - movement, swiping });
@@ -131,7 +134,7 @@ function useDrawerMotion(
     const mutations = new MutationObserver(read);
     mutations.observe(popup, {
       attributes: true,
-      attributeFilter: ["style", "data-swiping"],
+      attributeFilter: ["style", "data-swiping", "data-unmeasured"],
     });
     const resize = new ResizeObserver(() => {
       height = popup.offsetHeight;
@@ -426,6 +429,25 @@ function DrawerPortal({ ...props }: DrawerPrimitive.Portal.Props) {
   return <DrawerPrimitive.Portal data-slot="drawer-portal" {...props} />;
 }
 
+/**
+ * False while the page hydrates a drawer the server rendered, until Base UI
+ * has measured it (in its layout effects, this same commit): `data-unmeasured`
+ * on the popup until then. Base UI places a drawer at its snap point by
+ * measuring it, so the server's HTML can't; a drawer that opens at a snap
+ * point gives the offset that point puts it at as CSS, for its first paint
+ * (`data-unmeasured:[--drawer-initial-offset:…]`).
+ */
+function useMeasured() {
+  const hydrating = useHydrating();
+  const [measured, setMeasured] = React.useState(!hydrating);
+  React.useLayoutEffect(() => {
+    // Once, in the commit Base UI measures in, so both land before a paint.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setMeasured(true);
+  }, []);
+  return measured;
+}
+
 function DrawerOverlay({
   className,
   ...props
@@ -434,8 +456,8 @@ function DrawerOverlay({
     <DrawerPrimitive.Backdrop
       data-slot="drawer-overlay"
       data-sheet-motion=""
-      className={cn(
-        "fixed inset-0 z-50 min-h-dvh bg-scrim/10 opacity-[max(var(--drawer-overlay-min-opacity,0),calc(1-var(--drawer-swipe-progress)))] transition-opacity duration-450 ease-[cubic-bezier(0.32,0.72,0,1)] select-none sheet-still:transition-none data-ending-style:pointer-events-none data-ending-style:opacity-0 data-ending-style:duration-[calc(var(--drawer-swipe-strength)*400ms)] data-snap-points:[--drawer-overlay-min-opacity:0.5] data-starting-style:opacity-0 data-swiping:duration-0 supports-backdrop-filter:backdrop-blur-xs supports-[-webkit-touch-callout:none]:absolute",
+      className={cx(
+        "fixed inset-0 z-50 min-h-dvh bg-scrim/10 opacity-[max(var(--drawer-overlay-min-opacity,0),calc(1-var(--drawer-swipe-progress)))] transition-opacity duration-450 ease-[cubic-bezier(0.32,0.72,0,1)] select-none sheet-still:transition-none data-ending-style:pointer-events-none data-ending-style:opacity-0 data-ending-style:duration-[calc(var(--drawer-swipe-strength)*400ms)] data-snap-points:[--drawer-overlay-min-opacity:0.5] data-starting-style:opacity-0 data-swiping:duration-0 supports-[-webkit-touch-callout:none]:absolute",
         className,
       )}
       {...props}
@@ -451,7 +473,7 @@ function DrawerSwipeHandle({
     <div
       data-slot="drawer-swipe-handle"
       aria-hidden="true"
-      className={cn(
+      className={cx(
         "relative z-10 flex shrink-0 cursor-grab transition-opacity duration-200 motion-reduce:transition-none group-data-nested-drawer-open/drawer-popup:opacity-0 group-data-nested-drawer-swiping/drawer-popup:opacity-100 group-data-[swipe-axis=x]/drawer-popup:h-full group-data-[swipe-axis=x]/drawer-popup:w-3 group-data-[swipe-axis=x]/drawer-popup:items-center group-data-[swipe-axis=y]/drawer-popup:h-3 group-data-[swipe-axis=y]/drawer-popup:w-full group-data-[swipe-axis=y]/drawer-popup:justify-center group-data-[swipe-direction=down]/drawer-popup:items-end group-data-[swipe-direction=left]/drawer-popup:order-last group-data-[swipe-direction=left]/drawer-popup:justify-start group-data-[swipe-direction=right]/drawer-popup:justify-end group-data-[swipe-direction=up]/drawer-popup:order-last group-data-[swipe-direction=up]/drawer-popup:items-start after:block after:shrink-0 after:rounded-none after:bg-muted group-data-[swipe-axis=x]/drawer-popup:after:h-24 group-data-[swipe-axis=x]/drawer-popup:after:w-1 group-data-[swipe-axis=y]/drawer-popup:after:h-1 group-data-[swipe-axis=y]/drawer-popup:after:w-24 active:cursor-grabbing",
         className,
       )}
@@ -466,12 +488,24 @@ function DrawerContent({
   contentClassName,
   handle,
   edge,
-  viewportClassName,
+  layer: viewportLayer = "z-50",
+  motion,
   restOffset = false,
   floating,
   onMotion,
   ...props
-}: Omit<DrawerPrimitive.Popup.Props, "className"> & { className?: string } & {
+}: Omit<DrawerPrimitive.Popup.Props, "className"> & {
+  /**
+   * The popup's layer (`z-*`), paper and frame: it has none of its own.
+   * A down drawer's top border is the caller's too, and it sets
+   * `--drawer-content-height`.
+   */
+  className?: string;
+} & {
+  /**
+   * The content's size, overflow and selection, in place of `min-h-0
+   * flex-1 overflow-hidden select-text`.
+   */
   contentClassName?: string;
   handle?: React.ReactNode;
   /**
@@ -479,7 +513,10 @@ function DrawerContent({
    * placed past its top edge moves with it, frame for frame.
    */
   edge?: React.ReactNode;
-  viewportClassName?: string;
+  /** The viewport's layer, over other drawers': `z-50` unless given. */
+  layer?: string;
+  /** Moving at once (`instant`), or faster than usual (`quick`). */
+  motion?: "instant" | "quick";
   /** Size the content to the settled snap point; see `useDrawerMotion`. */
   restOffset?: boolean;
   /**
@@ -496,12 +533,14 @@ function DrawerContent({
   useFloatingGap(content, floating);
   usePinnedLines(content, floating);
   useScrolledMark(content, hasSnapPoints);
+  const measured = useMeasured();
   const swipeAxis =
     swipeDirection === "down" || swipeDirection === "up" ? "y" : "x";
-  const layer = React.useContext(SheetLayerContext);
+  const inLayer = React.useContext(SheetLayerContext);
 
   return (
-    <DrawerPortal data-slot="drawer-portal" container={layer}>
+    // In the sheet layer, in place: see `SheetLayer`.
+    <DrawerPortal data-slot="drawer-portal" inline={inLayer}>
       {modal === true && (
         <DrawerOverlay data-snap-points={hasSnapPoints ? "" : undefined} />
       )}
@@ -510,20 +549,24 @@ function DrawerContent({
         data-sheet-motion=""
         data-modal={modal}
         data-floating={floating}
-        className={cn(
-          "pointer-events-none fixed inset-0 z-50 select-none data-[modal=true]:pointer-events-auto",
+        className={cx(
+          "pointer-events-none fixed inset-0 select-none data-[modal=true]:pointer-events-auto",
+          viewportLayer,
           // Floating: the popup runs past the screen's bottom edge, so the
           // viewport clips it a gap above it. The clip stays put on screen
           // while the popup moves, and eases with it as the gap closes. At
           // the sides it leaves the sheet's ring of paper, 3px of the 8.
           // The gap is `floatingGap`: none, so phones' sheets meet the
           // screen's edges at every height.
-          floating !== undefined &&
-            "[--sheet-gap:0px] [--sheet-radius:0px] [clip-path:inset(0_calc(var(--sheet-gap)*0.625)_var(--sheet-gap)_round_0_0_var(--sheet-radius)_var(--sheet-radius))] transition-[clip-path] duration-450 ease-out-soft data-sheet-dragging:transition-none sheet-still:transition-none",
-          floating !== undefined &&
+          floating !== undefined && [
+            "[--sheet-gap:0px] [--sheet-radius:0px] [clip-path:inset(0_calc(var(--sheet-gap)*0.625)_var(--sheet-gap)_round_0_0_var(--sheet-radius)_var(--sheet-radius))] ease-out-soft data-sheet-dragging:transition-none sheet-still:transition-none",
             floatingGap > 0 &&
-            "data-[floating=true]:[--sheet-gap:8px] data-[floating=true]:[--sheet-radius:var(--radius-sheet)]",
-          viewportClassName,
+              "data-[floating=true]:[--sheet-gap:8px] data-[floating=true]:[--sheet-radius:var(--radius-sheet)]",
+            motion === "instant" ? "transition-none" : "transition-[clip-path]",
+            motion === "quick" ? "duration-340" : "duration-450",
+          ],
+          floating === undefined && motion === "instant" && "transition-none",
+          floating === undefined && motion === "quick" && "duration-340",
         )}
       >
         <DrawerPrimitive.Popup
@@ -531,16 +574,17 @@ function DrawerContent({
           data-sheet-motion=""
           data-swipe-axis={swipeAxis}
           data-snap-points={hasSnapPoints ? "" : undefined}
-          className={cn(
+          data-unmeasured={measured ? undefined : ""}
+          className={cx(
             // Base.
-            "group/drawer-popup pointer-events-auto fixed z-50 m-(--drawer-inset,0px) flex h-(--drawer-content-height) max-h-(--drawer-content-max-height,none) min-h-0 w-(--drawer-content-width,auto) transform-[translate3d(var(--translate-x,0px),var(--translate-y,0px),0)_scale(var(--stack-scale))] flex-col border-ink bg-surface text-sm text-ink transition-[transform,height,opacity,filter] duration-450 ease-out-soft will-change-transform outline-none select-none [interpolate-size:allow-keywords] focus-visible:-outline-offset-2 sheet-still:transition-none data-[swipe-direction=down]:rounded-t-sheet data-[swipe-direction=down]:border-t data-[swipe-direction=left]:rounded-r-sheet data-[swipe-direction=left]:border-r data-[swipe-direction=right]:rounded-l-sheet data-[swipe-direction=right]:border-l data-[swipe-direction=up]:rounded-b-sheet data-[swipe-direction=up]:border-b",
-            layer && sheetShadowClasses,
+            "group/drawer-popup pointer-events-auto fixed m-(--drawer-inset,0px) flex h-(--drawer-content-height) max-h-(--drawer-content-max-height,none) min-h-0 w-(--drawer-content-width,auto) transform-[translate3d(var(--translate-x,0px),var(--translate-y,0px),0)_scale(var(--stack-scale))] flex-col border-ink text-sm text-ink ease-out-soft will-change-transform outline-none select-none [interpolate-size:allow-keywords] focus-visible:-outline-offset-2 sheet-still:transition-none data-[swipe-direction=down]:rounded-t-sheet data-[swipe-direction=left]:rounded-r-sheet data-[swipe-direction=left]:border-r data-[swipe-direction=right]:rounded-l-sheet data-[swipe-direction=right]:border-l data-[swipe-direction=up]:rounded-b-sheet data-[swipe-direction=up]:border-b",
+            inLayer && sheetShadowClasses,
             // Nested.
             "data-nested-drawer-open:overflow-hidden data-nested-drawer-open:brightness-95",
             // Bleed.
             "after:pointer-events-none after:absolute after:bg-(--drawer-bleed-background,var(--color-surface)) data-[swipe-axis=x]:after:inset-y-0 data-[swipe-axis=x]:after:w-(--bleed) data-[swipe-axis=y]:after:inset-x-0 data-[swipe-axis=y]:after:h-(--bleed) data-[swipe-direction=down]:after:top-full data-[swipe-direction=left]:after:right-full data-[swipe-direction=right]:after:left-full data-[swipe-direction=up]:after:bottom-full",
             // Sizing.
-            "[--drawer-content-height:var(--drawer-height,auto)] data-[swipe-axis=x]:[--drawer-content-width:75%] data-[swipe-axis=y]:[--drawer-content-max-height:calc(100dvh-6rem)] data-[swipe-axis=y]:data-snap-points:[--drawer-content-height:100dvh] data-[swipe-axis=x]:sm:[--drawer-content-width:24rem]",
+            "data-[swipe-axis=x]:[--drawer-content-width:75%] data-[swipe-axis=y]:[--drawer-content-max-height:calc(100dvh-6rem)] data-[swipe-axis=y]:data-snap-points:[--drawer-content-height:100dvh] data-[swipe-axis=x]:sm:[--drawer-content-width:24rem]",
             // Stack.
             "[--bleed:3rem] [--peek:1rem] [--stack-height:var(--drawer-frontmost-height,var(--drawer-height,0px))] [--stack-peek-offset:max(0px,calc((var(--nested-drawers)-var(--stack-progress))*var(--peek)))] [--stack-progress:clamp(0,var(--drawer-swipe-progress),1)] [--stack-scale-base:max(0,calc(1-(var(--nested-drawers)*var(--stack-step))))] [--stack-scale:clamp(0,calc(var(--stack-scale-base)+(var(--stack-step)*var(--stack-progress))),1)] [--stack-shrink:calc(1-var(--stack-scale))] [--stack-step:0.05]",
             // Transitions.
@@ -549,8 +593,9 @@ function DrawerContent({
             "data-[swipe-axis=y]:inset-x-0 data-[swipe-axis=y]:data-nested-drawer-open:h-(--stack-height)",
             // Axis: x.
             "data-[swipe-axis=x]:inset-y-0 data-[swipe-axis=x]:flex-row",
-            // Direction: down.
-            "data-[swipe-direction=down]:bottom-0 data-[swipe-direction=down]:origin-bottom data-[swipe-direction=down]:[--closed-transform:translate3d(0,calc(100%+var(--drawer-inset,0px)+2px),0)] data-[swipe-direction=down]:[--translate-y:calc(var(--drawer-snap-point-offset,0px)+var(--drawer-swipe-movement-y)-var(--stack-peek-offset)-(var(--stack-shrink)*var(--stack-height)))]",
+            // Direction: down. Before Base UI has measured it, at the
+            // offset its first snap point puts it at (`useMeasured`).
+            "data-[swipe-direction=down]:bottom-0 data-[swipe-direction=down]:origin-bottom data-[swipe-direction=down]:[--closed-transform:translate3d(0,calc(100%+var(--drawer-inset,0px)+2px),0)] data-[swipe-direction=down]:[--translate-y:calc(var(--drawer-initial-offset,var(--drawer-snap-point-offset,0px))+var(--drawer-swipe-movement-y)-var(--stack-peek-offset)-(var(--stack-shrink)*var(--stack-height)))]",
             // Direction: up.
             "data-[swipe-direction=up]:top-0 data-[swipe-direction=up]:origin-top data-[swipe-direction=up]:[--closed-transform:translate3d(0,calc(-100%-var(--drawer-inset,0px)-2px),0)] data-[swipe-direction=up]:[--translate-y:calc(var(--drawer-snap-point-offset,0px)+var(--drawer-swipe-movement-y)+var(--stack-peek-offset)+(var(--stack-shrink)*var(--stack-height)))]",
             // Direction: left.
@@ -558,8 +603,13 @@ function DrawerContent({
             // Direction: right.
             "data-[swipe-direction=right]:right-0 data-[swipe-direction=right]:origin-right data-[swipe-direction=right]:[--closed-transform:translate3d(calc(100%+var(--drawer-inset,0px)+2px),0,0)] data-[swipe-direction=right]:[--translate-x:calc(var(--drawer-swipe-movement-x)-var(--stack-peek-offset)-(var(--stack-shrink)*100%))]",
             // Floating: as narrow as the viewport's clip.
-            floating !== undefined &&
-              "[--sheet-gap:inherit] mx-(--sheet-gap) transition-[transform,height,opacity,filter,margin,border-color]",
+            floating !== undefined && "[--sheet-gap:inherit] mx-(--sheet-gap)",
+            motion === "instant"
+              ? "transition-none"
+              : floating !== undefined
+                ? "transition-[transform,height,opacity,filter,margin,border-color]"
+                : "transition-[transform,height,opacity,filter]",
+            motion === "quick" ? "duration-340" : "duration-450",
             className,
           )}
           {...props}
@@ -570,14 +620,14 @@ function DrawerContent({
           <DrawerPrimitive.Content
             ref={setContent}
             data-slot="drawer-content"
-            className={cn(
-              "flex min-h-0 flex-1 flex-col overflow-hidden overscroll-contain transition-opacity duration-300 ease-[cubic-bezier(0.45,1.005,0,1.005)] select-text motion-reduce:transition-none group-data-nested-drawer-open/drawer-popup:opacity-0 group-data-nested-drawer-swiping/drawer-popup:opacity-100 group-data-swiping/drawer-popup:select-none",
+            className={cx(
+              "flex flex-col overscroll-contain transition-opacity duration-300 ease-[cubic-bezier(0.45,1.005,0,1.005)] motion-reduce:transition-none group-data-nested-drawer-open/drawer-popup:opacity-0 group-data-nested-drawer-swiping/drawer-popup:opacity-100 group-data-swiping/drawer-popup:select-none",
               // Under a handle it starts below the popup's rounded corners.
               // Rounding it anyway costs a mask that Chrome can misdraw under
               // the floating clip, as in the theme's cross-fade.
               !(handle && swipeDirection === "down") && "rounded-[inherit]",
               floating !== undefined && "[--sheet-gap:inherit]",
-              contentClassName,
+              contentClassName ?? "min-h-0 flex-1 overflow-hidden select-text",
             )}
           >
             {children}
@@ -595,7 +645,7 @@ function DrawerTitle({
   return (
     <DrawerPrimitive.Title
       data-slot="drawer-title"
-      className={cn("text-base font-medium text-ink", className)}
+      className={cx("text-base font-medium text-ink", className)}
       {...props}
     />
   );
@@ -610,7 +660,7 @@ function DrawerDescription({
   return (
     <DrawerPrimitive.Description
       data-slot="drawer-description"
-      className={cn("text-sm text-balance text-muted", className)}
+      className={cx("text-sm text-balance text-muted", className)}
       {...props}
     />
   );
@@ -625,7 +675,7 @@ export {
   DrawerDescription,
   DrawerVirtualKeyboardProvider,
   SheetLayer,
-  sheetShadowClasses,
+  useHydrating,
 };
 
 export type { DrawerMotion, DrawerSnapPoint };

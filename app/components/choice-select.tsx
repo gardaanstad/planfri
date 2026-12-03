@@ -12,8 +12,8 @@ import {
   type ReactNode,
 } from "react";
 import { flushSync } from "react-dom";
-import { CheckmarkIcon, ChevronDownIcon, EditIcon, PinFilledIcon, PinIcon } from "./icons";
-import { cn } from "../lib/cn";
+import { CheckmarkIcon, ChevronDownIcon, EditIcon, PinFilledIcon, PinIcon } from "./icons-shared";
+import { cx } from "../lib/cn";
 import { mobileQuery, instantInterface, sheetLeave, sheetMotion } from "../lib/media";
 import { useBackgroundPush } from "../lib/background-push";
 import { useSwipeDismiss } from "./use-swipe-dismiss";
@@ -26,7 +26,7 @@ import {
   sheetTitleGap,
 } from "./action-sheet";
 import { Checkbox, Radio } from "./choice-mark";
-import { useDropdownShield } from "./dropdown";
+import { useDropdownShield } from "./dropdown-shield";
 import { notify, raiseToasts } from "./toast";
 import { EdgeBlur, edgeReach, setEdgeIn } from "./edge-blur";
 
@@ -58,7 +58,10 @@ type ChoiceSelectBase = {
   options: Option[];
   icon?: ReactNode;
   className?: string;
-  /** Classes merged onto the trigger, e.g. to match a form's fields. */
+  /**
+   * The trigger's look in place of its own (`choiceTriggerFrame` in ink):
+   * its frame, fill, size, type and ink, e.g. to match a form's fields.
+   */
   triggerClassName?: string;
   triggerLabel?: string;
   /** A tooltip on the trigger, for pointers. */
@@ -127,15 +130,34 @@ type ChoiceSelectProps =
 
 const widthMotion = "choice-width";
 
+const triggerClasses = cx(
+  "group/trigger flex w-full items-center gap-2.5 whitespace-nowrap border text-left",
+  "transition-[color,border-color,background-color,box-shadow] duration-150 motion-reduce:transition-none",
+  // Phones open a sheet over it, so the trigger keeps still: no
+  // hover, press or open states, and no turning chevron.
+  "[-webkit-tap-highlight-color:transparent]",
+);
+/**
+ * The trigger's look as a field: its frame, fill, size and type, but for
+ * its ink (`text-ink`). A restyled trigger (`triggerClassName`) gives its
+ * own.
+ */
+export const choiceTriggerFrame = cx(
+  "min-h-11 rounded-xl border-border-strong bg-surface px-3.25 text-ui",
+  "md:hover:border-ink md:hover:bg-surface-muted",
+  "md:aria-expanded:border-ink",
+);
+
 /**
  * On desktop, a row's hit area reaches halfway across the gap to each
  * neighbour, so no strip between rows is dead to the pointer. The reach is
  * transparent: rows and their hover tint look as they did. It sits above
  * the subcategory list, which would otherwise cover the parent's reach.
  */
-const reach = "relative before:absolute before:z-1 before:inset-x-0";
+const reachBase = "relative before:absolute before:z-1";
+const reach = cx(reachBase, "before:inset-x-0");
 // Rows with a border reach from inside it: 1px more, past it.
-const reachBordered = cn(reach, "before:-inset-x-px before:-inset-y-[3px]");
+const reachBordered = cx(reachBase, "before:-inset-x-px before:-inset-y-[3px]");
 // Below an open group: across the whole gap, as the group's last child
 // can't reach past its clipping.
 const reachPastGroup =
@@ -491,12 +513,12 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
   }
 
   const radio = (chosen: boolean, alone: boolean) => (
-    <Radio chosen={chosen} large={sheet} className={cn(alone && "ml-auto")} />
+    <Radio chosen={chosen} large={sheet} className={cx(alone && "ml-auto")} />
   );
 
   /** A box on every row where several can be chosen, checked once chosen. */
   const check = (chosen: boolean, alone: boolean) => (
-    <Checkbox chosen={chosen} large={sheet} className={cn(alone && "ml-auto")} />
+    <Checkbox chosen={chosen} large={sheet} className={cx(alone && "ml-auto")} />
   );
 
   /**
@@ -561,11 +583,11 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
         data-tooltip={
           sheet ? undefined : full ? `Du kan feste opptil ${pins!.max}` : name
         }
-        className={cn(
+        className={cx(
           // Above the rows' reach into the gaps around them.
           "group/pin absolute inset-y-0 z-2 my-auto flex items-center justify-center -outline-offset-2",
           sheet
-            ? cn(
+            ? cx(
                 "right-1 size-10 rounded-lg",
                 "[-webkit-tap-highlight-color:transparent] transition-opacity duration-150 starting:opacity-0 motion-reduce:transition-none",
               )
@@ -593,7 +615,7 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
       >
         {sheet ? (
           <span
-            className={cn(
+            className={cx(
               "flex size-8 items-center justify-center rounded-lg bg-surface-muted transition-colors duration-150 motion-reduce:transition-none",
               pinned ? "text-ink" : "text-muted",
               !full && "group-active/pin:bg-ink/[0.08]",
@@ -653,14 +675,17 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
         aria-current={here || undefined}
         // Inline, the first option is where Tab lands; arrows do the rest.
         tabIndex={inline && option.value === primary[0]?.value ? 0 : -1}
-        className={cn(
+        className={cx(
           "flex w-full shrink-0 items-center rounded-lg border border-transparent text-left -outline-offset-2",
           // Hover and focus tint at once; only colour changes ease.
           "transition-[color,border-color] duration-150 motion-reduce:transition-none",
           // Chosen reads in medium weight; hover tints every row alike.
           "focus-visible:bg-surface-muted aria-selected:font-medium",
           sheet
-            ? "min-h-12! gap-3 px-3 text-body active:bg-ink/[0.05] dark:active:bg-surface-muted/65"
+            ? [
+                "min-h-12! gap-3 px-3 text-body dark:active:bg-surface-muted/65",
+                !(editingRow && !pinnable) && "active:bg-ink/[0.05]",
+              ]
             : [
                 "min-h-9 gap-2 px-2.5 py-1.5 text-ui hover:bg-surface-muted",
                 reachBordered,
@@ -672,13 +697,12 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
               ],
           // Clear of the pin at its end.
           pinShown && (sheet ? "pr-12" : "pr-9"),
-          editingRow &&
-            !pinnable &&
-            "text-muted active:bg-transparent",
+          editingRow && !pinnable && "active:bg-transparent",
           // Grouped: an open main reads as chosen, narrowed or not.
           grouped && open && "font-medium",
-          // Where one is now, among places to go.
-          here && "font-medium text-ink",
+          // Where one is now, among places to go, in ink even where it
+          // stands aside.
+          here ? "font-medium text-ink" : editingRow && !pinnable && "text-muted",
         )}
         onContextMenu={
           editingRow ? (event) => event.preventDefault() : undefined
@@ -719,7 +743,7 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
           <CheckmarkIcon
             size={sheet ? 20 : 16}
             aria-hidden="true"
-            className={cn("shrink-0 text-ink", option.count === undefined && "ml-auto")}
+            className={cx("shrink-0 text-ink", option.count === undefined && "ml-auto")}
           />
         )}
       </button>
@@ -741,8 +765,8 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
         role="option"
         aria-selected={chosen}
         tabIndex={-1}
-        className={cn(
-          "flex w-full shrink-0 items-center rounded-lg text-left text-ink -outline-offset-2",
+        className={cx(
+          "flex shrink-0 items-center rounded-lg text-left text-ink -outline-offset-2",
           "transition-[color] duration-150 motion-reduce:transition-none",
           "focus-visible:bg-surface-muted",
           "aria-selected:font-medium",
@@ -778,7 +802,7 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
           <div
             role="separator"
             data-slot="choice-divider"
-            className={cn("mx-2.5 shrink-0 border-t border-border", sheet ? "my-1.5" : "my-1")}
+            className={cx("mx-2.5 shrink-0 border-t border-border", sheet ? "my-1.5" : "my-1")}
           />
         )}
         {renderEntryBody(option)}
@@ -801,7 +825,7 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
         {renderOption(option)}
         {/* Rows ease from 0fr to 1fr, so the group opens smoothly. */}
         <div
-          className={cn(
+          className={cx(
             "grid transition-[grid-template-rows,opacity,visibility] duration-250 ease-out-soft motion-reduce:transition-none",
             open
               ? "grid-rows-[1fr] opacity-100"
@@ -811,7 +835,7 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
         >
           <div className="min-h-0 overflow-hidden">
             <div
-              className={cn(
+              className={cx(
                 // A plain guide under the parent's icon.
                 "relative flex flex-col gap-0.5 px-1 pt-1 pb-1",
                 "before:absolute before:top-1 before:bottom-1 before:border-l-[1.5px] before:border-border",
@@ -838,7 +862,7 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
     return (
       <div
         data-slot="choice-edit-bar"
-        className={cn(
+        className={cx(
           // Above the rows, their pins and a dragged one.
           "sticky bottom-0 z-4 isolate mt-auto -mx-2 shrink-0 px-2 pt-1 pb-[calc(6px+env(safe-area-inset-bottom))]",
         )}
@@ -859,7 +883,7 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
             data-slot="choice-edit"
             data-label={pins!.editLabel}
             tabIndex={-1}
-            className={cn(
+            className={cx(
               "flex min-h-12 w-full items-center gap-3 rounded-lg px-3 text-left text-body text-ink -outline-offset-2 focus-visible:bg-surface-muted",
               "transition-colors duration-150 motion-reduce:transition-none [-webkit-tap-highlight-color:transparent]",
               "active:bg-ink/[0.05] dark:active:bg-surface-muted/65",
@@ -930,7 +954,7 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
   const optionList = (
     <div
       ref={content}
-      className={cn("flex flex-col", sheet ? "gap-0.5" : "gap-1")}
+      className={cx("flex flex-col", sheet ? "gap-0.5" : "gap-1")}
     >
       {primary.map(renderEntry)}
       {extra.length > 0 && (
@@ -940,7 +964,7 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
             data-slot="choice-more"
             tabIndex={-1}
             aria-expanded={expanded}
-            className={cn(
+            className={cx(
               "flex w-full shrink-0 items-center rounded-lg border border-transparent text-left text-muted -outline-offset-2",
               "hover:text-ink focus-visible:bg-surface-muted focus-visible:text-ink",
               sheet
@@ -958,7 +982,7 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
             <ChevronDownIcon
               size={16}
               aria-hidden="true"
-              className={cn(
+              className={cx(
                 "shrink-0 transition-transform duration-250 ease-out-soft motion-reduce:transition-none",
                 expanded && "rotate-180",
               )}
@@ -968,7 +992,7 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
           {/* Eases open like a group's subcategories. */}
           <div
             data-slot="choice-extra"
-            className={cn(
+            className={cx(
               "grid transition-[grid-template-rows,opacity,visibility] duration-250 ease-out-soft motion-reduce:transition-none",
               expanded
                 ? "grid-rows-[1fr] opacity-100"
@@ -978,7 +1002,7 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
           >
             <div className="min-h-0 overflow-hidden">
               <div
-                className={cn(
+                className={cx(
                   "flex flex-col",
                   sheet ? "gap-0.5" : "gap-1",
                 )}
@@ -1001,7 +1025,7 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
         aria-multiselectable={multiple || undefined}
         aria-label={label}
         data-slot="choice-list"
-        className={cn("flex flex-col", sheet ? "px-2" : "px-1.5", className)}
+        className={cx("flex flex-col", sheet ? "px-2" : "px-1.5", className)}
         onKeyDown={navigate}
       >
         {optionList}
@@ -1012,7 +1036,8 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
     <div
       ref={root}
       data-slot="choice-select"
-      className={cn("group/choice relative min-w-0 shrink-0", className)}
+      // No `flex-shrink` of its own: callers say whether it gives way.
+      className={cx("group/choice relative min-w-0", className)}
       onPointerEnter={arm}
       onFocus={arm}
       onPointerDown={() => {
@@ -1044,15 +1069,9 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
         ref={trigger}
         type="button"
         data-slot="choice-trigger"
-        className={cn(
-          "group/trigger flex min-h-11 w-full items-center gap-2.5 whitespace-nowrap rounded-xl border border-border-strong bg-surface px-3.25 text-left text-ui text-ink",
-          "transition-[color,border-color,background-color,box-shadow] duration-150 motion-reduce:transition-none",
-          // Phones open a sheet over it, so the trigger keeps still: no
-          // hover, press or open states, and no turning chevron.
-          "[-webkit-tap-highlight-color:transparent]",
-          "md:hover:border-ink md:hover:bg-surface-muted",
-          "md:aria-expanded:border-ink",
-          triggerClassName,
+        className={cx(
+          triggerClasses,
+          triggerClassName ?? cx(choiceTriggerFrame, "text-ink"),
         )}
         aria-label={
           selectedSummary && selectedSummary !== label
@@ -1113,7 +1132,7 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
           popover="manual"
           data-base-ui-swipe-ignore
           data-slot="choice-menu"
-          className={cn(
+          className={cx(
             "pointer-events-none invisible fixed inset-auto z-900 m-0 flex h-auto min-w-0 flex-col overflow-visible border-0 bg-transparent p-0 text-ink",
             "data-[open=true]:pointer-events-auto data-[open=true]:visible",
             sheet
@@ -1145,7 +1164,7 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
           <div
             ref={sheetPanel}
             data-sheet-motion={sheet ? "" : undefined}
-            className={cn(
+            className={cx(
               // Its own type, whatever row it opened from (the list's
               // count is set in mono capitals).
               "relative flex min-h-0 flex-col font-sans tracking-normal normal-case",
@@ -1161,13 +1180,13 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
               role="listbox"
               aria-multiselectable={multiple || undefined}
               aria-label={label}
-              className={cn(
+              className={cx(
                 "flex min-h-0 flex-col overflow-y-auto",
                 "overscroll-contain",
                 sheet
                   ? // Not clipped round: the blur under the title, which covers
                     // the corners, rounds itself (see `EdgeBlur`).
-                    cn(
+                    cx(
                       "flex-1 gap-0.5 px-2",
                       // The edit switch holds the bottom, safe area and all.
                       !pins && "pb-[calc(10px+env(safe-area-inset-bottom))]",
@@ -1181,7 +1200,7 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
                 <div
                   data-swipe-handle
                   // No surface: the options pass under its blur, once scrolled.
-                  className={cn(
+                  className={cx(
                     sheetHead,
                     sheetHeadRuled,
                     "sticky top-0 z-4 isolate -mx-2 mb-1.5 px-4 pb-2.5",
@@ -1197,12 +1216,12 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
                     style={{ bottom: -edgeReach }}
                   />
                   <SheetGrip />
-                  <div className={cn(sheetTitleGap, "flex self-stretch")}>
+                  <div className={cx(sheetTitleGap, "flex self-stretch")}>
                     {/* Above the options' 15px: larger, heavier and in full ink. */}
                     <span
                       aria-hidden="true"
                       data-slot="choice-title"
-                      className={cn(sheetTitle, "px-1")}
+                      className={cx(sheetTitle, "px-1")}
                     >
                       {label}
                     </span>

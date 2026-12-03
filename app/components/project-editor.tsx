@@ -10,8 +10,8 @@ import { centroid, norwayBounds, type Point, type Project, withPhotos } from "..
 import { extentPoints, placeExtent, projectPlaces } from "../lib/places";
 import type { MapView } from "../lib/explore-state";
 import { errorMessage } from "../lib/api-client";
-import { cn } from "../lib/cn";
-import { panelTitle, segmentedFrame, segmentedOption, underHeader } from "../lib/ui";
+import { cx } from "../lib/cn";
+import { panelTitle, segmentedOption, underHeader } from "../lib/ui";
 import { PanelHeader } from "./panel";
 import ProjectFields, { TitleField } from "./project-fields";
 import { usePhotoCredits } from "./photo-credit";
@@ -162,7 +162,7 @@ export default function ProjectEditor({
     <ProjectEditContext value={edit}>
       <PanelHeader title={suggest ? "Foreslå prosjekt" : "Nytt prosjekt"} />
       <div
-        className={cn(
+        className={cx(
           `min-h-0 flex-1 overflow-y-auto overscroll-contain scroller`,
           underHeader,
           // What scrolls into view stops clear of the dock (its card, 12px
@@ -255,7 +255,7 @@ function KindChoice({
 }) {
   return (
     <div
-      className={cn(segmentedFrame, "-mb-2 flex w-full max-w-72")}
+      className="-mb-2 flex w-full max-w-72 items-stretch border border-ink bg-surface"
       role="radiogroup"
       aria-label="Type"
       data-kind-choice=""
@@ -264,7 +264,7 @@ function KindChoice({
         type="button"
         role="radio"
         aria-checked={!programme}
-        className={cn(segmentedOption, "flex-1 text-ui")}
+        className={cx(segmentedOption, "flex-1 text-ui")}
         onClick={() => onChange(false)}
       >
         Prosjekt
@@ -273,7 +273,7 @@ function KindChoice({
         type="button"
         role="radio"
         aria-checked={programme}
-        className={cn(segmentedOption, "flex-1 text-ui")}
+        className={cx(segmentedOption, "flex-1 text-ui")}
         onClick={() => onChange(true)}
       >
         Program

@@ -3,7 +3,7 @@ import {
   finishYear,
   formatBudget,
   projectHref,
-  type Project,
+  type ListProject,
   projectPhases,
   projectPhotos,
   projectPlace,
@@ -11,16 +11,17 @@ import {
 } from "../lib/data";
 import type { CardDensity } from "../lib/explore-state";
 import { type ProjectNews, unreadCount, unreadSummary } from "../lib/unread";
-import { cn } from "../lib/cn";
+import { cx } from "../lib/cn";
 import { keyboardFocused, statusTone, wrapTitle } from "../lib/ui";
 import ImageGallery from "./image-gallery";
 import { phaseDate } from "../lib/phase-track";
 import { phaseLabels } from "../lib/project-timeline";
+import { projectLede } from "../lib/list-project";
 import { CommentIcon, SaveIcon } from "./drawn-icons";
 import { ConsultationChip } from "./consultation";
 
 /** Where the project is: its name alone, no pin. */
-function Place({ project }: { project: Project }) {
+function Place({ project }: { project: ListProject }) {
   return <span className="min-w-0 truncate">{projectPlace(project)}</span>;
 }
 
@@ -58,12 +59,14 @@ const meta = "flex min-w-0 items-center text-xs leading-4.5 text-muted";
 // hovered; above the card link.
 // Under the pointer each washes a step darker than the card behind it, the
 // wash reaching past the text so nothing shifts off its edge.
-const action = cn(
-  "relative z-1 inline-flex h-6 items-center gap-1.5 text-sm leading-5 whitespace-nowrap text-ink-soft tabular-nums",
-  "hover:text-ink [&>svg]:shrink-0",
+const actionBase = cx(
+  "relative z-1 inline-flex h-6 items-center gap-1.5 text-sm leading-5 whitespace-nowrap tabular-nums",
+  "[&>svg]:shrink-0",
   "before:absolute before:-inset-x-1.5 before:inset-y-0 before:-z-1 hover:before:bg-ink/[0.07] dark:hover:before:bg-surface-muted",
   "after:absolute after:-inset-x-1.5 after:-inset-y-1.5 focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-focus",
 );
+// Its ink, or the accent once saved.
+const actionInk = "text-ink-soft hover:text-ink";
 // The hover wash and the card link reach 12px past the text sideways and
 // 6px past the padding's content vertically.
 const wash = "before:inset-y-1.5";
@@ -84,7 +87,7 @@ export function UnreadMark({
   const summary = unreadSummary(news);
   return (
     <span
-      className={cn(
+      className={cx(
         "relative z-1 inline-flex shrink-0 items-center gap-1.25 font-medium whitespace-nowrap text-accent-strong tabular-nums",
         className,
       )}
@@ -111,7 +114,7 @@ export default memo(function ProjectCard({
   onSave,
   onHover,
 }: {
-  project: Project;
+  project: ListProject;
   commentCount: number;
   density: CardDensity;
   saved: boolean;
@@ -125,6 +128,7 @@ export default memo(function ProjectCard({
   onHover?: (id: string, hovering: boolean) => void;
 }) {
   const expanded = density === "expanded";
+  const lede = expanded && projectLede(project);
   const fresh = news && unreadCount(news) > 0 ? news : undefined;
   const hasPhotos = projectPhotos(project).length > 0;
   // Expanded: its phases by the timeline's names and years, the one it's
@@ -149,7 +153,7 @@ export default memo(function ProjectCard({
   if (expanded && !photosMounted) setPhotosMounted(true);
   const title = (
     <h2
-      className={cn(
+      className={cx(
         "mt-0.5 text-item leading-5.5 text-pretty text-ink",
         wrapTitle,
       )}
@@ -158,7 +162,7 @@ export default memo(function ProjectCard({
           link, so it can open in a new tab or be copied. */}
       <a
         href={projectHref(project.id, project.slug)}
-        className={cn(
+        className={cx(
           // Top-aligned: as an inline-block that clips its lines, it would
           // sit on the heading's baseline and add the descent below it,
           // pushing the stats 6px down.
@@ -178,7 +182,7 @@ export default memo(function ProjectCard({
         {/* Compact: up to three lines, then an ellipsis; in a narrow
             sidebar, two in either view. */}
         <span
-          className={cn(
+          className={cx(
             expanded ? undefined : "line-clamp-3",
             "narrow:line-clamp-2",
           )}
@@ -223,7 +227,7 @@ export default memo(function ProjectCard({
 
   return (
     <li
-      className={cn(
+      className={cx(
         // The same padding in both densities, so the place and title stay
         // put when switching.
         // Room on the left for the status band.
@@ -283,7 +287,7 @@ export default memo(function ProjectCard({
           reads without colour. */}
       <i
         aria-hidden="true"
-        className={cn(
+        className={cx(
           statusTone[project.status].mark,
           "absolute top-4 bottom-4 left-0 h-auto w-1.5 max-md:top-3.5 max-md:bottom-3.5",
         )}
@@ -296,7 +300,7 @@ export default memo(function ProjectCard({
           anew. */}
       {expanded && (
         <Fragment key="head">
-          <p className={cn(meta, "gap-1")}>
+          <p className={cx(meta, "gap-1")}>
             <Place project={project} />
             <span className="ml-auto flex shrink-0 items-center gap-3 pl-2">
               <ConsultationChip project={project} />
@@ -325,7 +329,7 @@ export default memo(function ProjectCard({
                   </span>
                 )}
                 <span
-                  className={cn(
+                  className={cx(
                     "whitespace-nowrap",
                     when === "now" && "font-medium text-ink",
                   )}
@@ -337,7 +341,7 @@ export default memo(function ProjectCard({
                     <>
                       {" "}
                       <span
-                        className={cn(
+                        className={cx(
                           "font-mono tabular-nums",
                           when !== "now" && "text-ink-soft",
                         )}
@@ -350,16 +354,16 @@ export default memo(function ProjectCard({
               </Fragment>
             ))}
           </p>
-          {project.description && (
+          {lede && (
             <p className="mt-1.5 line-clamp-2 text-sm leading-5 text-ink-soft">
-              {project.description.split("\n")[0]}
+              {lede}
             </p>
           )}
         </Fragment>
       )}
       {!expanded && (
         <div key="text" className="min-w-0 flex-1">
-          <p className={cn(meta, "gap-1")}>
+          <p className={cx(meta, "gap-1")}>
             <Place project={project} />
             {/* The place gives way, so this fits at any width. */}
             {(programmeMark || fresh) && (
@@ -372,7 +376,7 @@ export default memo(function ProjectCard({
           {title}
           {/* Stats sit above the card link for their tooltips; forward clicks. */}
           <div
-            className={cn(meta, "mt-1 cursor-pointer")}
+            className={cx(meta, "mt-1 cursor-pointer")}
             data-press=""
             onClick={() => onOpen(project.id)}
           >
@@ -404,7 +408,7 @@ export default memo(function ProjectCard({
         // where it dips below the frame.
         <div
           key="actions"
-          className={cn(
+          className={cx(
             "flex items-center gap-4",
             hasPhotos ? "mt-1.5" : "mt-2.5",
           )}
@@ -412,7 +416,7 @@ export default memo(function ProjectCard({
           {/* Shown with none too, as a way into the discussion. */}
           <button
             type="button"
-            className={cn(action, commentCount === 0 && "text-muted")}
+            className={cx(actionBase, commentCount === 0 ? "text-muted hover:text-ink" : actionInk)}
             aria-label={commentLabel}
             data-press=""
             // Named here, or in its tooltip where the word gives way.
@@ -443,10 +447,10 @@ export default memo(function ProjectCard({
           {fresh && <UnreadMark news={fresh} className="text-ui" />}
           <button
             type="button"
-            className={cn(
-              action,
+            className={cx(
+              actionBase,
               "ml-auto",
-              saved && "text-accent hover:text-accent-strong",
+              saved ? "text-accent hover:text-accent-strong" : actionInk,
             )}
             aria-pressed={saved}
             data-save=""
@@ -473,7 +477,7 @@ function Photos({
   onOpen,
   hidden,
 }: {
-  project: Project;
+  project: ListProject;
   onOpen: (id: string) => void;
   /** Kept mounted in the compact view, so expanding shows them at once. */
   hidden: boolean;
@@ -488,8 +492,8 @@ function Photos({
       <ImageGallery
         images={photos}
         label={`Bilder av ${project.title}`}
-        // As in the project's own gallery, so opening it reuses the file.
-        sizes="(max-width: 768px) 100vw, 560px"
+        // The gallery's default sizes, as in the project's own gallery, so
+        // opening it reuses the file.
         className="photo-3-2"
         decoding="sync"
         onPress={() => onOpen(project.id)}

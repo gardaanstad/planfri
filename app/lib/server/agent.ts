@@ -8,6 +8,7 @@ import { categoriesWithProjects, placesWithProjects } from "../landing";
 import { llmsText, projectMarkdown } from "../project-markdown";
 import { readOpenProjects } from "./open-data";
 import { serverNow } from "./clock";
+import { projectSnapshot } from "./project-snapshot";
 import { readRouteProject } from "./share";
 
 /** What agents read: Markdown as text, fresh for five minutes like the export. */
@@ -42,18 +43,21 @@ async function commentCount(projectId: string) {
   return row?.count ?? 0;
 }
 
-/** A project's page as Markdown, or none when there's no such project. */
-export async function readProjectMarkdown(param: string) {
-  const [projects, named] = await Promise.all([
-    readOpenProjects(),
+/**
+ * A project's page as Markdown, or none when there's no such project.
+ * `param` is its slug, now or before a rename; with `id`, first its id.
+ */
+export async function readProjectMarkdown(param: string, { id = false } = {}) {
+  const [snapshot, named] = await Promise.all([
+    projectSnapshot(),
     readRouteProject(param),
   ]);
   // As read with all the others: a section with its programme.
-  const project = named && projects.find((item) => item.id === named.id);
+  const project = (id && snapshot.openProject(param)) || named;
   if (!project) return null;
   return projectMarkdown(project, {
     site: siteURL(),
-    projects,
+    projects: snapshot.open(),
     comments: await commentCount(project.id),
     today: osloDay(serverNow().getTime()),
   });

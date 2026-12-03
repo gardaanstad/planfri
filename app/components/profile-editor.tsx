@@ -3,21 +3,20 @@
 import { useId, useRef, useState } from "react";
 import { CheckmarkIcon } from "./icons";
 import { LoaderIcon } from "./drawn-icons";
-import { authClient } from "../lib/auth-client";
+import { refreshSession, type SessionUser } from "../lib/session-store";
 import { apiRequest, errorMessage } from "../lib/api-client";
 import type { Profile } from "../lib/profiles";
-import { cn } from "../lib/cn";
+import { cx } from "../lib/cn";
 import { fieldControl, primaryButton } from "../lib/ui";
 
 export default function ProfileEditor({
   user,
   onSaved,
 }: {
-  user: typeof authClient.$Infer.Session.user;
+  user: SessionUser;
   /** Leaves the editor once the profile is saved. */
   onSaved?: () => void;
 }) {
-  const { refetch } = authClient.useSession();
   const id = useId();
   const [bio, setBio] = useState(user.bio || "");
   const [location, setLocation] = useState(user.location || "");
@@ -65,7 +64,7 @@ export default function ProfileEditor({
             setBio(profile.bio);
             setLocation(profile.location);
             setSaved({ bio: profile.bio, location: profile.location });
-            await refetch({ query: { disableCookieCache: true } });
+            await refreshSession();
             onSaved?.();
             return "Profilen er oppdatert.";
           });
@@ -96,7 +95,7 @@ export default function ProfileEditor({
               maxLength={280}
               rows={3}
               aria-describedby={`${id}-bio-help`}
-              className={cn(
+              className={cx(
                 fieldControl,
                 "mt-1.5 block resize-none py-2.5 leading-6",
               )}
@@ -116,14 +115,14 @@ export default function ProfileEditor({
                 setFeedback(null);
               }}
               maxLength={80}
-              className={cn(fieldControl, "mt-1.5")}
+              className={cx(fieldControl, "mt-1.5")}
               placeholder="For eksempel Tøyen, Oslo"
             />
           </div>
           <button
             type="submit"
             disabled={!!busy || !dirty}
-            className={cn(primaryButton, "max-md:w-full")}
+            className={cx(primaryButton, "max-md:w-full")}
           >
             {busy && (
               <LoaderIcon
@@ -143,7 +142,7 @@ export default function ProfileEditor({
           {feedback && (
             <p
               role={feedback.error ? "alert" : "status"}
-              className={cn(
+              className={cx(
                 "flex items-start gap-2",
                 feedback.error ? "text-danger" : "text-accent",
               )}

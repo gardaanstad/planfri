@@ -8,14 +8,20 @@
  * feature it touches, so only what shows the lines is marked, and stations
  * and names; strands and badges fade by a plain paint value.
  *
- * Which features show a line comes from the network itself, read once
- * (the browser already has it from the map) into an index. Which stations
+ * Which features show a line comes from the network's index
+ * (network-index.json, written with it by scripts/transit.ts: ids, no
+ * geometry), read once. Which stations
  * a corridor's lines run between comes from sections.json, read once the
  * network is in.
  */
 import type maplibregl from "maplibre-gl";
 import type { SectionLine } from "../lib/entur";
-import { type TransitMode, type TransitSections, transitFiles } from "../lib/transit";
+import {
+  type TransitMode,
+  type TransitNetworkIndexFile,
+  type TransitSections,
+  transitFiles,
+} from "../lib/transit";
 import type { TransitSection } from "./project-map";
 import { transitDimming, transitMarkSource, transitSource } from "./transit-style";
 
@@ -28,37 +34,26 @@ export type TransitNetworkIndex = {
   stations: Map<string, number[]>;
 };
 
-type NetworkFeature = { id?: number; properties: Record<string, string | number> };
-
 let loading: Promise<TransitNetworkIndex> | null = null;
 /** The network's index, read once; again after a failure. */
 export function loadNetworkIndex() {
-  loading ??= fetch(transitFiles.network)
-    .then((response) => response.json() as Promise<{ features: NetworkFeature[] }>)
-    .then(({ features }) => {
+  loading ??= fetch(transitFiles.networkIndex)
+    .then((response) => {
+      if (!response.ok) throw new Error(`${response.status}`);
+      return response.json() as Promise<TransitNetworkIndexFile>;
+    })
+    .then((file) => {
       const lines = new Map<string, Map<number, number>>();
-      const stations = new Map<string, number[]>();
-      const marks = new Set<number>();
-      const add = (line: string, id: number, bits: number) => {
-        let shown = lines.get(line);
-        if (!shown) lines.set(line, (shown = new Map()));
-        shown.set(id, (shown.get(id) ?? 0) | bits);
+      for (const [line, pairs] of Object.entries(file.lines)) {
+        const shown = new Map<number, number>();
+        for (let at = 0; at < pairs.length; at += 2) shown.set(pairs[at], pairs[at + 1]);
+        lines.set(line, shown);
+      }
+      return {
+        marks: new Set(file.marks),
+        lines,
+        stations: new Map(Object.entries(file.stations)),
       };
-      features.forEach((feature, index) => {
-        const id = feature.id ?? index;
-        const properties = feature.properties;
-        const ids = (value: unknown) => String(value ?? "").split("|").filter(Boolean);
-        if (properties.k === "e")
-          for (let slot = 0; slot < Number(properties.n); slot++)
-            for (const line of ids(properties[`l${slot}`])) add(line, id, 1 << slot);
-        else for (const line of ids(properties.l)) add(line, id, 1);
-        if (properties.k !== "e") marks.add(id);
-        if (properties.k === "s") {
-          const group = String(properties.p);
-          stations.set(group, [...(stations.get(group) ?? []), id]);
-        }
-      });
-      return { marks, lines, stations };
     })
     .catch((error) => {
       loading = null;

@@ -1,7 +1,7 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { seedProjects } from "../scripts/seed-data";
-import { cookieHeaders, member, mutation, origin, png, projectAction, shot, signIn, uniqueName, offset, addressOf } from "./support";
+import { cookieHeaders, member, mutation, origin, png, projectAction, shot, signIn, uniqueName, offset, addressOf, test } from "./support";
 
 
 test("only real images are stored; members' photos stay private", async ({

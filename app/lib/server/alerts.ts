@@ -173,9 +173,9 @@ export async function markAlertsSeen(userId: string, until: string) {
 }
 
 /** Marks opened, and so seen, the member's unread alerts `which` picks. */
-async function markRead(userId: string, which?: SQL) {
+function markRead(userId: string, which?: SQL) {
   const now = serverNow();
-  await getDb()
+  return getDb()
     .update(alert)
     .set({ readAt: now, seenAt: sql`coalesce(${alert.seenAt}, ${now.getTime()})` })
     .where(and(eq(alert.userId, userId), isNull(alert.readAt), which));
@@ -189,14 +189,15 @@ export async function markAlertsRead(userId: string, id?: string) {
 /**
  * Marks read the member's alerts on a project they've opened and read up
  * to `until` (ms): opening a reply from Nytt or the list reads its alert,
- * as pressing it in Varsler does.
+ * as pressing it in Varsler does. A statement, for the batch that marks the
+ * project read.
  */
-export async function markProjectAlertsRead(
+export function projectAlertsRead(
   userId: string,
   projectId: string,
   until: number,
 ) {
-  await markRead(
+  return markRead(
     userId,
     and(eq(alert.projectId, projectId), sql`${alert.createdAt} <= ${until}`),
   );

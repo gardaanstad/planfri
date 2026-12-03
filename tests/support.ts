@@ -7,11 +7,80 @@ import { eq } from "drizzle-orm";
 import { type Project, projectHref, slugify } from "../app/lib/data";
 import type {
   APIRequestContext,
+  Browser,
   BrowserContext,
   Locator,
   Page,
 } from "@playwright/test";
-import { expect } from "@playwright/test";
+import { expect, test as base } from "@playwright/test";
+/**
+ * Waits for the page to be live: the server renders it whole, so without
+ * this a click or keystroke right after a navigation can land before React
+ * has hydrated and be lost. A page without the page's data (JSON, Markdown,
+ * an image) has nothing to hydrate. The sign is web/document.tsx's.
+ */
+export async function hydrated(page: Page) {
+  await page.waitForFunction(
+    () =>
+      !document.getElementById("page-data") ||
+      document.documentElement.hasAttribute("data-hydrated"),
+  );
+}
+
+const navigations = ["goto", "reload", "goBack", "goForward"] as const;
+const waiting = new WeakSet<Page>();
+/**
+ * Makes the page's navigations return once it has hydrated, unless asked to
+ * return at `commit`. Idempotent.
+ */
+function waitsForHydration(page: Page) {
+  if (waiting.has(page)) return;
+  waiting.add(page);
+  for (const name of navigations) {
+    const navigate = page[name].bind(page) as (...args: unknown[]) => Promise<unknown>;
+    // goto takes the URL first; the others only their options.
+    const optionsAt = name === "goto" ? 1 : 0;
+    (page as unknown as Record<string, unknown>)[name] = async (...args: unknown[]) => {
+      const response = await navigate(...args);
+      const options = args[optionsAt] as { waitUntil?: string } | undefined;
+      if (options?.waitUntil !== "commit") await hydrated(page);
+      return response;
+    };
+  }
+}
+function contextWaitsForHydration(context: BrowserContext) {
+  for (const page of context.pages()) waitsForHydration(page);
+  context.on("page", waitsForHydration);
+  return context;
+}
+
+/**
+ * Playwright's `test`, with every page's `goto`, `reload`, `goBack` and
+ * `goForward` returning once the page has hydrated (`hydrated`): the
+ * fixture's page, others in its context, and pages and contexts a spec opens
+ * itself from `browser`. Specs import `test` from here.
+ */
+export const test = base.extend({
+  context: async ({ context }, provide) => {
+    await provide(contextWaitsForHydration(context));
+  },
+  browser: [
+    async ({ browser }, provide) => {
+      const newContext = browser.newContext.bind(browser);
+      const newPage = browser.newPage.bind(browser);
+      browser.newContext = async (...args: Parameters<Browser["newContext"]>) =>
+        contextWaitsForHydration(await newContext(...args));
+      browser.newPage = async (...args: Parameters<Browser["newPage"]>) => {
+        const page = await newPage(...args);
+        waitsForHydration(page);
+        return page;
+      };
+      await provide(browser);
+    },
+    { scope: "worker" },
+  ],
+});
+
 export const origin = `http://127.0.0.1:${process.env.TEST_PORT}`;
 export const secret = "test-only-secret-never-use-in-production-72f9d1";
 export const db = drizzle(

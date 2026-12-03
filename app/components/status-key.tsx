@@ -1,7 +1,7 @@
 "use client";
 import { memo } from "react";
 import { statuses, statusOrder } from "../lib/data";
-import { cn } from "../lib/cn";
+import { cx } from "../lib/cn";
 import { statusTone } from "../lib/ui";
 
 /**
@@ -43,7 +43,7 @@ export default memo(function StatusKey({
     <div
       role="group"
       aria-label="Vis status"
-      className={cn(
+      className={cx(
         "flex items-center gap-1.5 overflow-x-auto overscroll-x-contain text-xs",
         "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
         className,
@@ -67,7 +67,7 @@ export default memo(function StatusKey({
             onClick={() => onChange(pressStatus(shown, status))}
           >
             <span
-              className={cn(
+              className={cx(
                 "inline-flex h-7 items-center gap-1.5 border px-2 whitespace-nowrap",
                 picked
                   ? "border-ink bg-ink/[0.07] font-medium text-ink"
@@ -79,7 +79,7 @@ export default memo(function StatusKey({
             >
               <i
                 aria-hidden="true"
-                className={cn(statusTone[status].mark, !on && "opacity-35")}
+                className={cx(statusTone[status].mark, !on && "opacity-35")}
               />
               {label}
             </span>

@@ -27,8 +27,8 @@ type Layer = maplibregl.LayerSpecification;
 export type TransitTone = "light" | "dark";
 
 /**
- * The network, read twice: corridors from one source, stations and names
- * from another. Feature state set on a source is checked against every
+ * The network in two sources: corridors (edges.json) from one, stations
+ * and names (marks.json) from another. Feature state set on a source is checked against every
  * layer drawing it, so stations fading need not go through every strand.
  */
 export const transitSource = "transit";
@@ -522,13 +522,14 @@ export function withTransit(
       ...style.sources,
       [source]: {
         type: "geojson",
-        data: transitFiles.network,
+        // Corridors and marks are files of their own, so MapLibre's worker
+        // reads and indexes each once.
+        data: transitFiles.edges,
         // Offset strands reach past their tile.
         buffer: 96,
         tolerance: 0.3,
-        filter: is("k", "e"),
       },
-      [markSource]: { type: "geojson", data: transitFiles.network, filter: ["!=", get("k"), "e"] },
+      [markSource]: { type: "geojson", data: transitFiles.marks },
     },
     layers: [...base.slice(0, at), ...lines.map(hide), ...base.slice(at), ...symbols.map(hide)],
   };

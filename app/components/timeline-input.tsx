@@ -7,6 +7,7 @@ import {
   isPost,
   type Project,
   projectPhases,
+  type ListUpdate,
   type ProjectUpdate,
   skippablePhases,
   type SkippablePhase,
@@ -14,12 +15,13 @@ import {
   statusOrder,
   withEvents,
 } from "../lib/data";
-import { cn } from "../lib/cn";
+import { cx } from "../lib/cn";
 import { phaseLabels as stepLabels } from "../lib/project-timeline";
 import EstimateInput from "./estimate-input";
 import PhaseTimeline from "./phase-timeline";
 import {
-  bareField,
+  bareFill,
+  bareText,
   finalize,
   httpsLink,
   storedDate,
@@ -52,13 +54,11 @@ function preview(draft: Project): Project {
 }
 
 /** A source's or an event text's field in the details, reading size on phones. */
-const detailField = cn(
-  bareField,
-  "min-h-9 text-ui leading-5 max-md:text-base",
-);
+const detailText = cx(bareText, "text-ui leading-5 max-md:text-base");
+const detailField = cx(detailText, bareFill, "min-h-9");
 
 /** An event's typed date as stored, and whether that can be saved. */
-function eventDate(milestone: ProjectUpdate) {
+function eventDate(milestone: Pick<ProjectUpdate, "date" | "consultation">) {
   const date = storedDate(milestone.date);
   return { date, valid: validEventDate({ ...milestone, date }) };
 }
@@ -73,7 +73,7 @@ function thisMonth() {
 }
 
 /** An add-action ("+ Hendelse"): a text button with a plus, no box. */
-const chip = cn(
+const chip = cx(
   "relative -ml-1 inline-flex min-h-8 items-center gap-1 px-1 text-ui text-muted hover:text-ink",
   // Reaching 44px above and below to touch.
   "pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-1.5",
@@ -112,7 +112,7 @@ export default function TimelineInput({
     phase === "completed"
       ? draft.year
       : (draft.phaseDates?.[phase as DatedPhase] ?? "");
-  const unclearEvent = (milestone: ProjectUpdate) =>
+  const unclearEvent = (milestone: ListUpdate) =>
     showErrors && Boolean(milestone.date.trim()) && !eventDate(milestone).valid;
   const unclear = (typed: string, year = false) =>
     showErrors &&
@@ -217,7 +217,7 @@ export default function TimelineInput({
       <PhaseTimeline
         project={preview(draft)}
         label="Tidslinje"
-        className=""
+        className="text-2xs"
         edit={{
           idPrefix,
           value,
@@ -273,7 +273,7 @@ export default function TimelineInput({
         {draft.status === "proposed" && (
           <button
             type="button"
-            className={cn(chip, "aria-pressed:font-medium aria-pressed:text-ink")}
+            className={cx(chip, "aria-pressed:font-medium aria-pressed:text-ink")}
             aria-pressed={Boolean(draft.shelved)}
             data-tooltip="Et forslag som er lagt bort: vises som Foreslått, men svakere på kartet"
             onClick={() => change({ shelved: !draft.shelved || undefined })}
@@ -308,7 +308,7 @@ export default function TimelineInput({
       {/* A disclosure row: its name and a chevron on a hairline. */}
       <button
         type="button"
-        className={cn(
+        className={cx(
           "mt-3 flex min-h-10 w-full items-center justify-between gap-3 border-t border-border text-left text-ui font-medium text-ink",
           "hover:[&>svg]:text-ink aria-expanded:[&>svg]:rotate-180",
         )}
@@ -378,9 +378,9 @@ export default function TimelineInput({
                   )}
                 </p>
                 <textarea
-                  className={cn(
-                    detailField,
-                    "field-sizing-content min-h-0 resize-none py-1 text-ink-soft",
+                  className={cx(
+                    detailText,
+                    "field-sizing-content min-h-0 w-full min-w-0 resize-none py-1 text-ink-soft",
                   )}
                   aria-label={`Tekst om ${name}`}
                   placeholder={
@@ -400,7 +400,7 @@ export default function TimelineInput({
                     <label className="flex items-center gap-2 text-ui text-muted">
                       Frist
                       <input
-                        className={cn(detailField, "w-auto")}
+                        className={cx(detailText, "min-h-9 w-auto min-w-0 text-ink")}
                         type="date"
                         aria-label={`Høringsfrist for ${name}`}
                         aria-invalid={
@@ -418,7 +418,7 @@ export default function TimelineInput({
                       />
                     </label>
                     <input
-                      className={cn(detailField, "min-w-40 flex-1")}
+                      className={cx(detailText, "min-h-9 w-full min-w-40 flex-1 text-ink")}
                       aria-label={`Hvem har ${name} på høring`}
                       placeholder="Hvem? (f.eks. Oslo kommune)"
                       maxLength={200}

@@ -3,8 +3,15 @@ import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { NotificationIcon } from "./icons";
 import { apiRequest } from "../lib/api-client";
 import { alertKind, type Alert, type AlertPage } from "../lib/alerts";
-import { cn } from "../lib/cn";
-import { keyboardFocused, textButton, underHeader, panelScroll } from "../lib/ui";
+import { cx } from "../lib/cn";
+import {
+  button,
+  keyboardFocused,
+  panelScroll,
+  textButton,
+  textTone,
+  underHeader,
+} from "../lib/ui";
 import { Entry, wash, type FeedTarget } from "./activity-feed";
 import { useAuth } from "./auth-provider";
 import { useCommunity } from "./community-provider";
@@ -169,7 +176,7 @@ export default function AlertList({
           popup
             ? // The last row's rule gives way to the foot's.
               "scroller min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 [&_li:last-child]:border-b-0"
-            : cn(panelScroll, underHeader)
+            : cx(panelScroll, underHeader)
         }
         data-drawer-scroll
       >
@@ -199,7 +206,7 @@ export default function AlertList({
                 <span>{unread} {unread === 1 ? "ulest" : "uleste"}</span>
                 <button
                   type="button"
-                  className={cn(textButton, "text-ui")}
+                  className={button(textTone, "min-h-11 rounded-lg px-2 text-ui")}
                   onClick={() => markRead("all")}
                 >
                   Merk alle som lest
@@ -217,10 +224,10 @@ export default function AlertList({
               ))}
             </ol>
             {state.more && (
-              <div className={cn("flex justify-center pt-3", popup && "pb-3")}>
+              <div className={cx("flex justify-center pt-3", popup && "pb-3")}>
                 <button
                   type="button"
-                  className={cn(textButton, "text-sm")}
+                  className={textButton}
                   disabled={loadingMore}
                   onClick={() => void showOlder()}
                 >
@@ -272,7 +279,7 @@ const AlertRow = memo(function AlertRow({
   const said = [headline.actor, headline.text].filter(Boolean).join(" ");
   return (
     <li
-      className={cn(
+      className={cx(
         "relative isolate border-b border-border py-3.5",
         wash,
         "before:inset-y-1.5 hover:before:bg-ink/[0.05] pointer-coarse:active:before:bg-ink/[0.05] dark:hover:before:bg-surface-muted/65 dark:pointer-coarse:active:before:bg-surface-muted/65",
@@ -293,7 +300,7 @@ const AlertRow = memo(function AlertRow({
     >
       <button
         type="button"
-        className={cn(
+        className={cx(
           // The whole row, to the dividers, as Nytt's rows.
           "absolute inset-x-[-8px] inset-y-0 z-1 outline-none",
           "after:absolute after:inset-x-0 after:inset-y-1.5 after:rounded-xl focus-visible:after:outline-2 focus-visible:after:outline-focus",

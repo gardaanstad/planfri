@@ -6,6 +6,7 @@ import {
   finishYear,
   type PhaseDates,
   type Point,
+  type ListProject,
   type Project,
   type Status,
   statusOrder,
@@ -24,7 +25,7 @@ import { projectPoints } from "./project-filters";
  */
 
 /** When a section starts: its first dated phase, else when it's done. */
-function startOf(project: Project) {
+function startOf(project: ListProject) {
   for (const phase of datedPhases) {
     const date = project.phaseDates?.[phase];
     if (date) return datePeriod(date)[0];
@@ -38,7 +39,7 @@ function startOf(project: Project) {
  * (which saving never leaves) belongs to the first; a programme or a project
  * that's gone is no one's section.
  */
-export function membership(projects: Project[]) {
+export function membership(projects: ListProject[]) {
   const byId = new Map(projects.map((project) => [project.id, project]));
   const owner = new Map<string, string>();
   for (const programme of projects)
@@ -56,7 +57,7 @@ export function membership(projects: Project[]) {
  * construction while any is being built (or some are done and others not),
  * planned while any is, else proposed.
  */
-export function programmeStatus(sections: Project[]): Status {
+export function programmeStatus(sections: ListProject[]): Status {
   const statuses = sections.map((section) => section.status);
   if (statuses.every((status) => status === "completed")) return "completed";
   if (statuses.some((status) => status === "construction" || status === "completed"))
@@ -66,7 +67,7 @@ export function programmeStatus(sections: Project[]): Status {
 }
 
 /** The year the last section is done or due, if any says. */
-function lastYear(sections: Project[]) {
+function lastYear(sections: ListProject[]) {
   return sections
     .map((section) => finishYear(section))
     .filter((year) => /^\d{4}$/.test(year))
@@ -75,7 +76,7 @@ function lastYear(sections: Project[]) {
 }
 
 /** A programme as read: where it stands taken from its sections, in order. */
-function withSections(programme: Project, ordered: Project[]): Project {
+function withSections<P extends ListProject>(programme: P, ordered: P[]): P {
   const base = {
     ...programme,
     partOf: undefined,
@@ -105,11 +106,11 @@ function withSections(programme: Project, ordered: Project[]): Project {
 
 // A section as read, kept while neither it nor its programme changes, so
 // the map doesn't redraw it on every read.
-const readSections = new WeakMap<Project, Project>();
-function asSection(project: Project, partOf: string | undefined): Project {
+const readSections = new WeakMap<ListProject, ListProject>();
+function asSection<P extends ListProject>(project: P, partOf: string | undefined): P {
   if (project.partOf === partOf) return project;
   const held = readSections.get(project);
-  if (held && held.partOf === partOf) return held;
+  if (held && held.partOf === partOf) return held as P;
   const read = { ...project, partOf };
   readSections.set(project, read);
   return read;
@@ -121,7 +122,7 @@ function asSection(project: Project, partOf: string | undefined): Project {
  * standing read off them. Unchanged projects keep their reference; with no
  * programmes, the list does too.
  */
-export function withProgrammes(projects: Project[]): Project[] {
+export function withProgrammes<P extends ListProject>(projects: P[]): P[] {
   if (!projects.some((project) => project.programme || project.partOf))
     return projects;
   const owner = membership(projects);
@@ -136,16 +137,16 @@ export function withProgrammes(projects: Project[]): Project[] {
 }
 
 /** A programme's sections, in order; none for another project. */
-export function sectionsOf(project: Project | undefined, projects: Project[]) {
+export function sectionsOf<P extends ListProject>(project: ListProject | undefined, projects: P[]) {
   if (!project?.programme || !project.sections?.length) return [];
   const byId = new Map(projects.map((item) => [item.id, item]));
   return project.sections
     .map((id) => byId.get(id))
-    .filter((section): section is Project => Boolean(section));
+    .filter((section): section is P => Boolean(section));
 }
 
 /** The programme a section belongs to, if it's there. */
-export function programmeOf(project: Project, projects: Project[]) {
+export function programmeOf<P extends ListProject>(project: ListProject, projects: P[]) {
   if (!project.partOf || project.programme) return undefined;
   return projects.find((item) => item.id === project.partOf && item.programme);
 }
@@ -154,7 +155,7 @@ export function programmeOf(project: Project, projects: Project[]) {
  * The projects it hangs together with, either way round: those it names,
  * and those that name it.
  */
-export function relatedOf(project: Project, projects: Project[]) {
+export function relatedOf<P extends ListProject>(project: ListProject, projects: P[]) {
   const named = new Set(project.related ?? []);
   return projects.filter(
     (item) =>
@@ -164,7 +165,7 @@ export function relatedOf(project: Project, projects: Project[]) {
 }
 
 /** The points that frame a project, or all of a programme's sections. */
-export function framePoints(project: Project, projects: Project[]): Point[] {
+export function framePoints(project: ListProject, projects: ListProject[]): Point[] {
   const sections = sectionsOf(project, projects);
   return sections.length ? sections.flatMap(projectPoints) : projectPoints(project);
 }
@@ -179,7 +180,7 @@ export type PhaseSpan = { phase: Status; from: number; to: number };
  * section's end is `done`.
  */
 export function phaseSpans(
-  project: Project,
+  project: ListProject,
   now: number,
 ): { spans: PhaseSpan[]; done?: number } {
   const finish = finishYear(project);
@@ -209,7 +210,7 @@ export function phaseSpans(
 }
 
 /** What a programme's sections add up to: their budgets and their span. */
-export function programmeTotals(sections: Project[]) {
+export function programmeTotals(sections: ListProject[]) {
   const budgets = sections
     .map((section) => section.budget)
     .filter((budget): budget is number => budget !== undefined);

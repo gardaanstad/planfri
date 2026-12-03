@@ -17,10 +17,10 @@ import {
   ScreenIcon,
   SunIcon,
   TrashCanIcon,
-} from "./icons";
+} from "./icons-shared";
 import { type Icon } from "./icon";
 import { navigateWithFreshSession } from "../lib/auth-navigation";
-import { authClient } from "../lib/auth-client";
+import { loadAuthClient, type SessionUser } from "../lib/session-store";
 import { errorMessage } from "../lib/api-client";
 import {
   defaultDensity,
@@ -34,14 +34,17 @@ import {
 } from "../lib/explore-state";
 import {
   accountView,
+  button,
+  controlSize,
   dangerButton,
   fieldControl,
+  secondaryBorder,
   secondaryButton,
   textLink,
   underHeader,
   panelScroll,
 } from "../lib/ui";
-import { cn } from "../lib/cn";
+import { cx } from "../lib/cn";
 import { mobileQuery, useMediaQuery } from "../lib/media";
 import { chooseTheme, useThemeChoice, type ThemeChoice } from "./theme-toggle";
 import { SwitchTrack } from "./action-sheet";
@@ -52,7 +55,7 @@ import SignOutPrompt from "./sign-out-prompt";
 import { currentPath } from "./username-form";
 import { storeLoginIntent } from "../lib/login-intent";
 
-type User = typeof authClient.$Infer.Session.user;
+type User = SessionUser;
 
 /**
  * One's settings, on one page: how the app looks in this browser, the
@@ -75,7 +78,7 @@ export default function AccountSettings({
     <div
       data-drawer-scroll={variant === "panel" ? "" : undefined}
       data-account-settings=""
-      className={cn(
+      className={cx(
         variant === "panel" &&
           [
             panelScroll,
@@ -149,20 +152,32 @@ function SubGroup({ title, children }: { title: string; children: ReactNode }) {
  * A setting's row, bleeding past the text so a wash's edge never moves;
  * 48px on phones, like a drawer's rows.
  */
-const rowLayout = cn(
-  "flex min-h-11 items-center gap-3 rounded-lg -mx-2 px-2 py-2 text-left text-body text-ink",
+const rowShape = cx(
+  "flex min-h-11 items-center gap-3 rounded-lg -mx-2 px-2 py-2 text-left text-body",
   "max-md:min-h-12",
 );
+const rowLayout = cx(rowShape, "text-ink");
 
-/** A pressable row: a list row's wash, at once under a fine pointer. */
-const settingRow = cn(
-  rowLayout,
-  "pointer-fine:hover:bg-ink/[0.05] dark:pointer-fine:hover:bg-surface-muted/65",
+/**
+ * A pressable row: a list row's wash, at once under a fine pointer
+ * (`settingHover`), or a danger's (`dangerRow`).
+ */
+const settingPress = cx(
   "pointer-coarse:active:bg-ink/[0.05] dark:pointer-coarse:active:bg-surface-muted/65 [-webkit-tap-highlight-color:transparent]",
   "focus-visible:-outline-offset-2",
 );
+const settingRow = cx(
+  rowLayout,
+  "pointer-fine:hover:bg-ink/[0.05] dark:pointer-fine:hover:bg-surface-muted/65",
+  settingPress,
+);
+const dangerRow = cx(
+  rowShape,
+  "text-danger pointer-fine:hover:bg-danger-soft dark:pointer-fine:hover:bg-danger-soft",
+  settingPress,
+);
 
-/** A row's leading icon, 20px on phones as in a drawer. */
+/** A row's leading icon, 20px on phones as in a drawer; muted unless coloured. */
 function RowIcon({
   icon: Icon,
   className,
@@ -174,7 +189,7 @@ function RowIcon({
   return (
     <Icon
       size={mobile ? 20 : 16}
-      className={cn("shrink-0 text-muted", className)}
+      className={cx("shrink-0", className ?? "text-muted")}
       aria-hidden="true"
     />
   );
@@ -216,7 +231,7 @@ function ChoiceRows<T extends string>({
             type="button"
             role="radio"
             aria-checked={chosen}
-            className={cn(settingRow, chosen && "font-medium")}
+            className={cx(settingRow, chosen && "font-medium")}
             onClick={() => onChange(option.value)}
           >
             <RowIcon icon={option.icon} />
@@ -375,6 +390,7 @@ function AccountSection({
     setBusy(true);
     setError(null);
     try {
+      const authClient = await loadAuthClient();
       const result = await authClient.deleteUser();
       if (result.error) {
         if (result.error.code === "SESSION_EXPIRED") {
@@ -447,10 +463,7 @@ function AccountSection({
             <button
               ref={deleteTrigger}
               type="button"
-              className={cn(
-                settingRow,
-                "text-danger pointer-fine:hover:bg-danger-soft dark:pointer-fine:hover:bg-danger-soft",
-              )}
+              className={dangerRow}
               onClick={() => {
                 setDeleting(true);
                 setError(null);
@@ -462,7 +475,7 @@ function AccountSection({
           </div>
         ) : (
           <div
-            className={cn(
+            className={cx(
               "mt-1 rounded-xl border border-danger/20 bg-danger-soft p-4",
               accountView,
             )}
@@ -484,7 +497,7 @@ function AccountSection({
               disabled={busy}
               value={confirmation}
               onChange={(event) => setConfirmation(event.target.value)}
-              className={cn(fieldControl, "mt-2")}
+              className={cx(fieldControl, "mt-2")}
             />
             <div aria-live="polite" aria-atomic="true">
               {error && (
@@ -509,7 +522,7 @@ function AccountSection({
               ) : (
                 <Link
                   href="/logg-inn?next=%2Fkonto&reauth=1"
-                  className={cn(secondaryButton, "mt-3 w-full")}
+                  className={cx(secondaryButton, "mt-3 w-full")}
                 >
                   Bekreft med Google
                 </Link>
@@ -517,7 +530,7 @@ function AccountSection({
             <div className="mt-3 flex gap-2 max-xs:flex-col-reverse">
               <button
                 type="button"
-                className={cn(secondaryButton, "flex-1 bg-surface")}
+                className={button(cx(secondaryBorder, "flex-1 bg-surface"), controlSize)}
                 disabled={busy}
                 onClick={cancelDelete}
               >
@@ -526,7 +539,7 @@ function AccountSection({
               <button
                 type="button"
                 disabled={busy || confirmation !== user.username}
-                className={cn(dangerButton, "flex-1")}
+                className={cx(dangerButton, "flex-1")}
                 onClick={() => void deleteAccount()}
               >
                 {busy ? "Sletter …" : "Slett konto permanent"}

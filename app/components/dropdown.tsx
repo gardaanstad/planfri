@@ -3,17 +3,14 @@
 import {
   createContext,
   use,
-  useLayoutEffect,
-  useRef,
   useState,
   type ComponentProps,
   type ReactNode,
-  type RefObject,
 } from "react";
 import { flushSync } from "react-dom";
 import { Menu } from "@base-ui/react/menu";
-import { cn } from "../lib/cn";
-import { menuPopup } from "../lib/ui";
+import { cx } from "../lib/cn";
+import { menuPopupFrame } from "../lib/ui";
 
 /*
  * Every desktop dropdown behaves one way:
@@ -27,7 +24,8 @@ import { menuPopup } from "../lib/ui";
  * Menus of actions use `DropdownMenu`, `DropdownTrigger` and
  * `DropdownPopup` over Base UI's `Menu`. Hand-built
  * dropdowns in the top layer (`ChoiceSelect`, `FilterPopover`) take the
- * layer from `useDropdownShield`.
+ * layer from `useDropdownShield`, in dropdown-shield.tsx so pages without
+ * a menu don't load Base UI's.
  */
 
 /**
@@ -104,10 +102,13 @@ export function DropdownPopup({
   align = "end",
   sideOffset = 4,
   anchor,
+  wide = false,
   className,
   children,
   ...props
 }: Omit<ComponentProps<typeof Menu.Popup>, "className"> & {
+  /** Long rows or switches: 240px at the least, not 208px. */
+  wide?: boolean;
   className?: string;
 } & Pick<
     ComponentProps<typeof Menu.Positioner>,
@@ -121,7 +122,10 @@ export function DropdownPopup({
         sideOffset={sideOffset}
         anchor={anchor}
       >
-        <Menu.Popup className={cn(menuPopup, className)} {...props}>
+        <Menu.Popup
+          className={cx(menuPopupFrame, "p-1.5", wide ? "min-w-60" : "min-w-52", className)}
+          {...props}
+        >
           {children}
         </Menu.Popup>
       </Menu.Positioner>
@@ -129,70 +133,4 @@ export function DropdownPopup({
   );
 }
 
-/**
- * The clear layer under a hand-built dropdown in the top layer. Render
- * `shield` beside the dropdown and call `show()` just before the dropdown
- * enters the top layer, so it lands under it, and `hide()` as it leaves. A
- * press on the layer calls `onDismiss`.
- */
-export function useDropdownShield(
-  trigger: RefObject<HTMLElement | null>,
-  onDismiss: () => void,
-) {
-  const layer = useRef<HTMLDivElement>(null);
-  const dismiss = useRef(onDismiss);
-  useLayoutEffect(() => {
-    dismiss.current = onDismiss;
-  });
-  // Undoes what `show` set up.
-  const cleanup = useRef<(() => void) | null>(null);
-
-  // Stable, so effects can list them.
-  const [controls] = useState(() => ({
-    show() {
-      const element = layer.current;
-      if (!element || cleanup.current) return;
-      // A hole where the trigger is, kept on it as the page moves.
-      const cut = () => {
-        const rect = trigger.current?.getBoundingClientRect();
-        element.style.clipPath = rect
-          ? `polygon(0 0,100% 0,100% 100%,0 100%,0 0,${rect.left}px ${rect.top}px,${rect.left}px ${rect.bottom}px,${rect.right}px ${rect.bottom}px,${rect.right}px ${rect.top}px,${rect.left}px ${rect.top}px)`
-          : "";
-      };
-      element.showPopover();
-      cut();
-      window.addEventListener("resize", cut);
-      window.addEventListener("scroll", cut, true);
-      cleanup.current = () => {
-        window.removeEventListener("resize", cut);
-        window.removeEventListener("scroll", cut, true);
-        if (element.matches(":popover-open")) element.hidePopover();
-      };
-    },
-    hide() {
-      cleanup.current?.();
-      cleanup.current = null;
-    },
-  }));
-  useLayoutEffect(() => controls.hide, [controls]);
-
-  const shield = (
-    <div
-      ref={layer}
-      popover="manual"
-      aria-hidden="true"
-      data-dropdown-shield=""
-      className="fixed inset-0 m-0 h-auto w-auto border-0 bg-transparent p-0"
-      // Closes as the mouse goes down, like the dropdowns open, and the
-      // release's click is spent; focus stays where it was.
-      data-press=""
-      onMouseDown={(event) => event.preventDefault()}
-      onClick={() => dismiss.current()}
-      onContextMenu={(event) => {
-        event.preventDefault();
-        dismiss.current();
-      }}
-    />
-  );
-  return { shield, ...controls };
-}
+export { useDropdownShield } from "./dropdown-shield";

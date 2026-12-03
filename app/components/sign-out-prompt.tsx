@@ -1,7 +1,7 @@
 "use client";
 import { useId, useState } from "react";
-import { DevicesIcon, LogoutIcon } from "./icons";
-import { authClient } from "../lib/auth-client";
+import { DevicesIcon, LogoutIcon } from "./icons-shared";
+import { loadAuthClient, setSessionUser } from "../lib/session-store";
 import { primaryButton, secondaryButton } from "../lib/ui";
 import ActionSheet from "./action-sheet";
 import Dialog from "./dialog";
@@ -9,6 +9,8 @@ import { notify } from "./toast";
 
 /** Logs out here, or, first, on every other device too. */
 async function signOut(everywhere: boolean) {
+  const authClient = await loadAuthClient().catch(() => null);
+  if (!authClient) throw new Error("Kunne ikke logge ut. Prøv igjen.");
   if (everywhere) {
     const revoked = await authClient.revokeOtherSessions().catch(() => null);
     if (!revoked || revoked.error)
@@ -17,6 +19,7 @@ async function signOut(everywhere: boolean) {
   const result = await authClient.signOut().catch(() => null);
   if (!result || result.error)
     throw new Error("Kunne ikke logge ut. Prøv igjen.");
+  setSessionUser(null);
 }
 
 /**

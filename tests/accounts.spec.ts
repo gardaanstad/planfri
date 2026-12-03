@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { eq } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { checkUsername, safeReturnPath } from "../app/lib/account-rules";
@@ -27,6 +27,7 @@ import {
   signIn,
   uniqueName,
   addressOf,
+  test,
 } from "./support";
 const project = seedProjects[0];
 const updateId = project.updates[0].id;

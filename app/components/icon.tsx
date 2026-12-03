@@ -38,7 +38,12 @@ export function IconFrame({
   );
 }
 
-/** A Carbon icon (filled outlines on a 32 grid), for the generated `./icons`. */
+/**
+ * A Carbon icon (filled outlines on a 32 grid), for the generated `./icons`
+ * and `./icons-shared`. Free of side effects, so an icon nothing imports
+ * is dropped from the build.
+ */
+/* @__NO_SIDE_EFFECTS__ */
 export function carbonIcon(name: string, body: ReactNode): Icon {
   function CarbonIcon(props: IconProps) {
     return (

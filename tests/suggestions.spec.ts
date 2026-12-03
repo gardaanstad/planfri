@@ -1,11 +1,11 @@
-import { expect, test, type APIRequestContext } from "@playwright/test";
+import { expect, type APIRequestContext } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import type { Project } from "../app/lib/data";
 import { seedProjects } from "../scripts/seed-data";
 import type { SuggestionLists } from "../app/lib/suggestions";
 import { eq } from "drizzle-orm";
 import { project as projectTable } from "../app/lib/db/schema";
-import { accountMenuItem, cookieHeaders, db, member, mutation, origin, png, projectAction, shot, signIn, uniqueName, offset, addressOf } from "./support";
+import { accountMenuItem, cookieHeaders, db, member, mutation, origin, png, projectAction, shot, signIn, uniqueName, offset, addressOf, test } from "./support";
 
 type Account = Awaited<ReturnType<typeof member>>;
 
@@ -35,9 +35,11 @@ async function freshProject(
   return project;
 }
 
+/** A project's full record: the community read carries only its list form. */
 async function readProject(request: APIRequestContext, id: string) {
-  const data = await (await request.get("/api/community")).json();
-  return (data.projects as Project[]).find((project) => project.id === id)!;
+  const response = await request.get(`/api/projects/${encodeURIComponent(id)}`);
+  expect(response.ok()).toBe(true);
+  return (await response.json()) as Project;
 }
 
 async function lists(request: APIRequestContext, account: Account) {
@@ -616,9 +618,12 @@ test("members suggest new projects; moderators edit and publish them", async ({
   await expect(card).toHaveCount(0);
 
   const after = await (await request.get("/api/community")).json();
-  const published = (after.projects as Project[]).find(
-    (project) => project.title === `${title} (ny)`,
-  )!;
+  const published = await readProject(
+    request,
+    (after.projects as Project[]).find(
+      (project) => project.title === `${title} (ny)`,
+    )!.id,
+  );
   expect(published).toMatchObject({
     city: "Lysaker",
     description: "En ny bru over fjorden.",

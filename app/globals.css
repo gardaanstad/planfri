@@ -914,3 +914,12 @@
     }
   }
 }
+
+/*
+ * The first visit's welcome, closed in an earlier visit: hidden from the
+ * first paint by the head script's mark (web/head.ts) until hydration
+ * drops it. Outside the layers, so it wins over the row's own `grid`.
+ */
+:root[data-welcome-dismissed] [data-welcome] {
+  display: none;
+}

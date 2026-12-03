@@ -1,8 +1,8 @@
 "use client";
 import { useLayoutEffect, useRef, useState } from "react";
 import { CheckmarkIcon, CopyIcon } from "./icons";
-import type { Project } from "../lib/data";
-import { cn } from "../lib/cn";
+import type { ListProject } from "../lib/data";
+import { cx } from "../lib/cn";
 import { primaryButton, textLink } from "../lib/ui";
 import { BottomSheet } from "./action-sheet";
 import Dialog from "./dialog";
@@ -108,7 +108,7 @@ function ArticlePreview({ src, size, title }: { src: string; size: Size; title: 
   );
 }
 
-function Body({ project }: { project: Project }) {
+function Body({ project }: { project: ListProject }) {
   const [size, setSize] = useState<Size>("medium");
   const [copied, setCopied] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
@@ -134,7 +134,7 @@ function Body({ project }: { project: Project }) {
             key={choice.id}
             type="button"
             aria-pressed={size === choice.id}
-            className={cn(
+            className={cx(
               "h-9 rounded-lg px-3 text-ui text-muted pointer-coarse:h-11",
               "hover:bg-ink/[0.05] hover:text-ink",
               "aria-pressed:bg-ink/[0.08] aria-pressed:font-medium aria-pressed:text-ink",
@@ -159,12 +159,12 @@ function Body({ project }: { project: Project }) {
         onFocus={(event) => event.currentTarget.select()}
       />
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-        <a href={src} target="_blank" rel="noopener" className={cn(textLink, "text-ui")}>
+        <a href={src} target="_blank" rel="noopener" className={cx(textLink, "text-ui")}>
           Forhåndsvis
         </a>
         <button
           type="button"
-          className={cn(primaryButton, "inline-flex items-center gap-2")}
+          className={cx(primaryButton, "inline-flex items-center gap-2")}
           onClick={() => void copy()}
           data-embed-copy=""
         >
@@ -189,7 +189,7 @@ export default function EmbedCode({
   mobile,
   onClose,
 }: {
-  project: Project;
+  project: ListProject;
   mobile: boolean;
   onClose: () => void;
 }) {

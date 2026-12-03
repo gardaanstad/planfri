@@ -1,11 +1,11 @@
 "use client";
 import { type ReactNode, useEffect, useRef } from "react";
-import { CloseIcon } from "./icons";
-import { cn } from "../lib/cn";
+import { CloseIcon } from "./icons-shared";
+import { cx } from "../lib/cn";
 
 
 const dialogStyles = [
-  "relative m-auto max-h-[90dvh] w-[480px] max-w-[calc(100vw-32px)]",
+  "relative m-auto max-h-[90dvh] max-w-[calc(100vw-32px)]",
   "overflow-y-auto overscroll-contain rounded-dialog border border-ink bg-surface p-0 text-ink",
   "shadow-dialog scroller",
   "motion-safe:animate-dialog-enter",
@@ -14,7 +14,7 @@ const dialogStyles = [
   "max-sm:max-h-[calc(100dvh-32px)] max-sm:w-full max-sm:max-w-[calc(100vw-20px)]",
 ].join(" ");
 
-const closeButtonStyles = cn(
+const closeButtonStyles = cx(
   "absolute top-[17px] right-[17px] z-10 inline-flex size-11 items-center justify-center",
   "rounded-xl border-0 bg-transparent p-0 text-muted",
   "hover:bg-ink/[0.05] hover:text-ink",
@@ -37,7 +37,7 @@ export default function Dialog({
   children,
   onClose,
   title,
-  className = "",
+  className = "w-[480px]",
   initialFocusSelector,
   returnFocusSelector,
   closeButton = true,
@@ -45,6 +45,7 @@ export default function Dialog({
   children: ReactNode;
   onClose: () => void;
   title: string;
+  /** Its width (`w-[480px]`) and whatever else. */
   className?: string;
   initialFocusSelector?: string;
   returnFocusSelector?: string;
@@ -88,7 +89,7 @@ export default function Dialog({
   return (
     <dialog
       ref={ref}
-      className={cn(dialogStyles, className)}
+      className={cx(dialogStyles, className)}
       aria-label={title}
       aria-modal="true"
       onKeyDown={(event) => {

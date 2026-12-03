@@ -8,7 +8,7 @@ import {
   type Profile,
 } from "../lib/profiles";
 import { apiRequest } from "../lib/api-client";
-import { cn } from "../lib/cn";
+import { cx } from "../lib/cn";
 import { underHeaderGap, panelScroll } from "../lib/ui";
 import { useAuth } from "./auth-provider";
 import EmptyState, { LoadingState } from "./empty-state";
@@ -72,7 +72,7 @@ export default function ProfileOverlay({
   const profile =
     known || (loaded?.username === username ? loaded.profile : undefined);
 
-  const scroll = cn(panelScroll, underHeaderGap);
+  const scroll = cx(panelScroll, underHeaderGap);
 
   if (editing && own && user)
     return (

@@ -1,4 +1,4 @@
-import { expect, test, type Locator } from "@playwright/test";
+import { expect, type Locator } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import type { Point } from "../app/lib/data";
 import type { OsmLine } from "../app/lib/osm-candidates";
@@ -9,7 +9,7 @@ import {
   type XY,
 } from "../app/lib/osm-snap";
 import { seedProjects } from "../scripts/seed-data";
-import { member, mutation, projectAction, signIn, uniqueName, addressOf } from "./support";
+import { member, mutation, projectAction, signIn, uniqueName, addressOf, test } from "./support";
 
 // A small patch of world: cells of 1e-4, points joining within 1e-8.
 const network = () => new SnapNetwork(1e-4, 1e-8);

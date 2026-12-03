@@ -1,4 +1,4 @@
-import { cn } from "../lib/cn";
+import { cx } from "../lib/cn";
 
 /**
  * The logo in the header: an elevated railway, drawn isometric. A trough
@@ -16,7 +16,7 @@ export function BrandMark({ className }: { className?: string }) {
   return (
     <svg
       viewBox="0 0 64 64"
-      className={cn("shrink-0 overflow-hidden rounded-none", className)}
+      className={cx("shrink-0 overflow-hidden rounded-none", className)}
       aria-hidden="true"
     >
       <rect width="64" height="64" className="fill-brand" />

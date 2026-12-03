@@ -1,20 +1,21 @@
-import { cn } from "../lib/cn";
+import { cx } from "../lib/cn";
 import { avatarTone } from "../lib/ui";
 
 export default function ProfileAvatar({
   name,
   tone = "sage",
-  className,
+  className = "size-12 text-lg",
 }: {
   name: string;
   tone?: keyof typeof avatarTone;
+  /** Its size and type size, with whatever else: `size-12 text-lg` by default. */
   className?: string;
 }) {
   return (
     <span
       aria-hidden="true"
-      className={cn(
-        "inline-grid size-12 shrink-0 place-items-center rounded-none text-lg font-semibold",
+      className={cx(
+        "inline-grid shrink-0 place-items-center rounded-none font-semibold",
         avatarTone[tone],
         className,
       )}

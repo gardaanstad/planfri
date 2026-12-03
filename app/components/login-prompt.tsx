@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CloseIcon } from "./icons";
 import { safeReturnPath } from "../lib/account-rules";
-import { cn } from "../lib/cn";
+import { cx } from "../lib/cn";
 import { mobileQuery, instantInterface, useMediaQuery } from "../lib/media";
 import { useBackgroundPush } from "../lib/background-push";
 import { iconButton, textLink } from "../lib/ui";
@@ -47,7 +47,7 @@ function Content({ next }: { next: string }) {
       </div>
       <p className="mt-3 text-center text-xs leading-5 text-muted">
         E-posten din vises aldri.{" "}
-        <Link href="/personvern" className={cn(textLink, "hover:text-ink")}>
+        <Link href="/personvern" className={cx(textLink, "hover:text-ink")}>
           Personvern
         </Link>
       </p>
@@ -122,7 +122,7 @@ function CardPrompt({ next, onClose }: { next: string; onClose: () => void }) {
       aria-labelledby="login-prompt-title"
       data-login-prompt=""
       tabIndex={-1}
-      className={cn(
+      className={cx(
         "m-auto w-[380px] max-w-[calc(100vw-32px)] overflow-visible border-0 bg-transparent p-0 text-ink outline-none",
         "backdrop:bg-scrim/33 backdrop:backdrop-blur-[4px] motion-safe:backdrop:animate-backdrop-in",
       )}
@@ -140,7 +140,7 @@ function CardPrompt({ next, onClose }: { next: string; onClose: () => void }) {
       >
         <button
           type="button"
-          className={cn(iconButton, "absolute top-2 right-2")}
+          className={cx(iconButton, "absolute top-2 right-2")}
           aria-label="Lukk"
           data-tooltip="Lukk"
           onClick={close}

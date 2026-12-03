@@ -2,7 +2,7 @@
 
 import { Fragment, useMemo, useState, type InputHTMLAttributes } from "react";
 import { AddIcon } from "./icons";
-import { cn } from "../lib/cn";
+import { cx } from "../lib/cn";
 import { mainCities } from "../lib/places";
 import { useCommunity } from "./community-provider";
 import { comboboxMenu, comboboxOption, useCombobox } from "./use-combobox";
@@ -69,7 +69,7 @@ export default function PlacePicker({
     combobox.close();
   };
   const optionClass = (index: number) =>
-    cn(
+    cx(
       comboboxOption(index === combobox.active),
       "items-center gap-2 text-ui text-ink",
     );

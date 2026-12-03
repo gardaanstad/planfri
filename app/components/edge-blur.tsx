@@ -1,7 +1,7 @@
 "use client";
 
 import { type ComponentProps } from "react";
-import { cn } from "../lib/cn";
+import { cx } from "../lib/cn";
 
 /**
  * Where content runs on past a scroller's edge, the edge is drawn as a
@@ -26,7 +26,7 @@ import { cn } from "../lib/cn";
 /** A drawing's break line: a rule with a zigzag in it, where a view is cut. */
 export function BreakLine({ className }: { className?: string }) {
   return (
-    <span aria-hidden="true" className={cn("flex w-full items-center text-ink", className)}>
+    <span aria-hidden="true" className={cx("flex w-full items-center text-ink", className)}>
       <span className="h-px flex-1 bg-current" />
       <svg width="14" height="10" viewBox="0 0 14 10" className="shrink-0">
         <path d="M0 5h3.5l2-4 3 8 2-4H14" fill="none" stroke="currentColor" strokeWidth="1" />
@@ -69,6 +69,7 @@ export function EdgeBlur({
   shown,
   corners,
   cut,
+  flush = false,
   className,
   ...props
 }: ComponentProps<"div"> & {
@@ -79,18 +80,21 @@ export function EdgeBlur({
   corners?: string;
   /** Content simply cut here, with no bar: a break line marks the edge. */
   cut?: boolean;
+  /** Out to the right edge, where touch scrollbars run, already clear of one. */
+  flush?: boolean;
 }) {
   return (
     // Empty, so nothing for assistive tech to skip.
     <div
       data-edge-blur={edge}
       data-in={shown ? "" : undefined}
-      className={cn(
+      className={cx(
         // Short of the scrollbar's gutter (`scroller`), so the
         // scrollbar stands clear of it, whole, and where scrollbars overlay
         // a mouse still reaches theirs. Touch scrollbars only flash while
         // scrolling, so it runs to the edge.
-        "pointer-events-none absolute left-0 right-[var(--scrollbar-size,0px)] pointer-fine:right-[max(var(--scrollbar-size,0px),0.5rem)] hidden data-in:block",
+        "pointer-events-none absolute left-0 pointer-fine:right-[max(var(--scrollbar-size,0px),0.5rem)] hidden data-in:block",
+        flush ? "right-0" : "right-[var(--scrollbar-size,0px)]",
         // Whole at any amount in, none at nothing: no fading.
         "opacity-[clamp(0,calc(var(--edge-in)*1000),1)]",
         className,
@@ -99,7 +103,7 @@ export function EdgeBlur({
     >
       {cut ? (
         <span
-          className={cn(
+          className={cx(
             "absolute inset-x-0 flex h-3 items-center bg-surface",
             edge === "top" ? "top-0" : "bottom-0",
           )}
@@ -108,7 +112,7 @@ export function EdgeBlur({
         </span>
       ) : (
         <span
-          className={cn(
+          className={cx(
             "absolute inset-x-0 border-ink bg-surface",
             edge === "top" ? "top-0 border-b" : "bottom-0 border-t",
             corners,

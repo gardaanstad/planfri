@@ -1,21 +1,9 @@
-import type { Comment, Project } from "./data";
+import type { Comment, ListProject, Project } from "./data";
 
-/** One of a project's newest comments, its text shortened, for "Nytt". */
-export type LatestComment = {
-  id: string;
-  author: string;
-  text: string;
-  date: string;
-};
-
-/** A project's comments: all of them, those from the past week, the newest. */
+/** How many comments a project has: all of them, and from the past week. */
 export type ProjectActivity = {
   comments: number;
   recent: number;
-  /** Its newest comments, within a week of the newest, newest first. */
-  latest?: LatestComment[];
-  /** How many more there are within that week. */
-  latestMore?: number;
 };
 
 /**
@@ -23,7 +11,7 @@ export type ProjectActivity = {
  * member for a profile, as they're opened (see `CommentList`).
  */
 export type CommunityData = {
-  projects: Project[];
+  projects: ListProject[];
   activity: Record<string, ProjectActivity>;
   /** The member's saved projects. */
   saved: string[];

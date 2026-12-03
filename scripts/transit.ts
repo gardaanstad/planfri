@@ -7,12 +7,14 @@
  *   bun scripts/transit.ts            (reuses downloads under 12 hours old)
  *   bun scripts/transit.ts --fresh    (downloads everything again)
  *   bun scripts/transit.ts --date 2027-01-13   (the weekday to read)
+ *   bun scripts/transit.ts --split    (no downloads: writes the files again
+ *                                      from the build public/transit holds)
  *
  * Run it after a timetable change (mid-December, mid-August) and commit
  * what it writes. Downloads are kept in the system's temp folder.
  */
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -20,11 +22,14 @@ import {
   type EnturLine,
   type OsmRoute,
   type OsmTrack,
+  splitNetwork,
+  type TransitBuild,
 } from "../app/lib/transit-build";
 import { transitPaths } from "../app/lib/transit";
 
 const args = process.argv.slice(2);
 const fresh = args.includes("--fresh");
+const split = args.includes("--split");
 const dateArg = args[args.indexOf("--date") + 1];
 const cacheDir = join(tmpdir(), "planfri-transit");
 mkdirSync(cacheDir, { recursive: true });
@@ -160,31 +165,55 @@ const ferryQuery = `[out:json][timeout:200];
 way["route"="ferry"](57.5,4.0,71.5,31.5);
 out body geom;`;
 
-const lines = await cached(`entur-${weekday}.json`, readLines);
-const routes = await cached("osm-routes.json", () => overpass<OsmRoute>(routeQuery));
-console.log(`OSM: ${routes.length} routes`);
-const tracks = await cached("osm-tracks.json", () => overpass<OsmTrack>(trackQuery));
-console.log(`OSM: ${tracks.length} tracks`);
-const ferries = await cached("osm-ferries.json", () => overpass<OsmTrack>(ferryQuery));
-console.log(`OSM: ${ferries.length} ferry routes`);
-
-const { network, index, sections, report } = buildTransit({ lines, routes, tracks, ferries });
-for (const line of report) console.log(line);
 const out = join(process.cwd(), "public");
+
+/** The build public/transit holds: its network whole (as written before it was split) or in two. */
+function written(): Omit<TransitBuild, "report"> {
+  const read = <T>(path: string) => JSON.parse(readFileSync(join(out, path), "utf8")) as T;
+  type Network = TransitBuild["network"];
+  const whole = join(out, "transit/network.json");
+  const network: Network = existsSync(whole)
+    ? (JSON.parse(readFileSync(whole, "utf8")) as Network)
+    : {
+        type: "FeatureCollection",
+        features: [transitPaths.edges, transitPaths.marks]
+          .flatMap((path) => read<Network>(path).features)
+          .sort((a, b) => (a.id ?? 0) - (b.id ?? 0)),
+      };
+  return { network, index: read(transitPaths.lines), sections: read(transitPaths.sections) };
+}
+
+async function downloaded() {
+  const lines = await cached(`entur-${weekday}.json`, readLines);
+  const routes = await cached("osm-routes.json", () => overpass<OsmRoute>(routeQuery));
+  console.log(`OSM: ${routes.length} routes`);
+  const tracks = await cached("osm-tracks.json", () => overpass<OsmTrack>(trackQuery));
+  console.log(`OSM: ${tracks.length} tracks`);
+  const ferries = await cached("osm-ferries.json", () => overpass<OsmTrack>(ferryQuery));
+  console.log(`OSM: ${ferries.length} ferry routes`);
+  const build = buildTransit({ lines, routes, tracks, ferries });
+  for (const line of build.report) console.log(line);
+  return build;
+}
+
+const { network, index, sections } = split ? written() : await downloaded();
+const served = splitNetwork(network);
 mkdirSync(join(out, "transit"), { recursive: true });
 const files = {
-  [transitPaths.network]: JSON.stringify(network),
+  [transitPaths.edges]: JSON.stringify(served.edges),
+  [transitPaths.marks]: JSON.stringify(served.marks),
+  [transitPaths.networkIndex]: JSON.stringify(served.index),
   [transitPaths.lines]: JSON.stringify(index),
   [transitPaths.sections]: JSON.stringify(sections),
 };
 for (const [path, text] of Object.entries(files)) writeFileSync(join(out, path), text);
+// The network as one file, as builds before the split wrote it.
+rmSync(join(out, "transit/network.json"), { force: true });
 // The map reads them at an address naming this build (see transitFiles).
 const version = createHash("sha256").update(Object.values(files).join("\n")).digest("hex").slice(0, 12);
 writeFileSync(
   join(process.cwd(), "app/lib/transit-version.ts"),
   `/** Written by scripts/transit.ts: the build public/transit holds. */\nexport const transitVersion = "${version}";\n`,
 );
-console.log(
-  `Wrote ${transitPaths.network} (${Math.round(files[transitPaths.network].length / 1024)} kB), ` +
-    `${transitPaths.sections} (${Math.round(files[transitPaths.sections].length / 1024)} kB) and ${transitPaths.lines}, version ${version}.`,
-);
+const size = (path: string) => `${path} (${Math.round(files[path].length / 1024)} kB)`;
+console.log(`Wrote ${Object.keys(files).map(size).join(", ")}, version ${version}.`);

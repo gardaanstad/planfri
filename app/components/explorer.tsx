@@ -7,8 +7,10 @@ import {
   Fragment,
   type ReactNode,
   type RefObject,
+  lazy,
   memo,
   startTransition,
+  Suspense,
   useCallback,
   useEffect,
   useEffectEvent,
@@ -46,6 +48,7 @@ import {
 } from "./icons";
 import {
   type Bounds,
+  type ListProject,
   type Project,
   projectHref,
   projectInBounds,
@@ -96,7 +99,7 @@ import {
 import { errorMessage } from "../lib/api-client";
 import { profileHref } from "../lib/profiles";
 import { useAuth } from "./auth-provider";
-import { useCommunity } from "./community-provider";
+import { useCommunity, usePrefetchRecord } from "./community-provider";
 import AccountMenu, { SettingsMenu } from "./account-menu";
 import AlertsPopover from "./alerts-popover";
 import { BrandMark } from "./brand-mark";
@@ -106,12 +109,11 @@ import FilterSheet, { FilterPopover, type FilterSection } from "./filter-sheet";
 import CategoryFilter from "./category-filter";
 import { useOsmModeStored, useOsmReview } from "./osm-review";
 import { useTransit } from "./use-transit";
-import ProjectPost from "./project-post";
 import ProjectCard, { type CardTarget } from "./project-card";
 import { useListMotion } from "./use-list-motion";
 import PanelResizer from "./panel-resizer";
 import { useUnread } from "./unread-provider";
-import EmptyState, { EmptyAction } from "./empty-state";
+import EmptyState, { EmptyAction, LoadingState } from "./empty-state";
 import ActionSheet, { type SheetAction } from "./action-sheet";
 import { notify } from "./toast";
 import {
@@ -121,7 +123,6 @@ import {
   DrawerDescription,
   DrawerVirtualKeyboardProvider,
   SheetLayer,
-  sheetShadowClasses,
   type DrawerMotion,
   type DrawerSnapPoint,
 } from "./drawer";
@@ -133,7 +134,6 @@ import {
   mobileDrawerClasses,
   Panel,
   PanelDrawer,
-  PanelShell,
   ScrollFade,
   visibleBottomClasses,
 } from "./panel";
@@ -150,6 +150,7 @@ import {
   useSidebarMode,
 } from "./use-sidebar-mode";
 import { useUrlSync } from "./use-url-sync";
+import type { OpenDataFilters } from "../lib/open-data";
 import { useTimeTravel } from "./use-time-travel";
 import YearSlider from "./year-slider";
 import { isOpening } from "../lib/time-travel";
@@ -160,7 +161,7 @@ import {
   routeParam,
   routeProjectId,
 } from "../lib/explore-route";
-import { cn } from "../lib/cn";
+import { cx } from "../lib/cn";
 import { mobileQuery, useMediaQuery } from "../lib/media";
 import { openProfileEvent } from "../lib/profile-overlay";
 import type { SidebarMode } from "./sidebar-panel";
@@ -178,13 +179,18 @@ import {
   countBadge,
   cellWash,
   mapSheet,
+  mobileSheet,
   mapTile,
   tileCell,
+  tileCellShape,
   tileButton,
-  primaryButton,
-  sortChoice,
+  bareChoice,
+  filledButton,
+  primaryTone,
+  sortChoiceFlush,
+  sortChoiceFrame,
+  labelWash,
   statusTone,
-  textButton,
   unselectable,
 } from "../lib/ui";
 import { useDocumentTitle } from "./use-document-title";
@@ -220,7 +226,8 @@ type PostTarget = {
   section?: "discussion" | "updates";
 };
 // A project opened over the map rests at this height, the map above it, and
-// so does the list as the page opens (its static shell is sized to match).
+// so does the list as the page opens (`explorerDrawerClasses` places it
+// there for the server's HTML).
 const middleSnapPoint = 0.58;
 // The compact drawer shows just its head along the bottom edge: its sheet's
 // edge (1px) and the head (52px and its rule: the place, the order and the
@@ -365,7 +372,7 @@ function foldHeight(): DrawerSnapPoint {
   return `${Math.max(compactMapInset, height)}px`;
 }
 // The map controls ride a drawer's top edge, 14px clear of its border.
-const controlsSlotClasses = cn(
+const controlsSlotClasses = cx(
   "absolute inset-x-0 bottom-full h-0",
   "transition-[opacity,visibility] duration-150 motion-reduce:transition-none",
   "data-covered:invisible data-covered:opacity-0",
@@ -373,7 +380,7 @@ const controlsSlotClasses = cn(
 );
 /** Hides the map controls in a slot while its drawer would cover them. */
 /** A row of the list, and whether it is out of the map's view. */
-type ListRow = { project: Project; offMap: boolean };
+type ListRow = { project: ListProject; offMap: boolean };
 const rowKey = (row: ListRow) => row.project.id;
 
 /**
@@ -442,19 +449,24 @@ function useControlsSlot() {
   );
   return { slot, node, follow };
 }
-const primaryCta = cn(primaryButton, "rounded-lg px-4 text-xs");
-const quietAction = cn(textButton, "min-h-11 text-xs");
+const primaryCta = filledButton(primaryTone, "min-h-11 rounded-lg px-4 text-xs");
+/** A `textButton` muted and small, at the list's end. */
+const quietAction = cx(
+  "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-transparent px-2 text-xs font-medium text-muted",
+  "hover:text-ink hover:underline hover:underline-offset-4",
+  "disabled:pointer-events-none disabled:opacity-45",
+);
 /**
  * Marks the avatar when a member's suggestions have been reviewed, or, for a
  * moderator, when suggestions wait in the queue in its menu.
  */
-const reviewedDot =
-  "absolute -top-0.5 -right-0.5 size-2.75 rounded-none border-2 border-surface bg-accent";
+const reviewedMark = "absolute size-2.75 rounded-none border-2 border-surface bg-accent";
+const reviewedDot = cx(reviewedMark, "-top-0.5 -right-0.5");
 /**
  * Counts a member's unseen alerts on their avatar: the one mark it carries
  * then, standing for the reviewed dot too (the menu's rows tell them apart).
  */
-const alertsBadge = cn(
+const alertsBadge = cx(
   countBadge,
   "absolute -top-1.5 -right-2 box-content border-2 border-surface",
 );
@@ -467,7 +479,7 @@ function accountLabel(alerts: number, reviewed: number) {
   return `Konto${marks.length ? ` (${marks.join(", ")})` : ""}`;
 }
 
-const noProjects: Project[] = [];
+const noProjects: ListProject[] = [];
 
 /**
  * Desktop: the top of the sidebar's column, the sheet or a panel in its
@@ -484,45 +496,49 @@ const drawnIcons =
 // place in ink: it says where the list is.
 const headChoice =
   "[&_[data-slot=choice-trigger]]:font-sans [&_[data-slot=choice-trigger]]:text-sm [&_[data-slot=choice-trigger]]:leading-5 [&_[data-slot=choice-trigger]]:font-medium [&_[data-slot=choice-trigger]]:tracking-normal [&_[data-slot=choice-trigger]]:normal-case";
-const placeChoiceClasses = cn(
-  sortChoice,
-  "min-w-0 shrink",
-  headChoice,
-  "[&_[data-slot=choice-trigger]]:text-ink",
-);
 
 // Desktop: the place at the end of the search's box, beside the filters:
 // in ink and as written, in the search's own type, its wash as tall as the
 // filters' (`cellWash`) and as far from the frame.
-const placeTileClasses = cn(
-  sortChoice,
-  "mr-0 min-w-0 shrink",
+const placeTileClasses = cx(
+  bareChoice,
+  // Its own width beside the search, which takes the rest; a very long
+  // name gives way at 14 characters.
+  "mr-0 min-w-0 shrink-0",
   "[&_[data-slot=choice-trigger]]:h-[34px] [&_[data-slot=choice-trigger]]:min-h-0 [&_[data-slot=choice-trigger]]:px-2.5 [&_[data-slot=choice-trigger]]:font-sans [&_[data-slot=choice-trigger]]:text-ui [&_[data-slot=choice-trigger]]:font-normal [&_[data-slot=choice-trigger]]:tracking-normal [&_[data-slot=choice-trigger]]:normal-case [&_[data-slot=choice-trigger]]:text-ink",
   // Centred, a place's lowercase sits below the chevron's middle: a pixel
   // up puts its x-height level with it.
   "[&_[data-slot=choice-trigger]>span]:-translate-y-px",
+  "[&_[data-slot=choice-trigger]>span]:max-w-[14ch] [&_[data-slot=choice-trigger]>span]:truncate",
 );
 
 // The sort's name, which folds away to leave its icon.
 const sortLabel =
-  "[&_[data-slot=choice-trigger]>span]:max-w-24 [&_[data-slot=choice-trigger]>span]:transition-[max-width,margin,opacity] [&_[data-slot=choice-trigger]>span]:duration-220 [&_[data-slot=choice-trigger]>span]:ease-out-soft";
+  "[&_[data-slot=choice-trigger]>span]:transition-[max-width,margin,opacity] [&_[data-slot=choice-trigger]>span]:duration-220 [&_[data-slot=choice-trigger]>span]:ease-out-soft";
+const sortLabelShown = "[&_[data-slot=choice-trigger]>span]:max-w-24";
 const sortLabelFolded =
   "[&_[data-slot=choice-trigger]>span]:max-w-0 [&_[data-slot=choice-trigger]>span]:-ml-1.5 [&_[data-slot=choice-trigger]>span]:opacity-0";
 const sortLabelNarrow =
   "narrow:[&_[data-slot=choice-trigger]>span]:max-w-0 narrow:[&_[data-slot=choice-trigger]>span]:-ml-1.5 narrow:[&_[data-slot=choice-trigger]>span]:opacity-0";
 
-// Phones: the place as on desktop, a touch target's height.
-const inlineChoiceClasses = cn(
-  placeChoiceClasses,
-  "[&_[data-slot=choice-trigger]]:min-h-11 [&_[data-slot=choice-option]]:min-h-11",
+// Phones: the place, in the head's type and in ink, a touch target's height.
+const inlineChoiceClasses = cx(
+  bareChoice,
+  "min-w-0 shrink",
+  headChoice,
+  "[&_[data-slot=choice-trigger]]:min-h-11 [&_[data-slot=choice-trigger]]:px-2 [&_[data-slot=choice-trigger]]:text-ink [&_[data-slot=choice-option]]:min-h-11",
 );
 // Panels open in drawers of their own over it (see panel.tsx); it stays
 // where it is under them, only dimmed. At full height it stops 8px under
 // the bar (`mapBar`), which stays over it.
-const explorerDrawerClasses = cn(
+const explorerDrawerClasses = cx(
   mobileDrawerClasses,
   "[--drawer-content-max-height:calc(100dvh_-_60px_-_env(safe-area-inset-top))]!",
   "data-panel-open:brightness-95",
+  // As the page opens, at the middle height (`middleSnapPoint`): its
+  // height, 60px short of the screen's, less the 58% that shows. The
+  // server renders it there; see `useMeasured` in drawer.tsx.
+  "data-unmeasured:[--drawer-initial-offset:calc(42dvh_-_60px_-_env(safe-area-inset-top))]",
 );
 
 // Sized to the snap point the drawer rests at, so the list's end shows
@@ -532,6 +548,8 @@ const explorerDrawerClasses = cn(
 const mobileDrawerInnerClasses = [
   "min-h-[53px] flex-none overflow-hidden",
   "h-[calc(100%_-_12px_-_var(--drawer-rest-offset)_-_var(--sheet-gap,0px))]",
+  // As the page opens, for the offset it opens at.
+  "in-data-unmeasured:[--drawer-rest-offset:var(--drawer-initial-offset)]",
   "pb-[env(safe-area-inset-bottom)]",
 ].join(" ");
 
@@ -554,7 +572,28 @@ const TransitPanel = dynamic(() => import("./transit-panel").then((m) => m.Trans
 const TransitSectionPanel = dynamic(() =>
   import("./transit-panel").then((m) => m.TransitSectionPanel),
 );
+// An open project: its code (with the discussion, relations and the
+// editor's state) loads ahead while the page is idle (`panelModules`), or
+// with the page when the URL opens one: the server preloads it, and this
+// module waits for it, so the page hydrates the project the server
+// rendered in place. Rendered by React.lazy only until it has loaded:
+// a lazy component suspends on its first render even then, and an update
+// reaching the server's HTML before it resumed would render it anew.
+type PostModule = typeof import("./project-post");
+let postCode: Promise<PostModule> | null = null;
+let postModule: PostModule | null = null;
+const loadPost = () =>
+  (postCode ??= import("./project-post").then((loaded) => (postModule = loaded)));
+const LazyPost = lazy(loadPost);
+if (typeof window !== "undefined" && window.location.pathname.startsWith("/prosjekt/"))
+  await loadPost().catch(() => {});
+function ProjectPost(props: ComponentProps<PostModule["default"]>) {
+  const Loaded = postModule?.default;
+  return Loaded ? <Loaded {...props} /> : <LazyPost {...props} />;
+}
 const panelModules = [
+  loadPost,
+  () => import("./project-fields"),
   () => import("./saved-projects"),
   () => import("./alert-list"),
   () => import("./profile-overlay"),
@@ -662,15 +701,6 @@ export default memo(function Explorer({
 }) {
   usePreloadPanels();
   const isMobile = useMediaQuery(mobileQuery, mobileHint);
-  // The drawer lives in a portal that only mounts in the browser. Until it
-  // does, a static copy in the same place shows its contents, then both swap
-  // in one render so nothing shifts or flashes.
-  const [drawerReady, setDrawerReady] = useState(false);
-  // Likewise for a panel the page was opened on.
-  const [panelsReady, setPanelsReady] = useState(
-    !initialProjectId && !initialProfile && !initialPanel,
-  );
-  const panelReady = useCallback(() => setPanelsReady(true), []);
   // The list opens at the middle height, the map above it. Projects open in
   // their own drawer above it.
   const [snapPoint, setSnapPoint] = useState<DrawerSnapPoint | null>(
@@ -718,7 +748,6 @@ export default memo(function Explorer({
   const projectTriggerRef = useRef<HTMLElement | SVGElement | null>(null);
   const {
     user,
-    pending: authPending,
     canModerate,
     setMemberView,
     requireLogin,
@@ -841,7 +870,7 @@ export default memo(function Explorer({
   const [settingsSheetOpen, setSettingsSheetOpen] = useState(false);
   // Phones: a profile's drawer, and one's own, rests at the middle height or
   // the full one; swiped down from the middle, it closes. One the page was
-  // opened on stands at full height, where its static copy was.
+  // opened on stands at full height, as the server renders it.
   const [profileSnap, setProfileSnap] = useState<DrawerSnapPoint>(
     initialProfile ? 1 : middleSnapPoint,
   );
@@ -868,11 +897,27 @@ export default memo(function Explorer({
   const editorClose = useRef<(() => void) | null>(null);
   const editorDirty = useRef<(() => boolean) | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  // What was typed into the search before the page hydrated: React leaves
+  // the field's text as it hydrates, but not in `query`, so the next render
+  // would wipe it.
+  useLayoutEffect(() => {
+    const typed = searchRef.current?.value;
+    if (typed) setQuery(typed);
+  }, []);
   const filterButtonRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLElement>(null);
 
   // The map is the place filter: the list holds what its view covers.
   const mapApi = useRef<MapApi | null>(null);
+  // What was asked of the map before it was up (a place picked, a search's
+  // hits framed): the page hydrates before the map's code is in, so on a
+  // slow phone a pick can come first. Done once the map is ready, in place
+  // of the address's own framing.
+  const beforeMap = useRef<((api: MapApi) => void) | null>(null);
+  const withMap = (act: (api: MapApi) => void) => {
+    if (mapApi.current) act(mapApi.current);
+    else beforeMap.current = act;
+  };
   // Every view the map settles on lands in this ref. React only hears of
   // one when the projects in it change.
   const mapViewRef = useRef<MapViewChange | null>(null);
@@ -1321,8 +1366,11 @@ export default memo(function Explorer({
         ? shown
         : projects.filter((project) => projectInBounds(project, bounds));
     const key = listed.map((project) => project.id).join();
+    // Desktop: an open project holds the list where it was (frozenBounds);
+    // the view it settles on applies once the project closes.
+    const held = !isMobile && postView.current && frozenBounds;
     const settle = () => {
-      if (key !== inViewKey.current) {
+      if (!held && key !== inViewKey.current) {
         inViewKey.current = key;
         setViewBounds(bounds);
       }
@@ -1349,7 +1397,7 @@ export default memo(function Explorer({
     return mapApi.current.boundsAbove(0, sidebarCover());
   }
   /** Beside the map, "Velg sted" names the place the view shows. */
-  function followPlace(view: MapViewChange, shown?: Project[]) {
+  function followPlace(view: MapViewChange, shown?: ListProject[]) {
     // An open project's framing is passing. Under the full drawer the map
     // is out of sight.
     if (postView.current) return;
@@ -1414,8 +1462,8 @@ export default memo(function Explorer({
       setSnapPoint(point);
       mapInset.current = listMapInset(point);
     }
-    if (found) mapApi.current?.fit(extentPoints(found), { maxZoom: 14 });
-    else mapApi.current?.showNorway();
+    if (found) withMap((api) => api.fit(extentPoints(found), { maxZoom: 14 }));
+    else withMap((api) => api.showNorway());
   }
   const pickPlaceLatest = useRef(goToPlace);
   useLayoutEffect(() => {
@@ -1476,6 +1524,14 @@ export default memo(function Explorer({
     if (isMobile && mapViewRef.current) onMapView(mapViewRef.current);
     // A card hovered while the map loaded.
     api.highlight(hoveredId.current);
+    // Asked for while it loaded: that, rather than the address's framing
+    // (a linked project still opens, unframed).
+    const asked = beforeMap.current;
+    beforeMap.current = null;
+    if (asked) {
+      if (initialProjectId) enterPostView(initialProjectId, false);
+      return asked(api);
+    }
     // A linked place, without a view of its own, frames the map.
     if (place && !initial.view && !initialProjectId) return goToPlace(place);
     // A project link frames its project, unless the URL already places the map.
@@ -1535,10 +1591,12 @@ export default memo(function Explorer({
       setSnapPoint(compactSnapPoint);
   }
   /** Frames projects on the part of the map the mobile drawer leaves open. */
-  function fitProjects(list: Project[], bottom?: number) {
-    mapApi.current?.fit(
-      list.flatMap((project) => framePoints(project, projects)),
-      { bottom, maxZoom: 14 },
+  function fitProjects(list: ListProject[], bottom?: number) {
+    withMap((api) =>
+      api.fit(
+        list.flatMap((project) => framePoints(project, projects)),
+        { bottom, maxZoom: 14 },
+      ),
     );
   }
   // A search frames its hits once the typing pauses, so a place's name
@@ -1555,7 +1613,7 @@ export default memo(function Explorer({
     );
     const extent = named && placeExtent(named.name);
     if (extent)
-      return mapApi.current?.fit(extentPoints(extent), { bottom, maxZoom: 14 });
+      return withMap((api) => api.fit(extentPoints(extent), { bottom, maxZoom: 14 }));
     if (searchHits.length) fitProjects(searchHits, bottom);
   });
   useEffect(() => {
@@ -1710,6 +1768,16 @@ export default memo(function Explorer({
   }, [postId]);
 
   function openPost(id: string, target: PostTarget = {}, overMap = false) {
+    // Its code not loaded yet (it loads ahead while the page is idle): it
+    // opens once it has, whole, rather than as an empty sheet that can't
+    // take focus or Escape.
+    if (!postModule) {
+      void loadPost().then(
+        () => openLatest.current(id, target, overMap),
+        () => {},
+      );
+      return;
+    }
     // The project folded over the map, tapped on it: it unfolds.
     if (isMobile && overMap && id === postId && postSnap?.id === id) {
       if (isFolded(postSnap.point)) movePost(middleSnapPoint);
@@ -1895,7 +1963,7 @@ export default memo(function Explorer({
   }
   const brand = (
     <Link
-      className={cn(
+      className={cx(
         "group flex min-h-11 items-center whitespace-nowrap font-semibold text-ink",
         // The wordmark: condensed capitals, as a drawing's title block.
         "font-condensed text-xl tracking-[0.04em] uppercase",
@@ -1934,7 +2002,7 @@ export default memo(function Explorer({
   // and place in the sidebar's bar. Escape empties it, then leaves it.
   const desktopSearch = (
     <div
-      className={cn(
+      className={cx(
         // The bar's free width, so it stays put as the place beside it
         // changes its name.
         "relative isolate flex h-full min-w-0 flex-1 cursor-text items-center gap-2 pl-3 text-ink",
@@ -1991,7 +2059,7 @@ export default memo(function Explorer({
       {query && (
         <button
           type="button"
-          className={cn(tileCell, "h-full w-[38px] cursor-pointer")}
+          className={cx(tileCell, "h-full w-[38px] cursor-pointer")}
           aria-label="Tøm søk"
           data-tooltip="Tøm søk"
           onClick={() => {
@@ -2022,14 +2090,14 @@ export default memo(function Explorer({
         isMobile
           ? // At the end of the list's head, after the order, muted as it
             // is, its icon on the gutter.
-            cn(
+            cx(
               "relative -mr-2.5 flex size-11 shrink-0 items-center justify-center [-webkit-tap-highlight-color:transparent]",
               filtersSet ? "text-ink" : "text-muted",
             )
           : // After the search, its wash 4px clear of the frame above and
             // below, as of the separator before it; named beside its icon
             // unless the sidebar is narrow.
-            cn(tileCell, "h-full min-w-[42px] px-1")
+            cx(tileCell, "h-full min-w-[42px] px-1")
       }
       aria-label="Filtre"
       aria-haspopup="dialog"
@@ -2047,10 +2115,7 @@ export default memo(function Explorer({
         </span>
       ) : (
         <span
-          className={cn(
-            cellWash,
-            "w-auto min-w-[34px] gap-1.5 px-2 text-ui narrow:px-0",
-          )}
+          className={labelWash}
         >
           <span className="relative flex">
             <SettingsAdjustIcon size={16} aria-hidden="true" />
@@ -2126,7 +2191,7 @@ export default memo(function Explorer({
         value={place}
         triggerLabel={locating ? "Finner deg …" : place || placeFallback}
         onChange={choosePlace}
-        className={cn(inlineChoiceClasses, "mr-0 -ml-2")}
+        className={cx(inlineChoiceClasses, "mr-0 -ml-2")}
         options={placeOptions}
       />
   );
@@ -2208,17 +2273,18 @@ export default memo(function Explorer({
       value={sort}
       // Beside the longer count, or in a narrow sidebar, the order keeps its
       // icon alone, its name folding away; the menu names it.
-      className={cn(
-        sortChoice,
-        // Beside the views, not at the edge: no overhang.
+      className={cx(
+        // Beside the views, not at the edge: no overhang. Phones set it
+        // in the head's type.
+        isMobile ? sortChoiceFrame : sortChoiceFlush,
         "mr-0",
         sortLabel,
         // Phones: named, with the head to itself but for the place.
         isMobile
-          ? headChoice
+          ? cx(sortLabelShown, headChoice)
           : outsideHits > 0
             ? sortLabelFolded
-            : sortLabelNarrow,
+            : cx(sortLabelShown, sortLabelNarrow),
       )}
       icon={sortIcon}
       triggerTooltip={isMobile ? undefined : "Sorter prosjekter"}
@@ -2236,7 +2302,7 @@ export default memo(function Explorer({
           <button
             key={value}
             type="button"
-            className={cn(
+            className={cx(
               "inline-flex w-8 items-center justify-center text-muted hover:text-ink pointer-coarse:w-11",
               "aria-pressed:text-ink aria-pressed:shadow-[inset_0_-2px_0_currentColor]",
             )}
@@ -2262,13 +2328,7 @@ export default memo(function Explorer({
       value={place}
       onChange={choosePlace}
       triggerLabel={locating ? "Finner deg …" : place || placeFallback}
-      className={cn(
-        placeTileClasses,
-        // Its own width beside the search, which takes the rest; a very
-        // long name gives way at 14 characters.
-        "shrink-0",
-        "[&_[data-slot=choice-trigger]>span]:max-w-[14ch] [&_[data-slot=choice-trigger]>span]:truncate",
-      )}
+      className={placeTileClasses}
       options={placeOptions}
     />
   );
@@ -2319,7 +2379,7 @@ export default memo(function Explorer({
           </span>
           <button
             type="button"
-            className={cn(
+            className={cx(
               "relative min-w-0 truncate underline-offset-3 hover:text-ink hover:underline",
               openingOnly ? "font-medium text-ink underline" : "text-muted",
               "pointer-coarse:after:absolute pointer-coarse:after:-inset-2",
@@ -2346,7 +2406,7 @@ export default memo(function Explorer({
           </span>
           <button
             type="button"
-            className={cn(
+            className={cx(
               "relative min-w-0 truncate text-muted underline-offset-3 hover:text-ink hover:underline",
               // Fingers get room past the line.
               "pointer-coarse:after:absolute pointer-coarse:after:-inset-2",
@@ -2414,12 +2474,45 @@ export default memo(function Explorer({
     saveLatest.current = toggleSave;
   });
   const saveCard = useCallback((id: string) => saveLatest.current(id), []);
+  // What the list shows, for "Last ned data", read as it downloads: the
+  // menu doesn't render again with every key typed in the search.
+  const downloadLatest = useRef<Partial<OpenDataFilters>>({});
+  useLayoutEffect(() => {
+    downloadLatest.current = { query, status, category, bounds: searching ? null : listBounds };
+  });
+  const downloadFilters = useCallback(() => downloadLatest.current, []);
+  // The open project's, stable so it renders only with what it shows.
+  const openPostLatest = useRef({ id: post?.id, panelClosing, closePost });
+  useLayoutEffect(() => {
+    openPostLatest.current = { id: post?.id, panelClosing, closePost };
+  });
+  const closeOpenPost = useCallback(() => {
+    if (!openPostLatest.current.panelClosing) openPostLatest.current.closePost();
+  }, []);
+  const saveOpenPost = useCallback(() => {
+    const { id } = openPostLatest.current;
+    if (id) saveLatest.current(id);
+  }, []);
+  // A project's full record, read ahead while a pointer rests on its card.
+  const prefetchRecord = usePrefetchRecord();
+  const prefetchLatest = useRef({ projects, timer: 0 });
+  useLayoutEffect(() => {
+    prefetchLatest.current.projects = projects;
+  });
   const hoverCard = useCallback((id: string, hovering: boolean) => {
     const current = hoveredId.current;
     const next = hovering ? id : current === id ? null : current;
     hoveredId.current = next;
     mapApi.current?.highlight(next);
-  }, []);
+    const ahead = prefetchLatest.current;
+    window.clearTimeout(ahead.timer);
+    // Not every card a pointer sweeps over on its way.
+    if (hovering)
+      ahead.timer = window.setTimeout(() => {
+        const project = ahead.projects.find((item) => item.id === id);
+        if (project) prefetchRecord(project);
+      }, 150);
+  }, [prefetchRecord]);
   // A project pointed at in a panel, such as a programme's section.
   useEffect(() => {
     const onHighlight = (event: Event) => {
@@ -2471,7 +2564,7 @@ export default memo(function Explorer({
       <button
         ref={where === "corner" ? cornerToggleRef : listToggleRef}
         type="button"
-        className={cn(
+        className={cx(
           tileCell,
           // A cell of the column's bar, or of the corner card, the logo
           // 6px after it.
@@ -2504,7 +2597,7 @@ export default memo(function Explorer({
   // the account's drawer. Folded, the sheet is this line alone.
   const listHead = (
     <div
-      className={cn(
+      className={cx(
         "relative flex h-13 shrink-0 items-end gap-x-3 px-4.5",
         drawnIcons,
       )}
@@ -2528,7 +2621,7 @@ export default memo(function Explorer({
   // leaves it, keeping them, and ✕ empties it.
   const mobileSearch = (
     <div
-      className={cn(
+      className={cx(
         "relative isolate flex min-w-0 flex-1 items-center gap-2.5 pl-3 text-ink",
         // Washed a step while typing, 4px in from the frame as cells are.
         "before:pointer-events-none before:absolute before:inset-1 before:-z-10 focus-within:before:bg-ink/[0.05]",
@@ -2562,7 +2655,7 @@ export default memo(function Explorer({
       {query && (
         <button
           type="button"
-          className={cn(tileCell, "h-full w-[42px]")}
+          className={cx(tileCell, "h-full w-[42px]")}
           aria-label="Tøm søk"
           onClick={() => {
             setQuery("");
@@ -2579,19 +2672,31 @@ export default memo(function Explorer({
   // Desktop: the sidebar's bar, over the map above the list: the toggle,
   // then, at the far end, one box holding the search, the filters and the
   // place, a short faint rule between the search and the rest.
-  // Marks a detached layer settled once its slide in is done.
-  const settleLayer = (element: HTMLElement | null) => {
-    if (!element) return;
-    delete element.dataset.settled;
-    Promise.all(element.getAnimations().map((animation) => animation.finished)).then(
-      () => {
-        if (!element.hasAttribute("data-exiting")) element.dataset.settled = "";
-      },
-      () => {
-        /* Replaced by another. */
-      },
-    );
-  };
+  // Marks a detached layer settled once its slide in is done. Stable but
+  // for the layer leaving and coming back, so a commit doesn't unsettle it
+  // (and read its animations, a full style recalc) every time.
+  const projectExiting = exiting.includes("project");
+  const settleLayer = useCallback(
+    (element: HTMLElement | null) => {
+      if (!element) return;
+      delete element.dataset.settled;
+      if (projectExiting) return;
+      const settle = () =>
+        Promise.all(element.getAnimations().map((animation) => animation.finished)).then(
+          () => {
+            if (!element.hasAttribute("data-exiting")) element.dataset.settled = "";
+          },
+          // Replaced by another (opened again on its way out): wait for that.
+          () => {
+            if (element.isConnected && !element.hasAttribute("data-exiting")) settle();
+          },
+        );
+      // Opened again on its way out, it slides back from a layout effect
+      // that runs after refs are set.
+      queueMicrotask(settle);
+    },
+    [projectExiting],
+  );
   // The column's first row: the toggle and the logo, then the search across
   // the rest, the filters and the place at its end, short faint rules
   // between the three.
@@ -2604,7 +2709,7 @@ export default memo(function Explorer({
       {sidebarToggle("list")}
       {brandCell}
       <section
-        className={cn("flex min-w-0 flex-1 items-center pr-1", drawnIcons)}
+        className={cx("flex min-w-0 flex-1 items-center pr-1", drawnIcons)}
         aria-label="Filtrer prosjekter"
       >
         {desktopSearch}
@@ -2629,7 +2734,7 @@ export default memo(function Explorer({
     <section
       ref={listRef}
       data-drawer-scroll
-      className={cn(
+      className={cx(
         "overflow-y-auto overscroll-contain",
         "group/list min-h-0 min-w-0 flex-1 bg-surface scroller max-md:bg-transparent",
         // Phones: what it scrolls to stops below the head stuck at its top.
@@ -2648,7 +2753,7 @@ export default memo(function Explorer({
         </div>
       )}
       <div
-        className={cn(
+        className={cx(
           // At least as tall as the list, so on desktop "Foreslå prosjekt"
           // sits at the bottom however few rows there are. On phones it
           // follows the last row, as the drawer's height keeps changing.
@@ -2691,8 +2796,8 @@ export default memo(function Explorer({
                   </span>
                   <button
                     type="button"
-                    className={cn(
-                      tileCell,
+                    className={cx(
+                      tileCellShape,
                       "ml-0.5 size-7 text-muted hover:bg-ink/[0.05] hover:text-ink",
                     )}
                     aria-label="Nullstill filtre"
@@ -2752,10 +2857,7 @@ export default memo(function Explorer({
               the plus lines up with the rows' text. */}
             <button
               type="button"
-              className={cn(
-                quietAction,
-                "-ml-3 gap-1.5 text-muted hover:text-ink",
-              )}
+              className={cx(quietAction, "-ml-3")}
               onClick={() => openEditorHere()}
             >
               <AddIcon size={16} aria-hidden="true" />
@@ -2765,8 +2867,8 @@ export default memo(function Explorer({
                 download. Pulled out as the plus is, to end with the rows. */}
             <DataDownload
               mobile={isMobile}
-              className={cn(quietAction, "-mr-3 gap-1.5 text-muted hover:text-ink")}
-              filters={{ query, status, category, bounds: searching ? null : listBounds }}
+              className={cx(quietAction, "-mr-3")}
+              filters={downloadFilters}
             />
           </div>
         )}
@@ -2775,22 +2877,30 @@ export default memo(function Explorer({
   );
 
   const projectPost = post && (
-    <ProjectPost
-      key={post.id}
-      project={post}
-      initialUpdateId={postTarget.updateId}
-      initialCommentId={postTarget.commentId}
-      initialSection={postTarget.section}
-      initialEdit={postTarget.edit}
-      closeOnEscape={!panelClosing && topLayer === "project"}
-      onClose={() => {
-        if (!panelClosing) closePost();
-      }}
-      mobile={isMobile}
-      saved={savedIds.has(post.id)}
-      onSave={() => toggleSave(post.id)}
-      onNotify={notify}
-    />
+    // Opened before its code has loaded (it loads ahead while the page is
+    // idle): its sheet, waiting.
+    <Suspense
+      fallback={
+        <div className={isMobile ? mobileSheet : mapSheet}>
+          <LoadingState className="flex-1 py-10">Henter prosjektet …</LoadingState>
+        </div>
+      }
+    >
+      <ProjectPost
+        key={post.id}
+        project={post}
+        initialUpdateId={postTarget.updateId}
+        initialCommentId={postTarget.commentId}
+        initialSection={postTarget.section}
+        initialEdit={postTarget.edit}
+        closeOnEscape={!panelClosing && topLayer === "project"}
+        onClose={closeOpenPost}
+        mobile={isMobile}
+        saved={savedIds.has(post.id)}
+        onSave={saveOpenPost}
+        onNotify={notify}
+      />
+    </Suspense>
   );
 
   const missingProject = (
@@ -2893,12 +3003,6 @@ export default memo(function Explorer({
     setSnapPoint(compactSnapPoint);
   }
 
-  const drawerPopupRef = (node: HTMLDivElement | null) => {
-    drawerContentRef.current = node;
-    // A transition: the list renders into the drawer in slices while its
-    // static copy still shows, then both swap in one commit.
-    if (node) startTransition(() => setDrawerReady(true));
-  };
   function signedOut(everywhere = false) {
     setSignOutOpen(false);
     setModal(null);
@@ -2922,8 +3026,11 @@ export default memo(function Explorer({
   // Desktop: the avatar and the name, a chip at the pill's start, washed as
   // its buttons are (`cellWash`) and held so while its card is open.
   const profileButtonClass = isMobile
-    ? cn(tileButton, "text-xs font-semibold")
-    : cn(tileCell, "h-full min-w-0 justify-start text-xs font-semibold");
+    ? cx(tileButton, "text-xs font-semibold")
+    : cx(
+        // `tileCell`, from its start.
+        "group/cell relative flex h-full min-w-0 shrink-0 items-center justify-start text-xs font-semibold text-ink",
+      );
   // Logging in is the account's one action signed out: filled in the
   // logo's ink, rather than outlined so it doesn't echo the filter pills.
   // The button keeps the row's 44px hit area around it.
@@ -2943,7 +3050,7 @@ export default memo(function Explorer({
             ? // Phones: words underlined at the bar's end, not a block
               // outweighing the search.
               "inline-flex h-full items-center px-3 text-sm font-medium text-ink underline decoration-1 underline-offset-4 pointer-coarse:group-active/login:bg-ink/[0.05]"
-            : cn(
+            : cx(
                 // The logo's own tile (see `BrandMark`).
                 // As tall as the tiles' washes, 4px clear of the frame; its 12px
                 // sides match the room above and below its capitals.
@@ -3020,7 +3127,7 @@ export default memo(function Explorer({
       aria-haspopup="dialog"
       aria-expanded={modal === "profile"}
       data-press=""
-      data-tooltip={isMobile || authPending ? undefined : "Din profil"}
+      data-tooltip={isMobile ? undefined : "Din profil"}
       onClick={() => openProfile()}
     >
       <UserIcon size={18} />
@@ -3069,19 +3176,18 @@ export default memo(function Explorer({
   // Held washed while its dropdown is open, or, for Lagret, while it shows.
   // Sized as the bar's filters: a 42px cell filling the tile's height, its
   // 34px wash 4px clear of the frame.
-  const pillButton = cn(
+  const pillButton = cx(
     tileCell,
     "h-full w-[42px] data-popup-open:[&>span:first-child]:bg-ink/[0.08]",
   );
   // Lagret and Varsler named beside their icons, unless the sidebar is
   // narrow: their wash takes the words in.
-  const pillLabelled = cn(tileCell, "h-full min-w-[42px] data-popup-open:[&>span:first-child]:bg-ink/[0.08]");
-  const labelWash = cn(cellWash, "w-auto min-w-[34px] gap-1.5 px-2 text-ui narrow:px-0");
+  const pillLabelled = cx(tileCell, "h-full min-w-[42px] data-popup-open:[&>span:first-child]:bg-ink/[0.08]");
   const alertsName = `Varsler${alerts > 0 ? ` (${alerts} ${alerts === 1 ? "nytt" : "nye"})` : ""}`;
   const pillActions = (
     // The last cell reaches over the pill's padding, so its wash stands 4px
     // from the frame, as the filters' place's does.
-    <div className={cn("-mr-1 flex items-stretch", drawnIcons)} data-pill-actions="">
+    <div className={cx("-mr-1 flex items-stretch", drawnIcons)} data-pill-actions="">
       {user && (
         <>
           {/* Shown, it's held washed with its icon filled, and a second
@@ -3095,7 +3201,7 @@ export default memo(function Explorer({
             data-press=""
             onClick={() => (savedOnly ? setSavedOnly(false) : showSaved())}
           >
-            <span className={cn(labelWash, savedOnly && "bg-ink/[0.08]")}>
+            <span className={cx(labelWash, savedOnly && "bg-ink/[0.08]")}>
               {savedOnly ? (
                 <BookmarkFilledIcon size={18} aria-hidden="true" />
               ) : (
@@ -3136,11 +3242,11 @@ export default memo(function Explorer({
         // waiting for a moderator.
         triggerLabel={`Innstillinger${reviewed > 0 ? ` (${reviewed} behandlet)` : ""}`}
         trigger={
-          <span className={cn(cellWash, "relative")}>
+          <span className={cx(cellWash, "relative")}>
             <SettingsIcon size={18} aria-hidden="true" />
             {user?.username &&
               (reviewed > 0 || (canModerate && suggestions > 0)) && (
-                <span className={cn(reviewedDot, "top-1 right-1")} data-settings-dot="" />
+                <span className={cx(reviewedMark, "top-1 right-1")} data-settings-dot="" />
               )}
           </span>
         }
@@ -3371,49 +3477,12 @@ export default memo(function Explorer({
       </CoveredLayer>
     </>
   );
-  const drawerShell = isMobile && !drawerReady && (
-    <div
-      aria-hidden="true"
-      className={cn(
-        explorerDrawerClasses,
-        sheetShadowClasses,
-        // Its own layer, like the drawer's popup, so its contents snap to
-        // the same pixels: in place, the drawer's copy draws nothing larger,
-        // and its first paint stays the page's largest.
-        // Edge to edge at every height, as the drawer it stands in for.
-        "fixed inset-x-0 bottom-0 z-[900] flex flex-col will-change-transform",
-        snapPoint === 1 && "h-[calc(100dvh-60px-env(safe-area-inset-top))]",
-        snapPoint === middleSnapPoint && "h-[58dvh]",
-        snapPoint === compactSnapPoint && "h-[54px]",
-      )}
-    >
-      <div className={gripStrip}>
-        <span className={gripTarget}>
-          <DrawerGrip />
-        </span>
-      </div>
-      <div
-        data-slot="drawer-content"
-        className={cn(
-          "flex flex-col overflow-hidden",
-          mobileDrawerInnerClasses,
-        )}
-      >
-        {drawerBody}
-      </div>
-    </div>
-  );
   // Phones: the panel drawers, bottom to top. Ones replaced by another
   // stay open under it until it is up.
   const mobileLayers = [
     ...held.filter((layer) => !layers.includes(layer)),
     ...layers,
   ];
-  const panelShell = isMobile && !panelsReady && topLayer && (
-    <PanelShell detached={topLayer === "project" && Boolean(projectPost)}>
-      {layerContent(topLayer)}
-    </PanelShell>
-  );
   /** Heights a panel's drawer rests at; without them, the full one. */
   function layerSnap(layer: Layer) {
     if (layer === "transit")
@@ -3456,8 +3525,6 @@ export default memo(function Explorer({
         index={index}
         open={liveLayers.includes(layer) || held.includes(layer)}
         active={layer === topLayer}
-        ready={panelsReady}
-        onReady={panelReady}
         onDismiss={() => {
           if (liveLayers.includes(layer)) closeLayer(layer);
         }}
@@ -3520,7 +3587,7 @@ export default memo(function Explorer({
   return (
     <DrawSurfaceContext value={isMobile ? null : drawSurface}>
       <div
-        className={cn(
+        className={cx(
           "relative flex h-dvh min-h-0 overflow-hidden bg-canvas motion-reduce:[&_*]:transition-none motion-reduce:[&_*]:animate-none",
           isMobile ? "flex-col" : "flex-row",
           // While the panel is resized: one cursor, no selection, map at rest.
@@ -3554,7 +3621,7 @@ export default memo(function Explorer({
               // corner, framed as the bar's tiles are, the toggle filling the
               // square its tile did. Panels cover it.
               <div
-                className={cn(
+                className={cx(
                   mapTile,
                   "pointer-events-auto absolute top-0 left-0 z-30 flex h-11 items-center pr-4",
                   // Its logo 6px in, from the toggle or the frame.
@@ -3573,7 +3640,7 @@ export default memo(function Explorer({
             <div className="relative min-h-0 flex-1" data-sidebar-sheet="">
               {/* The base layer: stays mounted under panels, so it keeps its scroll. */}
               <CoveredLayer
-                className={cn(
+                className={cx(
                   // The container `narrow:` measures (see globals.css).
                   "@container/sidebar pointer-events-auto absolute inset-0 flex flex-col",
                   // One sheet with the account's bar below it: framed in
@@ -3599,9 +3666,11 @@ export default memo(function Explorer({
                 // slide in from the left.
                 <div
                   key={layer === "project" ? `project-${panelPostId}` : layer}
-                  className={cn(
-                    // A project frames its own header's tiles and its sheet.
-                    !(layer === "project" && projectPost) && mapSheet,
+                  className={cx(
+                    // A project frames its own header's tiles and its sheet
+                    // (`mapSheet`, placed over the list).
+                    !(layer === "project" && projectPost) &&
+                      cx(mapTile, "min-h-0 flex-1 overflow-hidden"),
                     "pointer-events-auto absolute inset-0 flex animate-panel-in flex-col",
                     // Its foot meets the account's bar.
                     sidebarMode === "normal" && columnTop,
@@ -3627,7 +3696,7 @@ export default memo(function Explorer({
               // at its end, each 11px in from the frame as from its top and
               // bottom. Panels leave it be.
               <div
-                className={cn(
+                className={cx(
                   // The column's foot, framed whole and laid 1px up over the
                   // sheet's bottom rule, so the rule between them and the
                   // column's sides run on unbroken at any scale; the ring
@@ -3752,7 +3821,7 @@ export default memo(function Explorer({
             {isMobile && liveLayers.length === 0 && (
               <div
                 // One tile: the search, a short faint rule, the account.
-                className={cn(
+                className={cx(
                   mapTile,
                   "absolute inset-x-2 top-[calc(8px+env(safe-area-inset-top))] z-[650] flex h-11 items-stretch",
                 )}
@@ -3760,7 +3829,7 @@ export default memo(function Explorer({
               >
                 <div
                   role="search"
-                  className={cn("flex min-w-0 flex-1 items-stretch", drawnIcons)}
+                  className={cx("flex min-w-0 flex-1 items-stretch", drawnIcons)}
                 >
                   {mobileSearch}
                 </div>
@@ -3794,7 +3863,7 @@ export default memo(function Explorer({
               // map, as the bar for new roads and railways does (under it
               // while that's on), clear of the corner card and of a panel.
               <div
-                className={cn(
+                className={cx(
                   "absolute z-[660] -translate-x-1/2 animate-backdrop-in rounded-xl border border-ink bg-surface pr-2 pl-3.5 shadow-popover",
                   osm.on ? "bottom-8" : "top-3",
                 )}
@@ -3823,187 +3892,6 @@ export default memo(function Explorer({
           </section>
         </main>
 
-        {drawerShell}
-        {isMobile && (
-          <SheetLayer>
-            <Drawer
-              open
-              modal={false}
-              disablePointerDismissal
-              snapPoints={
-                timeTravel.on ? timeTravelSnapPoints : drawerSnapPoints
-              }
-              snapToSequentialPoints
-              snapPoint={
-                timeTravel.on && snapPoint === compactSnapPoint
-                  ? timeTravelFold
-                  : snapPoint
-              }
-              onSnapPointChange={(point, details) => {
-                // Reject dismissal before Base UI restores the previous snap point.
-                // The navigation drawer always settles at its compact height.
-                if (point === null) {
-                  details.cancel();
-                  minimizeDrawer();
-                  return;
-                }
-                if (point === compactSnapPoint || point === timeTravelFold) {
-                  minimizeDrawer();
-                  return;
-                }
-                setSnapPoint(point);
-              }}
-              onOpenChange={(open, details) => {
-                if (open) return;
-                details.cancel();
-                // Escape belongs to the panel or dialog on top, if any.
-                if (
-                  details.reason === "escape-key" &&
-                  (liveLayers.length || document.querySelector("dialog[open]"))
-                )
-                  return;
-                minimizeDrawer();
-              }}
-            >
-              <DrawerVirtualKeyboardProvider>
-                <DrawerContent
-                  ref={drawerPopupRef}
-                  restOffset
-                  floating={snapPoint !== 1}
-                  onMotion={followDrawer}
-                  edge={
-                    <>
-                      <div
-                        ref={controlsSlotNode}
-                        data-map-controls-slot=""
-                        className={cn(
-                          controlsSlotClasses,
-                          "peer",
-                          // A panel covers the map, all but a sliver.
-                          "group-data-map-covered/drawer-popup:invisible group-data-map-covered/drawer-popup:opacity-0",
-                        )}
-                      />
-                      {/* Nothing matches: a note riding the drawer's top edge,
-                      level with the controls and gone with them, the credits
-                      folded for it. Pressed, it clears the filters. */}
-                      {nothingMatches && (
-                        <div
-                          className={cn(
-                            controlsSlotClasses,
-                            "pointer-events-none peer-data-covered:invisible peer-data-covered:opacity-0",
-                            "group-data-map-covered/drawer-popup:invisible group-data-map-covered/drawer-popup:opacity-0",
-                          )}
-                        >
-                          <button
-                            type="button"
-                            data-base-ui-swipe-ignore=""
-                            aria-label="Ingen treff med filtrene, nullstill filtre"
-                            className="pointer-events-auto absolute bottom-[19px] left-1/2 flex h-9 max-w-[calc(100%-7rem)] -translate-x-1/2 animate-panel-fade-in items-center gap-2 rounded-xl border border-ink bg-surface px-3.5 text-ui font-medium whitespace-nowrap text-ink shadow-popover hover:bg-surface-muted active:bg-surface-muted"
-                            onClick={resetFilters}
-                          >
-                            <SearchIcon
-                              size={16}
-                              className="shrink-0 text-muted"
-                              aria-hidden="true"
-                            />
-                            <span className="truncate">
-                              Ingen treff med filtrene
-                            </span>
-                            <CloseIcon
-                              size={14}
-                              className="-mr-1 shrink-0 text-muted"
-                              aria-hidden="true"
-                            />
-                          </button>
-                        </div>
-                      )}
-                      {/* For the list's own rows. It stays while a panel is over
-                      it, so it is already there as a closing panel leaves. */}
-                      <ScrollFade
-                        shown={snapPoint === middleSnapPoint}
-                        ruled={snapPoint !== 1}
-                      />
-                    </>
-                  }
-                  data-explorer-drawer=""
-                  data-panel-open={liveLayers.length > 0 || undefined}
-                  data-map-covered={liveLayers.length > 0 || undefined}
-                  viewportClassName={
-                    snapInstantly
-                      ? "transition-none"
-                      : meetQuickly
-                        ? "duration-340"
-                        : undefined
-                  }
-                  className={cn(
-                    explorerDrawerClasses,
-                    visibleBottomClasses,
-                    snapInstantly && "transition-none",
-                    meetQuickly && "duration-340",
-                    // Let Base UI swipe the drawer before its content starts scrolling,
-                    // unless the content is scrolled already (`useScrolledMark`).
-                    snapPoint !== 1 &&
-                      "[&_[data-drawer-scroll]:not([data-scrolled])]:overflow-y-hidden",
-                  )}
-                  contentClassName={cn(mobileDrawerInnerClasses, unselectable)}
-                  initialFocus={false}
-                  finalFocus={false}
-                  onWheel={(event) => {
-                    if (
-                      snapPoint === 1 ||
-                      event.ctrlKey ||
-                      event.deltaY <= 4 ||
-                      Math.abs(event.deltaX) > Math.abs(event.deltaY) ||
-                      (event.target instanceof Element &&
-                        event.target.closest("[popover], dialog"))
-                    ) {
-                      return;
-                    }
-
-                    setSnapPoint(1);
-                  }}
-                  handle={
-                    <div className={gripStrip}>
-                      <button
-                        ref={drawerHandleRef}
-                        className={cn(
-                          gripTarget,
-                          "group/handle p-0",
-                          "transition-opacity duration-150 hover:text-accent motion-reduce:transition-none",
-                          "group-data-panel-open/drawer-popup:opacity-0",
-                          // At full height it can only come down: the grip
-                          // goes, its press (and the head's drag) stays.
-                          snapPoint === 1 && "[&>*]:opacity-0",
-                        )}
-                        aria-label={
-                          snapPoint === 1
-                            ? "Vis mer av kartet"
-                            : "Utvid prosjektlisten"
-                        }
-                        onClick={() =>
-                          snapPoint === 1 ? minimizeDrawer() : setSnapPoint(1)
-                        }
-                      >
-                        <DrawerGrip />
-                      </button>
-                    </div>
-                  }
-                >
-                  <DrawerTitle className="sr-only">
-                    Utforsk prosjekter
-                  </DrawerTitle>
-                  <DrawerDescription className="sr-only">
-                    Dra eller trykk på håndtaket for å endre høyden. Utforsk
-                    kart, prosjekter og dem du har lagret.
-                  </DrawerDescription>
-                  {drawerReady && drawerBody}
-                </DrawerContent>
-              </DrawerVirtualKeyboardProvider>
-            </Drawer>
-            {panelDrawers}
-          </SheetLayer>
-        )}
-        {panelShell}
         {signOutOpen && (
           <SignOutPrompt
             mobile={isMobile}
@@ -4012,6 +3900,179 @@ export default memo(function Explorer({
           />
         )}
       </div>
+      {/* Phones: the list's drawer and the panels', beside the root (see
+          `SheetLayer`). */}
+      {isMobile && (
+        <SheetLayer>
+          <Drawer
+            open
+            modal={false}
+            disablePointerDismissal
+            snapPoints={
+              timeTravel.on ? timeTravelSnapPoints : drawerSnapPoints
+            }
+            snapToSequentialPoints
+            snapPoint={
+              timeTravel.on && snapPoint === compactSnapPoint
+                ? timeTravelFold
+                : snapPoint
+            }
+            onSnapPointChange={(point, details) => {
+              // Reject dismissal before Base UI restores the previous snap point.
+              // The navigation drawer always settles at its compact height.
+              if (point === null) {
+                details.cancel();
+                minimizeDrawer();
+                return;
+              }
+              if (point === compactSnapPoint || point === timeTravelFold) {
+                minimizeDrawer();
+                return;
+              }
+              setSnapPoint(point);
+            }}
+            onOpenChange={(open, details) => {
+              if (open) return;
+              details.cancel();
+              // Escape belongs to the panel or dialog on top, if any.
+              if (
+                details.reason === "escape-key" &&
+                (liveLayers.length || document.querySelector("dialog[open]"))
+              )
+                return;
+              minimizeDrawer();
+            }}
+          >
+            <DrawerVirtualKeyboardProvider>
+              <DrawerContent
+                ref={drawerContentRef}
+                restOffset
+                floating={snapPoint !== 1}
+                onMotion={followDrawer}
+                edge={
+                  <>
+                    <div
+                      ref={controlsSlotNode}
+                      data-map-controls-slot=""
+                      className={cx(
+                        controlsSlotClasses,
+                        "peer",
+                        // A panel covers the map, all but a sliver.
+                        "group-data-map-covered/drawer-popup:invisible group-data-map-covered/drawer-popup:opacity-0",
+                      )}
+                    />
+                    {/* Nothing matches: a note riding the drawer's top edge,
+                    level with the controls and gone with them, the credits
+                    folded for it. Pressed, it clears the filters. */}
+                    {nothingMatches && (
+                      <div
+                        className={cx(
+                          controlsSlotClasses,
+                          "pointer-events-none peer-data-covered:invisible peer-data-covered:opacity-0",
+                          "group-data-map-covered/drawer-popup:invisible group-data-map-covered/drawer-popup:opacity-0",
+                        )}
+                      >
+                        <button
+                          type="button"
+                          data-base-ui-swipe-ignore=""
+                          aria-label="Ingen treff med filtrene, nullstill filtre"
+                          className="pointer-events-auto absolute bottom-[19px] left-1/2 flex h-9 max-w-[calc(100%-7rem)] -translate-x-1/2 animate-panel-fade-in items-center gap-2 rounded-xl border border-ink bg-surface px-3.5 text-ui font-medium whitespace-nowrap text-ink shadow-popover hover:bg-surface-muted active:bg-surface-muted"
+                          onClick={resetFilters}
+                        >
+                          <SearchIcon
+                            size={16}
+                            className="shrink-0 text-muted"
+                            aria-hidden="true"
+                          />
+                          <span className="truncate">
+                            Ingen treff med filtrene
+                          </span>
+                          <CloseIcon
+                            size={14}
+                            className="-mr-1 shrink-0 text-muted"
+                            aria-hidden="true"
+                          />
+                        </button>
+                      </div>
+                    )}
+                    {/* For the list's own rows. It stays while a panel is over
+                    it, so it is already there as a closing panel leaves. */}
+                    <ScrollFade
+                      shown={snapPoint === middleSnapPoint}
+                      ruled={snapPoint !== 1}
+                    />
+                  </>
+                }
+                data-explorer-drawer=""
+                data-panel-open={liveLayers.length > 0 || undefined}
+                data-map-covered={liveLayers.length > 0 || undefined}
+                motion={snapInstantly ? "instant" : meetQuickly ? "quick" : undefined}
+                className={cx(
+                  explorerDrawerClasses,
+                  visibleBottomClasses,
+                  // Let Base UI swipe the drawer before its content starts scrolling,
+                  // unless the content is scrolled already (`useScrolledMark`).
+                  snapPoint !== 1 &&
+                    "[&_[data-drawer-scroll]:not([data-scrolled])]:overflow-y-hidden",
+                )}
+                contentClassName={cx(mobileDrawerInnerClasses, unselectable)}
+                initialFocus={false}
+                finalFocus={false}
+                onWheel={(event) => {
+                  if (
+                    snapPoint === 1 ||
+                    event.ctrlKey ||
+                    event.deltaY <= 4 ||
+                    Math.abs(event.deltaX) > Math.abs(event.deltaY) ||
+                    (event.target instanceof Element &&
+                      event.target.closest("[popover], dialog"))
+                  ) {
+                    return;
+                  }
+
+                  setSnapPoint(1);
+                }}
+                handle={
+                  <div className={gripStrip}>
+                    <button
+                      ref={drawerHandleRef}
+                      className={cx(
+                        gripTarget,
+                        "group/handle p-0",
+                        "transition-opacity duration-150 hover:text-accent motion-reduce:transition-none",
+                        "group-data-panel-open/drawer-popup:opacity-0",
+                        // At full height it can only come down: the grip
+                        // goes, its press (and the head's drag) stays.
+                        snapPoint === 1 && "[&>*]:opacity-0",
+                      )}
+                      aria-label={
+                        snapPoint === 1
+                          ? "Vis mer av kartet"
+                          : "Utvid prosjektlisten"
+                      }
+                      onClick={() =>
+                        snapPoint === 1 ? minimizeDrawer() : setSnapPoint(1)
+                      }
+                    >
+                      <DrawerGrip />
+                    </button>
+                  </div>
+                }
+              >
+                <DrawerTitle className="sr-only">
+                  Utforsk prosjekter
+                </DrawerTitle>
+                <DrawerDescription className="sr-only">
+                  Dra eller trykk på håndtaket for å endre høyden. Utforsk
+                  kart, prosjekter og dem du har lagret.
+                </DrawerDescription>
+                {drawerBody}
+              </DrawerContent>
+            </DrawerVirtualKeyboardProvider>
+          </Drawer>
+          {panelDrawers}
+        </SheetLayer>
+      )}
     </DrawSurfaceContext>
   );
 });

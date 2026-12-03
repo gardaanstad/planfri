@@ -1,7 +1,6 @@
 import {
   devices,
   expect,
-  test,
   type Locator,
   type Page,
 } from "@playwright/test";
@@ -26,6 +25,7 @@ import {
   uniqueName,
   addressOf,
   seedPath,
+  test,
 } from "./support";
 
 const project = seedProjects[0];

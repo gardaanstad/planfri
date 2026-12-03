@@ -37,6 +37,14 @@ export function createAppAuth(
       expiresIn: 60 * 60 * 24 * 30,
       updateAge: 60 * 60 * 24,
       freshAge: 60 * 10,
+      // The session and its user, kept for five minutes in a signed cookie
+      // that the session's reads take instead of the database: a page, the
+      // client's check once a page is idle. Writes read the database
+      // (`requireUser`), so a session ended elsewhere can't act, though its
+      // pages may show it signed in for up to five minutes more; routes that
+      // change the account's own fields drop the cookie
+      // (`forgetCachedSession`).
+      cookieCache: { enabled: true, maxAge: 60 * 5 },
     },
     user: {
       additionalFields: {
@@ -62,13 +70,17 @@ export function createAppAuth(
       storage: "database",
       window: 60,
       max: 100,
-      // Without a forwarded client IP every request shares one bucket per
-      // path. Playwright's parallel pages poll the session far past it, and
-      // a 429 there reads as signed out.
-      customRules:
-        process.env.AUTH_SESSION_RATE_LIMIT === "off"
-          ? { "/get-session": false }
-          : undefined,
+      // Reading the session isn't limited: the client asks after every page
+      // load and on returning to the tab, and the limiter's count is a read
+      // and a write on every request. Signing in and its callback keep
+      // their limits. (Without a forwarded client IP every request shares
+      // one bucket per path, which parallel specs would also run past.)
+      customRules: { "/get-session": false },
+    },
+    advanced: {
+      // The session and its user in one query, through the schema's
+      // relations, instead of one after the other.
+      database: { joins: true },
     },
     disabledPaths: ["/update-user", "/link-social", "/unlink-account"],
   });
