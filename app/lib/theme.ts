@@ -16,5 +16,5 @@ export function parseTheme(value: string | undefined): Theme | undefined {
 // The browser's own chrome matches the canvas (--color-canvas).
 export const themeColors: Record<Theme, string> = {
   light: "#ebeae3",
-  dark: "#080807",
+  dark: "#040403",
 };

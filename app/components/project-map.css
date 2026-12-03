@@ -51,7 +51,7 @@
  * outline round a coloured line washes its colour out.
  */
 [data-project-map][data-base-tone="dark"] {
-  --map-halo: #0e0e0c;
+  --map-halo: #090908;
   --map-draw: #ebe9e0;
   --map-ink: #e6e4dc;
   --map-casing: var(--map-halo);

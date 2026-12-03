@@ -974,14 +974,14 @@ const drawnTones: Record<
     places: "#4b4c46",
   },
   dark: {
-    paper: "#0e0e0c",
+    paper: "#090908",
     // A step lighter and bluer than the land, flat: hachures don't read
     // in the dark.
     water: ["#1a252b", "#1a252b"],
     shore: "#3d5560",
     parks: "#121711",
     woods: "#10130e",
-    ice: "#141412",
+    ice: "#0f0f0d",
     residential: "#121210",
     building: ["#131311", "#2a2a26"],
     path: "#262622",
@@ -1225,7 +1225,7 @@ function addLining(gl: maplibregl.Map, id: string) {
  * text on the road. The plate is drawn here and stretched to fit its text.
  */
 const shieldColours: Record<BaseTone, { fill: string; edge: string; text: string }> = {
-  dark: { fill: "#0e0e0c", edge: "#5f5e57", text: "#bdbbb2" },
+  dark: { fill: "#090908", edge: "#5f5e57", text: "#bdbbb2" },
   light: { fill: "#f7f6f1", edge: "#77786f", text: "#2e2f2a" },
 };
 const shieldImage = (tone: BaseTone) => `planfri-shield-${tone}`;

@@ -312,10 +312,10 @@
 @layer theme {
   :root {
     @variant dark {
-      --color-canvas: #080807;
-      --color-surface: #0e0e0c;
-      --color-surface-subtle: #141412;
-      --color-surface-muted: #1c1c19;
+      --color-canvas: #040403;
+      --color-surface: #090908;
+      --color-surface-subtle: #0f0f0d;
+      --color-surface-muted: #171714;
       --color-ink: #ebe9e0;
       --color-ink-soft: color-mix(in srgb, var(--color-ink) 80%, black);
       --color-muted: #aeada4;
@@ -333,9 +333,9 @@
       --color-on-danger: #1f0705;
       --color-brand: #ebe9e0;
       --color-brand-strong: #ffffff;
-      --color-on-brand: #0e0e0c;
+      --color-on-brand: #090908;
       --color-brand-sleeper: #5c5c55;
-      --color-brand-deck: #0e0e0c;
+      --color-brand-deck: #090908;
       --color-brand-deck-side: #5c5c55;
       --color-brand-deck-shade: #8f8f87;
       --color-scrim: #000000;
