@@ -3059,7 +3059,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       "inert",
       "",
     );
-    // It takes the list's whole sheet, 18px in from the window, over the
+    // It takes the list's whole sheet, 8px in from the window, over the
     // account's pill, which it leaves in sight.
     const sheet = (await page.locator("[data-sidebar-sheet]").boundingBox())!;
     await expect
@@ -3070,7 +3070,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
           [box.x, box.y, box.width, box.height].map(Math.round)
         );
       })
-      .toEqual([18, 18, sheet.width, sheet.height].map(Math.round));
+      .toEqual([8, 8, sheet.width, sheet.height].map(Math.round));
     await expect(
       page
         .locator("[data-explorer-pill]")
@@ -3128,7 +3128,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     // the window's top as from its side.
     expect(await mapWidth()).toBe(1280);
     const sheet = (await page.locator("[data-explorer-layer]").boundingBox())!;
-    expect([sheet.x, sheet.y].map(Math.round)).toEqual([18, 18]);
+    expect([sheet.x, sheet.y].map(Math.round)).toEqual([8, 8]);
     // The toggle stands first in the bar, before the search.
     const before = (await toggle.boundingBox())!;
     const beforeWash = (await toggle.locator("> span").boundingBox())!;
@@ -3156,7 +3156,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       await logo.boundingBox(),
       await card.boundingBox(),
     ];
-    expect([corner!.x, corner!.y].map(Math.round)).toEqual([18, 18]);
+    expect([corner!.x, corner!.y].map(Math.round)).toEqual([8, 8]);
     expect(box!.x + box!.width).toBeLessThanOrEqual(mark!.x);
     // The toggle stays put as the card takes over from the bar: its wash
     // and icon stand where they stood.
@@ -3177,7 +3177,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
         const box = await layer.boundingBox();
         return box && [Math.round(box.x), Math.round(box.y), box.width < 700];
       })
-      .toEqual([18, 18, true]);
+      .toEqual([8, 8, true]);
     // ...and closing it returns to the collapsed list, also after a reload.
     await page.getByRole("button", { name: "Lukk prosjekt", exact: true }).click();
     await expect(layer).toHaveCount(0);

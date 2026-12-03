@@ -5,10 +5,10 @@ import { animateVisibleWidth, type SidebarMode } from "./sidebar-panel";
 
 /**
  * How far the floating sidebar, its account pill and the collapsed corner
- * card stand in from the window's edges, and apart from each other: as far
- * as the map's own controls (`inset-4.5` in CSS).
+ * card stand in from the window's edges: as far as the sheet stands from the
+ * account's card under it (`inset-2` and `mt-2` in CSS).
  */
-export const sidebarInset = 18;
+export const sidebarInset = 8;
 
 /** The sidebar's width before anyone resizes it: a share of the window. */
 export const defaultSidebarWidth = "clamp(452px,32vw,480px)";

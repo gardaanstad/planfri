@@ -3493,12 +3493,12 @@ export default memo(function Explorer({
       >
         {!isMobile && (
           // The sidebar floats over the map, which runs on under it: a
-          // floating sheet, as far in from the window's top as from its side,
-          // the account's card below it. What lies between lets the map be.
+          // floating sheet, as far in from the window's top, side and bottom
+          // as from the account's card below it. What lies between lets the map be.
           <aside
             ref={panelRef}
             id="project-panel"
-            className="pointer-events-none absolute inset-y-4.5 left-4.5 z-10 flex w-(--sidebar-width) flex-col"
+            className="pointer-events-none absolute inset-y-2 left-2 z-10 flex w-(--sidebar-width) flex-col"
             // The width (`--panel-width`, see `PanelResizer`) is set here,
             // not on the page: a change there would restyle the map's every
             // shape each frame of a resize.
@@ -3687,8 +3687,8 @@ export default memo(function Explorer({
                   ? // Under the bar.
                     { top: 52 }
                   : sidebarMode === "collapsed" && liveLayers.length === 0
-                    ? // 18px under the corner card.
-                      { top: 72 }
+                    ? // 18px under the corner card (8px in, 54px tall).
+                      { top: 62 }
                     : { left: sidebarCoverCss() }
               }
               overlays={mapOverlays}
