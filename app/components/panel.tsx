@@ -54,7 +54,13 @@ const drawerSheet = [
   "[--drawer-content-height:100dvh] [--drawer-bleed-background:var(--color-surface)]",
   "motion-reduce:transition-none motion-reduce:[&_*]:transition-none motion-reduce:[&_*]:animate-none",
 ].join(" ");
-const drawerSurface = "border-t bg-surface";
+const drawerSurface = cx(
+  "border-t bg-surface",
+  // A project led by its photo: no border, and its scroll carries the
+  // surface, so the photo runs to the very edge with no rim of the sheet
+  // round its corners.
+  "has-[[data-lead-gallery]]:border-t-0 has-[[data-lead-gallery]]:bg-transparent",
+);
 export const mobileDrawerClasses = cx("z-[800]", drawerSurface, drawerSheet);
 // Panels sit a little lower than the explorer, so it shows behind them.
 const panelDrawerHeight =

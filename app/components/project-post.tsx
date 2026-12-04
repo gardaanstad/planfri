@@ -81,7 +81,7 @@ import {
   statusTone,
   underHeader,
 } from "../lib/ui";
-import ProjectPostHeader from "./project-post-header";
+import ProjectPostHeader, { ProjectTitle } from "./project-post-header";
 import Dialog from "./dialog";
 import ActionSheet from "./action-sheet";
 import ProjectDiscussion, { DiscussionSortSelect } from "./project-discussion";
@@ -2078,6 +2078,8 @@ function ProjectPost({
     onHistory: () => setHistory(true),
     guest: !user,
   };
+  // Phones: the photo leads the post, out to the sheet's top edge.
+  const leadPhoto = mobile && Boolean(gallery) && !draft;
   const yearHistory = yearDrift(project);
   if (history && !draft)
     return (
@@ -2108,6 +2110,8 @@ function ProjectPost({
           onClose={close}
           mobile={mobile}
           actions={actions}
+          scrollRootRef={contentRef}
+          photos={Boolean(gallery)}
         />
         <div className="relative flex min-h-0 flex-1 flex-col" data-project-sheet="">
         <div
@@ -2120,6 +2124,14 @@ function ProjectPost({
             draft
               ? "pb-(--drawer-keyboard-inset,0px)"
               : "pb-[calc(24px+var(--drawer-keyboard-inset,0px))]",
+            // Phones: a leading photo runs to the sheet's top edge (it
+            // drops its border), so the scroll takes the sheet's corners and
+            // its surface. The scroll, not the post: the bar's blur over it
+            // must not be clipped round (see `EdgeBlur`). The surface starts
+            // under the photo's top, scrolling with it, so no light hairline
+            // shows over the photo's edge at a dragged sheet's half pixels.
+            leadPhoto &&
+              "rounded-t-sheet bg-local bg-[linear-gradient(transparent_24px,var(--color-surface)_24px)]",
           )}
           data-project-scroll=""
           data-drawer-scroll
@@ -2136,11 +2148,24 @@ function ProjectPost({
                 </div>
               ) : (
                 <>
-                  {/* Phones: the photo leads, edge to edge under the header. */}
+                  {/* Phones: the photo leads, the actions over it and the
+                      title under it. */}
                   {mobile && gallery && (
-                    <div className="relative -mx-4.5 mb-4" data-lead-gallery="">
-                      {gallery}
-                    </div>
+                    <>
+                      {/* Edge to edge, out of the section's padding, the
+                          sheet's grip and the actions over a shade at its
+                          top. */}
+                      <div
+                        className={cx(
+                          "relative -mx-4.5 -mt-0.5 mb-4",
+                          "after:pointer-events-none after:absolute after:inset-x-0 after:top-0 after:h-20 after:bg-linear-to-b after:from-scrim/30 after:to-transparent",
+                        )}
+                        data-lead-gallery=""
+                      >
+                        {gallery}
+                      </div>
+                      <ProjectTitle project={project} />
+                    </>
                   )}
                   {/* Desktop: its place and figures, its phases, then its
                       photos. */}

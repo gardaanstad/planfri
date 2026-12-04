@@ -1,6 +1,6 @@
 "use client";
 
-import { type RefObject, useLayoutEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import dynamic from "next/dynamic";
 import Link from "next/link";
@@ -25,6 +25,7 @@ import {
   EdgeBlur,
   edgeReach,
   floatingHeader,
+  setEdgeIn,
   sheetEdgeCorners,
   useFloatingHeader,
 } from "./edge-blur";
@@ -62,7 +63,92 @@ type HeaderProps = {
   onClose: () => void;
   /** Phones: the actions gather in a sheet behind one button. */
   mobile?: boolean;
+  /** The post's scroll, which the title under a lead photo docks from. */
+  scrollRootRef?: RefObject<HTMLElement | null>;
+  /**
+   * Phones: the photos lead the post, its title under them. The actions
+   * float over the photo, and the bar blurs in, with the title, once
+   * that has scrolled under it.
+   */
+  photos?: boolean;
 };
+
+/**
+ * Phones, over the photo: a soft disc that reads on any image, the gallery's
+ * own arrows' look. The buttons stand where a photo-less post's header has
+ * them. The disc fades as the bar's blur comes in (`--bar-in`, set by the
+ * scroll); the button never moves or resizes.
+ */
+const floatingButton = (solid: boolean) =>
+  cx(
+    "isolate transition-[color,background-color] duration-240 ease-out-soft",
+    // No backdrop blur: this close to the sheet's edge, Chrome's spills
+    // past it as dark smudges while the sheet floats in its clip.
+    "before:absolute before:inset-0.5 before:-z-1 before:rounded-full before:bg-surface/92 before:shadow-control",
+    "before:opacity-[calc(1-var(--bar-in,0))] before:scale-[calc(1-var(--bar-in,0)*0.1)]",
+    // A press darkens the disc rather than washing the square behind it.
+    !solid && [
+      "text-ink hover:bg-transparent hover:before:bg-surface",
+      "pointer-coarse:active:bg-transparent dark:pointer-coarse:active:bg-transparent",
+      "pointer-coarse:active:before:bg-surface-muted",
+    ],
+  );
+
+/** Opened from a place's or a category's page: a line leading back to it. */
+function OriginLink({ projectId, mobile }: { projectId: string; mobile: boolean }) {
+  const origin = useCollectionOrigin(projectId);
+  if (!origin) return null;
+  return (
+    <Link
+      href={origin.href}
+      className={cx(
+        // The chevron's stroke on the title's edge.
+        "-ml-1 flex min-h-8 w-fit max-w-full items-center gap-0.5 rounded-lg pr-2 text-ui font-medium text-muted",
+        "hover:text-ink pointer-coarse:min-h-11",
+        mobile ? "mt-1" : "mt-0.5",
+      )}
+      aria-label={`Tilbake til ${origin.title}`}
+      data-project-origin=""
+      onClick={(event) => {
+        if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+          return;
+        returnToOrigin(event, origin.href);
+      }}
+    >
+      <ChevronLeft size={16} className="shrink-0" aria-hidden="true" />
+      <span className="min-w-0 truncate">{origin.title}</span>
+    </Link>
+  );
+}
+
+/**
+ * Phones: a project's title under its lead photo, at the top of its
+ * scroll, the line back to a place's page above it. It docks into the bar
+ * over the photo as it scrolls up (see `ProjectPostHeader`).
+ */
+export function ProjectTitle({ project }: { project: ListProject }) {
+  return (
+    <>
+      <OriginLink projectId={project.id} mobile />
+      <h1
+        id="project-card-title"
+        tabIndex={-1}
+        className={cx(
+          "m-0 text-balance text-ink outline-none",
+          wrapTitle,
+          panelTitle,
+          // As far above the meta row as the bar's title.
+          "mb-3",
+          // Docking into the bar over the photo: over the bar's backdrop,
+          // letting presses through to its buttons.
+          "data-dock:pointer-events-none data-dock:sticky data-dock:z-30",
+        )}
+      >
+        {project.title}
+      </h1>
+    </>
+  );
+}
 
 /**
  * The project's actions at `size`: save, suggest a change or edit, share,
@@ -171,7 +257,10 @@ function DesktopActions(props: ProjectActionsProps) {
 }
 
 /** Phones: one button opening a sheet with every action. */
-function MobileActions(props: ProjectActionsProps) {
+function MobileActions({
+  buttonClassName,
+  ...props
+}: ProjectActionsProps & { buttonClassName?: string }) {
   const [open, setOpen] = useState(false);
   const actions = projectActions(props, 20);
   if (!actions.length) return null;
@@ -179,7 +268,7 @@ function MobileActions(props: ProjectActionsProps) {
     <>
       <button
         type="button"
-        className={headerControl(true)}
+        className={cx(headerControl(true), buttonClassName)}
         aria-label="Handlinger"
         aria-haspopup="dialog"
         aria-expanded={open}
@@ -226,12 +315,19 @@ function useClamped(title: RefObject<HTMLElement | null>, text: string) {
  * editing, the title is its field. Beside it its actions (saving and a
  * menu on desktop, a sheet's button on phones) and close. Opened from a
  * place's or a category's page, a line above the title leads back to it.
+ *
+ * Phones, with photos: the photo leads the post to the sheet's top edge,
+ * the actions floating over it and the title under it (`ProjectTitle`),
+ * which docks into the bar as it scrolls up, the bar's blur coming in as
+ * the photo leaves.
  */
 export default function ProjectPostHeader({
   project,
   actions: given,
   onClose,
   mobile = false,
+  scrollRootRef,
+  photos = false,
 }: HeaderProps) {
   // "Bygg inn": the code to embed the project elsewhere, over the page.
   const [embedding, setEmbedding] = useState(false);
@@ -244,11 +340,147 @@ export default function ProjectPostHeader({
     );
   const edit = useProjectEdit();
   const editing = Boolean(edit);
+  // Edit mode has the title in the bar, its photos among the fields.
+  const below = mobile && photos && !editing;
   const origin = useCollectionOrigin(project.id);
   const header = useRef<HTMLElement>(null);
-  useFloatingHeader(header);
+  // Over the photo, the header is placed over the top of the scroll instead.
+  useFloatingHeader(header, !below);
   const title = useRef<HTMLHeadingElement>(null);
-  useClamped(title, edit ? "" : project.title);
+  useClamped(title, edit || below ? "" : project.title);
+  // Floating over the photo: whether it has scrolled from under the bar.
+  const [solid, setSolid] = useState(false);
+  const barTitle = useRef<HTMLParagraphElement>(null);
+  const backdrop = useRef<HTMLDivElement>(null);
+
+  // Over the photo, the title under it scrolls up into the bar and docks
+  // there rather than vanishing under it and reappearing. Wrapped as the
+  // bar's is, it is the title itself that moves: sticky at the bar's title's
+  // place and drawn over the bar's backdrop, so the browser moves it with the
+  // scroll, never a frame behind. Once it is there the bar's own takes over,
+  // the two on the same spot. Wrapped differently (a long title the buttons
+  // narrow), the two cross-fade over its way through the backdrop instead.
+  // The same scroll brings in the backdrop (`--bar-in`) as the photo leaves.
+  useEffect(() => {
+    const root = scrollRootRef?.current;
+    const bar = header.current;
+    const docked = barTitle.current;
+    const source = root?.querySelector<HTMLElement>("#project-card-title");
+    const gallery = root?.querySelector("[data-lead-gallery]");
+    if (!below || !root || !bar || !docked || !source || !gallery) return;
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const box = bar.getBoundingClientRect();
+      // From when the photo's bottom enters the backdrop to as far past the
+      // bar's bottom.
+      const photo = gallery.getBoundingClientRect().bottom;
+      const fade = Math.min(1, Math.max(0, (box.bottom + edgeReach - photo) / (2 * edgeReach)));
+      bar.style.setProperty("--bar-in", String(fade));
+      setEdgeIn(backdrop.current, fade);
+      setSolid(photo <= box.bottom);
+      const inset = parseFloat(getComputedStyle(docked).paddingTop) || 0;
+      // Where the bar's title's text rests.
+      const rest = docked.offsetTop + inset;
+      const text = source.getBoundingClientRect();
+      const alike = Math.abs(text.height - (docked.clientHeight - inset)) < 2;
+      if (alike) {
+        source.dataset.dock = "";
+        source.style.top = `${rest}px`;
+        const docks = text.top <= box.top + rest + 0.5;
+        docked.style.opacity = "1";
+        docked.style.visibility = docks ? "visible" : "hidden";
+        source.style.opacity = docks ? "0" : "";
+      } else {
+        delete source.dataset.dock;
+        source.style.top = "";
+        const span = box.bottom + edgeReach - (box.top + rest);
+        const offset = Math.max(0, text.top - (box.top + rest));
+        const progress = Math.min(1, Math.max(0, 1 - offset / span));
+        docked.style.opacity = String(progress);
+        docked.style.visibility = progress > 0 ? "visible" : "hidden";
+        source.style.opacity = String(1 - progress);
+      }
+    };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(update);
+    };
+    update();
+    root.addEventListener("scroll", schedule, { passive: true });
+    const resize = new ResizeObserver(schedule);
+    resize.observe(root);
+    resize.observe(source);
+    return () => {
+      cancelAnimationFrame(frame);
+      root.removeEventListener("scroll", schedule);
+      resize.disconnect();
+      delete source.dataset.dock;
+      source.style.top = "";
+      source.style.opacity = "";
+      setSolid(false);
+    };
+  }, [project.id, scrollRootRef, below]);
+
+  if (below)
+    return (
+      <header
+        ref={header}
+        className={cx(
+          // Over the top of the scroll, which the photo runs to the sheet's
+          // edges, laid out as a photo-less post's header under the grip. No
+          // surface: a blur the scroll brings in as the photo leaves.
+          "absolute inset-x-0 top-0 isolate z-20 flex items-start gap-2 px-4.5 pt-2 pb-1 [--bar-in:0]",
+          !solid && "pointer-events-none",
+        )}
+        data-project-header=""
+        data-solid={solid}
+        // The sheet's grip turns white over the photo; see panel.tsx.
+        data-over-photo={solid ? undefined : ""}
+      >
+        <EdgeBlur
+          ref={backdrop}
+          edge="top"
+          className="top-0 -z-1"
+          corners={sheetEdgeCorners}
+          style={{ bottom: -edgeReach }}
+        />
+        {/* The title proper is under the photo; this one keeps it in view
+            once that has scrolled away. */}
+        <p
+          ref={barTitle}
+          aria-hidden="true"
+          className={cx(
+            "m-0 min-w-0 flex-1 line-clamp-2 text-balance text-ink",
+            wrapTitle,
+            panelTitleTop.mobile,
+            panelTitleBottom.mobile,
+            panelTitle,
+            // Placed by the scroll (see above); hidden until then.
+            "invisible",
+          )}
+          data-bar-title=""
+        >
+          {project.title}
+        </p>
+        <div
+          className="pointer-events-auto -mr-2.25 flex shrink-0 items-center"
+          data-project-actions=""
+        >
+          <MobileActions {...actions} buttonClassName={floatingButton(solid)} />
+          <button
+            type="button"
+            data-project-close=""
+            className={cx(headerControl(true), floatingButton(solid))}
+            onClick={onClose}
+            aria-label="Lukk prosjekt"
+          >
+            <X size={20} />
+          </button>
+        </div>
+        {embedCode}
+      </header>
+    );
+
   return (
     <header
       ref={header}
@@ -266,27 +498,7 @@ export default function ProjectPostHeader({
         style={{ bottom: -edgeReach }}
       />
       <div className="flex min-w-0 flex-1 flex-col">
-        {origin && !editing && (
-          <Link
-            href={origin.href}
-            className={cx(
-              // The chevron's stroke on the title's edge.
-              "-ml-1 flex min-h-8 w-fit max-w-full items-center gap-0.5 rounded-lg pr-2 text-ui font-medium text-muted",
-              "hover:text-ink pointer-coarse:min-h-11",
-              mobile ? "mt-1" : "mt-0.5",
-            )}
-            aria-label={`Tilbake til ${origin.title}`}
-            data-project-origin=""
-            onClick={(event) => {
-              if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
-                return;
-              returnToOrigin(event, origin.href);
-            }}
-          >
-            <ChevronLeft size={16} className="shrink-0" aria-hidden="true" />
-            <span className="min-w-0 truncate">{origin.title}</span>
-          </Link>
-        )}
+        {origin && !editing && <OriginLink projectId={project.id} mobile={mobile} />}
         <div
           className={cx(
             "flex min-w-0 items-center gap-2.5",
