@@ -284,6 +284,15 @@ test("a budget reads as typed, and shows rounded or exact", () => {
     expect(parseBudget(formatBudget(kroner, true))).toBe(kroner);
 });
 
+test("an estimated budget reads as its figure", () => {
+  for (const budget of ["Est. 53,2 mrd. kr", "ca. 53,2 mrd.", "Anslått 53,2 mrd."]) {
+    const result = readRawInput(JSON.stringify({ planfri: 1, budget }), blank);
+    if ("error" in result) throw new Error(result.error);
+    expect(result.patch.budget).toBe(53_200_000_000);
+    expect(result.warnings).toEqual([]);
+  }
+});
+
 test("text without project data fills nothing", () => {
   for (const pasted of ["", "Dobbeltspor Moss", "{ ikke json", '{"sources": []}', "[1, 2]"])
     expect(readRawInput(pasted, blank)).toHaveProperty("error");

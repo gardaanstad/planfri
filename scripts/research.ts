@@ -7,6 +7,7 @@
  *   bun scripts/research.ts read <url>... [--links] [--max <chars>]
  *   bun scripts/research.ts check [file]      (the answer; stdin without a file)
  *   bun scripts/research.ts suggest [file] [--project <url|id>] [--note <text>] [--local]
+ *   bun scripts/research.ts finish
  *
  * `find` lists the projects on Planfri that match, each with its id; `show`
  * prints one in full as Markdown (its facts, phases, sources, updates), so
@@ -23,7 +24,9 @@
  * prints what it fills and what it can't use, then what breaks the skill's
  * rules: a description or an event's text not found word for
  * word in the page it names as its source, a source that isn't a page `read`
- * fetched, events out of order, a skipped phase that is the status.
+ * fetched, events out of order, a skipped phase that is the status, an
+ * estimated budget (`Est. …`) without its line in the description
+ * ("Budsjettet er et anslag …", after the quote's source).
  *
  * `suggest` checks the answer as `check` does and, with nothing to fix, sends
  * it to Planfri's Forslag as "Agent" (`/api/agent`): a new project, or changes
@@ -32,13 +35,19 @@
  * www.planfri.no with `PLANFRI_AGENT_TOKEN` (from the environment or
  * `~/.config/planfri/agent.env`), or with `--local` to this worktree's dev
  * server, which takes "dev" unless it has an `AGENT_TOKEN` of its own.
+ *
+ * `finish` ends a research run in a worktree of its own: it stops the dev
+ * server and removes the worktree and its branch, so the thread can be
+ * settled. It leaves alone the main checkout and a worktree with changes or
+ * commits of its own, and says so.
  */
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Project } from "../app/lib/data";
-import { readRawInput } from "../app/lib/raw-input";
+import { estimatedBudget, readRawInput } from "../app/lib/raw-input";
 
 const pagesDir = join(tmpdir(), "planfri-research");
 const agent = "Mozilla/5.0 (compatible; PlanfriResearch/1.0)";
@@ -480,8 +489,24 @@ function review(pasted: string) {
     sourced(`${phase}`, sources[phase]);
   }
 
-  if (typeof raw.description === "string") {
-    const paragraphs = raw.description.split("\n\n");
+  // An estimated budget is said so in the description's last paragraph,
+  // a line of its own after the quote's source (or the whole description).
+  const estimated = typeof raw.budget === "string" && estimatedBudget.test(raw.budget);
+  let description = typeof raw.description === "string" ? raw.description : undefined;
+  if (description !== undefined) {
+    const last = description.split("\n\n").at(-1) ?? "";
+    if (estimateNote.test(last)) {
+      if (!estimated) problems.push(`The description notes an estimate, but "budget" isn't "Est. …"`);
+      if (last.length > 200 || last.includes("\n"))
+        problems.push("The estimate's note is one short line");
+      description = description.slice(0, -last.length).replace(/\n+$/, "") || undefined;
+    } else if (estimated)
+      problems.push(`An estimated budget needs a last line in the description: "Budsjettet er et anslag …"`);
+  } else if (estimated)
+    problems.push(`An estimated budget needs a "description" with its note: "Budsjettet er et anslag …"`);
+
+  if (description !== undefined) {
+    const paragraphs = description.split("\n\n");
     const source = paragraphs.pop() ?? "";
     if (!/^\(Fra .+\)$/.test(source))
       problems.push(`The description doesn't end with its source, "(Fra …)"`);
@@ -506,6 +531,9 @@ function review(pasted: string) {
   if (problems.length) console.log(problems.map((problem) => `- ${problem}`).join("\n"));
   return !problems.length;
 }
+
+/** The line an estimated budget adds to the description. */
+const estimateNote = /^Budsjettet er et anslag\b/;
 
 /** Planfri, or with `--local` this worktree's dev server. */
 function siteFor(local: boolean) {
@@ -567,6 +595,11 @@ async function suggestCommand(args: string[]) {
   const local = args.includes("--local");
   const file = args.find((arg) => !arg.startsWith("--"));
   const pasted = file ? readFileSync(file, "utf8") : await Bun.stdin.text();
+  // The note is for the moderator, read at a glance; links go in the sources.
+  if (/https?:\/\/|www\./i.test(note) || note.length > 300) {
+    console.log("The note is short (≤300 characters) and has no links: put them in the JSON's sources.");
+    process.exit(1);
+  }
   if (!review(pasted)) {
     console.log("Not sent: fix these and run it again.");
     process.exit(1);
@@ -631,14 +664,42 @@ function existsDir(path: string) {
   }
 }
 
+/** Removes this worktree and its branch, when research is all it held. */
+function finishCommand() {
+  const git = (...args: string[]) =>
+    spawnSync("git", args, { encoding: "utf8" }).stdout.trim();
+  const tree = git("rev-parse", "--show-toplevel");
+  const main = join(git("rev-parse", "--path-format=absolute", "--git-common-dir"), "..");
+  const branch = git("branch", "--show-current");
+  let target = "main";
+  try {
+    target = readFileSync(join(tree, ".land-branch"), "utf8").trim() || target;
+  } catch {}
+  const kept = (why: string) => {
+    console.log(`Worktree kept: ${why}.`);
+    process.exit(0);
+  };
+  if (!tree || git("rev-parse", "--git-dir") === git("rev-parse", "--git-common-dir"))
+    kept("this is the main checkout");
+  if (git("status", "--porcelain")) kept("it has uncommitted changes");
+  if (git("log", "--oneline", `${target}..HEAD`)) kept(`it has commits not on ${target}`);
+  spawnSync("bun", ["scripts/preview.ts", "stop"], { cwd: tree, stdio: "ignore" });
+  process.chdir(main);
+  const removed = spawnSync("git", ["worktree", "remove", "--force", tree], { encoding: "utf8" });
+  if (removed.status) kept(removed.stderr.trim());
+  if (branch) spawnSync("git", ["branch", "-D", branch]);
+  console.log(`Removed the worktree${branch ? ` and ${branch}` : ""}.`);
+}
+
 const [command, ...rest] = process.argv.slice(2);
 if (command === "read") await readCommand(rest);
 else if (command === "check") await checkCommand(rest);
 else if (command === "suggest") await suggestCommand(rest);
 else if (command === "find" || command === "show") await lookupCommand(command, rest);
+else if (command === "finish") finishCommand();
 else {
   console.error(
-    "Usage: bun scripts/research.ts find <words> [--place <place>] | show <id|url> | read <url>... | check [file] | suggest [file] [--project <url|id>] [--note <text>] [--local]",
+    "Usage: bun scripts/research.ts find <words> [--place <place>] | show <id|url> | read <url>... | check [file] | suggest [file] [--project <url|id>] [--note <text>] [--local] | finish",
   );
   process.exit(1);
 }

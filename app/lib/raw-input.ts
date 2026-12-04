@@ -55,6 +55,8 @@
  * `sources` names where each phase's date and the description are from.
  * A consultation (høring) is an event that opened on a day (or in a month)
  * and takes input until its `deadline`, a day, at `url`.
+ * `budget` may be an estimate, `"Est. 53,2 mrd. kr"`: Planfri keeps the figure,
+ * and the description says it's an estimate.
  * `estimates` lists earlier figures for the budget and the year it's due:
  * each the value then, when it was given and the page that says so.
  *
@@ -255,6 +257,9 @@ export const joinNames = (items: string[]) =>
   items.length > 1
     ? `${items.slice(0, -1).join(", ")} og ${items.at(-1)}`
     : (items[0] ?? "");
+
+/** A budget marked as an estimate: `Est. 53,2 mrd.`, `ca. 4 mrd.`. */
+export const estimatedBudget = /^\s*(est(imert|imated)?|anslått|ca)\.?\s+/i;
 
 /**
  * What a paste fills in `draft` with: a patch of draft fields (dates as
@@ -537,12 +542,13 @@ export function readRawInput(
     filled.add("developer");
   }
   if (raw.budget !== undefined && raw.budget !== null && raw.budget !== "") {
-    // Kroner as a number, or as typed in the form (`4,2 mrd.`).
+    // Kroner as a number, or as typed in the form (`4,2 mrd.`); an estimate
+    // (`Est. 53,2 mrd. kr`) reads as its figure, the description saying so.
     const budget =
       typeof raw.budget === "number"
         ? parseBudget(String(raw.budget))
         : typeof raw.budget === "string"
-          ? parseBudget(raw.budget)
+          ? parseBudget(raw.budget.replace(estimatedBudget, ""))
           : NaN;
     if (budget !== undefined && !Number.isNaN(budget)) {
       patch.budget = budget;
