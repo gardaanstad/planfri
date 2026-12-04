@@ -297,7 +297,7 @@ components built on it).
 - **Rows** (`ActionSheet`): 48px tall (`min-h-12`), `text-body`, a 20px
   muted icon on the left, 12px gap. Destructive rows are in `danger`, icon
   too. A group divides from the one above with a hairline. Guests see
-  locked rows muted, with a login icon at the end.
+  locked rows muted.
 - A drawer that **asks a question** ends with a neutral "Avbryt" row,
   divided from the action above (`ActionSheet`'s cancel option).
 - Opens with a slide from the bottom (`animate-sheet-in`, 320ms,
@@ -848,8 +848,10 @@ variant); never use `@media (hover)` by hand.
 
 - Disabled: `opacity-45`, no pointer events, everywhere. `aria-disabled`: the
   not-allowed cursor.
-- Locked for guests: the control still shows, muted; using it asks them to
-  log in (`LoginPrompt`) rather than doing nothing.
+- Locked for guests (`data-locked`): the control still shows, muted, with
+  the not-allowed cursor (`lockedCursor`, `menuItemLocked`) and no login
+  icon; using it asks them to log in rather than doing nothing, and a menu
+  it sits in stays open.
 
 ### Loading and busy
 

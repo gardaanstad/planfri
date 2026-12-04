@@ -7,12 +7,12 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { ChevronRight, LogIn, X } from "lucide-react";
+import { ChevronRight, X } from "lucide-react";
 import { Radio } from "./choice-mark";
 import { cx } from "../lib/cn";
 import { reducedMotion, sheetLeave } from "../lib/media";
 import { useBackgroundPush } from "../lib/background-push";
-import { keyboardFocused, unselectable } from "../lib/ui";
+import { keyboardFocused, lockedCursor, unselectable } from "../lib/ui";
 import { useSwipeDismiss } from "./use-swipe-dismiss";
 
 /** Whether a sheet's trigger was reached by keyboard rather than a tap. */
@@ -314,6 +314,7 @@ function SheetActions({
               "flex min-h-12 w-full items-center gap-3 rounded-lg px-3 text-left text-body -outline-offset-2",
               "transition-colors duration-150 motion-reduce:transition-none",
               rowPress,
+              lockedCursor,
               "[&>svg]:shrink-0",
               action.danger
                 ? "text-danger [&>svg]:text-danger"
@@ -341,10 +342,6 @@ function SheetActions({
               )}
             </span>
             {action.trailing}
-            {/* Locked for guests: using it asks them to log in. */}
-            {action.locked && (
-              <LogIn size={18} className="ml-auto text-muted/60" aria-hidden="true" />
-            )}
             {action.checked !== undefined && (
               <SwitchTrack on={action.checked} />
             )}

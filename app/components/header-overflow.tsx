@@ -2,7 +2,7 @@
 
 import { Fragment, type ReactNode } from "react";
 import { Menu } from "@base-ui/react/menu";
-import { Ellipsis, LogIn } from "lucide-react";
+import { Ellipsis } from "lucide-react";
 import { cx } from "../lib/cn";
 import {
   countBadge,
@@ -32,8 +32,13 @@ export type OverflowAction = {
   pressed?: boolean;
   /** Destructive, such as deleting: in the danger colour. */
   danger?: boolean;
-  /** Signed out: muted, and using it asks to log in first. */
+  /**
+   * Signed out: muted, the not-allowed cursor over it, and using it asks
+   * to log in first, the menu staying open.
+   */
   locked?: boolean;
+  /** Choosing it leaves the menu open, as copying a link. */
+  keepsOpen?: boolean;
 };
 
 /** A header's "more" menu: a project's actions, say. */
@@ -70,10 +75,7 @@ export function OverflowMenu({
       </DropdownTrigger>
       <DropdownPopup>
         {actions.map((action, index) => {
-          const end = action.locked ? (
-            // Locked for guests: using it asks them to log in.
-            <LogIn size={16} className="ml-auto text-muted/60" aria-hidden="true" />
-          ) :
+          const end =
             (action.count ?? 0) > 0 ? (
               <span className={cx(countBadge, "ml-auto")}>
                 {action.count! > 99 ? "99+" : action.count}
@@ -90,6 +92,7 @@ export function OverflowMenu({
             <Menu.Separator className={menuSeparator} />
           );
           const toggle = action.checked ?? action.pressed;
+          const closeOnClick = !action.locked && !action.keepsOpen;
           return toggle === undefined ? (
             <Fragment key={action.id}>
               {separator}
@@ -98,6 +101,7 @@ export function OverflowMenu({
               className={
                 action.locked ? menuItemLocked : action.danger ? menuItemDanger : item
               }
+              closeOnClick={closeOnClick}
               onClick={action.onSelect}
               aria-label={label}
               // Named as it reads; that it asks to log in, said after.
@@ -115,7 +119,7 @@ export function OverflowMenu({
               key={action.id}
               className={action.locked ? menuItemLocked : item}
               checked={toggle}
-              closeOnClick
+              closeOnClick={closeOnClick}
               onCheckedChange={action.onSelect}
               aria-label={label}
               // Named as it reads; that it asks to log in, said after.

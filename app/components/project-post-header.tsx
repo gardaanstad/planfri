@@ -19,7 +19,7 @@ import {
 import type { ListProject } from "../lib/data";
 import { cx } from "../lib/cn";
 import { returnToOrigin, useCollectionOrigin } from "../lib/collection-origin";
-import { clampRoom, panelTitle, panelTitleBottom, panelTitleTop, wrapTitle } from "../lib/ui";
+import { clampRoom, lockedCursor, panelTitle, panelTitleBottom, panelTitleTop, wrapTitle } from "../lib/ui";
 import ActionSheet, { type SheetAction } from "./action-sheet";
 import {
   EdgeBlur,
@@ -204,6 +204,8 @@ function projectActions(
       label: copied ? "Lenke kopiert" : "Kopier lenke",
       icon: copied ? <Check size={size} /> : <Share2 size={size} />,
       onSelect: onShare,
+      // Its label says it's copied: the menu stays to show it.
+      keepsOpen: true,
     },
     onEmbed && {
       id: "embed",
@@ -235,9 +237,10 @@ function DesktopActions(props: ProjectActionsProps) {
       {save && (
         <button
           type="button"
-          className={headerControl(false)}
+          className={cx(headerControl(false), lockedCursor)}
           aria-label={label}
           aria-pressed={props.saved}
+          data-locked={save.locked || undefined}
           data-tooltip={label}
           data-project-save=""
           onClick={props.onSave}

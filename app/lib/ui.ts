@@ -134,8 +134,17 @@ export const menuItem = cx(menuItemBase, "text-ink [&>svg:first-child]:text-mute
 /** A row that destroys something: the row and its icon in danger. */
 export const menuItemDanger = cx(menuItemBase, "text-danger [&>svg:first-child]:text-danger");
 
-/** A row a guest can't use yet: muted, its icons fainter. */
-export const menuItemLocked = cx(menuItemBase, "text-muted [&>svg]:text-muted/60");
+/**
+ * A row a guest can't use yet: muted, its icons fainter, the not-allowed
+ * cursor over it. Choosing it still asks them to log in.
+ */
+export const menuItemLocked = cx(
+  menuItemBase,
+  "cursor-not-allowed text-muted [&>svg]:text-muted/60",
+);
+
+/** Any control a guest can't use yet (`data-locked`): the not-allowed cursor. */
+export const lockedCursor = "data-locked:cursor-not-allowed";
 
 /**
  * A hairline between groups in `menuPopup`, out to its edges. A border
