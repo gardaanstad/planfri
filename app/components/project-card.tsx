@@ -133,8 +133,8 @@ function SectionStops({
             <a
               href={projectHref(section.id, section.slug)}
               className={cx(
-                "group/stop flex h-7 items-center gap-2.5 text-ui text-ink-soft no-underline outline-none pointer-coarse:h-9",
-                "hover:text-ink focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-focus",
+                "group/stop flex h-7 items-center gap-2.5 text-ui font-medium text-ink no-underline outline-none pointer-coarse:h-9",
+                "focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-focus",
               )}
               data-press=""
               data-tooltip={section.title}
