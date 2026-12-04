@@ -187,6 +187,29 @@ function hoveredIn(target: EventTarget | null, project: ListProject) {
   return section ?? project.id;
 }
 
+/**
+ * Where a project stands, as a state it's in: "Under planlegging", "Under
+ * bygging", "Lagt på is", not when the step began ("Planstart").
+ */
+function standing(project: ListProject) {
+  return project.status === "planned" && !project.shelved
+    ? "Under planlegging"
+    : standingLabel(project);
+}
+
+/**
+ * The word before the year the step it's in began: " siden" for a state
+ * that lasts ("Under bygging siden 2020"); none for a proposal or a project
+ * done ("Ferdigstilt 2020").
+ */
+function sinceWord(project: ListProject) {
+  return project.status === "planned" ||
+    project.status === "construction" ||
+    project.shelved
+    ? " siden"
+    : "";
+}
+
 /** One project in the results list; the whole card opens the project. */
 /** Memoized with stable callbacks, so a list change only renders new cards. */
 export default memo(function ProjectCard({
@@ -219,11 +242,11 @@ export default memo(function ProjectCard({
   const expanded = density === "expanded";
   const lede = expanded && projectLede(project);
   const fresh = news && unreadCount(news) > 0 ? news : undefined;
-  // Expanded: two of its steps by the timeline's names and years, the
-  // ones that matter: the one it's in, however it's dated, then Byggestart
-  // while that's ahead and dated, else the last dated ahead (most often
-  // Ferdig). Undated, the one it's in takes its status's name ("Under
-  // bygging", "Lagt på is").
+  // Expanded: two of its steps and their years, the ones that matter: the
+  // one it's in, however it's dated, then Byggestart while that's ahead and
+  // dated, else the last dated ahead (most often Ferdig). The one it's in
+  // reads as where it stands ("Under planlegging siden 2024"), those ahead
+  // by the timeline's names.
   const timeline = project.timeline;
   const now = nowIndex(timeline);
   const labels = stepLabels(timeline);
@@ -235,7 +258,12 @@ export default memo(function ProjectCard({
         id: step.id,
         phase: step.phase,
         year,
-        label: index === now && !year ? standingLabel(project) : labels[index],
+        label:
+          index !== now
+            ? labels[index]
+            : year
+              ? `${standing(project)}${sinceWord(project)}`
+              : standing(project),
         when: index < now ? "past" : index === now ? "now" : "next",
       },
     ];
@@ -252,7 +280,7 @@ export default memo(function ProjectCard({
   // is, "Under bygging siden 2020", and no more.
   const since = programmeSince(project);
   const steps = since
-    ? [{ id: "since", phase: project.status, year: since, label: `${statuses[project.status].label} siden`, when: "now" }]
+    ? [{ id: "since", phase: project.status, year: since, label: `${standing(project)}${sinceWord(project)}`, when: "now" }]
     : [...(current ? [current] : []), ...(then ? [then] : [])];
   const [photosMounted, setPhotosMounted] = useState(expanded);
   if (expanded && !photosMounted) setPhotosMounted(true);
