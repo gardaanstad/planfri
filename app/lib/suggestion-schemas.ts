@@ -74,6 +74,8 @@ export const suggestionMutationSchema = z.discriminatedUnion("action", [
     text: z.string().trim().min(1).max(10_000).optional(),
     /** A correction's fields to apply; all of them when omitted. */
     keys: z.array(z.enum(correctionKeys)).min(1).optional(),
+    /** An agent's: the project made or changed from it in the editor. */
+    projectId: id.optional(),
   }),
   z.object({
     action: z.literal("reject"),

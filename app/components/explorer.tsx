@@ -52,6 +52,7 @@ import {
   X,
 } from "lucide-react";
 import {
+  blankProject,
   type Bounds,
   type ListProject,
   type Project,
@@ -100,7 +101,8 @@ import {
   places,
   projectPlaces,
 } from "../lib/places";
-import { errorMessage } from "../lib/api-client";
+import { apiRequest, errorMessage } from "../lib/api-client";
+import { readRawInput } from "../lib/raw-input";
 import { profileHref } from "../lib/profiles";
 import { useAuth } from "./auth-provider";
 import { useCommunity, usePrefetchRecord } from "./community-provider";
@@ -225,6 +227,8 @@ const sortIcon = <ArrowDownUp size={14} />;
 type PostTarget = {
   /** Opens in edit mode, as from Ettersyn's "Rediger". */
   edit?: boolean;
+  /** Edit mode filled with an agent's research, from Forslag. */
+  research?: { raw: string; onSaved: () => void };
   updateId?: string;
   commentId?: string;
   section?: "discussion" | "updates";
@@ -905,6 +909,8 @@ export default memo(function Explorer({
     draft?: Partial<Project>;
     /** Where its drawing map opens, such as a right-clicked spot. */
     view?: MapView;
+    /** The agent's suggestion it's made from, resolved by saving it. */
+    suggestionId?: string;
   }>({ key: 0 });
   // The desktop map's right-click menu, while open.
   const [mapMenu, setMapMenu] = useState<MapContextMenuAt | null>(null);
@@ -2822,6 +2828,7 @@ export default memo(function Explorer({
         initialCommentId={postTarget.commentId}
         initialSection={postTarget.section}
         initialEdit={postTarget.edit}
+        initialResearch={postTarget.research}
         closeOnEscape={!panelClosing && topLayer === "project"}
         onClose={closeOpenPost}
         mobile={isMobile}
@@ -2846,15 +2853,20 @@ export default memo(function Explorer({
    * Members suggest projects; moderators add them directly, optionally from
    * a head start. A draft in progress isn't replaced: closing it asks first.
    */
-  function openEditor(draft?: Partial<Project>, view?: MapView) {
+  function openEditor(
+    draft?: Partial<Project>,
+    view?: MapView,
+    suggestionId?: string,
+  ) {
     if (editorOpen) {
       // Without a head start, the open draft just stays.
       if (!draft && !view) return;
       if (editorDirty.current?.()) editorClose.current?.();
-      else setEditorSeed(({ key }) => ({ key: key + 1, draft, view }));
+      else
+        setEditorSeed(({ key }) => ({ key: key + 1, draft, view, suggestionId }));
       return;
     }
-    setEditorSeed(({ key }) => ({ key: key + 1, draft, view }));
+    setEditorSeed(({ key }) => ({ key: key + 1, draft, view, suggestionId }));
     if (
       canModerate ||
       requireLogin("Du må være logget inn for å foreslå prosjekter.", {
@@ -2864,6 +2876,37 @@ export default memo(function Explorer({
       rememberTrigger("editor");
       setEditorOpen(true);
     }
+  }
+  /** An agent's suggestion, saved as `projectId`: approved with it. */
+  function resolveResearch(suggestionId: string, projectId: string) {
+    apiRequest("/api/suggestions", {
+      method: "POST",
+      body: JSON.stringify({ action: "approve", id: suggestionId, projectId }),
+    })
+      .then(() => refresh())
+      .catch((error) =>
+        notify(errorMessage(error, "Kunne ikke godkjenne agentens forslag."), {
+          error: true,
+        }),
+      );
+  }
+  /**
+   * An agent's research, from Forslag: a new project opens in the editor
+   * filled with it, to be drawn; a change opens its project in edit mode.
+   */
+  function openResearch(suggestionId: string, raw: string, projectId?: string) {
+    if (projectId) {
+      openPost(projectId, {
+        edit: true,
+        research: {
+          raw,
+          onSaved: () => resolveResearch(suggestionId, projectId),
+        },
+      });
+      return;
+    }
+    const read = readRawInput(raw, blankProject, projects);
+    openEditor("error" in read ? {} : read.patch, undefined, suggestionId);
   }
   /** A new project starts where the map is, and in the place it shows. */
   function openEditorHere() {
@@ -3348,6 +3391,8 @@ export default memo(function Explorer({
                   setSavedOnly(false);
                   setEditorOpen(false);
                   notify("Prosjektet er lagt til");
+                  if (editorSeed.suggestionId)
+                    resolveResearch(editorSeed.suggestionId, project.id);
                   openPost(project.id);
                   // Not in this render's project list yet, so frame it directly.
                   if (!isMobile) fitProjects([project]);
@@ -3381,6 +3426,7 @@ export default memo(function Explorer({
               moderator={canModerate}
               onOpenProject={(id) => openPost(id)}
               onEditProject={(id) => openPost(id, { edit: true })}
+              onOpenResearch={openResearch}
               onClose={() => closeSuggestions()}
               onChange={() => void refresh().catch(() => {})}
             />

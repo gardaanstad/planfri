@@ -9,7 +9,7 @@ import {
   withPhotos,
 } from "./data";
 
-export type SuggestionKind = "project" | "correction" | "update";
+export type SuggestionKind = "project" | "correction" | "update" | "agent";
 export type SuggestionStatus = "pending" | "approved" | "rejected";
 
 /** Project fields a correction may change. */
@@ -72,7 +72,17 @@ type TipData = {
   /** The update an approved tip became; credits it. */
   updateId?: string;
 };
-export type SuggestionData = { project: Project } | CorrectionData | TipData;
+/**
+ * An agent's research, as the research skill writes it (see `readRawInput`):
+ * a new project, or with `projectId` changes to one. It has no drawing; the
+ * moderator opens it in the editor, draws it and saves.
+ */
+type AgentData = { raw: string };
+export type SuggestionData =
+  | { project: Project }
+  | CorrectionData
+  | TipData
+  | AgentData;
 
 type SuggestionBase = {
   id: string;
@@ -98,6 +108,7 @@ export type Suggestion = SuggestionBase &
         project?: Project;
       }
     | { kind: "update"; data: TipData }
+    | { kind: "agent"; data: AgentData }
   );
 export type SuggestionLists = {
   mine: Suggestion[];
@@ -110,7 +121,11 @@ export const kindLabels: Record<SuggestionKind, string> = {
   project: "Nytt prosjekt",
   correction: "Rettelse",
   update: "Tips",
+  agent: "Fra agent",
 };
+/** Agents' suggestions are the agent account's; it never signs in. */
+export const agentUserId = "agent";
+export const agentName = "Agent";
 export const statusLabels: Record<SuggestionStatus, string> = {
   pending: "Venter",
   approved: "Godkjent",

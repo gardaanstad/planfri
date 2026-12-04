@@ -64,6 +64,7 @@ import {
 } from "../lib/project-timeline";
 import { useAuth } from "./auth-provider";
 import { useComments, useCommunity, useProjectRecord } from "./community-provider";
+import { readRawInput } from "../lib/raw-input";
 import { projectComments } from "../lib/community";
 import { errorMessage } from "../lib/api-client";
 import { cx } from "../lib/cn";
@@ -197,6 +198,11 @@ type Props = {
   initialSection?: "discussion" | "updates";
   /** Opens in edit mode, as from Ettersyn's "Rediger". */
   initialEdit?: boolean;
+  /**
+   * An agent's research, from Forslag: edit mode opens filled with it, and
+   * `onSaved` follows once the changes are saved.
+   */
+  initialResearch?: { raw: string; onSaved: () => void };
   /** Desktop panel: Escape closes it (the mobile drawer handles its own). */
   closeOnEscape?: boolean;
   onClose: () => void;
@@ -1497,6 +1503,7 @@ function ProjectPost({
   initialCommentId,
   initialSection,
   initialEdit = false,
+  initialResearch,
   closeOnEscape = false,
   onClose,
   mobile = false,
@@ -1514,7 +1521,10 @@ function ProjectPost({
   const contentRef = useRef<HTMLDivElement>(null);
   const tabScroll = useRef<Record<string, number>>({});
   const { user, canModerate, requireLogin } = useAuth();
-  const { mutate, suggest } = useCommunity();
+  const { mutate, suggest, projects } = useCommunity();
+  // The research edit mode first opens with, then what saving resolves.
+  const research = useRef(initialResearch);
+  const researched = useRef<(() => void) | null>(null);
   // `membership`: which programme it's in, or a programme's sections, too.
   const onUpdate = (next: Project, membership = false) =>
     mutate({ action: "project", project: next, create: false, membership });
@@ -1640,7 +1650,12 @@ function ProjectPost({
     // Edits are made to the whole record, never the list's form.
     setEditPending(!record);
     if (!record) return;
-    setDraft(toDraft(record));
+    const start = toDraft(record);
+    const raw = canModerate ? research.current?.raw : undefined;
+    const read = raw ? readRawInput(raw, start, projects) : undefined;
+    researched.current = read && !("error" in read) ? research.current!.onSaved : null;
+    research.current = undefined;
+    setDraft(read && !("error" in read) ? { ...start, ...read.patch } : start);
     setUploading(false);
     setNote("");
     setStage("edit");
@@ -1693,6 +1708,8 @@ function ProjectPost({
           "partOf" in changes || "sections" in changes,
         );
         stopEditing();
+        researched.current?.();
+        researched.current = null;
         onNotify(
           changed.length === 1
             ? "Endringen er lagret"

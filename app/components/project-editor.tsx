@@ -6,7 +6,14 @@ import {
   useState,
   type RefObject,
 } from "react";
-import { centroid, norwayBounds, type Point, type Project, withPhotos } from "../lib/data";
+import {
+  blankProject,
+  centroid,
+  norwayBounds,
+  type Point,
+  type Project,
+  withPhotos,
+} from "../lib/data";
 import { extentPoints, placeExtent, projectPlaces } from "../lib/places";
 import type { MapView } from "../lib/explore-state";
 import { errorMessage } from "../lib/api-client";
@@ -23,25 +30,6 @@ import {
   ProjectEditContext,
 } from "./project-edit";
 
-const blank: Project = {
-  id: "",
-  title: "",
-  description: "",
-  website: "",
-  city: "",
-  district: "",
-  categories: [],
-  status: "planned",
-  year: "",
-  developer: "",
-  center: [0, 0],
-  geometry: [],
-  geometryType: "area",
-  image: "",
-  comments: 0,
-  updated: "",
-  updates: [],
-};
 
 /**
  * A new project, or a member's suggestion of one: a panel in the explorer,
@@ -70,7 +58,7 @@ export default function ProjectEditor({
   /** A member's suggestion, which waits for a moderator. */
   suggest?: boolean;
 }) {
-  const [start] = useState(() => ({ ...blank, ...initial }));
+  const [start] = useState(() => ({ ...blankProject, ...initial }));
   const [draft, setDraft] = useState(start);
   const [images, setImages] = useState<string[]>([]);
   const credits = usePhotoCredits();

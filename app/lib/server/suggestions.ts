@@ -12,10 +12,12 @@ import {
 } from "drizzle-orm";
 import type { z } from "zod";
 import { getDb } from "../db/client";
-import { project, suggestion, user } from "../db/schema";
+import { project, projectSlug, suggestion, user } from "../db/schema";
 import { projectSchema } from "../community-rules";
 import { isPost, ownPhotos, type Project, withPhotos } from "../data";
 import {
+  agentName,
+  agentUserId,
   applyChanges,
   correctionKeys,
   type CorrectionChanges,
@@ -157,6 +159,56 @@ export async function submitSuggestion(userId: string, input: Submission) {
   }
 }
 
+/**
+ * An agent's research (the research skill's JSON), as the agent account's
+ * suggestion: a new project, or with `projectId` changes to that one.
+ */
+export async function submitAgentSuggestion(input: {
+  raw: string;
+  /** The project it changes: its id, its address or the slug in it. */
+  project?: string;
+  note: string;
+}) {
+  const db = getDb();
+  let projectId: string | undefined;
+  if (input.project) {
+    const last =
+      input.project.replace(/[?#].*$/, "").replace(/\/+$/, "").split("/").at(-1) ?? "";
+    let key = last;
+    try {
+      key = decodeURIComponent(last);
+    } catch {}
+    const [bySlug] = await db
+      .select({ id: projectSlug.projectId })
+      .from(projectSlug)
+      .where(eq(projectSlug.slug, key));
+    projectId = (await findProject(bySlug?.id ?? key)).id;
+  }
+  const now = serverNow();
+  await db
+    .insert(user)
+    .values({
+      id: agentUserId,
+      name: agentName,
+      email: "agent@planfri.invalid",
+      emailVerified: false,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .onConflictDoNothing();
+  const id = crypto.randomUUID();
+  await db.insert(suggestion).values({
+    id,
+    kind: "agent",
+    userId: agentUserId,
+    projectId,
+    note: input.note,
+    data: { raw: input.raw },
+    createdAt: now,
+  });
+  return { id, projectId };
+}
+
 /** Claims a pending suggestion so two moderators never apply it twice. */
 async function claim(
   id: string,
@@ -195,6 +247,8 @@ export async function approveSuggestion(
     description?: string;
     text?: string;
     keys?: CorrectionKey[];
+    /** An agent's: the project the moderator made or changed from it. */
+    projectId?: string;
   },
 ) {
   const row = await claim(input.id, reviewerId, "approved");
@@ -228,6 +282,14 @@ async function apply(
   // Photo credits are the one place the data model names a contributor.
   const credit = author?.username ? `@${author.username}` : undefined;
   const data = row.data;
+  if (row.kind === "agent") {
+    // The moderator has already saved the project from it in the editor.
+    const projectId = input.projectId ?? row.projectId;
+    if (!projectId) throw new HttpError(400, "Lagre prosjektet først.");
+    await findProject(projectId);
+    await record(row, { projectId });
+    return;
+  }
   if (row.kind === "project" && "project" in data) {
     // Photos the member didn't name a source for are credited to them.
     const next: Project = {
@@ -371,6 +433,14 @@ function toView({
     projectId: row.projectId ?? undefined,
   };
   const data = row.data;
+  if (row.kind === "agent" && "raw" in data)
+    return {
+      ...base,
+      author: agentName,
+      kind: "agent",
+      title: current?.title ?? rawTitle(data.raw),
+      data,
+    };
   if (row.kind === "project" && "project" in data)
     return {
       ...base,
@@ -393,6 +463,15 @@ function toView({
     title,
     data: data as Extract<Suggestion, { kind: "update" }>["data"],
   };
+}
+
+/** A new project's name in an agent's research. */
+function rawTitle(raw: string) {
+  try {
+    const { title } = JSON.parse(raw) as { title?: unknown };
+    if (typeof title === "string" && title.trim()) return title.trim();
+  } catch {}
+  return "Uten navn";
 }
 
 export async function readSuggestions(

@@ -4,6 +4,7 @@
  *
  *   bun scripts/research.ts read <url>... [--links] [--max <chars>]
  *   bun scripts/research.ts check [file]      (the answer; stdin without a file)
+ *   bun scripts/research.ts suggest [file] [--project <url|id>] [--note <text>] [--local]
  *
  * `read` fetches every URL at once and prints each page's text, verbatim
  * (scripts, menus, headers and footers left out; a page's <main> or
@@ -17,10 +18,17 @@
  * rules: key order, a description or an event's text not found word for
  * word in the page it names as its source, a source that isn't a page `read`
  * fetched, events out of order, a skipped phase that is the status.
+ *
+ * `suggest` sends the answer to Planfri's Forslag as "Agent" (`/api/agent`):
+ * a new project, or with `--project` (its address or id) changes to one. A
+ * moderator opens it in the editor, draws it and saves. It goes to
+ * www.planfri.no with `PLANFRI_AGENT_TOKEN` (from the environment or
+ * `~/.config/planfri/agent.env`), or with `--local` to this worktree's dev
+ * server, which takes "dev" unless it has an `AGENT_TOKEN` of its own.
  */
 import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Project } from "../app/lib/data";
 import { readRawInput } from "../app/lib/raw-input";
@@ -495,6 +503,75 @@ async function checkCommand(args: string[]) {
   console.log("No problems found.");
 }
 
+function option(args: string[], name: string) {
+  const at = args.indexOf(name);
+  if (at < 0) return undefined;
+  const [, value] = args.splice(at, 2);
+  if (!value) {
+    console.error(`${name} takes a value`);
+    process.exit(1);
+  }
+  return value;
+}
+
+async function suggestCommand(args: string[]) {
+  const project = option(args, "--project");
+  const note = option(args, "--note") ?? "";
+  const local = args.includes("--local");
+  const file = args.find((arg) => !arg.startsWith("--"));
+  const pasted = file ? readFileSync(file, "utf8") : await Bun.stdin.text();
+  const read = readRawInput(pasted, blank);
+  if ("error" in read) {
+    console.error(`Planfri can't read it: ${read.error}`);
+    process.exit(1);
+  }
+  const raw = pasted.slice(pasted.indexOf("{"), pasted.lastIndexOf("}") + 1);
+  let site = "https://www.planfri.no";
+  let token = process.env.PLANFRI_AGENT_TOKEN;
+  if (local) {
+    try {
+      const lock = JSON.parse(readFileSync(join(import.meta.dir, "..", ".dev", "lock"), "utf8"));
+      site = `http://127.0.0.1:${lock.port}`;
+    } catch {
+      console.error("No dev server runs here; start it with `bun scripts/preview.ts start`.");
+      process.exit(1);
+    }
+    token = process.env.AGENT_TOKEN || "dev";
+  } else if (!token) {
+    try {
+      token = readFileSync(join(homedir(), ".config", "planfri", "agent.env"), "utf8")
+        .match(/^PLANFRI_AGENT_TOKEN=(.+)$/m)?.[1]
+        ?.trim();
+    } catch {}
+  }
+  if (!token) {
+    console.error(
+      "Set PLANFRI_AGENT_TOKEN, or put PLANFRI_AGENT_TOKEN=… in ~/.config/planfri/agent.env (the site's AGENT_TOKEN).",
+    );
+    process.exit(1);
+  }
+  const response = await fetch(`${site}/api/agent`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ raw, project, note }),
+  });
+  const body = (await response.json().catch(() => ({}))) as {
+    error?: string;
+    projectId?: string;
+    warnings?: string[];
+  };
+  if (!response.ok) {
+    console.error(`Planfri refused it (${response.status}): ${body.error ?? response.statusText}`);
+    process.exit(1);
+  }
+  console.log(
+    body.projectId
+      ? `Suggested changes to ${body.projectId} on ${site}, waiting in Forslag.`
+      : `Suggested a new project on ${site}, waiting in Forslag to be drawn.`,
+  );
+  for (const warning of body.warnings ?? []) console.log(`- ${warning}`);
+}
+
 /** An address as it compares: no fragment, `www.` or closing slash. */
 function address(url: string) {
   try {
@@ -516,7 +593,10 @@ function existsDir(path: string) {
 const [command, ...rest] = process.argv.slice(2);
 if (command === "read") await readCommand(rest);
 else if (command === "check") await checkCommand(rest);
+else if (command === "suggest") await suggestCommand(rest);
 else {
-  console.error("Usage: bun scripts/research.ts read <url>... | check [file]");
+  console.error(
+    "Usage: bun scripts/research.ts read <url>... | check [file] | suggest [file] [--project <url|id>] [--note <text>] [--local]",
+  );
   process.exit(1);
 }

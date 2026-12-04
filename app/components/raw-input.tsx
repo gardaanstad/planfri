@@ -4,6 +4,8 @@ import { AlertCircle, Check, ClipboardPaste } from "lucide-react";
 import type { Project } from "../lib/data";
 import {
   isRawInput,
+  joinNames as list,
+  rawFieldNames as names,
   readRawInput,
   type RawInputField,
 } from "../lib/raw-input";
@@ -17,28 +19,10 @@ import {
   quietDockButton,
 } from "./project-edit";
 
-/** Each filled field as the summary names it. */
-const names: Record<RawInputField, string> = {
-  title: "prosjektnavn",
-  categories: "kategori",
-  place: "sted",
-  timeline: "tidslinje",
-  description: "beskrivelse",
-  developer: "byggherre",
-  budget: "budsjett",
-  website: "prosjektlenke",
-  partOf: "program",
-  sections: "delstrekninger",
-  related: "relaterte prosjekter",
-};
 
 /** Raw inputs taking pastes, latest last; a paste with no field focused goes to it. */
 const pasteTargets: HTMLElement[] = [];
 
-const list = (items: string[]) =>
-  items.length > 1
-    ? `${items.slice(0, -1).join(", ")} og ${items.at(-1)}`
-    : (items[0] ?? "");
 
 /**
  * Raw input: a project's facts from the research skill, pasted to fill the

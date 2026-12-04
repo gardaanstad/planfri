@@ -381,6 +381,26 @@ export function slugify(text: string, limit = 60) {
   return cut.slice(0, cut.lastIndexOf("-") > 0 ? cut.lastIndexOf("-") : limit);
 }
 /** A project's page: `/prosjekt/fornebubanen`, by its slug; see `lib/db/slugs.ts`. */
+/** A project with nothing filled in, such as to read research into. */
+export const blankProject: Project = {
+  id: "",
+  title: "",
+  description: "",
+  website: "",
+  city: "",
+  district: "",
+  categories: [],
+  status: "planned",
+  year: "",
+  developer: "",
+  center: [0, 0],
+  geometry: [],
+  geometryType: "area",
+  image: "",
+  comments: 0,
+  updated: "",
+  updates: [],
+};
 export function projectHref(id: string, slug?: string) {
   return `/prosjekt/${slug || encodeURIComponent(id)}`;
 }

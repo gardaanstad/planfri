@@ -15,6 +15,7 @@ import EmptyState, { EmptyAction, LoadingState } from "./empty-state";
 import {
   ArrowRight,
   ArrowUpRight,
+  Bot,
   Check,
   ChevronDown,
   CircleSlash,
@@ -44,6 +45,7 @@ import {
   consultationChanges,
 } from "../lib/diff";
 import {
+  blankProject,
   categoryLabels,
   ownPhotos,
   projectHref,
@@ -68,6 +70,7 @@ import {
   button,
   filledButton,
   dangerTone,
+  primaryTone,
   fieldFrame,
   fieldTone,
   menuItem,
@@ -87,6 +90,7 @@ import RelativeTime from "./relative-time";
 import { notify } from "./toast";
 import ReviewSection from "./review-section";
 import type { CheckQueueRow } from "../lib/project-checks";
+import { joinNames, rawFieldNames, readRawInput } from "../lib/raw-input";
 
 const ProjectMap = dynamic(() => import("./project-map"), { ssr: false });
 const CheckQueue = dynamic(() => import("./check-queue"));
@@ -107,6 +111,9 @@ function loadSuggestions() {
 }
 /** In the explorer's sidebar, projects open in place instead of by link. */
 const OpenProject = createContext<((projectId: string) => void) | null>(null);
+/** An agent's research, opened in the editor to be drawn and saved. */
+type OpenResearchFn = (suggestionId: string, raw: string, projectId?: string) => void;
+const OpenResearch = createContext<OpenResearchFn | null>(null);
 
 /** Which group a row is in: what waits, what has been handled, one's own. */
 type Section = "queue" | "handled" | "mine";
@@ -149,6 +156,7 @@ const kindIcons: Record<SuggestionKind, typeof Plus> = {
   project: Plus,
   correction: Pencil,
   update: Lightbulb,
+  agent: Bot,
 };
 /** The row's leading icon; the kind's name is read out, not shown. */
 function KindIcon({ kind }: { kind: SuggestionKind }) {
@@ -576,6 +584,13 @@ const changedIds = (changes: CorrectionChanges) =>
 
 /** The second line, before the date: what the suggestion is about. */
 function summary(suggestion: Suggestion): string {
+  if (suggestion.kind === "agent") {
+    const read = readRawInput(suggestion.data.raw, blankProject);
+    if ("error" in read) return read.error;
+    return suggestion.projectId
+      ? `Fyller ut ${joinNames(read.filled.map((field) => rawFieldNames[field]))}`
+      : categoryLabels(read.patch.categories ?? []).join(", ") || "Nytt prosjekt";
+  }
   if (suggestion.kind === "update")
     return tipTitle(suggestion.data.text) || suggestion.data.text;
   if (suggestion.kind === "project") return categoryLabels(suggestion.data.project.categories).join(", ");
@@ -730,7 +745,7 @@ function CorrectionBody({
 
 function PreviewMap({ project }: { project: Project }) {
   // A programme has no drawing of its own.
-  if (project.programme) return null;
+  if (project.programme || !project.geometry.length) return null;
   return (
     <div className="h-52 overflow-hidden rounded-lg border border-border max-md:h-44">
       <ProjectMap projects={[project]} city={project.city} compact frame />
@@ -801,8 +816,10 @@ function ProjectBody({
           // Links to other projects only when there are some.
           .filter(
             (id) =>
-              (id !== "partOf" && id !== "related" && id !== "sections") ||
-              fields[id].show(project) !== "–",
+              ((id !== "partOf" && id !== "related" && id !== "sections") ||
+                fields[id].show(project) !== "–") &&
+              // An agent's project, to be drawn by the moderator.
+              (id !== "geometry" || project.geometry.length > 0),
           )
           .map((id) => (
           <div key={id} className="contents">
@@ -816,6 +833,43 @@ function ProjectBody({
         ))}
       </dl>
       <Photos srcs={projectPhotos(project).map((photo) => photo.src)} />
+    </div>
+  );
+}
+
+/**
+ * An agent's research: a new project as it reads, without a drawing; a
+ * change as the fields it fills. "Åpne i editor" takes it from there.
+ */
+function AgentBody({
+  suggestion,
+}: {
+  suggestion: Extract<Suggestion, { kind: "agent" }>;
+}) {
+  const { projects } = useCommunity();
+  const read = readRawInput(suggestion.data.raw, blankProject, projects);
+  if ("error" in read)
+    return <p className="text-ui text-danger">{read.error}</p>;
+  return (
+    <div className="space-y-3">
+      {suggestion.projectId ? (
+        <p className="text-ui text-ink-soft">
+          Fyller ut {joinNames(read.filled.map((field) => rawFieldNames[field]))}.
+        </p>
+      ) : (
+        <ProjectBody
+          project={{ ...blankProject, ...read.patch } as Project}
+          editing={false}
+          overrides={{}}
+          onChange={() => {}}
+        />
+      )}
+      {read.warnings.map((warning) => (
+        <p key={warning} className="flex items-start gap-1.5 text-xs text-warning">
+          <TriangleAlert size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
+          {warning}
+        </p>
+      ))}
     </div>
   );
 }
@@ -885,18 +939,34 @@ function TipBody({
 }
 
 /** The suggester's own note, quoted quietly. */
-function Note({ author, note }: { author: string; note: string }) {
+function Note({
+  author,
+  note,
+  agent = false,
+}: {
+  author: string;
+  note: string;
+  agent?: boolean;
+}) {
+  const by = agent ? author : `@${author}`;
   return (
     <figure className="flex gap-2.5 rounded-lg border-l-2 border-border-strong bg-surface-subtle py-2 pr-3 pl-2.5">
-      <ProfileAvatar name={author} className="mt-0.5 size-5.5 text-2xs" />
+      {agent ? (
+        <span className="mt-0.5 grid size-5.5 shrink-0 place-items-center rounded-full bg-surface-muted text-ink-soft">
+          <Bot size={13} aria-hidden="true" />
+        </span>
+      ) : (
+        <ProfileAvatar name={author} className="mt-0.5 size-5.5 text-2xs" />
+      )}
       <div className="min-w-0">
         <figcaption
           className="flex w-fit items-center gap-1 rounded text-xs font-medium text-muted"
           tabIndex={0}
-          data-tooltip={`Merknad fra @${author}`}
-          aria-label={`Merknad fra @${author}`}
+          data-tooltip={`Merknad fra ${by}`}
+          aria-label={`Merknad fra ${by}`}
         >
-          <MessageSquareText size={12} aria-hidden="true" />@{author}
+          <MessageSquareText size={12} aria-hidden="true" />
+          {by}
         </figcaption>
         <blockquote className="mt-0.5 text-ui leading-relaxed whitespace-pre-wrap wrap-anywhere text-ink-soft">
           {note}
@@ -928,6 +998,8 @@ function SuggestionRow({
 }) {
   const bodyId = useId();
   const openProject = use(OpenProject);
+  const openResearch = use(OpenResearch);
+  const agent = suggestion.kind === "agent";
   const { projects } = useCommunity();
   const queue = section === "queue";
   // The body mounts on first open and stays, so closing can animate.
@@ -1075,6 +1147,9 @@ function SuggestionRow({
                   }
                 />
               )}
+              {suggestion.kind === "agent" && (
+                <AgentBody suggestion={suggestion} />
+              )}
               {suggestion.kind === "update" && (
                 <TipBody
                   suggestion={suggestion}
@@ -1085,7 +1160,11 @@ function SuggestionRow({
                 />
               )}
               {suggestion.note && (
-                <Note author={suggestion.author} note={suggestion.note} />
+                <Note
+                  author={suggestion.author}
+                  note={suggestion.note}
+                  agent={agent}
+                />
               )}
               {error && (
                 <p role="alert" className="text-ui text-danger">
@@ -1127,10 +1206,16 @@ function SuggestionRow({
                 </div>
               )}
               <div className="flex min-h-9 items-center gap-3 border-t border-border pt-3">
-                {section !== "mine" && (
-                  <span className="text-xs text-muted">@{suggestion.author}</span>
-                )}
-                {queue && suggestion.kind !== "correction" && (
+                {section !== "mine" &&
+                  (agent ? (
+                    <span className="flex items-center gap-1 text-xs text-muted">
+                      <Bot size={14} aria-hidden="true" />
+                      {suggestion.author}
+                    </span>
+                  ) : (
+                    <span className="text-xs text-muted">@{suggestion.author}</span>
+                  ))}
+                {queue && suggestion.kind !== "correction" && !agent && (
                   <button
                     type="button"
                     className={cx(
@@ -1185,6 +1270,27 @@ function SuggestionRow({
                     >
                       <X size={18} aria-hidden="true" />
                     </button>
+                    {agent ? (
+                      // Drawn and saved in the editor, which approves it.
+                      <button
+                        type="button"
+                        className={cx(
+                          filledButton(primaryTone, "min-h-9 rounded-full px-3.5 text-ui"),
+                          tallReach,
+                        )}
+                        disabled={busy || !openResearch}
+                        onClick={() =>
+                          openResearch?.(
+                            suggestion.id,
+                            suggestion.data.raw,
+                            suggestion.projectId,
+                          )
+                        }
+                      >
+                        <Pencil size={14} aria-hidden="true" />
+                        Åpne i editor
+                      </button>
+                    ) : (
                     <button
                       type="button"
                       className={cx(
@@ -1201,6 +1307,7 @@ function SuggestionRow({
                     >
                       <Check size={18} aria-hidden="true" />
                     </button>
+                    )}
                   </div>
                 )}
               </div>
@@ -1238,6 +1345,7 @@ export default function SuggestionList({
   embedded = false,
   onOpenProject,
   onEditProject,
+  onOpenResearch,
   onClose,
   onChange,
 }: {
@@ -1249,6 +1357,8 @@ export default function SuggestionList({
   onOpenProject?: (projectId: string) => void;
   /** Opens a project in edit mode, from Ettersyn. */
   onEditProject?: (projectId: string) => void;
+  /** Opens an agent's research in the editor (see `OpenResearch`). */
+  onOpenResearch?: OpenResearchFn;
   onClose?: () => void;
   /** After a review, which changes what the explorer shows. */
   onChange?: () => void;
@@ -1423,6 +1533,7 @@ export default function SuggestionList({
   );
   return (
     <OpenProject value={onOpenProject ?? null}>
+    <OpenResearch value={onOpenResearch ?? null}>
     {embedded && <PanelHeader title={title} />}
     <Root
       className={
@@ -1443,6 +1554,7 @@ export default function SuggestionList({
         {body}
       </div>
     </Root>
+    </OpenResearch>
     </OpenProject>
   );
 }

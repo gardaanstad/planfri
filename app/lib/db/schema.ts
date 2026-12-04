@@ -261,12 +261,12 @@ export const upload = sqliteTable("upload", {
   // Members' photos stay private until a moderator approves their suggestion.
   public: integer("public", { mode: "boolean" }).notNull().default(true),
 });
-/** Members' suggested projects, corrections and tips, awaiting moderation. */
+/** Members' suggested projects, corrections and tips, and agents' research, awaiting moderation. */
 export const suggestion = sqliteTable(
   "suggestion",
   {
     id: text("id").primaryKey(),
-    kind: text("kind", { enum: ["project", "correction", "update"] }).notNull(),
+    kind: text("kind", { enum: ["project", "correction", "update", "agent"] }).notNull(),
     // Null for a new project until it is approved.
     projectId: text("project_id").references(() => project.id, {
       onDelete: "cascade",

@@ -1,6 +1,6 @@
 ---
 name: research
-description: Research a Norwegian infrastructure or building project on the web (dates, phases, milestones, developer, project page, a quotable description) and answer with a Planfri raw-input JSON block to paste into the project editor's "Lim inn rådata". Use when the user writes `$research <project>` or `/research <project>`, e.g. "$research dobbeltspor moss".
+description: Research a Norwegian infrastructure or building project on the web (dates, phases, milestones, developer, project page, a quotable description) and answer with a Planfri raw-input JSON block to paste into the project editor's "Lim inn rådata", or send to Planfri's Forslag as "Agent" when asked. Use when the user writes `$research <project>` or `/research <project>`, e.g. "$research dobbeltspor moss".
 ---
 
 # Research a project for Planfri
@@ -9,6 +9,8 @@ The user names a project, loosely ("dobbeltspor moss", "fornebubanen",
 "e39 rogfast"). Find out everything Planfri's project form holds, from
 sources you have actually read, and answer with one JSON block they copy
 into the editor (Nytt prosjekt, or Rediger prosjekt, → "Lim inn rådata").
+
+Or, when asked, send it to Planfri yourself (section 6).
 
 Accuracy beats completeness. A key you leave out leaves the form as it is;
 a wrong date or invented text ends up on the site. Never fill a gap from
@@ -199,6 +201,24 @@ facts to reuse):
   "shape": "line"
 }
 ```
+
+## 6. Suggest it
+
+When the user asks you to suggest it, send it, or put it in Planfri (rather
+than paste it themselves), send the checked JSON to Planfri's Forslag:
+
+```sh
+bun scripts/research.ts suggest <file> [--project <url|id>] [--note "…"]
+```
+
+It arrives as "Agent", waiting for a moderator, who opens it in the
+editor, draws it on the map and saves. A new project needs no drawing
+(leave the map to them, as above). For changes to a project already on
+Planfri, pass `--project` with its address (`https://www.planfri.no/prosjekt/…`)
+or id; only the keys you give change. `--note` says what a moderator should
+know (what to check, what you couldn't find). `--local` sends it to this
+worktree's dev server instead, to try it out. Say in your answer that it
+was sent, instead of asking the user to paste it.
 
 ## Keeping it in step
 

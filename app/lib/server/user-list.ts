@@ -1,8 +1,9 @@
 import "server-only";
-import { desc, sql } from "drizzle-orm";
+import { desc, ne, sql } from "drizzle-orm";
 import { getDb } from "../db/client";
 import { user } from "../db/schema";
 import { isModerator } from "./http";
+import { agentUserId } from "../suggestions";
 
 /** A registered user as moderators see them in Brukere, with what they've done. */
 export type UserRow = {
@@ -62,6 +63,8 @@ export async function readUserList(): Promise<UserRow[]> {
       uploads: count(sql`select count(*) from upload u where u.user_id = ${id}`),
     })
     .from(user)
+    // The agents' account, which never signs in.
+    .where(ne(user.id, agentUserId))
     .orderBy(desc(user.createdAt));
   return rows.map(({ email, emailVerified, createdAt, lastSeen, ...row }) => ({
     ...row,

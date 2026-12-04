@@ -235,6 +235,27 @@ export function isRawInput(pasted: string) {
   return objectIn(pasted)?.planfri !== undefined;
 }
 
+/** Each filled field as the summary names it. */
+export const rawFieldNames: Record<RawInputField, string> = {
+  title: "prosjektnavn",
+  categories: "kategori",
+  place: "sted",
+  timeline: "tidslinje",
+  description: "beskrivelse",
+  developer: "byggherre",
+  budget: "budsjett",
+  website: "prosjektlenke",
+  partOf: "program",
+  sections: "delstrekninger",
+  related: "relaterte prosjekter",
+};
+
+/** "a, b og c". */
+export const joinNames = (items: string[]) =>
+  items.length > 1
+    ? `${items.slice(0, -1).join(", ")} og ${items.at(-1)}`
+    : (items[0] ?? "");
+
 /**
  * What a paste fills in `draft` with: a patch of draft fields (dates as
  * typed), the fields it fills, and what it had to leave out.
