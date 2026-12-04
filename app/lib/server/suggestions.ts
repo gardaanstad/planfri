@@ -167,10 +167,13 @@ export async function submitAgentSuggestion(input: {
   raw: string;
   /** The project it changes: its id, its address or the slug in it. */
   project?: string;
+  /** Without `project`: one by this title is the project it changes. */
+  title?: string;
   note: string;
 }) {
   const db = getDb();
   let projectId: string | undefined;
+  let matched = false;
   if (input.project) {
     const last =
       input.project.replace(/[?#].*$/, "").replace(/\/+$/, "").split("/").at(-1) ?? "";
@@ -183,6 +186,16 @@ export async function submitAgentSuggestion(input: {
       .from(projectSlug)
       .where(eq(projectSlug.slug, key));
     projectId = (await findProject(bySlug?.id ?? key)).id;
+  } else if (input.title) {
+    const [same] = await db
+      .select({ id: project.id })
+      .from(project)
+      .where(
+        sql`lower(trim(json_extract(${project.data}, '$.title'))) = lower(${input.title.trim()})`,
+      )
+      .limit(1);
+    projectId = same?.id;
+    matched = Boolean(same);
   }
   const now = serverNow();
   await db
@@ -206,7 +219,7 @@ export async function submitAgentSuggestion(input: {
     data: { raw: input.raw },
     createdAt: now,
   });
-  return { id, projectId };
+  return { id, projectId, matched };
 }
 
 /** Claims a pending suggestion so two moderators never apply it twice. */

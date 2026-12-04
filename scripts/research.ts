@@ -15,12 +15,13 @@
  *
  * `check` reads the answer as Planfri's editor will (`readRawInput`), and
  * prints what it fills and what it can't use, then what breaks the skill's
- * rules: key order, a description or an event's text not found word for
+ * rules: a description or an event's text not found word for
  * word in the page it names as its source, a source that isn't a page `read`
  * fetched, events out of order, a skipped phase that is the status.
  *
- * `suggest` sends the answer to Planfri's Forslag as "Agent" (`/api/agent`):
- * a new project, or with `--project` (its address or id) changes to one. A
+ * `suggest` checks the answer as `check` does and, with nothing to fix, sends
+ * it to Planfri's Forslag as "Agent" (`/api/agent`): a new project, or changes
+ * to one named by `--project` (its address or id) or by the same title. A
  * moderator opens it in the editor, draws it and saves. It goes to
  * www.planfri.no with `PLANFRI_AGENT_TOKEN` (from the environment or
  * `~/.config/planfri/agent.env`), or with `--local` to this worktree's dev
@@ -357,13 +358,18 @@ const blank: Project = {
 
 async function checkCommand(args: string[]) {
   const pasted = args[0] ? readFileSync(args[0], "utf8") : await Bun.stdin.text();
+  if (!review(pasted)) process.exit(1);
+  console.log("No problems found.");
+}
+
+/** Prints what breaks the skill's rules; whether nothing does. */
+function review(pasted: string) {
   const problems: string[] = [];
   const result = readRawInput(pasted, blank);
   if ("error" in result) {
     console.log(`Planfri can't read it: ${result.error}`);
-    process.exit(1);
+    return false;
   }
-  console.log(`Fills: ${result.filled.join(", ")}`);
   // Programmes and related projects are matched in the editor, against
   // the projects on Planfri, which this check doesn't have.
   for (const warning of result.warnings)
@@ -377,10 +383,6 @@ async function checkCommand(args: string[]) {
   const keys = Object.keys(raw);
   for (const key of keys)
     if (!keyOrder.includes(key)) problems.push(`Unknown key "${key}"`);
-  const ordered = keys.filter((key) => keyOrder.includes(key));
-  const expected = [...ordered].sort((a, b) => keyOrder.indexOf(a) - keyOrder.indexOf(b));
-  if (ordered.join() !== expected.join())
-    problems.push(`Keys out of order; expected ${expected.join(", ")}`);
   if (raw.planfri !== 1) problems.push(`"planfri" must be 1`);
   if (!Array.isArray(raw.skip)) problems.push(`"skip" is missing; use [] when none`);
   else {
@@ -490,17 +492,13 @@ async function checkCommand(args: string[]) {
         );
     });
     const from = [...new Set(found.filter((page) => page).map((page) => page!.url))];
-    if (from.length) console.log(`Description from: ${from.join(", ")}`);
     if (from.length > 1) problems.push("The description quotes more than one page");
     if (quoted && !paragraphs.every((paragraph) => quoted.text.includes(fold(paragraph))))
       problems.push(`The description isn't word for word in its source, ${quoted.url}`);
   }
 
-  if (problems.length) {
-    console.log(`\n${problems.map((problem) => `- ${problem}`).join("\n")}`);
-    process.exit(1);
-  }
-  console.log("No problems found.");
+  if (problems.length) console.log(problems.map((problem) => `- ${problem}`).join("\n"));
+  return !problems.length;
 }
 
 function option(args: string[], name: string) {
@@ -520,9 +518,8 @@ async function suggestCommand(args: string[]) {
   const local = args.includes("--local");
   const file = args.find((arg) => !arg.startsWith("--"));
   const pasted = file ? readFileSync(file, "utf8") : await Bun.stdin.text();
-  const read = readRawInput(pasted, blank);
-  if ("error" in read) {
-    console.error(`Planfri can't read it: ${read.error}`);
+  if (!review(pasted)) {
+    console.log("Not sent: fix these and run it again.");
     process.exit(1);
   }
   const raw = pasted.slice(pasted.indexOf("{"), pasted.lastIndexOf("}") + 1);
@@ -558,6 +555,7 @@ async function suggestCommand(args: string[]) {
   const body = (await response.json().catch(() => ({}))) as {
     error?: string;
     projectId?: string;
+    matched?: boolean;
     warnings?: string[];
   };
   if (!response.ok) {
@@ -565,9 +563,11 @@ async function suggestCommand(args: string[]) {
     process.exit(1);
   }
   console.log(
-    body.projectId
-      ? `Suggested changes to ${body.projectId} on ${site}, waiting in Forslag.`
-      : `Suggested a new project on ${site}, waiting in Forslag to be drawn.`,
+    body.matched
+      ? `Sent to Forslag as changes to ${body.projectId}, already on Planfri by that title.`
+      : body.projectId
+        ? `Sent to Forslag as changes to ${body.projectId}.`
+        : "Sent to Forslag as a new project.",
   );
   for (const warning of body.warnings ?? []) console.log(`- ${warning}`);
 }

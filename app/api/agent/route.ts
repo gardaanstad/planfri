@@ -9,7 +9,8 @@ import { submitAgentSuggestion } from "@/app/lib/server/suggestions";
 /**
  * Agents suggest projects and changes here with the research skill's JSON
  * (`bun scripts/research.ts suggest`), as "Agent", with `AGENT_TOKEN` as a
- * bearer token. A new project needs no drawing: the moderator draws it.
+ * bearer token. A new project needs no drawing: the moderator draws it. One
+ * whose title a project on Planfri already has changes that project.
  */
 const bodySchema = z.object({
   /** The research, as the skill writes it; an object or its text. */
@@ -49,13 +50,14 @@ export function POST(request: Request) {
     if ("error" in read) throw new HttpError(400, read.error);
     if (!input.project && !read.patch.title)
       throw new HttpError(400, "Et nytt prosjekt trenger en tittel.");
-    const { id, projectId } = await submitAgentSuggestion({
+    const { id, projectId, matched } = await submitAgentSuggestion({
       raw,
       project: input.project,
+      title: read.patch.title,
       note: input.note,
     });
     return json(
-      { id, projectId, fills: read.filled, warnings: read.warnings },
+      { id, projectId, matched, fills: read.filled, warnings: read.warnings },
       201,
     );
   });
