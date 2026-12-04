@@ -376,6 +376,33 @@ export const tileButtonBase = cx(
 export const tileButton = cx(tileButtonBase, "w-[42px]");
 
 /**
+ * A `ChoiceSelect` washed as the bar's controls are (the list's sort):
+ * `cellWash`'s 36px `rounded-lg` wash under the pointer and while open,
+ * muted, in ink when hovered, open or set (`triggerDot` marks it
+ * `data-active`), as Filtre. Its menu from its end (pass
+ * `menuAlign="end"`). `washChoice` shows its icon, value and chevron in the
+ * bar's type; `iconChoice` its icon alone, named by its `triggerTooltip`.
+ */
+const washChoiceFrame = cx(
+  bareChoice,
+  "flex shrink-0 items-center justify-center",
+  "[&_[data-slot=choice-trigger]]:h-9 [&_[data-slot=choice-trigger]]:min-h-0 [&_[data-slot=choice-trigger]]:rounded-lg",
+  "[&_[data-slot=choice-trigger]]:text-muted [&_[data-slot=choice-trigger][data-active]]:text-ink",
+  "[&_[data-slot=choice-trigger][aria-expanded=true]]:bg-ink/[0.05]! [&_[data-slot=choice-trigger][aria-expanded=true]]:text-ink",
+  "pointer-coarse:[&_[data-slot=choice-trigger]]:active:bg-ink/[0.05]!",
+);
+export const washChoice = cx(
+  washChoiceFrame,
+  "[&_[data-slot=choice-trigger]]:px-2.5 [&_[data-slot=choice-trigger]]:text-ui [&_[data-slot=choice-trigger]]:font-normal",
+  "[&_[data-slot=choice-trigger]>span]:whitespace-nowrap",
+);
+export const iconChoice = cx(
+  washChoiceFrame,
+  "[&_[data-slot=choice-trigger]]:w-9 [&_[data-slot=choice-trigger]]:justify-center [&_[data-slot=choice-trigger]]:px-0",
+  "[&_[data-slot=choice-trigger]>span]:hidden [&_[data-slot=choice-trigger]>svg:last-child]:hidden",
+);
+
+/**
  * A title that may run to several lines: breaks between words, never
  * clipped; hyphenates only long compounds ("Jernbaneutbyggingen"), and breaks
  * a word too long for its line anywhere, as a last resort. `anywhere` rather

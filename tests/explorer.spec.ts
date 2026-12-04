@@ -1602,9 +1602,9 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       page,
       page.getByRole("button", { name: /^Sorter prosjekter:/ }),
       page.getByRole("listbox", { name: "Sorter prosjekter", exact: true }),
-      // The second row: the menu, dropping from the count row, covers the
-      // first one's middle.
-      listRegion(page).locator("[data-card-id] a").nth(1),
+      // The fourth row: the menu, dropping from the end of the chips' row,
+      // covers the first ones' middles.
+      listRegion(page).locator("[data-card-id] a").nth(3),
     );
     await expectDropdown(
       page,
@@ -1884,17 +1884,14 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await expect(page.locator("[data-list-count]")).toHaveCount(0);
     const firstRow = (await list.locator("[data-card-id]").first().boundingBox())!;
     expect(firstRow.y).toBeGreaterThanOrEqual(barBox.y + barBox.height - 1);
-    // The search takes the bar's free width, from the logo to the sort,
-    // then the filters.
-    const [logo, field, sort, filters] = await Promise.all([
+    // The search takes the bar's free width, from the logo to the filters.
+    const [logo, field, filters] = await Promise.all([
       bar.getByRole("link", { name: "Planfri hjem", exact: true }).boundingBox(),
       page.locator("[data-search-field]").boundingBox(),
-      bar.getByRole("button", { name: /^Sorter prosjekter:/ }).boundingBox(),
       page.getByRole("button", { name: "Filtre", exact: true }).boundingBox(),
     ]);
     expect(field!.x - (logo!.x + logo!.width)).toBeLessThanOrEqual(1);
-    expect(sort!.x - (field!.x + field!.width)).toBeLessThanOrEqual(12);
-    expect(filters!.x).toBeGreaterThanOrEqual(sort!.x + sort!.width - 1);
+    expect(filters!.x - (field!.x + field!.width)).toBeLessThanOrEqual(12);
     // How far an edge's blur has come in (see `EdgeBlur`): the top is the
     // bar's, floating over the list.
     const fade = (edge: "top" | "bottom") =>
@@ -2208,26 +2205,63 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await expect(page).toHaveURL(new RegExp(`${await addressOf(project.id)}`));
   });
 
-  test("the sort is an icon in the sidebar's bar, left of the filters, and status shows what it hides", async ({
+  test("the quick filters' Alle is picked while nothing is filtered, and undoes the filters", async ({
     page,
   }) => {
     await page.goto("/");
-    const bar = page.locator("[data-sidebar-bar]");
-    const sort = bar.getByRole("button", { name: /^Sorter prosjekter:/ });
-    const filters = bar.getByRole("button", { name: "Filtre", exact: true });
-    const [sortBox, filtersBox] = await Promise.all([
+    const chips = page.getByRole("group", { name: "Hurtigfiltre" });
+    const all = chips.getByRole("button", { name: "Alle", exact: true });
+    // First, picked with nothing filtered.
+    await expect(chips.getByRole("button").first()).toHaveAccessibleName("Alle");
+    await expect(all).toHaveAttribute("aria-pressed", "true");
+    // A category's chip unpicks it; Alle undoes it.
+    await chips.getByRole("button", { name: "Samferdsel", exact: true }).click();
+    await expect(page).toHaveURL(/kategori=Samferdsel/);
+    await expect(all).toHaveAttribute("aria-pressed", "false");
+    await all.click();
+    await expect(page).not.toHaveURL(/kategori=/);
+    await expect(all).toHaveAttribute("aria-pressed", "true");
+    // So does a status set elsewhere (the address, as Filtre writes it).
+    await page.goto("/?status=construction");
+    await expect(all).toHaveAttribute("aria-pressed", "false");
+    await all.click();
+    await expect(page).not.toHaveURL(/status=/);
+    await expect(all).toHaveAttribute("aria-pressed", "true");
+  });
+
+  test("the sort names its order at the end of the quick filters' row, and status shows what it hides", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    const row = page.locator("[data-status-key-row]");
+    const chips = row.getByRole("group", { name: "Hurtigfiltre" });
+    const sort = row.getByRole("button", { name: /^Sorter prosjekter:/ });
+    await expect(
+      page.locator("[data-sidebar-bar]").getByRole("button", { name: /^Sorter prosjekter:/ }),
+    ).toHaveCount(0);
+    // On the chips' line, at its right end.
+    const [rowBox, chipsBox, sortBox] = await Promise.all([
+      row.boundingBox(),
+      chips.boundingBox(),
       sort.boundingBox(),
-      filters.boundingBox(),
     ]);
-    // Side by side, on one line, the sort first.
     expect(
-      Math.abs(
-        sortBox!.y + sortBox!.height / 2 - (filtersBox!.y + filtersBox!.height / 2),
-      ),
+      Math.abs(sortBox!.y + sortBox!.height / 2 - (chipsBox!.y + chipsBox!.height / 2)),
     ).toBeLessThanOrEqual(2);
-    expect(filtersBox!.x).toBeGreaterThanOrEqual(sortBox!.x + sortBox!.width - 1);
-    // Its icon alone, named by its tooltip; no count row under the bar.
-    await expect(sort).toHaveAttribute("data-tooltip", "Sorter prosjekter");
+    expect(sortBox!.x).toBeGreaterThanOrEqual(chipsBox!.x + chipsBox!.width - 1);
+    expect(rowBox!.x + rowBox!.width - (sortBox!.x + sortBox!.width)).toBeLessThanOrEqual(8);
+    // Narrowed, the chips scroll under a wheel's turn.
+    await page
+      .locator("[style*='--sidebar-width']")
+      .evaluate((element: HTMLElement) => element.style.setProperty("--panel-width", "360px"));
+    await expect(row).toHaveAttribute("data-overflow", "");
+    const box = (await chips.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.wheel(0, 200);
+    await expect.poll(() => chips.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+    // Its icon and its order, no tooltip; no count row under the bar.
+    await expect(sort).toHaveText(/Aktuelt/);
+    await expect(sort).not.toHaveAttribute("data-tooltip");
     await expect(page.locator("[data-list-count]")).toHaveCount(0);
     // Every status shows by default.
     const menu = await openFilter(page, "Status");
@@ -3026,11 +3060,11 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await page.keyboard.press("Home");
     const min = Number(await handle.getAttribute("aria-valuemin"));
     await expect.poll(width).toBe(min);
-    // The sort is a symbol alone; a tooltip names it.
+    // Filtre is a symbol alone; a tooltip names it.
     const tooltip = page.locator("[role=tooltip][popover]");
-    await page.getByRole("button", { name: /^Sorter prosjekter:/ }).hover();
+    await page.getByRole("button", { name: "Filtre", exact: true }).hover();
     await expect(tooltip).toBeVisible();
-    await expect(tooltip).toHaveText("Sorter prosjekter");
+    await expect(tooltip).toHaveText("Filtre");
     await page.mouse.move(0, 0);
     await expect(tooltip).toBeHidden();
     // At its narrowest, the pill still fits, the toggle before the tabs.

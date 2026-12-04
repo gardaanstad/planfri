@@ -201,6 +201,7 @@ import {
   tileCell,
   tileButton,
   bareChoice,
+  washChoice,
   filledButton,
   primaryTone,
   sortChoiceFrame,
@@ -532,16 +533,15 @@ const placeTileClasses = cx(
   "[&_[data-slot=choice-trigger]>span]:max-w-[14ch] [&_[data-slot=choice-trigger]>span]:whitespace-nowrap",
 );
 
-// Desktop: the sort in the bar, left of the filters: its icon alone, named
-// by its tooltip, in a 36px wash as the filters' (`cellWash`), its menu
-// from the trigger's end.
-const barSortClasses = cx(
-  bareChoice,
-  "flex h-full w-[42px] shrink-0 items-center justify-center",
-  "[&_[data-slot=choice-trigger]]:size-9 [&_[data-slot=choice-trigger]]:min-h-0 [&_[data-slot=choice-trigger]]:justify-center [&_[data-slot=choice-trigger]]:rounded-lg [&_[data-slot=choice-trigger]]:px-0 [&_[data-slot=choice-trigger]]:text-muted",
-  "[&_[data-slot=choice-trigger][aria-expanded=true]]:bg-ink/[0.05]! [&_[data-slot=choice-trigger][aria-expanded=true]]:text-ink",
-  "[&_[data-slot=choice-trigger]>span]:hidden [&_[data-slot=choice-trigger]>svg:last-child]:hidden",
-);
+// Desktop: the list under the sheet's header (`underHeader`), its
+// scrollbar starting below the quick filters at its top, as far down as
+// the line reaches past the header: 36px, 4px up into it, 6px under.
+const listUnderHeaderAndChips =
+  "pt-(--header-height) scroll-pt-(--header-height) [&::-webkit-scrollbar-track]:mt-[calc(var(--header-height)+38px)]";
+
+// Desktop: the sort at the end of the quick filters' row, named by its
+// order, its wash's edge in line with the place's over it.
+const rowSortClasses = washChoice;
 
 // The sort's name, which folds away to leave its icon.
 const sortLabel =
@@ -2536,9 +2536,9 @@ export default memo(function Explorer({
     <ChoiceSelect
       label="Sorter prosjekter"
       value={sort}
-      className={barSortClasses}
-      icon={<ArrowDownUp size={18} />}
-      triggerTooltip="Sorter prosjekter"
+      className={rowSortClasses}
+      menuAlign="end"
+      icon={<ArrowDownUp size={16} />}
       triggerDot={sort !== defaultSort}
       onChange={setSort}
       options={sortOptions}
@@ -2845,18 +2845,34 @@ export default memo(function Explorer({
       )}
     </div>
   );
-  // Desktop: the sidebar's bar, over the map above the list: the toggle,
-  // then, at the far end, one box holding the search, the filters and the
-  // place, a short faint rule between the search and the rest.
-  // The sheet's header: the toggle and the logo, then the search across
-  // the rest, the filters and the place at its end, hairlines between the
-  // three. It floats over the list, which scrolls on under its blur
-  // (`useFloatingHeader`).
+  // The key to the status marks, and the status filter at a press: the
+  // sidebar header's second line, or at the top of a phone's list.
+  const statusKey = (
+    <StatusKey
+      value={status}
+      onChange={setStatus}
+      category={category}
+      onCategory={setCategory}
+      // Desktop: the list's first line, scrolling away with it, out to the
+      // sheet's edges as the bar over it: the first chip in line with its
+      // toggle's icon, the sort's wash at the list's edge (the scrollbar's
+      // gutter past it), the chips scrolling out under the sheet's left
+      // edge; 4px up into the room under the bar's washes (`listUnderHeaderAndChips`).
+      // Phones: made to fit the row.
+      compact={isMobile}
+      className={isMobile ? undefined : "-mx-gutter-scroll -mt-1 pb-1.5 pl-4"}
+      end={isMobile || listItems.length === 0 ? undefined : sortFilter}
+    />
+  );
+  // Desktop: the sheet's header, the bar: the toggle and the logo, then
+  // the search across the rest, the filters and the place at its end,
+  // hairlines between the three. It floats over the list, which scrolls on
+  // under its blur (`useFloatingHeader`), the quick filters at its top.
   const sidebarBar = (
     <header
       ref={sidebarHeader}
-      className={cx(floatingHeader, "flex h-13 shrink-0 items-stretch px-1")}
-      data-sidebar-bar=""
+      className={cx(floatingHeader, "flex shrink-0 flex-col")}
+      data-sidebar-header=""
     >
       <EdgeBlur
         edge="top"
@@ -2865,34 +2881,21 @@ export default memo(function Explorer({
         style={{ bottom: -edgeReach }}
       />
       {listHeading}
-      {sidebarToggle("list")}
-      {brandCell}
-      <section
-        className="flex min-w-0 flex-1 items-center"
-        aria-label="Filtrer prosjekter"
-      >
-        {desktopSearch}
-        {/* As far from the sort's wash as the search's is on its other side. */}
-        <span aria-hidden="true" className="mr-1 h-5 w-px shrink-0 bg-border" />
-        {sortFilter}
-        {filterButton}
-        {placeFilter}
-      </section>
+      <div className="flex h-13 shrink-0 items-stretch px-1" data-sidebar-bar="">
+        {sidebarToggle("list")}
+        {brandCell}
+        <section
+          className="flex min-w-0 flex-1 items-center"
+          aria-label="Filtrer prosjekter"
+        >
+          {desktopSearch}
+          {/* As far from the filters' wash as the search's is on its other side. */}
+          <span aria-hidden="true" className="mr-1 h-5 w-px shrink-0 bg-border" />
+          {filterButton}
+          {placeFilter}
+        </section>
+      </div>
     </header>
-  );
-  // The key to the status marks, and the status filter at a press: under
-  // the count, or at the top of a phone's list.
-  const statusKey = (
-    <StatusKey
-      value={status}
-      onChange={setStatus}
-      category={category}
-      onCategory={setCategory}
-      // Desktop: out to the sheet's edges, so a row too long scrolls under
-      // them. Phones: made to fit the row.
-      compact={isMobile}
-      className={isMobile ? undefined : "-mx-gutter-scroll px-gutter-scroll pt-3"}
-    />
   );
   /**
    * The list's edges blur what runs on past them, as every sheet's do: in
@@ -2919,6 +2922,8 @@ export default memo(function Explorer({
     if (listContentRef.current) observer.observe(listContentRef.current);
     return () => observer.disconnect();
   }, [isMobile]);
+  // Desktop: the quick filters lead the list.
+  const listChips = !isMobile && !nothingHere;
   // On phones the header scrolls away with the rows.
   const projectResults = (header?: ReactNode) => (
     <section
@@ -2929,7 +2934,10 @@ export default memo(function Explorer({
         "group/list min-h-0 min-w-0 flex-1 bg-surface scroller max-md:bg-transparent",
         // Desktop: under the header floating over it. Phones: what it
         // scrolls to stops below the head stuck at its top.
-        !isMobile && underHeader,
+        !isMobile &&
+          (listChips
+            ? listUnderHeaderAndChips
+            : underHeader),
         "max-md:scroll-pt-14",
       )}
       aria-label="Prosjektliste"
@@ -2961,6 +2969,7 @@ export default memo(function Explorer({
           "flex min-h-full flex-col pb-5 max-md:px-4.5 max-md:pt-0 max-md:pb-6 md:px-gutter-scroll",
         )}
       >
+        {listChips && statusKey}
         {isMobile ? filterSheet : filterPopover}
         {/* Tidsreise: the year, right under the head, so on phones it
             stays in sight with the list folded down (see
@@ -2974,9 +2983,6 @@ export default memo(function Explorer({
         {/* Desktop: what the list holds, for screen readers alone: the
             rows and the map say it to the eye. */}
         {!isMobile && <div className="sr-only">{listCount}</div>}
-        {/* The key to the status marks, and the status filter at a press:
-            at the top of the list. */}
-        {!nothingHere && !isMobile && statusKey}
         <ListRows
           items={listItems}
           scroller={listRef}

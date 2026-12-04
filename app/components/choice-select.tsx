@@ -1072,6 +1072,8 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
         aria-haspopup="listbox"
         data-press=""
         data-tooltip={triggerTooltip}
+        // Set (its dot showing): styled as `tileCell`'s set controls are.
+        data-active={triggerDot || undefined}
         aria-expanded={open}
         aria-controls={open ? id : undefined}
         onClick={() => {

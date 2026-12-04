@@ -89,12 +89,20 @@ the screen being truly small (dialogs, button stacking).
 - The **bar** heads the sheet, 52px, floating over the list
   (`useFloatingHeader`): the toggle ("Skjul prosjektlisten"), the logo
   (32px, where the collapsed corner card has it), a hairline, the search
-  across the free width, a hairline, then the sort ("Sorter prosjekter",
-  its menu from its end, an accent dot while it isn't the default), Filtre
-  (Kategori and Status, in a popover) and the place ("Oslo"). Its controls are `tileCell`s, muted,
+  across the free width, a hairline, then Filtre (Kategori and Status, in a
+  popover) and the place ("Oslo"). Its controls are `tileCell`s, muted,
   inking under the pointer, each washing `ink/[0.05]` in a 36px
-  `rounded-lg` square (`cellWash`). The sort and Filtre are icons alone,
-  named by their tooltips, at every width. The search is
+  `rounded-lg` square (`cellWash`). Filtre is an icon alone, named by its
+  tooltip, at every width.
+- **The quick filters** (`StatusKey`) are the list's first line, right
+  under the bar and scrolling away with the rows, out to the sheet's edges
+  as the bar is, the first chip in line with the toggle's icon, the sort
+  ("Sorter prosjekter", `washChoice`: its icon, the order ("Aktuelt") and a
+  chevron, as on phones, in the same 36px wash, its menu from its end, set
+  while it isn't the default) right-aligned at the list's edge, the
+  scrollbar's gutter past it. The scrollbar starts below the line.
+  Where the chips don't fit, they scroll sideways (the wheel too) and fade
+  out 16px short of the sort, no rule between; with room for all, no fade. The search is
   its own part of the bar: washed faintly under the pointer and a step more
   while typing. Escape empties it, then leaves it.
 - **Search results** take the list's place under the bar as soon as
@@ -722,7 +730,9 @@ variant); never use `@media (hover)` by hand.
 - **Borderless buttons** (icon buttons, the place, the sort, the search and
   filter buttons, a tile's cells): wash to `bg-ink/[0.05]` (translucent, so
   it works on any surface), text or icon from `muted` to `ink`. The place
-  and sort tint at once.
+  and sort tint at once. An icon alone washes in a 36px `rounded-lg`
+  square (`cellWash`, `tileButton`, `iconChoice`), never a circle: round
+  is for pills, chips and avatars.
 - **Text controls** (tabs, stats): `muted` → `ink`, no wash.
 - **Links**: underline darkens (`textLink`) or appears (`textButton`).
 - **Filled buttons**: to their `-strong` colour.
@@ -776,9 +786,11 @@ variant); never use `@media (hover)` by hand.
   so a tap goes straight to its chosen look. No checks. The
   chips line up with the row's icon; each of the card's corners is round
   about what it holds (the row's pill above, the chips below).
-- **The quick filters** (`StatusKey`, "Hurtigfiltre"): Planlegges and
-  Under bygging ("Bygges" on the chip, read out in full), the key to those
-  status dots too, then Samferdsel and Byutvikling. A chip each, its mark
+- **The quick filters** (`StatusKey`, "Hurtigfiltre"): Alle, picked while
+  nothing is filtered (every status shown, no category, from a chip or
+  Filtre), a press on it undoing both;
+  Planlegges and Under bygging ("Bygges" on the chip, read out in full),
+  the key to those status dots too, then Samferdsel and Byutvikling. A chip each, its mark
   (a status's dot, a category's 12px icon) and name, 28px tall, round,
   outlined in `border-strong`. A status's press follows the status
   filter's rule: with all shown, a press shows that one alone; with one
@@ -789,11 +801,10 @@ variant); never use `@media (hover)` by hand.
   `font-medium`), its width kept as it was (`SteadyLabel` reserves the
   medium weight's), so nothing beside it moves; a status left out goes
   muted with its dot faded. Foreslått and Ferdigstilt, and every other
-  category, are in Filtre. On desktop one row, which scrolls sideways,
-  out to the sheet's edges, where they don't fit (a narrow sidebar). On
-  phones 32px tall, each taking a share of the row, 4px apart and reaching
-  a little into the gutter, the categories without their icons; on the
-  smallest phones (`xs`) a step smaller (`text-2xs`). No tooltips.
+  category, are in Filtre. One row, 4px apart, which scrolls sideways out
+  to the sheet's edges where they don't fit, the wheel's turn too, fading
+  out on a side with more past it and not at an end it has reached. On
+  phones the chips are 32px tall, starting on the gutter. No tooltips.
 - **On/off settings** (dark mode, moderator mode, map overlays, hiding
   projects): a switch (`SwitchTrack`) at the row's end, in menus and
   drawers alike. Never a check.
@@ -816,9 +827,11 @@ variant); never use `@media (hover)` by hand.
 - **Icon toggles** (save, vote up): the icon in `accent` when pressed;
   vote down in `danger`.
 - **A set filter**: its pill gets a firmer border and medium weight.
-- **A set control**: an icon button whose filter, search or map overlay is
-  set carries an 8px accent dot at its corner, cut out of the surface by a
-  ring; so does the bell while alerts are new.
+- **A set control**: an icon button whose filter, sort, search or map
+  overlay is set (not at its default) carries an 8px accent dot at its
+  corner, cut out of the surface by a ring, and its icon goes from `muted`
+  to `ink` (`data-active`: `tileCell`, `washChoice`, `iconChoice`); so does the bell
+  while alerts are new. The dot and the ink come together.
 - **Unread**: a 6px accent dot, with a count in accent ("• 2 nye").
 
 ### Focus

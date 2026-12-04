@@ -79,3 +79,5 @@ Report what changed and what you found, not the process. Don't cite or quote the
 # Design
 
 Follow `docs/design.md` for overlays, type, sizing and states; reuse the classes in `app/lib/ui.ts`.
+
+A control you add or move takes its look from the shared class for its kind in `app/lib/ui.ts` (`iconButton`, `tileCell` with `cellWash`, `tileButton`, `iconChoice`, `sortChoice` …), never classes written in place, and a control moved next to others matches them. Where no class covers it, add one there, with every state, rather than inline. Before ending the turn, go through each state `docs/design.md` § States gives it against its neighbours: hover, pressed on touch, open, set (not at its default: dot and ink together), keyboard focus, disabled. Screenshot the ones it has with `scripts/browse.ts` (hover it, open it, load it set from the URL).

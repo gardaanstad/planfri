@@ -295,6 +295,21 @@
 }
 
 /*
+ * The quick filters' fades (status-key.tsx): lengths, so they can ease in
+ * and out as the chips reach an end.
+ */
+@property --fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+/*
  * Dark mode: the system's, or the one picked with the toggle (`data-theme`
  * on <html>, see lib/theme.ts). `dark:` utilities follow the same rule.
  */
