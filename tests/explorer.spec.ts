@@ -1391,20 +1391,35 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     await expect(sheet).toBeHidden();
     const search = page
       .locator("[data-map-bar]")
-      .getByRole("textbox", { name: "Søk etter prosjekt eller sted" });
-    // Typing in it takes the list to its full height, under the bar.
+      .getByRole("combobox", { name: "Søk etter prosjekt eller sted" });
+    const results = page.getByRole("listbox", { name: "Søkeforslag", exact: true });
+    // In it, the list stays folded, and what it finds shows under the bar:
+    // empty, the places to go to.
     await search.click();
-    await expectDrawerHeight(page, 1);
+    await expectDrawerHeight(page, compactHeight / viewport.height);
+    await expect(results.getByRole("option", { name: /^Nær meg/ })).toBeVisible();
+    await expect(results.getByRole("option", { name: /^Oslo/ })).toBeVisible();
     await shot(page, "mobile-search-open");
     await search.fill("Ingen slike prosjekter");
+    await expect(results.getByRole("option")).toHaveCount(0);
+    await expect(results).toContainText("Ingen prosjekter eller steder passer søket.");
+    // Enter shows every hit in the list, raised to the middle height.
+    await search.press("Enter");
+    await expect(results).toBeHidden();
+    await expectDrawerHeight(page, 0.58);
     await expect(
       page
         .getByRole("region", { name: "Prosjektliste", exact: true })
         .getByRole("heading", { name: "Ingen treff", exact: true }),
     ).toBeVisible();
-    // Enter only leaves the field, even with one hit, keeping the search;
-    // the filters' button marks only the filters.
+    // Enter, on no row, takes every hit, even with one project found,
+    // keeping the search; the filters' button marks only the filters.
+    await search.click();
     await search.fill(project.title);
+    await expect(results.locator("[data-search-project]").first()).toHaveAttribute(
+      "data-search-project",
+      project.id,
+    );
     await search.press("Enter");
     await expect(search).not.toBeFocused();
     await expect(page).not.toHaveURL(atProject);
@@ -1417,10 +1432,18 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
       .locator("[data-map-bar]")
       .getByRole("button", { name: "Tøm søk", exact: true })
       .click();
+    // ✕ empties it and closes its results.
     await expect(search).toHaveValue("");
-    await expect(search).toBeFocused();
-    await search.press("Escape");
     await expect(search).not.toBeFocused();
+    await expect(results).toBeHidden();
+    // Empty, while they show, it closes them.
+    await search.click();
+    await expect(results).toBeVisible();
+    await page
+      .locator("[data-map-bar]")
+      .getByRole("button", { name: "Lukk søk", exact: true })
+      .click();
+    await expect(results).toBeHidden();
     await expect
       .poll(() =>
         page.evaluate(
@@ -1819,8 +1842,9 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     });
     // With too few rows to fill the list, it stays at the bottom.
     await page
-      .getByRole("textbox", { name: "Søk etter prosjekt eller sted" })
+      .getByRole("combobox", { name: "Søk etter prosjekt eller sted" })
       .fill("zzzzqqq");
+    await page.keyboard.press("Enter");
     await expect(
       listRegion(page).getByRole("heading", { name: "Ingen treff", exact: true }),
     ).toBeVisible();
@@ -1932,7 +1956,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       name: "Filtrer prosjekter",
       exact: true,
     });
-    const search = filters.getByRole("textbox", {
+    const search = filters.getByRole("combobox", {
       name: "Søk etter prosjekt eller sted",
     });
     // Always there; a press anywhere in its box focuses it.
@@ -1940,27 +1964,84 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await page.locator("[data-search-field]").click({ position: { x: 4, y: 4 } });
     await expect(search).toBeFocused();
     await search.fill("Bergen");
-    await expect(page.getByRole("status", { name: /^\d+ treff$/ })).toBeVisible();
+    // What it finds takes the list's place: the places, then the projects.
+    const results = page.getByRole("listbox", { name: "Søkeforslag", exact: true });
+    await expect(results.getByRole("option").first()).toHaveAccessibleName(
+      /^Bergen, Vestland/,
+    );
+    await expect(results.locator('[data-search-project="bybanen"]')).toBeVisible();
     await shot(page, "desktop-search-active");
-    // Enter leaves it, keeping the search.
+    // Enter, on no row, lists every hit.
     await search.press("Enter");
+    await expect(results).toBeHidden();
     await expect(search).not.toBeFocused();
     await expect(search).toHaveValue("Bergen");
-    // "/" goes back to it; its ✕ empties it and keeps it focused.
+    await expect(page.getByRole("status", { name: /^\d+ treff$/ })).toBeVisible();
+    // "/" goes back to it; its ✕ empties it and closes its results.
     await page.keyboard.press("/");
     await expect(search).toBeFocused();
+    await expect(results).toBeVisible();
     await filters.getByRole("button", { name: "Tøm søk", exact: true }).click();
     await expect(search).toHaveValue("");
-    await expect(search).toBeFocused();
+    await expect(search).not.toBeFocused();
+    await expect(results).toBeHidden();
     await expect(page.getByRole("status", { name: /^\d+ treff$/ })).toBeHidden();
     await expect(filters.getByRole("button", { name: "Tøm søk", exact: true })).toHaveCount(0);
     // Escape empties it, then leaves it.
+    await search.click();
     await search.fill("Oslo");
     await search.press("Escape");
     await expect(search).toHaveValue("");
     await expect(search).toBeFocused();
     await search.press("Escape");
     await expect(search).not.toBeFocused();
+  });
+
+  test("the search's results open a project or go to a place", async ({ page }) => {
+    await page.goto("/");
+    const search = page.getByRole("combobox", { name: "Søk etter prosjekt eller sted" });
+    const results = page.getByRole("listbox", { name: "Søkeforslag", exact: true });
+    // A typo and a missing ring still find it, its words marked.
+    await search.fill("bybanen asnae");
+    const bybanen = results.locator('[data-search-project="bybanen"]');
+    await expect(bybanen).toBeVisible();
+    await search.fill("bybanen");
+    await expect(bybanen.locator("mark")).toHaveText("Bybanen");
+    // The arrows move through the rows, which the field names as active.
+    await search.press("ArrowDown");
+    await expect(search).toHaveAttribute(
+      "aria-activedescendant",
+      (await bybanen.getAttribute("id"))!,
+    );
+    // A project chosen opens, the search kept for the list behind it.
+    await search.press("Enter");
+    await expect(page).toHaveURL(/\/prosjekt\/bybanen-til-asane\?q=bybanen/);
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Bybanen til Åsane" }),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(search).toHaveValue("bybanen");
+    // A place chosen goes there as "Sted" does, the search gone.
+    await search.fill("berg");
+    await results.getByRole("option", { name: /^Bergen, Vestland/ }).click();
+    await expect(results).toBeHidden();
+    await expect(search).toHaveValue("");
+    await expect(page.getByRole("button", { name: "Sted: Bergen", exact: true })).toBeVisible();
+    await expect(page).not.toHaveURL(/[?&]q=/);
+    // Leaving the field, as for a drag of the map, leaves the results be,
+    // and doesn't search; Escape then closes them, the search as it was.
+    await search.fill("Bergen");
+    await expect(results).toBeVisible();
+    await page.mouse.move(1000, 400);
+    await page.mouse.down();
+    await page.mouse.move(900, 450, { steps: 4 });
+    await page.mouse.up();
+    await expect(search).not.toBeFocused();
+    await expect(results).toBeVisible();
+    await expect(page).not.toHaveURL(/[?&]q=/);
+    await page.keyboard.press("Escape");
+    await expect(results).toBeHidden();
+    await expect(search).toHaveValue("");
   });
 
   test("no strip between neighbouring tabs is dead to the pointer", async ({
@@ -2438,10 +2519,11 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await page.getByRole("button", { name: "Zoom ut", exact: true }).click();
     await expect.poll(() => mapParam(page)).toMatch(/^59\.9\d*,10\.75\d*,12$/);
     // Searching lists every hit, wherever it is, and the map frames them.
-    const search = page.getByRole("textbox", {
+    const search = page.getByRole("combobox", {
       name: "Søk etter prosjekt eller sted",
     });
     await search.fill("Bergen");
+    await search.press("Enter");
     await expect(card(page, "Bybanen til Åsane")).toBeVisible();
     await expect.poll(() => mapParam(page)).toMatch(/^60\./);
     await expect(page).toHaveURL(/[?&]q=Bergen&/);
@@ -2988,7 +3070,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       name: "Filtre",
       exact: true,
     });
-    const search = filters.getByRole("textbox", {
+    const search = filters.getByRole("combobox", {
       name: "Søk etter prosjekt eller sted",
     });
     const place = filters.getByRole("button", { name: /^Sted: / });

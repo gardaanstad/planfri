@@ -3,6 +3,7 @@
 import {
   type ComponentProps,
   type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   Fragment,
   type ReactNode,
@@ -12,8 +13,10 @@ import {
   startTransition,
   Suspense,
   useCallback,
+  useDeferredValue,
   useEffect,
   useEffectEvent,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -146,6 +149,12 @@ import {
 } from "./panel";
 import { takeLoginIntent } from "../lib/login-intent";
 import { categorySummary } from "../lib/project-filters";
+import { fold, searchNames, searchProjects } from "../lib/search";
+import SearchResults, {
+  SearchCard,
+  searchOptionId,
+  type SearchOption,
+} from "./search-results";
 import { framePoints, sectionsOf } from "../lib/programmes";
 import { highlightProjectEvent, openProjectEvent } from "../lib/project-overlay";
 import { useProjectList } from "./use-project-list";
@@ -456,6 +465,11 @@ function useControlsSlot() {
   );
   return { slot, node, follow };
 }
+/** The search's ✕: its wash a step smaller than the bar's (`cellWash`). */
+const clearWash = cx(
+  "inline-flex size-7 items-center justify-center",
+  "group-hover/cell:bg-ink/[0.05] pointer-coarse:group-active/cell:bg-ink/[0.05]",
+);
 const primaryCta = filledButton(primaryTone, "min-h-11 rounded-lg px-4 text-xs");
 /** A `textButton` muted and small, at the list's end. */
 const quietAction = cx(
@@ -783,7 +797,15 @@ export default memo(function Explorer({
   const [initial] = useState(() =>
     parseExploreState(new URLSearchParams(initialSearch)),
   );
+  // The search the list shows (`q` in the address), and what's typed in its
+  // field, which becomes it once chosen (see `chooseSearch`).
   const [query, setQuery] = useState(initial.query);
+  const [draft, setDraft] = useState(initial.query);
+  // The search's results showing, and the row the arrows are on.
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchActive, setSearchActive] = useState(0);
+  // Every hit asked for again, the map frames them again.
+  const [hitsAsked, setHitsAsked] = useState(0);
   // Phones: the filter sheet; desktop: the filter popover.
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
   // Desktop, in a narrow sidebar: the search opened out of its button over
@@ -924,7 +946,9 @@ export default memo(function Explorer({
   // would wipe it.
   useLayoutEffect(() => {
     const typed = searchRef.current?.value;
-    if (typed) setQuery(typed);
+    if (!typed) return;
+    setQuery(typed);
+    setDraft(typed);
   }, []);
   const filterButtonRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLElement>(null);
@@ -1234,6 +1258,14 @@ export default memo(function Explorer({
         event.preventDefault();
         openSearch();
       }
+      // The results left open, the field left: Escape closes them, unless
+      // it's for a panel or dialog over them.
+      if (
+        event.key === "Escape" &&
+        !event.defaultPrevented &&
+        !document.querySelector("dialog[open]")
+      )
+        escapeSearch();
     };
     window.addEventListener("keydown", keys);
     window.addEventListener("popstate", onPopState);
@@ -1242,6 +1274,9 @@ export default memo(function Explorer({
       window.removeEventListener("popstate", onPopState);
     };
   }, [openSearch]);
+  const escapeSearch = useEffectEvent(() => {
+    if (searchOpen && liveLayers.length === 0) cancelSearch();
+  });
 
   const savedIds = useMemo(() => new Set(saved), [saved]);
   const savedProjects = useMemo(
@@ -1256,6 +1291,7 @@ export default memo(function Explorer({
   const searching = query.trim() !== "";
   const {
     placesOf,
+    index: searchIndex,
     matching,
     mapProjects,
     needle,
@@ -1487,8 +1523,11 @@ export default memo(function Explorer({
     )
       list.scrollTo({ top: 0 });
   }, [isMobile, snapPoint]);
-  /** Moves the map to a place, or out to Norway for none. */
-  function goToPlace(name: string) {
+  /**
+   * Moves the map to a place, or out to Norway for none. On phones the list
+   * keeps the height it had (`from`), but comes down from the full one.
+   */
+  function goToPlace(name: string, from = snapPoint) {
     setPlace(name);
     const found = placeExtent(name);
     placeHold.current = { name: found ? name : "", until: Date.now() + 1500 };
@@ -1496,7 +1535,7 @@ export default memo(function Explorer({
     // so the map shows; the place is framed above where it comes to rest.
     if (isMobile) {
       const point =
-        snapPoint === compactSnapPoint ? compactSnapPoint : middleSnapPoint;
+        from === compactSnapPoint ? compactSnapPoint : middleSnapPoint;
       setSnapPoint(point);
       mapInset.current = listMapInset(point);
     }
@@ -1515,7 +1554,7 @@ export default memo(function Explorer({
   // "Nær meg": the map about 10 km round where one is, the place no
   // filter (Norge) until the view names one.
   const [locating, setLocating] = useState(false);
-  function locate() {
+  function locate(from = snapPoint) {
     const failed = () => {
       setLocating(false);
       notify("Fikk ikke tilgang til posisjonen din.", { error: true });
@@ -1530,7 +1569,7 @@ export default memo(function Explorer({
         placeHold.current = null;
         if (isMobile) {
           const point =
-            snapPoint === compactSnapPoint ? compactSnapPoint : middleSnapPoint;
+            from === compactSnapPoint ? compactSnapPoint : middleSnapPoint;
           setSnapPoint(point);
           mapInset.current = listMapInset(point);
         }
@@ -1637,8 +1676,8 @@ export default memo(function Explorer({
       ),
     );
   }
-  // A search frames its hits once the typing pauses, so a place's name
-  // takes the map there; an open project keeps the map on itself.
+  // A search chosen frames its hits, so a place's name takes the map there;
+  // an open project keeps the map on itself.
   const hitsKey = needle
     ? `${needle}:${searchHits.map((project) => project.id).join()}`
     : "";
@@ -1646,9 +1685,7 @@ export default memo(function Explorer({
     if (!needle || postView.current) return;
     const bottom = isMobile ? middleMapInset() : undefined;
     // A place's name frames the place, projects in it or not.
-    const named = places.find(
-      (candidate) => candidate.name.toLocaleLowerCase("nb") === needle,
-    );
+    const named = places.find((candidate) => fold(candidate.name) === fold(needle));
     const extent = named && placeExtent(named.name);
     if (extent)
       return withMap((api) => api.fit(extentPoints(extent), { bottom, maxZoom: 14 }));
@@ -1656,9 +1693,10 @@ export default memo(function Explorer({
   });
   useEffect(() => {
     if (!hitsKey) return;
-    const timer = window.setTimeout(fitHits, 450);
+    // A beat, so the list comes down first on phones.
+    const timer = window.setTimeout(fitHits, 60);
     return () => window.clearTimeout(timer);
-  }, [hitsKey]);
+  }, [hitsKey, hitsAsked]);
 
   function showProfile(username: string) {
     if (username === profileName) return;
@@ -1980,6 +2018,7 @@ export default memo(function Explorer({
   const filtersChanged = statusChanged || category.length > 0 || !!needle;
   function resetFilters() {
     setQuery("");
+    setDraft("");
     setStatus(defaultStatus);
     setCategory([]);
   }
@@ -2035,6 +2074,221 @@ export default memo(function Explorer({
       <span aria-hidden="true" className="h-5 w-px shrink-0 self-center bg-border" />
     </>
   );
+  // The search's results as it's typed: what's typed, in quotes, for every
+  // hit in the list; the places "Sted" offers; then the projects, best
+  // first. Worked out as React gets to it, so typing never waits on them.
+  const searchListId = useId();
+  const typedSearch = useDeferredValue(draft).trim();
+  const pinnedPlaces = useSyncExternalStore(
+    subscribePinnedPlaces,
+    storedPinnedPlaces,
+    () => noPinnedPlaces,
+  );
+  const placeCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const names of placesOf.values())
+      for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
+    return counts;
+  }, [placesOf]);
+  const searchOptions = useMemo((): SearchOption[] => {
+    const placeOption = (name: string): SearchOption => {
+      const found = findPlace(name);
+      return {
+        kind: "place",
+        key: `place:${name}`,
+        value: name,
+        label: name,
+        note: found?.kind === "county" ? "Fylke" : (found?.county ?? "By"),
+        count: placeCounts.get(name) ?? 0,
+      };
+    };
+    const near: SearchOption = {
+      kind: "place",
+      key: "place:near",
+      value: nearMeValue,
+      label: "Nær meg",
+      note: "Din posisjon",
+      near: true,
+    };
+    // Nothing typed (phones): where one is, and the places one goes to most.
+    if (!typedSearch) {
+      if (!isMobile) return [];
+      const quick = [...new Set([...pinnedPlaces, ...mainCities])]
+        .filter((name) => findPlace(name))
+        .slice(0, 6);
+      return [near, ...quick.map(placeOption)];
+    }
+    // In "Sted"'s order: the main cities, then the rest A–Å.
+    const names = [
+      ...mainCities,
+      ...places
+        .map(({ name }) => name)
+        .filter((name) => placeCounts.has(name) && !mainCities.includes(name))
+        .sort((a, b) => a.localeCompare(b, "nb")),
+    ];
+    const foundPlaces = searchNames(["Nær meg", "Norge", ...names], typedSearch)
+      .slice(0, 4)
+      .map((name): SearchOption =>
+        name === "Nær meg"
+          ? near
+          : name === "Norge"
+            ? { kind: "place", key: "place:", value: "", label: "Norge", note: "Hele landet" }
+            : placeOption(name),
+      );
+    const hits = searchProjects(searchIndex, typedSearch) ?? [];
+    return [
+      ...foundPlaces,
+      ...hits.slice(0, 8).map(
+        ({ item }): SearchOption => ({ kind: "project", key: item.id, project: item }),
+      ),
+    ];
+  }, [typedSearch, isMobile, pinnedPlaces, placeCounts, searchIndex]);
+  // Over the list (desktop) or the map (phones), while nothing else is:
+  // with something typed, if only to say nothing matches it.
+  const resultsShown =
+    searchOpen &&
+    liveLayers.length === 0 &&
+    (typedSearch !== "" || searchOptions.length > 0);
+  const activeIndex =
+    searchActive < 0 ? -1 : Math.min(searchActive, searchOptions.length - 1);
+  const activeOption = resultsShown ? searchOptions[activeIndex] : undefined;
+  const activeProjectId =
+    activeOption?.kind === "project" ? activeOption.project.id : null;
+  // Phones: the list's height as the search began, to go back to.
+  const searchSnap = useRef<DrawerSnapPoint | null>(null);
+  function openSearchResults() {
+    if (searchOpen) return;
+    setSearchOpen(true);
+    setSearchActive(-1);
+    // Phones: the list folds down out of the results' way.
+    if (isMobile) {
+      searchSnap.current = snapPoint;
+      setSnapPoint(compactSnapPoint);
+    }
+  }
+  function typeSearch(text: string) {
+    setDraft(text);
+    setSearchActive(-1);
+    // Emptied, there's no search.
+    if (!text.trim()) setQuery("");
+    openSearchResults();
+  }
+  function clearSearch() {
+    setDraft("");
+    setQuery("");
+    setSearchActive(-1);
+  }
+  /**
+   * The results close. On phones the list goes back to the height it had
+   * (`back`), up to the middle to show what was found (`show`), or is left
+   * to what comes next (`stay`).
+   */
+  function closeSearch(list: "back" | "show" | "stay") {
+    setSearchOpen(false);
+    const before = searchSnap.current;
+    searchSnap.current = null;
+    if (document.activeElement === searchRef.current) searchRef.current?.blur();
+    if (!isMobile) return;
+    if (list === "show") setSnapPoint(middleSnapPoint);
+    else if (list === "back" && before !== null) setSnapPoint(before);
+  }
+  /**
+   * The results closed without a search: what's typed goes back to the
+   * search the list shows. (Leaving the field, as panning the map does,
+   * keeps them open.)
+   */
+  function cancelSearch(list: "back" | "stay" = "back") {
+    setDraft(query);
+    closeSearch(list);
+  }
+  /** ✕: the search emptied, and its results closed. */
+  function endSearch() {
+    clearSearch();
+    closeSearch("back");
+  }
+  /** Enter: every hit, in the list from its top, framed on the map. */
+  function searchAll() {
+    setQuery(draft);
+    setHitsAsked((n) => n + 1);
+    closeSearch(draft.trim() ? "show" : "back");
+    listRef.current?.scrollTo({ top: 0 });
+  }
+  function chooseSearch(option: SearchOption) {
+    if (option.kind === "place") {
+      // As "Sted" does: the search goes, and the list follows the map there.
+      const from = searchSnap.current ?? snapPoint;
+      clearSearch();
+      closeSearch("stay");
+      if (option.value === nearMeValue) locate(from);
+      else goToPlace(option.value, from);
+      return;
+    }
+    // The project, over the list of what was found.
+    setQuery(draft);
+    closeSearch("stay");
+    openPost(option.project.id, {}, isMobile);
+  }
+  function searchKeys(event: ReactKeyboardEvent<HTMLInputElement>) {
+    const count = searchOptions.length;
+    if ((event.key === "ArrowDown" || event.key === "ArrowUp") && resultsShown) {
+      event.preventDefault();
+      // Round the rows and back to the field (-1), where Enter searches.
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      setSearchActive(((activeIndex + 1 + step + count + 1) % (count + 1)) - 1);
+    } else if (event.key === "Enter") {
+      // Enter that ends composing a character is the input method's.
+      if (event.nativeEvent.isComposing) return;
+      event.preventDefault();
+      // The row the arrows are on, if any; else what's typed, every hit.
+      if (activeOption && typedSearch === draft.trim()) chooseSearch(activeOption);
+      else searchAll();
+    } else if (event.key === "Escape") {
+      // Empties it, then leaves it.
+      event.preventDefault();
+      event.stopPropagation();
+      if (draft) clearSearch();
+      else closeSearch("back");
+    }
+  }
+  // The field, the same on desktop and phones but for its look.
+  const searchField = {
+    ref: searchRef,
+    id: "project-search",
+    role: "combobox",
+    enterKeyHint: "search",
+    autoComplete: "off",
+    autoCorrect: "off",
+    autoCapitalize: "none",
+    spellCheck: false,
+    value: draft,
+    "aria-label": "Søk etter prosjekt eller sted",
+    "aria-autocomplete": "list",
+    "aria-expanded": resultsShown,
+    "aria-controls": resultsShown ? searchListId : undefined,
+    "aria-activedescendant":
+      resultsShown && activeIndex >= 0
+        ? searchOptionId(searchListId, activeIndex)
+        : undefined,
+    onChange: (event: React.ChangeEvent<HTMLInputElement>) =>
+      typeSearch(event.target.value),
+    onFocus: openSearchResults,
+    onKeyDown: searchKeys,
+  } as const;
+  const searchResults = (
+    <SearchResults
+      id={searchListId}
+      options={searchOptions}
+      active={activeIndex}
+      query={typedSearch}
+      mobile={isMobile}
+      onChoose={chooseSearch}
+      onActive={setSearchActive}
+      // Read when the pointer moves, by when it is defined below.
+      onHover={(id, hovering) => hoverCard(id, hovering)}
+      // Phones: the keyboard goes down, to see more of them.
+      onScrollStart={() => searchRef.current?.blur()}
+    />
+  );
   // Desktop: the search, the start of the box it shares with the filters
   // and place in the sidebar's bar. Escape empties it, then leaves it.
   const desktopSearch = (
@@ -2049,24 +2303,18 @@ export default memo(function Explorer({
         "not-focus-within:hover:before:bg-ink/[0.04] focus-within:before:bg-ink/[0.06]",
       )}
       data-search-field=""
+      data-search-ui=""
       // A press around the words focuses them.
       onMouseDown={(event) => {
         if ((event.target as Element).closest("input, button")) return;
         event.preventDefault();
         searchRef.current?.focus({ preventScroll: true });
       }}
-      onKeyDown={(event) => {
-        if (event.key !== "Escape") return;
-        event.preventDefault();
-        event.stopPropagation();
-        if (query) setQuery("");
-        else searchRef.current?.blur();
-      }}
     >
       <Search className="shrink-0 text-muted" size={16} aria-hidden="true" />
       {/* The placeholder drawn under the field, so a narrow sidebar can
           shorten it to "Søk" (`narrow:` is a container query). */}
-      {!query && (
+      {!draft && (
         <span
           aria-hidden="true"
           className="pointer-events-none absolute inset-y-0 right-0 left-[37px] flex items-center truncate text-ui text-muted"
@@ -2077,33 +2325,19 @@ export default memo(function Explorer({
         </span>
       )}
       <input
-        ref={searchRef}
+        {...searchField}
         className="h-full min-w-0 flex-1 border-0 bg-transparent p-0 text-ui text-ink outline-none shadow-none"
-        id="project-search"
-        enterKeyHint="search"
-        autoComplete="off"
-        value={query}
-        onChange={(event) => setQuery(event.target.value)}
-        aria-label="Søk etter prosjekt eller sted"
-        onKeyDown={(event) => {
-          // Enter leaves it, keeping what it found.
-          if (event.key !== "Enter") return;
-          event.preventDefault();
-          searchRef.current?.blur();
-        }}
       />
-      {query && (
+      {draft && (
         <button
           type="button"
           className={cx(tileCell, "h-full w-[38px] cursor-pointer")}
           aria-label="Tøm søk"
           data-tooltip="Tøm søk"
-          onClick={() => {
-            setQuery("");
-            searchRef.current?.focus({ preventScroll: true });
-          }}
+          onClick={endSearch}
         >
-          <span className={cellWash}>
+          {/* Smaller than the bar's washes, 4px clear of the field's own. */}
+          <span className={cx(clearWash, "mr-1.5 rounded-md")}>
             <X size={16} aria-hidden="true" />
           </span>
         </button>
@@ -2378,7 +2612,7 @@ export default memo(function Explorer({
   // empty stretch of map has no action.
   const emptyActions = [
     needle && (
-      <EmptyAction key="query" onClick={() => setQuery("")}>
+      <EmptyAction key="query" onClick={clearSearch}>
         Tøm søket
       </EmptyAction>
     ),
@@ -2461,6 +2695,12 @@ export default memo(function Explorer({
         if (project) prefetchRecord(project);
       }, 150);
   }, [prefetchRecord]);
+  // The search's project the arrows or the pointer are on, on the map.
+  useEffect(() => {
+    if (!activeProjectId) return;
+    hoverCard(activeProjectId, true);
+    return () => hoverCard(activeProjectId, false);
+  }, [activeProjectId, hoverCard]);
   // A project pointed at in a panel, such as a programme's section.
   useEffect(() => {
     const onHighlight = (event: Event) => {
@@ -2499,7 +2739,8 @@ export default memo(function Explorer({
       news={news.get(project.id)}
       onOpen={openListCard}
       onSave={saveCard}
-      onHover={hoverCard}
+      // Read when the pointer moves, by when it is defined below.
+      onHover={(id, hovering) => hoverCard(id, hovering)}
     />
   );
   // Desktop: what collapses the sidebar, a tile at the start of its bar,
@@ -2567,9 +2808,9 @@ export default memo(function Explorer({
       </section>
     </div>
   );
-  // Phones: the search, the bar's box over the map. Typing in it takes the
-  // list to its full height, under the bar, to show what it finds; Enter
-  // leaves it, keeping them, and ✕ empties it.
+  // Phones: the search, the bar's box over the map. In it, the list folds
+  // down and what it finds shows under the bar; Enter shows every hit in
+  // the list, and ✕ empties it.
   const mobileSearch = (
     <div
       className={cx(
@@ -2582,39 +2823,21 @@ export default memo(function Explorer({
     >
       <Search className="shrink-0 text-muted" size={18} aria-hidden="true" />
       <input
-        ref={searchRef}
+        {...searchField}
         // 16px, so iOS doesn't zoom; the placeholder a step smaller.
         className="h-full min-w-0 flex-1 border-0 bg-transparent p-0 text-base text-ink outline-none shadow-none placeholder:truncate placeholder:text-sm placeholder:text-muted"
-        id="project-search"
-        enterKeyHint="search"
-        autoComplete="off"
-        value={query}
-        onChange={(event) => setQuery(event.target.value)}
-        onFocus={() => setSnapPoint(1)}
         placeholder="Søk prosjekt eller sted"
-        aria-label="Søk etter prosjekt eller sted"
-        onKeyDown={(event) => {
-          if (event.key === "Enter") {
-            event.preventDefault();
-            searchRef.current?.blur();
-          } else if (event.key === "Escape") {
-            event.preventDefault();
-            if (query) setQuery("");
-            else searchRef.current?.blur();
-          }
-        }}
       />
-      {query && (
+      {/* While its results show, empty too: the way to close them. */}
+      {(draft || resultsShown) && (
         <button
           type="button"
           className={cx(tileCell, "h-full w-[42px]")}
-          aria-label="Tøm søk"
-          onClick={() => {
-            setQuery("");
-            searchRef.current?.focus({ preventScroll: true });
-          }}
+          aria-label={draft ? "Tøm søk" : "Lukk søk"}
+          onClick={endSearch}
         >
-          <span className={cellWash}>
+          {/* Round, concentric with the field's wash, 4px clear of it. */}
+          <span className={cx(clearWash, "mr-0.5 rounded-full")}>
             <X size={18} aria-hidden="true" />
           </span>
         </button>
@@ -2709,6 +2932,8 @@ export default memo(function Explorer({
         "max-md:scroll-pt-14",
       )}
       aria-label="Prosjektliste"
+      // Desktop: under the search's results, out of reach.
+      inert={(!isMobile && resultsShown) || undefined}
       onScroll={updateListFades}
     >
       {header && (
@@ -3241,7 +3466,8 @@ export default memo(function Explorer({
               </span>
             }
             onOpen={(id, target) => openPost(id, target)}
-            onHover={hoverCard}
+            // Read when the pointer moves, by when it is defined below.
+      onHover={(id, hovering) => hoverCard(id, hovering)}
           />
         </>
       )}
@@ -3328,7 +3554,8 @@ export default memo(function Explorer({
               news={news}
               onOpen={openCard}
               onSave={saveCard}
-              onHover={hoverCard}
+              // Read when the pointer moves, by when it is defined below.
+      onHover={(id, hovering) => hoverCard(id, hovering)}
             />
           </Panel>
         );
@@ -3337,7 +3564,8 @@ export default memo(function Explorer({
           <Panel {...frame} titled>
             <AlertList
               onOpen={(id, target) => openPost(id, target)}
-              onHover={hoverCard}
+              // Read when the pointer moves, by when it is defined below.
+      onHover={(id, hovering) => hoverCard(id, hovering)}
             />
           </Panel>
         );
@@ -3396,7 +3624,7 @@ export default memo(function Explorer({
                     create: true,
                     membership: true,
                   });
-                  setQuery("");
+                  clearSearch();
                   setStatus(defaultStatus);
                   setCategory([]);
                   setSavedOnly(false);
@@ -3636,6 +3864,15 @@ export default memo(function Explorer({
               >
                 {sidebarBar}
                 {projectResults()}
+                {/* What the search finds, in the list's place under the bar. */}
+                {resultsShown && (
+                  <div
+                    className="absolute inset-x-0 top-(--header-height) bottom-0 z-10 overflow-y-auto overscroll-contain bg-surface px-gutter-scroll scroller"
+                    data-search-ui=""
+                  >
+                    {searchResults}
+                  </div>
+                )}
               </CoveredLayer>
               {layers.map((layer, index) => (
                 // Panels cover the list, sheets of their own laid on it, and
@@ -3792,7 +4029,11 @@ export default memo(function Explorer({
                 )}
                 data-map-bar=""
               >
-                <div role="search" className="flex min-w-0 flex-1 items-stretch">
+                <div
+                  role="search"
+                  className="flex min-w-0 flex-1 items-stretch"
+                  data-search-ui=""
+                >
                   {mobileSearch}
                 </div>
                 <span aria-hidden="true" className="h-5 w-px shrink-0 self-center bg-border" />
@@ -3805,6 +4046,7 @@ export default memo(function Explorer({
                 </div>
               </div>
             )}
+            {isMobile && resultsShown && <SearchCard>{searchResults}</SearchCard>}
             <MapContextMenu
               at={mapMenu}
               canModerate={canModerate}
@@ -3891,6 +4133,9 @@ export default memo(function Explorer({
                 minimizeDrawer();
                 return;
               }
+              // Raised by hand, the list takes over from the search's
+              // results, as it was.
+              if (searchOpen) cancelSearch("stay");
               setSnapPoint(point);
             }}
             onOpenChange={(open, details) => {
@@ -3902,6 +4147,9 @@ export default memo(function Explorer({
                 (liveLayers.length || document.querySelector("dialog[open]"))
               )
                 return;
+              // Escape with the search's results open closes them.
+              if (details.reason === "escape-key" && searchOpen)
+                return cancelSearch();
               minimizeDrawer();
             }}
           >

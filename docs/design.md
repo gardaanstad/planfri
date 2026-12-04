@@ -97,6 +97,19 @@ the screen being truly small (dialogs, button stacking).
   named by their tooltips, at every width. The search is
   its own part of the bar: washed faintly under the pointer and a step more
   while typing. Escape empties it, then leaves it.
+- **Search results** take the list's place under the bar as soon as
+  something is typed (`SearchResults`): "Steder", the places "Sted" offers,
+  each with its county and count, which go there as "Sted" does; then
+  "Prosjekter", best first, two lines each (the title, the query's words
+  in it set bold; the place, then the status's dot and name), which open
+  the project. Rows are the cards' wash, the arrows moving it and the map
+  highlighting the project it's on; Enter takes the row it's on, or, on
+  none (as at first), shows every hit in the list and frames them on the
+  map. Leaving the field (panning the map, Tab) leaves them
+  open and searches nothing; ✕ empties the field and closes them, and
+  Escape, out of the field, closes them, the search as it was. The search reads words in any order, ignores
+  accents (Tromso, Alesund) and, when a word matches nothing, allows a
+  typo (`lib/search.ts`; the list and "Last ned data" match the same way).
 - The **foot** is 52px, its controls 8px in from its edges. At its start,
   the avatar and name, washed under the pointer in a 36px box rounded
   concentric with the card's corner (`rounded-md`, 14px less 8); it opens a card up from it previewing one's profile
@@ -166,11 +179,17 @@ the screen being truly small (dialogs, button stacking).
   its ends as the sheets are (`rounded-sheet`), so the avatar, 6px in all
   round, sits concentric in its end, as does "Logg inn"; 8px in
   from the screen's sides and 8px below its top (and the safe area). It
-  holds the search (16px, washed a step while typing, ✕ to empty it), a
+  holds the search (16px, washed a step while typing, ✕ to empty and close it), a
   hairline, then the account: the avatar with its marks, or signed out a
   settings button (the views and Mørk modus, in a drawer) and the "Logg
-  inn" pill. Typing in the search takes the list to full height to show
-  what it finds; Enter leaves it and Escape empties it, then leaves it. The
+  inn" pill. In the search, the list folds down and its results
+  show in a card under the bar (8px below it, as wide and as round),
+  reaching down to the keyboard and scrolling past it, scrolling putting
+  the keyboard away. Empty, it offers Nær meg, the pinned places and the
+  main cities. Every hit raises the list to the middle height; a place, or
+  ✕ (named "Lukk søk" while the field is empty), puts it back as it was; a
+  project opens over the map. Panning the map leaves the results open. Enter shows
+  every hit and Escape empties it, then leaves it. The
   list's sheet stops under the bar at full height; a panel takes its place
   while one is open. The legend stands under it.
 - The list's **head** is one line, 58px, stuck at the sheet's top, its

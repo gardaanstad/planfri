@@ -29,11 +29,6 @@ export function categorySummary(values: string[]) {
       ? parts.join(", ")
       : `${parts.length} kategorier`;
 }
-/** What a search matches a project on, lowercased. */
-export const searchText = (project: ListProject) =>
-  `${project.title} ${project.city} ${project.district} ${project.categories.join(" ")} ${project.developer}`.toLocaleLowerCase(
-    "nb",
-  );
 /** The points that frame a project on the map. */
 export const projectPoints = (project: ListProject): Point[] =>
   project.geometry.length ? project.geometry : [project.center];

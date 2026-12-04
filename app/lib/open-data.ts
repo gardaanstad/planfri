@@ -13,7 +13,7 @@ import {
 } from "./data";
 import { exploreSearch, parseExploreState } from "./explore-state";
 import { inPlace, placeExtent, projectPlaces } from "./places";
-import { searchText } from "./project-filters";
+import { searchIds, searchIndex } from "./search";
 
 /**
  * The licence the open data is published under, in one place: the export's
@@ -125,14 +125,15 @@ export function openDataSearch(filters: Partial<OpenDataFilters>) {
 
 /** The projects meeting the filters, by title. */
 export function filterOpenData(projects: Project[], filters: OpenDataFilters) {
-  const needle = filters.query.toLocaleLowerCase("nb");
+  // Searched as the explorer's list is, so a download holds what it shows.
+  const found = filters.query.trim() ? searchIds(searchIndex(projects), filters.query) : null;
   return projects
     .filter(
       (project) =>
         (filters.ids.length === 0 || filters.ids.includes(project.id)) &&
         (filters.status.length === 0 || filters.status.includes(project.status)) &&
         matchesCategories(project.categories, filters.category) &&
-        (!needle || searchText(project).includes(needle)) &&
+        (!found || found.has(project.id)) &&
         (!filters.place ||
           inPlace(projectPlaces(project.city, project.center), filters.place)) &&
         (!filters.bounds || projectInBounds(project, filters.bounds)),

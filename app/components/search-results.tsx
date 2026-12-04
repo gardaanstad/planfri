@@ -1,0 +1,298 @@
+"use client";
+
+import { Fragment, useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import { LocateFixed, MapPin } from "lucide-react";
+import { categoryLabels, type ListProject, projectPlace, statuses } from "../lib/data";
+import { cx } from "../lib/cn";
+import { matchRanges } from "../lib/search";
+import { statusTone } from "../lib/ui";
+import CategoryIcon from "./category-icon";
+
+/** A row of the search's results, by what choosing it does. */
+export type SearchOption =
+  /** A place, as "Sted" has it: `value` is its option's. */
+  | {
+      kind: "place";
+      key: string;
+      value: string;
+      label: string;
+      /** Its county, or what kind of place it is. */
+      note: string;
+      count?: number;
+      near?: boolean;
+    }
+  | { kind: "project"; key: string; project: ListProject };
+
+/** The id of an option's row, for the field's `aria-activedescendant`. */
+export const searchOptionId = (listId: string, index: number) => `${listId}-${index}`;
+
+/**
+ * Phones: the card the results show in, under the search's bar, as far down
+ * as the keyboard leaves room for, scrolling past that.
+ */
+export function SearchCard({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const card = ref.current;
+    const viewport = window.visualViewport;
+    if (!card) return;
+    const fit = () => {
+      const bottom = viewport ? viewport.offsetTop + viewport.height : window.innerHeight;
+      const room = bottom - card.getBoundingClientRect().top - 8;
+      card.style.maxHeight = `${Math.max(120, Math.round(room))}px`;
+    };
+    fit();
+    viewport?.addEventListener("resize", fit);
+    viewport?.addEventListener("scroll", fit);
+    window.addEventListener("resize", fit);
+    return () => {
+      viewport?.removeEventListener("resize", fit);
+      viewport?.removeEventListener("scroll", fit);
+      window.removeEventListener("resize", fit);
+    };
+  }, []);
+  return (
+    <div
+      ref={ref}
+      className={cx(
+        // 8px under the bar, its width, round as it.
+        "absolute inset-x-2 top-[calc(60px+env(safe-area-inset-top))] z-[650]",
+        "overflow-y-auto overscroll-contain rounded-sheet border border-border bg-surface shadow-popover",
+      )}
+      data-search-ui=""
+      data-search-card=""
+    >
+      {children}
+    </div>
+  );
+}
+
+/** `text` with the query's words in it set in bold. */
+function Marked({ text, query }: { text: string; query: string }) {
+  const ranges = query ? matchRanges(text, query) : [];
+  if (!ranges.length) return text;
+  const parts: ReactNode[] = [];
+  let from = 0;
+  for (const [start, end] of ranges) {
+    if (start > from) parts.push(text.slice(from, start));
+    parts.push(
+      <mark key={start} className="bg-transparent font-semibold text-inherit">
+        {text.slice(start, end)}
+      </mark>,
+    );
+    from = end;
+  }
+  if (from < text.length) parts.push(text.slice(from));
+  return parts;
+}
+
+const projectsWord = (count: number) => (count === 1 ? "prosjekt" : "prosjekter");
+
+/**
+ * What a search finds as it's typed, to choose from: the places "Sted"
+ * offers, then the projects, two lines each (the title; where it is and its
+ * status). Enter in the field, on none of them, lists every hit.
+ * On desktop it takes the list's place in the sidebar, on phones a card
+ * under the search's bar. The field keeps focus: the arrows move `active`,
+ * and a press on a row chooses it.
+ */
+export default function SearchResults({
+  id,
+  options,
+  active,
+  query,
+  mobile,
+  onChoose,
+  onActive,
+  onHover,
+  onScrollStart,
+}: {
+  id: string;
+  options: SearchOption[];
+  active: number;
+  /** What's typed, to mark in what it found. */
+  query: string;
+  mobile: boolean;
+  onChoose: (option: SearchOption) => void;
+  /** The pointer moved over the rows: the arrows' row goes (-1). */
+  onActive: (index: number) => void;
+  /** The pointer coming onto (true) or off a project's row, for the map. */
+  onHover?: (id: string, hovering: boolean) => void;
+  /** Phones: the results are scrolled, to see more of them than the keyboard leaves. */
+  onScrollStart?: () => void;
+}) {
+  const listRef = useRef<HTMLDivElement>(null);
+  // The project under the pointer, let go of as the results close under it.
+  const hovered = useRef<string | null>(null);
+  const hoverLatest = useRef(onHover);
+  useLayoutEffect(() => {
+    hoverLatest.current = onHover;
+  });
+  useEffect(
+    () => () => {
+      if (hovered.current) hoverLatest.current?.(hovered.current, false);
+    },
+    [],
+  );
+  // The row the arrows are on stays in sight.
+  useLayoutEffect(() => {
+    if (active < 0) return;
+    listRef.current
+      ?.querySelector(`[data-index="${active}"]`)
+      ?.scrollIntoView({ block: "nearest" });
+  }, [active]);
+
+  const places = options.some((option) => option.kind === "place");
+  const projects = options.some((option) => option.kind === "project");
+  const row = cx(
+    "relative flex w-full cursor-pointer items-center text-left",
+    mobile
+      ? // Concentric with the card's corner, 6px in.
+        "min-h-12 gap-3 rounded-2xl px-3"
+      : // The cards' wash, out 12px past the text on either side.
+        "-mx-3 min-h-11 w-[calc(100%+24px)] gap-3 rounded-xl px-3",
+    // The pointer's wash is CSS's, at once, as the list's cards'; the
+    // arrows' is the row `active`.
+    "hover:bg-ink/[0.05] dark:hover:bg-surface-muted/65",
+    "data-active:bg-ink/[0.05] dark:data-active:bg-surface-muted/65",
+    "pointer-coarse:active:bg-ink/[0.05] dark:pointer-coarse:active:bg-surface-muted/65",
+    "[-webkit-tap-highlight-color:transparent]",
+  );
+  // The icon centred on a row's two lines together.
+  const icon = "flex size-5 shrink-0 items-center justify-center text-muted";
+  // Two lines, as tight as the list's metadata: 20px and 18px, 6px over
+  // and under on phones (50px), 4px on desktop (46px).
+  const lines = cx("flex min-w-0 flex-1 flex-col", mobile ? "py-1.5" : "py-1");
+  const firstLine = "truncate text-sm leading-5 text-ink";
+  const secondLine = "text-xs leading-4.5 text-muted";
+  const heading = cx(
+    "flex items-end text-xs text-muted",
+    mobile ? "h-8 px-3 pb-1.5" : "h-9 pb-2",
+  );
+
+  return (
+    <div
+      ref={listRef}
+      id={id}
+      role="listbox"
+      aria-label="Søkeforslag"
+      data-search-results=""
+      className={cx("flex flex-col", mobile ? "p-1.5" : "pt-1 pb-6")}
+      // Choosing keeps the field focused (and a phone's keyboard up).
+      onPointerDown={(event) => {
+        if (event.pointerType === "mouse") event.preventDefault();
+      }}
+      onTouchMove={onScrollStart}
+    >
+      {options.map((option, index) => {
+        const shared = {
+          id: searchOptionId(id, index),
+          role: "option",
+          "aria-selected": index === active,
+          "data-index": index,
+          "data-active": index === active || undefined,
+          "data-search-option": option.kind,
+          className: row,
+          // The pointer takes over from the arrows.
+          onPointerMove: (event: React.PointerEvent) => {
+            if (event.pointerType === "mouse" && active >= 0) onActive(-1);
+          },
+          onPointerEnter: (event: React.PointerEvent) => {
+            if (event.pointerType !== "mouse" || option.kind !== "project") return;
+            hovered.current = option.project.id;
+            onHover?.(option.project.id, true);
+          },
+          onPointerLeave: (event: React.PointerEvent) => {
+            if (event.pointerType !== "mouse" || option.kind !== "project") return;
+            hovered.current = null;
+            onHover?.(option.project.id, false);
+          },
+          // A press on a phone keeps the keyboard where it was: the field
+          // loses focus only when it's chosen.
+          onMouseDown: (event: React.MouseEvent) => event.preventDefault(),
+          onClick: () => onChoose(option),
+        } as const;
+        const before = options[index - 1];
+        if (option.kind === "place")
+          return (
+            <Fragment key={option.key}>
+              {before?.kind !== "place" && (
+                <div aria-hidden="true" className={heading}>
+                  Steder
+                </div>
+              )}
+              <div {...shared} aria-label={`${option.label}, ${option.note}${option.count === undefined ? "" : `, ${option.count} ${projectsWord(option.count)}`}`}>
+                <span className={icon}>
+                  {option.near ? (
+                    <LocateFixed size={16} aria-hidden="true" />
+                  ) : (
+                    <MapPin size={16} aria-hidden="true" />
+                  )}
+                </span>
+                <span className={lines}>
+                  <span className={firstLine}>
+                    <Marked text={option.label} query={query} />
+                  </span>
+                  <span className={cx(secondLine, "truncate")}>
+                    {option.note}
+                    {option.count !== undefined && (
+                      <>
+                        <span aria-hidden="true" className="px-1.5">
+                          ·
+                        </span>
+                        <span className="tabular-nums">
+                          {option.count === 0
+                            ? "Ingen prosjekter"
+                            : `${option.count} ${projectsWord(option.count)}`}
+                        </span>
+                      </>
+                    )}
+                  </span>
+                </span>
+              </div>
+            </Fragment>
+          );
+        const { project } = option;
+        const [category] = categoryLabels(project.categories);
+        return (
+          <Fragment key={option.key}>
+            {before?.kind !== "project" && (
+              <div aria-hidden="true" className={heading}>
+                Prosjekter
+              </div>
+            )}
+            <div
+              {...shared}
+              aria-label={`${project.title}, ${projectPlace(project)}, ${statuses[project.status].label}`}
+              data-search-project={project.id}
+            >
+              <span className={icon}>
+                {category && <CategoryIcon category={category} size={16} />}
+              </span>
+              <span className={lines}>
+                <span className={firstLine}>
+                  <Marked text={project.title} query={query} />
+                </span>
+                <span className={cx(secondLine, "flex min-w-0 items-center")}>
+                  <span className="min-w-0 truncate">{projectPlace(project)}</span>
+                  <span aria-hidden="true" className="shrink-0 px-1.5">
+                    ·
+                  </span>
+                  <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap">
+                    <i className={statusTone[project.status].mark} />
+                    {statuses[project.status].label}
+                  </span>
+                </span>
+              </span>
+            </div>
+          </Fragment>
+        );
+      })}
+      {query && !places && !projects && (
+        <p className={cx("text-ui text-muted", mobile ? "px-3 py-3" : "py-3")}>
+          Ingen prosjekter eller steder passer søket.
+        </p>
+      )}
+    </div>
+  );
+}

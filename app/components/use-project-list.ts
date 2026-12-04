@@ -9,7 +9,7 @@ import {
 } from "../lib/data";
 import type { ProjectActivity } from "../lib/community";
 import { inPlace as placeHas, projectPlaces } from "../lib/places";
-import { searchText } from "../lib/project-filters";
+import { searchIds, searchIndex } from "../lib/search";
 import { programmeBudget, sectionsOf } from "../lib/programmes";
 
 // Dates are ISO strings, which order as plain strings: far quicker than
@@ -82,15 +82,14 @@ export function useProjectList({
     const missing = kept.filter((project) => !drawn.includes(project));
     return missing.length ? [...drawn, ...missing] : drawn;
   }, [matching, projects, selectedId]);
-  const needle = query.trim().toLocaleLowerCase("nb");
+  const needle = query.trim();
+  // Read once per list, so each search is quick to run as it's typed.
+  const index = useMemo(() => searchIndex(projects), [projects]);
   // Search narrows the list, not the map; it can find places outside the view.
-  const searchHits = useMemo(
-    () =>
-      needle
-        ? matching.filter((project) => searchText(project).includes(needle))
-        : matching,
-    [matching, needle],
-  );
+  const searchHits = useMemo(() => {
+    const ids = needle ? searchIds(index, needle) : null;
+    return ids ? matching.filter((project) => ids.has(project.id)) : matching;
+  }, [index, matching, needle]);
   // Each programme's sections, found once per read, and the programme each
   // section is listed as.
   const { sectionLists, rowOf } = useMemo(() => {
@@ -171,6 +170,8 @@ export function useProjectList({
   }, [activity, bounds, inArea, nearby, placesOf, rowOf, searchHits, sectionLists, sort]);
   return {
     placesOf,
+    /** Every project, ready to search (see `lib/search.ts`). */
+    index,
     matching,
     mapProjects,
     needle,
