@@ -108,24 +108,33 @@ const gripBar = (
 
 /**
  * Below its full height, a drawer runs past the screen's bottom edge; a
- * blur along that edge says there is more of it. It sits on the popup, held
- * to the screen edge against the drawer's offset and drag. Base UI's
- * variables don't inherit, so the popup copies them into one this takes by
- * `inherit`: passed down to all the popup holds, each frame of a drag
- * restyled it all.
+ * blur along that edge says there is more of it.
  *
- * The offset changes at once while the popup eases to it, so the blur eases
- * back by it in the popup's own time and curve, staying on the edge the whole
- * way. Under a finger both move with it, frame for frame. It comes and goes
- * by its strength (`--edge-in`), not its opacity, under which it would blur
- * nothing.
+ * `held`: it stands in the drawer's viewport, fixed to the screen, and the
+ * popup moves under it (`screenEdge` on DrawerContent). Only for a drawer
+ * that never slides in or out, such as the list's, as it would stay behind
+ * over the map.
+ *
+ * Otherwise it sits on the popup, held to the screen edge against the
+ * drawer's offset and drag. Base UI's variables don't inherit, so the popup
+ * copies them into one this takes by `inherit`: passed down to all the popup
+ * holds, each frame of a drag restyled it all. The offset changes at once
+ * while the popup eases to it, so the blur eases back by it in the popup's
+ * own time and curve; should the two ever fall out of step, the blur shows
+ * up the sheet, well clear of the edge.
+ *
+ * It comes and goes by its strength (`--edge-in`), not its opacity, under
+ * which it would blur nothing.
  */
 export function ScrollFade({
   shown,
+  held = false,
 }: {
   shown: boolean;
   /** No longer drawn: the sheet's own edge closes it. Kept for callers. */
   ruled?: boolean;
+  /** Fixed to the screen in the drawer's viewport (see above). */
+  held?: boolean;
 }) {
   return (
     <EdgeBlur
@@ -133,9 +142,15 @@ export function ScrollFade({
       shown
       data-scroll-fade={shown ? "" : undefined}
       className={cx(
-        "bottom-0 z-10 h-16",
-        "[--drawer-visible-bottom:inherit] translate-y-[calc(-1*var(--drawer-visible-bottom))]",
-        "transition-[--edge-in,translate] duration-450 ease-[cubic-bezier(0.22,1,0.36,1)] group-data-swiping/drawer-popup:transition-[--edge-in] motion-reduce:transition-none",
+        // Held, over its popup (`mobileDrawerClasses`), its sibling.
+        held ? "bottom-0 z-[801] h-16" : "bottom-0 z-10 h-16",
+        "ease-[cubic-bezier(0.22,1,0.36,1)] duration-450 motion-reduce:transition-none",
+        held
+          ? "transition-[--edge-in]"
+          : [
+              "[--drawer-visible-bottom:inherit] translate-y-[calc(-1*var(--drawer-visible-bottom))]",
+              "transition-[--edge-in,translate] group-data-swiping/drawer-popup:transition-[--edge-in]",
+            ],
         shown ? "[--edge-in:1]" : "[--edge-in:0]",
       )}
     />

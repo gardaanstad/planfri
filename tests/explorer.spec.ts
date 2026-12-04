@@ -912,8 +912,11 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
       .first();
     await expect(result).toBeInViewport();
     await expect(page.locator("[data-map-controls]")).toBeVisible();
+    // Held to the screen's edge beside the sheet, in its viewport.
     await expect(
-      page.locator("[data-explorer-drawer] [data-scroll-fade]"),
+      page.locator(
+        "[data-slot=drawer-viewport]:has([data-explorer-drawer]) > [data-scroll-fade]",
+      ),
     ).toHaveCount(1);
     await shot(page, "mobile-list-middle");
     // A project opened from it rests at the same height over it.

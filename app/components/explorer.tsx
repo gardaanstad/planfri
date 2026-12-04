@@ -141,7 +141,6 @@ import {
   Panel,
   PanelDrawer,
   ScrollFade,
-  visibleBottomClasses,
 } from "./panel";
 import { takeLoginIntent } from "../lib/login-intent";
 import { categorySummary } from "../lib/project-filters";
@@ -355,8 +354,10 @@ function foldHeight(): DrawerSnapPoint {
   return `${Math.max(compactMapInset, height)}px`;
 }
 // The map controls ride a drawer's top edge, 14px clear of its border.
+// They fade out midway up a swipe (`coverControls`), on a layer of their own
+// from the start: made for the fade, it held up that frame of the swipe.
 const controlsSlotClasses = cx(
-  "absolute inset-x-0 bottom-full h-0",
+  "absolute inset-x-0 bottom-full h-0 will-change-[opacity]",
   "transition-[opacity,visibility] duration-150 motion-reduce:transition-none",
   "data-covered:invisible data-covered:opacity-0",
   "[&_[data-map-controls]]:bottom-[15px]!",
@@ -2723,8 +2724,9 @@ export default memo(function Explorer({
       news={news.get(project.id)}
       onOpen={openListCard}
       onSave={saveCard}
-      // Read when the pointer moves, by when it is defined below.
-      onHover={(id, hovering) => hoverCard(id, hovering)}
+      // Stable, as every callback here: a fresh one would render every row
+      // with the explorer, a phone's sheet let go included.
+      onHover={hoverCard}
     />
   );
   // Desktop: what collapses the sidebar, a tile at the start of its bar,
@@ -4212,13 +4214,14 @@ export default memo(function Explorer({
                         </button>
                       </div>
                     )}
-                    {/* For the list's own rows. It stays while a panel is over
-                    it, so it is already there as a closing panel leaves. */}
-                    <ScrollFade
-                      shown={snapPoint === middleSnapPoint}
-                      ruled={snapPoint !== 1}
-                    />
                   </>
+                }
+                screenEdge={
+                  // For the list's own rows, fixed to the screen's bottom
+                  // edge as the sheet moves under it. It stays while a panel
+                  // is over it, so it is already there as a closing panel
+                  // leaves.
+                  <ScrollFade held shown={snapPoint === middleSnapPoint} />
                 }
                 data-explorer-drawer=""
                 data-panel-open={liveLayers.length > 0 || undefined}
@@ -4226,7 +4229,6 @@ export default memo(function Explorer({
                 motion={snapInstantly ? "instant" : meetQuickly ? "quick" : undefined}
                 className={cx(
                   explorerDrawerClasses,
-                  visibleBottomClasses,
                   // Let Base UI swipe the drawer before its content starts scrolling,
                   // unless the content is scrolled already (`useScrolledMark`).
                   snapPoint !== 1 &&

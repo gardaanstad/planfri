@@ -163,6 +163,11 @@ const floatingGap: number = 8;
  * A floating drawer stands clear of the screen's edges by `--sheet-gap`. While
  * it is dragged, the gap follows it: whole at the height it rested at, none
  * at full height, in step in between. Let go, the gap eases on to its rest.
+ *
+ * Its width changes with the gap, which lays out its content anew on every
+ * frame: from the drag's start until it has eased to rest, the viewport is
+ * marked `data-sheet-moving`, and what of the content is out of sight skips
+ * its layout then (see globals.css).
  */
 function useFloatingGap(content: HTMLElement | null, floating?: boolean) {
   const floatingRef = React.useRef(floating);
@@ -200,9 +205,11 @@ function useFloatingGap(content: HTMLElement | null, floating?: boolean) {
           frame = requestAnimationFrame(() => {
             frame = requestAnimationFrame(release);
           });
-          // Let go floating, it frees what the drag pinned.
+          // At rest, it lays out whole again; let go floating, it frees
+          // what the drag pinned.
           window.clearTimeout(timer);
           timer = window.setTimeout(() => {
+            viewport.removeAttribute("data-sheet-moving");
             if (floatingRef.current) unpinLines(content);
           }, drawerDuration + 30);
         }
@@ -211,8 +218,10 @@ function useFloatingGap(content: HTMLElement | null, floating?: boolean) {
       if (!dragging) {
         dragging = true;
         cancelAnimationFrame(frame);
+        window.clearTimeout(timer);
         if (floatingRef.current) pinLines(content, viewport);
         viewport.setAttribute("data-sheet-dragging", "");
+        viewport.setAttribute("data-sheet-moving", "");
       }
       // Opened at full height, it has not rested floating yet.
       const from = rest > 0 && rest < height ? rest : height * 0.42;
@@ -242,6 +251,7 @@ function useFloatingGap(content: HTMLElement | null, floating?: boolean) {
       cancelAnimationFrame(frame);
       window.clearTimeout(timer);
       release();
+      viewport.removeAttribute("data-sheet-moving");
     };
   }, [content, tracking]);
 }
@@ -349,7 +359,13 @@ function usePinnedLines(content: HTMLElement | null, floating?: boolean) {
       "[data-slot=drawer-popup]",
     )?.parentElement;
     if (!content || !viewport || !floatingGap) return;
-    if (floating === false && was === true) pinLines(content, viewport);
+    // Dragged there, the drag pinned them as it began (`useFloatingGap`).
+    if (
+      floating === false &&
+      was === true &&
+      !viewport.hasAttribute("data-sheet-moving")
+    )
+      pinLines(content, viewport);
     if (!floating) return;
     // Shrinking, it stays pinned until its sides have come back in.
     const timer = window.setTimeout(
@@ -488,6 +504,7 @@ function DrawerContent({
   contentClassName,
   handle,
   edge,
+  screenEdge,
   layer: viewportLayer = "z-50",
   motion,
   restOffset = false,
@@ -513,6 +530,11 @@ function DrawerContent({
    * placed past its top edge moves with it, frame for frame.
    */
   edge?: React.ReactNode;
+  /**
+   * Rendered in the viewport after the popup, fixed to the screen while the
+   * popup moves under it, and clipped with it when it floats.
+   */
+  screenEdge?: React.ReactNode;
   /** The viewport's layer, over other drawers': `z-50` unless given. */
   layer?: string;
   /** Moving at once (`instant`), or faster than usual (`quick`). */
@@ -628,6 +650,7 @@ function DrawerContent({
             {children}
           </DrawerPrimitive.Content>
         </DrawerPrimitive.Popup>
+        {screenEdge}
       </DrawerPrimitive.Viewport>
     </DrawerPortal>
   );

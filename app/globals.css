@@ -462,12 +462,16 @@
   inherits: false;
 }
 /*
- * While it's dragged, the list's rows out of sight skip their layout, so
- * each frame lays out only those in sight; each keeps the height it last
- * had (`contain-intrinsic-size: auto`), so nothing moves as a drag starts.
- * Only then: a row swapped in as the map moves would come back at a guess.
+ * While the sidebar is dragged wider or narrower, or a phone's floating
+ * sheet widens and narrows as it is dragged and eases to rest
+ * (`data-sheet-moving`, see drawer.tsx), the list's rows out of sight skip
+ * their layout, so each frame lays out only those in sight; each keeps the
+ * height it last had (`contain-intrinsic-size: auto`), so nothing moves as
+ * a drag starts. Only then: a row swapped in as the map moves would come
+ * back at a guess.
  */
-[data-resizing] [data-card-id] {
+[data-resizing] [data-card-id],
+[data-sheet-moving] [data-card-id] {
   content-visibility: auto;
 }
 /* What of a drawer shows, for its `ScrollFade`, which inherits it. */
