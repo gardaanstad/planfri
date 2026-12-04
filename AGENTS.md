@@ -19,7 +19,8 @@ Before landing (see Landing), run `bun run lint`, `bun run typecheck`, and the s
 - `saved.spec.ts`: read state, unread marks, saving, Lagret
 - `suggestions.spec.ts`: suggestions and moderation, Ettersyn
 - `history.spec.ts`: project revisions, and budget and year drift
-- `time-travel.spec.ts`: Tidsreise's steps through a project's phases, year by year (no browser)
+- `timeline.spec.ts`: timelines of steps (a phase more than once, shelved, taken up again), status changes, labels, reading the old form, and the migration to steps (no browser)
+- `time-travel.spec.ts`: Tidsreise's steps through a project's timeline, year by year (no browser)
 - `consultations.spec.ts`: open consultations (høringer): deadlines, the list's chip, the page's notice, a correction adding one
 - `open-data.spec.ts`: the GeoJSON and CSV exports, and a project's embed
 - `uploads.spec.ts`: photo uploads
@@ -50,7 +51,13 @@ Its screenshots have the type right: headless Chromium on Linux hints fonts to t
 
 # Development data
 
-`local.db` holds a copy of production's projects plus fictional updates and comments (`bun run db:sample`, rerun with `--if-stale` and migrations by `bun dev` and Preview). When a change needs projects of a particular kind to try out (a long title, no photo, a line, many updates, a deep thread), write a `local-samples/<name>.ts` in your worktree using `localProject()` from `scripts/local-samples.ts`, with ids starting `local-`, and run `bun run db:sample`. The folder is gitignored and only reaches your worktree's database; delete the file and rerun to remove its rows. Specs use `scripts/seed-data.ts`, not this.
+`local.db` holds a copy of production's projects plus fictional updates and comments (`bun run db:sample`, rerun with `--if-stale` and migrations by `bun dev` and Preview). When a change needs projects of a particular kind to try out (a long title, no photo, a line, many updates, a deep thread, a timeline that went back and forth), write a `local-samples/<name>.ts` in your worktree using `localProject()` from `scripts/local-samples.ts`, with ids starting `local-` (its own updates' ids not: those are read as overlays), and run `bun run db:sample`. The folder is gitignored and only reaches your worktree's database; delete the file and rerun to remove its rows. Specs use `scripts/seed-data.ts`, not this.
+
+# Timelines and migrations
+
+A project's timeline is `timeline`, a list of steps in order, one of them `now`; a phase may come more than once. `status`, `shelved` and `year` are read off it (`withTimeline` in `app/lib/timeline.ts`) and never set on their own: change where a project stands with `moveTo`, `setNow`, `addPhase` and the like, which keep its history. Specs build one with `phased()` in `tests/support.ts`, or list the steps.
+
+Stored data SQL can't rewrite is migrated in code after the SQL migrations (`scripts/migrate.ts`), recorded by name in `data_migration` (see `app/lib/db/timelines.ts`), and the app reads anything not yet migrated as it would be (the JSON columns' read in `app/lib/db/schema.ts`). Keep a migration idempotent, and the old form's fields for the deploy that runs it: the old code serves while the new one builds. A migration in `drizzle/` gets a journal `when` after the last one's; drizzle-kit stamps today's time, which drizzle skips if it's earlier.
 
 # Landing
 

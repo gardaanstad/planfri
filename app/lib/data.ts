@@ -67,11 +67,34 @@ export type ProjectUpdate = {
     by?: string;
   };
 };
-/** The phases with a start date of their own; "Ferdig" has `year`. */
-export const datedPhases = ["proposed", "planned", "construction"] as const;
-export type DatedPhase = (typeof datedPhases)[number];
-export type PhaseDates = Partial<Record<DatedPhase, string>>;
-export type PhaseSources = Partial<Record<Status, string>>;
+/**
+ * One step on a project's way: a phase it went into, or is to go into,
+ * when, and where that's from. A project's timeline is a list of them, in
+ * order; a phase may come more than once (see `lib/timeline.ts`).
+ */
+export type PhaseStep = {
+  /**
+   * Its own, kept through edits: what "Nå", the editor and Oppdateringer
+   * know it by. Unique within its timeline; new ones are `s-` and eight hex
+   * digits, those read from the old form their phase's name.
+   */
+  id: string;
+  phase: Status;
+  /**
+   * When it began, or for Ferdig when it was or is to be done: a year or a
+   * month (`2024`, `2024-03`). None while it isn't known.
+   */
+  date?: string;
+  /** The page that dates it, https. */
+  source?: string;
+  /**
+   * Set aside: a proposal no one takes further for now, "Lagt på is". Only
+   * a Foreslått step; the project steps back on the map while it's in one.
+   */
+  shelved?: true;
+  /** Where the project is now. Exactly one step has it. */
+  now?: true;
+};
 /**
  * An earlier figure, entered by hand: what a budget or a completion year was
  * said to be, when (a year or a month, `2019`, `2019-03`) and where.
@@ -94,11 +117,16 @@ export type Project = {
   city: string;
   /** Main categories, each optionally with subcategories; see categoryTree. */
   categories: Category[];
+  /**
+   * The phase it's in now: its timeline's `now` step's. Read off the
+   * timeline and kept with it (see `withTimeline`), so the list, the map,
+   * the filters and the exports read it at once; never set on its own.
+   */
   status: Status;
   /**
-   * A proposal set aside: Oslo's new metro tunnel, say. It reads as
-   * Foreslått everywhere and only steps further back on the map. Only a
-   * Foreslått project is shelved.
+   * A proposal set aside ("Lagt på is"): its `now` step is a shelved one.
+   * It reads as Foreslått everywhere and only steps further back on the
+   * map. Read off the timeline, as `status` is.
    */
   shelved?: boolean;
   /** Cover photo; empty when the project has none. */
@@ -117,21 +145,24 @@ export type Project = {
   center: Point;
   geometry: Point[];
   geometryType: "area" | "line";
-  /** When it's done, or due: a year. Foreslått projects have none. */
-  year: string;
-  /** When each phase began, as a year or a month (`2024`, `2024-03`). */
-  phaseDates?: PhaseDates;
   /**
-   * Phases the project never had, left off its timeline: never a proposal,
-   * no planning of its own, or (as a joke, mostly) never done.
+   * When it's done, or due: the year of its Ferdig step, the one it's in
+   * or the next ahead. Foreslått projects have none. Read off the
+   * timeline, as `status` is.
    */
-  skippedPhases?: SkippablePhase[];
-  /** Where each phase's date is from; "Ferdig"'s backs `year`. */
-  phaseSources?: PhaseSources;
+  year: string;
+  /**
+   * Its way, in order: the phases it has been through, the one it's in
+   * (`now`) and those ahead, each when it began. Never empty. A phase left
+   * out is one it never had (never a proposal, no planning of its own); one
+   * that comes again is a step back or a fresh start (planned, then set
+   * aside, then taken up again). See `lib/timeline.ts`.
+   */
+  timeline: PhaseStep[];
   /**
    * Where its timeline stands now, when set by hand: an event or post's id, or
-   * `phase` for the start of the phase it's in. Unset, it's the latest
-   * event that has happened in that phase or after, else the phase.
+   * `phase` for the start of the step it's in. Unset, it's the latest
+   * event that has happened in that step or after, else the step.
    */
   nowAt?: string;
   updated: string;
@@ -193,11 +224,9 @@ export type ListUpdate = Omit<ProjectUpdate, "body" | "sourceUrl"> & {
  * What a project's own page reads, below its first lines, and the list,
  * the map and the filters don't.
  */
-export const recordOnly = [
-  "description",
-  "descriptionSource",
-  "phaseSources",
-] as const;
+export const recordOnly = ["description", "descriptionSource"] as const;
+/** A step as the list carries it: where its date is from is the record's. */
+export type ListStep = Omit<PhaseStep, "source">;
 /**
  * A project as every explorer page and poll carries it: what the list, the
  * map, the filters and the sorts read, its description cut to the lede a
@@ -206,8 +235,9 @@ export const recordOnly = [
  */
 export type ListProject = Omit<
   Project,
-  (typeof recordOnly)[number] | "updates"
+  (typeof recordOnly)[number] | "updates" | "timeline"
 > & {
+  timeline: ListStep[];
   /** The description's first paragraph, cut short: a card shows two lines. */
   lede?: string;
   /** Names the record it was cut from; see `lib/list-project.ts`. */
@@ -392,6 +422,12 @@ export const blankProject: Project = {
   categories: [],
   status: "planned",
   year: "",
+  timeline: [
+    { id: "proposed", phase: "proposed" },
+    { id: "planned", phase: "planned", now: true },
+    { id: "construction", phase: "construction" },
+    { id: "completed", phase: "completed" },
+  ],
   developer: "",
   center: [0, 0],
   geometry: [],
@@ -485,19 +521,6 @@ export const statuses: Record<Status, { label: string; color: string }> = {
   completed: { label: "Ferdigstilt", color: "#4f9279" },
 };
 export const statusOrder = Object.keys(statuses) as Status[];
-/** The phases a project's timeline can do without; never Under bygging. */
-export const skippablePhases = ["proposed", "planned", "completed"] as const;
-export type SkippablePhase = (typeof skippablePhases)[number];
-/** The phases on a project's timeline: all four but those it skipped. */
-export function projectPhases(
-  project: Pick<Project, "status" | "skippedPhases">,
-): Status[] {
-  return statusOrder.filter(
-    (phase) =>
-      phase === project.status ||
-      !project.skippedPhases?.includes(phase as SkippablePhase),
-  );
-}
 /** Preset views for drawing maps, suggested when entering a project's place. */
 export const cities: Record<string, { center: Point; zoom: number }> = {
   Oslo: { center: [59.912, 10.747], zoom: 13 },

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { cx } from "../lib/cn";
 import { finishYear, formatBudget, type ListProject, statuses } from "../lib/data";
+import { finishIndex } from "../lib/timeline";
 import { statusTone } from "../lib/ui";
 import { programmeSince } from "../lib/programmes";
 
@@ -81,13 +82,17 @@ export default function ProjectPlate({
 
 /**
  * The figures a project lacks, as the line under its head names them:
- * "budsjett og ferdigår". Empty when it has them all.
+ * "budsjett og ferdigår". Empty when it has them all. A year only while
+ * its timeline has a Ferdig ahead to date (a proposal has none).
  */
 export function missingFigures(project: ListProject, budget = project.budget) {
   const missing = [
     !budget && "budsjett",
     // A programme's year is its sections': it's theirs that's missing.
-    project.status !== "proposed" && !project.programme && !project.year && "ferdigår",
+    finishIndex(project.timeline) >= 0 &&
+      !project.programme &&
+      !project.year &&
+      "ferdigår",
   ].filter((name): name is string => Boolean(name));
   return missing.length > 1
     ? `${missing.slice(0, -1).join(", ")} og ${missing.at(-1)}`

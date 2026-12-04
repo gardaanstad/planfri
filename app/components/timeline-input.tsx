@@ -1,22 +1,40 @@
 "use client";
-import { Check, ChevronDown, Link2, Plus } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronDown,
+  Link2,
+  Plus,
+  Snowflake,
+} from "lucide-react";
 import { osloDay } from "../lib/consultations";
 import { useState } from "react";
 import {
-  type DatedPhase,
   isPost,
+  type PhaseStep,
   type Project,
-  projectPhases,
   type ListUpdate,
   type ProjectUpdate,
-  skippablePhases,
-  type SkippablePhase,
   type Status,
-  statusOrder,
   withEvents,
 } from "../lib/data";
 import { cx } from "../lib/cn";
-import { phaseLabels as stepLabels } from "../lib/project-timeline";
+import {
+  addPhase,
+  appendStep,
+  finishIndex,
+  missingPhases,
+  moveStep,
+  moveTo,
+  nowIndex,
+  phaseRank,
+  removeStep,
+  setNow,
+  type Standing,
+  standingChoices,
+  stepLabels,
+  stepNames,
+} from "../lib/timeline";
 import EstimateInput from "./estimate-input";
 import PhaseTimeline from "./phase-timeline";
 import {
@@ -30,12 +48,11 @@ import {
   validEventDate,
 } from "./project-edit";
 
-const validYear = (year: string) => /^\d{4}$/.test(year);
-
-/** A phase off the line, as its button to put it back names it. */
-const phaseLabels: Record<SkippablePhase, string> = {
+/** A phase to put on the line, as its button names it. */
+const phaseNames: Record<Status, string> = {
   proposed: "Foreslått",
   planned: "Planlegges",
+  construction: "Under bygging",
   completed: "Ferdig",
 };
 
@@ -44,12 +61,9 @@ function preview(draft: Project): Project {
   const saved = finalize(draft);
   return {
     ...saved,
-    phaseDates: Object.fromEntries(
-      Object.entries(saved.phaseDates ?? {}).filter(([, date]) =>
-        validDate(date),
-      ),
+    timeline: saved.timeline.map(({ date, ...step }) =>
+      date && validDate(date) ? { ...step, date } : step,
     ),
-    year: validYear(saved.year) ? saved.year : "",
   };
 }
 
@@ -80,14 +94,24 @@ const chip = cx(
   "pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-1",
 );
 
+/** A step's control in the details: a small icon button. */
+const stepTool = cx(
+  "inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-muted",
+  "hover:bg-ink/[0.05] hover:text-ink disabled:pointer-events-none disabled:opacity-35",
+  "focus-visible:ring-2 focus-visible:ring-accent outline-none pointer-coarse:size-10",
+);
+
 /**
- * A project's phase and dates, edited on its timeline as it shows: dates
- * typed where they read, "Nå" above the step it's at, and a step's dot to
- * take it off the line. Events go on the line too, by their dates; what
- * was taken off waits below to be put back. Posts show among them as they
- * are, since editing the timeline never changes one. Below, under "Kilder
- * og detaljer", each phase takes the link its date is from, and each event
- * a text telling it in full and its source.
+ * A project's timeline, edited as it shows: dates typed where they read,
+ * "Nå" above the step it's in, and a step's dot to take it off the line.
+ * Events go on the line too, by their dates. Below it, what the line lacks
+ * waits to be put on (a Foreslått it never had, the way on after it was set
+ * aside), with "Lagt på is" to set it aside, events and consultations.
+ * Posts show among the events as they are, since editing the timeline never
+ * changes one. Under "Kilder og detaljer", each step takes the link its
+ * date is from, and can change its phase or its place: any way a project
+ * took can be told, a phase coming as often as it came. Each event takes a
+ * text telling it in full and its source.
  */
 export default function TimelineInput({
   draft,
@@ -102,43 +126,75 @@ export default function TimelineInput({
   showErrors?: boolean;
 }) {
   const [added, setAdded] = useState<string>();
+  // A step just put on the line, to type its date into.
+  const [addedStep, setAddedStep] = useState<string>();
   // Open while anything's filled in, until it's closed or opened by hand.
   const [details, setDetails] = useState<boolean>();
   // Each event's last clear date, to hold it in place while it's retyped.
   const [held, setHeld] = useState<Record<string, string>>({});
-  const phases = projectPhases(draft);
+  const steps = draft.timeline;
+  const current = nowIndex(steps);
+  const labels = stepLabels(steps);
+  const names = stepNames(steps);
   const milestones = draft.updates.filter((update) => !isPost(update));
 
-  const value = (phase: Status) =>
-    phase === "completed"
-      ? draft.year
-      : (draft.phaseDates?.[phase as DatedPhase] ?? "");
+  const stepOf = (id: string) => steps.find((step) => step.id === id);
+  const value = (id: string) => stepOf(id)?.date ?? "";
   const unclearEvent = (milestone: ListUpdate) =>
     showErrors && Boolean(milestone.date.trim()) && !eventDate(milestone).valid;
-  const unclear = (typed: string, year = false) =>
-    showErrors &&
-    Boolean(typed.trim()) &&
-    !(year ? validYear(typed.trim()) : validDate(storedDate(typed)));
-
-  const setSkipped = (phase: SkippablePhase, skip: boolean) => {
-    const others = (draft.skippedPhases ?? []).filter(
-      (other) => other !== phase,
+  const unclear = (typed: string) =>
+    showErrors && Boolean(typed.trim()) && !validDate(storedDate(typed));
+  // A proposal has no year: no Ferdig ahead of one is dated.
+  const undatable = (id: string) => {
+    const index = steps.findIndex((step) => step.id === id);
+    return (
+      steps[index]?.phase === "completed" &&
+      index > current &&
+      steps[current].phase === "proposed"
     );
-    const skipped = skip
-      ? skippablePhases.filter(
-          (other) => other === phase || others.includes(other),
-        )
-      : others;
-    // Taking off the phase it's in moves it on to the next, or back from
-    // the end.
-    const left = phases.filter((other) => other !== phase || !skip);
-    const position = statusOrder.indexOf(phase);
-    const status =
-      skip && phase === draft.status
-        ? (left.find((other) => statusOrder.indexOf(other) > position) ??
-          left.at(-1)!)
-        : draft.status;
-    change({ skippedPhases: skipped, status });
+  };
+  // The Ferdig the year is due by, whose earlier years are told under it.
+  const finish = finishIndex(steps);
+
+  const setSteps = (timeline: PhaseStep[], focus?: string) => {
+    change({ timeline });
+    if (focus) setAddedStep(focus);
+  };
+  const changeStep = (id: string, patch: Partial<PhaseStep>) =>
+    setSteps(
+      steps.map((step) => (step.id === id ? { ...step, ...patch } : step)),
+    );
+  /** A step's phase, as its select chooses it: "Lagt på is" a shelved proposal. */
+  const setPhase = (id: string, choice: Standing) =>
+    setSteps(
+      steps.map((step) => {
+        if (step.id !== id) return step;
+        const rest = { ...step };
+        delete rest.shelved;
+        return choice === "shelved"
+          ? { ...rest, phase: "proposed", shelved: true }
+          : { ...rest, phase: choice };
+      }),
+    );
+  const putBack = (phase: Status) => {
+    const next = addPhase(steps, phase);
+    setSteps(next.steps, next.id);
+  };
+  // Set aside: a proposal again, with nothing ahead of it, dated as typed.
+  const shelve = () => {
+    const next = moveTo(steps, "shelved");
+    setSteps(next, next[nowIndex(next)].id);
+  };
+  // A step at the end, the phase after the last one's, to be set as wanted.
+  const appendOne = () => {
+    const lastPhase = steps.at(-1)?.phase ?? "proposed";
+    const phase =
+      (Object.keys(phaseRank) as Status[]).find(
+        (other) => phaseRank[other] === phaseRank[lastPhase] + 1,
+      ) ?? "planned";
+    const next = appendStep(steps, phase);
+    setSteps(next.steps, next.id);
+    setDetails(true);
   };
 
   const setMilestones = (next: ProjectUpdate[]) =>
@@ -171,9 +227,12 @@ export default function TimelineInput({
       ),
     );
 
-  const skipped = skippablePhases.filter((phase) => !phases.includes(phase));
+  const missing = missingPhases(steps);
+  // Set aside from where it is: never once it's done, nor while it's on the shelf.
+  const shelvable =
+    !steps[current]?.shelved && steps[current]?.phase !== "completed";
   const detailed =
-    Object.values(draft.phaseSources ?? {}).some(Boolean) ||
+    steps.some((step) => step.source) ||
     Boolean(draft.yearEstimates?.length) ||
     milestones.some(
       (milestone) =>
@@ -222,17 +281,12 @@ export default function TimelineInput({
         edit={{
           idPrefix,
           value,
-          undatable: (phase) =>
-            phase === "completed" && draft.status === "proposed",
-          invalid: (phase) => unclear(value(phase), phase === "completed"),
-          setValue: (phase, text) =>
-            change(
-              phase === "completed"
-                ? { year: text }
-                : { phaseDates: { ...draft.phaseDates, [phase]: text } },
-            ),
-          setNow: (status, nowAt) => change({ status, nowAt }),
-          remove: (phase) => setSkipped(phase as SkippablePhase, true),
+          undatable,
+          invalid: (id) => unclear(value(id)),
+          setValue: (id, text) => changeStep(id, { date: text }),
+          setNow: (id, nowAt) => change({ timeline: setNow(steps, id), nowAt }),
+          remove: (id) => setSteps(removeStep(steps, id)),
+          focusStep: addedStep,
           milestones,
           milestoneInvalid: unclearEvent,
           placedBy: (milestone) => {
@@ -259,30 +313,26 @@ export default function TimelineInput({
         }}
       />
       <div className="mt-3 flex flex-wrap items-center gap-1.5">
-        {skipped.map((phase) => (
+        {missing.map((phase) => (
           <button
             key={phase}
             type="button"
             className={chip}
-            aria-label={`Legg til ${phaseLabels[phase]}`}
-            onClick={() => setSkipped(phase, false)}
+            aria-label={`Legg til ${phaseNames[phase]}`}
+            onClick={() => putBack(phase)}
           >
             <Plus size={12} aria-hidden="true" />
-            {phaseLabels[phase]}
+            {phaseNames[phase]}
           </button>
         ))}
-        {draft.status === "proposed" && (
+        {shelvable && (
           <button
             type="button"
-            className={cx(
-              chip,
-              "aria-pressed:border-solid aria-pressed:border-ink-soft aria-pressed:text-ink",
-            )}
-            aria-pressed={Boolean(draft.shelved)}
-            data-tooltip="Et forslag som er lagt bort: vises som Foreslått, men svakere på kartet"
-            onClick={() => change({ shelved: !draft.shelved || undefined })}
+            className={chip}
+            data-tooltip="Lagt bort: et forslag igjen, uten noe foran seg. Vises svakere på kartet"
+            onClick={shelve}
           >
-            {draft.shelved && <Check size={12} aria-hidden="true" />}
+            <Snowflake size={12} aria-hidden="true" />
             Lagt på is
           </button>
         )}
@@ -330,27 +380,69 @@ export default function TimelineInput({
           aria-label="Kilder og detaljer"
           data-timeline-details=""
         >
-          {phases.map((phase) => {
-            const date = value(phase).trim();
-            const label = stepLabels[phase];
+          {steps.map((step, index) => {
+            const date = step.date?.trim();
+            const label = labels[index];
             return (
-              <li key={phase} className="py-2">
-                <p className="text-ui leading-5 font-medium text-ink">
-                  {label}
-                  {date && (
-                    <span className="font-normal text-muted"> · {date}</span>
-                  )}
-                </p>
-                {sourceField(
-                  label.toLowerCase(),
-                  draft.phaseSources?.[phase],
-                  (url) =>
-                    change({
-                      phaseSources: { ...draft.phaseSources, [phase]: url },
-                    }),
+              <li key={step.id} className="py-2" data-step-details={step.id}>
+                <div className="flex items-center gap-1">
+                  <p className="mr-auto min-w-0 text-ui leading-5 font-medium text-ink">
+                    {label}
+                    {date && (
+                      <span className="font-normal text-muted"> · {date}</span>
+                    )}
+                    {index === current && (
+                      <span className="font-normal text-muted"> · nå</span>
+                    )}
+                  </p>
+                  {/* Its phase, as a status: Lagt på is a shelved proposal. */}
+                  <label className="relative flex min-h-8 shrink-0 items-center rounded-lg pr-5 pl-2 text-xs text-muted hover:bg-ink/[0.05] hover:text-ink pointer-coarse:min-h-10">
+                    <span className="sr-only">Fase for {names[index]}</span>
+                    <select
+                      className="cursor-pointer appearance-none bg-transparent outline-none"
+                      value={step.shelved ? "shelved" : step.phase}
+                      onChange={(event) =>
+                        setPhase(step.id, event.target.value as Standing)
+                      }
+                    >
+                      {standingChoices.map((choice) => (
+                        <option key={choice.value} value={choice.value}>
+                          {choice.label}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown
+                      size={12}
+                      aria-hidden="true"
+                      className="pointer-events-none absolute right-1.5"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    className={stepTool}
+                    aria-label={`Flytt ${names[index]} tidligere`}
+                    data-tooltip="Tidligere"
+                    disabled={index === 0}
+                    onClick={() => setSteps(moveStep(steps, step.id, -1))}
+                  >
+                    <ArrowUp size={14} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    className={stepTool}
+                    aria-label={`Flytt ${names[index]} senere`}
+                    data-tooltip="Senere"
+                    disabled={index === steps.length - 1}
+                    onClick={() => setSteps(moveStep(steps, step.id, 1))}
+                  >
+                    <ArrowDown size={14} aria-hidden="true" />
+                  </button>
+                </div>
+                {sourceField(label.toLowerCase(), step.source, (url) =>
+                  changeStep(step.id, { source: url }),
                 )}
                 {/* When it was due before: most delays predate Planfri. */}
-                {phase === "completed" && draft.status !== "proposed" && (
+                {index === finish && (
                   <EstimateInput
                     kind="year"
                     className="mt-1"
@@ -362,6 +454,16 @@ export default function TimelineInput({
               </li>
             );
           })}
+          <li className="py-1">
+            <button
+              type="button"
+              className="-ml-1 inline-flex min-h-9 items-center gap-1.5 rounded-lg px-1 text-ui font-medium text-accent hover:underline hover:underline-offset-4"
+              onClick={appendOne}
+            >
+              <Plus size={14} aria-hidden="true" />
+              Legg til fase
+            </button>
+          </li>
           {dated.map((milestone) => {
             const consultation = milestone.consultation;
             const name =

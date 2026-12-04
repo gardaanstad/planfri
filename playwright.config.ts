@@ -80,6 +80,8 @@ export default defineConfig({
           "timeline-entries-moderator@example.test",
           "timeline-crowded-moderator@example.test",
           "timeline-leader-moderator@example.test",
+          "timeline-shelf-moderator@example.test",
+          "legacy-timeline-moderator@example.test",
           "first-comment-moderator@example.test",
           "drawing-moderator@example.test",
           "snapping-moderator@example.test",

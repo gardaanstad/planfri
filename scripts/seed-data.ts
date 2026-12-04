@@ -4,6 +4,7 @@ import {
   type Point,
   type Project,
 } from "../app/lib/data";
+import { type LegacyTimeline, upgradeProject } from "../app/lib/timeline";
 
 /**
  * Illustrative projects and comments, written to the test database by
@@ -24,7 +25,12 @@ const base = {
   developer: unknownDeveloper,
   updates: [],
 };
-export const seedProjects: Project[] = [
+/**
+ * A seed as written: its timeline the usual four phases, "Nå" on `status`,
+ * Ferdig dated by `year` and the rest by `phaseDates`, read as steps.
+ */
+type SeedProject = Omit<Project, "timeline"> & Pick<LegacyTimeline, "phaseDates">;
+export const seedProjects: Project[] = ([
   {
     ...base,
     id: "bispevika-sor",
@@ -594,7 +600,7 @@ export const seedProjects: Project[] = [
     updated: "2026-07-20T09:00:00",
     developer: "Bærum kommune",
   },
-];
+] satisfies SeedProject[]).map((item) => upgradeProject(item));
 export const seedComments: Comment[] = [
   {
     id: "c1",

@@ -8,6 +8,7 @@ import {
   withEvents,
   withPhotos,
 } from "./data";
+import { withTimeline } from "./timeline";
 
 export type SuggestionKind = "project" | "correction" | "update" | "agent";
 export type SuggestionStatus = "pending" | "approved" | "rejected";
@@ -17,12 +18,7 @@ export const correctionKeys = [
   "title",
   "description",
   "descriptionSource",
-  "status",
-  "shelved",
-  "year",
-  "phaseDates",
-  "skippedPhases",
-  "phaseSources",
+  "timeline",
   "nowAt",
   "updates",
   "categories",
@@ -200,8 +196,6 @@ export function applyChanges(
     next.yearEstimates = undefined;
   if ("descriptionSource" in changes)
     next.descriptionSource = changes.descriptionSource || undefined;
-  if ("phaseSources" in changes && !Object.keys(changes.phaseSources ?? {}).length)
-    next.phaseSources = undefined;
   if ("nowAt" in changes) next.nowAt = changes.nowAt || undefined;
   if ("partOf" in changes) next.partOf = changes.partOf || undefined;
   if ("related" in changes)
@@ -211,7 +205,8 @@ export function applyChanges(
   if (changes.city !== undefined || changes.district !== undefined)
     next.district = next.district.trim() || next.city;
   if (changes.geometry) next.center = centroid(changes.geometry);
-  return next;
+  // Where it stands follows its timeline.
+  return withTimeline(next);
 }
 
 // The schemas live apart, so the client gets these rules without zod.

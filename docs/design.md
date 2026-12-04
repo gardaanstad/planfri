@@ -891,13 +891,13 @@ variant); never use `@media (hover)` by hand.
   its dot and name, the finish year and the budget in one quiet line
   parted by middle dots, a missing one left out, with the counts at the
   line's end. No photo, so the default list loads no images. **Cards**
-  (expanded) put the budget and the phases on one line in place of those
-  values: the budget first, then two phases at most by the timeline's
+  (expanded) put the budget and the steps on one line in place of those
+  values: the budget first, then two steps at most by the timeline's
   names, the ones that matter: the one it's in, marked by its dot in `ink`
   and `font-medium`, then Byggestart while that's ahead and dated, else the
-  last dated, most often Ferdig ("Planstart 2024 → Byggestart 2028",
-  "Byggestart 2020 → Ferdig 2030"; the one it's in alone once it's in the
-  last), a 12px arrow between, in one row centred on the words. Then a two-line `text-sm
+  last dated ahead, most often Ferdig ("Planstart 2024 → Byggestart 2028",
+  "Byggestart 2020 → Ferdig 2030", "Lagt på is 2020"; the one it's in alone
+  when nothing dated lies ahead), a 12px arrow between, in one row centred on the words. Then a two-line `text-sm
   ink-soft` excerpt, photos, and the comment and save actions (no updates),
   quiet until hovered. A photo that hasn't loaded shows a muted spinner in
   its frame, faded in after 300ms so a quick load shows none (white in the
@@ -932,10 +932,15 @@ variant); never use `@media (hover)` by hand.
   names it in one row between hairlines ("Del 3 av 3 i Ferjefri E39");
   pressed, it unfolds the programme, then every section in order, this one
   marked.
-- **Phase timeline** (`PhaseTimeline`): the phases on a line, those passed
-  solid, the one it's in in its status colour as far as time has come,
-  those ahead hollow; phases named with their dates, events dots alone,
-  each named on hover and pressed for its entry in Oppdateringer.
+- **Phase timeline** (`PhaseTimeline`): the project's steps on a line,
+  those passed solid, the one it's in in its status colour as far as time
+  has come, those ahead hollow; steps named with their dates, events dots
+  alone, each named on hover and pressed for its entry in Oppdateringer. A
+  phase can come again, named for it ("Lagt på is", "Ny planstart", "Ny
+  byggestart", "Foreslått på nytt"); one set aside ends the line, fading
+  out. Stretches from a proposal (its first, or one on the shelf) are drawn
+  short unless events fall on them. The share image shows four steps at
+  most: the one it's in and those ahead first.
 - **Galleries**: ‹ and › on soft discs halfway down the photo's sides,
   shown under the pointer (always on touch), stepping round from the last
   photo to the first and back; "2 / 3" in the bottom right corner. Nothing
@@ -1071,10 +1076,18 @@ variant); never use `@media (hover)` by hand.
     explorer's map. Phones keep the small map as a section. Points are
     only ever drawn, never typed.
   - **"Nå" on the timeline** stands over the latest event or post that has
-    happened in the phase it's in or after, else over the phase. Put by
-    hand on an event, a post or a phase (`nowAt`), the line is solid that
+    happened in the step it's in or after, else over the step. Put by
+    hand on an event, a post or a step (`nowAt`), the line is solid that
     far and no further. Unchosen, an event offers it as a dot-sized dashed
     ring above its dot, so close neighbours never cover each other.
+  - **Steps** come off by their dot (any but the last one left; the one
+    it's in hands "Nå" back to the step before). Under the line, dashed
+    chips put on what the last stretch lacks, where it belongs ("+
+    Foreslått" first, "+ Ferdig" last; after "Lagt på is", the way on), and
+    "Lagt på is" sets it aside: a shelved proposal after the step it's in,
+    nothing ahead. Under "Kilder og detaljer" each step has its phase (a
+    quiet select), earlier and later arrows and its source, and "Legg til
+    fase" puts one at the end: any way a project took can be drawn.
   - ⌘/Ctrl+Enter saves a new project from anywhere in it.
 - **Empty states** (`EmptyState`): centred, a `text-body font-medium`
   title, a `text-ui muted` line, then text-link actions.

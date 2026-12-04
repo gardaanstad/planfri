@@ -16,7 +16,9 @@ import {
   cookieHeaders,
   db,
   apart,
+  dueIn,
   member,
+  phased,
   mutation,
   projectAction,
   signIn,
@@ -32,8 +34,7 @@ function freshProject(overrides: Partial<Project> = {}): Project {
     ...apart(seedProjects[0]),
     id: `test-history-${randomUUID()}`,
     title: `Historikkprosjekt ${randomUUID().slice(0, 6)}`,
-    status: "construction",
-    year: "2027",
+    ...phased({ status: "construction", year: "2027" }),
     budget: 4_200_000_000,
     developer: "Bane NOR",
     updates: [],
@@ -139,9 +140,8 @@ test("every change records a revision, kept as a trail once deleted", async ({
 
   // A moderator's edit and a member's approved correction.
   await save(request, moderator, {
-    ...created,
+    ...dueIn(created, "2028"),
     budget: 6_000_000_000,
-    year: "2028",
   });
   const submitted = await mutation(
     request,
@@ -273,9 +273,8 @@ test("the drift summary is stored with the project as each revision is written",
 
   // An edit: both figures changed, each from its first value.
   const edited = await save(request, moderator, {
-    ...created,
+    ...dueIn(created, "2028"),
     budget: 6_000_000_000,
-    year: "2028",
   });
   expect(budgets(edited.recorded)).toEqual([4_200_000_000, 6_000_000_000]);
   expect((await stored(created.id))?.year.map((figure) => figure.value)).toEqual([
@@ -347,9 +346,8 @@ test("a project shows how its budget and year drifted, and its changes", async (
     true,
   );
   await save(request, moderator, {
-    ...created,
+    ...dueIn(created, "2029"),
     budget: 7_800_000_000,
-    year: "2029",
   });
 
   await signIn(context, moderator);

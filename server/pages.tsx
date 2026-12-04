@@ -395,7 +395,6 @@ const notEmbedded = [
   "website",
   "budgetEstimates",
   "yearEstimates",
-  "phaseSources",
   "recorded",
   "contributors",
   "related",
@@ -413,6 +412,12 @@ function embedded(project: Project): Project {
     developer: "",
     center: shortPoint(project.center),
     geometry: project.geometry.map(shortPoint),
+    // Its steps without where their dates are from.
+    timeline: project.timeline.map((step) => {
+      const shown = { ...step };
+      delete shown.source;
+      return shown;
+    }),
   };
   for (const key of notEmbedded) delete shown[key];
   return shown;

@@ -1,10 +1,9 @@
 import {
   centroid,
-  datedPhases,
   datePeriod,
   dateTime,
   finishYear,
-  type PhaseDates,
+  type ListStep,
   type Point,
   type ListProject,
   type Project,
@@ -12,6 +11,7 @@ import {
   statusOrder,
 } from "./data";
 import { projectPoints } from "./project-filters";
+import { nowIndex, standing } from "./timeline";
 
 /*
  * Programmes and their sections. A programme (InterCity on Vestfoldbanen,
@@ -24,12 +24,12 @@ import { projectPoints } from "./project-filters";
  * are read, so it never goes stale as they change.
  */
 
-/** When a section starts: its first dated phase, else when it's done. */
+/** When a section starts: its first dated step, else when it's done. */
 function startOf(project: ListProject) {
-  for (const phase of datedPhases) {
-    const date = project.phaseDates?.[phase];
-    if (date) return datePeriod(date)[0];
-  }
+  const first = project.timeline.find(
+    (step) => step.date && step.phase !== "completed",
+  );
+  if (first?.date) return datePeriod(first.date)[0];
   const year = finishYear(project);
   return year ? datePeriod(year)[0] : Infinity;
 }
@@ -94,21 +94,31 @@ function withSections<P extends ListProject>(programme: P, ordered: P[]): P {
   };
   if (!ordered.length) return base;
   const status = programmeStatus(ordered);
-  const phaseDates: PhaseDates = {};
-  for (const phase of datedPhases) {
-    const first = ordered
-      .map((section) => section.phaseDates?.[phase])
-      .filter((date): date is string => Boolean(date))
+  // Its way, the usual one: each phase from the first section to go into
+  // it, Ferdig when the last is done, "Nå" where its sections put it.
+  const first = (phase: Status) =>
+    ordered
+      .flatMap((section) =>
+        section.timeline.flatMap((step) =>
+          step.phase === phase && step.date ? [step.date] : [],
+        ),
+      )
       .sort((a, b) => datePeriod(a)[0] - datePeriod(b)[0])[0];
-    if (first) phaseDates[phase] = first;
-  }
+  // Done or due once every section says when (see `finishOf`).
+  const finish = status === "proposed" ? undefined : finishOf(ordered) || undefined;
+  const timeline: ListStep[] = statusOrder.map((phase) => {
+    const date = phase === "completed" ? finish : first(phase);
+    return {
+      id: phase,
+      phase,
+      ...(date && { date }),
+      ...(phase === status && { now: true as const }),
+    };
+  });
   return {
     ...base,
-    status,
-    shelved: undefined,
-    year: status === "proposed" ? "" : finishOf(ordered),
-    phaseDates,
-    skippedPhases: undefined,
+    timeline,
+    ...standing(timeline),
     nowAt: undefined,
     center: centroid(ordered.map((section) => section.center)),
   };
@@ -180,13 +190,19 @@ export function framePoints(project: ListProject, projects: ListProject[]): Poin
   return sections.length ? sections.flatMap(projectPoints) : projectPoints(project);
 }
 
-/** A stretch of a section's timeline in one phase, in ms. */
-export type PhaseSpan = { phase: Status; from: number; to: number };
+/** A stretch of a section's timeline in one step, in ms. */
+export type PhaseSpan = {
+  phase: Status;
+  /** A proposal set aside. */
+  shelved?: boolean;
+  from: number;
+  to: number;
+};
 
 /**
- * A section's phases as stretches of time: each from its start to the next
- * phase's, construction to when it's done, the phase it's in up to now. A
- * phase with no start, or none to end it, has no stretch; a finished
+ * A section's steps as stretches of time: each from its start to the next
+ * dated step's (a building to when it's done), the step it's in up to now.
+ * A step with no start, or none to end it, has no stretch; a finished
  * section's end is `done`.
  */
 export function phaseSpans(
@@ -195,26 +211,34 @@ export function phaseSpans(
 ): { spans: PhaseSpan[]; done?: number } {
   const finish = finishYear(project);
   const done = finish ? dateTime(finish) : undefined;
-  const current = statusOrder.indexOf(project.status);
-  const starts = datedPhases
-    .map((phase) => {
-      const date = project.phaseDates?.[phase];
-      return date ? { phase, at: datePeriod(date)[0] } : undefined;
-    })
-    .filter((start): start is { phase: Status & (typeof datedPhases)[number]; at: number } =>
-      Boolean(start),
-    );
+  const current = nowIndex(project.timeline);
+  // Where each dated step falls: a start at its beginning, Ferdig midway.
+  const dated = project.timeline.flatMap((step, index) =>
+    step.date
+      ? [
+          {
+            step,
+            index,
+            at:
+              step.phase === "completed"
+                ? dateTime(step.date)
+                : datePeriod(step.date)[0],
+          },
+        ]
+      : [],
+  );
   const spans: PhaseSpan[] = [];
-  starts.forEach(({ phase, at }, index) => {
-    const next = starts[index + 1]?.at;
+  dated.forEach(({ step, index, at }, order) => {
+    if (step.phase === "completed") return;
     const to =
-      next ??
-      (phase === "construction" && done !== undefined
-        ? done
-        : statusOrder.indexOf(phase) === current
-          ? Math.max(now, at)
-          : undefined);
-    if (to !== undefined && to > at) spans.push({ phase, from: at, to });
+      dated[order + 1]?.at ?? (index === current ? Math.max(now, at) : undefined);
+    if (to !== undefined && to > at)
+      spans.push({
+        phase: step.phase,
+        ...(step.shelved && { shelved: true }),
+        from: at,
+        to,
+      });
   });
   return { spans, done: project.status === "completed" ? done : undefined };
 }
@@ -228,7 +252,8 @@ export function phaseSpans(
 export function programmeSince(project: ListProject, now = Date.now()) {
   const { status } = project;
   if (!project.programme || finishYear(project) || status === "completed") return undefined;
-  const date = project.phaseDates?.[status];
+  // Its "Nå" step's date: when its first section went into that phase.
+  const date = project.timeline[nowIndex(project.timeline)]?.date;
   const start = date ? datePeriod(date)[0] : Infinity;
   return start <= now ? String(new Date(start).getUTCFullYear()) : undefined;
 }

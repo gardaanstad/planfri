@@ -58,8 +58,7 @@ export async function readCheckQueue(): Promise<CheckQueueRow[]> {
       status: data.status,
       shelved: data.shelved,
       year: data.year,
-      phaseDates: data.phaseDates,
-      skippedPhases: data.skippedPhases,
+      timeline: data.timeline,
       updated: data.updated,
     },
   }));

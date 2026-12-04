@@ -2,14 +2,13 @@ import {
   dateTime,
   formatPhaseDate,
   ownPhotos,
+  type PhaseStep,
   type Point,
   type Project,
   projectEvents,
-  projectPhases,
   unknownDeveloper,
 } from "./data";
-import { phaseDate } from "./phase-track";
-import { phaseLabels } from "./project-timeline";
+import { finishIndex, nowIndex, stepDate, stepLabels } from "./timeline";
 
 /**
  * Ettersyn: what's likely wrong or missing on a project, for moderators to
@@ -78,21 +77,48 @@ export const staleMonths = 12;
 /** How long "Ser riktig ut" silences staleness. */
 export const staleSilenceMonths = 6;
 
-/** The fields each check reads; a silence holds while they're unchanged. */
-const checkFields: Record<CheckId, (keyof Project)[]> = {
-  "start-passed": ["status", "shelved", "phaseDates"],
-  overdue: ["status", "year", "skippedPhases"],
-  "finish-passed": ["status", "year", "skippedPhases"],
-  "phase-order": ["status", "phaseDates", "year", "skippedPhases"],
-  drawing: ["geometry", "geometryType"],
-  stale: [],
-  "no-finish": ["status", "year", "skippedPhases"],
-  "description-source": ["description", "descriptionSource"],
-  "date-sources": ["phaseDates", "year", "skippedPhases", "phaseSources"],
-  developer: ["developer"],
-  website: ["website"],
-  photo: ["image", "images"],
+/**
+ * The timeline as the checks of its standing and dates read it: each
+ * step's phase, date and whether it's shelved, and which it's in; not its
+ * id or source, so a source added never brings back an issue silenced.
+ */
+const timelineFacts = (project: Pick<Project, "timeline">) =>
+  project.timeline.map((step) => [
+    step.phase,
+    step.date ?? null,
+    step.shelved ?? null,
+    step.now ?? null,
+  ]);
+
+/** The timeline with where each date is from, for the sources' check. */
+const timelineSources = (project: Pick<Project, "timeline">) =>
+  project.timeline.map((step) => [step.phase, step.date ?? null, step.source ?? null]);
+
+/** What each check reads; a silence holds while it's unchanged. */
+const checkInputs: Record<CheckId, (project: Project) => unknown[]> = {
+  "start-passed": (p) => [timelineFacts(p)],
+  overdue: (p) => [timelineFacts(p)],
+  "finish-passed": (p) => [timelineFacts(p)],
+  "phase-order": (p) => [timelineFacts(p)],
+  drawing: (p) => [p.geometry, p.geometryType],
+  stale: () => [],
+  "no-finish": (p) => [timelineFacts(p)],
+  "description-source": (p) => [p.description, p.descriptionSource],
+  "date-sources": (p) => [timelineSources(p)],
+  developer: (p) => [p.developer],
+  website: (p) => [p.website],
+  photo: (p) => [p.image, p.images],
 };
+
+/** The checks that read the timeline, whose silences the migration moved. */
+export const timelineChecks: CheckId[] = [
+  "start-passed",
+  "overdue",
+  "finish-passed",
+  "phase-order",
+  "no-finish",
+  "date-sources",
+];
 
 /** FNV-1a, in base 36: short enough to store, stable on server and client. */
 function hash(text: string) {
@@ -104,11 +130,32 @@ function hash(text: string) {
   return (value >>> 0).toString(36);
 }
 
-/** The fields `check` reads, as they are now, hashed. */
+/** What `check` reads, as it is now, hashed. */
 export function checkFingerprint(project: Project, check: CheckId) {
   return hash(
-    JSON.stringify(checkFields[check].map((key) => project[key] ?? null)),
+    JSON.stringify(checkInputs[check](project).map((value) => value ?? null)),
   );
+}
+
+/**
+ * What `check` read of a project stored before timelines were steps, hashed
+ * as it was then: for moving the silences stored for it (see
+ * `lib/db/timelines.ts`).
+ */
+export function legacyCheckFingerprint(
+  data: Record<string, unknown>,
+  check: CheckId,
+) {
+  const fields: Partial<Record<CheckId, string[]>> = {
+    "start-passed": ["status", "shelved", "phaseDates"],
+    overdue: ["status", "year", "skippedPhases"],
+    "finish-passed": ["status", "year", "skippedPhases"],
+    "phase-order": ["status", "phaseDates", "year", "skippedPhases"],
+    "no-finish": ["status", "year", "skippedPhases"],
+    "date-sources": ["phaseDates", "year", "skippedPhases", "phaseSources"],
+  };
+  const keys = fields[check];
+  return keys && hash(JSON.stringify(keys.map((key) => data[key] ?? null)));
 }
 
 /** The silence to store when a moderator says an issue looks right. */
@@ -195,7 +242,7 @@ export function lastChange(project: Project, now: number) {
   }
   return times.length ? Math.max(...times) : undefined;
 }
-/** A phase date's span, as its first and last month (`2015` is all of it). */
+/** A step date's span, as its first and last month (`2015` is all of it). */
 function dateSpan(date: string) {
   const [year, month] = date.split("-").map(Number);
   return month
@@ -203,15 +250,26 @@ function dateSpan(date: string) {
     : { from: year * 12 + 1, to: year * 12 + 12 };
 }
 
+/** A step as a check names it: its place, its label on the line and its date. */
+export type NamedStep = { step: PhaseStep; index: number; label: string; date: string };
+
+/** The steps with a date, each named as the timeline names it. */
+function datedSteps(project: Pick<Project, "timeline">): NamedStep[] {
+  const labels = stepLabels(project.timeline);
+  return project.timeline.flatMap((step, index) =>
+    step.date && stepDate.test(step.date)
+      ? [{ step, index, label: labels[index], date: step.date }]
+      : [],
+  );
+}
+
 /**
- * The first phase dated before one that comes ahead of it on the
+ * The first step dated before one that comes ahead of it on the
  * timeline (planning begun in 2015 for a project proposed in 2017),
  * with that one.
  */
-export function phaseOutOfOrder(project: Project) {
-  const dated = projectPhases(project)
-    .map((phase) => ({ phase, date: phaseDate(project, phase) }))
-    .filter(({ date }) => /^\d{4}(-\d{2})?$/.test(date));
+export function phaseOutOfOrder(project: Pick<Project, "timeline">) {
+  const dated = datedSteps(project);
   for (let later = 1; later < dated.length; later++)
     for (let earlier = 0; earlier < later; earlier++)
       if (
@@ -219,6 +277,36 @@ export function phaseOutOfOrder(project: Project) {
       )
         return { earlier: dated[earlier], later: dated[later] };
   return undefined;
+}
+
+/**
+ * The first step ahead of where the project is, Ferdig aside, whose date
+ * has wholly gone by: Byggestart due in 2024, still planned in 2026. None
+ * while it's a proposal set aside, which has nothing due.
+ */
+export function stepPassed(project: Pick<Project, "timeline">, now: number) {
+  const current = nowIndex(project.timeline);
+  if (project.timeline[current]?.shelved) return undefined;
+  return datedSteps(project).find(
+    ({ step, index, date }) =>
+      index > current && step.phase !== "completed" && periodPassed(date, now),
+  );
+}
+
+/**
+ * The step that dates the year it's done or due: Ferdig, at or after "Nå".
+ * None for a proposal, which has no year.
+ */
+export function finishStep(project: Pick<Project, "timeline">) {
+  const index = finishIndex(project.timeline);
+  return index < 0
+    ? undefined
+    : { step: project.timeline[index], index, label: "Ferdig" };
+}
+
+/** The dated steps with no source, each named as the timeline names it. */
+export function unsourcedSteps(project: Pick<Project, "timeline">) {
+  return datedSteps(project).filter(({ step }) => !step.source);
 }
 
 /**
@@ -236,34 +324,28 @@ export function projectChecks(
       issues.push({ check, severity: severities[check], reason });
   };
   const { status } = project;
-  const phases = projectPhases(project);
-  const finishes = phases.includes("completed");
-  const finish = finishes ? project.year : "";
+  const finish = finishStep(project);
+  // When it's done or due, a year or a month; a proposal has none.
+  const year = finish?.step.date ?? "";
   // A shelved proposal is set aside on purpose: neither late nor stale.
   const shelved = status === "proposed" && project.shelved;
   // A programme's standing, dates and shape are its sections', checked
   // there; only its own facts are its to check.
   const own = !project.programme;
 
-  const start = project.phaseDates?.construction;
-  if (
-    own &&
-    (status === "proposed" || status === "planned") &&
-    !shelved &&
-    start &&
-    periodPassed(start, now)
-  )
-    add("start-passed", `Byggestart ${formatPhaseDate(start)} passert`);
-  if (own && status === "construction" && finish && periodPassed(finish, now))
-    add("overdue", `Ferdig ${formatPhaseDate(finish)} passert`);
-  if (own && status === "planned" && finish && periodPassed(finish, now))
-    add("finish-passed", `Ferdig ${formatPhaseDate(finish)} passert`);
+  const passed = own ? stepPassed(project, now) : undefined;
+  if (passed)
+    add("start-passed", `${passed.label} ${formatPhaseDate(passed.date)} passert`);
+  if (own && status === "construction" && year && periodPassed(year, now))
+    add("overdue", `Ferdig ${formatPhaseDate(year)} passert`);
+  if (own && status === "planned" && year && periodPassed(year, now))
+    add("finish-passed", `Ferdig ${formatPhaseDate(year)} passert`);
 
   const order = own ? phaseOutOfOrder(project) : undefined;
   if (order)
     add(
       "phase-order",
-      `${phaseLabels[order.later.phase]} ${formatPhaseDate(order.later.date)} før ${phaseLabels[order.earlier.phase]} ${formatPhaseDate(order.earlier.date)}`,
+      `${order.later.label} ${formatPhaseDate(order.later.date)} før ${order.earlier.label} ${formatPhaseDate(order.earlier.date)}`,
     );
 
   if (own && !project.geometry.length) add("drawing", "Mangler tegning");
@@ -285,14 +367,12 @@ export function projectChecks(
   )
     add("stale", `Ingenting nytt på ${staleMonths} måneder`);
 
-  if (own && (status === "planned" || status === "construction") && finishes && !finish)
+  if (own && (status === "planned" || status === "construction") && finish && !finish.step.date)
     add("no-finish", "Mangler ferdigår");
 
   if (project.description.trim() && !project.descriptionSource)
     add("description-source", "Beskrivelsen mangler kilde");
-  const unsourced = phases.filter(
-    (phase) => own && phaseDate(project, phase) && !project.phaseSources?.[phase],
-  );
+  const unsourced = own ? unsourcedSteps(project) : [];
   if (unsourced.length)
     add(
       "date-sources",
@@ -359,8 +439,7 @@ export type CheckFacts = Pick<
   | "status"
   | "shelved"
   | "year"
-  | "phaseDates"
-  | "skippedPhases"
+  | "timeline"
   | "updated"
 >;
 /** A queue row as the server sends it. */

@@ -10,6 +10,7 @@ import {
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 import { normalizeCategories } from "../categories";
+import { upgradeKeys, upgradeProject } from "../timeline";
 
 /**
  * A JSON column, stored as text like `text(…, { mode: "json" })`, whose
@@ -29,6 +30,15 @@ function currentCategories<T extends Categorized>(value: T): T {
     ? { ...value, categories: normalizeCategories(value.categories) }
     : value;
 }
+
+/**
+ * A project as the app reads it: categories as the tree has them now, its
+ * timeline as steps, where it stands read off them. Rows stored before
+ * timelines were steps, or saved by the old code while the migration's
+ * deploy went out, read as steps here (see `upgradeProject`).
+ */
+const currentProject = <T extends object>(value: T): T =>
+  upgradeProject(currentCategories(value as Categorized) as T);
 
 export const user = sqliteTable("user", {
   id: text("id").primaryKey(),
@@ -110,7 +120,7 @@ export const project = sqliteTable(
   "project",
   {
     id: text("id").primaryKey(),
-    data: json<import("../data").Project>("data", currentCategories).notNull(),
+    data: json<import("../data").Project>("data", currentProject).notNull(),
     /**
      * The budgets and Ferdig years its revisions recorded, each change once:
      * worked out as a revision is written, so reading never scans them.
@@ -275,16 +285,26 @@ export const suggestion = sqliteTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     // A suggestion's project, changes and their base, read with current
-    // categories.
+    // categories; a new project with its timeline as steps, and what a
+    // correction applied named as now. A correction's changes need its
+    // project to be read as steps: see `upgradeCorrection`, where they're
+    // read.
     data: json<import("../suggestions").SuggestionData>("data", (data) => {
       const parts = data as Record<string, Categorized>;
+      const applied = (data as { applied?: unknown }).applied;
       return {
         ...data,
         ...Object.fromEntries(
           (["project", "changes", "base"] as const)
             .filter((key) => parts[key])
-            .map((key) => [key, currentCategories(parts[key])]),
+            .map((key) => [
+              key,
+              key === "project"
+                ? currentProject(parts[key]!)
+                : currentCategories(parts[key]),
+            ]),
         ),
+        ...(Array.isArray(applied) && { applied: upgradeKeys(applied) }),
       };
     }).notNull(),
     note: text("note").notNull().default(""),
@@ -353,9 +373,9 @@ export const projectRevision = sqliteTable(
     kind: text("kind", {
       enum: ["baseline", "create", "edit", "delete"],
     }).notNull(),
-    // The project as stored, read with current categories; for a deletion,
-    // as it was when deleted.
-    data: json<import("../data").Project>("data", currentCategories).notNull(),
+    // The project as stored, read as the app reads projects; for a
+    // deletion, as it was when deleted. Older ones stay in the old form.
+    data: json<import("../data").Project>("data", currentProject).notNull(),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
     // Who made the change: the moderator, or the one who approved a
     // suggestion. None for the baseline.
@@ -367,6 +387,16 @@ export const projectRevision = sqliteTable(
     index("project_revision_project_idx").on(t.projectId, t.createdAt),
   ],
 );
+
+/**
+ * Migrations of stored data that SQL can't do, run in code after the SQL
+ * ones (`scripts/migrate.ts`): each by name, with when it first ran, so one
+ * can finish its work later (see `lib/db/timelines.ts`).
+ */
+export const dataMigration = sqliteTable("data_migration", {
+  name: text("name").primaryKey(),
+  ranAt: integer("ran_at", { mode: "timestamp_ms" }).notNull(),
+});
 
 /**
  * For Better Auth's joins (`advanced.database.joins`): a session read with

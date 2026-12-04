@@ -2,47 +2,49 @@ import {
   dateTime,
   isPost,
   type ListProject,
+  type ListStep,
   type ListUpdate,
   projectEvents,
-  projectPhases,
   type ProjectUpdate,
-  type Status,
 } from "./data";
-import { phaseDate, phaseTimes } from "./phase-track";
+import { phaseTimes } from "./phase-track";
+import { nowIndex, stepLabels } from "./timeline";
 
-/** Each phase's step on the timeline, and its entry in Oppdateringer. */
-export const phaseLabels: Record<Status, string> = {
-  proposed: "Foreslått",
-  planned: "Planstart",
-  construction: "Byggestart",
-  completed: "Ferdig",
-};
+export { phaseLabels } from "./timeline";
 
 /**
- * One point of a project's timeline as Oppdateringer tells it: a phase it
- * reached, or an event on the way, posts among them.
+ * One point of a project's timeline as Oppdateringer tells it: a step it
+ * took, or an event on the way, posts among them.
  */
 export type TimelineEntry<U extends ListUpdate = ProjectUpdate> = {
-  /** A stored event's own id; a phase's from `phaseEntryId`. */
+  /** A stored event's own id; a step's from `phaseEntryId`. */
   id: string;
-  /** When it fell, or falls, in ms; unknown for a phase nothing dates. */
+  /** When it fell, or falls, in ms; unknown for a step nothing dates. */
   time?: number;
   /** Still to come: the next thing to happen. */
   upcoming: boolean;
 } & (
   | {
       kind: "phase";
-      phase: Status;
+      step: ListStep;
+      /** As the timeline names it: Planstart, Lagt på is, Ny byggestart. */
+      label: string;
       /** A year or a month, or none. */
       date: string;
+      /** The step the project is in now. */
+      current: boolean;
     }
   | { kind: "event"; event: U }
 );
 
-export const phaseEntryId = (phase: Status) => `phase-${phase}`;
+/**
+ * A step's entry's id: `phase-planned` for steps read from the old form,
+ * which named one step per phase, as entries were named before.
+ */
+export const phaseEntryId = (step: Pick<ListStep, "id">) => `phase-${step.id}`;
 
 /**
- * What Oppdateringer lists: the phases the project has reached and the
+ * What Oppdateringer lists: the steps the project has taken and the
  * events that have happened, newest first, after the next thing to happen
  * if it has a date. Posts are never still to come.
  *
@@ -54,18 +56,21 @@ export function timelineEntries<P extends ListProject>(
   now: number | null,
 ): TimelineEntry<P["updates"][number]>[] {
   type Entry = TimelineEntry<P["updates"][number]>;
-  const phases = projectPhases(project);
-  const current = phases.indexOf(project.status);
+  const steps = project.timeline;
+  const current = nowIndex(steps);
+  const labels = stepLabels(steps);
   const times = phaseTimes(project);
   const happened: Entry[] = [];
   const ahead: Entry[] = [];
-  phases.forEach((phase, index) => {
-    const date = phaseDate(project, phase);
+  steps.forEach((step, index) => {
+    const date = step.date ?? "";
     const entry = {
       kind: "phase" as const,
-      id: phaseEntryId(phase),
-      phase,
+      id: phaseEntryId(step),
+      step,
+      label: labels[index],
       date,
+      current: index === current,
       time: times[index],
       upcoming: false,
     };
@@ -84,7 +89,7 @@ export function timelineEntries<P extends ListProject>(
     if (isPost(event) || (now !== null && time <= now)) happened.push(entry);
     else if (now !== null) ahead.push(entry);
   }
-  // A phase nothing dates sits below those that are, in its order.
+  // A step nothing dates sits below those that are, in its order.
   const newest = happened
     .map((entry, order) => ({ entry, order }))
     .sort(

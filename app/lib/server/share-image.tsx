@@ -8,7 +8,6 @@ import {
   formatBudget,
   hasPhoto,
   projectEvents,
-  projectPhases,
   projectPlace,
   statuses,
   type Point,
@@ -16,13 +15,12 @@ import {
 } from "../data";
 import {
   heldTrack,
-  phaseDate,
   phaseTrack,
   trackPlace,
   trackProgress,
   type TrackPlace,
 } from "../phase-track";
-import { phaseLabels } from "../project-timeline";
+import { nowIndex, stepLabels } from "../timeline";
 import { shareImageSize, shareImageType, shareStatus, siteName } from "../share";
 import { serverNow } from "./clock";
 import { readUpload } from "./uploads";
@@ -174,20 +172,35 @@ function Facts({ project, onPhoto }: { project: Project; onPhoto: boolean }) {
 }
 
 /**
- * The project page's phase line, small: the phases behind it quiet, the one
+ * At most this many steps fit the image's width, each named with its year:
+ * the usual four phases.
+ */
+const shownSteps = 4;
+
+/**
+ * The project page's timeline, small: the steps behind it quiet, the one
  * it's in in its status colour, those ahead hollow, each named with its
- * year under its dot. As on the page, the stretch it's in fills in its
- * colour as far as time has come, when both its ends are dated and "Nå"
- * isn't set by hand. Without Ferdig the line runs on and fades out.
+ * year under its dot. A long way shows its last steps, with the one it's
+ * in and as many ahead as fit. As on the page, the stretch it's in fills
+ * in its colour as far as time has come, when both its ends are dated and
+ * "Nå" isn't set by hand. Without Ferdig at the end the line runs on and
+ * fades out.
  */
 function Timeline({ project, onPhoto }: { project: Project; onPhoto: boolean }) {
-  const phases = projectPhases(project);
-  const current = phases.indexOf(project.status);
-  const open = !phases.includes("completed");
-  const fill = lineFill(project, phases, serverNow().getTime());
+  const all = project.timeline;
+  const first = Math.min(
+    Math.max(all.length - shownSteps, 0),
+    nowIndex(all),
+  );
+  const steps = all.slice(first, first + shownSteps);
+  const shown = { ...project, timeline: steps };
+  const labels = stepLabels(all).slice(first, first + shownSteps);
+  const current = nowIndex(steps);
+  const open = steps.at(-1)?.phase !== "completed";
+  const fill = lineFill(shown, labels, serverNow().getTime());
   const span = width - 2 * gutter;
   // Steps spread evenly; an open line leaves room to run on.
-  const step = span / (open ? phases.length - 0.4 : Math.max(phases.length - 1, 1));
+  const step = span / (open ? steps.length - 0.4 : Math.max(steps.length - 1, 1));
   const x = (index: number) => index * step;
   const tone = {
     passed: onPhoto ? white(0.75) : "rgba(73,80,76,0.6)",
@@ -208,8 +221,8 @@ function Timeline({ project, onPhoto }: { project: Project; onPhoto: boolean }) 
         display: "flex",
       }}
     >
-      {phases.map((phase, index) => {
-        const last = index === phases.length - 1;
+      {steps.map((item, index) => {
+        const last = index === steps.length - 1;
         if (last && !open) return null;
         const from = x(index);
         const to = last ? span : x(index + 1);
@@ -224,7 +237,7 @@ function Timeline({ project, onPhoto }: { project: Project; onPhoto: boolean }) 
         } as const;
         return [
           <div
-            key={`line-${phase}`}
+            key={`line-${item.id}`}
             style={{
               ...line,
               width: to - from,
@@ -235,18 +248,18 @@ function Timeline({ project, onPhoto }: { project: Project; onPhoto: boolean }) 
           />,
           !(last && index === current) && fill(index) > 0 && (
             <div
-              key={`fill-${phase}`}
+              key={`fill-${item.id}`}
               style={{ ...line, width: (to - from) * fill(index), background: tone.now }}
             />
           ),
         ];
       })}
-      {phases.map((phase, index) => {
+      {steps.map((item, index) => {
         const state = stateOf(index);
         const size = state === "now" ? 24 : 16;
         return (
           <div
-            key={`dot-${phase}`}
+            key={`dot-${item.id}`}
             style={{
               position: "absolute",
               left: x(index) - size / 2,
@@ -266,22 +279,22 @@ function Timeline({ project, onPhoto }: { project: Project; onPhoto: boolean }) 
           />
         );
       })}
-      {phases.map((phase, index) => {
+      {steps.map((item, index) => {
         const state = stateOf(index);
-        const year = phaseDate(project, phase).slice(0, 4);
-        const first = index === 0;
-        const end = !open && index === phases.length - 1;
+        const year = (item.date ?? "").slice(0, 4);
+        const start = index === 0;
+        const end = !open && index === steps.length - 1;
         const box = 320;
         return (
           <div
-            key={`label-${phase}`}
+            key={`label-${item.id}`}
             style={{
               position: "absolute",
               top: lineY + 26,
-              left: first ? 0 : end ? span - box : x(index) - box / 2,
+              left: start ? 0 : end ? span - box : x(index) - box / 2,
               width: box,
               display: "flex",
-              justifyContent: first ? "flex-start" : end ? "flex-end" : "center",
+              justifyContent: start ? "flex-start" : end ? "flex-end" : "center",
               fontSize: small,
               whiteSpace: "nowrap",
             }}
@@ -297,7 +310,7 @@ function Timeline({ project, onPhoto }: { project: Project; onPhoto: boolean }) 
                       : onPhoto ? white(0.7) : colors.muted,
               }}
             >
-              {year ? `${phaseLabels[phase]} ${year}` : phaseLabels[phase]}
+              {year ? `${labels[index]} ${year}` : labels[index]}
             </span>
           </div>
         );
@@ -308,25 +321,25 @@ function Timeline({ project, onPhoto }: { project: Project; onPhoto: boolean }) 
 
 /**
  * How much of each stretch the page's timeline fills in the colour of the
- * phase it's in, from 0 to 1, as `PhaseTimeline` works it out: the stretch
+ * step it's in, from 0 to 1, as `PhaseTimeline` works it out: the stretch
  * under way as far as time has come, when both its ends are dated, and on
- * to the latest event that has happened past the phase; set by hand, as far
+ * to the latest event that has happened past the step; set by hand, as far
  * as "Nå" and no further.
  */
-function lineFill(project: Project, phases: Project["status"][], now: number) {
-  const current = phases.indexOf(project.status);
+function lineFill(project: Project, labels: string[], now: number) {
+  const steps = project.timeline;
+  const current = nowIndex(steps);
   const events = projectEvents(project);
   const times = events.map((event) => (event.date ? dateTime(event.date) : now));
   const track = phaseTrack(
     project,
-    phases.map((phase) => ({ label: phaseLabels[phase], date: phaseDate(project, phase) })),
+    steps.map((step, index) => ({ label: labels[index], date: step.date ?? "" })),
     times,
   );
   const held = heldTrack(track, current, now);
   const places: (TrackPlace | undefined)[] = times.map((time) => trackPlace(held, time));
   // Nothing dated to go by: they share the stretch under way, in order.
-  const stretches = track.open ? phases.length : phases.length - 1;
-  const unplaced = places.flatMap((place, index) => (place ? [] : [index]));
+  const stretches = track.open ? steps.length : steps.length - 1;  const unplaced = places.flatMap((place, index) => (place ? [] : [index]));
   unplaced.forEach((index, order) => {
     places[index] = {
       index: Math.min(Math.max(current, 0), stretches - 1),

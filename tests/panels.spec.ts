@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 import type { APIRequestContext } from "@playwright/test";
 import { seedProjects } from "../scripts/seed-data";
 import { projectPhotos, type Project } from "../app/lib/data";
+import { type LegacyTimeline, upgradeProject } from "../app/lib/timeline";
 import {
   accountMenuItem,
   openAccountPlace,
@@ -1234,7 +1235,11 @@ test.describe("programmes", () => {
     const moderator = await member({ username: uniqueName(), email });
     const tag = randomUUID().slice(0, 6);
     const id = (name: string) => `test-${name}-${tag}`;
-    const section = (index: number, overrides: Partial<Project>): Project => ({
+    // Its timeline the usual four phases, from its status and dates.
+    const section = (
+      index: number,
+      overrides: Partial<Project> & Pick<LegacyTimeline, "phaseDates">,
+    ): Project => upgradeProject({
       ...apart(project),
       id: id(`section-${index}`),
       title: `Strekning ${index} ${tag}`,
@@ -1245,6 +1250,7 @@ test.describe("programmes", () => {
       related: undefined,
       updates: [],
       ...overrides,
+      timeline: undefined,
     });
     const projects: Project[] = [
       section(1, {

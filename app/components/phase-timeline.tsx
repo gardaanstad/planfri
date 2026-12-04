@@ -17,9 +17,9 @@ import {
   formatPhaseDate,
   isPost,
   type ListProject,
+  type ListStep,
   type ListUpdate,
   projectEvents,
-  projectPhases,
   projectPosts,
   type ProjectUpdate,
   type Status,
@@ -27,23 +27,17 @@ import {
 import { cx } from "../lib/cn";
 import {
   heldTrack,
-  phaseDate,
   phaseTrack,
   type TrackPlace,
   trackPlace,
   trackProgress,
 } from "../lib/phase-track";
-import { phaseEntryId, phaseLabels } from "../lib/project-timeline";
+import { phaseEntryId } from "../lib/project-timeline";
+import { finishIndex, nowIndex, stepLabels, stepNames } from "../lib/timeline";
 import { statusTone } from "../lib/ui";
 import { useNow } from "./relative-time";
 import { showYear, yearDrift, yearDriftText } from "../lib/drift";
 import { driftSummary } from "./drift-note";
-
-/** When each phase began, or for "Ferdig" the year it's done or due. */
-function shownPhaseDate(project: ListProject, status: Status) {
-  const date = phaseDate(project, status);
-  return date && formatPhaseDate(date);
-}
 
 // What the fill of the stretch under way measures, for screen readers.
 const progressWords: Partial<Record<Status, string>> = {
@@ -52,22 +46,42 @@ const progressWords: Partial<Record<Status, string>> = {
   construction: "av byggetiden",
 };
 
+/**
+ * Each step's date field's name, the same whatever the project is in:
+ * Foreslått dato, Planstart, Byggestart, Ferdigår; one that comes again
+ * by its label (Ny planstart), a proposal's by "Dato for".
+ */
+export function dateNames(steps: readonly ListStep[]) {
+  const labels = stepLabels(steps);
+  return steps.map((step, index) => {
+    const label = labels[index];
+    if (label === "Foreslått") return "Foreslått dato";
+    if (step.phase === "completed")
+      return steps.slice(0, index).some((other) => other.phase === "completed")
+        ? "Ferdigår på nytt"
+        : "Ferdigår";
+    return step.phase === "proposed" ? `Dato for ${label.toLowerCase()}` : label;
+  });
+}
+
 /** The timeline as an editor: each part of it a control of its own. */
 export type TimelineEditing = {
   idPrefix: string;
-  /** A phase's date as typed; for Ferdig, its year. */
-  value: (phase: Status) => string;
-  /** No date to give: Ferdig while it's only a proposal. */
-  undatable: (phase: Status) => boolean;
-  invalid: (phase: Status) => boolean;
-  setValue: (phase: Status, text: string) => void;
+  /** A step's date as typed, by its id. */
+  value: (id: string) => string;
+  /** No date to give: Ferdig ahead of a proposal. */
+  undatable: (id: string) => boolean;
+  invalid: (id: string) => boolean;
+  setValue: (id: string, text: string) => void;
   /**
-   * Puts "Nå" on a phase or an event: the phase it's in, and where on the
+   * Puts "Nå" on a step or an event: the step it's in, and where on the
    * line it stands (`nowAt`, see `Project`), unset to follow the events.
    */
-  setNow: (phase: Status, nowAt?: string) => void;
-  /** Takes a phase off the line; none for Under bygging. */
-  remove: (phase: Status) => void;
+  setNow: (id: string, nowAt?: string) => void;
+  /** Takes a step off the line; none while it's the only one. */
+  remove: (id: string) => void;
+  /** A step just put on the line, to type its date into. */
+  focusStep?: string;
   /**
    * The draft's events, their dates as typed. Its posts show on the line
    * too, as they are: an edit never changes one.
@@ -397,10 +411,11 @@ const inlineInput = cx(
 );
 
 /**
- * The phases a project passes through, on a line across the panel: those
- * behind it quiet, the one it's in marked in its status colour, those ahead
- * hollow. Each step carries its date when it has one, and its events sit as
- * milestones where theirs fall between them: named, or for a post a dot.
+ * The steps a project takes, on a line across the panel: those behind it
+ * quiet, the one it's in marked in its status colour, those ahead hollow.
+ * A phase may come more than once (set aside, then taken up again). Each
+ * step carries its date when it has one, and its events sit as milestones
+ * where theirs fall between them: named, or for a post a dot.
  *
  * The stretches it has passed are drawn solid. Each step sits where its date
  * falls between its neighbours' (see `phaseTrack`). When the stretch it's in
@@ -410,7 +425,7 @@ const inlineInput = cx(
  * With `open`, a step or milestone that Oppdateringer tells of opens it
  * there. With `edit`, the line is its own editor: dates are typed where they
  * show, a step's dot takes it off the line, and "Nå" above a step makes it
- * the phase the project is in.
+ * the step the project is in.
  */
 export default function PhaseTimeline({
   project,
@@ -444,23 +459,31 @@ export default function PhaseTimeline({
   edit?: TimelineEditing;
 }) {
   const now = useNow();
-  const phases = projectPhases(project);
+  const steps = project.timeline;
+  const labels = stepLabels(steps);
+  const names = stepNames(steps);
+  const fieldNames = edit ? dateNames(steps) : [];
   const years = edit || phasesOnly ? undefined : yearDrift(project);
   const yearNote = years && yearDriftText(years);
   const yearSummary = years && driftSummary(years, showYear);
-  const current = phases.indexOf(project.status);
-  const texts = phases.map((status) => ({
-    label: phasesOnly ? "" : phaseLabels[status],
+  const current = nowIndex(steps);
+  const currentStep = steps[current];
+  // The Ferdig the year is due by: the one it's in, or the next ahead.
+  const finish = finishIndex(steps);
+  const texts = steps.map((step, index) => ({
+    label: phasesOnly ? "" : labels[index],
     // Editing, a step keeps room for its field.
     date: edit
-      ? edit.undatable(status)
+      ? edit.undatable(step.id)
         ? ""
-        : edit.value(status).padEnd(5, "0")
+        : edit.value(step.id).padEnd(5, "0")
       : phasesOnly
-        ? phaseDate(project, status).slice(0, 4)
-        : shownPhaseDate(project, status),
+        ? (step.date ?? "").slice(0, 4)
+        : step.date
+          ? formatPhaseDate(step.date)
+          : "",
   }));
-  const last = phases.length - 1;
+  const last = steps.length - 1;
   // Events, placed by their dates. While one's date is being typed it stays
   // where it last read clearly.
   const milestones = edit
@@ -481,14 +504,14 @@ export default function PhaseTimeline({
     // Ferdig's room takes its note too.
     yearNote
       ? texts.map((text, index) =>
-          phases[index] === "completed"
+          index === finish
             ? { ...text, date: `${text.date} (${yearNote})` }
             : text,
         )
       : texts,
     times.filter((time) => time !== undefined),
   );
-  const stretches = track.open ? phases : phases.slice(0, last);
+  const stretches = track.open ? steps : steps.slice(0, last);
   // "Nå" set by hand: on an event or post, or the phase's own start.
   const pinIndex =
     project.nowAt && project.nowAt !== "phase"
@@ -519,7 +542,7 @@ export default function PhaseTimeline({
 
   const listRef = useRef<HTMLOListElement>(null);
   // The stretches on the line, so each is observed as it comes and goes.
-  const steps = phases.join();
+  const stepIds = steps.map((step) => step.id).join();
   const [layout, setLayout] = useState<Layout | null>(null);
   // Labels can only be fitted once they're laid out; until then they wait
   // unseen. Fitted as the line is first laid out and on resize, from the
@@ -540,7 +563,7 @@ export default function PhaseTimeline({
     observer.observe(list);
     for (const stretch of list.children) observer.observe(stretch);
     return () => observer.disconnect();
-  }, [steps]);
+  }, [stepIds]);
   const shape = JSON.stringify([
     texts,
     yearNote,
@@ -792,7 +815,7 @@ export default function PhaseTimeline({
       ? { opensLabel: true as const, onClick: () => open.onOpen(entry) }
       : undefined;
 
-  const step = (status: Status, index: number) => {
+  const step = (item: ListStep, index: number) => {
     const edge =
       index === 0 ? "start" : index === last && !track.open ? "end" : "middle";
     const radius = index === current ? 5 : 3;
@@ -802,7 +825,8 @@ export default function PhaseTimeline({
         : edge === "end"
           ? "right-0 text-right"
           : "left-0 -translate-x-1/2 text-center";
-    const id = edit && `${edit.idPrefix}-${status}`;
+    const id = edit && `${edit.idPrefix}-${item.id}`;
+    const undatable = edit?.undatable(item.id);
     return (
       <>
         {edit && (
@@ -821,13 +845,13 @@ export default function PhaseTimeline({
               // Over the whole pill, so a press anywhere on it lands here.
               className="peer absolute inset-0 z-1 m-0 cursor-pointer appearance-none opacity-0"
               name={`${edit.idPrefix}-status`}
-              value={status}
-              aria-label={statusNames[status]}
+              value={item.id}
+              aria-label={names[index]}
               checked={index === current && !reach}
-              // Pinned to the phase when events that have happened from it on
+              // Pinned to the step when events that have happened from it on
               // would otherwise take "Nå"; else left to follow them.
               onChange={() =>
-                edit.setNow(status, eventsFrom(index) ? "phase" : undefined)
+                edit.setNow(item.id, eventsFrom(index) ? "phase" : undefined)
               }
             />
             <span
@@ -847,17 +871,17 @@ export default function PhaseTimeline({
             left: edge === "start" ? radius : edge === "end" ? -radius : 0,
           },
           edit
-            ? status !== "construction"
-              ? removing(statusNames[status], () => edit.remove(status))
+            ? steps.length > 1
+              ? removing(names[index], () => edit.remove(item.id))
               : undefined
-            : opening(phaseEntryId(status)),
-          { "data-phase-dot": status },
+            : opening(phaseEntryId(item)),
+          { "data-phase-dot": item.id },
         )}
         {eventTicks && !edit && !texts[index].date ? (
           // Undated, it goes unnamed on the line, but not unread.
           <span className="sr-only">{texts[index].label}</span>
         ) : hanging(
-          phaseEntryId(status),
+          phaseEntryId(item),
           {
             className: cx("absolute top-4 whitespace-nowrap", align),
             "data-step-label": "",
@@ -879,7 +903,7 @@ export default function PhaseTimeline({
             </span>
             )}
             {edit
-              ? !edit.undatable(status) && (
+              ? !undatable && (
                   <input
                     id={id || undefined}
                     className={cx(
@@ -891,16 +915,17 @@ export default function PhaseTimeline({
                           ? "-mx-1 ml-auto text-right"
                           : "mx-auto text-center",
                     )}
-                    aria-label={dateNames[status]}
-                    aria-invalid={edit.invalid(status) || undefined}
-                    inputMode={status === "completed" ? "numeric" : "decimal"}
-                    maxLength={status === "completed" ? 4 : 7}
-                    size={Math.max(edit.value(status).length, 4)}
-                    placeholder={status === "completed" ? "år" : "dato"}
+                    aria-label={fieldNames[index]}
+                    aria-invalid={edit.invalid(item.id) || undefined}
+                    inputMode="decimal"
+                    maxLength={7}
+                    size={Math.max(edit.value(item.id).length, 4)}
+                    placeholder={item.phase === "completed" ? "år" : "dato"}
                     autoComplete="off"
-                    value={edit.value(status)}
+                    autoFocus={edit.focusStep === item.id}
+                    value={edit.value(item.id)}
                     onChange={(event) =>
-                      edit.setValue(status, event.target.value)
+                      edit.setValue(item.id, event.target.value)
                     }
                   />
                 )
@@ -908,7 +933,7 @@ export default function PhaseTimeline({
                   <span className="block text-muted tabular-nums">
                     <span className="sr-only">, </span>
                     {texts[index].date}
-                    {status === "completed" && yearNote && (
+                    {index === finish && yearNote && (
                       // When it was first due, the rest named on hover and
                       // told in full under Ferdig in Oppdateringer.
                       <span
@@ -948,7 +973,7 @@ export default function PhaseTimeline({
         aria-label={`Nå: ${name}`}
         checked={checked}
         onChange={() =>
-          edit.setNow(phases[Math.min(place.index, last)]!, milestone.id)
+          edit.setNow(steps[Math.min(place.index, last)]!.id, milestone.id)
         }
       />
     );
@@ -1180,11 +1205,11 @@ export default function PhaseTimeline({
   };
 
   /**
-   * What a stretch of the line is, for its tooltip: the phase and the years
-   * it runs, from its step's date to the next one's.
+   * What a stretch of the line is, for its tooltip: the step and the years
+   * it runs, from its date to the next one's.
    */
-  const stretchTip = (status: Status, index: number) => {
-    const name = statusNames[status];
+  const stretchTip = (index: number) => {
+    const name = names[index];
     const from = texts[index]?.date;
     const to = index < last ? texts[index + 1]?.date : undefined;
     if (from && to)
@@ -1208,16 +1233,18 @@ export default function PhaseTimeline({
       data-phase-strip={project.status}
       data-phase-active={track.active ? project.status : undefined}
     >
-      {stretches.map((status, index) => (
+      {stretches.map((item, index) => (
         <li
-          key={status}
+          key={item.id}
           className="group/stretch relative"
           style={{
             flex: `${track.weights[index]} 1 0`,
             minWidth: `min(${track.minimums[index].toFixed(2)}em, ${100 / track.weights.length}%)`,
           }}
           aria-current={index === current ? "step" : undefined}
-          data-phase={status}
+          data-phase={item.phase}
+          data-step={item.id}
+          data-shelved={item.shelved ? "" : undefined}
         >
           <span
             aria-hidden="true"
@@ -1273,7 +1300,7 @@ export default function PhaseTimeline({
             <span
               aria-hidden="true"
               className="absolute inset-x-0 -top-1 h-4"
-              data-tooltip={stretchTip(status, index)}
+              data-tooltip={stretchTip(index)}
               data-tooltip-follow=""
               data-stretch-tip=""
             />
@@ -1287,7 +1314,7 @@ export default function PhaseTimeline({
               className="group/add absolute inset-x-0 top-0 h-3 cursor-pointer outline-none pointer-coarse:h-4"
               data-tooltip="Legg til hendelse her"
               data-tooltip-follow=""
-              data-add-milestone={status}
+              data-add-milestone={item.phase}
               onPointerMove={(event) => {
                 const box = event.currentTarget.getBoundingClientRect();
                 event.currentTarget.style.setProperty(
@@ -1313,7 +1340,7 @@ export default function PhaseTimeline({
               />
             </button>
           )}
-          {step(status, index)}
+          {step(item, index)}
           {milestonesOn(index)}
         </li>
       ))}
@@ -1321,9 +1348,10 @@ export default function PhaseTimeline({
         <li
           className="absolute top-0 right-0 h-full"
           aria-current={current === last ? "step" : undefined}
-          data-phase={phases[last]}
+          data-phase={steps[last].phase}
+          data-step={steps[last].id}
         >
-          {step(phases[last], last)}
+          {step(steps[last], last)}
         </li>
       )}
     </ol>
@@ -1338,12 +1366,15 @@ export default function PhaseTimeline({
       ) : (
         strip
       )}
-      {track.active && now !== null && progressWords[project.status] && (
-        <p className="sr-only">
-          Omtrent {Math.round(progress * 100)} % {progressWords[project.status]}{" "}
-          har gått.
-        </p>
-      )}
+      {track.active &&
+        now !== null &&
+        !currentStep?.shelved &&
+        progressWords[project.status] && (
+          <p className="sr-only">
+            Omtrent {Math.round(progress * 100)} % {progressWords[project.status]}{" "}
+            har gått.
+          </p>
+        )}
     </div>
   );
 }
@@ -1353,19 +1384,3 @@ function typedMonth(time: number) {
   const date = new Date(time);
   return `${date.getUTCMonth() + 1}.${date.getUTCFullYear()}`;
 }
-
-/** Each phase as a status, as the editor's controls name it. */
-const statusNames: Record<Status, string> = {
-  proposed: "Foreslått",
-  planned: "Planlegges",
-  construction: "Under bygging",
-  completed: "Ferdig",
-};
-
-/** Each date field's name, the same whatever phase the project is in. */
-const dateNames: Record<Status, string> = {
-  proposed: "Foreslått dato",
-  planned: "Planstart",
-  construction: "Byggestart",
-  completed: "Ferdigår",
-};

@@ -6,7 +6,8 @@ import type { SuggestionLists } from "../app/lib/suggestions";
 import { eq } from "drizzle-orm";
 import { project as projectTable, suggestion as suggestionTable, user as userTable } from "../app/lib/db/schema";
 import { agentName, agentUserId } from "../app/lib/suggestions";
-import { accountMenuItem, apart, cookieHeaders, db, member, mutation, origin, png, projectAction, shot, signIn, uniqueName, offset, addressOf, test } from "./support";
+import { accountMenuItem, apart, cookieHeaders, db, member, mutation, origin, phased, png, projectAction, shot, signIn, uniqueName, offset, addressOf, test } from "./support";
+import { moveTo } from "../app/lib/timeline";
 
 type Account = Awaited<ReturnType<typeof member>>;
 
@@ -20,8 +21,7 @@ async function freshProject(
     ...apart(seedProjects[0]),
     id: `test-project-${randomUUID()}`,
     title,
-    status: "planned",
-    year: "2030",
+    ...phased({ status: "planned", year: "2030" }),
     developer: "Statens vegvesen",
     updates: [],
     website: "https://example.org/project",
@@ -69,16 +69,21 @@ test("suggestions are authorized, validated and applied on the server", async ({
     );
 
   // Signed-out visitors and moderators don't queue suggestions.
+  // Building begun: "Nå" on Byggestart, dated this autumn.
+  const building = moveTo(project.timeline, "construction").map((step) =>
+    step.phase === "construction" ? { ...step, date: "2026-10" } : step,
+  );
   const correction = {
     kind: "correction",
     projectId: project.id,
-    changes: { status: "construction", year: "2031", website: "" },
+    changes: { timeline: building, developer: "Bane NOR", website: "" },
     note: "Byggestart i høst.",
   };
   expect((await submit(correction)).status()).toBe(401);
   expect((await submit(correction, moderator)).status()).toBe(400);
+  // The timeline as it is changes nothing.
   expect(
-    (await submit({ ...correction, changes: { status: "planned" } }, person))
+    (await submit({ ...correction, changes: { timeline: project.timeline } }, person))
       .status(),
   ).toBe(400);
   expect(
@@ -149,15 +154,19 @@ test("suggestions are authorized, validated and applied on the server", async ({
   expect((await approve({ id: pendingCorrection.id }, person)).status()).toBe(403);
   expect(
     (
-      await approve({ id: pendingCorrection.id, keys: ["status", "website"] }, moderator)
+      await approve({ id: pendingCorrection.id, keys: ["timeline", "website"] }, moderator)
     ).status(),
   ).toBe(200);
   expect((await approve({ id: pendingCorrection.id }, moderator)).status()).toBe(409);
   let current = await readProject(request, project.id);
   expect(current.status).toBe("construction");
+  expect(current.timeline.find((step) => step.now)).toMatchObject({
+    phase: "construction",
+    date: "2026-10",
+  });
   expect(current.website).toBeUndefined();
   // Unselected changes are left out.
-  expect(current.year).toBe("2030");
+  expect(current.developer).toBe("Statens vegvesen");
 
   expect((await request.get(image)).status()).toBe(404);
   expect(
@@ -211,6 +220,129 @@ test("suggestions are authorized, validated and applied on the server", async ({
   expect((await readProject(request, project.id)).developer).toBe(
     "Statens vegvesen",
   );
+});
+
+test("a page loaded before timelines were steps still saves, suggests and approves", async ({
+  request,
+}) => {
+  const moderator = await member({
+    username: uniqueName(),
+    email: "legacy-timeline-moderator@example.test",
+  });
+  const person = await member({ username: uniqueName() });
+  const project = await freshProject(request, moderator);
+  const save = async (sent: Record<string, unknown>) =>
+    (
+      await mutation(
+        request,
+        "/api/community",
+        { action: "project", project: sent, create: false },
+        moderator,
+      )
+    ).ok();
+  // Saved in the old form, with no timeline: read as one.
+  const old = { ...project } as Record<string, unknown>;
+  delete old.timeline;
+  expect(
+    await save({
+      ...old,
+      status: "construction",
+      year: "2031",
+      phaseDates: { planned: "2019", construction: "2024-05" },
+      skippedPhases: ["proposed"],
+      phaseSources: { construction: "https://example.org/byggestart" },
+    }),
+  ).toBe(true);
+  let current = await readProject(request, project.id);
+  expect(current).toMatchObject({ status: "construction", year: "2031" });
+  expect(current.timeline).toEqual([
+    { id: "planned", phase: "planned", date: "2019" },
+    {
+      id: "construction",
+      phase: "construction",
+      date: "2024-05",
+      source: "https://example.org/byggestart",
+      now: true,
+    },
+    { id: "completed", phase: "completed", date: "2031" },
+  ]);
+  expect(current).not.toHaveProperty("phaseDates");
+  // A page loaded mid-deploy sends the timeline it read beside its own
+  // edits in the old form: the edits win.
+  expect(
+    await save({
+      ...current,
+      status: "completed",
+      year: "2025",
+      phaseDates: { planned: "2019", construction: "2022" },
+      skippedPhases: ["proposed"],
+    }),
+  ).toBe(true);
+  current = await readProject(request, project.id);
+  expect(current).toMatchObject({ status: "completed", year: "2025" });
+
+  // A correction in the old form reads as one to the timeline.
+  const submitted = await mutation(
+    request,
+    "/api/suggestions",
+    {
+      action: "submit",
+      suggestion: {
+        kind: "correction",
+        projectId: project.id,
+        changes: { status: "construction", year: "2028" },
+        note: "",
+      },
+    },
+    person,
+  );
+  expect(submitted.status()).toBe(201);
+  const pending = (await lists(request, moderator)).queue!.find(
+    (item) => item.projectId === project.id,
+  )!;
+  expect(pending.kind).toBe("correction");
+  const changes = (pending.data as { changes: Record<string, unknown> }).changes;
+  expect(Object.keys(changes)).toEqual(["timeline"]);
+  // Approved by its old keys, as a page loaded before would name them.
+  expect(
+    (
+      await mutation(
+        request,
+        "/api/suggestions",
+        { action: "approve", id: pending.id, keys: ["status", "year"] },
+        moderator,
+      )
+    ).ok(),
+  ).toBe(true);
+  current = await readProject(request, project.id);
+  expect(current).toMatchObject({ status: "construction", year: "2028" });
+  // Its steps kept their ids: Planstart's date as it was.
+  expect(current.timeline.find((step) => step.id === "planned")?.date).toBe("2019");
+
+  // One the old code stored while the deploy went out: read over the
+  // project's timeline, and approved as one.
+  const id = randomUUID();
+  await db
+    .insert(suggestionTable)
+    .values({
+      id,
+      kind: "correction",
+      projectId: project.id,
+      userId: person.id,
+      // The old form's keys, which the app no longer has.
+      data: {
+        changes: { status: "completed", year: "2027", phaseSources: {} },
+        base: { status: "construction", year: "2028", phaseSources: {} },
+      } as unknown as typeof suggestionTable.$inferInsert.data,
+      createdAt: new Date(),
+    });
+  const stored = (await lists(request, moderator)).queue!.find((item) => item.id === id)!;
+  expect(Object.keys((stored.data as { changes: object }).changes)).toEqual(["timeline"]);
+  expect(
+    (await mutation(request, "/api/suggestions", { action: "approve", id }, moderator)).ok(),
+  ).toBe(true);
+  current = await readProject(request, project.id);
+  expect(current).toMatchObject({ status: "completed", year: "2027" });
 });
 
 test("members suggest photos; approval credits and publishes them", async ({
@@ -759,8 +891,11 @@ test("Ettersyn lists projects to check for moderators only; Godkjenn silences an
     image: "",
     images: undefined,
     descriptionSource: "https://example.org/kilde",
-    phaseDates: { planned: "2016", construction: "2020" },
-    phaseSources: undefined,
+    ...phased({
+      status: "planned",
+      year: "2030",
+      phaseDates: { planned: "2016", construction: "2020" },
+    }),
   };
   expect(
     (
@@ -894,7 +1029,14 @@ test("Ettersyn lists projects to check for moderators only; Godkjenn silences an
         "/api/community",
         {
           action: "project",
-          project: { ...late, phaseDates: { planned: "2016", construction: "2021" } },
+          project: {
+            ...late,
+            ...phased({
+              status: "planned",
+              year: "2030",
+              phaseDates: { planned: "2016", construction: "2021" },
+            }),
+          },
           create: false,
         },
         moderator,

@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { unknownDeveloper, type Project } from "../app/lib/data";
+import { type LegacyTimeline, upgradeProject } from "../app/lib/timeline";
 import {
   checkQueue,
   periodPassed,
@@ -11,10 +12,16 @@ import {
 // Noon in Oslo on 1 December 2026.
 const now = Date.parse("2026-12-01T11:00:00Z");
 
-/** A project with every fact in place, nothing to check. */
-function project(overrides: Partial<Project> = {}): Project {
+type Overrides = Partial<Project> &
+  Pick<LegacyTimeline, "phaseDates" | "skippedPhases" | "phaseSources">;
+
+/**
+ * A project with every fact in place, nothing to check: its timeline as
+ * given, or read from `status`, `year` and the old form's phase fields.
+ */
+function project(overrides: Overrides = {}): Project {
   const source = "https://example.org/kilde";
-  return {
+  return upgradeProject({
     id: "p",
     title: "Prosjekt",
     district: "Sentrum",
@@ -41,9 +48,9 @@ function project(overrides: Partial<Project> = {}): Project {
     developer: "Oslo kommune",
     updates: [],
     ...overrides,
-  };
+  });
 }
-const checks = (overrides: Partial<Project>, at = now) =>
+const checks = (overrides: Overrides, at = now) =>
   projectChecks(project(overrides), at).map((issue) => issue.check);
 
 test("a project with every fact in place has nothing to check", () => {
@@ -156,10 +163,15 @@ test("Ser riktig ut holds until the fields the check reads change", () => {
   const late = project({ year: "2025" });
   const silence = silenceFor(late, "overdue", now);
   expect(projectChecks(late, now, [silence])).toEqual([]);
-  // Another field changing doesn't bring it back.
+  // Another field changing doesn't bring it back, nor a source given.
   expect(projectChecks({ ...late, title: "Nytt navn" }, now, [silence])).toEqual([]);
+  const sourced = late.timeline.map((step) => ({ ...step, source: "https://example.org/ny" }));
+  expect(projectChecks({ ...late, timeline: sourced }, now, [silence])).toEqual([]);
   // The year changing, or the status, does.
-  const moved = projectChecks({ ...late, year: "2024" }, now, [silence]);
+  const year = late.timeline.map((step) =>
+    step.phase === "completed" ? { ...step, date: "2024" } : step,
+  );
+  const moved = projectChecks(upgradeProject({ ...late, timeline: year }), now, [silence]);
   expect(moved.map((issue) => issue.check)).toEqual(["overdue"]);
   // A silence for one check leaves the others.
   const both = project({ year: "2025", website: undefined });
@@ -202,4 +214,84 @@ test("the queue puts wrong statuses first, one row per project", () => {
     late: [silenceFor(project({ id: "late", year: "2025" }), "overdue", now)],
   });
   expect(silenced).toEqual([]);
+});
+
+test("any step ahead whose date has gone by is late, by its own name", () => {
+  const source = "https://example.org/kilde";
+  // A proposal whose planning was due to start last year.
+  const [issue] = projectChecks(
+    project({
+      timeline: [
+        { id: "a", phase: "proposed", date: "2020", source, now: true },
+        { id: "b", phase: "planned", date: "2025", source },
+        { id: "c", phase: "construction" },
+        { id: "d", phase: "completed" },
+      ],
+    }),
+    now,
+  );
+  expect(issue).toMatchObject({ check: "start-passed", reason: "Planstart 2025 passert" });
+  // Taken up again, its new start is named as such.
+  expect(
+    projectChecks(
+      project({
+        timeline: [
+          { id: "a", phase: "planned", date: "2010", source },
+          { id: "b", phase: "proposed", shelved: true, date: "2015", source },
+          { id: "c", phase: "proposed", date: "2023", source, now: true },
+          { id: "d", phase: "planned", date: "2026-03", source },
+          { id: "e", phase: "construction" },
+          { id: "f", phase: "completed" },
+        ],
+      }),
+      now,
+    )[0],
+  ).toMatchObject({ check: "start-passed", reason: "Ny planstart mars 2026 passert" });
+});
+
+test("a project set aside after planning has nothing due and isn't stale", () => {
+  const source = "https://example.org/kilde";
+  const shelved = {
+    updated: "2024-01-01T10:00:00Z",
+    timeline: [
+      { id: "a", phase: "proposed" as const, date: "2005", source },
+      { id: "b", phase: "planned" as const, date: "2010", source },
+      { id: "c", phase: "proposed" as const, shelved: true as const, date: "2015", source, now: true as const },
+    ],
+  };
+  expect(checks(shelved)).toEqual([]);
+  expect(project(shelved)).toMatchObject({ status: "proposed", shelved: true, year: "" });
+});
+
+test("dates out of order across steps that come again are flagged, by name", () => {
+  const source = "https://example.org/kilde";
+  const [issue] = projectChecks(
+    project({
+      timeline: [
+        { id: "a", phase: "planned", date: "2010", source },
+        { id: "b", phase: "proposed", shelved: true, date: "2016", source },
+        { id: "c", phase: "planned", date: "2014", source, now: true },
+        { id: "d", phase: "completed", date: "2030", source },
+      ],
+    }),
+    now,
+  );
+  expect(issue).toMatchObject({
+    check: "phase-order",
+    reason: "Ny planstart 2014 før Lagt på is 2016",
+  });
+});
+
+test("a Ferdig behind where it is dates nothing: the one ahead does", () => {
+  const source = "https://example.org/kilde";
+  const rebuilt = {
+    timeline: [
+      { id: "a", phase: "completed" as const, date: "1990", source },
+      { id: "b", phase: "planned" as const, date: "2020", source },
+      { id: "c", phase: "construction" as const, date: "2024", source, now: true as const },
+      { id: "d", phase: "completed" as const },
+    ],
+  };
+  expect(project(rebuilt).year).toBe("");
+  expect(checks(rebuilt)).toEqual(["no-finish"]);
 });

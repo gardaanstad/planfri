@@ -14,7 +14,8 @@ import type { z } from "zod";
 import { getDb } from "../db/client";
 import { project, projectSlug, suggestion, user } from "../db/schema";
 import { projectSchema } from "../community-rules";
-import { isPost, ownPhotos, type Project, withPhotos } from "../data";
+import { blankProject, isPost, ownPhotos, type Project, withPhotos } from "../data";
+import { upgradeCorrection, upgradeKeys } from "../timeline";
 import {
   agentName,
   agentUserId,
@@ -94,7 +95,12 @@ export async function submitSuggestion(userId: string, input: Submission) {
     }
     case "correction": {
       const current = await findProject(input.projectId);
-      const proposed: CorrectionChanges = { ...input.changes };
+      // A page loaded before timelines were steps sends the old keys.
+      const proposed: CorrectionChanges = upgradeCorrection(
+        { ...input.changes },
+        undefined,
+        current,
+      ).changes;
       // The timeline's events alone: a correction never touches a post.
       if (proposed.updates)
         proposed.updates = proposed.updates.filter((update) => !isPost(update));
@@ -259,7 +265,8 @@ export async function approveSuggestion(
     title?: string;
     description?: string;
     text?: string;
-    keys?: CorrectionKey[];
+    /** A correction's to apply; a page loaded before timelines were steps names the old ones. */
+    keys?: string[];
     /** An agent's: the project the moderator made or changed from it. */
     projectId?: string;
   },
@@ -327,21 +334,27 @@ async function apply(
   if (!row.projectId) throw new HttpError(404, "Prosjektet finnes ikke.");
   const current = await findProject(row.projectId);
   if (row.kind === "correction" && "changes" in data) {
-    const keys = input.keys ?? (Object.keys(data.changes) as CorrectionKey[]);
+    // One sent, or chosen, by a page loaded before timelines were steps
+    // names the timeline by its old keys.
+    const read = upgradeCorrection(data.changes, data.base, current);
+    const proposed = read.changes;
+    const keys = upgradeKeys<CorrectionKey>(
+      input.keys ?? Object.keys(proposed),
+    );
     const changes: CorrectionChanges = {};
     for (const key of keys)
-      if (key in data.changes) Object.assign(changes, { [key]: data.changes[key] });
+      if (key in proposed) Object.assign(changes, { [key]: proposed[key] });
     // A drawing and its kind travel together.
     if (changes.geometry || changes.geometryType) {
-      changes.geometry = data.changes.geometry ?? current.geometry;
-      changes.geometryType = data.changes.geometryType ?? current.geometryType;
+      changes.geometry = proposed.geometry ?? current.geometry;
+      changes.geometryType = proposed.geometryType ?? current.geometryType;
     }
     // So do the cover, the further photos and their credits.
     if (photoKeys.some((key) => key in changes)) {
-      changes.image = data.changes.image ?? current.image;
-      changes.images = "images" in data.changes ? data.changes.images : current.images;
+      changes.image = proposed.image ?? current.image;
+      changes.images = "images" in proposed ? proposed.images : current.images;
       for (const key of ["imageCredit", "imageDate", "imageSource"] as const)
-        if (key in data.changes) changes[key] = data.changes[key];
+        if (key in proposed) changes[key] = proposed[key];
     }
     if (!Object.keys(changes).length)
       throw new HttpError(400, "Velg minst én endring.");
@@ -355,7 +368,12 @@ async function apply(
       "partOf" in changes || "sections" in changes,
       [
         record(row, {
-          data: { ...data, applied: Object.keys(changes) as CorrectionKey[] },
+          data: {
+            ...data,
+            changes: proposed,
+            base: read.base ?? {},
+            applied: Object.keys(changes) as CorrectionKey[],
+          },
         }),
       ],
     );
@@ -463,14 +481,27 @@ function toView({
       data,
     };
   const title = current?.title ?? "Slettet prosjekt";
-  if (row.kind === "correction" && "changes" in data)
+  if (row.kind === "correction" && "changes" in data) {
+    // One sent by a page loaded before timelines were steps, or stored by
+    // the code before them, reads with its timeline over the project's.
+    const read = upgradeCorrection(
+      data.changes,
+      data.base,
+      current ?? { timeline: blankProject.timeline },
+    );
     return {
       ...base,
       kind: "correction",
       title,
-      data,
+      data: {
+        ...data,
+        changes: read.changes,
+        base: read.base ?? {},
+        ...(data.applied && { applied: upgradeKeys<CorrectionKey>(data.applied) }),
+      },
       project: current ?? undefined,
     };
+  }
   return {
     ...base,
     kind: "update",

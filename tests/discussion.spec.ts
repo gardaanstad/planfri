@@ -13,6 +13,7 @@ import {
   member,
   mutation,
   openDiscussion,
+  phased,
   projectAction,
   shot,
   signIn,
@@ -293,9 +294,7 @@ test("moderators set a project's phase, dates and milestones on its timeline, wi
     ...apart(project),
     id,
     title: "Test av tidslinjen",
-    status: "planned" as const,
-    year: "",
-    phaseDates: { proposed: "2018", planned: "2020" },
+    ...phased({ status: "planned", year: "", phaseDates: { proposed: "2018", planned: "2020" } }),
     updates: [],
   };
   expect(
@@ -419,23 +418,22 @@ test("moderators set a project's phase, dates and milestones on its timeline, wi
     "data-phase",
     "proposed",
   );
-  // Taking off the phase it's in moves it on to the next.
+  // Taking off the step it's in undoes it: "Nå" goes back to the one before.
   await timeline.getByRole("radio", { name: "Planlegges" }).check();
   await timeline
     .getByRole("button", { name: "Fjern Planlegges fra tidslinjen" })
     .click();
-  await expect(
-    timeline.getByRole("radio", { name: "Under bygging" }),
-  ).toBeChecked();
+  await expect(timeline.getByRole("radio", { name: "Foreslått" })).toBeChecked();
   await expect(
     timeline.getByRole("button", { name: "Legg til Planlegges" }),
   ).toBeVisible();
-  // Byggestart can't come off.
+  await timeline.getByRole("radio", { name: "Under bygging" }).check();
+  // Any step can come off, Byggestart too (a project never built), but the last.
   await expect(
     timeline.getByRole("button", {
       name: "Fjern Under bygging fra tidslinjen",
     }),
-  ).toHaveCount(0);
+  ).toBeVisible();
   // A milestone comes off by its dot too.
   await timeline
     .getByRole("button", { name: "Fjern Anbud fra tidslinjen" })
@@ -462,6 +460,121 @@ test("moderators set a project's phase, dates and milestones on its timeline, wi
   await expect(phases).toHaveAttribute("data-phase-strip", "construction");
 });
 
+test("a project planned, set aside and taken up again: its timeline steps back and on, and reads so everywhere", async ({
+  page,
+  context,
+  request,
+}) => {
+  const moderator = await member({
+    username: uniqueName(),
+    email: "timeline-shelf-moderator@example.test",
+  });
+  const id = `test-project-${randomUUID()}`;
+  const fresh = {
+    ...apart(project),
+    id,
+    title: "Satt på vent",
+    ...phased({
+      status: "planned",
+      year: "2030",
+      phaseDates: { proposed: "2018", planned: "2020", construction: "2026" },
+    }),
+    updates: [],
+  };
+  const created = await mutation(
+    request,
+    "/api/community",
+    { action: "project", project: fresh, create: true },
+    moderator,
+  );
+  expect(created.ok(), await created.text()).toBe(true);
+  await signIn(context, moderator);
+  await page.goto(`${await addressOf(id)}`);
+  const phases = page
+    .locator("[data-project-meta]")
+    .getByRole("list", { name: "Fase" });
+  const bar = page.getByRole("region", { name: "Redigering", exact: true });
+  const timeline = page.locator('[data-field="timeline"]');
+  const editor = timeline.getByRole("list", { name: "Tidslinje" });
+
+  // Set aside: a proposal again, dated as typed, with nothing ahead of it.
+  await projectAction(page, "Rediger prosjekt");
+  await timeline.getByRole("button", { name: "Lagt på is", exact: true }).click();
+  await expect(
+    timeline.getByRole("textbox", { name: "Dato for lagt på is", exact: true }),
+  ).toBeFocused();
+  await page.keyboard.type("3.2023");
+  await expect(timeline.getByRole("radio", { name: "Lagt på is" })).toBeChecked();
+  await expect(editor.locator("[data-step]")).toHaveCount(3);
+  await expect(editor.locator("[data-phase-tail]")).toBeVisible();
+  // What it lacks to go on waits below, as its phases.
+  for (const name of ["Planlegges", "Under bygging", "Ferdig"])
+    await expect(timeline.getByRole("button", { name: `Legg til ${name}` })).toBeVisible();
+  await expect(
+    timeline.getByRole("button", { name: "Lagt på is", exact: true }),
+  ).toHaveCount(0);
+  await bar.getByRole("button", { name: "Lagre", exact: true }).click();
+  await expect(bar).toHaveCount(0);
+  await expect(phases.getByRole("listitem")).toHaveText([
+    "Foreslått, 2018",
+    "Planstart, 2020",
+    "Lagt på is, mars 2023",
+  ]);
+  await expect(phases).toHaveAttribute("data-phase-strip", "proposed");
+  await expect(page.locator("[data-shelved]").first()).toBeVisible();
+  await shot(page, "timeline-shelved");
+
+  // Taken up again: planned anew from 2025, due in 2032.
+  await projectAction(page, "Rediger prosjekt");
+  await timeline.getByRole("button", { name: "Legg til Planlegges" }).click();
+  await expect(timeline.getByRole("textbox", { name: "Ny planstart", exact: true })).toBeFocused();
+  await page.keyboard.type("2025");
+  await timeline.getByRole("radio", { name: "Planlegges på nytt" }).check();
+  await timeline.getByRole("button", { name: "Legg til Ferdig" }).click();
+  await page.keyboard.type("2032");
+  // Under "Kilder og detaljer", a step put at the end is made Byggestart
+  // (the one planned before went when it was set aside) and moved in
+  // before Ferdig.
+  await timeline.getByRole("button", { name: "Kilder og detaljer" }).click();
+  await timeline.getByRole("button", { name: "Legg til fase" }).click();
+  const details = timeline.locator("[data-step-details]");
+  await details.last().getByRole("combobox").selectOption("construction");
+  await details
+    .last()
+    .getByRole("button", { name: "Flytt Under bygging tidligere" })
+    .click();
+  await expect(details.nth(4)).toContainText("Byggestart");
+  await timeline.getByRole("textbox", { name: "Byggestart", exact: true }).fill("2028");
+  await bar.getByRole("button", { name: /^\d+ endring/ }).click();
+  await expect(bar).toContainText(
+    "Foreslått 2018 → Planstart 2020 → Lagt på is mars 2023 → Ny planstart 2025 → Byggestart 2028 → Ferdig 2032",
+  );
+  await bar.getByRole("button", { name: "Lagre", exact: true }).click();
+  await expect(bar).toHaveCount(0);
+  await expect(phases.getByRole("listitem")).toHaveText([
+    "Foreslått, 2018",
+    "Planstart, 2020",
+    "Lagt på is, mars 2023",
+    "Ny planstart, 2025",
+    "Byggestart, 2028",
+    // Due in 2030 before it was set aside: its history says so.
+    "Ferdig, 2032 (først 2030)",
+  ]);
+  await expect(phases.locator("[aria-current=step]")).toContainText("Ny planstart");
+  await expect(phases).toHaveAttribute("data-phase-strip", "planned");
+  await expect(page.locator("[data-project-meta]")).toContainText("2032");
+  // Oppdateringer tells each step it took, newest first; those ahead are
+  // the line's.
+  const entries = page.locator("#project-panel-updates article[data-entry=phase]");
+  await expect(entries.locator("h3")).toHaveText([
+    "2025 · Ny planstart",
+    "mars 2023 · Lagt på is",
+    "2020 · Planstart",
+    "2018 · Foreslått",
+  ]);
+  await shot(page, "timeline-taken-up-again");
+});
+
 test("Nå stands at the latest event that has happened, or where a moderator puts it, and the line is passed only that far", async ({
   page,
   context,
@@ -476,9 +589,7 @@ test("Nå stands at the latest event that has happened, or where a moderator put
     ...apart(project),
     id,
     title: "Test av Nå",
-    status: "construction" as const,
-    year: "2040",
-    phaseDates: { planned: "2020", construction: "2024-01" },
+    ...phased({ status: "construction", year: "2040", phaseDates: { planned: "2020", construction: "2024-01" } }),
     updates: [
       { id: "now-dig", title: "Graving", date: "2024-06" },
       { id: "now-tunnel", title: "Gjennomslag", date: "2025-01" },
@@ -549,10 +660,8 @@ test("the timeline's line is passed as far as the latest event that has happened
     ...apart(project),
     id,
     title: "Hendelser etter planstart",
-    status: "planned" as const,
-    year: "2031",
     // No Byggestart, so the stretch under way has no fill of its own.
-    phaseDates: { proposed: "2018", planned: "2020" },
+    ...phased({ status: "planned", year: "2031", phaseDates: { proposed: "2018", planned: "2020" } }),
     updates: [
       { id: "vedtatt", title: "Plan vedtatt", date: "2022-06" },
       { id: "anbud", title: "Anbud", date: "2022-09" },
@@ -641,9 +750,7 @@ test("a leader hides behind only the line of a label it would cross, a name, and
     ...apart(project),
     id,
     title: "Leder forbi datoen",
-    status: "planned" as const,
-    year: "2034",
-    phaseDates: { planned: "2018", construction: "2032" },
+    ...phased({ status: "planned", year: "2034", phaseDates: { planned: "2018", construction: "2032" } }),
     updates: [
       {
         id: "kontrakt",
@@ -700,10 +807,8 @@ test("on a crowded timeline, what has happened stays before a phase not yet reac
     ...apart(project),
     id,
     title: "Mange hendelser",
-    status: "planned" as const,
-    year: "2016",
     // Byggestart long overdue: everything since happened while planning.
-    phaseDates: { planned: "2010", construction: "2012" },
+    ...phased({ status: "planned", year: "2016", phaseDates: { planned: "2010", construction: "2012" } }),
     updates: [
       ...months.map((month) => ({
         id: `hendelse-${month}`,
@@ -763,9 +868,7 @@ test("Oppdateringer tells the timeline's events and the phases reached, the next
     ...apart(project),
     id,
     title: "Hendelser i oppdateringene",
-    status: "construction" as const,
-    year: "2099",
-    phaseDates: { planned: "2020", construction: "2024-04" },
+    ...phased({ status: "construction", year: "2099", phaseDates: { planned: "2020", construction: "2024-04" } }),
     updates: [
       { id: "vedtatt", title: "Plan vedtatt", date: "2022-06" },
       {

@@ -1,18 +1,22 @@
 import { z } from "zod";
-import { budget, id, image, projectFields, projectSchema, sourceUrl } from "./community-rules";
+import {
+  budget,
+  id,
+  image,
+  projectFields,
+  type ProjectInput,
+  projectSchema,
+  sourceUrl,
+} from "./community-rules";
 import { correctionKeys } from "./suggestions";
+import { legacyCorrectionKeys } from "./timeline";
 
 const note = z.string().trim().max(500).default("");
 const correctionFields = projectFields
   .pick({
     title: true,
     description: true,
-    status: true,
-    shelved: true,
-    year: true,
-    phaseDates: true,
-    skippedPhases: true,
-    phaseSources: true,
+    timeline: true,
     nowAt: true,
     updates: true,
     categories: true,
@@ -41,6 +45,15 @@ const correctionFields = projectFields
     partOf: z.union([id, z.literal("")]),
     related: z.array(id).max(30),
     sections: z.array(id).max(200),
+    // A page loaded before timelines were steps sends these instead; the
+    // server reads them as a timeline over the project's (see
+    // `upgradeCorrection`).
+    status: z.enum(["proposed", "planned", "construction", "completed"]),
+    shelved: z.boolean(),
+    year: z.string().max(30),
+    phaseDates: z.record(z.string(), z.string().max(10)),
+    skippedPhases: z.array(z.string().max(20)).max(4),
+    phaseSources: z.record(z.string(), z.union([sourceUrl, z.literal("")])),
   })
   .partial()
   .strict();
@@ -61,7 +74,12 @@ export const submitSchema = z.discriminatedUnion("kind", [
     image: image.optional(),
   }),
 ]);
-export type SuggestionInput = z.input<typeof submitSchema>;
+/** A suggestion as the app sends it; a new project as `ProjectInput`. */
+export type SuggestionInput = z.input<typeof submitSchema> extends infer T
+  ? T extends { project: unknown }
+    ? Omit<T, "project"> & { project: ProjectInput }
+    : T
+  : never;
 
 export const suggestionMutationSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("submit"), suggestion: submitSchema }),
@@ -72,8 +90,14 @@ export const suggestionMutationSchema = z.discriminatedUnion("action", [
     title: z.string().trim().min(3).max(200).optional(),
     description: z.string().trim().max(10_000).optional(),
     text: z.string().trim().min(1).max(10_000).optional(),
-    /** A correction's fields to apply; all of them when omitted. */
-    keys: z.array(z.enum(correctionKeys)).min(1).optional(),
+    /**
+     * A correction's fields to apply; all of them when omitted. A page
+     * loaded before timelines were steps names the timeline's old keys.
+     */
+    keys: z
+      .array(z.enum([...correctionKeys, ...legacyCorrectionKeys]))
+      .min(1)
+      .optional(),
     /** An agent's: the project made or changed from it in the editor. */
     projectId: id.optional(),
   }),
@@ -83,4 +107,8 @@ export const suggestionMutationSchema = z.discriminatedUnion("action", [
     reason: z.string().trim().max(300).default(""),
   }),
 ]);
-export type SuggestionMutation = z.input<typeof suggestionMutationSchema>;
+export type SuggestionMutation = z.input<typeof suggestionMutationSchema> extends infer T
+  ? T extends { action: "submit" }
+    ? { action: "submit"; suggestion: SuggestionInput }
+    : T
+  : never;

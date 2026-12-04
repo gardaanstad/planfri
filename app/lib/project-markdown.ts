@@ -10,7 +10,6 @@ import {
   type Project,
   projectEvents,
   projectHref,
-  projectPhases,
   projectPlace,
   projectPosts,
   unknownDeveloper,
@@ -33,8 +32,7 @@ import {
 } from "./open-data";
 import type { Place } from "./places";
 import { programmeOf, programmeTotals, relatedOf, sectionsOf } from "./programmes";
-import { phaseDate } from "./phase-track";
-import { phaseLabels } from "./project-timeline";
+import { firstDate, nowIndex, stepLabels } from "./timeline";
 import { shareFacts, shareStatus, siteDescription, siteName } from "./share";
 
 /**
@@ -136,9 +134,10 @@ export function projectMarkdown(project: Project, context: MarkdownContext) {
       developer,
       budget_nok: project.budget,
       year: finish,
-      proposed_from: project.phaseDates?.proposed,
-      planned_from: project.phaseDates?.planned,
-      construction_from: project.phaseDates?.construction,
+      proposed_from: firstDate(project.timeline, "proposed") || undefined,
+      planned_from: firstDate(project.timeline, "planned") || undefined,
+      construction_from: firstDate(project.timeline, "construction") || undefined,
+      timeline: record.timeline,
       website: project.website,
       programme: project.programme || undefined,
       part_of: programme?.id,
@@ -180,13 +179,16 @@ export function projectMarkdown(project: Project, context: MarkdownContext) {
     if (project.descriptionSource) out.push("", `Kilde: ${project.descriptionSource}`);
   }
 
-  const phases = projectPhases(project).flatMap((phase) => {
-    const date = phaseDate(project, phase);
-    if (!date && phase !== project.status) return [];
-    const source = project.phaseSources?.[phase];
-    const now = phase === project.status ? " (nå)" : "";
+  // Every dated step and the one it's in, in order: a phase may come more
+  // than once.
+  const stepNames = stepLabels(project.timeline);
+  const current = nowIndex(project.timeline);
+  const phases = project.timeline.flatMap((step, index) => {
+    if (!step.date && index !== current) return [];
+    const source = step.source;
+    const now = index === current ? " (nå)" : index > current ? " (planlagt)" : "";
     return [
-      `- ${phaseLabels[phase]}: ${date ? formatPhaseDate(date) : "ukjent"}${now}${source ? ` (kilde: ${source})` : ""}`,
+      `- ${stepNames[index]}: ${step.date ? formatPhaseDate(step.date) : "ukjent"}${now}${source ? ` (kilde: ${source})` : ""}`,
     ];
   });
   if (phases.length) out.push("", "## Faser", "", ...phases);
@@ -324,7 +326,7 @@ export function llmsText({
     "## Slik leser du sidene",
     "",
     `- Hvert prosjekt har en side, ${at("/prosjekt/<navn>-<id>")}, og den samme som Markdown med \`.md\` på slutten, eller med \`Accept: text/markdown\`. Listen under lenker til Markdown-versjonene.`,
-    `- Markdown-sidene begynner med front matter (YAML) med prosjektets faste felter: id, status, kategorier, sted, byggherre, budsjett i kroner, år og koordinater.`,
+    `- Markdown-sidene begynner med front matter (YAML) med prosjektets faste felter: id, status, kategorier, sted, byggherre, budsjett i kroner, år, tidslinjen og koordinater. Tidslinjen (timeline) er hvert steg i rekkefølge som fase:dato, skilt med «;», der nå er merket med *; en fase kan komme flere ganger, og shelved er et forslag lagt på is.`,
     `- Kartet tar filtre i adressen: ${at("/?q=fornebubanen")}, ${at("/?sted=Bergen")}, ${at("/?kategori=Jernbane&status=construction")}.`,
     `- Alle prosjektene som Markdown i én fil: ${at("/llms-full.txt")}`,
     "",

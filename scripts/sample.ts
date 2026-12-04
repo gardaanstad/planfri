@@ -26,6 +26,7 @@ import {
   upload,
 } from "../app/lib/db/schema";
 import { repairSlugs } from "../app/lib/db/slugs";
+import { migrateTimelines } from "../app/lib/db/timelines";
 import { databaseConfig } from "../app/lib/db/config";
 import { sampleComments, sampleUpdates } from "./sample-data";
 import { seedComments, seedProjects } from "./seed-data";
@@ -64,6 +65,7 @@ async function migrateDatabase(url: string, dir: string) {
   try {
     await client.execute("PRAGMA journal_mode = WAL");
     await migrate(drizzle(client), { migrationsFolder: join(dir, "drizzle") });
+    await migrateTimelines(client);
     await repairSlugs(drizzle(client));
   } finally {
     client.close();

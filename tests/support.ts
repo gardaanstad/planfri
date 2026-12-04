@@ -4,7 +4,8 @@ import { createClient } from "@libsql/client";
 import { drizzle } from "drizzle-orm/libsql";
 import { project, user, session } from "../app/lib/db/schema";
 import { eq } from "drizzle-orm";
-import { type Project, projectHref, slugify } from "../app/lib/data";
+import { type Project, projectHref, slugify, type Status } from "../app/lib/data";
+import { finishIndex, type LegacyTimeline, upgradeProject } from "../app/lib/timeline";
 import type {
   APIRequestContext,
   Browser,
@@ -407,6 +408,34 @@ export async function addressOf(id: string) {
  * so each has its title's slug as it is.
  */
 export const seedPath = (seed: Pick<Project, "title">) => `/prosjekt/${slugify(seed.title)}`;
+
+/**
+ * A timeline in a line: the usual four phases with "Nå" on `status`,
+ * Ferdig dated by `year`, the rest by `phaseDates`, those in
+ * `skippedPhases` left out, `shelved` a proposal set aside after it was
+ * made. With where it stands read off it, to spread over a project.
+ */
+export function phased(
+  fields: { status: Status; year?: string; shelved?: boolean; updated?: string } & Pick<
+    LegacyTimeline,
+    "phaseDates" | "skippedPhases" | "phaseSources"
+  >,
+): Pick<Project, "timeline" | "status" | "shelved" | "year"> {
+  const { timeline, status, shelved, year } = upgradeProject({ year: "", ...fields });
+  return { timeline, status, shelved, year };
+}
+
+/** The project with the Ferdig ahead of it (or the one it's in) due in `year`. */
+export function dueIn<P extends Project>(project: P, year: string): P {
+  const index = finishIndex(project.timeline);
+  if (index < 0) throw new Error(`${project.id} has no Ferdig to date`);
+  return upgradeProject({
+    ...project,
+    timeline: project.timeline.map((step, other) =>
+      other === index ? { ...step, date: year } : step,
+    ),
+  });
+}
 
 /**
  * A spec's own project, made from a seed (or another such project) and

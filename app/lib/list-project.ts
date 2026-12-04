@@ -4,8 +4,8 @@
  * Every explorer page carries every project in its first HTML, and every
  * poll of `/api/community` again: the list, the map, the filters and the
  * sorts read them all at once. What only a project's own page reads (its
- * description past a card's lede, its link and sources, what its updates
- * say) is left out of that form and loads as the project opens, from
+ * description past a card's lede, its link and sources, where its steps'
+ * dates are from, what its updates say) is left out of that form and loads as the project opens, from
  * `/api/projects/<id>` (see `components/community-provider.tsx`). A
  * project's page renders with its record in the page's data.
  *
@@ -15,7 +15,9 @@
 import {
   recordOnly,
   type ListProject,
+  type ListStep,
   type ListUpdate,
+  type PhaseStep,
   type Project,
   type ProjectUpdate,
 } from "./data";
@@ -36,6 +38,11 @@ export function listProject(project: Project, rev?: string): ListProject {
   const list: ListProject & Partial<Pick<Project, (typeof recordOnly)[number]>> = {
     ...project,
     ...(rev && { rev }),
+    timeline: project.timeline.map((step) => {
+      const listed: ListStep & Partial<PhaseStep> = { ...step };
+      delete listed.source;
+      return listed;
+    }),
     updates: project.updates.map((update) => {
       const listed: ListUpdate & Partial<ProjectUpdate> = { ...update };
       delete listed.body;
@@ -61,12 +68,17 @@ export const projectLede = (project: ListProject | Project) =>
 /**
  * The record laid under the list project it opened from: what the list
  * reads off others (a programme's standing, a section's programme) stays
- * as the list has it.
+ * as the list has it, its steps with the record's sources.
  */
 export function withRecord(list: ListProject, record: Project): Project {
+  const sources = new Map(record.timeline.map((step) => [step.id, step.source]));
   const full: Project & Partial<ListProject> = {
     ...record,
     ...list,
+    timeline: list.timeline.map((step) => {
+      const source = sources.get(step.id);
+      return source ? { ...step, source } : step;
+    }),
     updates: record.updates,
   };
   delete full.lede;

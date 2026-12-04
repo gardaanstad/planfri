@@ -4,7 +4,6 @@ import {
   formatBudget,
   projectHref,
   type ListProject,
-  projectPhases,
   projectPhotos,
   projectPlace,
   statuses,
@@ -14,8 +13,7 @@ import { type ProjectNews, unreadCount, unreadSummary } from "../lib/unread";
 import { cx } from "../lib/cn";
 import { clampRoom, keyboardFocused, statusTone, wrapTitle } from "../lib/ui";
 import ImageGallery from "./image-gallery";
-import { phaseDate } from "../lib/phase-track";
-import { phaseLabels } from "../lib/project-timeline";
+import { nowIndex, standingLabel, stepLabels } from "../lib/timeline";
 import { projectLede } from "../lib/list-project";
 import { programmeBudget, programmeSince } from "../lib/programmes";
 import { ArrowRight, Bookmark, ChevronRight, MessageCircle } from "lucide-react";
@@ -221,22 +219,23 @@ export default memo(function ProjectCard({
   const expanded = density === "expanded";
   const lede = expanded && projectLede(project);
   const fresh = news && unreadCount(news) > 0 ? news : undefined;
-  // Expanded: two of its phases by the timeline's names and years, the
+  // Expanded: two of its steps by the timeline's names and years, the
   // ones that matter: the one it's in, however it's dated, then Byggestart
-  // while that's ahead and dated, else the last dated (most often Ferdig),
-  // unless it's in that one already. Undated, the one it's in takes the
-  // status's name ("Under bygging").
-  const phases = projectPhases(project);
-  const now = phases.indexOf(project.status);
-  const dated = phases.flatMap((phase, index) => {
-    const year = phaseDate(project, phase).slice(0, 4);
+  // while that's ahead and dated, else the last dated ahead (most often
+  // Ferdig). Undated, the one it's in takes its status's name ("Under
+  // bygging", "Lagt på is").
+  const timeline = project.timeline;
+  const now = nowIndex(timeline);
+  const labels = stepLabels(timeline);
+  const dated = timeline.flatMap((step, index) => {
+    const year = (step.date ?? "").slice(0, 4);
     if (!year && index !== now) return [];
     return [
       {
-        phase,
+        id: step.id,
+        phase: step.phase,
         year,
-        label:
-          index === now && !year ? statuses[phase].label : phaseLabels[phase],
+        label: index === now && !year ? standingLabel(project) : labels[index],
         when: index < now ? "past" : index === now ? "now" : "next",
       },
     ];
@@ -248,12 +247,12 @@ export default memo(function ProjectCard({
     (step) => step.phase === "construction" && step.when === "next",
   );
   const last = dated.at(-1);
-  const then = building ?? (last && last !== current && last.when === "next" ? last : undefined);
+  const then = building ?? (last && last.when === "next" ? last : undefined);
   // A programme with no year it's done says since when it's been where it
   // is, "Under bygging siden 2020", and no more.
   const since = programmeSince(project);
   const steps = since
-    ? [{ phase: project.status, year: since, label: `${statuses[project.status].label} siden`, when: "now" }]
+    ? [{ id: "since", phase: project.status, year: since, label: `${statuses[project.status].label} siden`, when: "now" }]
     : [...(current ? [current] : []), ...(then ? [then] : [])];
   const [photosMounted, setPhotosMounted] = useState(expanded);
   if (expanded && !photosMounted) setPhotosMounted(true);
@@ -435,8 +434,8 @@ export default memo(function ProjectCard({
                 {steps.length > 0 && <span aria-hidden="true">·</span>}
               </>
             )}
-            {steps.map(({ phase, year, label, when }, index) => (
-              <Fragment key={phase}>
+            {steps.map(({ id, phase, year, label, when }, index) => (
+              <Fragment key={id}>
                 {index > 0 && (
                   <ArrowRight size={12} aria-hidden="true" className="shrink-0" />
                 )}

@@ -4,28 +4,23 @@ import { AlertCircle, ArrowRight, Check, ChevronUp, RotateCcw } from "lucide-rea
 import {
   categoryLabels,
   centroid,
-  datedPhases,
   type Estimate,
-  finishYear,
   formatBudget,
   formatEventDate,
   formatPhaseDate,
   isPost,
-  type PhaseDates,
-  type PhaseSources,
   ownPhotos,
+  type PhaseStep,
   photoCredit,
-  projectPhases,
   projectPlace,
-  skippablePhases,
-  type SkippablePhase,
-  statuses,
-  type Status,
   type Project,
+  type Status,
+  statusOrder,
   unknownDeveloper,
   type ProjectUpdate,
   withEvents,
 } from "../lib/data";
+import { nowIndex, standing, standingLabel, stepLabels } from "../lib/timeline";
 import { consultationSummary, isDay } from "../lib/consultations";
 import { cx } from "../lib/cn";
 import { EdgeBlur } from "./edge-blur";
@@ -115,35 +110,28 @@ export const fields: Record<
   },
   timeline: {
     label: "Tidslinje",
-    keys: [
-      "status",
-      "shelved",
-      "year",
-      "phaseDates",
-      "skippedPhases",
-      "phaseSources",
-      "nowAt",
-      "updates",
-      "yearEstimates",
-    ],
-    show: (p) =>
-      [
-        statuses[p.status].label,
-        p.shelved && "Lagt på is",
-        ...datedPhases
-          .filter((phase) => p.phaseDates?.[phase])
-          .map(
-            (phase) =>
-              `${phaseNames[phase]} ${formatPhaseDate(p.phaseDates![phase]!)}`,
-          ),
-        finishYear(p) &&
-          `${p.status === "completed" ? "Ferdigstilt" : "Ferdig"} ${finishYear(p)}`,
-        p.skippedPhases?.length &&
-          `Uten ${p.skippedPhases.map((phase) => skippedNames[phase]).join(" og ")}`,
+    // Where it stands (status, shelved, year) is read off `timeline`.
+    keys: ["timeline", "nowAt", "updates", "yearEstimates"],
+    show: (p) => {
+      const labels = stepLabels(p.timeline);
+      const absent = statusOrder.filter(
+        (phase) => !p.timeline.some((step) => step.phase === phase),
+      );
+      return [
+        standingLabel(standing(p.timeline)),
+        p.timeline
+          .map((step, index) =>
+            [labels[index], step.date && formatPhaseDate(step.date)]
+              .filter(Boolean)
+              .join(" "),
+          )
+          .join(" → "),
+        absent.length &&
+          `Uten ${absent.map((phase) => absentNames[phase]).join(" og ")}`,
         p.nowAt &&
           `Nå ved ${
             p.nowAt === "phase"
-              ? statuses[p.status].label.toLowerCase()
+              ? labels[nowIndex(p.timeline)].toLowerCase()
               : (p.updates.find((update) => update.id === p.nowAt)?.title ??
                 "–")
           }`,
@@ -169,9 +157,10 @@ export const fields: Record<
             .filter(Boolean)
             .join(", "),
         ),
-        ...Object.entries(p.phaseSources ?? {}).map(
-          ([phase, url]) =>
-            `Kilde for ${statuses[phase as Status].label.toLowerCase()}: ${url}`,
+        ...p.timeline.flatMap((step, index) =>
+          step.source
+            ? [`Kilde for ${labels[index].toLowerCase()}: ${step.source}`]
+            : [],
         ),
         ...(p.yearEstimates ?? []).map(
           (estimate) =>
@@ -179,25 +168,23 @@ export const fields: Record<
         ),
       ]
         .filter(Boolean)
-        .join(" · "),
+        .join(" · ");
+    },
     error: (p) =>
-      !datedPhases.every((phase) =>
-        validDate(p.phaseDates?.[phase] ?? "0000"),
-      ) || !timelineEvents(p).every(validEventDate)
+      !p.timeline.every((step) => validDate(step.date ?? "0000")) ||
+      !timelineEvents(p).every(validEventDate)
         ? "Bruk år, eller måned.år"
-        : !/^(\d{4})?$/.test(p.year)
-          ? "Bruk fire sifre for året den er ferdig"
-          : ![
-                ...Object.values(p.phaseSources ?? {}),
-                ...timelineEvents(p).map((event) => event.sourceUrl),
-              ].every((url) => !url || httpsLink(url))
-            ? "Bruk https-lenker som kilder"
-            : (p.yearEstimates ?? []).some(
-                  (estimate) =>
-                    !/^\d{4}$/.test(estimate.value) || !estimateFine(estimate),
-                )
-              ? "Gi hvert tidligere ferdigår år, når det ble gitt og en https-kilde"
-              : consultationError(timelineEvents(p)),
+        : ![
+              ...p.timeline.map((step) => step.source),
+              ...timelineEvents(p).map((event) => event.sourceUrl),
+            ].every((url) => !url || httpsLink(url))
+          ? "Bruk https-lenker som kilder"
+          : (p.yearEstimates ?? []).some(
+                (estimate) =>
+                  !/^\d{4}$/.test(estimate.value) || !estimateFine(estimate),
+              )
+            ? "Gi hvert tidligere ferdigår år, når det ble gitt og en https-kilde"
+            : consultationError(timelineEvents(p)),
   },
   categories: {
     label: "Kategori",
@@ -280,18 +267,12 @@ export const fields: Record<
 const fieldOrder = Object.keys(fields) as FieldId[];
 
 
-/** Skipped phases, as the review of a change lists them. */
-const skippedNames: Record<SkippablePhase, string> = {
+/** Phases a timeline has none of, as the review of a change lists them. */
+const absentNames: Record<Status, string> = {
   proposed: "Foreslått",
   planned: "Planlegges",
+  construction: "Under bygging",
   completed: "Ferdig",
-};
-
-/** What each dated phase's start is called in the editors. */
-export const phaseNames: Record<(typeof datedPhases)[number], string> = {
-  proposed: "Foreslått",
-  planned: "Planlegges",
-  construction: "Byggestart",
 };
 
 export const validDate = (date: string) =>
@@ -333,25 +314,15 @@ export function storedDate(text: string) {
   return typed;
 }
 
-function mapDates(
-  dates: PhaseDates | undefined,
-  map: (date: string) => string,
-) {
-  const next: PhaseDates = {};
-  for (const phase of datedPhases) {
-    const date = dates?.[phase] && map(dates[phase]);
-    if (date) next[phase] = date;
-  }
-  return next;
-}
-
 /** Fallback values read as empty fields while editing. */
 export function toDraft(project: Project): Project {
   return {
     ...project,
     district: project.district === project.city ? "" : project.district,
     developer: project.developer === unknownDeveloper ? "" : project.developer,
-    phaseDates: mapDates(project.phaseDates, typedDate),
+    timeline: project.timeline.map((step) =>
+      step.date ? { ...step, date: typedDate(step.date) } : step,
+    ),
     updates: project.updates.map((update) =>
       isPost(update) ? update : { ...update, date: typedDate(update.date) },
     ),
@@ -416,24 +387,43 @@ function finalUpdates(project: Project) {
   return withEvents(project, named);
 }
 
+/**
+ * The timeline's steps as saved: dates as stored (unclear ones kept as
+ * typed, for the field to say what's wrong), sources trimmed, one "Nå". A
+ * proposal has no year: a Ferdig ahead of a Foreslått step has no date.
+ */
+export function finalSteps(steps: readonly PhaseStep[]): PhaseStep[] {
+  const current = nowIndex(steps);
+  const proposal = steps[current]?.phase === "proposed";
+  return steps.map(({ id, phase, date, source, shelved }, index) => {
+    const stored = date?.trim() && storedDate(date);
+    const url = source?.trim();
+    const step = { id, phase };
+    return {
+      ...step,
+      ...(stored &&
+        !(proposal && index > current && step.phase === "completed") && {
+          date: stored,
+        }),
+      ...(url && { source: url }),
+      ...(shelved && step.phase === "proposed" && { shelved }),
+      ...(index === current && { now: true as const }),
+    };
+  });
+}
+
 /** What a draft saves as: trimmed, with the fallbacks new projects get. */
 export function finalize(project: Project): Project {
   const city = project.city.trim();
-  // The phase it's in is always on the line; a phase left off loses its date.
-  const skipped = skippablePhases.filter(
-    (phase) =>
-      phase !== project.status && project.skippedPhases?.includes(phase),
-  );
-  const dates = { ...project.phaseDates };
+  const timeline = finalSteps(project.timeline);
+  const { status, shelved, year } = standing(timeline);
   const updates = finalUpdates(project);
-  for (const phase of skipped) if (phase !== "completed") delete dates[phase];
-  // Sources for the phases on the line, trimmed; none left reads as none.
-  const onLine = projectPhases({ ...project, skippedPhases: skipped });
-  const sources: PhaseSources = {};
-  for (const phase of onLine) {
-    const url = project.phaseSources?.[phase]?.trim();
-    if (url) sources[phase] = url;
-  }
+  // A Ferdig year to have been something else: one ahead, or the one it's in.
+  const finishing =
+    status !== "proposed" &&
+    timeline
+      .slice(nowIndex(timeline))
+      .some((step) => step.phase === "completed");
   return {
     ...project,
     title: project.title.trim(),
@@ -441,15 +431,11 @@ export function finalize(project: Project): Project {
     descriptionSource: project.descriptionSource?.trim() || undefined,
     city,
     district: project.district.trim() || city,
-    // Only once it's more than a proposal does a project get a year.
-    year:
-      project.status === "proposed" || skipped.includes("completed")
-        ? ""
-        : project.year.trim(),
-    shelved: (project.status === "proposed" && project.shelved) || undefined,
-    phaseDates: mapDates(dates, storedDate),
-    skippedPhases: skipped.length ? skipped : undefined,
-    phaseSources: Object.keys(sources).length ? sources : undefined,
+    timeline,
+    status,
+    shelved,
+    // An unclear Ferdig date is no year; the field says what's wrong.
+    year: /^\d{4}$/.test(year) ? year : "",
     updates,
     // "Nå" by hand stays only while what it's by does.
     nowAt:
@@ -467,10 +453,9 @@ export function finalize(project: Project): Project {
       project.budgetEstimates,
       (value) => value === undefined || Number.isNaN(value),
     ),
-    yearEstimates:
-      project.status === "proposed" || skipped.includes("completed")
-        ? undefined
-        : finalEstimates(project.yearEstimates, (value) => !value),
+    yearEstimates: finishing
+      ? finalEstimates(project.yearEstimates, (value) => !value)
+      : undefined,
   };
 }
 

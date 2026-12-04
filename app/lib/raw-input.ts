@@ -5,14 +5,17 @@
  *
  * ```json
  * {
- *   "planfri": 1,
+ *   "planfri": 2,
  *   "title": "Sandbukta – Moss – Såstad",
  *   "categories": ["Jernbane"],
  *   "city": "Østfold",
  *   "district": "Moss",
- *   "status": "construction",
- *   "timeline": { "proposed": "1996", "planned": "2014", "construction": "2019-06", "completed": "2029" },
- *   "skip": [],
+ *   "timeline": [
+ *     { "phase": "proposed", "date": "1996", "source": "https://…" },
+ *     { "phase": "planned", "date": "2014", "source": "https://…" },
+ *     { "phase": "construction", "date": "2019-06", "source": "https://…", "now": true },
+ *     { "phase": "completed", "date": "2029", "source": "https://…" }
+ *   ],
  *   "events": [
  *     {
  *       "date": "2019-03",
@@ -31,7 +34,7 @@
  *       "body": "…"
  *     }
  *   ],
- *   "sources": { "planned": "https://…", "construction": "https://…", "description": "https://…" },
+ *   "sources": { "description": "https://…" },
  *   "description": "…\n\n(Fra Bane NOR)",
  *   "developer": "Bane NOR",
  *   "budget": "4,2 mrd.",
@@ -51,8 +54,21 @@
  * `"programme": true` makes the new project a programme of its own, and a
  * programme's `sections` name its sections in order, along the route.
  *
+ * `timeline` lists the project's way in order, each step a phase (or
+ * `shelved`, a proposal set aside) with when it began (Ferdig's: when it's
+ * done or due) and the page that says so; `now` marks where it is. A phase
+ * may come more than once (planned, shelved, planned again); one it never
+ * had is left out. It replaces the timeline the form has, keeping the
+ * steps it knows.
+ *
+ * The first version (`"planfri": 1`) gave one date per phase instead,
+ * `"timeline": { "planned": "2014", … }`, with `status`, phases it never
+ * had in `skip` and each date's page in `sources` by phase. It's still
+ * read: each date and source goes to the step of its phase nearest where
+ * the project is, `status` puts "Nå" on that phase's.
+ *
  * An event's `body` tells it in full, under its title in Oppdateringer;
- * `sources` names where each phase's date and the description are from.
+ * `sources.description` names the page the description is from.
  * A consultation (høring) is an event that opened on a day (or in a month)
  * and takes input until its `deadline`, a day, at `url`.
  * `budget` may be an estimate, `"Est. 53,2 mrd. kr"`: Planfri keeps the figure,
@@ -67,24 +83,31 @@
  * out with a warning, in Norwegian, for the editor to show.
  */
 import {
-  type DatedPhase,
-  datedPhases,
   isCategoryName,
   isPost,
   normalizeCategories,
   parseBudget,
-  type PhaseSources,
   type ListProject,
+  type PhaseStep,
   type Project,
   type ProjectUpdate,
-  skippablePhases,
-  type SkippablePhase,
   type Status,
   statuses,
   statusOrder,
   withEvents,
 } from "./data";
 import { isDay, osloDay } from "./consultations";
+import {
+  addPhase,
+  keepIds,
+  moveTo,
+  nearestIndex,
+  newStepId,
+  nowIndex,
+  phaseLabels,
+  setNow,
+  type Standing,
+} from "./timeline";
 
 type Phase = Status;
 
@@ -109,6 +132,16 @@ function phaseOf(value: unknown): Phase | undefined {
   if (typeof value !== "string") return undefined;
   const name = fold(value);
   return statusOrder.find((phase) => phaseAliases[phase].includes(name));
+}
+
+/** Names a proposal set aside goes by, folded. */
+const shelvedAliases = ["shelved", "lagt på is", "på is", "skrinlagt", "lagt bort"];
+
+/** A status, or "Lagt på is", from its name. */
+function standingOf(value: unknown): Standing | undefined {
+  if (typeof value === "string" && shelvedAliases.includes(fold(value)))
+    return "shelved";
+  return phaseOf(value);
 }
 
 /** A year or a month as stored (`2024`, `2024-03`), from what's likely typed. */
@@ -274,7 +307,7 @@ export function readRawInput(
   const raw = objectIn(pasted);
   if (!raw || !Object.keys(raw).some((key) => known.has(key)))
     return { error: "Fant ingen prosjektdata i teksten" };
-  if (typeof raw.planfri === "number" && raw.planfri > 1)
+  if (typeof raw.planfri === "number" && raw.planfri > 2)
     return { error: "Formatet er nyere enn denne versjonen av Planfri" };
   const patch: Partial<Project> = {};
   const filled = new Set<RawInputField>();
@@ -312,64 +345,144 @@ export function readRawInput(
     filled.add("place");
   }
 
-  if (raw.status !== undefined) {
-    const status = phaseOf(raw.status);
-    if (status) {
-      patch.status = status;
-      filled.add("timeline");
-    } else warnings.push(`Kjenner ikke statusen «${String(raw.status)}»`);
-  }
-
+  // The timeline: the second version's steps in order, or the first's
+  // dates per phase laid over the form's; then the first's `status` and
+  // `skip`. Dates as typed in the form.
+  let steps: PhaseStep[] = [...draft.timeline];
+  let stepped = false;
+  const label = (phase: Status) => statuses[phase].label;
   const timeline = raw.timeline ?? raw.phases;
-  if (timeline && typeof timeline === "object" && !Array.isArray(timeline)) {
-    const dates: Partial<Record<DatedPhase, string>> = {
-      ...draft.phaseDates,
-    };
+  if (Array.isArray(timeline)) {
+    const read: PhaseStep[] = [];
+    let marked = -1;
+    for (const item of timeline) {
+      if (!item || typeof item !== "object") continue;
+      const fields = item as Record<string, unknown>;
+      const name = fields.phase ?? fields.status;
+      const standing =
+        fields.shelved === true && phaseOf(name) === "proposed"
+          ? "shelved"
+          : standingOf(name);
+      if (!standing) {
+        warnings.push(`Kjenner ikke fasen «${String(name)}»`);
+        continue;
+      }
+      const phase: Status = standing === "shelved" ? "proposed" : standing;
+      const value = fields.date;
+      let date: string | undefined;
+      if (value !== undefined && value !== null && value !== "") {
+        const stored = monthOrYear(value);
+        if (stored) date = typed(stored);
+        else
+          warnings.push(`Forstod ikke datoen «${String(value)}» for ${label(phase)}`);
+      }
+      const source = first(fields, ["source", "sourceUrl", "url"], 2000);
+      if (source && !httpsLink(source))
+        warnings.push(`Kilden må være en https-lenke: ${source}`);
+      if (fields.now === true && marked < 0) marked = read.length;
+      read.push({
+        id: newStepId(),
+        phase,
+        ...(date && { date }),
+        ...(source && httpsLink(source) && { source }),
+        ...(standing === "shelved" && { shelved: true as const }),
+      });
+    }
+    if (read.length) {
+      // Where it is now: the step marked `now`; else the last of the
+      // phase `status` names; else the last whose date has gone by.
+      let now = marked;
+      const named = raw.status === undefined ? undefined : standingOf(raw.status);
+      if (now < 0 && named)
+        now = read.findLastIndex((step) =>
+          named === "shelved"
+            ? step.shelved
+            : step.phase === named && !step.shelved,
+        );
+      if (now < 0) {
+        const month = osloDay(Date.now()).slice(0, 7);
+        now = read.findLastIndex((step) => {
+          const stored = step.date && monthOrYear(step.date);
+          return Boolean(stored && stored <= month.slice(0, stored.length));
+        });
+        warnings.push("Tidslinjen sa ikke hvor prosjektet er nå (now)");
+      }
+      read[Math.max(now, 0)].now = true;
+      steps = keepIds(read, draft.timeline);
+      stepped = true;
+    } else warnings.push("Tidslinjen hadde ingen faser Planfri kjenner");
+  } else if (timeline && typeof timeline === "object") {
+    // The first version: one date per phase, on the step of its phase
+    // nearest where the project is, put on the line if it has none.
     for (const [key, value] of Object.entries(timeline)) {
       const phase = phaseOf(key);
       if (!phase) {
         warnings.push(`Kjenner ikke fasen «${key}»`);
         continue;
       }
-      if (phase === "completed") {
-        if (value === null || value === "") patch.year = "";
-        else {
-          const year = /^\d{4}/.exec(String(value))?.[0];
-          if (year) patch.year = year;
-          else warnings.push(`Forstod ikke ferdigåret «${String(value)}»`);
+      const empty = value === null || value === "";
+      let index = nearestIndex(steps, phase);
+      if (index < 0 && empty) continue;
+      let date: string | undefined;
+      if (!empty) {
+        const stored =
+          monthOrYear(value) ??
+          (phase === "completed" ? /^\d{4}/.exec(String(value))?.[0] : undefined);
+        if (!stored) {
+          warnings.push(
+            phase === "completed"
+              ? `Forstod ikke ferdigåret «${String(value)}»`
+              : `Forstod ikke datoen «${String(value)}» for ${label(phase)}`,
+          );
+          continue;
         }
-        continue;
+        date = typed(stored);
       }
-      const dated = phase as DatedPhase;
-      if (value === null || value === "") {
-        delete dates[dated];
-        continue;
+      if (index < 0) {
+        const added = addPhase(steps, phase);
+        steps = added.steps;
+        index = steps.findIndex((step) => step.id === added.id);
       }
-      const date = monthOrYear(value);
-      if (date) dates[dated] = typed(date);
-      else
-        warnings.push(
-          `Forstod ikke datoen «${String(value)}» for ${statuses[phase].label}`,
-        );
+      const step = { ...steps[index] };
+      delete step.date;
+      steps[index] = date ? { ...step, date } : step;
     }
-    patch.phaseDates = Object.fromEntries(
-      datedPhases.filter((phase) => dates[phase]).map((phase) => [phase, dates[phase]]),
-    );
-    filled.add("timeline");
+    stepped = true;
+  }
+
+  if (raw.status !== undefined && !Array.isArray(timeline)) {
+    const named = standingOf(raw.status);
+    if (!named) warnings.push(`Kjenner ikke statusen «${String(raw.status)}»`);
+    else if (named === "shelved") {
+      if (!steps[nowIndex(steps)]?.shelved) steps = moveTo(steps, "shelved");
+      stepped = true;
+    } else {
+      // "Nå" on that phase's step nearest where it is; put on the line if
+      // it has none.
+      let index = nearestIndex(steps, named);
+      if (index < 0) {
+        const added = addPhase(steps, named);
+        steps = added.steps;
+        index = steps.findIndex((step) => step.id === added.id);
+      }
+      steps = setNow(steps, steps[index].id);
+      stepped = true;
+    }
   }
 
   const skip = raw.skip ?? raw.skipped;
   if (Array.isArray(skip)) {
-    const phases = skip.map((value) => {
+    // Phases it never had come off the line, but the one it's in.
+    for (const value of skip) {
       const phase = phaseOf(value);
-      if (!phase || !(skippablePhases as readonly string[]).includes(phase))
+      const current = steps[nowIndex(steps)];
+      if (!phase || phase === current?.phase) {
         warnings.push(`Kan ikke ta bort fasen «${String(value)}»`);
-      return phase;
-    });
-    patch.skippedPhases = skippablePhases.filter((phase: SkippablePhase) =>
-      phases.includes(phase),
-    );
-    filled.add("timeline");
+        continue;
+      }
+      steps = steps.filter((step) => step.phase !== phase);
+    }
+    stepped = true;
   }
 
   if (Array.isArray(raw.events)) {
@@ -501,8 +614,6 @@ export function readRawInput(
 
   const sources = raw.sources;
   if (sources && typeof sources === "object" && !Array.isArray(sources)) {
-    const phaseSources: PhaseSources = { ...draft.phaseSources };
-    let phased = false;
     for (const [key, value] of Object.entries(sources)) {
       const url = text(value, 2000);
       if (!url) continue;
@@ -520,15 +631,21 @@ export function readRawInput(
       if (about === "description") {
         patch.descriptionSource = url;
         filled.add("description");
-      } else {
-        phaseSources[about] = url;
-        phased = true;
+        continue;
       }
+      // The first version's: the page that dates that phase's step.
+      const index = nearestIndex(steps, about);
+      if (index < 0) {
+        warnings.push(`Tidslinjen har ingen ${phaseLabels[about]} å gi kilden: ${url}`);
+        continue;
+      }
+      steps[index] = { ...steps[index], source: url };
+      stepped = true;
     }
-    if (phased) {
-      patch.phaseSources = phaseSources;
-      filled.add("timeline");
-    }
+  }
+  if (stepped) {
+    patch.timeline = steps;
+    filled.add("timeline");
   }
 
   const description = text(raw.description, 5000);

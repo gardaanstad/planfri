@@ -15,6 +15,7 @@ import {
   samples,
 } from "../app/lib/osm-candidates";
 import { cookieHeaders, db, member, mutation, shot, signIn, uniqueName, test } from "./support";
+import { standing } from "../app/lib/timeline";
 
 
 /** Evenly spaced points from one place to another. */
@@ -228,26 +229,31 @@ test.describe("candidates from OpenStreetMap ways", () => {
     expect(titles.get(other.id)).toBe("Innlandsbanen, Innlandet");
     expect(titles.get(unnamed.id)).toBe("Trikk under bygging, Tromsø");
 
-    expect(osmDraft(line, titles.get(line.id)!)).toMatchObject({
+    const draft = osmDraft(line, titles.get(line.id)!);
+    expect(draft).toMatchObject({
       title: "Dobbeltspor Hamar-Brumunddal",
       description: "",
-      status: "proposed",
       categories: ["Samferdsel", "Jernbane"],
       developer: "Bane NOR",
-      year: "2034",
       website: "https://no.wikipedia.org/wiki/Innlandsbanen",
       geometryType: "line",
       city: "Innlandet",
+    });
+    // A proposal: "Nå" on Foreslått, and no year, whatever OSM says it opens.
+    expect(standing(draft.timeline!)).toEqual({
+      status: "proposed",
+      shelved: undefined,
+      year: "",
     });
     // A note isn't the project's description.
     const noted = { ...other, description: "Part of proposed 'Innlandsbanen' network" };
     expect(osmTitles([noted]).get(noted.id)).toBe("Innlandsbanen");
     expect(osmDraft(noted, "Innlandsbanen").description).toBe("");
     expect(osmDraft(unnamed, "x")).toMatchObject({
-      status: "construction",
       categories: ["Samferdsel", "Kollektiv"],
       city: "Tromsø",
     });
+    expect(standing(osmDraft(unnamed, "x").timeline!).status).toBe("construction");
 
     const project = (
       geometry: Point[],
@@ -310,9 +316,13 @@ test.describe("roads, and lines to draw", () => {
     expect(titles.get(e6.id)).toBe("E6 Testvik-Prøvdal");
     expect(osmDraft(e6, titles.get(e6.id)!)).toMatchObject({
       categories: ["Samferdsel", "Vei"],
-      status: "construction",
       // Who builds it, from the project page it links to.
       developer: "Nye Veier",
+    });
+    // Under construction, Ferdig in the year it opens.
+    expect(standing(osmDraft(e6, titles.get(e6.id)!).timeline!)).toEqual({
+      status: "construction",
+      shelved: undefined,
       year: "2028",
     });
 

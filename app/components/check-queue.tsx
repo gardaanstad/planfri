@@ -16,24 +16,31 @@ import {
   formatDateYear,
   formatPhaseDate,
   type ListProject,
+  type PhaseStep,
   type Project,
   projectHref,
-  projectPhases,
   projectPlace,
-  type Status,
   unknownDeveloper,
-  statusOrder,
   statuses,
 } from "../lib/data";
-import { phaseDate } from "../lib/phase-track";
-import { phaseLabels } from "../lib/project-timeline";
 import {
   type CheckId,
   type CheckIssue,
   type CheckMutation,
   type CheckQueueRow,
+  finishStep,
   phaseOutOfOrder,
+  stepPassed,
+  unsourcedSteps,
 } from "../lib/project-checks";
+import {
+  moveTo,
+  type Standing,
+  standing,
+  standingChoices,
+  standingOf,
+  stepLabels,
+} from "../lib/timeline";
 import { applyChanges } from "../lib/suggestions";
 import {
   button,
@@ -105,13 +112,14 @@ function StatusLabel({ row }: { row: CheckQueueRow }) {
  * none: they're drawn, added or looked into in the editor.
  */
 const issueKeys: Partial<Record<CheckId, (keyof Project)[]>> = {
-  "start-passed": ["status", "phaseDates"],
-  overdue: ["status", "year"],
-  "finish-passed": ["status", "year"],
-  "phase-order": ["phaseDates", "year"],
-  "no-finish": ["year"],
+  // Where it stands, its dates and their sources are all its timeline's.
+  "start-passed": ["timeline"],
+  overdue: ["timeline"],
+  "finish-passed": ["timeline"],
+  "phase-order": ["timeline"],
+  "no-finish": ["timeline"],
   "description-source": ["descriptionSource"],
-  "date-sources": ["phaseSources"],
+  "date-sources": ["timeline"],
   developer: ["developer"],
   website: ["website"],
 };
@@ -182,8 +190,8 @@ function StatusField({
   onChange,
   disabled,
 }: {
-  value: Status;
-  onChange: (value: Status) => void;
+  value: Standing;
+  onChange: (value: Standing) => void;
   disabled?: boolean;
 }) {
   return (
@@ -193,11 +201,11 @@ function StatusField({
         className={cx(inlineInput, "appearance-none pr-0")}
         value={value}
         disabled={disabled}
-        onChange={(event) => onChange(event.target.value as Status)}
+        onChange={(event) => onChange(event.target.value as Standing)}
       >
-        {statusOrder.map((status) => (
-          <option key={status} value={status}>
-            {statuses[status].label}
+        {standingChoices.map((choice) => (
+          <option key={choice.value} value={choice.value}>
+            {choice.label}
           </option>
         ))}
       </select>
@@ -214,36 +222,42 @@ const dateHint = "år eller mm.åååå";
 
 /**
  * An issue as the research skill reads it: the JSON keys that fix it (its
- * phases are Planfri's statuses) and what's wrong, in a line. A drawing and a photo are the moderator's; the
+ * phases are Planfri's statuses, its steps the `timeline` list's) and
+ * what's wrong, in a line. A drawing and a photo are the moderator's; the
  * skill sends neither.
  */
 function agentLine(
   issue: CheckIssue,
   project: Project,
   lastChange?: number,
+  now = Date.now(),
 ): string | null {
   const status = statuses[project.status].label;
-  const date = (phase: Status) => formatPhaseDate(phaseDate(project, phase));
+  const labels = stepLabels(project.timeline);
+  const named = (index: number) => {
+    const step = project.timeline[index];
+    return `${step.shelved ? "shelved" : step.phase}${step.date ? ` ${formatPhaseDate(step.date)}` : ""} (${labels[index]})`;
+  };
   switch (issue.check) {
-    case "start-passed":
-      return `status: står som ${status}, men byggestart (timeline.construction) ${date("construction")} er passert`;
+    case "start-passed": {
+      const passed = stepPassed(project, now);
+      return `timeline: står som ${status}, men steget ${passed ? named(passed.index) : "foran"} er passert; send hele timeline med now der prosjektet er`;
+    }
     case "overdue":
-    case "finish-passed":
-      return `status: står som ${status}, men ferdig (timeline.completed) ${date("completed")} er passert`;
+    case "finish-passed": {
+      const finish = finishStep(project);
+      return `timeline: står som ${status}, men ${finish ? named(finish.index) : "ferdig"} er passert; send hele timeline med now der prosjektet er`;
+    }
     case "phase-order":
       return `timeline: ${issue.reason}`;
     case "no-finish":
-      return "timeline.completed: mangler";
+      return "timeline: completed mangler dato";
     case "description-source":
       return "description: mangler kilde; send den sitert fra én side, med sources.description";
-    case "date-sources": {
-      const phases = projectPhases(project).filter(
-        (phase) => phaseDate(project, phase) && !project.phaseSources?.[phase],
-      );
-      return `sources: mangler for ${phases
-        .map((phase) => `${phase} (${date(phase)})`)
-        .join(", ")}; send hver med sin dato i timeline`;
-    }
+    case "date-sources":
+      return `timeline: mangler source for ${unsourcedSteps(project)
+        .map(({ index }) => named(index))
+        .join(", ")}; send hele timeline, hvert steg med sin source`;
     case "developer":
       return "developer: mangler";
     case "website":
@@ -386,35 +400,46 @@ function RowBody({
       ),
     );
 
-  /** A phase's date as the draft has it; Ferdig's is the year. */
-  const dateOf = (phase: Status) =>
-    phase === "completed" ? draft.year : (draft.phaseDates?.[phase] ?? "");
-  const setDate = (phase: Status, value: string, check: CheckId) =>
+  // The draft's steps, dates as typed, each named as the timeline names it.
+  const steps = draft.timeline;
+  const labels = stepLabels(steps);
+  const stepAt = (id: string) => steps.findIndex((step) => step.id === id);
+  const changeStep = (id: string, patch: Partial<PhaseStep>, check: CheckId) =>
     edit(
-      phase === "completed"
-        ? { year: value }
-        : { phaseDates: { ...draft.phaseDates, [phase]: value } },
+      {
+        timeline: steps.map((step) =>
+          step.id === id ? { ...step, ...patch } : step,
+        ),
+      },
       check,
     );
-  const dateField = (phase: Status, check: CheckId, named = true) => (
-    <InlineField
-      key={phase}
-      name={named ? phaseLabels[phase] : undefined}
-      label={phaseLabels[phase]}
-      value={dateOf(phase)}
-      placeholder={phase === "completed" || !named ? "åååå" : dateHint}
-      inputMode={phase === "completed" ? "numeric" : "text"}
-      className={named ? "flex-1 basis-40" : "w-24"}
-      disabled={!ready}
-      onChange={(value) => setDate(phase, value, check)}
-    />
-  );
+  /** A step's date as the draft has it, by its id. */
+  const dateField = (id: string | undefined, check: CheckId, named = true) => {
+    const index = id === undefined ? -1 : stepAt(id);
+    if (index < 0) return null;
+    const step = steps[index];
+    return (
+      <InlineField
+        key={step.id}
+        name={named ? labels[index] : undefined}
+        label={labels[index]}
+        value={step.date ?? ""}
+        placeholder={step.phase === "completed" || !named ? "åååå" : dateHint}
+        inputMode="text"
+        className={named ? "flex-1 basis-40" : "w-24"}
+        disabled={!ready}
+        onChange={(value) => changeStep(step.id, { date: value }, check)}
+      />
+    );
+  };
+  // Where it stands, changed as a status select changes it: on along its
+  // way, or a step back of its own (see `moveTo`).
   const statusField = (check: CheckId) => (
     <StatusField
       key="status"
-      value={draft.status}
+      value={standingOf(standing(steps))}
       disabled={!ready}
-      onChange={(status) => edit({ status }, check)}
+      onChange={(choice) => edit({ timeline: moveTo(steps, choice) }, check)}
     />
   );
   const textField = (
@@ -462,29 +487,32 @@ function RowBody({
           name: "Status",
           controls: [
             statusField(check),
-            dateField("construction", check, false),
+            dateField(stepPassed(base, Date.now())?.step.id, check, false),
           ],
         };
       case "overdue":
       case "finish-passed":
         return {
           name: "Status",
-          controls: [statusField(check), dateField("completed", check, false)],
+          controls: [
+            statusField(check),
+            dateField(finishStep(base)?.step.id, check, false),
+          ],
         };
       case "phase-order": {
         const order = phaseOutOfOrder(base);
         return {
           name: "Datoer",
           controls: order && [
-            dateField(order.earlier.phase, check),
-            dateField(order.later.phase, check),
+            dateField(order.earlier.step.id, check),
+            dateField(order.later.step.id, check),
           ],
         };
       }
       case "no-finish":
         return {
           name: "Ferdig",
-          controls: dateField("completed", check, false),
+          controls: dateField(finishStep(base)?.step.id, check, false),
         };
       case "description-source":
         return {
@@ -494,27 +522,18 @@ function RowBody({
       case "date-sources":
         return {
           name: "Kilder",
-          controls: projectPhases(base)
-            .filter(
-              (phase) => phaseDate(base, phase) && !base.phaseSources?.[phase],
-            )
-            .map((phase) => (
-              <InlineField
-                key={phase}
-                name={`${phaseLabels[phase]} ${formatPhaseDate(phaseDate(base, phase))}`}
-                value={draft.phaseSources?.[phase] ?? ""}
-                placeholder="https://…"
-                inputMode="url"
-                className="w-full"
-                disabled={!ready}
-                onChange={(value) =>
-                  edit(
-                    { phaseSources: { ...draft.phaseSources, [phase]: value } },
-                    check,
-                  )
-                }
-              />
-            )),
+          controls: unsourcedSteps(base).map(({ step, label, date }) => (
+            <InlineField
+              key={step.id}
+              name={`${label} ${formatPhaseDate(date)}`}
+              value={steps[stepAt(step.id)]?.source ?? ""}
+              placeholder="https://…"
+              inputMode="url"
+              className="w-full"
+              disabled={!ready}
+              onChange={(value) => changeStep(step.id, { source: value }, check)}
+            />
+          )),
         };
       case "developer":
         return {

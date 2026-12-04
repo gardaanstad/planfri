@@ -86,6 +86,7 @@ import {
   changedFields,
   changesToSave,
   fields,
+  finalize,
   invalidFields,
   toDraft,
   useProjectTitle,
@@ -996,7 +997,7 @@ function AgentBody({
         </p>
       ) : (
         <ProjectBody
-          project={{ ...blankProject, ...read.patch } as Project}
+          project={finalize({ ...blankProject, ...read.patch } as Project)}
           editing={false}
           overrides={{}}
           onChange={() => {}}

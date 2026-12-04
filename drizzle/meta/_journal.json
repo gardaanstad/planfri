@@ -120,6 +120,13 @@
       "when": 1798000000000,
       "tag": "0016_project_slugs",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1798100000000,
+      "tag": "0017_data_migrations",
+      "breakpoints": true
     }
   ]
 }

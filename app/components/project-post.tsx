@@ -41,9 +41,6 @@ import {
   projectPhotos,
   projectPlace,
   type ProjectUpdate,
-  type Status,
-  statuses,
-  statusOrder,
   ownPhotos,
   unknownDeveloper,
 } from "../lib/data";
@@ -57,11 +54,14 @@ import {
   yearDrift,
 } from "../lib/drift";
 import DriftNote, { FigureList } from "./drift-note";
+import { type TimelineEntry, timelineEntries } from "../lib/project-timeline";
 import {
-  phaseLabels,
-  type TimelineEntry,
-  timelineEntries,
-} from "../lib/project-timeline";
+  finishIndex,
+  moveTo,
+  type Standing,
+  standingChoices,
+  standingOf,
+} from "../lib/timeline";
 import { useAuth } from "./auth-provider";
 import { useComments, useCommunity, useProjectRecord } from "./community-provider";
 import { readRawInput } from "../lib/raw-input";
@@ -245,7 +245,7 @@ function EntryHeading({
             {" · "}
           </>
         )}
-        {phaseLabels[entry.phase]}
+        {entry.label}
       </h3>
     );
   return (
@@ -1032,7 +1032,9 @@ function UpdateComposer({
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [source, setSource] = useState("");
-  const [status, setStatus] = useState<Status>(project.status);
+  // Where it stands as the update's published: on along its way, or a step
+  // back of its own (see `moveTo`).
+  const [status, setStatus] = useState<Standing>(standingOf(project));
   const [images, setImages] = useState<string[]>([]);
   const credits = usePhotoCredits();
   const [picking, setPicking] = useState(false);
@@ -1052,7 +1054,7 @@ function UpdateComposer({
     setSource("");
     setImages([]);
     credits.clear();
-    setStatus(project.status);
+    setStatus(standingOf(project));
   }
   useEffect(() => {
     if (open)
@@ -1093,7 +1095,7 @@ function UpdateComposer({
       const id = crypto.randomUUID();
       await onUpdate({
         ...project,
-        status,
+        timeline: moveTo(project.timeline, status),
         updated: date,
         updates: [
           {
@@ -1270,18 +1272,18 @@ function UpdateComposer({
             </button>
             <label className={composerTool} hidden={tip}>
               <i
-                className={statusTone[status].mark}
+                className={statusTone[status === "shelved" ? "proposed" : status].mark}
                 aria-hidden="true"
               />
               <span className="sr-only">Prosjektstatus</span>
               <select
                 className="cursor-pointer appearance-none bg-transparent outline-none"
                 value={status}
-                onChange={(event) => setStatus(event.target.value as Status)}
+                onChange={(event) => setStatus(event.target.value as Standing)}
               >
-                {statusOrder.map((value) => (
-                  <option key={value} value={value}>
-                    {statuses[value].label}
+                {standingChoices.map((choice) => (
+                  <option key={choice.value} value={choice.value}>
+                    {choice.label}
                   </option>
                 ))}
               </select>
@@ -1724,17 +1726,10 @@ function ProjectPost({
             ...("descriptionSource" in changes && {
               descriptionSource: changes.descriptionSource ?? "",
             }),
-            // No sources left for the phases travel as none.
-            ...("phaseSources" in changes &&
-              record.phaseSources && {
-                phaseSources: changes.phaseSources ?? {},
-              }),
             ...("nowAt" in changes && { nowAt: changes.nowAt ?? "" }),
             // Out of a programme travels as empty, no related as none.
             ...("partOf" in changes && { partOf: changes.partOf ?? "" }),
             ...("related" in changes && { related: changes.related ?? [] }),
-            // Taken off the shelf travels as false.
-            ...("shelved" in changes && { shelved: changes.shelved ?? false }),
             ...("images" in changes && { images: changes.images ?? [] }),
             // No earlier estimates left travel as an empty list.
             ...("budgetEstimates" in changes &&
@@ -1744,11 +1739,6 @@ function ProjectPost({
             ...("yearEstimates" in changes &&
               project.yearEstimates && {
                 yearEstimates: changes.yearEstimates ?? [],
-              }),
-            // Phases all back on the timeline travel as an empty list.
-            ...("skippedPhases" in changes &&
-              project.skippedPhases && {
-                skippedPhases: changes.skippedPhases ?? [],
               }),
           },
           note,
@@ -1780,6 +1770,10 @@ function ProjectPost({
   const entries = news(project);
   // The same told in full, once the record is in.
   const recordEntries = record ? news(record) : [];
+  // Where each step's date is from, and the Ferdig its year history is told under.
+  const sourceOf = (id: string) =>
+    record?.timeline.find((step) => step.id === id)?.source;
+  const finishId = record?.timeline[finishIndex(record.timeline)]?.id;
   const timeline = {
     ids: new Set(entries.map((entry) => entry.id)),
     onOpen: readUpdate,
@@ -2282,14 +2276,17 @@ function ProjectPost({
                           data-entry={entry.kind}
                           data-upcoming={entry.upcoming || undefined}
                           data-current={
-                            (entry.kind === "phase" &&
-                              entry.phase === project.status) ||
+                            (entry.kind === "phase" && entry.current) ||
+                            undefined
+                          }
+                          data-shelved={
+                            (entry.kind === "phase" && entry.step.shelved) ||
                             undefined
                           }
                           style={
                             entry.kind === "phase"
                               ? ({
-                                  "--tone": `var(--color-status-${entry.phase})`,
+                                  "--tone": `var(--color-status-${entry.step.phase})`,
                                 } as React.CSSProperties)
                               : undefined
                           }
@@ -2321,15 +2318,13 @@ function ProjectPost({
                                 updateDetails(entry.event)
                               ) : (
                                 <>
-                                  {record.phaseSources?.[entry.phase] && (
+                                  {sourceOf(entry.step.id) && (
                                     <p className="mt-1 text-ui leading-normal">
-                                      <SourceLink
-                                        href={record.phaseSources[entry.phase]!}
-                                      />
+                                      <SourceLink href={sourceOf(entry.step.id)!} />
                                     </p>
                                   )}
                                   {/* When it was due before. */}
-                                  {entry.phase === "completed" &&
+                                  {entry.step.id === finishId &&
                                     yearHistory && (
                                       <FigureList
                                         drift={yearHistory}

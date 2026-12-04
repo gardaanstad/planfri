@@ -1,6 +1,7 @@
 import {
   categoryLabels,
   finishYear,
+  type ListStep,
   matchesCategories,
   type Point,
   type Project,
@@ -14,6 +15,7 @@ import {
 import { exploreSearch, parseExploreState } from "./explore-state";
 import { inPlace, placeExtent, projectPlaces } from "./places";
 import { searchIds, searchIndex } from "./search";
+import { firstDate } from "./timeline";
 
 /**
  * The licence the open data is published under, in one place: the export's
@@ -141,6 +143,20 @@ export function filterOpenData(projects: Project[], filters: OpenDataFilters) {
     .sort((a, b) => a.title.localeCompare(b.title, "nb"));
 }
 
+/**
+ * A timeline as one field: each step `phase:date` (`shelved` for a proposal
+ * set aside, the date left off while unknown), `;` between, `*` after the
+ * one it's in: `proposed:2005;planned:2010;shelved:2015*`.
+ */
+export function timelineText(steps: readonly ListStep[]) {
+  return steps
+    .map(
+      (step) =>
+        `${step.shelved ? "shelved" : step.phase}${step.date ? `:${step.date}` : ""}${step.now ? "*" : ""}`,
+    )
+    .join(";");
+}
+
 /** A project's public fields, flat, as both formats carry them. */
 export type OpenDataRecord = {
   id: string;
@@ -158,6 +174,8 @@ export type OpenDataRecord = {
   proposed_from: string;
   planned_from: string;
   construction_from: string;
+  /** Every step, in order: `phase:date`, `;` between, `*` on where it is now. */
+  timeline: string;
   developer: string;
   budget_nok: number | null;
   website: string;
@@ -179,9 +197,13 @@ export const openDataFields: [keyof OpenDataRecord, string][] = [
   ["status_label", "Status på norsk: Foreslått, Planlegges, Under bygging eller Ferdigstilt."],
   ["shelved", "Lagt på is: et forslag som er satt til side."],
   ["year", "Året prosjektet er eller blir ferdig. Tomt for forslag."],
-  ["proposed_from", "Når prosjektet ble foreslått (år eller år-måned)."],
-  ["planned_from", "Når planleggingen startet."],
-  ["construction_from", "Når byggingen startet, eller skal starte."],
+  ["proposed_from", "Når prosjektet først ble foreslått (år eller år-måned)."],
+  ["planned_from", "Når planleggingen først startet."],
+  ["construction_from", "Når byggingen først startet, eller skal starte."],
+  [
+    "timeline",
+    "Hele tidslinjen i rekkefølge, skilt med «;»: hver fase som fase:dato (proposed, shelved for et forslag lagt på is, planned, construction, completed), datoen år eller år-måned, utelatt når den ikke er kjent. Fasen prosjektet er i nå er merket med *. En fase kan komme flere ganger, som proposed:2005;planned:2010;shelved:2015*.",
+  ],
   ["developer", "Byggherre, når den er kjent."],
   ["budget_nok", "Budsjett i hele kroner, når det er kjent."],
   ["website", "Prosjektets egen nettside."],
@@ -209,9 +231,10 @@ export function openDataRecord(project: Project, site: string): OpenDataRecord {
     status_label: statuses[project.status].label,
     shelved: project.status === "proposed" && Boolean(project.shelved),
     year: finishYear(project),
-    proposed_from: project.phaseDates?.proposed ?? "",
-    planned_from: project.phaseDates?.planned ?? "",
-    construction_from: project.phaseDates?.construction ?? "",
+    proposed_from: firstDate(project.timeline, "proposed"),
+    planned_from: firstDate(project.timeline, "planned"),
+    construction_from: firstDate(project.timeline, "construction"),
+    timeline: timelineText(project.timeline),
     developer: project.developer !== unknownDeveloper ? project.developer : "",
     budget_nok: project.budget ?? null,
     website: project.website ?? "",

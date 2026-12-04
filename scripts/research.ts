@@ -24,9 +24,10 @@
  * prints what it fills and what it can't use, then what breaks the skill's
  * rules: a description or an event's text not found word for
  * word in the page it names as its source, a source that isn't a page `read`
- * fetched, events out of order, a skipped phase that is the status, an
- * estimated budget (`Est. …`) without its line in the description
- * ("Budsjettet er et anslag …", after the quote's source).
+ * fetched, events or dated steps out of order, a timeline without one step
+ * `now` or with a dated step unsourced, an estimated budget (`Est. …`)
+ * without its line in the description ("Budsjettet er et anslag …", after
+ * the quote's source).
  *
  * `suggest` checks the answer as `check` does and, with nothing to fix, sends
  * it to Planfri's Forslag as "Agent" (`/api/agent`): a new project, or changes
@@ -46,7 +47,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Project } from "../app/lib/data";
+import { blankProject, type Project } from "../app/lib/data";
 import { estimatedBudget, readRawInput } from "../app/lib/raw-input";
 
 const pagesDir = join(tmpdir(), "planfri-research");
@@ -333,9 +334,7 @@ const keyOrder = [
   "categories",
   "city",
   "district",
-  "status",
   "timeline",
-  "skip",
   "events",
   "consultations",
   "sources",
@@ -349,27 +348,11 @@ const keyOrder = [
   "related",
   "shape",
 ];
-const phaseOrder = ["proposed", "planned", "construction", "completed"];
+/** A step's phase: the four, and `shelved` for a proposal set aside. */
+const stepPhases = ["proposed", "shelved", "planned", "construction", "completed"];
+const stepKeys = ["phase", "date", "source", "now"];
 
-const blank: Project = {
-  id: "",
-  title: "",
-  description: "",
-  website: "",
-  city: "",
-  district: "",
-  categories: [],
-  status: "planned",
-  year: "",
-  developer: "",
-  center: [0, 0],
-  geometry: [],
-  geometryType: "line",
-  image: "",
-  comments: 0,
-  updated: "",
-  updates: [],
-};
+const blank: Project = { ...blankProject, geometryType: "line" };
 
 async function checkCommand(args: string[]) {
   const pasted = args[0] ? readFileSync(args[0], "utf8") : await Bun.stdin.text();
@@ -397,14 +380,12 @@ function review(pasted: string) {
   >;
   const keys = Object.keys(raw);
   for (const key of keys)
-    if (!keyOrder.includes(key)) problems.push(`Unknown key "${key}"`);
-  if (raw.planfri !== 1) problems.push(`"planfri" must be 1`);
-  if (!Array.isArray(raw.skip)) problems.push(`"skip" is missing; use [] when none`);
-  else {
-    if (raw.skip.includes(raw.status))
-      problems.push(`"skip" holds the status, "${String(raw.status)}"`);
-    if (raw.skip.includes("completed")) problems.push(`"skip" never holds "completed"`);
-  }
+    if (key === "status" || key === "skip")
+      problems.push(
+        `"${key}" is the first version's; list the steps in "timeline", the one it's in with "now": true, and leave out phases it never had`,
+      );
+    else if (!keyOrder.includes(key)) problems.push(`Unknown key "${key}"`);
+  if (raw.planfri !== 2) problems.push(`"planfri" must be 2`);
   // The pages `read` fetched today, by address.
   const pages = existsDir(pagesDir)
     ? readdirSync(pagesDir)
@@ -424,15 +405,43 @@ function review(pasted: string) {
     return page;
   };
 
-  const timeline = (raw.timeline ?? {}) as Record<string, unknown>;
-  const dated = phaseOrder
-    .filter((phase) => typeof timeline[phase] === "string")
-    .map((phase) => [phase, String(timeline[phase]).slice(0, phase === "completed" ? 4 : 7)]);
-  for (let i = 1; i < dated.length; i++)
-    if (dated[i][1] < dated[i - 1][1])
-      problems.push(`Timeline: ${dated[i][0]} (${dated[i][1]}) is before ${dated[i - 1][0]}`);
-  if (typeof timeline.completed === "string" && !/^\d{4}$/.test(timeline.completed))
-    problems.push(`Timeline: "completed" is a year, "YYYY"`);
+  if (raw.timeline !== undefined) {
+    if (!Array.isArray(raw.timeline) || !raw.timeline.length)
+      problems.push(`"timeline" is a list of steps: [{ "phase", "date", "source", "now" }]`);
+    else {
+      const steps = raw.timeline as Record<string, unknown>[];
+      const now = steps.findIndex((step) => step?.now === true);
+      if (steps.filter((step) => step?.now === true).length !== 1)
+        problems.push(`Timeline: exactly one step is "now": true, where the project is`);
+      let before: { phase: string; date: string } | undefined;
+      steps.forEach((step, index) => {
+        const phase = String(step?.phase ?? "");
+        const name = `${phase}${typeof step?.date === "string" ? ` ${step.date}` : ""}`;
+        for (const key of Object.keys(step ?? {}))
+          if (!stepKeys.includes(key))
+            problems.push(`Timeline: step ${name} has an unknown key "${key}"`);
+        if (!stepPhases.includes(phase))
+          problems.push(`Timeline: "${phase}" isn't a phase; use ${stepPhases.join(", ")}`);
+        if (step?.now !== undefined && step.now !== true)
+          problems.push(`Timeline: "now" is true on the step it's in, and left out on the rest`);
+        if (step?.date === undefined) {
+          if (step?.source !== undefined)
+            problems.push(`Timeline: step ${phase} has a source but no date`);
+          return;
+        }
+        const date = String(step.date);
+        if (!/^\d{4}(-(0[1-9]|1[0-2]))?$/.test(date))
+          problems.push(`Timeline: ${name}: a date is "YYYY" or "YYYY-MM"`);
+        if (step.source === undefined) problems.push(`Timeline: ${name} has no source`);
+        sourced(`step ${name}`, step.source);
+        if (phase === "completed" && now >= 0 && index > now && steps[now]?.phase === "proposed")
+          problems.push(`Timeline: a proposal has no year; leave out completed's date`);
+        if (before && date.slice(0, before.date.length) < before.date.slice(0, date.length))
+          problems.push(`Timeline: ${name} is before ${before.phase} ${before.date}`);
+        before = { phase, date };
+      });
+    }
+  }
   if (Array.isArray(raw.events)) {
     if (raw.events.length > 8) problems.push(`${raw.events.length} events; at most 8`);
     const dates = raw.events.map((event: { date?: unknown }) => String(event?.date ?? ""));
@@ -479,15 +488,10 @@ function review(pasted: string) {
 
   const sources = (raw.sources ?? {}) as Record<string, unknown>;
   for (const key of Object.keys(sources))
-    if (key !== "description" && !phaseOrder.includes(key))
-      problems.push(`"sources" has an unknown key "${key}"; use a phase or "description"`);
-  for (const phase of phaseOrder) {
-    if (sources[phase] !== undefined && timeline[phase] === undefined)
-      problems.push(`"sources" names ${phase}, which the timeline doesn't date`);
-    if (typeof timeline[phase] === "string" && sources[phase] === undefined)
-      problems.push(`Timeline: ${phase} has no source in "sources"`);
-    sourced(`${phase}`, sources[phase]);
-  }
+    if (key !== "description")
+      problems.push(
+        `"sources" has a key "${key}"; only "description" — a step's page goes in its "source"`,
+      );
 
   // An estimated budget is said so in the description's last paragraph,
   // a line of its own after the quote's source (or the whole description).

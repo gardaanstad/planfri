@@ -15,6 +15,7 @@ import {
 } from "./data";
 import { douglasPeucker, insidePolygon } from "./geometry";
 import { projectPlaces } from "./places";
+import { timelineFromLegacy } from "./timeline";
 
 export type OsmKind = "rail" | "road";
 export type OsmStatus = "construction" | "proposed";
@@ -333,9 +334,9 @@ export function osmDraft(candidate: OsmCandidate, title: string): Partial<Projec
       description && description !== title && !title.startsWith(description)
         ? description
         : "",
-    status: statusOf[candidate.status],
+    // The usual four phases, "Nå" on its status, Ferdig in the year it opens.
+    timeline: timelineFromLegacy({ status: statusOf[candidate.status], year }),
     categories: categoriesOf(candidate),
-    year,
     developer: developerOf(candidate),
     website: candidate.website ?? "",
     city: osmPlace(candidate),

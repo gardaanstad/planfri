@@ -8,7 +8,7 @@ import {
   osloDay,
 } from "../app/lib/consultations";
 import { seedProjects } from "../scripts/seed-data";
-import { apart, member, mutation, origin, signIn, uniqueName, addressOf, test } from "./support";
+import { apart, member, mutation, origin, phased, signIn, uniqueName, addressOf, test } from "./support";
 
 type Account = Awaited<ReturnType<typeof member>>;
 
@@ -37,8 +37,7 @@ async function publish(
   const project: Project = apart(seedProjects[0], {
     id: `test-project-${randomUUID()}`,
     title,
-    status: "planned",
-    year: "2030",
+    ...phased({ status: "planned", year: "2030" }),
     updates,
   });
   const response = await mutation(

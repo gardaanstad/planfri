@@ -8,13 +8,12 @@ import {
   type Project,
   projectAddedAt,
   projectHref,
-  projectPhases,
   projectPlace,
   statuses,
 } from "../lib/data";
 import { primaryCategory, statusSections } from "../lib/landing";
-import { phaseDate, phaseTrack, trackProgress } from "../lib/phase-track";
-import { phaseLabels } from "../lib/project-timeline";
+import { phaseTrack, trackProgress } from "../lib/phase-track";
+import { nowIndex, stepLabels } from "../lib/timeline";
 import { textLink } from "../lib/ui";
 
 /** "12 prosjekter: 3 under bygging, 5 planlagt og 4 foreslått." */
@@ -51,22 +50,24 @@ function InlineLinks({ links }: { links: CollectionLink[] }) {
 }
 
 /**
- * Its phases as the project page's timeline draws them, small: each
- * stretch's room, how much of it is passed as of `now`, and the phase's
- * name and year under where it begins; Ferdig's under the end.
+ * Its steps as the project page's timeline draws them, small: each
+ * stretch's room, how much of it is passed as of `now`, and the step's
+ * name and year under where it begins; a Ferdig at the end under the end.
  */
 function timelineOf(project: Project, now: number): CollectionRow["timeline"] {
-  const phases = projectPhases(project);
-  const steps = phases.map((phase) => ({
-    phase,
-    label: phaseLabels[phase],
-    year: phaseDate(project, phase).slice(0, 4),
+  const labels = stepLabels(project.timeline);
+  const current = nowIndex(project.timeline);
+  const steps = project.timeline.map((step, index) => ({
+    id: step.id,
+    phase: step.phase,
+    label: labels[index],
+    year: (step.date ?? "").slice(0, 4),
+    ...(index === current && { current: true }),
   }));
   const track = phaseTrack(
     project,
     steps.map(({ label, year }) => ({ label, date: year })),
   );
-  const current = phases.indexOf(project.status);
   const stretches = track.open ? steps : steps.slice(0, -1);
   return {
     stretches: stretches.map((step, index) => ({

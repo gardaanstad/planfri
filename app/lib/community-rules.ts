@@ -1,14 +1,12 @@
 import { z } from "zod";
 import {
   categories,
-  datedPhases,
-  type DatedPhase,
   isCategoryName,
   normalizeCategories,
-  skippablePhases,
+  type Project,
   statusOrder,
-  type Status,
 } from "./data";
+import { upgradeProject, withTimeline } from "./timeline";
 export const id = z.string().min(1).max(100);
 export const sourceUrl = z
   .url()
@@ -52,6 +50,32 @@ export const budgetEstimates = z.array(estimate(budget)).max(30);
 export const yearEstimates = z
   .array(estimate(z.string().regex(/^\d{4}$/, "Bruk fire sifre for året.")))
   .max(30);
+/** A step on a project's timeline (see `PhaseStep`). */
+const step = z.object({
+  id: z.string().trim().min(1).max(40),
+  phase: z.enum(statusOrder),
+  date: z.string().regex(phaseDate, "Bruk år, eller måned og år.").optional(),
+  source: sourceUrl.optional(),
+  shelved: z.literal(true).optional(),
+  now: z.literal(true).optional(),
+});
+/** A project's timeline: its steps in order, one of them where it is now. */
+export const timeline = z
+  .array(step)
+  .min(1, "Tidslinjen trenger minst én fase.")
+  .max(40)
+  .refine(
+    (steps) => steps.filter((item) => item.now).length === 1,
+    "Velg hvor prosjektet er nå.",
+  )
+  .refine(
+    (steps) => new Set(steps.map((item) => item.id)).size === steps.length,
+    "To faser har samme id.",
+  )
+  .refine(
+    (steps) => steps.every((item) => !item.shelved || item.phase === "proposed"),
+    "Bare et forslag kan legges på is.",
+  );
 export const projectFields = z.object({
   id,
   title: z.string().trim().min(3).max(160),
@@ -63,7 +87,8 @@ export const projectFields = z.object({
     .min(1, "Velg minst én kategori.")
     .max(categories.length * 2)
     .transform(normalizeCategories),
-  status: z.enum(["proposed", "planned", "construction", "completed"]),
+  // Read off the timeline as it's saved; what's sent is never kept.
+  status: z.enum(statusOrder).optional(),
   shelved: z.boolean().optional(),
   image: z.union([image, z.literal("")]),
   images: z.array(photo).max(20).optional(),
@@ -81,30 +106,8 @@ export const projectFields = z.object({
   // A programme has none; its sections are drawn.
   geometry: z.array(point).max(2000),
   geometryType: z.enum(["area", "line"]),
-  year: z.string().max(30),
-  phaseDates: z
-    .object(
-      Object.fromEntries(
-        datedPhases.map((phase) => [
-          phase,
-          z
-            .string()
-            .regex(phaseDate)
-            .optional(),
-        ]),
-      ) as Record<DatedPhase, z.ZodOptional<z.ZodString>>,
-    )
-    .strict()
-    .optional(),
-  skippedPhases: z.array(z.enum(skippablePhases)).max(3).optional(),
-  phaseSources: z
-    .object(
-      Object.fromEntries(
-        statusOrder.map((phase) => [phase, sourceUrl.optional()]),
-      ) as Record<Status, z.ZodOptional<typeof sourceUrl>>,
-    )
-    .strict()
-    .optional(),
+  year: z.string().max(30).optional(),
+  timeline,
   nowAt: z.string().min(1).max(80).optional(),
   updated: z.string().min(1).max(40),
   comments: z.number().int().nonnegative(),
@@ -156,7 +159,16 @@ export const projectFields = z.object({
     )
     .max(500),
 });
-export const projectSchema = projectFields
+/**
+ * A project as a page sends it to be saved: one loaded before timelines
+ * were steps sends the old form's keys, read as a timeline first (see
+ * `upgradeProject`). Where it stands is read off its timeline as it's
+ * saved.
+ */
+export const projectSchema = z.preprocess(
+  (value) =>
+    value && typeof value === "object" ? upgradeProject(value, "legacy") : value,
+  projectFields
   .refine(
     (p) =>
       p.programme ||
@@ -174,7 +186,9 @@ export const projectSchema = projectFields
   .refine(
     (p) => p.programme || !p.sections?.length,
     "Bare et program har delstrekninger.",
-  );
+  )
+  .transform((p) => withTimeline(p) as Project),
+);
 export const mutationSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("comment"),
@@ -209,4 +223,13 @@ export const mutationSchema = z.discriminatedUnion("action", [
     projectId: id,
   }),
 ]);
-export type CommunityMutation = z.input<typeof mutationSchema>;
+/**
+ * A project as the app sends it to be saved: the schema also reads one in
+ * the old form (see `projectSchema`), which leaves its input unknown.
+ */
+export type ProjectInput = z.input<typeof projectFields>;
+/** A mutation as the app sends it, its project as `ProjectInput`. */
+type WithProject<T> = T extends { project: unknown }
+  ? Omit<T, "project"> & { project: ProjectInput }
+  : T;
+export type CommunityMutation = WithProject<z.input<typeof mutationSchema>>;

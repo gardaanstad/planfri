@@ -8,6 +8,7 @@ import {
   type Project,
   type ProjectUpdate,
 } from "../app/lib/data";
+import { type LegacyTimeline, upgradeProject } from "../app/lib/timeline";
 
 /**
  * A worktree's own development data: any `local-samples/*.ts` file in a
@@ -19,7 +20,19 @@ import {
  *   // local-samples/long-titles.ts
  *   import { localProject, type LocalSamples } from "../scripts/local-samples";
  *   export default {
- *     projects: [localProject("local-long", { title: "…", status: "proposed" })],
+ *     projects: [
+ *       localProject("local-long", { title: "…", status: "proposed" }),
+ *       // A way of its own: planned, set aside, taken up again.
+ *       localProject("local-shelved", {
+ *         timeline: [
+ *           { id: "s1", phase: "proposed", date: "2005" },
+ *           { id: "s2", phase: "planned", date: "2010" },
+ *           { id: "s3", phase: "proposed", shelved: true, date: "2015" },
+ *           { id: "s4", phase: "planned", date: "2022", now: true },
+ *           { id: "s5", phase: "completed", date: "2031" },
+ *         ],
+ *       }),
+ *     ],
  *     updates: { "prosjekt-ff2424ad": [{ id: "local-u1", … }] },
  *     comments: [{ id: "local-c1", projectId: "local-long", … }],
  *   } satisfies LocalSamples;
@@ -51,13 +64,18 @@ function square([lat, lng]: Point): Point[] {
   ];
 }
 
-/** A planned Oslo project with no photo; override whatever the test needs. */
+/**
+ * A planned Oslo project with no photo; override whatever the test needs.
+ * Its timeline is `timeline` as given, or the usual four phases with "Nå"
+ * on `status` (`year` dating Ferdig, the old form's `phaseDates` the rest);
+ * where it stands is read off it.
+ */
 export function localProject(
   id: `local-${string}`,
-  overrides: Partial<Project> = {},
+  overrides: Partial<Project> & Pick<LegacyTimeline, "phaseDates" | "skippedPhases"> = {},
 ): Project {
   const center = overrides.center ?? [59.9139, 10.7522];
-  return {
+  return upgradeProject({
     id,
     title: id,
     district: "Sentrum",
@@ -75,7 +93,7 @@ export function localProject(
     developer: unknownDeveloper,
     updates: [],
     ...overrides,
-  };
+  });
 }
 
 /** Every `local-samples/*.ts` in the worktree, merged and checked. */

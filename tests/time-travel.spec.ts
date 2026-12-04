@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Project } from "../app/lib/data";
+import { type LegacyTimeline, upgradeProject } from "../app/lib/timeline";
 import {
   isOpening,
   isUncertain,
@@ -12,8 +13,14 @@ import {
 
 const now = 2026;
 
-function project(fields: Partial<Project>): Project {
-  return {
+/**
+ * A project: its timeline as given, or the usual four phases read from
+ * `status`, `year` and the old form's `phaseDates` and `skippedPhases`.
+ */
+function project(
+  fields: Partial<Project> & Pick<LegacyTimeline, "phaseDates" | "skippedPhases">,
+): Project {
+  return upgradeProject({
     id: "p",
     title: "Prosjekt",
     district: "",
@@ -31,7 +38,7 @@ function project(fields: Partial<Project>): Project {
     developer: "",
     updates: [],
     ...fields,
-  };
+  });
 }
 
 const at = (subject: Project, year: number) => statusInYear(subject, year, now);
@@ -179,4 +186,68 @@ test("projects in a year keep their identity while their status holds", () => {
     "steady",
     "opening",
   ]);
+});
+
+test("a project that went back is in each of its steps in turn", () => {
+  // Planned from 2010, set aside in 2015, planned anew from 2022.
+  const subject = project({
+    timeline: [
+      { id: "a", phase: "proposed", date: "2005" },
+      { id: "b", phase: "planned", date: "2010" },
+      { id: "c", phase: "proposed", shelved: true, date: "2015" },
+      { id: "d", phase: "planned", date: "2022", now: true },
+      { id: "e", phase: "construction", date: "2027" },
+      { id: "f", phase: "completed", date: "2031" },
+    ],
+  });
+  expect(at(subject, 2004)).toBeNull();
+  expect(at(subject, 2008)).toEqual({ status: "proposed", certain: true, opens: false });
+  expect(at(subject, 2012)?.status).toBe("planned");
+  // On the shelf, it reads as Foreslått, set aside.
+  expect(at(subject, 2016)).toEqual({
+    status: "proposed",
+    shelved: true,
+    certain: true,
+    opens: false,
+  });
+  expect(at(subject, 2023)).toMatchObject({ status: "planned", certain: true });
+  expect(at(subject, now)).toMatchObject({ status: "planned", certain: true });
+  expect(at(subject, 2028)?.status).toBe("construction");
+  expect(at(subject, 2031)).toEqual({ status: "completed", certain: true, opens: true });
+});
+
+test("a project set aside stays on the shelf, with nothing ahead", () => {
+  const subject = project({
+    timeline: [
+      { id: "a", phase: "proposed", date: "2012" },
+      { id: "b", phase: "planned", date: "2016" },
+      { id: "c", phase: "proposed", shelved: true, date: "2020", now: true },
+    ],
+  });
+  expect(subject).toMatchObject({ status: "proposed", shelved: true, year: "" });
+  expect(at(subject, 2018)?.status).toBe("planned");
+  expect(at(subject, 2021)).toMatchObject({ status: "proposed", shelved: true });
+  expect(at(subject, 2040)).toMatchObject({ status: "proposed", shelved: true, certain: true });
+  // The map's copy for a shelved year is shelved; for a planned one, not.
+  const [shelf] = projectsInYear([subject], 2021, now);
+  expect(shelf).toBe(subject);
+  const [planning] = projectsInYear([subject], 2018, now);
+  expect(planning).toMatchObject({ status: "planned", shelved: undefined });
+});
+
+test("a project rebuilt is done, then planned and built again", () => {
+  const subject = project({
+    timeline: [
+      { id: "a", phase: "construction", date: "1985" },
+      { id: "b", phase: "completed", date: "1990" },
+      { id: "c", phase: "planned", date: "2021" },
+      { id: "d", phase: "construction", date: "2025", now: true },
+      { id: "e", phase: "completed", date: "2029" },
+    ],
+  });
+  expect(subject.year).toBe("2029");
+  expect(at(subject, 1992)).toMatchObject({ status: "completed", opens: false });
+  expect(at(subject, 1990)).toMatchObject({ status: "completed", opens: true });
+  expect(at(subject, 2022)?.status).toBe("planned");
+  expect(at(subject, 2029)).toMatchObject({ status: "completed", opens: true });
 });

@@ -1,37 +1,39 @@
-import { type ListProject, projectPhases, type Status } from "./data";
-import { phaseDate } from "./phase-track";
+import type { ListProject, Status } from "./data";
+import { nowIndex } from "./timeline";
 
 /**
  * The map as it stood, or will stand, in a year ("Tidsreise"): each
- * project's status then, worked out from when its phases began
- * (`phaseDates`), the year it's done or due (`year`) and where it stands
- * now (`status`).
+ * project's status then, worked out from when its timeline's steps began
+ * and where it stands now (its `now` step). A project that went back (set
+ * aside as a proposal, planned anew) is in each step in turn, in order.
  *
- * Each phase on a project's timeline begins within a window of years:
+ * Each step on a project's timeline begins within a window of years:
  *
- * - A dated phase it has reached began in its year (a date after this year,
+ * - A dated step it has reached began in its year (a date after this year,
  *   which can't be, counts as this year). One it hasn't reached begins in
  *   its year, if that's still ahead.
- * - An undated phase it has reached began between the dated phases around
+ * - An undated step it has reached began between the dated steps around
  *   it (the year after the one before, at the soonest), and this year at
  *   the latest. With none dated before it, it's taken
  *   to have begun within five years (`undatedReach`) of the one after it, or
  *   of this year: before that the project is left out, as not yet there.
- * - An undated phase it hasn't reached, or one whose date has passed
- *   without it, begins from next year, by the next dated phase at the
+ * - An undated step it hasn't reached, or one whose date has passed
+ *   without it, begins from next year, by the next dated step at the
  *   latest. With none dated after it, nothing says when, so the project is
  *   taken to stay where it is for five years, and is uncertain after that.
  *
- * In a year, a project is in the last phase that had surely begun by then.
- * Where a later phase may have begun too, its status is uncertain (drawn
- * faint), still the earlier phase's; where none may have, it's not there.
- * This year it's always as it stands now.
+ * In a year, a project is in the last step that had surely begun by then.
+ * Where a later step of another phase may have begun too, its status is
+ * uncertain (drawn faint), still the earlier step's; where none may have,
+ * it's not there. This year it's always as it stands now.
  */
 export type YearStatus = {
   status: Status;
-  /** False where a later phase may have begun by then too. */
+  /** Its step then was a proposal set aside. */
+  shelved?: boolean;
+  /** False where a later step may have begun by then too. */
   certain: boolean;
-  /** It's done that year, by its Ferdig year. */
+  /** It's done that year, by its Ferdig step's year. */
   opens: boolean;
 };
 
@@ -43,12 +45,12 @@ const yearOf = (date: string) => {
   return Number.isFinite(year) ? year : undefined;
 };
 
-/** When each of the project's phases begins, as a window of years. */
+/** When each of the project's steps begins, as a window of years. */
 function phaseWindows(project: ListProject, nowYear: number) {
-  const phases = projectPhases(project);
-  const current = phases.indexOf(project.status);
-  const dated = phases.map((phase, index) => {
-    const year = yearOf(phaseDate(project, phase));
+  const steps = project.timeline;
+  const current = nowIndex(steps);
+  const dated = steps.map((step, index) => {
+    const year = step.date ? yearOf(step.date) : undefined;
     if (year === undefined) return undefined;
     // Reached, it can't have begun after this year.
     if (index <= current) return Math.min(year, nowYear);
@@ -78,10 +80,10 @@ function phaseWindows(project: ListProject, nowYear: number) {
     if (dated[index] === undefined && index > current && late[index] === Infinity)
       early[index] = Math.max(early[index - 1], nowYear) + undatedReach;
   }
-  // Dates out of order: the later phase's start stands for both.
+  // Dates out of order: the later step's start stands for both.
   for (let index = 0; index < late.length; index++)
     late[index] = Math.max(late[index], early[index]);
-  return { phases, early, late, dated };
+  return { steps, early, late, dated };
 }
 
 /**
@@ -93,15 +95,20 @@ export function statusInYear(
   year: number,
   nowYear: number,
 ): YearStatus | null {
-  const { phases, early, late, dated } = phaseWindows(project, nowYear);
+  const { steps, early, late, dated } = phaseWindows(project, nowYear);
   const possible = early.findLastIndex((start) => start <= year);
   if (possible < 0) return null;
   const sure = late.findLastIndex((start) => start <= year);
   const index = Math.max(sure, 0);
-  const status = phases[index];
-  const certain = sure === possible;
+  const { phase: status, shelved } = steps[index];
+  // Uncertain where a later step that may have begun is another phase: a
+  // proposal set aside some time after it was made is a proposal all along.
+  const certain =
+    sure >= 0 &&
+    steps.slice(sure + 1, possible + 1).every((step) => step.phase === status);
   return {
     status,
+    ...(shelved && { shelved: true }),
     certain,
     opens:
       certain && status === "completed" && dated[index] === year,
@@ -119,11 +126,11 @@ export function yearRange(projects: ListProject[], nowYear: number) {
   let min = nowYear;
   let max = nowYear;
   for (const project of projects) {
-    for (const phase of projectPhases(project)) {
-      const year = yearOf(phaseDate(project, phase));
+    for (const step of project.timeline) {
+      const year = step.date ? yearOf(step.date) : undefined;
       if (year === undefined) continue;
       if (year < min) min = year;
-      if (phase === "completed" && year > max) max = year;
+      if (step.phase === "completed" && year > max) max = year;
     }
   }
   return { min: Math.max(min, nowYear - yearsBack), max };
@@ -142,14 +149,23 @@ export const isUncertain = (project: ListProject) => uncertain.has(project);
 /** Done in the year shown. */
 export const isOpening = (project: ListProject) => opening.has(project);
 
-function asOf(project: ListProject, { status, certain, opens }: YearStatus) {
-  if (status === project.status && certain && !opens) return project;
-  const key = `${status}${certain ? "" : "?"}${opens ? "!" : ""}`;
+function asOf(
+  project: ListProject,
+  { status, shelved = false, certain, opens }: YearStatus,
+) {
+  if (
+    status === project.status &&
+    shelved === Boolean(project.shelved) &&
+    certain &&
+    !opens
+  )
+    return project;
+  const key = `${status}${shelved ? "~" : ""}${certain ? "" : "?"}${opens ? "!" : ""}`;
   let kept = copies.get(project);
   if (!kept) copies.set(project, (kept = new Map()));
   let copy = kept.get(key);
   if (!copy) {
-    copy = { ...project, status };
+    copy = { ...project, status, shelved: shelved || undefined };
     if (!certain) uncertain.add(copy);
     if (opens) opening.add(copy);
     kept.set(key, copy);

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import {
+  blankProject,
   categoryTree,
   formatBudget,
   parseBudget,
@@ -8,26 +9,10 @@ import {
 } from "../app/lib/data";
 import { places } from "../app/lib/places";
 import { readRawInput } from "../app/lib/raw-input";
+import { standing } from "../app/lib/timeline";
 
-const blank: Project = {
-  id: "",
-  title: "",
-  description: "",
-  website: "",
-  city: "",
-  district: "",
-  categories: [],
-  status: "planned",
-  year: "",
-  developer: "",
-  center: [0, 0],
-  geometry: [],
-  geometryType: "line",
-  image: "",
-  comments: 0,
-  updated: "",
-  updates: [],
-};
+/** A new project's form: the usual four phases, "Nå" on Planlegges. */
+const blank: Project = { ...blankProject, geometryType: "line" };
 
 const research = {
   planfri: 1,
@@ -59,7 +44,7 @@ const research = {
   },
 };
 
-test("research fills every field it names, dates as the form types them", () => {
+test("research in the first version fills every field it names, dates as the form types them", () => {
   // As copied from the thread: the code fence and words around it too.
   const pasted = `Her er prosjektet:\n\n\`\`\`json\n${JSON.stringify(research, null, 2)}\n\`\`\`\n`;
   const result = readRawInput(pasted, blank);
@@ -81,18 +66,33 @@ test("research fills every field it names, dates as the form types them", () => 
     categories: ["Samferdsel", "Jernbane"],
     city: "Østfold",
     district: "Moss",
-    status: "construction",
-    year: "2029",
-    phaseDates: { planned: "2014", construction: "06.2019" },
-    skippedPhases: ["proposed"],
     developer: "Bane NOR",
     budget: 4_200_000_000,
     website: "https://www.banenor.no/prosjekter/moss",
     descriptionSource: "https://www.banenor.no/prosjekter/moss",
-    phaseSources: {
-      planned: "https://www.banenor.no/historikk",
-      construction: "https://www.nrk.no/byggestart",
+  });
+  // Each date and source on its phase's step, "Nå" on the status's, the
+  // phase it skips off the line.
+  expect(patch.timeline).toEqual([
+    {
+      id: "planned",
+      phase: "planned",
+      date: "2014",
+      source: "https://www.banenor.no/historikk",
     },
+    {
+      id: "construction",
+      phase: "construction",
+      date: "06.2019",
+      source: "https://www.nrk.no/byggestart",
+      now: true,
+    },
+    { id: "completed", phase: "completed", date: "2029" },
+  ]);
+  expect(standing(patch.timeline!)).toEqual({
+    status: "construction",
+    shelved: undefined,
+    year: "2029",
   });
   expect(patch.description).toContain("(Fra Bane NOR)");
   expect(
@@ -120,7 +120,9 @@ test("research leaves what it doesn't name, and adds only new events", () => {
     ...blank,
     title: "Eget navn",
     description: "Skrevet for hånd.",
-    phaseDates: { proposed: "1996" },
+    timeline: blank.timeline.map((step) =>
+      step.phase === "proposed" ? { ...step, date: "1996" } : step,
+    ),
     updates: [
       { id: "post", title: "Nyhet", body: "Tekst", date: "2024-01-01T00:00:00Z" },
       { id: "m-1", title: "Reguleringsplan vedtatt", date: "03.2019" },
@@ -153,7 +155,12 @@ test("research leaves what it doesn't name, and adds only new events", () => {
     geometry: [[59, 10]],
   });
   expect(drawn).not.toHaveProperty("patch.geometryType");
-  expect(result.patch.phaseDates).toEqual({ proposed: "1996", construction: "06.2019" });
+  expect(result.patch.timeline?.map((step) => step.date)).toEqual([
+    "1996",
+    undefined,
+    "06.2019",
+    undefined,
+  ]);
   expect(result.patch.updates?.map((update) => update.title)).toEqual([
     "Nyhet",
     "Reguleringsplan vedtatt",
@@ -249,19 +256,118 @@ test("research says what it couldn't use, in Norwegian names too", () => {
     blank,
   );
   if ("error" in result) throw new Error(result.error);
-  expect(result.patch.status).toBe("construction");
+  expect(standing(result.patch.timeline!).status).toBe("construction");
   expect(result.patch.categories).toEqual(["Samferdsel", "Vei", "Annet"]);
-  expect(result.patch.skippedPhases).toEqual(["completed"]);
+  // Ferdig comes off; the phase it's in can't.
+  expect(result.patch.timeline?.map((step) => step.phase)).toEqual([
+    "proposed",
+    "planned",
+    "construction",
+  ]);
   expect(result.patch.website).toBeUndefined();
   expect(result.warnings).toEqual([
     "Kjenner ikke kategorien «Bane»",
     "Kjenner ikke fasen «start»",
     "Forstod ikke datoen «13.2020» for Planlegges",
     "Kan ikke ta bort fasen «Under bygging»",
+    "Tidslinjen har ingen Ferdig å gi kilden: https://example.no",
     "Vet ikke hva kilden «tidspunkt» gjelder",
     "Lenken må være https: http://example.no",
   ]);
-  expect(result.patch.phaseSources).toEqual({ completed: "https://example.no" });
+});
+
+test("research lists the timeline's steps in order, a phase as often as it came", () => {
+  const source = "https://example.no/historikk";
+  const result = readRawInput(
+    JSON.stringify({
+      planfri: 2,
+      timeline: [
+        { phase: "proposed", date: "2005", source },
+        { phase: "Planlegges", date: "2010-03", source },
+        { phase: "shelved", date: "2015", source },
+        { phase: "planned", date: "2022", source, now: true },
+        { phase: "construction" },
+        { phase: "completed", date: 2031, source },
+      ],
+      sources: { description: "https://example.no/om" },
+    }),
+    blank,
+  );
+  if ("error" in result) throw new Error(result.error);
+  expect(result.warnings).toEqual([]);
+  expect(result.filled).toEqual(["timeline", "description"]);
+  const steps = result.patch.timeline!;
+  expect(steps.map(({ phase, date, shelved, now }) => ({ phase, date, shelved, now }))).toEqual([
+    { phase: "proposed", date: "2005", shelved: undefined, now: undefined },
+    { phase: "planned", date: "03.2010", shelved: undefined, now: undefined },
+    { phase: "proposed", date: "2015", shelved: true, now: undefined },
+    { phase: "planned", date: "2022", shelved: undefined, now: true },
+    { phase: "construction", date: undefined, shelved: undefined, now: undefined },
+    { phase: "completed", date: "2031", shelved: undefined, now: undefined },
+  ]);
+  expect(steps.every((step, index) => index === 4 || step.source === source)).toBe(true);
+  // The form's steps keep their ids, in order of their phase.
+  expect(steps.map((step) => step.id).slice(0, 2)).toEqual(["proposed", "planned"]);
+  expect(new Set(steps.map((step) => step.id)).size).toBe(steps.length);
+  expect(standing(steps)).toEqual({ status: "planned", shelved: undefined, year: "2031" });
+});
+
+test("a timeline that doesn't say where it is now goes by its status, else by its dates", () => {
+  const timeline = [
+    { phase: "proposed", date: "2005" },
+    { phase: "planned", date: "2010" },
+    { phase: "construction", date: "2090" },
+  ];
+  const by = (extra: object) => {
+    const result = readRawInput(JSON.stringify({ planfri: 2, timeline, ...extra }), blank);
+    if ("error" in result) throw new Error(result.error);
+    return result;
+  };
+  expect(standing(by({ status: "proposed" }).patch.timeline!).status).toBe("proposed");
+  // The last whose date has gone by, said to be a guess.
+  const guessed = by({});
+  expect(standing(guessed.patch.timeline!).status).toBe("planned");
+  expect(guessed.warnings).toEqual(["Tidslinjen sa ikke hvor prosjektet er nå (now)"]);
+  // Set aside, by its Norwegian name.
+  const shelved = by({
+    timeline: [{ phase: "Foreslått", date: "2012" }, { phase: "lagt på is", now: true }],
+  });
+  expect(standing(shelved.patch.timeline!)).toEqual({
+    status: "proposed",
+    shelved: true,
+    year: "",
+  });
+});
+
+test("a timeline's steps Planfri can't use are left out, with what was wrong", () => {
+  const result = readRawInput(
+    JSON.stringify({
+      planfri: 2,
+      timeline: [
+        { phase: "idé", date: "2001", now: true },
+        { phase: "tunnel", date: "2004" },
+        { phase: "planned", date: "våren 2010", source: "http://example.no" },
+      ],
+    }),
+    blank,
+  );
+  if ("error" in result) throw new Error(result.error);
+  expect(result.patch.timeline?.map(({ phase, date, source, now }) => ({ phase, date, source, now }))).toEqual([
+    { phase: "proposed", date: "2001", source: undefined, now: true },
+    { phase: "planned", date: undefined, source: undefined, now: undefined },
+  ]);
+  expect(result.warnings).toEqual([
+    "Kjenner ikke fasen «tunnel»",
+    "Forstod ikke datoen «våren 2010» for Planlegges",
+    "Kilden må være en https-lenke: http://example.no",
+  ]);
+  // Nothing it could use: what was wrong first.
+  expect(readRawInput('{"planfri": 2, "timeline": [{"phase": "x"}]}', blank)).toEqual({
+    error: "Kjenner ikke fasen «x»",
+  });
+  expect(readRawInput('{"planfri": 3, "title": "Fremtidig"}', blank)).toEqual({
+    error: "Formatet er nyere enn denne versjonen av Planfri",
+  });
 });
 
 test("a budget reads as typed, and shows rounded or exact", () => {
@@ -296,7 +402,7 @@ test("an estimated budget reads as its figure", () => {
 test("text without project data fills nothing", () => {
   for (const pasted of ["", "Dobbeltspor Moss", "{ ikke json", '{"sources": []}', "[1, 2]"])
     expect(readRawInput(pasted, blank)).toHaveProperty("error");
-  expect(readRawInput('{"planfri": 2, "title": "Fra fremtiden"}', blank)).toEqual({
+  expect(readRawInput('{"planfri": 3, "title": "Fra fremtiden"}', blank)).toEqual({
     error: "Formatet er nyere enn denne versjonen av Planfri",
   });
 });

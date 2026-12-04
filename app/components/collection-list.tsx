@@ -11,7 +11,14 @@ import { type Status, statuses } from "../lib/data";
 import { statusSections } from "../lib/landing";
 import { sortChoice, statusTone, wrapTitle } from "../lib/ui";
 
-type TimelineStep = { phase: Status; label: string; year: string };
+type TimelineStep = {
+  id: string;
+  phase: Status;
+  label: string;
+  year: string;
+  /** The step the project is in now. */
+  current?: boolean;
+};
 
 /** A project as a place's or a category's page lists it. */
 export type CollectionRow = {
@@ -30,7 +37,7 @@ export type CollectionRow = {
   added: number;
   /** Its description's first paragraph. */
   excerpt: string;
-  /** Its phases, drawn small (see `PhaseLine`). */
+  /** Its steps, drawn small (see `PhaseLine`). */
   timeline: {
     stretches: (TimelineStep & {
       /** Its share of the line. */
@@ -136,16 +143,19 @@ function StepDot({
 }
 
 /**
- * The project page's phase timeline, small: a thin line, each phase passed
- * drawn soft, the one it's in in its colour as far as time has come, what's
+ * The project page's timeline, small: a thin line, each step passed drawn
+ * soft, the one it's in in its colour as far as time has come, what's
  * ahead faint; a dot where each begins, the one it's in larger in its
- * colour, and under each dot the phase's name and year.
+ * colour, and under each dot the step's name and year.
  */
 function PhaseLine({ timeline, status }: { timeline: CollectionRow["timeline"]; status: Status }) {
   const { stretches, end } = timeline;
   const last = stretches.length - 1;
   const tone = statusTone[status];
-  const current = [...stretches, ...(end ? [end] : [])].findIndex((step) => step.phase === status);
+  const current = Math.max(
+    [...stretches, ...(end ? [end] : [])].findIndex((step) => step.current),
+    0,
+  );
   const stateOf = (index: number) =>
     index === current ? "current" : index < current ? "passed" : "ahead";
   const label = [...stretches, ...(end ? [end] : [])]
@@ -159,13 +169,13 @@ function PhaseLine({ timeline, status }: { timeline: CollectionRow["timeline"]; 
     >
       {stretches.map((step, index) => (
         <li
-          key={step.phase}
+          key={step.id}
           className="relative"
           style={{
             flex: `${step.weight} 1 0`,
             minWidth: `min(${step.minimum.toFixed(2)}em, ${100 / stretches.length}%)`,
           }}
-          aria-current={step.phase === status ? "step" : undefined}
+          aria-current={step.current ? "step" : undefined}
         >
           <span
             aria-hidden="true"

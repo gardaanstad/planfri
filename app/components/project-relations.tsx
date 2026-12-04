@@ -2,7 +2,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import {
-  datedPhases,
   dateTime,
   finishYear,
   formatBudget,
@@ -98,10 +97,9 @@ function ProjectLink({
 
 /** When a section's work runs, in years: "2019–2025", "fra 2021", "ferdig 2030". */
 function yearSpan(project: ListProject) {
-  const first = datedPhases
-    .map((phase) => project.phaseDates?.[phase])
-    .find(Boolean)
-    ?.slice(0, 4);
+  const first = project.timeline
+    .find((step) => step.date && step.phase !== "completed")
+    ?.date?.slice(0, 4);
   const last = finishYear(project);
   if (first && last) return first === last ? last : `${first}–${last}`;
   if (first) return `fra ${first}`;
@@ -304,9 +302,9 @@ export function ProgrammeSections({
                     aria-hidden="true"
                     data-section-bar=""
                   >
-                    {spans.flatMap(({ phase, from: start, to: end }) => {
+                    {spans.flatMap(({ phase, shelved, from: start, to: end }) => {
                       const label = spanLabel(
-                        phaseNames[phase],
+                        shelved ? "Lagt på is" : phaseNames[phase],
                         start,
                         end,
                         phase === section.status && end === Math.max(now, start),
