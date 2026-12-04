@@ -1,7 +1,7 @@
 "use client";
-import { useEffect, useId, useState, type KeyboardEvent } from "react";
+import { useId, useState } from "react";
 import { ArrowRight, Check, ChevronDown, CircleDashed, Pencil, TriangleAlert } from "lucide-react";
-import EmptyState, { LoadingState } from "./empty-state";
+import ReviewSection from "./review-section";
 import { apiRequest, errorMessage } from "../lib/api-client";
 import { cx } from "../lib/cn";
 import {
@@ -27,15 +27,16 @@ const openLink =
 
 /**
  * A row of the review lists (Forslag, Ettersyn): no frame of its own, the
- * rows parted by hairlines, the wash bleeding 12px past the text (8px on
- * phones) while closed.
+ * rows parted by hairlines. Its head (the whole row while closed) washes
+ * under the pointer, bleeding 12px past the text (8px on phones) and
+ * standing 4px off the hairlines, open or closed.
  */
-const listRow = "-mx-3 rounded-xl px-3 max-md:-mx-2 max-md:px-2";
-const rowWash = (expanded: boolean) =>
-  !expanded && [
-    "hover:bg-ink/[0.05] pointer-coarse:active:bg-ink/[0.05]",
-    "dark:hover:bg-surface-muted/65 dark:pointer-coarse:active:bg-surface-muted/65",
-  ];
+const listRow = "my-1";
+const rowToggle = cx(
+  "-mx-3 flex w-[calc(100%+24px)] items-center gap-3 rounded-xl px-3 py-2 text-left outline-offset-[-2px] max-md:-mx-2 max-md:w-[calc(100%+16px)] max-md:px-2",
+  "hover:bg-ink/[0.05] pointer-coarse:active:bg-ink/[0.05]",
+  "dark:hover:bg-surface-muted/65 dark:pointer-coarse:active:bg-surface-muted/65",
+);
 
 const serious = (issues: CheckIssue[]) =>
   issues.some((issue) => issue.severity === "serious");
@@ -53,16 +54,13 @@ function SeverityLabel({ issues }: { issues: CheckIssue[] }) {
   );
 }
 
+/** Its status as the list shows it: its mark in colour, its name. */
 function StatusLabel({ row }: { row: CheckQueueRow }) {
   const { status, shelved } = row.project;
   return (
-    <span
-      className={cx(
-        "inline-flex h-6 shrink-0 items-center gap-1.5 text-xs text-muted",
-      )}
-    >
+    <span className="inline-flex items-center gap-1.5">
       <i
-        className={cx("size-2 rounded-full", statusTone[status].dot)}
+        className={cx("size-2 shrink-0 rounded-full", statusTone[status].dot)}
         aria-hidden="true"
       />
       {statuses[status].label}
@@ -127,25 +125,22 @@ function CheckRowView({
     setBusy(undefined);
   }
 
-  const facts: [string, string][] = [
-    ["Sted", projectPlace(project)],
-    ["Tidslinje", timeline(row)],
-    [
-      "Sist endret",
-      row.lastChange ? formatDateYear(new Date(row.lastChange).toISOString()) : "–",
-    ],
-  ];
+  const changed = row.lastChange
+    ? formatDateYear(new Date(row.lastChange).toISOString())
+    : "";
 
+  // Closed: the title and the first issue. Open: the issues themselves, each
+  // with its "Ser riktig ut", then the facts they're about in a quiet line.
   return (
     <article
-      className={cx(listRow, rowWash(expanded))}
+      className={listRow}
       aria-labelledby={`${bodyId}-title`}
       data-check-row={project.id}
       data-expanded={expanded || undefined}
     >
       <button
         type="button"
-        className="flex w-full items-center gap-3 py-3 text-left outline-offset-[-2px]"
+        className={rowToggle}
         aria-expanded={expanded}
         aria-controls={bodyId}
         onClick={onToggle}
@@ -159,12 +154,19 @@ function CheckRowView({
             {project.title}
           </span>
           <SeverityLabel issues={issues} />
-          <span className="min-w-0 truncate text-xs text-muted" data-summary="">
-            {first.reason}
-            {more(issues.length - 1)}
-          </span>
+          {expanded ? (
+            <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted">
+              <StatusLabel row={row} />
+              <span aria-hidden="true">·</span>
+              <span className="min-w-0 truncate">{projectPlace(project)}</span>
+            </span>
+          ) : (
+            <span className="min-w-0 truncate text-xs text-muted" data-summary="">
+              {first.reason}
+              {more(issues.length - 1)}
+            </span>
+          )}
         </span>
-        <StatusLabel row={row} />
         <ChevronDown
           size={16}
           aria-hidden="true"
@@ -187,32 +189,29 @@ function CheckRowView({
       >
         <div className="min-h-0 overflow-hidden">
           {mounted && (
-            <div className="space-y-4 pb-4">
-              <ul className="divide-y divide-border" aria-label="Avvik">
+            <div className="pt-1 pb-2">
+              <ul aria-label="Avvik">
                 {issues.map((issue) => (
                   <li
                     key={issue.check}
-                    className="flex min-h-10 items-center gap-3 py-1.5 first:pt-0"
+                    className="flex min-h-9 items-center gap-2.5"
                     data-check={issue.check}
                   >
                     <span
                       className={cx(
-                        "size-1.75 shrink-0 rounded-full",
+                        "size-1.5 shrink-0 rounded-full",
                         issue.severity === "serious"
                           ? "bg-warning"
                           : "bg-border-strong",
                       )}
                       aria-hidden="true"
                     />
-                    <span className="min-w-0 flex-1 text-ui text-ink-soft">
+                    <span className="min-w-0 flex-1 py-1.5 text-ui leading-5 text-ink">
                       {issue.reason}
                     </span>
                     <button
                       type="button"
-                      className={button(
-                        textTone,
-                        "-my-1 min-h-8 shrink-0 rounded-lg px-1.5 text-xs",
-                      )}
+                      className="relative inline-flex min-h-7 shrink-0 items-center gap-1 rounded-md px-1.5 text-xs font-medium text-muted hover:bg-ink/[0.05] hover:text-ink disabled:opacity-45 after:absolute after:inset-x-0 after:-inset-y-1"
                       disabled={Boolean(busy)}
                       onClick={() => void silence(issue)}
                     >
@@ -220,7 +219,7 @@ function CheckRowView({
                         "Lagrer …"
                       ) : (
                         <>
-                          <Check size={14} aria-hidden="true" />
+                          <Check size={13} aria-hidden="true" />
                           Ser riktig ut
                         </>
                       )}
@@ -228,24 +227,16 @@ function CheckRowView({
                   </li>
                 ))}
               </ul>
-              <dl className="grid grid-cols-[104px_minmax(0,1fr)] text-ui leading-5 max-md:grid-cols-[88px_minmax(0,1fr)]">
-                {facts.map(([label, value]) => (
-                  <div key={label} className="contents">
-                    <dt className="border-t border-border py-1.5 text-muted">
-                      {label}
-                    </dt>
-                    <dd className="border-t border-border py-1.5 pl-3 font-medium wrap-anywhere">
-                      {value}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
+              <p className="mt-2 text-xs leading-5 text-muted" data-check-facts="">
+                {timeline(row)}
+                {changed && <span className="block">Sist endret {changed}</span>}
+              </p>
               {error && (
-                <p role="alert" className="text-ui text-danger">
+                <p role="alert" className="mt-2 text-ui text-danger">
                   {error}
                 </p>
               )}
-              <div className="flex min-h-9 items-center gap-3 border-t border-border pt-3">
+              <div className="mt-2 -ml-1.5 flex items-center gap-1">
                 {onEditProject ? (
                   <button
                     type="button"
@@ -259,7 +250,7 @@ function CheckRowView({
                 {onOpenProject ? (
                   <button
                     type="button"
-                    className={openLink}
+                    className={cx(openLink, "px-1.5")}
                     data-press=""
                     onClick={() => onOpenProject(project.id)}
                   >
@@ -267,7 +258,10 @@ function CheckRowView({
                     <ArrowRight size={14} aria-hidden="true" />
                   </button>
                 ) : (
-                  <a href={projectHref(project.id, project.slug)} className={openLink}>
+                  <a
+                    href={projectHref(project.id, project.slug)}
+                    className={cx(openLink, "px-1.5")}
+                  >
                     Åpne prosjekt
                     <ArrowRight size={14} aria-hidden="true" />
                   </a>
@@ -283,45 +277,35 @@ function CheckRowView({
 
 /**
  * Ettersyn: projects whose facts are likely wrong or missing, one row per
- * project, those with a wrong status first. Moderators only.
+ * project, as two groups of Forslag's list: those likely wrong (open), then
+ * those only missing facts (folded). Moderators only; Forslag loads the rows.
  */
 export default function CheckQueue({
-  onKeyDown,
+  rows,
+  onRows,
+  openId,
+  onToggle,
   onOpenProject,
   onEditProject,
   onChange,
 }: {
-  /** Moves between rows (j / k, arrow keys). */
-  onKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
+  rows: CheckQueueRow[];
+  /** The queue as the server has it after a change. */
+  onRows: (rows: CheckQueueRow[]) => void;
+  /** The open row's project, one row open at a time across Forslag. */
+  openId: string | null;
+  onToggle: (projectId: string) => void;
   onOpenProject?: (projectId: string) => void;
   onEditProject?: (projectId: string) => void;
   /** After a change, which changes the count in the account menu. */
   onChange?: () => void;
 }) {
-  const [rows, setRows] = useState<CheckQueueRow[] | null>(null);
-  const [loadError, setLoadError] = useState("");
-  const [openId, setOpenId] = useState<string | null>(null);
-  useEffect(() => {
-    let current = true;
-    apiRequest<CheckQueueRow[]>("/api/checks")
-      .then((next) => {
-        if (current) setRows(next);
-      })
-      .catch((error) => {
-        if (current)
-          setLoadError(errorMessage(error, "Kunne ikke hente ettersynet."));
-      });
-    return () => {
-      current = false;
-    };
-  }, []);
-
   async function mutate(mutation: CheckMutation, message: string) {
     const next = await apiRequest<CheckQueueRow[]>("/api/checks", {
       method: "POST",
       body: JSON.stringify(mutation),
     });
-    setRows(next);
+    onRows(next);
     onChange?.();
     if (mutation.action === "silence")
       notify(message, {
@@ -335,29 +319,15 @@ export default function CheckQueue({
       });
   }
 
-  if (!rows)
-    return (
-      <LoadingState className="min-h-40" error={loadError}>
-        Henter ettersyn …
-      </LoadingState>
-    );
-  if (!rows.length)
-    return (
-      <EmptyState
-        level={2}
-        className="py-14"
-        icon={<Check size={24} />}
-        title="Ingenting å sjekke"
-      />
-    );
   // Wrong facts first, then what's missing: each under its own head, so the
-  // tab's count (the first group's) reads as what it counts.
+  // button's count (the first group's) reads as what it counts.
   const groups = [
     {
       id: "serious",
       title: "Bør sjekkes",
       icon: TriangleAlert,
       tone: "text-warning",
+      open: true,
       rows: rows.filter((row) => serious(row.issues)),
     },
     {
@@ -365,48 +335,34 @@ export default function CheckQueue({
       title: "Mangler opplysninger",
       icon: CircleDashed,
       tone: "text-muted",
+      open: false,
       rows: rows.filter((row) => !serious(row.issues)),
     },
   ].filter((group) => group.rows.length);
-  return (
-    <div onKeyDown={onKeyDown} data-check-queue="">
-      {groups.map(({ id, title, icon: Icon, tone, rows: groupRows }) => (
-        <section
-          key={id}
-          aria-labelledby={`check-group-${id}`}
-          className="mt-3 first:mt-0"
-          data-check-group={id}
-        >
-          <h2
-            id={`check-group-${id}`}
-            className="flex min-h-9 items-center gap-2 border-b border-border text-ui font-medium text-ink"
-          >
-            <Icon size={16} aria-hidden="true" className={cx("shrink-0", tone)} />
-            {title}
-            <span className="rounded-full bg-surface-muted px-1.75 py-px text-xs font-semibold text-muted tabular-nums">
-              {groupRows.length}
-            </span>
-          </h2>
-          <ul className="list-none divide-y divide-border p-0">
-            {groupRows.map((row) => (
-              <li key={row.project.id}>
-                <CheckRowView
-                  row={row}
-                  expanded={openId === row.project.id}
-                  onToggle={() =>
-                    setOpenId(
-                      openId === row.project.id ? null : row.project.id,
-                    )
-                  }
-                  onMutate={mutate}
-                  onOpenProject={onOpenProject}
-                  onEditProject={onEditProject}
-                />
-              </li>
-            ))}
-          </ul>
-        </section>
-      ))}
-    </div>
-  );
+  return groups.map(({ id, title, icon, tone, open, rows: groupRows }) => (
+    <ReviewSection
+      key={id}
+      id={id}
+      title={title}
+      icon={icon}
+      tone={tone}
+      count={groupRows.length}
+      defaultOpen={open}
+    >
+      <ul className="list-none divide-y divide-border p-0" data-check-group={id}>
+        {groupRows.map((row) => (
+          <li key={row.project.id}>
+            <CheckRowView
+              row={row}
+              expanded={openId === row.project.id}
+              onToggle={() => onToggle(row.project.id)}
+              onMutate={mutate}
+              onOpenProject={onOpenProject}
+              onEditProject={onEditProject}
+            />
+          </li>
+        ))}
+      </ul>
+    </ReviewSection>
+  ));
 }

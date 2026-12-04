@@ -19,6 +19,7 @@ import {
   ChevronDown,
   CircleSlash,
   Ellipsis,
+  History,
   Inbox,
   Lightbulb,
   MessageSquareText,
@@ -64,7 +65,6 @@ import {
   tipTitle,
 } from "../lib/suggestions";
 import {
-  tabLabel,
   button,
   filledButton,
   dangerTone,
@@ -85,6 +85,8 @@ import { useCommunity } from "./community-provider";
 import { withRecord } from "../lib/list-project";
 import RelativeTime from "./relative-time";
 import { notify } from "./toast";
+import ReviewSection from "./review-section";
+import type { CheckQueueRow } from "../lib/project-checks";
 
 const ProjectMap = dynamic(() => import("./project-map"), { ssr: false });
 const CheckQueue = dynamic(() => import("./check-queue"));
@@ -106,7 +108,8 @@ function loadSuggestions() {
 /** In the explorer's sidebar, projects open in place instead of by link. */
 const OpenProject = createContext<((projectId: string) => void) | null>(null);
 
-type Tab = "queue" | "handled" | "mine" | "checks";
+/** Which group a row is in: what waits, what has been handled, one's own. */
+type Section = "queue" | "handled" | "mine";
 type Review = (mutation: SuggestionMutation) => Promise<void>;
 /** Edit-then-approve values a moderator can change before approving. */
 type Overrides = { title?: string; description?: string; text?: string };
@@ -131,15 +134,16 @@ const addedChip = cx(chipFrame, addedTone.replace("rounded-[3px]", "rounded-md")
 
 /**
  * A row of the review lists (Forslag, Ettersyn): no frame of its own, the
- * rows parted by hairlines, the wash bleeding 12px past the text (8px on
- * phones) while closed.
+ * rows parted by hairlines. Its head (the whole row while closed) washes
+ * under the pointer, bleeding 12px past the text (8px on phones) and
+ * standing 4px off the hairlines, open or closed.
  */
-const listRow = "-mx-3 rounded-xl px-3 max-md:-mx-2 max-md:px-2";
-const rowWash = (expanded: boolean) =>
-  !expanded && [
-    "hover:bg-ink/[0.05] pointer-coarse:active:bg-ink/[0.05]",
-    "dark:hover:bg-surface-muted/65 dark:pointer-coarse:active:bg-surface-muted/65",
-  ];
+const listRow = "my-1";
+const rowToggle = cx(
+  "-mx-3 flex w-[calc(100%+24px)] items-center gap-3 rounded-xl px-3 py-2 text-left outline-offset-[-2px] max-md:-mx-2 max-md:w-[calc(100%+16px)] max-md:px-2",
+  "hover:bg-ink/[0.05] pointer-coarse:active:bg-ink/[0.05]",
+  "dark:hover:bg-surface-muted/65 dark:pointer-coarse:active:bg-surface-muted/65",
+);
 
 const kindIcons: Record<SuggestionKind, typeof Plus> = {
   project: Plus,
@@ -911,13 +915,13 @@ const iconAction = cx(
 
 function SuggestionRow({
   suggestion,
-  tab,
+  section,
   expanded,
   onToggle,
   onReview,
 }: {
   suggestion: Suggestion;
-  tab: Tab;
+  section: Section;
   expanded: boolean;
   onToggle: () => void;
   onReview: Review;
@@ -925,7 +929,7 @@ function SuggestionRow({
   const bodyId = useId();
   const openProject = use(OpenProject);
   const { projects } = useCommunity();
-  const queue = tab === "queue";
+  const queue = section === "queue";
   // The body mounts on first open and stays, so closing can animate.
   const [mounted, setMounted] = useState(expanded);
   if (expanded && !mounted) setMounted(true);
@@ -986,11 +990,11 @@ function SuggestionRow({
       aria-labelledby={`${bodyId}-title`}
       data-suggestion={suggestion.kind}
       data-expanded={expanded || undefined}
-      className={cx(listRow, rowWash(expanded))}
+      className={listRow}
     >
       <button
         type="button"
-        className="flex w-full items-center gap-3 py-3 text-left outline-offset-[-2px]"
+        className={rowToggle}
         aria-expanded={expanded}
         aria-controls={bodyId}
         onClick={onToggle}
@@ -999,7 +1003,7 @@ function SuggestionRow({
         <KindIcon kind={suggestion.kind} />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex min-w-0 items-center gap-2">
-            {suggestion.fresh && tab === "mine" && (
+            {suggestion.fresh && section === "mine" && (
               <span className="size-2 shrink-0 rounded-full bg-accent">
                 <span className="sr-only">Ny</span>
               </span>
@@ -1048,7 +1052,7 @@ function SuggestionRow({
       >
         <div className="min-h-0 overflow-hidden">
           {mounted && (
-            <div className="space-y-4 pb-4 pl-11 max-md:pl-0">
+            <div className="space-y-4 pt-1 pb-3 pl-11 max-md:pl-0">
               {suggestion.kind === "project" && (
                 <ProjectBody
                   project={suggestion.data.project}
@@ -1123,7 +1127,7 @@ function SuggestionRow({
                 </div>
               )}
               <div className="flex min-h-9 items-center gap-3 border-t border-border pt-3">
-                {tab !== "mine" && (
+                {section !== "mine" && (
                   <span className="text-xs text-muted">@{suggestion.author}</span>
                 )}
                 {queue && suggestion.kind !== "correction" && (
@@ -1232,7 +1236,6 @@ export default function SuggestionList({
   initial,
   moderator,
   embedded = false,
-  initialTab,
   onOpenProject,
   onEditProject,
   onClose,
@@ -1243,8 +1246,6 @@ export default function SuggestionList({
   moderator: boolean;
   /** A panel in the explorer's sidebar rather than a page of its own. */
   embedded?: boolean;
-  /** Moderators: opens on Ettersyn rather than the queue. */
-  initialTab?: "checks";
   onOpenProject?: (projectId: string) => void;
   /** Opens a project in edit mode, from Ettersyn. */
   onEditProject?: (projectId: string) => void;
@@ -1273,26 +1274,31 @@ export default function SuggestionList({
     // Loads once, when the panel opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const [tab, setTab] = useState<Tab>(
-    moderator ? (initialTab ?? "queue") : "mine",
-  );
-  const { checks = 0 } = useCommunity();
-  // One row open at a time.
+  // Moderators: Ettersyn's projects, under the queue.
+  const [checks, setChecks] = useState<CheckQueueRow[] | null>(null);
+  const [checksError, setChecksError] = useState("");
+  useEffect(() => {
+    if (!moderator) return;
+    let current = true;
+    apiRequest<CheckQueueRow[]>("/api/checks")
+      .then((next) => {
+        if (current) setChecks(next);
+      })
+      .catch((error) => {
+        if (current)
+          setChecksError(errorMessage(error, "Kunne ikke hente ettersynet."));
+      });
+    return () => {
+      current = false;
+    };
+  }, [moderator]);
+  // One row open at a time, across the list's groups.
   const [openId, setOpenId] = useState<string | null>(null);
-  const listRef = useRef<HTMLUListElement>(null);
+  const toggle = (id: string) => setOpenId(openId === id ? null : id);
+  const listRef = useRef<HTMLDivElement>(null);
   const queue = lists?.queue ?? [];
   const handled = lists?.handled ?? [];
   const mine = lists?.mine ?? [];
-  const tabs: { id: Tab; label: string; count?: number }[] = moderator
-    ? [
-        { id: "queue", label: "Til behandling", count: queue.length },
-        { id: "handled", label: "Behandlet" },
-        ...(mine.length ? [{ id: "mine" as const, label: "Mine" }] : []),
-        { id: "checks", label: "Ettersyn", count: checks || undefined },
-      ]
-    : [];
-  const items =
-    tab === "queue" ? queue : tab === "handled" ? handled : tab === "mine" ? mine : [];
 
   async function review(mutation: SuggestionMutation) {
     const toggles = Array.from(
@@ -1321,8 +1327,100 @@ export default function SuggestionList({
     });
   }
 
+  const rows = (items: Suggestion[], section: Section) => (
+    <ul className="list-none divide-y divide-border p-0">
+      {items.map((suggestion) => (
+        <li key={suggestion.id}>
+          <SuggestionRow
+            suggestion={suggestion}
+            section={section}
+            expanded={openId === suggestion.id}
+            onToggle={() => toggle(suggestion.id)}
+            onReview={review}
+          />
+        </li>
+      ))}
+    </ul>
+  );
+
   const Root = embedded ? "div" : "main";
   const title = moderator ? "Forslag" : "Mine forslag";
+  // Moderators: one list, what waits first: the queue, then Ettersyn's
+  // projects, then (folded) what's been handled. Empty groups leave out.
+  const settled = checks !== null || Boolean(checksError);
+  const clear = !queue.length && checks?.length === 0;
+  const body = !lists ? (
+    <LoadingState className="min-h-40" error={loadError}>
+      Henter forslag …
+    </LoadingState>
+  ) : moderator ? (
+    <div ref={listRef} onKeyDown={moveFocus}>
+      {queue.length > 0 && (
+        <ReviewSection
+          id="queue"
+          title="Til behandling"
+          icon={Inbox}
+          tone="text-accent"
+          count={queue.length}
+        >
+          {rows(queue, "queue")}
+        </ReviewSection>
+      )}
+      {checks ? (
+        <CheckQueue
+          rows={checks}
+          onRows={setChecks}
+          openId={openId?.startsWith("check:") ? openId.slice(6) : null}
+          onToggle={(id) => toggle(`check:${id}`)}
+          onOpenProject={onOpenProject}
+          onEditProject={onEditProject}
+          onChange={onChange}
+        />
+      ) : (
+        <LoadingState className="min-h-24" error={checksError}>
+          Henter ettersyn …
+        </LoadingState>
+      )}
+      {clear && (
+        <EmptyState
+          level={2}
+          className="py-14"
+          icon={<Check size={24} />}
+          title="Alt er gjennomgått"
+          description="Ingen forslag venter, og ingen prosjekter må sjekkes."
+        />
+      )}
+      {settled && handled.length > 0 && (
+        <ReviewSection
+          id="handled"
+          title="Behandlet"
+          icon={History}
+          count={handled.length}
+          defaultOpen={false}
+        >
+          {rows(handled, "handled")}
+        </ReviewSection>
+      )}
+    </div>
+  ) : mine.length ? (
+    <div ref={listRef} onKeyDown={moveFocus}>
+      {rows(mine, "mine")}
+    </div>
+  ) : (
+    <EmptyState
+      level={2}
+      className="py-14"
+      icon={<Inbox size={24} />}
+      title="Ingen forslag"
+      description="Endringer og tips du foreslår, vises her."
+    >
+      {onClose ? (
+        <EmptyAction onClick={onClose}>Til prosjektene</EmptyAction>
+      ) : (
+        <EmptyAction href="/">Til prosjektene</EmptyAction>
+      )}
+    </EmptyState>
+  );
   return (
     <OpenProject value={onOpenProject ?? null}>
     {embedded && <PanelHeader title={title} />}
@@ -1342,100 +1440,7 @@ export default function SuggestionList({
             <h1 className="mt-3 mb-4 px-1 text-display">{title}</h1>
           </>
         )}
-        {tabs.length > 0 && (
-          // Phones: the tabs scroll sideways rather than run past the gutter.
-          <nav
-            className={cx(
-              "mb-2 flex gap-5 overflow-x-auto border-b border-border [scrollbar-width:none]",
-              !embedded && "px-1",
-            )}
-            aria-label="Forslag"
-          >
-            {tabs.map(({ id, label, count }) => (
-              <button
-                type="button"
-                key={id}
-                className={cx(
-                  "-mb-px flex min-h-11 shrink-0 items-center gap-1.75 border-b-2 border-transparent",
-                  tabLabel,
-                  "hover:text-ink",
-                  "aria-pressed:border-ink aria-pressed:text-ink",
-                )}
-                aria-pressed={tab === id}
-                onClick={() => {
-                  setTab(id);
-                  setOpenId(null);
-                }}
-              >
-                {label}
-                {count !== undefined && (
-                  <span
-                    className="rounded-full bg-surface-muted px-1.75 py-px text-xs font-semibold text-muted tabular-nums"
-                    data-tooltip={id === "checks" ? "Bør sjekkes" : undefined}
-                  >
-                    {count}
-                  </span>
-                )}
-              </button>
-            ))}
-          </nav>
-        )}
-        {tab === "checks" ? (
-          <CheckQueue
-            onKeyDown={moveFocus}
-            onOpenProject={onOpenProject}
-            onEditProject={onEditProject}
-            onChange={onChange}
-          />
-        ) : (
-        <div>
-          {!lists ? (
-            <LoadingState className="min-h-40" error={loadError}>
-              Henter forslag …
-            </LoadingState>
-          ) : items.length ? (
-            <ul
-              ref={listRef}
-              className="list-none divide-y divide-border p-0"
-              onKeyDown={moveFocus}
-            >
-              {items.map((suggestion) => (
-                <li key={suggestion.id}>
-                  <SuggestionRow
-                    suggestion={suggestion}
-                    tab={tab}
-                    expanded={openId === suggestion.id}
-                    onToggle={() =>
-                      setOpenId(openId === suggestion.id ? null : suggestion.id)
-                    }
-                    onReview={review}
-                  />
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <EmptyState
-              level={2}
-              className="py-14"
-              icon={tab === "queue" ? <Check size={24} /> : <Inbox size={24} />}
-              title={tab === "queue" ? "Ingen forslag venter" : "Ingen forslag"}
-              description={
-                tab === "mine" && !moderator
-                  ? "Endringer og tips du foreslår, vises her."
-                  : undefined
-              }
-            >
-              {tab === "mine" &&
-                !moderator &&
-                (onClose ? (
-                  <EmptyAction onClick={onClose}>Til prosjektene</EmptyAction>
-                ) : (
-                  <EmptyAction href="/">Til prosjektene</EmptyAction>
-                ))}
-            </EmptyState>
-          )}
-        </div>
-        )}
+        {body}
       </div>
     </Root>
     </OpenProject>

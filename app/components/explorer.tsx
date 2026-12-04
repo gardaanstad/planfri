@@ -805,8 +805,6 @@ export default memo(function Explorer({
     if (window.location.pathname === "/forslag")
       window.history.replaceState({}, "", `/${window.location.search}`);
   }, [suggestionsAsked, canModerate, user]);
-  // Which of its tabs it opens on: the queue, or Ettersyn.
-  const [suggestionsTab, setSuggestionsTab] = useState<"checks">();
   const [selectedId, setSelectedId] = useState<string | null>(
     initialProjectId || null,
   );
@@ -2922,8 +2920,7 @@ export default memo(function Explorer({
     setUsersOpen(true);
   }
   /** Desktop: Forslag opens as a panel, on its own URL. */
-  function openSuggestions(tab?: "checks") {
-    setSuggestionsTab(tab);
+  function openSuggestions() {
     rememberTrigger("suggestions");
     setModal(null);
     setSavedOnly(false);
@@ -3379,10 +3376,9 @@ export default memo(function Explorer({
           <Panel {...frame} titled>
             <SuggestionList
               // A moderator viewing the app as a member sees a member's list.
-              key={canModerate ? `queue-${suggestionsTab}` : "mine"}
+              key={canModerate ? "queue" : "mine"}
               embedded
               moderator={canModerate}
-              initialTab={suggestionsTab}
               onOpenProject={(id) => openPost(id)}
               onEditProject={(id) => openPost(id, { edit: true })}
               onClose={() => closeSuggestions()}

@@ -930,11 +930,18 @@ variant); never use `@media (hover)` by hand.
   the profile itself.
 - **A profile** opens with a who-block: the account card's `accent-soft`
   cover, the avatar standing on its edge, then name, place and bio.
-- **Forslag and Ettersyn** list their rows with no frame of their own,
-  hairlines between, the wash bleeding past the text as the list's does;
-  their counts are `countBadge`s and match what's listed. Ettersyn groups
-  its rows under "Bør sjekkes" (facts likely wrong, such as phases dated
-  out of order) and "Mangler opplysninger".
+- **Forslag and Ettersyn** are one list, no tabs, in groups under heads
+  that name and count them and fold (`ReviewSection`): "Til behandling"
+  (suggestions waiting), "Bør sjekkes" (facts likely wrong, such as phases
+  dated out of order), then, folded, "Mangler opplysninger" and
+  "Behandlet". An empty group leaves out; with nothing waiting, "Alt er
+  gjennomgått". Rows have no frame of their own, hairlines between, the
+  wash bleeding past the text as the list's does, one open at a time
+  across the groups; j / k move through them all. An Ettersyn row reads
+  its title and first issue closed; open, its status and place under the
+  title, its issues each with a quiet "Ser riktig ut", its timeline and
+  last change in one muted line, then Rediger and Åpne prosjekt, with no
+  hairlines inside it.
 - **Notes** (`noteFrame`: the list's welcome, an open consultation): a
   quiet `rounded-xl` box on `accent-soft`, its ✕ at the top right.
 - **Standalone pages** (/logg-inn, /konto, /personvern, /apne-data, a

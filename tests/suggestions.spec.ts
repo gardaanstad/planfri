@@ -400,8 +400,9 @@ test("members suggest corrections and tips; moderators review a diff, approve, a
   await review.getByRole("menuitem", { name: /^Ettersyn og forslag/ }).click();
   // The queue page may still be compiling on its first visit in dev.
   await expect(review).toHaveURL(/\/forslag/, { timeout: 20_000 });
-  await expect(review.getByRole("button", { name: /Til behandling/ })).toHaveAttribute(
-    "aria-pressed",
+  // One list: what waits first, open.
+  await expect(review.getByRole("button", { name: /^Til behandling/ })).toHaveAttribute(
+    "aria-expanded",
     "true",
   );
   const correction = review
@@ -483,9 +484,12 @@ test("members suggest corrections and tips; moderators review a diff, approve, a
     sourceUrl: "https://example.org/vedtak",
   });
 
-  await review.getByRole("button", { name: "Behandlet" }).click();
+  // What's been handled is folded at the list's end.
+  const handled = review.getByRole("button", { name: /^Behandlet/ });
+  await expect(handled).toHaveAttribute("aria-expanded", "false");
+  await handled.click();
   await expect(
-    review.locator("article").filter({ hasText: project.title }).first(),
+    review.locator("article[data-suggestion]").filter({ hasText: project.title }).first(),
   ).toContainText("Godkjent");
   await moderatorContext.close();
 
@@ -700,18 +704,23 @@ test("Ettersyn lists projects to check for moderators only; Ser riktig ut silenc
   const page = await moderatorContext.newPage();
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/");
-  // A tab of Forslag's, its serious issues counted on the queue's button.
+  // Groups of Forslag's list, its serious issues counted on the moderator
+  // menu's button; missing facts start folded.
   const queueButton = page.locator("[data-explorer-pill] [data-moderator-menu]");
   await expect(queueButton).toHaveAccessibleName(/^Moderator \(\d+\)$/);
   await expect(queueButton.locator("[data-queue-dot]")).toBeVisible();
   await queueButton.click();
   await page.getByRole("menuitem", { name: /^Ettersyn og forslag/ }).click();
   await expect(page).toHaveURL(/\/forslag/, { timeout: 20_000 });
-  await page.getByRole("button", { name: /^Ettersyn( \d+)?$/ }).click();
-  await expect(page.getByRole("button", { name: /^Ettersyn( \d+)?$/ })).toHaveAttribute(
-    "aria-pressed",
+  await expect(page.getByRole("button", { name: /^Bør sjekkes \d+$/ })).toHaveAttribute(
+    "aria-expanded",
     "true",
   );
+  const missing = page.getByRole("button", { name: /^Mangler opplysninger \d+$/ });
+  if (await missing.count()) {
+    await expect(missing).toHaveAttribute("aria-expanded", "false");
+    await missing.click();
+  }
   const row = page.locator(`article[data-check-row="${project.id}"]`);
   await expect(row.locator("[data-summary]")).toHaveText(
     "Byggestart 2020 er passert, men står som Planlegges · 2 til",
