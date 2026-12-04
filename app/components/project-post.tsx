@@ -2136,7 +2136,7 @@ function ProjectPost({
         >
           <div>
             <section
-              className="px-4.5 pt-0.5 pb-2 md:px-gutter-scroll md:pt-4"
+              className="px-4.5 pt-0.5 pb-2 md:px-gutter-scroll md:pt-1"
               aria-label="Om prosjektet"
             >
               {draft ? (

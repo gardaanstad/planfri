@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { type RefObject, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import dynamic from "next/dynamic";
 import Link from "next/link";
@@ -200,6 +200,27 @@ function MobileActions(props: ProjectActionsProps) {
 }
 
 /**
+ * Marks a line-clamped title `data-clamped` while it runs past its clamp.
+ * Its room below (`clampRoom`'s, for a g's or a j's tail) would show the
+ * top of the line after the clamp, an Å's ring, so it gives that room up.
+ */
+function useClamped(title: RefObject<HTMLElement | null>, text: string) {
+  useLayoutEffect(() => {
+    const element = title.current;
+    if (!element) return;
+    const measure = () => {
+      element.removeAttribute("data-clamped");
+      if (element.scrollHeight > element.clientHeight)
+        element.setAttribute("data-clamped", "");
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [title, text]);
+}
+
+/**
  * A project's header, as every panel's (`PanelHeader`): floating over the
  * scroll, which passes under its blur. The title, wrapping to three lines;
  * editing, the title is its field. Beside it its actions (saving and a
@@ -226,6 +247,8 @@ export default function ProjectPostHeader({
   const origin = useCollectionOrigin(project.id);
   const header = useRef<HTMLElement>(null);
   useFloatingHeader(header);
+  const title = useRef<HTMLHeadingElement>(null);
+  useClamped(title, edit ? "" : project.title);
   return (
     <header
       ref={header}
@@ -276,11 +299,14 @@ export default function ProjectPostHeader({
             <TitleField className="min-w-0 flex-1" titleClassName={panelTitle} />
           ) : (
             <h1
+              ref={title}
               id="project-card-title"
               tabIndex={-1}
               className={cx(
                 "min-w-0 flex-1 line-clamp-3 text-balance text-ink outline-none",
                 clampRoom,
+                // Room for the last line's tails, given back outside the clip.
+                "-mb-1 pb-1 data-clamped:mb-0 data-clamped:pb-0",
                 wrapTitle,
                 panelTitle,
               )}
