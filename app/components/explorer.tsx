@@ -239,9 +239,9 @@ type PostTarget = {
 const middleSnapPoint = 0.58;
 // The compact drawer shows just its head, floating 8px clear of the
 // screen's bottom as the sheet does below full height: its edge (1px), the
-// grip's room (14px) and the place, the order and the filters (44px), then
+// grip's room (8px) and the place, the order and the filters (44px), then
 // 5px under them. The search and the account stand over the map in the bar.
-const compactSnapPoint = "72px";
+const compactSnapPoint = "66px";
 /**
  * The window's height, kept from its last resize. Chrome lays the page out
  * to answer `innerHeight`, and the drawer's motion asks on every write to
@@ -495,20 +495,21 @@ const sidebarSheet =
   "overflow-hidden rounded-[18px] border border-border bg-surface";
 const sheetShadow = "shadow-panel";
 
-// Phones: the list head's place and sort, as written and in medium, the
-// place in ink: it says where the list is.
+// Phones: the list head's place and sort, as written, in medium and at body
+// size, the place in ink: it says where the list is.
 const headChoice =
-  "[&_[data-slot=choice-trigger]]:text-sm [&_[data-slot=choice-trigger]]:leading-5 [&_[data-slot=choice-trigger]]:font-medium";
+  "[&_[data-slot=choice-trigger]]:text-base [&_[data-slot=choice-trigger]]:leading-6 [&_[data-slot=choice-trigger]]:font-medium";
 
 // Desktop: the place at the end of the search's box, beside the filters:
 // in ink, in the search's own type, its wash as tall as the filters'
-// (`cellWash`).
+// (`cellWash`). In the sheet's corner it keeps 8px from the edge, as from
+// the top, its corners concentric with the sheet's 18px.
 const placeTileClasses = cx(
   bareChoice,
   // Its own width beside the search, which takes the rest; a very long
   // name gives way at 14 characters.
-  "mr-0 min-w-0 shrink-0",
-  "[&_[data-slot=choice-trigger]]:h-9 [&_[data-slot=choice-trigger]]:min-h-0 [&_[data-slot=choice-trigger]]:rounded-lg [&_[data-slot=choice-trigger]]:px-2.5 [&_[data-slot=choice-trigger]]:text-ui [&_[data-slot=choice-trigger]]:font-normal [&_[data-slot=choice-trigger]]:text-ink",
+  "mr-1 min-w-0 shrink-0",
+  "[&_[data-slot=choice-trigger]]:h-9 [&_[data-slot=choice-trigger]]:min-h-0 [&_[data-slot=choice-trigger]]:rounded-[10px] [&_[data-slot=choice-trigger]]:px-2.5 [&_[data-slot=choice-trigger]]:text-ui [&_[data-slot=choice-trigger]]:font-normal [&_[data-slot=choice-trigger]]:text-ink",
   // Centred, a place's lowercase sits below the chevron's middle: a pixel
   // up puts its x-height level with it.
   "[&_[data-slot=choice-trigger]>span]:-translate-y-px",
@@ -554,9 +555,9 @@ const explorerDrawerClasses = cx(
 
 // Sized to the snap point the drawer rests at, so the list's end shows in
 // it; see `restOffset` on DrawerContent. Never shorter than its head
-// (58px) and the room under it, which is all it shows folded.
+// (52px) and the room under it, which is all it shows folded.
 const mobileDrawerInnerClasses = [
-  "min-h-[63px] flex-none overflow-hidden",
+  "min-h-[57px] flex-none overflow-hidden",
   "h-[calc(100%_-_var(--drawer-rest-offset)_-_var(--sheet-gap,0px))]",
   // As the page opens, for the offset it opens at.
   "in-data-unmeasured:[--drawer-rest-offset:var(--drawer-initial-offset)]",
@@ -2539,8 +2540,8 @@ export default memo(function Explorer({
   // the account's drawer. Folded, the sheet is this line alone.
   const listHead = (
     <div
-      // The controls under the grip, clear of it: 14px down from the edge.
-      className="relative flex h-[58px] shrink-0 items-end gap-x-3 px-4.5"
+      // The controls under the grip, clear of it: 8px down from the edge.
+      className="relative flex h-[52px] shrink-0 items-end gap-x-3 px-4.5"
       data-list-head=""
     >
       {listHeading}

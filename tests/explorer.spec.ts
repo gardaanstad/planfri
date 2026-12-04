@@ -33,7 +33,7 @@ const atList = /:\d+\/(\?|$)/;
 /** The explorer's drawer folded down to its head. */
 const compact = "compact";
 /** Phones: the list's folded height, and its full one's room above it for the bar. */
-const compactHeight = 72;
+const compactHeight = 66;
 const barRoom = 60;
 /** Phones: the filters' button, at the end of the list sheet's head. */
 const filtersButton = (page: Page) =>
@@ -3029,8 +3029,8 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     // The pill and the bar stand 18px in, as the list does.
     expect(await right("[data-explorer-nav]")).toBeLessThanOrEqual(18 + min);
     expect(await right("[data-sidebar-bar] > section")).toBeLessThanOrEqual(18 + min);
-    // (The sort beside the filters takes 42px of it: some 70px are left.)
-    expect((await search.boundingBox())!.width).toBeGreaterThan(64);
+    // (The sort beside the filters takes 42px of it: some 60px are left.)
+    expect((await search.boundingBox())!.width).toBeGreaterThan(56);
     await expect(place).not.toHaveText("");
     await shot(page, "sidebar-narrow");
     // The filter button holds category and status.
