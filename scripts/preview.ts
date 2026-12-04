@@ -7,6 +7,8 @@
  *                                 have it compile the latest edits, leaving the hub alone
  *                                 (agents' SessionStart and Stop hooks, `bun run check`)
  *   bun scripts/preview.ts stop   stop this worktree's dev server
+ *   bun scripts/preview.ts url    print this worktree's dev server's address once it serves
+ *                                 pages, starting it if need be (for scripts: scripts/browse.ts)
  *
  * Preview fails unless the hub is running. The hub owns port 3000 and proxies it, websockets included, to the dev server
  * of the worktree previewed last. Each worktree keeps its own dev server
@@ -38,10 +40,11 @@ const mode = process.argv[2] ?? "preview";
 if (mode === "hub") await hub();
 else if (mode === "stop") await stop();
 else if (mode === "start") start();
+else if (mode === "url" || mode === "status") await url();
 else if (mode === "boot") await boot();
 else if (mode === "preview") await preview();
 else {
-  console.error(`Unknown mode "${mode}". Use preview, start, stop or hub.`);
+  console.error(`Unknown mode "${mode}". Use preview, start, stop, url or hub.`);
   process.exit(1);
 }
 
@@ -109,15 +112,42 @@ async function preview() {
  * latest edits; returns at once. Agents run it when a session begins, at the
  * end of each turn and from `bun run check`.
  */
-function start() {
+function start(log = true) {
   const dir = worktree();
-  if (!existsSync(join(dir, "node_modules", ".bin", "vite"))) return console.log("Install dependencies first: `bun install`.");
-  if (booting(dir)) return console.log("The dev server is starting.");
+  const missing = "Install dependencies first: `bun install`.";
+  if (!existsSync(join(dir, "node_modules", ".bin", "vite"))) return log ? console.log(missing) : missing;
+  if (booting(dir)) return log ? console.log("The dev server is starting.") : undefined;
   const server = runningDevServer(dir);
   mkdirSync(join(dir, ".dev"), { recursive: true });
   const out = openSync(join(dir, ".dev", "boot.log"), "w");
   spawn(process.execPath, [import.meta.path, "boot"], { cwd: dir, detached: true, stdio: ["ignore", out, out] }).unref();
-  console.log(server ? `Compiling the latest edits on port ${server.port}.` : `Starting the dev server in the background; Preview will find it.`);
+  if (log) console.log(server ? `Compiling the latest edits on port ${server.port}.` : `Starting the dev server in the background; Preview will find it.`);
+}
+
+/**
+ * Prints the address of this worktree's dev server (not the hub's) once it
+ * answers, starting it in the background first if it isn't running. Leaves
+ * the hub alone. Exits 1 if it doesn't come up within three minutes.
+ */
+async function url() {
+  const dir = worktree();
+  if (!runningDevServer(dir) && !booting(dir)) {
+    const out = start(false);
+    if (out) return console.error(out), process.exit(1);
+  }
+  const until = Date.now() + 180_000;
+  while (Date.now() < until) {
+    const server = runningDevServer(dir);
+    const ok =
+      server &&
+      (await fetch(`http://127.0.0.1:${server.port}/`, { signal: AbortSignal.timeout(until - Date.now()) })
+        .then((r) => r.ok)
+        .catch(() => false));
+    if (ok) return console.log(`http://127.0.0.1:${server.port}`);
+    await Bun.sleep(200);
+  }
+  console.error(`The dev server didn't come up; see ${logPath(dir)} and ${join(dir, ".dev", "boot.log")}.`);
+  process.exit(1);
 }
 
 /** `start`'s detached half: refresh the data, start the server unless it runs, then compile the home page. */

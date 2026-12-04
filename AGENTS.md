@@ -4,7 +4,7 @@ The site runs on Vite, React 19 and a small Hono server; it moved off Next.js. R
 
 # Dev server
 
-Each session starts this worktree's dev server in the background with `bun scripts/preview.ts start` (Claude runs it from a SessionStart hook; other agents run it first thing), so it has compiled by the time the user previews. It leaves the hub on localhost:3000 alone; Preview finds the server and only switches to it. Run again while the server runs, it has it compile the latest edits; Claude's Stop hook and `bun run check` do that at the end of each turn.
+Each session starts this worktree's dev server in the background with `bun scripts/preview.ts start` (Claude runs it from a SessionStart hook; other agents run it first thing), so it has compiled by the time the user previews. It leaves the hub on localhost:3000 alone; Preview finds the server and only switches to it. Run again while the server runs, it has it compile the latest edits; Claude's Stop hook and `bun run check` do that at the end of each turn. `bun scripts/preview.ts url` prints its address (`http://127.0.0.1:<port>`) once it serves pages; never run `bun scripts/preview.ts` without a mode, which switches the user's hub to your worktree and doesn't return.
 
 # Testing
 
@@ -42,9 +42,11 @@ Writing specs:
 - No traces by default; rerun with `--trace on` to get one. `TEST_SCREENSHOTS=<dir>` saves the screenshots taken with `shot()`.
 - Import `test` from `tests/support.ts`, not `@playwright/test`: its pages' `goto`, `reload`, `goBack` and `goForward` return once the page has hydrated (`data-hydrated` on `<html>`, set by `web/document.tsx`). Pages are server-rendered, so input before that is lost; after a navigation they don't make (a link clicked to another page, `waitUntil: "commit"`), call `hydrated(page)`. Never fix that with retries or timeouts: register listeners in a layout effect, or wait for the ready sign. Check a flake fix with `--repeat-each 60 --workers 12`.
 
-# Screenshots
+# Looking at the page
 
-Headless Chromium on Linux hints fonts to the pixel grid, which wrecks the type's spacing. When you take screenshots with your own Playwright script, launch Chromium with `args: ["--font-render-hinting=none"]` (the spec config already does) and use `deviceScaleFactor: 2` for anything shown to the user. Wait for `document.fonts.ready` before the shot.
+To see your work or probe the page, use `scripts/browse.ts` rather than a Playwright script from scratch. `bun scripts/browse.ts /prosjekt/fornebubanen --phone --dark --as moderator` screenshots each path given (`--full` for the whole page) into `.dev/shots/` and prints the files and the page's console errors. For clicks, hovers and measurements, write a short script that imports `browse` from the file by its absolute path (Playwright then resolves from the worktree, wherever the script lives; keep it in your scratchpad); its header shows how. It finds or starts the dev server, signs in with the dev accounts, and waits for hydration, fonts and the base map's tiles; motion is reduced unless asked. In development the dev server takes requests from its own origin, so sign-in and changes made from the page work on its port.
+
+Its screenshots have the type right: headless Chromium on Linux hints fonts to the pixel grid unless launched with `--font-render-hinting=none`, and anything shown to the user wants `deviceScaleFactor: 2`. A script of your own that doesn't use it needs both, and to wait for `document.fonts.ready`.
 
 # Development data
 
@@ -61,7 +63,7 @@ On exit 1, follow its last lines and rerun. For conflicts: resolve, `git add`, `
 On exit 0:
 
 1. Settle your T3 thread with `t3_thread_organize` (`action: "settle"`), if available.
-2. Remove your worktree and branch (last, since it deletes your working directory): `branch=$(git branch --show-current); wt=$(git rev-parse --show-toplevel); main=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)"); bun scripts/preview.ts stop; git -C "$main" worktree remove "$wt" && git -C "$main" branch -D "$branch"`
+2. Remove your worktree and branch (last, since it deletes your working directory; the command then ends with `pwd: error retrieving current directory` and exit 1, which is expected once the branch is deleted): `branch=$(git branch --show-current); wt=$(git rev-parse --show-toplevel); main=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)"); bun scripts/preview.ts stop; git -C "$main" worktree remove "$wt" && git -C "$main" branch -D "$branch"`
 
 # Reporting
 
