@@ -12,15 +12,17 @@ import { createPortal } from "react-dom";
 import dynamic from "next/dynamic";
 import {
   AlertCircle,
-  ArrowLeftRight,
   Check,
+  Eraser,
   Magnet,
   Maximize2,
   Minimize2,
   Pentagon,
   Route,
+  Spline,
   Trash2,
   Undo2,
+  X,
 } from "lucide-react";
 import type { Point } from "../lib/data";
 import {
@@ -30,6 +32,8 @@ import {
   type MapView,
 } from "../lib/explore-state";
 import type { SnapStatus } from "../lib/osm-snap-source";
+import { selectedStretch, smoothStretch } from "../lib/smooth";
+import type { PointPick } from "./project-map";
 import { cx } from "../lib/cn";
 import { button, iconFrame, iconHover, segmentedFrame, segmentedOption } from "../lib/ui";
 import { DrawSurfaceContext } from "./draw-surface";
@@ -56,7 +60,9 @@ const snapNotes: Record<SnapStatus, string> = {
  * The map a project's outline is drawn on, with its tools around it rather
  * than over it: area or route, snapping to OpenStreetMap, which end of a
  * route to extend, undo and clear above; the point count below. Clearing asks first
- * and can be undone. It can take the whole screen for detailed drawing,
+ * and can be undone. Points clicked are picked (Shift adds those between,
+ * Ctrl or ⌘ one more), and the tools turn to what can be done with them:
+ * remove them (Delete or Backspace too), or smooth the stretch between. It can take the whole screen for detailed drawing,
  * tools and all; Escape or "Ferdig" brings it back. On desktop, in the
  * explorer, the map is the explorer's own map area instead (see
  * `DrawSurfaceContext`), and the tools stay in the sidebar.
@@ -89,9 +95,11 @@ export default function DrawingMap({
   field?: string;
 }) {
   // Drawing edits can be undone one by one, moves and removals included.
-  const [history, setHistory] = useState<Point[][]>([]);
+  const [history, setHistory] = useState<{ points: Point[]; picks: number[] }[]>([]);
   const [confirmClear, setConfirmClear] = useState(false);
-  const [extendStart, setExtendStart] = useState(false);
+  // Picked points, by index; the last one clicked anchors a Shift click.
+  const [picks, setPicks] = useState<number[]>([]);
+  const anchor = useRef<number | null>(null);
   const [maximized, setMaximized] = useState(false);
   // Points snap to OpenStreetMap's lines and outlines, kept in this browser.
   const snap = useSyncExternalStore(subscribeDrawSnap, storedDrawSnap, () => true);
@@ -106,9 +114,15 @@ export default function DrawingMap({
   const minimum = shape === "area" ? 3 : 2;
   const enough = points.length >= minimum;
   const clearing = confirmClear && points.length > 0;
-  // Only a route has two ends to choose between.
-  const route = shape === "line" && points.length > 1;
-  const fromStart = route && extendStart;
+  const picked = picks.filter((index) => index < points.length);
+  const closed = shape === "area" && points.length > 2;
+  const stretch = selectedStretch(picked, points.length, closed);
+  // One point picked draws on from it: any point of an area, a route's ends.
+  const only = picked.length === 1 ? picked[0] : null;
+  const drawFrom =
+    only !== null && (shape === "area" || only === 0 || only === points.length - 1)
+      ? only
+      : null;
 
   useEffect(() => {
     if (clearing) keepClear.current?.focus();
@@ -123,16 +137,94 @@ export default function DrawingMap({
     requestAnimationFrame(() => maximizeButton.current?.focus());
   }
 
-  function change(next: Point[]) {
-    setHistory((past) => [...past.slice(-49), points]);
+  function change(next: Point[], pick: number[] = []) {
+    setHistory((past) => [...past.slice(-49), { points, picks: picked }]);
+    setPicks(pick);
+    anchor.current = pick.at(-1) ?? null;
     onPointsChange(next);
   }
+  // Undoing a point while drawing goes on drawing from the one before.
   function undo() {
     const previous = history.at(-1);
     if (!previous) return;
     setHistory(history.slice(0, -1));
-    onPointsChange(previous);
+    setPicks(previous.picks);
+    anchor.current = previous.picks.at(-1) ?? null;
+    onPointsChange(previous.points);
   }
+  function pick(index: number | null, how: PointPick) {
+    if (index === null) {
+      setPicks([]);
+      anchor.current = null;
+      return;
+    }
+    const from = anchor.current;
+    if (how === "range" && from !== null && from < points.length) {
+      // Along the route; around an area, the shorter way.
+      const count = points.length;
+      const forward = (index - from + count) % count;
+      const way = !closed
+        ? Array.from({ length: Math.abs(index - from) + 1 }, (_, i) => Math.min(from, index) + i)
+        : forward > count / 2
+          ? Array.from({ length: count - forward + 1 }, (_, i) => (from - i + count) % count)
+          : Array.from({ length: forward + 1 }, (_, i) => (from + i) % count);
+      setPicks([...new Set([...picked, ...way])]);
+      return;
+    }
+    anchor.current = index;
+    if (how === "toggle")
+      setPicks(picked.includes(index) ? picked.filter((i) => i !== index) : [...picked, index]);
+    else setPicks([index]);
+  }
+  // One point removed picks the one before it, so drawing goes on there.
+  function removePicked() {
+    if (!picked.length) return;
+    const next = points.filter((_, index) => !picked.includes(index));
+    const before = only === null || !next.length ? [] : [Math.max(0, only - 1)];
+    change(next, before);
+  }
+  function smooth() {
+    if (!stretch) return;
+    const result = smoothStretch(points, stretch.from, stretch.to, closed);
+    if (result) change(result.points, [result.from, result.to]);
+  }
+  // Delete or Backspace removes the picked points; Escape lets them go.
+  const picking = picked.length > 0;
+  // The tools turn to the picked points, unless it's one to draw on from.
+  const pickTools = picking && drawFrom === null;
+  // How points are picked, for a mouse; touch has the tools alone.
+  const hint = !points.length
+    ? null
+    : drawFrom !== null
+      ? "Esc: stopp · Shift: velg punktene mellom"
+      : picking
+        ? "Shift: velg punktene mellom · Ctrl: velg flere"
+        : shape === "area"
+          ? "Klikk et punkt for å tegne videre"
+          : "Klikk et endepunkt for å tegne videre";
+  const keys = useRef({ removePicked, pick });
+  useEffect(() => {
+    keys.current = { removePicked, pick };
+  });
+  useEffect(() => {
+    if (!picking) return;
+    const key = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (event.defaultPrevented || target?.closest("input, textarea, select, [contenteditable]"))
+        return;
+      if (event.key === "Delete" || event.key === "Backspace") {
+        event.preventDefault();
+        keys.current.removePicked();
+      } else if (event.key === "Escape") {
+        // Before the maximized map's dialog or the panel take it.
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        keys.current.pick(null, "one");
+      }
+    };
+    window.addEventListener("keydown", key, true);
+    return () => window.removeEventListener("keydown", key, true);
+  }, [picking]);
   function cancelClear() {
     setConfirmClear(false);
     // The trigger is back once the confirmation is gone.
@@ -149,7 +241,9 @@ export default function DrawingMap({
       points={points}
       geometryType={shape}
       onPointsChange={change}
-      extendFromStart={fromStart}
+      pickedPoints={picked}
+      onPointPick={pick}
+      extendFrom={drawFrom}
       snap={snap}
       onSnapStatus={setSnapStatus}
     />
@@ -227,6 +321,49 @@ export default function DrawingMap({
         </div>
       ) : (
         <>
+          {pickTools ? (
+            <div
+              className="flex items-center gap-0.5 motion-safe:animate-preview-in"
+              role="group"
+              aria-label="Valgte punkter"
+              data-draw-picked=""
+            >
+              <button
+                type="button"
+                className={toolButton}
+                onClick={() => pick(null, "one")}
+                aria-label="Fjern markering"
+                data-tooltip="Fjern markering · Esc"
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
+              <span className="px-1 text-xs font-medium whitespace-nowrap text-ink">
+                {picked.length} valgt
+              </span>
+              <span className="mx-1 h-5 w-px bg-border pointer-coarse:mx-0 pointer-coarse:bg-transparent" aria-hidden="true" />
+              <button
+                type="button"
+                className={toolButton}
+                disabled={!stretch}
+                onClick={smooth}
+                aria-label="Glatt ut"
+                data-tooltip={
+                  stretch ? "Glatt ut mellom valgte punkter" : "Velg to punkter for å glatte ut"
+                }
+              >
+                <Spline size={18} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className={cx(iconFrame, "hover:bg-danger-soft hover:text-danger", toolSize)}
+                onClick={removePicked}
+                aria-label="Fjern valgte punkter"
+                data-tooltip="Fjern valgte punkter · Delete"
+              >
+                <Trash2 size={18} aria-hidden="true" />
+              </button>
+            </div>
+          ) : (
           <div
             className={segmentedFrame}
             role="group"
@@ -249,6 +386,7 @@ export default function DrawingMap({
               <Route size={16} aria-hidden="true" /> Trasé
             </button>
           </div>
+          )}
           <div className="ml-auto flex items-center gap-0.5">
             <button
               type="button"
@@ -277,27 +415,16 @@ export default function DrawingMap({
               />
             </button>
             <span className="mx-1 h-5 w-px bg-border pointer-coarse:mx-0 pointer-coarse:bg-transparent" aria-hidden="true" />
-            {route && (
-              <>
-                <button
-                  type="button"
-                  className={toolButton}
-                  onClick={() => setExtendStart(!fromStart)}
-                  aria-label={
-                    fromStart
-                      ? "Tegn videre fra slutten"
-                      : "Tegn videre fra starten"
-                  }
-                  data-tooltip={
-                    fromStart
-                      ? "Tegn videre fra slutten"
-                      : "Tegn videre fra starten"
-                  }
-                >
-                  <ArrowLeftRight size={18} aria-hidden="true" />
-                </button>
-                <span className="mx-1 h-5 w-px bg-border pointer-coarse:mx-0 pointer-coarse:bg-transparent" aria-hidden="true" />
-              </>
+            {drawFrom !== null && (
+              <button
+                type="button"
+                className={cx(iconFrame, "hover:bg-danger-soft hover:text-danger", toolSize)}
+                onClick={removePicked}
+                aria-label="Fjern valgt punkt"
+                data-tooltip="Fjern valgt punkt · Delete"
+              >
+                <Eraser size={18} aria-hidden="true" />
+              </button>
             )}
             <button
               type="button"
@@ -356,6 +483,14 @@ export default function DrawingMap({
         onKeyDown={onKeyDown}
       >
         {map}
+        {hint && (
+          <p
+            className="pointer-events-none absolute bottom-3 left-1/2 z-[800] -translate-x-1/2 rounded-lg bg-surface/90 px-2.5 py-1 text-xs whitespace-nowrap text-muted shadow-sm pointer-coarse:hidden"
+            data-draw-hint=""
+          >
+            {hint}
+          </p>
+        )}
         {/* The tools hover over the map's top, out of the way; clearing
             everything is a button of its own beside them. */}
         <div
@@ -443,6 +578,11 @@ export default function DrawingMap({
             </>
           )}
         </span>
+        {hint && (
+          <span className="truncate pointer-coarse:hidden" data-draw-hint="">
+            {hint}
+          </span>
+        )}
       </div>
     </>
   );

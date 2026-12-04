@@ -390,9 +390,15 @@
   opacity: 0.75;
 }
 
-.draw-vertex-end::after {
+/* Picked to delete or smooth: filled, with a ring around it. */
+.draw-vertex-picked::after {
+  width: 14px;
+  height: 14px;
   background: var(--map-draw);
   border-color: var(--map-halo);
+  box-shadow:
+    0 0 0 2px var(--map-draw),
+    0 1px 4px rgb(20 28 24 / 0.35);
 }
 
 .leaflet-dragging .draw-vertex::after {

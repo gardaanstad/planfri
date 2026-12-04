@@ -479,11 +479,6 @@ const vertexIcon = L.divIcon({
   className: "draw-vertex",
   iconSize: [26, 26],
 });
-// The end of a route that new points extend.
-const vertexEndIcon = L.divIcon({
-  className: "draw-vertex draw-vertex-end",
-  iconSize: [26, 26],
-});
 const midpointIcon = L.divIcon({
   className: "draw-midpoint",
   iconSize: [22, 22],
@@ -825,6 +820,8 @@ export type MapApi = {
   highlight: (id: string | null) => void;
 };
 /** A right click on the map: the point under it at the map's zoom, and where on screen. */
+export type PointPick = "one" | "range" | "toggle";
+
 export type MapContextMenuAt = { point: Point; zoom: number; x: number; y: number };
 
 /** A view the map has settled on, and the area it covers. */
@@ -1108,6 +1105,7 @@ const noPoints: Point[] = [];
 const noSelect = () => {};
 const noOverlays: MapOverlay[] = [];
 const noIds: string[] = [];
+const noIndices: readonly number[] = [];
 /** The open project, or one drawn selected with it. */
 const isSelected = (
   selected: { current: string | null },
@@ -1179,10 +1177,26 @@ type Props = {
   framePoints?: Point[];
   points?: Point[];
   geometryType?: "area" | "line";
-  /** Every drawing edit: added, moved, inserted or removed points. */
-  onPointsChange?: (points: Point[]) => void;
-  /** A route grows from its first point instead of its last. */
-  extendFromStart?: boolean;
+  /**
+   * Every drawing edit: added, moved, inserted or removed points, with the
+   * points picked after it (the new end, while drawing on).
+   */
+  onPointsChange?: (points: Point[], picked?: number[]) => void;
+  /**
+   * The point drawing goes on from, or null when not drawing (an empty
+   * drawing is always drawn). On a route, its first point grows it
+   * backwards; any other, forwards. On an area, new points follow it.
+   */
+  extendFrom?: number | null;
+  /** The drawing's selected points, by index. */
+  pickedPoints?: readonly number[];
+  /**
+   * A point clicked: alone, with Shift (it and those between it and the
+   * last one picked) or with Ctrl or ⌘ (in or out of the selection). Null
+   * for a click on the map with points picked and nothing to draw on from,
+   * which clears them.
+   */
+  onPointPick?: (index: number | null, how: PointPick) => void;
   /**
    * Points snap to OpenStreetMap's lines and outlines, and a point placed
    * further along a line follows it there; Alt held draws freely.
@@ -1232,7 +1246,9 @@ export default function ProjectMap({
   points = noPoints,
   geometryType = "area",
   onPointsChange,
-  extendFromStart = false,
+  extendFrom = null,
+  pickedPoints = noIndices,
+  onPointPick,
   snap = false,
   onSnapStatus,
   controlsContainer,
@@ -1283,8 +1299,11 @@ export default function ProjectMap({
     leftInset?: () => number;
     onContextMenu?: (at: MapContextMenuAt) => void;
     draw: boolean;
-    commit: (next: Point[]) => void;
-  }>({ onSelect, onViewChange, onReady, draw, commit: () => {} });
+    commit: (next: Point[], picked?: number[]) => void;
+    pick?: (index: number | null, how: PointPick) => void;
+    picked: readonly number[];
+  }>({ onSelect, onViewChange, onReady, draw, commit: () => {}, picked: [] });
+  const vertexMarkers = useRef<L.Marker[]>([]);
   const resizing = useRef(false);
   // Set while the map catches up with its container's new size and place.
   const syncing = useRef(false);
@@ -1449,9 +1468,11 @@ export default function ProjectMap({
       leftInset,
       onContextMenu,
       draw,
-      commit(next) {
-        onPointsChange?.(next);
+      commit(next, picked) {
+        onPointsChange?.(next, picked);
       },
+      pick: onPointPick,
+      picked: pickedPoints,
     };
   }, [
     onSelect,
@@ -1464,6 +1485,8 @@ export default function ProjectMap({
     onContextMenu,
     draw,
     onPointsChange,
+    onPointPick,
+    pickedPoints,
   ]);
   useEffect(() => {
     if (!container.current) return;
@@ -3379,15 +3402,25 @@ export default function ProjectMap({
     if (!ready || !map || !draw) return;
     const group = L.layerGroup().addTo(map);
     const area = geometryType === "area";
-    const commit = (next: Point[]) => handlers.current.commit(next);
+    const commit = (next: Point[], picked?: number[]) =>
+      handlers.current.commit(next, picked);
     const toPoint = (latlng: L.LatLng): Point => [latlng.lat, latlng.lng];
-    // A route with two or more points grows from one of its ends.
-    const route = !area && points.length > 1;
-    const fromStart = route && extendFromStart;
-    const end = fromStart ? 0 : points.length - 1;
-    // New points in order away from the end they extend.
+    // Clicks on the map draw on from a point while one is set to.
+    const from =
+      extendFrom !== null && extendFrom < points.length ? extendFrom : null;
+    const drawing = from !== null || !points.length;
+    // A route's first point grows it backwards.
+    const backwards = !area && points.length > 1 && from === 0;
+    const end = from ?? points.length - 1;
+    // New points in order away from the point they go on from, and the
+    // last of them, to draw on from next.
     const extended = (added: Point[]) =>
-      fromStart ? [...added.toReversed(), ...points] : [...points, ...added];
+      backwards
+        ? { next: [...added.toReversed(), ...points], last: 0 }
+        : {
+            next: [...points.slice(0, end + 1), ...added, ...points.slice(end + 1)],
+            last: end + added.length,
+          };
     const outline = (list: Point[]) =>
       area && list.length > 2
         ? L.polygon(list, { ...drawStroke, fillOpacity: 0.18, weight: 2.5 })
@@ -3489,6 +3522,7 @@ export default function ProjectMap({
 
     // Set while a handle is dragged, so the preview stays out of the way.
     let editing = false;
+    vertexMarkers.current = [];
     const startEditing = () => {
       editing = true;
       preview.setLatLngs([]);
@@ -3496,18 +3530,13 @@ export default function ProjectMap({
     };
     points.forEach((point, index) => {
       const vertex = L.marker(point, {
-        icon: route && index === end ? vertexEndIcon : vertexIcon,
+        icon: vertexIcon,
         draggable: true,
         autoPan: true,
         keyboard: false,
         zIndexOffset: 1000,
       }).addTo(group);
-      if (hover)
-        vertex.bindTooltip("Dra for å flytte · klikk for å fjerne", {
-          direction: "top",
-          offset: [0, -10],
-          className: "project-tooltip",
-        });
+      vertexMarkers.current.push(vertex);
       const moved = () => {
         const next = [...points];
         next[index] = toPoint(vertex.getLatLng());
@@ -3517,14 +3546,20 @@ export default function ProjectMap({
         .on("dragstart", () => {
           startEditing();
           ghost.remove();
-          vertex.closeTooltip();
         })
         .on("drag", () => {
           snapHandle(vertex);
           reshape(moved());
         })
-        .on("dragend", () => commit(moved()))
-        .on("click", () => commit(points.filter((_, i) => i !== index)));
+        // What's picked stays picked, so drawing goes on.
+        .on("dragend", () => commit(moved(), [...handlers.current.picked]))
+        .on("click", (event: L.LeafletMouseEvent) => {
+          const { shiftKey, ctrlKey, metaKey } = event.originalEvent;
+          handlers.current.pick?.(
+            index,
+            shiftKey ? "range" : ctrlKey || metaKey ? "toggle" : "one",
+          );
+        });
     });
     const sides =
       points.length > 1
@@ -3604,15 +3639,16 @@ export default function ProjectMap({
           .on("dragend", () => commit(placedHandle()))
           .on("click", () => commit(placedHandle()));
       }
-    // A tap on a side adds a point there; anywhere else extends the outline.
+    // A tap on a side adds a point there; anywhere else draws on, or lets
+    // what's picked go.
     const add = (event: L.LeafletMouseEvent) => {
       free = event.originalEvent.altKey;
       const spot = near(event.containerPoint);
-      commit(
-        spot
-          ? inserted(spot.side, snappedPoint(spot.latlng))
-          : extended(placed(event.latlng).added),
-      );
+      if (spot) commit(inserted(spot.side, snappedPoint(spot.latlng)));
+      else if (drawing) {
+        const { next, last } = extended(placed(event.latlng).added);
+        commit(next, [last]);
+      } else if (handlers.current.picked.length) handlers.current.pick?.(null, "one");
     };
     const element = map.getContainer();
     let pointer: MouseEvent | null = null;
@@ -3628,19 +3664,19 @@ export default function ProjectMap({
         ghostSide = spot.side;
         ghost.setLatLng(spot.latlng).addTo(group);
       } else ghost.remove();
-      if (onVertex || spot) {
+      if (onVertex || spot || !drawing) {
         preview.setLatLngs([]);
         showSnap(null);
         return;
       }
       const next = placed(map.containerPointToLatLng(cursor));
       showSnap(next.spot);
-      const last = points.at(fromStart ? 0 : -1);
+      const last = points[end];
       preview.setLatLngs(
         !last
           ? []
           : area && points.length > 1
-            ? [last, ...next.added, points[0]]
+            ? [last, ...next.added, points[(end + 1) % points.length]]
             : [last, ...next.added],
       );
     };
@@ -3693,9 +3729,18 @@ export default function ProjectMap({
       window.removeEventListener("keydown", key);
       window.removeEventListener("keyup", key);
       unsubscribe();
+      vertexMarkers.current = [];
       group.remove();
     };
-  }, [points, ready, draw, geometryType, extendFromStart, snap]);
+  }, [points, ready, draw, geometryType, extendFrom, snap]);
+  // Picked points stand out; their markers stay as they are.
+  useEffect(() => {
+    if (!ready || !draw) return;
+    const picked = new Set(pickedPoints);
+    vertexMarkers.current.forEach((marker, index) =>
+      marker.getElement()?.classList.toggle("draw-vertex-picked", picked.has(index)),
+    );
+  }, [pickedPoints, points, ready, draw, geometryType, extendFrom, snap]);
   const layerActions: SheetAction[] = [
     ...layerOptions.map(({ value, label, swatch }) => ({
       id: value,
