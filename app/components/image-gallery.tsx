@@ -5,6 +5,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
   type RefObject,
 } from "react";
 import Image from "next/image";
@@ -34,66 +35,238 @@ const arrow = cx(
   "opacity-0 group-hover/gallery:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100",
 );
 
+const noSubscription = () => () => {};
+
 /**
- * A scroll-snapped strip of slides: swiping scrolls natively, the arrows and
- * keys step one slide, on from the last to the first and back from the
- * first to the last. `snappy` swaps the glide for a quick fade where there
- * is a mouse.
+ * A slide's width, to the fraction of a pixel: `clientWidth` rounds, and
+ * slots counted by it drift, a sliver of the next photo showing by the last.
+ * Laid out, so a transform on the way in doesn't count.
+ */
+function span(strip: HTMLElement | null) {
+  return strip ? parseFloat(getComputedStyle(strip).width) || 0 : 0;
+}
+
+/** An arrow's glide: quick off the mark, easing into the photo it ends on. */
+const glideMs = 280;
+const ease = (t: number) => 1 - (1 - t) ** 3;
+
+/**
+ * A scroll-snapped strip of slides that runs round: past the last photo
+ * comes the first, and before the first the last, as copies standing either
+ * end of the strip. Settled on a copy, the strip moves to the
+ * photo itself without a frame between, so a swipe, an arrow or a key never
+ * glides back across the rest. `snappy` swaps the glide for a quick fade
+ * where there is a mouse.
  */
 function useSlides(count: number, start = 0, snappy = false) {
   const ref = useRef<HTMLDivElement>(null);
   const [index, setIndex] = useState(start);
-  // While an arrow or key scrolls, the slides passed on the way don't count.
-  const heading = useRef<number | null>(null);
+  // The copies join once hydrated, so a page as served opens on the first
+  // photo; then the strip moves along by one before it paints.
+  const hydrated = useSyncExternalStore(
+    noSubscription,
+    () => true,
+    () => false,
+  );
+  const loop = hydrated && count > 1;
+  const shift = loop ? 1 : 0;
+  // Where a swipe before hydration left it, as served without the copies.
+  const served = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const strip = ref.current;
+    if (loop || !strip || !span(strip)) return;
+    served.current = Math.round(strip.scrollLeft / span(strip));
+  }, [loop]);
+  useLayoutEffect(() => {
+    const strip = ref.current;
+    if (!strip || !span(strip) || !loop) return;
+    const at = Math.min(count - 1, served.current ?? start);
+    strip.scrollLeft = (at + 1) * span(strip);
+    setIndex(at);
+    // Only as the copies come; `start` is where it opens, not where it is.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loop]);
+  // Keeps the slide in place when the strip resizes.
+  const latest = useRef({ index, shift });
+  useEffect(() => {
+    latest.current = { index, shift };
+  }, [index, shift]);
+  useEffect(() => {
+    const strip = ref.current;
+    if (!strip) return;
+    const observer = new ResizeObserver(() => {
+      const { index, shift } = latest.current;
+      strip.scrollLeft = (index + shift) * span(strip);
+    });
+    observer.observe(strip);
+    return () => observer.disconnect();
+  }, []);
+
+  // An arrow's or key's glide, by frame: from where the strip was to the
+  // slot it heads for, counted on past either end (`place` brings it back
+  // round). The slides passed on the way don't count.
+  const glide = useRef<{
+    from: number;
+    to: number;
+    start: number;
+    frame: number;
+  } | null>(null);
+  // A finger on the strip; the copies are only swapped once it lifts.
+  const touching = useRef(false);
+  const timer = useRef<number | undefined>(undefined);
+
+  /** A slot counted past either end, as the slot showing the same photo. */
+  const place = useCallback(
+    (x: number) => (loop ? ((((x - 1) % count) + count) % count) + 1 : x),
+    [count, loop],
+  );
+  // Snapping stays off while a glide moves the strip frame by frame.
+  const stop = useCallback(() => {
+    const running = glide.current;
+    if (!running) return;
+    cancelAnimationFrame(running.frame);
+    glide.current = null;
+    if (ref.current) ref.current.style.scrollSnapType = "";
+  }, []);
+  useEffect(
+    () => () => {
+      window.clearTimeout(timer.current);
+      stop();
+    },
+    [stop],
+  );
+
+  /** On a copy, the photo it copies: the same picture, a frame apart. */
+  const wrap = useCallback(() => {
+    const strip = ref.current;
+    const width = span(strip);
+    if (!strip || !width || !loop || touching.current || glide.current) return;
+    const at = strip.scrollLeft / width;
+    if (Math.abs(at) < 0.01) strip.scrollLeft = count * width;
+    else if (Math.abs(at - (count + 1)) < 0.01) strip.scrollLeft = width;
+  }, [count, loop]);
+
   const go = useCallback(
     (to: number, smooth = true) => {
       const strip = ref.current;
-      if (!strip || count === 0) return;
+      const width = span(strip);
+      if (!strip || !width || count === 0) return;
       // Past either end, round to the other.
       const next = ((to % count) + count) % count;
       const still = reducedMotion();
-      const glide =
+      const moving =
         smooth &&
         !still &&
         !(snappy && window.matchMedia("(pointer: fine)").matches);
-      heading.current = glide ? next : null;
-      strip.scrollTo({
-        left: next * strip.clientWidth,
-        behavior: glide ? "smooth" : "instant",
-      });
-      if (smooth && !glide && !still)
-        strip.children[next]?.animate([{ opacity: 0.35 }, { opacity: 1 }], {
-          duration: 140,
-          easing: "ease-out",
-        });
       setIndex(next);
+      if (!moving) {
+        stop();
+        strip.scrollLeft = (next + shift) * width;
+        if (smooth && !still)
+          strip
+            .querySelector(`[data-slide="${next}"]`)
+            ?.animate([{ opacity: 0.35 }, { opacity: 1 }], {
+              duration: 140,
+              easing: "ease-out",
+            });
+        return;
+      }
+      // Each press steps on from where the last one was headed, so quick
+      // presses add up, and the glide takes off from where it stands at
+      // full speed, easing only into the photo it ends on.
+      const running = glide.current;
+      const now = performance.now();
+      let from = strip.scrollLeft / width;
+      let target: number;
+      if (running) {
+        cancelAnimationFrame(running.frame);
+        const t = Math.min(1, (now - running.start) / glideMs);
+        from = running.from + (running.to - running.from) * ease(t);
+        target = running.to + (to - index);
+      } else {
+        target = Math.round(from) + (to - index);
+        if (!loop) target = next;
+      }
+      strip.style.scrollSnapType = "none";
+      const step = (time: number) => {
+        const state = glide.current;
+        if (!state) return;
+        // A frame's time can come from before the press.
+        const t = Math.min(1, Math.max(0, (time - state.start) / glideMs));
+        const x = state.from + (state.to - state.from) * ease(t);
+        strip.scrollLeft = place(x) * span(strip);
+        if (t < 1) state.frame = requestAnimationFrame(step);
+        else {
+          glide.current = null;
+          strip.scrollLeft = place(state.to) * span(strip);
+          strip.style.scrollSnapType = "";
+        }
+      };
+      glide.current = {
+        from,
+        to: target,
+        start: now,
+        frame: requestAnimationFrame(step),
+      };
     },
-    [count, snappy],
+    [count, snappy, shift, loop, index, place, stop],
   );
   const settle = useCallback(() => {
     const strip = ref.current;
-    if (!strip?.clientWidth) return;
-    const at = strip.scrollLeft / strip.clientWidth;
-    if (heading.current !== null) {
-      if (Math.abs(at - heading.current) > 0.01) return;
-      heading.current = null;
-    }
-    setIndex(Math.min(count - 1, Math.max(0, Math.round(at))));
-  }, [count]);
-  // A swipe or wheel mid-scroll takes over from the arrow.
-  const release = useCallback(() => {
-    heading.current = null;
-  }, []);
-  const scroll = {
-    onScroll: settle,
-    onScrollEnd: () => {
-      release();
-      settle();
-    },
-    onTouchStart: release,
-    onWheel: release,
+    if (!strip || !span(strip) || count === 0 || glide.current) return;
+    const slot = Math.round(strip.scrollLeft / span(strip)) - shift;
+    setIndex(
+      loop
+        ? ((slot % count) + count) % count
+        : Math.min(count - 1, Math.max(0, slot)),
+    );
+  }, [count, shift, loop]);
+  // Where `scrollend` doesn't come, a strip that stops scrolling has ended.
+  const later = useCallback(() => {
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(wrap, 120);
+  }, [wrap]);
+  const lift = () => {
+    touching.current = false;
+    later();
   };
-  return { ref, index, go, scroll };
+  // A swipe or wheel mid-glide takes over from the arrow.
+  const scroll = {
+    onScroll: () => {
+      settle();
+      later();
+    },
+    onScrollEnd: () => {
+      settle();
+      window.clearTimeout(timer.current);
+      wrap();
+    },
+    onTouchStart: () => {
+      touching.current = true;
+      stop();
+    },
+    onTouchEnd: lift,
+    onTouchCancel: lift,
+    onWheel: stop,
+  };
+  return { ref, index, go, scroll, loop };
+}
+
+/**
+ * The slides in the strip: each photo, then, when it runs round, the copies
+ * either end, the last's ordered first. Last in the page, so the photos
+ * themselves come first to anything reading it.
+ */
+function slots<T>(images: T[], loop: boolean) {
+  const all: { image: T; i: number; copy?: "before" | "after" }[] =
+    images.map((image, i) => ({ image, i }));
+  if (!loop) return all;
+  const last = images.length - 1;
+  return [
+    ...all,
+    { image: images[0]!, i: 0, copy: "after" as const },
+    { image: images[last]!, i: last, copy: "before" as const },
+  ];
 }
 
 /** Double clicks step twice instead of selecting the text around. */
@@ -231,7 +404,7 @@ export default function ImageGallery({
   /** Takes a press instead of the lightbox. */
   onPress?: () => void;
 }) {
-  const { ref, index, go, scroll } = useSlides(images.length);
+  const { ref, index, go, scroll, loop } = useSlides(images.length);
   const { loaded, mark, watch } = useLoaded();
   const [open, setOpen] = useState<number | null>(null);
   const closedAt = useRef<number | null>(null);
@@ -241,7 +414,9 @@ export default function ImageGallery({
     if (open !== null || at === null) return;
     closedAt.current = null;
     go(at, false);
-    ref.current?.querySelectorAll("button")[at]?.focus({ preventScroll: true });
+    ref.current
+      ?.querySelector<HTMLElement>(`[data-slide="${at}"]`)
+      ?.focus({ preventScroll: true });
   }, [open, go, ref]);
   if (images.length === 0) return null;
   const many = images.length > 1;
@@ -265,21 +440,24 @@ export default function ImageGallery({
         >
           {!loaded.has(index) && <Pending className="text-muted" />}
           <div ref={ref} className={track} {...scroll}>
-            {images.map((image, i) => (
+            {slots(images, loop).map(({ image, i, copy }) => (
               <button
-                key={`${image.src}-${i}`}
+                key={`${image.src}-${i}-${copy ?? ""}`}
                 type="button"
                 className={cx(
                   slide,
                   !onPress && "cursor-zoom-in",
                   "focus-visible:-outline-offset-3",
+                  copy === "before" && "order-first",
                 )}
                 aria-label={
                   [image.alt, many && `${i + 1} av ${images.length}`]
                     .filter(Boolean)
                     .join(", ") || "Bilde"
                 }
-                tabIndex={i === index ? undefined : -1}
+                data-slide={copy ? undefined : i}
+                aria-hidden={copy ? true : undefined}
+                tabIndex={!copy && i === index ? undefined : -1}
                 onClick={() => {
                   if (onPress) onPress();
                   else setOpen(i);
@@ -291,9 +469,9 @@ export default function ImageGallery({
                   fill
                   sizes={sizes}
                   decoding={decoding}
-                  loading={cover && i === 0 ? "eager" : undefined}
+                  loading={cover && i === 0 && !copy ? "eager" : undefined}
                   // React's preload of it in the head takes this too.
-                  fetchPriority={cover && i === 0 ? "high" : undefined}
+                  fetchPriority={cover && i === 0 && !copy ? "high" : undefined}
                   {...watch(i)}
                   onLoad={() => mark(i)}
                   className="object-cover"
@@ -383,29 +561,14 @@ function Lightbox({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const column = useRef<HTMLDivElement>(null);
-  const { ref, index, go, scroll } = useSlides(images.length, start, true);
+  const { ref, index, go, scroll, loop } = useSlides(
+    images.length,
+    start,
+    true,
+  );
   const { loaded, mark, watch } = useLoaded();
   useModal(dialog);
   useBarRoom(column);
-  // Opens on the pressed image, without scrolling past the ones before it.
-  useLayoutEffect(() => {
-    const strip = ref.current;
-    if (strip) strip.scrollLeft = start * strip.clientWidth;
-  }, [ref, start]);
-  // Keeps the slide in place when the window resizes.
-  const latest = useRef(index);
-  useEffect(() => {
-    latest.current = index;
-  }, [index]);
-  useEffect(() => {
-    const strip = ref.current;
-    if (!strip) return;
-    const observer = new ResizeObserver(() => {
-      strip.scrollLeft = latest.current * strip.clientWidth;
-    });
-    observer.observe(strip);
-    return () => observer.disconnect();
-  }, [ref]);
 
   // Leaves as a sidebar panel does: the photo back into a blur, a touch
   // small, as the scrim fades, quickly, then hands back.
@@ -615,11 +778,16 @@ function Lightbox({
             {...scroll}
             tabIndex={-1}
           >
-            {images.map((image, i) => (
+            {slots(images, loop).map(({ image, i, copy }) => (
               <div
-                key={`${image.src}-${i}`}
-                className={cx(slide, "flex items-center justify-center px-3")}
-                aria-hidden={i !== index}
+                key={`${image.src}-${i}-${copy ?? ""}`}
+                className={cx(
+                  slide,
+                  "flex items-center justify-center px-3",
+                  copy === "before" && "order-first",
+                )}
+                data-slide={copy ? undefined : i}
+                aria-hidden={copy || i !== index ? true : undefined}
               >
                 <Image
                   src={image.src}
@@ -627,7 +795,12 @@ function Lightbox({
                   width={1500}
                   height={1000}
                   sizes="(max-width: 768px) 100vw, 1120px"
-                  loading={Math.abs(i - index) <= 1 ? "eager" : "lazy"}
+                  loading={
+                    Math.abs(i - index) <= 1 ||
+                    Math.abs(i - index) === images.length - 1
+                      ? "eager"
+                      : "lazy"
+                  }
                   // Sized to the photo itself, so its corners round.
                   className={cx(
                     "rounded-xl",

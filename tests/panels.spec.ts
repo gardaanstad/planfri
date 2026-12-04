@@ -1119,8 +1119,9 @@ async function viewPhotos(page: Page, name: string) {
   const next = viewer.getByRole("button", { name: "Neste bilde" });
   await expect(viewer.getByText("1 / 3")).toBeVisible();
   await expect(previous).toBeEnabled();
+  // The photo itself, not its copy past the last that the strip runs round on.
   const photo = viewer.locator(
-    'img[alt="Nye sitteplasser og grønt mot fjorden"]',
+    '[data-slide] img[alt="Nye sitteplasser og grønt mot fjorden"]',
   );
   await expect(photo).toBeVisible();
   const bottom = (await photo.boundingBox())!;
@@ -1195,7 +1196,7 @@ test.describe("photo viewer", () => {
       await expect(viewer).toBeVisible();
       const before = (await sheet.boundingBox())!;
       const photo = viewer.locator(
-        'img[alt="Nye sitteplasser og grønt mot fjorden"]',
+        '[data-slide] img[alt="Nye sitteplasser og grønt mot fjorden"]',
       );
       const box = (await photo.boundingBox())!;
       const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 };

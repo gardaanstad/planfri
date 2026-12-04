@@ -494,9 +494,10 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     expect(await firstMoveCancelled(title, -12, 2)).toBe(true);
     // Up and down still scroll the list.
     expect(await firstMoveCancelled(title, 2, -12)).toBe(false);
-    // The gallery scrolls on to its next photo, but not back past its first.
+    // The gallery runs round, so it scrolls either way: on to its next
+    // photo, and back past its first to its last.
     expect(await firstMoveCancelled(gallery, -12, 2)).toBe(false);
-    expect(await firstMoveCancelled(gallery, 12, 2)).toBe(true);
+    expect(await firstMoveCancelled(gallery, 12, 2)).toBe(false);
   });
 
   test("the sheet's head holds the place, the order and the filters on one line, no count; the views are in settings' drawer", async ({
