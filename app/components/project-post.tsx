@@ -13,11 +13,11 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import {
+  ArrowRight,
   ArrowUp,
   ArrowUpRight,
   Check,
   ChevronDown,
-  ChevronRight,
   ImagePlus,
   Megaphone,
   MessageCircle,
@@ -148,14 +148,16 @@ const stickyToggle = cx(
   "[&_svg]:text-muted [&_svg]:transition-transform [&_svg]:duration-240 motion-reduce:[&_svg]:transition-none",
 );
 /**
- * A way into an update's comments, a full-width row on a quiet tint: the
- * notice in Kommentarer and the toggle under each update look alike.
+ * A way into an update's comments, a full-width tile with a hairline: the
+ * notice in Kommentarer and the toggle under each update look alike, icons
+ * in ink.
  */
 const commentsRow = cx(
-  "flex min-h-11 w-full items-center gap-2 rounded-xl px-3.5 text-left text-ui font-medium text-ink",
-  "bg-surface-subtle hover:bg-surface-muted pointer-coarse:active:bg-ink/[0.05] dark:pointer-coarse:active:bg-surface-muted/65",
+  "flex min-h-12 w-full items-center gap-2.5 rounded-2xl border border-border px-4 text-left text-ui font-semibold text-ink",
+  "bg-surface-subtle transition-colors duration-150 hover:bg-surface-muted dark:bg-surface-muted/70 dark:hover:bg-surface-muted",
+  "pointer-coarse:active:bg-ink/[0.05] dark:pointer-coarse:active:bg-surface-muted",
   "[&>span]:flex-1",
-  "[&>svg]:shrink-0 [&>svg]:text-muted",
+  "[&>svg]:shrink-0",
 );
 /** An update's source, a link closing its text's last line. */
 const sourceLink = cx(
@@ -1874,12 +1876,12 @@ function ProjectPost({
         readUpdate(newest.id);
       }}
     >
-      <MessagesSquare size={16} aria-hidden="true" />
+      <MessagesSquare size={18} aria-hidden="true" />
       <span className="min-w-0">
         {newestCount} {newestCount === 1 ? "kommentar" : "kommentarer"} under
         nyeste oppdatering
       </span>
-      <ChevronRight size={16} aria-hidden="true" />
+      <ArrowRight size={18} aria-hidden="true" />
     </button>
   );
   /**
@@ -1959,14 +1961,14 @@ function ProjectPost({
               aria-controls={`update-comments-${update.id}`}
               onClick={() => toggleComments(update.id)}
             >
-              <MessagesSquare size={16} aria-hidden="true" />
+              <MessagesSquare size={18} aria-hidden="true" />
               {/* Said as the notice in Kommentarer says it. */}
               <span className="min-w-0 flex-1 tabular-nums">
                 {open
                   ? "Skjul kommentarer"
                   : `${count} ${count === 1 ? "kommentar" : "kommentarer"}`}
               </span>
-              <ChevronDown size={16} aria-hidden="true" />
+              <ChevronDown size={18} aria-hidden="true" />
             </button>
           </div>
         )}
