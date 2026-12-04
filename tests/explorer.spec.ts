@@ -35,10 +35,10 @@ const compact = "compact";
 /** Phones: the list's folded height, and its full one's room above it for the bar. */
 const compactHeight = 66;
 const barRoom = 60;
-/** Phones: the filters' button, at the end of the list sheet's head. */
+/** Phones: the filters' button, at the end of the quick filters' row. */
 const filtersButton = (page: Page) =>
   page
-    .getByRole("region", { name: "Filtrer prosjekter", exact: true })
+    .locator("[data-explorer-drawer] [data-status-key-row]")
     .getByRole("button", { name: "Filtre", exact: true });
 
 async function expectDrawerHeight(
@@ -214,15 +214,18 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     const width = page.viewportSize()!.width;
     expect(Math.round(box.x)).toBe(8);
     expect(Math.round(box.width)).toBe(width - 16);
-    // The grip sits inside the sheet's top, over the head's row: no more
-    // than its own height into the row's room to press.
-    const [edge, grip, row] = await Promise.all([
+    // The grip sits inside the sheet's top, over the head's row: above the
+    // logo and the place, between them.
+    const [edge, grip, logo, place] = await Promise.all([
       drawer.boundingBox(),
       drawer.locator("[data-sheet-grip]").first().boundingBox(),
-      drawer.locator("[data-list-head] section").boundingBox(),
+      drawer.locator("[data-list-head] [data-explorer-brand] svg").boundingBox(),
+      drawer.locator("[data-list-head] section").getByRole("button", { name: /^Sted/ }).boundingBox(),
     ]);
     expect(grip!.y).toBeGreaterThan(edge!.y);
-    expect(grip!.y + grip!.height).toBeLessThanOrEqual(row!.y + grip!.height + 1);
+    expect(grip!.y + grip!.height).toBeLessThan(logo!.y);
+    expect(grip!.x).toBeGreaterThan(logo!.x + logo!.width);
+    expect(grip!.x + grip!.width).toBeLessThan(place!.x);
     // Folded, its head is all of it.
     await foldList(page);
     const [folded, foldedHead] = await Promise.all([
@@ -500,7 +503,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     expect(await firstMoveCancelled(gallery, 12, 2)).toBe(false);
   });
 
-  test("the sheet's head holds the place, the order and the filters on one line, no count; the views are in settings' drawer", async ({
+  test("the sheet's head holds the logo and the place, the order and the filters end the quick filters, no count; the views are in settings' drawer", async ({
     page,
   }) => {
     await page.goto("/?kart=59.9100,10.7500,14");
@@ -519,15 +522,22 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     });
     const filterButton = filtersButton(page);
     const placeButton = filters.getByRole("button", { name: /^Sted/ });
+    const brand = page
+      .locator("[data-list-head]")
+      .getByRole("link", { name: "Planfri hjem", exact: true });
+    const chips = page.locator(
+      "[data-explorer-drawer] [data-status-key-row] [data-status-key]",
+    );
     const bar = page.locator("[data-map-bar]");
 
-    // The place, then the order and the filters at the line's end, the
-    // rows under it; the search stands over the map, in the bar the full
+    // The logo, then the place at the line's end; the order and the
+    // filters end the quick filters' row under it, past the chips, the
+    // rows under that; the search stands over the map, in the bar the full
     // list stops under.
     const firstRow = list.locator("[data-card-id]").first();
-    const [sortBox, filterBox, placeBox, listBox, rowBox, barBox] =
+    const [sortBox, filterBox, placeBox, brandBox, chipsBox, listBox, rowBox, barBox] =
       await Promise.all(
-        [sort, filterButton, placeButton, list, firstRow, bar].map(
+        [sort, filterButton, placeButton, brand, chips, list, firstRow, bar].map(
           (locator) => locator.boundingBox(),
         ),
       );
@@ -535,10 +545,14 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
       box!.y + box!.height / 2;
     const right = (box: { x: number; width: number } | null) =>
       box!.x + box!.width;
-    expect(Math.abs(middle(placeBox) - middle(sortBox))).toBeLessThan(2);
+    expect(Math.abs(middle(placeBox) - middle(brandBox))).toBeLessThan(2);
     expect(Math.abs(middle(filterBox) - middle(sortBox))).toBeLessThan(1);
-    expect(placeBox!.x - listBox!.x).toBeLessThan(18);
-    expect(right(placeBox)).toBeLessThanOrEqual(sortBox!.x);
+    expect(Math.abs(middle(chipsBox) - middle(sortBox))).toBeLessThan(2);
+    expect(brandBox!.x - listBox!.x).toBeLessThanOrEqual(18);
+    expect(right(brandBox)).toBeLessThan(placeBox!.x);
+    expect(right(listBox) - right(placeBox)).toBeLessThan(18);
+    expect(sortBox!.y).toBeGreaterThan(placeBox!.y + placeBox!.height - 1);
+    expect(right(chipsBox)).toBeLessThanOrEqual(sortBox!.x);
     expect(right(sortBox)).toBeLessThanOrEqual(filterBox!.x + 1);
     expect(right(listBox) - right(filterBox)).toBeLessThan(18);
     expect(rowBox!.y).toBeGreaterThan(sortBox!.y + sortBox!.height - 1);
@@ -1314,6 +1328,8 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     await expect(sheet.locator("[data-slot=filter-title]")).toHaveText(
       "Filtrer prosjekter",
     );
+    // The filters' sheet holds no search: that's the bar's, over the map.
+    await expect(sheet.getByRole("textbox")).toHaveCount(0);
     await expect(categoryRow).toHaveAttribute("aria-expanded", "false");
     await expect(
       sheet.getByRole("listbox", { name: "Kategori", exact: true }),
@@ -1385,11 +1401,6 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
       page.getByRole("button", { name: "Utvid prosjektlisten", exact: true }),
     );
     await expectDrawerHeight(page, compactHeight / viewport.height);
-    // The filters' sheet holds no search: that's the bar's, over the map.
-    await filterButton.click();
-    await expect(sheet.getByRole("textbox")).toHaveCount(0);
-    await page.keyboard.press("Escape");
-    await expect(sheet).toBeHidden();
     const search = page
       .locator("[data-map-bar]")
       .getByRole("combobox", { name: "Søk etter prosjekt eller sted" });

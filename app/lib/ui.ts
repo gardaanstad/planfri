@@ -412,6 +412,24 @@ export const iconChoice = cx(
 );
 
 /**
+ * Phones: a `ChoiceSelect` as its icon alone in a 44px cell, its 36px
+ * `rounded-lg` wash drawn 4px in as `cellWash` is, so it matches the
+ * filter button beside it (the list's sort at the end of the chips).
+ * Muted, in ink while set (`triggerDot`); washed while pressed. Its menu
+ * is a sheet, so no open state.
+ */
+export const iconChoiceCell = cx(
+  bareChoice,
+  "flex shrink-0 items-center justify-center",
+  "[&_[data-slot=choice-trigger]]:relative [&_[data-slot=choice-trigger]]:size-11 [&_[data-slot=choice-trigger]]:min-h-0 [&_[data-slot=choice-trigger]]:justify-center [&_[data-slot=choice-trigger]]:px-0",
+  "[&_[data-slot=choice-trigger]]:text-muted [&_[data-slot=choice-trigger][data-active]]:text-ink",
+  "[&_[data-slot=choice-trigger]]:before:absolute [&_[data-slot=choice-trigger]]:before:inset-1 [&_[data-slot=choice-trigger]]:before:rounded-lg [&_[data-slot=choice-trigger]]:before:content-['']",
+  "pointer-coarse:[&_[data-slot=choice-trigger]:active]:before:bg-ink/[0.05]",
+  "[&_[data-slot=choice-trigger]>:first-child]:relative",
+  "[&_[data-slot=choice-trigger]>span]:hidden [&_[data-slot=choice-trigger]>svg:last-child]:hidden",
+);
+
+/**
  * A title that may run to several lines: breaks between words, never
  * clipped; hyphenates only long compounds ("Jernbaneutbyggingen"), and breaks
  * a word too long for its line anywhere, as a last resort. `anywhere` rather

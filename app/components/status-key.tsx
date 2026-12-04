@@ -65,9 +65,9 @@ function SteadyLabel({ children }: { children: string }) {
  * (a narrow sidebar) they scroll sideways, the wheel's turn too, from the
  * sheet's left edge (the row 16px in, as the sidebar's header puts it) to
  * 16px short of the sort, fading out at whichever end has more
- * (`ChipScroller`). Phones (`compact`): the same row without an end,
- * from the sheet's edge to the other, the chips a step taller (32px), the
- * press the row's 44px.
+ * (`ChipScroller`). Phones (`compact`): the same row, the chips a step
+ * taller (32px), the press the row's 44px, from the sheet's left edge to
+ * the order and the filters at its end (or to its right edge, without).
  */
 export default memo(function StatusKey({
   value,
@@ -86,7 +86,7 @@ export default memo(function StatusKey({
   onCategory: (next: string[]) => void;
   className?: string;
   compact?: boolean;
-  /** Desktop: what ends the row, right-aligned (the sort). */
+  /** What ends the row, right-aligned: the sort (and on phones the filters). */
   end?: ReactNode;
 }) {
   const shown = value.length ? value : statusOrder;
@@ -186,7 +186,13 @@ export default memo(function StatusKey({
       // Desktop: from the sheet's left edge, the row 16px in (the sidebar
       // header's). Phones: out to both of the sheet's edges, past the
       // list's 18px gutter, the chips starting and ending on it.
-      bleed={compact ? "-mx-4.5 px-4.5" : "-ml-4 pl-4 pr-0.5"}
+      bleed={
+        compact
+          ? end
+            ? "-ml-4.5 pl-4.5 pr-0.5"
+            : "-mx-4.5 px-4.5"
+          : "-ml-4 pl-4 pr-0.5"
+      }
       end={end}
     >
       {chips}

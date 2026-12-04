@@ -200,7 +200,7 @@ import {
   washChoice,
   filledButton,
   primaryTone,
-  sortChoiceFrame,
+  iconChoiceCell,
   underHeader,
   statusTone,
   unselectable,
@@ -227,7 +227,6 @@ const statusOptions = statusOrder.map((value) => ({
   label: statuses[value].label,
   mark: statusTone[value].mark,
 }));
-const sortIcon = <ArrowDownUp size={14} />;
 
 /** Where in a project to open: an update, a comment, or a section. */
 type PostTarget = {
@@ -245,8 +244,9 @@ type PostTarget = {
 const middleSnapPoint = 0.58;
 // The compact drawer shows just its head, floating 8px clear of the
 // screen's bottom as the sheet does below full height: its edge (1px), the
-// grip's room (8px) and the place, the order and the filters (44px), then
-// 5px under them. The search and the account stand over the map in the bar.
+// grip's room (6px) and the logo and the place (44px), then 7px under them,
+// so the logo stands as far from the sheet's bottom as from its top. The
+// search and the account stand over the map in the bar.
 const compactSnapPoint = "66px";
 /**
  * The window's height, kept from its last resize. Chrome lays the page out
@@ -509,10 +509,6 @@ const listUnderHeaderAndChips =
 // order, its wash's edge in line with the place's over it.
 const rowSortClasses = washChoice;
 
-// The sort's name, which folds away to leave its icon.
-const sortLabel =
-  "[&_[data-slot=choice-trigger]>span]:transition-[max-width,margin,opacity] [&_[data-slot=choice-trigger]>span]:duration-220 [&_[data-slot=choice-trigger]>span]:ease-out-soft";
-const sortLabelShown = "[&_[data-slot=choice-trigger]>span]:max-w-24";
 // Phones: the place, in the head's type and in ink, a touch target's height.
 const inlineChoiceClasses = cx(
   bareChoice,
@@ -2330,8 +2326,8 @@ export default memo(function Explorer({
       type="button"
       className={
         isMobile
-          ? // At the end of the list's head, after the order, muted as it
-            // is, its icon on the gutter.
+          ? // At the end of the quick filters' row, after the order, muted
+            // as it is, its icon on the gutter.
             cx(
               "relative -mr-2.5 flex size-11 shrink-0 items-center justify-center [-webkit-tap-highlight-color:transparent]",
               filtersSet ? "text-ink" : "text-muted",
@@ -2434,8 +2430,8 @@ export default memo(function Explorer({
     if (next.length === 0) return;
     setStatus(next);
   }, []);
-  // Phones: the place the list shows, leading the sheet's head as its
-  // title, its name on the gutter.
+  // Phones: the place the list shows, ending the sheet's head across from
+  // the logo, its chevron on the gutter.
   const mobilePlace = (
       <ChoiceSelect
         label="Sted"
@@ -2444,7 +2440,7 @@ export default memo(function Explorer({
         value={place}
         triggerLabel={locating ? "Finner deg …" : place || placeFallback}
         onChange={choosePlace}
-        className={cx(inlineChoiceClasses, "mr-0 -ml-2")}
+        className={cx(inlineChoiceClasses, "-mr-2")}
         options={placeOptions}
       />
   );
@@ -2512,9 +2508,11 @@ export default memo(function Explorer({
     <ChoiceSelect
       label="Sorter prosjekter"
       value={sort}
-      // Phones: named, with the head to itself but for the place.
-      className={cx(sortChoiceFrame, "mr-0", sortLabel, sortLabelShown, headChoice)}
-      icon={sortIcon}
+      // Phones: its icon alone, before the filters at the end of the
+      // quick filters' row, as they are.
+      className={iconChoiceCell}
+      icon={<ArrowDownUp size={18} aria-hidden="true" />}
+      triggerDot={sort !== defaultSort}
       onChange={setSort}
       options={sortOptions}
     />
@@ -2773,25 +2771,28 @@ export default memo(function Explorer({
       <h1 className="sr-only">Prosjekter</h1>
     );
   // Phones: the list sheet's head, stuck at its top, the grip hung in the
-  // room above it: the place the list shows, the order and the filters at
-  // its end. No count: the rows and the map say how many. The views are in
-  // the account's drawer. Folded, the sheet is this line alone.
+  // room above it: the logo, as on desktop's corner card, and the place
+  // the list shows at its end. The order and the filters end the quick
+  // filters' row under it. No count: the rows and the map say how many.
+  // The views are in the account's drawer. Folded, the sheet is this line
+  // alone.
   const listHead = (
     <div
-      // The controls under the grip, clear of it: 8px down from the edge.
-      className="relative flex h-[52px] shrink-0 items-end gap-x-3 px-4.5"
+      // The controls under the grip, clear of it: 6px down from the edge,
+      // 2px over the head's foot, so folded to it the logo stands midway
+      // between the sheet's top and bottom (17px each way).
+      className="relative flex h-[52px] shrink-0 items-end gap-x-3 px-4.5 pb-0.5"
       data-list-head=""
     >
       {listHeading}
+      <div className="flex h-11 shrink-0" data-explorer-brand="">
+        {brand}
+      </div>
       <section
-        className="flex h-11 min-w-0 flex-1 items-center gap-x-1"
+        className="flex h-11 min-w-0 flex-1 items-center justify-end"
         aria-label="Filtrer prosjekter"
       >
         {mobilePlace}
-        <div className="ml-auto flex shrink-0 items-center">
-          {listItems.length > 0 && sortFilter}
-          {filterButton}
-        </div>
       </section>
     </div>
   );
@@ -2847,7 +2848,17 @@ export default memo(function Explorer({
       // Phones: made to fit the row.
       compact={isMobile}
       className={isMobile ? undefined : "-mx-gutter-bar -mt-1 pb-1.5 pl-4"}
-      end={isMobile || listItems.length === 0 ? undefined : sortFilter}
+      // Phones: the order and the filters, as icons, at its end.
+      end={
+        isMobile ? (
+          <>
+            {listItems.length > 0 && sortFilter}
+            {filterButton}
+          </>
+        ) : listItems.length === 0 ? undefined : (
+          sortFilter
+        )
+      }
     />
   );
   // Desktop: the sheet's header, the bar: the toggle and the logo, then
