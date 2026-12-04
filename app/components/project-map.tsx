@@ -3865,7 +3865,7 @@ export default function ProjectMap({
           // takes in the hairline below.
           className={cx(
             mapControlButton,
-            "after:-bottom-0.75",
+            "after:-bottom-[7px]",
             // Phones show no open state, the sheet covering the button.
             !mobile && "aria-expanded:bg-surface-muted",
           )}
@@ -3891,11 +3891,8 @@ export default function ProjectMap({
         {!compact && <hr className={cx(mapControlDivider, "pointer-coarse:hidden")} />}
         <button
           type="button"
-          // Alone, it heads the box; else its reach takes in the gap above.
-          className={cx(
-            mapControlButton,
-            compact ? "after:-top-0.75" : "after:-top-0.5 pointer-coarse:hidden",
-          )}
+          // Under the hairline, its reach takes in the gap above.
+          className={cx(mapControlButton, !compact && "after:-top-1.5 pointer-coarse:hidden")}
           aria-label="Zoom inn"
           data-tooltip="Zoom inn"
           onClick={() => {

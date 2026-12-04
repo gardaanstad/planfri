@@ -212,26 +212,28 @@ export const accountView =
   "motion-safe:animate-preview-in";
 
 /**
- * The map's controls: one 44px-wide rounded box (bordered,
- * `shadow-control`) holding square buttons, a hairline (`mapControlDivider`) between groups.
+ * The map's controls: a 52px-wide tile as the sidebar's foot (`mapTile`)
+ * holding square buttons, a hairline (`mapControlDivider`) between groups.
+ * As the foot's, each button's 36px wash stands 8px in from the tile's
+ * edge, 6px from the next.
  */
 export const mapControls =
-  "flex w-11 shrink-0 flex-col items-center rounded-xl border border-border bg-surface p-0.5 shadow-control";
+  "flex w-13 shrink-0 flex-col items-center gap-1.5 rounded-[14px] border border-border bg-surface p-[7px] shadow-control";
 
 /**
- * A square button in `mapControls`, its corners following the box's. Its
- * reach takes in the box's padding and border, so the box has no dead
- * edge.
+ * A square button in `mapControls`. Its reach takes in half the gap to the
+ * next and, at the ends, the box's padding and border, so the box has no
+ * dead edge.
  */
 export const mapControlButton = [
-  "relative grid size-9.5 shrink-0 place-items-center rounded-lg text-ink",
-  "after:absolute after:-inset-x-0.75 first:after:-top-0.75 last:after:-bottom-0.75",
+  "relative grid size-9 shrink-0 place-items-center rounded-lg text-ink",
+  "after:absolute after:-inset-x-[7px] after:-inset-y-[3px] first:after:-top-[7px] last:after:-bottom-[7px]",
   "hover:bg-surface-muted aria-pressed:bg-surface-muted",
   "disabled:pointer-events-none disabled:opacity-45",
 ].join(" ");
 
-/** The hairline between groups in `mapControls`. */
-export const mapControlDivider = "my-0.5 w-6 shrink-0 border-border";
+/** The hairline between groups in `mapControls`, the box's gap either side. */
+export const mapControlDivider = "w-6 shrink-0 border-border";
 
 /**
  * A square button holding an icon: `iconFrame` and a size (`iconSize`),
