@@ -260,6 +260,19 @@
 @custom-variant narrow (&:where([data-narrow] *));
 
 /*
+ * A mouse or trackpad in a browser that draws its own scrollbars (Firefox):
+ * no `::-webkit-scrollbar`, so the bar can't be moved inside its scroller,
+ * only with it (`underHeader`).
+ */
+@custom-variant native-scrollbar {
+  @supports not selector(::-webkit-scrollbar) {
+    @media (hover: hover) and (pointer: fine) {
+      @slot;
+    }
+  }
+}
+
+/*
  * Focus styles are for the keyboard, as the indicator in the base layer:
  * none after a pointer press, whatever the browser's own heuristics say.
  */

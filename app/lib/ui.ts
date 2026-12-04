@@ -416,16 +416,23 @@ export const panelScroll =
  * starts below the header and scrolls on under it, and what it scrolls to
  * stops below it. `underHeaderGap` adds 4px of the scroller's own.
  */
-// The scrollbar starts below the header, clear of it (where scrollbars are
-// drawn: see globals.css).
-const trackUnderHeader = "[&::-webkit-scrollbar-track]:mt-(--header-height)";
+// The scrollbar starts below the header, clear of it: where scrollbars are
+// drawn (see globals.css), its track does; where the browser draws its own
+// (Firefox), the scroller itself does, what it scrolls going under the
+// header's blur rather than the header.
+const trackUnderHeader = cx(
+  "[&::-webkit-scrollbar-track]:mt-(--header-height)",
+  "native-scrollbar:mt-(--header-height) native-scrollbar:scroll-pt-0",
+);
 export const underHeader = cx(
   "pt-(--header-height) scroll-pt-(--header-height)",
   trackUnderHeader,
+  "native-scrollbar:pt-0",
 );
 export const underHeaderGap = cx(
   "pt-[calc(var(--header-height,0px)+4px)] scroll-pt-(--header-height)",
   trackUnderHeader,
+  "native-scrollbar:pt-1",
 );
 
 /**
