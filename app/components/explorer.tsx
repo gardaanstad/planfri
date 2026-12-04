@@ -2966,7 +2966,9 @@ export default memo(function Explorer({
           // At least as tall as the list, so on desktop "Foreslå prosjekt"
           // sits at the bottom however few rows there are. On phones it
           // follows the last row, as the drawer's height keeps changing.
-          "flex min-h-full flex-col pb-5 max-md:px-4.5 max-md:pt-0 max-md:pb-6 md:px-gutter-scroll",
+          // Desktop: as far below its icons as their edge is beside them,
+          // 7px under the button's 44px.
+          "flex min-h-full flex-col pb-1.75 max-md:px-4.5 max-md:pt-0 max-md:pb-6 md:px-gutter-scroll",
         )}
       >
         {listChips && statusKey}
@@ -3016,7 +3018,9 @@ export default memo(function Explorer({
           }
         />
         {!nothingHere && (
-          <div className="flex items-center justify-between gap-x-3 pt-3 md:mt-auto">
+          // Over the list's bottom blur, never blurred by it (under the
+          // head's, at z-20).
+          <div className="relative z-11 flex items-center justify-between gap-x-3 pt-3 md:mt-auto">
             {/* Pulled out by its padding, border and the plus's own inset, so
               the plus lines up with the rows' text. */}
             <button
