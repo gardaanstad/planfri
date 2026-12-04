@@ -95,6 +95,7 @@ function rowOf(project: Project, now: number): CollectionRow {
     status: project.status,
     year: finishYear(project),
     added: Date.parse(projectAddedAt(project)) || 0,
+    budget: project.budget,
     budgetText: project.budget ? formatBudget(project.budget) : undefined,
     excerpt: project.description.split("\n")[0].trim(),
     timeline: timelineOf(project, now),

@@ -104,6 +104,7 @@ export default defineConfig({
           "raw-input-moderator@example.test",
           "consultation-moderator@example.test",
           "consultation-review-moderator@example.test",
+          "budget-moderator@example.test",
         ].join(","),
     },
   },

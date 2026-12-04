@@ -20,6 +20,7 @@ export const defaultStatus: string[] = [...statusOrder];
 export const sortOptions = [
   { value: "current", label: "Aktuelt" },
   { value: "added", label: "Nyeste" },
+  { value: "budget", label: "Budsjett" },
   { value: "title", label: "Alfabetisk" },
 ];
 export const defaultSort = "current";

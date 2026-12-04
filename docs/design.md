@@ -968,8 +968,9 @@ variant); never use `@media (hover)` by hand.
   `categoryHeadline`); the intro, ending in a link to the same projects on
   the map ("Se dem på kartet"); a plate of how many stand in each status,
   four quiet `surface-muted` cells, each leading to its section. A count
-  row ("72 prosjekter") with the sort (Status, Ferdig, Nyeste, Alfabetisk;
-  kept in `?sorter=`). By Status, projects sit under `text-heading`
+  row ("72 prosjekter") with the sort (Status, Ferdig, Nyeste, Budsjett,
+  Alfabetisk; kept in `?sorter=`; Budsjett largest first, those without
+  one last). By Status, projects sit under `text-heading`
   headings with their dot and, at the end, their count; sorted otherwise,
   under the count row. Either is held at the top of the screen while its
   rows pass (`StickyHead`), and once held the page's title rides above it

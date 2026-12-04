@@ -19,6 +19,7 @@ import {
   touchMove,
   uniqueName,
   addressOf,
+  apart,
   seedPath,
   test,
 } from "./support";
@@ -2353,6 +2354,72 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       }),
     ).toBeVisible();
     await expect(page).toHaveURL(/status=construction&sorter=title&kart=/);
+  });
+
+  test("Budsjett sorts the list and a category's page by budget, largest first, those without one last", async ({
+    page,
+    request,
+  }) => {
+    const moderator = await member({
+      username: uniqueName("budget"),
+      email: "budget-moderator@example.test",
+    });
+    const tag = uniqueName("budsjett");
+    const made = [
+      ["middle", 2_400_000_000],
+      ["none", undefined],
+      ["largest", 31_000_000_000],
+      ["smallest", 850_000_000],
+    ] as const;
+    const ids: Record<string, string> = {};
+    for (const [name, budget] of made) {
+      const project = apart(seedProjects[0], {
+        id: `test-project-${tag}-${name}`,
+        title: `${tag} ${name}`,
+        categories: ["Samferdsel", "Jernbane"],
+        budget,
+      });
+      ids[name] = project.id;
+      const response = await mutation(
+        request,
+        "/api/community",
+        { action: "project", project, create: true },
+        moderator,
+      );
+      expect(response.ok(), await response.text()).toBe(true);
+    }
+    const expected = ["largest", "middle", "smallest", "none"].map((name) => ids[name]);
+    const own = (found: (string | null)[]) =>
+      found.filter((id) => id && Object.values(ids).includes(id));
+
+    await page.goto(`/?q=${tag}&kart=62.0000,9.0000,13`);
+    await page.getByRole("button", { name: /^Sorter prosjekter:/ }).click();
+    await page
+      .getByRole("listbox", { name: "Sorter prosjekter", exact: true })
+      .getByRole("option", { name: "Budsjett", exact: true })
+      .click();
+    await expect(page).toHaveURL(/sorter=budget/);
+    const cards = listRegion(page).locator("[data-card-id]");
+    await expect
+      .poll(async () =>
+        own(await cards.evaluateAll((els) => els.map((el) => el.getAttribute("data-card-id")))),
+      )
+      .toEqual(expected);
+
+    // A category's page keeps the order in its address too.
+    await page.goto("/kategori/jernbane?sorter=budsjett");
+    await expect(
+      page.getByRole("button", { name: "Sorter prosjektene: Budsjett", exact: true }),
+    ).toBeVisible();
+    await expect
+      .poll(async () =>
+        own(
+          await page
+            .locator("[data-collection-row]")
+            .evaluateAll((els) => els.map((el) => el.getAttribute("data-collection-row"))),
+        ),
+      )
+      .toEqual(expected);
   });
 
   test("the list follows the map, and search can frame matches outside it", async ({

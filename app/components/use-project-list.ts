@@ -115,13 +115,19 @@ export function useProjectList({
   }, [bounds, place, placesOf, sectionLists]);
   const [listed, offMap] = useMemo(() => {
     // "Aktuelt" ranks by discussion over the past week, then by latest update.
+    const current = (a: ListProject, b: ListProject) =>
+      (activity[b.id]?.recent ?? 0) - (activity[a.id]?.recent ?? 0) ||
+      newestFirst(a.updated, b.updated);
     const compare = (a: ListProject, b: ListProject) =>
       sort === "title"
         ? byTitle(a.title, b.title)
         : sort === "added"
           ? newestFirst(projectAddedAt(a), projectAddedAt(b))
-          : (activity[b.id]?.recent ?? 0) - (activity[a.id]?.recent ?? 0) ||
-            newestFirst(a.updated, b.updated);
+          : sort === "budget"
+            ? // The budget a card shows, largest first; those without one
+              // follow, as "Aktuelt" has them.
+              (b.budget ?? -1) - (a.budget ?? -1) || current(a, b)
+            : current(a, b);
     const shown: ListProject[] = [];
     const rest: ListProject[] = [];
     for (const project of searchHits) {

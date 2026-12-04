@@ -23,6 +23,8 @@ export type CollectionRow = {
   status: Status;
   /** When it's done or due; none while only proposed. */
   year: string;
+  /** What it's budgeted to cost, in kroner: the order of Budsjett. */
+  budget?: number;
   budgetText?: string;
   /** When it was added, in ms: the order of Nyeste. */
   added: number;
@@ -47,6 +49,7 @@ const sorts = [
   { value: "status", label: "Status" },
   { value: "ferdig", label: "Ferdig" },
   { value: "nyeste", label: "Nyeste" },
+  { value: "budsjett", label: "Budsjett" },
   { value: "navn", label: "Alfabetisk" },
 ] as const;
 type Sort = (typeof sorts)[number]["value"];
@@ -57,6 +60,9 @@ const byTitle = (a: CollectionRow, b: CollectionRow) => a.title.localeCompare(b.
 const byYear = (a: CollectionRow, b: CollectionRow) =>
   (Number(a.year) || Infinity) - (Number(b.year) || Infinity) || byTitle(a, b);
 const byAdded = (a: CollectionRow, b: CollectionRow) => b.added - a.added || byTitle(a, b);
+// Largest first; what's missing sorts last.
+const byBudget = (a: CollectionRow, b: CollectionRow) =>
+  (b.budget ?? -1) - (a.budget ?? -1) || byTitle(a, b);
 
 const sectionId = (status: Status) => statuses[status].label.toLocaleLowerCase("nb").replace(/ /g, "-");
 
@@ -349,7 +355,15 @@ export default function CollectionList({
   );
   const sorted = useMemo(
     () =>
-      [...rows].sort(sort === "ferdig" ? byYear : sort === "nyeste" ? byAdded : byTitle),
+      [...rows].sort(
+        sort === "ferdig"
+          ? byYear
+          : sort === "nyeste"
+            ? byAdded
+            : sort === "budsjett"
+              ? byBudget
+              : byTitle,
+      ),
     [rows, sort],
   );
 
