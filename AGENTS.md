@@ -1,6 +1,6 @@
 # Vite, React and Hono
 
-The site runs on Vite, React 19 and a small Hono server; it moved off Next.js. Read `docs/vite-migration.md` before touching `server/`, `web/`, `shims/` or `vite.config.mts`, or adding a page: it says where things live, how a page is served, and what is left (the sweep of `next/*` imports once `industrial-redesign` is in). Keep it current.
+The site runs on Vite, React 19 and a small Hono server; it moved off Next.js.
 
 # Dev server
 
