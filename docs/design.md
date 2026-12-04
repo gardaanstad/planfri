@@ -929,9 +929,15 @@ variant); never use `@media (hover)` by hand.
   and its page doesn't ask for a year it can't be given. Under its figures (under the excerpt on
   a card) its sections follow in its order as stops on a line: each its
   status's dot on a `border-strong` hairline joining them, the title in
-  `text-ui ink-soft` on one line, a 14px muted chevron right after it
-  (ink on hover), the year it's done at the end in `text-xs muted`; 28px rows (36px on a coarse pointer), each a link of its own that
-  opens the section and highlights it on the map. Elsewhere (Lagret) its
+  `text-ui ink` on one line, no chevron. On a row, the year it's done
+  follows the title after a middle dot in `text-xs muted`; 28px rows
+  (36px on a coarse pointer). On a card, "Ferdig 2033" stands under the
+  title in `text-xs muted`, the dot on the title's line; 4px above and below (8px on a coarse pointer).
+  Each is a link of its own that opens the section and highlights it on
+  the map, washed on hover or press as rows are, 8px past the text (6px
+  on phones), over the card's wash (`ink/[0.06]` in dark mode). The
+  programme's own status shows by its name alone, no dot: its sections'
+  dots say it. Elsewhere (Lagret) its
   row says how many sections it has at the place line's end ("3
   delstrekninger").
 - **Project page**: under the title, two lines. Where it is, who builds it

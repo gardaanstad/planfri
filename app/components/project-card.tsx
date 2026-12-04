@@ -16,7 +16,7 @@ import ImageGallery from "./image-gallery";
 import { nowIndex, standingLabel, stepLabels } from "../lib/timeline";
 import { projectLede } from "../lib/list-project";
 import { programmeBudget, programmeSince } from "../lib/programmes";
-import { ArrowRight, Bookmark, ChevronRight, MessageCircle } from "lucide-react";
+import { ArrowRight, Bookmark, MessageCircle } from "lucide-react";
 import { ConsultationChip } from "./consultation";
 
 /** Where the project is: its name alone, no pin. */
@@ -65,6 +65,17 @@ const action = cx(
 // on phones) and 8px past the padding's content vertically (6px on phones).
 const wash = "before:inset-y-2 max-md:before:inset-y-1.5";
 const reach = "after:inset-y-2 max-md:after:inset-y-1.5";
+// A programme's section in its card: a row of its own, washed as the card
+// is on hover, over the card's (in dark mode a light veil, as the card's
+// `surface-muted` would hardly show on itself), 8px past the text (6px on
+// phones).
+const stop = cx(
+  "group/stop relative flex gap-2.5 text-ui font-medium text-ink no-underline outline-none",
+  "before:absolute before:inset-y-0 before:-inset-x-2 before:-z-1 before:rounded-lg max-md:before:-inset-x-1.5",
+  "hover:before:bg-ink/[0.05] dark:hover:before:bg-ink/[0.06]",
+  "pointer-coarse:active:before:bg-ink/[0.05] dark:pointer-coarse:active:before:bg-ink/[0.06]",
+  "focus-visible:before:outline-2 focus-visible:before:outline-focus",
+);
 
 /**
  * What is new since the user last opened the project: a dot and a count in
@@ -98,15 +109,19 @@ export function UnreadMark({
 /**
  * A programme's sections in its card, in its order: stops on a line, each
  * its status's dot, its title and the year it's done, opening it in place.
+ * Compact, a row each, the year after the title; expanded, the year under
+ * it, "Ferdig 2033".
  */
 function SectionStops({
   programme,
   sections,
+  expanded,
   onOpen,
   onHover,
 }: {
   programme: ListProject;
   sections: ListProject[];
+  expanded: boolean;
   onOpen: (id: string) => void;
   onHover?: (id: string, hovering: boolean) => void;
 }) {
@@ -119,22 +134,38 @@ function SectionStops({
     >
       {sections.map((section, index) => {
         const year = finishYear(section);
+        const first = index === 0;
+        const last = index === sections.length - 1;
         return (
           <li
             key={section.id}
             className={cx(
-              // The line through the dots, from the first to the last.
+              // The line through the dots, from the first to the last: on
+              // the title's line, the middle of a compact row, 14px down an
+              // expanded one (18px on a coarse pointer).
               "relative before:absolute before:left-[3.5px] before:w-px before:bg-border-strong",
-              index === 0 ? "before:top-1/2" : "before:top-0",
-              index === sections.length - 1 ? "before:bottom-1/2" : "before:bottom-0",
+              expanded
+                ? cx(
+                    first ? "before:top-3.5 pointer-coarse:before:top-4.5" : "before:top-0",
+                    last
+                      ? "before:h-3.5 pointer-coarse:before:h-4.5"
+                      : "before:bottom-0",
+                    first && last && "before:hidden",
+                  )
+                : cx(
+                    first ? "before:top-1/2" : "before:top-0",
+                    last ? "before:bottom-1/2" : "before:bottom-0",
+                  ),
             )}
             data-section-id={section.id}
           >
             <a
               href={projectHref(section.id, section.slug)}
               className={cx(
-                "group/stop flex h-7 items-center gap-2.5 text-ui font-medium text-ink no-underline outline-none pointer-coarse:h-9",
-                "focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-focus",
+                stop,
+                expanded
+                  ? "items-start py-1 pointer-coarse:py-2"
+                  : "h-7 items-center pointer-coarse:h-9",
               )}
               data-press=""
               data-tooltip={section.title}
@@ -148,26 +179,38 @@ function SectionStops({
                 if (event.pointerType === "mouse") onHover?.(programme.id, true);
               }}
             >
-              <i className={cx("relative", statusTone[section.status].mark)} />
-              {/* The title, and right after it a chevron: its own way in,
-                  apart from the card's. */}
-              <span className="flex min-w-0 flex-1 items-center gap-0.5">
-                <span
-                  className="min-w-0 truncate group-hover/stop:underline group-hover/stop:underline-offset-4"
-                  data-tooltip-clip=""
-                >
-                  {section.title}
+              <i
+                className={cx(
+                  "relative",
+                  statusTone[section.status].mark,
+                  // Centred on the title's 20px line.
+                  expanded && "mt-1.5",
+                )}
+              />
+              {expanded ? (
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="min-w-0 truncate leading-5" data-tooltip-clip="">
+                    {section.title}
+                  </span>
+                  <span className="sr-only">{`, ${statuses[section.status].label}`}</span>
+                  {year && (
+                    <span className="text-xs leading-4 font-normal text-muted tabular-nums">
+                      {`Ferdig ${year}`}
+                    </span>
+                  )}
                 </span>
-                <ChevronRight
-                  size={14}
-                  aria-hidden="true"
-                  className="shrink-0 text-muted group-hover/stop:text-ink"
-                />
-              </span>
-              <span className="sr-only">{`, ${statuses[section.status].label}`}</span>
-              {year && (
-                <span className="shrink-0 pl-2 text-xs text-muted tabular-nums">
-                  {year}
+              ) : (
+                <span className="flex min-w-0 flex-1 items-center gap-0.5">
+                  <span className="min-w-0 truncate" data-tooltip-clip="">
+                    {section.title}
+                  </span>
+                  <span className="sr-only">{`, ${statuses[section.status].label}`}</span>
+                  {/* The year right after the title. */}
+                  {year && (
+                    <span className="shrink-0 pl-0.5 text-xs font-normal text-muted tabular-nums before:pr-1 before:content-['·']">
+                      {year}
+                    </span>
+                  )}
                 </span>
               )}
             </a>
@@ -329,10 +372,13 @@ export default memo(function ProjectCard({
       </a>
     </h2>
   );
-  // The status: its dot, then its name.
+  // The status: its dot, then its name; a programme's name alone, its
+  // sections' dots under it saying the rest.
   const status = (
     <span className="inline-flex min-w-0 items-center gap-1.5 whitespace-nowrap">
-      <i className={cx("size-2 shrink-0 rounded-full", statusTone[project.status].dot)} />
+      {!project.programme && (
+        <i className={cx("size-2 shrink-0 rounded-full", statusTone[project.status].dot)} />
+      )}
       {statuses[project.status].label}
       {since && ` siden ${since}`}
     </span>
@@ -353,6 +399,7 @@ export default memo(function ProjectCard({
     <SectionStops
       programme={project}
       sections={sections}
+      expanded={expanded}
       onOpen={onOpen}
       onHover={onHover}
     />
@@ -379,6 +426,9 @@ export default memo(function ProjectCard({
         // put when switching.
         "relative isolate border-b border-border py-4 max-md:py-3.5",
         !expanded && "flex items-center gap-4 max-md:gap-3",
+        // A compact row ending on its sections sits as close to the card's
+        // wash at the foot as at the sides: 4px (2px on phones).
+        !expanded && stops && "pb-3 max-md:pb-2",
         // Hover wash bleeds slightly past the text edge, like a list row.
         // Instant, so moving down the list reads as a pointer, not a fade.
         "before:absolute before:inset-x-[-12px] before:-z-1 before:rounded-xl max-md:before:inset-x-[-8px]",
@@ -475,7 +525,7 @@ export default memo(function ProjectCard({
                   data-phase={phase}
                   data-current={when === "now" || undefined}
                 >
-                  {when === "now" && (
+                  {when === "now" && !project.programme && (
                     <i
                       aria-hidden="true"
                       className={cx(
