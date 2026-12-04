@@ -44,6 +44,9 @@ export default memo(function CategoryFilter({
   compact?: boolean;
 }) {
   const chosen = new Set(value);
+  // One main or more chosen, the others go muted, as a status left out of
+  // the quick filters does; under the pointer they're ink again.
+  const narrowing = categoryTree.some((node) => chosen.has(node.name));
   const narrowed = (node: Node) =>
     node.subcategories.some((sub) => chosen.has(sub));
 
@@ -166,7 +169,8 @@ export default memo(function CategoryFilter({
               className={cx(
                 // A rectangle to hover, as menu rows are; a pill once open.
                 // Only its shape eases; hover is there at once.
-                "flex w-full items-center text-left text-ink -outline-offset-2",
+                "flex w-full items-center text-left -outline-offset-2",
+                open || !narrowing ? "text-ink" : "",
                 // Reaching halfway to the rows beside it, past the card's
                 // border and padding, so no strip between rows is dead;
                 // further above an open card, across its margin, and at
@@ -202,6 +206,10 @@ export default memo(function CategoryFilter({
                   : "min-h-11 gap-3 px-2 text-body",
                 // Chosen reads in medium weight, as a choice menu's rows do.
                 open && "font-medium",
+                // Left out of a narrowed filter: muted until hovered.
+                !open &&
+                  narrowing &&
+                  "group/row text-muted hover:text-ink focus-visible:text-ink",
                 rowWash,
               )}
               onClick={() => toggleMain(node)}
@@ -209,7 +217,11 @@ export default memo(function CategoryFilter({
               <CategoryIcon
                 category={node.name}
                 size={compact ? 16 : 20}
-                className={cx("shrink-0", open ? "text-ink" : "text-muted")}
+                className={cx(
+                  "shrink-0",
+                  open ? "text-ink" : "text-muted",
+                  !open && narrowing && "opacity-60 group-hover/row:opacity-100 group-focus-visible/row:opacity-100",
+                )}
               />
               <span className="min-w-0 truncate">{node.name}</span>
             </button>

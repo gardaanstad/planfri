@@ -744,6 +744,8 @@ variant); never use `@media (hover)` by hand.
   box in `border-strong` unchosen, filled accent with a check chosen;
   chosen rows in `font-medium`.
 - **The category filter** (`CategoryFilter`): each main is a row,
+  muted (its icon faded) while another main is chosen and ink again under
+  the pointer,
   hovering as a menu row does; the row adds or
   removes the whole main. A chosen main is `font-medium` and becomes a card
   outlined in `border`, its row rounding into a pill, holding "Alle" and
