@@ -717,6 +717,19 @@
   margin-left: -1.5rem;
   margin-right: calc(-1 * max(0.75rem, calc(1.5rem - var(--scrollbar-size, 0px))));
 }
+/*
+ * Out to the panel's left edge, and on the right to 10px short of its edge,
+ * where Chromium's drawn gutter starts, whatever the scrollbar: Firefox's
+ * may take no room (overlay) or less, and a row's end (the list's sort)
+ * then still lines up with the header's controls over it.
+ */
+@utility -mx-gutter-bar {
+  margin-left: -1.5rem;
+  margin-right: calc(
+    max(0px, calc(10px - var(--scrollbar-size, 0px))) -
+      max(0.75rem, calc(1.5rem - var(--scrollbar-size, 0px)))
+  );
+}
 
 /*
  * Toasts (toast.tsx): Base UI sets the --toast-* variables. They stack with

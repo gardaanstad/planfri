@@ -2855,12 +2855,12 @@ export default memo(function Explorer({
       onCategory={setCategory}
       // Desktop: the list's first line, scrolling away with it, out to the
       // sheet's edges as the bar over it: the first chip in line with its
-      // toggle's icon, the sort's wash at the list's edge (the scrollbar's
-      // gutter past it), the chips scrolling out under the sheet's left
-      // edge; 4px up into the room under the bar's washes (`listUnderHeaderAndChips`).
+      // toggle's icon, the sort's wash 10px from the list's edge as the
+      // place's over it, whatever the scrollbar (`-mx-gutter-bar`), the
+      // chips scrolling out under the sheet's left edge; 4px up into the room under the bar's washes (`listUnderHeaderAndChips`).
       // Phones: made to fit the row.
       compact={isMobile}
-      className={isMobile ? undefined : "-mx-gutter-scroll -mt-1 pb-1.5 pl-4"}
+      className={isMobile ? undefined : "-mx-gutter-bar -mt-1 pb-1.5 pl-4"}
       end={isMobile || listItems.length === 0 ? undefined : sortFilter}
     />
   );
