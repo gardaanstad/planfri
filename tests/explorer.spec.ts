@@ -503,7 +503,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     expect(await firstMoveCancelled(gallery, 12, 2)).toBe(false);
   });
 
-  test("the sheet's head holds the logo and the place, the order and the filters end the quick filters, no count; the views are in settings' drawer", async ({
+  test("the sheet's head holds the logo and the place, the filters and the order end the quick filters, no count; the views are in settings' drawer", async ({
     page,
   }) => {
     await page.goto("/?kart=59.9100,10.7500,14");
@@ -530,8 +530,8 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     );
     const bar = page.locator("[data-map-bar]");
 
-    // The logo, then the place at the line's end; the order and the
-    // filters end the quick filters' row under it, past the chips, the
+    // The logo, then the place at the line's end; the filters and the
+    // order end the quick filters' row under it, past the chips, the
     // rows under that; the search stands over the map, in the bar the full
     // list stops under.
     const firstRow = list.locator("[data-card-id]").first();
@@ -552,9 +552,9 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     expect(right(brandBox)).toBeLessThan(placeBox!.x);
     expect(right(listBox) - right(placeBox)).toBeLessThan(18);
     expect(sortBox!.y).toBeGreaterThan(placeBox!.y + placeBox!.height - 1);
-    expect(right(chipsBox)).toBeLessThanOrEqual(sortBox!.x);
-    expect(right(sortBox)).toBeLessThanOrEqual(filterBox!.x + 1);
-    expect(right(listBox) - right(filterBox)).toBeLessThan(18);
+    expect(right(chipsBox)).toBeLessThanOrEqual(filterBox!.x);
+    expect(right(filterBox)).toBeLessThanOrEqual(sortBox!.x + 1);
+    expect(right(listBox) - right(sortBox)).toBeLessThan(18);
     expect(rowBox!.y).toBeGreaterThan(sortBox!.y + sortBox!.height - 1);
     expect(barBox!.y + barBox!.height).toBeLessThan(listBox!.y);
     expect(

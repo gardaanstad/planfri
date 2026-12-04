@@ -2327,10 +2327,10 @@ export default memo(function Explorer({
       type="button"
       className={
         isMobile
-          ? // At the end of the quick filters' row, after the order, muted
-            // as it is, its icon on the gutter.
+          ? // In the quick filters' row's end, before the order, muted as
+            // it is.
             cx(
-              "relative -mr-2.5 flex size-11 shrink-0 items-center justify-center [-webkit-tap-highlight-color:transparent]",
+              "relative flex size-11 shrink-0 items-center justify-center [-webkit-tap-highlight-color:transparent]",
               filtersSet ? "text-ink" : "text-muted",
             )
           : // After the search, its wash 4px clear of the frame above and
@@ -2509,7 +2509,7 @@ export default memo(function Explorer({
     <ChoiceSelect
       label="Sorter prosjekter"
       value={sort}
-      // Phones: its icon alone, before the filters at the end of the
+      // Phones: its icon alone, after the filters at the end of the
       // quick filters' row, as they are.
       className={iconChoiceCell}
       icon={<ArrowDownUp size={18} aria-hidden="true" />}
@@ -2850,13 +2850,14 @@ export default memo(function Explorer({
       // Phones: made to fit the row.
       compact={isMobile}
       className={isMobile ? undefined : "-mx-gutter-bar -mt-1 pb-1.5 pl-4"}
-      // Phones: the order and the filters, as icons, at its end.
+      // Phones: the filters and the order, as icons, at its end, the last
+      // one's icon on the gutter.
       end={
         isMobile ? (
-          <>
-            {listItems.length > 0 && sortFilter}
+          <div className="-mr-2.5 flex shrink-0 items-center">
             {filterButton}
-          </>
+            {listItems.length > 0 && sortFilter}
+          </div>
         ) : listItems.length === 0 ? undefined : (
           sortFilter
         )
