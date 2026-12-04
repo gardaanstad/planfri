@@ -2,9 +2,15 @@
  * Tools for the research skill (`.agents/skills/research`), so it reads
  * pages in one step and checks its answer without reading the parser.
  *
+ *   bun scripts/research.ts find <words> [--place <county or city>] [--local]
+ *   bun scripts/research.ts show <id|address> [--local]
  *   bun scripts/research.ts read <url>... [--links] [--max <chars>]
  *   bun scripts/research.ts check [file]      (the answer; stdin without a file)
  *   bun scripts/research.ts suggest [file] [--project <url|id>] [--note <text>] [--local]
+ *
+ * `find` lists the projects on Planfri that match, each with its id; `show`
+ * prints one in full as Markdown (its facts, phases, sources, updates), so
+ * research can fill what's missing or wrong rather than start over.
  *
  * `read` fetches every URL at once and prints each page's text, verbatim
  * (scripts, menus, headers and footers left out; a page's <main> or
@@ -501,6 +507,49 @@ function review(pasted: string) {
   return !problems.length;
 }
 
+/** Planfri, or with `--local` this worktree's dev server. */
+function siteFor(local: boolean) {
+  if (!local) return "https://www.planfri.no";
+  try {
+    const lock = JSON.parse(readFileSync(join(import.meta.dir, "..", ".dev", "lock"), "utf8"));
+    return `http://127.0.0.1:${lock.port}`;
+  } catch {
+    console.error("No dev server runs here; start it with `bun scripts/preview.ts start`.");
+    process.exit(1);
+  }
+}
+
+/**
+ * `find` and `show`: what Planfri already has, through its MCP server's
+ * `search_projects` (a line per project, with its id) and `get_project`
+ * (one in full, as Markdown).
+ */
+async function lookupCommand(command: "find" | "show", args: string[]) {
+  const local = args.includes("--local");
+  const place = option(args, "--place");
+  const words = args.filter((arg) => !arg.startsWith("--")).join(" ").trim();
+  if (!words && !place) {
+    console.error(command === "find" ? "Usage: find <words> [--place <county or city>]" : "Usage: show <id or address>");
+    process.exit(1);
+  }
+  const call =
+    command === "find"
+      ? { name: "search_projects", arguments: { query: words || undefined, place, limit: 15 } }
+      : { name: "get_project", arguments: { id: words } };
+  const response = await fetch(`${siteFor(local)}/api/mcp`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: call }),
+  });
+  const body = (await response.json().catch(() => ({}))) as {
+    result?: { content?: { text?: string }[]; isError?: boolean };
+    error?: { message?: string };
+  };
+  const text = body.result?.content?.[0]?.text ?? body.error?.message ?? response.statusText;
+  console.log(text);
+  if (!response.ok || body.error || body.result?.isError) process.exit(1);
+}
+
 function option(args: string[], name: string) {
   const at = args.indexOf(name);
   if (at < 0) return undefined;
@@ -523,18 +572,10 @@ async function suggestCommand(args: string[]) {
     process.exit(1);
   }
   const raw = pasted.slice(pasted.indexOf("{"), pasted.lastIndexOf("}") + 1);
-  let site = "https://www.planfri.no";
+  const site = siteFor(local);
   let token = process.env.PLANFRI_AGENT_TOKEN;
-  if (local) {
-    try {
-      const lock = JSON.parse(readFileSync(join(import.meta.dir, "..", ".dev", "lock"), "utf8"));
-      site = `http://127.0.0.1:${lock.port}`;
-    } catch {
-      console.error("No dev server runs here; start it with `bun scripts/preview.ts start`.");
-      process.exit(1);
-    }
-    token = process.env.AGENT_TOKEN || "dev";
-  } else if (!token) {
+  if (local) token = process.env.AGENT_TOKEN || "dev";
+  else if (!token) {
     try {
       token = readFileSync(join(homedir(), ".config", "planfri", "agent.env"), "utf8")
         .match(/^PLANFRI_AGENT_TOKEN=(.+)$/m)?.[1]
@@ -594,9 +635,10 @@ const [command, ...rest] = process.argv.slice(2);
 if (command === "read") await readCommand(rest);
 else if (command === "check") await checkCommand(rest);
 else if (command === "suggest") await suggestCommand(rest);
+else if (command === "find" || command === "show") await lookupCommand(command, rest);
 else {
   console.error(
-    "Usage: bun scripts/research.ts read <url>... | check [file] | suggest [file] [--project <url|id>] [--note <text>] [--local]",
+    "Usage: bun scripts/research.ts find <words> [--place <place>] | show <id|url> | read <url>... | check [file] | suggest [file] [--project <url|id>] [--note <text>] [--local]",
   );
   process.exit(1);
 }

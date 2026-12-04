@@ -43,6 +43,10 @@ function run(name: string, command: string[]) {
     child.stdout.on("data", (chunk) => (output += chunk));
     child.stderr.on("data", (chunk) => (output += chunk));
     child.on("close", (code) => resolve({ name, ok: code === 0, output: output.trim() }));
+    // Not there to run (dependencies not installed): say so rather than wait.
+    child.on("error", (error) =>
+      resolve({ name, ok: false, output: `${error.message}; run \`bun install\`.` }),
+    );
   });
 }
 

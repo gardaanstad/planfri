@@ -19,12 +19,17 @@ repository to read.
 
 ## Workflow
 
-1. **Search** once, all queries in one turn: the name, the developer's
+1. **Look on Planfri** first: `bun scripts/research.ts find <words>`
+   (`--place <county or city>` to narrow it) lists matching projects with
+   their ids. If the project is there, `show <id>` prints what Planfri
+   has, with its sources: research only what's missing, outdated or wrong,
+   and send just those keys as a change.
+2. **Search** the web once, all queries in one turn: the name, the developer's
    project page, Wikipedia, recent news. Settle which project is meant and
    its established name. If the words fit several (stages of a corridor),
    take the best match and name the others in the note. Ask only when no
    choice is clearly best.
-2. **Read** the pages that matter, all in one call:
+3. **Read** the pages that matter, all in one call:
    `bun scripts/research.ts read <url> <url> … [--links]`. It prints each
    page's text verbatim, so quotes and dates can be copied from it.
    `--links` lists a page's subpages (`Framdrift`, `Historikk`); read the
@@ -35,14 +40,14 @@ repository to read.
    When sources disagree, take the developer's newest. Use WebFetch only
    for what `read` couldn't (a PDF, a JavaScript page), and then check its
    quotes yourself.
-3. **Write** the JSON (fields below) to a file in your scratchpad.
-4. **Send** it: `bun scripts/research.ts suggest <file> --note "…"`. It
-   checks the JSON first and sends nothing until it passes: fix what it
-   lists and run it again. A project already on Planfri by the same title
-   becomes a suggested change to it; for one there under another name, add
-   `--project <its planfri.no address or id>`. Then only the keys you give
-   change. (`--local` sends to this worktree's dev server, for testing.)
-5. **Reply** in the user's language, in two to four lines: the project and
+4. **Write** the JSON (fields below) to a file in your scratchpad.
+5. **Send** it: `bun scripts/research.ts suggest <file> --note "…"`, with
+   `--project <id>` for a project already on Planfri (one by the same
+   title is matched without it). Only the keys you give change. It checks
+   the JSON first and sends nothing until it passes: fix what it lists and
+   run it again. (`--local` on any command uses this worktree's dev
+   server, for testing.)
+6. **Reply** in the user's language, in two to four lines: the project and
    developer, new or a change, an open consultation's deadline if any, and
    anything the user should know. Don't repeat the JSON or the sources.
 
