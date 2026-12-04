@@ -48,10 +48,10 @@ export function animateVisibleWidth(
  * under it is back to hand at once.
  */
 const panelGone = { opacity: 0, filter: "blur(8px)", transform: "scale(0.97)" };
-export function animatePanelOut(element: HTMLElement) {
+export function animatePanelOut(element: HTMLElement, duration = 110) {
   const { opacity, filter, transform } = getComputedStyle(element);
   return element.animate([{ opacity, filter, transform }, panelGone], {
-    duration: 110,
+    duration,
     easing: "cubic-bezier(0.4, 0, 1, 1)",
     fill: "forwards",
   });

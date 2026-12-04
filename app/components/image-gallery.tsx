@@ -14,6 +14,7 @@ import { CreditLine } from "./photo-credit";
 import { cx } from "../lib/cn";
 import { reducedMotion } from "../lib/media";
 import { defaultMaxWidth } from "./panel-resizer";
+import { animatePanelOut } from "./sidebar-panel";
 
 const track = cx(
   "flex h-full snap-x snap-mandatory overflow-x-auto overflow-y-hidden overscroll-x-contain",
@@ -406,7 +407,29 @@ function Lightbox({
     return () => observer.disconnect();
   }, [ref]);
 
-  const close = () => onClose(index);
+  // Leaves as a sidebar panel does: the photo back into a blur, a touch
+  // small, as the scrim fades, quickly, then hands back.
+  const closing = useRef(false);
+  const close = () => {
+    if (closing.current) return;
+    const element = column.current;
+    const shade = dialog.current;
+    if (reducedMotion() || !element || !shade) return onClose(index);
+    closing.current = true;
+    const at = index;
+    shade.style.pointerEvents = "none";
+    animatePanelOut(element, 80);
+    shade
+      .animate([{ opacity: getComputedStyle(shade).opacity }, { opacity: 0 }], {
+        duration: 100,
+        easing: "cubic-bezier(0.4, 0, 1, 1)",
+        fill: "forwards",
+      })
+      .finished.then(
+        () => onClose(at),
+        () => onClose(at),
+      );
+  };
 
   // On a phone, a drag down takes the photo with it and, far or fast
   // enough, closes. Touches stay here, away from any sheet underneath.
@@ -468,10 +491,10 @@ function Lightbox({
       if (state?.axis !== "y") return;
       const speed = state.by / Math.max(1, event.timeStamp - state.at);
       if (state.by > 110 || (state.by > 40 && speed > 0.5)) {
-        if (reducedMotion()) return close();
+        if (reducedMotion()) return onClose(index);
         place(state.by + window.innerHeight * 0.35, true);
         if (column.current) column.current.style.opacity = "0";
-        window.setTimeout(close, 200);
+        window.setTimeout(() => onClose(index), 200);
       } else place(0, !reducedMotion());
     },
   };
@@ -536,7 +559,7 @@ function Lightbox({
       <div
         ref={column}
         className={cx(
-          "flex flex-col [--bars:120px]",
+          "flex flex-col [--bars:120px] motion-safe:animate-lightbox-pop",
           "w-[min(1120px,calc(100vw-96px),calc((100dvh-var(--bars)-48px)*1.5))]",
           "max-md:w-[min(calc(100vw-16px),calc((100dvh-var(--bars)-env(safe-area-inset-top)-env(safe-area-inset-bottom)-32px)*1.5))]",
         )}
