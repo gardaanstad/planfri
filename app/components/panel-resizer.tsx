@@ -9,6 +9,9 @@ const minWidth = 360;
 const maxWidth = 760;
 // The map keeps at least this much of the window.
 const minMap = 360;
+// Narrower, the sidebar's controls give way (`narrow:`, see globals.css):
+// its list's 450px inside the sheet's 1px border.
+const narrowBelow = 452;
 const keyStep = 16;
 const largeKeyStep = 64;
 
@@ -53,7 +56,8 @@ function storeWidth(width: number | null) {
 
 /**
  * The desktop sidebar's right edge, over the map. Dragging writes the
- * width to `--panel-width` on `panel` once per frame, without re-rendering;
+ * width to `--panel-width` on `panel` once per frame, without re-rendering,
+ * and marks it `data-narrow` below the width its controls need;
  * React only hears the final width. Arrow keys, Home and End resize too, and
  * a double click returns to the default width.
  */
@@ -89,6 +93,7 @@ export default function PanelResizer({
 
   function apply(next: number) {
     panel.current?.style.setProperty("--panel-width", `${next}px`);
+    panel.current?.toggleAttribute("data-narrow", next < narrowBelow);
     handle.current?.setAttribute("aria-valuenow", String(next));
   }
   /** Applies a width outside a drag: clamped, remembered, map in sync. */

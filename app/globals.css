@@ -249,15 +249,13 @@
  * The desktop sidebar has two widths: full, where everything shows, and
  * narrow, where its controls give way all at once, just before the full
  * layout would wrap: Kategori and Status into one filter button, labels to
- * their icons. The explorer's list layer is the `sidebar` container;
- * `narrow:` styles for its narrow width. Phones have no such container, so
- * `narrow:` never applies there.
+ * their icons. `PanelResizer` marks the sidebar `data-narrow` as it sets its
+ * width; `narrow:` styles for it. Not a container query: Firefox restyles a
+ * size container's whole subtree each time it changes size, every row of the
+ * list each frame of a drag. Phones have no sidebar, so `narrow:` never
+ * applies there.
  */
-@custom-variant narrow {
-  @container sidebar (width < 450px) {
-    @slot;
-  }
-}
+@custom-variant narrow (&:where([data-narrow] *));
 
 /*
  * Focus styles are for the keyboard, as the indicator in the base layer:

@@ -2957,7 +2957,7 @@ export default memo(function Explorer({
           // At least as tall as the list, so on desktop "Foreslå prosjekt"
           // sits at the bottom however few rows there are. On phones it
           // follows the last row, as the drawer's height keeps changing.
-          "@container/list flex min-h-full flex-col pb-5 max-md:px-4.5 max-md:pt-0 max-md:pb-6 md:px-gutter-scroll",
+          "flex min-h-full flex-col pb-5 max-md:px-4.5 max-md:pt-0 max-md:pb-6 md:px-gutter-scroll",
         )}
       >
         {isMobile ? filterSheet : filterPopover}
@@ -3851,8 +3851,7 @@ export default memo(function Explorer({
               {/* The base layer: stays mounted under panels, so it keeps its scroll. */}
               <CoveredLayer
                 className={cx(
-                  // The container `narrow:` measures (see globals.css).
-                  "@container/sidebar pointer-events-auto absolute inset-0 flex flex-col",
+                  "pointer-events-auto absolute inset-0 flex flex-col",
                   sidebarSheet,
                   explorerHidden ? "invisible" : sheetShadow,
                 )}
@@ -3902,7 +3901,7 @@ export default memo(function Explorer({
               <div
                 className={cx(
                   mapTile,
-                  "@container/sidebar pointer-events-auto relative mt-2 flex h-13 shrink-0 items-stretch justify-between gap-2 px-2",
+                  "pointer-events-auto relative mt-2 flex h-13 shrink-0 items-stretch justify-between gap-2 px-2",
                 )}
                 data-explorer-pill=""
               >
