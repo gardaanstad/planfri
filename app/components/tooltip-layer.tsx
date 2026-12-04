@@ -54,8 +54,14 @@ export default function TooltipLayer() {
     function show(element: HTMLElement) {
       const text = element.dataset.tooltip;
       if (!text) return hide();
-      // A trigger whose menu, sheet or popover is open needs no tooltip.
-      if (element.matches('[aria-expanded="true"], [data-popup-open]'))
+      // A trigger whose menu, sheet or popover is open needs no tooltip; a
+      // disclosure that stays beside what it shows (`data-tooltip-expanded`)
+      // keeps its own, which names what it does next.
+      if (
+        element.matches(
+          '[aria-expanded="true"]:not([data-tooltip-expanded]), [data-popup-open]',
+        )
+      )
         return hide();
       // A name shown inside the control makes its tooltip redundant; once a
       // narrow layout hides that name, the tooltip stands in for it.

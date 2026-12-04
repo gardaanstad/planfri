@@ -2763,6 +2763,7 @@ export default memo(function Explorer({
         aria-label={label}
         data-tooltip={label}
         aria-expanded={where === "list"}
+        data-tooltip-expanded=""
         aria-controls="project-panel"
         data-sidebar-toggle={where}
         data-press=""
