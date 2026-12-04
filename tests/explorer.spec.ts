@@ -2582,8 +2582,8 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await card(page, project.title).hover();
     const shape = page.locator(`path[data-project-id="${project.id}"]`);
     await expect(shape).toHaveAttribute("fill-opacity", "0.34");
-    // An area fills deeper but keeps its outline.
-    await expect(shape).toHaveAttribute("stroke-width", "2.5");
+    // An area fills deeper and its thin outline firms up, as a district's does.
+    await expect(shape).toHaveAttribute("stroke-width", "2");
     // The list stays put when a shape is hovered.
     const list = listRegion(page);
     const top = await list.evaluate((element) => element.scrollTop);

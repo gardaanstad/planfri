@@ -192,8 +192,10 @@ const areaDashes: Partial<Record<Status, string>> = {
 // are as long as they say.
 const proposedDashes = "7, 5";
 const lineWeight = (selected: boolean) => (selected ? 5 : 3.5);
+/** Every area's edge, a district's too: a thin line. */
+const areaWeight = (selected: boolean) => (selected ? 2 : 1.25);
 const shapeStyle = (line: boolean, selected: boolean) => ({
-  weight: line ? lineWeight(selected) : 2.5,
+  weight: line ? lineWeight(selected) : areaWeight(selected),
   fillOpacity: selected ? 0.34 : 0.2,
 });
 const dotRadius = (selected: boolean) => (selected ? 8 : 6);
@@ -219,14 +221,13 @@ const lineInlay = (selected: boolean, mode: "road" | "rail") =>
 // A district (Byutviklingsområde) covers many projects, so it draws as a
 // boundary: a thin line and a soft band inside it, never a fill or dashes.
 // The whole area inside takes the pointer.
-const districtWeight = (selected: boolean) => (selected ? 2 : 1.25);
 const districtBand = (selected: boolean) => ({
   weight: selected ? 20 : 14,
   opacity: selected ? 0.3 : 0.2,
 });
 const projectStyle = (project: ListProject, selected: boolean) => {
   if (isDistrict(project))
-    return { weight: districtWeight(selected), fillOpacity: 0 };
+    return { weight: areaWeight(selected), fillOpacity: 0 };
   const base = shapeStyle(project.geometryType === "line", selected);
   const mode = lineMode(project);
   if (mode === "road") return { ...base, weight: roadWeight(selected) };
@@ -651,7 +652,7 @@ function MapLegend({
         fill={neutral}
         fillOpacity="0.2"
         stroke={neutral}
-        strokeWidth="2"
+        strokeWidth="1.25"
       />,
     ],
     [
@@ -1119,11 +1120,14 @@ const statusStack: Record<Status, number> = {
   planned: 2,
   construction: 3,
 };
+const isProposal = ({ project }: DrawnProject) => project.status === "proposed";
 /**
- * Drawing order, lowest first: areas beneath alignments (dots have a pane
- * over both), and within each, by status.
+ * Drawing order, lowest first: proposals beneath everything decided on, so a
+ * proposed alignment lies under a planned area; then areas beneath
+ * alignments (dots have a pane over both), and within each, by status.
  */
 const byStack = (a: DrawnProject, b: DrawnProject) =>
+  Number(!isProposal(a)) - Number(!isProposal(b)) ||
   Number(a.project.geometryType === "line") - Number(b.project.geometryType === "line") ||
   statusStack[a.project.status] - statusStack[b.project.status];
 /** A project's layers to the top of their panes, in drawing order. */
