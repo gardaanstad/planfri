@@ -1179,9 +1179,11 @@ export default memo(function Explorer({
     else setFrozenBounds(null);
     // The folded list shows only its filters, so it stays at its top.
     if (isMobile && snapPoint === compactSnapPoint) return;
+    // A section's place is in its programme's card.
+    const id = CSS.escape(view.id);
     requestAnimationFrame(() =>
       listRef.current
-        ?.querySelector(`[data-card-id="${CSS.escape(view.id)}"]`)
+        ?.querySelector(`[data-card-id="${id}"], [data-section-id="${id}"]`)
         ?.scrollIntoView({ block: "nearest" }),
     );
   }
@@ -1261,6 +1263,7 @@ export default memo(function Explorer({
     listed: yearListed,
     offMap: yearOffMap,
     outsideHits,
+    sectionLists,
   } = useProjectList({
     // In Tidsreise, those there in the year, in their status then.
     projects: timeTravel.projects,
@@ -1274,15 +1277,21 @@ export default memo(function Explorer({
     place: "",
     nearby: listBounds && !searching ? place : "",
   });
-  // Tidsreise's "N åpner i 2030" pressed: only what's done that year.
+  // Tidsreise's "N åpner i 2030" pressed: only what's done that year, a
+  // programme while any of its sections is.
   const openingOnly = timeTravel.openingOnly;
+  const rowOpens = useCallback(
+    (row: ListProject) =>
+      isOpening(row) || (sectionLists.get(row.id)?.some(isOpening) ?? false),
+    [sectionLists],
+  );
   const listedProjects = useMemo(
-    () => (openingOnly ? yearListed.filter(isOpening) : yearListed),
-    [openingOnly, yearListed],
+    () => (openingOnly ? yearListed.filter(rowOpens) : yearListed),
+    [openingOnly, rowOpens, yearListed],
   );
   const offMapProjects = useMemo(
-    () => (openingOnly ? yearOffMap.filter(isOpening) : yearOffMap),
-    [openingOnly, yearOffMap],
+    () => (openingOnly ? yearOffMap.filter(rowOpens) : yearOffMap),
+    [openingOnly, rowOpens, yearOffMap],
   );
   // An open programme's sections are selected with it.
   const openSections = useMemo(
@@ -2346,8 +2355,8 @@ export default memo(function Explorer({
   // Tidsreise: how many are done in its year, which pressed lists only
   // those; under the year's slider, on desktop.
   const opening = useMemo(
-    () => (timeTravel.on ? yearListed.filter(isOpening).length : 0),
-    [timeTravel.on, yearListed],
+    () => (timeTravel.on ? yearListed.filter(rowOpens).length : 0),
+    [rowOpens, timeTravel.on, yearListed],
   );
   const openingToggle = !isMobile && timeTravel.on && (opening > 0 || openingOnly) && (
     <button
@@ -2486,6 +2495,7 @@ export default memo(function Explorer({
       density={density}
       saved={savedIds.has(project.id)}
       offMap={offMap}
+      sections={sectionLists.get(project.id)}
       news={news.get(project.id)}
       onOpen={openListCard}
       onSave={saveCard}

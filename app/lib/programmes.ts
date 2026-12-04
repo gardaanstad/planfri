@@ -66,13 +66,23 @@ export function programmeStatus(sections: ListProject[]): Status {
   return "proposed";
 }
 
-/** The year the last section is done or due, if any says. */
+/** The year the last section that says is done or due, if any. */
 function lastYear(sections: ListProject[]) {
   return sections
     .map((section) => finishYear(section))
     .filter((year) => /^\d{4}$/.test(year))
     .sort()
     .at(-1);
+}
+
+/**
+ * When a programme is done or due: when its last section is, once every
+ * section says. While any doesn't, nothing can say when all of it is.
+ */
+function finishOf(sections: ListProject[]) {
+  return sections.every((section) => finishYear(section))
+    ? (lastYear(sections) ?? "")
+    : "";
 }
 
 /** A programme as read: where it stands taken from its sections, in order. */
@@ -96,7 +106,7 @@ function withSections<P extends ListProject>(programme: P, ordered: P[]): P {
     ...base,
     status,
     shelved: undefined,
-    year: status === "proposed" ? "" : (lastYear(ordered) ?? ""),
+    year: status === "proposed" ? "" : finishOf(ordered),
     phaseDates,
     skippedPhases: undefined,
     nowAt: undefined,
@@ -209,6 +219,20 @@ export function phaseSpans(
   return { spans, done: project.status === "completed" ? done : undefined };
 }
 
+/**
+ * For a programme with no year it's done (a section says none): the year
+ * its first section entered the phase it's in, "Under bygging siden 2020",
+ * once that year has come. None for a finished programme, another project,
+ * or a phase with no date.
+ */
+export function programmeSince(project: ListProject, now = Date.now()) {
+  const { status } = project;
+  if (!project.programme || finishYear(project) || status === "completed") return undefined;
+  const date = project.phaseDates?.[status];
+  const start = date ? datePeriod(date)[0] : Infinity;
+  return start <= now ? String(new Date(start).getUTCFullYear()) : undefined;
+}
+
 /** What a programme's sections add up to: their budgets and their span. */
 export function programmeTotals(sections: ListProject[]) {
   const budgets = sections
@@ -227,6 +251,14 @@ export function programmeTotals(sections: ListProject[]) {
     /** Sections with no year they're done or due. */
     undated: sections.filter((section) => !finishYear(section)).length,
   };
+}
+
+/** A programme's own budget, else what its sections' add up to, if any. */
+export function programmeBudget(project: ListProject, sections: ListProject[]) {
+  return (
+    project.budget ??
+    (sections.length ? programmeTotals(sections).budget || undefined : undefined)
+  );
 }
 
 /**

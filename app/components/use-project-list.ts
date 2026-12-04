@@ -10,7 +10,7 @@ import {
 import type { ProjectActivity } from "../lib/community";
 import { inPlace as placeHas, projectPlaces } from "../lib/places";
 import { searchText } from "../lib/project-filters";
-import { sectionsOf } from "../lib/programmes";
+import { programmeBudget, sectionsOf } from "../lib/programmes";
 
 // Dates are ISO strings, which order as plain strings: far quicker than
 // `localeCompare`, which without a locale costs as much as the rest of the
@@ -20,7 +20,7 @@ const byTitle = new Intl.Collator("nb").compare;
 
 /**
  * The explorer's projects through its filters: those on the map, and those
- * in the list, sorted. Each step is memoized on its own inputs, so moving the
+ * in the list, sorted, where a programme's row stands for its sections. Each step is memoized on its own inputs, so moving the
  * map re-sorts the list without redrawing the map, and the reverse.
  */
 export function useProjectList({
@@ -91,16 +91,23 @@ export function useProjectList({
         : matching,
     [matching, needle],
   );
-  // Each programme's sections, found once per read.
-  const sectionLists = useMemo(
-    () =>
-      new Map(
-        projects
-          .filter((project) => project.programme)
-          .map((project) => [project.id, sectionsOf(project, projects)]),
-      ),
-    [projects],
-  );
+  // Each programme's sections, found once per read, and the programme each
+  // section is listed as.
+  const { sectionLists, rowOf } = useMemo(() => {
+    const sectionLists = new Map<string, ListProject[]>();
+    const programmeOf = new Map<string, ListProject>();
+    for (const project of projects)
+      if (project.programme) {
+        const sections = sectionsOf(project, projects);
+        sectionLists.set(project.id, sections);
+        for (const section of sections) programmeOf.set(section.id, project);
+      }
+    return {
+      sectionLists,
+      /** A project's row in the list: a section's is its programme's. */
+      rowOf: (project: ListProject) => programmeOf.get(project.id) ?? project,
+    };
+  }, [projects]);
   // Whether a project is in the list's area: the map's view, or the place.
   // A programme is wherever any of its sections is.
   const inArea = useMemo(() => {
@@ -113,11 +120,26 @@ export function useProjectList({
       return sections?.length ? sections.some(inside) : inside(project);
     };
   }, [bounds, place, placesOf, sectionLists]);
-  const [listed, offMap] = useMemo(() => {
+  const [listed, offMap, outsideHits] = useMemo(() => {
+    // A programme ranks as its liveliest part, by its sections' figures
+    // where it has none of its own: they are what its row stands for.
+    const rank = new Map<ListProject, { recent: number; updated: string; budget: number }>();
+    const rankOf = (row: ListProject) => {
+      let held = rank.get(row);
+      if (held) return held;
+      const sections = sectionLists.get(row.id) ?? [];
+      held = { recent: 0, updated: "", budget: programmeBudget(row, sections) ?? -1 };
+      for (const item of [row, ...sections]) {
+        held.recent += activity[item.id]?.recent ?? 0;
+        if (item.updated > held.updated) held.updated = item.updated;
+      }
+      rank.set(row, held);
+      return held;
+    };
     // "Aktuelt" ranks by discussion over the past week, then by latest update.
     const current = (a: ListProject, b: ListProject) =>
-      (activity[b.id]?.recent ?? 0) - (activity[a.id]?.recent ?? 0) ||
-      newestFirst(a.updated, b.updated);
+      rankOf(b).recent - rankOf(a).recent ||
+      newestFirst(rankOf(a).updated, rankOf(b).updated);
     const compare = (a: ListProject, b: ListProject) =>
       sort === "title"
         ? byTitle(a.title, b.title)
@@ -126,17 +148,27 @@ export function useProjectList({
           : sort === "budget"
             ? // The budget a card shows, largest first; those without one
               // follow, as "Aktuelt" has them.
-              (b.budget ?? -1) - (a.budget ?? -1) || current(a, b)
+              rankOf(b).budget - rankOf(a).budget || current(a, b)
             : current(a, b);
-    const shown: ListProject[] = [];
-    const rest: ListProject[] = [];
+    // A section is listed as its programme, once, there when any of its
+    // matching parts is.
+    const shown = new Set<ListProject>();
+    const rest = new Set<ListProject>();
+    const rows = new Set<ListProject>();
     for (const project of searchHits) {
-      if (inArea(project)) shown.push(project);
+      const row = rowOf(project);
+      rows.add(row);
+      if (inArea(project)) shown.add(row);
       else if (bounds && nearby && placeHas(placesOf.get(project.id), nearby))
-        rest.push(project);
+        rest.add(row);
     }
-    return [shown.sort(compare), rest.sort(compare)];
-  }, [activity, bounds, inArea, nearby, placesOf, searchHits, sort]);
+    for (const row of shown) rest.delete(row);
+    return [
+      [...shown].sort(compare),
+      [...rest].sort(compare),
+      bounds ? rows.size - shown.size : 0,
+    ] as const;
+  }, [activity, bounds, inArea, nearby, placesOf, rowOf, searchHits, sectionLists, sort]);
   return {
     placesOf,
     matching,
@@ -146,7 +178,9 @@ export function useProjectList({
     listed,
     /** Matches in `nearby` that the map's view leaves out, sorted alike. */
     offMap,
-    /** Matches, or search hits, the map's view leaves out of the list. */
-    outsideHits: bounds ? searchHits.length - listed.length : 0,
+    /** Rows of matches, or of search hits, the map's view leaves out. */
+    outsideHits,
+    /** Each programme's sections, by its id, as its row lists them. */
+    sectionLists,
   };
 }

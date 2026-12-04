@@ -17,7 +17,8 @@ import ImageGallery from "./image-gallery";
 import { phaseDate } from "../lib/phase-track";
 import { phaseLabels } from "../lib/project-timeline";
 import { projectLede } from "../lib/list-project";
-import { ArrowRight, Bookmark, MessageCircle } from "lucide-react";
+import { programmeBudget, programmeSince } from "../lib/programmes";
+import { ArrowRight, Bookmark, ChevronRight, MessageCircle } from "lucide-react";
 import { ConsultationChip } from "./consultation";
 
 /** Where the project is: its name alone, no pin. */
@@ -96,6 +97,98 @@ export function UnreadMark({
   );
 }
 
+/**
+ * A programme's sections in its card, in its order: stops on a line, each
+ * its status's dot, its title and the year it's done, opening it in place.
+ */
+function SectionStops({
+  programme,
+  sections,
+  onOpen,
+  onHover,
+}: {
+  programme: ListProject;
+  sections: ListProject[];
+  onOpen: (id: string) => void;
+  onHover?: (id: string, hovering: boolean) => void;
+}) {
+  return (
+    // Above the card link, as its own links.
+    <ol
+      className="relative z-1 mt-1.5"
+      aria-label={`Delstrekninger i ${programme.title}`}
+      data-card-sections=""
+    >
+      {sections.map((section, index) => {
+        const year = finishYear(section);
+        return (
+          <li
+            key={section.id}
+            className={cx(
+              // The line through the dots, from the first to the last.
+              "relative before:absolute before:left-[3.5px] before:w-px before:bg-border-strong",
+              index === 0 ? "before:top-1/2" : "before:top-0",
+              index === sections.length - 1 ? "before:bottom-1/2" : "before:bottom-0",
+            )}
+            data-section-id={section.id}
+          >
+            <a
+              href={projectHref(section.id, section.slug)}
+              className={cx(
+                "group/stop flex h-7 items-center gap-2.5 text-ui text-ink-soft no-underline outline-none pointer-coarse:h-9",
+                "hover:text-ink focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-focus",
+              )}
+              data-press=""
+              data-tooltip={section.title}
+              data-tooltip-delay="long"
+              onClick={(event) => openInPlace(event, () => onOpen(section.id))}
+              // Back to the card's own as the pointer leaves for the rest of it.
+              onPointerEnter={(event) => {
+                if (event.pointerType === "mouse") onHover?.(section.id, true);
+              }}
+              onPointerLeave={(event) => {
+                if (event.pointerType === "mouse") onHover?.(programme.id, true);
+              }}
+            >
+              <i className={cx("relative", statusTone[section.status].mark)} />
+              {/* The title, and right after it a chevron: its own way in,
+                  apart from the card's. */}
+              <span className="flex min-w-0 flex-1 items-center gap-0.5">
+                <span
+                  className="min-w-0 truncate group-hover/stop:underline group-hover/stop:underline-offset-4"
+                  data-tooltip-clip=""
+                >
+                  {section.title}
+                </span>
+                <ChevronRight
+                  size={14}
+                  aria-hidden="true"
+                  className="shrink-0 text-muted group-hover/stop:text-ink"
+                />
+              </span>
+              <span className="sr-only">{`, ${statuses[section.status].label}`}</span>
+              {year && (
+                <span className="shrink-0 pl-2 text-xs text-muted tabular-nums">
+                  {year}
+                </span>
+              )}
+            </a>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+/** What a card is hovered or focused for: a section in it, else itself. */
+function hoveredIn(target: EventTarget | null, project: ListProject) {
+  const section =
+    target instanceof Element
+      ? target.closest<HTMLElement>("[data-section-id]")?.dataset.sectionId
+      : undefined;
+  return section ?? project.id;
+}
+
 /** One project in the results list; the whole card opens the project. */
 /** Memoized with stable callbacks, so a list change only renders new cards. */
 export default memo(function ProjectCard({
@@ -104,6 +197,7 @@ export default memo(function ProjectCard({
   density,
   saved,
   offMap = false,
+  sections,
   news,
   onOpen,
   onSave,
@@ -115,6 +209,8 @@ export default memo(function ProjectCard({
   saved: boolean;
   /** In the place the map is on but out of its view. */
   offMap?: boolean;
+  /** A programme's sections, listed in its card: its row stands for them. */
+  sections?: ListProject[];
   /** What is new since the user last opened it, for projects they have. */
   news?: ProjectNews;
   onOpen: (id: string, section?: Section) => void;
@@ -153,7 +249,12 @@ export default memo(function ProjectCard({
   );
   const last = dated.at(-1);
   const then = building ?? (last && last !== current && last.when === "next" ? last : undefined);
-  const steps = [...(current ? [current] : []), ...(then ? [then] : [])];
+  // A programme with no year it's done says since when it's been where it
+  // is, "Under bygging siden 2020", and no more.
+  const since = programmeSince(project);
+  const steps = since
+    ? [{ phase: project.status, year: since, label: `${statuses[project.status].label} siden`, when: "now" }]
+    : [...(current ? [current] : []), ...(then ? [then] : [])];
   const [photosMounted, setPhotosMounted] = useState(expanded);
   if (expanded && !photosMounted) setPhotosMounted(true);
   const title = (
@@ -206,10 +307,12 @@ export default memo(function ProjectCard({
     <span className="inline-flex min-w-0 items-center gap-1.5 whitespace-nowrap">
       <i className={cx("size-2 shrink-0 rounded-full", statusTone[project.status].dot)} />
       {statuses[project.status].label}
+      {since && ` siden ${since}`}
     </span>
   );
   const year = finishYear(project);
-  const budget = project.budget ? formatBudget(project.budget) : undefined;
+  const budgetFigure = programmeBudget(project, sections ?? []);
+  const budget = budgetFigure ? formatBudget(budgetFigure) : undefined;
   // The plate's values without their names, in one quiet line parted by
   // middle dots; a year or budget the project lacks drops out.
   const figures = (
@@ -219,10 +322,18 @@ export default memo(function ProjectCard({
       {budget && <span className="before:px-1 before:content-['·']">{budget}</span>}
     </span>
   );
+  const stops = sections?.length ? (
+    <SectionStops
+      programme={project}
+      sections={sections}
+      onOpen={onOpen}
+      onHover={onHover}
+    />
+  ) : null;
   // A programme's mark, at the place line's end, set as the place is: how
-  // many sections it's made of.
+  // many sections it's made of, where they aren't listed under it.
   const sectionCount = project.programme ? (project.sections?.length ?? 0) : 0;
-  const programmeMark = project.programme && (
+  const programmeMark = project.programme && !stops && (
     <span
       className="shrink-0 whitespace-nowrap tabular-nums"
       data-programme-mark=""
@@ -274,11 +385,12 @@ export default memo(function ProjectCard({
       }}
       // From the keyboard only: a tap focuses the card too.
       onFocus={(event) => {
-        if (keyboardFocused(event.target)) onHover?.(project.id, true);
+        if (keyboardFocused(event.target))
+          onHover?.(hoveredIn(event.target, project), true);
       }}
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget))
-          onHover?.(project.id, false);
+          onHover?.(hoveredIn(event.target, project), false);
       }}
     >
       {/* The card link and its wash stop short of the row's edges; this
@@ -370,6 +482,7 @@ export default memo(function ProjectCard({
               {lede}
             </p>
           )}
+          {stops}
         </Fragment>
       )}
       {!expanded && (
@@ -404,6 +517,7 @@ export default memo(function ProjectCard({
             )}
             </span>
           </div>
+          {stops}
         </div>
       )}
       {photosMounted && (

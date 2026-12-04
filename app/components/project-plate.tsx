@@ -2,13 +2,15 @@ import type { ReactNode } from "react";
 import { cx } from "../lib/cn";
 import { finishYear, formatBudget, type ListProject, statuses } from "../lib/data";
 import { statusTone } from "../lib/ui";
+import { programmeSince } from "../lib/programmes";
 
 /**
  * A project's figures on one line under its metadata: its status by its
  * dot and name, then when it's done and its budget, names muted and
  * figures in ink, tabular. A figure the project lacks is left out, so the line
  * never shows a dash. A shelved proposal says so after its status. A
- * programme's figures are read off its sections.
+ * programme's figures are read off its sections; with no year it's done
+ * (a section says none), it says since when it's been where it is.
  */
 export default function ProjectPlate({
   project,
@@ -31,6 +33,7 @@ export default function ProjectPlate({
     project.status === "completed" ||
     (year !== "" && Number(year) < new Date().getFullYear());
   const shelved = project.status === "proposed" && project.shelved;
+  const since = programmeSince(project);
   return (
     <dl
       className={cx(
@@ -46,6 +49,12 @@ export default function ProjectPlate({
         <dd className="inline-flex items-baseline gap-1.5 font-medium [&>i]:mt-1.5 [&>i]:shrink-0 [&>i]:self-start">
           <i className={statusTone[project.status].mark} aria-hidden="true" />
           {statuses[project.status].label}
+          {since && (
+            <span className="font-normal" data-since="">
+              <span className="text-muted">siden</span>{" "}
+              <span className="tabular-nums">{since}</span>
+            </span>
+          )}
           {shelved && (
             <span className="font-normal text-muted" data-shelved="">
               · Lagt på is
@@ -77,7 +86,8 @@ export default function ProjectPlate({
 export function missingFigures(project: ListProject, budget = project.budget) {
   const missing = [
     !budget && "budsjett",
-    project.status !== "proposed" && !project.year && "ferdigår",
+    // A programme's year is its sections': it's theirs that's missing.
+    project.status !== "proposed" && !project.programme && !project.year && "ferdigår",
   ].filter((name): name is string => Boolean(name));
   return missing.length > 1
     ? `${missing.slice(0, -1).join(", ")} og ${missing.at(-1)}`

@@ -96,7 +96,7 @@ import { ConsultationLine, ConsultationNotice } from "./consultation";
 import ProjectRelations, {
   ProgrammeSections,
 } from "./project-relations";
-import { programmeTotals, sectionsOf } from "../lib/programmes";
+import { programmeBudget, sectionsOf } from "../lib/programmes";
 import { PanelFrameContext, usePanelExpand } from "./panel";
 
 // The editor's fields, only in edit mode and with the composer's photos:
@@ -486,9 +486,7 @@ function ProjectMeta({
   const sections = project.programme ? sectionsOf(project, projects) : [];
   const programme = sections.length > 0;
   // A programme's own budget, else what its sections' add up to.
-  const budgetFigure =
-    project.budget ??
-    (programme ? programmeTotals(sections).budget || undefined : undefined);
+  const budgetFigure = programmeBudget(project, sections);
   // How far its own budget has moved; a sum has no history.
   const drift = budgetDrift(project);
   const driftNote = drift && budgetDriftText(drift);
@@ -593,9 +591,7 @@ function MissingFigures({
 }) {
   const { projects } = useCommunity();
   const sections = project.programme ? sectionsOf(project, projects) : [];
-  const budget =
-    project.budget ??
-    (sections.length ? programmeTotals(sections).budget || undefined : undefined);
+  const budget = programmeBudget(project, sections);
   const missing = missingFigures(project, budget);
   if (!missing) return null;
   return (

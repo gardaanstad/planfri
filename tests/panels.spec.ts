@@ -1352,11 +1352,21 @@ test.describe("programmes", () => {
       page.getByRole("heading", { level: 1, name: `Strekning 2 ${tag}` }),
     ).toBeVisible();
 
-    // The list shows the programme as a row of its own, with its count.
-    await page.goto(`/?q=${encodeURIComponent(`Programmet ${tag}`)}`);
+    // The list shows the programme in its sections' place, they listed in
+    // its row in its order; a search for a section finds the programme.
+    await page.goto(`/?q=${encodeURIComponent(`Strekning 2 ${tag}`)}`);
+    const card = page.locator(`[data-card-id="${id("programme")}"]`);
+    await expect(page.locator("[data-card-id]")).toHaveCount(1);
     await expect(
-      page.locator(`[data-card-id="${id("programme")}"] [data-programme-mark]`),
-    ).toHaveText("3 delstrekninger");
+      card.getByRole("list", { name: `Delstrekninger i Programmet ${tag}` }).getByRole("link"),
+    ).toHaveText([
+      new RegExp(`Strekning 1 ${tag}.*2018`),
+      new RegExp(`Strekning 3 ${tag}.*2032`),
+      new RegExp(`Strekning 2 ${tag}.*2027`),
+    ]);
+    // Each opens in its place.
+    await card.getByRole("link", { name: new RegExp(`Strekning 3 ${tag}`) }).click();
+    await expect(page).toHaveURL(new RegExp(`${await addressOf(id("section-3"))}`));
   });
 
   test("a section names its programme and siblings, and related projects show on both sides", async ({
