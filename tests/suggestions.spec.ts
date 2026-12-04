@@ -459,8 +459,16 @@ test("members suggest corrections and tips; moderators review a diff, approve, a
       .getByRole("button", { name: "Ta med igjen" })
       .click();
   await expect(approve).toBeEnabled();
+  // The row leaves at once and the next one opens, while the review is sent.
+  const approved = review.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/suggestions") &&
+      response.request().method() === "POST",
+  );
   await approve.click();
   await expect(correction).toHaveCount(0);
+  await expect(review.locator("article[data-suggestion][data-expanded]")).toHaveCount(1);
+  expect((await approved).ok()).toBe(true);
   let current = await readProject(request, project.id);
   expect(current.status).toBe("construction");
   expect(current.developer).toBe("Statens vegvesen");
@@ -469,15 +477,22 @@ test("members suggest corrections and tips; moderators review a diff, approve, a
   await expect(tip.locator("[data-summary]")).toHaveText(
     "Reguleringsplanen er vedtatt.",
   );
-  await tip.locator("[data-row-toggle]").click();
+  if (!(await tip.getAttribute("data-expanded")))
+    await tip.locator("[data-row-toggle]").click();
   await expect(
     tip.getByRole("textbox", { name: "Overskrift", exact: true }),
   ).toHaveValue("Reguleringsplanen er vedtatt.");
   await tip
     .getByRole("textbox", { name: "Overskrift", exact: true })
     .fill("Plan vedtatt");
+  const published = review.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/suggestions") &&
+      response.request().method() === "POST",
+  );
   await tip.getByRole("button", { name: "Godkjenn", exact: true }).click();
   await expect(tip).toHaveCount(0);
+  await published;
   current = await readProject(request, project.id);
   expect(current.updates[0]).toMatchObject({
     title: "Plan vedtatt",
@@ -613,8 +628,14 @@ test("members suggest new projects; moderators edit and publish them", async ({
   await card
     .getByRole("textbox", { name: "Prosjektnavn" })
     .fill(`${title} (ny)`);
+  const approved = review.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/suggestions") &&
+      response.request().method() === "POST",
+  );
   await card.getByRole("button", { name: "Godkjenn", exact: true }).click();
   await expect(card).toHaveCount(0);
+  expect((await approved).ok()).toBe(true);
 
   const after = await (await request.get("/api/community")).json();
   const published = await readProject(
@@ -704,8 +725,14 @@ test("moderators approve an agent's change in place, leaving fields out", async 
   await expect(developer.locator("ins")).toHaveText("Nye Veier");
   await row.getByRole("button", { name: "Valg for nettside" }).click();
   await page.getByRole("menuitem", { name: "Ikke ta med denne endringen" }).click();
+  const approved = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/suggestions") &&
+      response.request().method() === "POST",
+  );
   await row.getByRole("button", { name: "Godkjenn", exact: true }).click();
   await expect(row).toHaveCount(0);
+  expect((await approved).ok()).toBe(true);
   const current = await readProject(request, project.id);
   expect(current.developer).toBe("Nye Veier");
   expect(current.website).toBe("https://example.org/project");

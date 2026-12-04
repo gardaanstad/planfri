@@ -124,7 +124,11 @@ const OpenResearch = createContext<OpenResearchFn | null>(null);
 
 /** Which group a row is in: what waits, what has been handled, one's own. */
 type Section = "queue" | "handled" | "mine";
-type Review = (mutation: SuggestionMutation) => Promise<void>;
+/** Reviews a suggestion; `before` runs first (an agent's change, saved). */
+type Review = (
+  mutation: SuggestionMutation,
+  before?: () => Promise<void>,
+) => Promise<void>;
 /** Edit-then-approve values a moderator can change before approving. */
 type Overrides = { title?: string; description?: string; text?: string };
 
@@ -1189,14 +1193,12 @@ function SuggestionRow({
   function approve() {
     if (agentChange && !("error" in agentChange)) {
       const { project, membership } = appliedAgentChange(agentChange, included);
-      return void run(async () => {
-        await mutate({ action: "project", project, create: false, membership });
-        await onReview({
-          action: "approve",
-          id: suggestion.id,
-          projectId: project.id,
-        });
-      });
+      return void run(() =>
+        onReview(
+          { action: "approve", id: suggestion.id, projectId: project.id },
+          () => mutate({ action: "project", project, create: false, membership }),
+        ),
+      );
     }
     const edited = Object.fromEntries(
       Object.entries(overrides).filter(([, value]) => value?.trim()),
@@ -1563,31 +1565,84 @@ export default function SuggestionList({
   const handled = lists?.handled ?? [];
   const mine = lists?.mine ?? [];
 
-  async function review(mutation: SuggestionMutation) {
+  // Reviews still on their way: the row has left the queue, and a list
+  // the server sends back meanwhile doesn't bring it back.
+  const reviewing = useRef(new Set<string>());
+
+  async function review(
+    mutation: SuggestionMutation,
+    before?: () => Promise<void>,
+  ) {
     const toggles = Array.from(
       listRef.current?.querySelectorAll<HTMLElement>("[data-row-toggle]") ?? [],
     );
     const index = toggles.findIndex((toggle) =>
       toggle.closest("article")?.contains(document.activeElement),
     );
-    const next = await apiRequest<SuggestionLists>("/api/suggestions", {
-      method: "POST",
-      body: JSON.stringify(mutation),
-    });
-    setLists(next);
-    onChange?.();
-    notify(
+    const id = "id" in mutation ? mutation.id : "";
+    const at = queue.findIndex((suggestion) => suggestion.id === id);
+    const send = async () => {
+      await before?.();
+      return apiRequest<SuggestionLists>("/api/suggestions", {
+        method: "POST",
+        body: JSON.stringify(mutation),
+      });
+    };
+    const done =
       mutation.action === "approve"
         ? "Forslaget er godkjent"
-        : "Forslaget er avvist",
-    );
+        : "Forslaget er avvist";
     // Keyboard reviews carry on with the next suggestion.
-    requestAnimationFrame(() => {
-      const rows =
-        listRef.current?.querySelectorAll<HTMLElement>("[data-row-toggle]");
-      if (rows?.length && index >= 0)
-        rows[Math.min(index, rows.length - 1)].focus();
-    });
+    const refocus = () =>
+      requestAnimationFrame(() => {
+        const rows =
+          listRef.current?.querySelectorAll<HTMLElement>("[data-row-toggle]");
+        if (rows?.length && index >= 0)
+          rows[Math.min(index, rows.length - 1)].focus();
+      });
+    if (at < 0) {
+      setLists(await send());
+      onChange?.();
+      notify(done);
+      refocus();
+      return;
+    }
+    // From the queue: the row leaves at once and the next one opens, while
+    // the review is sent.
+    const suggestion = queue[at];
+    const following = queue[at + 1] ?? queue[at - 1];
+    reviewing.current.add(id);
+    setLists((current) =>
+      current && {
+        ...current,
+        queue: current.queue?.filter((item) => item.id !== id),
+      },
+    );
+    setOpenId((open) => (open === id ? (following?.id ?? null) : open));
+    notify(done);
+    refocus();
+    try {
+      const next = await send();
+      reviewing.current.delete(id);
+      setLists({
+        ...next,
+        queue: next.queue?.filter((item) => !reviewing.current.has(item.id)),
+      });
+      onChange?.();
+    } catch (failure) {
+      reviewing.current.delete(id);
+      setLists((current) => {
+        if (!current?.queue || current.queue.some((item) => item.id === id))
+          return current;
+        const queue = [...current.queue];
+        queue.splice(Math.min(at, queue.length), 0, suggestion);
+        return { ...current, queue };
+      });
+      setOpenId(id);
+      notify(errorMessage(failure, "Kunne ikke behandle forslaget."), {
+        error: true,
+      });
+    }
   }
 
   const rows = (items: Suggestion[], section: Section) => (
