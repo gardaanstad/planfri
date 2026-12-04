@@ -3502,21 +3502,22 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
   });
 });
 
-test("a view of two places names both; each city is its own place", () => {
+test("a view is named for the place most of its projects are in; each city is its own place", () => {
   const oslo = projectPlaces("Oslo", [59.91, 10.75]);
   const baerum = projectPlaces("Bærum", [59.9, 10.53]);
   const bergen = projectPlaces("Bergen", [60.39, 5.32]);
   const vestland = projectPlaces("Vestland", [61.2, 6.0]);
-  expect(placeInView([oslo, oslo, baerum], 12)).toBe("Oslo og Bærum");
-  expect(placeInView([baerum, baerum, oslo], 12)).toBe("Bærum og Oslo");
+  expect(placeInView([oslo, oslo, baerum], 12)).toBe("Oslo");
+  expect(placeInView([baerum, baerum, oslo], 12)).toBe("Bærum");
+  // None holding most of them: the one holding the most, a main city first.
+  expect(placeInView([oslo, baerum], 12)).toBe("Oslo");
+  expect(placeInView([oslo, baerum, baerum, bergen, bergen], 12)).toBe("Bergen");
   expect(placeInView([oslo, oslo], 12)).toBe("Oslo");
   // A city and its county is the city's, not both.
   expect(placeInView([bergen, bergen, vestland], 12)).toBe("Bergen");
-  // Zoomed out, only the two named already stay named.
+  // Zoomed out, only the place named already stays named.
   expect(placeInView([oslo, baerum], 10, "", 11)).toBe("");
-  expect(placeInView([oslo, baerum], 10, "Oslo og Bærum", 10)).toBe(
-    "Oslo og Bærum",
-  );
+  expect(placeInView([oslo, baerum], 10, "Oslo", 10)).toBe("Oslo");
   // A view with no projects in it is in the place around it that has some.
   const withProjects = new Set(["Oslo", "Bergen", "Vestland"]);
   const around = (center: [number, number]) => ({ center, withProjects });
@@ -3542,8 +3543,15 @@ test.describe("the place menu", () => {
     const trigger = page
       .getByRole("region", { name: "Filtrer prosjekter", exact: true })
       .getByRole("button", { name: "Sted: Oslo", exact: true });
-    await trigger.click();
     const menu = page.getByRole("listbox", { name: "Sted", exact: true });
+    // Zoomed out to all of Oslo, as its row at the top does.
+    await trigger.click();
+    await menu.getByRole("option", { name: "Oslo", exact: true }).click();
+    await expect(menu).toBeHidden();
+    await expect
+      .poll(() => new URL(page.url()).searchParams.get("kart")?.split(",")[2])
+      .not.toBe("12");
+    await trigger.click();
     const labels = await menu
       .getByRole("option")
       .evaluateAll((options) => options.map((option) => option.dataset.label));
@@ -3567,86 +3575,34 @@ test.describe("the place menu", () => {
     await expect(menu.getByRole("option", { selected: true })).toHaveCount(0);
   });
 
-  test("pins up to five places to its top, apart from the rest", async ({
+  test("zoomed in, leads with the place the map is in, an arrow back out to all of it", async ({
     page,
   }) => {
-    await page.goto("/?kart=59.9100,10.7500,12");
+    await page.goto("/?kart=59.9100,10.7500,14");
     const trigger = page
       .getByRole("region", { name: "Filtrer prosjekter", exact: true })
       .getByRole("button", { name: "Sted: Oslo", exact: true });
     await trigger.click();
     const menu = page.getByRole("listbox", { name: "Sted", exact: true });
-    const labels = () =>
-      menu
-        .getByRole("option")
-        .evaluateAll((options) =>
-          options.map((o) => o.dataset.label).filter((label) => label !== "Nær meg"),
-        );
-    const pin = (name: string) =>
-      menu.getByRole("button", { name: `Fest ${name}`, exact: true });
-    const unpin = (name: string) =>
-      menu.getByRole("button", { name: `Løsne ${name}`, exact: true });
-    const tooltip = page.locator('[role="tooltip"]:popover-open');
-    // No counts, and no edit switch: the pin shows on hover.
-    await expect(
-      menu.locator('[data-slot="choice-option"] .tabular-nums'),
-    ).toHaveCount(0);
-    await expect(menu.getByRole("switch")).toHaveCount(0);
-    await expect(pin("Bergen")).toHaveCSS("opacity", "0");
-    await menu.getByRole("option", { name: "Bergen", exact: true }).hover();
-    await expect(pin("Bergen")).toHaveCSS("opacity", "1");
-    // Its tooltip says what it does.
-    await pin("Bergen").hover();
-    await expect(tooltip).toHaveText("Fest Bergen");
-    await pin("Bergen").click();
-    // Pinned, it moves up, and its tooltip says it unpins.
-    await unpin("Bergen").hover();
-    await expect(tooltip).toHaveText("Løsne Bergen");
-    expect((await labels()).slice(0, 2)).toEqual(["Bergen", "Norge"]);
-    await expect(
-      menu.locator('[data-label="Bergen"] + [role="separator"]'),
-    ).toHaveCount(1);
-    // Pinned, it shows on hover too, filled.
-    await page.mouse.move(0, 0);
-    await expect(unpin("Bergen")).toHaveCSS("opacity", "0");
-    await pin("Trondheim").click();
-    await pin("Narvik").click();
-    await pin("Bærum").click();
-    await pin("Stavanger").click();
-    expect((await labels()).slice(0, 6)).toEqual([
-      "Bergen",
-      "Trondheim",
-      "Narvik",
-      "Bærum",
-      "Stavanger",
-      "Norge",
-    ]);
-    await menu.getByRole("option", { name: "Oslo", exact: true }).hover();
-    await shot(page, "place-menu-pins");
-    // Five is the most; a sixth can't be pinned.
-    await expect(pin("Oslo")).toHaveAttribute("aria-disabled", "true");
-    await pin("Oslo").hover();
-    await expect(tooltip).toHaveText("Du kan feste opptil 5");
-    await pin("Oslo").click({ force: true });
-    await expect(pin("Oslo")).toHaveCount(1);
-    expect((await labels())[0]).toBe("Bergen");
-    // The menu stays open throughout, and the pins stay after a reload.
-    await expect(menu).toBeVisible();
-    await page.reload();
+    const here = menu.getByRole("option").first();
+    await expect(here).toHaveAttribute("data-label", "Oslo");
+    await expect(here).toHaveAttribute("aria-current", "true");
+    await expect(here).toHaveAttribute("data-tooltip", "Vis hele Oslo");
+    await expect(here.locator("[data-slot=choice-icon]")).toHaveCount(1);
+    // Oslo stands only at the top.
+    await expect(menu.locator('[data-label="Oslo"]')).toHaveCount(1);
+    const zoom = () =>
+      Number(new URL(page.url()).searchParams.get("kart")?.split(",")[2]);
+    await here.click();
+    await expect(menu).toBeHidden();
+    await expect.poll(zoom).toBeLessThan(14);
+    // All of Oslo in sight, it's back in its own spot, marked, and "Nær
+    // meg" leads.
+    await expect(trigger).toBeVisible();
     await trigger.click();
-    expect((await labels()).slice(0, 6)).toEqual([
-      "Bergen",
-      "Trondheim",
-      "Narvik",
-      "Bærum",
-      "Stavanger",
-      "Norge",
-    ]);
-    // Unpinned, a place goes back among the rest.
-    await unpin("Trondheim").click();
-    const after = await labels();
-    expect(after.slice(0, 5)).toEqual(["Bergen", "Narvik", "Bærum", "Stavanger", "Norge"]);
-    expect(after.indexOf("Trondheim")).toBeGreaterThan(5);
+    await expect(menu.getByRole("option").first()).toHaveAttribute("data-label", "Nær meg");
+    await expect(menu.locator('[data-label="Oslo"] [data-slot=choice-icon]')).toHaveCount(0);
+    await expect(menu.locator('[data-label="Oslo"]')).toHaveAttribute("aria-current", "true");
   });
 });
 
@@ -3897,65 +3853,6 @@ test.describe("the place follows the map", () => {
         filters.getByRole("button", { name: `Sted: ${name}`, exact: true });
       await foldList(page);
       await expect(place("Bergen")).toBeVisible();
-    });
-
-    test("the switch at the sheet's bottom edits the pinned places", async ({
-      page,
-    }) => {
-      await page.goto("/?kart=60.4400,5.3200,12");
-      const trigger = page
-        .locator("[data-explorer-drawer]")
-        .getByRole("region", { name: "Filtrer prosjekter", exact: true })
-        .getByRole("button", { name: /^Sted/ });
-      await trigger.click();
-      const sheet = page.getByRole("listbox", { name: "Sted", exact: true });
-      const option = (name: string) =>
-        sheet.getByRole("option", { name, exact: true });
-      const pin = (name: string) =>
-        sheet.getByRole("button", { name: `Fest ${name}`, exact: true });
-      const edit = sheet.getByRole("switch", { name: "Rediger listen" });
-      const labels = () =>
-        sheet
-          .getByRole("option")
-          .evaluateAll((options) =>
-          options.map((o) => o.dataset.label).filter((label) => label !== "Nær meg"),
-        );
-      await expect(sheet).toBeVisible();
-      // Until switched on, no pins; the switch stays in view at the bottom.
-      await expect(sheet.locator("[data-slot=choice-pin]")).toHaveCount(0);
-      await expect(edit).toBeInViewport();
-      await edit.tap();
-      // Editing, every place shows its pin, and nothing is pinned or chosen.
-      await expect(edit).toHaveAttribute("aria-checked", "true");
-      await expect(pin("Trondheim")).toBeVisible();
-      await expect(pin("Bergen")).toBeVisible();
-      // Norge can't be pinned: a tap on it neither pins nor chooses.
-      await option("Norge").tap();
-      await expect(sheet).toBeVisible();
-      await expect(trigger).toHaveText("Bergen");
-      // A pin, or the row itself, pins; pinned, its pin unpins.
-      await pin("Trondheim").tap();
-      await option("Oslo").tap();
-      await expect(sheet).toBeVisible();
-      expect((await labels()).slice(0, 2)).toEqual(["Trondheim", "Oslo"]);
-      await expect(
-        sheet.getByRole("button", { name: "Løsne Oslo", exact: true }),
-      ).toBeVisible();
-      await shot(page, "place-sheet-editing");
-      // Switched off, the pins stay as they are, and taps choose again.
-      await edit.tap();
-      await expect(sheet.locator("[data-slot=choice-pin]")).toHaveCount(0);
-      await option("Trondheim").tap();
-      await expect(sheet).toBeHidden();
-      await expect(trigger).toHaveText("Trondheim");
-      // The pins stay; closing the sheet while editing ends it too.
-      await trigger.click();
-      expect((await labels()).slice(0, 2)).toEqual(["Trondheim", "Oslo"]);
-      await expect(edit).toHaveAttribute("aria-checked", "false");
-      await edit.tap();
-      await page.keyboard.press("Escape");
-      await expect(edit).toHaveAttribute("aria-checked", "false");
-      await expect(sheet).toBeVisible();
     });
 
     test("a picked place resizes its pill at once", async ({ page }) => {

@@ -51,6 +51,7 @@ import {
   Shapes,
   SlidersHorizontal,
   TramFront,
+  Undo2,
   User,
   X,
 } from "lucide-react";
@@ -60,6 +61,7 @@ import {
   type ListProject,
   type Project,
   projectHref,
+  norwayBounds,
   projectInBounds,
   statuses,
   statusOrder,
@@ -68,8 +70,6 @@ import {
   defaultDensity,
   defaultSort,
   defaultStatus,
-  maxPinnedPlaces,
-  noPinnedPlaces,
   parseExploreState,
   sameValues,
   sortOptions,
@@ -81,13 +81,10 @@ import {
   storedProjectsHidden,
   storeLegend,
   storeProjectsHidden,
-  storedPinnedPlaces,
-  storePinnedPlaces,
   subscribeCollapsed,
   subscribeDensity,
   subscribeLegend,
   subscribeProjectsHidden,
-  subscribePinnedPlaces,
   type ListDensity,
   type MapView,
 } from "../lib/explore-state";
@@ -100,7 +97,6 @@ import {
   mainCities,
   placeExtent,
   placeInView,
-  placeParts,
   places,
   projectPlaces,
 } from "../lib/places";
@@ -306,61 +302,31 @@ const meetTime = 340;
 const projectSnapPoints: DrawerSnapPoint[] = [middleSnapPoint, 1];
 /** Folded, a project's snap point is its height in pixels. */
 const isFolded = (point: DrawerSnapPoint) => typeof point === "string";
-/** The place menu's first option: the map round where one is. */
+/** The place menu's first option: the place the map is in. */
+const herePlaceValue = "\u0000here";
+/** The place menu's next: the map round where one is. */
 const nearMeValue = "\u0000near";
 /** How far round one's position "Nær meg" frames, in km. */
 const nearMeReach = 10;
-type PlaceSelectProps = Omit<
-  Extract<ComponentProps<typeof ChoiceSelect>, { multiple?: false }>,
-  "pins"
->;
 
 /**
- * "Sted", with the places pinned in this browser at its top, set apart by a
- * line, and on phones a switch at its bottom to pin and order them. It keeps
- * its own stores, so pinning redraws just the menu.
+ * Whether the view shows less than all of a place ("" for Norway), so
+ * framing it again would zoom out. A little slack for the framing's own
+ * rounding and padding.
  */
-function PlaceSelect({ options, ...props }: PlaceSelectProps) {
-  const pinned = useSyncExternalStore(
-    subscribePinnedPlaces,
-    storedPinnedPlaces,
-    () => noPinnedPlaces,
+function zoomedIntoPlace(name: string, view: Bounds) {
+  const extent = placeExtent(name);
+  const [[south, west], [north, east]] = extent
+    ? extentPoints(extent)
+    : norwayBounds;
+  const lat = (north - south) * 0.05;
+  const lng = (east - west) * 0.05;
+  return (
+    south + lat < view.south ||
+    north - lat > view.north ||
+    west + lng < view.west ||
+    east - lng > view.east
   );
-  const ordered = useMemo(() => {
-    // "Nær meg" leads, above the pinned places, a line under it.
-    const near = options[0]?.value === nearMeValue ? options[0] : null;
-    const rows = near ? options.slice(1) : options;
-    const byValue = new Map(rows.map((option) => [option.value, option]));
-    const first = pinned.flatMap((name) => {
-      const option = byValue.get(name);
-      return option?.pinnable ? [{ ...option, divider: false }] : [];
-    });
-    const firstValues = new Set(first.map((option) => option.value));
-    // A line above the first left, and any a pinned option took along.
-    const rest: typeof options = [];
-    let divider = first.length > 0;
-    for (const option of rows) {
-      if (firstValues.has(option.value)) divider ||= !!option.divider;
-      else {
-        rest.push({ ...option, divider: divider || option.divider });
-        divider = false;
-      }
-    }
-    const listed = [...first, ...rest];
-    if (!near) return listed;
-    const [next, ...after] = listed;
-    return next ? [near, { ...next, divider: true }, ...after] : [near];
-  }, [options, pinned]);
-  const pins = useMemo(
-    () => ({
-      values: pinned,
-      max: maxPinnedPlaces,
-      onChange: storePinnedPlaces,
-      editLabel: "Rediger listen",
-    }),
-    [pinned],
-  );
-  return <ChoiceSelect {...props} options={ordered} pins={pins} />;
 }
 
 /** The open project's drawer, the last one in while another leaves. */
@@ -897,9 +863,11 @@ export default memo(function Explorer({
   // one moves the map there.
   const [place, setPlace] = useState(
     () =>
-      findPlace(initial.place ?? "")?.name ??
-      (placeParts(initial.place ?? "").length ? initial.place! : ""),
+      findPlace(initial.place ?? "")?.name ?? "",
   );
+  // Whether the view shows less than all of that place: then "Sted" offers
+  // to zoom back out to it, at its top.
+  const [placeZoomedIn, setPlaceZoomedIn] = useState(false);
   // A picked place holds while the map flies there.
   const placeHold = useRef<{ name: string; until: number } | null>(null);
   const lastZoom = useRef<number | null>(null);
@@ -1478,12 +1446,16 @@ export default memo(function Explorer({
     if (isMobile && snapRef.current === 1) return;
     const previousZoom = lastZoom.current ?? view.zoom;
     lastZoom.current = view.zoom;
+    const name = (named: string) => {
+      setPlace(named);
+      setPlaceZoomedIn(zoomedIntoPlace(named, listBoundsOf(view)));
+    };
     const hold = placeHold.current;
-    if (hold && Date.now() < hold.until) return setPlace(hold.name);
+    if (hold && Date.now() < hold.until) return name(hold.name);
     placeHold.current = null;
     shown ??= projectsInView(view);
     const inView = shown.map((project) => placesOf.get(project.id) ?? []);
-    setPlace(
+    name(
       placeInView(inView, view.zoom, place, previousZoom, {
         center: view.center,
         withProjects: placesWithProjects,
@@ -1543,14 +1515,19 @@ export default memo(function Explorer({
     else withMap((api) => api.showNorway());
   }
   const pickPlaceLatest = useRef(goToPlace);
+  const placeLatest = useRef({ place, zoomedIn: placeZoomedIn });
   useLayoutEffect(() => {
     pickPlaceLatest.current = goToPlace;
+    placeLatest.current = { place, zoomedIn: placeZoomedIn };
   });
-  const choosePlace = useCallback(
-    (name: string) =>
-      name === nearMeValue ? locateLatest.current() : pickPlaceLatest.current(name),
-    [],
-  );
+  // The place the map is in, zoomed in there, frames all of it again;
+  // otherwise it's where the map is already.
+  const choosePlace = useCallback((name: string) => {
+    if (name === nearMeValue) return locateLatest.current();
+    if (name !== herePlaceValue) return pickPlaceLatest.current(name);
+    const { place, zoomedIn } = placeLatest.current;
+    if (zoomedIn) pickPlaceLatest.current(place);
+  }, []);
   // "Nær meg": the map about 10 km round where one is, the place no
   // filter (Norge) until the view names one.
   const [locating, setLocating] = useState(false);
@@ -2079,11 +2056,6 @@ export default memo(function Explorer({
   // first. Worked out as React gets to it, so typing never waits on them.
   const searchListId = useId();
   const typedSearch = useDeferredValue(draft).trim();
-  const pinnedPlaces = useSyncExternalStore(
-    subscribePinnedPlaces,
-    storedPinnedPlaces,
-    () => noPinnedPlaces,
-  );
   const placeCounts = useMemo(() => {
     const counts = new Map<string, number>();
     for (const names of placesOf.values())
@@ -2113,7 +2085,7 @@ export default memo(function Explorer({
     // Nothing typed (phones): where one is, and the places one goes to most.
     if (!typedSearch) {
       if (!isMobile) return [];
-      const quick = [...new Set([...pinnedPlaces, ...mainCities])]
+      const quick = mainCities
         .filter((name) => findPlace(name))
         .slice(0, 6);
       return [near, ...quick.map(placeOption)];
@@ -2142,7 +2114,7 @@ export default memo(function Explorer({
         ({ item }): SearchOption => ({ kind: "project", key: item.id, project: item }),
       ),
     ];
-  }, [typedSearch, isMobile, pinnedPlaces, placeCounts, searchIndex]);
+  }, [typedSearch, isMobile, placeCounts, searchIndex]);
   // Over the list (desktop) or the map (phones), while nothing else is:
   // with something typed, if only to say nothing matches it.
   const resultsShown =
@@ -2404,33 +2376,47 @@ export default memo(function Explorer({
       )}
     </button>
   );
-  // The main cities, then other cities and counties with projects, A–Å;
-  // `PlaceSelect` puts those pinned above them.
+  // Zoomed in on a place ("Norge" for none), it leads, an arrow back out
+  // to all of it before its name as "Nær meg"'s mark is, rather than standing in its own spot. Then "Nær meg",
+  // Norway and the main cities, then other cities and counties with
+  // projects, A–Å.
   const placeOptions = useMemo(() => {
     const listed = new Set(
       projects.flatMap((project) => placesOf.get(project.id) ?? []),
     );
-    for (const part of placeParts(place)) listed.add(part.name);
-    const option = (name: string) => ({
-      value: name,
-      label: name,
-      pinnable: true,
-    });
+    if (place) listed.add(place);
+    const here = place || "Norge";
+    const option = (name: string) => ({ value: name, label: name });
+    const rest = places
+      .filter(({ name }) => listed.has(name) && !mainCities.includes(name))
+      .map(({ name }) => name)
+      .sort((a, b) => a.localeCompare(b, "nb"))
+      .filter((name) => !placeZoomedIn || name !== place);
     return [
+      ...(placeZoomedIn
+        ? [
+            {
+              value: herePlaceValue,
+              label: here,
+              icon: <Undo2 size={16} aria-hidden="true" />,
+              hint: `Vis hele ${here}`,
+            },
+          ]
+        : []),
       {
         value: nearMeValue,
         label: locating ? "Finner deg …" : "Nær meg",
         icon: <LocateFixed size={16} aria-hidden="true" />,
       },
-      { value: "", label: "Norge" },
-      ...mainCities.map(option),
-      ...places
-        .filter(({ name }) => listed.has(name) && !mainCities.includes(name))
-        .map(({ name }) => name)
-        .sort((a, b) => a.localeCompare(b, "nb"))
-        .map((name, index) => ({ ...option(name), divider: index === 0 })),
+      ...[
+        { value: "", label: "Norge" },
+        ...mainCities.map(option),
+      ]
+        .filter((item) => !placeZoomedIn || item.value !== place)
+        .map((item, index) => ({ ...item, divider: index === 0 })),
+      ...rest.map((name, index) => ({ ...option(name), divider: index === 0 })),
     ];
-  }, [locating, place, placesOf, projects]);
+  }, [locating, place, placeZoomedIn, placesOf, projects]);
   // With every match in sight, the view is as good as all of Norway.
   const allInView = useMemo(
     () =>
@@ -2451,10 +2437,10 @@ export default memo(function Explorer({
   // Phones: the place the list shows, leading the sheet's head as its
   // title, its name on the gutter.
   const mobilePlace = (
-      <PlaceSelect
+      <ChoiceSelect
         label="Sted"
         goTo
-        current={place}
+        current={placeZoomedIn ? herePlaceValue : place}
         value={place}
         triggerLabel={locating ? "Finner deg …" : place || placeFallback}
         onChange={choosePlace}
@@ -2546,11 +2532,11 @@ export default memo(function Explorer({
   );
 
   const placeFilter = (
-    <PlaceSelect
+    <ChoiceSelect
       label="Sted"
       smoothWidth
       goTo
-      current={place}
+      current={placeZoomedIn ? herePlaceValue : place}
       menuAlign="end"
       value={place}
       onChange={choosePlace}

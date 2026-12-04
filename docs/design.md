@@ -193,7 +193,7 @@ the screen being truly small (dialogs, button stacking).
   inn" pill. In the search, the list folds down and its results
   show in a card under the bar (8px below it, as wide and as round),
   reaching down to the keyboard and scrolling past it, scrolling putting
-  the keyboard away. Empty, it offers Nær meg, the pinned places and the
+  the keyboard away. Empty, it offers Nær meg and the
   main cities. Every hit raises the list to the middle height; a place, or
   ✕ (named "Lukk søk" while the field is empty), puts it back as it was; a
   project opens over the map. Panning the map leaves the results open. Enter shows
@@ -307,17 +307,13 @@ components built on it).
   the scroller waits until it's at its top. Scrolled, options pass under
   the grip and title through a blur, and blur out at the bottom while there
   is more (see [Edges](#edges)).
-- **Editing its rows** (pinning places in "Sted"): a switch row ("Rediger
-  listen") is held at the bottom of the drawer, styled as "Mørk modus" is
-  in the account drawer (a 20px muted icon, `text-body`, `SwitchTrack`),
-  with no surface or divider: the rows scroll on under it through the
-  bottom blur. Switched on, each row that can be edited shows its control
-  (a pin, filled once pinned) at its end; a tap on the row works its
-  control, and rows that can't be edited go muted. Switching it off,
-  Escape or closing the drawer ends it. On desktop there is no edit mode:
-  hovering a pinnable row (or focusing it from the keyboard) shows its pin
-  at the row's end (26px, tinted on hover), its tooltip "Fest …" or
-  "Løsne …". Up to five can be pinned.
+- **"Sted" leads with where the map is, zoomed in there**: zoomed in on the
+  place the view names ("Norge" for none), past what framing it shows, that
+  place leads the menu, above "Nær meg", in ink and medium weight
+  (`aria-current`), and not again in its own spot. Its name follows a muted
+  back arrow (`Undo2`, 16px, lined up with "Nær meg"'s mark), its tooltip "Vis hele …";
+  choosing it frames all of the place again. With all of it in sight, the
+  menu opens on "Nær meg" and the place is marked in its own spot.
 - **A tip** for something only a gesture reveals sits atop the drawer's
   rows: one line in the list welcome's title style over
   `accent-soft`, its ✕ centred on it. It folds away once closed or once the gesture

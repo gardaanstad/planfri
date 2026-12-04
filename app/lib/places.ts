@@ -78,12 +78,6 @@ function around([lat, lng]: Point, km: number): Extent {
   const dLng = km / (111 * Math.cos((lat * Math.PI) / 180));
   return [lat - dLat, lng - dLng, lat + dLat, lng + dLng];
 }
-const union = (a: Extent, b: Extent): Extent => [
-  Math.min(a[0], b[0]),
-  Math.min(a[1], b[1]),
-  Math.max(a[2], b[2]),
-  Math.max(a[3], b[3]),
-];
 
 export const places: Place[] = [
   ...Object.entries(counties).map(
@@ -102,30 +96,12 @@ const byName = new Map(places.map((place) => [place.name, place]));
 /** A place by name. */
 export const findPlace = (name: string) => byName.get(name);
 
-/**
- * Two places a view shows at once, named together. Its parts, as places;
- * a place's own name, which may hold "og" itself, is one part.
- */
-export const bothPlaces = (a: string, b: string) => `${a} og ${b}`;
-export function placeParts(name: string): Place[] {
-  const whole = byName.get(name);
-  if (whole) return [whole];
-  const words = name.split(" og ");
-  for (let i = 1; i < words.length; i++) {
-    const a = byName.get(words.slice(0, i).join(" og "));
-    const b = byName.get(words.slice(i).join(" og "));
-    if (a && b) return [a, b];
-  }
-  return [];
-}
 /** Whether a project in `names` (see `projectPlaces`) is in the place. */
 export const inPlace = (names: string[] | undefined, name: string) =>
-  placeParts(name).some((part) => names?.includes(part.name) ?? false);
-/** A place's framing: for two, both together. */
-export function placeExtent(name: string): Extent | undefined {
-  const parts = placeParts(name);
-  return parts.length ? parts.map((part) => part.extent).reduce(union) : undefined;
-}
+  names?.includes(name) ?? false;
+/** A place's framing. */
+export const placeExtent = (name: string): Extent | undefined =>
+  byName.get(name)?.extent;
 
 export function extentPoints([south, west, north, east]: Extent): Point[] {
   return [
@@ -139,7 +115,8 @@ const contains = ([south, west, north, east]: Extent, [lat, lng]: Point) =>
 
 /** Whether a point lies within the named place. */
 export function placeContains(name: string, point: Point) {
-  return placeParts(name).some((place) => contains(place.extent, point));
+  const place = byName.get(name);
+  return !!place && contains(place.extent, point);
 }
 
 // Areas are compared as drawn on the map (Web Mercator), not on the globe.
@@ -174,7 +151,8 @@ const placeZoom = 11;
 /**
  * The place a map view shows, if one: the smallest place most of the
  * projects in view belong to, so zooming into Bergen shows Bergen and not
- * Vestland. Only close views gain a place. The current one, picked or
+ * Vestland; with none holding most of them, the one holding the most. Only
+ * close views gain a place. The current one, picked or
  * gained, stays while most projects in view are still in it, so views don't
  * flicker; a wide view keeps it only until it zooms out, so a picked county
  * survives panning its framing but zooming out of it clears it.
@@ -214,31 +192,28 @@ export function placeInView(
     if (name !== current && zoom < placeZoom) continue;
     if (!best || size.get(place)! < size.get(best)!) best = place;
   }
-  // Projects from just two places, one not inside the other, name both
-  // rather than the one with more of them.
-  const both = twoPlaces(inView);
-  if (both && (zoom >= placeZoom || both === current)) return both;
-  return best?.name ?? "";
+  if (best) return best.name;
+  // No place holds most of them: the one holding the most, each project
+  // counted in its smallest place.
+  const most = mostPlace(inView);
+  return most && (zoom >= placeZoom || most === current) ? most : "";
 }
 
-/** The two places the projects lie in, if two: each project's smallest. */
-function twoPlaces(inView: string[][]): string {
+/** The place most projects lie in, each counted in its smallest. */
+function mostPlace(inView: string[][]): string {
   const counts = new Map<string, number>();
-  for (const names of inView) {
-    if (!names.length) return "";
-    counts.set(names[0], (counts.get(names[0]) ?? 0) + 1);
-  }
-  if (counts.size !== 2) return "";
+  for (const names of inView)
+    if (names.length) counts.set(names[0], (counts.get(names[0]) ?? 0) + 1);
   const rank = (name: string) => {
     const main = mainCities.indexOf(name);
     return main < 0 ? mainCities.length : main;
   };
-  const [a, b] = [...counts.keys()].sort(
-    (a, b) =>
-      counts.get(b)! - counts.get(a)! ||
-      rank(a) - rank(b) ||
-      a.localeCompare(b, "nb"),
+  return (
+    [...counts.keys()].sort(
+      (a, b) =>
+        counts.get(b)! - counts.get(a)! ||
+        rank(a) - rank(b) ||
+        a.localeCompare(b, "nb"),
+    )[0] ?? ""
   );
-  if (byName.get(a)?.county === b || byName.get(b)?.county === a) return "";
-  return bothPlaces(a, b);
 }
