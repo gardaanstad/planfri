@@ -1795,9 +1795,18 @@ export default function ProjectMap({
           base.getMaplibreMap()?.getZoom() === map.getZoom() - 1
         );
       };
+      // The bridge moves the canvas at once but leaves MapLibre to redraw it
+      // on its next frame. Moved from within a frame, as a fast pan's glide
+      // is and ends, that redraw came a frame late: for a frame the old
+      // picture sat shifted by however far the view had come, a jump and
+      // back. It's drawn here at once, with the move.
+      const place = () => {
+        base._update();
+        if (!base._zooming) base.getMaplibreMap()?.redraw();
+      };
       base._throttledUpdate = L.Util.throttle(
         () => {
-          if (base._zooming || !fresh()) base._update();
+          if (base._zooming || !fresh()) place();
         },
         32,
         base,
@@ -1805,7 +1814,7 @@ export default function ProjectMap({
       const zoomStart = base._zoomStart;
       base._zoomStart = function (event) {
         // Zooming scales the canvas from where the view is now.
-        if (!base._zooming && !current()) base._update();
+        if (!base._zooming && !current()) place();
         zoomStart.call(base, event);
       };
       // A zoom's end has drawn the view already; the bridge's second jump
@@ -1815,7 +1824,7 @@ export default function ProjectMap({
         transitionEnd.call(base);
       };
       const settleBase = () => {
-        if (!base._zooming && !current()) base._update();
+        if (!base._zooming && !current()) place();
       };
       map.on("moveend", settleBase);
       base.addTo(map);
