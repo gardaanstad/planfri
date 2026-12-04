@@ -6,7 +6,6 @@ import {
   type Project,
   projectEvents,
   projectPhases,
-  statuses,
   unknownDeveloper,
 } from "./data";
 import { phaseDate } from "./phase-track";
@@ -222,8 +221,6 @@ export function phaseOutOfOrder(project: Project) {
   return undefined;
 }
 
-const statusName = (project: Project) => statuses[project.status].label;
-
 /**
  * Every issue the project has that no moderator has silenced, in the
  * order of `checkIds`: wrong statuses, then missing facts.
@@ -256,29 +253,26 @@ export function projectChecks(
     start &&
     periodPassed(start, now)
   )
-    add(
-      "start-passed",
-      `Byggestart ${formatPhaseDate(start)} er passert, men står som ${statusName(project)}`,
-    );
+    add("start-passed", `Byggestart ${formatPhaseDate(start)} passert`);
   if (own && status === "construction" && finish && periodPassed(finish, now))
-    add("overdue", `Under bygging, men skulle vært ferdig ${formatPhaseDate(finish)}`);
+    add("overdue", `Ferdig ${formatPhaseDate(finish)} passert`);
   if (own && status === "planned" && finish && periodPassed(finish, now))
-    add("finish-passed", `Ferdig ${formatPhaseDate(finish)} er passert, men står som Planlegges`);
+    add("finish-passed", `Ferdig ${formatPhaseDate(finish)} passert`);
 
   const order = own ? phaseOutOfOrder(project) : undefined;
   if (order)
     add(
       "phase-order",
-      `${phaseLabels[order.later.phase]} ${formatPhaseDate(order.later.date)} er før ${phaseLabels[order.earlier.phase]} ${formatPhaseDate(order.earlier.date)}`,
+      `${phaseLabels[order.later.phase]} ${formatPhaseDate(order.later.date)} før ${phaseLabels[order.earlier.phase]} ${formatPhaseDate(order.earlier.date)}`,
     );
 
-  if (own && !project.geometry.length) add("drawing", "Mangler tegning i kartet");
+  if (own && !project.geometry.length) add("drawing", "Mangler tegning");
   else if (own && degenerateDrawing(project))
     add(
       "drawing",
       project.geometryType === "line"
-        ? "Traseen har for få punkter"
-        : "Området har for få punkter",
+        ? "For få punkter i traseen"
+        : "For få punkter i området",
     );
 
   const last = lastChange(project, now);
@@ -289,10 +283,10 @@ export function projectChecks(
     last !== undefined &&
     last < addMonths(now, -staleMonths)
   )
-    add("stale", `Ingenting nytt på over ${staleMonths} måneder`);
+    add("stale", `Ingenting nytt på ${staleMonths} måneder`);
 
   if (own && (status === "planned" || status === "construction") && finishes && !finish)
-    add("no-finish", "Mangler år for når det blir ferdig");
+    add("no-finish", "Mangler ferdigår");
 
   if (project.description.trim() && !project.descriptionSource)
     add("description-source", "Beskrivelsen mangler kilde");
@@ -302,7 +296,7 @@ export function projectChecks(
   if (unsourced.length)
     add(
       "date-sources",
-      `${unsourced.length === 1 ? "Datoen" : "Datoene"} mangler kilde: ${unsourced.map((phase) => phaseLabels[phase]).join(", ")}`,
+      `${unsourced.length === 1 ? "Datoen" : "Datoene"} mangler kilde`,
     );
 
   if (!project.developer.trim() || project.developer === unknownDeveloper)

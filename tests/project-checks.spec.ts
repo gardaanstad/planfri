@@ -71,7 +71,7 @@ test("a passed Byggestart flags a project still Foreslått or Planlegges", () =>
   expect(issue).toMatchObject({
     check: "start-passed",
     severity: "serious",
-    reason: "Byggestart mars 2025 er passert, men står som Foreslått",
+    reason: "Byggestart mars 2025 passert",
   });
   // A shelved proposal is set aside on purpose.
   expect(
@@ -104,7 +104,7 @@ test("the description and each dated phase need a source", () => {
   const [issue] = projectChecks(project({ phaseSources: { planned: "https://example.org/a" } }), now);
   expect(issue).toMatchObject({
     check: "date-sources",
-    reason: "Datoene mangler kilde: Byggestart, Ferdig",
+    reason: "Datoene mangler kilde",
   });
   // A phase off the timeline needs none.
   expect(
@@ -129,7 +129,7 @@ test("nothing new in twelve months is stale, unless done or shelved", () => {
 
 test("a missing or degenerate drawing is serious", () => {
   expect(projectChecks(project({ geometry: [] }), now)).toEqual([
-    { check: "drawing", severity: "serious", reason: "Mangler tegning i kartet" },
+    { check: "drawing", severity: "serious", reason: "Mangler tegning" },
   ]);
   expect(checks({ geometryType: "line", geometry: [[59.9, 10.7], [59.9, 10.7]] })).toEqual(["drawing"]);
   expect(checks({ geometryType: "line", geometry: [[59.9, 10.7], [59.91, 10.7]] })).toEqual([]);

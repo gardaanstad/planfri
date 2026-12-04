@@ -939,9 +939,18 @@ variant); never use `@media (hover)` by hand.
   wash bleeding past the text as the list's does, one open at a time
   across the groups; j / k move through them all. An Ettersyn row reads
   its title and first issue closed; open, its status and place under the
-  title, its issues each with a quiet "Ser riktig ut", its timeline and
-  last change in one muted line, then Rediger and Åpne prosjekt, with no
-  hairlines inside it. A suggestion opens with who sent it (their avatar
+  title, then its issues as a small form, no hairlines inside it: each the
+  field's name in a muted column, the fields that fix it in place (status
+  and date, a year, a source, Byggherre, Nettside; a drawing or a photo
+  links to the editor), and at the end a quiet ✓ ("Godkjenn": it looks
+  right) that turns a filled "Lagre" once a field changes, saving that
+  issue's fields alone (Enter saves, Escape takes it back). Only a fact
+  likely wrong says why, in a line above its fields; a missing one is its
+  empty field. Rediger and Åpne prosjekt close it, a copy icon at the
+  end ("Kopier for agent") copying its issues as a `$research` prompt,
+  each by the skill's JSON keys, for an agent to send fixes for (a
+  drawing or a photo is left out; with only those, there's no icon). While rows are worked
+  through they keep their place and group. A suggestion opens with who sent it (their avatar
   and name, their note quoted under it), then what it is: a change as
   its fields' diffs, each with a menu to leave it out; a new project as it
   reads. Its actions close it, no hairline above: quiet text buttons

@@ -1,25 +1,55 @@
 "use client";
-import { useId, useState } from "react";
-import { ArrowRight, Check, ChevronDown, CircleDashed, Pencil, TriangleAlert } from "lucide-react";
+import { type ReactNode, useId, useMemo, useState } from "react";
+import {
+  ArrowRight,
+  Check,
+  ChevronDown,
+  Copy,
+  CircleDashed,
+  Pencil,
+  TriangleAlert,
+} from "lucide-react";
 import ReviewSection from "./review-section";
 import { apiRequest, errorMessage } from "../lib/api-client";
 import { cx } from "../lib/cn";
 import {
-  finishYear,
   formatDateYear,
   formatPhaseDate,
+  type ListProject,
+  type Project,
   projectHref,
   projectPhases,
   projectPlace,
+  type Status,
+  unknownDeveloper,
+  statusOrder,
   statuses,
 } from "../lib/data";
+import { phaseDate } from "../lib/phase-track";
 import { phaseLabels } from "../lib/project-timeline";
-import type {
-  CheckIssue,
-  CheckMutation,
-  CheckQueueRow,
+import {
+  type CheckId,
+  type CheckIssue,
+  type CheckMutation,
+  type CheckQueueRow,
+  phaseOutOfOrder,
 } from "../lib/project-checks";
-import { button, statusTone, textTone } from "../lib/ui";
+import { applyChanges } from "../lib/suggestions";
+import {
+  button,
+  filledButton,
+  primaryTone,
+  statusTone,
+  textTone,
+} from "../lib/ui";
+import { useCommunity, useProjectRecord } from "./community-provider";
+import {
+  changedFields,
+  changesToSave,
+  fields,
+  finalize,
+  toDraft,
+} from "./project-edit";
 import { notify } from "./toast";
 
 const openLink =
@@ -69,22 +99,619 @@ function StatusLabel({ row }: { row: CheckQueueRow }) {
   );
 }
 
-/** The dated phases on its timeline, as Tidslinje shows them. */
-function timeline(row: CheckQueueRow) {
-  const project = row.project;
-  // Undated phases are left out, but a missing Ferdig year shows, unless
-  // it is only proposed.
-  return projectPhases(project)
-    .flatMap((phase) => {
-      const date =
-        phase === "completed"
-          ? finishYear(project)
-          : (project.phaseDates?.[phase] ?? "");
-      if (!date && (phase !== "completed" || project.status === "proposed"))
-        return [];
-      return [`${phaseLabels[phase]} ${date ? formatPhaseDate(date) : "–"}`];
-    })
-    .join(" · ") || "–";
+/**
+ * What each check's fix edits in place, as the editor's draft holds them;
+ * saving an issue saves only these. A drawing, a photo and staleness have
+ * none: they're drawn, added or looked into in the editor.
+ */
+const issueKeys: Partial<Record<CheckId, (keyof Project)[]>> = {
+  "start-passed": ["status", "phaseDates"],
+  overdue: ["status", "year"],
+  "finish-passed": ["status", "year"],
+  "phase-order": ["phaseDates", "year"],
+  "no-finish": ["year"],
+  "description-source": ["descriptionSource"],
+  "date-sources": ["phaseSources"],
+  developer: ["developer"],
+  website: ["website"],
+};
+
+const pick = (edits: Partial<Project>, keys: (keyof Project)[]) =>
+  Object.fromEntries(
+    Object.entries(edits).filter(([key]) =>
+      keys.includes(key as keyof Project),
+    ),
+  ) as Partial<Project>;
+const omit = (edits: Partial<Project>, keys: (keyof Project)[]) =>
+  Object.fromEntries(
+    Object.entries(edits).filter(
+      ([key]) => !keys.includes(key as keyof Project),
+    ),
+  ) as Partial<Project>;
+
+/** A small field with its name inside, before the value. */
+const inlineFrame = cx(
+  "flex min-h-9 min-w-0 items-center rounded-lg border bg-surface focus-within:ring-3",
+  "border-border-strong focus-within:border-accent/55 focus-within:ring-accent/12",
+  "has-disabled:opacity-45 pointer-coarse:min-h-10",
+);
+const inlineName = "shrink-0 pl-2.5 text-xs text-muted";
+const inlineInput =
+  "h-full min-h-8 w-full min-w-0 flex-1 bg-transparent px-2.5 text-ui text-ink outline-none placeholder:text-muted/80 max-md:text-base";
+
+function InlineField({
+  name,
+  label,
+  value,
+  placeholder,
+  onChange,
+  className,
+  disabled,
+  inputMode,
+}: {
+  name?: string;
+  /** Its accessible name, where it shows none. */
+  label?: string;
+  value: string;
+  placeholder?: string;
+  onChange: (value: string) => void;
+  className?: string;
+  disabled?: boolean;
+  inputMode?: "numeric" | "url" | "text";
+}) {
+  return (
+    <label className={cx(inlineFrame, className)}>
+      {name && <span className={inlineName}>{name}</span>}
+      <input
+        className={inlineInput}
+        value={value}
+        placeholder={placeholder}
+        disabled={disabled}
+        inputMode={inputMode}
+        type={inputMode === "url" ? "url" : "text"}
+        aria-label={name ? undefined : label}
+        spellCheck={false}
+        onChange={(event) => onChange(event.target.value)}
+      />
+    </label>
+  );
+}
+
+function StatusField({
+  value,
+  onChange,
+  disabled,
+}: {
+  value: Status;
+  onChange: (value: Status) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <label className={cx(inlineFrame, "relative shrink-0 pr-7")}>
+      <select
+        aria-label="Status"
+        className={cx(inlineInput, "appearance-none pr-0")}
+        value={value}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.value as Status)}
+      >
+        {statusOrder.map((status) => (
+          <option key={status} value={status}>
+            {statuses[status].label}
+          </option>
+        ))}
+      </select>
+      <ChevronDown
+        size={14}
+        aria-hidden="true"
+        className="pointer-events-none absolute right-2 text-muted"
+      />
+    </label>
+  );
+}
+
+const dateHint = "år eller mm.åååå";
+
+/**
+ * An issue as the research skill reads it: the JSON keys that fix it (its
+ * phases are Planfri's statuses) and what's wrong, in a line. A drawing and a photo are the moderator's; the
+ * skill sends neither.
+ */
+function agentLine(
+  issue: CheckIssue,
+  project: Project,
+  lastChange?: number,
+): string | null {
+  const status = statuses[project.status].label;
+  const date = (phase: Status) => formatPhaseDate(phaseDate(project, phase));
+  switch (issue.check) {
+    case "start-passed":
+      return `status: står som ${status}, men byggestart (timeline.construction) ${date("construction")} er passert`;
+    case "overdue":
+    case "finish-passed":
+      return `status: står som ${status}, men ferdig (timeline.completed) ${date("completed")} er passert`;
+    case "phase-order":
+      return `timeline: ${issue.reason}`;
+    case "no-finish":
+      return "timeline.completed: mangler";
+    case "description-source":
+      return "description: mangler kilde; send den sitert fra én side, med sources.description";
+    case "date-sources": {
+      const phases = projectPhases(project).filter(
+        (phase) => phaseDate(project, phase) && !project.phaseSources?.[phase],
+      );
+      return `sources: mangler for ${phases
+        .map((phase) => `${phase} (${date(phase)})`)
+        .join(", ")}; send hver med sin dato i timeline`;
+    }
+    case "developer":
+      return "developer: mangler";
+    case "website":
+      return "website: mangler";
+    case "stale":
+      return `ingenting nytt${
+        lastChange
+          ? ` siden ${formatDateYear(new Date(lastChange).toISOString())}`
+          : ""
+      }: se etter ny status, events og consultations`;
+    case "drawing":
+    case "photo":
+      return null;
+  }
+}
+
+/**
+ * A row's issues as a prompt for the research skill, in the form it starts
+ * an agent with for a project on Planfri, then what Ettersyn found; none
+ * when there's nothing for an agent to fix.
+ */
+function agentPrompt(project: Project, row: CheckQueueRow) {
+  const found = row.issues
+    .map((issue) => agentLine(issue, project, row.lastChange))
+    .filter((line) => line !== null);
+  if (!found.length) return null;
+  const known = [
+    project.developer !== unknownDeveloper && project.developer,
+    projectPlace(project),
+  ].filter(Boolean);
+  return [
+    `$research ${project.title} (${known.join(", ")}). On Planfri as ${project.id}: send only what's missing or wrong.`,
+    "",
+    "Ettersyn fant:",
+    ...found.map((line) => `- ${line}`),
+  ].join("\n");
+}
+
+/**
+ * An open row: each issue with what fixes it in place, and one button that
+ * approves it as it is ("Godkjenn") or, once changed, saves the change.
+ */
+function RowBody({
+  row,
+  listed,
+  onMutate,
+  onSaved,
+  onOpenProject,
+  onEditProject,
+}: {
+  row: CheckQueueRow;
+  listed: ListProject;
+  onMutate: (mutation: CheckMutation, message: string) => Promise<void>;
+  onSaved: () => Promise<void>;
+  onOpenProject?: (projectId: string) => void;
+  onEditProject?: (projectId: string) => void;
+}) {
+  const { mutate } = useCommunity();
+  const record = useProjectRecord(listed);
+  // Until the record arrives, the fields show the list's form, unchangeable.
+  const base = useMemo(
+    () =>
+      record ??
+      ({
+        ...listed,
+        description: "",
+        updates: [],
+      } as unknown as Project),
+    [record, listed],
+  );
+  const start = useMemo(() => toDraft(base), [base]);
+  const [edits, setEdits] = useState<Partial<Project>>({});
+  const draft = { ...start, ...edits };
+  const [busy, setBusy] = useState<CheckId>();
+  const [errors, setErrors] = useState<Partial<Record<CheckId, string>>>({});
+  const ready = Boolean(record);
+
+  const edit = (patch: Partial<Project>, check: CheckId) => {
+    setEdits((current) => ({ ...current, ...patch }));
+    setErrors((current) => ({ ...current, [check]: undefined }));
+  };
+  const changed = (check: CheckId) =>
+    (issueKeys[check] ?? []).some(
+      (key) =>
+        key in edits &&
+        JSON.stringify(edits[key] ?? "") !== JSON.stringify(start[key] ?? ""),
+    );
+
+  async function run(check: CheckId, task: () => Promise<void>) {
+    if (busy) return;
+    setBusy(check);
+    setErrors((current) => ({ ...current, [check]: undefined }));
+    try {
+      await task();
+    } catch (failure) {
+      setErrors((current) => ({
+        ...current,
+        [check]: errorMessage(failure, "Kunne ikke lagre."),
+      }));
+    }
+    setBusy(undefined);
+  }
+
+  function save(check: CheckId) {
+    const keys = issueKeys[check] ?? [];
+    const issueDraft = { ...start, ...pick(edits, keys) };
+    const ids = changedFields(issueDraft, base);
+    if (!ids.length) {
+      setEdits((current) => omit(current, keys));
+      return;
+    }
+    const problem = ids
+      .map((id) => fields[id].error?.(finalize(issueDraft)))
+      .find(Boolean);
+    if (problem) {
+      setErrors((current) => ({ ...current, [check]: problem }));
+      return;
+    }
+    void run(check, async () => {
+      const project = applyChanges(base, changesToSave(issueDraft, ids), {
+        trusted: true,
+      });
+      await mutate({
+        action: "project",
+        project,
+        create: false,
+        membership: false,
+      });
+      setEdits((current) => omit(current, keys));
+      await onSaved();
+      notify("Lagret");
+    });
+  }
+
+  const approve = (check: CheckId) =>
+    void run(check, () =>
+      onMutate(
+        { action: "silence", projectId: row.project.id, check },
+        "Godkjent",
+      ),
+    );
+
+  /** A phase's date as the draft has it; Ferdig's is the year. */
+  const dateOf = (phase: Status) =>
+    phase === "completed" ? draft.year : (draft.phaseDates?.[phase] ?? "");
+  const setDate = (phase: Status, value: string, check: CheckId) =>
+    edit(
+      phase === "completed"
+        ? { year: value }
+        : { phaseDates: { ...draft.phaseDates, [phase]: value } },
+      check,
+    );
+  const dateField = (phase: Status, check: CheckId, named = true) => (
+    <InlineField
+      key={phase}
+      name={named ? phaseLabels[phase] : undefined}
+      label={phaseLabels[phase]}
+      value={dateOf(phase)}
+      placeholder={phase === "completed" || !named ? "åååå" : dateHint}
+      inputMode={phase === "completed" ? "numeric" : "text"}
+      className={named ? "flex-1 basis-40" : "w-24"}
+      disabled={!ready}
+      onChange={(value) => setDate(phase, value, check)}
+    />
+  );
+  const statusField = (check: CheckId) => (
+    <StatusField
+      key="status"
+      value={draft.status}
+      disabled={!ready}
+      onChange={(status) => edit({ status }, check)}
+    />
+  );
+  const textField = (
+    key: "descriptionSource" | "developer" | "website",
+    check: CheckId,
+    placeholder: string,
+  ) => (
+    <InlineField
+      label={
+        key === "descriptionSource"
+          ? "Kilde for beskrivelsen"
+          : key === "developer"
+            ? "Byggherre"
+            : "Nettside"
+      }
+      value={draft[key] ?? ""}
+      placeholder={placeholder}
+      inputMode={key === "developer" ? "text" : "url"}
+      className="w-full"
+      disabled={!ready}
+      onChange={(value) => edit({ [key]: value }, check)}
+    />
+  );
+  const editorButton = (label: string) =>
+    onEditProject ? (
+      <button
+        type="button"
+        className={cx(
+          button(textTone, "min-h-9 rounded-lg px-1.5 text-ui"),
+          "-ml-1.5",
+        )}
+        onClick={() => onEditProject(row.project.id)}
+      >
+        <Pencil size={14} aria-hidden="true" />
+        {label}
+      </button>
+    ) : null;
+
+  /** The field an issue is about, and what fixes it. */
+  function view(issue: CheckIssue): { name: string; controls: ReactNode } {
+    const { check } = issue;
+    switch (check) {
+      case "start-passed":
+        return {
+          name: "Status",
+          controls: [
+            statusField(check),
+            dateField("construction", check, false),
+          ],
+        };
+      case "overdue":
+      case "finish-passed":
+        return {
+          name: "Status",
+          controls: [statusField(check), dateField("completed", check, false)],
+        };
+      case "phase-order": {
+        const order = phaseOutOfOrder(base);
+        return {
+          name: "Datoer",
+          controls: order && [
+            dateField(order.earlier.phase, check),
+            dateField(order.later.phase, check),
+          ],
+        };
+      }
+      case "no-finish":
+        return {
+          name: "Ferdig",
+          controls: dateField("completed", check, false),
+        };
+      case "description-source":
+        return {
+          name: "Beskrivelse",
+          controls: textField("descriptionSource", check, "Kilde, https://…"),
+        };
+      case "date-sources":
+        return {
+          name: "Kilder",
+          controls: projectPhases(base)
+            .filter(
+              (phase) => phaseDate(base, phase) && !base.phaseSources?.[phase],
+            )
+            .map((phase) => (
+              <InlineField
+                key={phase}
+                name={`${phaseLabels[phase]} ${formatPhaseDate(phaseDate(base, phase))}`}
+                value={draft.phaseSources?.[phase] ?? ""}
+                placeholder="https://…"
+                inputMode="url"
+                className="w-full"
+                disabled={!ready}
+                onChange={(value) =>
+                  edit(
+                    { phaseSources: { ...draft.phaseSources, [phase]: value } },
+                    check,
+                  )
+                }
+              />
+            )),
+        };
+      case "developer":
+        return {
+          name: "Byggherre",
+          controls: textField("developer", check, "Mangler"),
+        };
+      case "website":
+        return {
+          name: "Nettside",
+          controls: textField("website", check, "https://…"),
+        };
+      case "drawing":
+        return { name: "Kart", controls: editorButton("Tegn i editoren") };
+      case "photo":
+        return { name: "Bilde", controls: editorButton("Legg til i editoren") };
+      case "stale":
+        return {
+          name: "Sist endret",
+          controls: (
+            <span className="text-ui text-ink-soft">
+              {row.lastChange
+                ? formatDateYear(new Date(row.lastChange).toISOString())
+                : "–"}
+            </span>
+          ),
+        };
+    }
+  }
+
+  const prompt = agentPrompt(base, row);
+  async function copy() {
+    if (!prompt) return;
+    try {
+      await navigator.clipboard.writeText(prompt);
+      notify("Kopiert");
+    } catch {
+      notify("Kunne ikke kopiere.", { error: true });
+    }
+  }
+
+  // A form of what's wrong: each issue's field by name, what fixes it, and
+  // one button that approves it as it is or, once changed, saves it. Only
+  // facts likely wrong say why; a missing one shows as its empty field.
+  return (
+    <>
+      <ul aria-label="Avvik">
+        {row.issues.map((issue) => {
+          const { check } = issue;
+          const dirty = changed(check);
+          const { name, controls } = view(issue);
+          const error = errors[check];
+          const note = issue.severity === "serious" || check === "stale";
+          return (
+            <li
+              key={check}
+              className="flex items-start gap-3 py-1"
+              data-check={check}
+              onKeyDown={(event) => {
+                if (!(event.target instanceof HTMLInputElement)) return;
+                if (event.key === "Enter" && dirty) {
+                  event.preventDefault();
+                  save(check);
+                } else if (event.key === "Escape" && dirty) {
+                  // Takes the change back, rather than closing the panel.
+                  event.stopPropagation();
+                  setEdits((current) => omit(current, issueKeys[check] ?? []));
+                }
+              }}
+            >
+              <span className="flex min-h-9 w-22 shrink-0 items-center text-ui text-muted max-md:w-20">
+                {name}
+              </span>
+              <div className="min-w-0 flex-1">
+                {note && (
+                  <p className="flex min-h-9 items-center gap-1.5 text-ui text-ink">
+                    {issue.severity === "serious" && (
+                      <span
+                        className="size-1.5 shrink-0 rounded-full bg-warning"
+                        aria-hidden="true"
+                      />
+                    )}
+                    {issue.reason}
+                  </p>
+                )}
+                {!note && <span className="sr-only">{issue.reason}</span>}
+                {controls && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {controls}
+                  </div>
+                )}
+                {error && (
+                  <p role="alert" className="mt-1 text-xs text-danger">
+                    {error}
+                  </p>
+                )}
+              </div>
+              {dirty ? (
+                <button
+                  type="button"
+                  className={cx(
+                    filledButton(
+                      primaryTone,
+                      "min-h-9 rounded-lg px-3 text-ui",
+                    ),
+                    "relative shrink-0",
+                  )}
+                  disabled={Boolean(busy)}
+                  onClick={() => save(check)}
+                >
+                  {busy === check ? "Lagrer …" : "Lagre"}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="relative grid size-9 shrink-0 place-items-center rounded-lg text-muted hover:bg-ink/[0.05] hover:text-ink disabled:opacity-45"
+                  aria-label="Godkjenn"
+                  data-tooltip="Ser riktig ut"
+                  disabled={Boolean(busy)}
+                  onClick={() => approve(check)}
+                >
+                  <Check size={16} aria-hidden="true" />
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <RowActions
+        project={row.project}
+        onCopy={prompt ? () => void copy() : undefined}
+        onOpenProject={onOpenProject}
+        onEditProject={onEditProject}
+      />
+    </>
+  );
+}
+
+/**
+ * What closes an open row: Rediger and Åpne prosjekt, and, at the end, the
+ * issues copied as a prompt for an agent to research and fix.
+ */
+function RowActions({
+  project,
+  onCopy,
+  onOpenProject,
+  onEditProject,
+}: {
+  project: CheckQueueRow["project"];
+  onCopy?: () => void;
+  onOpenProject?: (projectId: string) => void;
+  onEditProject?: (projectId: string) => void;
+}) {
+  return (
+    <div className="mt-1.5 -ml-1.5 flex items-center gap-1">
+      {onEditProject ? (
+        <button
+          type="button"
+          className={button(textTone, "min-h-8 rounded-lg px-1.5 text-ui")}
+          onClick={() => onEditProject(project.id)}
+        >
+          <Pencil size={14} aria-hidden="true" />
+          Rediger
+        </button>
+      ) : null}
+      {onOpenProject ? (
+        <button
+          type="button"
+          className={cx(openLink, "px-1.5")}
+          data-press=""
+          onClick={() => onOpenProject(project.id)}
+        >
+          Åpne prosjekt
+          <ArrowRight size={14} aria-hidden="true" />
+        </button>
+      ) : (
+        <a
+          href={projectHref(project.id, project.slug)}
+          className={cx(openLink, "px-1.5")}
+        >
+          Åpne prosjekt
+          <ArrowRight size={14} aria-hidden="true" />
+        </a>
+      )}
+      {onCopy && (
+        <button
+          type="button"
+          className="relative ml-auto grid size-9 shrink-0 place-items-center rounded-lg text-muted hover:bg-ink/[0.05] hover:text-ink"
+          aria-label="Kopier for agent"
+          data-tooltip="Kopier for agent"
+          data-copy-issues=""
+          onClick={onCopy}
+        >
+          <Copy size={16} aria-hidden="true" />
+        </button>
+      )}
+    </div>
+  );
 }
 
 function CheckRowView({
@@ -92,6 +719,7 @@ function CheckRowView({
   expanded,
   onToggle,
   onMutate,
+  onSaved,
   onOpenProject,
   onEditProject,
 }: {
@@ -99,38 +727,20 @@ function CheckRowView({
   expanded: boolean;
   onToggle: () => void;
   onMutate: (mutation: CheckMutation, message: string) => Promise<void>;
+  onSaved: () => Promise<void>;
   onOpenProject?: (projectId: string) => void;
   onEditProject?: (projectId: string) => void;
 }) {
   const bodyId = useId();
   const [mounted, setMounted] = useState(expanded);
   if (expanded && !mounted) setMounted(true);
-  const [busy, setBusy] = useState<string>();
-  const [error, setError] = useState("");
+  const { projects } = useCommunity();
   const { project, issues } = row;
+  const listed = projects.find((item) => item.id === project.id);
   const [first] = issues;
 
-  async function silence(issue: CheckIssue) {
-    if (busy) return;
-    setBusy(issue.check);
-    setError("");
-    try {
-      await onMutate(
-        { action: "silence", projectId: project.id, check: issue.check },
-        "Markert som riktig",
-      );
-    } catch (failure) {
-      setError(errorMessage(failure, "Kunne ikke lagre."));
-    }
-    setBusy(undefined);
-  }
-
-  const changed = row.lastChange
-    ? formatDateYear(new Date(row.lastChange).toISOString())
-    : "";
-
-  // Closed: the title and the first issue. Open: the issues themselves, each
-  // with its "Ser riktig ut", then the facts they're about in a quiet line.
+  // Closed: the title and the first issue. Open: its status and place, then
+  // the issues, each fixed or approved where it stands.
   return (
     <article
       className={listRow}
@@ -161,7 +771,10 @@ function CheckRowView({
               <span className="min-w-0 truncate">{projectPlace(project)}</span>
             </span>
           ) : (
-            <span className="min-w-0 truncate text-xs text-muted" data-summary="">
+            <span
+              className="min-w-0 truncate text-xs text-muted"
+              data-summary=""
+            >
               {first.reason}
               {more(issues.length - 1)}
             </span>
@@ -189,84 +802,24 @@ function CheckRowView({
       >
         <div className="min-h-0 overflow-hidden">
           {mounted && (
-            <div className="pt-1 pb-2">
-              <ul aria-label="Avvik">
-                {issues.map((issue) => (
-                  <li
-                    key={issue.check}
-                    className="flex min-h-9 items-center gap-2.5"
-                    data-check={issue.check}
-                  >
-                    <span
-                      className={cx(
-                        "size-1.5 shrink-0 rounded-full",
-                        issue.severity === "serious"
-                          ? "bg-warning"
-                          : "bg-border-strong",
-                      )}
-                      aria-hidden="true"
-                    />
-                    <span className="min-w-0 flex-1 py-1.5 text-ui leading-5 text-ink">
-                      {issue.reason}
-                    </span>
-                    <button
-                      type="button"
-                      className="relative inline-flex min-h-7 shrink-0 items-center gap-1 rounded-md px-1.5 text-xs font-medium text-muted hover:bg-ink/[0.05] hover:text-ink disabled:opacity-45 after:absolute after:inset-x-0 after:-inset-y-1"
-                      disabled={Boolean(busy)}
-                      onClick={() => void silence(issue)}
-                    >
-                      {busy === issue.check ? (
-                        "Lagrer …"
-                      ) : (
-                        <>
-                          <Check size={13} aria-hidden="true" />
-                          Ser riktig ut
-                        </>
-                      )}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-              <p className="mt-2 text-xs leading-5 text-muted" data-check-facts="">
-                {timeline(row)}
-                {changed && <span className="block">Sist endret {changed}</span>}
-              </p>
-              {error && (
-                <p role="alert" className="mt-2 text-ui text-danger">
-                  {error}
-                </p>
+            <div className="pt-0.5 pb-2">
+              {listed ? (
+                <RowBody
+                  row={row}
+                  listed={listed}
+                  onMutate={onMutate}
+                  onSaved={onSaved}
+                  onOpenProject={onOpenProject}
+                  onEditProject={onEditProject}
+                />
+              ) : null}
+              {!listed && (
+                <RowActions
+                  project={project}
+                  onOpenProject={onOpenProject}
+                  onEditProject={onEditProject}
+                />
               )}
-              <div className="mt-2 -ml-1.5 flex items-center gap-1">
-                {onEditProject ? (
-                  <button
-                    type="button"
-                    className={button(textTone, "min-h-8 rounded-lg px-1.5 text-ui")}
-                    onClick={() => onEditProject(project.id)}
-                  >
-                    <Pencil size={14} aria-hidden="true" />
-                    Rediger
-                  </button>
-                ) : null}
-                {onOpenProject ? (
-                  <button
-                    type="button"
-                    className={cx(openLink, "px-1.5")}
-                    data-press=""
-                    onClick={() => onOpenProject(project.id)}
-                  >
-                    Åpne prosjekt
-                    <ArrowRight size={14} aria-hidden="true" />
-                  </button>
-                ) : (
-                  <a
-                    href={projectHref(project.id, project.slug)}
-                    className={cx(openLink, "px-1.5")}
-                  >
-                    Åpne prosjekt
-                    <ArrowRight size={14} aria-hidden="true" />
-                  </a>
-                )}
-              </div>
             </div>
           )}
         </div>
@@ -300,12 +853,20 @@ export default function CheckQueue({
   /** After a change, which changes the count in the account menu. */
   onChange?: () => void;
 }) {
+  // Rows stay where they stood as they're worked through: a fix that makes
+  // one rank lower doesn't move it away under the pointer.
+  const settle = (next: CheckQueueRow[]) => {
+    const place = new Map(rows.map((row, index) => [row.project.id, index]));
+    const at = (row: CheckQueueRow) => place.get(row.project.id) ?? Infinity;
+    onRows([...next].sort((a, b) => at(a) - at(b)));
+  };
   async function mutate(mutation: CheckMutation, message: string) {
-    const next = await apiRequest<CheckQueueRow[]>("/api/checks", {
-      method: "POST",
-      body: JSON.stringify(mutation),
-    });
-    onRows(next);
+    settle(
+      await apiRequest<CheckQueueRow[]>("/api/checks", {
+        method: "POST",
+        body: JSON.stringify(mutation),
+      }),
+    );
     onChange?.();
     if (mutation.action === "silence")
       notify(message, {
@@ -319,8 +880,26 @@ export default function CheckQueue({
       });
   }
 
+  /** After a fix saved in place: the queue as it reads now. */
+  async function reload() {
+    settle(await apiRequest<CheckQueueRow[]>("/api/checks"));
+    onChange?.();
+  }
+
   // Wrong facts first, then what's missing: each under its own head, so the
   // button's count (the first group's) reads as what it counts.
+  // The open row stays in the group it opened in: fixing its last wrong
+  // fact doesn't fold it away under what's missing while it's worked on.
+  const [stay, setStay] = useState<{ id: string; serious: boolean } | null>(
+    null,
+  );
+  const opened = rows.find((row) => row.project.id === openId);
+  if (opened && stay?.id !== openId)
+    setStay({ id: opened.project.id, serious: serious(opened.issues) });
+  const isSerious = (row: CheckQueueRow) =>
+    stay && stay.id === openId && stay.id === row.project.id
+      ? stay.serious
+      : serious(row.issues);
   const groups = [
     {
       id: "serious",
@@ -328,7 +907,7 @@ export default function CheckQueue({
       icon: TriangleAlert,
       tone: "text-warning",
       open: true,
-      rows: rows.filter((row) => serious(row.issues)),
+      rows: rows.filter(isSerious),
     },
     {
       id: "minor",
@@ -336,7 +915,7 @@ export default function CheckQueue({
       icon: CircleDashed,
       tone: "text-muted",
       open: false,
-      rows: rows.filter((row) => !serious(row.issues)),
+      rows: rows.filter((row) => !isSerious(row)),
     },
   ].filter((group) => group.rows.length);
   return groups.map(({ id, title, icon, tone, open, rows: groupRows }) => (
@@ -349,7 +928,10 @@ export default function CheckQueue({
       count={groupRows.length}
       defaultOpen={open}
     >
-      <ul className="list-none divide-y divide-border p-0" data-check-group={id}>
+      <ul
+        className="list-none divide-y divide-border p-0"
+        data-check-group={id}
+      >
         {groupRows.map((row) => (
           <li key={row.project.id}>
             <CheckRowView
@@ -357,6 +939,7 @@ export default function CheckQueue({
               expanded={openId === row.project.id}
               onToggle={() => onToggle(row.project.id)}
               onMutate={mutate}
+              onSaved={reload}
               onOpenProject={onOpenProject}
               onEditProject={onEditProject}
             />

@@ -739,7 +739,7 @@ test("moderators approve an agent's change in place, leaving fields out", async 
   await context.close();
 });
 
-test("Ettersyn lists projects to check for moderators only; Ser riktig ut silences an issue", async ({
+test("Ettersyn lists projects to check for moderators only; Godkjenn silences an issue, and one is fixed in place", async ({
   browser,
   request,
 }) => {
@@ -817,7 +817,7 @@ test("Ettersyn lists projects to check for moderators only; Ser riktig ut silenc
   }
   const row = page.locator(`article[data-check-row="${project.id}"]`);
   await expect(row.locator("[data-summary]")).toHaveText(
-    "Byggestart 2020 er passert, men står som Planlegges · 2 til",
+    "Byggestart 2020 passert · 2 til",
   );
   await expect(row.locator('[data-severity="serious"]')).toHaveCount(1);
   // Wrong statuses come before rows that only miss facts.
@@ -842,15 +842,25 @@ test("Ettersyn lists projects to check for moderators only; Ser riktig ut silenc
   await row.locator("[data-row-toggle]").click();
   await expect(row).toHaveAttribute("data-expanded", "true");
   await expect(row.locator("[data-check]")).toHaveCount(3);
-  await expect(row).toContainText("Planstart 2016 · Byggestart 2020 · Ferdig 2030");
+  // Each issue shows the fields that fix it, as they are.
+  const started = row.locator('[data-check="start-passed"]');
+  await expect(started.getByRole("combobox", { name: "Status" })).toHaveValue("planned");
+  await expect(started.getByRole("textbox", { name: "Byggestart" })).toHaveValue("2020");
   await shot(page, "ettersyn");
   await row
     .locator('[data-check="photo"]')
-    .getByRole("button", { name: "Ser riktig ut" })
+    .getByRole("button", { name: "Godkjenn" })
     .click();
-  await expect(page.getByText("Markert som riktig")).toBeVisible();
+  await expect(page.getByText("Godkjent")).toBeVisible();
   await expect(row.locator('[data-check="photo"]')).toHaveCount(0);
   await expect(row.locator("[data-check]")).toHaveCount(2);
+
+  // Changed, its Godkjenn turns Lagre and saves the project.
+  await started.getByRole("combobox", { name: "Status" }).selectOption("construction");
+  await started.getByRole("button", { name: "Lagre" }).click();
+  await expect(page.getByText("Lagret", { exact: true })).toBeVisible();
+  await expect(started).toHaveCount(0);
+  await expect(row.locator("[data-check]")).toHaveCount(1);
 
   // Silences hold while the fields their check reads stay as they were.
   const queue = async () =>
@@ -861,7 +871,8 @@ test("Ettersyn lists projects to check for moderators only; Ser riktig ut silenc
     (await queue())
       .find((item) => item.project.id === project.id)
       ?.issues.map((issue) => issue.check);
-  expect(await issues()).toEqual(["start-passed", "date-sources"]);
+  expect(await issues()).toEqual(["date-sources"]);
+  // Planlegges again, as it was.
   expect(
     (
       await mutation(
