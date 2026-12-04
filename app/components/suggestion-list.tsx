@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
+  type ReactNode,
 } from "react";
 import dynamic from "next/dynamic";
 import Image from "next/image";
@@ -18,6 +19,7 @@ import {
   Bot,
   Check,
   ChevronDown,
+  ChevronRight,
   CircleSlash,
   Ellipsis,
   History,
@@ -40,7 +42,7 @@ import {
   geometryChange,
   overlayPaths,
   type DiffPart,
-  consultationChanges,
+  timelineChanges,
 } from "../lib/diff";
 import {
   blankProject,
@@ -499,45 +501,106 @@ function PhotoDiff({ before, after }: { before: Project; after: Project }) {
   );
 }
 
+/** A line of a timeline's change: new as a chip, gone struck, else its words marked. */
+function LineChange({ before, after }: { before?: string; after?: string }) {
+  if (!after)
+    return (
+      <span className="flex min-w-0 flex-wrap items-center gap-1.5 wrap-anywhere">
+        <del className={removedChip}>{before}</del>
+        <span className="text-xs text-muted">fjernet</span>
+      </span>
+    );
+  if (!before) return <ins className={cx(addedChip, "wrap-anywhere")}>{after}</ins>;
+  return (
+    <p className="min-w-0 pt-0.5 text-ui leading-relaxed wrap-anywhere">
+      <Parts parts={diffWords(before, after)} />
+    </p>
+  );
+}
+
 /**
- * The timeline's change: its phases and events in one line, as other
- * fields are; then each consultation added, changed or removed on a line
- * of its own, since what's in one (a deadline, a link) is what matters.
+ * The timeline's change, only what changed: where the project stands; its
+ * steps in order, those added, removed or redated marked and the one it's
+ * in named; then each event, consultation, source and estimate changed,
+ * on a line of its own with its words marked.
  */
 function TimelineDiff({ before, after }: { before: Project; after: Project }) {
-  const plain = (project: Project) =>
-    fields.timeline.show({
-      ...project,
-      updates: project.updates.filter((update) => !update.consultation),
+  const change = useMemo(() => timelineChanges(before, after), [before, after]);
+  const rows: { key: string; label: string; body: ReactNode; consultation?: string }[] = [];
+  if (change.standing)
+    rows.push({
+      key: "standing",
+      label: "Status",
+      body: <ValueChange before={change.standing[0]} after={change.standing[1]} />,
     });
-  const changes = consultationChanges(before, after);
+  if (change.steps)
+    rows.push({
+      key: "steps",
+      label: "Faser",
+      body: (
+        <ol className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-1.5" data-timeline-steps="">
+          {change.steps.map((step, index) => (
+            <li key={index} className="flex items-center gap-1" data-step={step.state}>
+              {index > 0 && (
+                <ChevronRight size={12} className="shrink-0 text-muted" aria-hidden="true" />
+              )}
+              {step.state === "added" ? (
+                <ins className={addedChip}>{step.text}</ins>
+              ) : step.state === "removed" ? (
+                <del className={removedChip}>{step.text}</del>
+              ) : (
+                <span
+                  className={cx(
+                    chip,
+                    "bg-surface-subtle",
+                    step.state === "changed" || step.now ? "text-ink" : "text-ink-soft",
+                  )}
+                >
+                  {step.was ? (
+                    <span>
+                      <Parts parts={diffWords(step.was, step.text)} />
+                    </span>
+                  ) : (
+                    step.text
+                  )}
+                </span>
+              )}
+              {step.now && <span className="text-xs font-medium text-muted">nå</span>}
+            </li>
+          ))}
+        </ol>
+      ),
+    });
+  for (const line of change.lines)
+    rows.push({
+      key: `${line.kind} ${line.id}`,
+      label: line.kind,
+      body: <LineChange before={line.before} after={line.after} />,
+      consultation:
+        line.kind === "Høring"
+          ? !line.before
+            ? "added"
+            : !line.after
+              ? "removed"
+              : "changed"
+          : undefined,
+    });
+  if (!rows.length)
+    return (
+      <ValueChange
+        before={fields.timeline.show(before)}
+        after={fields.timeline.show(after)}
+      />
+    );
   return (
-    <div className="space-y-2">
-      {(plain(before) !== plain(after) || !changes.length) && (
-        <ValueChange before={plain(before)} after={plain(after)} />
-      )}
-      {changes.map((change) => (
-        <div
-          key={change.id}
-          className="flex min-w-0 items-start gap-2 text-ui"
-          data-consultation-diff={
-            !change.before ? "added" : !change.after ? "removed" : "changed"
-          }
-        >
-          <span className="shrink-0 pt-0.5 text-xs font-medium text-muted">
-            Høring
-          </span>
-          {change.after ? (
-            <ValueChange before={change.before ?? "–"} after={change.after} />
-          ) : (
-            <span className="flex min-w-0 flex-wrap items-center gap-1.5 wrap-anywhere">
-              <del className={removedChip}>{change.before}</del>
-              <span className="text-xs text-muted">fjernet</span>
-            </span>
-          )}
+    <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-2">
+      {rows.map((row) => (
+        <div key={row.key} className="contents" data-consultation-diff={row.consultation}>
+          <dt className="pt-1 text-xs font-medium text-muted">{row.label}</dt>
+          <dd className="min-w-0">{row.body}</dd>
         </div>
       ))}
-    </div>
+    </dl>
   );
 }
 

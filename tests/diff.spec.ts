@@ -7,6 +7,7 @@ import {
   diffSequences,
   diffWords,
   type DiffPart,
+  timelineChanges,
 } from "../app/lib/diff";
 
 /** Both sides of a diff, rebuilt from its parts. */
@@ -169,6 +170,44 @@ test("consultations: each added, changed or removed one on its own", () => {
   expect(changes[0].after).toBe(
     "Planprogram på høring · åpnet 20. november 2026 · frist 1. februar 2027 · Oslo kommune · https://example.org/a",
   );
+});
+
+test("timeline: only what changed, step by step", () => {
+  const before = {
+    timeline: [
+      { id: "p", phase: "proposed" as const, date: "2015" },
+      { id: "l", phase: "planned" as const, date: "2020", now: true as const },
+      { id: "f", phase: "completed" as const, date: "2029" },
+    ],
+    updates: [{ id: "e", title: "Vedtatt", date: "2021" }],
+  };
+  const after = {
+    timeline: [
+      { id: "p", phase: "proposed" as const, date: "2015" },
+      { id: "l", phase: "planned" as const, date: "2022" },
+      { id: "b", phase: "construction" as const, date: "2025", now: true as const },
+      { id: "f", phase: "completed" as const, date: "2029" },
+    ],
+    updates: [{ id: "e", title: "Vedtatt i bystyret", date: "2021" }],
+  };
+  const change = timelineChanges(before, after);
+  expect(change.standing).toEqual(["Planlegges", "Under bygging"]);
+  expect(change.steps?.map((step) => [step.state, step.now])).toEqual([
+    ["same", false],
+    ["changed", false],
+    ["added", true],
+    ["same", false],
+  ]);
+  expect(change.steps?.[1].was).toMatch(/2020$/);
+  expect(change.lines).toEqual([
+    {
+      id: "e",
+      kind: "Hendelse",
+      before: "Vedtatt · 2021",
+      after: "Vedtatt i bystyret · 2021",
+    },
+  ]);
+  expect(timelineChanges(before, before)).toEqual({ lines: [] });
 });
 
 test("lists: what is kept, gained and lost", () => {
