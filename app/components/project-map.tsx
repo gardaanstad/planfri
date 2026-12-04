@@ -97,7 +97,7 @@ type MapLayer = "standard" | "streets" | "osm";
 
 // Selected lines draw heavier, areas only fill deeper; shared by the first
 // render and selection.
-// Not yet built: planned dashed, proposed dotted.
+// An area proposed draws dotted; planned or later, solid.
 /** Leaflet's own hooks for a view change, which `fly` drives frame by frame. */
 type Mover = L.Map & {
   _stop(): void;
@@ -181,11 +181,11 @@ L.Polyline.mergeOptions({ noClip: true });
     layer._path.style.setProperty("--fill-opacity", String(fillOpacity));
   };
 }
-// An area's edge is dotted while proposed and dashed while planned.
+// An area's edge is dotted while proposed, and solid once planned, as
+// under construction.
 const areaDashes: Partial<Record<Status, string>> = {
   // Round caps add the stroke width to each dash: short dashes, wide gaps.
   proposed: "3, 9",
-  planned: "7, 5",
 };
 // A proposal's line is dashed in its neutral grey, whatever its kind:
 // plainer and quieter than a line decided on. Square ends, so the dashes
@@ -580,7 +580,7 @@ export type MapOverlay = {
 };
 /**
  * What the map's colours and lines mean: a status each, its line as the map
- * draws it (proposed dotted, planned dashed, the rest solid); then the
+ * draws it (proposed dotted, the rest solid); then the
  * kinds of line, and the forms a project takes, drawn in a neutral grey.
  */
 function MapLegend({
