@@ -453,6 +453,7 @@ function toView({
       kind: "agent",
       title: current?.title ?? rawTitle(data.raw),
       data,
+      project: current ?? undefined,
     };
   if (row.kind === "project" && "project" in data)
     return {

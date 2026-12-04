@@ -941,7 +941,16 @@ variant); never use `@media (hover)` by hand.
   its title and first issue closed; open, its status and place under the
   title, its issues each with a quiet "Ser riktig ut", its timeline and
   last change in one muted line, then Rediger and Åpne prosjekt, with no
-  hairlines inside it.
+  hairlines inside it. A suggestion opens with who sent it (their avatar
+  and name, their note quoted under it), then what it is: a change as
+  its fields' diffs, each with a menu to leave it out; a new project as it
+  reads. Its actions close it, no hairline above: quiet text buttons
+  (Rediger, Åpne prosjekt) at the start, "Avvis" (outlined) and
+  "Godkjenn" (filled, a check) at the end; Avvis swaps the row for a
+  reason and "Avvis forslag". An agent's change to a project shows as a
+  correction does, the change read as the editor would save it, and is
+  approved in place ("Åpne i editor" stays beside, quiet); an agent's new
+  project, having no drawing, has "Åpne i editor" in Godkjenn's place.
 - **Notes** (`noteFrame`: the list's welcome, an open consultation): a
   quiet `rounded-xl` box on `accent-soft`, its ✕ at the top right.
 - **Standalone pages** (/logg-inn, /konto, /personvern, /apne-data, a

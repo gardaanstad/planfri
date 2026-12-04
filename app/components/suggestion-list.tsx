@@ -23,12 +23,10 @@ import {
   History,
   Inbox,
   Lightbulb,
-  MessageSquareText,
   Pencil,
   Plus,
   RotateCcw,
   TriangleAlert,
-  X,
 } from "lucide-react";
 import { apiRequest, errorMessage } from "../lib/api-client";
 import { cx } from "../lib/cn";
@@ -66,6 +64,7 @@ import {
   type SuggestionStatus,
   tipTitle,
 } from "../lib/suggestions";
+import type { ListProject } from "../lib/data";
 import {
   button,
   filledButton,
@@ -83,7 +82,15 @@ import { Menu } from "@base-ui/react/menu";
 import { PanelHeader } from "./panel";
 import BackLink from "./back-link";
 import ProfileAvatar from "./profile-avatar";
-import { fields, useProjectTitle, type FieldId } from "./project-edit";
+import {
+  changedFields,
+  changesToSave,
+  fields,
+  invalidFields,
+  toDraft,
+  useProjectTitle,
+  type FieldId,
+} from "./project-edit";
 import { useCommunity } from "./community-provider";
 import { withRecord } from "../lib/list-project";
 import RelativeTime from "./relative-time";
@@ -653,42 +660,31 @@ function FieldMenu({
   );
 }
 
-function CorrectionBody({
-  suggestion,
+/**
+ * Fields changed, each as the queue shows it; in the queue each can be left
+ * out of the approval from its menu.
+ */
+function ChangeList({
+  ids,
+  before,
+  after,
   queue,
   excluded,
   onExclude,
+  stale = () => false,
 }: {
-  suggestion: Extract<Suggestion, { kind: "correction" }>;
+  ids: FieldId[];
+  before: Project;
+  after: Project;
   queue: boolean;
   excluded: FieldId[];
   onExclude: (field: FieldId, excluded: boolean) => void;
+  /** Changed on the project since the suggestion was sent. */
+  stale?: (field: FieldId) => boolean;
 }) {
-  const { data } = suggestion;
-  // As read in the explorer, with the programme it's in: the list's form
-  // laid over the record the suggestion came with.
-  const { projects } = useCommunity();
-  const record = suggestion.project;
-  const listed = record && projects.find((item) => item.id === record.id);
-  const project = listed ? withRecord(listed, record) : record;
-  if (!project) return null;
-  // The queue compares with the project as it is now; elsewhere, with how it
-  // was when the suggestion was sent.
-  const before = queue ? project : { ...project, ...data.base };
-  const after = applyChanges(before, data.changes);
-  const stale = (field: FieldId) =>
-    queue &&
-    fields[field].keys.some(
-      (key) =>
-        key in data.base &&
-        JSON.stringify(data.base[key as CorrectionKey] ?? "") !==
-          JSON.stringify(
-            correctionValue(project, key as CorrectionKey) ?? "",
-          ),
-    );
   return (
     <ul className="divide-y divide-border" aria-label="Endringer">
-      {changedIds(data.changes).map((field) => {
+      {ids.map((field) => {
         const out = excluded.includes(field);
         return (
           <li
@@ -741,6 +737,95 @@ function CorrectionBody({
       })}
     </ul>
   );
+}
+
+/** A project as the explorer reads it: the list's form over its record. */
+function asListed(record: Project, projects: ListProject[]) {
+  const listed = projects.find((item) => item.id === record.id);
+  return listed ? withRecord(listed, record) : record;
+}
+
+function CorrectionBody({
+  suggestion,
+  queue,
+  excluded,
+  onExclude,
+}: {
+  suggestion: Extract<Suggestion, { kind: "correction" }>;
+  queue: boolean;
+  excluded: FieldId[];
+  onExclude: (field: FieldId, excluded: boolean) => void;
+}) {
+  const { data } = suggestion;
+  // As read in the explorer, with the programme it's in.
+  const { projects } = useCommunity();
+  if (!suggestion.project) return null;
+  const project = asListed(suggestion.project, projects);
+  // The queue compares with the project as it is now; elsewhere, with how it
+  // was when the suggestion was sent.
+  const before = queue ? project : { ...project, ...data.base };
+  const after = applyChanges(before, data.changes);
+  return (
+    <ChangeList
+      ids={changedIds(data.changes)}
+      before={before}
+      after={after}
+      queue={queue}
+      excluded={excluded}
+      onExclude={onExclude}
+      stale={(field) =>
+        queue &&
+        fields[field].keys.some(
+          (key) =>
+            key in data.base &&
+            JSON.stringify(data.base[key as CorrectionKey] ?? "") !==
+              JSON.stringify(
+                correctionValue(project, key as CorrectionKey) ?? "",
+              ),
+        )
+      }
+    />
+  );
+}
+
+/**
+ * An agent's change to a project, read as the editor reads it: what it
+ * would change of the project as it is now, as the editor would save it.
+ */
+type AgentChange = {
+  before: Project;
+  draft: Project;
+  ids: FieldId[];
+  /** Fields the editor wouldn't save as they are. */
+  invalid: FieldId[];
+  warnings: string[];
+};
+function readAgentChange(
+  raw: string,
+  record: Project,
+  projects: ListProject[],
+): AgentChange | { error: string } {
+  const before = asListed(record, projects);
+  const start = toDraft(before);
+  const read = readRawInput(raw, start, projects);
+  if ("error" in read) return read;
+  const draft = { ...start, ...read.patch };
+  const ids = changedFields(draft, before);
+  return {
+    before,
+    draft,
+    ids,
+    invalid: invalidFields(draft).filter((id) => ids.includes(id)),
+    warnings: read.warnings,
+  };
+}
+/** The project with an agent's change applied, but for the fields left out. */
+function appliedAgentChange(change: AgentChange, included: FieldId[]) {
+  const changes = changesToSave(change.draft, included);
+  return {
+    project: applyChanges(change.before, changes, { trusted: true }),
+    membership: "partOf" in changes || "sections" in changes,
+  };
 }
 
 function PreviewMap({ project }: { project: Project }) {
@@ -837,16 +922,65 @@ function ProjectBody({
   );
 }
 
+function Warnings({ warnings }: { warnings: string[] }) {
+  return warnings.map((warning) => (
+    <p key={warning} className="flex items-start gap-1.5 text-xs text-warning">
+      <TriangleAlert size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
+      {warning}
+    </p>
+  ));
+}
+
 /**
- * An agent's research: a new project as it reads, without a drawing; a
- * change as the fields it fills. "Åpne i editor" takes it from there.
+ * An agent's research: a change as what it changes of the project, to be
+ * approved here; a new project as it reads, without a drawing, for "Åpne i
+ * editor" to take from there.
  */
 function AgentBody({
   suggestion,
+  change,
+  queue,
+  excluded,
+  onExclude,
 }: {
   suggestion: Extract<Suggestion, { kind: "agent" }>;
+  change: AgentChange | { error: string } | null;
+  queue: boolean;
+  excluded: FieldId[];
+  onExclude: (field: FieldId, excluded: boolean) => void;
 }) {
   const { projects } = useCommunity();
+  if (change) {
+    if ("error" in change)
+      return <p className="text-ui text-danger">{change.error}</p>;
+    const { project: after } = appliedAgentChange(change, change.ids);
+    return (
+      <div className="space-y-3">
+        {change.ids.length ? (
+          <ChangeList
+            ids={change.ids}
+            before={change.before}
+            after={after}
+            queue={queue}
+            excluded={excluded}
+            onExclude={onExclude}
+          />
+        ) : (
+          <p className="text-ui text-ink-soft">
+            Prosjektet har allerede det agenten fant.
+          </p>
+        )}
+        {change.invalid.length > 0 && (
+          <Warnings
+            warnings={[
+              `Må rettes i editoren: ${joinNames(change.invalid.map((id) => fields[id].label.toLowerCase()))}`,
+            ]}
+          />
+        )}
+        <Warnings warnings={change.warnings} />
+      </div>
+    );
+  }
   const read = readRawInput(suggestion.data.raw, blankProject, projects);
   if ("error" in read)
     return <p className="text-ui text-danger">{read.error}</p>;
@@ -864,12 +998,7 @@ function AgentBody({
           onChange={() => {}}
         />
       )}
-      {read.warnings.map((warning) => (
-        <p key={warning} className="flex items-start gap-1.5 text-xs text-warning">
-          <TriangleAlert size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
-          {warning}
-        </p>
-      ))}
+      <Warnings warnings={read.warnings} />
     </div>
   );
 }
@@ -938,8 +1067,8 @@ function TipBody({
   );
 }
 
-/** The suggester's own note, quoted quietly. */
-function Note({
+/** Who sent it, and their note quoted quietly under the name. */
+function Byline({
   author,
   note,
   agent = false,
@@ -949,38 +1078,40 @@ function Note({
   agent?: boolean;
 }) {
   const by = agent ? author : `@${author}`;
+  const avatar = agent ? (
+    <span className="grid size-5 shrink-0 place-items-center rounded-full bg-surface-muted text-ink-soft">
+      <Bot size={12} aria-hidden="true" />
+    </span>
+  ) : (
+    <ProfileAvatar name={author} className="size-5 text-2xs" />
+  );
+  if (!note)
+    return (
+      <p className="flex items-center gap-2 text-xs text-muted">
+        {avatar}
+        {by}
+      </p>
+    );
   return (
-    <figure className="flex gap-2.5 rounded-lg border-l-2 border-border-strong bg-surface-subtle py-2 pr-3 pl-2.5">
-      {agent ? (
-        <span className="mt-0.5 grid size-5.5 shrink-0 place-items-center rounded-full bg-surface-muted text-ink-soft">
-          <Bot size={13} aria-hidden="true" />
+    <figure className="space-y-1">
+      <figcaption className="flex items-center gap-2 text-xs text-muted">
+        {avatar}
+        <span>
+          {by} <span className="sr-only">skriver</span>
         </span>
-      ) : (
-        <ProfileAvatar name={author} className="mt-0.5 size-5.5 text-2xs" />
-      )}
-      <div className="min-w-0">
-        <figcaption
-          className="flex w-fit items-center gap-1 rounded text-xs font-medium text-muted"
-          tabIndex={0}
-          data-tooltip={`Merknad fra ${by}`}
-          aria-label={`Merknad fra ${by}`}
-        >
-          <MessageSquareText size={12} aria-hidden="true" />
-          {by}
-        </figcaption>
-        <blockquote className="mt-0.5 text-ui leading-relaxed whitespace-pre-wrap wrap-anywhere text-ink-soft">
-          {note}
-        </blockquote>
-      </div>
+      </figcaption>
+      <blockquote className="border-l-2 border-border-strong pl-2.5 text-ui leading-relaxed whitespace-pre-wrap wrap-anywhere text-ink-soft">
+        {note}
+      </blockquote>
     </figure>
   );
 }
 
-const iconAction = cx(
-  // 36px as drawn, 44px to touch: half the 8px gap between the two, and as
-  // much at the row's end and before them, where nothing else is.
-  "relative grid size-9 shrink-0 place-items-center rounded-full border after:absolute after:-inset-1",
-  "disabled:pointer-events-none disabled:opacity-45",
+/** The row's actions: 36px as drawn, 44px to touch. */
+const actionSize = "min-h-9 rounded-lg px-3 text-ui";
+const quietAction = cx(
+  button(textTone, "min-h-8 rounded-lg px-1.5 text-ui"),
+  "relative after:absolute after:inset-x-0 after:-inset-y-1.5",
 );
 
 function SuggestionRow({
@@ -1000,7 +1131,7 @@ function SuggestionRow({
   const openProject = use(OpenProject);
   const openResearch = use(OpenResearch);
   const agent = suggestion.kind === "agent";
-  const { projects } = useCommunity();
+  const { projects, mutate } = useCommunity();
   const queue = section === "queue";
   // The body mounts on first open and stays, so closing can animate.
   const [mounted, setMounted] = useState(expanded);
@@ -1016,46 +1147,79 @@ function SuggestionRow({
   const linked =
     suggestion.projectId &&
     (suggestion.kind !== "project" || suggestion.status === "approved");
-  const included =
+  // An agent's change to a project waiting: approved here, as the editor
+  // would save it. A new project needs drawing, in the editor.
+  const record = suggestion.kind === "agent" && queue ? suggestion.project : undefined;
+  const raw = suggestion.kind === "agent" ? suggestion.data.raw : "";
+  const agentChange = useMemo(
+    () => (mounted && record ? readAgentChange(raw, record, projects) : null),
+    [mounted, record, raw, projects],
+  );
+  const changeIds =
     suggestion.kind === "correction"
-      ? changedIds(suggestion.data.changes).filter(
-          (id) => !excluded.includes(id),
-        )
-      : [];
+      ? changedIds(suggestion.data.changes)
+      : agentChange && !("error" in agentChange)
+        ? agentChange.ids
+        : [];
+  const included = changeIds.filter((id) => !excluded.includes(id));
+  const blocked =
+    agentChange && !("error" in agentChange)
+      ? included.some((id) => agentChange.invalid.includes(id))
+      : Boolean(agentChange);
+  const onExclude = (field: FieldId, out: boolean) =>
+    setExcluded((current) =>
+      out ? [...current, field] : current.filter((item) => item !== field),
+    );
 
   useEffect(() => {
     if (rejecting) reasonRef.current?.focus();
   }, [rejecting]);
 
-  async function run(mutation: SuggestionMutation) {
+  async function run(task: () => Promise<void>) {
     if (busy) return;
     setBusy(true);
     setError("");
     try {
-      await onReview(mutation);
+      await task();
     } catch (failure) {
       setError(errorMessage(failure, "Kunne ikke behandle forslaget."));
       setBusy(false);
     }
   }
   function approve() {
+    if (agentChange && !("error" in agentChange)) {
+      const { project, membership } = appliedAgentChange(agentChange, included);
+      return void run(async () => {
+        await mutate({ action: "project", project, create: false, membership });
+        await onReview({
+          action: "approve",
+          id: suggestion.id,
+          projectId: project.id,
+        });
+      });
+    }
     const edited = Object.fromEntries(
       Object.entries(overrides).filter(([, value]) => value?.trim()),
     );
-    void run({
-      action: "approve",
-      id: suggestion.id,
-      ...edited,
-      ...(suggestion.kind === "update" && {
-        title: overrides.title?.trim() || tipTitle(suggestion.data.text),
+    void run(() =>
+      onReview({
+        action: "approve",
+        id: suggestion.id,
+        ...edited,
+        ...(suggestion.kind === "update" && {
+          title: overrides.title?.trim() || tipTitle(suggestion.data.text),
+        }),
+        ...(suggestion.kind === "correction" && {
+          keys: included.flatMap((id) => fields[id].keys) as CorrectionKey[],
+        }),
       }),
-      ...(suggestion.kind === "correction" && {
-        keys: included.flatMap((id) => fields[id].keys) as CorrectionKey[],
-      }),
-    });
+    );
   }
   const reject = () =>
-    void run({ action: "reject", id: suggestion.id, reason });
+    void run(() => onReview({ action: "reject", id: suggestion.id, reason }));
+  // Approved here, or (a new project from an agent) drawn in the editor.
+  const inEditor = agent && !record;
+  const canEdit = queue && (suggestion.kind === "project" || suggestion.kind === "update");
 
   return (
     <article
@@ -1125,6 +1289,13 @@ function SuggestionRow({
         <div className="min-h-0 overflow-hidden">
           {mounted && (
             <div className="space-y-4 pt-1 pb-3 pl-11 max-md:pl-0">
+              {section !== "mine" && (
+                <Byline
+                  author={suggestion.author}
+                  note={suggestion.note}
+                  agent={agent}
+                />
+              )}
               {suggestion.kind === "project" && (
                 <ProjectBody
                   project={suggestion.data.project}
@@ -1138,17 +1309,17 @@ function SuggestionRow({
                   suggestion={suggestion}
                   queue={queue}
                   excluded={excluded}
-                  onExclude={(field, out) =>
-                    setExcluded((current) =>
-                      out
-                        ? [...current, field]
-                        : current.filter((item) => item !== field),
-                    )
-                  }
+                  onExclude={onExclude}
                 />
               )}
               {suggestion.kind === "agent" && (
-                <AgentBody suggestion={suggestion} />
+                <AgentBody
+                  suggestion={suggestion}
+                  change={agentChange}
+                  queue={queue}
+                  excluded={excluded}
+                  onExclude={onExclude}
+                />
               )}
               {suggestion.kind === "update" && (
                 <TipBody
@@ -1159,20 +1330,16 @@ function SuggestionRow({
                   onChange={setOverrides}
                 />
               )}
-              {suggestion.note && (
-                <Note
-                  author={suggestion.author}
-                  note={suggestion.note}
-                  agent={agent}
-                />
+              {section === "mine" && suggestion.note && (
+                <Byline author={suggestion.author} note={suggestion.note} />
               )}
               {error && (
                 <p role="alert" className="text-ui text-danger">
                   {error}
                 </p>
               )}
-              {queue && rejecting && (
-                <div className="flex flex-wrap items-center gap-2">
+              {queue && rejecting ? (
+                <div className="flex flex-wrap items-center gap-2" data-reject="">
                   <input
                     ref={reasonRef}
                     className={cx(input, "min-w-0 flex-1 basis-60")}
@@ -1189,14 +1356,14 @@ function SuggestionRow({
                   <div className="ml-auto flex gap-2">
                     <button
                       type="button"
-                      className={cx(button(secondaryTone, "min-h-9 rounded-lg px-3 text-ui"), tallReach)}
+                      className={cx(button(secondaryTone, actionSize), tallReach)}
                       onClick={() => setRejecting(false)}
                     >
                       Avbryt
                     </button>
                     <button
                       type="button"
-                      className={cx(filledButton(dangerTone, "min-h-9 rounded-lg px-3 text-ui"), tallReach)}
+                      className={cx(filledButton(dangerTone, actionSize), tallReach)}
                       disabled={busy}
                       onClick={reject}
                     >
@@ -1204,113 +1371,99 @@ function SuggestionRow({
                     </button>
                   </div>
                 </div>
-              )}
-              <div className="flex min-h-9 items-center gap-3 border-t border-border pt-3">
-                {section !== "mine" &&
-                  (agent ? (
-                    <span className="flex items-center gap-1 text-xs text-muted">
-                      <Bot size={14} aria-hidden="true" />
-                      {suggestion.author}
-                    </span>
-                  ) : (
-                    <span className="text-xs text-muted">@{suggestion.author}</span>
-                  ))}
-                {queue && suggestion.kind !== "correction" && !agent && (
-                  <button
-                    type="button"
-                    className={cx(
-                      button(textTone, "min-h-8 rounded-lg px-1.5 text-ui"),
-                      "relative after:absolute after:inset-x-0 after:-inset-y-1.5",
-                    )}
-                    aria-pressed={editing}
-                    onClick={() => setEditing(!editing)}
-                  >
-                    <Pencil size={14} aria-hidden="true" />
-                    {editing ? "Ferdig" : "Rediger"}
-                  </button>
-                )}
-                {linked &&
-                  (openProject ? (
+              ) : (
+                <div className="-ml-1.5 flex flex-wrap items-center gap-1">
+                  {canEdit && (
                     <button
                       type="button"
-                      className={openLink}
-                      data-press=""
-                      onClick={() => openProject(suggestion.projectId!)}
+                      className={quietAction}
+                      aria-pressed={editing}
+                      onClick={() => setEditing(!editing)}
                     >
-                      Åpne prosjekt
-                      <ArrowRight size={14} aria-hidden="true" />
+                      <Pencil size={14} aria-hidden="true" />
+                      {editing ? "Ferdig" : "Rediger"}
                     </button>
-                  ) : (
-                    // A full load: the explorer opens projects from their URL.
-                    <a
-                      href={projectHref(
-                        suggestion.projectId!,
-                        projects.find((item) => item.id === suggestion.projectId)?.slug,
-                      )}
-                      className={openLink}
-                    >
-                      Åpne prosjekt
-                      <ArrowRight size={14} aria-hidden="true" />
-                    </a>
-                  ))}
-                {queue && (
-                  <div className="ml-auto flex items-center gap-2">
+                  )}
+                  {queue && agent && record && openResearch && (
+                    // To draw or adjust it before saving, which approves it.
                     <button
                       type="button"
-                      className={cx(
-                        iconAction,
-                        "text-danger hover:border-danger hover:bg-danger-soft",
-                        rejecting ? "border-danger bg-danger-soft" : "border-danger/35 bg-surface",
-                      )}
-                      aria-label="Avvis"
-                      aria-pressed={rejecting}
-                      data-tooltip="Avvis"
-                      disabled={busy}
-                      onClick={() => setRejecting(!rejecting)}
+                      className={quietAction}
+                      onClick={() =>
+                        openResearch(suggestion.id, raw, suggestion.projectId)
+                      }
                     >
-                      <X size={18} aria-hidden="true" />
+                      <Pencil size={14} aria-hidden="true" />
+                      Åpne i editor
                     </button>
-                    {agent ? (
-                      // Drawn and saved in the editor, which approves it.
+                  )}
+                  {linked &&
+                    (openProject ? (
                       <button
                         type="button"
-                        className={cx(
-                          filledButton(primaryTone, "min-h-9 rounded-full px-3.5 text-ui"),
-                          tallReach,
-                        )}
-                        disabled={busy || !openResearch}
-                        onClick={() =>
-                          openResearch?.(
-                            suggestion.id,
-                            suggestion.data.raw,
-                            suggestion.projectId,
-                          )
-                        }
+                        className={cx(openLink, "px-1.5")}
+                        data-press=""
+                        onClick={() => openProject(suggestion.projectId!)}
                       >
-                        <Pencil size={14} aria-hidden="true" />
-                        Åpne i editor
+                        Åpne prosjekt
+                        <ArrowRight size={14} aria-hidden="true" />
                       </button>
                     ) : (
-                    <button
-                      type="button"
-                      className={cx(
-                        iconAction,
-                        "border-accent bg-accent text-on-accent hover:border-accent-strong hover:bg-accent-strong",
+                      // A full load: the explorer opens projects from their URL.
+                      <a
+                        href={projectHref(
+                          suggestion.projectId!,
+                          projects.find((item) => item.id === suggestion.projectId)?.slug,
+                        )}
+                        className={cx(openLink, "px-1.5")}
+                      >
+                        Åpne prosjekt
+                        <ArrowRight size={14} aria-hidden="true" />
+                      </a>
+                    ))}
+                  {queue && (
+                    <div className="ml-auto flex items-center gap-2">
+                      <button
+                        type="button"
+                        className={cx(button(secondaryTone, actionSize), tallReach)}
+                        disabled={busy}
+                        onClick={() => setRejecting(true)}
+                      >
+                        Avvis
+                      </button>
+                      {inEditor ? (
+                        // Drawn and saved in the editor, which approves it.
+                        <button
+                          type="button"
+                          className={cx(filledButton(primaryTone, actionSize), tallReach)}
+                          disabled={busy || !openResearch}
+                          onClick={() =>
+                            openResearch?.(suggestion.id, raw, suggestion.projectId)
+                          }
+                        >
+                          <Pencil size={14} aria-hidden="true" />
+                          Åpne i editor
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          className={cx(filledButton(primaryTone, actionSize), tallReach)}
+                          disabled={
+                            busy ||
+                            blocked ||
+                            ((suggestion.kind === "correction" || agent) &&
+                              !included.length)
+                          }
+                          onClick={approve}
+                        >
+                          <Check size={16} aria-hidden="true" />
+                          Godkjenn
+                        </button>
                       )}
-                      aria-label="Godkjenn"
-                      data-tooltip="Godkjenn"
-                      disabled={
-                        busy ||
-                        (suggestion.kind === "correction" && !included.length)
-                      }
-                      onClick={approve}
-                    >
-                      <Check size={18} aria-hidden="true" />
-                    </button>
-                    )}
-                  </div>
-                )}
-              </div>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </div>

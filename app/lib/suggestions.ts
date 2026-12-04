@@ -108,7 +108,12 @@ export type Suggestion = SuggestionBase &
         project?: Project;
       }
     | { kind: "update"; data: TipData }
-    | { kind: "agent"; data: AgentData }
+    | {
+        kind: "agent";
+        data: AgentData;
+        /** A change's project as it is now. */
+        project?: Project;
+      }
   );
 export type SuggestionLists = {
   mine: Suggestion[];

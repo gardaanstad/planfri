@@ -4,7 +4,8 @@ import type { Project } from "../app/lib/data";
 import { seedProjects } from "../scripts/seed-data";
 import type { SuggestionLists } from "../app/lib/suggestions";
 import { eq } from "drizzle-orm";
-import { project as projectTable } from "../app/lib/db/schema";
+import { project as projectTable, suggestion as suggestionTable, user as userTable } from "../app/lib/db/schema";
+import { agentName, agentUserId } from "../app/lib/suggestions";
 import { accountMenuItem, apart, cookieHeaders, db, member, mutation, origin, png, projectAction, shot, signIn, uniqueName, offset, addressOf, test } from "./support";
 
 type Account = Awaited<ReturnType<typeof member>>;
@@ -643,6 +644,72 @@ test("members suggest new projects; moderators edit and publish them", async ({
     visitor.getByRole("button", { name: "Les mer", exact: true }),
   ).toHaveCount(0);
   await visitor.close();
+});
+
+test("moderators approve an agent's change in place, leaving fields out", async ({
+  browser,
+  request,
+}) => {
+  const moderator = await member({
+    username: uniqueName(),
+    email: "agent-review-moderator@example.test",
+  });
+  const project = await freshProject(
+    request,
+    moderator,
+    `Agentprosjekt ${randomUUID().slice(0, 6)}`,
+  );
+  const now = new Date();
+  await db
+    .insert(userTable)
+    .values({
+      id: agentUserId,
+      name: agentName,
+      email: "agent@planfri.invalid",
+      emailVerified: false,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .onConflictDoNothing();
+  await db.insert(suggestionTable).values({
+    id: randomUUID(),
+    kind: "agent",
+    userId: agentUserId,
+    projectId: project.id,
+    note: "Fra Nye Veiers nettside.",
+    data: {
+      raw: JSON.stringify({
+        planfri: 1,
+        developer: "Nye Veier",
+        budget: "1,2 mrd.",
+        website: "https://example.org/agent",
+      }),
+    },
+    createdAt: now,
+  });
+
+  const context = await browser.newContext({ baseURL: origin });
+  await signIn(context, moderator);
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/forslag");
+  const row = page
+    .locator('article[data-suggestion="agent"]')
+    .filter({ hasText: project.title });
+  await row.locator("[data-row-toggle]").click();
+  await expect(row.getByRole("figure")).toContainText("Fra Nye Veiers nettside.");
+  // What it changes of the project as it is, as a correction's diff.
+  const developer = row.locator('[data-field="developer"]');
+  await expect(developer.locator("del")).toHaveText("Statens vegvesen");
+  await expect(developer.locator("ins")).toHaveText("Nye Veier");
+  await row.getByRole("button", { name: "Valg for nettside" }).click();
+  await page.getByRole("menuitem", { name: "Ikke ta med denne endringen" }).click();
+  await row.getByRole("button", { name: "Godkjenn", exact: true }).click();
+  await expect(row).toHaveCount(0);
+  const current = await readProject(request, project.id);
+  expect(current.developer).toBe("Nye Veier");
+  expect(current.website).toBe("https://example.org/project");
+  await context.close();
 });
 
 test("Ettersyn lists projects to check for moderators only; Ser riktig ut silences an issue", async ({
