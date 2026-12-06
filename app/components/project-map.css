@@ -220,6 +220,12 @@
   opacity: 0.45;
 }
 
+/* While points are picked, clicks draw on over OpenStreetMap's lines rather
+   than take one as the drawing. */
+[data-project-map][data-draw-picked-points] .leaflet-osm-pane .project-hit {
+  pointer-events: none;
+}
+
 /* Hit bands around lines, and a district's inside, stay invisible, even on hover. */
 [data-project-map] .project-hit {
   stroke-opacity: 0 !important;

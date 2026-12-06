@@ -8,6 +8,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { Construction } from "lucide-react";
 import type { Point, ListProject } from "../lib/data";
 import { apiRequest, errorMessage } from "../lib/api-client";
 import {
@@ -20,42 +21,108 @@ import {
   type OsmStatus,
   osmTitles,
 } from "../lib/osm-candidates";
-import type { OsmLayer, OsmLine } from "./project-map";
+import type { MapOverlay, OsmLayer, OsmLine } from "./project-map";
 import { notify } from "./toast";
 
-const modeKey = "planfri-osm-mode";
-const modeEvent = "planfri-osm-mode";
-// Without browser storage, the mode still lasts for this visit.
-let modeFallback = false;
-function storedMode() {
-  try {
-    return localStorage.getItem(modeKey) === "1";
-  } catch {
-    return modeFallback;
-  }
-}
-function storeMode(on: boolean) {
-  modeFallback = on;
-  try {
-    if (on) localStorage.setItem(modeKey, "1");
-    else localStorage.removeItem(modeKey);
-  } catch {
-    /* The fallback above holds it. */
-  }
-  window.dispatchEvent(new Event(modeEvent));
-}
-function subscribeMode(callback: () => void) {
-  window.addEventListener(modeEvent, callback);
-  window.addEventListener("storage", callback);
-  return () => {
-    window.removeEventListener(modeEvent, callback);
-    window.removeEventListener("storage", callback);
+/** A switch kept in this browser, off at first. */
+function storedSwitch(key: string) {
+  // Without browser storage, it still lasts for this visit.
+  let fallback = false;
+  const read = () => {
+    try {
+      return localStorage.getItem(key) === "1";
+    } catch {
+      return fallback;
+    }
   };
+  const store = (on: boolean) => {
+    fallback = on;
+    try {
+      if (on) localStorage.setItem(key, "1");
+      else localStorage.removeItem(key);
+    } catch {
+      /* The fallback above holds it. */
+    }
+    window.dispatchEvent(new Event(key));
+  };
+  const subscribe = (callback: () => void) => {
+    window.addEventListener(key, callback);
+    window.addEventListener("storage", callback);
+    return () => {
+      window.removeEventListener(key, callback);
+      window.removeEventListener("storage", callback);
+    };
+  };
+  return { read, store, subscribe };
 }
+const mode = storedSwitch("planfri-osm-mode");
+// Apart from the mode, which folds the sidebar away and covers the map.
+const drawing = storedSwitch("planfri-osm-drawing");
 
 /** Whether the OSM mode is on in this browser, moderator or not. */
 export const useOsmModeStored = () =>
-  useSyncExternalStore(subscribeMode, storedMode, () => false);
+  useSyncExternalStore(mode.subscribe, mode.read, () => false);
+
+/**
+ * Moderators drawing a project: the OSM mode's railways and roads under the
+ * drawing, each a click away from being its alignment. Those hidden in the
+ * mode are left out.
+ */
+export function useOsmDrawing(allowed: boolean) {
+  const stored = useSyncExternalStore(drawing.subscribe, drawing.read, () => false);
+  const on = allowed && stored;
+  const [feed, setFeed] = useState<OsmFeed | null>(null);
+  useEffect(() => {
+    if (!on || feed) return;
+    let gone = false;
+    apiRequest<OsmFeed>("/api/osm-candidates").then(
+      (read) => {
+        if (gone) return;
+        setFeed(read);
+        if (!read.fetchedAt)
+          notify("Nye veier og baner er ikke hentet fra OpenStreetMap ennå.", { info: true });
+      },
+      (failure) => {
+        if (gone) return;
+        // Off again, so switching it on retries.
+        drawing.store(false);
+        notify(errorMessage(failure, "Kunne ikke hente nye veier og baner."), {
+          error: true,
+        });
+      },
+    );
+    return () => {
+      gone = true;
+    };
+  }, [on, feed]);
+  const lines = useMemo<OsmLine[] | undefined>(() => {
+    if (!on || !feed) return undefined;
+    const dismissed = new Set(feed.dismissed);
+    const titles = osmTitles(feed.candidates);
+    return feed.candidates
+      .filter(({ id }) => !dismissed.has(id))
+      .map((candidate) => ({
+        candidate,
+        title: titles.get(candidate.id)!,
+        state: "new",
+      }));
+  }, [on, feed]);
+  const overlays = useMemo<MapOverlay[] | undefined>(
+    () =>
+      allowed
+        ? [
+            {
+              label: "Nye veier og baner",
+              icon: <Construction size={18} />,
+              on,
+              onToggle: () => drawing.store(!on),
+            },
+          ]
+        : undefined,
+    [allowed, on],
+  );
+  return { lines, overlays };
+}
 
 type Entry = OsmLine & { found: OsmMatch | null };
 const noEntries: Entry[] = [];
@@ -189,7 +256,7 @@ export function useOsmReview({
   function toggle() {
     beforeToggle?.();
     if (on) setSelectedId(null);
-    storeMode(!on);
+    mode.store(!on);
   }
   /** Selects a neighbour in the queue, and frames it. */
   function step(direction: 1 | -1) {

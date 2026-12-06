@@ -749,7 +749,7 @@ const osmLineWeight = (selected: boolean) => (selected ? 6 : 3.5);
 // Proposed lines dotted: round dots spaced evenly at every zoom.
 const osmDots = "0.1 7";
 
-function osmTooltip({ candidate, title, match }: OsmLine) {
+function osmTooltip({ candidate, title, match }: OsmLine, draw: boolean) {
   const tooltip = document.createElement("div");
   const heading = document.createElement("strong");
   heading.className = "block text-ui font-semibold";
@@ -770,6 +770,12 @@ function osmTooltip({ candidate, title, match }: OsmLine) {
     exists.className = "mt-0.5 block text-xs text-muted";
     exists.textContent = `Finnes: ${match}`;
     tooltip.append(exists);
+  }
+  if (draw) {
+    const use = document.createElement("span");
+    use.className = "mt-0.5 block text-xs text-muted";
+    use.textContent = "Klikk for å bruke som trasé";
+    tooltip.append(use);
   }
   return tooltip;
 }
@@ -1214,7 +1220,8 @@ type Props = {
    * until that slot exists.
    */
   controlsContainer?: HTMLElement | null;
-  /** Moderators' OpenStreetMap mode. */
+  /** Moderators' OpenStreetMap mode; on a drawing map, a click picks a line
+   * to be the drawing. */
   osm?: OsmLayer;
   /** The transit layer, while it's on. */
   transit?: TransitLayer;
@@ -3269,7 +3276,7 @@ export default function ProjectMap({
   const osmLines = osm?.lines;
   useEffect(() => {
     const map = mapRef.current;
-    if (!ready || !map || draw || !osmLines?.length) return;
+    if (!ready || !map || !osmLines?.length) return;
     // Just under the overlay pane, which holds the projects.
     if (!map.getPane("osm")) map.createPane("osm").style.zIndex = "390";
     const group = L.layerGroup().addTo(map);
@@ -3316,10 +3323,16 @@ export default function ProjectMap({
         weight: hitWeight,
         lineCap: "round",
         lineJoin: "round",
-        bubblingMouseEvents: false,
+        // Drawing, the map takes the click: a side of the drawing over the
+        // line comes first (see `add`).
+        bubblingMouseEvents: draw,
       })
         .addTo(group)
         .on("click", (event) => {
+          if (draw) {
+            entry.hit?.closeTooltip();
+            return;
+          }
           L.DomEvent.stopPropagation(event);
           osmSelect.current?.(id);
         })
@@ -3329,7 +3342,7 @@ export default function ProjectMap({
         .on("mouseout", () =>
           entry.line.getElement()?.classList.remove("is-hovered"),
         )
-        .bindTooltip(osmTooltip(entry.item), tooltipOptions);
+        .bindTooltip(osmTooltip(entry.item, draw), tooltipOptions);
       entry.hit.getElement()?.setAttribute("data-osm-hit", id);
     }
     const style = (id: string | null) => {
@@ -3349,6 +3362,11 @@ export default function ProjectMap({
     };
     osmStyle.current = style;
     style(osmSelected.current);
+    if (draw)
+      return () => {
+        osmStyle.current = () => {};
+        group.remove();
+      };
     const deselect = () => osmSelect.current?.(null);
     map.on("click", deselect);
     return () => {
@@ -3652,13 +3670,22 @@ export default function ProjectMap({
           .on("dragend", () => commit(placedHandle()))
           .on("click", () => commit(placedHandle()));
       }
-    // A tap on a side adds a point there; anywhere else draws on, or lets
+    // A railway or road from OpenStreetMap under the pointer. None while
+    // points are picked, which draws (project-map.css).
+    const osmUnder = (event: MouseEvent) =>
+      event.target instanceof Element
+        ? event.target.closest("[data-osm-hit]")?.getAttribute("data-osm-hit")
+        : null;
+    // A tap on a side adds a point there; on a line from OpenStreetMap, makes
+    // it the drawing; anywhere else draws on, or lets
     // what's picked go.
     const add = (event: L.LeafletMouseEvent) => {
       free = event.originalEvent.altKey;
       const spot = near(event.containerPoint);
       if (spot) commit(inserted(spot.side, snappedPoint(spot.latlng)));
-      else if (drawing) {
+      else if (osmUnder(event.originalEvent)) {
+        osmSelect.current?.(osmUnder(event.originalEvent) ?? null);
+      } else if (drawing) {
         const { next, last } = extended(placed(event.latlng).added);
         commit(next, [last]);
       } else if (handlers.current.picked.length) handlers.current.pick?.(null, "one");
@@ -3677,7 +3704,7 @@ export default function ProjectMap({
         ghostSide = spot.side;
         ghost.setLatLng(spot.latlng).addTo(group);
       } else ghost.remove();
-      if (onVertex || spot || !drawing) {
+      if (onVertex || spot || !drawing || osmUnder(event)) {
         preview.setLatLngs([]);
         showSnap(null);
         return;
@@ -3975,6 +4002,7 @@ export default function ProjectMap({
       data-selection={!draw && (selectedId || selectedGroup.length) ? "" : undefined}
       data-osm-selection={!draw && osm?.selectedId ? "" : undefined}
       data-transit={transitOn ? "" : undefined}
+      data-draw-picked-points={draw && pickedPoints.length ? "" : undefined}
       data-drawing={draw ? "true" : undefined}
       data-map-style={layer}
       data-credits={docked ? "docked" : undefined}

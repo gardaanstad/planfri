@@ -101,6 +101,7 @@ export default defineConfig({
           "delete-moderator@example.test",
           "osm-api-moderator@example.test",
           "osm-create-moderator@example.test",
+          "osm-draw-moderator@example.test",
           "osm-filter-moderator@example.test",
           "osm-hide-moderator@example.test",
           "raw-input-moderator@example.test",

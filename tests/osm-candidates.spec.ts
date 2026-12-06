@@ -566,6 +566,38 @@ test.describe("on the map", () => {
     await expect(created).not.toHaveCount(0);
   });
 
+  test("a moderator drawing a project makes one its alignment in a click", async ({
+    page,
+    context,
+  }) => {
+    await seedFeed();
+    await signIn(
+      context,
+      await member({ username: uniqueName(), email: "osm-draw-moderator@example.test" }),
+    );
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/?kart=69.95,23.15,10");
+    await page.getByRole("button", { name: "Legg til prosjekt" }).first().click();
+    const map = page.locator("[data-draw-surface-map]");
+    const line = map.locator(`[data-osm-id="${alta.id}"]`);
+    await map.getByRole("button", { name: "Kartlag", exact: true }).click();
+    const toggle = page.getByRole("switch", { name: "Nye veier og baner" });
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-checked", "true");
+    await expect(line).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await expect(page.locator("[data-project-editor]")).toBeVisible();
+    await map.locator(`[data-osm-hit="${alta.id}"]`).click();
+    const vertices = map.locator(".draw-vertex");
+    await expect(vertices).toHaveCount(alta.path.length);
+    const shape = (name: string) => map.getByRole("button", { name, exact: true });
+    await expect(shape("Trasé")).toHaveAttribute("aria-pressed", "true");
+    // One undo takes it all back, the shape too.
+    await map.getByRole("button", { name: "Angre" }).click();
+    await expect(vertices).toHaveCount(0);
+    await expect(shape("Område")).toHaveAttribute("aria-pressed", "true");
+  });
+
   test("roads and railways, built and proposed, are shown or left out", async ({
     page,
     context,

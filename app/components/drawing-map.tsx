@@ -36,6 +36,8 @@ import { selectedStretch, smoothStretch } from "../lib/smooth";
 import type { PointPick } from "./project-map";
 import { cx } from "../lib/cn";
 import { button, iconFrame, iconHover, segmentedFrame, segmentedOption } from "../lib/ui";
+import { useAuth } from "./auth-provider";
+import { useOsmDrawing } from "./osm-review";
 import { DrawSurfaceContext } from "./draw-surface";
 
 const ProjectMap = dynamic(() => import("./project-map"), { ssr: false });
@@ -95,7 +97,9 @@ export default function DrawingMap({
   field?: string;
 }) {
   // Drawing edits can be undone one by one, moves and removals included.
-  const [history, setHistory] = useState<{ points: Point[]; picks: number[] }[]>([]);
+  const [history, setHistory] = useState<
+    { points: Point[]; picks: number[]; shape?: Shape }[]
+  >([]);
   const [confirmClear, setConfirmClear] = useState(false);
   // Picked points, by index; the last one clicked anchors a Shift click.
   const [picks, setPicks] = useState<number[]>([]);
@@ -104,6 +108,9 @@ export default function DrawingMap({
   // Points snap to OpenStreetMap's lines and outlines, kept in this browser.
   const snap = useSyncExternalStore(subscribeDrawSnap, storedDrawSnap, () => true);
   const [snapStatus, setSnapStatus] = useState<SnapStatus>("loading");
+  // Moderators: OpenStreetMap's new railways and roads under the drawing.
+  const { canModerate } = useAuth();
+  const osm = useOsmDrawing(canModerate);
   // Desktop: drawn on the explorer's map area, beside the form.
   const surface = use(DrawSurfaceContext);
   const keepClear = useRef<HTMLButtonElement>(null);
@@ -143,6 +150,17 @@ export default function DrawingMap({
     anchor.current = pick.at(-1) ?? null;
     onPointsChange(next);
   }
+  // A railway or road from OpenStreetMap becomes the drawing, as a route;
+  // undoing it brings back the shape drawn before, too.
+  function adopt(id: string | null) {
+    const path = osm.lines?.find(({ candidate }) => candidate.id === id)?.candidate.path;
+    if (!path) return;
+    setHistory((past) => [...past.slice(-49), { points, picks: picked, shape }]);
+    setPicks([]);
+    anchor.current = null;
+    onShapeChange("line");
+    onPointsChange(path);
+  }
   // Undoing a point while drawing goes on drawing from the one before.
   function undo() {
     const previous = history.at(-1);
@@ -150,6 +168,7 @@ export default function DrawingMap({
     setHistory(history.slice(0, -1));
     setPicks(previous.picks);
     anchor.current = previous.picks.at(-1) ?? null;
+    if (previous.shape) onShapeChange(previous.shape);
     onPointsChange(previous.points);
   }
   function pick(index: number | null, how: PointPick) {
@@ -246,6 +265,8 @@ export default function DrawingMap({
       extendFrom={drawFrom}
       snap={snap}
       onSnapStatus={setSnapStatus}
+      osm={osm.lines && { lines: osm.lines, selectedId: null, onSelect: adopt }}
+      overlays={osm.overlays}
     />
   );
   const onKeyDown = (event: React.KeyboardEvent) => {
