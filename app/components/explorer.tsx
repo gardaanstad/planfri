@@ -851,11 +851,6 @@ export default memo(function Explorer({
   // clear of it (legend, Tidsreise, the drawing map) lays out again once it
   // settles.
   const [, setPanelResized] = useState(0);
-  // The toggle in the tabs' line, and the one on the collapsed corner card:
-  // each hands focus to the other.
-  const listToggleRef = useRef<HTMLButtonElement>(null);
-  const cornerToggleRef = useRef<HTMLButtonElement>(null);
-  const toggleFocus = useRef(false);
   // The place shown in "Velg sted". It follows the map's view, and picking
   // one moves the map there.
   const [place, setPlace] = useState(
@@ -1912,18 +1907,9 @@ export default memo(function Explorer({
   }
 
   function toggleCollapsed() {
-    toggleFocus.current =
-      document.activeElement?.hasAttribute("data-sidebar-toggle") ?? false;
     animateFrom();
     storeCollapsed(sidebarMode !== "collapsed");
   }
-  // Focus moves on to the toggle standing in the new mode.
-  useLayoutEffect(() => {
-    if (!toggleFocus.current) return;
-    toggleFocus.current = false;
-    const toggle = sidebarMode === "collapsed" ? cornerToggleRef : listToggleRef;
-    toggle.current?.focus({ preventScroll: true });
-  }, [sidebarMode]);
 
   // Opening a project, from anywhere, remembers it and reads what is new on
   // it, and so does activity that arrives while it stays open.
@@ -2729,42 +2715,34 @@ export default memo(function Explorer({
       onHover={hoverCard}
     />
   );
-  // Desktop: what collapses the sidebar, a tile at the start of its bar,
-  // and what brings it back, the first cell of the corner card left in its
-  // place. Both fill the same 44px square, so the toggle stays put as one
-  // hands over to the other.
-  const sidebarToggle = (where: "list" | "corner") => {
-    const label =
-      where === "corner" ? "Vis prosjektlisten" : "Skjul prosjektlisten";
-    return (
-      <button
-        ref={where === "corner" ? cornerToggleRef : listToggleRef}
-        type="button"
-        className={cx(
-          tileCell,
-          // A cell of the column's bar, or of the corner card, the logo
-          // 6px after it.
-          "h-full w-11",
+  // Desktop: what collapses the sidebar and brings it back. One button over
+  // the bar and the corner card alike, each leaving it a 44px square, so it
+  // stays under the pointer, and keeps its focus, as one gives way to the other.
+  const toggleLabel = collapsed ? "Vis prosjektlisten" : "Skjul prosjektlisten";
+  const sidebarToggle = (
+    <button
+      type="button"
+      className={cx(tileCell, "h-full w-11")}
+      aria-label={toggleLabel}
+      data-tooltip={toggleLabel}
+      aria-expanded={!collapsed}
+      data-tooltip-expanded=""
+      aria-controls="project-panel"
+      data-sidebar-toggle=""
+      data-press=""
+      inert={liveLayers.length > 0}
+      aria-hidden={liveLayers.length > 0 || undefined}
+      onClick={toggleCollapsed}
+    >
+      <span className={cellWash}>
+        {collapsed ? (
+          <PanelLeft size={18} aria-hidden="true" />
+        ) : (
+          <PanelLeftClose size={18} aria-hidden="true" />
         )}
-        aria-label={label}
-        data-tooltip={label}
-        aria-expanded={where === "list"}
-        data-tooltip-expanded=""
-        aria-controls="project-panel"
-        data-sidebar-toggle={where}
-        data-press=""
-        onClick={toggleCollapsed}
-      >
-        <span className={cellWash}>
-          {where === "list" ? (
-            <PanelLeftClose size={18} aria-hidden="true" />
-          ) : (
-            <PanelLeft size={18} aria-hidden="true" />
-          )}
-        </span>
-      </button>
-    );
-  };
+      </span>
+    </button>
+  );
   // The page's heading, unless a project or profile has its own.
   const listHeading =
     postId || profileName ? (
@@ -2882,7 +2860,8 @@ export default memo(function Explorer({
       />
       {listHeading}
       <div className="flex h-13 shrink-0 items-stretch px-1" data-sidebar-bar="">
-        {sidebarToggle("list")}
+        {/* Where the toggle stands, over the bar (`sidebarToggle`). */}
+        <span aria-hidden="true" className="w-11 shrink-0" />
         {brandCell}
         <section
           className="flex min-w-0 flex-1 items-center"
@@ -3833,18 +3812,20 @@ export default memo(function Explorer({
             aria-label="Prosjekter"
             data-sidebar-mode={sidebarMode}
           >
-            {sidebarMode === "collapsed" && (
+            {(sidebarMode === "collapsed" || modeFrom === "collapsed") && (
               // Collapsed, the toggle and the logo stand on a card in the
               // corner, bordered and shadowed as the map's controls are, each
-              // exactly where the sheet's header had them. Panels cover it.
+              // exactly where the sheet's header had them. It lies under the
+              // sheet, which uncovers it as it leaves and covers it coming
+              // back, so the map is never bare under the pointer there.
               <div
                 className={cx(
                   mapTile,
                   // As tall as the sheet's header and its border, so the toggle's
                   // wash stands where it stood.
-                  "pointer-events-auto absolute top-0 left-0 z-30 flex h-[54px] items-stretch pr-4",
-                  // Its logo 6px in, from the toggle or the edge.
-                  osmFocus ? "pl-2.5" : "gap-1.5 pl-1",
+                  "pointer-events-auto absolute top-0 left-0 flex h-[54px] items-stretch pr-4",
+                  // Its logo 6px in from the toggle (4px in, 44px wide).
+                  osmFocus ? "pl-2.5" : "pl-[54px]",
                   // Its edge comes in as the sheet leaves it.
                   "transition-[box-shadow,border-color] duration-320 ease-out-soft starting:border-transparent starting:shadow-none motion-reduce:transition-none",
                 )}
@@ -3852,10 +3833,16 @@ export default memo(function Explorer({
                 aria-hidden={liveLayers.length > 0 || undefined}
                 data-sidebar-tab=""
               >
-                {!osmFocus && sidebarToggle("corner")}
                 <div className="flex" data-explorer-brand="">
                   {brand}
                 </div>
+              </div>
+            )}
+            {!osmFocus && (
+              // Inside the sheet's border and the bar's padding. Panels
+              // (z 40 up) cover it.
+              <div className="pointer-events-auto absolute top-px left-[5px] z-30 h-13">
+                {sidebarToggle}
               </div>
             )}
             <div className="relative min-h-0 flex-1" data-sidebar-sheet="">
@@ -3905,7 +3892,7 @@ export default memo(function Explorer({
                 </div>
               ))}
             </div>
-            {sidebarMode === "normal" && (
+            {!explorerHidden && (
               // The account, on a card of its own under the sheet: the
               // avatar and name (or logging in) at its start, its buttons at
               // its end. Panels leave it be.
@@ -3914,6 +3901,7 @@ export default memo(function Explorer({
                   mapTile,
                   "pointer-events-auto relative mt-2 flex h-13 shrink-0 items-stretch justify-between gap-2 px-2",
                 )}
+                inert={sidebarMode === "collapsed"}
                 data-explorer-pill=""
               >
                 <nav

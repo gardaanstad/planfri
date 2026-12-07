@@ -14,9 +14,8 @@ export type SidebarMode = "collapsed" | "normal";
 
 /**
  * Every sidebar change of size shares one transition. Layers are clipped from the visible
- * width before to the one after, their shadow kept on the sides still in
- * sight. The layer in view also changes its width when given `widths`, so
- * its content moves along with the edge.
+ * width before (or from `start`, a clip it was on its way through) to the one
+ * after, their shadow kept on the sides still in sight.
  */
 export const sidebarTiming = {
   duration: 320,
@@ -26,17 +25,14 @@ export function animateVisibleWidth(
   element: HTMLElement,
   from: number,
   to: number,
-  widths?: [from: number, to: number],
+  start: string | null = null,
 ) {
-  const frame = (visible: number, width?: number) => ({
-    clipPath:
-      visible > 0
-        ? `inset(-80px ${Math.max(0, (width ?? element.offsetWidth) - visible)}px -80px -80px)`
-        : "inset(0 100% 0 0)",
-    ...(width !== undefined && { width: `${width}px` }),
-  });
+  const clip = (visible: number) =>
+    visible > 0
+      ? `inset(-80px ${Math.max(0, element.offsetWidth - visible)}px -80px -80px)`
+      : "inset(0 100% 0 0)";
   // Held at the end until the layout settles, so the clip never lifts early.
-  return element.animate([frame(from, widths?.[0]), frame(to, widths?.[1])], {
+  return element.animate([{ clipPath: start ?? clip(from) }, { clipPath: clip(to) }], {
     ...sidebarTiming,
     fill: "forwards",
   });

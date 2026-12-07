@@ -1,5 +1,5 @@
 "use client";
-import { useLayoutEffect, useState, type RefObject } from "react";
+import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { reducedMotion } from "../lib/media";
 import { animateVisibleWidth, type SidebarMode } from "./sidebar-panel";
 
@@ -25,7 +25,8 @@ export function panelWidth(aside: HTMLElement | null) {
 /**
  * Desktop: animates the sidebar as it collapses or expands, one for the
  * whole sidebar whichever panel is on top. The map lies under it at full
- * size either way, so only the sidebar moves.
+ * size either way, so only the sidebar moves. Changed again on its way, it
+ * turns back from where it got to.
  */
 export function useSidebarMode({
   panelRef,
@@ -41,7 +42,11 @@ export function useSidebarMode({
   function animateFrom() {
     if (!reducedMotion()) setModeFrom(sidebarMode);
   }
+  // Where the list's clip had got to as a change was cut short.
+  const cutShort = useRef<string | null>(null);
   useLayoutEffect(() => {
+    const start = cutShort.current;
+    cutShort.current = null;
     const aside = panelRef.current;
     if (!modeFrom || !aside) return;
     const sidebar = panelWidth(aside);
@@ -49,15 +54,16 @@ export function useSidebarMode({
       mode === "collapsed" && explorer ? 0 : sidebar;
     const elements = Array.from(
       aside.querySelectorAll<HTMLElement>(
-        "[data-explorer-layer], [data-sidebar-layer]",
+        "[data-explorer-layer], [data-explorer-pill], [data-sidebar-layer]",
       ),
     );
     const animations = elements.map((element) => {
-      const explorer = element.hasAttribute("data-explorer-layer");
+      const explorer = !element.hasAttribute("data-sidebar-layer");
       return animateVisibleWidth(
         element,
         visible(modeFrom, explorer),
         visible(sidebarMode, explorer),
+        explorer ? start : null,
       );
     });
     Promise.all(animations.map((animation) => animation.finished)).then(
@@ -66,7 +72,12 @@ export function useSidebarMode({
         /* Replaced by the next change. */
       },
     );
-    return () => animations.forEach((animation) => animation.cancel());
+    return () => {
+      // The list and its foot are as wide, so one's clip is the other's.
+      const list = aside.querySelector("[data-explorer-layer]");
+      if (list) cutShort.current = getComputedStyle(list).clipPath;
+      animations.forEach((animation) => animation.cancel());
+    };
   }, [modeFrom, sidebarMode, panelRef]);
   return {
     modeFrom,

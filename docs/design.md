@@ -144,7 +144,9 @@ the screen being truly small (dialogs, button stacking).
   panels still open in the sheet's place. The foot goes with the list: the
   toggle that brings it back ("Vis prosjektlisten") and the logo, its
   wordmark beside it, stand on a card in the top-left corner (`mapTile`),
-  exactly where the bar had them.
+  exactly where the bar had them. The toggle is one button over both, under
+  the pointer throughout; pressed again on the way, the sidebar turns back
+  from where it got to.
 - The list has **no tabs** (no Nytt) and **no count**: it shows the
   projects, the rows and the map saying how many (a screen reader hears
   it, from a status kept out of sight). It opens with the welcome note
