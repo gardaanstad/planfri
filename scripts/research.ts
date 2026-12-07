@@ -675,10 +675,6 @@ function finishCommand() {
   const tree = git("rev-parse", "--show-toplevel");
   const main = join(git("rev-parse", "--path-format=absolute", "--git-common-dir"), "..");
   const branch = git("branch", "--show-current");
-  let target = "main";
-  try {
-    target = readFileSync(join(tree, ".land-branch"), "utf8").trim() || target;
-  } catch {}
   const kept = (why: string) => {
     console.log(`Worktree kept: ${why}.`);
     process.exit(0);
@@ -686,7 +682,13 @@ function finishCommand() {
   if (!tree || git("rev-parse", "--git-dir") === git("rev-parse", "--git-common-dir"))
     kept("this is the main checkout");
   if (git("status", "--porcelain")) kept("it has uncommitted changes");
-  if (git("log", "--oneline", `${target}..HEAD`)) kept(`it has commits not on ${target}`);
+  // Against what's pushed: landing never moves the local main, so it lags
+  // behind the origin/main worktrees start from.
+  const own = spawnSync("git", ["rev-list", "--count", "HEAD", "--not", "--remotes=origin"], {
+    encoding: "utf8",
+  });
+  if (own.status) kept(own.stderr.trim());
+  if (own.stdout.trim() !== "0") kept("it has commits not pushed to origin");
   spawnSync("bun", ["scripts/preview.ts", "stop"], { cwd: tree, stdio: "ignore" });
   process.chdir(main);
   const removed = spawnSync("git", ["worktree", "remove", "--force", tree], { encoding: "utf8" });
