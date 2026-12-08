@@ -72,6 +72,7 @@ import {
 import type { SectionLine } from "../lib/entur";
 import type { TransitLine, TransitMode } from "../lib/transit";
 import { mirroredSvg } from "./project-canvas";
+import { addRoadSign, isRoadSigns, withRoads } from "./road-style";
 import type { TransitMarks } from "./transit-state";
 
 /**
@@ -868,7 +869,7 @@ type BaseTone = "light" | "dark";
 /**
  * The overview's light tone: Dark's layers in Positron-like greys, each
  * keeping its place in Dark's order of lighter and darker. Land is pale,
- * roads white within grey casings, water a grey blue.
+ * streets white, water a grey blue; main roads are in road-style.ts.
  */
 const background = "#f2f2ef";
 const casing = "#d3d3ce";
@@ -890,14 +891,6 @@ const lightOverview: Record<string, Record<string, unknown>> = {
   road_pier: { "line-color": background },
   highway_path: { "line-color": "#d6d6d1" },
   highway_minor: { "line-color": "#ffffff" },
-  highway_major_casing: { "line-color": casing },
-  highway_major_inner: { "line-color": "#ffffff" },
-  highway_major_subtle: { "line-color": "#dcdcd7" },
-  highway_motorway_casing: { "line-color": "#cbcbc6" },
-  highway_motorway_inner: {
-    "line-color": ["interpolate", ["linear"], ["zoom"], 5.8, "hsla(0,0%,15%,0.53)", 6, "#ffffff"],
-  },
-  highway_motorway_subtle: { "line-color": "#dcdcd7" },
   railway_transit: { "line-color": casing },
   railway_transit_dashline: { "line-color": background },
   railway_minor: { "line-color": casing },
@@ -917,59 +910,6 @@ const lightPlaceLabel = {
 const darkOverview: Record<string, Record<string, unknown>> = {
   highway_name_other: { "text-color": "rgb(112,112,112)" },
 };
-/**
- * Road numbers, such as E18, on a small rounded plate instead of bare grey
- * text on the road. The plate is drawn here and stretched to fit its text.
- */
-const shieldColours: Record<BaseTone, { fill: string; edge: string; text: string }> = {
-  dark: { fill: "#262626", edge: "#3a3a3a", text: "#b4b4b4" },
-  light: { fill: "#ffffff", edge: "#cacac5", text: "#5e5e5b" },
-};
-const shieldImage = (tone: BaseTone) => `planfri-shield-${tone}`;
-function addShield(gl: maplibregl.Map, id: string) {
-  const tone = (["dark", "light"] as const).find((t) => shieldImage(t) === id);
-  if (!tone || gl.hasImage(id)) return;
-  const { fill, edge } = shieldColours[tone];
-  const ratio = 2;
-  const size = 20 * ratio;
-  const radius = 3 * ratio;
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = size;
-  const context = canvas.getContext("2d");
-  if (!context) return;
-  context.fillStyle = fill;
-  context.strokeStyle = edge;
-  context.lineWidth = ratio;
-  context.beginPath();
-  context.roundRect(ratio / 2, ratio / 2, size - ratio, size - ratio, radius);
-  context.fill();
-  context.stroke();
-  // Stretched between the corners; the text may run up to near the edge.
-  const corner = radius + ratio;
-  const inset = ratio;
-  gl.addImage(id, context.getImageData(0, 0, size, size), {
-    pixelRatio: ratio,
-    stretchX: [[corner, size - corner]],
-    stretchY: [[corner, size - corner]],
-    content: [inset, inset, size - inset, size - inset],
-  });
-}
-function shield(layer: maplibregl.SymbolLayerSpecification, tone: BaseTone) {
-  const { text } = shieldColours[tone];
-  return {
-    ...layer,
-    filter: ["all", layer.filter ?? true, ["has", "ref"]],
-    layout: {
-      ...layer.layout,
-      "icon-image": shieldImage(tone),
-      "icon-text-fit": "both",
-      "icon-text-fit-padding": [0, 2, 0, 2],
-      "icon-rotation-alignment": "viewport",
-      "symbol-spacing": 400,
-    },
-    paint: { "text-color": text },
-  } as maplibregl.SymbolLayerSpecification;
-}
 /**
  * A place's Norwegian name, else its name in Latin letters: abroad, a name
  * in its own script would fetch that script's glyphs (Cyrillic, Arabic,
@@ -1011,8 +951,8 @@ function localize(
           ...layer,
           paint: { ...layer.paint, ...colours },
         } as maplibregl.LayerSpecification;
-      if (layer.type !== "symbol") return [layer];
-      if (standard && layer.id === "highway_name_motorway") layer = shield(layer, tone);
+      if (standard) layer = withRoads(layer, tone);
+      if (layer.type !== "symbol" || (standard && isRoadSigns(layer))) return [layer];
       const named = JSON.stringify(layer.layout?.["text-field"] ?? "").includes("name");
       // Keys are only set when changed: MapLibre rejects an undefined `paint`.
       const next = { ...layer };
@@ -1852,7 +1792,7 @@ export default function ProjectMap({
         refresh();
       });
       gl.on("styleimagemissing", ({ id }: { id: string }) => {
-        if (!kitRef.current?.addTransitImage(gl, id)) addShield(gl, id);
+        if (!kitRef.current?.addTransitImage(gl, id)) addRoadSign(gl, id);
       });
       gl.on("error", () => {
         if (++failures > 4)

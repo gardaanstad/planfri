@@ -511,6 +511,13 @@ a boundary: a thin line in its status colour with a soft band inside it,
 no fill and no dashes, beneath every other project so those inside it
 still take the click. Anywhere inside the boundary hovers and opens it.
 
+The base map's main roads (`road-style.ts`) stand out from its streets in
+warm greys, never a hue, which would read as a status: motorways and trunk
+roads furthest from the land's tone, primary roads halfway, tunnels an
+outline. Their numbers are on plates as on the road: white on green for
+European roads and riksveier, black on white for fylkesveier, round ends
+for a ring road.
+
 The transit layer is context, so it stays under the projects and takes no
 accent. While projects share the map the network steps back: its strands'
 colours mixed toward the paper (not faded, which shows dots where strands
