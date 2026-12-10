@@ -25,14 +25,14 @@ const byClass = (trunk: unknown, primary: unknown, other: unknown) =>
 type RoadColours = { fill: string; edge: string };
 const colours: Record<RoadTone, Record<"main" | "primary" | "tunnel" | "other", RoadColours>> = {
   light: {
-    main: { fill: "#b4aea4", edge: "#958f85" },
-    primary: { fill: "#d5d0c7", edge: "#b9b3a9" },
+    main: { fill: "#c8c3ba", edge: "#ada79d" },
+    primary: { fill: "#e2ded7", edge: "#c9c4bb" },
     tunnel: { fill: "#e3e1db", edge: "#cbc7bf" },
     other: { fill: "#ffffff", edge: "#d3d3ce" },
   },
   dark: {
-    main: { fill: "#625d55", edge: "#0c0c0c" },
-    primary: { fill: "#423f3a", edge: "#0c0c0c" },
+    main: { fill: "#4d4943", edge: "#0c0c0c" },
+    primary: { fill: "#33312d", edge: "#0c0c0c" },
     tunnel: { fill: "#24221f", edge: "#3b3833" },
     other: { fill: "#121212", edge: "rgba(60,60,60,0.8)" },
   },
@@ -42,8 +42,8 @@ const colours: Record<RoadTone, Record<"main" | "primary" | "tunnel" | "other", 
  * fainter the more of them there are in view.
  */
 const far: Record<RoadTone, { main: string; other: string }> = {
-  light: { main: "#c3beb5", other: "#dcdcd7" },
-  dark: { main: "#4a4640", other: "#2a2a2a" },
+  light: { main: "#d0ccc4", other: "#dcdcd7" },
+  dark: { main: "#3c3934", other: "#2a2a2a" },
 };
 
 /** Ramps are narrower than the road they leave. */
@@ -231,67 +231,219 @@ export function addRoadSign(map: maplibregl.Map, id: string) {
 }
 
 /** A road's network, where it's another country's own ("SE:RV"); E roads have none. */
-const network: Expression = ["to-string", ["get", "route_1_network"]];
-const abroad: Expression = [
-  "all",
-  ["in", ":", network],
-  ["!=", ["slice", network, 0, 3], "NO:"],
-];
+function isAbroad(network: unknown) {
+  return typeof network === "string" && network.includes(":") && !network.startsWith("NO:");
+}
+
+/**
+ * Where the plates go is worked out here rather than by the style: the
+ * style labels each piece of a road in each tile on its own, and a road
+ * comes in many pieces (at every bridge, tunnel and junction), so plates
+ * bunched where pieces were short and went missing where they were long.
+ *
+ * Instead a plate goes where its road crosses a line of a grid fixed to the
+ * world, the lines `spacing` apart at the nearest whole zoom. Each zoom's
+ * lines include the one before's, and its plates are those of the zoom
+ * before plus those of its own lines with room around them. So a plate
+ * depends only on its road nearby: plates already up don't move, a zoom in
+ * only adds plates and a zoom out only takes them away.
+ */
+const signSource = "planfri-road-signs";
+const roadSource = "openmaptiles";
+const roadNames = "transportation_name";
+const spacing = 240;
+type Point = [number, number];
+type Sign = {
+  ref: string;
+  abroad: boolean;
+  rank: number;
+  roadClass: string;
+  at: Point;
+  depth: number;
+  order: number;
+};
+/** The zoom the plates are worked out from, and how far out from there. */
+const farthest = 5;
+const rank: Record<string, number> = { motorway: 0, trunk: 1, primary: 2, secondary: 3 };
+
+/** The classes numbered at a zoom: European roads first, then more as there's room. */
+function numbered(zoom: number, roadClass: string, ref: string) {
+  const main = roadClass === "motorway" || roadClass === "trunk";
+  if (zoom < 9) return main && ref.startsWith("E");
+  if (zoom < 10.5) return main;
+  if (zoom < 12) return main || roadClass === "primary";
+  return roadClass in rank;
+}
+
+/** How many zooms out a grid line is still one: as many as its index halves. */
+const depth = (index: number) => (index === 0 ? 40 : Math.log2(index & -index));
+/** A fixed order among plates of equal standing, the same at every zoom. */
+function hash(text: string) {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+  return (h >>> 0) / 2 ** 32;
+}
+
+/** Plates up now, by number, where they are. */
+type Placed = Map<string, GeoJSON.Position[]>;
+
+function signPoints(map: maplibregl.Map, before: Placed): GeoJSON.FeatureCollection {
+  const zoom = map.getZoom();
+  const level = Math.round(zoom);
+  const scale = 512 * 2 ** level;
+  const world = ([lng, lat]: GeoJSON.Position): Point => {
+    const sin = Math.sin((Math.max(-85, Math.min(85, lat)) * Math.PI) / 180);
+    return [
+      ((lng + 180) / 360) * scale,
+      (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * scale,
+    ];
+  };
+  // A pixel on screen, in this grid's pixels.
+  const pixel = 2 ** (level - zoom);
+  const signs: Sign[] = [];
+  for (const feature of map.querySourceFeatures(roadSource, { sourceLayer: roadNames })) {
+    const { ref: rawRef, class: roadClass, route_1_network: network } = feature.properties ?? {};
+    if (rawRef == null || typeof roadClass !== "string") continue;
+    const ref = String(rawRef);
+    // Long ones abroad are lists rather than numbers; fylkesveier from 1000 up carry none.
+    if (ref.length > 14 || Number(ref) >= 1000 || !numbered(zoom, roadClass, ref)) continue;
+    const sign = { ref, roadClass, abroad: isAbroad(network), rank: rank[roadClass] ?? 4 };
+    const { geometry } = feature;
+    const lines =
+      geometry.type === "LineString"
+        ? [geometry.coordinates]
+        : geometry.type === "MultiLineString"
+          ? geometry.coordinates
+          : [];
+    for (const line of lines) {
+      const points = line.map(world);
+      for (let i = 1; i < points.length; i++) {
+        const a = points[i - 1];
+        const b = points[i];
+        // Crossings of the lines across (0) and down (1).
+        for (const axis of [0, 1]) {
+          const other = 1 - axis;
+          const from = Math.min(a[axis], b[axis]);
+          const to = Math.max(a[axis], b[axis]);
+          for (let index = Math.floor(from / spacing) + 1; index * spacing <= to; index++) {
+            const t = (index * spacing - a[axis]) / (b[axis] - a[axis]);
+            const at: Point = [0, 0];
+            at[axis] = index * spacing;
+            at[other] = a[other] + t * (b[other] - a[other]);
+            signs.push({ ...sign, at, depth: depth(index), order: hash(`${ref}:${axis}:${index}`) });
+          }
+        }
+      }
+    }
+  }
+  // Plates up now stay where they are: one within a few pixels takes its place.
+  const now = new Map<string, Point[]>();
+  for (const [ref, positions] of before) now.set(ref, positions.map(world));
+  for (const sign of signs) {
+    const near = now
+      .get(sign.ref)
+      ?.find(([x, y]) => Math.hypot(x - sign.at[0], y - sign.at[1]) < 10 * pixel);
+    if (near) sign.at = near;
+  }
+  // Zoom by zoom from far out, each keeping the plates of the one before and
+  // adding those of its own lines with room around them (not on top of
+  // another piece of the same crossing, the other way of a divided road, a
+  // junction's).
+  signs.sort((a, b) => a.order - b.order);
+  const kept = new Map<string, Sign[]>();
+  for (let at = farthest; at <= level; at++) {
+    const room = spacing * 0.6 * 2 ** (level - at);
+    for (const sign of signs) {
+      if (sign.depth < level - at || !numbered(Math.min(at, zoom), sign.roadClass, sign.ref)) continue;
+      const same = kept.get(sign.ref) ?? [];
+      if (same.some(({ at }) => Math.hypot(at[0] - sign.at[0], at[1] - sign.at[1]) < room)) continue;
+      same.push(sign);
+      kept.set(sign.ref, same);
+    }
+  }
+  return {
+    type: "FeatureCollection",
+    features: [...kept.values()].flat().map(({ ref, abroad, rank, at: [x, y] }) => ({
+      type: "Feature",
+      properties: { ref, where: abroad ? "abroad" : "norway", rank },
+      geometry: {
+        type: "Point",
+        coordinates: [
+          (x / scale) * 360 - 180,
+          (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / scale))) * 180) / Math.PI,
+        ],
+      },
+    })),
+  };
+}
+
+/**
+ * Keeps the plates placed for the view, once it has settled: when the map
+ * is idle after a move or new tiles. Not sooner: each zoom's tiles tell the
+ * roads a little differently (where a road's numbers join, which roads
+ * there are), so plates worked out from the last zoom's tiles would shift
+ * again as the new ones came in. Placing them again moves none that still
+ * fit. Nothing to do on a map without them.
+ */
+export function placeRoadSigns(map: maplibregl.Map) {
+  let last = "";
+  let placed: Placed = new Map();
+  let stale = true;
+  const place = () => {
+    if (!stale) return;
+    const source = map.getSource<maplibregl.GeoJSONSource>(signSource);
+    if (!source) return;
+    stale = false;
+    const data = signPoints(map, placed);
+    placed = new Map();
+    for (const { properties, geometry } of data.features)
+      if (geometry.type === "Point")
+        placed.set(properties?.ref, [...(placed.get(properties?.ref) ?? []), geometry.coordinates]);
+    const json = JSON.stringify(data);
+    if (json === last) return;
+    last = json;
+    source.setData(data);
+  };
+  const moved = () => {
+    stale = true;
+  };
+  const tiles = (event: maplibregl.MapSourceDataEvent) => {
+    if (event.sourceId === roadSource && event.tile) stale = true;
+  };
+  // A style set anew starts with no plates.
+  const restyled = () => {
+    last = "";
+    placed = new Map();
+    stale = true;
+  };
+  map.on("moveend", moved);
+  map.on("sourcedata", tiles);
+  map.on("idle", place);
+  map.on("style.load", restyled);
+  return () => {
+    map.off("moveend", moved);
+    map.off("sourcedata", tiles);
+    map.off("idle", place);
+    map.off("style.load", restyled);
+  };
+}
+
+/** The plates' own source, empty until placed. */
+export const roadSignSources: Record<string, maplibregl.SourceSpecification> = {
+  [signSource]: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
+};
 
 function signLayer(layer: maplibregl.SymbolLayerSpecification, tone: RoadTone) {
-  const ref: Expression = ["to-string", ["get", "ref"]];
-  const of = (...classes: string[]): Expression => ["in", roadClass, ["literal", classes]];
   return {
     id: layer.id,
     type: "symbol",
-    source: layer.source,
-    "source-layer": layer["source-layer"],
-    filter: [
-      "all",
-      ["match", ["geometry-type"], ["LineString", "MultiLineString"], true, false],
-      ["has", "ref"],
-      // Long ones abroad are lists rather than numbers.
-      ["<=", ["length", ref], 14],
-      // Fylkesveier from 1000 up carry no number on the road.
-      ["<", ["to-number", ref, 0], 1000],
-      // European roads first, then more as there's room for them.
-      [
-        "step",
-        ["zoom"],
-        ["all", of("motorway", "trunk"), ["==", ["slice", ref, 0, 1], "E"]],
-        8,
-        of("motorway", "trunk"),
-        10,
-        of("motorway", "trunk", "primary"),
-        12,
-        of("motorway", "trunk", "primary", "secondary"),
-      ],
-    ],
+    source: signSource,
     layout: {
-      "symbol-placement": "line",
-      "symbol-spacing": 350,
-      "icon-image": [
-        "concat",
-        `${signPrefix}:${tone}:`,
-        ["case", abroad, "abroad", "norway"],
-        ":",
-        ref,
-      ],
+      "icon-image": ["concat", `${signPrefix}:${tone}:`, ["get", "where"], ":", ["get", "ref"]],
       "icon-rotation-alignment": "viewport",
       "icon-pitch-alignment": "viewport",
-      // Wide, so the same number isn't twice in a junction.
-      "icon-padding": 8,
-      "symbol-sort-key": [
-        "match",
-        roadClass,
-        "motorway",
-        0,
-        "trunk",
-        1,
-        "primary",
-        2,
-        3,
-      ],
+      "icon-padding": 4,
+      "symbol-sort-key": ["get", "rank"],
     },
   } as maplibregl.SymbolLayerSpecification;
 }
@@ -306,6 +458,18 @@ export function withRoads(layer: Layer, tone: RoadTone): Layer {
     layout: { ...layer.layout, ...road.layout },
     paint: { ...layer.paint, ...road.paint },
   } as Layer;
+}
+/**
+ * The plates over the names of suburbs and villages, which would otherwise
+ * hide most of them, and under those of towns and cities.
+ */
+export function withRoadSignsOrdered(layers: Layer[]): Layer[] {
+  const signs = layers.find(isRoadSigns);
+  const towns = layers.findIndex((layer) => layer.id === "place_town");
+  if (!signs || towns < 0) return layers;
+  const rest = layers.filter((layer) => layer !== signs);
+  rest.splice(rest.indexOf(layers[towns]), 0, signs);
+  return rest;
 }
 /** Whether a layer is the road numbers' plates, drawn at full strength. */
 export const isRoadSigns = (layer: Layer) => layer.id === "highway_name_motorway";

@@ -72,7 +72,14 @@ import {
 import type { SectionLine } from "../lib/entur";
 import type { TransitLine, TransitMode } from "../lib/transit";
 import { mirroredSvg } from "./project-canvas";
-import { addRoadSign, isRoadSigns, withRoads } from "./road-style";
+import {
+  addRoadSign,
+  isRoadSigns,
+  placeRoadSigns,
+  roadSignSources,
+  withRoadSignsOrdered,
+  withRoads,
+} from "./road-style";
 import type { TransitMarks } from "./transit-state";
 
 /**
@@ -937,9 +944,11 @@ function localize(
   tone: BaseTone,
 ): maplibregl.StyleSpecification {
   const palette = !standard ? {} : tone === "light" ? lightOverview : darkOverview;
+  const layers = standard ? withRoadSignsOrdered(style.layers) : style.layers;
   return {
     ...style,
-    layers: style.layers.flatMap((layer): maplibregl.LayerSpecification[] => {
+    sources: standard ? { ...style.sources, ...roadSignSources } : style.sources,
+    layers: layers.flatMap((layer): maplibregl.LayerSpecification[] => {
       if (layer.type === "fill" && missingImage(layer.paint?.["fill-pattern"])) return [];
       const colours =
         palette[layer.id] ??
@@ -1812,8 +1821,10 @@ export default function ProjectMap({
         failures = 0;
         setMapMessage("");
       });
+      const stopSigns = placeRoadSigns(gl);
       setGlCount((count) => count + 1);
       remove = () => {
+        stopSigns();
         refreshBase.current = () => false;
         glRef.current = null;
         map.off("moveend", settleBase);
