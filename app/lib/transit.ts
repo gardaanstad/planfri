@@ -140,6 +140,8 @@ export const transitPaths = {
   networkIndex: "/transit/network-index.json",
   lines: "/transit/lines.json",
   sections: "/transit/sections.json",
+  speeds: "/transit/speeds.json",
+  construction: "/transit/construction.json",
 };
 
 /** public/transit/network-index.json; see `networkIndexOf` in transit-build.ts. */
@@ -184,6 +186,83 @@ export type TransitSections = {
    */
   corridors: number[][][];
 };
+
+/**
+ * public/transit/speeds.json: the railways' speed limits, read off
+ * OpenStreetMap's tracks onto the network's corridors (transit-speeds.ts),
+ * each corridor one line whatever its strands. A feature is a stretch of
+ * one limit: `m` its mode, `v` the limit in km/h (0 where none is known),
+ * `h` its corridor's entry in sections.json, and `t` where it's long enough
+ * to be labelled.
+ */
+export type TransitSpeedProperties = { m: TransitMode; v: number; h?: number; t?: 1 };
+
+/**
+ * public/transit/construction.json: railways being built, from
+ * OpenStreetMap (transit-construction.ts), drawn dashed in the speed view
+ * at the limit they're built for. A feature is a stretch of one limit, as
+ * speeds.json's are; `c` names the line it's part of, which the map matches
+ * to a project, and `n` is that line's name in OpenStreetMap.
+ */
+export type TransitConstructionProperties = { m: TransitMode; v: number; c: number; n?: string; t?: 1 };
+
+/** The modes the speed view draws: what runs on rails. */
+export const speedModes: TransitMode[] = ["rail", "metro", "tram"];
+
+/**
+ * Speed limits' colours, slow to fast: cool to hot, as OpenRailwayMap's,
+ * through blue, green and amber to red, and crimson past 200 for the
+ * airport line. Each tone has its own, lifted on the dark map.
+ */
+export const speedScale: Record<"light" | "dark", [kmh: number, color: string][]> = {
+  light: [
+    [20, "#6a45c4"],
+    [40, "#3657cf"],
+    [60, "#1f86c9"],
+    [80, "#139a8c"],
+    [100, "#3ba336"],
+    [120, "#93a51a"],
+    [140, "#dc9a0c"],
+    [160, "#e8690f"],
+    [200, "#d42a2a"],
+    [240, "#a3135f"],
+  ],
+  dark: [
+    [20, "#9a7ef0"],
+    [40, "#6f8cf5"],
+    [60, "#43aee8"],
+    [80, "#2fc4b0"],
+    [100, "#68cb55"],
+    [120, "#c3cc3a"],
+    [140, "#f2b632"],
+    [160, "#f8873a"],
+    [200, "#f25454"],
+    [240, "#e0479a"],
+  ],
+};
+/**
+ * A stretch whose limit isn't known: a cool slate, apart from the roads'
+ * warm greys and from every limit's colour.
+ */
+export const speedUnknown = { light: "#6e7b85", dark: "#8d99a3" };
+
+/** A speed limit's colour, between the scale's steps as the map blends them. */
+export function speedColor(kmh: number, tone: "light" | "dark" = "light") {
+  const scale = speedScale[tone];
+  if (!kmh) return speedUnknown[tone];
+  if (kmh <= scale[0][0]) return scale[0][1];
+  for (let i = 1; i < scale.length; i++) {
+    const [v2, c2] = scale[i];
+    if (kmh > v2) continue;
+    const [v1, c1] = scale[i - 1];
+    const t = (kmh - v1) / (v2 - v1);
+    const channel = (color: string, k: number) => parseInt(color.slice(1 + k * 2, 3 + k * 2), 16);
+    return `#${[0, 1, 2]
+      .map((k) => Math.round(channel(c1, k) + (channel(c2, k) - channel(c1, k)) * t).toString(16).padStart(2, "0"))
+      .join("")}`;
+  }
+  return scale[scale.length - 1][1];
+}
 
 /** Most strands one corridor draws; more lines share the last. */
 export const maxStrands = 8;

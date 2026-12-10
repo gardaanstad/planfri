@@ -385,6 +385,8 @@ const cellWashTone =
 export const cellWash = cx(cellWashTone, "size-9");
 /** `cellWash` around a mark and its label, 36px tall and as wide as they are (the transit bar's switches). */
 export const cellWashLabel = cx(cellWashTone, "h-9 gap-2 px-2.5 text-ui");
+/** `cellWashLabel` a little tighter, where a row of them must fit a phone (the transit bar). */
+export const cellWashLabelTight = cx(cellWashTone, "h-9 gap-1.5 px-2 text-ui");
 /**
  * A tile's square control whose icon is its only child (a menu's trigger):
  * the cell the tile's inner height, its wash drawn under the icon, 4px in.

@@ -9,6 +9,10 @@
  *   bun scripts/transit.ts --date 2027-01-13   (the weekday to read)
  *   bun scripts/transit.ts --split    (no downloads: writes the files again
  *                                      from the build public/transit holds)
+ *   bun scripts/transit.ts --speeds   (reads the speed limits and the railways
+ *                                      being built again, onto the network
+ *                                      public/transit holds; downloads only
+ *                                      OpenStreetMap's tracks)
  *
  * Run it after a timetable change (mid-December, mid-August) and commit
  * what it writes. Downloads are kept in the system's temp folder.
@@ -26,10 +30,13 @@ import {
   type TransitBuild,
 } from "../app/lib/transit-build";
 import { transitPaths } from "../app/lib/transit";
+import { buildConstruction } from "../app/lib/transit-construction";
+import { buildSpeeds } from "../app/lib/transit-speeds";
 
 const args = process.argv.slice(2);
 const fresh = args.includes("--fresh");
 const split = args.includes("--split");
+const speedsOnly = args.includes("--speeds");
 const dateArg = args[args.indexOf("--date") + 1];
 const cacheDir = join(tmpdir(), "planfri-transit");
 mkdirSync(cacheDir, { recursive: true });
@@ -161,6 +168,10 @@ out tags bb;`;
 const trackQuery = `[out:json][timeout:280];
 way["railway"~"^(rail|narrow_gauge|light_rail|subway|tram)$"]["service"!~"^(yard|siding|spur)$"](57.5,4.0,71.5,31.5);
 out body geom;`;
+// Railways being built, for the speed view.
+const constructionQuery = `[out:json][timeout:200];
+way["railway"="construction"](57.5,4.0,71.5,31.5);
+out body geom;`;
 const ferryQuery = `[out:json][timeout:200];
 way["route"="ferry"](57.5,4.0,71.5,31.5);
 out body geom;`;
@@ -193,11 +204,33 @@ async function downloaded() {
   console.log(`OSM: ${ferries.length} ferry routes`);
   const build = buildTransit({ lines, routes, tracks, ferries });
   for (const line of build.report) console.log(line);
-  return build;
+  return { ...build, tracks };
 }
 
-const { network, index, sections } = split ? written() : await downloaded();
+async function osmTracks() {
+  const tracks = await cached("osm-tracks.json", () => overpass<OsmTrack>(trackQuery));
+  console.log(`OSM: ${tracks.length} tracks`);
+  return tracks;
+}
+
+const build = split || speedsOnly ? { ...written(), tracks: null } : await downloaded();
+const { network, index, sections } = build;
 const served = splitNetwork(network);
+// The speed limits, read onto the corridors as served, and the railways
+// being built; kept as they were where nothing is downloaded.
+let speeds: string;
+let construction: string;
+if (split) {
+  speeds = readFileSync(join(out, transitPaths.speeds), "utf8");
+  construction = readFileSync(join(out, transitPaths.construction), "utf8");
+} else {
+  const read = buildSpeeds(served.edges.features, build.tracks ?? (await osmTracks()));
+  console.log(read.report);
+  speeds = JSON.stringify(read.speeds);
+  const built = buildConstruction(await cached("osm-construction.json", () => overpass<OsmTrack>(constructionQuery)));
+  console.log(built.report);
+  construction = JSON.stringify(built.construction);
+}
 mkdirSync(join(out, "transit"), { recursive: true });
 const files = {
   [transitPaths.edges]: JSON.stringify(served.edges),
@@ -205,6 +238,8 @@ const files = {
   [transitPaths.networkIndex]: JSON.stringify(served.index),
   [transitPaths.lines]: JSON.stringify(index),
   [transitPaths.sections]: JSON.stringify(sections),
+  [transitPaths.speeds]: speeds,
+  [transitPaths.construction]: construction,
 };
 for (const [path, text] of Object.entries(files)) writeFileSync(join(out, path), text);
 // The network as one file, as builds before the split wrote it.

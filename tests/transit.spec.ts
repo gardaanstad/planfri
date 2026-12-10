@@ -12,6 +12,8 @@ import { sectionAt } from "../app/components/transit-state";
 import { transitModeColors } from "../app/lib/transit";
 import { countCrossings, orderStrands, type OrderChain, swapTargets } from "../app/lib/transit-order";
 import { decodePolyline, parseEstimatedTimetable, placeJourney, shapeOf } from "../app/lib/transit-estimate";
+import { buildSpeeds, tidyRuns, trackSpeed } from "../app/lib/transit-speeds";
+import { buildConstruction, matchConstruction } from "../app/lib/transit-construction";
 import { metresPerPixel, shiftAt, snapNetwork, snapVehicle, wayBetween, worldPoint } from "../app/lib/transit-snap";
 
 type LatLon = [number, number];
@@ -450,6 +452,110 @@ test("a boat drawn straight across land follows OpenStreetMap's ferry route arou
     );
   expect(furthest(buildTransit({ lines: [boat], routes: [] }).network)).toBeLessThan(60.001);
   expect(furthest(buildTransit({ lines: [boat], routes: [], ferries }).network)).toBeGreaterThan(60.025);
+});
+
+test("the speed view reads each corridor as one line, at the faster track beside it, a gap taking its neighbours' limit", () => {
+  // Two lines on a double track, both ways a few metres either side.
+  const path = route(west, east);
+  const lines = [
+    line("TST:Line:R1", "R1", "rail", null, stations, path),
+    line("TST:Line:R2", "R2", "rail", null, [stations[0], stations[2]], path),
+  ];
+  const { network } = buildTransit({ lines, routes: [] });
+  let node = 0;
+  const track = (id: number, from: number, to: number, north: number, maxspeed?: string): OsmTrack => {
+    const points = shifted(route([59.92, from], [59.92, to]), north);
+    return {
+      id,
+      nodes: points.map(() => ++node),
+      geometry: points.map(([lat, lon]) => ({ lat, lon })),
+      tags: { railway: "rail", ...(maxspeed ? { maxspeed } : {}) },
+    };
+  };
+  const tracks = [
+    // West: 130 one way, 120 the other; then a bridge with nothing tagged.
+    track(1, 10.7, 10.709, 3, "130"),
+    track(2, 10.7, 10.709, -3, "120"),
+    track(3, 10.709, 10.711, 3),
+    track(4, 10.709, 10.711, -3),
+    track(5, 10.711, 10.727, 3, "130"),
+    track(6, 10.711, 10.727, -3, "120"),
+    // East: 60 both ways, one with its unit spelled out.
+    track(7, 10.727, 10.736, 3, "60"),
+    track(8, 10.727, 10.736, -3, "60 km/h"),
+    // A track crossing the corridor counts for nothing.
+    { id: 9, nodes: [++node, ++node], geometry: [{ lat: 59.915, lon: 10.72 }, { lat: 59.925, lon: 10.72 }], tags: { railway: "rail", maxspeed: "20" } },
+  ];
+  const { speeds } = buildSpeeds(network.features, tracks);
+  expect(speeds.features.map((feature) => feature.properties.v)).toEqual([130, 60]);
+  expect(new Set(speeds.features.map((feature) => feature.properties.m))).toEqual(new Set(["rail"]));
+  // Where the limit changes, near where the tracks change.
+  const [fast] = speeds.features;
+  const change = fast.geometry.coordinates[fast.geometry.coordinates.length - 1][0];
+  expect(Math.abs(change - 10.727)).toBeLessThan(0.0006);
+  // Without tracks nearby, no limit is known.
+  expect(buildSpeeds(network.features, []).speeds.features.map((feature) => feature.properties.v)).toEqual([0]);
+});
+
+test("a track's speed limit reads its tags, and a stretch too short to see gives way to its neighbours", () => {
+  expect(trackSpeed({ maxspeed: "80" })).toBe(80);
+  expect(trackSpeed({ maxspeed: "50 mph" })).toBe(80);
+  expect(trackSpeed({ "maxspeed:forward": "100", "maxspeed:backward": "110" })).toBe(110);
+  expect(trackSpeed({ maxspeed: "60;80" })).toBe(80);
+  expect(trackSpeed({ maxspeed: "signals" })).toBe(0);
+  expect(trackSpeed(undefined)).toBe(0);
+  // Every 20 m: 1 km at 100, a crossover's 100 m at 40, 1 km at 100, then 400 m at 40.
+  const samples = [
+    ...Array.from({ length: 50 }, () => 100),
+    ...Array.from({ length: 5 }, () => 40),
+    ...Array.from({ length: 50 }, () => 100),
+    ...Array.from({ length: 20 }, () => 40),
+  ].map((speed, k) => ({ d: k * 20, speed }));
+  expect(tidyRuns(samples, "rail").map((run) => run.speed)).toEqual([100, 40]);
+});
+
+test("a railway being built is one line for its tracks, at the limit it's built for, and named by the project drawn along it", () => {
+  let node = 0;
+  const way = (points: LatLon[], tags: Record<string, string>, nodes = points.map(() => ++node)): OsmTrack => ({
+    id: node,
+    nodes,
+    geometry: points.map(([lat, lon]) => ({ lat, lon })),
+    tags: { railway: "construction", ...tags },
+  });
+  const path = route(west, east);
+  const half = path.length >> 1;
+  // One track mapped as two ways meeting at a node, the other beside it.
+  const first = way(path.slice(0, half + 1), { construction: "rail", maxspeed: "250", name: "Nybanen" });
+  const second = way(path.slice(half), { construction: "rail", maxspeed: "250" }, [
+    first.nodes[first.nodes.length - 1],
+    ...path.slice(half + 1).map(() => ++node),
+  ]);
+  const beside = way(shifted(path, 5), { construction: "rail", maxspeed: "250" });
+  // A platform being built is no track; one abroad is left out.
+  const platform = way(shifted(path, 20), { construction: "platform" });
+  const abroad = way(route([59.3, 12.6], [59.3, 12.7]), { construction: "rail", maxspeed: "200" });
+  const { construction } = buildConstruction([first, second, beside, platform, abroad]);
+  expect(new Set(construction.features.map((feature) => feature.properties.c))).toEqual(new Set([0]));
+  expect(construction.features.map((feature) => feature.properties.v)).toEqual([250]);
+  expect(construction.features[0].properties).toMatchObject({ m: "rail", n: "Nybanen", t: 1 });
+
+  const project = (id: string, points: LatLon[], categories: string[], status = "construction") => ({
+    id,
+    geometry: points,
+    geometryType: "line" as const,
+    categories,
+    status,
+  });
+  // Drawn by hand a little off the track, along it.
+  const drawn = shifted([west, middle, east], 60);
+  const matched = matchConstruction(construction.features, [
+    project("road", drawn, ["Samferdsel", "Vei"]),
+    project("elsewhere", route([60.5, 11], [60.5, 11.1]), ["Samferdsel", "Jernbane"]),
+    project("proposed", drawn, ["Samferdsel", "Jernbane"], "proposed"),
+    project("being-built", drawn, ["Samferdsel", "Jernbane"]),
+  ]);
+  expect(matched.get(0)).toBe("being-built");
+  expect(matchConstruction(construction.features, [project("road", drawn, ["Vei"])]).size).toBe(0);
 });
 
 test("lines crossing at a slant keep to their own ways, and pass each other's stations by", () => {

@@ -106,9 +106,18 @@ export function placeOf(item: Drawn, now: number): [x: number, y: number, sx: nu
   return [mix(path, 0), mix(path, 1), shifts ? mix(shifts, 0) : 0, shifts ? mix(shifts, 1) : 0];
 }
 
+/**
+ * Whether vehicles ride their corridor's middle rather than their own
+ * strands: the speed view draws each corridor as one line.
+ */
+let collapsed = false;
+export function collapseVehicleStrands(on: boolean) {
+  collapsed = on;
+}
+
 /** How far apart a vehicle's strands are at a zoom, in CSS pixels. */
 const spacingAt = (item: Drawn, zoom: number) =>
-  item.strands ? ladderAt(transitStrandSpacing(item.strands), zoom) : 0;
+  item.strands && !collapsed ? ladderAt(transitStrandSpacing(item.strands), zoom) : 0;
 
 /**
  * Where a vehicle is drawn at `now`, in world pixels at zoom 0: shifted

@@ -70,7 +70,7 @@ import {
   mapControls,
 } from "../lib/ui";
 import type { SectionLine } from "../lib/entur";
-import type { TransitLine, TransitMode } from "../lib/transit";
+import { speedScale, speedUnknown, type TransitLine, type TransitMode } from "../lib/transit";
 import { mirroredSvg } from "./project-canvas";
 import {
   addRoadSign,
@@ -578,6 +578,12 @@ export type TransitLayer = {
   network: boolean;
   /** Whether its live vehicles show; hidden, they aren't followed at all. */
   vehicles: boolean;
+  /** The speed view: each corridor one line, coloured by its speed limit. */
+  speeds?: boolean;
+  /** Every project, for the speed view's railways being built to name theirs. */
+  projects?: ListProject[];
+  /** Opens a project, as a railway being built that's its is pressed. */
+  onProject?: (id: string) => void;
   /** The pick open: a station, or a stretch of line. */
   selectedId: string | null;
   /** Stations marked as picked: the station, or the stretch's ends. */
@@ -614,10 +620,15 @@ export type MapOverlay = {
 function MapLegend({
   offset,
   uncertain,
+  speeds,
+  tone,
 }: {
   offset?: { top?: number | string; left?: number | string };
   /** Tidsreise: projects whose status that year can't be told are faint. */
   uncertain?: boolean;
+  /** The transit layer's speed view: its colours, slow to fast. */
+  speeds?: boolean;
+  tone: BaseTone;
 }) {
   // A sample of a line as the map draws it (see `projectStyle`): a road a
   // double line, a railway a band with dashes down its middle, in the
@@ -769,9 +780,50 @@ function MapLegend({
           </span>
         ))}
       </span>
+      {speeds && <SpeedKey tone={tone} />}
     </div>
   );
 }
+/** The speed view's key, slow to fast as the map blends its colours, and the grey of a limit not known. */
+const speedKeyRange: [number, number] = [20, 220];
+const speedKeyTicks = [40, 80, 120, 160, 200];
+function SpeedKey({ tone }: { tone: BaseTone }) {
+  const [low, high] = speedKeyRange;
+  const at = (kmh: number) => ((kmh - low) / (high - low)) * 100;
+  const gradient = `linear-gradient(to right, ${speedScale[tone]
+    .filter(([kmh]) => kmh <= high)
+    .map(([kmh, color]) => `${color} ${at(kmh)}%`)
+    .join(", ")})`;
+  return (
+    <span className="flex flex-col gap-1.5 border-t border-border px-3 py-2.5" data-legend-speeds="">
+      <span>Fartsgrense, km/t</span>
+      <span className="flex flex-col gap-1">
+        <span className="h-1.5 w-36 rounded-full" style={{ background: gradient }} aria-hidden="true" />
+        <span className="relative h-3 w-36 text-2xs text-muted tabular-nums" aria-hidden="true">
+          {speedKeyTicks.map((kmh) => (
+            <span key={kmh} className="absolute top-0 -translate-x-1/2" style={{ left: `${at(kmh)}%` }}>
+              {kmh}
+            </span>
+          ))}
+        </span>
+        <span className="sr-only">Fra blått for sakte til rødt for over 200 km/t</span>
+      </span>
+      <span className="flex items-center gap-2">
+        <svg width="26" height="10" viewBox="0 0 26 10" aria-hidden="true" className="shrink-0">
+          <line x1="3" y1="5" x2="23" y2="5" stroke={speedUnknown[tone]} strokeWidth="2.5" strokeLinecap="round" />
+        </svg>
+        Ikke registrert
+      </span>
+      <span className="flex items-center gap-2">
+        <svg width="26" height="10" viewBox="0 0 26 10" aria-hidden="true" className="shrink-0">
+          <line x1="2" y1="5" x2="24" y2="5" stroke="var(--color-muted)" strokeWidth="2.5" strokeDasharray="5.5 3.25" />
+        </svg>
+        Under bygging
+      </span>
+    </span>
+  );
+}
+
 const osmLineWeight = (selected: boolean) => (selected ? 6 : 3.5);
 // Proposed lines dotted: round dots spaced evenly at every zoom.
 const osmDots = "0.1 7";
@@ -1203,6 +1255,8 @@ type Props = {
   legendOffset?: { top?: number | string; left?: number | string };
   /** Tidsreise is on: the legend explains faint, uncertain projects. */
   legendUncertain?: boolean;
+  /** The transit layer's speed view is on: the legend gives its colours. */
+  legendSpeeds?: boolean;
 };
 export default function ProjectMap({
   projects = noProjects,
@@ -1237,6 +1291,7 @@ export default function ProjectMap({
   legend = false,
   legendOffset,
   legendUncertain = false,
+  legendSpeeds = false,
   onContextMenu,
 }: Props) {
   const container = useRef<HTMLDivElement>(null);
@@ -1303,11 +1358,13 @@ export default function ProjectMap({
     tone: BaseTone;
     transit: boolean;
     network: boolean;
+    speeds: boolean;
   } | null>(null);
   // Drawing maps and previews have no transit layer.
   const transitOn = Boolean(transit) && !draw && !compact && !frame;
   const transitNetwork = transit?.network ?? true;
   const transitVehicles = transit?.vehicles ?? true;
+  const transitSpeeds = transit?.speeds ?? false;
   // Its code, once it's first turned on.
   const [kit, setKit] = useState<TransitKit | null>(null);
   const kitRef = useRef<TransitKit | null>(null);
@@ -1343,6 +1400,8 @@ export default function ProjectMap({
   const transitKept = useRef<string[] | null>(transit?.kept ?? null);
   const transitLinesRef = useRef(transit?.lines ?? null);
   const transitNetworkRef = useRef(transit?.network ?? true);
+  const transitProjectsRef = useRef(transit?.projects ?? null);
+  const transitOnProject = useRef(transit?.onProject);
   const vehicleOpen = useRef(false);
   // Sets the marks on the map as they stand now; a no-op until it can.
   const transitRemark = useRef(() => {});
@@ -1872,7 +1931,8 @@ export default function ProjectMap({
       (last?.style === baseStyle &&
         last.tone === baseTone &&
         last.transit === transitOn &&
-        last.network === transitNetwork)
+        last.network === transitNetwork &&
+        last.speeds === transitSpeeds)
     )
       return;
     // The layer's style comes with its code.
@@ -1887,12 +1947,29 @@ export default function ProjectMap({
       transformStyle: (_, next) => {
         const local = localize(next, standard, baseTone);
         return transitOn && kit
-          ? kit.withTransit(local, baseTone, transitNetwork, transitQuiet.current)
+          ? kit.withTransit(local, baseTone, transitNetwork, transitQuiet.current, transitSpeeds)
           : local;
       },
     });
-    glStyle.current = { style: baseStyle, tone: baseTone, transit: transitOn, network: transitNetwork };
-  }, [ready, layer, baseStyle, baseTone, glCount, transitOn, transitNetwork, kit]);
+    glStyle.current = {
+      style: baseStyle,
+      tone: baseTone,
+      transit: transitOn,
+      network: transitNetwork,
+      speeds: transitSpeeds,
+    };
+  }, [ready, layer, baseStyle, baseTone, glCount, transitOn, transitNetwork, transitSpeeds, kit]);
+  // In the speed view, vehicles ride its one line a corridor rather than
+  // their strands, and the railways being built are read, to name their
+  // projects.
+  useEffect(() => {
+    if (!kit) return;
+    kit.collapseVehicleStrands(transitOn && transitSpeeds);
+    if (transitOn && transitSpeeds)
+      kit.loadConstruction().catch(() => {
+        /* Unnamed: they still draw. */
+      });
+  }, [kit, transitOn, transitSpeeds]);
   useEffect(() => {
     transitQuiet.current = quietTransit;
     const gl = glRef.current;
@@ -1957,14 +2034,34 @@ export default function ProjectMap({
     transitCover.current = transit?.cover;
     transitLinesRef.current = transit?.lines ?? null;
     transitNetworkRef.current = transit?.network ?? true;
+    transitProjectsRef.current = transit?.projects ?? null;
+    transitOnProject.current = transit?.onProject;
   });
   useEffect(() => {
     const map = mapRef.current;
     if (!ready || !map || !transitOn || !kit) return;
-    const { linesTooltip, stationTooltip, transitLabelLayer, transitStationLayer } = kit;
+    const {
+      constructionTooltip,
+      linesTooltip,
+      speedTooltip,
+      stationTooltip,
+      transitLabelLayer,
+      transitStationLayer,
+    } = kit;
+    // The project each railway being built is, matched once per list of projects.
+    let matched: { projects: ListProject[]; lines: Map<number, string> } | null = null;
+    const projectOf = (line: number | null) => {
+      const projects = transitProjectsRef.current;
+      const construction = kit.constructionRead();
+      if (line == null || !projects || !construction) return null;
+      if (matched?.projects !== projects)
+        matched = { projects, lines: kit.matchConstruction(construction.features, projects) };
+      const id = matched.lines.get(line);
+      return (id && projects.find((project) => project.id === id)) || null;
+    };
     const element = map.getContainer();
     const coarse = window.matchMedia("(pointer: coarse)").matches;
-    const corridorLayers = kit.transitCorridorLayers();
+    const corridorLayers = [...kit.transitSpeedLayers(), ...kit.transitCorridorLayers()];
     const around = (latlng: L.LatLng, reach: number) => {
       const gl = glRef.current;
       if (!gl) return null;
@@ -2013,12 +2110,27 @@ export default function ProjectMap({
       if (!layers.length) return null;
       for (const feature of near.gl.queryRenderedFeatures(near.box, { layers })) {
         const properties = feature.properties ?? {};
+        // The speed view's line: its limit, the corridor's lines unnamed;
+        // or a railway being built, and the project it is.
+        if (typeof properties.v === "number")
+          return {
+            lines: [],
+            speed: properties.v,
+            h: typeof properties.h === "number" ? properties.h : null,
+            mode: properties.m as TransitMode,
+            building:
+              typeof properties.c === "number"
+                ? { name: typeof properties.n === "string" ? properties.n : undefined, project: projectOf(properties.c) }
+                : null,
+          };
         const ids = Array.from({ length: Number(properties.n) || 0 }, (_, slot) =>
           String(properties[`l${slot}`] ?? "").split("|").filter(Boolean),
         ).flat();
         if (ids.length)
           return {
             lines: [...new Set(ids)],
+            speed: null,
+            building: null,
             h: typeof properties.h === "number" ? properties.h : null,
             mode: properties.m as TransitMode,
           };
@@ -2048,6 +2160,8 @@ export default function ProjectMap({
       content: (() => HTMLElement) | null;
       lines: string[] | null;
       station?: string;
+      /** Shown as a project's name is (a speed limit), rather than as lines are. */
+      plain?: boolean;
     };
     const linesAt = (ids: string[], at: L.LatLng): Named => ({
       key: `lines:${ids.join()}`,
@@ -2057,11 +2171,19 @@ export default function ProjectMap({
     });
     let hovered: Named | null = null;
     let moving = false;
-    const tip = L.tooltip({ className: "transit-tip", direction: "top", offset: [0, -12], opacity: 1 });
+    const linesTip = L.tooltip({ className: "transit-tip", direction: "top", offset: [0, -12], opacity: 1 });
+    const plainTip = L.tooltip({ className: "project-tooltip", direction: "top", offset: [0, -10], opacity: 1 });
+    let tip = linesTip;
     let tipFor = "";
     const settle = () => {
       const shown = moving ? null : hovered;
       if (shown?.content) {
+        const next = shown.plain ? plainTip : linesTip;
+        if (next !== tip) {
+          tip.remove();
+          tip = next;
+          tipFor = "";
+        }
         if (shown.key !== tipFor) tip.setContent(shown.content());
         tipFor = shown.key;
         tip.setLatLng(shown.at);
@@ -2112,6 +2234,12 @@ export default function ProjectMap({
         return;
       }
       const corridor = corridorAt(event.latlng);
+      // A railway being built opens its project.
+      const project = corridor?.building?.project;
+      if (project && transitOnProject.current) {
+        transitOnProject.current(project.id);
+        return;
+      }
       if (corridor?.h != null) {
         const { h, mode } = corridor;
         const at: Point = [event.latlng.lat, event.latlng.lng];
@@ -2154,10 +2282,39 @@ export default function ProjectMap({
           return hoverOn(null);
         }
         const station = pick(pointer);
-        const corridor = station ? null : corridorAt(pointer);
-        element.classList.toggle("is-over-transit", Boolean(station || corridor?.h != null));
-        if (station) {
-          const at = L.latLng(station.point[0], station.point[1]);
+        const at = station && L.latLng(station.point[0], station.point[1]);
+        // In the speed view, a station's limit too: on its line under the
+        // pointer, or where the station sits on it.
+        const corridor = station
+          ? (corridorAt(pointer) ?? corridorAt(at!))
+          : corridorAt(pointer);
+        element.classList.toggle(
+          "is-over-transit",
+          Boolean(station || corridor?.h != null || corridor?.building?.project),
+        );
+        const tone = glStyle.current?.tone ?? "light";
+        if (station && corridor?.speed != null) {
+          const { speed } = corridor;
+          const unnamed = !named(station);
+          return hoverOn({
+            key: `station:${station.id}:${speed}:${unnamed}`,
+            // At the pointer, as along the line, not snapped to the station.
+            at: pointer,
+            // A station the map leaves unnamed is named over its limit.
+            content: () => {
+              if (!unnamed) return speedTooltip(speed, tone);
+              const tooltip = stationTooltip(station);
+              const limit = speedTooltip(speed, tone);
+              limit.classList.add("mt-1.5");
+              tooltip.append(limit);
+              return tooltip;
+            },
+            lines: null,
+            station: station.id,
+            plain: true,
+          });
+        }
+        if (station && at) {
           return hoverOn({
             key: `station:${station.id}`,
             at,
@@ -2165,6 +2322,26 @@ export default function ProjectMap({
             content: named(station) ? null : () => stationTooltip(station),
             lines: null,
             station: station.id,
+          });
+        }
+        if (corridor?.building) {
+          const { speed, building } = corridor;
+          return hoverOn({
+            key: `building:${speed}:${building.project?.id ?? building.name ?? ""}`,
+            at: pointer,
+            content: () => constructionTooltip(speed ?? 0, building.name, building.project, tone),
+            lines: null,
+            plain: true,
+          });
+        }
+        if (corridor?.speed != null) {
+          const { speed } = corridor;
+          return hoverOn({
+            key: `speed:${speed}`,
+            at: pointer,
+            content: () => speedTooltip(speed, tone),
+            lines: null,
+            plain: true,
           });
         }
         hoverOn(corridor ? linesAt(corridor.lines, pointer) : null);
@@ -4019,7 +4196,7 @@ export default function ProjectMap({
         aria-label={draw ? "Tegn prosjektområdet på kartet" : "Prosjektkart"}
       />
       {legend && !compact && !draw && (
-        <MapLegend offset={legendOffset} uncertain={legendUncertain} />
+        <MapLegend offset={legendOffset} uncertain={legendUncertain} speeds={legendSpeeds} tone={baseTone} />
       )}
       {controlsContainer === undefined
         ? controls

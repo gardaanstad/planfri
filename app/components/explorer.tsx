@@ -1000,6 +1000,22 @@ export default memo(function Explorer({
     if (transit.on) void import("./transit-panel");
   }, [transit.on]);
 
+  // The transit layer, with every project for its railways being built to
+  // name theirs, and to open as one is pressed.
+  const openFromTransit = useRef((id: string) => openPost(id, {}, true));
+  useEffect(() => {
+    openFromTransit.current = (id: string) => openPost(id, {}, true);
+  });
+  const transitLayer = useMemo(
+    () =>
+      transit.layer && {
+        ...transit.layer,
+        projects,
+        onProject: (id: string) => openFromTransit.current(id),
+      },
+    [transit.layer, projects],
+  );
+
   // Transit clears the map for itself: turned on, projects go off and the
   // list steps aside (on phones, folds down); its bar's Prosjekter brings
   // both back, and turned off, they return as they were.
@@ -1043,6 +1059,8 @@ export default memo(function Explorer({
       onLines={transit.toggleNetwork}
       vehicles={transit.vehicles}
       onVehicles={transit.toggleVehicles}
+      speeds={transit.speeds}
+      onSpeeds={transit.toggleSpeeds}
       onClose={toggleTransit}
       phone={isMobile}
       className="animate-backdrop-in"
@@ -4026,10 +4044,11 @@ export default memo(function Explorer({
               selectedGroup={openSections}
               onSelect={(id) => (id ? openPost(id, {}, true) : onMapTap())}
               osm={osm.layer}
-              transit={transit.layer}
+              transit={transitLayer}
               onContextMenu={isMobile ? undefined : setMapMenu}
               legend={legendShown}
               legendUncertain={timeTravel.on}
+              legendSpeeds={Boolean(transit.layer?.network && transit.layer.speeds)}
               // The sidebar, a panel or the corner card lies over the map's
               // top-left corner.
               legendOffset={

@@ -20,7 +20,9 @@ import type { TransitView } from "./transit-panel";
 
 const linesShown = () => storedTransitPart("lines");
 const vehiclesShown = () => storedTransitPart("vehicles");
+const speedsShown = () => storedTransitPart("speeds");
 const shownAtFirst = () => true;
+const hiddenAtFirst = () => false;
 
 // The panel's view, kept in this browser: whoever reads frequencies keeps
 // reading them.
@@ -56,6 +58,12 @@ export function useTransit({
   const vehicles = useSyncExternalStore(subscribeTransit, vehiclesShown, shownAtFirst);
   const toggleNetwork = useCallback(() => storeTransitPart("lines", !network), [network]);
   const toggleVehicles = useCallback(() => storeTransitPart("vehicles", !vehicles), [vehicles]);
+  const speeds = useSyncExternalStore(subscribeTransit, speedsShown, hiddenAtFirst);
+  // Speeds are the lines' own look: turned on, the lines show too.
+  const toggleSpeeds = useCallback(() => {
+    if (!speeds && !network) storeTransitPart("lines", true);
+    storeTransitPart("speeds", !speeds);
+  }, [speeds, network]);
   const [pick, setPick] = useState<TransitPick | null>(null);
   const [lines, setLines] = useState<Map<string, TransitLine> | null>(null);
   useEffect(() => {
@@ -115,16 +123,18 @@ export function useTransit({
             lines,
             network,
             vehicles,
+            speeds,
             selectedId: pick?.id ?? null,
             // A stretch shows its ends and its lines.
             picked: !pick ? [] : pick.kind === "station" ? [pick.id] : pick.ends.map((end) => end.id),
             onSelect: select,
-            highlight: pick ? highlight : null,
-            kept: pick?.kind === "section" ? pick.lines.map((line) => line.id) : null,
+            // The speed view draws corridors whole: no line of them to bring out.
+            highlight: pick && !speeds ? highlight : null,
+            kept: pick?.kind === "section" && !speeds ? pick.lines.map((line) => line.id) : null,
             cover: () => covered.current?.() ?? null,
           }
         : undefined,
-    [on, lines, network, vehicles, pick, select, highlight],
+    [on, lines, network, vehicles, speeds, pick, select, highlight],
   );
   return {
     on,
@@ -133,6 +143,8 @@ export function useTransit({
     vehicles,
     toggleNetwork,
     toggleVehicles,
+    speeds,
+    toggleSpeeds,
     pick: on ? pick : null,
     close,
     lines,

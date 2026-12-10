@@ -17,6 +17,7 @@
 import type maplibregl from "maplibre-gl";
 import type { SectionLine } from "../lib/entur";
 import {
+  type TransitConstructionProperties,
   type TransitMode,
   type TransitNetworkIndexFile,
   type TransitSections,
@@ -83,6 +84,28 @@ export function loadNetworkIndex() {
     });
   return loading;
 }
+
+type ConstructionFile = {
+  features: { properties: TransitConstructionProperties; geometry: { coordinates: [number, number][] } }[];
+};
+let construction: ConstructionFile | null = null;
+let constructionLoading: Promise<ConstructionFile> | null = null;
+/** The railways being built (construction.json), for the speed view to match to projects; read once, again after a failure. */
+export function loadConstruction() {
+  constructionLoading ??= fetch(transitFiles.construction)
+    .then((response) => {
+      if (!response.ok) throw new Error(`${response.status}`);
+      return response.json() as Promise<ConstructionFile>;
+    })
+    .then((file) => (construction = file))
+    .catch((error) => {
+      constructionLoading = null;
+      throw error;
+    });
+  return constructionLoading;
+}
+/** The railways being built, once read. */
+export const constructionRead = () => construction;
 
 let sectionsLoading: Promise<TransitSections> | null = null;
 /** Which stations each corridor's lines run between, read once; again after a failure. */

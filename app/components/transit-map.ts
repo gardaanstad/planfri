@@ -6,20 +6,37 @@
  * none of it is downloaded.
  */
 import "./transit-map.css";
-import { lineName, textOn, type TransitLine, transitModeLabels } from "../lib/transit";
+import {
+  lineName,
+  speedColor,
+  textOn,
+  type TransitLine,
+  transitModeLabels,
+} from "../lib/transit";
+import { finishYear, type ListProject } from "../lib/data";
 import type { TransitStation } from "./project-map";
 
 export {
   addTransitImage,
   transitCorridorLayers,
   transitLabelLayer,
+  transitSpeedLayers,
   transitSources,
   setTransitQuiet,
   transitStationLayer,
   withTransit,
 } from "./transit-style";
-export { loadNetworkIndex, loadSections, sectionAt, transitMarker } from "./transit-state";
+export {
+  constructionRead,
+  loadConstruction,
+  loadNetworkIndex,
+  loadSections,
+  sectionAt,
+  transitMarker,
+} from "./transit-state";
+export { matchConstruction } from "../lib/transit-construction";
 export { showVehicles } from "./transit-vehicles";
+export { collapseVehicleStrands } from "./transit-vehicle-layer";
 
 /** A station whose name the map leaves out: its name and what calls there. */
 export function stationTooltip(station: TransitStation) {
@@ -63,5 +80,68 @@ export function linesTooltip(ids: string[], lines: Map<string, TransitLine> | nu
     more.textContent = `og ${known.length - 6} til`;
     tooltip.append(more);
   }
+  return tooltip;
+}
+
+/**
+ * The speed limit under the pointer, in the speed view, as a project's
+ * name is shown: the limit, after a dot of its colour; or that none is
+ * known.
+ */
+export function speedTooltip(kmh: number, tone: "light" | "dark") {
+  const tooltip = document.createElement("strong");
+  tooltip.className = "flex items-center gap-2 whitespace-nowrap text-ui font-semibold tabular-nums";
+  const dot = document.createElement("span");
+  dot.className = "size-2.5 shrink-0 rounded-full";
+  dot.style.background = speedColor(kmh, tone);
+  tooltip.append(dot, kmh ? `${kmh} km/t` : "Fartsgrense ikke registrert");
+  return tooltip;
+}
+
+/** A limit and its colour's dot, as the speed view's tooltips give it. */
+function limitOf(kmh: number, tone: "light" | "dark") {
+  const limit = document.createElement("span");
+  limit.className = "inline-flex items-center gap-1.5";
+  const dot = document.createElement("span");
+  dot.className = "size-2 shrink-0 rounded-full";
+  dot.style.background = speedColor(kmh, tone);
+  limit.append(dot, kmh ? `${kmh} km/t` : "Fartsgrense ikke registrert");
+  return limit;
+}
+
+/** Where a project being built stands, in a few words: when it opens, if it's known. */
+function standing(project: Pick<ListProject, "status" | "year">) {
+  const year = finishYear(project);
+  switch (project.status) {
+    case "construction":
+      return year ? `Åpner ${year}` : "Under bygging";
+    case "completed":
+      return year ? `Åpnet ${year}` : "Ferdigstilt";
+    case "planned":
+      return year ? `Planlegges, ferdig ${year}` : "Planlegges";
+    default:
+      return "Foreslått";
+  }
+}
+
+/**
+ * A railway being built, in the speed view, as a project's name is shown:
+ * the project Planfri has for it (or the line's name), then the limit it's
+ * built for and when it opens.
+ */
+export function constructionTooltip(
+  kmh: number,
+  name: string | undefined,
+  project: Pick<ListProject, "title" | "status" | "year"> | null,
+  tone: "light" | "dark",
+) {
+  const tooltip = document.createElement("div");
+  const title = document.createElement("strong");
+  title.className = "block text-ui font-semibold";
+  title.textContent = project?.title ?? name ?? "Bane under bygging";
+  const meta = document.createElement("span");
+  meta.className = "mt-0.5 flex items-center gap-1 whitespace-nowrap text-xs text-muted tabular-nums";
+  meta.append(limitOf(kmh, tone), ` · ${project ? standing(project) : "Under bygging"}`);
+  tooltip.append(title, meta);
   return tooltip;
 }

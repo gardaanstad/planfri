@@ -279,7 +279,7 @@ const norway: [number, number][] = [
   [69.6, 25.95], [69.95, 27.05], [69.92, 28.45], [69.75, 29.15], [69.65, 29.6],
   [69.78, 30.85], [70.2, 31.5], [71.6, 31.5], [71.6, 3.5],
 ];
-function inNorway(lat: number, lon: number) {
+export function inNorway(lat: number, lon: number) {
   let inside = false;
   for (let i = 0, j = norway.length - 1; i < norway.length; j = i++) {
     const [yi, xi] = norway[i];

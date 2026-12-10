@@ -15,6 +15,10 @@
 import type maplibregl from "maplibre-gl";
 import {
   oneLineModes,
+  speedColor,
+  speedModes,
+  speedScale,
+  speedUnknown,
   textOn,
   type TransitLadder,
   type TransitMode,
@@ -36,7 +40,11 @@ export type TransitTone = "light" | "dark";
  */
 export const transitSource = "transit";
 export const transitMarkSource = "transit-marks";
-export const transitSources = [transitSource, transitMarkSource];
+/** The speed view's stretches (speeds.json), added only while it's on. */
+export const transitSpeedSource = "transit-speeds";
+/** The railways being built (construction.json), drawn in the speed view. */
+export const transitConstructionSource = "transit-construction";
+export const transitSources = [transitSource, transitMarkSource, transitSpeedSource];
 const source = transitSource;
 const markSource = transitMarkSource;
 export const transitStationLayer = "transit-stations";
@@ -158,13 +166,13 @@ const paperRgb: Record<TransitTone, [number, number, number]> = {
   light: [247, 246, 241],
   dark: [14, 14, 12],
 };
-/** A colour mixed toward the paper, `quietStrength` of it left. */
-function towardPaper(color: Expression | string, tone: TransitTone): Expression {
+/** A colour mixed toward the paper, `strength` of it left. */
+function towardPaper(color: Expression | string, tone: TransitTone, strength = quietStrength): Expression {
   const rgba: Expression = ["to-rgba", ["to-color", color]];
   const channel = (i: number): Expression => [
     "+",
-    ["*", quietStrength, ["at", i, ["var", "c"]]],
-    (1 - quietStrength) * paperRgb[tone][i],
+    ["*", strength, ["at", i, ["var", "c"]]],
+    (1 - strength) * paperRgb[tone][i],
   ];
   return ["let", "c", rgba, ["rgba", channel(0), channel(1), channel(2), 1]];
 }
@@ -225,8 +233,178 @@ export const transitCorridorLayers = (): string[] =>
     ...Array.from({ length: slots[mode] }, (_, slot) => `transit-${mode}-${slot}`),
   ]);
 
+/** The speed view's lines: what the pointer finds a limit on. */
+export const transitSpeedLayers = (): string[] => [
+  ...speedModes.map((mode) => `transit-speed-${mode}`),
+  ...speedModes.map((mode) => `transit-building-${mode}`),
+];
+
+/** A line's width in the speed view by zoom: one line a corridor, a little wider than a strand. */
+const speedWidths: Record<string, Ladder> = {
+  rail: [[4, 1.3], [6, 1.9], [8, 2.5], [10, 3.1], [12, 3.8], [14, 4.8], [16, 6.2], [19, 9]],
+  metro: [[10, 2], [12, 2.9], [14, 4], [16, 5.4], [19, 8.4]],
+  tram: [[11.5, 1.6], [13, 2.6], [15, 3.6], [17, 4.8], [19, 6.8]],
+};
+/** Where each mode starts to draw in the speed view: trains from the whole country. */
+const speedMinZoom: Record<string, number> = { rail: 4, metro: minZoom.metro, tram: minZoom.tram };
+
+/**
+ * The speed view (speeds.json): each corridor one line, coloured by the
+ * limit as `speedColor` blends it, grey where none is known; and plates
+ * along the longer stretches with the limit on them, in its colour, as
+ * the roads carry their numbers.
+ */
+function speedLayers(tone: TransitTone) {
+  const colors = palette[tone];
+  const speed: Expression = ["number", get("v"), 0];
+  const color: Expression = [
+    "case",
+    ["==", speed, 0],
+    ["to-color", speedUnknown[tone]],
+    // Colours as such, to blend inside `towardPaper` too.
+    ["interpolate", ["linear"], speed, ...speedScale[tone].flatMap(([kmh, hex]) => [kmh, ["to-color", hex]])],
+  ] as unknown as Expression;
+  // Railways being built (construction.json) under those running, dashed
+  // on a pale band; each mode's trains under metros under trams, as the
+  // network draws them.
+  const linesOf = (from: string, id: (mode: TransitMode) => string, building: boolean): Layer[] =>
+    speedModes.flatMap((mode): Layer[] => {
+      const width = speedWidths[mode];
+      const filter: Expression = is("m", mode);
+      return [
+        {
+          id: `${id(mode)}-casing`,
+          type: "line",
+          source: from,
+          minzoom: gl(Math.max(speedMinZoom[mode], minZoom.rail)),
+          filter,
+          layout: { "line-join": "round", "line-cap": "round" },
+          paint: {
+            "line-color": colors.casing,
+            "line-width": ramp(width, (px) => px + 2.4),
+            ...(building ? { "line-opacity": 0.85 } : {}),
+          },
+        },
+        {
+          id: id(mode),
+          type: "line",
+          source: from,
+          minzoom: gl(speedMinZoom[mode]),
+          filter,
+          layout: { "line-join": "round", "line-cap": building ? "butt" : "round" },
+          paint: {
+            // Stepping back behind projects, less than the network does:
+            // here the colour is what's read.
+            "line-color": ["case", quiet, towardPaper(color, tone, 0.8), color],
+            "line-width": ramp(width),
+            ...(building ? { "line-dasharray": [2.2, 1.3] } : {}),
+          },
+        },
+      ];
+    });
+  const lines = [
+    ...linesOf(transitConstructionSource, (mode) => `transit-building-${mode}`, true),
+    ...linesOf(transitSpeedSource, (mode) => `transit-speed-${mode}`, false),
+  ];
+  const platesOf = (from: string, id: string, after: number): Layer => ({
+    id,
+    type: "symbol",
+    source: from,
+    filter: [
+      "all",
+      ["has", "t"],
+      [">=", ["zoom"], ["match", get("m"), "rail", gl(8), gl(13)]],
+    ] as Expression,
+    layout: {
+      "symbol-placement": "line",
+      "symbol-spacing": 420,
+      "icon-image": ["concat", "transit-speed:", tone, ":", ["to-string", speed]],
+      "icon-rotation-alignment": "viewport",
+      "icon-pitch-alignment": "viewport",
+      // Well apart, so a limit isn't read twice in a glance.
+      "icon-padding": 24,
+      // The fastest first, where they're too close for both.
+      "symbol-sort-key": ["-", 400 + after, speed],
+    },
+    paint: { "icon-opacity": ["case", quiet, quietMarks, 1] },
+  });
+  // The lines running first; the railways being built after, where there's room.
+  const plates = [
+    platesOf(transitConstructionSource, "transit-building-plates", 1000),
+    platesOf(transitSpeedSource, "transit-speed-plates", 0),
+  ];
+  return { lines, plates };
+}
+
+/**
+ * Keeps the base map's labels (road numbers, street and place names) off
+ * the lines: marks unseen along every line as wide as it's drawn, close
+ * together, that the map places whatever else is there and that what's
+ * placed after them must keep clear of. Laid above the base map's labels,
+ * so placed before them; below the layer's own names and plates, so placed
+ * after those, which go where they need to be.
+ */
+function keepClear(speeds: boolean): Layer[] {
+  const layer = (
+    id: string,
+    from: string,
+    mode: TransitMode,
+    zoom: number,
+    across: (s: number, w: number) => Expression | number,
+    space: Ladder,
+    width: Ladder,
+  ): Layer => ({
+    id,
+    type: "symbol",
+    source: from,
+    minzoom: gl(Math.max(zoom, minZoom.rail)),
+    filter: speeds ? is("m", mode) : (["all", is("k", "e"), is("m", mode)] as Expression),
+    layout: {
+      "symbol-placement": "line",
+      "symbol-spacing": 8,
+      "icon-image": "transit-clear:light:1",
+      "icon-size": [
+        "interpolate",
+        ["exponential", 1.3],
+        ["zoom"],
+        ...space.flatMap(([at, s], i) => [gl(at), ["/", across(s, width[i][1]), pillUnit]]),
+      ] as unknown as Expression,
+      "icon-rotation-alignment": "map",
+      "icon-keep-upright": false,
+      "icon-allow-overlap": true,
+      "icon-padding": 0,
+    },
+  });
+  if (speeds)
+    return [transitSpeedSource, transitConstructionSource].flatMap((from) =>
+      speedModes.map((mode) =>
+        layer(
+          `transit-clear-${from}-${mode}`,
+          from,
+          mode,
+          speedMinZoom[mode],
+          (_, w) => w + 2.4,
+          speedWidths[mode],
+          speedWidths[mode],
+        ),
+      ),
+    );
+  return modes.map((mode) =>
+    layer(
+      `transit-clear-${mode}`,
+      source,
+      mode,
+      minZoom[mode],
+      // The casing's width: its strands, and a margin either side.
+      (s, w) => ["+", ["*", ["-", get("n"), 1], s], w + 2.4] as Expression,
+      spacing(mode),
+      widths[mode],
+    ),
+  );
+}
+
 /** The layers, bottom up: lines go under the base map's labels, the rest on top. */
-function transitLayers(tone: TransitTone) {
+function transitLayers(tone: TransitTone, speeds = false) {
   const colors = palette[tone];
   /** A strand's colour: its lines', or its mode's where all of the mode's lines are one. */
   const strandColor = (mode: TransitMode, slot: number): Expression | string =>
@@ -326,16 +504,23 @@ function transitLayers(tone: TransitTone) {
       );
     }
   }
+  // In the speed view, the network's lines give way to one a corridor, and
+  // its stations, of what runs on rails, to a pill across it.
+  const view = speedLayers(tone);
+  const onRails: Expression = ["in", get("m"), ["literal", speedModes]];
+  const marks = (filter: Expression): Expression =>
+    speeds ? (["all", filter, onRails] as Expression) : filter;
   const symbols: Layer[] = [
+    ...keepClear(speeds),
     {
       // A ring around the pills of the station under the pointer, in ink:
       // turned and placed as the pill is.
       id: "transit-hovered",
       type: "symbol",
       source: markSource,
-      filter: ["all", is("k", "s"), fromZoom],
+      filter: marks(["all", is("k", "s"), fromZoom]),
       layout: {
-        ...pillLayout(tone, "transit-ring"),
+        ...pillLayout(tone, "transit-ring", speeds),
         "icon-allow-overlap": true,
         "icon-ignore-placement": true,
       },
@@ -350,9 +535,9 @@ function transitLayers(tone: TransitTone) {
       id: "transit-picked",
       type: "symbol",
       source: markSource,
-      filter: ["all", is("k", "s"), fromZoom],
+      filter: marks(["all", is("k", "s"), fromZoom]),
       layout: {
-        ...pillLayout(tone, "transit-halo"),
+        ...pillLayout(tone, "transit-halo", speeds),
         "icon-allow-overlap": true,
         "icon-ignore-placement": true,
       },
@@ -361,7 +546,7 @@ function transitLayers(tone: TransitTone) {
         "icon-opacity-transition": { duration: 0 },
       },
     },
-    {
+    ...(speeds ? view.plates : [{
       id: "transit-badges",
       type: "symbol",
       source,
@@ -384,12 +569,12 @@ function transitLayers(tone: TransitTone) {
         "icon-size": ["interpolate", ["linear"], ["zoom"], gl(12), 0.9, gl(16), 1],
       },
       paint: { "icon-opacity": ["case", quiet, quietMarks, 1], "icon-opacity-transition": instant },
-    },
+    } as Layer]),
     {
       id: transitLabelLayer,
       type: "symbol",
       source: markSource,
-      filter: ["all", is("k", "t"), fromZoom],
+      filter: marks(["all", is("k", "t"), fromZoom]),
       layout: {
         "text-field": get("name"),
         "text-font": [
@@ -415,7 +600,7 @@ function transitLayers(tone: TransitTone) {
           "+",
           [
             "/",
-            ["*", ["sqrt", ["+", ["^", ["+", ["-", ["min", get("n"), 8], 1], 1.5], 2], 1.5 ** 2]], s],
+            ["*", ["sqrt", ["+", ["^", ["+", ["-", speeds ? 1 : ["min", get("n"), 8], 1], 1.5], 2], 1.5 ** 2]], s],
             2 * 12,
           ],
           0.35,
@@ -439,9 +624,9 @@ function transitLayers(tone: TransitTone) {
       id: transitStationLayer,
       type: "symbol",
       source: markSource,
-      filter: ["all", is("k", "s"), fromZoom],
+      filter: marks(["all", is("k", "s"), fromZoom]),
       layout: {
-        ...pillLayout(tone, "transit-pill"),
+        ...pillLayout(tone, "transit-pill", speeds),
         "icon-allow-overlap": true,
         // Its room no wider than itself: names keep just clear of it, the
         // smaller ones of the quieter stations too.
@@ -451,14 +636,27 @@ function transitLayers(tone: TransitTone) {
       paint: { "icon-opacity": markOpacity },
     },
   ];
-  return { lines, symbols };
+  return { lines: speeds ? view.lines : lines, symbols };
 }
 
 /**
  * A station's pill: across its strands, as long as they are wide, turned
- * to its corridor and moved with the bundle's shift there.
+ * to its corridor and moved with the bundle's shift there; in the speed
+ * view, across its one line.
  */
-function pillLayout(tone: TransitTone, image: string): maplibregl.SymbolLayerSpecification["layout"] {
+function pillLayout(
+  tone: TransitTone,
+  image: string,
+  single = false,
+): maplibregl.SymbolLayerSpecification["layout"] {
+  if (single)
+    return {
+      "icon-image": `${image}:${tone}:1`,
+      "icon-size": byMode(spacing, (s) => s / pillUnit),
+      "icon-rotate": get("a"),
+      "icon-rotation-alignment": "map",
+      "icon-pitch-alignment": "map",
+    };
   return {
     "icon-image": ["concat", `${image}:`, tone, ":", ["to-string", ["min", get("n"), 8]]],
     "icon-size": byMode(spacing, (s) => s / pillUnit),
@@ -493,8 +691,10 @@ export function withTransit(
   shown = true,
   /** Whether it starts stepped back (`setTransitQuiet`). */
   quiet = false,
+  /** The speed view: each corridor one line, coloured by its speed limit. */
+  speeds = false,
 ): maplibregl.StyleSpecification {
-  const { lines, symbols } = transitLayers(tone);
+  const { lines, symbols } = transitLayers(tone, speeds);
   const hide = (layer: Layer) =>
     shown ? layer : ({ ...layer, layout: { ...layer.layout, visibility: "none" } } as Layer);
   const lastShape = style.layers.findLastIndex(
@@ -527,6 +727,13 @@ export function withTransit(
         tolerance: 0.3,
       },
       [markSource]: { type: "geojson", data: transitFiles.marks },
+      // Read only once the speed view is first shown.
+      ...(speeds
+        ? {
+            [transitSpeedSource]: { type: "geojson", data: transitFiles.speeds, buffer: 64, tolerance: 0.3 },
+            [transitConstructionSource]: { type: "geojson", data: transitFiles.construction, buffer: 64, tolerance: 0.3 },
+          }
+        : {}),
     },
     layers: [...base.slice(0, at), ...lines.map(hide), ...base.slice(at), ...symbols.map(hide)],
   };
@@ -612,6 +819,70 @@ function badge(map: maplibregl.Map, id: string, tone: TransitTone, spec: string)
   });
 }
 
+/**
+ * A speed limit's plate: the limit on its colour, a border just inside
+ * the edge, as the roads' numbers are signed (road-style.ts).
+ */
+function speedPlate(map: maplibregl.Map, id: string, tone: TransitTone, kmh: number) {
+  const fill = speedColor(kmh, tone);
+  const ink = textOn(fill);
+  // The limit, then its unit a little smaller and lighter.
+  const font = `600 10px ${pageFont()}`;
+  const unitFont = `500 8.5px ${pageFont()}`;
+  const measure = canvas(1, 1);
+  if (!measure) return;
+  const number = String(kmh);
+  const unit = "km/t";
+  const space = 2.5;
+  measure.font = font;
+  const numberWidth = measure.measureText(number).width;
+  measure.font = unitFont;
+  const unitWidth = measure.measureText(unit).width;
+  const height = 16;
+  const width = Math.ceil(numberWidth + space + unitWidth) + 11;
+  const context = canvas(width, height);
+  if (!context) return;
+  context.beginPath();
+  context.roundRect(0, 0, width, height, 3);
+  context.fillStyle = fill;
+  context.fill();
+  context.beginPath();
+  context.roundRect(1.5, 1.5, width - 3, height - 3, 2.25);
+  context.lineWidth = 1;
+  context.strokeStyle = ink;
+  context.globalAlpha = 0.85;
+  context.stroke();
+  context.globalAlpha = 1;
+  context.textAlign = "left";
+  context.textBaseline = "alphabetic";
+  context.fillStyle = ink;
+  // On one baseline, centred by the figures' own height.
+  context.font = font;
+  const { actualBoundingBoxAscent } = context.measureText("0");
+  const baseline = (height + actualBoundingBoxAscent) / 2;
+  const left = (width - (numberWidth + space + unitWidth)) / 2;
+  context.fillText(number, left, baseline);
+  context.font = unitFont;
+  context.globalAlpha = 0.8;
+  context.fillText(unit, left + numberWidth + space, baseline);
+  context.globalAlpha = 1;
+  map.addImage(id, context.getImageData(0, 0, context.canvas.width, context.canvas.height), {
+    pixelRatio: ratio,
+  });
+}
+
+/**
+ * Nothing to see: what the lines' keep-clear marks show (`keepClear`),
+ * a square `pillUnit` across that icon-size scales to the lines' width.
+ */
+function blank(map: maplibregl.Map, id: string) {
+  const context = canvas(pillUnit, pillUnit);
+  if (!context) return;
+  map.addImage(id, context.getImageData(0, 0, context.canvas.width, context.canvas.height), {
+    pixelRatio: ratio,
+  });
+}
+
 /** The hovered station's ring: its pill grown a little, in ink, behind it. */
 function ring(map: maplibregl.Map, id: string, tone: TransitTone, n: number) {
   const grow = 5;
@@ -673,6 +944,14 @@ export function addTransitImage(map: maplibregl.Map, id: string) {
   }
   if (kind === "transit-badge" && rest) {
     badge(map, id, tone, rest);
+    return true;
+  }
+  if (kind === "transit-clear") {
+    blank(map, id);
+    return true;
+  }
+  if (kind === "transit-speed" && Number(rest) > 0) {
+    speedPlate(map, id, tone, Number(rest));
     return true;
   }
   return false;

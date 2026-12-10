@@ -360,15 +360,22 @@ export function storeTransit(on: boolean) {
 const transitPartKeys = {
   lines: "planfri-map-transit-lines",
   vehicles: "planfri-map-transit-vehicles",
+  speeds: "planfri-map-transit-speeds",
 };
-/** What the transit layer shows: its lines (stations and names with them) and its vehicles. */
+/**
+ * What the transit layer shows: its lines (stations and names with them),
+ * its vehicles, and whether its lines are drawn by their speed limits.
+ */
 export type TransitPart = keyof typeof transitPartKeys;
-const transitPartFallback: Record<TransitPart, boolean> = { lines: true, vehicles: true };
+/** Each part as it is at first: lines and vehicles shown, speeds not. */
+const transitPartDefaults: Record<TransitPart, boolean> = { lines: true, vehicles: true, speeds: false };
+const transitPartFallback = { ...transitPartDefaults };
 
-/** Whether the transit layer shows this part, kept in this browser; shown at first. */
+/** Whether the transit layer shows this part, kept in this browser. */
 export function storedTransitPart(part: TransitPart) {
   try {
-    return localStorage.getItem(transitPartKeys[part]) !== "0";
+    const stored = localStorage.getItem(transitPartKeys[part]);
+    return stored === null ? transitPartDefaults[part] : stored !== "0";
   } catch {
     return transitPartFallback[part];
   }
@@ -377,8 +384,8 @@ export function storedTransitPart(part: TransitPart) {
 export function storeTransitPart(part: TransitPart, shown: boolean) {
   transitPartFallback[part] = shown;
   try {
-    if (shown) localStorage.removeItem(transitPartKeys[part]);
-    else localStorage.setItem(transitPartKeys[part], "0");
+    if (shown === transitPartDefaults[part]) localStorage.removeItem(transitPartKeys[part]);
+    else localStorage.setItem(transitPartKeys[part], shown ? "1" : "0");
   } catch {
     /* The fallback above holds it. */
   }
