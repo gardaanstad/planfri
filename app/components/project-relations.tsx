@@ -1,10 +1,9 @@
 "use client";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import {
   dateTime,
   finishYear,
-  formatBudget,
   projectHref,
   projectPlace,
   type ListProject,
@@ -14,14 +13,13 @@ import {
   phaseSpans,
   type PhaseSpan,
   programmeOf,
-  programmeTotals,
   relatedOf,
   sectionsOf,
 } from "../lib/programmes";
 import { stepNames } from "../lib/timeline";
 import { highlightProject, openProject } from "../lib/project-overlay";
 import { cx } from "../lib/cn";
-import { keyboardFocused, menuSeparator, statusTone } from "../lib/ui";
+import { keyboardFocused, statusTone } from "../lib/ui";
 import { useCommunity } from "./community-provider";
 import { openInPlace } from "./project-card";
 import { useNow } from "./relative-time";
@@ -32,19 +30,6 @@ const rowLink = cx(
   "before:absolute before:inset-y-0 before:-inset-x-2 before:-z-1 before:rounded-lg",
   "hover:before:bg-ink/[0.05] pointer-coarse:active:before:bg-ink/[0.05]",
   "focus-visible:before:outline-2 focus-visible:before:outline-focus",
-);
-
-/**
- * A row in an outlined card, as `menuItem` in a menu: inset by the card's
- * padding, its wash rounding inside the card's corners. Its reach
- * (`after:`) is stretched over the space between rows by each use.
- */
-// Its display and its reach's top and bottom are its users'.
-const cardRow = cx(
-  "relative rounded-lg px-2.5 py-2 outline-none",
-  "after:absolute after:inset-x-0",
-  "hover:bg-ink/[0.05] pointer-coarse:active:bg-ink/[0.05]",
-  "focus-visible:outline-2 focus-visible:outline-focus",
 );
 
 /**
@@ -397,154 +382,32 @@ export function ProgrammeSections({
 }
 
 /**
- * The programme a section belongs to, as one ruled row: "Del 3 av 3 i
- * Ferjefri E39". Pressed, it unfolds the programme, with what its sections
- * add up to, then every section in order, this one marked where it stands
- * and the others opening.
+ * The programme a section belongs to, as one ruled row: "Dette prosjektet er
+ * en del av Ferjefri E39". Pressed, it opens the programme.
  */
-function ProgrammeMembership({
-  project,
-  programme,
-  sections,
-}: {
-  project: ListProject;
-  programme: ListProject;
-  sections: ListProject[];
-}) {
-  const totals = programmeTotals(sections);
-  // A programme is only done when all of it is: while any section has no
-  // year, it runs from its first start with no end given.
-  const last = totals.undated ? undefined : totals.last;
-  const span = last
-    ? totals.first && totals.first !== last
-      ? `${totals.first}–${last}`
-      : last
-    : totals.first
-      ? `Fra ${totals.first}`
-      : "";
-  const summary = [span, programme.budget ? formatBudget(programme.budget) : ""]
-    .filter(Boolean)
-    .join(" · ");
-  const [open, setOpen] = useState(false);
-  const place = sections.findIndex((section) => section.id === project.id);
-  const listId = `programme-membership-${project.id}`;
+function ProgrammeMembership({ programme }: { programme: ListProject }) {
   return (
     <section
-      className="mt-5 border-b border-border"
+      className="mt-5 border-y border-border py-1.5"
       aria-label={`Del av ${programme.title}`}
       data-programme-membership=""
+      data-part-of=""
     >
-      <button
-        type="button"
+      <ProjectLink
+        project={programme}
         className={cx(
-          "flex min-h-11 w-full items-center gap-2 border-t border-border text-left text-ui text-muted",
-          "hover:text-ink [&>svg]:shrink-0 [&>svg]:text-muted aria-expanded:[&>svg]:rotate-180",
+          rowLink,
+          "flex min-h-11 items-center gap-2 text-ui text-muted",
+          "hover:text-ink [&>svg]:shrink-0 [&>svg]:text-muted",
         )}
-        aria-expanded={open}
-        aria-controls={listId}
-        data-programme-toggle=""
-        onClick={() => setOpen(!open)}
+        data-project-link={programme.id}
       >
         <span className="min-w-0 flex-1">
-          <span className="tabular-nums">
-            {place >= 0 ? `Del ${place + 1} av ${sections.length} i ` : "Del av "}
-          </span>
+          Dette prosjektet er en del av{" "}
           <span className="font-medium text-ink">{programme.title}</span>
         </span>
-        <ChevronDown size={16} aria-hidden="true" />
-      </button>
-      <div id={listId} hidden={!open} className="-mx-2.5 pb-2">
-      <div data-part-of="">
-        <ProjectLink
-          project={programme}
-          className={cx(cardRow, "flex items-center gap-3 after:top-0 after:-bottom-1.75")}
-          data-project-link={programme.id}
-        >
-          <span className="min-w-0 flex-1">
-            <span className="block text-item text-ink">{programme.title}</span>
-            <span className="mt-0.5 block text-xs leading-4.5 text-muted tabular-nums">
-              {summary}
-            </span>
-          </span>
-          <ChevronRight size={18} aria-hidden="true" className="shrink-0 text-muted" />
-        </ProjectLink>
-      </div>
-      <div className={menuSeparator} aria-hidden="true" />
-      <ol
-        className="flex flex-col gap-1"
-        aria-label={`Delstrekninger i ${programme.title}`}
-        data-sibling-sections=""
-      >
-        {sections.map((section, index) => {
-          const current = section.id === project.id;
-          const years = yearSpan(section);
-          const body = (
-            <span className="flex items-start gap-3">
-              <span
-                className={cx(
-                  "w-4 shrink-0 text-right text-xs leading-5 tabular-nums",
-                  current ? "font-medium text-ink" : "text-muted",
-                )}
-                aria-hidden="true"
-              >
-                {index + 1}
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block text-ui leading-snug font-medium text-ink">
-                  {section.title}
-                </span>
-                <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs leading-4.5 text-muted">
-                  <i
-                    className={statusTone[section.status].mark}
-                    aria-hidden="true"
-                  />
-                  <span className="truncate">
-                    {[statuses[section.status].label, years].filter(Boolean).join(" · ")}
-                  </span>
-                </span>
-              </span>
-            </span>
-          );
-          // Each row's reach takes in half the gap on either side (the
-          // whole of it beside this project's row, which opens nothing),
-          // and the first row's the space below the hairline.
-          const before = sections[index - 1]?.id;
-          const after = sections[index + 1]?.id;
-          const reach = cx(
-            index === 0
-              ? "after:-top-1.5"
-              : before === project.id
-                ? "after:-top-1"
-                : "after:-top-0.5",
-            !after
-              ? "after:bottom-0"
-              : after === project.id
-                ? "after:-bottom-1"
-                : "after:-bottom-0.5",
-          );
-          return (
-            <li key={section.id}>
-              {current ? (
-                <div
-                  className="rounded-lg bg-ink/[0.1] px-2.5 py-2"
-                  aria-current="page"
-                >
-                  {body}
-                </div>
-              ) : (
-                <ProjectLink
-                  project={section}
-                  className={cx(cardRow, "block", reach)}
-                  data-project-link={section.id}
-                >
-                  {body}
-                </ProjectLink>
-              )}
-            </li>
-          );
-        })}
-      </ol>
-      </div>
+        <ChevronRight size={16} aria-hidden="true" />
+      </ProjectLink>
     </section>
   );
 }
@@ -557,7 +420,6 @@ export default function ProjectRelations({ project }: { project: ListProject }) 
   const { projects } = useCommunity();
   const sections = sectionsOf(project, projects);
   const programme = programmeOf(project, projects);
-  const siblings = programme ? sectionsOf(programme, projects) : [];
   const related = relatedOf(project, projects);
   if (!project.programme && !programme && !related.length) return null;
   return (
@@ -569,7 +431,7 @@ export default function ProjectRelations({ project }: { project: ListProject }) 
         </p>
       )}
       {programme && (
-        <ProgrammeMembership project={project} programme={programme} sections={siblings} />
+        <ProgrammeMembership programme={programme} />
       )}
       <LinkList title="Henger sammen med" projects={related} data-related-projects="" />
     </div>

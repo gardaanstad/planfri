@@ -37,11 +37,6 @@ const photoless = seedProjects.find(
   (item) => projectPhotos(item).length === 0,
 )!;
 const photolessPath = seedPath(photoless);
-/** A section's row naming its programme, pressed open to its sections. */
-async function unfoldProgramme(post: Locator) {
-  const toggle = post.locator("[data-programme-toggle]");
-  if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
-}
 /** Where a heading's capitals and first letter are on the page. */
 const capitals = (heading: Locator) =>
   heading.evaluate((element) => {
@@ -1376,7 +1371,7 @@ test.describe("programmes", () => {
     await expect(page).toHaveURL(new RegExp(`${await addressOf(id("section-3"))}`));
   });
 
-  test("a section names its programme and siblings, and related projects show on both sides", async ({
+  test("a section names its programme and leads to it, and related projects show on both sides", async ({
     page,
     request,
   }) => {
@@ -1386,20 +1381,9 @@ test.describe("programmes", () => {
     );
     await page.goto(`${await addressOf(id("section-1"))}`);
     const post = page.locator("[data-project-post]");
-    await unfoldProgramme(post);
     await expect(post.locator("[data-part-of]").getByRole("link")).toHaveText(
-      new RegExp(`^Programmet ${tag}2010–2032$`),
+      `Dette prosjektet er en del av Programmet ${tag}`,
     );
-    // Every section in order, this one marked and not a link.
-    await expect(post.locator("[data-sibling-sections] [aria-current]")).toContainText(
-      `Strekning 1 ${tag}`,
-    );
-    await expect(
-      post.locator("[data-sibling-sections]").getByRole("link"),
-    ).toHaveText([
-      new RegExp(`Strekning 3 ${tag}`),
-      new RegExp(`Strekning 2 ${tag}`),
-    ]);
     // Named on the station's side, shown on the section's.
     await expect(
       post.locator("[data-related-projects]").getByRole("link"),
@@ -1411,7 +1395,6 @@ test.describe("programmes", () => {
     ).toHaveText([new RegExp(`Strekning 1 ${tag}`)]);
     // "Del av" leads to the programme.
     await page.goto(`${await addressOf(id("section-3"))}`);
-    await unfoldProgramme(post);
     await post.locator("[data-part-of]").getByRole("link").click();
     await expect(page).toHaveURL(new RegExp(`${await addressOf(id("programme"))}`));
     await expect(post.locator("[data-programme-sections]")).toBeVisible();
@@ -1489,12 +1472,9 @@ test.describe("programmes", () => {
       new RegExp(`Strekning 2 ${tag}`),
     ]);
     await post.locator("[data-programme-sections]").getByRole("link", { name: new RegExp(`Strekning 2 ${tag}`) }).click();
-    await unfoldProgramme(post);
-    await expect(post.locator("[data-sibling-sections]").getByRole("link")).toHaveText([
-      new RegExp(`Strekning 4 ${tag}`),
-      new RegExp(`Strekning 1 ${tag}`),
-      new RegExp(`Stasjonen ${tag}`),
-    ]);
+    await expect(post.locator("[data-part-of]").getByRole("link")).toHaveText(
+      `Dette prosjektet er en del av Programmet ${tag}`,
+    );
     // The one taken out is in no programme now.
     await page.goto(`${await addressOf(id("section-3"))}`);
     await expect(post.getByRole("heading", { level: 1 })).toHaveText(`Strekning 3 ${tag}`);
@@ -1530,9 +1510,8 @@ test.describe("programmes", () => {
     await page.locator("[data-edit-dock]").getByRole("button", { name: "Lagre" }).click();
     await expect(page.getByText("2 endringer er lagret")).toBeVisible();
     const post = page.locator("[data-project-post]");
-    await unfoldProgramme(post);
     await expect(post.locator("[data-part-of]").getByRole("link")).toHaveText(
-      new RegExp(`^Programmet ${tag}`),
+      new RegExp(`Programmet ${tag}$`),
     );
     await expect(
       post.locator("[data-related-projects]").getByRole("link"),
