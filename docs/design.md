@@ -316,6 +316,13 @@ components built on it).
   back arrow (`Undo2`, 16px, lined up with "Nær meg"'s mark), its tooltip "Vis hele …";
   choosing it frames all of the place again. With all of it in sight, the
   menu opens on "Nær meg" and the place is marked in its own spot.
+- **"Sted" sorts its places under headings**: "Nær meg" and "Norge" first,
+  under none; then "Byer" (the main cities, then the others with projects,
+  A–Å) and "Fylker" (the counties with projects, A–Å), each heading muted in
+  `text-xs` as the search's "Steder" is. On phones the drawer lays them two
+  to a row (`ChoiceSelect`'s `sheetColumns`), the place leading it while
+  zoomed in a row of its own, and may stand up to 85% of the screen, so on
+  most phones every place shows at once, without scrolling.
 - **A tip** for something only a gesture reveals sits atop the drawer's
   rows: one line in the list welcome's title style over
   `accent-soft`, its ✕ centred on it. It folds away once closed or once the gesture

@@ -39,6 +39,13 @@ type Option = {
   more?: boolean;
   /** A line above it, setting it and those after apart from those before. */
   divider?: boolean;
+  /**
+   * Starts a section under this heading: it and the options after it, up
+   * to the next that starts one.
+   */
+  section?: string;
+  /** In a sheet two to a row (`sheetColumns`), a row of its own. */
+  wide?: boolean;
   /** What choosing it does, as the row's tooltip and description. */
   hint?: string;
 };
@@ -94,6 +101,11 @@ type ChoiceSelectBase = {
    * than chosen.
    */
   current?: string;
+  /**
+   * On a phone's sheet, options two to a row, so a short set of names
+   * shows whole at a glance rather than as a long column.
+   */
+  sheetColumns?: boolean;
 };
 
 type ChoiceSelectProps =
@@ -164,6 +176,7 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
     compact = false,
     goTo = false,
     current,
+    sheetColumns = false,
   } = props;
   const multiple = props.multiple === true;
   const selectedValues = new Set(
@@ -204,6 +217,7 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
     if (!armed) setArmed(true);
   };
   const primary = options.filter((option) => !option.more);
+  const sectioned = primary.some((option) => option.section);
   const extra = options.filter((option) => option.more);
   const extraChosen = extra.some((option) => marked.has(option.value));
   // Opens expanded when something under it is chosen.
@@ -211,6 +225,7 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
   // Grouped menus get room for their subcategories to sit side by side.
   const grouped = options.some((option) => option.children?.length);
   const [sheet, setSheet] = useState(inline && !compact);
+  const columns = sheet && sheetColumns;
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const {
@@ -531,6 +546,7 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
           grouped && open && "font-medium",
           // Where one is now, among places to go.
           here && "font-medium text-ink",
+          columns && option.wide && "col-span-2",
         )}
         onClick={() => {
           if (props.multiple) {
@@ -547,7 +563,7 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
             {option.icon}
           </span>
         )}
-        <span>{option.label}</span>
+        <span className={cx(columns && "min-w-0 truncate")}>{option.label}</span>
         {option.count !== undefined && (
           <span className="ml-auto text-xs text-muted tabular-nums">
             {option.count}
@@ -663,6 +679,46 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
     );
   }
 
+  /**
+   * A section: its heading, muted and small as the search's "Steder" is,
+   * over its options, two to a row on a sheet that asks for it.
+   */
+  function renderSection(run: Option[], index: number) {
+    const title = run[0].section;
+    const body = (
+      <div
+        className={cx(
+          columns ? "grid grid-cols-2 gap-0.5" : "flex flex-col",
+          !columns && (sheet ? "gap-0.5" : "gap-1"),
+        )}
+      >
+        {run.map(renderEntry)}
+      </div>
+    );
+    if (!title) return <Fragment key={`section:${index}`}>{body}</Fragment>;
+    return (
+      <div
+        key={`section:${title}`}
+        role="group"
+        aria-label={title}
+        data-slot="choice-section"
+        className="flex flex-col"
+      >
+        <div
+          aria-hidden="true"
+          data-slot="choice-heading"
+          className={cx(
+            "flex items-end text-xs text-muted",
+            sheet ? "h-9 px-3 pb-1.5" : "h-8 px-2.5 pb-1",
+          )}
+        >
+          {title}
+        </div>
+        {body}
+      </div>
+    );
+  }
+
   /** Arrows, Home, End and type-ahead move between the options shown. */
   function navigate(event: KeyboardEvent<HTMLDivElement>) {
     // Options under a closed group are out of reach.
@@ -674,9 +730,15 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
     const active = document.activeElement as HTMLElement | null;
     const current = items.indexOf(active as HTMLButtonElement);
     let next = current;
-    if (event.key === "ArrowDown")
+    // Two to a row, down and up go by rows, across by options.
+    const step = (by: 1 | -1) =>
+      (columns && current >= 0 ? rowStep(items, current, by) : null) ??
+      (current + by + items.length) % items.length;
+    if (event.key === "ArrowDown") next = step(1);
+    else if (event.key === "ArrowUp") next = step(-1);
+    else if (columns && event.key === "ArrowRight")
       next = (current + 1) % items.length;
-    else if (event.key === "ArrowUp")
+    else if (columns && event.key === "ArrowLeft")
       next = (current - 1 + items.length) % items.length;
     else if (event.key === "Home") next = 0;
     else if (event.key === "End") next = items.length - 1;
@@ -701,7 +763,7 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
       ref={content}
       className={cx("flex flex-col", sheet ? "gap-0.5" : "gap-1")}
     >
-      {primary.map(renderEntry)}
+      {sectioned ? sections(primary).map(renderSection) : primary.map(renderEntry)}
       {extra.length > 0 && (
         <>
           <button
@@ -906,7 +968,10 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
             className={cx(
               "relative flex min-h-0 flex-col",
               sheet && [
-                "max-h-[55dvh] rounded-t-sheet border-t border-border bg-surface shadow-bar",
+                "rounded-t-sheet border-t border-border bg-surface shadow-bar",
+                // Two to a row, a set of names shows whole where a phone
+                // has the room, rather than scrolled half out of sight.
+                columns ? "max-h-[85dvh]" : "max-h-[55dvh]",
                 "motion-safe:animate-sheet-in",
               ],
             )}
@@ -985,6 +1050,39 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
     </div>
   );
 });
+
+/** Options in runs, each starting at one that starts a section. */
+function sections(options: Option[]) {
+  const runs: Option[][] = [];
+  for (const option of options) {
+    const run = runs.at(-1);
+    if (!run || option.section) runs.push([option]);
+    else run.push(option);
+  }
+  return runs;
+}
+
+/**
+ * Laid out two to a row, the option under (`by` 1) or over (-1) the one at
+ * `index`: read off where they stand, as a wide row or a section's odd end
+ * breaks the pairs. The next row's first where none lines up; null past
+ * the ends.
+ */
+function rowStep(items: HTMLElement[], index: number, by: 1 | -1) {
+  const { left, top } = items[index].getBoundingClientRect();
+  let row: number | null = null;
+  let rowTop = 0;
+  for (let next = index + by; next >= 0 && next < items.length; next += by) {
+    const rect = items[next].getBoundingClientRect();
+    if (Math.abs(rect.top - top) < 2) continue;
+    if (row === null) {
+      row = next;
+      rowTop = rect.top;
+    } else if (Math.abs(rect.top - rowTop) >= 2) break;
+    if (Math.abs(rect.left - left) < 2) return next;
+  }
+  return row;
+}
 
 /** A run of neighbouring children, by index, first to last. */
 type Run = readonly [number, number];

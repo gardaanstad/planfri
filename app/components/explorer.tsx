@@ -2376,21 +2376,29 @@ export default memo(function Explorer({
     </button>
   );
   // Zoomed in on a place ("Norge" for none), it leads, an arrow back out
-  // to all of it before its name as "Nær meg"'s mark is, rather than standing in its own spot. Then "Nær meg",
-  // Norway and the main cities, then other cities and counties with
-  // projects, A–Å.
+  // to all of it before its name as "Nær meg"'s mark is, rather than
+  // standing in its own spot. Then "Nær meg" and Norway; then "Byer", the
+  // main cities and the others with projects A–Å; then "Fylker", the
+  // counties with projects, A–Å. On phones, two to a row.
   const placeOptions = useMemo(() => {
     const listed = new Set(
       projects.flatMap((project) => placesOf.get(project.id) ?? []),
     );
     if (place) listed.add(place);
     const here = place || "Norge";
-    const option = (name: string) => ({ value: name, label: name });
-    const rest = places
-      .filter(({ name }) => listed.has(name) && !mainCities.includes(name))
-      .map(({ name }) => name)
-      .sort((a, b) => a.localeCompare(b, "nb"))
-      .filter((name) => !placeZoomedIn || name !== place);
+    const elsewhere = (value: string) => !placeZoomedIn || value !== place;
+    const section = (title: string, names: string[]) =>
+      names.filter(elsewhere).map((name, index) => ({
+        value: name,
+        label: name,
+        section: index === 0 ? title : undefined,
+      }));
+    const listedOf = (kind: "city" | "county") =>
+      places
+        .filter((item) => item.kind === kind && listed.has(item.name))
+        .map(({ name }) => name)
+        .filter((name) => !mainCities.includes(name))
+        .sort((a, b) => a.localeCompare(b, "nb"));
     return [
       ...(placeZoomedIn
         ? [
@@ -2399,6 +2407,7 @@ export default memo(function Explorer({
               label: here,
               icon: <Undo2 size={16} aria-hidden="true" />,
               hint: `Vis hele ${here}`,
+              wide: true,
             },
           ]
         : []),
@@ -2407,13 +2416,9 @@ export default memo(function Explorer({
         label: locating ? "Finner deg …" : "Nær meg",
         icon: <LocateFixed size={16} aria-hidden="true" />,
       },
-      ...[
-        { value: "", label: "Norge" },
-        ...mainCities.map(option),
-      ]
-        .filter((item) => !placeZoomedIn || item.value !== place)
-        .map((item, index) => ({ ...item, divider: index === 0 })),
-      ...rest.map((name, index) => ({ ...option(name), divider: index === 0 })),
+      ...(elsewhere("") ? [{ value: "", label: "Norge" }] : []),
+      ...section("Byer", [...mainCities, ...listedOf("city")]),
+      ...section("Fylker", listedOf("county")),
     ];
   }, [locating, place, placeZoomedIn, placesOf, projects]);
   // With every match in sight, the view is as good as all of Norway.
@@ -2445,6 +2450,7 @@ export default memo(function Explorer({
         onChange={choosePlace}
         className={cx(inlineChoiceClasses, "-mr-2")}
         options={placeOptions}
+        sheetColumns
       />
   );
   const shownStatuses = statusOrder.filter((value) =>
@@ -2544,6 +2550,7 @@ export default memo(function Explorer({
       triggerLabel={locating ? "Finner deg …" : place || placeFallback}
       className={placeTileClasses}
       options={placeOptions}
+      sheetColumns
     />
   );
 

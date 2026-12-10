@@ -5,7 +5,7 @@ import {
   type Page,
 } from "@playwright/test";
 import { seedProjects } from "../scripts/seed-data";
-import { mainCities, placeInView, projectPlaces } from "../app/lib/places";
+import { findPlace, mainCities, placeInView, projectPlaces } from "../app/lib/places";
 import {
   expectDropdown,
   member,
@@ -1188,7 +1188,9 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     await drag(page, status.getByRole("option").first(), 220);
     await expect(sheet).toBeHidden();
     await expect(filtersButton(page)).toHaveAttribute("data-active");
-    // A list that scrolls closes from its top.
+    // A list that scrolls closes from its top: "Sted"'s, on a screen too
+    // short for all its places.
+    await page.setViewportSize({ width: viewport.width, height: 420 });
     await filters.getByRole("button", { name: /^Sted/ }).click();
     const place = page.getByRole("listbox", { name: "Sted", exact: true });
     await expect(place).toBeVisible();
@@ -1233,7 +1235,9 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
           ).getPropertyValue("--edge-in"),
         ),
       );
-    // More below: a whole blur at the end, part of it near the end, none there.
+    // More below: a whole blur at the end, part of it near the end, none
+    // there. "Sted"'s, on a screen too short for all its places.
+    await page.setViewportSize({ width: viewport.width, height: 420 });
     await filters.getByRole("button", { name: /^Sted/ }).click();
     const place = page.getByRole("listbox", { name: "Sted", exact: true });
     await expect(place).toBeVisible();
@@ -1277,6 +1281,28 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     expect(reachable).toBe(true);
     await last.click();
     await expect(place).toBeHidden();
+  });
+
+  test("the place sheet lays its places two to a row, under their headings", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    await page
+      .getByRole("region", { name: "Filtrer prosjekter", exact: true })
+      .getByRole("button", { name: /^Sted/ })
+      .click();
+    const place = page.getByRole("listbox", { name: "Sted", exact: true });
+    await expect(place).toBeVisible();
+    const box = async (name: string) =>
+      (await place.getByRole("option", { name, exact: true }).boundingBox())!;
+    // Side by side: "Nær meg" and Norway, then Oslo and Bergen.
+    for (const [left, right] of [["Nær meg", "Norge"], ["Oslo", "Bergen"]]) {
+      const [a, b] = [await box(left), await box(right)];
+      expect(Math.round(a.y)).toBe(Math.round(b.y));
+      expect(b.x).toBeGreaterThan(a.x + a.width - 1);
+    }
+    await expect(place.getByRole("group", { name: "Byer", exact: true })).toBeVisible();
+    await expect(place.getByRole("group", { name: "Fylker", exact: true })).toBeAttached();
   });
 
   test("a tap switches the map layer and leaves the sheet open, though Safari doesn't focus what it taps", async ({
@@ -3547,7 +3573,7 @@ test("a view is named for the place most of its projects are in; each city is it
 
 test.describe("the place menu", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
-  test("goes to the main cities first, then the rest A–Å, none marked", async ({
+  test("goes near one or to Norway, then to cities and counties under their headings, none marked", async ({
     page,
   }) => {
     await page.goto("/?kart=59.9100,10.7500,12");
@@ -3566,22 +3592,24 @@ test.describe("the place menu", () => {
     const labels = await menu
       .getByRole("option")
       .evaluateAll((options) => options.map((option) => option.dataset.label));
-    // "Nær meg" leads, ruled off from the places.
-    expect(labels[0]).toBe("Nær meg");
-    await expect(
-      menu.locator('[data-label="Nær meg"] + [role="separator"]'),
-    ).toHaveCount(1);
-    const main = 2 + mainCities.length;
-    expect(labels.slice(1, main)).toEqual(["Norge", ...mainCities]);
-    const rest = labels.slice(main) as string[];
-    expect(rest.length).toBeGreaterThan(0);
-    expect(rest).toEqual([...rest].sort((a, b) => a.localeCompare(b, "nb")));
-    expect(rest).not.toContain("Stavanger");
-    // A line sets the rest apart.
-    await expect(menu.getByRole("separator")).toHaveCount(2);
-    await expect(
-      menu.locator('[data-label="Stavanger"] + [role="separator"]'),
-    ).toHaveCount(1);
+    // "Nær meg" and Norway lead, under no heading.
+    expect(labels.slice(0, 2)).toEqual(["Nær meg", "Norge"]);
+    const section = (name: string) =>
+      menu
+        .getByRole("group", { name, exact: true })
+        .getByRole("option")
+        .evaluateAll((options) => options.map((option) => option.dataset.label));
+    // The main cities, then other cities A–Å; no county among them.
+    const cities = (await section("Byer")) as string[];
+    expect(cities.slice(0, mainCities.length)).toEqual(mainCities);
+    const otherCities = cities.slice(mainCities.length);
+    expect(otherCities).toEqual([...otherCities].sort((a, b) => a.localeCompare(b, "nb")));
+    // The counties with projects, A–Å.
+    const counties = (await section("Fylker")) as string[];
+    expect(counties.length).toBeGreaterThan(0);
+    expect(counties).toEqual([...counties].sort((a, b) => a.localeCompare(b, "nb")));
+    expect(counties.every((name) => findPlace(name)?.kind === "county")).toBe(true);
+    expect(labels).toEqual(["Nær meg", "Norge", ...cities, ...counties]);
     // Oslo is where the map is, not a choice kept.
     await expect(menu.getByRole("option", { selected: true })).toHaveCount(0);
   });
