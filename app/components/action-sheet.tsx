@@ -64,12 +64,21 @@ export function SheetGrip() {
 }
 
 /**
- * A phone sheet's scrim, as the `<dialog>` holding it draws it. A swipe sets
- * `--sheet-progress` on the dialog (see `useSwipeDismiss`); registered, it
- * doesn't inherit, so it reaches the backdrop as the fade worked out here.
+ * How much of a drawer's scrim shows. A swipe sets `--sheet-progress` on the
+ * element holding the drawer (see `useSwipeDismiss`); registered, it doesn't
+ * inherit, so it reaches the scrim as the fade worked out here.
  */
-export const sheetBackdrop =
-  "[--scrim-fade:calc(1-var(--sheet-progress))] backdrop:bg-scrim/25 backdrop:opacity-(--scrim-fade) motion-safe:backdrop:animate-backdrop-in";
+const scrimFade = "[--scrim-fade:calc(1-var(--sheet-progress))]";
+
+/** A phone drawer's scrim, as the `<dialog>` holding it draws it. */
+export const sheetBackdrop = `${scrimFade} backdrop:bg-scrim/25 backdrop:opacity-(--scrim-fade) motion-safe:backdrop:animate-backdrop-in`;
+
+/**
+ * The same scrim for a drawer held in a full-screen element rather than a
+ * `<dialog>` (`ChoiceSelect`'s popover), drawn under its content. Fading in
+ * is up to the holder, by `--sheet-progress` (`animate-scrim-in`).
+ */
+export const sheetScrim = `${scrimFade} before:absolute before:inset-0 before:bg-scrim/25 before:opacity-(--scrim-fade)`;
 
 /** A drawer's title, under its grip: what is being chosen or acted on. */
 export const sheetTitle = "text-heading text-ink";
