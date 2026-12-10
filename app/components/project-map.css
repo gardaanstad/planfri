@@ -472,6 +472,11 @@
   animation: project-dot-in 160ms ease-out;
 }
 
+/* Once faded in, a dot moved in the DOM (brought to the front) doesn't fade again. */
+[data-project-map] .project-dot.is-shown {
+  animation: none;
+}
+
 @keyframes project-dot-in {
   from {
     opacity: 0;

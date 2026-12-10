@@ -2979,6 +2979,13 @@ export default function ProjectMap({
         const element = dot.getElement();
         if (!(element instanceof SVGElement)) return;
         element.classList.toggle("is-selected", isSelected(selectedRef, groupRef, project.id));
+        // The dot fades in once, as it appears. Brought to the front on a
+        // hover, it's moved in the DOM, which would play the fade again.
+        element.addEventListener(
+          "animationend",
+          () => element.classList.add("is-shown"),
+          { once: true },
+        );
         // The shape is hidden while it's a dot, so the dot takes focus.
         if (!draw) {
           element.setAttribute("tabindex", "0");
