@@ -9,7 +9,8 @@
  *
  * Operators that report no positions (Ruter's buses, trams, metros and
  * boats) are placed by their trips' live timetables on the server
- * (api/transit/estimated), read for the area every few seconds.
+ * (api/transit/estimated), read for the whole region every few seconds,
+ * the same for every map so the CDN can keep it, and kept to the area here.
  */
 import { clientName, graphql } from "./entur";
 import { inEstimatedRegion } from "./transit-estimate";
@@ -84,8 +85,9 @@ const bufferTime = 3000;
 const every = 8000;
 /** An area that has sent nothing by now is taken as empty: Entur sends nothing for one. */
 const settle = bufferTime + 7000;
-/** How often the estimated vehicles are read again. */
+/** How often the estimated vehicles are read again; sooner after a read that failed. */
 const estimateEvery = 10_000;
+const estimateRetry = 3000;
 
 const fields = `vehicleId mode line { lineRef publicCode presentation { colour } }
   location { latitude longitude } bearing lastUpdatedEpochSecond delay
@@ -232,34 +234,66 @@ export function followVehicles(
     if (!stopped && want) timer = setTimeout(read, every);
   };
 
-  /** Reads the area's estimated vehicles, and again every few seconds. */
-  const estimate = async () => {
+  // The region's estimated vehicles last read, and when (performance.now()
+  // less how long the CDN had kept them), for an area followed next.
+  let region: { vehicles: Vehicle[]; at: number } | null = null;
+  /** Hands on the last read's vehicles in the area followed; those placed ahead get there as much sooner. */
+  const keep = () => {
+    if (!region || !want) return;
+    const { area, scope } = want;
+    const age = performance.now() - region.at;
+    const here = region.vehicles
+      .filter(
+        (vehicle) =>
+          (scope === "all" || vehicle.mode !== "bus") &&
+          vehicle.lat >= area.south &&
+          vehicle.lat <= area.north &&
+          vehicle.lon >= area.west &&
+          vehicle.lon <= area.east,
+      )
+      .map((vehicle) =>
+        vehicle.estimated && age > 0
+          ? { ...vehicle, estimated: { ...vehicle.estimated, in: Math.max(0, vehicle.estimated.in - age) } }
+          : vehicle,
+      );
+    if (here.length) heard(here);
+  };
+
+  /**
+   * Reads the region's estimated vehicles, and again every few seconds. A
+   * read under a few seconds old serves a newly followed area at once.
+   */
+  const estimate = async (fresh = false) => {
     clearTimeout(estimating);
     estimateController?.abort();
     // Nothing to ask for out of sight, away from where they run, or for
     // trains alone: those placed by their timetables are no trains.
     if (stopped || !want || document.hidden || want.scope === "trains" || !inEstimatedRegion(want.area)) return;
+    if (!fresh && region && performance.now() - region.at < estimateEvery - estimateRetry) {
+      keep();
+      estimating = setTimeout(() => void estimate(true), region.at + estimateEvery - performance.now());
+      return;
+    }
     const controller = new AbortController();
     estimateController = controller;
-    const { area, scope } = want;
-    const params = new URLSearchParams({
-      s: area.south.toFixed(4),
-      w: area.west.toFixed(4),
-      n: area.north.toFixed(4),
-      e: area.east.toFixed(4),
-      buses: scope === "all" ? "1" : "0",
-    });
+    let next = estimateRetry;
     try {
-      const response = await fetch(`/api/transit/estimated?${params}`, { signal: controller.signal });
+      const response = await fetch("/api/transit/estimated", { signal: controller.signal });
       if (response.ok) {
         const { vehicles } = (await response.json()) as { vehicles: Vehicle[] };
-        if (Array.isArray(vehicles) && vehicles.length) heard(vehicles);
+        if (Array.isArray(vehicles)) {
+          // Kept by the CDN a few seconds, it's as old as it says.
+          region = { vehicles, at: performance.now() - (Number(response.headers.get("age")) || 0) * 1000 };
+          next = estimateEvery;
+          keep();
+        }
       }
     } catch (error) {
       if ((error as Error).name === "AbortError") return;
       // A nicety too: next round.
     }
-    if (!stopped && want && estimateController === controller) estimating = setTimeout(estimate, estimateEvery);
+    if (!stopped && want && estimateController === controller)
+      estimating = setTimeout(() => void estimate(true), next);
   };
 
   const connect = () => {

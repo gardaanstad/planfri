@@ -791,7 +791,7 @@ async function entur(page: Page) {
     },
   ];
   // A tram reporting no position of its own, placed by its timetable.
-  await page.route("**/api/transit/estimated?*", (route) =>
+  await page.route("**/api/transit/estimated", (route) =>
     route.fulfill({
       json: {
         vehicles: [

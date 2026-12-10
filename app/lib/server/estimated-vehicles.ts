@@ -1,11 +1,10 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { graphql, journeyPlanner } from "../entur";
-import type { Vehicle, VehicleArea, VehicleMode } from "../entur-vehicles";
+import type { Vehicle, VehicleMode } from "../entur-vehicles";
 import {
   decodePolyline,
   type EstimatedJourney,
-  inEstimatedRegion,
   journeyEnd,
   journeySpan,
   journeyStart,
@@ -23,6 +22,12 @@ import {
  * the trips that changed since, which Entur keeps track of by the
  * requestor id. Each trip's pattern, line and path are read once from the
  * Journey Planner.
+ *
+ * Entur allows this client only so many timetable reads, across all of
+ * its servers, and every server that starts from nothing reads all of them:
+ * so every map asks for the whole region at one address, which the CDN
+ * keeps for a few seconds (api/transit/estimated), and a server that's
+ * turned away waits a while before asking again.
  */
 
 /** Entur's datasets for operators that report no positions. */
@@ -30,10 +35,15 @@ const datasets = ["RUT"];
 const clientName = "planfri-server";
 /** How long the timetables are used before they're read again. */
 const fresh = 10_000;
-/** Where a vehicle is shown heading for: as far as it'll go in this long. */
-export const lookAhead = 12_000;
+/**
+ * Where a vehicle is shown heading for: as far as it'll go in this long,
+ * which covers how long the CDN keeps an answer and the client's next read.
+ */
+export const lookAhead = 20_000;
 /** Trips starting within this long are got ready for. */
 const soon = 5 * 60_000;
+/** Turned away by Entur, a server waits this long, unless told how long. */
+const refused = 60_000;
 
 type LineInfo = { code: string; mode: VehicleMode; color: string | null };
 
@@ -61,6 +71,8 @@ const lineOf = new Map<string, LineInfo>();
 const shapes = new Map<string, PatternShape>();
 let readAt = 0;
 let reading: Promise<void> | null = null;
+/** Until when Entur has asked this server to wait. */
+let quietUntil = 0;
 
 const plan = <T>(query: string) =>
   graphql<T>(journeyPlanner, query, {}, AbortSignal.timeout(15_000), clientName);
@@ -152,6 +164,10 @@ async function refresh() {
         `https://api.entur.io/realtime/v1/rest/et?datasetId=${dataset}&requestorId=${requestor}`,
         { headers: { "ET-Client-Name": clientName }, cache: "no-store", signal: AbortSignal.timeout(30_000) },
       );
+      if (response.status === 429) {
+        const after = Number(response.headers.get("retry-after"));
+        quietUntil = Date.now() + (after > 0 ? after * 1000 : refused);
+      }
       if (!response.ok) throw new Error(`Entur ${response.status}`);
       for (const journey of parseEstimatedTimetable(await response.text())) {
         journeys.set(journey.trip, journey);
@@ -177,7 +193,7 @@ async function refresh() {
  * going, for the response to wait on after it's sent.
  */
 async function ready() {
-  if (Date.now() - readAt > fresh && !reading)
+  if (Date.now() - readAt > fresh && Date.now() >= quietUntil && !reading)
     reading = refresh()
       .catch((error: unknown) => {
         console.error("Estimated vehicles", error instanceof Error ? error.message : error);
@@ -190,10 +206,12 @@ async function ready() {
   return pending;
 }
 
-/** The estimated vehicles in an area now, buses too or not; and the read still going, if any. */
-export async function estimatedVehicles(area: VehicleArea, buses: boolean) {
-  // Away from where they run, the timetables aren't read at all.
-  if (!inEstimatedRegion(area)) return { vehicles: [], pending: null };
+/**
+ * The estimated vehicles of the whole region now (`estimatedRegion`); the
+ * read still going, if any; and whether the timetables have been read at
+ * all, which they may not have been when Entur turned this server away.
+ */
+export async function estimatedVehicles() {
   const pending = await ready();
   const now = Date.now();
   const vehicles: Vehicle[] = [];
@@ -205,16 +223,9 @@ export async function estimatedVehicles(area: VehicleArea, buses: boolean) {
     const pattern = patternOf.get(journey.trip);
     const shape = pattern ? shapes.get(pattern) : undefined;
     const line = lineOf.get(journey.line);
-    if (!shape || !line || (line.mode === "bus" && !buses)) continue;
+    if (!shape || !line) continue;
     const placed = placeJourney(journey, shape, now);
-    if (
-      !placed ||
-      placed.lat < area.south ||
-      placed.lat > area.north ||
-      placed.lon < area.west ||
-      placed.lon > area.east
-    )
-      continue;
+    if (!placed) continue;
     // The vehicle's own id where known, so it carries on from one trip to the next.
     const id = `${journey.line.split(":")[0]}:~${journey.vehicle ?? journey.trip}`;
     if (seen.has(id)) continue;
@@ -241,5 +252,5 @@ export async function estimatedVehicles(area: VehicleArea, buses: boolean) {
         : { lat: round(placed.lat), lon: round(placed.lon), in: 0 },
     });
   }
-  return { vehicles, pending };
+  return { vehicles, pending, read: readAt > 0 };
 }

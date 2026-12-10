@@ -1,23 +1,28 @@
 import { after } from "next/server";
-import { api, HttpError } from "@/app/lib/server/http";
+import { api } from "@/app/lib/server/http";
 import { estimatedVehicles } from "@/app/lib/server/estimated-vehicles";
 
 /**
- * The vehicles in an area that send no positions of their own, placed by
- * their trips' live timetables: `?s=&w=&n=&e=`, and `buses=1` for buses too.
+ * The vehicles of the whole region that send no positions of their own,
+ * placed by their trips' live timetables; the client keeps those in its
+ * view. One address for every map, which the CDN keeps for a few seconds,
+ * so the servers read Entur's timetables as seldom as they can (see
+ * estimated-vehicles.ts). A server that hasn't read them answers 503, which
+ * isn't kept, rather than no vehicles.
  */
-export function GET(request: Request) {
+export function GET() {
   return api(async () => {
-    const params = new URL(request.url).searchParams;
-    const [south, west, north, east] = ["s", "w", "n", "e"].map((key) => Number(params.get(key)));
-    if (![south, west, north, east].every(Number.isFinite) || south > north || west > east)
-      throw new HttpError(400, "Ugyldig område.");
-    const { vehicles, pending } = await estimatedVehicles(
-      { south, west, north, east },
-      params.get("buses") === "1",
-    );
+    const { vehicles, pending, read } = await estimatedVehicles();
     // A read of the timetables still going finishes after the answer.
     if (pending) after(() => pending);
-    return Response.json({ vehicles }, { headers: { "Cache-Control": "private, no-store" } });
+    if (!read)
+      return Response.json(
+        { vehicles: [] },
+        { status: 503, headers: { "Cache-Control": "no-store", "Retry-After": "5" } },
+      );
+    return Response.json(
+      { vehicles },
+      { headers: { "Cache-Control": "public, max-age=0, s-maxage=5, stale-while-revalidate=5" } },
+    );
   });
 }
