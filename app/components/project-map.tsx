@@ -58,7 +58,15 @@ import {
 } from "../lib/osm-snap";
 import type { SnapStatus } from "../lib/osm-snap-source";
 import { cx } from "../lib/cn";
-import { extentPoints, placeExtent } from "../lib/places";
+import {
+  extentPoints,
+  inMapGroup,
+  mapGroupExtent,
+  mapGroupKind,
+  mapGroups,
+  placeCenter,
+  placeExtent,
+} from "../lib/places";
 import { mobileQuery, reducedMotion, useMediaQuery } from "../lib/media";
 import ActionSheet, { SwitchTrack, type SheetAction } from "./action-sheet";
 import { Radio } from "./choice-mark";
@@ -408,6 +416,8 @@ function districtSvg(map: L.Map) {
   };
   return { renderer, clipInside, remove };
 }
+// At or below this zoom, groups may merge into a whole part of the country.
+const partZoom = 6.5;
 // Below this zoom nearby projects group together.
 const clusterZoom = 11;
 // Screen distance within which projects join a group.
@@ -415,8 +425,19 @@ const clusterRadius = 44;
 // Alignments only group once they're this short on screen.
 const clusterLineExtent = 64;
 
-function clusterIcon(count: number) {
+function clusterIcon(count: number, city?: string) {
   const size = count < 10 ? 32 : count < 50 ? 38 : 44;
+  // A group standing for a city: its name and count in a pill, centred on
+  // the group by CSS, as its width follows the name.
+  if (city) {
+    const pill = document.createElement("span");
+    const name = document.createElement("b");
+    name.textContent = city;
+    const badge = document.createElement("i");
+    badge.textContent = String(count);
+    pill.append(name, badge);
+    return L.divIcon({ className: "project-cluster is-named", iconSize: undefined, html: pill });
+  }
   return L.divIcon({
     className: "project-cluster",
     iconSize: [size, size],
@@ -431,12 +452,16 @@ const tooltipOptions: L.TooltipOptions = {
   className: "project-tooltip",
 };
 
+const clusterLabel = (count: number, city?: string) => {
+  const projects = `${count} ${count === 1 ? "prosjekt" : "prosjekter"}`;
+  return city ? `${projects} ${inMapGroup(city)}` : projects;
+};
 /** A group's count and what to do about it, over the balloon (desktop). */
-function clusterTooltip(count: number) {
+function clusterTooltip(count: number, city?: string) {
   const tooltip = document.createElement("div");
   const title = document.createElement("strong");
   title.className = "block text-ui font-semibold";
-  title.textContent = `${count} prosjekter`;
+  title.textContent = clusterLabel(count, city);
   const meta = document.createElement("span");
   meta.className = "mt-0.5 block text-xs text-muted";
   meta.textContent = "Zoom inn for å se dem";
@@ -980,10 +1005,100 @@ const lightOverview: Record<string, Record<string, unknown>> = {
   "boundary_country_z0-4": { "line-color": "hsl(0,0%,76%)" },
   "boundary_country_z5-": { "line-color": "hsl(0,0%,76%)" },
 };
-const lightPlaceLabel = {
-  "text-color": "rgb(112,112,112)",
-  "text-halo-color": "rgba(255,255,255,0.75)",
+/**
+ * The overview's place names, in tiers a reader finds a city by: cities and
+ * towns in bold and in their own case, larger as the map nears them;
+ * villages in the same case but regular and quieter; the parts of a city (Grünerløkka, Majorstuen) in spaced capitals, a step
+ * quieter. Inked to stand out from the roads, on a halo of the land.
+ */
+type LabelTier = "city" | "town" | "village" | "part" | "region";
+const labelTiers: Record<string, LabelTier> = {
+  place_city_large: "city",
+  place_city: "city",
+  place_town: "town",
+  place_village: "village",
+  place_suburb: "part",
+  place_other: "part",
+  place_state: "region",
+  place_country_other: "region",
+  place_country_minor: "region",
+  place_country_major: "region",
 };
+const zoomed = (...stops: number[]): maplibregl.ExpressionSpecification => [
+  "interpolate",
+  ["linear"],
+  ["zoom"],
+  ...stops,
+];
+const labelInk: Record<BaseTone, Record<LabelTier, string>> = {
+  light: { city: "#262624", town: "#3d3d3a", village: "#666662", part: "#5c5c58", region: "#8a8a86" },
+  dark: { city: "#e6e6e2", town: "#c4c4c0", village: "#8e8e8a", part: "#9a9a96", region: "#76767a" },
+};
+const labelHalo: Record<BaseTone, string> = {
+  light: "rgba(242,242,239,0.92)",
+  dark: "rgba(18,18,18,0.9)",
+};
+/** The city and town labels' own filters, for leaving named cities out. */
+const cityLabelFilters = new Map<string, maplibregl.FilterSpecification>();
+function placeLabel(layer: maplibregl.LayerSpecification, tone: BaseTone) {
+  const tier = labelTiers[layer.id];
+  if (!tier || layer.type !== "symbol") return layer;
+  if ((tier === "city" || tier === "town") && layer.filter)
+    cityLabelFilters.set(layer.id, layer.filter);
+  const large = layer.id === "place_city_large";
+  const layout: Record<string, unknown> = {
+    city: {
+      "text-font": ["Noto Sans Bold"],
+      "text-transform": "none",
+      "text-size": large ? zoomed(4, 13, 8, 16, 12, 20) : zoomed(6, 12, 10, 15, 13, 17),
+    },
+    town: {
+      "text-font": ["Noto Sans Bold"],
+      "text-transform": "none",
+      "text-size": zoomed(8, 11.5, 12, 14),
+    },
+    village: {
+      "text-font": ["Noto Sans Regular"],
+      "text-transform": "none",
+      "text-size": zoomed(10, 11, 14, 13),
+    },
+    part: {
+      "text-font": ["Noto Sans Bold"],
+      "text-letter-spacing": 0.08,
+      "text-size": zoomed(11, 10.5, 15, 13),
+    },
+    region: { "text-letter-spacing": 0.12 },
+  }[tier];
+  // Where a project's dot or group stands on the place, its name steps
+  // aside to whichever side is clear (see projectMarks).
+  const aside = tier === "region" ? undefined : tier === "part" ? [1, 0.9] : [1.9, 1.4];
+  const anchors = aside && {
+    "text-variable-anchor-offset": [
+      "center", [0, 0],
+      "left", [aside[0], 0],
+      "right", [-aside[0], 0],
+      "top", [0, aside[1]],
+      "bottom", [0, -aside[1]],
+    ],
+  };
+  const next = { ...layer.layout, ...layout, ...anchors };
+  // A variable anchor stands in for the fixed one and its offset.
+  if (anchors) {
+    delete next["text-anchor"];
+    delete next["text-offset"];
+  }
+  return {
+    ...layer,
+    layout: next,
+    paint: {
+      ...layer.paint,
+      "text-color": labelInk[tone][tier],
+      "text-halo-color": labelHalo[tone],
+      "text-halo-width": tier === "city" ? 2 : 1.5,
+      "text-halo-blur": 0.5,
+    },
+  } as maplibregl.LayerSpecification;
+}
 /** Dark's road names were too dark to read against its roads. */
 const darkOverview: Record<string, Record<string, unknown>> = {
   highway_name_other: { "text-color": "rgb(112,112,112)" },
@@ -1007,7 +1122,8 @@ const missingImage = (value: unknown) =>
   /"(wood-pattern|circle-11)"/.test(JSON.stringify(value ?? ""));
 /**
  * Norwegian place names, not the English ones the styles prefer. On the
- * overview map the labels step back behind the projects.
+ * overview map place names are inked in tiers (see placeLabel) and the other
+ * labels step back behind the projects.
  */
 function localize(
   style: maplibregl.StyleSpecification,
@@ -1015,17 +1131,18 @@ function localize(
   tone: BaseTone,
 ): maplibregl.StyleSpecification {
   const palette = !standard ? {} : tone === "light" ? lightOverview : darkOverview;
-  const layers = standard ? withRoadSignsOrdered(style.layers) : style.layers;
+  const layers = standard
+    ? [...withRoadSignsOrdered(style.layers), projectMarksLayer]
+    : style.layers;
   return {
     ...style,
-    sources: standard ? { ...style.sources, ...roadSignSources } : style.sources,
+    sources: standard
+      ? { ...style.sources, ...roadSignSources, [projectMarks]: noMarks }
+      : style.sources,
     layers: layers.flatMap((layer): maplibregl.LayerSpecification[] => {
       if (layer.type === "fill" && missingImage(layer.paint?.["fill-pattern"])) return [];
-      const colours =
-        palette[layer.id] ??
-        (standard && tone === "light" && layer.id.startsWith("place_")
-          ? lightPlaceLabel
-          : undefined);
+      const colours = palette[layer.id];
+      if (standard) layer = placeLabel(layer, tone);
       if (colours)
         layer = {
           ...layer,
@@ -1041,11 +1158,46 @@ function localize(
         next.layout = { ...next.layout };
         delete next.layout["icon-image"];
       }
-      if (standard)
+      // The other labels step back behind the projects; place names don't.
+      if (standard && !labelTiers[layer.id])
         next.paint = { ...layer.paint, "text-opacity": 0.8, "icon-opacity": 0.8 };
       return [next];
     }),
   };
+}
+/**
+ * Where the projects' dots and groups stand, as invisible marks on the base
+ * map. The projects are drawn over it by Leaflet, where its labels can't see
+ * them; these take their room in its placement, so a city's name moves to a
+ * clear side of the group sitting on it, or gives way, rather than lying
+ * hidden underneath. Last in the style, they're placed before any label.
+ */
+const projectMarks = "project-marks";
+type ProjectMarks = GeoJSON.FeatureCollection<GeoJSON.Point, { size: number }> & {
+  /** The cities named on groups, whose own labels the base map leaves out. */
+  cities?: string[];
+};
+const noMarks: maplibregl.GeoJSONSourceSpecification = {
+  type: "geojson",
+  data: { type: "FeatureCollection", features: [] },
+};
+/** The mark's image, a clear square this many pixels wide. */
+const markImageSize = 10;
+const projectMarksLayer: maplibregl.LayerSpecification = {
+  id: projectMarks,
+  type: "symbol",
+  source: projectMarks,
+  layout: {
+    "icon-image": projectMarks,
+    "icon-size": ["/", ["get", "size"], markImageSize],
+    "icon-allow-overlap": true,
+    "icon-padding": 2,
+  },
+  paint: { "icon-opacity": 0 },
+};
+function addMarkImage(gl: maplibregl.Map) {
+  const side = markImageSize;
+  gl.addImage(projectMarks, { width: side, height: side, data: new Uint8Array(side * side * 4) });
 }
 const mapAttribution =
   '<a href="https://openfreemap.org" target="_blank" rel="noreferrer">OpenFreeMap</a> &copy; <a href="https://www.openmaptiles.org/" target="_blank" rel="noreferrer">OpenMapTiles</a> &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>';
@@ -1352,6 +1504,10 @@ export default function ProjectMap({
   const refreshBase = useRef<() => boolean>(() => false);
   // The base map, and the style it was last given.
   const glRef = useRef<maplibregl.Map | null>(null);
+  // The projects' dots and groups as last placed, for the base map's labels
+  // to keep clear of (see projectMarks).
+  const marksRef = useRef<ProjectMarks>({ type: "FeatureCollection", features: [], cities: [] });
+  const pushMarks = useRef(() => {});
   // The style the base map was last given, and in which tone.
   const glStyle = useRef<{
     style: string | maplibregl.StyleSpecification;
@@ -1881,7 +2037,31 @@ export default function ProjectMap({
         refresh();
       });
       gl.on("styleimagemissing", ({ id }: { id: string }) => {
-        if (!kitRef.current?.addTransitImage(gl, id)) addRoadSign(gl, id);
+        if (id === projectMarks) addMarkImage(gl);
+        else if (!kitRef.current?.addTransitImage(gl, id)) addRoadSign(gl, id);
+      });
+      // A style set afresh starts without marks.
+      let marksPushed: ProjectMarks | null = null;
+      const push = () => {
+        const source = gl.getSource<maplibregl.GeoJSONSource>(projectMarks);
+        if (!source || marksPushed === marksRef.current) return;
+        marksPushed = marksRef.current;
+        const { cities = [], ...marks } = marksPushed;
+        source.setData(marks);
+        // Refiltering lays the labels' tiles out again: only when it changes.
+        const names = [...cities].sort();
+        for (const [id, filter] of cityLabelFilters) {
+          if (!gl.getLayer(id)) continue;
+          const next: maplibregl.FilterSpecification = names.length
+            ? ["all", filter as maplibregl.ExpressionSpecification, ["!", ["in", norwegianName, ["literal", names]]]]
+            : filter;
+          if (JSON.stringify(gl.getFilter(id)) !== JSON.stringify(next)) gl.setFilter(id, next);
+        }
+      };
+      pushMarks.current = push;
+      gl.on("styledata", () => {
+        marksPushed = null;
+        push();
       });
       gl.on("error", () => {
         if (++failures > 4)
@@ -1905,6 +2085,7 @@ export default function ProjectMap({
       setGlCount((count) => count + 1);
       remove = () => {
         stopSigns();
+        pushMarks.current = () => {};
         refreshBase.current = () => false;
         glRef.current = null;
         map.off("moveend", settleBase);
@@ -3040,7 +3221,7 @@ export default function ProjectMap({
     // down, each level merging the groups of the one above. Zooming out only
     // merges groups and zooming in only splits them, and a group sits at
     // the mean of its members, so the same group is always in the same place.
-    const groupsAt = (zoom: number) => {
+    const groupsAt = (zoom: number, apart: ReadonlySet<DrawnProject>) => {
       const step = map.options.zoomSnap || 1;
       const levels: number[] = [];
       for (let level = clusterZoom - step; level > zoom; level -= step)
@@ -3051,7 +3232,7 @@ export default function ProjectMap({
       const placed = new Set<string>();
       for (const level of levels) {
         for (const entry of drawn.values())
-          if (!placed.has(entry.project.id) && eligible(entry, level)) {
+          if (!apart.has(entry) && !placed.has(entry.project.id) && eligible(entry, level)) {
             placed.add(entry.project.id);
             nodes.push({ members: [entry], at: entry.anchor });
           }
@@ -3076,6 +3257,210 @@ export default function ProjectMap({
       }
       return nodes.filter((node) => node.members.length > 1);
     };
+    /** A group; one named for a place (`city`) is drawn as a pill. */
+    type Group = { members: DrawnProject[]; at: L.Point; city?: string; hides?: string[] };
+    /** A circle's width, by how many it holds. */
+    const circleSize = (count: number) => (count < 10 ? 32 : count < 50 ? 38 : 44);
+    /** About as wide as a place's pill is drawn: padding, name, gap and count. */
+    const pillWidth = (place: string, count: number) =>
+      36 + place.length * 7.6 + String(count).length * 7;
+    // The groups each project can join, smallest first (see mapGroups).
+    const chains = new WeakMap<ListProject, string[]>();
+    const chainOf = ({ project }: DrawnProject) => {
+      let chain = chains.get(project);
+      if (!chain) chains.set(project, (chain = mapGroups(project.city, project.center)));
+      return chain;
+    };
+    /** The smallest place in both chains, if any. */
+    const common = (a: string[], b: string[]) => a.find((place) => b.includes(place));
+    /** A place's chain from the place up, as a member's chain has it. */
+    const chainFrom = (place: string, members: Iterable<DrawnProject>) => {
+      for (const entry of members) {
+        const chain = chainOf(entry);
+        const at = chain.indexOf(place);
+        if (at >= 0) return chain.slice(at);
+      }
+      return [place];
+    };
+    type Pill = {
+      place: string;
+      chain: string[];
+      members: Set<DrawnProject>;
+      at: L.Point;
+      /** The cities it was built from, and where: their labels may go. */
+      seeds: { city: string; at: L.Point }[];
+    };
+    /**
+     * The groups at a zoom. Each city's projects gather at its centre, in a
+     * pill carrying its name. Where pills would meet, they merge into the
+     * smallest place holding both (an area, a county, a part of the
+     * country), named for it and holding every project in it. The merging
+     * is built level by level from the first grouped zoom down, as groupsAt
+     * is, so zooming out only merges pills and zooming in only splits them.
+     * The other projects group by distance; a group or dot that would lie
+     * under a pill joins it if in its place, and otherwise stands clear.
+     */
+    const groupsWithPlaces = (zoom: number, keepClear: L.LatLngBounds | null): Group[] => {
+      const live = [...drawn.values()].filter((entry) => eligible(entry, zoom));
+      const byCity = new Map<string, DrawnProject[]>();
+      for (const entry of live) {
+        const city = chainOf(entry)[0];
+        if (!city || mapGroupKind(city) !== "city") continue;
+        byCity.set(city, [...(byCity.get(city) ?? []), entry]);
+      }
+      let pills: Pill[] = [];
+      for (const [city, members] of byCity) {
+        const center = placeCenter(city);
+        if (!center || keepClear?.contains(center)) continue;
+        const at = map.project(center, 0);
+        pills.push({ place: city, chain: chainFrom(city, members), members: new Set(members), at, seeds: [{ city, at }] });
+      }
+      const overlaps = (a: Pill, b: Pill, scale: number) => {
+        const d = a.at.subtract(b.at).multiplyBy(scale);
+        // As wide as with a two-digit count, whatever they hold.
+        return (
+          Math.abs(d.x) < (pillWidth(a.place, 10) + pillWidth(b.place, 10)) / 2 + 6 &&
+          Math.abs(d.y) < 32 + 6
+        );
+      };
+      /** Pills merged into the place, holding every project in it. */
+      const mergeInto = (place: string, merged: Pill[]) => {
+        const weight = (pill: Pill) => Math.max(1, pill.members.size);
+        const total = merged.reduce((sum, pill) => sum + weight(pill), 0);
+        const at = merged
+          .reduce((sum, pill) => sum.add(pill.at.multiplyBy(weight(pill))), L.point(0, 0))
+          .divideBy(total);
+        const members = new Set(merged.flatMap((pill) => [...pill.members]));
+        for (const entry of live) if (chainOf(entry).includes(place)) members.add(entry);
+        return {
+          place,
+          chain: chainFrom(place, members),
+          members,
+          at,
+          seeds: merged.flatMap((pill) => pill.seeds),
+        };
+      };
+      const step = map.options.zoomSnap || 1;
+      for (let level = clusterZoom - step; level >= zoom - 1e-9; level -= step) {
+        const scale = map.getZoomScale(level, 0);
+        for (let merging = true; merging; ) {
+          merging = false;
+          pills.sort((a, b) => b.members.size - a.members.size || a.place.localeCompare(b.place));
+          search: for (const a of pills)
+            for (const b of pills) {
+              if (a === b || !overlaps(a, b, scale)) continue;
+              const place = common(a.chain, b.chain);
+              // A whole part of the country only once most of it is in view.
+              if (!place || (mapGroupKind(place) === "part" && level > partZoom)) continue;
+              const inside = pills.filter((pill) => pill.chain.includes(place));
+              const merged = mergeInto(place, inside);
+              pills = [...pills.filter((pill) => !inside.includes(pill)), merged];
+              merging = true;
+              break search;
+            }
+        }
+      }
+      const scale = map.getZoomScale(zoom, 0);
+      const under = (pill: Pill, at: L.Point, size: number) => {
+        const d = at.subtract(pill.at).multiplyBy(scale);
+        return (
+          Math.abs(d.x) < pillWidth(pill.place, pill.members.size) / 2 + size / 2 + 4 &&
+          Math.abs(d.y) < 16 + size / 2 + 4
+        );
+      };
+      // The rest group by distance; a group or dot under a pill joins it.
+      let rest: { members: DrawnProject[]; at: L.Point }[] = [];
+      for (let round = 0; round < 4; round++) {
+        const taken = new Set(pills.flatMap((pill) => [...pill.members]));
+        rest = groupsAt(zoom, taken);
+        const grouped = new Set(rest.flatMap((group) => group.members));
+        const loose = live
+          .filter((entry) => !taken.has(entry) && !grouped.has(entry) && zoom < dotZoomOf(entry.project))
+          .map((entry) => ({ members: [entry], at: entry.anchor, size: dotRadius(false) * 2 + 4 }));
+        const candidates = [
+          ...rest.map((group) => ({ ...group, size: circleSize(group.members.length) })),
+          ...loose,
+        ];
+        let changed = false;
+        for (const group of candidates) {
+          const pill = pills.find((pill) => under(pill, group.at, group.size));
+          if (!pill) continue;
+          // Only what's in its place: a pill is renamed by meeting pills
+          // alone, level by level, never by what lies under it at one zoom.
+          if (!group.members.every((entry) => chainOf(entry).includes(pill.place))) continue;
+          for (const entry of group.members) pill.members.add(entry);
+          changed = true;
+          break;
+        }
+        if (!changed) break;
+      }
+      // Pills that would still meet, with no place in common short of a part
+      // of the country, stand apart: the smaller steps up or down, clear of
+      // the larger, as labels do.
+      const shown = new Map<Pill, L.Point>();
+      const box = (pill: Pill, at: L.Point) => ({ at: at.multiplyBy(scale), half: pillWidth(pill.place, pill.members.size) / 2 });
+      for (const pill of [...pills].sort((a, b) => b.members.size - a.members.size)) {
+        let at = pill.at;
+        for (const [other, there] of shown) {
+          const a = box(pill, at);
+          const b = box(other, there);
+          const d = a.at.subtract(b.at);
+          if (Math.abs(d.x) >= a.half + b.half + 4 || Math.abs(d.y) >= 32 + 4) continue;
+          const down = d.y > 0 || (d.y === 0 && pill.place > other.place) ? 1 : -1;
+          at = L.point(at.x, (b.at.y + down * (32 + 4)) / scale);
+        }
+        shown.set(pill, at);
+      }
+      // Groups the pills don't hold stand clear of them too.
+      const restShown = rest.map((group) => {
+        const size = circleSize(group.members.length);
+        // Where it stands, or else the nearest spot beside a pill that's
+        // clear of them all.
+        const from = group.at.multiplyBy(scale);
+        const clear = (p: L.Point) =>
+          [...shown].every(([other, there]) => {
+            const b = box(other, there);
+            const d = p.subtract(b.at);
+            return Math.abs(d.x) >= size / 2 + b.half + 4 || Math.abs(d.y) >= size / 2 + 16 + 4;
+          });
+        let at = group.at;
+        if (!clear(from)) {
+          const spots = [...shown].flatMap(([other, there]) => {
+            const b = box(other, there);
+            const dx = size / 2 + b.half + 5;
+            const dy = size / 2 + 16 + 5;
+            return [
+              L.point(from.x, b.at.y - dy),
+              L.point(from.x, b.at.y + dy),
+              L.point(b.at.x - dx, from.y),
+              L.point(b.at.x + dx, from.y),
+            ];
+          });
+          const best = spots
+            .filter(clear)
+            .sort((a, b) => a.distanceTo(from) - b.distanceTo(from))[0];
+          if (best) at = best.divideBy(scale);
+        }
+        return { ...group, at };
+      });
+      // A project alone is no group: it shows as its dot, and the city's
+      // name as the base map's label beside it.
+      return [
+        ...pills.filter((pill) => pill.members.size > 1).map((pill) => ({
+          members: [...pill.members],
+          at: shown.get(pill) ?? pill.at,
+          city: pill.place,
+          // The labels of the cities under it go; others it holds stay.
+          hides: pill.seeds
+            .filter(({ at }) => {
+              const d = at.subtract(pill.at).multiplyBy(scale);
+              return Math.abs(d.x) < pillWidth(pill.place, pill.members.size) / 2 + 24 && Math.abs(d.y) < 28;
+            })
+            .map(({ city }) => city),
+        })),
+        ...restShown,
+      ];
+    };
     // Group markers by their members; an unchanged group keeps its marker.
     const groupMarkers = new Map<string, L.Marker>();
     const groupOf = groupOfRef.current;
@@ -3093,46 +3478,61 @@ export default function ProjectMap({
         open && open.geometry.length > 1
           ? L.latLngBounds(open.geometry).pad(0.15)
           : null;
-      if (zoom < clusterZoom)
-        for (const { members, at } of groupsAt(zoom)) {
-          if (keepClear?.contains(map.unproject(at, 0))) continue;
-          const list = members.map((entry) => entry.project);
-          const key = list
-            .map((project) => project.id)
-            .sort()
-            .join(" ");
-          kept.add(key);
-          for (const project of list) grouped.add(project.id);
-          let marker = groupMarkers.get(key);
-          if (!marker) {
-            marker = L.marker(map.unproject(at, 0), {
-              icon: clusterIcon(list.length),
-              keyboard: true,
-              bubblingMouseEvents: false,
-            })
-              .addTo(clusters)
-              .bindTooltip(clusterTooltip(list.length), {
-                ...tooltipOptions,
-                sticky: false,
-                offset: [0, -4],
-              })
-              .on("click", (event) => {
-                L.DomEvent.stopPropagation(event);
-                zoomToGroup(list);
-              });
-            const element = marker.getElement();
-            element?.setAttribute("aria-label", `${list.length} prosjekter`);
-            element?.setAttribute("data-cluster", key);
-            groupMarkers.set(key, marker);
-          }
-          for (const project of list) groupOf.set(project.id, marker);
-          marker
-            .getElement()
-            ?.classList.toggle(
-              "is-highlighted",
-              list.some((project) => project.id === highlightedRef.current),
-            );
+      const groups =
+        zoom < clusterZoom
+          ? groupsWithPlaces(zoom, keepClear).filter(
+              ({ at, city }) => city || !keepClear?.contains(map.unproject(at, 0)),
+            )
+          : [];
+      for (const { members, at, city, hides } of groups) {
+        const list = members.map((entry) => entry.project);
+        const key = list
+          .map((project) => project.id)
+          .sort()
+          .join(" ");
+        kept.add(key);
+        for (const project of list) grouped.add(project.id);
+        let marker = groupMarkers.get(key);
+        // A group gaining or losing its city's name is drawn afresh.
+        if (marker && (marker.getElement()?.getAttribute("data-city") ?? undefined) !== city) {
+          clusters.removeLayer(marker);
+          marker = undefined;
         }
+        if (!marker) {
+          const where = map.unproject(at, 0);
+          marker = L.marker(where, {
+            icon: clusterIcon(list.length, city),
+            keyboard: true,
+            bubblingMouseEvents: false,
+          })
+            .addTo(clusters)
+            .bindTooltip(clusterTooltip(list.length, city), {
+              ...tooltipOptions,
+              sticky: false,
+              // A pill is centred on its corner; the tooltip clears its top.
+              offset: [0, city ? -18 : -4],
+            })
+            .on("click", (event) => {
+              L.DomEvent.stopPropagation(event);
+              zoomToGroup(list, city);
+            });
+          const element = marker.getElement();
+          element?.setAttribute("aria-label", clusterLabel(list.length, city));
+          element?.setAttribute("data-cluster", key);
+          if (city) element?.setAttribute("data-city", city);
+          groupMarkers.set(key, marker);
+        }
+        for (const project of list) groupOf.set(project.id, marker);
+        const where = map.unproject(at, 0);
+        if (!marker.getLatLng().equals(where)) marker.setLatLng(where);
+        marker.getElement()?.setAttribute("data-hides", (hides ?? []).join("|"));
+        marker
+          .getElement()
+          ?.classList.toggle(
+            "is-highlighted",
+            list.some((project) => project.id === highlightedRef.current),
+          );
+      }
       for (const [key, marker] of groupMarkers)
         if (!kept.has(key)) {
           clusters.removeLayer(marker);
@@ -3170,6 +3570,46 @@ export default function ProjectMap({
       if (dotted)
         for (const entry of stacked())
           if (dots.hasLayer(entry.dot)) entry.dot.bringToFront();
+      const mark = (at: L.LatLng, size: number): ProjectMarks["features"][number] => ({
+        type: "Feature",
+        geometry: { type: "Point", coordinates: [at.lng, at.lat] },
+        properties: { size },
+      });
+      // A pill, wider than tall, is marked by a row of squares its height.
+      const pillMarks = (marker: L.Marker) => {
+        const box = marker.getElement()?.firstElementChild?.getBoundingClientRect();
+        if (!box?.height) return [];
+        const at = map.latLngToContainerPoint(marker.getLatLng());
+        const steps = Math.max(1, Math.ceil(box.width / box.height));
+        const span = box.width - box.height;
+        return Array.from({ length: steps }, (_, index) =>
+          mark(
+            map.containerPointToLatLng(
+              at.add([steps > 1 ? -span / 2 + (span * index) / (steps - 1) : 0, 0]),
+            ),
+            box.height,
+          ),
+        );
+      };
+      const cities: string[] = [];
+      marksRef.current = {
+        type: "FeatureCollection",
+        cities,
+        features: [
+          ...[...groupMarkers.values()].flatMap((marker) => {
+            const city = marker.getElement()?.getAttribute("data-city");
+            const hides = marker.getElement()?.getAttribute("data-hides");
+            if (!city)
+              return [mark(marker.getLatLng(), (marker.options.icon?.options.iconSize as L.PointTuple)[0])];
+            if (hides) cities.push(...hides.split("|"));
+            return pillMarks(marker);
+          }),
+          ...[...drawn.values()]
+            .filter(({ dot }) => dots.hasLayer(dot))
+            .map(({ dot }) => mark(dot.getLatLng(), dot.getRadius() * 2 + 2)),
+        ],
+      };
+      pushMarks.current();
     };
     /** Whether a project is drawn over the rest: open, or hovered unless a proposal. */
     const isUp = ({ project }: DrawnProject) =>
@@ -3210,8 +3650,11 @@ export default function ProjectMap({
     };
     // Zooms in far enough to frame the group, at least one step, in the
     // part of the map no sheet covers.
-    const zoomToGroup = (list: ListProject[]) => {
+    const zoomToGroup = (list: ListProject[], city?: string) => {
       const bounds = L.latLngBounds(list.flatMap(projectPoints));
+      // A city's pill opens on the city, with its projects in view.
+      const extent = city ? mapGroupExtent(city) : undefined;
+      if (extent) bounds.extend(L.latLngBounds(extentPoints(extent)));
       const topLeft = L.point(48 + (handlers.current.leftInset?.() ?? 0), 48);
       const bottomRight = L.point(48, 48 + (handlers.current.bottomInset?.() ?? 0));
       const zoom = Math.min(

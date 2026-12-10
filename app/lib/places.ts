@@ -217,3 +217,123 @@ function mostPlace(inView: string[][]): string {
     )[0] ?? ""
   );
 }
+
+// The map's groups, from small to large: a city, the area around one or a
+// few cities that belong together (named for the first, as people say
+// "Oslo" of Bærum and Lillestrøm too), a county, a part of the country. Where
+// groups of projects meet on the map, they merge into the smallest of these
+// holding them all, named for it and holding every project in it.
+type Area = { name: string; extent: Extent; cities: string[]; within: string };
+const areas: Area[] = [
+  {
+    name: "Oslo",
+    extent: [59.62, 10.28, 60.1, 11.15],
+    cities: ["Oslo", "Bærum", "Asker", "Lillestrøm"],
+    within: "Østlandet",
+  },
+  { name: "Bergen", extent: [60.12, 4.9, 60.6, 5.65], cities: ["Bergen"], within: "Vestland" },
+  {
+    name: "Trondheim",
+    extent: [63.25, 10.0, 63.55, 10.75],
+    cities: ["Trondheim"],
+    within: "Trøndelag",
+  },
+  { name: "Stavanger", extent: [58.7, 5.5, 59.05, 5.95], cities: ["Stavanger", "Sandnes"], within: "Rogaland" },
+  { name: "Skien", extent: [59.0, 9.45, 59.3, 9.85], cities: ["Skien", "Porsgrunn"], within: "Telemark" },
+  {
+    name: "Fredrikstad",
+    extent: [59.1, 10.8, 59.4, 11.25],
+    cities: ["Fredrikstad", "Sarpsborg"],
+    within: "Østfold",
+  },
+];
+const parts: Record<string, string[]> = {
+  Østlandet: ["Oslo", "Akershus", "Østfold", "Buskerud", "Vestfold", "Telemark", "Innlandet"],
+  Sørlandet: ["Agder"],
+  Vestlandet: ["Rogaland", "Vestland", "Møre og Romsdal"],
+  Trøndelag: ["Trøndelag"],
+  "Nord-Norge": ["Nordland", "Troms", "Finnmark"],
+};
+const partOf = new Map(
+  Object.entries(parts).flatMap(([part, counties]) => counties.map((county) => [county, part])),
+);
+const areaByName = new Map(areas.map((area) => [area.name, area]));
+/** Said "på Østlandet"; the rest take "i". */
+const onPlaces = new Set(["Østlandet", "Sørlandet", "Vestlandet"]);
+
+export type MapGroupKind = "city" | "area" | "county" | "part";
+export function mapGroupKind(name: string): MapGroupKind {
+  const place = byName.get(name);
+  if (place) return place.kind;
+  return areaByName.has(name) ? "area" : "part";
+}
+
+/**
+ * The groups a project can join on the map, smallest first: its city, its
+ * area, its county and its part of the country, those it has.
+ */
+export function mapGroups(city: string, center: Point): string[] {
+  const named = projectCity(city, center);
+  // Named for a city it lies well outside of (a tunnel out to the islands):
+  // its county's, not the city's, whose pill stands in the city.
+  const reach = named && areas.find((area) => area.cities.includes(named))?.extent;
+  const own =
+    named && (contains(byName.get(named)!.extent, center) || (reach && contains(reach, center)))
+      ? named
+      : undefined;
+  if (named && !own) {
+    const county = byName.get(named)?.county;
+    return [county, partOf.get(county ?? named)].filter((name): name is string => !!name);
+  }
+  // A city's projects are in its area, if it has one; others in the area
+  // they lie in.
+  const area = own
+    ? areas.find((area) => area.cities.includes(own))
+    : areas.find((area) => contains(area.extent, center));
+  const county = own
+    ? (byName.get(own)?.county ?? own)
+    : projectPlaces(city, center).find((name) => byName.get(name)?.kind === "county");
+  // An area spanning counties (Oslo's) leads straight to its part.
+  const spans = area && parts[area.within];
+  const chain = [own, area?.name, spans ? undefined : county, partOf.get(county ?? "")];
+  return [...new Set(chain.filter((name): name is string => !!name))];
+}
+
+/** A map group's framing. */
+export function mapGroupExtent(name: string): Extent | undefined {
+  const area = areaByName.get(name);
+  if (area) return area.extent;
+  const own = byName.get(name)?.extent;
+  if (own) return own;
+  const extents = (parts[name] ?? []).map((county) => byName.get(county)?.extent).filter((e) => !!e);
+  if (!extents.length) return undefined;
+  return [
+    Math.min(...extents.map((e) => e[0])),
+    Math.min(...extents.map((e) => e[1])),
+    Math.max(...extents.map((e) => e[2])),
+    Math.max(...extents.map((e) => e[3])),
+  ];
+}
+
+/** "i Oslo", "på Østlandet". */
+export const inMapGroup = (name: string) => `${onPlaces.has(name) ? "på" : "i"} ${name}`;
+
+/**
+ * The city a project belongs to (see `projectPlaces`) or lies in, if one: on the map,
+ * below the zoom where projects group, a city's projects gather in one
+ * marker carrying its name.
+ */
+export function projectCity(city: string, center: Point): string | undefined {
+  const name = projectPlaces(city, center)[0];
+  if (name && byName.get(name)?.kind === "city") return name;
+  // One named for its county or a stretch is the city's if it lies there.
+  return places
+    .filter((place) => place.kind === "city" && contains(place.extent, center))
+    .sort((a, b) => size.get(a)! - size.get(b)!)[0]?.name;
+}
+
+/** A place's centre. */
+export function placeCenter(name: string): Point | undefined {
+  const extent = byName.get(name)?.extent;
+  return extent && [(extent[0] + extent[2]) / 2, (extent[1] + extent[3]) / 2];
+}

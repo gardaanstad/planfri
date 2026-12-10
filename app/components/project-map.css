@@ -488,3 +488,60 @@
     animation: none;
   }
 }
+
+/*
+ * A group standing for a city: its name and count in a pill, in place of the
+ * base map's label. Leaflet places the icon's corner on the group; `translate`
+ * (apart from the `transform` Leaflet sets) centres the pill on it.
+ */
+[data-project-map] .project-cluster.is-named {
+  width: max-content;
+  height: 32px;
+  border-radius: 999px;
+  translate: -50% -50%;
+}
+
+[data-project-map] .project-cluster.is-named > span {
+  display: inline-flex;
+  width: auto;
+  align-items: center;
+  gap: 7px;
+  padding: 0 5px 0 12px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+[data-project-map] .project-cluster.is-named b {
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: -0.005em;
+}
+
+[data-project-map] .project-cluster.is-named i {
+  display: grid;
+  min-width: 22px;
+  height: 22px;
+  place-items: center;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--color-surface-subtle);
+  color: var(--color-ink-soft);
+  font-size: 11.5px;
+  font-style: normal;
+  font-weight: 600;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  [data-project-map] .project-cluster.is-named:hover > span {
+    transform: scale(1.05);
+  }
+}
+
+[data-project-map] .project-cluster.is-named.is-highlighted > span {
+  transform: scale(1.08);
+}
+
+[data-project-map] .project-cluster.is-named.is-highlighted i {
+  background: color-mix(in srgb, var(--color-on-inverse) 18%, transparent);
+  color: var(--color-on-inverse);
+}
