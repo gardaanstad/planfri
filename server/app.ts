@@ -14,7 +14,7 @@ import { NavigationSignal } from "../shims/next/navigation";
 import { runWithRequest } from "./context";
 import { optimizeImage } from "./image";
 import { robotsResponse, sitemapResponse } from "./metadata-routes";
-import { isExplorerPath } from "../app/lib/explore-route";
+import { explorerParams, isExplorerPath, mapPath } from "../app/lib/explore-route";
 import { explorerPage, loadRoot, notFoundMetadata404, pageRoutes, signedOutRoot, type PageResult } from "./pages";
 import { renderPage, type Assets } from "./render";
 import { mountRoutes } from "./routes";
@@ -124,6 +124,14 @@ export function createApp({ assets, serveStatic, compress: compressed, productio
     const url = new URL(c.req.url);
     url.pathname = `/api/markdown/prosjekt/${markdown ? value.slice(0, -3) : value}`;
     return app.fetch(new Request(url, c.req.raw));
+  });
+
+  // The front page's address, with what the explorer reads from it: a link
+  // from before the list moved to `/kart` goes on there.
+  app.get("/", async (c, next) => {
+    const url = new URL(c.req.url);
+    if (!explorerParams.some((name) => url.searchParams.has(name))) return next();
+    return c.redirect(`${mapPath}${url.search}`, 308);
   });
 
   mountRoutes(app);

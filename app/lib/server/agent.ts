@@ -5,6 +5,8 @@ import { comment } from "../db/schema";
 import { siteURL } from "../auth";
 import { osloDay } from "../consultations";
 import { categoriesWithProjects, placesWithProjects } from "../landing";
+import { developersOf } from "../developers";
+import { plansOf } from "../plans";
 import { llmsText, projectMarkdown } from "../project-markdown";
 import { readOpenProjects } from "./open-data";
 import { serverNow } from "./clock";
@@ -35,7 +37,7 @@ async function commentCounts() {
   return new Map(rows.map((row) => [row.projectId, row.count]));
 }
 
-async function commentCount(projectId: string) {
+export async function commentCount(projectId: string) {
   const [row] = await getDb()
     .select({ count: sql<number>`count(*)` })
     .from(comment)
@@ -85,5 +87,7 @@ export async function readLlmsText() {
     projects,
     places: placesWithProjects(projects),
     categories: categoriesWithProjects(projects),
+    developers: developersOf(projects),
+    plans: plansOf(projects),
   });
 }

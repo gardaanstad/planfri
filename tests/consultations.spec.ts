@@ -88,7 +88,7 @@ test("open consultations: the list's chip and the page's notice", async ({
   const context = await browser.newContext({ baseURL: origin });
   const page = await context.newPage();
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto("/");
+  await page.goto("/kart");
   const list = page.getByRole("region", { name: "Prosjektliste" });
   const openRow = list.locator(`[data-card-id="${open.id}"]`);
   const closedRow = list.locator(`[data-card-id="${closed.id}"]`);

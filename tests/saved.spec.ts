@@ -189,7 +189,7 @@ for (const [viewport, project, saved] of [
     await commentAs(request, neighbour, project.id, "Og dette");
     await commentAs(request, neighbour, saved.id, "Her også");
     await signIn(context, reader);
-    await page.goto(`/?q=${encodeURIComponent(project.title)}`);
+    await page.goto(`/kart?q=${encodeURIComponent(project.title)}`);
 
     const card = page.locator(`[data-card-id="${project.id}"]`).last();
     await expect(card).toHaveAttribute("data-unread", "true");
@@ -387,7 +387,7 @@ test("Varsler pages by 50, newest first", async ({ page, context, request }) => 
   expect(Date.parse(rest.alerts[0].date)).toBeLessThan(dates.at(-1)!);
 
   await signIn(context, reader);
-  await page.goto("/");
+  await page.goto("/kart");
   await openAccountPlace(page, "Varsler");
   // Desktop: the inbox up from the pill's bell.
   const list = page.locator("[data-alerts-popup] [data-alerts]");
@@ -422,7 +422,7 @@ for (const [viewport, project] of [
     expect(await alertCount(request, reader)).toBe(1);
 
     await signIn(context, reader);
-    await page.goto("/");
+    await page.goto("/kart");
     // Phones count them on the avatar; desktop marks the pill's bell and
     // counts them in its name.
     const trigger = page.getByRole("button", {
@@ -487,7 +487,7 @@ for (const [viewport, project] of [
     await commentAs(request, neighbour, project.id, "Ett til", mine);
     await commentAs(request, neighbour, project.id, "Og ett til", mine);
     expect(await alertCount(request, reader)).toBe(2);
-    await page.goto("/");
+    await page.goto("/kart");
     await expect(
       page.getByRole("button", {
         name: mobile ? "Konto (2 nye varsler)" : "Varsler (2 nye)",

@@ -29,6 +29,7 @@ export const checkIds = [
   // Missing facts.
   "no-finish",
   "description-source",
+  "budget-source",
   "date-sources",
   "developer",
   "website",
@@ -66,6 +67,7 @@ const severities: Record<CheckId, CheckSeverity> = {
   stale: "minor",
   "no-finish": "minor",
   "description-source": "minor",
+  "budget-source": "minor",
   "date-sources": "minor",
   developer: "minor",
   website: "minor",
@@ -104,6 +106,7 @@ const checkInputs: Record<CheckId, (project: Project) => unknown[]> = {
   stale: () => [],
   "no-finish": (p) => [timelineFacts(p)],
   "description-source": (p) => [p.description, p.descriptionSource],
+  "budget-source": (p) => [p.budget, p.budgetSource],
   "date-sources": (p) => [timelineSources(p)],
   developer: (p) => [p.developer],
   website: (p) => [p.website],
@@ -374,6 +377,8 @@ export function projectChecks(
 
   if (project.description.trim() && !project.descriptionSource)
     add("description-source", "Beskrivelsen mangler kilde");
+  // A programme's sum is its sections'; its own budget needs one.
+  if (project.budget && !project.budgetSource) add("budget-source", "Budsjettet mangler kilde");
   const unsourced = own ? unsourcedSteps(project) : [];
   if (unsourced.length)
     add(
@@ -382,7 +387,7 @@ export function projectChecks(
     );
 
   if (!project.developer.trim() || project.developer === unknownDeveloper)
-    add("developer", "Mangler byggherre");
+    add("developer", "Mangler utvikler");
   if (!project.website) add("website", "Mangler nettside");
   if (!ownPhotos(project).length) add("photo", "Mangler bilde");
   return issues;

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import AuthShell from "../../app/components/auth-shell";
+import PageShell from "../../app/components/page-shell";
 const contact = "gardaanstad@gmail.com";
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -12,7 +12,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 }
 export default function PrivacyPage() {
   return (
-    <AuthShell>
+    <PageShell column="max-w-2xl">
       <h1 className="text-display text-ink">
         Personvern
       </h1>
@@ -52,6 +52,6 @@ export default function PrivacyPage() {
           {contact}
         </a>
       </Section>
-    </AuthShell>
+    </PageShell>
   );
 }

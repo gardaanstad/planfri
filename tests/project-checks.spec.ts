@@ -295,3 +295,16 @@ test("a Ferdig behind where it is dates nothing: the one ahead does", () => {
   expect(project(rebuilt).year).toBe("");
   expect(checks(rebuilt)).toEqual(["no-finish"]);
 });
+
+test("a budget without a source is a minor issue, until it has one", () => {
+  const sourced = project({ budget: 4_000_000_000, budgetSource: "https://example.org/budsjett" });
+  expect(projectChecks(sourced, now).map((issue) => issue.check)).not.toContain("budget-source");
+  const bare = project({ budget: 4_000_000_000 });
+  expect(projectChecks(bare, now)).toContainEqual({
+    check: "budget-source",
+    severity: "minor",
+    reason: "Budsjettet mangler kilde",
+  });
+  // No budget, nothing to source.
+  expect(projectChecks(project(), now).map((issue) => issue.check)).not.toContain("budget-source");
+});

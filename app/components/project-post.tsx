@@ -1,5 +1,6 @@
 "use client";
 import {
+  Fragment,
   memo,
   useDeferredValue,
   useEffect,
@@ -110,6 +111,9 @@ const ProjectHistory = dynamic(() => import("./project-history"), {
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { profileHref } from "../lib/profiles";
+import { developerHref } from "../lib/developers";
+import { planHref, projectPlans } from "../lib/plans";
+import SourceMark from "./source-mark";
 import { openProfile } from "../lib/profile-overlay";
 import {
   changedFields,
@@ -463,6 +467,14 @@ function morph(
   return animations;
 }
 
+/** Each fact with a source its footnote's number, in the order given. */
+function sourceNumbers(facts: [key: "developer" | "plans" | "budget", source: string | undefined][]) {
+  const numbers: Partial<Record<"developer" | "plans" | "budget", number>> = {};
+  let n = 0;
+  for (const [key, source] of facts) if (source) numbers[key] = ++n;
+  return numbers;
+}
+
 /**
  * Where it is, who builds it and its site, on one muted line; under it its
  * figures (status, when it's done, budget) on another; then how far along it
@@ -493,6 +505,13 @@ function ProjectMeta({
   // How far its own budget has moved; a sum has no history.
   const drift = budgetDrift(project);
   const driftNote = drift && budgetDriftText(drift);
+  const plans = projectPlans(project);
+  // Where its facts are from, numbered as they come on the page.
+  const marks = sourceNumbers([
+    ["developer", developer ? project.developerSource : undefined],
+    ["plans", plans.length ? project.plansSource : undefined],
+    ["budget", budgetFigure ? project.budgetSource : undefined],
+  ]);
   // Each separator ends the item before it, so a wrapped line never
   // starts with one.
   const separator = <span aria-hidden="true">{"\u00a0· "}</span>;
@@ -508,11 +527,32 @@ function ProjectMeta({
       >
         <span>
           {projectPlace(project)}
-          {(developer || project.website) && separator}
+          {(developer || plans.length > 0 || project.website) && separator}
         </span>
         {developer && (
           <span data-meta-developer="">
-            Byggherre <span className="text-ink-soft">{developer}</span>
+            Utvikler{" "}
+            <a href={developerHref(developer)} className={cx("text-ink-soft", inlineLink)}>
+              {developer}
+            </a>
+            {marks.developer && (
+              <SourceMark href={project.developerSource!} n={marks.developer} fact="Utvikler" />
+            )}
+            {(plans.length > 0 || project.website) && separator}
+          </span>
+        )}
+        {plans.length > 0 && (
+          <span data-meta-plans="">
+            {plans.length === 1 ? "Plan" : "Planer"}{" "}
+            {plans.map((name, index) => (
+              <Fragment key={name}>
+                {index > 0 && ", "}
+                <a href={planHref(name)} className={cx("text-ink-soft", inlineLink)}>
+                  {name}
+                </a>
+              </Fragment>
+            ))}
+            {marks.plans && <SourceMark href={project.plansSource!} n={marks.plans} fact="Planer" />}
             {project.website && separator}
           </span>
         )}
@@ -537,6 +577,9 @@ function ProjectMeta({
           programme && project.budget === undefined
             ? "Sum budsjett"
             : undefined
+        }
+        budgetMark={
+          marks.budget && <SourceMark href={project.budgetSource!} n={marks.budget} fact="Budsjett" />
         }
         budgetNote={
           drift &&

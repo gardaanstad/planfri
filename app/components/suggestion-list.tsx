@@ -48,7 +48,7 @@ import {
   blankProject,
   categoryLabels,
   ownPhotos,
-  projectHref,
+  mapProjectHref,
   projectPhotos,
   type Project,
 } from "../lib/data";
@@ -1561,7 +1561,7 @@ function SuggestionRow({
                     ) : (
                       // A full load: the explorer opens projects from their URL.
                       <a
-                        href={projectHref(
+                        href={mapProjectHref(
                           suggestion.projectId!,
                           projects.find((item) => item.id === suggestion.projectId)?.slug,
                         )}

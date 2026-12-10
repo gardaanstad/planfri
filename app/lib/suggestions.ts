@@ -26,6 +26,10 @@ export const correctionKeys = [
   "district",
   "developer",
   "budget",
+  "budgetSource",
+  "developerSource",
+  "plans",
+  "plansSource",
   "partOf",
   "related",
   "sections",
@@ -189,6 +193,9 @@ export function applyChanges(
   }
   if ("website" in changes) next.website = changes.website || undefined;
   if ("budget" in changes) next.budget = changes.budget || undefined;
+  for (const key of ["budgetSource", "developerSource", "plansSource"] as const)
+    if (key in changes) next[key] = changes[key] || undefined;
+  if ("plans" in changes) next.plans = changes.plans?.length ? changes.plans : undefined;
   // None left travels as an empty list.
   if ("budgetEstimates" in changes && !changes.budgetEstimates?.length)
     next.budgetEstimates = undefined;

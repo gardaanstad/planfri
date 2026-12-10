@@ -1,7 +1,13 @@
 import Link from "next/link";
-import AuthShell from "./auth-shell";
+import PageShell from "./page-shell";
 import CollectionList, { type CollectionRow } from "./collection-list";
+import FigurePlate, { type PlateFigure } from "./figure-plate";
 import { JsonLd } from "./json-ld";
+import PageTitle from "./page-title";
+import DeveloperHead from "./developer-head";
+import DeveloperSections from "./developer-sections";
+import type { DeveloperProfile } from "../lib/developer-profiles";
+import type { DeveloperSection } from "../lib/developer-page";
 import {
   finishYear,
   formatBudget,
@@ -123,17 +129,28 @@ export default function ProjectCollection({
   title,
   intro,
   mapHref,
+  figures,
+  mapEmbed,
   rows,
   groups = [],
   others,
   structuredData,
   showCategory = true,
+  developer,
 }: {
   /** In the words people search with: "Byutvikling og infrastruktur i Oslo". */
   title: string;
-  intro: string;
-  /** The same projects in the explorer. */
-  mapHref: string;
+  /**
+   * A line under the title saying what the page holds, for those arriving
+   * from a search engine; the pages added since leave it out.
+   */
+  intro?: string;
+  /** The same projects in the explorer, where it can show them. */
+  mapHref?: string;
+  /** Where its projects are, as an embedded map: a plan's (`/embed?id=…`). */
+  mapEmbed?: string;
+  /** Figures over the list: a developer's budget and how its projects have done. */
+  figures?: PlateFigure[];
   /** Its projects' rows (collectionRows). */
   rows: CollectionRow[];
   /** Narrower pages within this one: a county's cities, a category's subcategories. */
@@ -141,31 +158,61 @@ export default function ProjectCollection({
   /** Pages of the same kind, at the end. */
   others: { title: string; links: CollectionLink[] };
   structuredData: unknown;
+  /** A developer's page: its head (mark, facts) and the pieces its profile asks for. */
+  developer?: { slug: string; profile: DeveloperProfile; sections: DeveloperSection[] };
   /** Each project's category beside its place; a category's page leaves it out. */
   showCategory?: boolean;
 }) {
   return (
-    <AuthShell wide column="max-w-3xl">
+    <PageShell mapHref={mapHref}>
       <JsonLd data={structuredData} />
-      <h1 id="collection-title" className="text-display text-balance text-ink">
-        {title}
-      </h1>
-      <p className="mt-3 text-body leading-6 text-pretty text-ink-soft">
-        {intro}{" "}
-        <Link href={mapHref} className={textLink}>
-          Se dem på kartet
-        </Link>
-        .
-      </p>
+      {intro ? (
+        <>
+          <h1 id="collection-title" className="text-display text-balance text-ink">
+            {title}
+          </h1>
+          <p className="mt-3 text-body leading-6 text-pretty text-ink-soft">
+            {intro}{" "}
+            {mapHref && (
+              <>
+                <Link href={mapHref} className={textLink}>
+                  Se dem på kartet
+                </Link>
+                .
+              </>
+            )}
+          </p>
+        </>
+      ) : developer ? (
+        <DeveloperHead slug={developer.slug} name={title} profile={developer.profile} />
+      ) : (
+        <PageTitle title={title} />
+      )}
+      {figures && <FigurePlate figures={figures} className="mt-7" />}
+      {mapEmbed && (
+        <iframe
+          src={mapEmbed}
+          title={`Kart: ${title}`}
+          loading="lazy"
+          className="mt-2 block h-90 w-full rounded-xl border border-border bg-surface-muted max-sm:h-70"
+          data-collection-map=""
+        />
+      )}
       {groups.map((group) => (
         <p key={group.title} className="mt-4 text-sm leading-6 text-ink-soft">
           {group.title}: <InlineLinks links={group.links} />
         </p>
       ))}
-      <CollectionList title={title} rows={rows} showCategory={showCategory} />
+      {developer && developer.sections.length > 0 && <DeveloperSections sections={developer.sections} />}
+      <CollectionList
+        title={title}
+        rows={rows}
+        showCategory={showCategory}
+        className={developer?.sections.length ? "mt-10" : figures ? "mt-2" : undefined}
+      />
       <p className="mt-10 border-t border-border pt-4 text-xs leading-5 text-muted">
         {others.title}: <InlineLinks links={others.links} />
       </p>
-    </AuthShell>
+    </PageShell>
   );
 }

@@ -189,7 +189,7 @@ test.describe("login prompt", () => {
   test("signed out, the header offers a labelled log-in button and no suggesting", async ({
     page,
   }) => {
-    await page.goto("/");
+    await page.goto("/kart");
     const header = page.locator("[data-explorer-pill]");
     const login = header.getByRole("button", { name: "Logg inn", exact: true });
     await expect(login).toBeVisible();
@@ -219,7 +219,7 @@ test.describe("login prompt", () => {
     page,
   }) => {
     await page.emulateMedia({ colorScheme: "light" });
-    await page.goto("/");
+    await page.goto("/kart");
     const header = page.locator("[data-explorer-pill]");
     const root = page.locator("html");
     // Signed out too, the settings menu holds dark mode (and the views),
@@ -287,7 +287,7 @@ test.describe("desktop panels", () => {
       context,
       await member({ username: uniqueName(), email: "raw-input-moderator@example.test" }),
     );
-    await page.goto("/");
+    await page.goto("/kart");
     await page
       .getByRole("region", { name: "Prosjektliste" })
       .getByRole("button", { name: "Legg til prosjekt", exact: true })
@@ -363,12 +363,12 @@ test.describe("desktop panels", () => {
     await expect(editor.getByLabel("Tekstens kilde")).toHaveValue(
       "https://www.banenor.no/testby",
     );
-    await expect(editor.getByLabel("Byggherre")).toHaveValue("Bane NOR");
+    await expect(editor.getByLabel("Utvikler", { exact: true })).toHaveValue("Bane NOR");
     await expect(editor.getByLabel("Prosjektlenke")).toHaveValue("https://www.banenor.no/testby");
     // It says what it filled, what's left to do, and what it couldn't use.
     const summary = editor.locator("[data-raw-input]");
     await expect(summary).toContainText(
-      "Fylte ut prosjektnavn, kategori, sted, tidslinje, beskrivelse, byggherre og prosjektlenke. Gjenstår: kart.",
+      "Fylte ut prosjektnavn, kategori, sted, tidslinje, beskrivelse, utvikler og prosjektlenke. Gjenstår: kart.",
     );
     await expect(summary).toContainText("Kjenner ikke kategorien «Bane»");
     await shot(page, "raw-input-filled");
@@ -390,28 +390,28 @@ test.describe("desktop panels", () => {
       .fill(JSON.stringify({ planfri: 1, developer: "Testbyggeren AS" }));
     await page.getByRole("button", { name: "Fyll ut" }).click();
     const developer = page.locator('[data-field="developer"]');
-    await expect(developer.getByRole("textbox", { name: "Byggherre" })).toHaveValue(
+    await expect(developer.getByRole("textbox", { name: "Utvikler", exact: true })).toHaveValue(
       "Testbyggeren AS",
     );
     // Research pasted anywhere in the editor fills it as well; other JSON
     // doesn't.
-    await developer.getByRole("textbox", { name: "Byggherre" }).evaluate((field, text) => {
+    await developer.getByRole("textbox", { name: "Utvikler", exact: true }).evaluate((field, text) => {
       const data = new DataTransfer();
       data.setData("text/plain", text);
       field.dispatchEvent(
         new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
       );
     }, JSON.stringify({ planfri: 1, budget: "4,2 mrd." }));
-    await expect(developer.getByRole("textbox", { name: "Byggherre" })).toHaveValue("Testbyggeren AS");
+    await expect(developer.getByRole("textbox", { name: "Utvikler", exact: true })).toHaveValue("Testbyggeren AS");
     await expect(page.locator("[data-raw-input]")).toContainText("Fylte ut budsjett");
-    await developer.getByRole("textbox", { name: "Byggherre" }).evaluate((field, text) => {
+    await developer.getByRole("textbox", { name: "Utvikler", exact: true }).evaluate((field, text) => {
       const data = new DataTransfer();
       data.setData("text/plain", text);
       field.dispatchEvent(
         new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
       );
     }, JSON.stringify({ developer: "Ikke research" }));
-    await expect(developer.getByRole("textbox", { name: "Byggherre" })).toHaveValue("Testbyggeren AS");
+    await expect(developer.getByRole("textbox", { name: "Utvikler", exact: true })).toHaveValue("Testbyggeren AS");
     await expect(developer).toHaveAttribute("data-changed", "true");
     await expect(page.locator("[data-field][data-changed]")).toHaveCount(2);
 
@@ -421,7 +421,7 @@ test.describe("desktop panels", () => {
       navigator.clipboard.writeText(JSON.stringify({ planfri: 1, developer: "Utklippstavla AS" })),
     );
     await page.getByRole("button", { name: "Lim inn rådata" }).click();
-    await expect(developer.getByRole("textbox", { name: "Byggherre" })).toHaveValue("Utklippstavla AS");
+    await expect(developer.getByRole("textbox", { name: "Utvikler", exact: true })).toHaveValue("Utklippstavla AS");
     await expect(page.getByLabel("Rådata")).toHaveCount(0);
   });
 });
@@ -444,7 +444,7 @@ test.describe("map menu", () => {
       });
       await signIn(context, account);
       const page = await context.newPage();
-      await page.goto("/?kart=60.3913,5.3221,13");
+      await page.goto("/kart?kart=60.3913,5.3221,13");
       const map = page.locator("[data-project-map] .leaflet-container");
       await expect(map).toBeVisible();
       const box = (await map.boundingBox())!;
@@ -783,7 +783,7 @@ test.describe("desktop headers", () => {
     await page.goto("/forslag");
     await expect(page.locator('[data-sidebar-panel="suggestions"]')).toBeVisible();
     await level("suggestions");
-    await page.goto("/");
+    await page.goto("/kart");
     await openSaved(page);
     await expect(page.locator('[data-sidebar-panel="saved"]')).toBeVisible();
     await level("saved");
@@ -799,7 +799,7 @@ test.describe("flows stay in the explorer", () => {
   }) => {
     await page.goto("/forslag");
     await expect(page.locator(".toast")).toContainText("se forslag");
-    await expect(page).toHaveURL(/:\d+\/(\?|$)/);
+    await expect(page).toHaveURL(/:\d+\/kart(\?|$)/);
     await expect(
       page.getByRole("region", { name: "Prosjektliste", exact: true }),
     ).toBeVisible();
@@ -824,7 +824,7 @@ test.describe("flows stay in the explorer", () => {
     const person = await member({ username: uniqueName("flow") });
     await signIn(context, person);
     // Settings open from the menu in the account panel, in place.
-    await page.goto("/?kart=59.9100,10.7500,13");
+    await page.goto("/kart?kart=59.9100,10.7500,13");
     await openAccountPlace(page, "Innstillinger");
     const account = page.locator('[data-sidebar-panel="account"]');
     await expect(
@@ -841,7 +841,7 @@ test.describe("flows stay in the explorer", () => {
     ).toBeVisible();
     await expect(account).toHaveCount(0);
     await expect(page.getByText("Du er logget ut")).toBeVisible();
-    await expect(page).toHaveURL(/:\d+\/\?kart=59\.91/);
+    await expect(page).toHaveURL(/:\d+\/kart\?kart=59\.91/);
   });
 });
 
@@ -854,7 +854,7 @@ test.describe("account menu", () => {
   }) => {
     const person = await member({ username: uniqueName("menu") });
     await signIn(context, person);
-    await page.goto("/?kart=59.9100,10.7500,13");
+    await page.goto("/kart?kart=59.9100,10.7500,13");
     const pill = page.locator("[data-explorer-pill]");
     const trigger = page.getByRole("button", { name: "Konto", exact: true });
     await trigger.click();
@@ -943,7 +943,7 @@ test.describe("account menu", () => {
     await expect(
       page.getByRole("button", { name: "Logg inn", exact: true }).first(),
     ).toBeVisible();
-    await expect(page).toHaveURL(/:\d+\/\?kart=59\.91/);
+    await expect(page).toHaveURL(/:\d+\/kart\?kart=59\.91/);
   });
 
   test("moderators can view the app, and its rights, as a member", async ({
@@ -957,7 +957,7 @@ test.describe("account menu", () => {
     await signIn(context, moderator);
     // Wide enough that every header action fits beside the others.
     await page.setViewportSize({ width: 1680, height: 900 });
-    await page.goto("/");
+    await page.goto("/kart");
     const list = page.getByRole("region", { name: "Prosjektliste" });
     const add = list.getByRole("button", { name: "Legg til prosjekt", exact: true });
     const suggest = list.getByRole("button", { name: "Foreslå prosjekt", exact: true });
@@ -1065,7 +1065,7 @@ test.describe("mobile project actions, signed in", () => {
     context,
   }) => {
     await signIn(context, await member({ username: uniqueName("swipe") }));
-    await page.goto("/");
+    await page.goto("/kart");
     const drawer = page.locator("[data-explorer-drawer]");
     await expect(drawer).toBeVisible();
     const top = () => drawer.evaluate((e) => e.getBoundingClientRect().top);
@@ -1356,7 +1356,7 @@ test.describe("programmes", () => {
 
     // The list shows the programme in its sections' place, they listed in
     // its row in its order; a search for a section finds the programme.
-    await page.goto(`/?q=${encodeURIComponent(`Strekning 2 ${tag}`)}`);
+    await page.goto(`/kart?q=${encodeURIComponent(`Strekning 2 ${tag}`)}`);
     const card = page.locator(`[data-card-id="${id("programme")}"]`);
     await expect(page.locator("[data-card-id]")).toHaveCount(1);
     await expect(
@@ -1528,7 +1528,7 @@ test.describe("programmes", () => {
     ]);
 
     // A new programme has no drawing or timeline of its own.
-    await page.goto("/");
+    await page.goto("/kart");
     await page
       .getByRole("region", { name: "Prosjektliste" })
       .getByRole("button", { name: "Legg til prosjekt", exact: true })

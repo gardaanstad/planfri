@@ -481,7 +481,7 @@ test("members suggest corrections and tips; moderators review a diff, approve, a
     .getByRole("radio", { name: "Under bygging" })
     .check();
   await page
-    .getByRole("textbox", { name: "Byggherre", exact: true })
+    .getByRole("textbox", { name: "Utvikler", exact: true })
     .fill("Nye Veier");
   await page
     .getByRole("textbox", { name: "Beskrivelse", exact: true })
@@ -515,7 +515,7 @@ test("members suggest corrections and tips; moderators review a diff, approve, a
   // Members have no page of their own suggestions: its address is the
   // explorer's.
   await page.goto("/forslag");
-  await expect(page).toHaveURL(/:\d+\/(\?|$)/);
+  await expect(page).toHaveURL(/:\d+\/kart(\?|$)/);
   await expect(page.getByRole("region", { name: "Prosjektliste", exact: true })).toBeVisible();
   await expect(page.locator('[data-sidebar-panel="suggestions"]')).toHaveCount(0);
 
@@ -523,7 +523,7 @@ test("members suggest corrections and tips; moderators review a diff, approve, a
   await signIn(moderatorContext, moderator);
   const review = await moderatorContext.newPage();
   await review.setViewportSize({ width: 1280, height: 900 });
-  await review.goto("/");
+  await review.goto("/kart");
   // The queue is in the moderator's menu on the account's pill, the
   // shield carrying its count in its name and a dot.
   const nav = review.locator("[data-explorer-pill] [data-moderator-menu]");
@@ -582,7 +582,7 @@ test("members suggest corrections and tips; moderators review a diff, approve, a
       .getByRole("menuitem", { name: "Ikke ta med denne endringen" })
       .click();
   };
-  for (const label of ["byggherre", "tidslinje", "beskrivelse"]) await exclude(label);
+  for (const label of ["utvikler", "tidslinje", "beskrivelse"]) await exclude(label);
   await expect(developer).toHaveAttribute("data-excluded", "true");
   await expect(approve).toBeDisabled();
   for (const field of ["timeline", "description"])
@@ -660,7 +660,7 @@ test("members suggest corrections and tips; moderators review a diff, approve, a
   await visitor.close();
 
   // The member's pill carries no mark of their suggestions being reviewed.
-  await page.goto("/");
+  await page.goto("/kart");
   await expect(
     page.getByRole("button", { name: "Innstillinger", exact: true }),
   ).toBeVisible();
@@ -683,7 +683,7 @@ test("members suggest new projects; moderators edit and publish them", async ({
   await signIn(memberContext, person);
   const page = await memberContext.newPage();
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto("/");
+  await page.goto("/kart");
   await expect(
     page.getByRole("button", { name: "Legg til prosjekt" }),
   ).toHaveCount(0);
@@ -920,7 +920,7 @@ test("Ettersyn lists projects to check for moderators only; Godkjenn silences an
   const memberPage = await memberContext.newPage();
   await memberPage.setViewportSize({ width: 1280, height: 900 });
   await memberPage.goto("/forslag");
-  await expect(memberPage).toHaveURL(/:\d+\/(\?|$)/);
+  await expect(memberPage).toHaveURL(/:\d+\/kart(\?|$)/);
   await expect(memberPage.locator('[data-sidebar-panel="suggestions"]')).toHaveCount(0);
   await expect(memberPage.getByRole("button", { name: /^Ettersyn/ })).toHaveCount(0);
   await expect(memberPage.locator("[data-moderator-menu]")).toHaveCount(0);
@@ -932,7 +932,7 @@ test("Ettersyn lists projects to check for moderators only; Godkjenn silences an
   await signIn(moderatorContext, moderator);
   const page = await moderatorContext.newPage();
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto("/");
+  await page.goto("/kart");
   // Groups of Forslag's list, its serious issues counted on the moderator
   // menu's button; missing facts start folded.
   const queueButton = page.locator("[data-explorer-pill] [data-moderator-menu]");

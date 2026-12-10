@@ -23,6 +23,7 @@ import {
 } from "../lib/data";
 import { nowIndex, standing, standingLabel, stepLabels } from "../lib/timeline";
 import { consultationSummary, isDay } from "../lib/consultations";
+import { projectPlans } from "../lib/plans";
 import { cx } from "../lib/cn";
 import { EdgeBlur } from "./edge-blur";
 import { useCommunity } from "./community-provider";
@@ -38,6 +39,7 @@ export type FieldId =
   | "place"
   | "developer"
   | "budget"
+  | "plans"
   | "website"
   | "partOf"
   | "sections"
@@ -49,6 +51,14 @@ const plural = (count: number, one: string, many: string) =>
 
 /** A link as the site takes one: https, to a named host. */
 export const httpsLink = (url: string) => /^https:\/\/[^\s/]+\.[^\s]+$/.test(url);
+
+/** A fact's source, when given, as https. */
+const sourceError = (url: string | undefined) =>
+  !url || httpsLink(url) ? undefined : "Bruk en https-lenke som kilde";
+
+/** A fact as the review of a change shows it, with its source after it. */
+const withSource = (value: string, source: string | undefined) =>
+  source ? `${value} · Kilde: ${source}` : value;
 
 const minimumPoints = (project: Project) =>
   project.geometryType === "area" ? 3 : 2;
@@ -200,18 +210,23 @@ export const fields: Record<
     error: (p) => (p.city ? undefined : "Skriv inn et sted"),
   },
   developer: {
-    label: "Byggherre",
-    keys: ["developer"],
-    show: (p) => (p.developer === unknownDeveloper ? "–" : p.developer),
+    label: "Utvikler",
+    keys: ["developer", "developerSource"],
+    show: (p) =>
+      withSource(p.developer === unknownDeveloper ? "–" : p.developer, p.developerSource),
+    error: (p) => sourceError(p.developerSource),
   },
   budget: {
     label: "Budsjett",
-    keys: ["budget", "budgetEstimates"],
+    keys: ["budget", "budgetSource", "budgetEstimates"],
     show: (p) =>
       [
-        p.budget === undefined || Number.isNaN(p.budget)
-          ? "–"
-          : formatBudget(p.budget),
+        withSource(
+          p.budget === undefined || Number.isNaN(p.budget)
+            ? "–"
+            : formatBudget(p.budget),
+          p.budgetSource,
+        ),
         ...(p.budgetEstimates ?? []).map(
           (estimate) =>
             `${Number.isNaN(estimate.value) ? "?" : formatBudget(estimate.value)} i ${formatPhaseDate(estimate.date)}`,
@@ -220,14 +235,21 @@ export const fields: Record<
     error: (p) =>
       p.budget !== undefined && Number.isNaN(p.budget)
         ? "Skriv beløpet som 850 mill. eller 4,2 mrd."
-        : (p.budgetEstimates ?? []).some(
+        : sourceError(p.budgetSource) ??
+          ((p.budgetEstimates ?? []).some(
               (estimate) =>
                 estimate.value === undefined ||
                 Number.isNaN(estimate.value) ||
                 !estimateFine(estimate),
             )
           ? "Gi hvert tidligere anslag beløp, år og en https-kilde"
-          : undefined,
+          : undefined),
+  },
+  plans: {
+    label: "Planer",
+    keys: ["plans", "plansSource"],
+    show: (p) => withSource(p.plans?.length ? p.plans.join(", ") : "–", p.plansSource),
+    error: (p) => sourceError(p.plansSource),
   },
   website: {
     label: "Nettside",
@@ -415,6 +437,12 @@ export function finalSteps(steps: readonly PhaseStep[]): PhaseStep[] {
   });
 }
 
+/** Plans as saved: their names cleaned, each once; none read as none. */
+function finalPlans(plans: string[] | undefined) {
+  const kept = projectPlans({ plans });
+  return kept.length ? kept : undefined;
+}
+
 /** What a draft saves as: trimmed, with the fallbacks new projects get. */
 export function finalize(project: Project): Project {
   const city = project.city.trim();
@@ -447,6 +475,10 @@ export function finalize(project: Project): Project {
         ? project.nowAt
         : undefined,
     developer: project.developer.trim() || unknownDeveloper,
+    developerSource: project.developerSource?.trim() || undefined,
+    budgetSource: project.budgetSource?.trim() || undefined,
+    plans: finalPlans(project.plans),
+    plansSource: project.plansSource?.trim() || undefined,
     website: project.website?.trim() || undefined,
     // A programme is no section of another; only a programme has sections.
     partOf: (!project.programme && project.partOf) || undefined,

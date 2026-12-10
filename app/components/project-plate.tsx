@@ -18,6 +18,7 @@ export default function ProjectPlate({
   budget = project.budget,
   budgetName = "Budsjett",
   budgetNote,
+  budgetMark,
   className,
 }: {
   project: ListProject;
@@ -26,6 +27,8 @@ export default function ProjectPlate({
   budgetName?: string;
   /** After the budget: how far it has moved, pressed for its history (see `DriftNote`). */
   budgetNote?: ReactNode;
+  /** Right after the figure: where it's from (`SourceMark`). */
+  budgetMark?: ReactNode;
   className?: string;
 }) {
   const year = finishYear(project);
@@ -72,7 +75,10 @@ export default function ProjectPlate({
       {budget ? (
         <div className="relative inline-flex flex-wrap items-baseline gap-x-1.5" data-figure="budget">
           <dt className="text-muted">{budgetName}</dt>
-          <dd className="tabular-nums">{formatBudget(budget)}</dd>
+          <dd className="tabular-nums">
+            {formatBudget(budget)}
+            {budgetMark}
+          </dd>
           {budgetNote && <dd className="leading-4">{budgetNote}</dd>}
         </div>
       ) : null}

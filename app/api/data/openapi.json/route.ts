@@ -5,7 +5,7 @@ import { openDataCors, openDataOptions } from "../../../lib/server/open-data";
 
 const text = { type: "string" } as const;
 const filters = [
-  { name: "q", description: "Søk i navn, sted, kategori og byggherre.", schema: text },
+  { name: "q", description: "Søk i navn, sted, kategori og utvikler.", schema: text },
   {
     name: "status",
     description: "Én eller flere, skilt med komma.",

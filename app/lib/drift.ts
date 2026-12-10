@@ -173,3 +173,66 @@ export function sourceHost(url: string) {
     return url;
   }
 }
+
+/** The middle value, or the mean of the two in the middle. */
+export function median(values: number[]) {
+  if (!values.length) return undefined;
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+/** How far a budget has moved since its first known figure, in percent. */
+export function budgetChange(project: Pick<Project, "budget" | "budgetEstimates" | "recorded">) {
+  const drift = budgetDrift(project);
+  if (!drift || !drift.first.value) return undefined;
+  return ((drift.current - drift.first.value) / drift.first.value) * 100;
+}
+
+/** How many years later it's due than it first was; negative if sooner. */
+export function yearChange(project: Pick<Project, "status" | "year" | "yearEstimates" | "recorded">) {
+  const drift = yearDrift(project);
+  if (!drift) return undefined;
+  const years = Number(drift.current.slice(0, 4)) - Number(drift.first.value.slice(0, 4));
+  return Number.isFinite(years) ? years : undefined;
+}
+
+/**
+ * How a set of projects' budgets and years have moved: of those with the
+ * figure (`of`), how many have a history that moved it (`moved`), and the
+ * median change among those: percent for budgets, years for completion.
+ * Programmes are left out; their sections count.
+ */
+export type DriftSummary = {
+  budget: { of: number; moved: number; median?: number };
+  year: { of: number; moved: number; median?: number };
+};
+
+export function driftSummary(projects: Project[]): DriftSummary {
+  const own = projects.filter((project) => !project.programme);
+  const budgets = own.filter((project) => project.budget);
+  const years = own.filter((project) => finishYear(project));
+  const budgetMoves = budgets.map(budgetChange).filter((value) => value !== undefined && value !== 0) as number[];
+  const yearMoves = years.map(yearChange).filter((value) => value !== undefined && value !== 0) as number[];
+  return {
+    budget: { of: budgets.length, moved: budgetMoves.length, median: median(budgetMoves) },
+    year: { of: years.length, moved: yearMoves.length, median: median(yearMoves) },
+  };
+}
+
+/** "+34 %", "−5 %": a change in percent, signed, rounded. */
+export function percentText(value: number) {
+  const rounded = Math.round(value);
+  return `${rounded > 0 ? "+" : rounded < 0 ? "−" : "±"}${Math.abs(rounded)} %`;
+}
+
+/** "+2 år", "−1 år", "+1,5 år": a change in years, signed. */
+export function yearsText(value: number) {
+  const rounded = Math.round(value * 2) / 2;
+  const sign = rounded > 0 ? "+" : rounded < 0 ? "−" : "±";
+  return `${sign}${Math.abs(rounded).toLocaleString("nb-NO")} år`;
+}
+
+/** What a set of projects is budgeted to cost, programmes left out (their sections count). */
+export const totalBudget = (projects: Pick<Project, "budget" | "programme">[]) =>
+  projects.reduce((sum, project) => sum + (!project.programme && project.budget ? project.budget : 0), 0);

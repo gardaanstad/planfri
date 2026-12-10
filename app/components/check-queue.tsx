@@ -18,7 +18,7 @@ import {
   type ListProject,
   type PhaseStep,
   type Project,
-  projectHref,
+  mapProjectHref,
   projectPlace,
   unknownDeveloper,
   statuses,
@@ -119,6 +119,7 @@ const issueKeys: Partial<Record<CheckId, (keyof Project)[]>> = {
   "phase-order": ["timeline"],
   "no-finish": ["timeline"],
   "description-source": ["descriptionSource"],
+  "budget-source": ["budgetSource"],
   "date-sources": ["timeline"],
   developer: ["developer"],
   website: ["website"],
@@ -254,6 +255,8 @@ function agentLine(
       return "timeline: completed mangler dato";
     case "description-source":
       return "description: mangler kilde; send den sitert fra én side, med sources.description";
+    case "budget-source":
+      return "budget: mangler kilde; send budget med sources.budget";
     case "date-sources":
       return `timeline: mangler source for ${unsourcedSteps(project)
         .map(({ index }) => named(index))
@@ -443,7 +446,7 @@ function RowBody({
     />
   );
   const textField = (
-    key: "descriptionSource" | "developer" | "website",
+    key: "descriptionSource" | "budgetSource" | "developer" | "website",
     check: CheckId,
     placeholder: string,
   ) => (
@@ -451,8 +454,10 @@ function RowBody({
       label={
         key === "descriptionSource"
           ? "Kilde for beskrivelsen"
+          : key === "budgetSource"
+            ? "Kilde for budsjettet"
           : key === "developer"
-            ? "Byggherre"
+            ? "Utvikler"
             : "Nettside"
       }
       value={draft[key] ?? ""}
@@ -519,6 +524,11 @@ function RowBody({
           name: "Beskrivelse",
           controls: textField("descriptionSource", check, "Kilde, https://…"),
         };
+      case "budget-source":
+        return {
+          name: "Budsjett",
+          controls: textField("budgetSource", check, "Kilde, https://…"),
+        };
       case "date-sources":
         return {
           name: "Kilder",
@@ -537,7 +547,7 @@ function RowBody({
         };
       case "developer":
         return {
-          name: "Byggherre",
+          name: "Utvikler",
           controls: textField("developer", check, "Mangler"),
         };
       case "website":
@@ -710,7 +720,7 @@ function RowActions({
         </button>
       ) : (
         <a
-          href={projectHref(project.id, project.slug)}
+          href={mapProjectHref(project.id, project.slug)}
           className={cx(openLink, "px-1.5")}
         >
           Åpne prosjekt

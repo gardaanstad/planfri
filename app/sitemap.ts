@@ -8,12 +8,15 @@ import {
   placesWithProjects,
 } from "./lib/landing";
 import { profileHref } from "./lib/profiles";
+import { developerHref, developersOf } from "./lib/developers";
+import { planHref, plansOf } from "./lib/plans";
 import { readOpenProjects } from "./lib/server/open-data";
 import { readProfileDates } from "./lib/server/share";
 
 /**
- * The front page, every project's page with its photo, every place's and
- * category's page, members' profiles with comments, and Åpne data.
+ * The front page, every project's page with its photo, every place's,
+ * category's, developer's and plan's page, the map and the overviews,
+ * members' profiles with comments, and Åpne data.
  */
 export default async function sitemap(): Promise<Sitemap> {
   const origin = siteURL();
@@ -52,6 +55,26 @@ export default async function sitemap(): Promise<Sitemap> {
       changeFrequency: "weekly" as const,
       priority: 0.6,
     })),
+    ...developersOf(projects).map((developer) => ({
+      url: at(developerHref(developer.name)),
+      lastModified: newest || undefined,
+      changeFrequency: "weekly" as const,
+      priority: 0.6,
+    })),
+    ...plansOf(projects).map((plan) => ({
+      url: at(planHref(plan.name)),
+      lastModified: newest || undefined,
+      changeFrequency: "weekly" as const,
+      priority: 0.6,
+    })),
+    ...["/kart", "/tall", "/naer-meg", "/horinger", "/apner-i-ar", "/sist-endret", "/byggestart", "/overskridelser", "/utviklere", "/planer"].map(
+      (path) => ({
+        url: at(path),
+        lastModified: newest || undefined,
+        changeFrequency: "daily" as const,
+        priority: 0.5,
+      }),
+    ),
     { url: at("/apne-data"), changeFrequency: "monthly", priority: 0.4 },
     ...profiles.map(({ username, updated }) => ({
       url: at(profileHref(username)),

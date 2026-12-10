@@ -6,7 +6,7 @@ import { MessageCircle } from "lucide-react";
 import { cx } from "../lib/cn";
 import RelativeTime from "./relative-time";
 import { type Profile } from "../lib/profiles";
-import { projectHref } from "../lib/data";
+import { mapProjectHref } from "../lib/data";
 import { useComments, useCommunity } from "./community-provider";
 import { authorComments } from "../lib/community";
 import { useAuth } from "./auth-provider";
@@ -120,7 +120,7 @@ export function ProfileContent({
                   className="border-b border-border last:border-b-0"
                 >
                   <Link
-                    href={projectHref(comment.projectId, commented?.slug)}
+                    href={mapProjectHref(comment.projectId, commented?.slug)}
                     data-press=""
                     data-profile-comment=""
                     onClick={(event) => {

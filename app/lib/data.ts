@@ -95,6 +95,13 @@ export type PhaseStep = {
   /** Where the project is now. Exactly one step has it. */
   now?: true;
 };
+/** The facts a source can be given for, each with the key that holds it. */
+export const factSourceKeys = {
+  budget: "budgetSource",
+  developer: "developerSource",
+  plans: "plansSource",
+} as const;
+export type FactKey = keyof typeof factSourceKeys;
 /**
  * An earlier figure, entered by hand: what a budget or a completion year was
  * said to be, when (a year or a month, `2019`, `2019-03`) and where.
@@ -172,6 +179,20 @@ export type Project = {
   developer: string;
   /** What it's budgeted to cost, in whole kroner; unset when not known. */
   budget?: number;
+  /**
+   * Where its facts are from, each an https page, as `descriptionSource` is
+   * for its description: its budget, who builds it, the plans that fund it.
+   * Its phases' dates carry their own (`PhaseStep.source`).
+   */
+  budgetSource?: string;
+  developerSource?: string;
+  plansSource?: string;
+  /**
+   * The plans that fund or start it, by name: a period of Nasjonal
+   * transportplan ("NTP 2025–2036"), a concept study ("KVU Oslonavet"), a
+   * regional plan. Each has a page of its own; see `lib/plans.ts`.
+   */
+  plans?: string[];
   /** Earlier budgets, entered by hand: most drift predates Planfri. */
   budgetEstimates?: Estimate<number>[];
   /** Earlier completion years (`2025`), entered by hand. */
@@ -439,6 +460,11 @@ export const blankProject: Project = {
 };
 export function projectHref(id: string, slug?: string) {
   return `/prosjekt/${slug || encodeURIComponent(id)}`;
+}
+/** Where the map opens on a project, in the sidebar beside it: `/kart/prosjekt/fornebubanen`. */
+export const mapProjectPrefix = "/kart/prosjekt/";
+export function mapProjectHref(id: string, slug?: string) {
+  return `${mapProjectPrefix}${slug || encodeURIComponent(id)}`;
 }
 /** The project a page's address names among `projects`, by its slug. */
 export function findRouteProject<T extends Pick<Project, "slug">>(

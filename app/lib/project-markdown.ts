@@ -24,6 +24,8 @@ import {
 } from "./drift";
 import { formatDay } from "./consultations";
 import { categoryHref, placeHref, placesOf } from "./landing";
+import { type Developer, developerHref } from "./developers";
+import { type Plan, planHref, projectPlans } from "./plans";
 import {
   openDataFormats,
   openDataGeometry,
@@ -132,6 +134,7 @@ export function projectMarkdown(project: Project, context: MarkdownContext) {
       district: record.district,
       places: places.map((place) => place.name),
       developer,
+      plans: projectPlans(project),
       budget_nok: project.budget,
       year: finish,
       proposed_from: firstDate(project.timeline, "proposed") || undefined,
@@ -161,10 +164,21 @@ export function projectMarkdown(project: Project, context: MarkdownContext) {
     `| Sted | ${cell(projectPlace(project))} |`,
     `| Kategorier | ${cell(labels.join(", "))} |`,
   ];
-  if (developer) out.push(`| Byggherre | ${cell(developer)} |`);
+  const source = (url: string | undefined) => (url ? ` (${link("kilde", url)})` : "");
+  if (developer)
+    out.push(
+      `| Utvikler | ${link(cell(developer), absolute(site, developerHref(developer)))}${source(project.developerSource)} |`,
+    );
+  const plans = projectPlans(project);
+  if (plans.length)
+    out.push(
+      `| Planer | ${plans.map((name) => link(cell(name), absolute(site, planHref(name)))).join(", ")}${source(project.plansSource)} |`,
+    );
   if (project.budget) {
     const moved = budget && budgetDriftText(budget);
-    out.push(`| Budsjett | ${formatBudget(project.budget)}${moved ? ` (${moved})` : ""} |`);
+    out.push(
+      `| Budsjett | ${formatBudget(project.budget)}${moved ? ` (${moved})` : ""}${source(project.budgetSource)} |`,
+    );
   }
   if (finish) {
     const moved = year && yearDriftText(year);
@@ -290,6 +304,7 @@ export function projectMarkdown(project: Project, context: MarkdownContext) {
     `Mer: ${[
       ...places.map((place) => link(place.name, absolute(site, placeHref(place.name)))),
       ...labels.map((name: Category) => link(name, absolute(site, categoryHref(name)))),
+      ...(developer ? [link(developer, absolute(site, developerHref(developer)))] : []),
     ].join(", ")}`,
     "",
     `Data: ${openDataLicence.attribution} (${openDataLicence.url}).`,
@@ -307,18 +322,22 @@ export function llmsText({
   projects,
   places,
   categories,
+  developers,
+  plans,
 }: {
   site: string;
   projects: Project[];
   places: Place[];
   categories: Category[];
+  developers: Developer[];
+  plans: Plan[];
 }) {
   const at = (path: string) => absolute(site, path);
   const sorted = [...projects].sort((a, b) => a.title.localeCompare(b.title, "nb"));
   return [
     `# ${siteName}`,
     "",
-    `> ${siteDescription} ${siteName} viser infrastruktur- og byutviklingsprosjekter i Norge på et kart: vei, jernbane, T-bane, trikk, sykkel, byutvikling, energi og vann, med status, faser, år, byggherre, budsjett, oppdateringer og høringer. Innholdet er på norsk (bokmål).`,
+    `> ${siteDescription} ${siteName} viser infrastruktur- og byutviklingsprosjekter i Norge på et kart: vei, jernbane, T-bane, trikk, sykkel, byutvikling, energi og vann, med status, faser, år, utvikler, budsjett, oppdateringer og høringer. Innholdet er på norsk (bokmål).`,
     "",
     "Agenter og andre programmer er velkomne til å lese og bruke alt her. Kreditering: " +
       `${openDataLicence.attribution} (${openDataLicence.url}).`,
@@ -326,8 +345,8 @@ export function llmsText({
     "## Slik leser du sidene",
     "",
     `- Hvert prosjekt har en side, ${at("/prosjekt/<navn>-<id>")}, og den samme som Markdown med \`.md\` på slutten, eller med \`Accept: text/markdown\`. Listen under lenker til Markdown-versjonene.`,
-    `- Markdown-sidene begynner med front matter (YAML) med prosjektets faste felter: id, status, kategorier, sted, byggherre, budsjett i kroner, år, tidslinjen og koordinater. Tidslinjen (timeline) er hvert steg i rekkefølge som fase:dato, skilt med «;», der nå er merket med *; en fase kan komme flere ganger, og shelved er et forslag lagt på is.`,
-    `- Kartet tar filtre i adressen: ${at("/?q=fornebubanen")}, ${at("/?sted=Bergen")}, ${at("/?kategori=Jernbane&status=construction")}.`,
+    `- Markdown-sidene begynner med front matter (YAML) med prosjektets faste felter: id, status, kategorier, sted, utvikler, budsjett i kroner, år, tidslinjen og koordinater. Tidslinjen (timeline) er hvert steg i rekkefølge som fase:dato, skilt med «;», der nå er merket med *; en fase kan komme flere ganger, og shelved er et forslag lagt på is.`,
+    `- Kartet tar filtre i adressen: ${at("/kart?q=fornebubanen")}, ${at("/kart?sted=Bergen")}, ${at("/kart?kategori=Jernbane&status=construction")}.`,
     `- Alle prosjektene som Markdown i én fil: ${at("/llms-full.txt")}`,
     "",
     "## Data og API",
@@ -348,6 +367,19 @@ export function llmsText({
     "## Kategorier",
     "",
     ...categories.map((name) => `- ${link(name, at(categoryHref(name)))}`),
+    "",
+    "## Utviklere",
+    "",
+    ...developers.map((developer) => `- ${link(developer.name, at(developerHref(developer.name)))}`),
+    "",
+    ...(plans.length
+      ? ["## Planer", "", ...plans.map((plan) => `- ${link(plan.name, at(planHref(plan.name)))}`), ""]
+      : []),
+    "## Oversikter",
+    "",
+    `- ${link("Forsiden", at("/"))}: åpne høringer, sist endret, byggestart snart og største overskridelser.`,
+    `- ${link("Åpne høringer", at("/horinger"))}, ${link("sist endret", at("/sist-endret"))}, ${link("byggestart snart", at("/byggestart"))} og ${link("største overskridelser", at("/overskridelser"))}, hver for seg.`,
+    `- ${link("Tall", at("/tall"))}: budsjett under bygging per år, og budsjettendring og forsinkelse per kategori og utvikler.`,
     "",
     "## Optional",
     "",

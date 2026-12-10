@@ -34,7 +34,7 @@ export function sameValues(a: string[], b: string[]) {
   return a.length === b.length && a.every((value) => b.includes(value));
 }
 
-function parseView(value: string | null): MapView | null {
+export function parseView(value: string | null): MapView | null {
   const [lat, lng, zoom] = list(value).map(Number);
   if (
     ![lat, lng, zoom].every(Number.isFinite) ||

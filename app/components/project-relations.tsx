@@ -4,7 +4,7 @@ import { ChevronRight } from "lucide-react";
 import {
   dateTime,
   finishYear,
-  projectHref,
+  mapProjectHref,
   projectPlace,
   type ListProject,
   statuses,
@@ -62,7 +62,7 @@ function ProjectLink({
   return (
     <a
       {...props}
-      href={projectHref(project.id, project.slug)}
+      href={mapProjectHref(project.id, project.slug)}
       className={className}
       onClick={(event) => openInPlace(event, () => openProject(project.id))}
       onPointerEnter={(event) => {

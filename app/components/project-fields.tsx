@@ -1,6 +1,6 @@
 "use client";
 import { use, useState } from "react";
-import { Banknote, Building2, Layers, Link2, MapPin, Shapes, Waypoints } from "lucide-react";
+import { Banknote, Building2, Layers, Link2, MapPin, ScrollText, Shapes, Waypoints } from "lucide-react";
 import { DrawSurfaceContext } from "./draw-surface";
 import type { Point, Project } from "../lib/data";
 import { formatBudget, parseBudget, unknownDeveloper } from "../lib/data";
@@ -12,6 +12,7 @@ import DrawingMap from "./drawing-map";
 import ImagePicker from "./image-picker";
 import type { PhotoCredits } from "./photo-credit";
 import PlacePicker from "./place-picker";
+import PlansInput from "./plans-input";
 import ProjectPicker from "./project-picker";
 import SectionsInput from "./sections-input";
 import RawInput from "./raw-input";
@@ -130,6 +131,40 @@ export function BudgetInput({
 }
 
 /**
+ * Where a fact is from, under its field: a quiet line with a link's mark,
+ * as the description's source is.
+ */
+function SourceInput({
+  field,
+  label,
+  value,
+  onChange,
+}: {
+  field: "developer" | "budget" | "plans";
+  label: string;
+  value: string | undefined;
+  onChange: (url: string) => void;
+}) {
+  const invalid = useInvalidProps(field);
+  return (
+    <label className="flex items-center gap-2 border-t border-border text-muted" data-fact-source={field}>
+      <Link2 size={14} aria-hidden="true" className="shrink-0" />
+      <input
+        {...invalid}
+        className={cx(bareField, "min-h-9 text-ui max-md:text-base")}
+        aria-label={label}
+        type="url"
+        inputMode="url"
+        maxLength={2000}
+        placeholder="Kilde (valgfritt): https://…"
+        value={value || ""}
+        onChange={(event) => onChange(event.target.value)}
+      />
+    </label>
+  );
+}
+
+/**
  * Every part of a project but its title, the same for a new project and an
  * edit: the facts as rows, then the map, the timeline, the text and photos
  * as sections, each on its rail (see `rail`).
@@ -228,16 +263,22 @@ export default function ProjectFields({
         </FactRow>
         <FactRow
           id="developer"
-          label="Byggherre"
+          label="Utvikler"
           icon={<Building2 size={16} />}
         >
           <input
             className={factInput}
-            aria-label="Byggherre"
+            aria-label="Utvikler"
             placeholder={unknownDeveloper}
             maxLength={100}
             value={draft.developer}
             onChange={(event) => set({ developer: event.target.value })}
+          />
+          <SourceInput
+            field="developer"
+            label="Kilde for utvikler"
+            value={draft.developerSource}
+            onChange={(developerSource) => set({ developerSource })}
           />
         </FactRow>
         <FactRow id="budget" label="Budsjett" icon={<Banknote size={16} />}>
@@ -245,11 +286,26 @@ export default function ProjectFields({
             value={draft.budget}
             onChange={(budget) => set({ budget })}
           />
+          <SourceInput
+            field="budget"
+            label="Kilde for budsjett"
+            value={draft.budgetSource}
+            onChange={(budgetSource) => set({ budgetSource })}
+          />
           <EstimateInput
             kind="budget"
             estimates={draft.budgetEstimates}
             showErrors={edit.showErrors}
             onChange={(budgetEstimates) => set({ budgetEstimates })}
+          />
+        </FactRow>
+        <FactRow id="plans" label="Planer" icon={<ScrollText size={16} />}>
+          <PlansInput value={draft.plans ?? []} onChange={(plans) => set({ plans })} />
+          <SourceInput
+            field="plans"
+            label="Kilde for planer"
+            value={draft.plansSource}
+            onChange={(plansSource) => set({ plansSource })}
           />
         </FactRow>
         {/* A programme is part of none. */}

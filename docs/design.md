@@ -60,6 +60,31 @@ list, project and menu sits over or beside it.
 Style mobile with `max-md:`. Only use `max-sm:` for things that depend on
 the screen being truly small (dialogs, button stacking).
 
+### Pages of their own
+
+The front page (`/`), Tall, a place's, category's, developer's or plan's
+page, the lists and Åpne data are pages to read, set on the page itself in
+`PageShell` (`app/components/page-shell.tsx`), not on a card over the
+canvas: a header across the top (the mark at its start, the search in its
+very middle, `SiteSearch`, its results dropping down as the map's do, and
+`mapButton`, "Åpne kartet", the one filled control, at its end), the page's
+column (`max-w-3xl` by default), and a quiet foot of links. The title is
+the page's `text-display`, with nothing said about it: no eyebrow, no
+breadcrumb, no intro (a place's and a category's page keep theirs for
+search engines). Figures sit in a `FigurePlate`. The front page sets its
+own column and look: what Planfri is (a hero on the canvas's tint with the
+headline, `text-hero`, what's being built and what it costs in a line over
+a bar of every project by status, `StatusBar`, and a picture of the map, `public/kartbilde/`, with the projects
+laid over it), then single projects in two thirds (what opens next and this
+year first, then what starts and what has grown dearer) and short lists of
+places, categories and developers (`browseRow`) stacked in the last third. Nothing on these pages moves under the pointer, and links ink
+rather than turn green. A project's page (`/prosjekt/<slug>`) is
+one of them, its "Se på kartet" (`mapProjectButton`) opening the project
+beside the map (`/kart/prosjekt/<slug>`): its title and column move into
+the sidebar's as the map comes in (a cross-document view transition,
+`app/globals.css`), and back. Logging in and Innstillinger stay forms on a card
+(`AuthShell`).
+
 ### Desktop
 
 - The **sidebar** (results list) floats over the **map**, which runs on
@@ -430,6 +455,8 @@ once. Never build a heading from `text-* font-semibold`.
 
 | Role            | Size / leading | Tracking | Weight | For                                    |
 | --------------- | -------------- | -------- | ------ | -------------------------------------- |
+| `text-hero`     | 42px / 1.06    | −0.03em  | 600    | The front page's headline, alone (`text-stat` on phones) |
+| `text-stat`     | 32px / 1.1     | −0.025em | 600    | The front page's lead figures |
 | `text-display`  | 26px / 1.16    | −0.02em  | 600    | A page's or panel's title: a project, Lagret, Forslag, Innstillinger, a place's page (`panelTitle`; 24px on phones) |
 | `text-title`    | 20px / 1.3     | −0.015em | 600    | A dialog's title, a profile's name     |
 | `text-heading`  | 18px / 1.35    | −0.01em  | 600    | A section or entry inside a page; a drawer's title |
@@ -966,7 +993,7 @@ variant); never use `@media (hover)` by hand.
   row says how many sections it has at the place line's end ("3
   delstrekninger").
 - **Project page**: under the title, two lines. Where it is, who builds it
-  ("Byggherre …") and its site, muted; then its **plate** (`ProjectPlate`):
+  ("Utvikler …") and its site, muted; then its **plate** (`ProjectPlate`):
   the status by its dot and name, when it's done ("Ferdig" / "Planlagt
   ferdig") and its budget, names muted and figures in ink, a budget that
   has moved saying by how much beside it, pressed for every earlier
@@ -1028,7 +1055,7 @@ variant); never use `@media (hover)` by hand.
   its title and first issue closed; open, its status and place under the
   title, then its issues as a small form, no hairlines inside it: each the
   field's name in a muted column, the fields that fix it in place (status
-  and date, a year, a source, Byggherre, Nettside; a drawing or a photo
+  and date, a year, a source, Utvikler, Nettside; a drawing or a photo
   links to the editor), and at the end a quiet ✓ ("Godkjenn": it looks
   right) that turns a filled "Lagre" once a field changes, saving that
   issue's fields alone (Enter saves, Escape takes it back). Only a fact

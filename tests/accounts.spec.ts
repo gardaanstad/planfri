@@ -532,7 +532,7 @@ test("guest login works on a phone, and error recovery keeps the return path", a
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/");
+  await page.goto("/kart");
   await page.getByRole("button", { name: "Logg inn", exact: true }).click();
   await expect(
     page.getByRole("button", { name: "Logg inn med Google" }),
@@ -651,7 +651,7 @@ test("a save intent survives login and profile settings update the public page",
   const person = await member({ username: uniqueName() });
   await signIn(context, person);
   await page.goto(
-    `/velkommen?next=${encodeURIComponent(`/prosjekt/${project.id}`)}`,
+    `/velkommen?next=${encodeURIComponent(`/kart/prosjekt/${project.id}`)}`,
   );
   await expect(
     page
@@ -693,7 +693,7 @@ for (const viewport of [
     await page.setViewportSize(viewport);
     const person = await member({ username: uniqueName() });
     await signIn(context, person);
-    await page.goto("/");
+    await page.goto("/kart");
     // Desktop markup comes first here; phones wait for the drawer to replace it.
     if (viewport.width < 800)
       await expect(page.locator("[data-explorer-drawer]")).toBeVisible();
@@ -727,7 +727,7 @@ for (const viewport of [
     // The profile is the profile: shortcuts and settings live in the menu.
     for (const name of [/^Lagret/, /^Forslag/, /^Innstillinger/])
       await expect(panel.getByRole("button", { name })).toHaveCount(0);
-    await expect(page).toHaveURL(/:\d+\/(\?|$)/);
+    await expect(page).toHaveURL(/:\d+\/kart(\?|$)/);
     // Named in the panel's header, like any other panel, and by name on
     // the card under it.
     await expect(
@@ -794,7 +794,7 @@ for (const viewport of [
       publicProfile.getByText("Flere trær og gode møteplasser."),
     ).toBeVisible();
     await expect(publicProfile.getByText("Tøyen, Oslo")).toBeVisible();
-    await expect(page).toHaveURL(/:\d+\/(\?|$)/);
+    await expect(page).toHaveURL(/:\d+\/kart(\?|$)/);
     await expect.poll(bounds).toEqual(before);
     // Settings come from the menu.
     if (viewport.width >= 800) await page.keyboard.press("Escape");
@@ -945,7 +945,7 @@ test("account settings contain account actions and deletion can be cancelled", a
   await expect(page.getByLabel("Bekreft brukernavn for sletting")).toHaveCount(
     0,
   );
-  // Back to the map, as on every page of its own.
+  // Back to the front page, as on every page of its own.
   await expect(
     page.getByRole("link", { name: "Tilbake", exact: true }),
   ).toHaveAttribute("href", "/");
@@ -992,7 +992,7 @@ test("a profile's comment opens at its place in the project", async ({
 test("the desktop account menu is a dropdown", async ({ page, context }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await signIn(context, await member({ username: uniqueName() }));
-  await page.goto("/");
+  await page.goto("/kart");
   await expectDropdown(
     page,
     page.getByRole("button", { name: "Konto", exact: true }),

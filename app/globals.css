@@ -75,6 +75,8 @@
    * Heading roles: size, leading, tracking and weight in one class, so every
    * heading of a kind looks the same. Tracking is in em, so a role shrunk on
    * phones with `max-md:text-[…]` keeps its proportions.
+   *   hero     the front page's headline, alone
+   *   stat     the front page's lead figures
    *   display  a page's or a panel's title (a project, Lagret, Forslag)
    *   title    a dialog's title, a profile's name
    *   heading  a section or an entry inside a page (an update); a sheet's title
@@ -82,6 +84,14 @@
    * Everything else is regular (400) text; controls and selected or key
    * values are medium (500). Reading text is `ink-soft`, metadata `muted`.
    */
+  --text-hero: 2.625rem;
+  --text-hero--line-height: 1.06;
+  --text-hero--letter-spacing: -0.03em;
+  --text-hero--font-weight: 600;
+  --text-stat: 2rem;
+  --text-stat--line-height: 1.1;
+  --text-stat--letter-spacing: -0.025em;
+  --text-stat--font-weight: 600;
   --text-display: 1.625rem;
   --text-display--line-height: 1.16;
   --text-display--letter-spacing: -0.02em;
@@ -149,8 +159,15 @@
 
   /* Content fading in where it is, such as the list's empty state. */
   --animate-panel-fade-in: panel-fade 180ms ease-out;
+  /* The front page's status bar's parts, one after another (`--delay`). */
+  --animate-bar-grow: bar-grow 700ms cubic-bezier(0.32, 0.72, 0, 1) var(--delay, 0ms) both;
 
   /* Opacity only: scaling a page of text makes it shimmer as it settles. */
+  @keyframes bar-grow {
+    from {
+      transform: scaleX(0);
+    }
+  }
   @keyframes panel-fade {
     from {
       opacity: 0;
@@ -875,4 +892,42 @@
  */
 :root[data-welcome-dismissed] [data-welcome] {
   display: none;
+}
+
+/*
+ * A project's page and the map beside it are two documents: going from one
+ * to the other ("Se på kartet", or back), the page's title and column move
+ * into the sidebar's (and back) while the rest crossfades, the map coming
+ * in under them. Browsers without cross-document view transitions just
+ * load the page; reduced motion keeps it to that.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition {
+    navigation: auto;
+  }
+}
+[data-project-page-title],
+#project-card-title {
+  view-transition-name: project-title;
+}
+[data-project-page],
+[data-project-post] {
+  view-transition-name: project-column;
+}
+::view-transition-group(project-title),
+::view-transition-group(project-column) {
+  animation-duration: 420ms;
+  animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 320ms;
+}
+/* The column's old and new content, each at its own size, crossfading as
+   the box between them moves: no stretching of either. */
+::view-transition-old(project-column),
+::view-transition-new(project-column) {
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
 }

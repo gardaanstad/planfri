@@ -65,6 +65,9 @@ export default defineConfig({
         [
           "moderator@example.test",
           "agents-moderator@example.test",
+          "pages-developer-moderator@example.test",
+          "pages-plan-moderator@example.test",
+          "pages-editor-moderator@example.test",
           "programme-moderator@example.test",
           "programme-editor-moderator@example.test",
           "programme-form-moderator@example.test",

@@ -23,6 +23,7 @@ const correctionFields = projectFields
     city: true,
     district: true,
     developer: true,
+    plans: true,
     budgetEstimates: true,
     yearEstimates: true,
     geometry: true,
@@ -38,6 +39,9 @@ const correctionFields = projectFields
   // A budget of 0: removed.
   .extend({
     budget: z.union([budget, z.literal(0)]),
+    budgetSource: z.union([sourceUrl, z.literal("")]),
+    developerSource: z.union([sourceUrl, z.literal("")]),
+    plansSource: z.union([sourceUrl, z.literal("")]),
     website: z.union([sourceUrl, z.literal("")]),
     descriptionSource: z.union([sourceUrl, z.literal("")]),
     nowAt: z.union([z.string().min(1).max(80), z.literal("")]),

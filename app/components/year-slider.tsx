@@ -18,12 +18,12 @@ const knob = 16;
 const labelRoom = 44;
 
 /**
- * Tidsreise's row in the list's header: a small button that plays through
+ * Tidsreise's slider, in its bar over the map (`TimeTravelBar`): a small button that plays through
  * the years, the year shown (pressed, back to this year), and a slider
  * from the earliest year to the last Ferdig year (arrows, Page Up/Down,
  * Home and End through the native range), with quiet ticks at decades,
  * labelled as room allows, and a firmer one at this year. Nothing eases: each year replaces the last, so
- * reduced motion changes nothing. Turned off in the layer menu.
+ * reduced motion changes nothing. Turned off by its bar's ✕, or in Visninger.
  */
 export default function YearSlider({
   year,
@@ -38,7 +38,7 @@ export default function YearSlider({
   max: number;
   nowYear: number;
   onChange: (year: number) => void;
-  /** On its own over the map, the sidebar collapsed: no rule under it. */
+  /** In its bar over the map: no rule under it. */
   floating?: boolean;
 }) {
   const [playing, setPlaying] = useState(false);

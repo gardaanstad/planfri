@@ -75,7 +75,7 @@ test("moderators add photos while creating a project; without one it shows no im
   });
   await signIn(context, moderator);
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto("/");
+  await page.goto("/kart");
 
   async function create(title: string, photo: boolean) {
     await page.getByRole("button", { name: "Legg til prosjekt" }).click();
@@ -124,7 +124,7 @@ test("moderators add photos while creating a project; without one it shows no im
     /api%2Fuploads%2F[a-f0-9]{32}/,
   );
 
-  await page.goto("/");
+  await page.goto("/kart");
   await create(`Uten bilde ${randomUUID().slice(0, 6)}`, false);
   await expect(about).toBeVisible();
   await expect(about.locator("img")).toHaveCount(0);

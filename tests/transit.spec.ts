@@ -1065,17 +1065,17 @@ test("the transit layer turns on from the layer menu, and a station shows its de
   await page.addInitScript(() => localStorage.setItem("planfri:basemap", "on"));
   await entur(page);
   // Centred on Grønland's station.
-  await page.goto("/?kart=59.91279,10.76017,15");
+  await page.goto("/kart?kart=59.91279,10.76017,15");
   const map = page.locator("[data-project-map]");
   await expect(map).toHaveAttribute("data-basemap", "idle", { timeout: 20_000 });
-  await page.getByRole("button", { name: "Kartlag", exact: true }).click();
+  await page.getByRole("button", { name: "Visninger", exact: true }).click();
   const toggle = page.getByRole("switch", { name: "Kollektivtransport" });
   await expect(toggle).toHaveAttribute("aria-checked", "false");
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-checked", "true");
   await page.keyboard.press("Escape");
   await expect(map).toHaveAttribute("data-transit", "");
-  await expect(page.locator("[data-overlay-on]")).toBeVisible();
+  await expect(page.locator("[data-mode-on]")).toBeVisible();
   // It clears the map for itself: the list steps aside and projects go off,
   // and its bar brings them back together.
   const sidebar = page.locator("[data-sidebar-mode]");
@@ -1168,11 +1168,11 @@ test("the transit layer turns on from the layer menu, and a station shows its de
   // Kept on in this browser.
   await page.reload();
   await expect(map).toHaveAttribute("data-transit", "");
-  await page.getByRole("button", { name: "Kartlag", exact: true }).click();
+  await page.getByRole("button", { name: "Visninger", exact: true }).click();
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-checked", "false");
   await expect(map).not.toHaveAttribute("data-transit", "");
-  await expect(page.locator("[data-overlay-on]")).toHaveCount(0);
+  await expect(page.locator("[data-mode-on]")).toHaveCount(0);
   // Turned off, the list comes back.
   await expect(sidebar).toHaveAttribute("data-sidebar-mode", "normal");
 });
@@ -1188,7 +1188,7 @@ test("vehicles open their cards, and the transit bar hides vehicles and lines ap
   });
   await entur(page);
   // Centred on Grønland's station.
-  await page.goto("/?kart=59.91279,10.76017,15");
+  await page.goto("/kart?kart=59.91279,10.76017,15");
   const map = page.locator("[data-project-map]");
   await expect(map).toHaveAttribute("data-transit", "");
   await expect(map).toHaveAttribute("data-transit-network", "loaded", { timeout: 20_000 });
@@ -1260,7 +1260,7 @@ test("a press on a line shows the lines running that stretch, and how often each
   });
   await entur(page);
   // On the metro between Grønland and Tøyen.
-  await page.goto("/?kart=59.9126,10.76328,16");
+  await page.goto("/kart?kart=59.9126,10.76328,16");
   const map = page.locator("[data-project-map]");
   await expect(map).toHaveAttribute("data-transit-network", "loaded", { timeout: 20_000 });
   await expect(map).toHaveAttribute("data-basemap", "idle", { timeout: 20_000 });

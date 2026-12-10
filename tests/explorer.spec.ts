@@ -28,7 +28,7 @@ const project = seedProjects[0];
 const projectPath = seedPath(project);
 // Explorer URLs carry the filters and map position as a query string.
 const atProject = new RegExp(`${projectPath}(\\?|$)`);
-const atList = /:\d+\/(\?|$)/;
+const atList = /:\d+\/kart(\?|$)/;
 
 /** The explorer's drawer folded down to its head. */
 const compact = "compact";
@@ -206,7 +206,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
   test("the list's sheet floats over the map at its middle height, its grip at its top, folded to its head", async ({
     page,
   }) => {
-    await page.goto("/");
+    await page.goto("/kart");
     await expectDrawerHeight(page, 0.58);
     const drawer = page.locator("[data-explorer-drawer]");
     // At the middle height it stands 8px clear of the screen's sides.
@@ -241,7 +241,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     page,
   }) => {
     await page.emulateMedia({ reducedMotion: "no-preference" });
-    await page.goto("/");
+    await page.goto("/kart");
     await expectDrawerHeight(page, 0.58);
     const drawer = page.locator("[data-explorer-drawer]");
     // How long the sheet takes to move, unlike the still interface around it.
@@ -267,7 +267,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
   });
 
   test("a tap beside an alignment still opens it", async ({ page }) => {
-    await page.goto("/?kart=59.1200,5.5000,8");
+    await page.goto("/kart?kart=59.1200,5.5000,8");
     await foldList(page);
     const line = page.locator('path[data-project-id="rogfast"]');
     await expect(line).toBeVisible();
@@ -308,7 +308,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     });
     await cdp.send("Log.enable");
     await cdp.send("Accessibility.enable");
-    await page.goto("/?kart=59.9100,10.7500,13");
+    await page.goto("/kart?kart=59.9100,10.7500,13");
     // The drawer, past the static copy that stands in for it until it mounts.
     const list = page.getByRole("region", { name: "Prosjektliste", exact: true });
     const card = list.locator("[data-card-link]").first();
@@ -325,7 +325,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     page,
   }) => {
     // The list opens at the middle height, and unfolds to full height.
-    await page.goto("/");
+    await page.goto("/kart");
     await expectDrawerHeight(page, 0.58);
     const expand = page.getByRole("button", {
       name: "Utvid prosjektlisten",
@@ -369,7 +369,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     await page.reload();
     await expectDrawerHeight(page, 1, "project");
     // From the folded list, over the project on the map.
-    await page.goto("/?kart=59.9100,10.7500,13");
+    await page.goto("/kart?kart=59.9100,10.7500,13");
     await expect(projectDrawer).toBeHidden();
     await foldList(page);
     // Until the map regroups at its new zoom, the shape can be hidden in a
@@ -407,7 +407,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
   test("a photo tapped in an expanded card opens the project, not the lightbox", async ({
     page,
   }) => {
-    await page.goto("/");
+    await page.goto("/kart");
     await page
       .getByRole("button", { name: "Utvid prosjektlisten", exact: true })
       .click();
@@ -438,7 +438,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
   test("sideways drags stay on the page unless a gallery can scroll that way", async ({
     page,
   }) => {
-    await page.goto("/");
+    await page.goto("/kart");
     await page
       .getByRole("button", { name: "Utvid prosjektlisten", exact: true })
       .click();
@@ -506,7 +506,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
   test("the sheet's head holds the logo and the place, the filters and the order end the quick filters, no count; the views are in settings' drawer", async ({
     page,
   }) => {
-    await page.goto("/?kart=59.9100,10.7500,14");
+    await page.goto("/kart?kart=59.9100,10.7500,14");
     await page
       .getByRole("button", { name: "Utvid prosjektlisten", exact: true })
       .click();
@@ -583,7 +583,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
   test("Les mer takes a project at the middle height to the full height", async ({
     page,
   }) => {
-    await page.goto("/?kart=59.9100,10.7500,13");
+    await page.goto("/kart?kart=59.9100,10.7500,13");
     const shape = page.locator(`path[data-project-id="${project.id}"]`);
     await shape.dispatchEvent("pointerdown");
     await shape.dispatchEvent("click");
@@ -603,7 +603,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
   test("a project tapped on the map opens at the middle height, centered above it", async ({
     page,
   }) => {
-    await page.goto("/?kart=59.9100,10.7500,13");
+    await page.goto("/kart?kart=59.9100,10.7500,13");
     const shape = page.locator(`path[data-project-id="${project.id}"]`);
     // Other tests' projects can lie on top of it, so the press is dispatched.
     await shape.dispatchEvent("pointerdown");
@@ -660,7 +660,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
   test("a project's text keeps its lines as its drawer grows to full width", async ({
     page,
   }) => {
-    await page.goto("/");
+    await page.goto("/kart");
     await expectDrawerHeight(page, 0.58);
     await page
       .getByRole("region", { name: "Prosjektliste", exact: true })
@@ -711,7 +711,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
   test("a touch on the map folds a project over it down to its header", async ({
     page,
   }) => {
-    await page.goto("/?kart=59.9100,10.7500,13");
+    await page.goto("/kart?kart=59.9100,10.7500,13");
     // From the list at the middle height, which folds under the project.
     await expectDrawerHeight(page, 0.58);
     const shape = page.locator(`path[data-project-id="${project.id}"]`);
@@ -763,7 +763,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
   });
 
   test("a tap on the map closes a project opened from it", async ({ page }) => {
-    await page.goto("/?kart=59.9100,10.7500,13");
+    await page.goto("/kart?kart=59.9100,10.7500,13");
     await foldList(page);
     const shape = page.locator(`path[data-project-id="${project.id}"]`);
     await shape.dispatchEvent("pointerdown");
@@ -786,7 +786,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     page,
   }) => {
     await page.emulateMedia({ reducedMotion: "no-preference" });
-    await page.goto("/?kart=59.9100,10.7500,6");
+    await page.goto("/kart?kart=59.9100,10.7500,6");
     await expectDrawerHeight(page, 0.58);
     const kart = () => new URL(page.url()).searchParams.get("kart")!;
     await expect.poll(kart).toMatch(/,6$/);
@@ -812,7 +812,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
   test("a project closed after the map was moved leaves the map there", async ({
     page,
   }) => {
-    await page.goto("/?kart=59.9100,10.7500,13");
+    await page.goto("/kart?kart=59.9100,10.7500,13");
     await foldList(page);
     const shape = page.locator(`path[data-project-id="${project.id}"]`);
     await shape.dispatchEvent("pointerdown");
@@ -843,7 +843,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
   test("a project opened from the full list closes back to it, scrolled and ordered as it was", async ({
     page,
   }) => {
-    await page.goto("/");
+    await page.goto("/kart");
     await page
       .getByRole("button", { name: "Utvid prosjektlisten", exact: true })
       .click();
@@ -894,7 +894,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
   test("the list rests at the middle height, the map above it", async ({
     page,
   }) => {
-    await page.goto("/");
+    await page.goto("/kart");
     await foldList(page);
     const handle = page.getByRole("button", {
       name: "Utvid prosjektlisten",
@@ -938,7 +938,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
   test("a scrolled list at the middle height scrolls back to its top before the drawer folds", async ({
     page,
   }) => {
-    await page.goto("/");
+    await page.goto("/kart");
     await expectDrawerHeight(page, 0.58);
     const list = page.locator("[data-explorer-drawer] [data-drawer-scroll]");
     // As if scrolled at the full height and brought back down.
@@ -968,7 +968,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
   test("panning the map folds the list down from the middle height", async ({
     page,
   }) => {
-    await page.goto("/");
+    await page.goto("/kart");
     await expectDrawerHeight(page, 0.58);
     // The page hydrates before the map's code has come.
     await expect(page.locator(".leaflet-container")).toBeVisible();
@@ -980,7 +980,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
   test("the map credits start folded behind a button and fold again once the map is moved", async ({
     page,
   }) => {
-    await page.goto("/");
+    await page.goto("/kart");
     const credits = page.locator("#map-credits");
     const toggle = page.getByRole("button", { name: "Kartkilder" });
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
@@ -994,7 +994,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
   test("zooming the map folds the list down from the middle height", async ({
     page,
   }) => {
-    await page.goto("/");
+    await page.goto("/kart");
     const expand = page.getByRole("button", {
       name: "Utvid prosjektlisten",
       exact: true,
@@ -1071,7 +1071,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
   test("a sideways swipe on the map pans it, not the browser's history", async ({
     page,
   }) => {
-    await page.goto("/");
+    await page.goto("/kart");
     const map = page.locator("[data-project-map] .leaflet-container");
     await expect(map).toBeVisible();
     // A move within Leaflet's click tolerance is left to the browser by
@@ -1116,7 +1116,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
   test("a modal sheet pushes the page back, and lets it go as it closes", async ({
     page,
   }) => {
-    await page.goto("/");
+    await page.goto("/kart");
     const root = page.locator("html");
     const pageScale = () =>
       page.evaluate(() => getComputedStyle(document.body).scale);
@@ -1144,7 +1144,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
   test("a sheet is dragged closed from its top, and springs back from a short drag", async ({
     page,
   }) => {
-    await page.goto("/");
+    await page.goto("/kart");
     const filters = page.getByRole("region", {
       name: "Filtrer prosjekter",
       exact: true,
@@ -1219,7 +1219,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
   test("a sheet blurs out at its end only while there is more below", async ({
     page,
   }) => {
-    await page.goto("/");
+    await page.goto("/kart");
     const filters = page.getByRole("region", {
       name: "Filtrer prosjekter",
       exact: true,
@@ -1286,7 +1286,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
   test("the place sheet lays its places two to a row, under their headings", async ({
     page,
   }) => {
-    await page.goto("/");
+    await page.goto("/kart");
     await page
       .getByRole("region", { name: "Filtrer prosjekter", exact: true })
       .getByRole("button", { name: /^Sted/ })
@@ -1320,7 +1320,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
         true,
       ),
     );
-    await page.goto("/");
+    await page.goto("/kart");
     const map = page.locator("[data-project-map]");
     await expect(map).toHaveAttribute("data-map-style", "standard");
     await page.getByRole("button", { name: "Kartlag", exact: true }).tap();
@@ -1343,7 +1343,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
   test("filters and keyboard search work at full and compact map heights", async ({
     page,
   }) => {
-    await page.goto("/");
+    await page.goto("/kart");
     // Category and status share one sheet, behind one button.
     const filterButton = filtersButton(page);
     await expect(filterButton).not.toHaveAttribute("data-active");
@@ -1538,7 +1538,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
   test("with nothing matching, a note above the drawer clears the filters", async ({
     page,
   }) => {
-    await page.goto("/?status=completed&kategori=Drikkevann");
+    await page.goto("/kart?status=completed&kategori=Drikkevann");
     const note = page.getByRole("button", {
       name: "Ingen treff med filtrene, nullstill filtre",
       exact: true,
@@ -1581,7 +1581,7 @@ test("saved projects keep their collection and full reading height", async ({
       )
     ).ok(),
   ).toBe(true);
-  await page.goto("/");
+  await page.goto("/kart");
   // Desktop markup comes first here, then the mobile drawer replaces it.
   await expect(page.locator("[data-explorer-drawer]")).toBeVisible();
   await openSaved(page);
@@ -1605,7 +1605,7 @@ test("saved projects keep their collection and full reading height", async ({
 
 test.describe("desktop explorer", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
-  const oslo = "/?kart=59.9100,10.7500,13";
+  const oslo = "/kart?kart=59.9100,10.7500,13";
   const listRegion = (page: Page) =>
     page.getByRole("region", { name: "Prosjektliste", exact: true });
   const card = (page: Page, title: string) =>
@@ -1687,12 +1687,20 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     const now = new Date().getFullYear();
     const year = () => new URL(page.url()).searchParams.get("ar");
     await page.goto(oslo);
+    // A mode, in Visninger: not among Kartlag's layers.
     await page.getByRole("button", { name: "Kartlag", exact: true }).click();
+    await expect(page.getByRole("switch", { name: "Tidsreise" })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Visninger", exact: true }).click();
     const toggle = page.getByRole("switch", { name: "Tidsreise" });
     await expect(toggle).not.toBeChecked();
     await toggle.click();
     await expect(toggle).toBeChecked();
     await page.keyboard.press("Escape");
+    await expect(page.locator("[data-mode-on]")).toBeVisible();
+    // Its bar stands over the map, not in the list.
+    await expect(page.locator("[data-time-travel-bar]")).toBeVisible();
+    await expect(page.locator("[data-explorer-drawer] [data-year-slider], [data-sidebar-mode] [data-year-slider]")).toHaveCount(0);
     const bar = page.getByRole("group", { name: "Tidsreise" });
     const slider = bar.getByRole("slider", { name: "År" });
     // It starts at this year, with every project as it stands.
@@ -1747,17 +1755,24 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await expect(bar.locator("[data-year]")).toHaveText(String(now));
     await expect.poll(year).toBe(String(now));
 
-    // Off in the layer menu, the row is gone, the year leaves the URL and
-    // each project is as it stands.
-    await page.getByRole("button", { name: "Kartlag", exact: true }).click();
+    // Kollektivtransport turned on turns it off: one mode at a time.
+    await page.getByRole("button", { name: "Visninger", exact: true }).click();
+    await page.getByRole("switch", { name: "Kollektivtransport" }).click();
+    await expect(page.getByRole("switch", { name: "Tidsreise" })).not.toBeChecked();
     await page.getByRole("switch", { name: "Tidsreise" }).click();
+    await expect(page.getByRole("switch", { name: "Kollektivtransport" })).not.toBeChecked();
     await page.keyboard.press("Escape");
+
+    // Off by its bar's ✕, the bar is gone, the year leaves the URL and
+    // each project is as it stands.
+    await page.getByRole("button", { name: "Slå av tidsreise", exact: true }).click();
     await expect(bar).toHaveCount(0);
+    await expect(page.locator("[data-mode-on]")).toHaveCount(0);
     await expect.poll(year).toBeNull();
     await expect(quay).toContainText("Planlegges");
   });
 
-  test("Tidsreise's row stays in sight with the phone's list folded down", async ({
+  test("Tidsreise's bar stands over the phone's map, the list's drawer as it always is", async ({
     browser,
   }) => {
     const context = await browser.newContext({
@@ -1766,41 +1781,35 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     });
     const page = await context.newPage();
     await page.goto(`${oslo}&ar=2035`);
-    const row = page.getByRole("group", { name: "Tidsreise" });
+    const bar = page.locator("[data-time-travel-bar]");
+    const row = bar.getByRole("group", { name: "Tidsreise" });
     await expect(row).toBeVisible();
     await expectDrawerHeight(page, 0.58);
     await swipeDown(
       page,
       page.getByRole("button", { name: "Utvid prosjektlisten", exact: true }),
     );
-    // Folded a row taller than without it.
+    // Folded as without it: the year is over the map, not in the list.
     await expect
       .poll(() =>
         page
           .locator("[data-explorer-drawer]")
           .evaluate((element) => window.innerHeight - element.getBoundingClientRect().top),
       )
-      .toBeGreaterThan(compactHeight + 40);
-    await expect
-      .poll(() =>
-        page
-          .locator("[data-explorer-drawer]")
-          .evaluate((element) => window.innerHeight - element.getBoundingClientRect().top),
-      )
-      .toBeLessThan(compactHeight + 60);
-    // The whole row, down to its rule, above the screen's bottom.
-    const box = (await row.boundingBox())!;
-    expect(box.y + box.height).toBeLessThanOrEqual(740);
-    // Dragging the slider sets the year, not the sheet.
+      .toBeLessThan(compactHeight + 4);
+    const box = (await bar.boundingBox())!;
+    expect(box.y).toBeLessThan(200);
+    // Dragging the slider sets the year.
     const slider = row.getByRole("slider", { name: "År" });
     const track = (await slider.boundingBox())!;
     await page.mouse.move(track.x + 10, track.y + track.height / 2);
     await page.mouse.down();
-    await page.mouse.move(track.x + track.width / 2, track.y + track.height / 2 - 30, { steps: 6 });
+    await page.mouse.move(track.x + track.width / 2, track.y + track.height / 2, { steps: 6 });
     await page.mouse.up();
     await expect(row.locator("[data-year]")).not.toHaveText("2035");
-    const after = (await row.boundingBox())!;
-    expect(Math.abs(after.y - box.y)).toBeLessThan(2);
+    // Its ✕ turns it off.
+    await bar.getByRole("button", { name: "Slå av tidsreise", exact: true }).tap();
+    await expect(bar).toHaveCount(0);
     await context.close();
   });
 
@@ -1808,7 +1817,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     page,
   }) => {
     // Zoomed in on central Oslo: fewer in view than in Oslo.
-    await page.goto("/?kart=59.9100,10.7500,14");
+    await page.goto("/kart?kart=59.9100,10.7500,14");
     const visible = page.getByRole("status", { name: /^\d+ på kartet$/ });
     // In words, to a screen reader: so many on the map.
     await expect(visible).toHaveText(/^\d+ på kartet$/);
@@ -1828,7 +1837,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
   test("the place's projects out of view follow those in view, at full strength", async ({
     page,
   }) => {
-    await page.goto("/?kart=59.9100,10.7500,14");
+    await page.goto("/kart?kart=59.9100,10.7500,14");
     const list = page.getByRole("region", { name: "Prosjektliste" });
     const cards = list.locator("[data-card-id]");
     await expect(
@@ -1860,7 +1869,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     page,
   }) => {
     // In Oslo, but with no project in view.
-    await page.goto("/?kart=59.9900,10.8600,16");
+    await page.goto("/kart?kart=59.9900,10.8600,16");
     const list = page.getByRole("region", { name: "Prosjektliste" });
     await expect(
       page.getByRole("status", { name: "0 på kartet" }),
@@ -1874,7 +1883,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
   });
 
   test("the end of the list offers a missing project", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/kart");
     const missing = listRegion(page).getByRole("button", {
       name: "Foreslå prosjekt",
     });
@@ -1903,7 +1912,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
   test("the sidebar's bar floats over the list, which blurs under it once scrolled and at its end while there is more; the account's card below", async ({
     page,
   }) => {
-    await page.goto("/");
+    await page.goto("/kart");
     const list = listRegion(page);
     await expect(list.getByRole("link", { name: / · / }).first()).toBeVisible();
     // The toggle, the logo, the search and the filters head the sheet,
@@ -1951,7 +1960,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
   });
 
   test("a menu leaves the page, and the map, their width", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/kart");
     // The page never scrolls, so Base UI's lock, which reserves a
     // scrollbar's gutter where one shows, leaves it alone.
     const layout = () =>
@@ -1970,7 +1979,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
   test("signed out, the account's bar has the settings menu: dark mode and the views", async ({
     page,
   }) => {
-    await page.goto("/");
+    await page.goto("/kart");
     const pill = page.locator("[data-explorer-pill]");
     await expect(pill.locator("[data-theme-toggle]")).toHaveCount(0);
     const settings = pill.getByRole("button", { name: "Innstillinger", exact: true });
@@ -1986,7 +1995,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
   });
 
   test("the search is a box of its own in the sidebar's bar", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/kart");
     const filters = page.getByRole("region", {
       name: "Filtrer prosjekter",
       exact: true,
@@ -2033,7 +2042,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
   });
 
   test("the search's results open a project or go to a place", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/kart");
     const search = page.getByRole("combobox", { name: "Søk etter prosjekt eller sted" });
     const results = page.getByRole("listbox", { name: "Søkeforslag", exact: true });
     // A typo and a missing ring still find it, its words marked.
@@ -2245,7 +2254,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
   test("the quick filters' Alle is picked while nothing is filtered, and undoes the filters", async ({
     page,
   }) => {
-    await page.goto("/");
+    await page.goto("/kart");
     const chips = page.getByRole("group", { name: "Hurtigfiltre" });
     const all = chips.getByRole("button", { name: "Alle", exact: true });
     // First, picked with nothing filtered.
@@ -2259,7 +2268,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await expect(page).not.toHaveURL(/kategori=/);
     await expect(all).toHaveAttribute("aria-pressed", "true");
     // So does a status set elsewhere (the address, as Filtre writes it).
-    await page.goto("/?status=construction");
+    await page.goto("/kart?status=construction");
     await expect(all).toHaveAttribute("aria-pressed", "false");
     await all.click();
     await expect(page).not.toHaveURL(/status=/);
@@ -2269,7 +2278,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
   test("the sort names its order at the end of the quick filters' row, and status shows what it hides", async ({
     page,
   }) => {
-    await page.goto("/");
+    await page.goto("/kart");
     const row = page.locator("[data-status-key-row]");
     const chips = row.getByRole("group", { name: "Hurtigfiltre" });
     const sort = row.getByRole("button", { name: /^Sorter prosjekter:/ });
@@ -2365,7 +2374,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
   test("status and category filters combine, sort, and survive a reload", async ({
     page,
   }) => {
-    await page.goto("/");
+    await page.goto("/kart");
     const filters = page.getByRole("region", {
       name: "Filtrer prosjekter",
       exact: true,
@@ -2545,7 +2554,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     const own = (found: (string | null)[]) =>
       found.filter((id) => id && Object.values(ids).includes(id));
 
-    await page.goto(`/?q=${tag}&kart=62.0000,9.0000,13`);
+    await page.goto(`/kart?q=${tag}&kart=62.0000,9.0000,13`);
     await page.getByRole("button", { name: /^Sorter prosjekter:/ }).click();
     await page
       .getByRole("listbox", { name: "Sorter prosjekter", exact: true })
@@ -2580,7 +2589,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
   }) => {
     // A first visit opens on southern Norway, framed in what the sidebar
     // leaves in sight: the map's centre stands west of it.
-    await page.goto("/");
+    await page.goto("/kart");
     await expect.poll(() => mapParam(page)).toMatch(/^60\.\d+,\d+\.\d+,[56](\.5)?$/);
     await expect(card(page, "Nyhavna")).toBeVisible();
     await expect(card(page, project.title)).toBeVisible();
@@ -2606,7 +2615,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     // Without a view in the URL, the explorer reopens on the last one.
     await page.goto(oslo);
     await expect(card(page, "Nyhavna")).toHaveCount(0);
-    await page.goto("/");
+    await page.goto("/kart");
     await expect
       .poll(() => mapParam(page))
       .toMatch(/^59\.9\d+,10\.7[45]\d+,13$/);
@@ -2777,7 +2786,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
   test("hovering a grouped project's card lights up its group, and only that", async ({
     page,
   }) => {
-    await page.goto("/?kart=59.9100,10.7500,10");
+    await page.goto("/kart?kart=59.9100,10.7500,10");
     const group = page.locator(`.project-cluster[data-cluster~="${project.id}"]`);
     await expect(group).toBeVisible();
     // Hovering touches the existing markers; nothing is redrawn.
@@ -2816,7 +2825,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     page,
   }) => {
     await page.emulateMedia({ reducedMotion: "no-preference" });
-    await page.goto("/?kart=59.9100,10.7500,10");
+    await page.goto("/kart?kart=59.9100,10.7500,10");
     const group = page.locator(`.project-cluster[data-cluster~="${project.id}"]`);
     const members = (await group.getAttribute("data-cluster"))!.split(" ");
     const before = new URL(page.url()).searchParams.get("kart");
@@ -2841,7 +2850,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
   test("groups only merge and split as the map zooms, and keep their place", async ({
     page,
   }) => {
-    await page.goto("/?kart=59.9100,10.7500,10");
+    await page.goto("/kart?kart=59.9100,10.7500,10");
     await expect(page.locator(".project-cluster").first()).toBeVisible();
     const groups = () =>
       page.locator(".project-cluster").evaluateAll((elements) =>
@@ -2937,7 +2946,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     ).toHaveCount(1);
     // Closing it goes back to the list, not to the one before.
     await page.getByRole("button", { name: "Lukk prosjekt", exact: true }).click();
-    await expect(page).toHaveURL(/:\d+\/(\?|$)/);
+    await expect(page).toHaveURL(/:\d+\/kart(\?|$)/);
     await expect(
       page.getByRole("button", { name: "Lukk prosjekt", exact: true }),
     ).toHaveCount(0);
@@ -2983,7 +2992,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
   test("a dropdown opened by pointer shows no focus ring; the keyboard's does", async ({
     page,
   }) => {
-    await page.goto("/");
+    await page.goto("/kart");
     const focusOutline = () =>
       page.evaluate(() => {
         const element = document.activeElement;
@@ -3007,10 +3016,10 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
   }) => {
     const line = page.locator('path[data-project-id="rogfast"]');
     const dot = page.locator('path[data-project-dot="rogfast"]');
-    await page.goto("/?kart=59.1200,5.5000,8");
+    await page.goto("/kart?kart=59.1200,5.5000,8");
     await expect(line).toBeVisible();
     await expect(dot).toHaveCount(0);
-    await page.goto("/?kart=59.1200,5.5000,7.5");
+    await page.goto("/kart?kart=59.1200,5.5000,7.5");
     await expect(dot).toBeVisible();
     await expect(line).toBeHidden();
     await dot.hover();
@@ -3022,10 +3031,10 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
   test("zoomed out, an area shows as its dot alone", async ({ page }) => {
     const area = page.locator('path[data-project-id="bispevika-sor"]');
     const dot = page.locator('path[data-project-dot="bispevika-sor"]');
-    await page.goto("/?kart=59.9035,10.7608,12.5");
+    await page.goto("/kart?kart=59.9035,10.7608,12.5");
     await expect(area).toBeVisible();
     await expect(dot).toHaveCount(0);
-    await page.goto("/?kart=59.9035,10.7608,11.5");
+    await page.goto("/kart?kart=59.9035,10.7608,11.5");
     await expect(dot).toBeVisible();
     await expect(area).toBeHidden();
     await dot.focus();
@@ -3038,19 +3047,19 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
   }) => {
     const small = page.locator('path[data-project-dot="oslo-horisont"]');
     const large = page.locator('path[data-project-id="bispevika-sor"]');
-    await page.goto("/?kart=59.9100,10.7500,12.5");
+    await page.goto("/kart?kart=59.9100,10.7500,12.5");
     await expect(small).toBeVisible();
     await expect(large).toBeVisible();
     const short = page.locator('path[data-project-dot="akerselva"]');
     const long = page.locator('path[data-project-id="fornebubanen"]');
-    await page.goto("/?kart=59.9100,10.7500,11");
+    await page.goto("/kart?kart=59.9100,10.7500,11");
     await expect(short).toBeVisible();
     await expect(long).toBeVisible();
   });
 
   test("dots slide with the map while it zooms", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "no-preference" });
-    await page.goto("/?kart=59.9035,10.7608,11.5");
+    await page.goto("/kart?kart=59.9035,10.7608,11.5");
     const dot = page.locator('path[data-project-dot="bispevika-sor"]');
     await expect(dot).toBeVisible();
     // Mid-zoom, the dot takes Leaflet's transform transition, like the
@@ -3209,7 +3218,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
   test("a narrow sidebar keeps titles to two lines, whole in a tooltip", async ({
     page,
   }) => {
-    await page.goto("/");
+    await page.goto("/kart");
     const handle = page.getByRole("separator", {
       name: "Bredde på prosjektlisten",
     });
@@ -3328,7 +3337,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       .getByRole("button", { name: "Lukk prosjekt", exact: true })
       .click();
     await expect(list).toBeVisible();
-    await expect(page).toHaveURL(/\/\?kart=/);
+    await expect(page).toHaveURL(/\/kart\?kart=/);
   });
 
   test("the list collapses to the map, and projects still open beside it", async ({
@@ -3576,7 +3585,7 @@ test.describe("the place menu", () => {
   test("goes near one or to Norway, then to cities and counties under their headings, none marked", async ({
     page,
   }) => {
-    await page.goto("/?kart=59.9100,10.7500,12");
+    await page.goto("/kart?kart=59.9100,10.7500,12");
     const trigger = page
       .getByRole("region", { name: "Filtrer prosjekter", exact: true })
       .getByRole("button", { name: "Sted: Oslo", exact: true });
@@ -3617,7 +3626,7 @@ test.describe("the place menu", () => {
   test("zoomed in, leads with the place the map is in, an arrow back out to all of it", async ({
     page,
   }) => {
-    await page.goto("/?kart=59.9100,10.7500,14");
+    await page.goto("/kart?kart=59.9100,10.7500,14");
     const trigger = page
       .getByRole("region", { name: "Filtrer prosjekter", exact: true })
       .getByRole("button", { name: "Sted: Oslo", exact: true });
@@ -3669,7 +3678,7 @@ test.describe("the place follows the map", () => {
       await page.clock.install();
       // Finished projects left out, so the places named are as measured.
       await page.goto(
-        "/?kart=59.9100,10.8500,9&status=proposed,planned,construction",
+        "/kart?kart=59.9100,10.8500,9&status=proposed,planned,construction",
       );
       // Zoomed out over Oslo, the view names no place yet.
       await expect(place(page, "Norge")).toHaveText("Velg sted");
@@ -3729,7 +3738,7 @@ test.describe("the place follows the map", () => {
       page,
     }) => {
       await page.emulateMedia({ reducedMotion: "no-preference" });
-      await page.goto("/?sted=Oslo");
+      await page.goto("/kart?sted=Oslo");
       // Framed on Oslo first, so the map doesn't name it over the pick.
       await expect.poll(() => latOf(page)).toBeCloseTo(59.91, 1);
       await place(page, "Oslo").click();
@@ -3782,7 +3791,7 @@ test.describe("the place follows the map", () => {
     test("a place named late in a slow frame resizes its pill at once", async ({
       page,
     }) => {
-      await page.goto("/?sted=Vestland");
+      await page.goto("/kart?sted=Vestland");
       await expect.poll(() => latOf(page)).toBeCloseTo(60.9, 0);
       await place(page, "Vestland").click();
       const option = page
@@ -3813,7 +3822,7 @@ test.describe("the place follows the map", () => {
     });
 
     test("a linked place frames the map", async ({ page }) => {
-      await page.goto("/?sted=Trondheim");
+      await page.goto("/kart?sted=Trondheim");
       await expect(place(page, "Trondheim")).toBeVisible();
       await expect.poll(() => latOf(page)).toBeCloseTo(63.41, 1);
       await expect(listed(page, "Nyhavna")).toBeVisible();
@@ -3831,7 +3840,7 @@ test.describe("the place follows the map", () => {
     test("a picked place keeps the drawer's height, coming down from full, framed above it", async ({
       page,
     }) => {
-      await page.goto("/?kart=64.0000,12.0000,4");
+      await page.goto("/kart?kart=64.0000,12.0000,4");
       const drawer = page.locator("[data-explorer-drawer]");
       const filters = drawer.getByRole("region", {
         name: "Filtrer prosjekter",
@@ -3884,7 +3893,7 @@ test.describe("the place follows the map", () => {
       page,
     }) => {
       // Bergen's projects sit low on the map, just above the compact drawer.
-      await page.goto("/?kart=60.4400,5.3200,12");
+      await page.goto("/kart?kart=60.4400,5.3200,12");
       const filters = page
         .locator("[data-explorer-drawer]")
         .getByRole("region", { name: "Filtrer prosjekter", exact: true });
@@ -3896,7 +3905,7 @@ test.describe("the place follows the map", () => {
 
     test("a picked place resizes its pill at once", async ({ page }) => {
       await page.emulateMedia({ reducedMotion: "no-preference" });
-      await page.goto("/?sted=Vestland");
+      await page.goto("/kart?sted=Vestland");
       const filters = page
         .locator("[data-explorer-drawer]")
         .getByRole("region", { name: "Filtrer prosjekter", exact: true });
@@ -3931,7 +3940,7 @@ test.describe("desktop sidebar panels", () => {
       email: "panel-moderator@example.test",
     });
     await signIn(context, moderator);
-    await page.goto("/?kart=59.9100,10.7500,13");
+    await page.goto("/kart?kart=59.9100,10.7500,13");
     const list = page.getByRole("region", { name: "Prosjektliste", exact: true });
     await expect(list).toBeVisible();
     const sidebar = page.locator("#project-panel");
@@ -4032,7 +4041,7 @@ test.describe("the list holds what the uncovered map shows", () => {
       x - at[0] + box.width / 2,
       y - at[1] + box.height / 2,
     ]);
-    return `/?kart=${lat.toFixed(6)},${lng.toFixed(6)},${zoom}`;
+    return `/kart?kart=${lat.toFixed(6)},${lng.toFixed(6)},${zoom}`;
   }
   async function show(page: Page, url: string) {
     await page.goto(url);
@@ -4051,7 +4060,7 @@ test.describe("the list holds what the uncovered map shows", () => {
     test("behind the sidebar is out; just past its edge is in", async ({
       page,
     }) => {
-      await page.goto("/");
+      await page.goto("/kart");
       const box = (await page.locator(".leaflet-container").boundingBox())!;
       const aside = (await page.locator("#project-panel").boundingBox())!;
       // The map runs on under the floating sidebar; the list takes what it
@@ -4078,7 +4087,7 @@ test.describe("the list holds what the uncovered map shows", () => {
     test("an alignment counts where it runs, not across its bounding box", async ({
       page,
     }) => {
-      await page.goto("/");
+      await page.goto("/kart");
       const box = (await page.locator(".leaflet-container").boundingBox())!;
       const aside = (await page.locator("#project-panel").boundingBox())!;
       // The middle of what the sidebar leaves in sight.
@@ -4107,7 +4116,7 @@ test.describe("the list holds what the uncovered map shows", () => {
     test("a group zooms to frame its projects above the drawer", async ({
       page,
     }) => {
-      await page.goto("/?kart=59.8000,10.7500,9.5");
+      await page.goto("/kart?kart=59.8000,10.7500,9.5");
       await foldList(page);
       const group = page.locator(`.project-cluster[data-cluster~="${area.id}"]`);
       const members = (await group.getAttribute("data-cluster"))!.split(" ");
@@ -4130,7 +4139,7 @@ test.describe("the list holds what the uncovered map shows", () => {
     test("under the folded drawer is out; just above it is in", async ({
       page,
     }) => {
-      await page.goto("/");
+      await page.goto("/kart");
       await expectDrawerHeight(page, 0.58);
       // The list holds what the folded drawer leaves in sight, at every height.
       const top = 844 - compactHeight;
@@ -4144,7 +4153,7 @@ test.describe("the list holds what the uncovered map shows", () => {
     test("the list keeps what the folded drawer leaves in sight as it rises", async ({
       page,
     }) => {
-      await page.goto("/");
+      await page.goto("/kart");
       const drawer = page.locator("[data-explorer-drawer]");
       await expectDrawerHeight(page, 0.58);
       const middle = await drawer.evaluate(
@@ -4174,7 +4183,7 @@ test("menus, the sidebar and projects open as the mouse goes down", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto("/");
+  await page.goto("/kart");
   const sort = page.getByRole("button", { name: /^Sorter prosjekter:/ });
   await sort.click();
   await expect(sort).toHaveAttribute("aria-expanded", "true");
@@ -4219,7 +4228,7 @@ test("search, filters, saving and menus act as the mouse goes down", async ({
 }) => {
   await signIn(context, await member({ username: uniqueName() }));
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto("/");
+  await page.goto("/kart");
   const filters = page.getByRole("region", {
     name: "Filtrer prosjekter",
     exact: true,
@@ -4293,7 +4302,7 @@ test.describe("the first visit", () => {
   });
 
   test("welcomes at the top of the list until closed", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/kart");
     const welcome = page.locator("[data-welcome]");
     await expect(
       welcome.getByRole("heading", { name: "Velkommen til Planfri" }),
@@ -4313,7 +4322,7 @@ test.describe("the first visit", () => {
   for (const width of [390, 1280])
     test(`its note is drawn whole at ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 844 });
-      await page.goto("/");
+      await page.goto("/kart");
       const section = page.locator("[data-welcome] section");
       await expect(section).toBeVisible();
       // Flagged by its hatched band inside the list's gutter: whatever clips

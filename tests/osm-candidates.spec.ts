@@ -405,17 +405,17 @@ async function seedFeed() {
       set: { data: fixture, fetchedAt },
     });
 }
-/** Turns the mode on from the layer menu. */
+/** Turns the mode on from Visninger. */
 async function turnOn(page: Page) {
-  await page.getByRole("button", { name: "Kartlag", exact: true }).click();
+  await page.getByRole("button", { name: "Visninger", exact: true }).click();
   const toggle = page.getByRole("switch", { name: "Nye veier og baner" });
   await expect(toggle).toHaveAttribute("aria-checked", "false");
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-checked", "true");
   await page.keyboard.press("Escape");
-  // The layer button says a layer is on, and the list steps aside, with
+  // Visninger's button says a mode is on, and the list steps aside, with
   // nothing to bring it back while the mode is on.
-  await expect(page.locator("[data-overlay-on]")).toBeVisible();
+  await expect(page.locator("[data-mode-on]")).toBeVisible();
   await expect(page.getByRole("region", { name: "Prosjektliste", exact: true })).toBeHidden();
   await expect(page.locator("[data-sidebar-toggle]")).toBeHidden();
   // Nor do any of its header's or filter row's controls stay behind.
@@ -471,11 +471,11 @@ test.describe("on the map", () => {
 
   test("members and visitors have no OSM mode", async ({ page, context }) => {
     const check = async () => {
-      await page.getByRole("button", { name: "Kartlag", exact: true }).click();
-      await expect(page.getByRole("button", { name: "Gatekart" })).toBeVisible();
+      await page.getByRole("button", { name: "Visninger", exact: true }).click();
+      await expect(page.getByRole("switch", { name: "Tidsreise" })).toBeVisible();
       await expect(page.getByRole("switch", { name: "Nye veier og baner" })).toHaveCount(0);
     };
-    await page.goto("/");
+    await page.goto("/kart");
     await check();
     await signIn(context, await member({ username: uniqueName() }));
     await page.reload();
@@ -492,7 +492,7 @@ test.describe("on the map", () => {
       await member({ username: uniqueName(), email: "osm-create-moderator@example.test" }),
     );
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto("/?kart=69.95,23.15,10");
+    await page.goto("/kart?kart=69.95,23.15,10");
     const panel = await turnOn(page);
     const line = page.locator(`[data-osm-id="${alta.id}"]`);
     await expect(line).toHaveAttribute("data-osm-state", "new");
@@ -511,7 +511,7 @@ test.describe("on the map", () => {
       editor.getByRole("radio", { name: "Under bygging", exact: true }),
     ).toBeChecked();
     await expect(editor.getByLabel("Ferdigår")).toHaveValue("2029");
-    await expect(editor.getByLabel("Byggherre")).toHaveValue("Bane NOR");
+    await expect(editor.getByLabel("Utvikler", { exact: true })).toHaveValue("Bane NOR");
     await expect(editor.getByLabel("Sted", { exact: true })).toHaveValue("Alta");
     await expect(editor.locator('[data-field="categories"]')).toContainText("Jernbane");
     // The title is there; the description is what's left to write.
@@ -576,7 +576,7 @@ test.describe("on the map", () => {
       await member({ username: uniqueName(), email: "osm-draw-moderator@example.test" }),
     );
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto("/?kart=69.95,23.15,10");
+    await page.goto("/kart?kart=69.95,23.15,10");
     await page.getByRole("button", { name: "Legg til prosjekt" }).first().click();
     const map = page.locator("[data-draw-surface-map]");
     const line = map.locator(`[data-osm-id="${alta.id}"]`);
@@ -608,7 +608,7 @@ test.describe("on the map", () => {
       await member({ username: uniqueName(), email: "osm-filter-moderator@example.test" }),
     );
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto("/?kart=70.02,24.15,10");
+    await page.goto("/kart?kart=70.02,24.15,10");
     const panel = await turnOn(page);
     const roadLine = page.locator(`[data-osm-id="${testfjorden.id}"]`);
     await page.locator(`[data-osm-hit="${testfjorden.id}"]`).click();
@@ -638,7 +638,7 @@ test.describe("on the map", () => {
       await member({ username: uniqueName(), email: "osm-hide-moderator@example.test" }),
     );
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto("/?kart=69.6,18.82,11");
+    await page.goto("/kart?kart=69.6,18.82,11");
     const panel = await turnOn(page);
     const line = page.locator(`[data-osm-id="${tromso.id}"]`);
     await page.locator(`[data-osm-hit="${tromso.id}"]`).click();
@@ -677,7 +677,7 @@ test.describe("on the map", () => {
     await panel.getByRole("button", { name: "Slå av nye veier og baner" }).click();
     await expect(panel).toHaveCount(0);
     await expect(line).toHaveCount(0);
-    await expect(page.locator("[data-overlay-on]")).toHaveCount(0);
+    await expect(page.locator("[data-mode-on]")).toHaveCount(0);
     // The list comes back.
     await expect(page.getByRole("region", { name: "Prosjektliste", exact: true })).toBeVisible();
     await expect(page.locator("[data-sidebar-toggle]")).toBeVisible();

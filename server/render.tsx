@@ -55,7 +55,7 @@ export async function renderPage(result: PageResult, root: RootProps, assets: As
   const url = new URL(requestContext().request.url);
   // The page's code first: in development, loading it finds its stylesheets.
   const Page = await loadPage(result.page);
-  // The explorer opened on a project (`/prosjekt/<slug>`) loads its post first.
+  // The explorer opened on a project (`/kart/prosjekt/<slug>`) loads its post first.
   const context = { project: result.page === "explore" && !!result.props.routeProject };
   const data: PageData = {
     url: url.pathname + url.search,

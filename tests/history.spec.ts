@@ -431,7 +431,7 @@ test("the figure line shows the budget whole, its drift after it, at any width",
     // developer as such.
     await expect(meta.locator("[data-meta-row]")).not.toContainText("mrd.");
     await expect(meta.locator("[data-meta-developer]")).toContainText(
-      "Byggherre Statens vegvesen",
+      "Utvikler Statens vegvesen",
     );
     const budget = meta.locator('[data-project-plate] [data-figure="budget"]');
     await expect(budget).toContainText("Budsjett7,8 mrd. kr");

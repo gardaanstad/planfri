@@ -21,7 +21,10 @@ export type SearchOption =
       count?: number;
       near?: boolean;
     }
-  | { kind: "project"; key: string; project: ListProject };
+  | { kind: "project"; key: string; project: SearchProject };
+
+/** What a project's row shows of it. */
+export type SearchProject = Pick<ListProject, "id" | "title" | "city" | "district" | "categories" | "status">;
 
 /** The id of an option's row, for the field's `aria-activedescendant`. */
 export const searchOptionId = (listId: string, index: number) => `${listId}-${index}`;
@@ -106,6 +109,7 @@ export default function SearchResults({
   onActive,
   onHover,
   onScrollStart,
+  menu = false,
 }: {
   id: string;
   options: SearchOption[];
@@ -120,6 +124,11 @@ export default function SearchResults({
   onHover?: (id: string, hovering: boolean) => void;
   /** Phones: the results are scrolled, to see more of them than the keyboard leaves. */
   onScrollStart?: () => void;
+  /**
+   * In a dropdown under a field (the pages' search): its rows inset 6px from
+   * its edges, their washes inside it, as a menu's are.
+   */
+  menu?: boolean;
 }) {
   const listRef = useRef<HTMLDivElement>(null);
   // The project under the pointer, let go of as the results close under it.
@@ -146,11 +155,14 @@ export default function SearchResults({
   const projects = options.some((option) => option.kind === "project");
   const row = cx(
     "relative flex w-full cursor-pointer items-center text-left",
-    mobile
-      ? // Concentric with the card's corner, 6px in.
-        "min-h-12 gap-3 rounded-2xl px-3"
-      : // The cards' wash, out 12px past the text on either side.
-        "-mx-3 min-h-11 w-[calc(100%+24px)] gap-3 rounded-xl px-3",
+    menu
+      ? // Concentric with the menu's corner, 6px in.
+        cx("gap-3 rounded-lg px-2.5", mobile ? "min-h-12" : "min-h-11")
+      : mobile
+        ? // Concentric with the card's corner, 6px in.
+          "min-h-12 gap-3 rounded-2xl px-3"
+        : // The cards' wash, out 12px past the text on either side.
+          "-mx-3 min-h-11 w-[calc(100%+24px)] gap-3 rounded-xl px-3",
     // The pointer's wash is CSS's, at once, as the list's cards'; the
     // arrows' is the row `active`.
     "hover:bg-ink/[0.05] dark:hover:bg-surface-muted/65",
@@ -167,7 +179,7 @@ export default function SearchResults({
   const secondLine = "text-xs leading-4.5 text-muted";
   const heading = cx(
     "flex items-end text-xs text-muted",
-    mobile ? "h-8 px-3 pb-1.5" : "h-9 pb-2",
+    menu ? "h-8 px-2.5 pb-1.5" : mobile ? "h-8 px-3 pb-1.5" : "h-9 pb-2",
   );
 
   return (
@@ -177,7 +189,7 @@ export default function SearchResults({
       role="listbox"
       aria-label="Søkeforslag"
       data-search-results=""
-      className={cx("flex flex-col", mobile ? "p-1.5" : "pt-1 pb-6")}
+      className={cx("flex flex-col", menu || mobile ? "p-1.5" : "pt-1 pb-6")}
       // Choosing keeps the field focused (and a phone's keyboard up).
       onPointerDown={(event) => {
         if (event.pointerType === "mouse") event.preventDefault();

@@ -8,6 +8,7 @@ import {
   discussionThreads,
 } from "../app/lib/discussion";
 import {
+  pageOf,
   expectDropdown,
   apart,
   member,
@@ -33,7 +34,7 @@ const project = seedProjects[0];
 async function namedTimeline(page: Page, id: string) {
   const embed = await page.context().newPage();
   await embed.setViewportSize({ width: 465, height: 800 });
-  await embed.goto(`/embed${await addressOf(id)}`);
+  await embed.goto(`/embed${await pageOf(id)}`);
   return embed.getByRole("list", { name: "Fase" });
 }
 const path = seedPath(project);
@@ -1140,7 +1141,7 @@ test("moderators edit the reference page and publish sourced updates without new
   // Leaving with unsaved changes asks first; Esc doesn't close the project.
   await projectAction(page, "Rediger prosjekt");
   await page
-    .getByRole("textbox", { name: "Byggherre", exact: true })
+    .getByRole("textbox", { name: "Utvikler", exact: true })
     .fill("Statsbygg");
   await page.keyboard.press("Escape");
   await expect(bar).toContainText("Forkaste 1 endring?");

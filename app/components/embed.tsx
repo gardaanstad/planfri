@@ -1,4 +1,5 @@
 "use client";
+import type { MapView } from "../lib/explore-state";
 import dynamic from "next/dynamic";
 import { ArrowUpRight } from "lucide-react";
 import {
@@ -97,11 +98,17 @@ export function EmbedMap({
   framePoints,
   explorerHref,
   site,
+  bare = false,
+  view,
 }: {
   projects: Project[];
   framePoints?: Point[];
   explorerHref: string;
   site: string;
+  /** Only the map, to look at: the front page's (`?ramme=0`). */
+  bare?: boolean;
+  /** Exactly this view, rather than framing the projects: the front page's picture's. */
+  view?: MapView | null;
 }) {
   const count = projects.length;
   return (
@@ -109,11 +116,13 @@ export function EmbedMap({
       <ProjectMap
         projects={projects}
         compact
-        frame
+        frame={!view}
+        initialView={view ?? null}
+        hideControls={bare}
         framePoints={framePoints}
         onSelect={(id) => openOnPlanfri(site, projects, id)}
       />
-      <div className="absolute top-2 left-2 z-700 flex max-w-[calc(100%-16px)] items-center gap-2 rounded-xl bg-surface/95 py-1.5 pr-3 pl-2 shadow-control">
+      <div hidden={bare} className="absolute top-2 left-2 z-700 flex max-w-[calc(100%-16px)] items-center gap-2 rounded-xl bg-surface/95 py-1.5 pr-3 pl-2 shadow-control">
         <BrandMark className="size-5" />
         <span className="truncate text-ui text-muted tabular-nums">
           {count === 1 ? "1 prosjekt" : `${count} prosjekter`}

@@ -34,10 +34,11 @@
  *       "body": "…"
  *     }
  *   ],
- *   "sources": { "description": "https://…" },
+ *   "sources": { "description": "https://…", "budget": "https://…" },
  *   "description": "…\n\n(Fra Bane NOR)",
  *   "developer": "Bane NOR",
  *   "budget": "4,2 mrd.",
+ *   "plans": ["NTP 2025–2036"],
  *   "estimates": {
  *     "budget": [{ "value": "2,9 mrd.", "date": "2017", "source": "https://…" }],
  *     "completed": [{ "value": "2025", "date": "2017", "source": "https://…" }]
@@ -70,7 +71,11 @@
  * the project is, `status` puts "Nå" on that phase's.
  *
  * An event's `body` tells it in full, under its title in Oppdateringer;
- * `sources.description` names the page the description is from.
+ * `sources.description` names the page the description is from, and
+ * `sources.budget`, `sources.developer` and `sources.plans` those the
+ * budget, the developer and the plans are from. `plans` names the plans
+ * that fund or start it (a period of NTP, a KVU, a regional plan), added to
+ * those it has.
  * A consultation (høring) is an event that opened on a day (or in a month)
  * and takes input until its `deadline`, a day, at `url`.
  * `budget` may be an estimate, `"Est. 53,2 mrd. kr"`: Planfri keeps the figure,
@@ -102,9 +107,12 @@ import {
   statuses,
   statusOrder,
   withEvents,
+  factSourceKeys,
+  type FactKey,
 } from "./data";
 import { isDay, osloDay } from "./consultations";
 import { inNorway } from "./geometry";
+import { projectPlans } from "./plans";
 import {
   addPhase,
   keepIds,
@@ -227,6 +235,7 @@ export type RawInputField =
   | "description"
   | "developer"
   | "budget"
+  | "plans"
   | "website"
   | "partOf"
   | "sections"
@@ -263,6 +272,7 @@ const known = new Set([
   "description",
   "developer",
   "budget",
+  "plans",
   "estimates",
   "website",
   "shape",
@@ -290,8 +300,9 @@ export const rawFieldNames: Record<RawInputField, string> = {
   place: "sted",
   timeline: "tidslinje",
   description: "beskrivelse",
-  developer: "byggherre",
+  developer: "utvikler",
   budget: "budsjett",
+  plans: "planer",
   website: "prosjektlenke",
   partOf: "program",
   sections: "delstrekninger",
@@ -304,6 +315,15 @@ export const joinNames = (items: string[]) =>
   items.length > 1
     ? `${items.slice(0, -1).join(", ")} og ${items.at(-1)}`
     : (items[0] ?? "");
+
+/** Which fact a source's key names (`budget`, `utvikler`), if one. */
+function factOf(key: string): FactKey | undefined {
+  const folded = fold(key);
+  if (["budget", "budsjett", "kostnad"].includes(folded)) return "budget";
+  if (["developer", "utvikler", "byggherre", "utbygger"].includes(folded)) return "developer";
+  if (["plans", "plan", "planer"].includes(folded)) return "plans";
+  return undefined;
+}
 
 /** A budget marked as an estimate: `Est. 53,2 mrd.`, `ca. 4 mrd.`. */
 export const estimatedBudget = /^\s*(est(imert|imated)?|anslått|ca)\.?\s+/i;
@@ -631,6 +651,15 @@ export function readRawInput(
     for (const [key, value] of Object.entries(sources)) {
       const url = text(value, 2000);
       if (!url) continue;
+      const fact = factOf(key);
+      if (fact) {
+        if (!httpsLink(url)) warnings.push(`Kilden må være en https-lenke: ${url}`);
+        else {
+          patch[factSourceKeys[fact]] = url;
+          filled.add(fact);
+        }
+        continue;
+      }
       const about = ["description", "beskrivelse"].includes(fold(key))
         ? "description"
         : phaseOf(key);
@@ -685,6 +714,14 @@ export function readRawInput(
       patch.budget = budget;
       filled.add("budget");
     } else warnings.push(`Forstod ikke budsjettet «${String(raw.budget)}»`);
+  }
+  if (Array.isArray(raw.plans)) {
+    const named = raw.plans.map((plan) => text(plan, 120)).filter((plan): plan is string => !!plan);
+    const plans = projectPlans({ plans: [...(draft.plans ?? []), ...named] });
+    if (plans.length > (draft.plans?.length ?? 0)) {
+      patch.plans = plans;
+      filled.add("plans");
+    }
   }
   const estimates = raw.estimates;
   if (estimates && typeof estimates === "object" && !Array.isArray(estimates))
@@ -825,6 +862,7 @@ export function readRawInput(
     "description",
     "developer",
     "budget",
+    "plans",
     "website",
     "partOf",
     "sections",

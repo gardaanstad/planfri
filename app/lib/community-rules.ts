@@ -76,6 +76,8 @@ export const timeline = z
     (steps) => steps.every((item) => !item.shelved || item.phase === "proposed"),
     "Bare et forslag kan legges på is.",
   );
+/** The plans that fund or start it, by name, each once. */
+export const plans = z.array(z.string().trim().min(2).max(120)).max(20);
 export const projectFields = z.object({
   id,
   title: z.string().trim().min(3).max(160),
@@ -113,6 +115,10 @@ export const projectFields = z.object({
   comments: z.number().int().nonnegative(),
   developer: z.string().max(200),
   budget: budget.optional(),
+  budgetSource: sourceUrl.optional(),
+  developerSource: sourceUrl.optional(),
+  plansSource: sourceUrl.optional(),
+  plans: plans.optional(),
   programme: z.boolean().optional(),
   partOf: id.optional(),
   related: z.array(id).max(30).optional(),

@@ -4,7 +4,7 @@ import { createClient } from "@libsql/client";
 import { drizzle } from "drizzle-orm/libsql";
 import { project, user, session } from "../app/lib/db/schema";
 import { eq } from "drizzle-orm";
-import { type Project, projectHref, slugify, type Status } from "../app/lib/data";
+import { mapProjectHref, type Project, projectHref, slugify, type Status } from "../app/lib/data";
 import { finishIndex, type LegacyTimeline, upgradeProject } from "../app/lib/timeline";
 import type {
   APIRequestContext,
@@ -394,20 +394,29 @@ export async function expectDropdown(
   expect(await under(behind, back)).toBe(true);
 }
 
-/** A project's page: its address by the slug the server gave it. */
+/** A project beside the map: its address by the slug the server gave it. */
 export async function addressOf(id: string) {
+  return mapProjectHref(id, await slugOf(id));
+}
+
+/** A project's own page (`/prosjekt/<slug>`), as pages and search engines link to it. */
+export async function pageOf(id: string) {
+  return projectHref(id, await slugOf(id));
+}
+
+async function slugOf(id: string) {
   const [row] = await db
     .select({ slug: project.slug })
     .from(project)
     .where(eq(project.id, id));
-  return projectHref(id, row?.slug ?? undefined);
+  return row?.slug ?? undefined;
 }
 
 /**
- * A seed project's page, without asking the database: seeds come first,
- * so each has its title's slug as it is.
+ * A seed project beside the map, without asking the database: seeds come
+ * first, so each has its title's slug as it is.
  */
-export const seedPath = (seed: Pick<Project, "title">) => `/prosjekt/${slugify(seed.title)}`;
+export const seedPath = (seed: Pick<Project, "title">) => `/kart/prosjekt/${slugify(seed.title)}`;
 
 /**
  * A timeline in a line: the usual four phases with "Nå" on `status`,

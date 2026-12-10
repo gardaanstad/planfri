@@ -53,7 +53,7 @@ export function siteGraph(site: string) {
         "@type": "SearchAction",
         target: {
           "@type": "EntryPoint",
-          urlTemplate: `${absolute(site, "/")}?q={search_term_string}`,
+          urlTemplate: `${absolute(site, "/kart")}?q={search_term_string}`,
         },
         "query-input": "required name=search_term_string",
       },
@@ -140,7 +140,7 @@ export function projectGraph(project: Project, site: string) {
         ...categoryLabels(project.categories).map((name) => property("Kategori", name)),
         ...(year ? [property("Ferdig", year)] : []),
         ...(project.budget ? [property("Budsjett", project.budget, "NOK")] : []),
-        ...(developer ? [property("Byggherre", developer)] : []),
+        ...(developer ? [property("Utvikler", developer)] : []),
       ],
     },
     breadcrumbs(site, `${url}#breadcrumb`, [
@@ -204,7 +204,7 @@ export function datasetGraph(site: string) {
       alternateName: `${siteName}: prosjekter`,
       description:
         "Vei, jernbane, T-bane, trikk, sykkelveier, byutvikling, energi og vann " +
-        "i hele Norge: hvert prosjekts status, faser, år, byggherre, budsjett " +
+        "i hele Norge: hvert prosjekts status, faser, år, utvikler, budsjett " +
         "og tegning på kartet, slik de vises på Planfri.",
       url: absolute(site, "/apne-data"),
       inLanguage: "nb-NO",

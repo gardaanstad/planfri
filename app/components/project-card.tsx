@@ -2,7 +2,7 @@ import { Fragment, memo, useState, type MouseEvent } from "react";
 import {
   finishYear,
   formatBudget,
-  projectHref,
+  mapProjectHref,
   type ListProject,
   projectPhotos,
   projectPlace,
@@ -160,7 +160,7 @@ function SectionStops({
             data-section-id={section.id}
           >
             <a
-              href={projectHref(section.id, section.slug)}
+              href={mapProjectHref(section.id, section.slug)}
               className={cx(
                 stop,
                 expanded
@@ -337,7 +337,7 @@ export default memo(function ProjectCard({
       {/* Stretched over the whole card; other controls sit above it. A
           link, so it can open in a new tab or be copied. */}
       <a
-        href={projectHref(project.id, project.slug)}
+        href={mapProjectHref(project.id, project.slug)}
         className={cx(
           // Top-aligned: as an inline-block that clips its lines, it would
           // sit on the heading's baseline and add the descent below it,

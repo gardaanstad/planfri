@@ -66,6 +66,7 @@ export function safeReturnPath(value: unknown): string {
       !(
         /^\/$/.test(url.pathname) ||
         /^\/prosjekt\/[^/]+$/.test(url.pathname) ||
+        /^\/kart(\/prosjekt\/[^/]+)?$/.test(url.pathname) ||
         /^\/profil\/[^/]+$/.test(url.pathname) ||
         url.pathname === "/konto"
       )

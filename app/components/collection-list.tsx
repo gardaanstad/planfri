@@ -9,7 +9,17 @@ import { rememberOrigin } from "../lib/collection-origin";
 import { cx } from "../lib/cn";
 import { type Status, statuses } from "../lib/data";
 import { statusSections } from "../lib/landing";
-import { sortChoice, statusTone, wrapTitle } from "../lib/ui";
+import {
+  plateCell,
+  plateCellLink,
+  plateFigure,
+  plateFigureNone,
+  plateLabel,
+  rowWash,
+  sortChoice,
+  statusTone,
+  wrapTitle,
+} from "../lib/ui";
 
 type TimelineStep = {
   id: string;
@@ -242,10 +252,8 @@ function Row({
         href={row.href}
         className={cx(
           "group relative isolate block py-5 max-md:py-4",
-          "before:absolute before:inset-x-[-12px] before:inset-y-2 before:-z-1 before:rounded-xl max-md:before:inset-x-[-8px] max-md:before:inset-y-1.5",
-          "hover:before:bg-ink/[0.05] dark:hover:before:bg-surface-muted/65",
-          "pointer-coarse:active:before:bg-ink/[0.05] dark:pointer-coarse:active:before:bg-surface-muted/65",
-          "focus-visible:outline-none focus-visible:before:outline-2 focus-visible:before:outline-focus",
+          rowWash,
+          "before:inset-y-2 max-md:before:inset-y-1.5",
         )}
         data-collection-row={row.id}
         onClick={(event) => {
@@ -303,11 +311,11 @@ function Row({
  */
 function StickyHead({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="group/head sticky top-0 z-10 -mx-8 max-sm:-mx-4.5" data-sticky-head="">
+    <div className="group/head sticky top-0 z-10 -mx-6 max-sm:-mx-4" data-sticky-head="">
       {/* The card's surface while held, so what passes shows only below
           the bar; the hairline keeps its room, unseen, until then. */}
       <div className="border-b border-transparent group-data-stuck/head:border-border group-data-stuck/head:bg-surface">
-        <div className="pointer-events-none flex px-8 pt-2 max-sm:px-4.5">
+        <div className="pointer-events-none flex px-6 pt-2 max-sm:px-4">
           <button
             type="button"
             className="pointer-events-auto invisible -mx-1.5 min-w-0 truncate rounded-md px-1.5 py-0.5 text-left text-ui font-semibold text-ink-soft group-data-stuck/head:visible hover:bg-ink/[0.05] hover:text-ink"
@@ -318,7 +326,7 @@ function StickyHead({ title, children }: { title: string; children: ReactNode })
             {title}
           </button>
         </div>
-        <div className="bg-surface px-8 max-sm:px-4.5">{children}</div>
+        <div className="bg-surface px-6 max-sm:px-4">{children}</div>
       </div>
     </div>
   );
@@ -334,11 +342,14 @@ export default function CollectionList({
   title,
   rows,
   showCategory,
+  className = "mt-7",
 }: {
   /** The page's title, held at the top once its heading has passed. */
   title: string;
   rows: CollectionRow[];
   showCategory: boolean;
+  /** Its plate's room above; `mt-2` under a plate of figures. */
+  className?: string;
 }) {
   const [sort, setSort] = useState<Sort>(defaultSort);
   useLayoutEffect(() => {
@@ -426,32 +437,24 @@ export default function CollectionList({
     <>
       {/* How many stand where, as the project page's plate sets it. */}
       <dl
-        className="mt-7 grid grid-cols-4 gap-2 max-sm:grid-cols-2"
+        className={cx("grid grid-cols-4 gap-2 max-sm:grid-cols-2", className)}
         data-collection-plate=""
       >
         {statusSections.map((status) => (
-          <div
-            key={status}
-            className="relative isolate min-w-0 rounded-xl bg-surface-muted/70"
-          >
-            <dt className="flex items-center gap-1.5 px-3 pt-2.5 text-xs whitespace-nowrap text-muted">
+          <div key={status} className={plateCell}>
+            <dt className={plateLabel}>
               <i
                 className={cx("size-2 shrink-0 rounded-full", statusTone[status].dot)}
                 aria-hidden="true"
               />
               {statuses[status].label}
             </dt>
-            <dd
-              className={cx(
-                "px-3 pb-2.5 text-xl leading-7 font-semibold tabular-nums",
-                counts[status] ? "text-ink" : "text-muted",
-              )}
-            >
+            <dd className={counts[status] ? plateFigure : plateFigureNone}>
               {counts[status] ? (
                 // The whole cell leads to the section, listing by status first.
                 <a
                   href={`#${sectionId(status)}`}
-                  className="after:absolute after:inset-0 after:-z-1 after:rounded-xl hover:after:bg-ink/[0.05] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-focus"
+                  className={plateCellLink}
                   onClick={() => {
                     if (sort !== "status") flushSync(() => choose("status"));
                   }}

@@ -4,7 +4,6 @@ import {
   type ComponentProps,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
-  type MouseEvent as ReactMouseEvent,
   Fragment,
   type ReactNode,
   type RefObject,
@@ -58,11 +57,12 @@ import {
   type Bounds,
   type ListProject,
   type Project,
-  projectHref,
   norwayBounds,
   projectInBounds,
   statuses,
   statusOrder,
+  mapProjectHref,
+  mapProjectPrefix,
 } from "../lib/data";
 import {
   defaultDensity,
@@ -162,11 +162,12 @@ import {
 import { useUrlSync } from "./use-url-sync";
 import type { OpenDataFilters } from "../lib/open-data";
 import { useTimeTravel } from "./use-time-travel";
-import YearSlider from "./year-slider";
+import { TimeTravelBar } from "./time-travel-bar";
 import { isOpening } from "../lib/time-travel";
 import { replaceUrl, whenNextSettled } from "../lib/explore-history";
 import {
   isExplorerPath,
+  mapPath,
   pathSegments,
   routeParam,
   routeProjectId,
@@ -278,17 +279,6 @@ const drawerSnapPoints: DrawerSnapPoint[] = [
   middleSnapPoint,
   1,
 ];
-// Tidsreise's row sits under the tabs, so the folded list grows by it and
-// the year stays in sight to scrub while watching the map. The fold is
-// still `compactSnapPoint` to the explorer; only the drawer is told the
-// taller height (`timeTravelFold`).
-const timeTravelRow = 49;
-const timeTravelFold = `${Number.parseInt(compactSnapPoint) + timeTravelRow}px`;
-const timeTravelSnapPoints: DrawerSnapPoint[] = [
-  timeTravelFold,
-  middleSnapPoint,
-  1,
-];
 // How long the full list takes to come down to meet a project; the drawers'
 // own 450ms otherwise.
 const meetTime = 340;
@@ -326,6 +316,9 @@ function zoomedIntoPlace(name: string, view: Bounds) {
     east - lng > view.east
   );
 }
+
+/** Whether a linked place is all of Norway: `?sted=Norge`. */
+const isNorway = (name: string | undefined) => name?.trim().toLocaleLowerCase("nb") === "norge";
 
 /** The open project's drawer, the last one in while another leaves. */
 const projectDrawer = () =>
@@ -572,7 +565,7 @@ let postModule: PostModule | null = null;
 const loadPost = () =>
   (postCode ??= import("./project-post").then((loaded) => (postModule = loaded)));
 const LazyPost = lazy(loadPost);
-if (typeof window !== "undefined" && window.location.pathname.startsWith("/prosjekt/"))
+if (typeof window !== "undefined" && window.location.pathname.startsWith(mapProjectPrefix))
   await loadPost().catch(() => {});
 function ProjectPost(props: ComponentProps<PostModule["default"]>) {
   const Loaded = postModule?.default;
@@ -752,9 +745,9 @@ export default memo(function Explorer({
     alerts,
     checks = 0,
   } = useCommunity();
-  /** A project's page, named by its title. */
+  /** A project beside the map, named by its title. */
   const pathOf = (id: string) =>
-    projectHref(id, projects.find((project) => project.id === id)?.slug);
+    mapProjectHref(id, projects.find((project) => project.id === id)?.slug);
   const { news, markSeen } = useUnread();
   const [initial] = useState(() =>
     parseExploreState(new URLSearchParams(initialSearch)),
@@ -792,7 +785,7 @@ export default memo(function Explorer({
   useEffect(() => {
     if (!suggestionsAsked || canModerate || !user) return;
     if (window.location.pathname === "/forslag")
-      window.history.replaceState({}, "", `/${window.location.search}`);
+      window.history.replaceState({}, "", `${mapPath}${window.location.search}`);
   }, [suggestionsAsked, canModerate, user]);
   const [selectedId, setSelectedId] = useState<string | null>(
     initialProjectId || null,
@@ -1067,8 +1060,17 @@ export default memo(function Explorer({
     />
   );
 
-  // The layer menu's switches: projects, Tidsreise, transit (its lines and
-  // vehicles are in its own bar), and moderators' OSM mode.
+  const timeTravelBar = (
+    <TimeTravelBar
+      slider={timeTravel.slider}
+      onClose={timeTravel.toggle}
+      phone={isMobile}
+      className="animate-backdrop-in"
+    />
+  );
+
+  // Kartlag's switches beside its base maps: the projects. Each mode has
+  // its own bar over the map (transit's lines and vehicles are in its).
   const mapOverlays = useMemo(
     () => [
       {
@@ -1078,41 +1080,29 @@ export default memo(function Explorer({
         onToggle: toggleProjects,
         quiet: true,
       },
-      {
-        label: "Tidsreise",
-        icon: <CalendarClock size={18} />,
-        on: timeTravel.on,
-        onToggle: timeTravel.toggle,
-      },
-      {
-        label: "Kollektivtransport",
-        icon: <TramFront size={18} />,
-        on: transit.on,
-        onToggle: toggleTransit,
-      },
-      ...(osm.allowed
-        ? [
-            {
-              label: "Nye veier og baner",
-              icon: <Construction size={18} />,
-              on: osm.on,
-              onToggle: osm.toggle,
-            },
-          ]
-        : []),
     ],
-    [
-      projectsHidden,
-      toggleProjects,
-      timeTravel.on,
-      timeTravel.toggle,
-      transit.on,
-      toggleTransit,
-      osm.allowed,
-      osm.on,
-      osm.toggle,
-    ],
+    [projectsHidden, toggleProjects],
   );
+  // Visninger: the map's modes, one at a time. Turning one on turns off
+  // the one that was.
+  const mapModes = useMemo(() => {
+    const modes = [
+      { label: "Tidsreise", icon: <CalendarClock size={18} />, on: timeTravel.on, toggle: timeTravel.toggle },
+      { label: "Kollektivtransport", icon: <TramFront size={18} />, on: transit.on, toggle: toggleTransit },
+      ...(osm.allowed
+        ? [{ label: "Nye veier og baner", icon: <Construction size={18} />, on: osm.on, toggle: osm.toggle }]
+        : []),
+    ];
+    return modes.map((mode) => ({
+      label: mode.label,
+      icon: mode.icon,
+      on: mode.on,
+      onToggle: () => {
+        if (!mode.on) for (const other of modes) if (other.on) other.toggle();
+        mode.toggle();
+      },
+    }));
+  }, [timeTravel.on, timeTravel.toggle, transit.on, toggleTransit, osm.allowed, osm.on, osm.toggle]);
 
   const openSearch = useCallback(() => {
     if (postId || profileName || modal || savedOnly || suggestionsOpen) return;
@@ -1139,10 +1129,10 @@ export default memo(function Explorer({
   // when it was opened by one it had before.
   const openSlug = projects.find((project) => project.id === postId)?.slug;
   useEffect(() => {
-    const shown = routeParam(window.location.pathname, "/prosjekt/");
+    const shown = routeParam(window.location.pathname, mapProjectPrefix);
     if (!postId || !openSlug || shown === undefined || shown === openSlug) return;
     if (steppingBack.current) return;
-    replaceUrl(withSearch(projectHref(postId, openSlug)));
+    replaceUrl(withSearch(mapProjectHref(postId, openSlug)));
   }, [postId, openSlug, withSearch]);
 
   function enterPostView(id: string, frame = true) {
@@ -1612,8 +1602,11 @@ export default memo(function Explorer({
       if (initialProjectId) enterPostView(initialProjectId, false);
       return asked(api);
     }
-    // A linked place, without a view of its own, frames the map.
-    if (place && !initial.view && !initialProjectId) return goToPlace(place);
+    // A linked place, without a view of its own, frames the map; Norge
+    // (`?sted=Norge`, the front page's links) all of Norway, whatever view
+    // was left last.
+    if (!initial.view && !initialProjectId && (place || isNorway(initial.place)))
+      return goToPlace(place);
     // A project link frames its project, unless the URL already places the map.
     if (initialProjectId) enterPostView(initialProjectId, !initial.view);
   }
@@ -1735,7 +1728,7 @@ export default memo(function Explorer({
   }, []);
   // Forslag's link, opened without an account: the list, and why not.
   const askForSuggestions = useEffectEvent(() => {
-    replaceUrl(withSearch("/"));
+    replaceUrl(withSearch(mapPath));
     requireLogin("Du må være logget inn for å se forslag.");
   });
   useEffect(() => {
@@ -1752,7 +1745,7 @@ export default memo(function Explorer({
       window.history.replaceState(
         {},
         "",
-        withSearch(postId ? pathOf(postId) : "/"),
+        withSearch(postId ? pathOf(postId) : mapPath),
       );
   }
 
@@ -1818,8 +1811,8 @@ export default memo(function Explorer({
       ? postFolded
       : postOverMap || stationOverMap || listAtMiddle
         ? middleMapInset()
-        : compactMapInset + (timeTravel.on ? timeTravelRow : 0);
-  }, [postOverMap, stationOverMap, postFolded, listAtMiddle, timeTravel.on]);
+        : compactMapInset;
+  }, [postOverMap, stationOverMap, postFolded, listAtMiddle]);
   const mobileMapInset = useCallback(() => mapInset.current, []);
   // A project closed before the list reached it, or while folded over it,
   // leaves the list at the middle height all the same.
@@ -1933,7 +1926,7 @@ export default memo(function Explorer({
       window.history.replaceState(
         {},
         "",
-        withSearch(suggestionsOpen ? "/forslag" : "/"),
+        withSearch(suggestionsOpen ? "/forslag" : mapPath),
       );
       leavePostView();
       after?.();
@@ -2017,21 +2010,6 @@ export default memo(function Explorer({
     setCategory([]);
   }
 
-  function showList() {
-    setModal(null);
-    setSavedOnly(false);
-    setSnapPoint(1);
-  }
-
-  /** The logo's link: the list afresh, over all of Norway. */
-  function goHome(event: ReactMouseEvent) {
-    event.preventDefault();
-    resetFilters();
-    const norway = () => mapApi.current?.showNorway();
-    if (postId) closePost(undefined, norway);
-    else norway();
-    showList();
-  }
   const brand = (
     <Link
       className={cx(
@@ -2039,9 +2017,9 @@ export default memo(function Explorer({
         "text-xl tracking-[-0.025em]",
         isMobile ? "gap-1.5" : "gap-2",
       )}
+      // The front page.
       href="/"
       aria-label="Planfri hjem"
-      onClick={goHome}
     >
       {/* On desktop as tall as the toggle's wash and the log-in button. */}
       <BrandMark className={isMobile ? "size-6" : "size-8"} />
@@ -2061,7 +2039,6 @@ export default memo(function Explorer({
         aria-label="Planfri hjem"
         data-tooltip="Planfri hjem"
         data-explorer-brand=""
-        onClick={goHome}
       >
         <BrandMark className="size-8" />
       </Link>
@@ -2993,12 +2970,6 @@ export default memo(function Explorer({
       >
         {listChips && statusKey}
         {isMobile ? filterSheet : filterPopover}
-        {/* Tidsreise: the year, right under the head, so on phones it
-            stays in sight with the list folded down (see
-            `timeTravelFold`). Off, it isn't there at all. */}
-        {timeTravel.on && (
-          <YearSlider {...timeTravel.slider} />
-        )}
         {openingToggle}
         {!nothingHere && isMobile && statusKey}
         {!searching && <WelcomeRow />}
@@ -3246,7 +3217,7 @@ export default memo(function Explorer({
   function closeSuggestions() {
     setSuggestionsOpen(false);
     if (window.history.state?.suggestionsOverlay) stepBack();
-    else window.history.replaceState({}, "", withSearch("/"));
+    else window.history.replaceState({}, "", withSearch(mapPath));
   }
   function minimizeDrawer() {
     if (postId) closePost(false);
@@ -4061,6 +4032,7 @@ export default memo(function Explorer({
                     : { left: sidebarCoverCss() }
               }
               overlays={mapOverlays}
+              modes={mapModes}
             />
             {/* Phones: the bar, tiles over the map's top as the desktop
                 sidebar's are: the search, then the account. The list's
@@ -4111,11 +4083,10 @@ export default memo(function Explorer({
               }}
             />
             {!isMobile &&
-              (transit.on || (timeTravel.on && sidebarMode === "collapsed")) && (
+              (transit.on || timeTravel.on) && (
                 // Over the map's top, clear of the sidebar and of a
                 // panel (under the bar for new roads and railways while
-                // that's on): the transit layer's bar and, the sidebar
-                // collapsed, Tidsreise on its own.
+                // that's on): the bar of the mode that's on.
                 <div
                   className={cx(
                     "pointer-events-none absolute z-[660] flex -translate-x-1/2 flex-col items-center gap-2 *:pointer-events-auto",
@@ -4132,17 +4103,10 @@ export default memo(function Explorer({
                   }
                 >
                   {transit.on && transitBar}
-                  {timeTravel.on && sidebarMode === "collapsed" && (
-                    <div
-                      className="w-full animate-backdrop-in rounded-xl border border-border bg-surface pr-2 pl-3.5 shadow-popover"
-                      data-year-slider-float=""
-                    >
-                      <YearSlider floating {...timeTravel.slider} />
-                    </div>
-                  )}
+                  {timeTravel.on && timeTravelBar}
                 </div>
               )}
-            {isMobile && transit.on && (
+            {isMobile && (transit.on || timeTravel.on) && (
               <div
                 className={cx(
                   "pointer-events-none absolute inset-x-2 z-[640] flex justify-center *:pointer-events-auto",
@@ -4152,7 +4116,7 @@ export default memo(function Explorer({
                     : "top-[calc(8px+env(safe-area-inset-top))]",
                 )}
               >
-                {transitBar}
+                {transit.on ? transitBar : timeTravelBar}
               </div>
             )}
             {osm.on && (
@@ -4183,15 +4147,9 @@ export default memo(function Explorer({
             open
             modal={false}
             disablePointerDismissal
-            snapPoints={
-              timeTravel.on ? timeTravelSnapPoints : drawerSnapPoints
-            }
+            snapPoints={drawerSnapPoints}
             snapToSequentialPoints
-            snapPoint={
-              timeTravel.on && snapPoint === compactSnapPoint
-                ? timeTravelFold
-                : snapPoint
-            }
+            snapPoint={snapPoint}
             onSnapPointChange={(point, details) => {
               // Reject dismissal before Base UI restores the previous snap point.
               // The navigation drawer always settles at its compact height.
@@ -4200,7 +4158,7 @@ export default memo(function Explorer({
                 minimizeDrawer();
                 return;
               }
-              if (point === compactSnapPoint || point === timeTravelFold) {
+              if (point === compactSnapPoint) {
                 minimizeDrawer();
                 return;
               }

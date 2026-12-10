@@ -204,7 +204,7 @@ export const openDataFields: [keyof OpenDataRecord, string][] = [
     "timeline",
     "Hele tidslinjen i rekkefølge, skilt med «;»: hver fase som fase:dato (proposed, shelved for et forslag lagt på is, planned, construction, completed), datoen år eller år-måned, utelatt når den ikke er kjent. Fasen prosjektet er i nå er merket med *. En fase kan komme flere ganger, som proposed:2005;planned:2010;shelved:2015*.",
   ],
-  ["developer", "Byggherre, når den er kjent."],
+  ["developer", "Utvikler, når den er kjent."],
   ["budget_nok", "Budsjett i hele kroner, når det er kjent."],
   ["website", "Prosjektets egen nettside."],
   ["updated", "Sist endret på Planfri (ISO 8601)."],
