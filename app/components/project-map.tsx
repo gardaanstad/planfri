@@ -199,6 +199,25 @@ const areaDashes: Partial<Record<Status, string>> = {
 // plainer and quieter than a line decided on. Square ends, so the dashes
 // are as long as they say.
 const proposedDashes = "7, 5";
+
+/** A status colour a little more vivid, for an alignment under the pointer. */
+const brighter = (hex: string) => {
+  const [r, g, b] = [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255);
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  const d = max - min;
+  const s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+  const h =
+    d === 0
+      ? 0
+      : max === r
+        ? ((g - b) / d + 6) % 6
+        : max === g
+          ? (b - r) / d + 2
+          : (r - g) / d + 4;
+  return `hsl(${Math.round(h * 60)} ${Math.round(Math.min(1, s + 0.25) * 100)}% ${Math.round(Math.min(1, l + 0.04) * 100)}%)`;
+};
 const lineWeight = (selected: boolean) => (selected ? 5 : 3.5);
 /** Every area's edge, a district's too: a thin line. */
 const areaWeight = (selected: boolean) => (selected ? 2 : 1.25);
@@ -1249,6 +1268,8 @@ export default function ProjectMap({
   const selectedRef = useRef(selectedId);
   const groupRef = useRef(new Set(selectedGroup));
   const highlightedRef = useRef<string | null>(null);
+  /** The alignment under the pointer on the map, drawn as its card's hover draws it. */
+  const pointedRef = useRef<string | null>(null);
   const handlers = useRef<{
     onSelect: (id: string | null) => void;
       onViewChange?: (view: MapViewChange) => void;
@@ -2589,6 +2610,19 @@ export default function ProjectMap({
         element.focus({ preventScroll: true, focusVisible: false } as FocusOptions);
       handlers.current.onSelect(project.id);
     };
+    // An alignment or dot under the pointer comes out as its card's hover
+    // brings it out, the rest left as they are.
+    const point = (id: string) => {
+      if (pointedRef.current === id) return;
+      const previous = pointedRef.current;
+      pointedRef.current = id;
+      styleRef.current(previous, id);
+    };
+    const unpoint = (id: string) => {
+      if (pointedRef.current !== id) return;
+      pointedRef.current = null;
+      styleRef.current(id);
+    };
     const add = (project: ListProject): DrawnProject => {
       const color = statuses[project.status].color;
       const selected = isSelected(selectedRef, groupRef, project.id);
@@ -2713,10 +2747,13 @@ export default function ProjectMap({
             .on("mouseover", () => {
               element.classList.add("is-hovered");
               band?.getElement()?.classList.add("is-hovered");
+              // An alignment comes out as when open, the rest left as they are.
+              if (line) point(project.id);
             })
             .on("mouseout", () => {
               element.classList.remove("is-hovered");
               band?.getElement()?.classList.remove("is-hovered");
+              if (line) unpoint(project.id);
             })
             .bindTooltip(projectTooltip(project), tooltipOptions);
       }
@@ -2757,6 +2794,8 @@ export default function ProjectMap({
           L.DomEvent.stopPropagation(event);
           handlers.current.onSelect(project.id);
         })
+        .on("mouseover", () => point(project.id))
+        .on("mouseout", () => unpoint(project.id))
         .bindTooltip(projectTooltip(project), tooltipOptions);
       // Each add draws a new element, which picks up the current selection.
       dot.on("add", () => {
@@ -2794,7 +2833,8 @@ export default function ProjectMap({
         anchor: map.project(dot.getLatLng(), 0),
       };
     };
-    const remove = ({ shape, casing, stripes, band, reach, hit, dot }: DrawnProject) => {
+    const remove = ({ project, shape, casing, stripes, band, reach, hit, dot }: DrawnProject) => {
+      if (pointedRef.current === project.id) pointedRef.current = null;
       for (const layer of [casing, band, shape, stripes, reach, hit])
         if (layer) group.removeLayer(layer);
       dots.removeLayer(dot);
@@ -2950,7 +2990,8 @@ export default function ProjectMap({
     /** Whether a project is drawn over the rest: open, or hovered unless a proposal. */
     const isUp = ({ project }: DrawnProject) =>
       isSelected(selectedRef, groupRef, project.id) ||
-      (project.status !== "proposed" && project.id === highlightedRef.current);
+      (project.status !== "proposed" &&
+        (project.id === highlightedRef.current || project.id === pointedRef.current));
     /** The projects in drawing order, lowest first. */
     const stacked = () =>
       [...drawn.values()].sort((a, b) => Number(isUp(a)) - Number(isUp(b)) || byStack(a, b));
@@ -3012,17 +3053,26 @@ export default function ProjectMap({
       if (!id || !entry) return;
       const { project, shape, casing, stripes, band, dot } = entry;
       const selected = isSelected(selectedRef, groupRef, id);
-      const emphasized = selected || id === highlightedRef.current;
+      const emphasized =
+        selected || id === highlightedRef.current || id === pointedRef.current;
       // The open project stays at full strength; the rest step back.
       for (const layer of [shape, casing, stripes, band, dot])
         layer?.getElement()?.classList.toggle("is-selected", selected);
       const shapeOptions = projectStyle(project, emphasized);
-      shape.setStyle(shapeOptions);
+      const color = statuses[project.status].color;
+      // Hovered, an alignment or dot brightens too; open, it keeps its colour.
+      const lit = emphasized && !selected;
+      shape.setStyle({
+        ...shapeOptions,
+        color: lit && project.geometryType === "line" ? brighter(color) : color,
+      });
+      dot.setStyle({ fillColor: lit ? brighter(color) : color });
       casing?.setStyle({ weight: shapeOptions.weight + 4 });
       const mode = lineMode(project);
       if (mode) stripes?.setStyle(lineInlay(emphasized, mode));
       band?.setStyle(districtBand(emphasized));
-      dot.setRadius(dotRadius(emphasized));
+      // A dot under the pointer keeps its size; open or its card hovered, it grows.
+      dot.setRadius(dotRadius(selected || id === highlightedRef.current));
       const group = groupOf.get(id);
       // Inside a group, the group lights up in its place.
       group
