@@ -1,11 +1,18 @@
 "use client";
-import { useRef, useState, type ComponentType, type ReactNode } from "react";
+import {
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ComponentType,
+  type ReactNode,
+} from "react";
 import { Menu } from "@base-ui/react/menu";
 import {
   Bell,
   Bookmark,
   ChevronRight,
   Inbox,
+  List as ListIcon,
   LogOut,
   Moon,
   Settings,
@@ -21,10 +28,20 @@ import { DropdownMenu, DropdownPopup, DropdownTrigger } from "./dropdown";
 import { Radio } from "./choice-mark";
 import { cx } from "../lib/cn";
 import {
+  storedLegend,
+  storeLegend,
+  subscribeLegend,
+} from "../lib/explore-state";
+import {
   countBadge,
   menuItem as item,
   menuSeparator as separator,
 } from "../lib/ui";
+
+/** Whether the map's legend is shown, as the settings keep it. */
+function useLegend() {
+  return useSyncExternalStore(subscribeLegend, storedLegend, () => false);
+}
 
 function Count({ count }: { count: number }) {
   return count > 0 ? (
@@ -35,8 +52,8 @@ function Count({ count }: { count: number }) {
 /**
  * The signed-in member's menu from their avatar. On phones, a sheet headed
  * by who they are (avatar, name, "Se profil"), then what they saved, their
- * alerts and their suggestions, how the list is laid out, dark mode and the
- * settings, then logging out. Moderators switch
+ * alerts and their suggestions, how the list is laid out, the map's
+ * legend, dark mode and the settings, then logging out. Moderators switch
  * moderator mode off to view the app as a member, and, with it on, reach
  * the suggestion queue and Ettersyn just below it. On desktop, a card up
  * from the account's pill previewing their profile, with the way to all of
@@ -87,6 +104,7 @@ export default function AccountMenu({
 }) {
   const { user, isModerator, memberView, canModerate } = useAuth();
   const dark = useTheme() === "dark";
+  const legend = useLegend();
   const [sheetOpen, setSheetOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   // A panel opened from the menu returns focus to the avatar, not to the
@@ -158,13 +176,21 @@ export default function AccountMenu({
         : []),
       ...display.map((action, index) => ({ ...action, divided: index === 0 })),
       {
+        id: "legend",
+        label: "Tegnforklaring",
+        icon: <ListIcon size={20} />,
+        checked: legend,
+        onSelect: () => storeLegend(!legend),
+        keepsOpen: true,
+        divided: display.length === 0,
+      },
+      {
         id: "theme",
         label: "Mørk modus",
         icon: <Moon size={20} />,
         checked: dark,
         onSelect: toggleTheme,
         keepsOpen: true,
-        divided: display.length === 0,
       },
       {
         id: "settings",
@@ -281,8 +307,8 @@ export type ViewOption<V extends string> = {
 
 /**
  * Desktop: the settings' button on the account's pill, and its menu up from
- * it: the list's view (Kompakt / Utvidet, a radio at each row's end), dark
- * mode and, signed in, the way to all the settings.
+ * it: the list's view (Kompakt / Utvidet, a radio at each row's end), the
+ * map's legend, dark mode and, signed in, the way to all the settings.
  */
 export function SettingsMenu<V extends string>({
   triggerClassName,
@@ -300,6 +326,7 @@ export function SettingsMenu<V extends string>({
   onSettings?: () => void;
 }) {
   const dark = useTheme() === "dark";
+  const legend = useLegend();
   const button = useRef<HTMLButtonElement>(null);
   // A panel opened from the menu returns focus to the button, not to the
   // item that is gone once the menu closes.
@@ -348,6 +375,15 @@ export function SettingsMenu<V extends string>({
             <Menu.Separator className={separator} />
           </>
         )}
+        <Menu.CheckboxItem
+          className={item}
+          checked={legend}
+          onCheckedChange={storeLegend}
+        >
+          <ListIcon size={16} aria-hidden="true" />
+          <span className="mr-3 flex-1">Tegnforklaring</span>
+          <SwitchTrack on={legend} />
+        </Menu.CheckboxItem>
         <Menu.CheckboxItem
           className={item}
           checked={dark}

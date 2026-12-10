@@ -1001,7 +1001,7 @@ export default memo(function Explorer({
     if (transit.on) void import("./transit-panel");
   }, [transit.on]);
 
-  // The layer menu's switches: projects, the legend, transit (and its
+  // The layer menu's switches: projects, Tidsreise, transit (and its
   // lines and vehicles while it's on), and moderators' OSM mode.
   const mapOverlays = useMemo(
     () => [
@@ -1010,13 +1010,6 @@ export default memo(function Explorer({
         icon: <Shapes size={18} />,
         on: !projectsHidden,
         onToggle: () => storeProjectsHidden(!projectsHidden),
-        quiet: true,
-      },
-      {
-        label: "Tegnforklaring",
-        icon: <ListIcon size={18} />,
-        on: legendShown,
-        onToggle: () => storeLegend(!legendShown),
         quiet: true,
       },
       {
@@ -1065,7 +1058,6 @@ export default memo(function Explorer({
     ],
     [
       projectsHidden,
-      legendShown,
       timeTravel.on,
       timeTravel.toggle,
       transit.on,
@@ -3340,8 +3332,8 @@ export default memo(function Explorer({
     loginButton
   ) : (
     // Signed out on phones, settings stand beside logging in in the bar's
-    // account tile, as on desktop's pill: a drawer with the list's views
-    // and dark mode. Signed in, the account's drawer holds them.
+    // account tile, as on desktop's pill: a drawer with the list's views,
+    // the map's legend and dark mode. Signed in, the account's drawer holds them.
     <>
       <button
         type="button"
@@ -3361,13 +3353,21 @@ export default memo(function Explorer({
           actions={[
             ...densityRows(density),
             {
+              id: "legend",
+              label: "Tegnforklaring",
+              icon: <ListIcon size={20} />,
+              checked: legendShown,
+              onSelect: () => storeLegend(!legendShown),
+              keepsOpen: true,
+              divided: true,
+            },
+            {
               id: "theme",
               label: "Mørk modus",
               icon: <Moon size={20} />,
               checked: dark,
               onSelect: toggleTheme,
               keepsOpen: true,
-              divided: true,
             },
           ]}
           onClose={() => setSettingsSheetOpen(false)}

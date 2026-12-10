@@ -876,7 +876,7 @@ test.describe("account menu", () => {
     await page.keyboard.press("Escape");
     await expect(trigger).toBeFocused();
 
-    // Settings: the list's views, dark mode and the way to every setting,
+    // Settings: the list's views, the legend, dark mode and the way to every setting,
     // in that order. Members have no suggestions page, nor a moderator's
     // view to leave.
     const settingsButton = pill.getByRole("button", { name: "Innstillinger", exact: true });
@@ -884,9 +884,9 @@ test.describe("account menu", () => {
     await settingsButton.click();
     await expect(
       settingsMenu.locator('[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]'),
-    ).toHaveText(["Kompakt", "Utvidet", "Mørk modus", "Innstillinger"]);
+    ).toHaveText(["Kompakt", "Utvidet", "Tegnforklaring", "Mørk modus", "Innstillinger"]);
     await expect(settingsMenu.getByRole("menuitem")).toHaveText(["Innstillinger"]);
-    await expect(settingsMenu.getByRole("menuitemcheckbox")).toHaveText(["Mørk modus"]);
+    await expect(settingsMenu.getByRole("menuitemcheckbox")).toHaveText(["Tegnforklaring", "Mørk modus"]);
     await expect(
       settingsMenu.getByRole("group", { name: "Visning" }).getByRole("menuitemradio"),
     ).toHaveText(["Kompakt", "Utvidet"]);
@@ -986,7 +986,7 @@ test.describe("account menu", () => {
       page
         .getByRole("menu", { name: "Innstillinger" })
         .locator('[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]'),
-    ).toHaveText(["Kompakt", "Utvidet", "Mørk modus", "Innstillinger"]);
+    ).toHaveText(["Kompakt", "Utvidet", "Tegnforklaring", "Mørk modus", "Innstillinger"]);
     await page.keyboard.press("Escape");
 
     await shield.click();
