@@ -144,6 +144,8 @@ const shapes = {
 };
 /** How far right of a vehicle its code starts. */
 const codeGap = { bus: 7, other: 14 };
+/** Room round a code's sprite for its halo, in CSS pixels. */
+const labelPad = 2;
 /** How near a press must come to a vehicle, past its halo. */
 const reach = { bus: 6, other: 10 };
 
@@ -421,6 +423,7 @@ export function vehicleLayer(
   const family = getComputedStyle(map.getContainer()).fontFamily;
   const font = `600 10.5px ${family}`;
   const widths = new Map<string, number>();
+  const sprites = new Map<string, HTMLCanvasElement>();
 
   const visible = (item: Drawn) => !item.bus || view.zoom >= busZoom;
 
@@ -460,10 +463,39 @@ export function vehicleLayer(
   };
   void document.fonts?.ready.then(() => {
     widths.clear();
+    sprites.clear();
     placeLabels();
     dirty = true;
     schedule();
   });
+
+  // Each code is drawn once, halo and all, onto a sprite of its own, and the
+  // sprite set where it goes: an image lands smoothly between pixels, which
+  // type doesn't (it steps a pixel at a time, one way and then the other).
+  const spriteOf = (code: string, width: number, fill: string, ink: string, ratio: number) => {
+    const key = `${code} ${fill} ${ink} ${haloColor} ${ratio}`;
+    let sprite = sprites.get(key);
+    if (sprite) return sprite;
+    if (sprites.size > 400) sprites.clear();
+    sprite = document.createElement("canvas");
+    sprite.width = Math.ceil((width + 2 * labelPad) * ratio);
+    sprite.height = Math.ceil((16 + 2 * labelPad) * ratio);
+    const context = sprite.getContext("2d");
+    if (context) {
+      context.setTransform(ratio, 0, 0, ratio, 0, 0);
+      context.translate(labelPad, labelPad + 8);
+      context.font = font;
+      context.textBaseline = "middle";
+      context.fillStyle = haloColor;
+      context.fillRect(-1.5, -9.5, width + 3, 19);
+      context.fillStyle = fill;
+      context.fillRect(0, -8, width, 16);
+      context.fillStyle = ink;
+      context.fillText(code, 5, 0.5);
+    }
+    sprites.set(key, sprite);
+    return sprite;
+  };
 
   const drawLabels = (now: number) => {
     if (!labels?.width) return;
@@ -473,27 +505,21 @@ export function vehicleLayer(
     context.setTransform(1, 0, 0, 1, 0, 0);
     context.clearRect(0, 0, labels.width, labels.height);
     if (!labeled.length) return;
-    context.setTransform(ratio, 0, 0, ratio, 0, 0);
-    context.font = font;
-    context.textBaseline = "middle";
+    context.imageSmoothingEnabled = true;
     const scale = 2 ** view.zoom;
     for (const { item, width } of labeled) {
       const [wx, wy] = positionOf(item, now, view.zoom);
-      // On whole device pixels, for crisp type.
-      const x = Math.round((wx * scale - view.x) * ratio) / ratio;
-      const y = Math.round((wy * scale - view.y) * ratio) / ratio;
-      const left = x + (item.bus ? codeGap.bus : codeGap.other);
-      context.fillStyle = haloColor;
-      context.beginPath();
-      context.roundRect(left - 1.5, y - 9.5, width + 3, 19, 0);
-      context.fill();
       const color = shown(item.color);
-      context.fillStyle = color;
-      context.beginPath();
-      context.roundRect(left, y - 8, width, 16, 0);
-      context.fill();
-      context.fillStyle = color === item.color ? item.ink : textOn(color);
-      context.fillText(item.code, left + 5, y + 0.5);
+      const sprite = spriteOf(item.code, width, color, color === item.color ? item.ink : textOn(color), ratio);
+      // In device pixels: between them while it glides, on whole ones once
+      // it stands, for crisp type.
+      let x = (wx * scale - view.x + (item.bus ? codeGap.bus : codeGap.other) - labelPad) * ratio;
+      let y = (wy * scale - view.y - 8 - labelPad) * ratio;
+      if (now >= item.start + item.glide) {
+        x = Math.round(x);
+        y = Math.round(y);
+      }
+      context.drawImage(sprite, x, y);
     }
   };
 
