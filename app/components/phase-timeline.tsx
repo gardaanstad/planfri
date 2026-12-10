@@ -462,6 +462,8 @@ export default function PhaseTimeline({
   const steps = project.timeline;
   const labels = stepLabels(steps);
   const names = stepNames(steps);
+  // Along the line, a stretch that's over is named so: Planlagt 2014–2020.
+  const stretchNames = stepNames(steps, { past: true });
   const fieldNames = edit ? dateNames(steps) : [];
   const years = edit || phasesOnly ? undefined : yearDrift(project);
   const yearNote = years && yearDriftText(years);
@@ -1209,7 +1211,7 @@ export default function PhaseTimeline({
    * it runs, from its date to the next one's.
    */
   const stretchTip = (index: number) => {
-    const name = names[index];
+    const name = stretchNames[index];
     const from = texts[index]?.date;
     const to = index < last ? texts[index + 1]?.date : undefined;
     if (from && to)

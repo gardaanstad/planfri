@@ -8,16 +8,17 @@ import {
   projectHref,
   projectPlace,
   type ListProject,
-  type Status,
   statuses,
 } from "../lib/data";
 import {
   phaseSpans,
+  type PhaseSpan,
   programmeOf,
   programmeTotals,
   relatedOf,
   sectionsOf,
 } from "../lib/programmes";
+import { stepNames } from "../lib/timeline";
 import { highlightProject, openProject } from "../lib/project-overlay";
 import { cx } from "../lib/cn";
 import { keyboardFocused, menuSeparator, statusTone } from "../lib/ui";
@@ -162,11 +163,15 @@ function yearTicks(from: number, to: number) {
   return ticks;
 }
 
-/** "Planlegges 2017–2018", "Under bygging siden 2018", "… 2018–2033". */
-function spanLabel(name: string, start: number, end: number, running: boolean) {
-  if (running) return `${name} siden ${year(start)}`;
-  const years =
-    year(start) === year(end) ? `${year(start)}` : `${year(start)}–${year(end)}`;
+/**
+ * A stretch of a section's timeline as its bar's tooltip names it: the one
+ * it's in up to now "Planlegges siden 2018", one before it as over
+ * ("Planlagt 2014–2020", "Lå på is 2023–2026"), others "Under bygging
+ * 2020–2030".
+ */
+function spanLabel(name: string, { from, to }: PhaseSpan, running: boolean) {
+  if (running) return `${name} siden ${year(from)}`;
+  const years = year(from) === year(to) ? `${year(from)}` : `${year(from)}–${year(to)}`;
   return `${name} ${years}`;
 }
 
@@ -179,13 +184,6 @@ function doneWhen(section: ListProject) {
   if (!year) return "";
   return section.status === "completed" ? year : `ferdig ${year}`;
 }
-
-const phaseNames: Record<Status, string> = {
-  proposed: "Foreslått",
-  planned: "Planlegges",
-  construction: "Under bygging",
-  completed: "Ferdig",
-};
 
 /**
  * A programme's sections in order, each with when its phases run as bars
@@ -206,11 +204,12 @@ export function ProgrammeSections({
   const now = useNow() ?? Date.parse(programme.updated);
   const timelines = sections.map((section) => {
     const { spans, done } = phaseSpans(section, now);
+    const names = stepNames(section.timeline, { past: true });
     const finish = finishYear(section);
     // When it's due, if it isn't done yet: a ring where it should finish.
     const due =
       section.status !== "completed" && finish ? dateTime(finish) : undefined;
-    return { spans, done, due };
+    return { spans, done, due, names };
   });
   const times = timelines.flatMap(({ spans, done, due }) => [
     ...spans.flatMap((span) => [span.from, span.to]),
@@ -272,7 +271,7 @@ export function ProgrammeSections({
       )}
       <ol className="isolate -my-2" aria-label="Delstrekninger">
         {sections.map((section, index) => {
-          const { spans, done, due } = timelines[index];
+          const { spans, done, due, names } = timelines[index];
           const when = doneWhen(section);
           return (
             <li key={section.id}>
@@ -302,11 +301,11 @@ export function ProgrammeSections({
                     aria-hidden="true"
                     data-section-bar=""
                   >
-                    {spans.flatMap(({ phase, shelved, from: start, to: end }) => {
+                    {spans.flatMap((span) => {
+                      const { phase, from: start, to: end } = span;
                       const label = spanLabel(
-                        shelved ? "Lagt på is" : phaseNames[phase],
-                        start,
-                        end,
+                        names[span.index],
+                        span,
                         phase === section.status && end === Math.max(now, start),
                       );
                       // What lies ahead is lighter than what has been.

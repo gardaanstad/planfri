@@ -193,6 +193,8 @@ export function framePoints(project: ListProject, projects: ListProject[]): Poin
 /** A stretch of a section's timeline in one step, in ms. */
 export type PhaseSpan = {
   phase: Status;
+  /** Its step's place in the timeline. */
+  index: number;
   /** A proposal set aside. */
   shelved?: boolean;
   from: number;
@@ -235,6 +237,7 @@ export function phaseSpans(
     if (to !== undefined && to > at)
       spans.push({
         phase: step.phase,
+        index,
         ...(step.shelved && { shelved: true }),
         from: at,
         to,

@@ -178,15 +178,31 @@ const statusNames: Record<Status, string> = {
   completed: "Ferdig",
 };
 
+/** Each status as one that's over, and a proposal set aside. */
+const pastStatusNames: Record<Status, string> = {
+  proposed: "Foreslått",
+  planned: "Planlagt",
+  construction: "Bygget",
+  completed: "Ferdig",
+};
+
 /**
  * Each step as a status, as the editor's controls name it: Planlegges,
  * Under bygging, Lagt på is; one that comes again "Planlegges på nytt",
- * a third time "Planlegges (3. gang)".
+ * a third time "Planlegges (3. gang)". With `past`, those before the one
+ * it's in are named as over, as a stretch of the line is: Planlagt, Bygget,
+ * Lå på is, "Planlagt på nytt".
  */
-export function stepNames(steps: readonly ListStep[]) {
+export function stepNames(steps: readonly ListStep[], { past = false } = {}) {
   const counts = occurrences(steps);
+  const current = nowIndex(steps);
   return steps.map((step, index) => {
-    const name = step.shelved ? "Lagt på is" : statusNames[step.phase];
+    const over = past && index < current;
+    const name = step.shelved
+      ? over
+        ? "Lå på is"
+        : "Lagt på is"
+      : (over ? pastStatusNames : statusNames)[step.phase];
     const { nth, again } = counts[index];
     return !again ? name : nth <= 2 ? `${name} på nytt` : `${name} (${nth}. gang)`;
   });
