@@ -44,6 +44,8 @@
  *   },
  *   "website": "https://www.banenor.no/…",
  *   "shape": "line",
+ *   "address": "Kirkegata 3, 1530 Moss",
+ *   "point": [59.43578, 10.66024],
  *   "partOf": "InterCity Vestfoldbanen",
  *   "related": ["Ny Moss stasjon"]
  * }
@@ -73,6 +75,11 @@
  * and takes input until its `deadline`, a day, at `url`.
  * `budget` may be an estimate, `"Est. 53,2 mrd. kr"`: Planfri keeps the figure,
  * and the description says it's an estimate.
+ * `address` is where a project stands by its street address, and `point`
+ * that address's spot, `[lat, lng]`, looked up by the research script
+ * (Kartverket's addresses): a project not yet drawn gets a dot there (a
+ * drawing of that one point, shown as a dot however close the map is), and
+ * needs no drawing to be added.
  * `estimates` lists earlier figures for the budget and the year it's due:
  * each the value then, when it was given and the page that says so.
  *
@@ -97,6 +104,7 @@ import {
   withEvents,
 } from "./data";
 import { isDay, osloDay } from "./consultations";
+import { inNorway } from "./geometry";
 import {
   addPhase,
   keepIds,
@@ -222,7 +230,8 @@ export type RawInputField =
   | "website"
   | "partOf"
   | "sections"
-  | "related";
+  | "related"
+  | "geometry";
 
 export type RawInputResult =
   | {
@@ -230,6 +239,8 @@ export type RawInputResult =
       /** The fields the patch fills, in form order. */
       filled: RawInputField[];
       warnings: string[];
+      /** The address its dot is on, as the research gave it. */
+      address?: string;
     }
   | { error: string };
 
@@ -255,6 +266,8 @@ const known = new Set([
   "estimates",
   "website",
   "shape",
+  "address",
+  "point",
   "partOf",
   "programme",
   "sections",
@@ -283,6 +296,7 @@ export const rawFieldNames: Record<RawInputField, string> = {
   partOf: "program",
   sections: "delstrekninger",
   related: "relaterte prosjekter",
+  geometry: "plassering",
 };
 
 /** "a, b og c". */
@@ -732,6 +746,20 @@ export function readRawInput(
     else warnings.push(`Kjenner ikke formen «${String(raw.shape)}»`);
   }
 
+  // A dot on its address: only before anything is drawn, as the shape.
+  const address =
+    typeof raw.address === "string" && raw.address.trim()
+      ? raw.address.trim()
+      : undefined;
+  if (raw.point !== undefined && !draft.geometry.length && raw.programme !== true) {
+    if (inNorway(raw.point)) {
+      patch.geometry = [raw.point];
+      patch.geometryType = "area";
+      patch.center = raw.point;
+      filled.add("geometry");
+    } else warnings.push("Punktet er ikke i Norge; tegn prosjektet i kartet");
+  }
+
   // A new project only: a programme, made of sections.
   if (raw.programme === true && !draft.id) {
     patch.programme = true;
@@ -801,10 +829,12 @@ export function readRawInput(
     "partOf",
     "sections",
     "related",
+    "geometry",
   ];
   return {
     patch,
     filled: order.filter((field) => filled.has(field)),
     warnings,
+    ...(filled.has("geometry") && address && { address }),
   };
 }

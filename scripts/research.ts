@@ -27,12 +27,15 @@
  * fetched, events or dated steps out of order, a timeline without one step
  * `now` or with a dated step unsourced, an estimated budget (`Est. …`)
  * without its line in the description ("Budsjettet er et anslag …", after
- * the quote's source).
+ * the quote's source). An `address` is looked up in Kartverket's addresses
+ * (Geonorge), and must name one: its spot is printed.
  *
  * `suggest` checks the answer as `check` does and, with nothing to fix, sends
  * it to Planfri's Forslag as "Agent" (`/api/agent`): a new project, or changes
  * to one named by `--project` (its address or id) or by the same title. A
- * moderator opens it in the editor, draws it and saves. It goes to
+ * moderator opens it in the editor, draws it and saves; one with an
+ * `address` goes with its spot as `point`, a dot on the map, and is
+ * approved in Forslag as it is. It goes to
  * www.planfri.no with `PLANFRI_AGENT_TOKEN` (from the environment or
  * `~/.config/planfri/agent.env`), or with `--local` to this worktree's dev
  * server, which takes "dev" unless it has an `AGENT_TOKEN` of its own.
@@ -347,6 +350,7 @@ const keyOrder = [
   "sections",
   "related",
   "shape",
+  "address",
 ];
 /** A step's phase: the four, and `shelved` for a proposal set aside. */
 const stepPhases = ["proposed", "shelved", "planned", "construction", "completed"];
@@ -356,12 +360,15 @@ const blank: Project = { ...blankProject, geometryType: "line" };
 
 async function checkCommand(args: string[]) {
   const pasted = args[0] ? readFileSync(args[0], "utf8") : await Bun.stdin.text();
-  if (!review(pasted)) process.exit(1);
+  if (!(await review(pasted))) process.exit(1);
   console.log("No problems found.");
 }
 
-/** Prints what breaks the skill's rules; whether nothing does. */
-function review(pasted: string) {
+/**
+ * Prints what breaks the skill's rules; whether nothing does, and then the
+ * spot its `address` is on, if any.
+ */
+async function review(pasted: string): Promise<false | { point?: [number, number] }> {
   const problems: string[] = [];
   const result = readRawInput(pasted, blank);
   if ("error" in result) {
@@ -532,8 +539,67 @@ function review(pasted: string) {
       problems.push(`The description isn't word for word in its source, ${quoted.url}`);
   }
 
+  let point: [number, number] | undefined;
+  if (raw.point !== undefined)
+    problems.push(`"point" is looked up from "address"; leave it out`);
+  if (raw.address !== undefined) {
+    if (raw.programme === true) problems.push(`A programme has no "address"`);
+    if (raw.shape === "line") problems.push(`A line has no "address"; leave it out`);
+    const found =
+      typeof raw.address === "string" && raw.address.trim()
+        ? await locate(raw.address.trim())
+        : `"address" is a street address: "Kirkegata 3, 1530 Moss"`;
+    if (typeof found === "string") problems.push(found);
+    else {
+      point = found.point;
+      console.log(`Address: ${found.name} (${point[0]}, ${point[1]})`);
+    }
+  }
+
   if (problems.length) console.log(problems.map((problem) => `- ${problem}`).join("\n"));
-  return !problems.length;
+  return problems.length ? false : { point };
+}
+
+/**
+ * An address's spot, `[lat, lng]`, from Kartverket's addresses (Geonorge's
+ * open API), or what's wrong: none found, or several.
+ */
+async function locate(address: string) {
+  const url = new URL("https://ws.geonorge.no/adresser/v1/sok");
+  url.searchParams.set("sok", address);
+  url.searchParams.set("treffPerSide", "5");
+  url.searchParams.set("utkoordsys", "4258");
+  let body: {
+    adresser?: {
+      adressetekst: string;
+      postnummer: string;
+      poststed: string;
+      representasjonspunkt: { lat: number; lon: number };
+    }[];
+  };
+  try {
+    const response = await fetch(url, { headers: { "user-agent": agent } });
+    if (!response.ok) return `Kartverket's addresses answered ${response.status}; try again`;
+    body = await response.json();
+  } catch (error) {
+    return `Couldn't reach Kartverket's addresses: ${(error as Error).message}`;
+  }
+  const hits = body.adresser ?? [];
+  const named = (hit: (typeof hits)[number]) =>
+    `${hit.adressetekst}, ${hit.postnummer} ${hit.poststed}`;
+  if (!hits.length)
+    return `No address "${address}" in Kartverket's register; check it, or leave "address" out (one not built may have none yet)`;
+  if (hits.length > 1)
+    return `"${address}" is several addresses (${hits.slice(0, 3).map(named).join("; ")}); add the postcode or place`;
+  const [hit] = hits;
+  const round = (value: number) => Math.round(value * 1e6) / 1e6;
+  return {
+    name: named(hit),
+    point: [round(hit.representasjonspunkt.lat), round(hit.representasjonspunkt.lon)] as [
+      number,
+      number,
+    ],
+  };
 }
 
 /** The line an estimated budget adds to the description. */
@@ -604,11 +670,15 @@ async function suggestCommand(args: string[]) {
     console.log("The note is short (≤300 characters) and has no links: put them in the JSON's sources.");
     process.exit(1);
   }
-  if (!review(pasted)) {
+  const located = await review(pasted);
+  if (!located) {
     console.log("Not sent: fix these and run it again.");
     process.exit(1);
   }
-  const raw = pasted.slice(pasted.indexOf("{"), pasted.lastIndexOf("}") + 1);
+  let raw = pasted.slice(pasted.indexOf("{"), pasted.lastIndexOf("}") + 1);
+  // The address's spot goes along, for the dot on the map.
+  if (located.point)
+    raw = JSON.stringify({ ...JSON.parse(raw), point: located.point }, null, 2);
   const site = siteFor(local);
   let token = process.env.PLANFRI_AGENT_TOKEN;
   if (local) token = process.env.AGENT_TOKEN || "dev";

@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 import {
   blankProject,
   categoryTree,
+  dotZoomOf,
   formatBudget,
   parseBudget,
   type Project,
@@ -176,6 +177,38 @@ test("research leaves what it doesn't name, and adds only new events", () => {
   expect(result.warnings).toEqual([
     "Kilden til «Kontrakt signert» må være en https-lenke: http://example.no",
   ]);
+});
+
+test("an address's point places a new project as a dot, which needs no drawing", () => {
+  const result = readRawInput(
+    JSON.stringify({
+      planfri: 2,
+      title: "Kirkegata 3",
+      categories: ["Bolig"],
+      shape: "line",
+      address: "Kirkegata 3, 1530 Moss",
+      point: [59.43578, 10.66024],
+    }),
+    blank,
+  );
+  if ("error" in result) throw new Error(result.error);
+  expect(result.filled).toContain("geometry");
+  expect(result.address).toBe("Kirkegata 3, 1530 Moss");
+  // The spot alone, a dot at every zoom, whatever the shape said.
+  expect(result.patch.geometryType).toBe("area");
+  expect(result.patch.geometry).toEqual([[59.43578, 10.66024]]);
+  expect(result.patch.center).toEqual([59.43578, 10.66024]);
+  expect(dotZoomOf({ ...blank, ...result.patch } as Project)).toBe(Infinity);
+  // Drawn already, or outside Norway: the drawing stays as it is.
+  const drawn = readRawInput('{"title": "Ny", "point": [59.4, 10.6]}', {
+    ...blank,
+    geometry: [[59, 10], [59.1, 10.1]],
+  });
+  expect(drawn).not.toHaveProperty("patch.geometry");
+  const abroad = readRawInput('{"title": "Ny", "point": [48.85, 2.35]}', blank);
+  if ("error" in abroad) throw new Error(abroad.error);
+  expect(abroad.patch.geometry).toBeUndefined();
+  expect(abroad.warnings).toEqual(["Punktet er ikke i Norge; tegn prosjektet i kartet"]);
 });
 
 test("research adds consultations with their deadlines, and updates one it knows", () => {

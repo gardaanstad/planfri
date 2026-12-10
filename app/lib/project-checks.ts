@@ -219,6 +219,8 @@ export function degenerateDrawing(
   const points = project.geometry;
   const distinct = new Set(points.map(([lat, lng]) => `${lat},${lng}`)).size;
   if (project.geometryType === "line") return distinct < 2;
+  // A dot on an address is one point on purpose.
+  if (points.length === 1) return false;
   if (distinct < 3) return true;
   // Shoelace: an area whose corners all lie on one line has none.
   const area = points.reduce((sum, [lat, lng], index) => {

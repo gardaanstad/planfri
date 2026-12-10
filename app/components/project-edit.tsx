@@ -8,6 +8,7 @@ import {
   formatBudget,
   formatEventDate,
   formatPhaseDate,
+  isDot,
   isPost,
   ownPhotos,
   type PhaseStep,
@@ -256,10 +257,12 @@ export const fields: Record<
     label: "Kart",
     keys: ["geometry", "geometryType"],
     show: (p) =>
-      `${p.geometryType === "area" ? "Område" : "Trasé"} · ${p.geometry.length} punkter`,
-    // A programme is drawn by its sections.
+      isDot(p)
+        ? "Punkt"
+        : `${p.geometryType === "area" ? "Område" : "Trasé"} · ${p.geometry.length} punkter`,
+    // A programme is drawn by its sections; a dot stands on its address.
     error: (p) =>
-      p.programme || p.geometry.length >= minimumPoints(p)
+      p.programme || isDot(p) || p.geometry.length >= minimumPoints(p)
         ? undefined
         : `Minst ${minimumPoints(p)} punkter`,
   },

@@ -172,6 +172,8 @@ export const projectSchema = z.preprocess(
   .refine(
     (p) =>
       p.programme ||
+      // An area of one point is a dot, on its address.
+      (p.geometryType === "area" && p.geometry.length === 1) ||
       p.geometry.length >= (p.geometryType === "area" ? 3 : 2),
     "Tegn prosjektet i kartet.",
   )

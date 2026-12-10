@@ -6,7 +6,9 @@ description: Research Norwegian infrastructure or building projects on the web (
 # Research for Planfri
 
 Each project found goes to Planfri's Forslag as "Agent"; a moderator draws
-it and saves. You never deal with the map.
+it and saves. You never draw: a building or site with a street address
+gets `address`, which puts a dot on the map, and the moderator approves it
+as it is.
 
 **Accuracy beats completeness.** Every value needs a page you opened this
 session; a key left out costs nothing. Never fill a gap from memory.
@@ -99,6 +101,7 @@ All keys are optional but `planfri`.
 | `sections` | Only with `programme`: its sections in order along the route. |
 | `related` | A few projects it hangs together with, named by a source. |
 | `shape` | `"line"` for routes (roads, rail, tunnels, bridges, power lines), `"area"` for buildings, sites and districts. |
+| `address` | A building or site on one address (an apartment block, a school, a hall): its street address as a source gives it, with postcode or place, `"Kirkegata 3, 1530 Moss"`. `check` looks it up in Kartverket's register and prints the spot; `suggest` sends it as a dot. Never a line, a district or a programme. One not found (a new address not yet given): leave it out. |
 
 `suggest` checks that every source is a page you `read` and that quotes
 stand word for word in it.

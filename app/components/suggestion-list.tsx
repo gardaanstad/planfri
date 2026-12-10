@@ -896,6 +896,38 @@ function appliedAgentChange(change: AgentChange, included: FieldId[]) {
   };
 }
 
+/**
+ * An agent's new project placed by its address (a dot), saved as it reads:
+ * approved here, without drawing it in the editor. None without a dot.
+ */
+type AgentProject = {
+  project: Project;
+  /** Fields the editor wouldn't save as they are. */
+  invalid: FieldId[];
+  warnings: string[];
+  address?: string;
+};
+function readAgentProject(
+  raw: string,
+  projects: ListProject[],
+): AgentProject | null {
+  const read = readRawInput(raw, blankProject, projects);
+  if ("error" in read || !read.filled.includes("geometry")) return null;
+  const draft = { ...blankProject, ...read.patch } as Project;
+  const project = finalize(draft);
+  return {
+    project: {
+      ...project,
+      id: `prosjekt-${crypto.randomUUID().slice(0, 8)}`,
+      center: read.patch.center ?? project.center,
+      updated: new Date().toISOString(),
+    },
+    invalid: invalidFields(draft),
+    warnings: read.warnings,
+    address: read.address,
+  };
+}
+
 function PreviewMap({ project }: { project: Project }) {
   // A programme has no drawing of its own.
   if (project.programme || !project.geometry.length) return null;
@@ -908,11 +940,14 @@ function PreviewMap({ project }: { project: Project }) {
 
 function ProjectBody({
   project,
+  address,
   editing,
   overrides,
   onChange,
 }: {
   project: Project;
+  /** Where its dot is, said in place of the drawing. */
+  address?: string;
   editing: boolean;
   overrides: Overrides;
   onChange: (overrides: Overrides) => void;
@@ -977,10 +1012,12 @@ function ProjectBody({
           .map((id) => (
           <div key={id} className="contents">
             <dt className="border-t border-border py-1.5 text-muted">
-              {fields[id].label}
+              {id === "geometry" && address ? "Adresse" : fields[id].label}
             </dt>
             <dd className="border-t border-border py-1.5 pl-3 font-medium wrap-anywhere">
-              {fields[id].show(project, title)}
+              {id === "geometry" && address
+                ? address
+                : fields[id].show(project, title)}
             </dd>
           </div>
         ))}
@@ -1007,12 +1044,14 @@ function Warnings({ warnings }: { warnings: string[] }) {
 function AgentBody({
   suggestion,
   change,
+  placed,
   queue,
   excluded,
   onExclude,
 }: {
   suggestion: Extract<Suggestion, { kind: "agent" }>;
   change: AgentChange | { error: string } | null;
+  placed: AgentProject | null;
   queue: boolean;
   excluded: FieldId[];
   onExclude: (field: FieldId, excluded: boolean) => void;
@@ -1049,6 +1088,26 @@ function AgentBody({
       </div>
     );
   }
+  if (placed)
+    return (
+      <div className="space-y-3">
+        <ProjectBody
+          project={placed.project}
+          address={placed.address}
+          editing={false}
+          overrides={{}}
+          onChange={() => {}}
+        />
+        {queue && placed.invalid.length > 0 && (
+          <Warnings
+            warnings={[
+              `Må rettes i editoren: ${joinNames(placed.invalid.map((id) => fields[id].label.toLowerCase()))}`,
+            ]}
+          />
+        )}
+        <Warnings warnings={placed.warnings} />
+      </div>
+    );
   const read = readRawInput(suggestion.data.raw, blankProject, projects);
   if ("error" in read)
     return <p className="text-ui text-danger">{read.error}</p>;
@@ -1223,6 +1282,14 @@ function SuggestionRow({
     () => (mounted && record ? readAgentChange(raw, record, projects) : null),
     [mounted, record, raw, projects],
   );
+  // A new project an agent placed on its address: approved here as it is.
+  const placed = useMemo(
+    () =>
+      mounted && suggestion.kind === "agent" && !suggestion.projectId
+        ? readAgentProject(raw, projects)
+        : null,
+    [mounted, suggestion, raw, projects],
+  );
   const changeIds =
     suggestion.kind === "correction"
       ? changedIds(suggestion.data.changes)
@@ -1230,8 +1297,9 @@ function SuggestionRow({
         ? agentChange.ids
         : [];
   const included = changeIds.filter((id) => !excluded.includes(id));
-  const blocked =
-    agentChange && !("error" in agentChange)
+  const blocked = placed
+    ? placed.invalid.length > 0
+    : agentChange && !("error" in agentChange)
       ? included.some((id) => agentChange.invalid.includes(id))
       : Boolean(agentChange);
   const onExclude = (field: FieldId, out: boolean) =>
@@ -1255,6 +1323,21 @@ function SuggestionRow({
     }
   }
   function approve() {
+    if (placed) {
+      const { project } = placed;
+      return void run(() =>
+        onReview(
+          { action: "approve", id: suggestion.id, projectId: project.id },
+          () =>
+            mutate({
+              action: "project",
+              project,
+              create: true,
+              membership: Boolean(project.partOf),
+            }),
+        ),
+      );
+    }
     if (agentChange && !("error" in agentChange)) {
       const { project, membership } = appliedAgentChange(agentChange, included);
       return void run(() =>
@@ -1284,7 +1367,7 @@ function SuggestionRow({
   const reject = () =>
     void run(() => onReview({ action: "reject", id: suggestion.id, reason }));
   // Approved here, or (a new project from an agent) drawn in the editor.
-  const inEditor = agent && !record;
+  const inEditor = agent && !record && !placed;
   const canEdit = queue && (suggestion.kind === "project" || suggestion.kind === "update");
 
   return (
@@ -1382,6 +1465,7 @@ function SuggestionRow({
                 <AgentBody
                   suggestion={suggestion}
                   change={agentChange}
+                  placed={placed}
                   queue={queue}
                   excluded={excluded}
                   onExclude={onExclude}
@@ -1450,7 +1534,7 @@ function SuggestionRow({
                       {editing ? "Ferdig" : "Rediger"}
                     </button>
                   )}
-                  {queue && agent && record && openResearch && (
+                  {queue && agent && (record || placed) && openResearch && (
                     // To draw or adjust it before saving, which approves it.
                     <button
                       type="button"
@@ -1517,7 +1601,8 @@ function SuggestionRow({
                           disabled={
                             busy ||
                             blocked ||
-                            ((suggestion.kind === "correction" || agent) &&
+                            ((suggestion.kind === "correction" ||
+                              (agent && !placed)) &&
                               !included.length)
                           }
                           onClick={approve}

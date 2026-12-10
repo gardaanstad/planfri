@@ -562,6 +562,8 @@ const maxDotZoom = 16;
  * alignment or area does, sooner when it's small enough to be a scribble.
  */
 export function dotZoomOf(project: ListProject) {
+  // A dot on an address stays one, however close.
+  if (isDot(project)) return Infinity;
   const line = project.geometryType === "line";
   const { size } = projectedShape(project);
   // Zoom 0 draws the world 256 pixels wide, each zoom step twice that.
@@ -571,6 +573,12 @@ export function dotZoomOf(project: ListProject) {
     : maxDotZoom;
   return Math.min(Math.max(line ? lineDotZoom : areaDotZoom, fits), maxDotZoom);
 }
+/**
+ * A project placed on one spot (its address) rather than drawn: a dot on
+ * the map at every zoom.
+ */
+export const isDot = (project: Pick<ListProject, "geometry" | "geometryType">) =>
+  project.geometryType === "area" && project.geometry.length === 1;
 /** The point halfway along a line, so its dot sits on the alignment. */
 export function lineMidpoint(points: Point[]): Point {
   if (points.length < 2) return points[0];

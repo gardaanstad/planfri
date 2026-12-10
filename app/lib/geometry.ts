@@ -45,3 +45,17 @@ export function insidePolygon(
   }
   return within;
 }
+
+/** Whether `[lat, lng]` is one in or near Norway (Svalbard too). */
+export function inNorway(point: unknown): point is [number, number] {
+  if (!Array.isArray(point) || point.length !== 2) return false;
+  const [lat, lng] = point;
+  return (
+    typeof lat === "number" &&
+    typeof lng === "number" &&
+    lat >= 57 &&
+    lat <= 81 &&
+    lng >= 3 &&
+    lng <= 35
+  );
+}
