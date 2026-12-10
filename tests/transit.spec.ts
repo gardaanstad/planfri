@@ -970,6 +970,18 @@ test("the transit layer turns on from the layer menu, and a station shows its de
   await page.keyboard.press("Escape");
   await expect(map).toHaveAttribute("data-transit", "");
   await expect(page.locator("[data-overlay-on]")).toBeVisible();
+  // It clears the map for itself: the list steps aside and projects go off,
+  // and its bar brings them back together.
+  const sidebar = page.locator("[data-sidebar-mode]");
+  const transitBar = page.getByRole("group", { name: "Kollektivtransport" });
+  const projectsBox = transitBar.getByRole("checkbox", { name: "Prosjekter" });
+  await expect(sidebar).toHaveAttribute("data-sidebar-mode", "collapsed");
+  await expect(projectsBox).toHaveAttribute("aria-checked", "false");
+  await projectsBox.click();
+  await expect(projectsBox).toHaveAttribute("aria-checked", "true");
+  await expect(sidebar).toHaveAttribute("data-sidebar-mode", "normal");
+  await projectsBox.click();
+  await expect(sidebar).toHaveAttribute("data-sidebar-mode", "collapsed");
   await expect(map).toHaveAttribute("data-transit-network", "loaded", { timeout: 20_000 });
   await expect(map).toHaveAttribute("data-basemap", "idle", { timeout: 20_000 });
   // Entur is credited.
@@ -1055,9 +1067,11 @@ test("the transit layer turns on from the layer menu, and a station shows its de
   await expect(toggle).toHaveAttribute("aria-checked", "false");
   await expect(map).not.toHaveAttribute("data-transit", "");
   await expect(page.locator("[data-overlay-on]")).toHaveCount(0);
+  // Turned off, the list comes back.
+  await expect(sidebar).toHaveAttribute("data-sidebar-mode", "normal");
 });
 
-test("vehicles open their cards, and the layer menu hides vehicles and lines apart", async ({
+test("vehicles open their cards, and the transit bar hides vehicles and lines apart", async ({
   page,
 }) => {
   // Drawn by the base map, which specs leave out unless they ask; the layer
@@ -1104,12 +1118,11 @@ test("vehicles open their cards, and the layer menu hides vehicles and lines apa
   await page.keyboard.press("Escape");
   await expect(tramCard).toBeHidden();
 
-  // While the layer is on, the layer menu shows its lines and its vehicles
-  // apart. Hidden vehicles go from the map; hidden lines take their
-  // stations with them.
-  await page.getByRole("button", { name: "Kartlag", exact: true }).click();
-  const vehiclesSwitch = page.getByRole("switch", { name: "Kjøretøy" });
-  const linesSwitch = page.getByRole("switch", { name: "Linjer" });
+  // Its bar shows its lines and its vehicles apart. Hidden vehicles go
+  // from the map; hidden lines take their stations with them.
+  const transitBar = page.getByRole("group", { name: "Kollektivtransport" });
+  const vehiclesSwitch = transitBar.getByRole("checkbox", { name: "Kjøretøy" });
+  const linesSwitch = transitBar.getByRole("checkbox", { name: "Linjer" });
   await expect(vehiclesSwitch).toHaveAttribute("aria-checked", "true");
   await expect(linesSwitch).toHaveAttribute("aria-checked", "true");
   await vehiclesSwitch.click();
@@ -1117,20 +1130,21 @@ test("vehicles open their cards, and the layer menu hides vehicles and lines apa
   await expect(map.locator(".transit-vehicles")).toHaveCount(0);
   await linesSwitch.click();
   await expect(linesSwitch).toHaveAttribute("aria-checked", "false");
-  await page.keyboard.press("Escape");
   await expect(map).toHaveAttribute("data-basemap", "idle", { timeout: 20_000 });
   await page.mouse.click(view.x + view.width / 2, view.y + view.height / 2);
   await expect(board).toBeHidden();
-  await page.getByRole("button", { name: "Kartlag", exact: true }).click();
   await vehiclesSwitch.click();
   await linesSwitch.click();
-  await page.keyboard.press("Escape");
   await expect(map.locator(".transit-vehicles")).toHaveAttribute("data-vehicles", "3");
   await expect(map).toHaveAttribute("data-basemap", "idle", { timeout: 20_000 });
   await page.mouse.click(view.x + view.width / 2, view.y + view.height / 2);
   await expect(board).toBeVisible();
   await page.keyboard.press("Escape");
 
+  // Its bar turns it off.
+  await transitBar.getByRole("button", { name: "Slå av kollektivtransport" }).click();
+  await expect(transitBar).toBeHidden();
+  await expect(map).not.toHaveAttribute("data-transit", "");
 });
 
 test("a press on a line shows the lines running that stretch, and how often each way", async ({ page }) => {

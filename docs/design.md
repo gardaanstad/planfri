@@ -535,17 +535,30 @@ tooltip as a project's is: a badge and its route for every line on it, by
 code; a station whose name the map leaves out, by its name and mode.
 Stations and lines take a press's hand, and no tooltip shows while the map
 moves. Live vehicles stay quieter than the lines they run on: a train,
-metro or tram a capsule in its line's colour turned the way it runs, a
+metro or tram a capsule turned the way it runs (a train in its line's
+colour, a metro in the metro's orange, a tram in the tram's blue), a
 chevron in it pointing ahead (a rounded square when its heading isn't
 known), put on its own strand of its line and gliding along the track
 between reports; a bus a smaller dot with an arrow, where it says it is.
 Trains show from zoom 9, metros and trams from 12, buses from 13 and their
 arrows from 14; line codes show only close in (zoom 15, buses 16), and a
 code that would overlap another is left out. Vehicles of lines not brought
-out fade to a quarter and lose their codes. While the layer is on, the
-layer menu lists two switches set in under it, "Linjer" and "Kjøretøy",
-their icons unframed and muted, to show its lines (stations and names with
-them) and its vehicles apart. A vehicle's card opens on it with a press,
+out fade to a quarter and lose their codes. Turned on, the layer clears
+the map for itself: projects go off and the sidebar collapses (on phones,
+the list's sheet folds down); turned off, both come back as they were.
+While it's on, a bar stands over the map's top, centred in the map in
+sight: on desktop a `mapTile` 54px tall in line with the corner card, on
+phones a tile as the map's bar is, 44px and 8px under it. It holds three
+checkbox cells (`tileCell` with `cellWashLabel`, a `CheckBox` and the label
+in `text-ui`, muted, in ink while checked): "Prosjekter" (off as the layer
+turns on; checked, it brings the sidebar or sheet back too, and unchecked
+sends it away), "Linjer" (its lines, stations and names with them) and
+"Kjøretøy", then a hairline and ✕, which turns the layer off. Their washes
+stand 8px in from the tile's edges on desktop (4px on phones), the
+hairline 8px after the last checkbox's wash and 6px before the ✕'s (4px and
+2px on phones), so the ✕'s wash reads as far from it as from the tile's edge. With the
+sidebar collapsed, Tidsreise's floating slider stands under it. A
+vehicle's card opens on it with a press,
 with the card's border and `shadow-popover`, over the projects while open.
 Projects take the pointer before vehicles, and vehicles before lines.
 

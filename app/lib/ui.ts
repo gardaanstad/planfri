@@ -351,6 +351,19 @@ export const statusMarkSized = (status: keyof typeof statusTone, size: string) =
 export const panelTitle = "text-display max-md:text-[1.5rem]";
 
 /**
+ * A small chip that switches something on the map on or off, a `CheckBox`
+ * at its start (OSM mode's kinds and statuses):
+ * 28px tall (36px on touch), muted, in ink under the pointer and while
+ * checked. Takes `role="checkbox"` and `aria-checked`.
+ */
+export const checkChip = cx(
+  "group/chip inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border border-transparent pr-2.5 pl-1.5 text-xs font-medium text-muted",
+  "transition-[color,background-color,border-color] duration-150 motion-reduce:transition-none",
+  "hover:bg-ink/[0.05] hover:text-ink aria-checked:text-ink pointer-coarse:active:bg-ink/[0.05]",
+  "pointer-coarse:h-9",
+);
+
+/**
  * Desktop: what stands over the map apart from the sheets (the sidebar's
  * bar, the corner card collapsed, a project's header): a card bordered and
  * shadowed as the map's controls are.
@@ -370,6 +383,8 @@ export const tileCell = cx(
 const cellWashTone =
   "inline-flex items-center justify-center rounded-lg group-hover/cell:bg-ink/[0.05] pointer-coarse:group-active/cell:bg-ink/[0.05]";
 export const cellWash = cx(cellWashTone, "size-9");
+/** `cellWash` around a mark and its label, 36px tall and as wide as they are (the transit bar's switches). */
+export const cellWashLabel = cx(cellWashTone, "h-9 gap-2 px-2.5 text-ui");
 /**
  * A tile's square control whose icon is its only child (a menu's trigger):
  * the cell the tile's inner height, its wash drawn under the icon, 4px in.

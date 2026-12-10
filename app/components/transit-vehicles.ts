@@ -55,10 +55,13 @@ const modeLabels: Record<VehicleMode, string> = { ...transitModeLabels, bus: "Bu
 /** Buses whose line has no colour of its own: Ruter's red, which most of them wear. */
 const busColor = "#e60000";
 
-/** Trams wear Oslo's tram blue, whatever their line's colour. */
+/**
+ * Trams wear Oslo's tram blue and metros its metro orange (line 2's),
+ * whatever their line's colour.
+ */
 const colorOf = (vehicle: Vehicle, line: TransitLine | undefined) =>
-  vehicle.mode === "tram"
-    ? transitModeColors.tram
+  vehicle.mode === "tram" || vehicle.mode === "metro"
+    ? transitModeColors[vehicle.mode]
     : (line?.color ?? vehicle.color ?? (vehicle.mode === "bus" ? busColor : transitModeColors[vehicle.mode]));
 
 /** "Tog R13 mot Drammen". */

@@ -30,7 +30,6 @@ import {
   ArrowDownUp,
   Bell,
   Bookmark,
-  BusFront,
   CalendarClock,
   Construction,
   GalleryVertical,
@@ -44,7 +43,6 @@ import {
   PanelLeft,
   PanelLeftClose,
   Plus,
-  Route,
   Search,
   SearchX,
   Settings,
@@ -115,6 +113,7 @@ import FilterSheet, { FilterPopover, type FilterSection } from "./filter-sheet";
 import CategoryFilter from "./category-filter";
 import { useOsmModeStored, useOsmReview } from "./osm-review";
 import { useTransit } from "./use-transit";
+import { TransitBar } from "./transit-bar";
 import ProjectCard, { type CardTarget } from "./project-card";
 import { useListMotion } from "./use-list-motion";
 import PanelResizer from "./panel-resizer";
@@ -1001,15 +1000,64 @@ export default memo(function Explorer({
     if (transit.on) void import("./transit-panel");
   }, [transit.on]);
 
-  // The layer menu's switches: projects, Tidsreise, transit (and its
-  // lines and vehicles while it's on), and moderators' OSM mode.
+  // Transit clears the map for itself: turned on, projects go off and the
+  // list steps aside (on phones, folds down); its bar's Prosjekter brings
+  // both back, and turned off, they return as they were.
+  const beforeTransit = useRef<{ projectsHidden: boolean; collapsed: boolean } | null>(null);
+  const setListOpen = useCallback(
+    (open: boolean) => {
+      if (isMobile) {
+        setSnapPoint(open ? middleSnapPoint : compactSnapPoint);
+        return;
+      }
+      if (osmFocus || collapsedPref !== open) return;
+      animateFrom();
+      storeCollapsed(!open);
+    },
+    [isMobile, osmFocus, collapsedPref, animateFrom],
+  );
+  const toggleTransit = useCallback(() => {
+    if (!transit.on) {
+      beforeTransit.current = { projectsHidden, collapsed: collapsedPref };
+      storeProjectsHidden(true);
+      setListOpen(false);
+    } else {
+      const before = beforeTransit.current;
+      beforeTransit.current = null;
+      storeProjectsHidden(before?.projectsHidden ?? false);
+      if (!isMobile) setListOpen(!(before?.collapsed ?? false));
+    }
+    transit.toggle();
+  }, [transit, projectsHidden, collapsedPref, isMobile, setListOpen]);
+  const toggleProjects = useCallback(() => {
+    storeProjectsHidden(!projectsHidden);
+    // In transit's mode, the list comes and goes with them.
+    if (transit.on) setListOpen(projectsHidden);
+  }, [projectsHidden, transit.on, setListOpen]);
+
+  const transitBar = (
+    <TransitBar
+      projects={!projectsHidden}
+      onProjects={toggleProjects}
+      lines={transit.network}
+      onLines={transit.toggleNetwork}
+      vehicles={transit.vehicles}
+      onVehicles={transit.toggleVehicles}
+      onClose={toggleTransit}
+      phone={isMobile}
+      className="animate-backdrop-in"
+    />
+  );
+
+  // The layer menu's switches: projects, Tidsreise, transit (its lines and
+  // vehicles are in its own bar), and moderators' OSM mode.
   const mapOverlays = useMemo(
     () => [
       {
         label: "Prosjekter",
         icon: <Shapes size={18} />,
         on: !projectsHidden,
-        onToggle: () => storeProjectsHidden(!projectsHidden),
+        onToggle: toggleProjects,
         quiet: true,
       },
       {
@@ -1022,29 +1070,8 @@ export default memo(function Explorer({
         label: "Kollektivtransport",
         icon: <TramFront size={18} />,
         on: transit.on,
-        onToggle: transit.toggle,
+        onToggle: toggleTransit,
       },
-      // While it's on, its lines and its vehicles apart.
-      ...(transit.on
-        ? [
-            {
-              label: "Linjer",
-              icon: <Route size={16} />,
-              on: transit.network,
-              onToggle: transit.toggleNetwork,
-              quiet: true,
-              nested: true,
-            },
-            {
-              label: "Kjøretøy",
-              icon: <BusFront size={16} />,
-              on: transit.vehicles,
-              onToggle: transit.toggleVehicles,
-              quiet: true,
-              nested: true,
-            },
-          ]
-        : []),
       ...(osm.allowed
         ? [
             {
@@ -1058,14 +1085,11 @@ export default memo(function Explorer({
     ],
     [
       projectsHidden,
+      toggleProjects,
       timeTravel.on,
       timeTravel.toggle,
       transit.on,
-      transit.toggle,
-      transit.network,
-      transit.toggleNetwork,
-      transit.vehicles,
-      transit.toggleVehicles,
+      toggleTransit,
       osm.allowed,
       osm.on,
       osm.toggle,
@@ -4060,26 +4084,49 @@ export default memo(function Explorer({
                 });
               }}
             />
-            {timeTravel.on && !isMobile && sidebarMode === "collapsed" && (
-              // The sidebar collapsed, Tidsreise stands on its own over the
-              // map, as the bar for new roads and railways does (under it
-              // while that's on), clear of the corner card and of a panel.
+            {!isMobile &&
+              (transit.on || (timeTravel.on && sidebarMode === "collapsed")) && (
+                // Over the map's top, clear of the sidebar and of a
+                // panel (under the bar for new roads and railways while
+                // that's on): the transit layer's bar and, the sidebar
+                // collapsed, Tidsreise on its own.
+                <div
+                  className={cx(
+                    "pointer-events-none absolute z-[660] flex -translate-x-1/2 flex-col items-center gap-2 *:pointer-events-auto",
+                    // In line with the corner card.
+                    osm.on ? "bottom-8" : "top-2",
+                  )}
+                  style={
+                    liveLayers.length > 0 || sidebarMode !== "collapsed"
+                      ? {
+                          left: `calc(50% + ${sidebarCoverCss()} / 2)`,
+                          width: `min(520px, calc(100% - ${sidebarCoverCss()} - 48px))`,
+                        }
+                      : { left: "50%", width: "min(520px, calc(100% - 400px))" }
+                  }
+                >
+                  {transit.on && transitBar}
+                  {timeTravel.on && sidebarMode === "collapsed" && (
+                    <div
+                      className="w-full animate-backdrop-in rounded-xl border border-border bg-surface pr-2 pl-3.5 shadow-popover"
+                      data-year-slider-float=""
+                    >
+                      <YearSlider floating {...timeTravel.slider} />
+                    </div>
+                  )}
+                </div>
+              )}
+            {isMobile && transit.on && (
               <div
                 className={cx(
-                  "absolute z-[660] -translate-x-1/2 animate-backdrop-in rounded-xl border border-border bg-surface pr-2 pl-3.5 shadow-popover",
-                  osm.on ? "bottom-8" : "top-3",
+                  "pointer-events-none absolute inset-x-2 z-[640] flex justify-center *:pointer-events-auto",
+                  // Under the bar, or in its place under a panel.
+                  liveLayers.length === 0
+                    ? "top-[calc(60px+env(safe-area-inset-top))]"
+                    : "top-[calc(8px+env(safe-area-inset-top))]",
                 )}
-                style={
-                  liveLayers.length > 0
-                    ? {
-                        left: `calc(50% + ${sidebarCoverCss()} / 2)`,
-                        width: `min(520px, calc(100% - ${sidebarCoverCss()} - 48px))`,
-                      }
-                    : { left: "50%", width: "min(520px, calc(100% - 400px))" }
-                }
-                data-year-slider-float=""
               >
-                <YearSlider floating {...timeTravel.slider} />
+                {transitBar}
               </div>
             )}
             {osm.on && (

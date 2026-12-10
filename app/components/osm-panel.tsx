@@ -1,7 +1,6 @@
 "use client";
 import { useEffect, useEffectEvent } from "react";
 import {
-  Check,
   ChevronLeft,
   ChevronRight,
   Ellipsis,
@@ -33,6 +32,7 @@ import { cx } from "../lib/cn";
 import { DropdownMenu, DropdownPopup, DropdownTrigger } from "./dropdown";
 import {
   button,
+  checkChip,
   filledButton,
   iconFrame,
   iconHover,
@@ -43,15 +43,10 @@ import {
 } from "../lib/ui";
 import { Menu } from "@base-ui/react/menu";
 import { SwitchTrack } from "./action-sheet";
+import { CheckBox as Box } from "./check-box";
 import type { OsmReview } from "./osm-review";
 
 const smallIcon = cx(iconFrame, iconHover, "size-8 rounded-lg pointer-coarse:size-10");
-const filterChip = cx(
-  "group/chip inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border border-transparent pr-2.5 pl-1.5 text-xs font-medium text-muted",
-  "transition-[color,background-color,border-color] duration-150 motion-reduce:transition-none",
-  "hover:bg-ink/[0.05] hover:text-ink aria-checked:text-ink",
-  "pointer-coarse:h-9",
-);
 const fetchedFormat = new Intl.DateTimeFormat("nb-NO", {
   day: "numeric",
   month: "short",
@@ -59,22 +54,6 @@ const fetchedFormat = new Intl.DateTimeFormat("nb-NO", {
   minute: "2-digit",
 });
 
-/** A checkbox, filled with the given colour when checked. */
-function Box({ checked, color }: { checked: boolean; color?: string }) {
-  return (
-    <span
-      className={cx(
-        "flex size-3.5 shrink-0 items-center justify-center rounded-sm border-[1.5px] text-surface",
-        checked ? "border-transparent" : "border-border-strong bg-surface",
-        checked && !color && "bg-accent",
-      )}
-      style={checked && color ? { backgroundColor: color } : undefined}
-      aria-hidden="true"
-    >
-      {checked && <Check size={10} strokeWidth={3.5} />}
-    </span>
-  );
-}
 /** A line sample: solid under construction, dotted when proposed. */
 function StatusSample({ status, on }: { status: OsmStatus; on: boolean }) {
   return (
@@ -232,7 +211,7 @@ export function OsmPanel({
               type="button"
               role="checkbox"
               aria-checked={review.kinds[kind]}
-              className={filterChip}
+              className={checkChip}
               onClick={() =>
                 review.setKinds({ ...review.kinds, [kind]: !review.kinds[kind] })
               }
@@ -262,7 +241,7 @@ export function OsmPanel({
               type="button"
               role="checkbox"
               aria-checked={review.statuses[status]}
-              className={filterChip}
+              className={checkChip}
               onClick={() =>
                 review.setStatuses({
                   ...review.statuses,
