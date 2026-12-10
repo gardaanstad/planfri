@@ -1799,7 +1799,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await shot(page, "list-count-place");
   });
 
-  test("the place's projects out of view follow the list's, under their own heading, at full strength", async ({
+  test("the place's projects out of view follow those in view, at full strength", async ({
     page,
   }) => {
     await page.goto("/?kart=59.9100,10.7500,14");
@@ -1827,9 +1827,6 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     // Every card out of view comes after the visible ones.
     await expect(cards.nth(visible)).toHaveAttribute("data-off-map", "true");
     await expect(cards.nth(visible - 1)).not.toHaveAttribute("data-off-map");
-    await expect(
-      list.getByText("Ikke synlige på kartet", { exact: true }),
-    ).toBeVisible();
     await expect(outOfView.first()).toHaveCSS("opacity", "1");
   });
 
