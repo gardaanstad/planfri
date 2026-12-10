@@ -139,10 +139,11 @@ const cover = "photo-3-2 w-full";
 // `flex` or `hidden`, and `mt-1 mb-0.5`, or `my-0.5` in the flow.
 const stickyToggle = cx(
   "bottom-3 z-2 mx-auto min-h-9 items-center rounded-full border border-transparent pr-3 pl-3.5",
-  "text-ui font-medium text-ink transition-[background-color,border-color,box-shadow] duration-150 not-data-moving:hover:bg-ink/[0.05]",
+  // The hover tint comes and goes at once; sticking and unsticking fade the pill's edge.
+  "text-ui font-medium text-ink transition-[border-color,box-shadow] duration-150 not-data-moving:hover:bg-ink/[0.05]",
   // While it slides into place, it turns into the pill over the same stretch, without the hover
   // tint left from the tap that moved it.
-  "data-moving:duration-320 data-moving:ease-out-soft",
+  "data-moving:transition-[background-color,border-color,box-shadow] data-moving:duration-320 data-moving:ease-out-soft",
   "data-[stuck=true]:border-border data-[stuck=true]:bg-surface data-[stuck=true]:shadow-float",
   "[&>span]:flex [&>span]:items-center [&>span]:gap-1",
   "[&_svg]:text-muted [&_svg]:transition-transform [&_svg]:duration-240 motion-reduce:[&_svg]:transition-none",
