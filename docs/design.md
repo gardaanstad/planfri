@@ -82,7 +82,7 @@ rather than turn green. A project's page (`/prosjekt/<slug>`) is
 one of them, its "Se på kartet" (`mapProjectButton`) opening the project
 beside the map (`/kart/prosjekt/<slug>`): its title and column move into
 the sidebar's as the map comes in (a cross-document view transition,
-`app/globals.css`), and back. Logging in and Innstillinger stay forms on a card
+`app/globals.css`), and back. Logging in and `/konto` stay forms on a card
 (`AuthShell`).
 
 ### Desktop
@@ -256,6 +256,7 @@ Pick the overlay by **what it holds**, not by where it's opened from.
 | Several filter sections                   | **Drawer** (`FilterSheet`), titled | Popover (`FilterPopover`) |
 | A yes/no question before a destructive or account action | **Drawer** (`ActionSheet`) titled with the question | `Dialog` |
 | A short form (profile, username, login)   | Drawer                      | `Dialog`                         |
+| Settings (Innstillinger)                  | Sheet, full height          | `Dialog`                         |
 | Feedback after an action                  | Toast, top                  | Toast, bottom centre             |
 | An icon-only control's name               | —                           | Tooltip (`data-tooltip`)         |
 
@@ -864,10 +865,13 @@ variant); never use `@media (hover)` by hand.
   says what pressing does next ("Lagre", "Fjern fra lagrede"); no mark. On a
   card, the save toggle may name its state ("Lagret", accent, icon filled),
   its tooltip saying what pressing does.
-- **Settings rows** (Innstillinger): a list row's wash and bleed, 44px
-  (48px on phones), a muted icon, the label in `text-body` with an optional
-  `text-xs muted` line under it, then a radio or switch at the end, as
-  above. Groups are named in `text-item`.
+- **Settings rows** (Innstillinger): one setting per row, 48px, its name
+  in `text-body` with an optional `text-xs muted` line under it, its
+  control at the end: a segmented control (`segmentedFrame`,
+  `segmentedOption`, an icon in each) for two or three choices, a switch
+  for on/off (the whole row the switch, a list row's wash and bleed), or a
+  small button (`smallControlSize`) for an action. No leading icons. Groups
+  are named quietly in `text-ui font-medium muted`.
 - **The view switch** (list view): on desktop in Innstillinger's menu, a
   group of its own ("Visning") under Mørk modus, Kompakt and Utvidet as
   rows with their icons and a radio at the end, the chosen one in
@@ -1036,12 +1040,15 @@ variant); never use `@media (hover)` by hand.
   view, Mørk modus and Innstillinger, then "Logg
   ut". On desktop, the foot's profile card and settings menu (see
   [Desktop](#desktop)).
-- **Innstillinger** is one page, no tabs: Visning (theme, list view and
-  the map legend, "Tegnforklaring"), Konto (the Google account it signs
-  in with, logging out, Personvern) and, set apart at the end, Slett
-  konto, which asks in place, in a `danger-soft` box, for the username to
-  be typed before "Slett konto permanent" acts. The profile is edited on
-  the profile itself.
+- **Innstillinger** is one page, no tabs: Visning (Tema: Auto / Lys /
+  Mørk; Prosjektlisten: Kompakt / Utvidet; Tegnforklaring) and Konto (the
+  Google account with Logg ut at its end, then Slett konto, whose "Slett"
+  asks in place, in a `danger-soft` box folding open under it, for the
+  username to be typed before "Slett konto permanent" acts), then one line
+  on the e-mail and Personvern. On desktop it's a `Dialog` over the map
+  (`SettingsDialog`, standing from a fixed top so the box folds open
+  downwards), on phones a full-height sheet, and `/konto` a card of its
+  own. The profile is edited on the profile itself.
 - **A profile** opens with a who-block: the account card's `accent-soft`
   cover, the avatar standing on its edge, then name, place and bio.
 - **Forslag and Ettersyn** are one list, no tabs, in groups under heads

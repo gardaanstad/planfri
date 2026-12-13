@@ -823,10 +823,10 @@ test.describe("flows stay in the explorer", () => {
   }) => {
     const person = await member({ username: uniqueName("flow") });
     await signIn(context, person);
-    // Settings open from the menu in the account panel, in place.
+    // Settings open from the menu in a dialog over the map, in place.
     await page.goto("/kart?kart=59.9100,10.7500,13");
     await openAccountPlace(page, "Innstillinger");
-    const account = page.locator('[data-sidebar-panel="account"]');
+    const account = page.getByRole("dialog", { name: "Innstillinger" });
     await expect(
       account.getByRole("heading", { name: "Innstillinger" }),
     ).toBeVisible();
@@ -888,11 +888,14 @@ test.describe("account menu", () => {
     await expect(settingsMenu.getByText(/forslag|Ettersyn/i)).toHaveCount(0);
     await expect(pill.locator("[data-moderator-menu]")).toHaveCount(0);
     await settingsMenu.getByRole("menuitem", { name: "Innstillinger" }).click();
+    // A dialog over the map, not a panel in the sidebar.
+    const settingsDialog = page.getByRole("dialog", { name: "Innstillinger" });
     await expect(
-      account.getByRole("heading", { name: "Innstillinger" }),
+      settingsDialog.getByRole("heading", { name: "Innstillinger" }),
     ).toBeVisible();
-    await page.keyboard.press("Escape");
     await expect(account).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(settingsDialog).toHaveCount(0);
     await expect(settingsButton).toBeFocused();
     await settingsButton.click();
     const dark = settingsMenu.getByRole("menuitemcheckbox", { name: "Mørk modus" });

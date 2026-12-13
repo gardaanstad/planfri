@@ -805,9 +805,13 @@ for (const viewport of [
         .click();
     await expect(panel).toHaveCount(0);
     await openAccountPlace(page, "Innstillinger");
-    // In the account's panel: one page, the display first, then the account.
-    const settings = panel;
-    await expect(settings.getByText("Koblet til Google")).toBeVisible();
+    // A dialog over the map on desktop, the account's sheet on phones: one
+    // page, the display first, then the account.
+    const settings =
+      viewport.width >= 800
+        ? page.getByRole("dialog", { name: "Innstillinger" })
+        : panel;
+    await expect(settings.getByText("Logget inn med Google")).toBeVisible();
     await expect(
       settings.getByRole("heading", { name: "Innstillinger" }),
     ).toBeVisible();
@@ -815,7 +819,6 @@ for (const viewport of [
     await expect(settings.getByRole("heading", { level: 2 })).toHaveText([
       "Visning",
       "Konto",
-      "Slett konto",
     ]);
     await expect(
       settings.getByRole("button", { name: "Tilbake", exact: true }),
@@ -824,10 +827,9 @@ for (const viewport of [
     await expect(
       settings.getByRole("button", { name: /andre enheter/ }),
     ).toHaveCount(0);
-    if (viewport.width >= 800) await expect.poll(bounds).toEqual(before);
     await shot(page, `account-settings-${viewport.width}`);
     if (viewport.width >= 800) {
-      const close = page.getByRole("button", { name: "Lukk", exact: true });
+      const close = settings.getByRole("button", { name: "Lukk", exact: true });
       await expect(close).toBeInViewport();
       expect(
         await close.evaluate((element) => {
@@ -842,6 +844,7 @@ for (const viewport of [
       ).toBe(true);
       // Back on the settings' button it was opened from.
       await page.keyboard.press("Escape");
+      await expect(settings).toHaveCount(0);
       await expect(
         page.getByRole("button", { name: "Innstillinger", exact: true }),
       ).toBeFocused();
@@ -870,18 +873,18 @@ test("settings show on one page, and their display choices take hold at once", a
   await signIn(context, person);
   await page.goto("/konto");
   await expect(page.getByRole("tab")).toHaveCount(0);
-  await expect(page.getByText("Koblet til Google")).toBeVisible();
+  await expect(page.getByText("Logget inn med Google")).toBeVisible();
 
   const display = page.getByRole("region", { name: "Visning" });
   const theme = display.getByRole("radiogroup", { name: "Tema" });
-  await expect(theme.getByRole("radio", { name: /^Som enheten/ })).toBeChecked();
+  await expect(theme.getByRole("radio", { name: "Auto", exact: true })).toBeChecked();
   await theme.getByRole("radio", { name: "Mørk", exact: true }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect(theme.getByRole("radio", { name: "Mørk", exact: true })).toBeChecked();
   // Light is kept even where the system shows it too.
   await theme.getByRole("radio", { name: "Lys", exact: true }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
-  await theme.getByRole("radio", { name: /^Som enheten/ }).click();
+  await theme.getByRole("radio", { name: "Auto", exact: true }).click();
   await expect(page.locator("html")).not.toHaveAttribute("data-theme");
 
   const list = display.getByRole("radiogroup", { name: "Prosjektlisten" });

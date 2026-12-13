@@ -11,13 +11,10 @@ import {
 import {
   GalleryVertical,
   LayoutList,
-  List as ListIcon,
-  LogOut,
   type LucideIcon,
   Monitor,
   Moon,
   Sun,
-  Trash2,
 } from "lucide-react";
 import { navigateWithFreshSession } from "../lib/auth-navigation";
 import { loadAuthClient, type SessionUser } from "../lib/session-store";
@@ -35,20 +32,22 @@ import {
 import {
   accountView,
   button,
-  controlSize,
-  dangerButton,
+  dangerTone,
+  dangerOutlineTone,
   fieldControl,
   secondaryBorder,
-  secondaryButton,
+  secondaryTone,
+  segmentedFrame,
+  segmentedOption,
+  smallControlSize,
   textLink,
-  underHeader,
+  underHeaderGap,
   panelScroll,
 } from "../lib/ui";
 import { cx } from "../lib/cn";
 import { mobileQuery, useMediaQuery } from "../lib/media";
 import { chooseTheme, useThemeChoice, type ThemeChoice } from "./theme-toggle";
 import { SwitchTrack } from "./action-sheet";
-import { Radio } from "./choice-mark";
 import ProfileAvatar from "./profile-avatar";
 import GoogleSignIn, { GoogleMark } from "./google-sign-in";
 import SignOutPrompt from "./sign-out-prompt";
@@ -58,11 +57,12 @@ import { storeLoginIntent } from "../lib/login-intent";
 type User = SessionUser;
 
 /**
- * One's settings, on one page: how the app looks in this browser, the
- * account (the Google account it signs in with, logging out, Personvern)
- * and, set apart at the end, deleting it. The profile is edited on the
- * profile itself. On its own page (`/konto`), or in the account panel
- * under its header.
+ * One's settings, on one page: Visning (theme, the list's view, the map's
+ * legend), kept in this browser, then Konto (the Google account, logging
+ * out, deleting it). Each setting is one row, its name at the start and its
+ * control at the end. The profile is edited on the profile itself. On its
+ * own page (`/konto`), in the account panel on phones, or in a dialog on
+ * desktop (`SettingsDialog`).
  */
 export default function AccountSettings({
   user,
@@ -70,7 +70,7 @@ export default function AccountSettings({
   onSignedOut,
 }: {
   user: User;
-  variant?: "page" | "panel";
+  variant?: "page" | "panel" | "dialog";
   /** Signed out in place; otherwise the page reloads where it is. */
   onSignedOut?: () => void;
 }) {
@@ -78,16 +78,10 @@ export default function AccountSettings({
     <div
       data-drawer-scroll={variant === "panel" ? "" : undefined}
       data-account-settings=""
-      className={cx(
-        variant === "panel" &&
-          [
-            panelScroll,
-            underHeader,
-          ],
-      )}
+      className={cx(variant === "panel" && [panelScroll, underHeaderGap])}
     >
       {variant === "page" && (
-        <header className="mb-6">
+        <header className="mb-7">
           <h1 className="text-display">Innstillinger</h1>
           <div className="mt-3 flex items-center gap-2.5">
             <ProfileAvatar name={user.username!} className="size-8 text-xs" />
@@ -107,19 +101,14 @@ export default function AccountSettings({
   );
 }
 
-/** Groups after the first are ruled off by a hairline. */
-const groupRule = "mt-6 border-t border-border pt-5";
-
-/** A group of settings: its name, what it's about, then its rows. */
+/** A group of settings under a quiet name: Visning, Konto. */
 function SettingGroup({
   title,
-  description,
   children,
   className,
   ...rest
 }: {
   title: string;
-  description?: ReactNode;
   children: ReactNode;
   className?: string;
   "data-settings-group"?: string;
@@ -127,167 +116,142 @@ function SettingGroup({
   const id = useId();
   return (
     <section aria-labelledby={id} className={className} {...rest}>
-      <h2 id={id} className="text-item text-ink">
+      <h2 id={id} className="text-ui font-medium text-muted">
         {title}
       </h2>
-      {description && (
-        <p className="mt-1 text-ui leading-relaxed text-muted">{description}</p>
-      )}
-      <div className="mt-2">{children}</div>
+      <div className="mt-1 flex flex-col">{children}</div>
     </section>
   );
 }
 
-/** A named set of rows inside a group: its name small and muted. */
-function SubGroup({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <div className="mt-3 first:mt-1">
-      <h3 className="text-ui font-medium text-muted">{title}</h3>
-      <div className="mt-0.5">{children}</div>
-    </div>
-  );
-}
+/** A row's height: 48px, as a drawer's rows are. */
+const rowShape = "flex min-h-12 items-center gap-3 py-2 text-left";
 
-/**
- * A setting's row, bleeding past the text so a wash's edge never moves;
- * 48px on phones, like a drawer's rows.
- */
-const rowShape = cx(
-  "flex min-h-11 items-center gap-3 rounded-lg -mx-3 px-3 py-2 text-left text-body",
-  "max-md:-mx-2 max-md:min-h-12 max-md:px-2",
-);
-const rowLayout = cx(rowShape, "text-ink");
-
-/**
- * A pressable row: a list row's wash, at once under a fine pointer
- * (`settingHover`), or a danger's (`dangerRow`).
- */
-const settingPress = cx(
-  "pointer-coarse:active:bg-ink/[0.05] dark:pointer-coarse:active:bg-surface-muted/65 [-webkit-tap-highlight-color:transparent]",
-  "focus-visible:-outline-offset-2",
-);
-const settingRow = cx(
-  rowLayout,
-  "pointer-fine:hover:bg-ink/[0.05] dark:pointer-fine:hover:bg-surface-muted/65",
-  settingPress,
-);
-const dangerRow = cx(
-  rowShape,
-  "text-danger pointer-fine:hover:bg-danger-soft dark:pointer-fine:hover:bg-danger-soft",
-  settingPress,
-);
-
-/** A row's leading icon, 20px on phones as in a drawer; muted unless coloured. */
-function RowIcon({
-  icon: Icon,
+/** A setting's name and, under it, a line on what it does. */
+function RowLabel({
+  id,
+  label,
+  detail,
   className,
 }: {
-  icon: LucideIcon;
+  id?: string;
+  label: ReactNode;
+  detail?: ReactNode;
   className?: string;
 }) {
-  const mobile = useMediaQuery(mobileQuery);
-  return (
-    <Icon
-      size={mobile ? 20 : 16}
-      className={cx("shrink-0", className ?? "text-muted")}
-      aria-hidden="true"
-    />
-  );
-}
-
-function RowLabel({ label, detail }: { label: string; detail?: string }) {
   return (
     <span className="flex min-w-0 flex-1 flex-col">
-      <span>{label}</span>
+      <span id={id} className={cx("text-body text-ink", className)}>
+        {label}
+      </span>
       {detail && (
-        <span className="text-xs leading-5 font-normal text-muted">
-          {detail}
-        </span>
+        <span className="text-xs leading-5 text-muted">{detail}</span>
       )}
     </span>
   );
 }
 
-/** One choice of several: a radio at each row's end, the chosen one in medium. */
-function ChoiceRows<T extends string>({
+/** One setting: its name at the start, its control at the end. */
+function SettingRow({
   label,
-  value,
-  options,
-  onChange,
+  detail,
+  children,
 }: {
   label: string;
-  value: T;
-  options: { value: T; label: string; detail?: string; icon: LucideIcon }[];
-  onChange: (value: T) => void;
+  detail?: ReactNode;
+  children: (labelId: string) => ReactNode;
 }) {
-  const mobile = useMediaQuery(mobileQuery);
+  const id = useId();
   return (
-    <div role="radiogroup" aria-label={label} className="flex flex-col">
-      {options.map((option) => {
-        const chosen = option.value === value;
-        return (
-          <button
-            key={option.value}
-            type="button"
-            role="radio"
-            aria-checked={chosen}
-            className={cx(settingRow, chosen && "font-medium")}
-            onClick={() => onChange(option.value)}
-          >
-            <RowIcon icon={option.icon} />
-            <RowLabel label={option.label} detail={option.detail} />
-            <Radio chosen={chosen} large={mobile} />
-          </button>
-        );
-      })}
+    <div className={rowShape}>
+      <RowLabel id={id} label={label} detail={detail} />
+      {children(id)}
     </div>
   );
 }
 
-/** An on/off setting: a switch at the row's end. */
+/**
+ * Two or three choices side by side in a segmented control, each with its
+ * icon; the chosen one raised.
+ */
+function Segmented<T extends string>({
+  labelledBy,
+  value,
+  options,
+  onChange,
+}: {
+  labelledBy: string;
+  value: T;
+  options: { value: T; label: string; icon: LucideIcon; tooltip?: string }[];
+  onChange: (value: T) => void;
+}) {
+  return (
+    <div
+      role="radiogroup"
+      aria-labelledby={labelledBy}
+      className={cx(segmentedFrame, "shrink-0")}
+    >
+      {options.map(({ value: option, label, icon: Icon, tooltip }) => (
+        <button
+          key={option}
+          type="button"
+          role="radio"
+          aria-checked={option === value}
+          data-tooltip={tooltip}
+          className={cx(segmentedOption, "px-2.5 text-ui")}
+          onClick={() => onChange(option)}
+        >
+          <Icon size={14} aria-hidden="true" />
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * An on/off setting: the whole row is the switch, washed under the pointer
+ * past its text so the words don't move.
+ */
 function SwitchRow({
   label,
   detail,
-  icon,
   on,
   onChange,
 }: {
   label: string;
   detail?: string;
-  icon: LucideIcon;
   on: boolean;
   onChange: (on: boolean) => void;
 }) {
   return (
-    <div className="flex flex-col">
-      <button
-        type="button"
-        role="switch"
-        aria-checked={on}
-        aria-label={label}
-        className={settingRow}
-        onClick={() => onChange(!on)}
-      >
-        <RowIcon icon={icon} />
-        <RowLabel label={label} detail={detail} />
-        <SwitchTrack on={on} />
-      </button>
-    </div>
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      aria-label={label}
+      className={cx(
+        rowShape,
+        "-mx-3 rounded-lg px-3 max-md:-mx-2 max-md:px-2",
+        "pointer-fine:hover:bg-ink/[0.05] dark:pointer-fine:hover:bg-surface-muted/65",
+        "pointer-coarse:active:bg-ink/[0.05] dark:pointer-coarse:active:bg-surface-muted/65 [-webkit-tap-highlight-color:transparent]",
+        "focus-visible:-outline-offset-2",
+      )}
+      onClick={() => onChange(!on)}
+    >
+      <RowLabel label={label} detail={detail} />
+      <SwitchTrack on={on} />
+    </button>
   );
 }
 
 const themeOptions: {
   value: ThemeChoice;
   label: string;
-  detail?: string;
   icon: LucideIcon;
+  tooltip?: string;
 }[] = [
-  {
-    value: "system",
-    label: "Som enheten",
-    detail: "Lys eller mørk etter innstillingen på enheten",
-    icon: Monitor,
-  },
+  { value: "system", label: "Auto", icon: Monitor, tooltip: "Som enheten" },
   { value: "light", label: "Lys", icon: Sun },
   { value: "dark", label: "Mørk", icon: Moon },
 ];
@@ -295,21 +259,10 @@ const themeOptions: {
 const densityOptions: {
   value: ListDensity;
   label: string;
-  detail: string;
   icon: LucideIcon;
 }[] = [
-  {
-    value: "compact",
-    label: "Kompakt",
-    detail: "Én rad per prosjekt",
-    icon: LayoutList,
-  },
-  {
-    value: "expanded",
-    label: "Utvidet",
-    detail: "Kort med utdrag og bilder",
-    icon: GalleryVertical,
-  },
+  { value: "compact", label: "Kompakt", icon: LayoutList },
+  { value: "expanded", label: "Utvidet", icon: GalleryVertical },
 ];
 
 /** How the app looks, kept in this browser. */
@@ -326,44 +279,43 @@ function DisplaySettings() {
     () => false,
   );
   return (
-    <SettingGroup
-      title="Visning"
-      description="Lagres i denne nettleseren."
-      data-settings-group="display"
-    >
-      <SubGroup title="Tema">
-        <ChoiceRows
-          label="Tema"
-          value={theme}
-          options={themeOptions}
-          onChange={chooseTheme}
-        />
-      </SubGroup>
-      <SubGroup title="Prosjektlisten">
-        <ChoiceRows
-          label="Prosjektlisten"
-          value={density}
-          options={densityOptions}
-          onChange={storeDensity}
-        />
-      </SubGroup>
-      <SubGroup title="Kart">
-        <SwitchRow
-          label="Tegnforklaring"
-          detail="Hva fargene på kartet betyr"
-          icon={ListIcon}
-          on={legend}
-          onChange={storeLegend}
-        />
-      </SubGroup>
+    <SettingGroup title="Visning" data-settings-group="display">
+      <SettingRow label="Tema">
+        {(id) => (
+          <Segmented
+            labelledBy={id}
+            value={theme}
+            options={themeOptions}
+            onChange={chooseTheme}
+          />
+        )}
+      </SettingRow>
+      <SettingRow label="Prosjektlisten">
+        {(id) => (
+          <Segmented
+            labelledBy={id}
+            value={density}
+            options={densityOptions}
+            onChange={storeDensity}
+          />
+        )}
+      </SettingRow>
+      <SwitchRow
+        label="Tegnforklaring"
+        detail="Vis hva fargene på kartet betyr"
+        on={legend}
+        onChange={storeLegend}
+      />
     </SettingGroup>
   );
 }
 
-const memberSince = new Intl.DateTimeFormat("nb-NO", {
-  month: "long",
-  year: "numeric",
-});
+/** A button at a row's end. */
+const rowButton = button(secondaryTone, cx(smallControlSize, "shrink-0"));
+const rowDangerButton = button(
+  dangerOutlineTone,
+  cx(smallControlSize, "shrink-0"),
+);
 
 function AccountSection({
   user,
@@ -383,7 +335,6 @@ function AccountSection({
   const [confirmation, setConfirmation] = useState("");
   const [reauth, setReauth] = useState(false);
   const deleteTrigger = useRef<HTMLButtonElement>(null);
-  const created = user.createdAt ? new Date(user.createdAt) : null;
 
   async function deleteAccount() {
     if (busy) return;
@@ -421,70 +372,61 @@ function AccountSection({
 
   return (
     <>
-      <SettingGroup title="Konto" className={groupRule} data-settings-group="account">
-        <div className="flex flex-col">
-          <div className={rowLayout}>
-            <GoogleMark className={mobile ? "size-5" : "size-4"} />
-            <span className="flex min-w-0 flex-1 flex-col">
-              <span className="wrap-anywhere">{user.email}</span>
-              <span className="text-xs leading-5 text-muted">
-                Koblet til Google
-              </span>
-            </span>
-          </div>
+      <SettingGroup
+        title="Konto"
+        className="mt-6"
+        data-settings-group="account"
+      >
+        <div className={rowShape}>
+          <GoogleMark className="size-5" />
+          <RowLabel
+            label={user.email}
+            className="wrap-anywhere"
+            detail="Logget inn med Google"
+          />
           <button
             type="button"
-            className={settingRow}
+            className={rowButton}
             onClick={() => setSigningOut(true)}
           >
-            <RowIcon icon={LogOut} />
-            <RowLabel label="Logg ut" />
+            Logg ut
           </button>
         </div>
-        <p className="mt-2 text-xs leading-5 text-muted">
-          {created && !Number.isNaN(created.getTime()) && (
-            <>Medlem siden {memberSince.format(created)}. </>
-          )}
-          E-posten din vises aldri for andre.{" "}
-          <Link href="/personvern" className={textLink}>
-            Personvern
-          </Link>
-        </p>
-      </SettingGroup>
-
-      <SettingGroup
-        title="Slett konto"
-        description="Kontoen, profilen, kommentarene, stemmene og fulgte prosjekter slettes permanent. Svar fra andre beholdes."
-        className="mt-14 border-t border-border pt-5"
-        data-settings-group="delete"
-      >
-        {!deleting ? (
-          <div className="flex flex-col">
+        <div className={rowShape} data-settings-group="delete">
+          <RowLabel
+            label="Slett konto"
+            detail="Profil, kommentarer og stemmer slettes for godt"
+          />
+          {!deleting && (
             <button
               ref={deleteTrigger}
               type="button"
-              className={dangerRow}
+              aria-label="Slett kontoen min"
+              className={rowDangerButton}
               onClick={() => {
                 setDeleting(true);
                 setError(null);
               }}
             >
-              <RowIcon icon={Trash2} className="text-danger" />
-              <RowLabel label="Slett kontoen min" />
+              Slett
             </button>
-          </div>
-        ) : (
+          )}
+        </div>
+        {deleting && (
           <div
             className={cx(
-              "mt-1 rounded-xl border border-danger/20 bg-danger-soft p-4",
+              "mt-1 mb-2 rounded-xl border border-danger/20 bg-danger-soft p-4",
               accountView,
             )}
           >
             <label
               htmlFor={`${id}-confirmation`}
-              className="block text-ui leading-6"
+              className="block text-ui leading-5"
             >
-              Skriv <span className="font-medium wrap-anywhere">{user.username}</span>{" "}
+              Svar andre har skrevet til deg blir stående. Skriv{" "}
+              <span className="font-semibold wrap-anywhere">
+                {user.username}
+              </span>{" "}
               for å bekrefte.
             </label>
             <input
@@ -497,11 +439,11 @@ function AccountSection({
               disabled={busy}
               value={confirmation}
               onChange={(event) => setConfirmation(event.target.value)}
-              className={cx(fieldControl, "mt-2")}
+              className={cx(fieldControl, "mt-3 bg-surface")}
             />
             <div aria-live="polite" aria-atomic="true">
               {error && (
-                <p role="alert" className="mt-2 text-xs leading-6 text-danger">
+                <p role="alert" className="mt-2 text-xs leading-5 text-danger">
                   {error}
                 </p>
               )}
@@ -522,15 +464,21 @@ function AccountSection({
               ) : (
                 <Link
                   href="/logg-inn?next=%2Fkonto&reauth=1"
-                  className={cx(secondaryButton, "mt-3 w-full")}
+                  className={cx(
+                    button(cx(secondaryBorder, "bg-surface"), smallControlSize),
+                    "mt-3 w-full",
+                  )}
                 >
                   Bekreft med Google
                 </Link>
               ))}
-            <div className="mt-3 flex gap-2 max-xs:flex-col-reverse">
+            <div className="mt-3 flex justify-end gap-2 max-xs:flex-col-reverse">
               <button
                 type="button"
-                className={button(cx(secondaryBorder, "flex-1 bg-surface"), controlSize)}
+                className={button(
+                  cx(secondaryBorder, "bg-surface"),
+                  smallControlSize,
+                )}
                 disabled={busy}
                 onClick={cancelDelete}
               >
@@ -539,7 +487,7 @@ function AccountSection({
               <button
                 type="button"
                 disabled={busy || confirmation !== user.username}
-                className={cx(dangerButton, "flex-1")}
+                className={button(dangerTone, smallControlSize)}
                 onClick={() => void deleteAccount()}
               >
                 {busy ? "Sletter …" : "Slett konto permanent"}
@@ -548,6 +496,13 @@ function AccountSection({
           </div>
         )}
       </SettingGroup>
+
+      <p className="mt-5 text-xs leading-5 text-muted">
+        E-posten din vises aldri for andre.{" "}
+        <Link href="/personvern" className={textLink}>
+          Personvern
+        </Link>
+      </p>
 
       {signingOut && (
         <SignOutPrompt

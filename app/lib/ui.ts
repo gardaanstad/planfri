@@ -10,6 +10,8 @@ const controlFrame = cx(controlShape, "disabled:opacity-45");
 /** A button's usual size: 44px tall. A size names its height, radius, padding and type. */
 export const controlSize = "min-h-11 rounded-xl px-4 text-sm";
 export const controlBase = cx(controlFrame, controlSize);
+/** A smaller button's size, 36px tall: one at a row's end (Logg ut in Innstillinger). */
+export const smallControlSize = "min-h-9 rounded-lg px-3 text-ui pointer-coarse:min-h-10";
 
 /**
  * A button in one of the tones below at a size of its own, such as
@@ -202,10 +204,9 @@ export const dangerTone =
 export const dangerButton = button(dangerTone, controlSize);
 
 /** A destructive action that asks before it acts: outlined, not filled. */
-export const dangerOutlineButton = button(
-  "border border-danger/35 bg-transparent text-danger hover:border-danger/60 hover:bg-danger-soft hover:text-danger-strong",
-  controlSize,
-);
+export const dangerOutlineTone =
+  "border border-danger/35 bg-transparent text-danger hover:border-danger/60 hover:bg-danger-soft hover:text-danger-strong";
+export const dangerOutlineButton = button(dangerOutlineTone, controlSize);
 
 /** A link-like button: its words in accent (`textTone`), its size `textSize`. */
 export const textHover = "border border-transparent hover:text-accent-strong hover:underline hover:underline-offset-4";

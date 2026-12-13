@@ -5,13 +5,22 @@ import { cx } from "../lib/cn";
 
 
 const dialogStyles = [
-  "relative m-auto max-h-[90dvh] max-w-[calc(100vw-32px)]",
+  "relative max-w-[calc(100vw-32px)]",
   "overflow-y-auto overscroll-contain rounded-dialog border border-border bg-surface p-0 text-ink",
   "shadow-dialog scroller",
   "motion-safe:animate-dialog-enter",
   "backdrop:bg-scrim/33 backdrop:backdrop-blur-[4px]",
   "max-sm:max-h-[calc(100dvh-32px)] max-sm:w-full max-sm:max-w-[calc(100vw-20px)]",
 ].join(" ");
+
+/**
+ * Centred, or standing from a fixed top so a form that grows (a
+ * confirmation folding open) grows down rather than moving up.
+ */
+const placements = {
+  center: "m-auto max-h-[90dvh]",
+  top: "mx-auto mt-[12dvh] mb-auto max-h-[calc(88dvh-24px)]",
+};
 
 const closeButtonStyles = cx(
   "absolute top-[17px] right-[17px] z-10 inline-flex size-11 items-center justify-center",
@@ -40,6 +49,7 @@ export default function Dialog({
   initialFocusSelector,
   returnFocusSelector,
   closeButton = true,
+  placement = "center",
 }: {
   children: ReactNode;
   onClose: () => void;
@@ -50,6 +60,7 @@ export default function Dialog({
   returnFocusSelector?: string;
   /** Off when the content brings its own close button. */
   closeButton?: boolean;
+  placement?: keyof typeof placements;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const triggerRef = useRef<Element | null>(null);
@@ -88,7 +99,7 @@ export default function Dialog({
   return (
     <dialog
       ref={ref}
-      className={cx(dialogStyles, className)}
+      className={cx(dialogStyles, placements[placement], className)}
       aria-label={title}
       aria-modal="true"
       onKeyDown={(event) => {

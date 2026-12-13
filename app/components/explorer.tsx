@@ -538,6 +538,7 @@ const mobileDrawerInnerClasses = [
 // a panel's code comes with the page.
 const AccountPanel = dynamic(() => import("./account-panel"));
 const SignOutPrompt = dynamic(() => import("./sign-out-prompt"));
+const SettingsDialog = dynamic(() => import("./settings-dialog"));
 const ProjectEditor = dynamic(() => import("./project-editor"));
 const SavedProjects = dynamic(() => import("./saved-projects"));
 const DataDownload = dynamic(() => import("./data-download"));
@@ -579,6 +580,7 @@ const panelModules = [
   () => import("./profile-overlay"),
   () => import("./account-panel"),
   () => import("./account-settings"),
+  () => import("./settings-dialog"),
   () => import("./sign-out-prompt"),
   () => import("./project-editor"),
   () => import("./suggestion-list"),
@@ -860,6 +862,8 @@ export default memo(function Explorer({
   );
   const [modal, setModal] = useState<"profile" | null>(null);
   const [signOutOpen, setSignOutOpen] = useState(false);
+  // Desktop: Innstillinger in a dialog over the map.
+  const [settingsOpen, setSettingsOpen] = useState(false);
   // Phones, signed out: the account tile's settings drawer.
   const [settingsSheetOpen, setSettingsSheetOpen] = useState(false);
   // Phones: a profile's drawer, and one's own, rests at the middle height or
@@ -3163,6 +3167,8 @@ export default memo(function Explorer({
     openEditor(city ? { city } : undefined, { center, zoom: view.zoom });
   }
   function openProfile(start: "profile" | "settings" = "profile") {
+    // Desktop: settings are a dialog over the map, not a panel.
+    if (start === "settings" && !isMobile) return setSettingsOpen(true);
     rememberTrigger("account");
     setAccountStart(({ n }) => ({ view: start, n: n + 1 }));
     // Phones: settings stand on their own, at the full height only.
@@ -3227,6 +3233,7 @@ export default memo(function Explorer({
 
   function signedOut(everywhere = false) {
     setSignOutOpen(false);
+    setSettingsOpen(false);
     setModal(null);
     setSavedOnly(false);
     setAlertsOpen(false);
@@ -4131,6 +4138,13 @@ export default memo(function Explorer({
           </section>
         </main>
 
+        {settingsOpen && user && !isMobile && (
+          <SettingsDialog
+            user={user}
+            onClose={() => setSettingsOpen(false)}
+            onSignedOut={() => signedOut()}
+          />
+        )}
         {signOutOpen && (
           <SignOutPrompt
             mobile={isMobile}
