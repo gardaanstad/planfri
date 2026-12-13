@@ -5,7 +5,7 @@
  *
  *   bun server/dev.ts [--port 3000] [--hostname 127.0.0.1]
  *
- * Writes `.dev/lock` ({ pid, port }) while it runs, where scripts/preview.ts
+ * Writes `.dev/lock` ({ pid, port }) while it runs, where scripts/dev-server.ts
  * finds it.
  */
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";

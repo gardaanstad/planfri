@@ -41,7 +41,7 @@
  * server, which takes "dev" unless it has an `AGENT_TOKEN` of its own.
  *
  * `finish` ends a research run in a worktree of its own: it stops the dev
- * server and removes the worktree and its branch, so the thread can be
+ * server, if it runs, and removes the worktree and its branch, so the thread can be
  * settled. It leaves alone the main checkout and a worktree with changes or
  * commits of its own, and says so.
  */
@@ -52,6 +52,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { blankProject, type Project } from "../app/lib/data";
 import { estimatedBudget, readRawInput } from "../app/lib/raw-input";
+import { devServer, worktree } from "./dev-server";
 
 const pagesDir = join(tmpdir(), "planfri-research");
 const agent = "Mozilla/5.0 (compatible; PlanfriResearch/1.0)";
@@ -605,16 +606,10 @@ async function locate(address: string) {
 /** The line an estimated budget adds to the description. */
 const estimateNote = /^Budsjettet er et anslag\b/;
 
-/** Planfri, or with `--local` this worktree's dev server. */
-function siteFor(local: boolean) {
+/** Planfri, or with `--local` this worktree's dev server (one of its own, stopped on exit, if Preview isn't serving it). */
+async function siteFor(local: boolean) {
   if (!local) return "https://www.planfri.no";
-  try {
-    const lock = JSON.parse(readFileSync(join(import.meta.dir, "..", ".dev", "lock"), "utf8"));
-    return `http://127.0.0.1:${lock.port}`;
-  } catch {
-    console.error("No dev server runs here; start it with `bun scripts/preview.ts start`.");
-    process.exit(1);
-  }
+  return (await devServer(worktree(import.meta.dir))).url;
 }
 
 /**
@@ -634,7 +629,7 @@ async function lookupCommand(command: "find" | "show", args: string[]) {
     command === "find"
       ? { name: "search_projects", arguments: { query: words || undefined, place, limit: 15 } }
       : { name: "get_project", arguments: { id: words } };
-  const response = await fetch(`${siteFor(local)}/api/mcp`, {
+  const response = await fetch(`${await siteFor(local)}/api/mcp`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: call }),
@@ -679,7 +674,7 @@ async function suggestCommand(args: string[]) {
   // The address's spot goes along, for the dot on the map.
   if (located.point)
     raw = JSON.stringify({ ...JSON.parse(raw), point: located.point }, null, 2);
-  const site = siteFor(local);
+  const site = await siteFor(local);
   let token = process.env.PLANFRI_AGENT_TOKEN;
   if (local) token = process.env.AGENT_TOKEN || "dev";
   else if (!token) {

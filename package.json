@@ -13,7 +13,6 @@
     "db:migrate": "bun scripts/migrate.ts",
     "db:sample": "bun scripts/sample.ts",
     "db:pull": "bun scripts/pull-prod.ts",
-    "hub": "bun scripts/preview.ts hub",
     "test": "playwright test",
     "typecheck": "node_modules/typescript-7/bin/tsc --noEmit"
   },

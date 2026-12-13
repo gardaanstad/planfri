@@ -3,11 +3,9 @@
  *
  *   bun run check
  *
- * 1. Has the dev server compile the latest edits (preview.ts start), so
- *    Preview is ready by the time the user clicks it.
- * 2. Lints the files changed on this branch (cached), and typechecks the
+ * 1. Lints the files changed on this branch (cached), and typechecks the
  *    project (incremental), side by side.
- * 3. Lists the spec lines that mention text this branch removed or changed:
+ * 2. Lists the spec lines that mention text this branch removed or changed:
  *    labels, roles' names, `data-*` attributes. Those specs may need updating;
  *    they are not run here.
  *
@@ -20,8 +18,6 @@ import { join } from "node:path";
 
 const dir = spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).stdout.trim() || process.cwd();
 const git = (...args: string[]) => spawnSync("git", args, { cwd: dir, encoding: "utf8" }).stdout;
-
-spawnSync("bun", [join(dir, "scripts", "preview.ts"), "start"], { cwd: dir, stdio: "ignore" });
 
 // The branch this one lands on (see scripts/land.sh): main, or a .land-branch file's.
 const landBranch = existsSync(join(dir, ".land-branch"))

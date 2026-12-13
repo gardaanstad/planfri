@@ -1,6 +1,7 @@
 /**
  * A browser on this worktree's dev server, for agents to look at their work
- * and to probe the page by script. Screenshots come out as the user sees the
+ * and to probe the page by script: Preview's on port 3000 when it serves this
+ * worktree, else one started for the browse and stopped by `close()`. Screenshots come out as the user sees the
  * site: fonts unhinted, at twice the pixels, after the page has hydrated and
  * its fonts have loaded.
  *
@@ -33,6 +34,7 @@ import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { type Browser, type BrowserContext, chromium, devices, type Locator, type Page } from "@playwright/test";
+import { devServer } from "./dev-server";
 
 export type BrowseOptions = {
   /** A phone (390×844, touch) instead of a 1440×900 desktop. */
@@ -71,16 +73,10 @@ export type Browse = {
 
 const worktree = spawnSync("git", ["rev-parse", "--show-toplevel"], { cwd: import.meta.dir, encoding: "utf8" }).stdout.trim();
 
-/** This worktree's dev server, started if need be (scripts/preview.ts url). */
-export function devServer() {
-  const run = spawnSync("bun", [join(worktree, "scripts", "preview.ts"), "url"], { cwd: worktree, encoding: "utf8" });
-  const url = run.stdout.trim().split("\n").at(-1);
-  if (run.status !== 0 || !url?.startsWith("http")) throw new Error(run.stderr.trim() || "The dev server didn't start.");
-  return url;
-}
-
 export async function browse(options: BrowseOptions = {}): Promise<Browse> {
-  const base = (options.base ?? devServer()).replace(/\/$/, "");
+  // Preview's server when it serves this worktree, else one of its own for this browse.
+  const server = options.base ? { url: options.base, stop: () => {} } : await devServer(worktree);
+  const base = server.url.replace(/\/$/, "");
   const out = resolve(options.out ?? join(worktree, ".dev", "shots"));
   mkdirSync(out, { recursive: true });
   const browser = await chromium.launch({ args: ["--font-render-hinting=none"] });
@@ -154,7 +150,10 @@ export async function browse(options: BrowseOptions = {}): Promise<Browse> {
       else await b.page.screenshot({ path });
       return path;
     },
-    close: () => browser.close(),
+    async close() {
+      await browser.close();
+      server.stop();
+    },
   };
   return b;
 }

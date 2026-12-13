@@ -11,7 +11,7 @@ bun run setup
 bun dev
 ```
 
-Open http://localhost:3000. Working in several worktrees? Run `bun run hub` in a terminal of your own, then `bun scripts/preview.ts` (T3's Preview button) in a worktree serves it on localhost:3000 through the hub, keeping each worktree's dev server running so switching back is instant; open tabs follow the latest switch. Agents start their worktree's dev server in the background when a session begins (`bun scripts/preview.ts start`, from `.claude/settings.json`'s SessionStart hook), leaving the hub alone, so Preview finds it compiled and only switches to it. See [Google OAuth and production setup](docs/google-auth.md) for the Client ID, Client Secret, callback URLs, and Turso configuration.
+Open http://localhost:3000. Working in several worktrees? `bun scripts/preview.ts` (T3's Preview script) stops whichever worktree's dev server holds port 3000 and serves this one there instead; refresh open tabs after a switch. See [Google OAuth and production setup](docs/google-auth.md) for the Client ID, Client Secret, callback URLs, and Turso configuration.
 
 Deployment: see [Deploy to Vercel](docs/google-auth.md#deploy-to-vercel). Validation: `bun run lint`, `bun run typecheck`, and `bun run test` (Playwright/Chromium).
 
