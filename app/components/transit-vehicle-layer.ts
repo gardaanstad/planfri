@@ -1,14 +1,14 @@
 /**
- * Draws the transit layer's live vehicles on a WebGL canvas of their own,
- * over the transit diagram and under the projects. Each vehicle is one
- * instance of a quad, so a frame is one draw call however many there are,
- * and the GPU works out each one's glide to where it last reported from
- * where it set off, where it's going and when: while vehicles move, a
- * frame changes nothing but the clock. The canvas covers the map's view
- * and is drawn again as the map moves, so the base map (which MapLibre
- * draws whole every frame) never redraws for them. Line codes, shown only
- * close in where few vehicles fit, go on a 2D canvas over it, leaving out
- * any that would overlap another.
+ * Draws the transit layer's live vehicles as a layer of the map's own
+ * (MapLibre's custom layer), over the transit diagram and under the
+ * candidates and projects. Each vehicle is one instance of a quad, so a
+ * frame is one draw call however many there are, and the GPU works out
+ * each one's glide to where it last reported from where it set off, where
+ * it's going and when: while vehicles move, a frame changes nothing but
+ * the clock. While the map stands still, it's drawn again only as often as
+ * the fastest vehicle moves half a device pixel. Line codes, shown only
+ * close in where few vehicles fit, go on a 2D canvas over the map, leaving
+ * out any that would overlap another.
  *
  * A vehicle glides along a way of one or more legs (the track round a
  * curve, see transit-snap.ts) at an even speed: the GPU is handed the leg
@@ -16,7 +16,7 @@
  * on its own, shifted sideways as far as the strands are spaced at the
  * map's zoom.
  */
-import L from "leaflet";
+import type maplibregl from "maplibre-gl";
 import {
   ladderAt,
   textOn,
@@ -25,7 +25,8 @@ import {
   transitModeColorsDark,
   transitStrandSpacing,
 } from "../lib/transit";
-import { bearingOf } from "../lib/transit-snap";
+import { bearingOf, worldPoint } from "../lib/transit-snap";
+import { mapAlive, zoomOf } from "./map-view";
 
 /** Buses show from this zoom, their arrows from the next. */
 export const busZoom = 13;
@@ -37,7 +38,7 @@ const busCodeZoom = 16;
 /** One vehicle as drawn. */
 export type Drawn = {
   /**
-   * The way it glides, in Leaflet's world pixels at zoom 0: x, y pairs from
+   * The way it glides, in world pixels at zoom 0 (the world 256 wide): x, y pairs from
    * where it set off to where it's going, at an even speed; one pair where
    * it stands.
    */
@@ -360,43 +361,49 @@ function rgb(color: string): [number, number, number] {
   return known;
 }
 
-type MapInternals = { _getNewPixelOrigin(center: L.LatLng, zoom: number): L.Point };
+/** The view drawn: its zoom (the world 256 wide at 0), and the world pixels at its top-left corner. */
+type View = { zoom: number; x: number; y: number; width: number; height: number; ratio: number };
 
 /**
- * Draws vehicles over `map` until removed: `set` gives what to draw, in
- * order, the last on top; `find` the one at a point on the map's
- * container. `onFrame` hears every frame drawn, for what rides along.
+ * Draws vehicles on `map`, under the layer named `before`, until removed:
+ * `set` gives what to draw, in order, the last on top; `find` the one at a
+ * point on the map's container. `onFrame` hears every frame drawn, for
+ * what rides along.
  */
 export function vehicleLayer(
-  map: L.Map,
-  { onFrame }: { onFrame?: (now: number) => void },
+  map: maplibregl.Map,
+  { onFrame, before }: { onFrame?: (now: number) => void; before?: string },
 ) {
-  const pane = map.getPane("transit") ?? map.createPane("transit");
-  // Under the projects (400) and moderators' OSM candidates (390).
-  pane.style.zIndex = "380";
-  const box = L.DomUtil.create("div", "transit-vehicles leaflet-zoom-animated", pane);
-  const canvas = L.DomUtil.create("canvas", "", box);
-  let labels: HTMLCanvasElement | null = null;
   const root = map.getContainer().closest<HTMLElement>("[data-project-map]") ?? map.getContainer();
-  const gl = canvas.getContext("webgl2", {
-    antialias: false,
-    depth: false,
-    stencil: false,
-    premultipliedAlpha: true,
-  });
-  let kit = gl ? build(gl) : null;
+  // Over the map, for the line codes; it also says how many vehicles show.
+  // Beside the canvas, under the markers (a vehicle's card, the groups).
+  const box = document.createElement("div");
+  box.className = "transit-vehicles";
+  map.getCanvas().after(box);
+  let labels: HTMLCanvasElement | null = null;
+  let gl: WebGL2RenderingContext | null = null;
+  let kit: ReturnType<typeof build> = null;
 
   let items: Drawn[] = [];
   let count = 0;
   let labeled: { item: Drawn; width: number }[] = [];
   let anchor = { x: 0, y: 0 };
+  let uploadedZoom = NaN;
   const epoch = performance.now();
-  // The view drawn: its zoom and the world pixels at the canvas's corner.
-  let view = { zoom: map.getZoom(), x: 0, y: 0, width: 0, height: 0, ratio: 1 };
-  let center = map.getCenter();
+  const readView = (): View => {
+    const container = map.getContainer();
+    const width = container.clientWidth;
+    const height = container.clientHeight;
+    const zoom = zoomOf(map);
+    const scale = 2 ** zoom;
+    const center = map.getCenter();
+    const [cx, cy] = worldPoint(center.lat, center.lng);
+    // As the map draws: at most twice the CSS pixels.
+    const ratio = map.getPixelRatio();
+    return { zoom, x: cx * scale - width / 2, y: cy * scale - height / 2, width, height, ratio };
+  };
+  let view = readView();
   let placed = "";
-  let zooming = false;
-  let dirty = true;
   let frame = 0;
   let until = 0;
   let lastDraw = 0;
@@ -424,8 +431,7 @@ export function vehicleLayer(
     readHalo();
     upload();
     placeLabels();
-    dirty = true;
-    schedule();
+    redraw();
   });
   tone.observe(root, { attributes: true, attributeFilter: ["data-base-tone"] });
 
@@ -436,6 +442,17 @@ export function vehicleLayer(
 
   const visible = (item: Drawn) => !item.bus || view.zoom >= busZoom;
 
+  /** Sizes a canvas to the view, in device pixels. */
+  const fit = (target: HTMLCanvasElement) => {
+    const width = Math.round(view.width * view.ratio);
+    const height = Math.round(view.height * view.ratio);
+    if (target.width === width && target.height === height) return;
+    target.width = width;
+    target.height = height;
+    target.style.width = `${view.width}px`;
+    target.style.height = `${view.height}px`;
+  };
+
   /** Lays out the codes to show: the topmost vehicles first, none overlapping. */
   const placeLabels = () => {
     labeled = [];
@@ -443,7 +460,10 @@ export function vehicleLayer(
       if (labels?.width) labels.width = labels.height = 0;
       return;
     }
-    labels ??= L.DomUtil.create("canvas", "", box);
+    if (!labels) {
+      labels = document.createElement("canvas");
+      box.append(labels);
+    }
     fit(labels);
     const context = labels.getContext("2d");
     if (!context) return;
@@ -474,8 +494,7 @@ export function vehicleLayer(
     widths.clear();
     sprites.clear();
     placeLabels();
-    dirty = true;
-    schedule();
+    redraw();
   });
 
   // Each code is drawn once, halo and all, onto a sprite of its own, and the
@@ -532,83 +551,20 @@ export function vehicleLayer(
     }
   };
 
-  const draw = () => {
-    const now = performance.now();
-    lastDraw = now;
-    dirty = false;
-    if (gl && kit) {
-      gl.viewport(0, 0, canvas.width, canvas.height);
-      gl.clearColor(0, 0, 0, 0);
-      gl.clear(gl.COLOR_BUFFER_BIT);
-      if (count) {
-        const { ratio, zoom } = view;
-        const scale = 2 ** zoom;
-        const { uniforms: u } = kit;
-        gl.useProgram(kit.program);
-        gl.bindVertexArray(kit.vao);
-        gl.uniform2f(u.u_offset, (anchor.x * scale - view.x) * ratio, (anchor.y * scale - view.y) * ratio);
-        gl.uniform1f(u.u_scale, scale * ratio);
-        gl.uniform2f(u.u_canvas, canvas.width, canvas.height);
-        gl.uniform1f(u.u_ratio, ratio);
-        gl.uniform1f(u.u_now, (now - epoch) / 1000);
-        const pointed = zoom >= busArrowZoom;
-        const bus = (pointed ? shapes.bus.dot : shapes.bus.far) as [number, number, number];
-        gl.uniform4f(u.u_busDot, ...bus, zoom >= busZoom ? 1 : 0);
-        gl.uniform4f(u.u_busArrow, ...(shapes.bus.arrow as [number, number, number]), pointed ? 2 : 0);
-        gl.uniform4f(u.u_otherDot, ...(shapes.other.dot as [number, number, number]), 1);
-        gl.uniform4f(u.u_otherArrow, shapes.other.capsule, 0, 0, 3);
-        gl.uniform3f(u.u_halo, ...halo);
-        gl.enable(gl.BLEND);
-        gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
-        gl.bindVertexArray(null);
-      }
-    }
-    drawLabels(now);
-    // What rides along animates its own zoom.
-    if (!zooming) onFrame?.(now);
+  const counted = () => {
+    box.dataset.vehicles = String(items.filter(visible).length);
   };
-
-  /**
-   * How long frames can wait while vehicles glide: until the fastest has
-   * moved half a device pixel. Those placed by their timetables glide for
-   * seconds, a pixel or two a second, and need few frames.
-   */
-  const pause = (now: number) => {
-    let fastest = 0;
-    for (const item of items) {
-      if (item.glide <= 0 || now >= item.start + item.glide || !visible(item)) continue;
-      const along = lengthsOf(item.path);
-      fastest = Math.max(fastest, along[along.length - 1] / item.glide);
-    }
-    const speed = fastest * 2 ** view.zoom * view.ratio;
-    return speed > 0 ? Math.min(100, 0.5 / speed) : 100;
-  };
-  const tick = () => {
-    frame = 0;
-    const now = performance.now();
-    // A vehicle come to the end of a leg sets off on the next.
-    if (now >= nextLeg) {
-      upload();
-      dirty = true;
-    }
-    // A move this frame may have drawn it already.
-    if (dirty || now - lastDraw >= Math.max(2, pause(now))) draw();
-    if (now < until) frame = requestAnimationFrame(tick);
-  };
-  function schedule() {
-    if (!frame) frame = requestAnimationFrame(tick);
-  }
 
   const upload = () => {
     count = 0;
     nextLeg = Infinity;
+    uploadedZoom = view.zoom;
     if (!gl || !kit) return;
     const now = performance.now();
     // Positions go to the GPU from a point near the view, as 32-bit floats
     // would blur them as whole world coordinates.
-    const middle = map.project(map.getCenter(), 0);
-    anchor = { x: middle.x, y: middle.y };
+    const scale = 2 ** view.zoom;
+    anchor = { x: (view.x + view.width / 2) / scale, y: (view.y + view.height / 2) / scale };
     const data = new Float32Array(items.length * stride);
     items.forEach((item, i) => {
       const o = i * stride;
@@ -647,82 +603,120 @@ export function vehicleLayer(
     count = items.length;
   };
 
-  const counted = () => {
-    box.dataset.vehicles = String(items.filter(visible).length);
-  };
-
-  /** Sizes a canvas to the view, in device pixels. */
-  const fit = (target: HTMLCanvasElement) => {
-    const width = Math.round(view.width * view.ratio);
-    const height = Math.round(view.height * view.ratio);
-    if (target.width === width && target.height === height) return;
-    target.width = width;
-    target.height = height;
-    target.style.width = `${view.width}px`;
-    target.style.height = `${view.height}px`;
-  };
-
-  /** Covers the view and draws it, after any move or zoom. */
-  const place = () => {
-    const size = map.getSize();
-    // At most twice the CSS pixels, as the base map under it.
-    const ratio = Math.min(window.devicePixelRatio || 1, 2);
-    const topLeft = map.containerPointToLayerPoint([0, 0]);
-    const origin = map.getPixelOrigin();
-    const zoom = map.getZoom();
-    const key = `${zoom}|${topLeft.x}|${topLeft.y}|${origin.x}|${origin.y}|${size.x}|${size.y}|${ratio}`;
+  /** Follows the view: its place, and its zoom, which spaces the strands. */
+  const follow = () => {
+    const next = readView();
+    const key = `${next.zoom}|${next.x}|${next.y}|${next.width}|${next.height}|${next.ratio}`;
     if (key === placed) return;
     placed = key;
-    zooming = false;
-    const rezoomed = zoom !== view.zoom;
-    view = { zoom, x: origin.x + topLeft.x, y: origin.y + topLeft.y, width: size.x, height: size.y, ratio };
-    center = map.getCenter();
-    fit(canvas);
-    L.DomUtil.setPosition(box, topLeft);
-    if (rezoomed) {
-      counted();
-      // Strands are spaced by the zoom.
-      upload();
-    }
+    const rezoomed = next.zoom !== view.zoom;
+    view = next;
+    if (rezoomed) counted();
     placeLabels();
-    draw();
   };
-  // A zoom's animation scales the canvas as drawn, as Leaflet scales its own.
-  const animate = (event: L.ZoomAnimEvent) => {
-    zooming = true;
-    placed = "";
-    const scale = map.getZoomScale(event.zoom, view.zoom);
-    const offset = map
-      .getSize()
-      .multiplyBy(-0.5 * scale)
-      .add(map.project(center, event.zoom))
-      .subtract((map as unknown as MapInternals)._getNewPixelOrigin(event.center, event.zoom));
-    L.DomUtil.setTransform(box, offset, scale);
-  };
-  const events = {
-    move: place,
-    zoom: place,
-    moveend: place,
-    zoomend: place,
-    viewreset: place,
-    resize: place,
-    zoomanim: animate,
-  };
-  map.on(events);
 
-  const lost = (event: Event) => {
-    event.preventDefault();
-    kit = null;
+  const draw = (context: WebGL2RenderingContext) => {
+    const now = performance.now();
+    lastDraw = now;
+    follow();
+    // A vehicle come to the end of a leg sets off on the next; strands are
+    // spaced by the zoom.
+    if (now >= nextLeg || view.zoom !== uploadedZoom) upload();
+    if (kit && count) {
+      const { zoom } = view;
+      const scale = 2 ** zoom;
+      const ratio = context.drawingBufferWidth / Math.max(1, view.width);
+      const { uniforms: u } = kit;
+      context.useProgram(kit.program);
+      context.bindVertexArray(kit.vao);
+      context.uniform2f(u.u_offset, (anchor.x * scale - view.x) * ratio, (anchor.y * scale - view.y) * ratio);
+      context.uniform1f(u.u_scale, scale * ratio);
+      context.uniform2f(u.u_canvas, context.drawingBufferWidth, context.drawingBufferHeight);
+      context.uniform1f(u.u_ratio, ratio);
+      context.uniform1f(u.u_now, (now - epoch) / 1000);
+      const pointed = zoom >= busArrowZoom;
+      const bus = (pointed ? shapes.bus.dot : shapes.bus.far) as [number, number, number];
+      context.uniform4f(u.u_busDot, ...bus, zoom >= busZoom ? 1 : 0);
+      context.uniform4f(u.u_busArrow, ...(shapes.bus.arrow as [number, number, number]), pointed ? 2 : 0);
+      context.uniform4f(u.u_otherDot, ...(shapes.other.dot as [number, number, number]), 1);
+      context.uniform4f(u.u_otherArrow, shapes.other.capsule, 0, 0, 3);
+      context.uniform3f(u.u_halo, ...halo);
+      context.disable(context.DEPTH_TEST);
+      context.disable(context.STENCIL_TEST);
+      context.disable(context.CULL_FACE);
+      context.enable(context.BLEND);
+      context.blendFunc(context.ONE, context.ONE_MINUS_SRC_ALPHA);
+      context.drawArraysInstanced(context.TRIANGLE_STRIP, 0, 4, count);
+      context.bindVertexArray(null);
+    }
+    drawLabels(now);
+    onFrame?.(now);
   };
-  const restored = () => {
-    kit = gl ? build(gl) : null;
-    upload();
-    dirty = true;
+
+  /**
+   * How long frames can wait while vehicles glide: until the fastest has
+   * moved a pixel. Each frame draws the whole map, base map and all, so it
+   * is asked for no more often than that. Those placed by their timetables
+   * glide for seconds, a pixel or two a second, and need a frame or two a
+   * second; one come to the end of a leg sets off on the next at the next
+   * frame, a pixel on at most.
+   */
+  const pause = (now: number) => {
+    let fastest = 0;
+    for (const item of items) {
+      if (item.glide <= 0 || now >= item.start + item.glide || !visible(item)) continue;
+      const along = lengthsOf(item.path);
+      fastest = Math.max(fastest, along[along.length - 1] / item.glide);
+    }
+    const speed = fastest * 2 ** view.zoom;
+    return speed > 0 ? Math.min(1000, 1 / speed) : 1000;
+  };
+  // While vehicles glide and the map stands still, the map is asked to draw
+  // again only as often as they need.
+  const tick = () => {
+    frame = 0;
+    const now = performance.now();
+    if (now - lastDraw >= Math.max(2, pause(now))) map.triggerRepaint();
+    if (now < until) frame = requestAnimationFrame(tick);
+  };
+  const schedule = () => {
+    if (!frame) frame = requestAnimationFrame(tick);
+  };
+  const redraw = () => {
+    map.triggerRepaint();
     schedule();
   };
-  canvas.addEventListener("webglcontextlost", lost);
-  canvas.addEventListener("webglcontextrestored", restored);
-  place();
+
+  const layer: maplibregl.CustomLayerInterface = {
+    id: "transit-vehicles",
+    type: "custom",
+    renderingMode: "2d",
+    onAdd(_, context) {
+      // Instanced drawing needs WebGL 2; without it, vehicles don't show.
+      gl = "drawArraysInstanced" in context ? (context as WebGL2RenderingContext) : null;
+      kit = gl ? build(gl) : null;
+      upload();
+    },
+    render(context) {
+      if (gl && context === gl) draw(gl);
+    },
+    onRemove() {
+      kit = null;
+      gl = null;
+    },
+  };
+  const add = () => {
+    if (map.getLayer(layer.id)) return;
+    map.addLayer(layer, before && map.getLayer(before) ? before : undefined);
+  };
+  add();
+  // A style set afresh leaves custom layers out.
+  map.on("style.load", add);
+  const resize = () => {
+    follow();
+    redraw();
+  };
+  map.on("resize", resize);
 
   return {
     /** Draws these from now on, in this order, the last on top. */
@@ -733,21 +727,20 @@ export function vehicleLayer(
       placeLabels();
       until = 0;
       for (const item of items) until = Math.max(until, item.start + item.glide);
-      dirty = true;
-      schedule();
+      redraw();
     },
     /** The vehicle at a point on the map's container, within `slack` more pixels. */
-    find(point: L.Point, slack = 0): Drawn | null {
-      if (zooming) return null;
+    find([px, py]: [number, number], slack = 0): Drawn | null {
       const now = performance.now();
-      const scale = 2 ** view.zoom;
+      const at = readView();
+      const scale = 2 ** at.zoom;
       let best: Drawn | null = null;
       let nearest = Infinity;
       for (let i = items.length - 1; i >= 0; i--) {
         const item = items[i];
         if (!visible(item)) continue;
-        const [wx, wy] = positionOf(item, now, view.zoom);
-        const away = Math.hypot(wx * scale - view.x - point.x, wy * scale - view.y - point.y);
+        const [wx, wy] = positionOf(item, now, at.zoom);
+        const away = Math.hypot(wx * scale - at.x - px, wy * scale - at.y - py);
         if (away <= (item.bus ? reach.bus : reach.other) + slack && away < nearest) {
           nearest = away;
           best = item;
@@ -756,21 +749,20 @@ export function vehicleLayer(
       if (best) return best;
       // A code beside a vehicle stands for it.
       for (const { item, width } of labeled) {
-        const [wx, wy] = positionOf(item, now, view.zoom);
-        const left = wx * scale - view.x + (item.bus ? codeGap.bus : codeGap.other);
-        const y = wy * scale - view.y;
-        if (point.x >= left && point.x <= left + width && Math.abs(point.y - y) <= 8) return item;
+        const [wx, wy] = positionOf(item, now, at.zoom);
+        const left = wx * scale - at.x + (item.bus ? codeGap.bus : codeGap.other);
+        const y = wy * scale - at.y;
+        if (px >= left && px <= left + width && Math.abs(py - y) <= 8) return item;
       }
       return null;
     },
     remove() {
-      map.off(events);
       cancelAnimationFrame(frame);
       tone.disconnect();
-      canvas.removeEventListener("webglcontextlost", lost);
-      canvas.removeEventListener("webglcontextrestored", restored);
-      // Browsers keep only so many contexts: this one goes at once.
-      gl?.getExtension("WEBGL_lose_context")?.loseContext();
+      map.off("style.load", add);
+      map.off("resize", resize);
+      // Gone with the map, if it went first.
+      if (mapAlive(map) && map.getLayer(layer.id)) map.removeLayer(layer.id);
       box.remove();
     },
   };

@@ -2,13 +2,13 @@
  * The overview map's roads: main roads stand out from streets, and carry
  * their numbers on plates like Norway's road signs.
  *
- * Zooms here are the base map's, one less than the explorer's (Leaflet's).
+ * Zooms here are the base map's, one less than the explorer's (256-pixel tiles).
  */
 import type maplibregl from "maplibre-gl";
 
 type Expression = maplibregl.ExpressionSpecification;
 type Layer = maplibregl.LayerSpecification;
-export type RoadTone = "light" | "dark";
+type RoadTone = "light" | "dark";
 
 const roadClass: Expression = ["get", "class"];
 /** A value by the road's class, among those the style draws as major. */
@@ -248,7 +248,7 @@ function isAbroad(network: unknown) {
  * depends only on its road nearby: plates already up don't move, a zoom in
  * only adds plates and a zoom out only takes them away.
  */
-const signSource = "planfri-road-signs";
+export const roadSignSource = "planfri-road-signs";
 const roadSource = "openmaptiles";
 const roadNames = "transportation_name";
 const spacing = 240;
@@ -391,7 +391,7 @@ export function placeRoadSigns(map: maplibregl.Map) {
   let stale = true;
   const place = () => {
     if (!stale) return;
-    const source = map.getSource<maplibregl.GeoJSONSource>(signSource);
+    const source = map.getSource<maplibregl.GeoJSONSource>(roadSignSource);
     if (!source) return;
     stale = false;
     const data = signPoints(map, placed);
@@ -430,14 +430,14 @@ export function placeRoadSigns(map: maplibregl.Map) {
 
 /** The plates' own source, empty until placed. */
 export const roadSignSources: Record<string, maplibregl.SourceSpecification> = {
-  [signSource]: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
+  [roadSignSource]: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
 };
 
 function signLayer(layer: maplibregl.SymbolLayerSpecification, tone: RoadTone) {
   return {
     id: layer.id,
     type: "symbol",
-    source: signSource,
+    source: roadSignSource,
     layout: {
       "icon-image": ["concat", `${signPrefix}:${tone}:`, ["get", "where"], ":", ["get", "ref"]],
       "icon-rotation-alignment": "viewport",

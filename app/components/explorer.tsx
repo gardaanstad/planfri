@@ -3152,7 +3152,8 @@ export default memo(function Explorer({
   }
   /** A new project starts where the map is, and in the place it shows. */
   function openEditorHere() {
-    const view = mapViewRef.current;
+    // Before the map has come, the view the page opened on.
+    const view = mapViewRef.current ?? initial.view;
     if (!view) return openEditor();
     // Desktop: the middle of what the sidebar leaves in sight, where the
     // drawing map opens beside it, not the map's own middle under it.

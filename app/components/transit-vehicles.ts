@@ -14,7 +14,7 @@
  * (transit-snap.ts); buses, and those far from any line, stay where they
  * say they are.
  */
-import L from "leaflet";
+import maplibregl from "maplibre-gl";
 import { followVehicles, type Vehicle, type VehicleMode, type VehicleScope } from "../lib/entur-vehicles";
 import { reducedMotion } from "../lib/media";
 import {
@@ -37,6 +37,9 @@ import {
 import { busRoute } from "./transit-route";
 import { loadSnapNetwork } from "./transit-state";
 import { busZoom, type Drawn, placeOf, positionOf, vehicleLayer } from "./transit-vehicle-layer";
+import type { Point } from "../lib/data";
+import { mapTooltip } from "./map-tooltip";
+import { pointOf, zoomOf } from "./map-view";
 
 /** Below this zoom the map shows too much to read vehicles from, but for trains, from further out. */
 export const vehicleZoom = 12;
@@ -93,7 +96,7 @@ function describe(vehicle: Vehicle, line: TransitLine | undefined) {
   return tooltip;
 }
 
-// Lucide's X, for the card Leaflet holds outside React.
+// Lucide's X, for the card the map holds outside React.
 const closeIcon =
   '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>';
 
@@ -166,21 +169,29 @@ function lastHeading(path: number[]) {
   return null;
 }
 
+/** An area followed: south, west, north and east. */
+type Area = { south: number; west: number; north: number; east: number };
+const inArea = (area: Area, lat: number, lon: number) =>
+  lat >= area.south && lat <= area.north && lon >= area.west && lon <= area.east;
+const holds = (outer: Area, inner: Area) =>
+  inner.south >= outer.south && inner.north <= outer.north && inner.west >= outer.west && inner.east <= outer.east;
+
 /**
- * Shows vehicles on the map until `stop`. `lines` gives each line its
- * colour; `onPick` hears a vehicle's card open (or close, with null);
- * `onLoading`, whether the vehicles of the area just followed are still
- * to come. The
- * map passes on the pointer: `hover` and `press` take a point on its
- * container and say whether a vehicle is there.
+ * Shows vehicles on the map until `stop`, drawn under the layer `before`
+ * names. `lines` gives each line its colour; `onPick` hears a vehicle's
+ * card open (or close, with null); `onLoading`, whether the vehicles of
+ * the area just followed are still to come. The map passes on the
+ * pointer: `hover` and `press` take a point on its container and say
+ * whether a vehicle is there.
  */
 export function showVehicles(
-  map: L.Map,
+  map: maplibregl.Map,
   lines: Map<string, TransitLine>,
   {
     onPick,
     onLoading,
-  }: { onPick?: (vehicle: Vehicle | null) => void; onLoading?: (loading: boolean) => void } = {},
+    before,
+  }: { onPick?: (vehicle: Vehicle | null) => void; onLoading?: (loading: boolean) => void; before?: string } = {},
 ) {
   const moving = reducedMotion() ? 0 : glide;
   const coarse = window.matchMedia("(pointer: coarse)").matches;
@@ -190,15 +201,16 @@ export function showVehicles(
   let open: Shown | null = null;
   let hovered: Shown | null = null;
   // The area followed, and which vehicles in it.
-  let area: { bounds: L.LatLngBounds; scope: VehicleScope } | null = null;
+  let area: { bounds: Area; scope: VehicleScope } | null = null;
   const inScope = (mode: VehicleMode, scope: VehicleScope) =>
     scope === "all" || (scope === "trains" ? mode === "rail" : mode !== "bus");
   let pending: Vehicle[] = [];
   let flushing: ReturnType<typeof setTimeout> | undefined;
 
-  const latLngOf = (item: Drawn, now: number) => {
-    const [x, y] = positionOf(item, now, map.getZoom());
-    return map.unproject([x, y], 0);
+  const pointAt = (item: Drawn, now: number): Point => pointOf(positionOf(item, now, zoomOf(map)));
+  const lngLatOf = (item: Drawn, now: number): [number, number] => {
+    const [lat, lng] = pointAt(item, now);
+    return [lng, lat];
   };
 
   // The network's corridors, once read, to put vehicles on their lines.
@@ -294,23 +306,22 @@ export function showVehicles(
   };
 
   // Hovering names a vehicle; the tooltip rides along as it glides.
-  const tip = L.tooltip({ className: "project-tooltip", direction: "top", offset: [0, -10], opacity: 1 });
-  // An open vehicle's card, over the projects.
-  if (!map.getPane("transitCard")) map.createPane("transitCard").style.zIndex = "610";
+  const tip = mapTooltip(map, { className: "project-tooltip", offset: -10 });
+  // An open vehicle's card, over the projects, above the vehicle.
   const card = document.createElement("div");
   card.className = "transit-vehicle-card";
   card.setAttribute("role", "group");
-  const cardMarker = L.marker([0, 0], {
-    pane: "transitCard",
-    icon: L.divIcon({ html: card, className: "transit-vehicle-card-icon", iconSize: [0, 0] }),
-    keyboard: false,
-    interactive: true,
-    bubblingMouseEvents: false,
+  const cardIcon = document.createElement("div");
+  cardIcon.className = "transit-vehicle-card-icon";
+  cardIcon.append(card);
+  const cardMarker = new maplibregl.Marker({ element: cardIcon, anchor: "center" });
+  cardIcon.removeAttribute("role");
+  cardIcon.addEventListener("click", (event) => {
+    // A press on the card isn't one on the map; inside it only its ✕ does anything.
+    event.stopPropagation();
+    if ((event.target as Element | null)?.closest("[data-close]")) pick(null);
   });
-  cardMarker.on("click", (event: L.LeafletMouseEvent) => {
-    // Inside the card only its ✕ does anything.
-    if ((event.originalEvent.target as Element | null)?.closest("[data-close]")) pick(null);
-  });
+  let cardShown = false;
 
   // An open bus's line, which the transit diagram doesn't draw.
   const route = busRoute(map);
@@ -318,9 +329,10 @@ export function showVehicles(
     route.show(open?.bus ? open.vehicle.line : null, open ? colorOf(open.vehicle, lines.get(open.vehicle.line)) : "");
 
   const layer = vehicleLayer(map, {
+    before,
     onFrame: (now) => {
-      if (open) cardMarker.setLatLng(latLngOf(open, now));
-      if (hovered && map.hasLayer(tip)) tip.setLatLng(latLngOf(hovered, now));
+      if (open) cardMarker.setLngLat(lngLatOf(open, now));
+      if (hovered && tip.point) tip.move(pointAt(hovered, now));
     },
   });
 
@@ -337,12 +349,11 @@ export function showVehicles(
 
   const showTip = () => {
     if (!hovered || hovered === open) {
-      tip.remove();
+      tip.hide();
       return;
     }
-    tip.setContent(describe(hovered.vehicle, lines.get(hovered.vehicle.line)));
-    tip.setLatLng(latLngOf(hovered, performance.now()));
-    if (!map.hasLayer(tip)) tip.addTo(map);
+    const item = hovered;
+    tip.show(item.vehicle.id, () => describe(item.vehicle, lines.get(item.vehicle.line)), pointAt(item, performance.now()));
   };
 
   /** Opens a vehicle's card, closing any other; null closes it. */
@@ -351,9 +362,13 @@ export function showVehicles(
     open = next;
     if (open) {
       fillCard(card, open.vehicle, lines.get(open.vehicle.line));
-      cardMarker.setLatLng(latLngOf(open, performance.now()));
-      if (!map.hasLayer(cardMarker)) cardMarker.addTo(map);
-    } else cardMarker.remove();
+      cardMarker.setLngLat(lngLatOf(open, performance.now()));
+      if (!cardShown) cardMarker.addTo(map);
+      cardShown = true;
+    } else {
+      cardMarker.remove();
+      cardShown = false;
+    }
     showRoute();
     showTip();
     sync();
@@ -409,13 +424,16 @@ export function showVehicles(
         fillCard(card, vehicle, line);
         showRoute();
       }
-      if (known === hovered && map.hasLayer(tip)) tip.setContent(describe(vehicle, line));
+      if (known === hovered && tip.point) {
+        tip.hide();
+        showTip();
+      }
     }
     pending = [];
     for (const [id, item] of shown)
       if (
         now - item.heard > (item.vehicle.estimated ? forgetEstimated : forget) ||
-        !area.bounds.contains([item.vehicle.lat, item.vehicle.lon]) ||
+        !inArea(area.bounds, item.vehicle.lat, item.vehicle.lon) ||
         !inScope(item.vehicle.mode, area.scope)
       )
         forgetOne(id, item);
@@ -443,7 +461,7 @@ export function showVehicles(
 
   /** Follows the view, with some to spare: trains alone far out, buses too close enough in. */
   const follow = () => {
-    const zoom = map.getZoom();
+    const zoom = zoomOf(map);
     if (document.hidden || zoom < trainZoom) {
       if (zoom < trainZoom && shown.size) {
         for (const [id, item] of shown) forgetOne(id, item);
@@ -454,17 +472,17 @@ export function showVehicles(
       feed.follow(null, "transit");
       return;
     }
-    const view = map.getBounds();
+    const seen = map.getBounds();
+    const view: Area = { south: seen.getSouth(), west: seen.getWest(), north: seen.getNorth(), east: seen.getEast() };
     const scope: VehicleScope = zoom >= busZoom ? "all" : zoom >= vehicleZoom ? "transit" : "trains";
-    const span = (bounds: L.LatLngBounds) => bounds.getNorth() - bounds.getSouth();
+    const span = (bounds: Area) => bounds.north - bounds.south;
     // Zoomed in a long way, a smaller area brings fewer vehicles.
-    if (area?.scope === scope && area.bounds.contains(view) && span(area.bounds) < 3.5 * span(view)) return;
-    const bounds = view.pad(0.25);
+    if (area?.scope === scope && holds(area.bounds, view) && span(area.bounds) < 3.5 * span(view)) return;
+    const dy = (view.north - view.south) * 0.25;
+    const dx = (view.east - view.west) * 0.25;
+    const bounds: Area = { south: view.south - dy, west: view.west - dx, north: view.north + dy, east: view.east + dx };
     area = { bounds, scope };
-    feed.follow(
-      { south: bounds.getSouth(), west: bounds.getWest(), north: bounds.getNorth(), east: bounds.getEast() },
-      scope,
-    );
+    feed.follow(bounds, scope);
     flush();
   };
   const visibility = () => follow();
@@ -474,7 +492,7 @@ export function showVehicles(
 
   return {
     /** The pointer is at this point on the map's container, or gone with null. Whether a vehicle is there. */
-    hover(point: L.Point | null) {
+    hover(point: [number, number] | null) {
       const found = point ? (layer.find(point) as Shown | null) : null;
       if (found !== hovered) {
         hovered = found;
@@ -485,7 +503,7 @@ export function showVehicles(
       return Boolean(found);
     },
     /** A press at this point: opens the vehicle there, or closes the open one. Whether it hit a vehicle. */
-    press(point: L.Point) {
+    press(point: [number, number]) {
       const found = layer.find(point, coarse ? 10 : 0) as Shown | null;
       pick(found && found !== open ? found : null);
       return Boolean(found);

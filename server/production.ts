@@ -20,7 +20,7 @@ function closure(key: string, seen = new Set<string>()) {
 
 /**
  * Code a page loads once it runs, worth fetching alongside its own: the
- * map (its Leaflet half; MapLibre stays for later).
+ * map, MapLibre and all.
  */
 const later: Partial<Record<PageName, string[]>> = {
   explore: ["app/components/project-map.tsx"],

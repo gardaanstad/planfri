@@ -273,6 +273,24 @@ export async function middleOf(target: Locator): Promise<Point> {
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 /**
+ * Where a project's points lie on screen. The map draws its shapes itself;
+ * the stand-in it keeps for one (`[data-project-id]`) covers the shape's
+ * extent, so the points are placed in that box in the map's own (Mercator)
+ * proportions.
+ */
+export async function onScreen(shape: Locator, points: [number, number][]): Promise<Point[]> {
+  const box = (await shape.boundingBox())!;
+  const x = ([, lng]: [number, number]) => lng;
+  const y = ([lat]: [number, number]) => -Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360));
+  const xs = points.map(x);
+  const ys = points.map(y);
+  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  return points.map((point) => ({
+    x: box.x + (x1 > x0 ? ((x(point) - x0) / (x1 - x0)) * box.width : box.width / 2),
+    y: box.y + (y1 > y0 ? ((y(point) - y0) / (y1 - y0)) * box.height : box.height / 2),
+  }));
+}
+/**
  * Moves one finger in a straight line, `steps` moves `stepMs` apart, as real
  * touch input; `before` runs while the finger is still down.
  */

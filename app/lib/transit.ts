@@ -50,7 +50,7 @@ export const transitModeColorsDark: Partial<Record<TransitMode, string>> = {
  */
 export const oneLineModes: ReadonlySet<TransitMode> = new Set(["rail", "tram"]);
 
-/** A value by zoom (the explorer's, Leaflet's), in CSS pixels. */
+/** A value by zoom (the explorer's, 256-pixel tiles), in CSS pixels. */
 export type TransitLadder = [zoom: number, px: number][];
 
 /** A strand's width by zoom. Trains and trams, one line a corridor, a little wider. */

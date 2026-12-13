@@ -5,6 +5,9 @@ import {
   type Page,
 } from "@playwright/test";
 import { seedProjects } from "../scripts/seed-data";
+import { districtCategory } from "../app/lib/categories";
+import { drawnOf, hitAt, Tier } from "../app/components/map-projects";
+import { worldOf } from "../app/components/map-view";
 import { findPlace, mainCities, placeInView, projectPlaces } from "../app/lib/places";
 import {
   expectDropdown,
@@ -13,6 +16,7 @@ import {
   openOwnProfile,
   openSaved,
   middleOf,
+  onScreen,
   shot,
   signIn,
   swipeDown,
@@ -90,8 +94,8 @@ async function expectMembersIn(
         ({ ids, box }) =>
           ids.filter((id) => {
             const element = [
-              `path[data-project-id="${id}"]`,
-              `path[data-project-dot="${id}"]`,
+              `[data-project-id="${id}"]`,
+              `[data-project-dot="${id}"]`,
               `.project-cluster[data-cluster~="${id}"]`,
             ]
               .map((selector) => document.querySelector(selector))
@@ -269,28 +273,24 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
   test("a tap beside an alignment still opens it", async ({ page }) => {
     await page.goto("/kart?kart=59.1200,5.5000,8");
     await foldList(page);
-    const line = page.locator('path[data-project-id="rogfast"]');
+    const line = page.locator('[data-project-id="rogfast"]');
     await expect(line).toBeVisible();
     // A point midway along the line, and the way across it there.
-    const { x, y, nx, ny } = await line.evaluate((element) => {
-      const path = element as SVGPathElement;
-      const matrix = path.getScreenCTM()!;
-      const screen = (length: number) =>
-        new DOMPoint(
-          path.getPointAtLength(length).x,
-          path.getPointAtLength(length).y,
-        ).matrixTransform(matrix);
-      const middle = path.getTotalLength() / 2;
-      const at = screen(middle);
-      const ahead = screen(middle + 1);
-      const length = Math.hypot(ahead.x - at.x, ahead.y - at.y);
-      return {
-        x: at.x,
-        y: at.y,
-        nx: -(ahead.y - at.y) / length,
-        ny: (ahead.x - at.x) / length,
-      };
+    const points = await onScreen(
+      line,
+      seedProjects.find((project) => project.id === "rogfast")!.geometry,
+    );
+    const legs = points.slice(1).map((b, index) => {
+      const a = points[index];
+      return { a, b, length: Math.hypot(b.x - a.x, b.y - a.y) };
     });
+    let left = legs.reduce((sum, leg) => sum + leg.length, 0) / 2;
+    const leg = legs.find((leg) => (left -= leg.length) <= 0)!;
+    const t = 1 + left / leg.length;
+    const x = leg.a.x + (leg.b.x - leg.a.x) * t;
+    const y = leg.a.y + (leg.b.y - leg.a.y) * t;
+    const nx = -(leg.b.y - leg.a.y) / leg.length;
+    const ny = (leg.b.x - leg.a.x) / leg.length;
     // Well off the drawn line, inside the band around it.
     await page.touchscreen.tap(x + nx * 22, y + ny * 22);
     await expect(page).toHaveURL(/\/prosjekt\/e39-rogfast\?/);
@@ -349,7 +349,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     await expectDrawerHeight(page, 0.58);
     await expect(page.locator("[data-map-controls]")).toBeVisible();
     await expect(
-      page.locator(`path[data-project-id="${project.id}"]`),
+      page.locator(`[data-project-id="${project.id}"]`),
     ).toBeInViewport();
     await expect(projectDrawer.locator("[data-project-post]")).toBeVisible();
     await page
@@ -584,7 +584,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     page,
   }) => {
     await page.goto("/kart?kart=59.9100,10.7500,13");
-    const shape = page.locator(`path[data-project-id="${project.id}"]`);
+    const shape = page.locator(`[data-project-id="${project.id}"]`);
     await shape.dispatchEvent("pointerdown");
     await shape.dispatchEvent("click");
     await expect(page).toHaveURL(atProject);
@@ -604,7 +604,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     page,
   }) => {
     await page.goto("/kart?kart=59.9100,10.7500,13");
-    const shape = page.locator(`path[data-project-id="${project.id}"]`);
+    const shape = page.locator(`[data-project-id="${project.id}"]`);
     // Other tests' projects can lie on top of it, so the press is dispatched.
     await shape.dispatchEvent("pointerdown");
     await shape.dispatchEvent("click");
@@ -714,7 +714,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     await page.goto("/kart?kart=59.9100,10.7500,13");
     // From the list at the middle height, which folds under the project.
     await expectDrawerHeight(page, 0.58);
-    const shape = page.locator(`path[data-project-id="${project.id}"]`);
+    const shape = page.locator(`[data-project-id="${project.id}"]`);
     await shape.dispatchEvent("pointerdown");
     await shape.dispatchEvent("click");
     await expect(page).toHaveURL(atProject);
@@ -765,7 +765,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
   test("a tap on the map closes a project opened from it", async ({ page }) => {
     await page.goto("/kart?kart=59.9100,10.7500,13");
     await foldList(page);
-    const shape = page.locator(`path[data-project-id="${project.id}"]`);
+    const shape = page.locator(`[data-project-id="${project.id}"]`);
     await shape.dispatchEvent("pointerdown");
     await shape.dispatchEvent("click");
     await expect(page).toHaveURL(atProject);
@@ -814,7 +814,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
   }) => {
     await page.goto("/kart?kart=59.9100,10.7500,13");
     await foldList(page);
-    const shape = page.locator(`path[data-project-id="${project.id}"]`);
+    const shape = page.locator(`[data-project-id="${project.id}"]`);
     await shape.dispatchEvent("pointerdown");
     await shape.dispatchEvent("click");
     await expect(page).toHaveURL(atProject);
@@ -971,7 +971,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     await page.goto("/kart");
     await expectDrawerHeight(page, 0.58);
     // The page hydrates before the map's code has come.
-    await expect(page.locator(".leaflet-container")).toBeVisible();
+    await expect(page.locator("[data-map-view]")).toBeVisible();
     // A finger across the map above the list, not on the list itself.
     await touchMove(page, { x: 160, y: 100 }, { x: 100, y: 140 }, { steps: 10 });
     await expectDrawerHeight(page, compact);
@@ -1000,7 +1000,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
       exact: true,
     });
     await expectDrawerHeight(page, 0.58);
-    await expect(page.locator(".leaflet-container")).toBeVisible();
+    await expect(page.locator("[data-map-view]")).toBeVisible();
     // Two fingers spread apart on the map above the list.
     const session = await page.context().newCDPSession(page);
     const pinch = (type: "touchStart" | "touchMove" | "touchEnd", spread = 0) =>
@@ -1072,10 +1072,10 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     page,
   }) => {
     await page.goto("/kart");
-    const map = page.locator("[data-project-map] .leaflet-container");
+    const map = page.locator("[data-project-map] [data-map-view]");
     await expect(map).toBeVisible();
-    // A move within Leaflet's click tolerance is left to the browser by
-    // Leaflet; that first move is when a browser with swipe navigation takes
+    // A move within the map's click tolerance is left to the browser by
+    // the map; that first move is when a browser with swipe navigation takes
     // the gesture. Chromium holds such small moves back from the page, so
     // they're dispatched directly.
     const smallMoveCancelled = await map.evaluate((element) => {
@@ -1102,15 +1102,14 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
       return move.defaultPrevented;
     });
     expect(smallMoveCancelled).toBe(true);
-    const pane = page.locator("[data-project-map] .leaflet-map-pane");
-    const before = await pane.evaluate((element) => element.style.transform);
+    const view = () => new URL(page.url()).searchParams.get("kart");
+    await expect.poll(view).not.toBeNull();
+    const before = view();
     const box = (await map.boundingBox())!;
     const x = box.x + 40;
     const y = box.y + Math.min(box.height / 2, 120);
     await touchMove(page, { x, y }, { x: x + 180, y }, { steps: 12 });
-    await expect
-      .poll(() => pane.evaluate((element) => element.style.transform))
-      .not.toBe(before);
+    await expect.poll(view).not.toBe(before);
   });
 
   test("a modal sheet pushes the page back, and lets it go as it closes", async ({
@@ -2238,8 +2237,8 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await page.mouse.move(x, y);
     // Its shape lights up once the page is hydrated.
     await expect(
-      page.locator(`path[data-project-id="${project.id}"]`),
-    ).toHaveAttribute("fill-opacity", "0.34");
+      page.locator(`[data-project-id="${project.id}"]`),
+    ).toHaveAttribute("data-emphasized", "");
     expect(
       await page.evaluate(
         ([x, y]) => document.elementFromPoint(x, y)?.hasAttribute("data-card-gap"),
@@ -2626,14 +2625,13 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
   }) => {
     await page.goto(oslo);
     await card(page, project.title).hover();
-    const shape = page.locator(`path[data-project-id="${project.id}"]`);
-    await expect(shape).toHaveAttribute("fill-opacity", "0.34");
+    const shape = page.locator(`[data-project-id="${project.id}"]`);
     // An area fills deeper and its thin outline firms up, as a district's does.
-    await expect(shape).toHaveAttribute("stroke-width", "2");
+    await expect(shape).toHaveAttribute("data-emphasized", "");
     // The list stays put when a shape is hovered.
     const list = listRegion(page);
     const top = await list.evaluate((element) => element.scrollTop);
-    await page.locator('path[data-project-id="regjeringskvartalet"]').hover();
+    await page.locator('[data-project-id="regjeringskvartalet"]').hover({ force: true });
     await page.waitForTimeout(300);
     expect(await list.evaluate((element) => element.scrollTop)).toBe(top);
   });
@@ -2647,7 +2645,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await expect(tooltip).toHaveCount(1);
     await expect(tooltip).toContainText(project.title);
     const shape = (await page
-      .locator(`path[data-project-id="${project.id}"]`)
+      .locator(`[data-project-id="${project.id}"]`)
       .boundingBox())!;
     const box = (await tooltip.boundingBox())!;
     // Centred just above the shape, pointing down at it.
@@ -2671,7 +2669,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await page.mouse.move(250, 770);
     await expect(page.locator(".project-tooltip")).toHaveCount(0);
     const tooltip = page.locator(".project-tooltip");
-    const shape = page.locator(`path[data-project-id="${project.id}"]`);
+    const shape = page.locator(`[data-project-id="${project.id}"]`);
     const box = (await shape.boundingBox())!;
     const x = box.x + box.width / 2;
     const y = box.y + box.height / 2;
@@ -2680,7 +2678,9 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await page.mouse.down();
     await page.mouse.move(x - 60, y - 40, { steps: 6 });
     await expect(tooltip).toHaveCount(0);
-    // Released over the shape, which rode along with the pointer, it's back.
+    // Held still, so the map doesn't glide on, and released over the shape,
+    // which rode along with the pointer: it's back.
+    await page.waitForTimeout(250);
     await page.mouse.up();
     await page.mouse.move(x - 58, y - 38);
     await expect(tooltip).toContainText(project.title);
@@ -2694,7 +2694,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await page.mouse.move(250, 770);
     await expect(page.locator(".project-tooltip")).toHaveCount(0);
     const tooltip = page.locator(".project-tooltip");
-    const shape = page.locator(`path[data-project-id="${project.id}"]`);
+    const shape = page.locator(`[data-project-id="${project.id}"]`);
     const box = (await shape.boundingBox())!;
     // Off its middle, where a tooltip opened by focus would sit.
     const x = box.x + box.width * 0.3;
@@ -2714,13 +2714,13 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
   }) => {
     await page.goto(oslo);
     const tooltip = page.locator(".project-tooltip");
-    const path = page.locator(`path[data-project-id="${project.id}"]`);
+    const path = page.locator(`[data-project-id="${project.id}"]`);
     await card(page, project.title).hover();
     await expect(tooltip).toHaveCount(1);
     await page.mouse.move(1000, 790);
     await expect(tooltip).toHaveCount(0);
     // Dragged until only a sliver of the shape is left by the sidebar.
-    const view = (await page.locator(".leaflet-container").boundingBox())!;
+    const view = (await page.locator("[data-map-view]").boundingBox())!;
     const shape = (await path.boundingBox())!;
     const from = { x: view.x + view.width - 60, y: view.y + view.height / 2 };
     await page.mouse.move(from.x, from.y);
@@ -2732,45 +2732,17 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     );
     await page.mouse.up();
     await card(page, project.title).hover();
-    await expect(path).toHaveAttribute("fill-opacity", "0.34");
+    await expect(path).toHaveAttribute("data-emphasized", "");
     await page.waitForTimeout(300);
     await expect(tooltip).toHaveCount(0);
   });
 
-  test("shapes are drawn over the whole map while it pans, not just once it settles", async ({
-    page,
-  }) => {
-    await page.goto(oslo);
-    const map = page.locator(".leaflet-container");
-    const drawing = page.locator(".leaflet-projectShapes-pane > canvas");
-    await expect(drawing).toBeVisible();
-    const view = (await map.boundingBox())!;
-    const covers = async () => {
-      const box = (await drawing.boundingBox())!;
-      return (
-        box.x <= view.x + 1 &&
-        box.y <= view.y + 1 &&
-        box.x + box.width >= view.x + view.width - 1 &&
-        box.y + box.height >= view.y + view.height - 1
-      );
-    };
-    expect(await covers()).toBe(true);
-    // Held down, so the map hasn't settled: far past the drawn margin.
-    await page.mouse.move(view.x + view.width - 100, view.y + view.height / 2);
-    await page.mouse.down();
-    await page.mouse.move(view.x + 100, view.y + view.height / 2 - 200, {
-      steps: 12,
-    });
-    expect(await covers()).toBe(true);
-    await page.mouse.up();
-  });
-
   test("filtering draws only the shapes that come and go", async ({ page }) => {
     await page.goto(oslo);
-    const kept = page.locator(`path[data-project-id="${project.id}"]`);
+    const kept = page.locator(`[data-project-id="${project.id}"]`);
     await expect(kept).toBeVisible();
     await kept.evaluate((element) => element.setAttribute("data-test-kept", ""));
-    const shapes = page.locator("path[data-project-id]");
+    const shapes = page.locator("[data-map-stand-ins] [data-project-id]");
     const before = await shapes.count();
     await (await openFilter(page, "Status"))
       .getByRole("option", { name: /^Ferdigstilt/ })
@@ -2790,7 +2762,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     const group = page.locator(`.project-cluster[data-cluster~="${project.id}"]`);
     await expect(group).toBeVisible();
     // Hovering touches the existing markers; nothing is redrawn.
-    await page.locator(".leaflet-marker-pane").evaluate((pane) => {
+    await page.locator(".maplibregl-canvas-container").evaluate((pane) => {
       const changes = { count: 0 };
       Object.assign(window, { markerChanges: changes });
       new MutationObserver((records) => {
@@ -2801,7 +2773,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await card(page, project.title).hover();
     await expect(group).toHaveClass(/is-highlighted/);
     // The project stays in its group instead of being pulled out of it.
-    await expect(page.locator(`path[data-project-id="${project.id}"]`)).toBeHidden();
+    await expect(page.locator(`[data-project-id="${project.id}"]`)).toBeHidden();
     await expect(page.locator(".project-cluster.is-highlighted")).toHaveCount(1);
     // Its tooltip points at the group.
     const tooltip = page.locator(".project-tooltip");
@@ -2838,7 +2810,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       .not.toBe(before);
     const zoom = Number(new URL(page.url()).searchParams.get("kart")!.split(",")[2]);
     expect(zoom).toBeGreaterThanOrEqual(11);
-    const map = (await page.locator(".leaflet-container").boundingBox())!;
+    const map = (await page.locator("[data-map-view]").boundingBox())!;
     await expectMembersIn(page, members, {
       left: map.x,
       top: map.y,
@@ -2864,15 +2836,6 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
         }),
       );
     const before = await groups();
-    // While a zoom animates, groups glide with the map like its shapes do.
-    expect(
-      await page.locator(".project-cluster").first().evaluate((element) => {
-        element.closest(".leaflet-map-pane")!.classList.add("leaflet-zoom-anim");
-        const property = getComputedStyle(element).transitionProperty;
-        element.closest(".leaflet-map-pane")!.classList.remove("leaflet-zoom-anim");
-        return property;
-      }),
-    ).toContain("transform");
     const marker = page.locator(`.project-cluster[data-cluster="${before[0].ids.join(" ")}"]`);
     await marker.evaluate((element) => element.setAttribute("data-old", ""));
     await page.getByRole("button", { name: "Zoom ut", exact: true }).click();
@@ -2901,15 +2864,68 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       await expect(marker).toHaveAttribute("data-old", "");
   });
 
+  test("a group dragged under the map's controls stays under them", async ({ page }) => {
+    await page.goto("/kart?kart=59.9100,10.7500,10");
+    const group = page.locator(".project-cluster").first();
+    await expect(group).toBeVisible();
+    const zoomOut = page.getByRole("button", { name: "Zoom ut", exact: true });
+    const target = await middleOf(zoomOut);
+    const from = await middleOf(group);
+    // Grabbed on the map just beside the group, it's carried under the button.
+    const grab = await page.evaluate(([x, y]) => {
+      for (const [dx, dy] of [[0, 40], [40, 0], [0, -40], [-40, 0], [40, 40]])
+        if (document.elementFromPoint(x + dx, y + dy)?.matches("canvas")) return [dx, dy];
+      return null;
+    }, [from.x, from.y]);
+    expect(grab).not.toBeNull();
+    await page.mouse.move(from.x + grab![0], from.y + grab![1]);
+    await page.mouse.down();
+    await page.mouse.move(target.x + grab![0], target.y + grab![1], { steps: 12 });
+    await page.mouse.up();
+    const moved = await middleOf(group);
+    expect(Math.hypot(moved.x - target.x, moved.y - target.y)).toBeLessThan(12);
+    expect(
+      await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest("button")?.getAttribute("aria-label"), [
+        target.x,
+        target.y,
+      ]),
+    ).toBe("Zoom ut");
+  });
+
+  test("a click on an alignment opens it, and its panel takes focus", async ({ page }) => {
+    await page.goto("/kart?kart=59.1200,5.5000,8");
+    const line = page.locator('[data-project-id="rogfast"]');
+    await expect(line).toBeAttached();
+    const points = await onScreen(line, seedProjects.find((project) => project.id === "rogfast")!.geometry);
+    // Midway along the line, on the drawn line itself.
+    const legs = points.slice(1).map((b, index) => ({ a: points[index], b }));
+    const lengths = legs.map(({ a, b }) => Math.hypot(b.x - a.x, b.y - a.y));
+    let left = lengths.reduce((sum, length) => sum + length, 0) / 2;
+    const index = lengths.findIndex((length) => (left -= length) <= 0);
+    const { a, b } = legs[index];
+    const t = 1 + left / lengths[index];
+    await page.mouse.click(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+    await expect(page).toHaveURL(/\/prosjekt\/e39-rogfast\?/);
+    // Not the shape's stand-in, which the press focused first.
+    await expect(page.getByRole("heading", { level: 1, name: "E39 Rogfast" })).toBeFocused();
+  });
+
+  test("a view in a link opens at the scale it always did", async ({ page }) => {
+    // The map's zoom is 256-pixel tiles' (as when it was Leaflet), not MapLibre's.
+    await page.goto("/kart?kart=59.9100,10.7500,13");
+    await expect(page.locator("[data-map-scale]")).toHaveText("500 m");
+    expect(mapParam(page)).toMatch(/,13$/);
+  });
+
   test("a project closed after the map was moved leaves the map there", async ({
     page,
   }) => {
     await page.goto(oslo);
-    const shape = page.locator(`path[data-project-id="${project.id}"]`);
+    const shape = page.locator(`[data-project-id="${project.id}"]`);
     await shape.dispatchEvent("pointerdown");
     await shape.dispatchEvent("click");
     await expect(page).toHaveURL(atProject);
-    const map = page.locator(".leaflet-container");
+    const map = page.locator("[data-map-view]");
     // Framed on the project, then dragged by hand.
     await page.waitForTimeout(400);
     const framed = mapParam(page);
@@ -2934,7 +2950,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
   }) => {
     await page.goto(oslo);
     const open = async (id: string) => {
-      const shape = page.locator(`path[data-project-id="${id}"]`);
+      const shape = page.locator(`[data-project-id="${id}"]`);
       await shape.dispatchEvent("pointerdown");
       await shape.dispatchEvent("click");
       await expect(page).toHaveURL(new RegExp(`${await addressOf(id!)}(\\?|$)`));
@@ -2956,14 +2972,15 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     page,
   }) => {
     await page.goto(oslo);
-    const shape = page.locator(`path[data-project-id="${project.id}"]`);
+    const shape = page.locator(`[data-project-id="${project.id}"]`);
+    // The ring is drawn on the map; its stand-in says so.
     const stroke = () =>
       shape.evaluate((element) => [
         getComputedStyle(element).outlineStyle,
-        getComputedStyle(element).stroke,
+        element.hasAttribute("data-focus-ring"),
       ]);
     const drawn = await stroke();
-    expect(drawn[0]).toBe("none");
+    expect(drawn).toEqual(["none", false]);
     // Opened and closed by pointer, focus comes back to it without a ring.
     // Other tests' projects can lie on top of it, so the press is dispatched.
     await shape.dispatchEvent("pointerdown");
@@ -2985,7 +3002,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     expect(await stroke()).toEqual(drawn);
     // Once the keyboard is used, the focused shape takes the accent ring.
     await page.keyboard.press("Shift");
-    await expect.poll(async () => (await stroke())[1]).toBe("rgb(31, 90, 67)");
+    await expect.poll(async () => (await stroke())[1]).toBe(true);
     expect((await stroke())[0]).toBe("none");
   });
 
@@ -3014,23 +3031,24 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
   test("zoomed out, an alignment becomes a dot that still opens it", async ({
     page,
   }) => {
-    const line = page.locator('path[data-project-id="rogfast"]');
-    const dot = page.locator('path[data-project-dot="rogfast"]');
+    const line = page.locator('[data-project-id="rogfast"]');
+    const dot = page.locator('[data-project-dot="rogfast"]');
     await page.goto("/kart?kart=59.1200,5.5000,8");
     await expect(line).toBeVisible();
     await expect(dot).toHaveCount(0);
     await page.goto("/kart?kart=59.1200,5.5000,7.5");
     await expect(dot).toBeVisible();
     await expect(line).toBeHidden();
-    await dot.hover();
+    // The map takes the pointer: its stand-in only says where the dot is.
+    await dot.hover({ force: true });
     await expect(page.locator(".project-tooltip")).toContainText("E39 Rogfast");
-    await dot.click();
+    await dot.click({ force: true });
     await expect(page).toHaveURL(/\/prosjekt\/e39-rogfast\?/);
   });
 
   test("zoomed out, an area shows as its dot alone", async ({ page }) => {
-    const area = page.locator('path[data-project-id="bispevika-sor"]');
-    const dot = page.locator('path[data-project-dot="bispevika-sor"]');
+    const area = page.locator('[data-project-id="bispevika-sor"]');
+    const dot = page.locator('[data-project-dot="bispevika-sor"]');
     await page.goto("/kart?kart=59.9035,10.7608,12.5");
     await expect(area).toBeVisible();
     await expect(dot).toHaveCount(0);
@@ -3045,32 +3063,16 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
   test("zoomed out, a smaller project becomes its dot sooner", async ({
     page,
   }) => {
-    const small = page.locator('path[data-project-dot="oslo-horisont"]');
-    const large = page.locator('path[data-project-id="bispevika-sor"]');
+    const small = page.locator('[data-project-dot="oslo-horisont"]');
+    const large = page.locator('[data-project-id="bispevika-sor"]');
     await page.goto("/kart?kart=59.9100,10.7500,12.5");
     await expect(small).toBeVisible();
     await expect(large).toBeVisible();
-    const short = page.locator('path[data-project-dot="akerselva"]');
-    const long = page.locator('path[data-project-id="fornebubanen"]');
+    const short = page.locator('[data-project-dot="akerselva"]');
+    const long = page.locator('[data-project-id="fornebubanen"]');
     await page.goto("/kart?kart=59.9100,10.7500,11");
     await expect(short).toBeVisible();
     await expect(long).toBeVisible();
-  });
-
-  test("dots slide with the map while it zooms", async ({ page }) => {
-    await page.emulateMedia({ reducedMotion: "no-preference" });
-    await page.goto("/kart?kart=59.9035,10.7608,11.5");
-    const dot = page.locator('path[data-project-dot="bispevika-sor"]');
-    await expect(dot).toBeVisible();
-    // Mid-zoom, the dot takes Leaflet's transform transition, like the
-    // shapes and the base map, instead of jumping to where it lands.
-    const during = await dot.evaluate((element) => {
-      element.closest(".leaflet-map-pane")!.classList.add("leaflet-zoom-anim");
-      const { transitionProperty } = getComputedStyle(element);
-      element.closest(".leaflet-map-pane")!.classList.remove("leaflet-zoom-anim");
-      return transitionProperty;
-    });
-    expect(during.split(", ")).toContain("transform");
   });
 
   test("the list panel resizes by pointer and keyboard, and remembers it", async ({
@@ -3397,7 +3399,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     // A project picked on the map opens as the usual sidebar panel...
     // Other tests' projects can lie on top of it, so no pointer here.
     await page
-      .locator(`path[data-project-id="${project.id}"]`)
+      .locator(`[data-project-id="${project.id}"]`)
       .first()
       .dispatchEvent("click");
     const layer = page.locator("[data-project-layer]");
@@ -3428,7 +3430,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     }) => {
       await page.emulateMedia({ reducedMotion: motion });
       await page.goto(oslo);
-      const map = page.locator(".leaflet-container");
+      const map = page.locator("[data-map-view]");
       const panel = page.locator("#project-panel");
       // The map runs on under the list, which covers it up to its edge.
       const edge = (await panel.boundingBox())!;
@@ -3440,7 +3442,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       await expect(listed).not.toHaveAttribute("data-off-map");
       // Dragged until the shape lies where the sidebar will be when it's
       // back: still on the map, but not in the list once the map settles.
-      const path = page.locator(`path[data-project-id="${project.id}"]`);
+      const path = page.locator(`[data-project-id="${project.id}"]`);
       const shape = (await path.boundingBox())!;
       const view = (await map.boundingBox())!;
       const from = { x: view.x + view.width - 60, y: view.y + view.height / 2 };
@@ -3529,7 +3531,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await page.goto(oslo);
     const panel = page.locator("#project-panel");
     // The list floats over the map, so the map never lays out again.
-    await page.locator(".leaflet-container").evaluate((element) => {
+    await page.locator("[data-map-view]").evaluate((element) => {
       const sizes: number[] = [];
       Object.assign(window, { sizes });
       new ResizeObserver(() =>
@@ -4018,7 +4020,7 @@ test.describe("the list holds what the uncovered map shows", () => {
       .getByRole("link", { name: new RegExp(`^${title} · `) });
   const byId = (id: string) => seedProjects.find((item) => item.id === id)!;
   const zoom = 14;
-  // Web Mercator pixels at `zoom`, as Leaflet places them.
+  // Web Mercator pixels at `zoom`, as the map places them (256-pixel tiles).
   const scale = 256 * 2 ** zoom;
   const toPixel = ([lat, lng]: [number, number]) => [
     (scale * (lng + 180)) / 360,
@@ -4035,7 +4037,7 @@ test.describe("the list holds what the uncovered map shows", () => {
     point: [number, number],
     at: [number, number],
   ) {
-    const box = (await page.locator(".leaflet-container").boundingBox())!;
+    const box = (await page.locator("[data-map-view]").boundingBox())!;
     const [x, y] = toPixel(point);
     const [lat, lng] = toLatLng([
       x - at[0] + box.width / 2,
@@ -4045,7 +4047,7 @@ test.describe("the list holds what the uncovered map shows", () => {
   }
   async function show(page: Page, url: string) {
     await page.goto(url);
-    await expect(page.locator("path[data-project-id]").first()).toBeAttached();
+    await expect(page.locator("[data-map-stand-ins] [data-project-id]").first()).toBeAttached();
     // Far away, so this only passes once the map has narrowed the list.
     await expect(listed(page, "Nyhavna")).toHaveCount(0);
   }
@@ -4061,7 +4063,7 @@ test.describe("the list holds what the uncovered map shows", () => {
       page,
     }) => {
       await page.goto("/kart");
-      const box = (await page.locator(".leaflet-container").boundingBox())!;
+      const box = (await page.locator("[data-map-view]").boundingBox())!;
       const aside = (await page.locator("#project-panel").boundingBox())!;
       // The map runs on under the floating sidebar; the list takes what it
       // leaves in sight, from its edge on.
@@ -4088,7 +4090,7 @@ test.describe("the list holds what the uncovered map shows", () => {
       page,
     }) => {
       await page.goto("/kart");
-      const box = (await page.locator(".leaflet-container").boundingBox())!;
+      const box = (await page.locator("[data-map-view]").boundingBox())!;
       const aside = (await page.locator("#project-panel").boundingBox())!;
       // The middle of what the sidebar leaves in sight.
       const centre = (aside.x + aside.width + box.width) / 2;
@@ -4341,4 +4343,51 @@ test.describe("the first visit", () => {
       await expect.poll(measure).toBe(true);
       await shot(page, `welcome-${width}`);
     });
+});
+
+test("a press on the map finds what's drawn on top", () => {
+  const seed = seedProjects[0];
+  const at: [number, number] = [62, 9];
+  const cross = (id: string, status: "planned" | "proposed", overrides: Partial<typeof seed> = {}) =>
+    drawnOf({
+      ...apart(seed, { id, status, geometryType: "line", categories: [], ...overrides }),
+      geometry: [
+        [at[0] - 0.01, at[1]],
+        [at[0] + 0.01, at[1]],
+      ],
+    });
+  const decided = cross("decided", "planned");
+  const proposed = cross("proposed", "proposed");
+  const other = cross("other", "proposed");
+  const area = drawnOf(apart(seed, { id: "area", status: "planned", categories: [] }));
+  const district = drawnOf(apart(seed, { id: "district", status: "planned", categories: [districtCategory] }));
+  const point = worldOf(at);
+  const zoom = 15;
+  const entry = (drawn: ReturnType<typeof drawnOf>, shape: Tier, dot: Tier = Tier.Hidden, order = 0) => ({
+    drawn,
+    shape,
+    dot,
+    grown: false,
+    order,
+  });
+  const hit = (...candidates: ReturnType<typeof entry>[]) => hitAt(point, zoom, candidates, 9);
+  // A decided alignment over a proposal; a hovered proposal over the other
+  // proposals, still under what's decided; an open one over all.
+  expect(hit(entry(proposed, Tier.Base), entry(decided, Tier.Base))?.drawn.project.id).toBe("decided");
+  expect(hit(entry(proposed, Tier.Raised), entry(other, Tier.Base, Tier.Hidden, 1))?.drawn.project.id).toBe(
+    "proposed",
+  );
+  expect(hit(entry(decided, Tier.Base), entry(proposed, Tier.Raised))?.drawn.project.id).toBe("decided");
+  expect(hit(entry(decided, Tier.Base), entry(proposed, Tier.Top))?.drawn.project.id).toBe("proposed");
+  // An alignment over an area, an area over a district's inside.
+  expect(hit(entry(area, Tier.Base), entry(decided, Tier.Base))?.drawn.project.id).toBe("decided");
+  expect(hit(entry(district, Tier.Base), entry(area, Tier.Base))).toMatchObject({ part: "shape" });
+  expect(hit(entry(district, Tier.Base))).toMatchObject({ part: "inside" });
+  // A dot over every shape.
+  const dotted = { ...decided, anchor: point };
+  expect(hit(entry(area, Tier.Top), entry(dotted, Tier.Hidden, Tier.Base))).toMatchObject({ part: "dot" });
+  // A pointer's reach: 9 pixels misses a line 12 away, a finger's 24 doesn't.
+  const off: [number, number] = [point[0] + 12 / 2 ** zoom, point[1]];
+  expect(hitAt(off, zoom, [entry(decided, Tier.Base)], 9)).toBeNull();
+  expect(hitAt(off, zoom, [entry(decided, Tier.Base)], 24)?.drawn.project.id).toBe("decided");
 });

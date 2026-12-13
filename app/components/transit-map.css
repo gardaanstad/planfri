@@ -1,12 +1,12 @@
 /*
  * The transit layer's own map styles, loaded with its code (transit-map.ts).
- * Leaflet renders these elements outside React, so they're global, scoped to
+ * The map makes these elements outside React, so they're global, scoped to
  * [data-project-map], as in project-map.css.
  */
 /*
- * The transit layer's live vehicles (transit-vehicle-layer.ts): canvases
- * covering the view, which the pointer passes through; the map asks them
- * what's under it.
+ * The transit layer's live vehicles' codes (transit-vehicle-layer.ts): a
+ * canvas covering the view, which the pointer passes through; the map asks
+ * the layer what's under it.
  */
 [data-project-map] .transit-vehicles {
   position: absolute;
@@ -22,8 +22,8 @@
 }
 
 /* Over a transit station or line, which a press opens, or a vehicle. */
-[data-project-map] .leaflet-container.is-over-transit,
-[data-project-map] .leaflet-container.is-over-vehicle {
+[data-project-map] .is-over-transit .maplibregl-canvas-container,
+[data-project-map] .is-over-vehicle .maplibregl-canvas-container {
   cursor: pointer;
 }
 
@@ -32,8 +32,9 @@
  * projects, which rides along as the vehicle glides, above it.
  */
 [data-project-map] .transit-vehicle-card-icon {
-  background: none;
-  border: 0;
+  width: 0;
+  height: 0;
+  cursor: auto;
 }
 
 [data-project-map] .transit-vehicle-card {
@@ -60,22 +61,7 @@
  * projects' tooltips, but shown on touch too, where a press opens it.
  */
 [data-project-map] .transit-tip {
-  background: var(--color-surface) !important;
-  border: 1px solid var(--color-border) !important;
-  border-radius: 0 !important;
-  box-shadow: var(--shadow-popover) !important;
-  color: var(--color-ink) !important;
-  font-family: inherit;
-  padding: 8px 10px !important;
+  padding: 8px 10px;
+  border-radius: 0;
   white-space: normal;
-}
-
-[data-project-map] .transit-tip.leaflet-tooltip-top::before {
-  border-top-color: var(--color-surface);
-}
-
-/* A bus line's route, drawn while one of its buses is open (transit-route.ts). */
-[data-project-map] .transit-route-casing {
-  stroke: var(--color-surface);
-  stroke-opacity: 0.85;
 }

@@ -23,7 +23,7 @@ export type SnapStatus = "far" | "loading" | "ready" | "error";
 
 /** Below this map zoom, a pixel is too much ground to snap with. */
 export const snapMinZoom = 9;
-// Vector tiles are made for 512px; Leaflet's zoom counts 256px ones. The
+// Vector tiles are made for 512px; the map's zoom counts 256px ones. The
 // tiles stop at 14, which holds everything; nearer views overzoom it.
 const tileZoomFor = (zoom: number) =>
   Math.max(snapMinZoom - 1, Math.min(14, Math.round(zoom) - 1));

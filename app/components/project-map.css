@@ -1,19 +1,19 @@
 @reference "../globals.css";
 
 /*
- * Leaflet renders these elements outside React, so the overrides are global
- * (scoped to [data-project-map]) and unlayered, like leaflet.css itself.
- * Application-owned map controls use Tailwind utilities.
+ * The map draws its projects itself (MapLibre); what it makes besides, the
+ * groups, tooltips and stand-ins, is made outside React, so these styles are
+ * global (scoped to [data-project-map]) and unlayered. Application-owned map
+ * controls use Tailwind utilities.
  */
 /*
- * The little of maplibre-gl.css (5.24.0) the base map needs: its container
- * clips, its canvas sits at the corner, and the control corners MapLibre
- * makes anyway stay out of the way. The rest of that sheet styles controls,
- * popups and markers this map never makes (most of it inline SVG), and the
- * base map takes no pointer of its own (`interactive: false`).
+ * The little of maplibre-gl.css (5.24.0) the map needs: its container
+ * clips, its canvas sits at the corner, touch reaches it whole, the
+ * pointer grabs it, and markers sit at their point. The rest of that sheet
+ * styles controls and popups this map never makes.
  */
 .maplibregl-map {
-  overflow: hidden;
+  overflow: clip;
   position: relative;
   -webkit-tap-highlight-color: rgb(0 0 0 / 0);
 }
@@ -22,6 +22,61 @@
   position: absolute;
   top: 0;
   left: 0;
+}
+
+/*
+ * The markers (groups, a vehicle's card, the drawing's handles) stack by
+ * their own z-index among themselves only: never over the map's controls,
+ * its credits or its tooltips.
+ */
+.maplibregl-canvas-container {
+  isolation: isolate;
+}
+
+.maplibregl-canvas-container.maplibregl-interactive {
+  cursor: grab;
+  /*
+   * Nothing on the map is text to select. Unselectable, Chrome also skips
+   * hit testing for a selection on every move of a drag.
+   */
+  user-select: none;
+}
+
+.maplibregl-canvas-container.maplibregl-interactive:active {
+  cursor: grabbing;
+}
+
+.maplibregl-canvas-container.maplibregl-touch-zoom-rotate,
+.maplibregl-canvas-container.maplibregl-touch-zoom-rotate .maplibregl-canvas {
+  touch-action: pan-x pan-y;
+}
+
+.maplibregl-canvas-container.maplibregl-touch-drag-pan,
+.maplibregl-canvas-container.maplibregl-touch-drag-pan .maplibregl-canvas {
+  touch-action: pinch-zoom;
+}
+
+.maplibregl-canvas-container.maplibregl-touch-zoom-rotate.maplibregl-touch-drag-pan,
+.maplibregl-canvas-container.maplibregl-touch-zoom-rotate.maplibregl-touch-drag-pan .maplibregl-canvas {
+  touch-action: none;
+}
+
+.maplibregl-marker {
+  position: absolute;
+  top: 0;
+  left: 0;
+  will-change: transform;
+}
+
+.maplibregl-boxzoom {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  border: 2px dotted var(--color-ink);
+  background: var(--color-surface);
+  opacity: 0.5;
 }
 
 .maplibregl-ctrl-top-left,
@@ -36,8 +91,8 @@
 /*
  * Colours that follow the base map rather than the page: a halo around
  * shapes and handles in the map's own tone, and the drawing outline. The
- * street map stays light in dark mode. Leaflet writes `stroke` attributes;
- * these properties override them.
+ * street map stays light in dark mode. The map's own layers take the same
+ * colours (haloOf in project-map.tsx).
  */
 [data-project-map] {
   --map-halo: #fff;
@@ -49,220 +104,93 @@
   --map-draw: #5fb38c;
 }
 
-/*
- * OpenStreetMap's candidates, while drawing, are cased as projects are. A
- * road's core and a railway's dashes are in the map's tone too.
- */
-[data-project-map] .project-casing,
-[data-project-map] .project-stripes,
-[data-project-map] .osm-casing,
-[data-project-map] .project-dot {
-  stroke: var(--map-halo);
+/* Over a project, a candidate or a group, which a press opens. */
+[data-project-map] .is-over-project .maplibregl-canvas-container {
+  cursor: pointer;
 }
 
-[data-project-map] .draw-shape {
-  stroke: var(--map-draw);
-}
-
-/* Only areas fill; Leaflet leaves lines unfilled, which a CSS fill overrides. */
-[data-project-map] .draw-shape:not([fill="none"]) {
-  fill: var(--map-draw);
-}
-
-[data-project-map] .leaflet-container a {
-  color: var(--color-muted) !important;
-}
-
-[data-project-map] .leaflet-control-attribution {
-  background: color-mix(in srgb, var(--color-surface) 78%, transparent) !important;
-  color: var(--color-muted);
-  font-family: inherit !important;
-  font-size: 8px !important;
-  padding: 2px 5px !important;
-}
-
-/* The controls show them instead; see ProjectMap. */
-[data-project-map][data-credits="docked"] .leaflet-control-attribution {
-  display: none;
-}
-
-/* Clear of what lies over the map's left edge (`--map-start`). */
-[data-project-map] .leaflet-control-scale {
-  margin-bottom: 20px !important;
-  margin-left: calc(var(--map-start, 0px) + 22px) !important;
-}
-
-[data-project-map][data-drawing="true"] .leaflet-control-scale {
-  margin-bottom: 10px !important;
-}
-
-[data-project-map] .leaflet-control-scale-line {
-  background: none !important;
-  border-color: var(--color-muted) !important;
-  color: var(--color-muted) !important;
-  font-size: 8px !important;
-  line-height: 1 !important;
-  padding-bottom: 3px !important;
+[data-project-map] .is-drawing .maplibregl-canvas-container {
+  cursor: crosshair;
 }
 
 /*
- * Nothing on the map is text to select: Leaflet already cancels selection
- * as a drag starts. Unselectable, Chrome also skips hit testing for a
- * selection on every move of a drag, which held up each frame of a pan.
+ * Focus rings are for the keyboard: the map itself rings its edge, shapes
+ * and dots are ringed on the map (see project-map.tsx), groups ring their
+ * own pill.
  */
-[data-project-map] .leaflet-map-pane {
-  user-select: none;
-}
-
-/* Shapes take no pointer while the map is dragged; see ProjectMap. */
-[data-project-map] .leaflet-container[data-dragging] path.leaflet-interactive {
-  pointer-events: none;
-}
-
-/*
- * No filters or opacity on the tile pane or layer containers: a moving
- * container with an effect is recomposited on every frame of a pan or zoom,
- * which was the main source of map lag.
- */
-
-/* Paths only: markers take Leaflet's transform transition while zooming. */
-[data-project-map] path.leaflet-interactive {
-  transition:
-    stroke-width 160ms ease,
-    fill-opacity 160ms ease,
-    stroke-opacity 160ms ease;
-}
-
-/*
- * Faded projects dim their stroke and fill by --fade, each path's own
- * opacities (which Leaflet sets, see ProjectMap) times it, never an
- * `opacity` of their own: that makes each path a group of its own, which
- * Firefox composites apart on every frame of a pan.
- */
-[data-project-map] .leaflet-overlay-pane path {
-  --fade: 1;
-  stroke-opacity: calc(var(--stroke-opacity, 1) * var(--fade));
-  fill-opacity: calc(var(--fill-opacity, 0.2) * var(--fade));
-  transition:
-    stroke-width 160ms ease,
-    fill-opacity 200ms ease,
-    stroke-opacity 200ms ease;
-}
-
-/*
- * Projects' shapes are painted on a canvas from these paths' computed
- * styles (see project-canvas.ts): the SVG takes the pointer and focus but
- * shows nothing, and goes unpainted, and the canvas lets the pointer
- * through. Its paths change at once, as the canvas does.
- */
-[data-project-map] .is-mirrored > svg {
-  opacity: 0;
-}
-
-[data-project-map] .is-mirrored > canvas {
-  pointer-events: none;
-}
-
-[data-project-map] .leaflet-overlay-pane .is-mirrored path {
-  transition: none;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  /* Dots keep their solid fill: only shapes lighten under the pointer. */
-  [data-project-map] .leaflet-interactive:not(.project-dot):hover,
-  [data-project-map] .leaflet-interactive.is-hovered {
-    fill-opacity: calc(0.3 * var(--fade, 1));
-    stroke-opacity: var(--fade, 1);
-  }
-}
-
-/* A hovered district's band deepens a little; its outline firms up. */
-@media (hover: hover) and (pointer: fine) {
-  [data-project-map] .district-band.is-hovered {
-    stroke-opacity: calc(0.3 * var(--fade, 1));
-  }
-}
-
-/* Proposed projects sit lighter than those decided on, until opened. */
-[data-project-map] .is-proposed:not(.is-selected) {
-  --fade: 0.6;
-}
-
-/* Shelved proposals, set aside, further still. */
-[data-project-map] .is-shelved:not(.is-selected) {
-  --fade: 0.32;
-}
-
-/* Tidsreise: a project whose status that year can't be told, faint. */
-[data-project-map] .is-uncertain:not(.is-selected) {
-  --fade: 0.3;
-}
-
-/* With a project open, the others step back so it stands out. */
-[data-project-map][data-selection] .leaflet-overlay-pane path:not(.is-selected):not(.project-hit) {
-  --fade: 0.4;
-}
-
-/* OpenStreetMap candidates: thicker under the pointer, and with one
-   selected the others step back. Lines carry no transition of their own,
-   so this is CSS over Leaflet's attributes. */
-[data-project-map] .osm-line {
-  transition: stroke-width 160ms ease, opacity 200ms ease;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  [data-project-map] .osm-line.is-hovered:not(.is-selected) {
-    stroke-width: 5.5px;
-  }
-}
-
-[data-project-map][data-osm-selection] .leaflet-osm-pane path:not(.is-selected):not(.project-hit) {
-  opacity: 0.45;
-}
-
-/* While points are picked, clicks draw on over OpenStreetMap's lines rather
-   than take one as the drawing. */
-[data-project-map][data-draw-picked-points] .leaflet-osm-pane .project-hit {
-  pointer-events: none;
-}
-
-/* Hit bands around lines, and a district's inside, stay invisible, even on hover. */
-[data-project-map] .project-hit {
-  stroke-opacity: 0 !important;
-  fill-opacity: 0 !important;
-}
-
-/*
- * Focus rings are for the keyboard. A click focuses a shape (so focus can
- * return to it) and browsers would draw their box around it; shapes and
- * groups draw their own ring instead, and none after a pointer press.
- */
-[data-project-map] .leaflet-container:focus,
-[data-project-map] .leaflet-interactive:focus,
+[data-project-map] .maplibregl-canvas:focus,
 [data-project-map] .project-cluster:focus {
   outline: none;
 }
 
-:root:not([data-pointer]) [data-project-map] .leaflet-container:focus-visible {
+:root:not([data-pointer]) [data-project-map] .maplibregl-canvas:focus-visible {
   outline: 2px solid var(--color-focus);
   outline-offset: -2px;
 }
 
-:root:not([data-pointer]) [data-project-map]
-  .leaflet-interactive[role="button"]:focus-visible {
-  fill-opacity: 0.4;
-  stroke: var(--color-accent);
-  stroke-width: 5px;
+/*
+ * Stand-ins for the shapes and dots the map draws: buttons over each,
+ * invisible and taking no pointer, which take focus and stand for them to
+ * the keyboard and assistive technology. Clipped, so focus never scrolls.
+ */
+[data-project-map] .map-stand-ins {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  pointer-events: none;
+}
+
+[data-project-map] .map-stand-ins > button {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  opacity: 0;
+  pointer-events: none;
+}
+
+[data-project-map] .map-stand-ins > button:focus {
+  outline: none;
+}
+
+/*
+ * A tooltip over the map, pointing down at what it names (map-tooltip.ts):
+ * centred over its point by the transform it's placed with.
+ */
+[data-project-map] .map-tooltip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 3;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-popover);
+  color: var(--color-ink);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: nowrap;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* Its arrow, in the box's colour. */
+[data-project-map] .map-tooltip::before {
+  content: "";
+  position: absolute;
+  bottom: -12px;
+  left: 50%;
+  margin-left: -6px;
+  border: 6px solid transparent;
+  border-top-color: var(--color-surface);
+  pointer-events: none;
 }
 
 [data-project-map] .project-tooltip {
-  background: var(--color-surface) !important;
-  border: 1px solid var(--color-border) !important;
-  border-radius: 8px !important;
-  box-shadow: var(--shadow-popover) !important;
-  color: var(--color-ink) !important;
-  font-family: inherit;
-  padding: 8px 12px !important;
+  padding: 8px 12px;
+  border-radius: 8px;
 }
 
 /* Touch has no hover: a tap opens the project, not its name over the map. */
@@ -272,18 +200,15 @@
   }
 }
 
-/* Leaflet's arrow is drawn in white. */
-[data-project-map] .project-tooltip.leaflet-tooltip-top::before {
-  border-top-color: var(--color-surface);
-}
-
-[data-project-map] .project-tooltip.leaflet-tooltip-bottom::before {
-  border-bottom-color: var(--color-surface);
-}
-
 /* Grouped projects: a count in place of their shapes. */
 [data-project-map] .project-cluster {
+  display: block;
+  padding: 0;
+  border: 0;
   border-radius: 50%;
+  background: none;
+  color: inherit;
+  font: inherit;
   cursor: pointer;
 }
 
@@ -301,7 +226,7 @@
   font-variant-numeric: tabular-nums;
   font-weight: 600;
   line-height: 1;
-  /* The icon itself carries Leaflet's positioning transform. */
+  /* The marker itself carries the map's positioning transform. */
   transition:
     transform 120ms ease,
     background-color 120ms ease,
@@ -329,176 +254,12 @@
     0 0 0 4px var(--color-focus);
 }
 
-@media (width < theme(--breakpoint-md)) {
-  [data-project-map] .leaflet-control-scale {
-    display: none;
-  }
-}
-
-@media (width < theme(--breakpoint-sm)) {
-  [data-project-map] .leaflet-control-attribution {
-    font-size: 6px !important;
-    max-width: 150px;
-    text-align: right;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  [data-project-map] path.leaflet-interactive,
-  [data-project-map] .project-cluster > span {
-    transition: none;
-  }
-}
-
-/* While the map zooms, dots slide to where they land with Leaflet's own
-   timing, which the transitions above would otherwise replace. Even with
-   reduced motion: the map still zooms, and dots that skipped ahead of it
-   would jump. */
-[data-project-map] .leaflet-zoom-anim path.project-dot {
-  transition: transform 0.25s cubic-bezier(0, 0, 0.25, 1);
-}
-
-/* Over a base map they follow its zoom frame by frame instead; see dotSvg. */
-[data-project-map] .leaflet-zoom-anim .is-following path.project-dot {
-  transition: none;
-}
-
-/* Drawing handles: a dot inside a larger hit area. */
-.draw-vertex,
-.draw-midpoint {
-  cursor: grab;
-}
-
-/* Leaflet sets the icon to display: block, so the dot is centred absolutely. */
-.draw-vertex::after,
-.draw-midpoint::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  margin: auto;
-  border-radius: 50%;
-  transition: transform 120ms ease;
-}
-
-.draw-vertex::after {
-  width: 12px;
-  height: 12px;
-  border: 2px solid var(--map-draw);
-  background: var(--map-halo);
-  box-shadow: 0 1px 3px rgb(20 28 24 / 0.25);
-}
-
-.draw-midpoint::after {
-  width: 9px;
-  height: 9px;
-  border: 1.5px solid var(--map-draw);
-  background: color-mix(in srgb, var(--map-halo) 75%, transparent);
-  opacity: 0.75;
-}
-
-/* Picked to delete or smooth: filled, with a ring around it. */
-.draw-vertex-picked::after {
-  width: 14px;
-  height: 14px;
-  background: var(--map-draw);
-  border-color: var(--map-halo);
-  box-shadow:
-    0 0 0 2px var(--map-draw),
-    0 1px 4px rgb(20 28 24 / 0.35);
-}
-
-.leaflet-dragging .draw-vertex::after {
-  transform: scale(1.3);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .draw-vertex:hover::after,
-  .draw-midpoint:hover::after {
-    transform: scale(1.3);
-  }
-
-  .draw-midpoint:hover::after {
-    opacity: 1;
-  }
-}
-
-.leaflet-dragging .draw-vertex,
-.leaflet-dragging .draw-midpoint {
-  cursor: grabbing;
-}
-
-/* Where the next point snaps to on OpenStreetMap: a ring on a line, a
-   square on a corner (a junction, an end, a building's corner). */
-.draw-snap {
-  pointer-events: none;
-}
-
-.draw-snap::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  margin: auto;
-  width: 14px;
-  height: 14px;
-  border: 2px solid var(--map-draw);
-  border-radius: 50%;
-  box-shadow:
-    0 0 0 1.5px var(--map-halo),
-    inset 0 0 0 1.5px var(--map-halo);
-}
-
-.draw-snap-corner::after {
-  width: 12px;
-  height: 12px;
-  border-radius: 2px;
-}
-
-@media (pointer: coarse) {
-  .draw-vertex::after {
-    width: 16px;
-    height: 16px;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .draw-vertex::after,
-  .draw-midpoint::after {
-    transition: none;
-  }
-}
-
-/* Dots fade in as shapes collapse into them on zooming out. */
-[data-project-map] .project-dot {
-  animation: project-dot-in 160ms ease-out;
-}
-
-/* Once faded in, a dot moved in the DOM (brought to the front) doesn't fade again. */
-[data-project-map] .project-dot.is-shown {
-  animation: none;
-}
-
-@keyframes project-dot-in {
-  from {
-    opacity: 0;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  [data-project-map] .project-dot {
-    animation: none;
-  }
-}
-
-/*
- * A group standing for a city: its name and count in a pill, in place of the
- * base map's label. Leaflet places the icon's corner on the group; `translate`
- * (apart from the `transform` Leaflet sets) centres the pill on it.
- */
+/* A group standing for a city: its name and count in a pill, in place of the
+   base map's label, centred on its point. */
 [data-project-map] .project-cluster.is-named {
   width: max-content;
   height: 32px;
   border-radius: 999px;
-  translate: -50% -50%;
 }
 
 [data-project-map] .project-cluster.is-named > span {
@@ -544,4 +305,224 @@
 [data-project-map] .project-cluster.is-named.is-highlighted i {
   background: color-mix(in srgb, var(--color-on-inverse) 18%, transparent);
   color: var(--color-on-inverse);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-project-map] .project-cluster > span {
+    transition: none;
+  }
+}
+
+/* The map's sources, in its bottom-right corner; on a drawer, the controls
+   show them instead (see ProjectMap). */
+[data-project-map] .map-attribution {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  z-index: 600;
+  margin: 0;
+  padding: 2px 5px;
+  background: color-mix(in srgb, var(--color-surface) 78%, transparent);
+  color: var(--color-muted);
+  font-size: 8px;
+  line-height: 1.4;
+}
+
+[data-project-map] .map-attribution a {
+  color: var(--color-muted);
+}
+
+/* The scale, clear of what lies over the map's left edge (`--map-start`). */
+[data-project-map] .map-scale {
+  position: absolute;
+  bottom: 20px;
+  left: calc(var(--map-start, 0px) + 22px);
+  z-index: 600;
+  box-sizing: border-box;
+  padding: 2px 5px 3px;
+  border: 2px solid var(--color-muted);
+  border-top: none;
+  color: var(--color-muted);
+  font-size: 8px;
+  line-height: 1;
+  white-space: nowrap;
+  text-shadow: 1px 1px var(--map-halo);
+  pointer-events: none;
+  user-select: none;
+}
+
+[data-project-map][data-drawing="true"] .map-scale {
+  bottom: 10px;
+}
+
+@media (width < theme(--breakpoint-md)) {
+  [data-project-map] .map-scale {
+    display: none;
+  }
+}
+
+@media (width < theme(--breakpoint-sm)) {
+  [data-project-map] .map-attribution {
+    max-width: 150px;
+    font-size: 6px;
+    text-align: right;
+  }
+}
+
+/*
+ * The drawing (project-map.tsx's editor): its outline and where the next
+ * point lands, drawn over the map and under the handles.
+ */
+[data-project-map] .draw-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+[data-project-map] .draw-shape {
+  fill: none;
+  stroke: var(--map-draw);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Only areas fill. */
+[data-project-map] .draw-shape.is-area {
+  fill: var(--map-draw);
+  fill-opacity: 0.18;
+  stroke-width: 2.5;
+}
+
+[data-project-map] .draw-preview {
+  fill: none;
+  stroke: var(--map-draw);
+  stroke-width: 2;
+  stroke-opacity: 0.7;
+  stroke-dasharray: 4 6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Drawing handles: a dot inside a larger reach. */
+[data-project-map] .draw-vertex,
+[data-project-map] .draw-midpoint {
+  cursor: grab;
+}
+
+[data-project-map] .draw-vertex {
+  z-index: 2;
+  width: 26px;
+  height: 26px;
+}
+
+[data-project-map] .draw-midpoint {
+  z-index: 1;
+  width: 22px;
+  height: 22px;
+}
+
+[data-project-map] .draw-vertex::after,
+[data-project-map] .draw-midpoint::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  border-radius: 50%;
+  transition: transform 120ms ease;
+}
+
+[data-project-map] .draw-vertex::after {
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--map-draw);
+  background: var(--map-halo);
+  box-shadow: 0 1px 3px rgb(20 28 24 / 0.25);
+}
+
+[data-project-map] .draw-midpoint::after {
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid var(--map-draw);
+  background: color-mix(in srgb, var(--map-halo) 75%, transparent);
+  opacity: 0.75;
+}
+
+/* Picked to delete or smooth: filled, with a ring around it. */
+[data-project-map] .draw-vertex-picked::after {
+  width: 14px;
+  height: 14px;
+  background: var(--map-draw);
+  border-color: var(--map-halo);
+  box-shadow:
+    0 0 0 2px var(--map-draw),
+    0 1px 4px rgb(20 28 24 / 0.35);
+}
+
+[data-project-map] .is-handle-dragging .draw-vertex::after {
+  transform: scale(1.3);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  [data-project-map] .draw-vertex:hover::after,
+  [data-project-map] .draw-midpoint:hover::after {
+    transform: scale(1.3);
+  }
+
+  [data-project-map] .draw-midpoint:hover::after {
+    opacity: 1;
+  }
+}
+
+[data-project-map] .is-handle-dragging .draw-vertex,
+[data-project-map] .is-handle-dragging .draw-midpoint,
+[data-project-map] .is-handle-dragging .maplibregl-canvas-container {
+  cursor: grabbing;
+}
+
+/* Where the next point snaps to on OpenStreetMap: a ring on a line, a
+   square on a corner (a junction, an end, a building's corner). */
+[data-project-map] .draw-snap {
+  z-index: 3;
+  width: 18px;
+  height: 18px;
+  pointer-events: none;
+}
+
+[data-project-map] .draw-snap::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--map-draw);
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 1.5px var(--map-halo),
+    inset 0 0 0 1.5px var(--map-halo);
+}
+
+[data-project-map] .draw-snap-corner::after {
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+}
+
+@media (pointer: coarse) {
+  [data-project-map] .draw-vertex::after {
+    width: 16px;
+    height: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-project-map] .draw-vertex::after,
+  [data-project-map] .draw-midpoint::after {
+    transition: none;
+  }
 }

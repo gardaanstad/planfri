@@ -1,6 +1,6 @@
 # Planfri
 
-A shared project reference and discussion space for infrastructure and the built environment in Norway — transport, energy, water, public buildings, housing and urban development — built with React 19 on Vite, a small Hono server, TypeScript, Leaflet, Better Auth, and Drizzle (it moved off Next.js; see [docs/vite-migration.md](docs/vite-migration.md)). The interface is in Norwegian Bokmål.
+A shared project reference and discussion space for infrastructure and the built environment in Norway — transport, energy, water, public buildings, housing and urban development — built with React 19 on Vite, a small Hono server, TypeScript, MapLibre GL, Better Auth, and Drizzle (it moved off Next.js; see [docs/vite-migration.md](docs/vite-migration.md)). The interface is in Norwegian Bokmål.
 
 ## Run
 
@@ -66,13 +66,13 @@ Deployment: see [Deploy to Vercel](docs/google-auth.md#deploy-to-vercel). Valida
 
 The test seed (`scripts/seed-data.ts`, written only to the test database) uses illustrative statuses, dates, descriptions, and approximate geometries; `db:sample` removes those projects from development databases. Seed profiles are explicitly marked as examples and their usernames cannot be claimed. Old localStorage demo activity remains in the browser and is not imported into real accounts.
 
-Map tiles load from Esri's Light Gray Canvas service, with an OpenStreetMap street layer for detailed inspection and drawing. The services are credited on the map. Tile errors leave the project list usable. For smooth panning nothing moving on the map carries a CSS filter or container opacity (each would be recomposited every frame); tiles load once a zoom settles, and the explorer re-renders only when the set of projects in view changes. The fonts (IBM Plex Sans, and Geist Mono for raw input and diffs) are self-hosted from `web/fonts/` and declared in `web/head.ts`.
+The map is MapLibre GL alone: the overview is OpenFreeMap's Dark style recoloured for the page's light and dark themes (`map-style.ts`, `road-style.ts`), with OpenFreeMap's Liberty and OpenStreetMap's raster tiles as the street layers, the latter for drawing. The services are credited on the map. Tile errors leave the project list usable. Projects, the transit layer and the candidates are layers of the same map, so a pan or zoom redraws them with the base map in one frame; group pills, tooltips and the drawing's handles are page elements over it, and nothing moving carries a CSS filter or container opacity. The explorer re-renders only when the set of projects in view changes. The fonts (IBM Plex Sans, and Geist Mono for raw input and diffs) are self-hosted from `web/fonts/` and declared in `web/head.ts`.
 
 ## Structure
 
 - `app/components/explorer.tsx`: navigation, filters, project results, and account entry points, including the saved view; `project-card.tsx`, `panel-resizer.tsx` and `toast.tsx` render its list, list divider and confirmations (`toast.tsx` is the API; its UI, `toast-view.tsx`, loads apart); `app/lib/explore-state.ts` reads and writes its query string.
 - Read state: `app/lib/server/unread.ts` counts unread activity on every project the user has opened, from each view's `seen_at` (`unreadActivity` lists the unread items themselves, for a later e-mail digest); `GET /api/seen` reads the counts and `POST /api/seen` records one project as opened and read. `app/lib/unread.ts` holds the shared types and summary text; `unread-provider.tsx` keeps the counts in sync with the community data; `saved-projects.tsx` is the self-contained saved list, built from `project-card.tsx`.
-- `app/components/project-map.tsx`: Leaflet map, project overlays, and geometry drawing.
+- `app/components/project-map.tsx`: the map (MapLibre GL): camera, projects, groups, transit and the drawing editor; `map-projects.ts` (project layers, feature state, hit testing), `map-groups.ts` (grouping), `map-view.ts` (zoom units and geometry), `map-style.ts` (base map styles), `map-tooltip.ts` (tooltips over the map), `map-legend.tsx` (Tegnforklaring).
 - `app/components/project-post.tsx`: project reference page and update timeline.
 - `app/components/project-discussion.tsx` and `app/lib/discussion.ts`: shared project discussion, optional references, and activity-aware filtering.
 - `app/components/project-editor.tsx`: project creation workflow, also used for suggested projects.
@@ -88,7 +88,7 @@ Map tiles load from Esri's Light Gray Canvas service, with an OpenStreetMap stre
 - `app/components/auth-provider.tsx` and `community-provider.tsx`: session state (every page, `web/document.tsx`) and shared project data (the explorer only, `web/pages/explore.tsx`).
 - Project data on the explorer: every page and every poll of `/api/community` carries every project in its list form (`app/lib/list-project.ts`, `ListProject` in `data.ts`): what the list, map, filters and sorts read, the description cut to a card's lede, updates without their text and source. A project's full record loads from `GET /api/projects/<id>?rev=<rev>` as its panel opens (or a card is hovered), cached for good under the `rev` the list names; a project's page renders with its record in the page data. `useProjectRecord` lays it under the list form; the panel shows the lede and "Henter oppdateringer …" until it's in, and editing waits for it. Code that reads a project from `useCommunity()` gets a `ListProject`, so reading a field the list leaves out fails typecheck.
 - `tests/`: isolated database integration and browser tests.
-- `app/globals.css`: design tokens (colours, type, shadows, breakpoints, animations) and base styles. Components style themselves with Tailwind; `*.module.css` next to a component holds CSS that needs selectors (`project-post`, `project-discussion`), and `project-map.css` overrides Leaflet's own markup.
+- `app/globals.css`: design tokens (colours, type, shadows, breakpoints, animations) and base styles. Components style themselves with Tailwind; `*.module.css` next to a component holds CSS that needs selectors (`project-post`, `project-discussion`), and `project-map.css` styles what the map makes outside React (groups, tooltips, stand-ins, drawing handles).
 
 ## Image credits
 

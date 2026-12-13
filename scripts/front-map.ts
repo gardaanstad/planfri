@@ -25,7 +25,7 @@ for (const theme of ["light", "dark"] as const) {
   const page = await b.open(`/embed?ramme=0&id=-&kart=${view}&tema=${theme === "dark" ? "mork" : "lys"}`);
   // The credits are the front page's to set, where the picture leaves room.
   await page.addStyleTag({
-    content: ".maplibregl-ctrl-attrib, .leaflet-control-attribution { display: none !important; }",
+    content: "[data-map-attribution] { display: none !important; }",
   });
   await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
   const png = await page.screenshot({ type: "png" });

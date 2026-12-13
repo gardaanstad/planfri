@@ -933,7 +933,7 @@ async function entur(page: Page) {
 
 /** Where a place is on the map, from the view's centre and zoom in the address. */
 async function onMap(page: Page, latitude: number, longitude: number) {
-  const view = (await page.locator(".leaflet-container").boundingBox())!;
+  const view = (await page.locator("[data-map-view]").boundingBox())!;
   const [lat, lng, zoom] = new URL(page.url()).searchParams.get("kart")!.split(",").map(Number);
   const world = 256 * 2 ** zoom;
   const y = (at: number) => Math.log(Math.tan(Math.PI / 4 + (at * Math.PI) / 360)) / (2 * Math.PI);
@@ -1091,10 +1091,10 @@ test("the transit layer turns on from the layer menu, and a station shows its de
   await expect(map).toHaveAttribute("data-transit-network", "loaded", { timeout: 20_000 });
   await expect(map).toHaveAttribute("data-basemap", "idle", { timeout: 20_000 });
   // Entur is credited.
-  await expect(page.locator(".leaflet-control-attribution")).toContainText("Rutedata Entur");
+  await expect(page.locator("[data-map-attribution]")).toContainText("Rutedata Entur");
 
   // A press on the station opens its board.
-  const view = (await page.locator(".leaflet-container").boundingBox())!;
+  const view = (await page.locator("[data-map-view]").boundingBox())!;
   await page.mouse.click(view.x + view.width / 2, view.y + view.height / 2);
   const board = page.getByRole("region", { name: "Avganger fra Grønland" });
   await expect(board).toBeVisible();
@@ -1193,7 +1193,7 @@ test("vehicles open their cards, and the transit bar hides vehicles and lines ap
   await expect(map).toHaveAttribute("data-transit", "");
   await expect(map).toHaveAttribute("data-transit-network", "loaded", { timeout: 20_000 });
   await expect(map).toHaveAttribute("data-basemap", "idle", { timeout: 20_000 });
-  const view = (await page.locator(".leaflet-container").boundingBox())!;
+  const view = (await page.locator("[data-map-view]").boundingBox())!;
   const board = page.getByRole("region", { name: "Avganger fra Grønland" });
 
   // Vehicles, buses too this close in. A press opens a vehicle's card:
@@ -1264,7 +1264,7 @@ test("a press on a line shows the lines running that stretch, and how often each
   const map = page.locator("[data-project-map]");
   await expect(map).toHaveAttribute("data-transit-network", "loaded", { timeout: 20_000 });
   await expect(map).toHaveAttribute("data-basemap", "idle", { timeout: 20_000 });
-  const view = (await page.locator(".leaflet-container").boundingBox())!;
+  const view = (await page.locator("[data-map-view]").boundingBox())!;
   await page.mouse.click(view.x + view.width / 2, view.y + view.height / 2);
   const panel = page.getByRole("region", { name: /^Strekningen (Tøyen – Grønland|Grønland – Tøyen)$/ });
   await expect(panel).toBeVisible();

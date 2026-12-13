@@ -62,7 +62,7 @@ function Preloads({ styles, modules, later }: Resources) {
   for (const href of styles) preinit(href, { as: "style", precedence: "default" });
   for (const href of modules) preloadModule(href);
   // What it loads later is fetched, not compiled: a modulepreload is
-  // compiled as it comes in, which held up hydration (the map's Leaflet
+  // compiled as it comes in, which held up hydration (the map's MapLibre
   // is large), so the page wasn't live by its load event. Anonymous, as
   // modules and Vite's stylesheet loader ask for them: a preload that
   // differs is fetched again. Stylesheets as preloads, not preinit, so

@@ -520,8 +520,8 @@ Tailwind's palette (`text-white` only on photos, over `scrim`).
 | `avatar-*`                 | Avatar backgrounds and initials                |
 | `diff-*`                   | Suggestion diffs                               |
 
-Status colours are mirrored in `statuses` (`lib/data.ts`) for Leaflet;
-change both together. Use `statusTone` for status dots (`mark`,
+Status colours are mirrored in `statuses` (`lib/data.ts`) for the map,
+which draws with them and can't read CSS variables; change both together. Use `statusTone` for status dots (`mark`,
 `statusMarkSized`), a timeline's bars (`bar`, `barFill`), fills and
 badges. A status named in text leads with its dot.
 

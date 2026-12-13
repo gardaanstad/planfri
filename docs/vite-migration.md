@@ -105,8 +105,8 @@ and the dev server draws the map in about 2 s instead of about 10 s.
   `bun patch @base-ui/react`, edit, `bun patch --commit`.
 - **Preloads**: the page's stylesheets as `preinit` (they block its paint);
   its modules as `modulepreload`; the code it loads once it runs (`later`
-  in server/production.ts: the map's Leaflet half on the explorer and
-  embeds, MapLibre left for later) as plain `preload`s, script and style, anonymous as
+  in server/production.ts: the map on the explorer and embeds, MapLibre
+  and all) as plain `preload`s, script and style, anonymous as
   modules and Vite's stylesheet loader ask for them. Not `modulepreload`
   for those: Chrome compiles a modulepreload as it arrives, which held up
   hydration; and not `preinit` for the stylesheets, which would hold up the
@@ -143,7 +143,8 @@ and the dev server draws the map in about 2 s instead of about 10 s.
 - **One server bundle.** The server build bundles its dependencies
   (`ssr.resolve.noExternal: true`), except native packages, which load
   their binaries by platform (`sharp`, `@libsql/client`, `libsql`,
-  `@resvg/resvg-js`), and Leaflet, which reads `window` as it loads.
+  `@resvg/resvg-js`). (Leaflet, which read `window` as it loaded, was
+  left out too while the map used it.)
   Loading `dist/server/app.mjs` went from 1,007 files in about 1 s to
   under 200 in about 0.3 s, a cold start's worth; the build takes 2 s more.
   Only the build: the dev server's module runner can't run CommonJS, so it

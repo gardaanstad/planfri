@@ -12,14 +12,14 @@
  * to the next follows the track between them, round curves and through
  * junctions, not the straight line across.
  *
- * Positions are Leaflet's world pixels at zoom 0 (spherical Mercator, 256
- * across), as the vehicle layer draws them. A strand's place is a shift
+ * Positions are world pixels at zoom 0 (spherical Mercator, 256 across, the
+ * map's zoom; see map-view.ts), as the vehicle layer draws them. A strand's place is a shift
  * sideways from its corridor's middle, in strands, as transit-style.ts
  * offsets them: the layer scales it by the spacing at the map's zoom.
  */
 import type { TransitMode } from "./transit";
 
-/** Leaflet's world pixels at zoom 0 for a latitude and longitude. */
+/** World pixels at zoom 0 (256 across) for a latitude and longitude. */
 export function worldPoint(lat: number, lon: number): [number, number] {
   const s = Math.sin((Math.max(-85, Math.min(85, lat)) * Math.PI) / 180);
   return [((lon + 180) / 360) * 256, (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * 256];

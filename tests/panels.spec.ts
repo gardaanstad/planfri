@@ -445,7 +445,7 @@ test.describe("map menu", () => {
       await signIn(context, account);
       const page = await context.newPage();
       await page.goto("/kart?kart=60.3913,5.3221,13");
-      const map = page.locator("[data-project-map] .leaflet-container");
+      const map = page.locator("[data-project-map] [data-map-view]");
       await expect(map).toBeVisible();
       const box = (await map.boundingBox())!;
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -472,7 +472,7 @@ test.describe("map menu", () => {
     await expect(editor.getByLabel("Sted", { exact: true })).toHaveValue("Bergen");
     // Close enough in to draw at: tens of metres, not the city.
     await expect(
-      page.locator("[data-draw-surface-map] .leaflet-control-scale-line"),
+      page.locator("[data-draw-surface-map] [data-map-scale]"),
     ).toHaveText("50 m");
     await page.context().close();
 
@@ -675,11 +675,8 @@ test.describe("desktop headers", () => {
   }) => {
     await page.goto(projectPath);
     await expect(page.locator("[data-project-post]")).toBeVisible();
-    const shape = page
-      .locator(`path[data-project-id="${project.id}"]:not(.project-hit)`)
-      .first();
+    const shape = page.locator(`[data-project-id="${project.id}"]`).first();
     await expect(shape).toHaveClass(/is-selected/);
-    await expect(shape).toHaveCSS("stroke-opacity", "1");
   });
 
   test("moderators delete a project from its edit menu, after asking", async ({
@@ -1347,7 +1344,7 @@ test.describe("programmes", () => {
     const map = page.locator("[data-project-map]");
     await expect(map).toHaveAttribute("data-selection", "");
     await expect
-      .poll(() => map.locator(".leaflet-overlay-pane .is-selected").count())
+      .poll(() => map.locator("[data-map-stand-ins] .is-selected").count())
       .toBeGreaterThanOrEqual(3);
     await shot(page, "programme");
     // A section opens in its place.

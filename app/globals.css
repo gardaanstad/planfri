@@ -2,9 +2,9 @@
 
 /*
  * Design tokens. `static` emits every variable, so CSS Modules and inline
- * styles can use them even where no utility does. Leaflet paints SVG
- * attributes that can't read variables; `statuses` in lib/data.ts mirrors
- * the status colours.
+ * styles can use them even where no utility does. The map (MapLibre)
+ * draws with colours of its own and can't read variables; `statuses` in
+ * lib/data.ts mirrors the status colours.
  */
 @theme static {
   --color-canvas: #f3f4f2;

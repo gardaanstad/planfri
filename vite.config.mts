@@ -109,14 +109,13 @@ export default defineConfig(({ command }) => ({
       // The build bundles the server's dependencies: loading a thousand
       // files from node_modules took a cold start about a second
       // (docs/vite-migration.md, "One server bundle"). Left out: native
-      // packages, which load their binaries by platform, and Leaflet, which
-      // reads `window` as it loads (the server never runs it). The dev
-      // server loads them from node_modules, as its module runner can't run
+      // packages, which load their binaries by platform. The dev server
+      // loads them from node_modules, as its module runner can't run
       // CommonJS. `server-only` goes through the plugin above, an empty
       // module here.
       resolve:
         command === "build"
-          ? { noExternal: true, external: ["sharp", "@libsql/client", "libsql", "@resvg/resvg-js", "leaflet"] }
+          ? { noExternal: true, external: ["sharp", "@libsql/client", "libsql", "@resvg/resvg-js"] }
           : { noExternal: ["server-only"] },
       build: {
         outDir: `${out}/server`,

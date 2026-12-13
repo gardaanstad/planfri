@@ -1019,7 +1019,7 @@ test("on desktop the drawing takes the map area, its tools over it", async ({
   await expect(tools).toContainText(`${points} punkter`);
   // No small map, nor a control to enlarge it, in the panel.
   const field = page.locator('[data-field="geometry"]');
-  await expect(field.locator(".leaflet-container")).toHaveCount(0);
+  await expect(field.locator("[data-project-map]")).toHaveCount(0);
   await expect(
     field.getByRole("button", { name: "Forstørr kartet" }),
   ).toHaveCount(0);

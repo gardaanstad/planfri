@@ -76,7 +76,7 @@ export const osmModeLabels: Record<OsmMode, string> = {
   secondary: "Vei",
   tertiary: "Vei",
 };
-// Inline colours: Leaflet draws with them, and the bar's checkboxes match.
+// Inline colours: the map draws with them, and the bar's checkboxes match.
 export const osmColors: Record<OsmKind, string> = {
   rail: "#e0529c",
   // A light red, like OSM's own map draws roads under construction.

@@ -3,11 +3,13 @@
  * production server (`bun run build && bun run start`). Medians over N runs.
  *
  *   bun scripts/perf.ts http://localhost:3977 [--runs 5] [--profile desktop|mobile|both]
- *                       [--path /] [--no-interaction] [--json out.json]
+ *                       [--path /] [--no-interaction] [--json out.json] [--gpu]
  *
- * The base map (MapLibre) always loads unless the build had NEXT_PUBLIC_BASEMAP=off;
- * headless Chromium renders it with software WebGL (SwiftShader), so map-pan
- * frame times include that cost: compare builds A/B on the same machine.
+ * The map (MapLibre) always loads its base map unless the build had
+ * NEXT_PUBLIC_BASEMAP=off; headless Chromium renders it with software WebGL
+ * (SwiftShader), so map-pan frame times include that cost, all of it on the
+ * CPU: compare builds A/B on the same machine. `--gpu` asks for the machine's
+ * GPU instead (through ANGLE; under WSL, WSLg's D3D12), closer to a browser's.
  *
  * Profiles: desktop = 1440×900, CPU 4× slower, 20 Mbit/s 40 ms RTT;
  *           mobile  = 390×844 phone UA, CPU 6× slower, 1.6 Mbit/s 150 ms RTT (slow 4G).
@@ -27,7 +29,7 @@ const profileArg = opt("profile", "both");
 const path = opt("path", "/");
 const interaction = !args.includes("--no-interaction");
 const jsonOut = opt("json", "");
-const panFirst = args.includes("--pan-first");
+const gpu = args.includes("--gpu");
 
 type Profile = {
   name: string;
@@ -81,7 +83,14 @@ async function frameStats(page: Page, act: () => Promise<void>) {
 }
 
 async function once(profile: Profile) {
-  const browser = await chromium.launch({ args: ["--font-render-hinting=none", "--enable-unsafe-swiftshader"] });
+  const browser = await chromium.launch({
+    args: [
+      "--font-render-hinting=none",
+      ...(gpu
+        ? ["--use-gl=angle", "--use-angle=gl-egl", "--enable-gpu", "--ignore-gpu-blocklist"]
+        : ["--enable-unsafe-swiftshader"]),
+    ],
+  });
   const context = await browser.newContext({
     viewport: profile.viewport,
     isMobile: profile.mobile,
@@ -143,18 +152,20 @@ async function once(profile: Profile) {
       for (const e of l.getEntries() as unknown as { value: number; hadRecentInput: boolean }[])
         if (!e.hadRecentInput) w.__perf.cls += e.value;
     }).observe({ type: "layout-shift", buffered: true });
-    // Map drawn: the first project shape on the map.
+    // Map drawn: the first project dot on the map. Base map shown: all its
+    // tiles for the first view in (the map's own data-basemap, which both
+    // the Leaflet and the MapLibre map set), not merely its canvas made.
     const mo = new MutationObserver(() => {
-      if (!w.__perf.mapDots && document.querySelector("[data-project-map] .project-dot")) {
+      if (!w.__perf.mapDots && document.querySelector("[data-project-map] .project-dot, [data-project-map] [data-project-dot]")) {
         w.__perf.mapDots = performance.now();
       }
-      if (!w.__perf.basemap && document.querySelector("[data-project-map] canvas.maplibregl-canvas, [data-project-map] .leaflet-gl-layer")) {
+      if (!w.__perf.basemap && document.querySelector('[data-basemap="idle"]')) {
         w.__perf.basemap = performance.now();
       }
       if (w.__perf.mapDots && w.__perf.basemap) mo.disconnect();
     });
     document.addEventListener("DOMContentLoaded", () =>
-      mo.observe(document.body, { childList: true, subtree: true }),
+      mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-basemap"] }),
     );
   });
 
@@ -191,9 +202,8 @@ async function once(profile: Profile) {
   const result: Record<string, number> = { ...m, wall, requests, ...Object.fromEntries(Object.entries(bytes).map(([k, v]) => [`kb_${k}`, v / 1024])) };
 
   if (interaction) {
-    // --pan-first: on phones the list scroll raises the drawer over the map,
-    // so the "pan" after it presses a list card instead; panning first measures the map.
-    if (panFirst) {
+    // The map is panned first: on phones the list scroll raises the drawer
+    // over the map, so a pan after it would press a list card instead.
     const map = page.locator("[data-project-map]").first();
     const mb = await map.boundingBox();
     if (mb) {
@@ -215,7 +225,6 @@ async function once(profile: Profile) {
         await page.waitForTimeout(500);
       });
       for (const [k, v] of Object.entries(s)) result[`mapPan_${k}`] = v;
-    }
     }
     // Unthrottled network for interaction; CPU throttle stays.
     const list = page.locator("[data-drawer-scroll]").first();
@@ -232,30 +241,6 @@ async function once(profile: Profile) {
         });
         for (const [k, v] of Object.entries(s)) result[`listScroll_${k}`] = v;
       }
-    }
-    if (!panFirst) {
-    const map = page.locator("[data-project-map]").first();
-    const mb = await map.boundingBox();
-    if (mb) {
-      const cx = mb.x + mb.width * (profile.mobile ? 0.5 : 0.7);
-      const cy = mb.y + mb.height * (profile.mobile ? 0.3 : 0.5);
-      const s = await frameStats(page, async () => {
-        await page.mouse.move(cx, cy);
-        await page.mouse.down();
-        for (let i = 0; i < 40; i++) {
-          await page.mouse.move(cx + Math.sin(i / 6) * 150, cy + Math.cos(i / 6) * 80);
-          await page.waitForTimeout(16);
-        }
-        await page.mouse.up();
-        // Zoom in and out with the wheel.
-        for (let i = 0; i < 6; i++) {
-          await page.mouse.wheel(0, i < 3 ? -200 : 200);
-          await page.waitForTimeout(150);
-        }
-        await page.waitForTimeout(500);
-      });
-      for (const [k, v] of Object.entries(s)) result[`mapPan_${k}`] = v;
-    }
     }
   }
   await browser.close();

@@ -10,7 +10,8 @@
  * across their corridor, as long as it is wide; names and line badges are
  * placed by MapLibre around the base map's own labels, which give way.
  *
- * Zooms here are the explorer's (Leaflet's); the base map's are one less.
+ * Zooms here are the explorer's (256-pixel tiles, see map-view.ts); MapLibre's
+ * are one less.
  */
 import type maplibregl from "maplibre-gl";
 import {

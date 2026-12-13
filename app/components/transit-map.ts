@@ -36,6 +36,7 @@ export {
 } from "./transit-state";
 export { matchConstruction } from "../lib/transit-construction";
 export { showVehicles } from "./transit-vehicles";
+export { withBusRoute } from "./transit-route";
 export { collapseVehicleStrands } from "./transit-vehicle-layer";
 
 /** A station whose name the map leaves out: its name and what calls there. */

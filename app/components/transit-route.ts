@@ -2,11 +2,12 @@
  * A bus line's route, drawn while one of its buses is open: buses aren't
  * part of the transit diagram, so their lines are read from Entur's Journey
  * Planner as the bus is opened, every way the line runs, and drawn under
- * the vehicles in the line's colour.
+ * the vehicles in the line's colour, over a casing in the page's surface.
  */
-import L from "leaflet";
+import type maplibregl from "maplibre-gl";
 import { graphql, journeyPlanner } from "../lib/entur";
 import { decodePolyline } from "../lib/transit-estimate";
+import { mapAlive } from "./map-view";
 
 const query = `query ($id: ID!) { line(id: $id) { journeyPatterns { pointsOnLink { points } } } }`;
 type Answer = { line: { journeyPatterns: { pointsOnLink: { points: string | null } | null }[] } | null };
@@ -36,16 +37,58 @@ function pathsOf(line: string) {
   return known;
 }
 
+const routeSource = "transit-route";
+const none = (): GeoJSON.FeatureCollection => ({ type: "FeatureCollection", features: [] });
+/** Each map's route drawn now; the style carries it, so a style set afresh keeps it. */
+const routes = new WeakMap<maplibregl.Map, GeoJSON.FeatureCollection>();
+
+/**
+ * The style with the route's source and layers, under what's added after;
+ * the casing in the page's surface as it is now (the style is set afresh
+ * as the theme changes).
+ */
+export function withBusRoute(
+  style: maplibregl.StyleSpecification,
+  map: maplibregl.Map | null,
+): maplibregl.StyleSpecification {
+  const round = { "line-cap": "round", "line-join": "round" } as const;
+  const casing =
+    (map && getComputedStyle(map.getContainer()).getPropertyValue("--color-surface").trim()) || "#ffffff";
+  return {
+    ...style,
+    sources: {
+      ...style.sources,
+      [routeSource]: { type: "geojson", data: (map && routes.get(map)) ?? none() },
+    },
+    layers: [
+      ...style.layers,
+      {
+        id: "transit-route-casing",
+        type: "line",
+        source: routeSource,
+        layout: round,
+        paint: { "line-color": casing, "line-width": 7, "line-opacity": 0.85 },
+      },
+      {
+        id: "transit-route",
+        type: "line",
+        source: routeSource,
+        layout: round,
+        paint: { "line-color": ["get", "color"], "line-width": 4, "line-opacity": 0.9 },
+      },
+    ],
+  };
+}
+
 /** Draws the route of the line `show` is given, until shown another or none. */
-export function busRoute(map: L.Map) {
-  if (!map.getPane("transitRoute")) {
-    // Under the vehicles (380).
-    map.createPane("transitRoute").style.zIndex = "375";
-  }
-  const renderer = L.svg({ pane: "transitRoute", padding: 0.5 });
-  const group = L.layerGroup();
+export function busRoute(map: maplibregl.Map) {
   let current: string | null = null;
   let color = "";
+  const set = (data: GeoJSON.FeatureCollection) => {
+    routes.set(map, data);
+    // Gone with the map, if it went first.
+    if (mapAlive(map)) map.getSource<maplibregl.GeoJSONSource>(routeSource)?.setData(data);
+  };
 
   return {
     show(line: string | null, nextColor: string) {
@@ -53,25 +96,29 @@ export function busRoute(map: L.Map) {
       const same = line === current;
       current = line;
       color = nextColor;
-      if (!same) group.clearLayers();
-      if (!line) {
-        group.remove();
-        return;
-      }
+      if (!same || !line) set(none());
+      if (!line) return;
       void pathsOf(line).then((drawn) => {
         if (current !== line) return;
-        group.clearLayers();
-        if (!drawn) return;
-        const options = { renderer, interactive: false, lineCap: "round", lineJoin: "round" } as const;
-        group.addLayer(L.polyline(drawn, { ...options, className: "transit-route-casing", weight: 7 }));
-        group.addLayer(L.polyline(drawn, { ...options, color, weight: 4, opacity: 0.9 }));
-        if (!map.hasLayer(group)) group.addTo(map);
+        if (!drawn) return set(none());
+        set({
+          type: "FeatureCollection",
+          features: [
+            {
+              type: "Feature",
+              geometry: {
+                type: "MultiLineString",
+                coordinates: drawn.map((path) => path.map(([lat, lng]) => [lng, lat])),
+              },
+              properties: { color },
+            },
+          ],
+        });
       });
     },
     remove() {
       current = null;
-      group.clearLayers();
-      group.remove();
+      set(none());
     },
   };
 }

@@ -1374,7 +1374,7 @@ type SectionEnd = { name: string; at: XY };
 
 /**
  * How far apart, in screen pixels at the zoom a station shows from, the
- * stations around it are when it names itself at once. A Leaflet pixel at
+ * stations around it are when it names itself at once. A map pixel at
  * zoom 0 is 78 271 m at 60° N.
  */
 const lonely = 80;

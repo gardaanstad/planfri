@@ -109,7 +109,7 @@ test("moderators add photos while creating a project; without one it shows no im
       await expect(dialog.getByLabel("Beskrivelse")).toHaveValue("Et testprosjekt.");
     }
     // On desktop, drawn on the explorer's map beside the form.
-    const surface = page.locator("[data-draw-surface-map] .leaflet-container");
+    const surface = page.locator("[data-draw-surface-map] [data-map-view]");
     for (const [x, y] of [[-60, 0], [0, -60], [60, 0]])
       await surface.click({ position: await offset(surface, x, y) });
     await expect(page.locator("[data-draw-tools]")).toContainText("3 punkter");
