@@ -63,8 +63,10 @@ draws sure.
 ## One project
 
 Done by you for a single project, or by a subagent. A subagent starts no
-subagents and reads nothing else in the repository. Keep files in your
-scratchpad.
+subagents and reads nothing else in the repository. Keep files in a
+folder of the scratchpad named for this project alone (its suggestion or
+project id, else its title's slug): subagents share one scratchpad, and a
+plain `e39.json` is another's file overwritten.
 
 1. `find` it on Planfri. If it's there, `show <id> --out <file>`: that
    file is what Planfri has. Research only what's missing, outdated or
