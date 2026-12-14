@@ -9,7 +9,7 @@ import maplibregl from "maplibre-gl";
 import { categoryLabels, finishYear, type ListProject, type Point, statuses } from "../lib/data";
 import { projectPoints } from "../lib/project-filters";
 import { isUncertain } from "../lib/time-travel";
-import { extentPoints, inMapGroup, mapGroupExtent } from "../lib/places";
+import { extentPoints, inMapGroup, mapGroupExtent, mapGroupKind } from "../lib/places";
 import { reducedMotion } from "../lib/media";
 import type { ProjectMarks } from "./map-style";
 import {
@@ -383,6 +383,20 @@ export function createProjectLayer(
   const stepAt = () => Math.floor(zoomOf(map) / step() + 1e-6) * step();
   // The first grouping, waiting for a task of its own (see setProjects).
   let firstGrouping = 0;
+  /** The groups on a zoom step, as the map would draw them there. */
+  const groupsOn = (zoom: number): Group[] => {
+    if (zoom >= clusterZoom) return [];
+    // The open project's shape stays clear: a group that would sit on it
+    // shows its projects one by one instead.
+    const open = selectedId ? drawn.get(selectedId) : undefined;
+    const keepClear = open && open.project.geometry.length > 1 ? padBox(boxOf(open.project.geometry), 0.15) : null;
+    return groupsAt(zoom, {
+      drawn: drawn.values(),
+      apart: (entry) => isSelected(entry.project.id),
+      step: step(),
+      keepClear,
+    });
+  };
   const cluster = () => {
     window.clearTimeout(firstGrouping);
     firstGrouping = 0;
@@ -393,23 +407,10 @@ export function createProjectLayer(
     groupedAt = zoom;
     const grouped = new Set<string>();
     const kept = new Set<string>();
-    // The open project's shape stays clear: a group that would sit on it
-    // shows its projects one by one instead.
-    const open = selectedId ? drawn.get(selectedId) : undefined;
-    const keepClear = open && open.project.geometry.length > 1 ? padBox(boxOf(open.project.geometry), 0.15) : null;
     // The projects of a group that had focus and went (split, or drawn
     // afresh), for focus to stay with them.
     let lostFocus: string[] | null = null;
-    const groups: Group[] =
-      zoom < clusterZoom
-        ? groupsAt(zoom, {
-            drawn: drawn.values(),
-            apart: (entry) => isSelected(entry.project.id),
-            step: step(),
-            keepClear,
-          })
-        : [];
-    for (const { members, at, city, hides } of groups) {
+    for (const { members, at, city, hides } of groupsOn(zoom)) {
       const list = members.map((entry) => entry.project);
       const key = list
         .map((project) => project.id)
@@ -631,31 +632,73 @@ export function createProjectLayer(
     });
     for (const button of [entry.shapeButton, entry.dotButton]) button?.classList.toggle("is-selected", selected);
   };
-  // Zooms in far enough to frame the group, at least one step, in the
-  // part of the map no sheet covers.
+  /**
+   * The first zoom step from `from` on where a group no longer stands as
+   * it is: a pill once no pill carries its name (Oslo's area gives way to
+   * Oslo, which still holds most of it), a circle once its projects part.
+   * With where it last stood, if it stood on past `from`.
+   */
+  const opening = (list: ListProject[], city: string | undefined, from: number) => {
+    const ids = new Set(list.map((project) => project.id));
+    const same = (group: Group) =>
+      city
+        ? group.city === city
+        : group.members.length === ids.size && group.members.every((entry) => ids.has(entry.project.id));
+    let at: XY | null = null;
+    let zoom = from;
+    for (; zoom < clusterZoom; zoom += step()) {
+      const standing = groupsOn(zoom).find(same);
+      if (!standing) break;
+      at = standing.at;
+    }
+    return { zoom, at };
+  };
+  // Zooms in, at least a level, to where the group opens: framing its
+  // projects if they show there, else on the spot it stood on until then.
+  // In the part of the map no sheet covers.
   const zoomToGroup = (list: ListProject[], city?: string) => {
     const points = list.flatMap(projectPoints);
-    // A city's pill opens on the city, with its projects in view.
-    const extent = city ? mapGroupExtent(city) : undefined;
+    // A city's pill (or its area's) frames the city, with its projects in
+    // view; a county's or a part of the country's frames its projects, not
+    // the mountains and forests around them.
+    const kind = city ? mapGroupKind(city) : undefined;
+    const extent = city && (kind === "city" || kind === "area") ? mapGroupExtent(city) : undefined;
     if (extent) points.push(...extentPoints(extent));
     const box = boxOf(points);
     const topLeft: XY = [48 + options.leftInset(), 48];
     const bottomRight: XY = [48, 48 + options.bottomInset()];
     const limits = limitsOf(map);
-    const zoom = Math.min(
-      Math.max(
-        boundsZoom(viewOf(map), box, [topLeft[0] + bottomRight[0], topLeft[1] + bottomRight[1]], limits),
-        zoomOf(map) + 1,
-      ),
-      limits.max,
-    );
+    const snap = step();
+    const now = zoomOf(map);
+    const view = viewOf(map);
+    const fits = boundsZoom(view, box, [topLeft[0] + bottomRight[0], topLeft[1] + bottomRight[1]], limits);
+    const from = Math.min(Math.max(fits, Math.ceil((now + 1) / snap - 1e-6) * snap), limits.max);
+    const open = opening(list, city, from);
+    const zoom = Math.min(open.zoom, limits.max);
     const scale = 2 ** zoom;
+    // Along each side, the box's middle where it fits; where it doesn't,
+    // the spot the group stood on, as much of the box kept in view as fits.
+    const middleOf = (side: 0 | 1, room: number) => {
+      const low = box[side];
+      const high = box[side + 2];
+      const half = room / scale / 2;
+      if (!open.at || high - low <= 2 * half) return (low + high) / 2;
+      return Math.min(Math.max(open.at[side], low + half), high - half);
+    };
     const center = pointOf([
-      (box[0] + box[2]) / 2 + (bottomRight[0] - topLeft[0]) / 2 / scale,
-      (box[1] + box[3]) / 2 + (bottomRight[1] - topLeft[1]) / 2 / scale,
+      middleOf(0, view.width - topLeft[0] - bottomRight[0]) + (bottomRight[0] - topLeft[0]) / 2 / scale,
+      middleOf(1, view.height - topLeft[1] - bottomRight[1]) + (bottomRight[1] - topLeft[1]) / 2 / scale,
     ]);
     if (reducedMotion()) map.jumpTo({ center: [center[1], center[0]], zoom: glZoom(zoom) });
-    else map.flyTo({ center: [center[1], center[0]], zoom: glZoom(zoom), duration: 600, curve: 1.42, easing: groupEase });
+    else
+      map.flyTo({
+        center: [center[1], center[0]],
+        zoom: glZoom(zoom),
+        // Longer the further in, and never long.
+        duration: Math.min(700, 340 + 60 * (zoom - now)),
+        curve: 1.42,
+        easing: groupEase,
+      });
   };
   const style = (id: string | null) => {
     const entry = id ? drawn.get(id) : undefined;
