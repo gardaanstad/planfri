@@ -34,11 +34,18 @@ export type SearchIndex<T extends Searchable = Searchable> = Entry<T>[];
 const nonWord = /[^\p{L}\p{N}]+/u;
 const marks = /\p{M}/gu;
 
+// Each character folded once: the explorer folds every project's title,
+// place, categories and developer as it hydrates, and lowercasing and
+// decomposing one character at a time cost a slow phone tens of ms.
+const folded = new Map<string, string>();
 function foldChar(char: string) {
-  const lower = char.toLocaleLowerCase("nb");
-  if (lower === "ø") return "o";
-  if (lower === "æ") return "ae";
-  return lower.normalize("NFD").replace(marks, "");
+  let out = folded.get(char);
+  if (out === undefined) {
+    const lower = char.toLocaleLowerCase("nb");
+    out = lower === "ø" ? "o" : lower === "æ" ? "ae" : lower.normalize("NFD").replace(marks, "");
+    folded.set(char, out);
+  }
+  return out;
 }
 
 /** Text folded for comparing, as the search reads it. */

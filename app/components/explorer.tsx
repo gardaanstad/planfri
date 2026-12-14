@@ -195,7 +195,7 @@ import { cx } from "../lib/cn";
 import { mobileQuery, setInstantMotion, useMediaQuery } from "../lib/media";
 import { openProfileEvent } from "../lib/profile-overlay";
 import type { SidebarMode } from "./sidebar-panel";
-import { DrawSurfaceContext } from "./draw-surface";
+import { DrawSurface, DrawSurfaceProvider } from "./draw-surface";
 import WelcomeRow from "./welcome-row";
 import {
   EdgeBlur,
@@ -284,6 +284,8 @@ function readRecent(): RecentEntry[] {
   } catch {
     recent = [];
   }
+  // None is the server's none, so hydrating doesn't render the explorer again.
+  if (!recent.length) recent = noRecentList;
   return recent;
 }
 function subscribeRecent(listener: () => void) {
@@ -455,21 +457,26 @@ function ListRows({
 }) {
   const rows = useListMotion(items, rowKey, scroller, "data-card-id");
   const shown = useRevealed(rows);
-  const inView = shown.filter((row) => !row.offMap);
-  const outOfView = shown.filter((row) => row.offMap);
+  // The rows as elements, made again only when they or what a card shows
+  // change (`renderCard` is memoized on that): the explorer renders on
+  // every key typed and every panel opened, and the same elements let React
+  // pass the whole list by rather than compare each row.
+  const [inView, outOfView] = useMemo(
+    () => [
+      shown.filter((row) => !row.offMap).map(renderCard),
+      shown.filter((row) => row.offMap).map(renderCard),
+    ],
+    [shown, renderCard],
+  );
   return (
     <>
       {/* Kept when empty, so rows filtered out can fade in it. */}
       <ol className="relative" data-list-motion="">
-        {inView.map(renderCard)}
+        {inView}
       </ol>
       {/* A list of their own, so a project coming into view is one row
           moving across rather than every row before it moving down. */}
-      {outOfView.length > 0 && (
-        <OffMapGroup label={offMapLabel}>
-          {outOfView.map(renderCard)}
-        </OffMapGroup>
-      )}
+      {outOfView.length > 0 && <OffMapGroup label={offMapLabel}>{outOfView}</OffMapGroup>}
       {rows.length === 0 && empty}
     </>
   );
@@ -485,14 +492,22 @@ function coverControls(slot: HTMLElement | null, motion: DrawerMotion) {
   slot.style.transitionDelay = covered || motion.swiping ? "0ms" : "200ms";
   slot.toggleAttribute("data-covered", covered);
 }
-/** A drawer's slot for the map controls, which follow its motion. */
-function useControlsSlot() {
+/**
+ * A drawer's slot for the map controls, which follow its motion. The list's
+ * is `deferred`: it's there as the page hydrates, before the map is, and
+ * set at once, it rendered the whole explorer again in that same task.
+ */
+function useControlsSlot(deferred = false) {
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   const ref = useRef<HTMLDivElement | null>(null);
-  const node = useCallback((element: HTMLDivElement | null) => {
-    ref.current = element;
-    setSlot(element);
-  }, []);
+  const node = useCallback(
+    (element: HTMLDivElement | null) => {
+      ref.current = element;
+      if (deferred) startTransition(() => setSlot(element));
+      else setSlot(element);
+    },
+    [deferred],
+  );
   const follow = useCallback(
     (motion: DrawerMotion) => coverControls(ref.current, motion),
     [],
@@ -938,8 +953,6 @@ export default memo(function Explorer({
   } | null>(null);
   // Desktop: the explorer list hidden, the map at full width. Panels still
   // open at normal width over the map, and closing them returns here.
-  // Desktop: where the editor draws a project (see `DrawSurfaceContext`).
-  const [drawSurface, setDrawSurface] = useState<HTMLElement | null>(null);
   // The map's legend, off until asked for.
   const legendShown = useSyncExternalStore(
     subscribeLegend,
@@ -2158,7 +2171,7 @@ export default memo(function Explorer({
     slot: controlsSlot,
     node: controlsSlotNode,
     follow: followDrawer,
-  } = useControlsSlot();
+  } = useControlsSlot(true);
   const {
     slot: postControlsSlot,
     node: postControlsSlotNode,
@@ -3314,22 +3327,27 @@ export default memo(function Explorer({
   const nothingHere =
     !filtersChanged &&
     listItems.length === 0;
-  const renderCard = ({ project, offMap }: ListRow) => (
-    <ProjectCard
-      key={project.id}
-      project={project}
-      commentCount={activity[project.id]?.comments ?? 0}
-      density={density}
-      saved={savedIds.has(project.id)}
-      offMap={offMap}
-      sections={sectionLists.get(project.id)}
-      news={news.get(project.id)}
-      onOpen={openListCard}
-      onSave={saveCard}
-      // Stable, as every callback here: a fresh one would render every row
-      // with the explorer, a phone's sheet let go included.
-      onHover={hoverCard}
-    />
+  // Memoized on what the cards show, so the list's rows are left alone by
+  // the explorer's other renders (see `ListRows`).
+  const renderCard = useCallback(
+    ({ project, offMap }: ListRow) => (
+      <ProjectCard
+        key={project.id}
+        project={project}
+        commentCount={activity[project.id]?.comments ?? 0}
+        density={density}
+        saved={savedIds.has(project.id)}
+        offMap={offMap}
+        sections={sectionLists.get(project.id)}
+        news={news.get(project.id)}
+        onOpen={openListCard}
+        onSave={saveCard}
+        // Stable, as every callback here: a fresh one would render every row
+        // with the explorer, a phone's sheet let go included.
+        onHover={hoverCard}
+      />
+    ),
+    [activity, density, savedIds, sectionLists, news, openListCard, saveCard, hoverCard],
   );
   // Desktop: what collapses the sidebar and brings it back. One button over
   // the bar and the corner card alike, each leaving it a 44px square, so it
@@ -4579,7 +4597,7 @@ export default memo(function Explorer({
   );
   return (
     <ReadingContext value={readingMode}>
-    <DrawSurfaceContext value={isMobile ? null : drawSurface}>
+    <DrawSurfaceProvider off={isMobile}>
       <div
         className={cx(
           "relative flex h-dvh min-h-0 overflow-hidden bg-canvas motion-reduce:[&_*]:transition-none motion-reduce:[&_*]:animate-none",
@@ -4656,6 +4674,11 @@ export default memo(function Explorer({
               <CoveredLayer
                 className={cx(
                   "pointer-events-auto absolute inset-0 flex flex-col",
+                  // The bar's height (h-13), as `useFloatingHeader` would
+                  // measure it: set from the server's HTML, so hydrating
+                  // doesn't restyle every row under it to set it. Lesemodus
+                  // hides the bar.
+                  !reading && "[--header-height:52px]",
                   reading ? "bg-surface" : sidebarSheet,
                   explorerHidden ? "invisible" : !reading && sheetShadow,
                 )}
@@ -4818,8 +4841,8 @@ export default memo(function Explorer({
           >
             {/* Desktop: a project being drawn takes the map beside the
                 sidebar. */}
-            <div
-              ref={setDrawSurface}
+            {/* Where the editor draws a project (see `useDrawSurface`). */}
+            <DrawSurface
               className="absolute inset-y-0 right-0 z-[700] empty:hidden"
               style={
                 {
@@ -5191,7 +5214,7 @@ export default memo(function Explorer({
           {panelDrawers}
         </SheetLayer>
       )}
-    </DrawSurfaceContext>
+    </DrawSurfaceProvider>
     </ReadingContext>
   );
 });

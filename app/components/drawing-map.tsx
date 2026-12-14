@@ -1,6 +1,5 @@
 "use client";
 import {
-  use,
   useEffect,
   useId,
   useLayoutEffect,
@@ -38,7 +37,7 @@ import { cx } from "../lib/cn";
 import { button, iconFrame, iconHover, segmentedFrame, segmentedOption } from "../lib/ui";
 import { useAuth } from "./auth-provider";
 import { useOsmDrawing } from "./osm-review";
-import { DrawSurfaceContext } from "./draw-surface";
+import { useDrawSurface } from "./draw-surface";
 
 const ProjectMap = dynamic(() => import("./project-map"), { ssr: false });
 
@@ -67,7 +66,7 @@ const snapNotes: Record<SnapStatus, string> = {
  * remove them (Delete or Backspace too), or smooth the stretch between. It can take the whole screen for detailed drawing,
  * tools and all; Escape or "Ferdig" brings it back. On desktop, in the
  * explorer, the map is the explorer's own map area instead (see
- * `DrawSurfaceContext`), and the tools stay in the sidebar.
+ * `useDrawSurface`), and the tools stay in the sidebar.
  */
 export default function DrawingMap({
   city,
@@ -112,7 +111,7 @@ export default function DrawingMap({
   const { canModerate } = useAuth();
   const osm = useOsmDrawing(canModerate);
   // Desktop: drawn on the explorer's map area, beside the form.
-  const surface = use(DrawSurfaceContext);
+  const surface = useDrawSurface();
   const keepClear = useRef<HTMLButtonElement>(null);
   const clearButton = useRef<HTMLButtonElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);

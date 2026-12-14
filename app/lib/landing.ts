@@ -2,9 +2,9 @@ import {
   categories,
   type Category,
   categoryLabels,
+  inCategory,
   isMainCategory,
   mainCategoryOf,
-  matchesCategories,
   type ListProject,
   slugify,
   type Status,
@@ -37,7 +37,7 @@ export const inPlacePage = (project: ListProject, place: Place) =>
   inPlace(projectPlaces(project.city, project.center), place.name);
 
 export const inCategoryPage = (project: ListProject, category: Category) =>
-  matchesCategories(project.categories, [category]);
+  inCategory(project.categories, category);
 
 /** Every place with a project, as "Sted" orders them: counties, then cities. */
 export function placesWithProjects(projects: ListProject[]) {

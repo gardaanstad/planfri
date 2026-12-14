@@ -477,8 +477,15 @@ export function projectPlace(project: Pick<Project, "district" | "city">) {
 /** Stored when a project has no known developer; shown as empty. */
 export const unknownDeveloper = "Ikke oppgitt";
 
-const number = (value: number, digits: number) =>
-  value.toLocaleString("nb-NO", { maximumFractionDigits: digits });
+// One formatter per precision, made once: `toLocaleString` with options
+// makes a new one each call, which every card's budget paid as it rendered.
+const numberFormats = new Map<number, Intl.NumberFormat>();
+const number = (value: number, digits: number) => {
+  let format = numberFormats.get(digits);
+  if (!format)
+    numberFormats.set(digits, (format = new Intl.NumberFormat("nb-NO", { maximumFractionDigits: digits })));
+  return format.format(value);
+};
 
 /**
  * A budget as it reads on the page, rounded to what's worth saying:

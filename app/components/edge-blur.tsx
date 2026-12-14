@@ -207,8 +207,7 @@ export function useFloatingHeader(
     const frame = node?.parentElement;
     if (layout === false || !node || !frame) return;
     const blur = node.querySelector<HTMLElement>(":scope > [data-edge-blur]");
-    const measure = () =>
-      setVariable(frame, "--header-height", `${node.offsetHeight}px`);
+    const measure = () => setHeaderHeight(frame, `${node.offsetHeight}px`);
     // Instant (Lesemodus) draws no blurs: nothing to follow.
     const blurless = () => document.documentElement.hasAttribute("data-instant");
     const follow = (scroller: Element, scrolled = scroller.scrollTop) => {
@@ -237,7 +236,7 @@ export function useFloatingHeader(
     const height = node.offsetHeight;
     const scroller = frame.querySelector("[data-drawer-scroll]");
     const scrolled = scroller?.scrollTop ?? 0;
-    setVariable(frame, "--header-height", `${height}px`);
+    setHeaderHeight(frame, `${height}px`);
     if (scroller) {
       // Scrolled already (a scroll brought back): the images' places
       // follow the height just set, so look once the frame is drawn.
@@ -255,6 +254,19 @@ export function useFloatingHeader(
       node.removeAttribute("data-scrolled");
     };
   }, [header, layout]);
+}
+
+/**
+ * Sets a floating header's height on its frame, unless the frame's own
+ * classes give it already (the explorer's sidebar does, for the server's
+ * HTML): a custom property set on the frame restyles everything under it, a
+ * hundred list rows as the page hydrates, even when the value is the same.
+ */
+function setHeaderHeight(frame: HTMLElement, value: string) {
+  const name = "--header-height";
+  if (!frame.style.getPropertyValue(name) && getComputedStyle(frame).getPropertyValue(name).trim() === value)
+    return;
+  setVariable(frame, name, value);
 }
 
 /**

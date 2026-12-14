@@ -109,20 +109,28 @@ export default function PanelResizer({
   // The stored width, then again whenever the window changes size.
   useEffect(() => {
     let last: number | null = null;
-    const fit = () => {
+    const fit = (first = false) => {
       setRange(bounds());
-      const value = clamp(storedWidth() ?? defaultWidth());
+      const stored = storedWidth();
+      const value = clamp(stored ?? defaultWidth());
       if (value === last) return;
       last = value;
-      onResizeStart?.();
+      // As the page opens at the default width, the sidebar stands at it
+      // already (CSS, no width set yet): nothing beside it moves, so
+      // nothing is told, and the explorer doesn't render again as it
+      // hydrates.
+      const moved =
+        !first || stored !== null || Boolean(panel.current?.style.getPropertyValue("--panel-width"));
+      if (moved) onResizeStart?.();
       apply(value);
-      onResizeEnd?.();
+      if (moved) onResizeEnd?.();
       setWidth(value);
     };
-    fit();
-    window.addEventListener("resize", fit);
+    fit(true);
+    const refit = () => fit();
+    window.addEventListener("resize", refit);
     return () => {
-      window.removeEventListener("resize", fit);
+      window.removeEventListener("resize", refit);
       cancelAnimationFrame(frame.current);
     };
     // Mount only; `apply` reads refs.

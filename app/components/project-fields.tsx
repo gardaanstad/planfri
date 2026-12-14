@@ -1,7 +1,7 @@
 "use client";
-import { use, useState } from "react";
+import { useState } from "react";
 import { Banknote, Building2, Layers, Link2, MapPin, ScrollText, Shapes, Waypoints } from "lucide-react";
-import { DrawSurfaceContext } from "./draw-surface";
+import { useDrawSurface } from "./draw-surface";
 import type { Point, Project } from "../lib/data";
 import { formatBudget, parseBudget, unknownDeveloper } from "../lib/data";
 import type { MapView } from "../lib/explore-state";
@@ -203,8 +203,8 @@ export default function ProjectFields({
   const websiteInvalid = useInvalidProps("website");
   const descriptionInvalid = useInvalidProps("description");
   const geometryError = useFieldError("geometry");
-  // Desktop: drawn on the explorer's map area (see `DrawSurfaceContext`).
-  const surface = use(DrawSurfaceContext);
+  // Desktop: drawn on the explorer's map area (see `useDrawSurface`).
+  const surface = useDrawSurface();
   if (!edit) return null;
   const { draft, change } = edit;
   const set = (patch: Partial<Project>) => change(patch);

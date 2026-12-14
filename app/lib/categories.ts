@@ -128,15 +128,36 @@ export function matchesCategories(
   project: readonly Category[],
   filter: readonly string[],
 ) {
+  let matcher = matchers.get(filter);
+  if (!matcher) matchers.set(filter, (matcher = matcherOf(filter)));
+  return matcher(project);
+}
+/** Whether a project is in a category: `matchesCategories` with it alone. */
+export function inCategory(project: readonly Category[], category: string) {
+  let matcher = categoryMatchers.get(category);
+  if (!matcher) categoryMatchers.set(category, (matcher = matcherOf([category])));
+  return matcher(project);
+}
+type Matcher = (project: readonly Category[]) => boolean;
+// A filter is read once, not once per project it's tested on: lists filter
+// every project with the same array, and entries test every project against
+// every category as the explorer hydrates. Filters are never changed in
+// place (they're React state, or made for the call).
+const matchers = new WeakMap<readonly string[], Matcher>();
+const categoryMatchers = new Map<string, Matcher>();
+function matcherOf(filter: readonly string[]): Matcher {
   const chosen = normalizeCategories(filter);
-  if (!chosen.length) return true;
-  return categoryTree.some((node) => {
-    if (!chosen.includes(node.name)) return false;
+  if (!chosen.length) return () => true;
+  const tests = categoryTree.flatMap((node): Matcher[] => {
+    if (!chosen.includes(node.name)) return [];
     const subs = node.subcategories.filter((sub) => chosen.includes(sub));
-    return subs.length
-      ? subs.some((sub) => project.includes(sub))
-      : project.some((category) => mainCategoryOf(category) === node.name);
+    return [
+      subs.length
+        ? (project) => subs.some((sub) => project.includes(sub))
+        : (project) => project.some((category) => mainCategoryOf(category) === node.name),
+    ];
   });
+  return (project) => tests.some((test) => test(project));
 }
 
 /** Rail (railway, metro and tram) and road lines are drawn and labelled by their mode. */

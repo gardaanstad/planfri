@@ -1,8 +1,10 @@
 import {
   type Category,
   categoryTree,
+  isCategory,
   isMainCategory,
   type ListProject,
+  mainCategoryOf,
   statuses,
 } from "./data";
 import { builtBy, type Developer, developersOf, projectDeveloperSlug } from "./developers";
@@ -396,8 +398,19 @@ export function entryNames(all: ListProject[]): EntryName[] {
       note: planKindLabel(item.kind),
     }),
   );
+  // How many projects each category's page lists, counted in one pass (as
+  // `inCategoryPage` reads them: a main holds any project in it, a
+  // subcategory those naming it), not every category against every project.
+  const counts = new Map<Category, number>();
+  for (const project of all) {
+    if (project.programme) continue;
+    const named = new Set<Category>();
+    for (const category of project.categories)
+      if (isCategory(category)) named.add(category).add(mainCategoryOf(category));
+    for (const category of named) counts.set(category, (counts.get(category) ?? 0) + 1);
+  }
   const categories = categoryTree.flatMap((node) => [node.name, ...node.subcategories]).flatMap((category) => {
-    const count = all.filter((project) => !project.programme && inCategoryPage(project, category)).length;
+    const count = counts.get(category) ?? 0;
     if (!count) return [];
     const main = parentCategory(category);
     return [

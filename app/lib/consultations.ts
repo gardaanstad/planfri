@@ -19,8 +19,16 @@ const osloFormat = new Intl.DateTimeFormat("en-CA", {
   day: "2-digit",
 });
 
-/** The day it is in Norway at `time`: `2026-12-01`. */
-export const osloDay = (time: number) => osloFormat.format(time);
+/**
+ * The day it is in Norway at `time`: `2026-12-01`. The last answer is kept:
+ * every row of the list asks for the same minute (`useNow`), and formatting
+ * in a time zone is slow.
+ */
+let lastDay = { time: NaN, day: "" };
+export function osloDay(time: number) {
+  if (time !== lastDay.time) lastDay = { time, day: osloFormat.format(time) };
+  return lastDay.day;
+}
 
 /** A day as stored: `2027-01-15`. */
 export const isDay = (date: string) =>
