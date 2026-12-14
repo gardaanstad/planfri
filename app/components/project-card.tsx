@@ -12,7 +12,8 @@ import type { CardDensity } from "../lib/explore-state";
 import { type ProjectNews, unreadCount, unreadSummary } from "../lib/unread";
 import { cx } from "../lib/cn";
 import { clampRoom, keyboardFocused, statusTone, wrapTitle } from "../lib/ui";
-import ImageGallery from "./image-gallery";
+import { lazyPart } from "./lazy-part";
+import { storedDensity } from "../lib/explore-state";
 import { nowIndex, standingLabel, stepLabels } from "../lib/timeline";
 import { projectLede } from "../lib/list-project";
 import { programmeBudget, programmeSince } from "../lib/programmes";
@@ -675,6 +676,14 @@ export default memo(function ProjectCard({
     </li>
   );
 });
+
+// The gallery, for the expanded view's photos alone, which the server
+// never draws (the view is kept in this browser): loaded as the view is
+// chosen, at once when it's the one kept.
+const galleryPart = lazyPart(() => import("./image-gallery"));
+const ImageGallery = galleryPart.component((gallery) => gallery.default);
+if (typeof window !== "undefined" && storedDensity() === "expanded")
+  void galleryPart.load().catch(() => {});
 
 /** Expanded: every photo, full width; nothing when the project has none. */
 function Photos({

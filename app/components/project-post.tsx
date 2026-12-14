@@ -104,6 +104,11 @@ import { PanelFrameContext, usePanelExpand } from "./panel";
 // loaded then, or ahead while the page is idle (explorer.tsx).
 const ProjectFields = dynamic(() => import("./project-fields"));
 const ImagePicker = dynamic(() => import("./image-picker"));
+// The editor's own code (drafts, checks, the bar under it): loaded as
+// editing starts, or ahead for anyone signed in, who may edit; viewing a
+// project doesn't need it.
+const editPart = lazyPart(() => import("./project-edit"));
+const EditBar = editPart.component((edit) => edit.EditBar);
 // Loaded once opened: it brings the review's diffs with it.
 const ProjectHistory = dynamic(() => import("./project-history"), {
   ssr: false,
@@ -117,16 +122,12 @@ import { categoryHref, placeHref, placesOf, primaryCategory } from "../lib/landi
 import SourceMark from "./source-mark";
 import { openProfile } from "../lib/profile-overlay";
 import {
-  changedFields,
-  changesToSave,
-  EditBar,
   type EditStage,
   type FieldId,
-  fields,
   ProjectEditContext,
-  toDraft,
   useProjectEdit,
-} from "./project-edit";
+} from "./project-edit-context";
+import { lazyPart } from "./lazy-part";
 import EmptyState, { EmptyAction, LoadingState } from "./empty-state";
 import ImageGallery from "./image-gallery";
 import ProjectPlate, { missingFigures } from "./project-plate";
@@ -1667,9 +1668,21 @@ function ProjectPost({
   const [history, setHistory] = useState(false);
   // Asked to edit before the record was in: editing starts as it arrives.
   const [editPending, setEditPending] = useState(false);
-  const changed = draft && record ? changedFields(draft, record) : [];
+  // The editor's code, once in (`editPart`).
+  const [editCode, setEditCode] = useState(() => editPart.loaded);
+  const signedIn = Boolean(user);
+  useEffect(() => {
+    if (!signedIn || editCode) return;
+    let live = true;
+    const idle = window.requestIdleCallback ?? ((run: () => void) => setTimeout(run, 200));
+    idle(() => void editPart.load().then((code) => live && setEditCode(code), () => {}));
+    return () => {
+      live = false;
+    };
+  }, [signedIn, editCode]);
+  const changed = draft && record && editCode ? editCode.changedFields(draft, record) : [];
   const dirty = changed.length > 0;
-  const edit = draft && record ? {
+  const edit = draft && record && editCode ? {
     draft,
     original: record,
     changed,
@@ -1685,13 +1698,13 @@ function ProjectPost({
     onUploading: setUploading,
     showErrors: true,
     revert: (id: FieldId) => {
-      const saved = toDraft(record);
+      const saved = editCode.toDraft(record);
       setDraft(
         (current) =>
           current && {
             ...current,
             ...Object.fromEntries(
-              fields[id].keys.map((key) => [key, saved[key]]),
+              editCode.fields[id].keys.map((key) => [key, saved[key]]),
             ),
           },
       );
@@ -1712,10 +1725,16 @@ function ProjectPost({
       })
     )
       return;
-    // Edits are made to the whole record, never the list's form.
-    setEditPending(!record);
-    if (!record) return;
-    const start = toDraft(record);
+    // Edits are made to the whole record, never the list's form, with
+    // the editor's code: editing starts once both are in.
+    const code = editCode ?? editPart.loaded;
+    setEditPending(!record || !code);
+    if (!code)
+      void editPart.load().then(setEditCode, () =>
+        onNotify("Kunne ikke åpne redigeringen.", { error: true }),
+      );
+    if (!record || !code) return;
+    const start = code.toDraft(record);
     const raw = canModerate ? research.current?.raw : undefined;
     const read = raw ? research.current!.read(raw, start, projects) : undefined;
     researched.current = read && !("error" in read) ? research.current!.onSaved : null;
@@ -1758,15 +1777,15 @@ function ProjectPost({
   useEffect(() => {
     if (initialEdit) requestAnimationFrame(resumeEdit);
   }, [initialEdit, project.id]);
-  const recordIn = Boolean(record);
+  const recordIn = Boolean(record) && Boolean(editCode);
   useEffect(() => {
     if (editPending && recordIn) requestAnimationFrame(resumeEdit);
   }, [editPending, recordIn]);
   async function saveEdits() {
-    if (!draft || !record || !dirty || savingEdit || uploading) return;
+    if (!draft || !record || !editCode || !dirty || savingEdit || uploading) return;
     setSavingEdit(true);
     try {
-      const changes = changesToSave(draft, changed);
+      const changes = editCode.changesToSave(draft, changed);
       if (canModerate) {
         await onUpdate(
           applyChanges(record, changes, { trusted: true }),

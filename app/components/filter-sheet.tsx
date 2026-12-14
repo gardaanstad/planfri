@@ -399,6 +399,7 @@ export function FilterPopover({
   anchor,
   onReset,
   onOpenChange,
+  onMounted,
 }: {
   id: string;
   /** Its name, also shown in its first line. */
@@ -408,8 +409,14 @@ export function FilterPopover({
   /** Undoes the filters: given while any is set. */
   onReset?: () => void;
   onOpenChange?: (open: boolean) => void;
+  /** Once it answers its button's presses (see filter-part.tsx). */
+  onMounted?: () => void;
 }) {
   const { panel: ref, active, leaving, toggle, reset } = useFold();
+  const mounted = useRef(onMounted);
+  useLayoutEffect(() => {
+    mounted.current = onMounted;
+  });
   // Its rows render the first time it opens, then stay: the first HTML goes
   // without them.
   const [opened, setOpened] = useState(false);
@@ -474,6 +481,7 @@ export function FilterPopover({
     popover.addEventListener("toggle", onToggle);
     button?.addEventListener("click", onPress);
     window.addEventListener("resize", place);
+    mounted.current?.();
     return () => {
       button?.removeEventListener("click", onPress);
       popover.removeEventListener("beforetoggle", onBeforeToggle);

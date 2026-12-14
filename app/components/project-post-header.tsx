@@ -31,7 +31,7 @@ import {
 } from "./edge-blur";
 import { OverflowMenu } from "./header-overflow";
 import { headerControl } from "./panel";
-import { useProjectEdit } from "./project-edit";
+import { useProjectEdit } from "./project-edit-context";
 
 const EmbedCode = dynamic(() => import("./embed-code"));
 // Only in edit mode (see project-post.tsx's ProjectFields).

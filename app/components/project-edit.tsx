@@ -1,5 +1,6 @@
 "use client";
-import { createContext, useContext, useId, type ReactNode } from "react";
+import { useId, type ReactNode } from "react";
+import { useProjectEdit, type EditStage, type FieldId } from "./project-edit-context";
 import { AlertCircle, ArrowRight, Check, ChevronUp, RotateCcw } from "lucide-react";
 import {
   categoryLabels,
@@ -30,21 +31,14 @@ import { useCommunity } from "./community-provider";
 import { reducedMotion } from "../lib/media";
 import { button, dangerTone, filledButton, primaryTone } from "../lib/ui";
 
-export type FieldId =
-  | "title"
-  | "description"
-  | "images"
-  | "timeline"
-  | "categories"
-  | "place"
-  | "developer"
-  | "budget"
-  | "plans"
-  | "website"
-  | "partOf"
-  | "sections"
-  | "related"
-  | "geometry";
+export {
+  ProjectEditContext,
+  useProjectEdit,
+  type EditStage,
+  type FieldId,
+  type ProjectEdit,
+} from "./project-edit-context";
+
 
 const plural = (count: number, one: string, many: string) =>
   `${count} ${count === 1 ? one : many}`;
@@ -545,30 +539,11 @@ export function changesToSave(draft: Project, changed: FieldId[]) {
   if (changed.includes("geometry")) patch.center = centroid(next.geometry);
   return patch;
 }
-type ProjectEdit = {
-  draft: Project;
-  original: Project;
-  /** `changedFields(draft, original)`, computed once per render; none for a new project. */
-  changed: FieldId[];
-  /** A patch, or one worked out from the latest draft. */
-  change: (
-    patch: Partial<Project> | ((draft: Project) => Partial<Project>),
-  ) => void;
-  revert: (id: FieldId) => void;
-  /** Photos still uploading hold back saving. */
-  uploading: boolean;
-  onUploading: (uploading: boolean) => void;
-  /** Whether fields say what's wrong: a new project waits until saving is tried. */
-  showErrors: boolean;
-};
-export const ProjectEditContext = createContext<ProjectEdit | null>(null);
 /** Names a project by its id: its title, or the id when it's gone. */
 export function useProjectTitle() {
   const { projects } = useCommunity();
   return (id: string) => projects.find((project) => project.id === id)?.title ?? id;
 }
-/** The open edit session, or null outside edit mode. */
-export const useProjectEdit = () => useContext(ProjectEditContext);
 
 /**
  * The rail in the gutter beside an editable part, the one mark of editing:
@@ -835,8 +810,6 @@ function Dock({
     </div>
   );
 }
-
-export type EditStage = "edit" | "review" | "discard";
 
 /**
  * Floats under a project being edited: how many changes, Forkast and Lagre.

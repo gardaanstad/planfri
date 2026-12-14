@@ -45,12 +45,15 @@ const laterFetches: Partial<Record<PageName, string[]>> = basemapBuilt
 const projectPost = "app/components/project-post.tsx";
 /** Entries and Lesemodus, which the explorer waits for in the same way. */
 const entryParts = "app/components/entry-parts.ts";
+/** Phones' drawers, likewise, on a phone. */
+const phoneDrawers = "app/components/phone-drawers.tsx";
 
 const urls = (files: Iterable<string>) => [...new Set(files)].map((file) => `/${file}`);
-function keysOf(page: PageName, { project, entries }: PageContext) {
+function keysOf(page: PageName, { project, entries, phone }: PageContext) {
   const keys = new Set([...closure(entry), ...closure(`web/pages/${page}.tsx`)]);
   if (page === "explore" && project) closure(projectPost, keys);
   if (page === "explore" && entries) closure(entryParts, keys);
+  if (page === "explore" && phone) closure(phoneDrawers, keys);
   return keys;
 }
 function laterKeys(page: PageName) {

@@ -17,7 +17,7 @@ import { rootMetadata, type PageResult } from "./pages";
  * What decides a page's code besides its kind: whether it opens on a
  * project, or draws entries (on an entry's address, or in Lesemodus).
  */
-export type PageContext = { project?: boolean; entries?: boolean };
+export type PageContext = { project?: boolean; entries?: boolean; phone?: boolean };
 
 /** Where the browser finds the client's code: the build's manifest, or Vite's dev server. */
 export type Assets = {
@@ -115,6 +115,8 @@ export async function renderPage(result: PageResult, root: RootProps, assets: As
   const context = {
     project: explore && !!result.props.routeProject,
     entries: explore && (!!entryOfPath(url.pathname) || !!result.props.reading),
+    // A phone's drawers, drawn by the server for its user agent.
+    phone: explore && !!result.props.mobileHint,
   };
   // Props read from their own address are rendered with, not sent.
   const external = result.external;

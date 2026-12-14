@@ -7,13 +7,15 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import Image, { getImageProps } from "next/image";
+import Image from "next/image";
 import dynamic from "next/dynamic";
 import { ChevronLeft, ChevronRight, LoaderCircle } from "lucide-react";
 import type { ProjectImage } from "../lib/data";
 import { cx } from "../lib/cn";
 import { reducedMotion } from "../lib/media";
-import { defaultMaxWidth } from "./panel-resizer";
+import { panelImageSizes } from "./panel-image";
+
+export { panelImageSizes, preloadPanelImage } from "./panel-image";
 
 // Full screen, on a press: loaded as a pointer comes to a gallery, or a
 // key to its photo.
@@ -372,24 +374,6 @@ export function Pending({ className }: { className?: string }) {
  * same file, a little soft at 2x, rather than every gallery asking for the
  * next width up (1920 at 2x) for room it doesn't have.
  */
-export const panelImageSizes = `(max-width: 768px) 100vw, ${defaultMaxWidth}px`;
-
-const preloaded = new Set<string>();
-/**
- * A project's cover fetched ahead, as its panel's gallery will ask for it
- * (the same widths and `sizes`), while a pointer rests on its card: it's
- * there as the panel opens instead of a moment after.
- */
-export function preloadPanelImage(src: string) {
-  if (preloaded.has(src)) return;
-  preloaded.add(src);
-  const { props } = getImageProps({ src, alt: "", sizes: panelImageSizes, fill: true });
-  const image = new window.Image();
-  if (props.sizes) image.sizes = props.sizes;
-  if (props.srcSet) image.srcset = props.srcSet;
-  image.src = props.src;
-}
-
 /** Inline gallery: one image at a time, opening the lightbox on press. */
 export default function ImageGallery({
   images,

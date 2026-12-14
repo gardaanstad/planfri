@@ -110,8 +110,8 @@ import AccountMenu, { ModeratorMenu, readingRows, SettingsMenu } from "./account
 import AlertsPopover from "./alerts-popover";
 import { BrandMark } from "./brand-mark";
 import ProfileAvatar from "./profile-avatar";
-import ChoiceSelect from "./choice-select";
-import FilterSheet, { FilterPopover, type FilterSection } from "./filter-sheet";
+import ChoiceSelect, { choiceMenuPart } from "./choice-select";
+import { FilterPopover, FilterSheet, filterPart, type FilterSection } from "./filter-part";
 import CategoryFilter from "./category-filter";
 import { useOsmModeStored, useOsmReview } from "./osm-review";
 import { useTransit } from "./use-transit";
@@ -130,9 +130,12 @@ import {
   DrawerDescription,
   DrawerVirtualKeyboardProvider,
   SheetLayer,
+  drawerPart,
+  drawersAtOnce,
+  PanelDrawer,
   type DrawerMotion,
   type DrawerSnapPoint,
-} from "./drawer";
+} from "./drawer-part";
 import {
   CoveredLayer,
   DrawerGrip,
@@ -140,7 +143,6 @@ import {
   gripTarget,
   mobileDrawerClasses,
   Panel,
-  PanelDrawer,
   ScrollFade,
 } from "./panel";
 import { takeLoginIntent } from "../lib/login-intent";
@@ -207,7 +209,7 @@ import {
   useFloatingHeader,
 } from "./edge-blur";
 import StatusKey from "./status-key";
-import { preloadPanelImage } from "./image-gallery";
+import { preloadPanelImage } from "./panel-image";
 import { toggleTheme, useTheme } from "./theme-toggle";
 import {
   countBadge,
@@ -678,12 +680,17 @@ if (
   (entryOfPath(window.location.pathname) || readingStored())
 )
   await entryParts.load().catch(() => {});
+// Phones' drawers, drawn by the server for a phone (see drawer-part.tsx).
+if (typeof window !== "undefined" && drawersAtOnce())
+  await drawerPart.load().catch(() => {});
 // What the search finds, never there at first paint: loaded as the search
 // opens, if not ahead while the page is idle.
 const searchPart = lazyPart(() => import("./search-results"));
 const SearchResults = searchPart.component((search) => search.default);
 const SearchCard = searchPart.component((search) => search.SearchCard);
 const panelModules = [
+  choiceMenuPart.load,
+  filterPart.load,
   loadPost,
   searchPart.load,
   entryParts.load,

@@ -17,7 +17,7 @@ const largeKeyStep = 64;
 
 /**
  * The widest the panel is before anyone resizes it, on a wide window; what
- * its photos are fetched for (`panelImageSizes` in image-gallery.tsx).
+ * its photos are fetched for (`panelImageSizes` in panel-image.ts).
  */
 export const defaultMaxWidth = 480;
 

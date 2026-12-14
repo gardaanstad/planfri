@@ -83,7 +83,8 @@ function planfri(): Plugin {
  * package's index re-exports every icon, so to the chunk groups below
  * (which follow imports) each module importing one icon would reach all
  * of them, and the icons only lazy code draws would load with the page.
- * Types, and anything not an icon, still come from the index.
+ * Types, and anything not an icon, still come from the index. Each icon's
+ * module is then made anew, smaller (see `load`).
  */
 function lucideIcons(): Plugin {
   const index = resolve(root, "node_modules/lucide-react/dist/esm/lucide-react.mjs");
@@ -119,6 +120,30 @@ function lucideIcons(): Plugin {
           return [rest.length ? `import { ${rest.join(", ")} } from "lucide-react";` : "", ...own].join(" ") + lines;
         });
         return { code: rewritten, map: null };
+      },
+    },
+    // Each icon's module, as a call of app/components/icon.tsx with its
+    // shapes alone: lucide's runtime, and a React key on every shape,
+    // were a third of the icons' bytes on the first load.
+    load: {
+      filter: { id: /lucide-react[\\/]dist[\\/]esm[\\/]icons[\\/][\w-]+\.mjs$/ },
+      handler(id) {
+        const source = readFileSync(id, "utf8");
+        const literal = source.match(/const __iconData = (\{[\s\S]*?\n\});/)?.[1];
+        if (!literal) return null;
+        const data = new Function(`return ${literal}`)() as {
+          name: string;
+          size: number;
+          node: [string, Record<string, string>][];
+          aliases?: string[];
+        };
+        if (data.size !== 24) return null;
+        const shapes = data.node.map(([tag, attributes]) => {
+          const own = Object.fromEntries(Object.entries(attributes).filter(([name]) => name !== "key"));
+          return tag === "path" && Object.keys(own).length === 1 && own.d ? own.d : [tag, own];
+        });
+        const names = [data.name, ...(data.aliases ?? [])].join(" ");
+        return `import { icon } from ${JSON.stringify(resolve(root, "app/components/icon.tsx"))};\nexport default icon(${JSON.stringify(names)}, ${JSON.stringify(shapes)});\n`;
       },
     },
   };
