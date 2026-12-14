@@ -100,11 +100,24 @@ export type AgentData = {
   /** Published at once as a drawing for a project: the drawing it replaced, to put back. */
   published?: { base: Pick<Project, "geometry" | "geometryType" | "center"> };
 };
-export type SuggestionData =
+/**
+ * What an agent made of a suggestion waiting in Forslag, a member's or an
+ * agent's, for the moderator who reviews it (`app/lib/server/agent-queue.ts`):
+ * its assessment, and what it added.
+ */
+export type AgentMarks = {
+  /** Its assessment, in Norwegian. */
+  agentReview?: { text: string; at: string };
+  /** A member's new project the agent filled in: when, and the fields. */
+  agentEdited?: { at: string; fields: string[]; how?: string };
+};
+export type SuggestionData = (
   | { project: Project }
   | CorrectionData
   | TipData
-  | AgentData;
+  | AgentData
+) &
+  AgentMarks;
 
 type SuggestionBase = {
   id: string;
@@ -119,7 +132,9 @@ type SuggestionBase = {
   title: string;
   /** Reviewed since the member last opened their suggestions. */
   fresh?: boolean;
-};
+  /** Turned down by an agent rather than a moderator. */
+  byAgent?: boolean;
+} & AgentMarks;
 export type Suggestion = SuggestionBase &
   (
     | { kind: "project"; data: { project: Project } }

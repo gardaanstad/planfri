@@ -327,16 +327,24 @@ export type StepChange = {
   was?: string;
   /** Where the project is now, after the change. */
   now: boolean;
+  /** The page that dates it, as it is (as it was, when removed). */
+  source?: string;
+  /** Whether that page changed, and what it was (none, when unset). */
+  sourceChanged?: boolean;
+  sourceWas?: string;
 };
 
 /** One thing on a timeline added, removed or changed, told in a line. */
 export type TimelineLine = {
   id: string;
-  kind: "Hendelse" | "Høring" | "Kilde" | "Anslag" | "Nå ved";
+  kind: "Hendelse" | "Høring" | "Anslag" | "Nå ved";
   /** Unset when it's new. */
   before?: string;
   /** Unset when it's removed. */
   after?: string;
+  /** Its page, before and after, told apart from its words. */
+  sourceBefore?: string;
+  sourceAfter?: string;
 };
 
 export type TimelineChange = {
@@ -352,34 +360,47 @@ type TimelineSide = Pick<Project, "timeline" | "updates" | "nowAt" | "yearEstima
 const excerpt = (text: string, length: number) =>
   text.length > length ? `«${text.slice(0, length).trimEnd()} …»` : `«${text}»`;
 
-/** An event named on the timeline (no post, no consultation) in one line. */
+/** An event named on the timeline (no post, no consultation) in one line, its page apart. */
 function describeEvent(update: ProjectUpdate) {
   return [
     update.title,
     formatPhaseDate(update.date),
     update.body && excerpt(update.body, 80),
-    update.sourceUrl,
   ]
     .filter(Boolean)
     .join(" · ");
 }
 
+/** A line of a timeline's change: its words, and the page it's from. */
+type Told = { text: string; source?: string };
+
 /** What changed between two values keyed by id, in the order they come. */
 function keyedLines(
   kind: TimelineLine["kind"],
-  was: Map<string, string>,
-  now: Map<string, string>,
+  was: Map<string, Told>,
+  now: Map<string, Told>,
 ): TimelineLine[] {
   return [...new Set([...now.keys(), ...was.keys()])]
-    .filter((id) => was.get(id) !== now.get(id))
-    .map((id) => ({ id, kind, before: was.get(id), after: now.get(id) }));
+    .filter(
+      (id) =>
+        was.get(id)?.text !== now.get(id)?.text ||
+        was.get(id)?.source !== now.get(id)?.source,
+    )
+    .map((id) => ({
+      id,
+      kind,
+      before: was.get(id)?.text,
+      after: now.get(id)?.text,
+      sourceBefore: was.get(id)?.source,
+      sourceAfter: now.get(id)?.source,
+    }));
 }
 
 /**
  * A timeline's change, told as what changed and nothing else: where the
  * project stands; its steps in order, each one added, removed or redated
- * marked; then each event, consultation, source and estimate that changed,
- * on a line of its own.
+ * marked, with the pages that date them; then each event, consultation and
+ * estimate that changed, on a line of its own, its page apart.
  */
 export function timelineChanges(before: TimelineSide, after: TimelineSide): TimelineChange {
   const told = (side: TimelineSide) => {
@@ -393,7 +414,6 @@ export function timelineChanges(before: TimelineSide, after: TimelineSide): Time
             .filter(Boolean)
             .join(" "),
           now: index === now,
-          label: labels[index],
           source: step.source,
         },
       ]),
@@ -406,7 +426,12 @@ export function timelineChanges(before: TimelineSide, after: TimelineSide): Time
     after.timeline.map((step) => step.id),
   ).map(({ type, item: id }) => {
     if (type === "remove")
-      return { state: "removed", text: was.get(id)!.text, now: false };
+      return {
+        state: "removed",
+        text: was.get(id)!.text,
+        now: false,
+        source: was.get(id)!.source,
+      };
     const step = is.get(id)!;
     const old = type === "same" ? was.get(id) : undefined;
     return {
@@ -414,6 +439,9 @@ export function timelineChanges(before: TimelineSide, after: TimelineSide): Time
       text: step.text,
       was: old && old.text !== step.text ? old.text : undefined,
       now: step.now,
+      source: step.source,
+      ...(old &&
+        old.source !== step.source && { sourceChanged: true, sourceWas: old.source }),
     };
   });
   const nowMoved = [...is].some(([id, step]) => step.now && !was.get(id)?.now);
@@ -426,33 +454,35 @@ export function timelineChanges(before: TimelineSide, after: TimelineSide): Time
     new Map(
       side.updates
         .filter((update) => !isPost(update) && !!update.consultation === consultations)
-        .map((update) => [
+        .map((update): [string, Told] => [
           update.id,
-          consultations ? describeConsultation(update) : describeEvent(update),
+          {
+            text: consultations
+              ? describeConsultation({ ...update, sourceUrl: undefined })
+              : describeEvent(update),
+            source: update.sourceUrl,
+          },
         ]),
-    );
-  const sources = (side: Map<string, { label: string; source?: string }>) =>
-    new Map(
-      [...side]
-        .filter(([, step]) => step.source)
-        .map(([id, step]) => [id, `${step.label}: ${step.source}`]),
     );
   const estimates = (side: TimelineSide) =>
     new Map(
-      (side.yearEstimates ?? []).map((estimate) => {
+      (side.yearEstimates ?? []).map((estimate): [string, Told] => {
         const text = `Ferdig ${estimate.value} ifølge anslag fra ${formatPhaseDate(estimate.date)}`;
-        return [`${estimate.date} ${estimate.value}`, text];
+        return [`${estimate.date} ${estimate.value}`, { text, source: estimate.source || undefined }];
       }),
     );
   const nowAt = (side: TimelineSide) => {
-    if (!side.nowAt) return new Map<string, string>();
+    if (!side.nowAt) return new Map<string, Told>();
     const labels = stepLabels(side.timeline);
     return new Map([
       [
         "nowAt",
-        side.nowAt === "phase"
-          ? `Starten av ${labels[nowIndex(side.timeline)].toLowerCase()}`
-          : (side.updates.find((update) => update.id === side.nowAt)?.title ?? "–"),
+        {
+          text:
+            side.nowAt === "phase"
+              ? `Starten av ${labels[nowIndex(side.timeline)].toLowerCase()}`
+              : (side.updates.find((update) => update.id === side.nowAt)?.title ?? "–"),
+        },
       ],
     ]);
   };
@@ -460,11 +490,12 @@ export function timelineChanges(before: TimelineSide, after: TimelineSide): Time
   return {
     standing: standings[0] !== standings[1] ? standings : undefined,
     steps:
-      nowMoved || steps.some((step) => step.state !== "same") ? steps : undefined,
+      nowMoved || steps.some((step) => step.state !== "same" || step.sourceChanged)
+        ? steps
+        : undefined,
     lines: [
       ...keyedLines("Hendelse", events(before, false), events(after, false)),
       ...keyedLines("Høring", events(before, true), events(after, true)),
-      ...keyedLines("Kilde", sources(was), sources(is)),
       ...keyedLines("Anslag", estimates(before), estimates(after)),
       ...keyedLines("Nå ved", nowAt(before), nowAt(after)),
     ],

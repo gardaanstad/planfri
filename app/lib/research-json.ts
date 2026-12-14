@@ -1,0 +1,118 @@
+/**
+ * A project as the research skill writes it (`"planfri": 2`, see
+ * `raw-input.ts`), the other way round: what Planfri has, every value with
+ * its page, for an agent to correct in place rather than retype. Read back
+ * with `readRawInput` over the project, it changes nothing
+ * (`tests/raw-input.spec.ts`).
+ *
+ * `project` names the project it is, so the research script sends the file
+ * as changes to it. Posts (news told in full) and photos aren't research,
+ * and are left out, as are the drawing (`drawing` names a new one) and a
+ * programme's timeline, read off its sections.
+ */
+import { isConsultation } from "./consultations";
+import {
+  formatBudget,
+  isPost,
+  type ListProject,
+  type Project,
+  projectEvents,
+  unknownDeveloper,
+} from "./data";
+
+export type ResearchJson = Record<string, unknown>;
+
+const defined = (entries: Record<string, unknown>) =>
+  Object.fromEntries(
+    Object.entries(entries).filter(
+      ([, value]) =>
+        value !== undefined &&
+        value !== "" &&
+        !(Array.isArray(value) && !value.length) &&
+        !(value && typeof value === "object" && !Array.isArray(value) && !Object.keys(value).length),
+    ),
+  );
+
+export function projectResearch(
+  project: Project,
+  /** The projects on Planfri, for the titles of those it names. */
+  projects: Pick<ListProject, "id" | "title">[] = [],
+): ResearchJson {
+  const title = (id: string) => projects.find((other) => other.id === id)?.title ?? id;
+  const events = projectEvents(project).filter((update) => !isPost(update));
+  const exactBudget = (kroner: number) => formatBudget(kroner, true);
+  return defined({
+    planfri: 2,
+    project: project.id,
+    programme: project.programme || undefined,
+    title: project.title,
+    categories: project.categories,
+    city: project.city,
+    district: project.district === project.city ? "" : project.district,
+    // A programme's is read off its sections.
+    timeline: project.programme ? undefined : project.timeline.map((step) =>
+      defined({
+        phase: step.shelved ? "shelved" : step.phase,
+        date: step.date,
+        source: step.source,
+        now: step.now,
+      }),
+    ),
+    events: events
+      .filter((update) => !isConsultation(update))
+      .map((update) =>
+        defined({
+          date: update.date,
+          title: update.title,
+          body: update.body,
+          source: update.sourceUrl,
+        }),
+      ),
+    consultations: events.filter(isConsultation).map((update) =>
+      defined({
+        title: update.title,
+        opened: update.date,
+        deadline: update.consultation.deadline,
+        by: update.consultation.by,
+        url: update.sourceUrl,
+        body: update.body,
+      }),
+    ),
+    sources: defined({
+      description: project.descriptionSource,
+      budget: project.budgetSource,
+      developer: project.developerSource,
+      plans: project.plansSource,
+    }),
+    description: project.description,
+    developer: project.developer === unknownDeveloper ? "" : project.developer,
+    budget: project.budget === undefined ? undefined : exactBudget(project.budget),
+    plans: project.plans,
+    estimates: defined({
+      budget: project.budgetEstimates?.map((estimate) => ({
+        ...estimate,
+        value: exactBudget(estimate.value),
+      })),
+      completed: project.yearEstimates,
+    }),
+    website: project.website,
+    partOf: project.partOf && title(project.partOf),
+    sections: project.sections?.map(title),
+    related: project.related?.map(title),
+  });
+}
+
+/**
+ * Research as text, short to read and to change: a key a line, and each
+ * step, event or other item of a list on a line of its own.
+ */
+export function formatResearch(research: ResearchJson) {
+  const lines = Object.entries(research).map(([key, value]) => {
+    const items =
+      Array.isArray(value) && value.some((item) => item && typeof item === "object")
+        ? `[\n${value.map((item) => `    ${JSON.stringify(item)}`).join(",\n")}\n  ]`
+        : JSON.stringify(value);
+    return `  ${JSON.stringify(key)}: ${items}`;
+  });
+  return `{\n${lines.join(",\n")}\n}\n`;
+}

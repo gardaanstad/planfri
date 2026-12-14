@@ -596,3 +596,16 @@ export const sourceMark = cx(
   "hover:text-ink hover:underline hover:underline-offset-2",
   "focus-visible:rounded-xs focus-visible:outline-2 focus-visible:outline-focus",
 );
+
+/**
+ * A source named by its site (`banenor.no ↗`), for a review to open beside
+ * the value it backs: `text-xs` medium, underlined under the pointer, its
+ * reach 44px tall. `hostLinkFrame` takes the colour of what it's in (a
+ * diff's added or removed chip); `hostLink` is accent.
+ */
+export const hostLinkFrame = cx(
+  "relative inline-flex min-h-6 items-center gap-0.5 rounded-xs text-xs font-medium wrap-anywhere",
+  "after:absolute after:inset-x-0 after:-inset-y-2.5",
+  "hover:underline hover:underline-offset-3",
+);
+export const hostLink = cx(hostLinkFrame, "text-accent hover:text-accent-strong");

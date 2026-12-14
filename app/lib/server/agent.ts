@@ -8,6 +8,7 @@ import { categoriesWithProjects, placesWithProjects } from "../landing";
 import { developersOf } from "../developers";
 import { plansOf } from "../plans";
 import { llmsText, projectMarkdown } from "../project-markdown";
+import { formatResearch, projectResearch } from "../research-json";
 import { readOpenProjects } from "./open-data";
 import { serverNow } from "./clock";
 import { projectSnapshot } from "./project-snapshot";
@@ -63,6 +64,28 @@ export async function readProjectMarkdown(param: string, { id = false } = {}) {
     comments: await commentCount(project.id),
     today: osloDay(serverNow().getTime()),
   });
+}
+
+/**
+ * A project as the research skill's JSON, with every value's page, for an
+ * agent to correct (see `lib/research-json.ts`); and a line saying where
+ * it is and whether it's drawn. None when there's no such project.
+ */
+export async function readProjectResearch(param: string) {
+  const [snapshot, named] = await Promise.all([projectSnapshot(), readRouteProject(param)]);
+  const project = snapshot.openProject(param) || named;
+  if (!project) return null;
+  const drawn = project.programme
+    ? "a programme: its sections are drawn"
+    : !project.geometry.length
+      ? "not drawn: a `drawing` adds one"
+      : project.geometry.length === 1
+        ? "a dot on the map: a `drawing` may replace it"
+        : `drawn as ${project.geometryType === "line" ? "a line" : "an area"}`;
+  return {
+    head: `${project.title}, ${siteURL()}/prosjekt/${project.slug ?? project.id} (${drawn})`,
+    json: formatResearch(projectResearch(project, snapshot.open())),
+  };
 }
 
 /** Every project's page as Markdown, one after the other. */

@@ -5,12 +5,13 @@
  * preview the agent looks at before sending; and `osm`, the search for
  * what to draw from.
  *
- * Sources, all open: OpenStreetMap through Overpass (several servers, in
- * turn, as the public ones are often busy) and its own API for elements by
- * id; Kartverket's place names, addresses, municipalities, properties and
- * map tiles (Geonorge); Nominatim for names Overpass's exact match misses;
- * Planfri's own projects from its open GeoJSON. Answers are kept in the
- * system's temp folder, so checking again is quick.
+ * Sources, all open: OpenStreetMap through Overpass (several servers, the
+ * next asked when one is slow or fails, as the public ones are often busy)
+ * and its own API for elements by id; Kartverket's place names, addresses,
+ * municipalities, properties and map tiles (Geonorge); Nominatim for
+ * names Overpass's exact match misses; Planfri's own projects from its
+ * open GeoJSON. Answers are kept in the system's temp folder, so checking
+ * again is quick.
  */
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -88,6 +89,27 @@ async function getJson<T>(url: string, init: RequestInit = {}, timeout = 30_000)
   return (await response.json()) as T;
 }
 
+/** A gate letting `limit` tasks through at once, the rest waiting their turn. */
+function gate(limit: number) {
+  let running = 0;
+  const waiting: (() => void)[] = [];
+  return async <T>(task: () => Promise<T>): Promise<T> => {
+    if (running < limit) running++;
+    else await new Promise<void>((resolve) => waiting.push(resolve));
+    try {
+      return await task();
+    } finally {
+      // The slot goes straight to the next in line.
+      const next = waiting.shift();
+      if (next) next();
+      else running--;
+    }
+  };
+}
+/** Kept polite: OpenStreetMap's API and Kartverket's lookups, a few at once. */
+const osmApi = gate(4);
+const kartverket = gate(8);
+
 // --------------------------------------------------------------- Overpass
 
 const overpassServers = [
@@ -115,39 +137,117 @@ type OverpassElement =
     }
   | { type: "node"; id: number; lat: number; lon: number; tags?: OsmTags };
 
+/** How long a server has to answer before the next is asked too. */
+const overpassHedge = 4_000;
+
+/** When each server last answered and last failed, across runs. */
+type OverpassHealth = Record<string, { ok?: number; failed?: number }>;
+const healthName = "servers-overpass";
+
+/** The servers, the one that answered last first, any failing these ten minutes last. */
+function overpassOrder(): string[] {
+  const health = cached<OverpassHealth>(healthName, day) ?? {};
+  const failing = (server: string) => {
+    const { ok = 0, failed = 0 } = health[server] ?? {};
+    return failed > ok && failed > Date.now() - 10 * 60_000;
+  };
+  return overpassServers.toSorted(
+    (a, b) => Number(failing(a)) - Number(failing(b)) || (health[b]?.ok ?? 0) - (health[a]?.ok ?? 0),
+  );
+}
+
+function noteOverpass(server: string, outcome: "ok" | "failed") {
+  const health = cached<OverpassHealth>(healthName, day) ?? {};
+  keep(healthName, { ...health, [server]: { ...health[server], [outcome]: Date.now() } });
+}
+
+/** One server's answer to a query, or why it's no answer. */
+async function askOverpass(server: string, query: string, stop: AbortSignal): Promise<OverpassElement[]> {
+  const response = await fetch(server, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded", "User-Agent": userAgent },
+    body: new URLSearchParams({ data: query }),
+    signal: AbortSignal.any([stop, AbortSignal.timeout(150_000)]),
+  });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const text = await response.text();
+  if (!text.startsWith("{")) throw new Error(/osm3s_osm_base|No such file/i.test(text) ? "no database" : "not JSON (busy or broken)");
+  const body = JSON.parse(text) as { elements?: OverpassElement[]; remark?: string };
+  if (!Array.isArray(body.elements) || /error|timed out|out of memory/i.test(body.remark ?? ""))
+    throw new Error(body.remark || "no elements");
+  // An empty answer from a server without data is no answer.
+  if (!body.elements.length && /osm3s_osm_base|No such file/i.test(text)) throw new Error("no database");
+  return body.elements;
+}
+
 /**
- * An Overpass query's elements: each server in turn, twice round with a
- * pause, as the public ones are often at capacity. Kept for `maxAge`.
+ * The first answer from the servers, asked one after another: the next
+ * when one fails or hasn't answered in a few seconds, the rest called off
+ * once one answers. One turned away at once (its queue full) is asked once
+ * more a little later, while another is still on it. Null when all failed,
+ * each failure in `failures`.
+ */
+function hedgedOverpass(query: string, failures: string[]): Promise<OverpassElement[] | null> {
+  const servers = overpassOrder();
+  const stop = new AbortController();
+  return new Promise((resolve) => {
+    let next = 0;
+    // Asks under way and asks again waiting their turn.
+    let pending = 0;
+    let done = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const retries: ReturnType<typeof setTimeout>[] = [];
+    const finish = (elements: OverpassElement[] | null) => {
+      done = true;
+      clearTimeout(timer);
+      for (const retry of retries) clearTimeout(retry);
+      stop.abort();
+      resolve(elements);
+    };
+    const ask = (server: string, again: boolean) => {
+      const started = Date.now();
+      askOverpass(server, query, stop.signal).then(
+        (elements) => {
+          noteOverpass(server, "ok");
+          if (!done) finish(elements);
+        },
+        (error: Error) => {
+          if (done) return;
+          noteOverpass(server, "failed");
+          failures.push(`${new URL(server).host}: ${error.message}`);
+          if (next < servers.length) launch();
+          if (!again && pending > 1 && Date.now() - started < 2_000 && error.message !== "no database")
+            retries.push(setTimeout(() => ask(server, true), 5_000));
+          else if (!--pending) finish(null);
+        },
+      );
+    };
+    const launch = () => {
+      clearTimeout(timer);
+      if (done || next >= servers.length) return;
+      pending++;
+      ask(servers[next++], false);
+      if (next < servers.length) timer = setTimeout(launch, overpassHedge);
+    };
+    launch();
+  });
+}
+
+/**
+ * An Overpass query's elements: the servers hedged (see `hedgedOverpass`),
+ * three times round with a pause, as the public ones are often at
+ * capacity. Kept for `maxAge`.
  */
 export async function overpass(query: string, maxAge = 3 * day): Promise<OverpassElement[]> {
   const name = `overpass-${hash(query)}`;
   const hit = cached<OverpassElement[]>(name, maxAge);
   if (hit) return hit;
   const failures: string[] = [];
-  // Three times round, waiting longer each time: many agents at once can
-  // find every server busy for a while.
+  // Waiting longer each time: many agents at once can find every server
+  // busy for a while.
   for (const pause of [5_000, 20_000, 0]) {
-    for (const server of overpassServers) {
-      try {
-        const response = await fetch(server, {
-          method: "POST",
-          headers: { "Content-Type": "application/x-www-form-urlencoded", "User-Agent": userAgent },
-          body: new URLSearchParams({ data: query }),
-          signal: AbortSignal.timeout(150_000),
-        });
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const text = await response.text();
-        if (!text.startsWith("{")) throw new Error("not JSON (busy or broken)");
-        const body = JSON.parse(text) as { elements?: OverpassElement[]; remark?: string };
-        if (!Array.isArray(body.elements) || /error|timed out|out of memory/i.test(body.remark ?? ""))
-          throw new Error(body.remark || "no elements");
-        // An empty answer from a server without data is no answer.
-        if (!body.elements.length && /osm3s_osm_base|No such file/i.test(text)) throw new Error("no database");
-        return keep(name, body.elements);
-      } catch (error) {
-        failures.push(`${new URL(server).host}: ${(error as Error).message}`);
-      }
-    }
+    const elements = await hedgedOverpass(query, failures);
+    if (elements) return keep(name, elements);
     if (pause) await new Promise((resolve) => setTimeout(resolve, pause));
   }
   throw new Error(`OpenStreetMap's Overpass servers didn't answer (${failures.slice(-3).join("; ")}); try again in a minute`);
@@ -196,10 +296,10 @@ export async function osmElement(id: string): Promise<{ tags: OsmTags; ways: Osm
   // A route of routes (a road's sections by county): its members' ways too.
   if (top.type === "relation") {
     const children = top.members.filter((member) => member.type === "relation").slice(0, 30);
-    for (const child of children)
-      try {
-        elements.push(...(await full(`relation/${child.ref}`)));
-      } catch {}
+    const found = await Promise.all(
+      children.map((child) => osmApi(() => full(`relation/${child.ref}`)).catch((): ApiElement[] => [])),
+    );
+    for (const more of found) elements.push(...more);
   }
   const nodes = new Map<number, Point>();
   for (const element of elements) if (element.type === "node") nodes.set(element.id, [element.lat, element.lon]);
@@ -259,15 +359,19 @@ export async function findPlace(
   const hits: NameHit[] = [];
   // A lookup that failed isn't kept as "no such place".
   let unreachable = false;
-  for (const sok of queries) {
-    const url = new URL("https://ws.geonorge.no/stedsnavn/v1/navn");
-    url.search = new URLSearchParams({ sok, treffPerSide: "30", utkoordsys: "4258" }).toString();
-    try {
-      hits.push(...((await getJson<{ navn?: NameHit[] }>(url.href)).navn ?? []));
-    } catch {
-      unreachable = true;
-    }
-  }
+  const answers = await Promise.all(
+    queries.map(async (sok) => {
+      const url = new URL("https://ws.geonorge.no/stedsnavn/v1/navn");
+      url.search = new URLSearchParams({ sok, treffPerSide: "30", utkoordsys: "4258" }).toString();
+      try {
+        return (await getJson<{ navn?: NameHit[] }>(url.href)).navn ?? [];
+      } catch {
+        unreachable = true;
+        return [];
+      }
+    }),
+  );
+  for (const answer of answers) hits.push(...answer);
   const wanted = foldName(name);
   const typeRank = (type: string) => {
     const order = railLike ? [...stationTypes, ...townTypes, ...crossingTypes] : kind === "road" ? [...townTypes, ...crossingTypes, ...stationTypes] : [...townTypes, ...stationTypes, ...crossingTypes];
@@ -378,7 +482,7 @@ export async function regionAt([lat, lng]: Point): Promise<Region | null> {
   if (hit) return hit;
   try {
     const url = `https://ws.geonorge.no/kommuneinfo/v1/punkt?nord=${lat}&ost=${lng}&koordsys=4258`;
-    const body = await getJson<{ kommunenavn?: string; fylkesnavn?: string }>(url);
+    const body = await kartverket(() => getJson<{ kommunenavn?: string; fylkesnavn?: string }>(url));
     if (!body.kommunenavn) return null;
     return keep(key, { municipality: body.kommunenavn, county: body.fylkesnavn ?? "" });
   } catch {
@@ -529,19 +633,22 @@ async function buildingAt(point: Point): Promise<{ id: string; tags: OsmTags; wa
     `[out:json][timeout:60];(way(around:40,${lat},${lng})["building"];rel(around:40,${lat},${lng})["building"];);out body geom;`,
     7 * day,
   );
-  const candidates: { id: string; tags: OsmTags; ways: OsmWay[]; ring: Point[] }[] = [];
-  for (const element of elements) {
-    if (element.type === "way") {
-      const way = wayOf(element);
-      const ring = way && ringsOf([way])[0];
-      if (way && ring) candidates.push({ id: `w${way.id}`, tags: way.tags, ways: [way], ring });
-    } else if (element.type === "relation") {
+  type Candidate = { id: string; tags: OsmTags; ways: OsmWay[]; ring: Point[] };
+  const found = await Promise.all(
+    elements.map(async (element): Promise<Candidate | null> => {
+      if (element.type === "way") {
+        const way = wayOf(element);
+        const ring = way && ringsOf([way])[0];
+        return way && ring ? { id: `w${way.id}`, tags: way.tags, ways: [way], ring } : null;
+      }
+      if (element.type !== "relation") return null;
       const full = await osmElement(`r${element.id}`);
       const outer = full.ways.filter((way) => (full.roles.get(way.id) ?? "outer") !== "inner");
       const ring = ringsOf(outer)[0];
-      if (ring) candidates.push({ id: `r${element.id}`, tags: full.tags, ways: outer, ring });
-    }
-  }
+      return ring ? { id: `r${element.id}`, tags: full.tags, ways: outer, ring } : null;
+    }),
+  );
+  const candidates = found.filter((item): item is Candidate => !!item);
   const holding = candidates.filter((item) => insidePolygon(point, item.ring)).sort((a, b) => ringArea(a.ring) - ringArea(b.ring));
   if (holding[0]) return holding[0];
   return null;
@@ -576,11 +683,17 @@ export async function resolveDrawing(
   try {
     switch (spec.method) {
       case "osm": {
+        // The elements asked for while the ends are looked up.
+        const relationAsked = spec.ids[0][0] === "r";
+        const asked = relationAsked
+          ? osmElement(spec.ids[0])
+          : overpass(`[out:json][timeout:90];way(id:${spec.ids.map((id) => id.slice(1)).join(",")});out body geom;`);
+        asked.catch(() => {});
         const ends = spec.from && spec.to ? await Promise.all([place(spec.from), place(spec.to)]) : [];
         for (const end of ends) if ("error" in end) return end;
         const found = ends as FoundPlace[];
-        if (spec.ids[0][0] === "r") {
-          const { tags, ways, relation, roles } = await osmElement(spec.ids[0]);
+        if (relationAsked) {
+          const { tags, ways, relation, roles } = await (asked as ReturnType<typeof osmElement>);
           const type = relation?.tags.type;
           const areaLike = type === "multipolygon" || type === "boundary" || (type !== "route" && type !== "route_master" && !ways.some((way) => classifyWay(way.tags)));
           if (areaLike) {
@@ -598,7 +711,7 @@ export async function resolveDrawing(
             });
           }
         } else {
-          const ways = waysIn(await overpass(`[out:json][timeout:90];way(id:${spec.ids.map((id) => id.slice(1)).join(",")});out body geom;`));
+          const ways = waysIn(await (asked as ReturnType<typeof overpass>));
           if (!ways.length) return { error: `OpenStreetMap has none of ${spec.ids.join(", ")}` };
           const closed = ways.every((way) => way.nodes[0] === way.nodes.at(-1)) && !ways.some((way) => classifyWay(way.tags));
           drawing = closed
@@ -614,10 +727,13 @@ export async function resolveDrawing(
         break;
       }
       case "name": {
+        // The ways asked for while the ends are looked up.
+        const asked = waysNamed(spec.name, spec.kind, spec.near, spec.status);
+        asked.catch(() => {});
         const ends = spec.from && spec.to ? await Promise.all([place(spec.from), place(spec.to)]) : [];
         for (const end of ends) if ("error" in end) return end;
         const found = ends as FoundPlace[];
-        const ways = await waysNamed(spec.name, spec.kind, spec.near, spec.status);
+        const ways = await asked;
         if ("error" in ways) return ways;
         drawing = lineFromWays(ways, {
           method: "name",
@@ -946,7 +1062,9 @@ export async function renderPreview(
     .sort((a, b) => a.apart - b.apart)
     .map(({ other }) => other);
   const layers: OverlayOptions[] = [];
-  const base = await baseMap(frame);
+  // The base map's tiles fetched while the rest is drawn, the insets' too.
+  const base = baseMap(frame);
+  base.catch(() => {});
   const head = [
     `<rect x="0" y="0" width="${width}" height="38" fill="#ffffff" fill-opacity="0.92"/>`,
     text(14, 25, `${title} · ${drawingSizeText(drawing)} · ${assessment.grade}`, 16, "#111827"),
@@ -980,19 +1098,22 @@ export async function renderPreview(
       return Math.hypot(corner.left + insetWidth / 2 - x, corner.top + insetHeight / 2 - y);
     };
     const [forA, forB] = nearA(first) <= nearA(second) ? [first, second] : [second, first];
-    for (const [index, label] of [[0, "A"], [drawing.points.length - 1, "B"]] as const) {
-      const end = drawing.points[index];
-      const near = drawing.points.filter((point) => pathLength([point, end]) < 900);
-      const insetFrame = frameFor(near.length > 1 ? near : [end], insetWidth, insetHeight, 16, 0.000012);
-      const insetBase = await baseMap(insetFrame);
-      const shown = existing.filter((other) => other.geometry.some((point) => pathLength([point, end]) < 3000));
-      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${insetWidth}" height="${insetHeight}">${overlay(insetFrame, drawing, shown, { labels: false })}<rect x="1" y="1" width="${insetWidth - 2}" height="${insetHeight - 2}" fill="none" stroke="#111827" stroke-width="2"/>${text(10, insetHeight - 10, `${label}: zoom ${(insetFrame.zoom + Math.log2(insetFrame.scale)).toFixed(1)}`, 12, "#111827")}</svg>`;
-      const inset = await sharp(insetBase).composite([{ input: svgPng(svg), left: 0, top: 0 }]).png().toBuffer();
-      const corner = label === "A" ? forA : forB;
-      layers.push({ input: inset, left: corner.left, top: corner.top });
-    }
+    const insets = await Promise.all(
+      ([[0, "A"], [drawing.points.length - 1, "B"]] as const).map(async ([index, label]): Promise<OverlayOptions> => {
+        const end = drawing.points[index];
+        const near = drawing.points.filter((point) => pathLength([point, end]) < 900);
+        const insetFrame = frameFor(near.length > 1 ? near : [end], insetWidth, insetHeight, 16, 0.000012);
+        const insetBase = await baseMap(insetFrame);
+        const shown = existing.filter((other) => other.geometry.some((point) => pathLength([point, end]) < 3000));
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${insetWidth}" height="${insetHeight}">${overlay(insetFrame, drawing, shown, { labels: false })}<rect x="1" y="1" width="${insetWidth - 2}" height="${insetHeight - 2}" fill="none" stroke="#111827" stroke-width="2"/>${text(10, insetHeight - 10, `${label}: zoom ${(insetFrame.zoom + Math.log2(insetFrame.scale)).toFixed(1)}`, 12, "#111827")}</svg>`;
+        const inset = await sharp(insetBase).composite([{ input: svgPng(svg), left: 0, top: 0 }]).png().toBuffer();
+        const corner = label === "A" ? forA : forB;
+        return { input: inset, left: corner.left, top: corner.top };
+      }),
+    );
+    layers.push(...insets);
   }
-  const image = await sharp(base).composite(layers).png().toBuffer();
+  const image = await sharp(await base).composite(layers).png().toBuffer();
   mkdirSync(join(cacheDir, "previews"), { recursive: true });
   const file = join(
     cacheDir,
@@ -1046,12 +1167,15 @@ export async function searchOsm(
       `https://nominatim.openstreetmap.org/search?${new URLSearchParams({ q: value, format: "jsonv2", countrycodes: "no", limit: "6" })}`,
     ).catch(() => []),
   ]);
-  const lines: string[] = [];
+  // Lines naming municipalities wait for them, all looked up at once.
+  const lines: (string | Promise<string>)[] = [];
   const relations = elements.filter((element) => element.type === "relation");
   const ways = waysIn(elements);
-  const region = async (point: Point) => {
-    const found = await regionAt(point);
-    return found ? found.municipality : "?";
+  const regions = new Map<string, Promise<string>>();
+  const region = (point: Point) => {
+    const key = `${point[0].toFixed(4)},${point[1].toFixed(4)}`;
+    if (!regions.has(key)) regions.set(key, regionAt(point).then((found) => (found ? found.municipality : "?")));
+    return regions.get(key)!;
   };
   if (relations.length) {
     lines.push("Relations:");
@@ -1059,10 +1183,10 @@ export async function searchOsm(
       const tags = relation.tags ?? {};
       const what = [tags.type, tags.route ?? tags.building ?? tags.landuse ?? tags.amenity].filter(Boolean).join("=");
       const bounds = relation.bounds;
-      const where = bounds
-        ? `${await region([bounds.minlat, bounds.minlon])} – ${await region([bounds.maxlat, bounds.maxlon])}`
-        : "";
-      lines.push(`  r${relation.id}  ${namesOf(tags)[0] ?? "(no name)"} (${what}) ${where}`);
+      const where = bounds ? Promise.all([region([bounds.minlat, bounds.minlon]), region([bounds.maxlat, bounds.maxlon])]) : null;
+      lines.push(
+        Promise.resolve(where).then((ends) => `  r${relation.id}  ${namesOf(tags)[0] ?? "(no name)"} (${what}) ${ends ? ends.join(" – ") : ""}`),
+      );
       lines.push(`     "drawing": { "osm": "r${relation.id}" }`);
     }
   }
@@ -1100,7 +1224,10 @@ export async function searchOsm(
           coveredShare(project.geometry, tracks, 150) >= 0.4,
       );
       lines.push(
-        `  ${name || "(no name)"} · ${kind}${lifecycle && lifecycle !== "built" ? `, ${lifecycle}` : ""} · ${members.length} ways, ${formatLength(length)} of track · ${await region(south)} – ${await region(north)}${over ? ` · Planfri has «${over.title}» (${over.id}) along it` : ""}`,
+        Promise.all([region(south), region(north)]).then(
+          ([from, to]) =>
+            `  ${name || "(no name)"} · ${kind}${lifecycle && lifecycle !== "built" ? `, ${lifecycle}` : ""} · ${members.length} ways, ${formatLength(length)} of track · ${from} – ${to}${over ? ` · Planfri has «${over.title}» (${over.id}) along it` : ""}`,
+        ),
       );
       // Several phases under one name: the drawing keeps to this one's.
       const phases = new Set([...groups.keys()].filter((other) => other.startsWith(`${name}|${kind}|`)));
@@ -1123,7 +1250,11 @@ export async function searchOsm(
       seen.add(`w${way.id}`);
       const ring = ringsOf([way])[0] ?? [];
       const what = way.tags.building ? `building=${way.tags.building}` : Object.entries(way.tags).find(([k]) => ["landuse", "amenity", "leisure", "place", "construction", "man_made", "aeroway"].includes(k))?.join("=") ?? "";
-      lines.push(`  w${way.id}  ${namesOf(way.tags)[0] ?? "(no name)"} (${what}) · ${Math.round(ringArea(ring)).toLocaleString("nb-NO")} m² · ${await region(ring[0] ?? way.points[0])}`);
+      lines.push(
+        region(ring[0] ?? way.points[0]).then(
+          (where) => `  w${way.id}  ${namesOf(way.tags)[0] ?? "(no name)"} (${what}) · ${Math.round(ringArea(ring)).toLocaleString("nb-NO")} m² · ${where}`,
+        ),
+      );
       lines.push(`     "drawing": { "osm": "w${way.id}" }`);
     }
     for (const hit of nominatimAreas.slice(0, 5)) {
@@ -1140,5 +1271,5 @@ export async function searchOsm(
     );
   if (!lines.length)
     return `Nothing named «${value}» in OpenStreetMap${near ? ` near ${near}` : ""}. Try another name (the line's, a tunnel's), --near <place> for names holding the words, or route with "follow".`;
-  return lines.join("\n");
+  return (await Promise.all(lines)).join("\n");
 }

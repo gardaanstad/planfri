@@ -2,7 +2,7 @@ import "server-only";
 import { and, eq, gt, sql } from "drizzle-orm";
 import { getDb } from "../db/client";
 import { projectRevision, suggestion } from "../db/schema";
-import { readAgentChange, readAgentProject } from "../agent-project";
+import { readAgentChange, readAgentProject, splitDrawing } from "../agent-project";
 import { drawingProblems, type ExistingProject } from "../agent-drawing";
 import { projectSchema } from "../community-rules";
 import { isDot, type Project } from "../data";
@@ -25,8 +25,10 @@ import { projectSnapshot } from "./project-snapshot";
  * Forslag lists it under "Publisert av agent" until a moderator has looked
  * it over (`confirmPublished`) or taken it back (`unpublish`).
  *
- * Anything else the agent sends, or what these checks hold back, waits in
- * Forslag as before, with why it wasn't published.
+ * A drawing sent with other changes to a project goes up on its own; the
+ * rest waits in Forslag as a suggestion of its own. Anything else the
+ * agent sends, or what these checks hold back, waits in Forslag, with why
+ * it wasn't published.
  */
 
 /** At most this many published in an hour; the rest wait for a moderator. */
@@ -66,7 +68,15 @@ async function publishedLastHour() {
   return row?.count ?? 0;
 }
 
-export type Publication = { published: true; projectId: string; url: string } | { published: false; held: string[] };
+export type Publication =
+  | {
+      published: true;
+      projectId: string;
+      url: string;
+      /** A change's other fields, left for a moderator: the research without its drawing. */
+      rest?: string;
+    }
+  | { published: false; held: string[] };
 
 /**
  * Publishes an agent's suggestion, already stored as pending (`id`), if it
@@ -92,6 +102,7 @@ export async function publishAgent(input: {
   const now = serverNow();
   let project: Project;
   let base: Pick<Project, "geometry" | "geometryType" | "center"> | undefined;
+  let split: ReturnType<typeof splitDrawing> | undefined;
   if (!input.projectId) {
     const read = readAgentProject(input.raw, projects, undefined, now);
     if (!read) return { published: false, held: ["Forslaget har ingen tegning"] };
@@ -106,13 +117,11 @@ export async function publishAgent(input: {
       held.push("Prosjektet er alt tegnet; en ny tegning ser en moderator på");
     const change = readAgentChange(input.raw, current, projects);
     if ("error" in change) return { published: false, held: [change.error] };
-    const others = change.ids.filter((id) => id !== "geometry");
     if (!change.ids.includes("geometry")) held.push("Endringen har ingen ny tegning");
-    if (others.length)
-      held.push(
-        `Endrer mer enn tegningen (${joinNames(others.map((id) => fields[id].label.toLowerCase()))}); send tegningen for seg`,
-      );
     if (held.length) return { published: false, held };
+    // The drawing goes on the map; anything else it changes waits for a
+    // moderator, as a suggestion of its own.
+    if (change.ids.some((id) => id !== "geometry")) split = splitDrawing(input.raw);
     const geometry = change.draft.geometry;
     project = {
       ...current,
@@ -143,7 +152,11 @@ export async function publishAgent(input: {
       reviewedAt: now,
       projectId: project.id,
       ...(base && {
-        data: { raw: input.raw, drawing: input.drawing, published: { base } } satisfies SuggestionData,
+        data: {
+          raw: split?.drawing ?? input.raw,
+          drawing: input.drawing,
+          published: { base },
+        } satisfies SuggestionData,
       }),
     })
     .where(eq(suggestion.id, input.id));
@@ -158,6 +171,7 @@ export async function publishAgent(input: {
     published: true,
     projectId: saved.id,
     url: `${siteURL()}/prosjekt/${saved.slug ?? saved.id}`,
+    ...(split?.rest && { rest: split.rest }),
   };
 }
 

@@ -192,7 +192,9 @@ test("a member's correction adding a consultation reads as one in the queue", as
   await row.locator("[data-row-toggle]").click();
   const added = row.locator('[data-consultation-diff="added"]');
   await expect(added.locator("ins")).toHaveText(
-    "Reguleringsplan på høring · åpnet 20. november 2026 · frist 15. januar 2027 · Oslo kommune · https://example.org/horing",
+    "Reguleringsplan på høring · åpnet 20. november 2026 · frist 15. januar 2027 · Oslo kommune",
   );
+  // Its page as a link by its host, beside it.
+  await expect(added.locator('a[href="https://example.org/horing"]')).toContainText("example.org");
   await context.close();
 });

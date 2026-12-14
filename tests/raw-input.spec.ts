@@ -9,7 +9,11 @@ import {
   type Project,
 } from "../app/lib/data";
 import { places } from "../app/lib/places";
+import { asListed } from "../app/lib/agent-project";
+import { changedFields, toDraft } from "../app/lib/project-draft";
 import { readRawInput } from "../app/lib/raw-input";
+import { projectResearch } from "../app/lib/research-json";
+import { seedProjects } from "../scripts/seed-data";
 import { standing } from "../app/lib/timeline";
 
 /** A new project's form: the usual four phases, "Nå" on Planlegges. */
@@ -598,4 +602,17 @@ test("research carries earlier budgets and years, with their sources", () => {
     { value: "2025", date: "06.2017", source: "https://www.banenor.no/a" },
   ]);
   expect(result.warnings).toHaveLength(1);
+});
+
+test("a project written as research reads back as it is, every value with its page", () => {
+  const all = seedProjects.map((project) => asListed(project, seedProjects));
+  for (const project of seedProjects) {
+    const draft = toDraft(project);
+    const research = projectResearch(project, all);
+    expect(research.project).toBe(project.id);
+    const read = readRawInput(JSON.stringify(research), draft, all);
+    if ("error" in read) throw new Error(`${project.id}: ${read.error}`);
+    expect(read.warnings, project.id).toEqual([]);
+    expect(changedFields({ ...draft, ...read.patch }, project), project.id).toEqual([]);
+  }
 });

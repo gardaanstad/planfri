@@ -1,10 +1,10 @@
-import { timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { readRawInput } from "@/app/lib/raw-input";
 import { blankProject } from "@/app/lib/data";
-import { devLoginEnabled } from "@/app/lib/server/dev-login";
+import { requireAgent } from "@/app/lib/server/agent-auth";
+import { projectSnapshot } from "@/app/lib/server/project-snapshot";
 import { api, HttpError, json } from "@/app/lib/server/http";
-import { submitAgentSuggestion } from "@/app/lib/server/suggestions";
+import { agentFeedback, submitAgentSuggestion } from "@/app/lib/server/suggestions";
 
 /**
  * Agents suggest projects and changes here with the research skill's JSON
@@ -15,7 +15,13 @@ import { submitAgentSuggestion } from "@/app/lib/server/suggestions";
  * With `publish`, a new project whose drawing the script graded sure (or a
  * drawing for a project without one) goes on the map at once, if the
  * site's own checks agree (see `server/agent-publish.ts`); moderators look
- * it over afterwards. Else it waits in Forslag, and `held` says why.
+ * it over afterwards. Else it waits in Forslag, and `held` says why. A
+ * change that changes nothing is refused, and so is a second suggestion
+ * about a project while the first waits, unless it's to `replace` it.
+ *
+ * GET says how moderators took what agents sent lately (`?days=`, 30 by
+ * default): what they turned down and why, for the next research to learn
+ * from (`research.ts feedback`).
  */
 const bodySchema = z.object({
   /** The research, as the skill writes it; an object or its text. */
@@ -37,20 +43,13 @@ const bodySchema = z.object({
     .optional(),
   /** Publish at once, without review, if it may stand. */
   publish: z.boolean().default(false),
+  /** Take the place of the agent's suggestion about the same project still waiting. */
+  replace: z.boolean().default(false),
 });
-
-function authorized(request: Request) {
-  // A local dev server takes "dev" until a token is set; nothing else does.
-  const expected =
-    process.env.AGENT_TOKEN || (devLoginEnabled() ? "dev" : "");
-  const given = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
-  if (!expected || given.length !== expected.length) return false;
-  return timingSafeEqual(Buffer.from(given), Buffer.from(expected));
-}
 
 export function POST(request: Request) {
   return api(async () => {
-    if (!authorized(request)) throw new HttpError(401, "Ugyldig agentnøkkel.");
+    requireAgent(request);
     const text = await request.text();
     if (text.length > 200_000) throw new HttpError(413, "Innholdet er for stort.");
     let body: unknown;
@@ -62,7 +61,8 @@ export function POST(request: Request) {
     const input = bodySchema.parse(body);
     const raw =
       typeof input.raw === "string" ? input.raw : JSON.stringify(input.raw, null, 2);
-    const read = readRawInput(raw, blankProject);
+    // Read with the projects it may name (`partOf`, `related`, `sections`).
+    const read = readRawInput(raw, blankProject, (await projectSnapshot()).open());
     if ("error" in read) throw new HttpError(400, read.error);
     if (!input.project && !read.patch.title)
       throw new HttpError(400, "Et nytt prosjekt trenger en tittel.");
@@ -73,7 +73,16 @@ export function POST(request: Request) {
       note: input.note,
       drawing: input.drawing,
       publish: input.publish,
+      replace: input.replace,
     });
     return json({ ...result, fills: read.filled, warnings: read.warnings }, 201);
+  });
+}
+
+export function GET(request: Request) {
+  return api(async () => {
+    requireAgent(request);
+    const days = Number(new URL(request.url).searchParams.get("days")) || 30;
+    return json(await agentFeedback(Math.min(Math.max(days, 1), 365)));
   });
 }

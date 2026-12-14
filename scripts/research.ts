@@ -3,16 +3,20 @@
  * pages in one step and checks its answer without reading the parser.
  *
  *   bun scripts/research.ts find <words> [--place <county or city>] [--local]
- *   bun scripts/research.ts show <id|address> [--local]
- *   bun scripts/research.ts read <url>... [--links] [--max <chars>]
+ *   bun scripts/research.ts show <id|address> [--out <file>] [--md] [--local]
+ *   bun scripts/research.ts read <url>... [--links] [--grep <word,word>] [--max <chars>]
  *   bun scripts/research.ts osm <words> [--near <place>] [--local]
  *   bun scripts/research.ts check [file] [--project <url|id>] [--local]   (stdin without a file)
- *   bun scripts/research.ts suggest [file] [--project <url|id>] [--note <text>] [--sure] [--local]
+ *   bun scripts/research.ts suggest [file] [--project <url|id>] [--note <text>] [--sure] [--replace] [--local]
+ *   bun scripts/research.ts feedback [--days <n>] [--local]
+ *   bun scripts/research.ts queue [--kind <kind>] [--undrawn] [--local]
+ *   bun scripts/research.ts review|reject <suggestion id> <text> [--local]
  *   bun scripts/research.ts finish
  *
  * `find` lists the projects on Planfri that match, each with its id; `show`
- * prints one in full as Markdown (its facts, phases, sources, updates), so
- * research can fill what's missing or wrong rather than start over.
+ * prints one as research JSON (`app/lib/research-json.ts`), every value
+ * with its page, or writes it to a file (`--out`) for the agent to correct
+ * in place and send back; `--md` prints its Markdown page instead.
  *
  * `read` fetches every URL at once and prints each page's text, verbatim
  * (scripts, menus, headers and footers left out; a page's <main> or
@@ -25,31 +29,43 @@
  * each with the `drawing` that takes it, and the Planfri project near it.
  *
  * `check` reads the answer as Planfri's editor will (`readRawInput`), and
- * prints what it fills and what it can't use, then what breaks the skill's
- * rules: a description or an event's text not found word for
- * word in the page it names as its source, a source that isn't a page `read`
- * fetched, events or dated steps out of order, a timeline without one step
- * `now` or with a dated step unsourced, an estimated budget (`Est. …`)
- * without its line in the description ("Budsjettet er et anslag …", after
- * the quote's source). An `address` is looked up in Kartverket's addresses
- * (Geonorge), and must name one: its spot is printed. A `drawing` is built
- * from what it names (scripts/research-map.ts), graded (sure, likely,
- * rough; see app/lib/agent-drawing.ts) and drawn on the map as a preview,
- * whose file is printed for the agent to look at.
+ * prints what breaks the skill's rules, each with what to do: a quote not
+ * word for word in the page it names, a source that isn't a page `read`
+ * fetched, a figure without its page, steps out of order, a timeline
+ * without one step `now`, an estimated budget (`Est. …`) without its line
+ * in the description. It mends in the file what needn't stop anyone (see
+ * `mend`). A change to a project (`project` in the file, or `--project`)
+ * is checked for what it changes: what Planfri has stands, and a change
+ * that changes nothing is refused. An `address` is looked up in
+ * Kartverket's addresses; a `drawing` is built from what it names
+ * (scripts/research-map.ts), graded (sure, likely, rough; see
+ * app/lib/agent-drawing.ts) and drawn on the map as a preview, whose file
+ * is printed for the agent to look at. A passed check is kept for
+ * `suggest` of the same file.
  *
- * `suggest` checks the answer as `check` does and, with nothing to fix, sends
- * it to Planfri's Forslag as "Agent" (`/api/agent`): a new project, or changes
- * to one named by `--project` (its address or id) or by the same title. A
- * moderator opens it in the editor, draws it and saves; one with an
- * `address` goes with its spot as `point`, a dot on the map, and is
- * approved in Forslag as it is; one with a `drawing` goes with its line or
- * area. With `--sure` (the drawing graded sure, and the agent has looked at
- * its preview) a new project, or a drawing for a project without one, is
- * published at once, if the site's own checks agree, and moderators look it
- * over afterwards; else it waits in Forslag. It goes to
- * www.planfri.no with `PLANFRI_AGENT_TOKEN` (from the environment or
- * `~/.config/planfri/agent.env`), or with `--local` to this worktree's dev
- * server, which takes "dev" unless it has an `AGENT_TOKEN` of its own.
+ * `suggest` sends the answer, checked as `check` does (or as `check` last
+ * passed it), to Planfri's Forslag as "Agent" (`/api/agent`): a new
+ * project, or changes to the one it names or has the same title. A drawing
+ * goes with its line or area, an address with its spot. With `--sure` (the
+ * drawing graded sure by a `check` whose preview the agent looked at) a
+ * new project, or a drawing for a project without one, is published at
+ * once if the site's own checks agree, any other changes waiting in
+ * Forslag; else it all waits there. Planfri refuses a second suggestion
+ * about a project while the agent's first waits, unless `--replace`. It
+ * goes to www.planfri.no with `PLANFRI_AGENT_TOKEN` (from the environment
+ * or `~/.config/planfri/agent.env`), or with `--local` to this worktree's
+ * dev server, which takes "dev" unless it has an `AGENT_TOKEN` of its own.
+ *
+ * `feedback` says how moderators took the agent's suggestions lately: what
+ * they turned down, and why.
+ *
+ * `queue` lists what waits in Forslag, members' and agents' alike; `show
+ * <suggestion id>` reads one, a new project or an agent's as research JSON
+ * with `suggestion` naming it, so `check` and `suggest` of that file update
+ * it rather than send another (see `app/lib/server/agent-queue.ts`).
+ * `review` gives the moderator the agent's assessment of one, `reject`
+ * turns it down with why. Approving is a moderator's, but for an agent's
+ * own suggestion with a sure drawing, published as `suggest --sure` would.
  *
  * `finish` ends a research run in a worktree of its own: it stops the dev
  * server, if it runs, and removes the worktree and its branch, so the thread can be
@@ -66,8 +82,9 @@ import {
   drawingSummary,
   readDrawingSpec,
 } from "../app/lib/agent-drawing";
-import { blankProject, type Point, type Project, type Status } from "../app/lib/data";
+import { blankProject, type Point, type Project } from "../app/lib/data";
 import { estimatedBudget, readRawInput } from "../app/lib/raw-input";
+import { formatResearch } from "../app/lib/research-json";
 import { devServer, worktree } from "./dev-server";
 import {
   locateAddress,
@@ -321,15 +338,36 @@ const fold = (text: string) =>
     .replace(/[“”«»]/g, '"')
     .trim();
 
+/**
+ * The paragraphs of a page that hold any of the words (a word's start
+ * matches: `åpn` finds `åpnes`), each under the heading it's in.
+ */
+function grep(text: string, words: string[]) {
+  const wanted = words.map((word) => word.toLocaleLowerCase("nb"));
+  let heading = "";
+  let shown = "";
+  const kept: string[] = [];
+  for (const paragraph of text.split("\n\n")) {
+    if (/^#+ /.test(paragraph)) heading = paragraph;
+    const lower = paragraph.toLocaleLowerCase("nb");
+    if (!wanted.some((word) => lower.includes(word))) continue;
+    if (heading && heading !== shown && heading !== paragraph) kept.push(heading);
+    shown = heading;
+    kept.push(paragraph);
+  }
+  return kept;
+}
+
 async function readCommand(args: string[]) {
   const withLinks = args.includes("--links");
-  const maxAt = args.indexOf("--max");
-  const max = maxAt >= 0 ? Number(args[maxAt + 1]) : 15_000;
-  const urls = args.filter(
-    (arg, i) => !arg.startsWith("--") && !(maxAt >= 0 && i === maxAt + 1),
-  );
+  const max = Number(option(args, "--max") ?? 15_000);
+  const words = option(args, "--grep")
+    ?.split(",")
+    .map((word) => word.trim())
+    .filter(Boolean);
+  const urls = args.filter((arg) => !arg.startsWith("--"));
   if (!urls.length) {
-    console.error("Usage: bun scripts/research.ts read <url>... [--links] [--max <chars>]");
+    console.error("Usage: bun scripts/research.ts read <url>... [--links] [--grep <word,word>] [--max <chars>]");
     process.exit(1);
   }
   mkdirSync(pagesDir, { recursive: true });
@@ -343,7 +381,14 @@ async function readCommand(args: string[]) {
     const hash = createHash("sha1").update(page.url).digest("hex").slice(0, 12);
     writeFileSync(join(pagesDir, `${hash}.txt`), `${page.url}\n${page.text}`);
     if (page.title) console.log(`Title: ${page.title}\n`);
-    console.log(
+    const found = words?.length ? grep(page.text, words) : undefined;
+    if (found)
+      console.log(
+        found.length
+          ? `[The paragraphs with ${words!.join(", ")}; the page has ${page.text.length} characters]\n\n${found.join("\n\n").slice(0, max)}`
+          : `[None of ${words!.join(", ")} on the page, ${page.text.length} characters; read it without --grep]`,
+      );
+    else console.log(
       page.text.length > max
         ? `${page.text.slice(0, max)}\n\n[… ${page.text.length - max} more characters; --max ${page.text.length} shows all]`
         : page.text,
@@ -355,6 +400,8 @@ async function readCommand(args: string[]) {
 
 const keyOrder = [
   "planfri",
+  "suggestion",
+  "project",
   "programme",
   "title",
   "categories",
@@ -367,6 +414,7 @@ const keyOrder = [
   "description",
   "developer",
   "budget",
+  "plans",
   "estimates",
   "website",
   "partOf",
@@ -379,16 +427,90 @@ const keyOrder = [
 /** A step's phase: the four, and `shelved` for a proposal set aside. */
 const stepPhases = ["proposed", "shelved", "planned", "construction", "completed"];
 const stepKeys = ["phase", "date", "source", "now"];
+/** What `sources` gives a page for. A step's, an event's and an estimate's are their own. */
+const sourceKeys = ["description", "budget", "developer", "plans"];
 
 const blank: Project = { ...blankProject, geometryType: "line" };
+
+type Raw = Record<string, unknown>;
+
+/** The research in a file (or stdin): the JSON object in it, and its text. */
+async function readResearch(file: string | undefined) {
+  const text = file ? readFileSync(file, "utf8") : await Bun.stdin.text();
+  const start = text.indexOf("{");
+  try {
+    return { raw: JSON.parse(text.slice(start, text.lastIndexOf("}") + 1)) as Raw };
+  } catch (error) {
+    return { error: `Not JSON: ${(error as Error).message}` };
+  }
+}
+
+/**
+ * Mends what needn't stop anyone: a missing `"planfri": 2`, a year typed as
+ * a number, `"now": false`, events out of order, an event title's full
+ * stop. Says what it mended.
+ */
+function mend(raw: Raw): string[] {
+  const mended: string[] = [];
+  if (raw.planfri === undefined) {
+    // First, as the skill writes it.
+    const rest = { ...raw };
+    for (const key of Object.keys(raw)) delete raw[key];
+    Object.assign(raw, { planfri: 2 }, rest);
+    mended.push(`added "planfri": 2`);
+  }
+  if (Array.isArray(raw.timeline))
+    for (const step of raw.timeline as Raw[]) {
+      if (typeof step?.date === "number") {
+        step.date = String(step.date);
+        mended.push(`step ${step.phase}'s date as text`);
+      }
+      if (step?.now === false) {
+        delete step.now;
+        mended.push(`dropped "now": false`);
+      }
+    }
+  if (Array.isArray(raw.events)) {
+    const events = raw.events as Raw[];
+    for (const event of events)
+      if (typeof event?.title === "string" && /[^.]\.$/.test(event.title.trim())) {
+        event.title = event.title.trim().slice(0, -1);
+        mended.push(`dropped the full stop after "${event.title}"`);
+      }
+    const date = (event: Raw) => String(event?.date ?? "");
+    const sorted = [...events].sort((a, b) => date(a).localeCompare(date(b)));
+    if (sorted.some((event, i) => event !== events[i])) {
+      raw.events = sorted;
+      mended.push("put the events oldest first");
+    }
+  }
+  return mended;
+}
 
 async function checkCommand(args: string[]) {
   const project = option(args, "--project");
   const local = args.includes("--local");
   const file = args.find((arg) => !arg.startsWith("--"));
-  const pasted = file ? readFileSync(file, "utf8") : await Bun.stdin.text();
-  if (!(await review(pasted, { project, site: await siteFor(local) }))) process.exit(1);
-  console.log("No problems found.");
+  const research = await readResearch(file);
+  if ("error" in research) {
+    console.log(research.error);
+    process.exit(1);
+  }
+  const { raw } = research;
+  const mended = mend(raw);
+  if (mended.length && file) {
+    writeFileSync(file, formatResearch(raw));
+    console.log(`Mended in ${file}: ${mended.join("; ")}.`);
+  }
+  const site = await siteFor(local);
+  const result = await review(raw, { project, site });
+  if (!result) process.exit(1);
+  remember(raw, project, site, result);
+  console.log(
+    result.drawn?.grade === "sure"
+      ? "No problems found. If the preview is right: suggest --sure."
+      : "No problems found. Next: suggest.",
+  );
 }
 
 /** What a drawing sends along: its line or area, and how it was made for the moderator. */
@@ -401,48 +523,119 @@ type Drawn = {
   issues: string[];
   osm: string[];
 };
+type Reviewed = { point?: [number, number]; drawn?: Drawn; project?: string; suggestion?: string };
 
-/** The facts of a project on Planfri a change's drawing is checked against. */
-async function projectFacts(site: string, project: string) {
+/**
+ * A passed check, kept for `suggest` of the same research: it sends what
+ * was checked (and previewed) without building it all again.
+ */
+const checkedPath = (raw: Raw, project: string | undefined, site: string) =>
+  join(
+    pagesDir,
+    `checked-${createHash("sha1").update(JSON.stringify([raw, project ?? null, site])).digest("hex").slice(0, 16)}.json`,
+  );
+function remember(raw: Raw, project: string | undefined, site: string, result: Reviewed) {
+  mkdirSync(pagesDir, { recursive: true });
+  writeFileSync(checkedPath(raw, project, site), JSON.stringify(result));
+}
+function recalled(raw: Raw, project: string | undefined, site: string): Reviewed | undefined {
+  const path = checkedPath(raw, project, site);
   try {
-    const response = await fetch(`${site}/api/mcp`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "get_project", arguments: { id: project } } }),
-    });
-    const body = (await response.json()) as { result?: { content?: { text?: string }[]; isError?: boolean } };
-    const text = body.result?.content?.[0]?.text ?? "";
-    if (body.result?.isError) return undefined;
-    const front = /^---\n([^]*?)\n---/.exec(text)?.[1] ?? "";
-    const field = (key: string) => {
-      const line = new RegExp(`^${key}: (.+)$`, "m").exec(front)?.[1];
-      try {
-        return line ? JSON.parse(line) : undefined;
-      } catch {
-        return undefined;
-      }
-    };
-    return {
-      id: field("id") as string | undefined,
-      title: field("title") as string | undefined,
-      categories: field("categories") as string[] | undefined,
-      city: field("city") as string | undefined,
-      phase: field("status") as Status | undefined,
-    };
+    if (Date.now() - statSync(path).mtimeMs > 3 * 3_600_000) return undefined;
+    return JSON.parse(readFileSync(path, "utf8")) as Reviewed;
   } catch {
     return undefined;
   }
 }
 
 /**
+ * The project on Planfri as research (`show`'s JSON, every value with its
+ * page), and a line saying where it is and whether it's drawn.
+ */
+async function currentResearch(site: string, project: string) {
+  const body = await mcp(site, "get_project", { id: project, format: "research" }).catch(() => undefined);
+  if (!body?.result || body.result.isError) return undefined;
+  const [head, json] = (body.result.content ?? []).map((item) => item.text ?? "");
+  try {
+    return { head, raw: JSON.parse(json) as Raw };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * A suggestion waiting in Forslag, as the agents' queue gives it: what it
+ * is, and a new project or an agent's research as JSON (a member's
+ * correction or tip as text).
+ */
+async function currentSuggestion(site: string, id: string) {
+  const response = await agentFetch(site, `/api/agent/queue/${encodeURIComponent(id)}`);
+  const body = (await response.json().catch(() => ({}))) as { head?: string; research?: string; text?: string; error?: string };
+  if (!response.ok) return undefined;
+  let raw: Raw | undefined;
+  try {
+    raw = body.research ? (JSON.parse(body.research) as Raw) : undefined;
+  } catch {}
+  return { head: body.head ?? "", raw, research: body.research, text: body.text };
+}
+
+/** Planfri's agents' API, with the agents' key. */
+function agentFetch(site: string, path: string, init: RequestInit = {}) {
+  return fetch(`${site}${path}`, {
+    ...init,
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${agentToken(site !== productionSite)}`,
+      ...init.headers,
+    },
+  });
+}
+
+/** A tool of Planfri's MCP server, called once. */
+async function mcp(site: string, name: string, args: Record<string, unknown>) {
+  const response = await fetch(`${site}/api/mcp`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+  });
+  return (await response.json().catch(() => ({}))) as {
+    result?: { content?: { text?: string }[]; isError?: boolean };
+    error?: { message?: string };
+  };
+}
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+const str = (value: unknown) => (typeof value === "string" ? value : undefined);
+
+/**
  * Prints what breaks the skill's rules; whether nothing does, and then the
- * spot its `address` is on, and its drawing, if any.
+ * spot its `address` is on, and its drawing, if any. A change to a project
+ * (`project`) is checked for what it changes: what Planfri has already
+ * stands as it is.
  */
 async function review(
-  pasted: string,
-  { project, site }: { project?: string; site: string },
-): Promise<false | { point?: [number, number]; drawn?: Drawn }> {
+  raw: Raw,
+  { project: given, site }: { project?: string; site: string },
+): Promise<false | Reviewed> {
   const problems: string[] = [];
+  const pasted = JSON.stringify(raw);
+  // A suggestion waiting in Forslag (`show <its id>`), over the project it
+  // changes, if any: what stands is what they have.
+  const suggestionId = str(raw.suggestion);
+  const queued = suggestionId ? await currentSuggestion(site, suggestionId) : undefined;
+  if (suggestionId && !queued?.raw) {
+    console.log(`No suggestion "${suggestionId}" of a new project or an agent's waiting in Forslag (see: queue)`);
+    return false;
+  }
+  const projectId = given ?? str(raw.project);
+  const current = projectId ? await currentResearch(site, projectId) : undefined;
+  if (projectId && !current) {
+    console.log(`No project "${projectId}" on Planfri (find it with: find <words>)`);
+    return false;
+  }
+  if (given && typeof raw.project === "string" && raw.project !== current?.raw.project)
+    problems.push(`"project" names ${raw.project}, --project another; keep one`);
+  const was: Raw = { ...current?.raw, ...queued?.raw };
   let result = readRawInput(pasted, blank);
   // A drawing alone, for a project without one, fills nothing until it's built below.
   if ("error" in result && result.error.startsWith("Tegningen er ikke laget"))
@@ -458,19 +651,25 @@ async function review(
     if (!warning.startsWith("Fant ikke") && !warning.startsWith("Tegningen er ikke laget"))
       problems.push(`Planfri: ${warning}`);
 
-  const start = pasted.indexOf("{");
-  const raw = JSON.parse(pasted.slice(start, pasted.lastIndexOf("}") + 1)) as Record<
-    string,
-    unknown
-  >;
   const keys = Object.keys(raw);
   for (const key of keys)
     if (key === "status" || key === "skip")
       problems.push(
         `"${key}" is the first version's; list the steps in "timeline", the one it's in with "now": true, and leave out phases it never had`,
       );
-    else if (!keyOrder.includes(key)) problems.push(`Unknown key "${key}"`);
+    else if (!keyOrder.includes(key))
+      problems.push(`Unknown key "${key}"; the keys are ${keyOrder.join(", ")}`);
   if (raw.planfri !== 2) problems.push(`"planfri" must be 2`);
+  const standing = queued ?? current;
+  if (standing) {
+    const changed = keys.filter(
+      (key) => !["planfri", "project", "suggestion"].includes(key) && !same(raw[key], was[key]),
+    );
+    if (!changed.length) {
+      console.log(`Nothing here differs from what it has (${standing.head.split("\n")[0]}); there's nothing to send.`);
+      return false;
+    }
+  }
   // The pages `read` fetched today, by address.
   const pages = existsDir(pagesDir)
     ? readdirSync(pagesDir)
@@ -488,15 +687,18 @@ async function review(
   const sourced = (what: string, url: unknown) => {
     if (typeof url !== "string" || !url) return undefined;
     const page = pageAt(url);
-    if (!page) problems.push(`The source for ${what} isn't a page read today: ${url}`);
+    if (!page) problems.push(`The source for ${what} isn't a page you read today (read it first): ${url}`);
     return page;
   };
 
-  if (raw.timeline !== undefined) {
+  if (raw.timeline !== undefined && !same(raw.timeline, was.timeline)) {
     if (!Array.isArray(raw.timeline) || !raw.timeline.length)
       problems.push(`"timeline" is a list of steps: [{ "phase", "date", "source", "now" }]`);
     else {
-      const steps = raw.timeline as Record<string, unknown>[];
+      const steps = raw.timeline as Raw[];
+      // A step Planfri has as it is was checked when it came.
+      const known = (step: Raw) =>
+        Array.isArray(was.timeline) && (was.timeline as Raw[]).some((other) => same(other, step) || same({ ...other, now: undefined }, { ...step, now: undefined }));
       const now = steps.findIndex((step) => step?.now === true);
       if (steps.filter((step) => step?.now === true).length !== 1)
         problems.push(`Timeline: exactly one step is "now": true, where the project is`);
@@ -506,7 +708,7 @@ async function review(
         const name = `${phase}${typeof step?.date === "string" ? ` ${step.date}` : ""}`;
         for (const key of Object.keys(step ?? {}))
           if (!stepKeys.includes(key))
-            problems.push(`Timeline: step ${name} has an unknown key "${key}"`);
+            problems.push(`Timeline: step ${name} has an unknown key "${key}"; a step has ${stepKeys.join(", ")}`);
         if (!stepPhases.includes(phase))
           problems.push(`Timeline: "${phase}" isn't a phase; use ${stepPhases.join(", ")}`);
         if (step?.now !== undefined && step.now !== true)
@@ -519,30 +721,30 @@ async function review(
         const date = String(step.date);
         if (!/^\d{4}(-(0[1-9]|1[0-2]))?$/.test(date))
           problems.push(`Timeline: ${name}: a date is "YYYY" or "YYYY-MM"`);
-        if (step.source === undefined) problems.push(`Timeline: ${name} has no source`);
-        sourced(`step ${name}`, step.source);
+        if (!known(step)) {
+          if (step.source === undefined) problems.push(`Timeline: ${name} has no source; give the page that dates it, or leave out the date`);
+          sourced(`step ${name}`, step.source);
+        }
         if (phase === "completed" && now >= 0 && index > now && steps[now]?.phase === "proposed")
           problems.push(`Timeline: a proposal has no year; leave out completed's date`);
         if (before && date.slice(0, before.date.length) < before.date.slice(0, date.length))
-          problems.push(`Timeline: ${name} is before ${before.phase} ${before.date}`);
+          problems.push(`Timeline: ${name} is before ${before.phase} ${before.date}; steps go in the order they came`);
         before = { phase, date };
       });
     }
   }
   if (Array.isArray(raw.events)) {
-    if (raw.events.length > 8) problems.push(`${raw.events.length} events; at most 8`);
-    const dates = raw.events.map((event: { date?: unknown }) => String(event?.date ?? ""));
-    if (dates.some((date, i) => i && date < dates[i - 1]))
-      problems.push("Events aren't oldest first");
-    for (const event of raw.events as Record<string, unknown>[]) {
+    const known = (event: Raw) => Array.isArray(was.events) && (was.events as Raw[]).some((other) => same(other, event));
+    if (raw.events.length > 8 && raw.events.filter((event) => !known(event)).length)
+      problems.push(`${raw.events.length} events; at most 8: keep the ones that matter most`);
+    for (const event of (raw.events as Raw[]).filter((event) => !known(event))) {
       const title = String(event?.title ?? "");
       if (/^(byggestart|åpning|åpnet|ferdigstilt)$/i.test(title.trim()))
-        problems.push(`Event "${title}" repeats a phase's start`);
-      if (/\.$/.test(title)) problems.push(`Event "${title}" ends with a full stop`);
-      if (title.length > 60) problems.push(`Event "${title}" is long (${title.length})`);
+        problems.push(`Event "${title}" repeats a phase's start; that's a step in "timeline"`);
+      if (title.length > 60) problems.push(`Event "${title}" is long (${title.length}); at most 50 characters`);
       for (const key of Object.keys(event ?? {}))
         if (!["date", "title", "body", "source"].includes(key))
-          problems.push(`Event "${title}" has an unknown key "${key}"`);
+          problems.push(`Event "${title}" has an unknown key "${key}"; an event has date, title, body, source`);
       if (event?.source === undefined) problems.push(`Event "${title}" has no source`);
       const page = sourced(`event "${title}"`, event?.source);
       if (typeof event?.body === "string") {
@@ -550,14 +752,15 @@ async function review(
           problems.push(`Event "${title}" has a body but no source to quote`);
         else if (page && !page.text.includes(fold(event.body)))
           problems.push(
-            `Event "${title}": its body isn't word for word in its source: "${event.body.slice(0, 80)}…"`,
+            `Event "${title}": its body isn't word for word in its source; copy it from the page: "${event.body.slice(0, 80)}…"`,
           );
       }
     }
   }
 
   if (Array.isArray(raw.consultations)) {
-    for (const item of raw.consultations as Record<string, unknown>[]) {
+    const known = (item: Raw) => Array.isArray(was.consultations) && (was.consultations as Raw[]).some((other) => same(other, item));
+    for (const item of (raw.consultations as Raw[]).filter((item) => !known(item))) {
       const title = String(item?.title ?? "");
       for (const key of Object.keys(item ?? {}))
         if (!["title", "opened", "deadline", "by", "url", "body"].includes(key))
@@ -573,17 +776,27 @@ async function review(
     }
   }
 
-  const sources = (raw.sources ?? {}) as Record<string, unknown>;
+  const sources = (raw.sources ?? {}) as Raw;
+  const sourcesWere = (was.sources ?? {}) as Raw;
   for (const key of Object.keys(sources))
-    if (key !== "description")
+    if (!sourceKeys.includes(key))
       problems.push(
-        `"sources" has a key "${key}"; only "description" — a step's page goes in its "source"`,
+        `"sources" has a key "${key}"; it has ${sourceKeys.join(", ")}. A step's page goes in its "source"`,
       );
+    else if (key !== "description" && sources[key] !== sourcesWere[key])
+      sourced(`the ${key}`, sources[key]);
+
+  // A figure needs its page: the budget's (but an estimate's, said so).
+  const estimated = typeof raw.budget === "string" && estimatedBudget.test(raw.budget);
+  if (raw.budget !== undefined && !estimated && !same(raw.budget, was.budget) && !sources.budget)
+    problems.push(`The budget needs the page it's from: "sources": { "budget": "<url>" }`);
+  if (raw.plans !== undefined && (!Array.isArray(raw.plans) || !raw.plans.every((plan) => typeof plan === "string")))
+    problems.push(`"plans" is a list of plans by name: ["NTP 2025–2036"]`);
 
   // An estimated budget is said so in the description's last paragraph,
   // a line of its own after the quote's source (or the whole description).
-  const estimated = typeof raw.budget === "string" && estimatedBudget.test(raw.budget);
-  let description = typeof raw.description === "string" ? raw.description : undefined;
+  let description =
+    typeof raw.description === "string" && raw.description !== was.description ? raw.description : undefined;
   if (description !== undefined) {
     const last = description.split("\n\n").at(-1) ?? "";
     if (estimateNote.test(last)) {
@@ -593,16 +806,16 @@ async function review(
       description = description.slice(0, -last.length).replace(/\n+$/, "") || undefined;
     } else if (estimated)
       problems.push(`An estimated budget needs a last line in the description: "Budsjettet er et anslag …"`);
-  } else if (estimated)
+  } else if (estimated && !same(raw.budget, was.budget) && typeof was.description !== "string")
     problems.push(`An estimated budget needs a "description" with its note: "Budsjettet er et anslag …"`);
 
   if (description !== undefined) {
     const paragraphs = description.split("\n\n");
     const source = paragraphs.pop() ?? "";
     if (!/^\(Fra .+\)$/.test(source))
-      problems.push(`The description doesn't end with its source, "(Fra …)"`);
+      problems.push(`The description ends with its source as a paragraph of its own: "(Fra Bane NOR)"`);
     if (sources.description === undefined)
-      problems.push(`The description has no page in "sources"`);
+      problems.push(`The description has no page: "sources": { "description": "<url>" }`);
     const quoted = sourced("the description", sources.description);
     const found = paragraphs.map((paragraph) =>
       pages.find((page) => page.text.includes(fold(paragraph))),
@@ -610,11 +823,11 @@ async function review(
     found.forEach((page, i) => {
       if (!page)
         problems.push(
-          `Description paragraph ${i + 1} isn't word for word in any page read today: "${paragraphs[i].slice(0, 80)}…"`,
+          `Description paragraph ${i + 1} isn't word for word in any page read today; copy it from the page: "${paragraphs[i].slice(0, 80)}…"`,
         );
     });
     const from = [...new Set(found.filter((page) => page).map((page) => page!.url))];
-    if (from.length > 1) problems.push("The description quotes more than one page");
+    if (from.length > 1) problems.push("The description quotes more than one page; keep to one");
     if (quoted && !paragraphs.every((paragraph) => quoted.text.includes(fold(paragraph))))
       problems.push(`The description isn't word for word in its source, ${quoted.url}`);
   }
@@ -642,24 +855,23 @@ async function review(
 
   let drawn: Drawn | undefined;
   if (raw.drawing !== undefined) {
-    if (raw.programme === true) problems.push(`A programme has no drawing of its own: its sections have`);
-    const known = project ? await projectFacts(site, project) : undefined;
-    if (project && !known) problems.push(`No project "${project}" on Planfri to check the drawing against`);
-    const timeline = Array.isArray(raw.timeline) ? (raw.timeline as Record<string, unknown>[]) : [];
+    if (raw.programme === true || was.programme === true)
+      problems.push(`A programme has no drawing of its own: its sections have`);
+    const timeline = (Array.isArray(raw.timeline) ? raw.timeline : Array.isArray(was.timeline) ? was.timeline : []) as Raw[];
     const now = timeline.find((step) => step?.now === true)?.phase;
     const facts: DrawingFacts = {
-      title: result.patch.title ?? known?.title ?? "",
-      partOf: typeof raw.partOf === "string" ? raw.partOf : undefined,
-      categories: result.patch.categories ?? known?.categories ?? [],
-      city: result.patch.city ?? known?.city ?? "",
-      phase: typeof now === "string" ? (now as DrawingFacts["phase"]) : known?.phase,
+      title: result.patch.title ?? str(was.title) ?? "",
+      partOf: str(raw.partOf) ?? str(was.partOf),
+      categories: result.patch.categories ?? (was.categories as string[] | undefined) ?? [],
+      city: result.patch.city ?? str(was.city) ?? "",
+      phase: typeof now === "string" ? (now as DrawingFacts["phase"]) : undefined,
     };
     const spec = readDrawingSpec(raw.drawing, facts.categories);
     if ("error" in spec) problems.push(spec.error);
     else if (spec.method !== "dot" && raw.shape !== undefined)
       problems.push(`"shape" comes from the drawing; leave it out`);
     else {
-      const resolved = await resolveDrawing(spec, facts, { site, except: known?.id });
+      const resolved = await resolveDrawing(spec, facts, { site, except: str(current?.raw.project) });
       if ("error" in resolved) problems.push(`Drawing: ${resolved.error}`);
       else {
         const { drawing, assessment } = resolved;
@@ -677,7 +889,7 @@ async function review(
             .map((overlap) => `  Near Planfri's «${overlap.title}» (${overlap.id}), ${Math.round(overlap.share * 100)} % along it`),
           `  Grade: ${assessment.grade}${
             assessment.grade === "sure"
-              ? " — look at the preview; if it's right, send with --sure to publish it at once"
+              ? " — open the preview; if it's right, send with --sure to publish it at once"
               : assessment.grade === "likely"
                 ? " — a moderator approves it"
                 : " — a sketch: a moderator draws it"
@@ -686,7 +898,7 @@ async function review(
           ...assessment.overlaps
             .filter((overlap) => overlap.share >= 0.5)
             .slice(0, 1)
-            .map((overlap) => `  If it's the same project, send what's new as changes: suggest --project ${overlap.id}`),
+            .map((overlap) => `  If it's the same project, send what's new as changes to it: show ${overlap.id} --out <file>`),
           `  Preview: ${preview}`,
         ];
         console.log(lines.join("\n"));
@@ -703,47 +915,70 @@ async function review(
   }
 
   if (problems.length) console.log(problems.map((problem) => `- ${problem}`).join("\n"));
-  return problems.length ? false : { point, drawn };
+  return problems.length
+    ? false
+    : { point, drawn, project: str(current?.raw.project), suggestion: suggestionId };
 }
 
 /** The line an estimated budget adds to the description. */
 const estimateNote = /^Budsjettet er et anslag\b/;
 
 /** Planfri, or with `--local` this worktree's dev server (one of its own, stopped on exit, if Preview isn't serving it). */
+const productionSite = "https://www.planfri.no";
 async function siteFor(local: boolean) {
-  if (!local) return "https://www.planfri.no";
+  if (!local) return productionSite;
   return (await devServer(worktree(import.meta.dir))).url;
 }
 
 /**
  * `find` and `show`: what Planfri already has, through its MCP server's
- * `search_projects` (a line per project, with its id) and `get_project`
- * (one in full, as Markdown).
+ * `search_projects` (a line per project, with its id) and `get_project`:
+ * one as research JSON, every value with its page, to correct in place
+ * (`--out <file>` writes it there), or as Markdown (`--md`).
  */
 async function lookupCommand(command: "find" | "show", args: string[]) {
   const local = args.includes("--local");
   const place = option(args, "--place");
+  const out = option(args, "--out");
   const words = args.filter((arg) => !arg.startsWith("--")).join(" ").trim();
   if (!words && !place) {
-    console.error(command === "find" ? "Usage: find <words> [--place <county or city>]" : "Usage: show <id or address>");
+    console.error(command === "find" ? "Usage: find <words> [--place <county or city>]" : "Usage: show <id or address> [--out <file>] [--md]");
     process.exit(1);
   }
-  const call =
-    command === "find"
-      ? { name: "search_projects", arguments: { query: words || undefined, place, limit: 15 } }
-      : { name: "get_project", arguments: { id: words } };
-  const response = await fetch(`${await siteFor(local)}/api/mcp`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: call }),
-  });
-  const body = (await response.json().catch(() => ({}))) as {
-    result?: { content?: { text?: string }[]; isError?: boolean };
-    error?: { message?: string };
-  };
-  const text = body.result?.content?.[0]?.text ?? body.error?.message ?? response.statusText;
-  console.log(text);
-  if (!response.ok || body.error || body.result?.isError) process.exit(1);
+  const site = await siteFor(local);
+  // A suggestion waiting in Forslag, by its id (from `queue`).
+  if (command === "show" && /^[\da-f]{8}-[\da-f]{4}-/i.test(words)) {
+    const queued = await currentSuggestion(site, words);
+    if (!queued) {
+      console.log(`No suggestion "${words}" waiting in Forslag (see: queue)`);
+      process.exit(1);
+    }
+    if (out && queued.research) {
+      writeFileSync(out, queued.research);
+      console.log(`${queued.head}\nWritten to ${out}: correct what's wrong or missing there, then check it.`);
+    } else console.log(`${queued.head}\n${queued.research ?? queued.text ?? ""}`);
+    return;
+  }
+  if (command === "show" && !args.includes("--md")) {
+    const current = await currentResearch(site, words);
+    if (!current) {
+      console.log(`No project "${words}" on Planfri (find it with: find <words>)`);
+      process.exit(1);
+    }
+    const json = formatResearch(current.raw);
+    if (out) {
+      writeFileSync(out, json);
+      console.log(`${current.head}\nWritten to ${out}: correct what's wrong or missing there, then check it.`);
+    } else console.log(`${current.head}\n${json}`);
+    return;
+  }
+  const body = await mcp(
+    site,
+    command === "find" ? "search_projects" : "get_project",
+    command === "find" ? { query: words || undefined, place, limit: 15 } : { id: words },
+  );
+  console.log(body.result?.content?.[0]?.text ?? body.error?.message ?? "No answer from Planfri");
+  if (body.error || body.result?.isError || !body.result) process.exit(1);
 }
 
 async function osmCommand(args: string[]) {
@@ -773,20 +1008,54 @@ function option(args: string[], name: string) {
   return value;
 }
 
+/** The agents' key for Planfri: `dev` on a local dev server without one of its own. */
+function agentToken(local: boolean) {
+  if (local) return process.env.AGENT_TOKEN || "dev";
+  let token = process.env.PLANFRI_AGENT_TOKEN;
+  if (!token)
+    try {
+      token = readFileSync(join(homedir(), ".config", "planfri", "agent.env"), "utf8")
+        .match(/^PLANFRI_AGENT_TOKEN=(.+)$/m)?.[1]
+        ?.trim();
+    } catch {}
+  if (!token) {
+    console.error(
+      "Set PLANFRI_AGENT_TOKEN, or put PLANFRI_AGENT_TOKEN=… in ~/.config/planfri/agent.env (the site's AGENT_TOKEN).",
+    );
+    process.exit(1);
+  }
+  return token;
+}
+
 async function suggestCommand(args: string[]) {
   const project = option(args, "--project");
   const note = option(args, "--note") ?? "";
   const local = args.includes("--local");
   const sure = args.includes("--sure");
   const file = args.find((arg) => !arg.startsWith("--"));
-  const pasted = file ? readFileSync(file, "utf8") : await Bun.stdin.text();
   // The note is for the moderator, read at a glance; links go in the sources.
   if (/https?:\/\/|www\./i.test(note) || note.length > 300) {
     console.log("The note is short (≤300 characters) and has no links: put them in the JSON's sources.");
     process.exit(1);
   }
+  const research = await readResearch(file);
+  if ("error" in research) {
+    console.log(research.error);
+    process.exit(1);
+  }
+  const { raw } = research;
+  if (mend(raw).length) {
+    console.log("Not sent: run check on it first.");
+    process.exit(1);
+  }
   const site = await siteFor(local);
-  const located = await review(pasted, { project, site });
+  // What `check` passed, as it built it; else checked now.
+  const checked = recalled(raw, project, site);
+  if (sure && !checked) {
+    console.log("Not sent: --sure publishes only a drawing whose preview you've looked at; run check on this file first.");
+    process.exit(1);
+  }
+  const located = checked ?? (await review(raw, { project, site }));
   if (!located) {
     console.log("Not sent: fix these and run it again.");
     process.exit(1);
@@ -800,70 +1069,71 @@ async function suggestCommand(args: string[]) {
     );
     process.exit(1);
   }
-  let raw = pasted.slice(pasted.indexOf("{"), pasted.lastIndexOf("}") + 1);
   // The address's spot goes along, for the dot on the map; a drawing's
   // line or area as it was built.
-  if (located.point)
-    raw = JSON.stringify({ ...JSON.parse(raw), point: located.point }, null, 2);
-  if (drawn)
-    raw = JSON.stringify(
-      {
-        ...JSON.parse(raw),
-        ...(drawn.shape === "dot"
-          ? { point: drawn.points[0] }
-          : { shape: drawn.shape, geometry: drawn.points }),
-      },
-      (key, value) =>
-        // The points on one line each, not a number per line.
-        key === "geometry" ? (value as Point[]).map((point) => `\u0000${point[0]},${point[1]}`) : value,
-      2,
-    ).replace(/"\\u0000(-?[\d.]+),(-?[\d.]+)"/g, "[$1, $2]");
-  let token = process.env.PLANFRI_AGENT_TOKEN;
-  if (local) token = process.env.AGENT_TOKEN || "dev";
-  else if (!token) {
-    try {
-      token = readFileSync(join(homedir(), ".config", "planfri", "agent.env"), "utf8")
-        .match(/^PLANFRI_AGENT_TOKEN=(.+)$/m)?.[1]
-        ?.trim();
-    } catch {}
-  }
-  if (!token) {
-    console.error(
-      "Set PLANFRI_AGENT_TOKEN, or put PLANFRI_AGENT_TOKEN=… in ~/.config/planfri/agent.env (the site's AGENT_TOKEN).",
-    );
-    process.exit(1);
-  }
-  const response = await fetch(`${site}/api/agent`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-    body: JSON.stringify({
-      raw,
-      project,
-      note,
-      ...(drawn && {
-        drawing: { grade: drawn.grade, how: drawn.how, issues: drawn.issues, osm: drawn.osm },
-        publish: sure,
-      }),
-    }),
-  });
+  const sent: Raw = {
+    ...raw,
+    ...(located.point && { point: located.point }),
+    ...(drawn &&
+      (drawn.shape === "dot"
+        ? { point: drawn.points[0] }
+        : { shape: drawn.shape, geometry: drawn.points })),
+  };
+  const drawing = drawn && {
+    drawing: { grade: drawn.grade, how: drawn.how, issues: drawn.issues, osm: drawn.osm },
+    publish: sure,
+  };
+  // A suggestion waiting in Forslag is updated; else a new one is sent.
+  const response = located.suggestion
+    ? await agentFetch(site, `/api/agent/queue/${located.suggestion}`, {
+        method: "POST",
+        body: JSON.stringify({
+          action: "update",
+          raw: JSON.stringify(sent, null, 2),
+          ...(note && { note }),
+          ...drawing,
+        }),
+      })
+    : await agentFetch(site, "/api/agent", {
+        method: "POST",
+        body: JSON.stringify({
+          raw: JSON.stringify(sent, null, 2),
+          project: located.project ?? project,
+          note,
+          replace: args.includes("--replace"),
+          ...drawing,
+        }),
+      });
   const body = (await response.json().catch(() => ({}))) as {
     error?: string;
     projectId?: string;
     matched?: boolean;
     published?: boolean;
+    rest?: boolean;
     url?: string;
     held?: string[];
+    changes?: string[];
     warnings?: string[];
   };
   if (!response.ok) {
-    console.error(`Planfri refused it (${response.status}): ${body.error ?? response.statusText}`);
+    console.log(
+      response.status === 409
+        ? `Not sent: ${body.error} Send it with --replace to take that one's place, holding all it had that you still find right.`
+        : `Planfri refused it (${response.status}): ${body.error ?? response.statusText}`,
+    );
     process.exit(1);
   }
   if (body.published)
     console.log(
-      `Published at once${body.url ? `: ${body.url}` : ""}. Moderators look it over in Forslag.`,
+      `Published at once${body.url ? `: ${body.url}` : ""}. Moderators look it over in Forslag.${
+        body.rest ? " The other changes wait in Forslag for a moderator." : ""
+      }`,
     );
-  else {
+  else if (located.suggestion) {
+    console.log(`Updated the suggestion in Forslag; it waits for a moderator.`);
+    if (body.changes) console.log(`It fills in: ${body.changes.join(", ")}.`);
+    if (body.held?.length) console.log(body.held.map((why) => `- ${why}`).join("\n"));
+  } else {
     console.log(
       body.matched
         ? `Sent to Forslag as changes to ${body.projectId}, already on Planfri by that title.`
@@ -871,10 +1141,98 @@ async function suggestCommand(args: string[]) {
           ? `Sent to Forslag as changes to ${body.projectId}.`
           : "Sent to Forslag as a new project.",
     );
+    if (body.changes) console.log(`It changes: ${body.changes.join(", ")}.`);
     if (sure && body.held?.length)
       console.log(`Not published at once; a moderator approves it, as:\n${body.held.map((why) => `- ${why}`).join("\n")}`);
   }
   for (const warning of body.warnings ?? []) console.log(`- ${warning}`);
+}
+
+/** How moderators took what agents sent lately: what they turned down, and why. */
+async function feedbackCommand(args: string[]) {
+  const local = args.includes("--local");
+  const days = Number(option(args, "--days") ?? 30);
+  const response = await fetch(`${await siteFor(local)}/api/agent?days=${days}`, {
+    headers: { Authorization: `Bearer ${agentToken(local)}` },
+  });
+  const body = (await response.json().catch(() => ({}))) as {
+    error?: string;
+    waiting?: number;
+    published?: number;
+    approved?: number;
+    turnedDown?: { title: string; reason: string; at: string }[];
+  };
+  if (!response.ok) {
+    console.log(`Planfri refused (${response.status}): ${body.error ?? response.statusText}`);
+    process.exit(1);
+  }
+  const down = body.turnedDown ?? [];
+  console.log(
+    `Last ${days} days: ${body.approved} approved, ${body.published} published and not yet looked over, ${body.waiting} waiting, ${down.length} turned down${down.length ? ":" : "."}`,
+  );
+  for (const item of down) console.log(`- ${item.at} ${item.title}: ${item.reason || "(no reason given)"}`);
+}
+
+/**
+ * What waits in Forslag, members' and agents' alike, oldest first:
+ * `--kind` keeps to one kind (agent, project, correction, update),
+ * `--undrawn` to those not on the map yet.
+ */
+async function queueCommand(args: string[]) {
+  const local = args.includes("--local");
+  const kind = option(args, "--kind");
+  const response = await agentFetch(await siteFor(local), "/api/agent/queue");
+  const body = (await response.json().catch(() => ({}))) as {
+    error?: string;
+    items?: {
+      id: string;
+      kind: string;
+      title: string;
+      projectId?: string;
+      author: string;
+      createdAt: string;
+      drawn: boolean;
+      grade?: string;
+      reviewed?: boolean;
+    }[];
+  };
+  if (!response.ok) {
+    console.log(`Planfri refused (${response.status}): ${body.error ?? response.statusText}`);
+    process.exit(1);
+  }
+  const items = (body.items ?? []).filter(
+    (item) =>
+      (!kind || item.kind.includes(kind)) && (!args.includes("--undrawn") || !item.drawn),
+  );
+  console.log(`${items.length} waiting${items.length ? ":" : "."}`);
+  for (const item of items)
+    console.log(
+      `- ${item.id} ${item.kind} «${item.title}»${item.projectId ? ` (${item.projectId})` : ""}, ${item.author}, ${item.createdAt}${
+        item.drawn ? (item.grade ? `, drawn (${item.grade})` : "") : ", not drawn"
+      }${item.reviewed ? ", assessed" : ""}`,
+    );
+  if (items.length) console.log("Read one with: show <id> [--out <file>]");
+}
+
+/** Says what the agent makes of a suggestion waiting (`review`), or turns it down (`reject`). */
+async function judgeCommand(action: "review" | "reject", args: string[]) {
+  const local = args.includes("--local");
+  const [id, ...words] = args.filter((arg) => !arg.startsWith("--"));
+  const text = words.join(" ").trim();
+  if (!id || !text) {
+    console.error(`Usage: ${action} <suggestion id> <${action === "review" ? "assessment" : "why"}, in Norwegian>`);
+    process.exit(1);
+  }
+  const response = await agentFetch(await siteFor(local), `/api/agent/queue/${encodeURIComponent(id)}`, {
+    method: "POST",
+    body: JSON.stringify(action === "review" ? { action, text } : { action, reason: text }),
+  });
+  const body = (await response.json().catch(() => ({}))) as { error?: string };
+  if (!response.ok) {
+    console.log(`Planfri refused (${response.status}): ${body.error ?? response.statusText}`);
+    process.exit(1);
+  }
+  console.log(action === "review" ? "Assessment saved; the moderator sees it with the suggestion." : "Turned down.");
 }
 
 /** An address as it compares: no fragment, `www.` or closing slash. */
@@ -930,10 +1288,13 @@ else if (command === "check") await checkCommand(rest);
 else if (command === "suggest") await suggestCommand(rest);
 else if (command === "find" || command === "show") await lookupCommand(command, rest);
 else if (command === "osm") await osmCommand(rest);
+else if (command === "feedback") await feedbackCommand(rest);
+else if (command === "queue") await queueCommand(rest);
+else if (command === "review" || command === "reject") await judgeCommand(command, rest);
 else if (command === "finish") finishCommand();
 else {
   console.error(
-    "Usage: bun scripts/research.ts find <words> [--place <place>] | show <id|url> | read <url>... | osm <name> [--near <place>] | check [file] [--project <url|id>] | suggest [file] [--project <url|id>] [--note <text>] [--sure] [--local] | finish",
+    "Usage: bun scripts/research.ts find <words> [--place <place>] | show <id|url|suggestion id> [--out <file>] | queue [--kind <kind>] [--undrawn] | review|reject <suggestion id> <text> | read <url>... [--links] [--grep <words>] | osm <name> [--near <place>] | check [file] | suggest [file] [--note <text>] [--sure] [--replace] | feedback | finish",
   );
   process.exit(1);
 }

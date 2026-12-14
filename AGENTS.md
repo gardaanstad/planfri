@@ -19,7 +19,7 @@ Without a terminal, specs print only failures, in full (error, code, `error-cont
 - `accounts.spec.ts`: sign-in, onboarding, usernames, profiles, account settings, authorization
 - `discussion.spec.ts`: comments, replies, votes, sorting, project updates
 - `saved.spec.ts`: read state, unread marks, saving, Lagret
-- `suggestions.spec.ts`: suggestions and moderation, Ettersyn, agents' research published at once and Publisert av agent
+- `suggestions.spec.ts`: suggestions and moderation, Ettersyn, agents' research published at once and Publisert av agent, the agents' queue
 - `history.spec.ts`: project revisions, and budget and year drift
 - `timeline.spec.ts`: timelines of steps (a phase more than once, shelved, taken up again), status changes, labels, reading the old form, and the migration to steps (no browser)
 - `time-travel.spec.ts`: Tidsreise's steps through a project's timeline, year by year (no browser)

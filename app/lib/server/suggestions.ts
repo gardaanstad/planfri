@@ -5,6 +5,8 @@ import {
   asc,
   desc,
   eq,
+  gte,
+  inArray,
   isNotNull,
   isNull,
   ne,
@@ -32,7 +34,11 @@ import {
 } from "../suggestions";
 import type { submitSchema } from "../suggestion-schemas";
 import type { AgentDrawingInfo } from "../suggestions";
+import { readAgentChange } from "../agent-project";
+import { joinNames } from "../raw-input";
+import { fields } from "../project-draft";
 import { publishAgent } from "./agent-publish";
+import { projectSnapshot } from "./project-snapshot";
 import { selfPublished } from "./self-published";
 import { findProject, saveProject, throttle } from "./community";
 import { HttpError } from "./http";
@@ -184,6 +190,8 @@ export async function submitAgentSuggestion(input: {
   drawing?: AgentDrawingInfo;
   /** Publish at once if it may stand (see `publishAgent`). */
   publish?: boolean;
+  /** Take the place of the agent's suggestion about it still waiting, if any. */
+  replace?: boolean;
 }) {
   const db = getDb();
   let projectId: string | undefined;
@@ -211,6 +219,58 @@ export async function submitAgentSuggestion(input: {
     projectId = same?.id;
     matched = Boolean(same);
   }
+  // What a change changes, as the editor would save it.
+  const changes = async (raw: string) => {
+    if (!projectId) return undefined;
+    const change = readAgentChange(raw, await findProject(projectId), (await projectSnapshot()).open());
+    if ("error" in change) throw new HttpError(400, change.error);
+    return change.ids;
+  };
+  // A change that changes nothing would only cost a moderator a look.
+  const changed = await changes(input.raw);
+  if (changed?.length === 0)
+    throw new HttpError(422, "Planfri har alt dette forslaget sier; det er ikke sendt.");
+  /** What it changes, by the editor's names for the fields. */
+  const changing = changed && { changes: changed.map((id) => fields[id].label.toLowerCase()) };
+  // One suggestion per project from the agent at a time: a second waiting
+  // beside the first would have the moderator compare them.
+  const waiting = (
+    await db
+      .select({ id: suggestion.id, data: suggestion.data, createdAt: suggestion.createdAt })
+      .from(suggestion)
+      .where(
+        and(
+          eq(suggestion.kind, "agent"),
+          eq(suggestion.status, "pending"),
+          projectId ? eq(suggestion.projectId, projectId) : isNull(suggestion.projectId),
+        ),
+      )
+  ).filter(
+    (row) =>
+      projectId ||
+      ("raw" in row.data &&
+        input.title !== undefined &&
+        rawTitle(row.data.raw).toLocaleLowerCase("nb") === input.title.trim().toLocaleLowerCase("nb")),
+  );
+  if (waiting.length && !input.replace) {
+    const [first] = waiting;
+    const ids = "raw" in first.data ? await changes(first.data.raw).catch(() => undefined) : undefined;
+    const what = ids?.length ? `, endrer ${joinNames(ids.map((id) => fields[id].label.toLowerCase()))}` : "";
+    throw new HttpError(
+      409,
+      `Agenten har alt et forslag om dette som venter i Forslag (sendt ${first.createdAt.toISOString().slice(0, 10)}${what}).`,
+    );
+  }
+  if (waiting.length)
+    await db.delete(suggestion).where(
+      and(
+        eq(suggestion.status, "pending"),
+        inArray(
+          suggestion.id,
+          waiting.map((row) => row.id),
+        ),
+      ),
+    );
   const now = serverNow();
   await db
     .insert(user)
@@ -234,21 +294,41 @@ export async function submitAgentSuggestion(input: {
     data,
     createdAt: now,
   });
-  if (!input.publish) return { id, projectId, matched, published: false };
+  if (!input.publish) return { id, projectId, matched, published: false, ...changing };
   const publication = await publishAgent({
     id,
     raw: input.raw,
     projectId,
     drawing: input.drawing,
   });
-  if (publication.published)
-    return { id, projectId: publication.projectId, matched, published: true, url: publication.url };
+  if (publication.published) {
+    // What it changes besides the drawing waits for a moderator.
+    if (publication.rest)
+      await db.insert(suggestion).values({
+        id: crypto.randomUUID(),
+        kind: "agent",
+        userId: agentUserId,
+        projectId: publication.projectId,
+        note: input.note,
+        data: { raw: publication.rest },
+        createdAt: now,
+      });
+    return {
+      id,
+      projectId: publication.projectId,
+      matched,
+      published: true,
+      url: publication.url,
+      ...(publication.rest && { rest: true }),
+      ...changing,
+    };
+  }
   // Waiting for a moderator, who sees why it wasn't published.
   await db
     .update(suggestion)
     .set({ data: { ...data, held: publication.held } })
     .where(eq(suggestion.id, id));
-  return { id, projectId, matched, published: false, held: publication.held };
+  return { id, projectId, matched, published: false, held: publication.held, ...changing };
 }
 
 /** Claims a pending suggestion so two moderators never apply it twice. */
@@ -485,6 +565,9 @@ function toView({
     fresh: !!row.reviewedAt && !row.seenAt,
     author,
     projectId: row.projectId ?? undefined,
+    ...(row.data.agentReview && { agentReview: row.data.agentReview }),
+    ...(row.data.agentEdited && { agentEdited: row.data.agentEdited }),
+    ...(row.status === "rejected" && row.reviewerId === agentUserId && { byAgent: true }),
   };
   const data = row.data;
   if (row.kind === "agent" && "raw" in data)
@@ -534,8 +617,47 @@ function toView({
   };
 }
 
+/**
+ * How moderators took the agent's suggestions in the last `days`: those
+ * turned down or taken back with why, those approved, and how many wait.
+ */
+export async function agentFeedback(days: number) {
+  const since = new Date(serverNow().getTime() - days * 86_400_000);
+  const rows = await getDb()
+    .select({
+      status: suggestion.status,
+      reason: suggestion.reason,
+      reviewerId: suggestion.reviewerId,
+      reviewedAt: suggestion.reviewedAt,
+      createdAt: suggestion.createdAt,
+      data: suggestion.data,
+      title: sql<string | null>`json_extract(${project.data}, '$.title')`,
+    })
+    .from(suggestion)
+    .leftJoin(project, eq(project.id, suggestion.projectId))
+    .where(and(eq(suggestion.kind, "agent"), gte(suggestion.createdAt, since)))
+    .orderBy(desc(suggestion.createdAt));
+  const count = (test: (row: (typeof rows)[number]) => boolean) => rows.filter(test).length;
+  return {
+    days,
+    waiting: count((row) => row.status === "pending"),
+    /** Published at once, not yet looked over. */
+    published: count((row) => row.status === "approved" && row.reviewerId === agentUserId),
+    /** Approved by a moderator, or published and looked over. */
+    approved: count((row) => row.status === "approved" && row.reviewerId !== agentUserId),
+    /** Turned down, or published and taken back, and why. */
+    turnedDown: rows
+      .filter((row) => row.status === "rejected" && row.reviewerId !== agentUserId)
+      .map((row) => ({
+        title: row.title ?? ("raw" in row.data ? rawTitle(row.data.raw) : "Uten navn"),
+        reason: row.reason,
+        at: (row.reviewedAt ?? row.createdAt).toISOString().slice(0, 10),
+      })),
+  };
+}
+
 /** A new project's name in an agent's research. */
-function rawTitle(raw: string) {
+export function rawTitle(raw: string) {
   try {
     const { title } = JSON.parse(raw) as { title?: unknown };
     if (typeof title === "string" && title.trim()) return title.trim();

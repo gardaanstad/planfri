@@ -105,3 +105,32 @@ export function readAgentProject(
     address: read.address,
   };
 }
+
+/** The keys of an agent's research that place it on the map. */
+const drawingKeys = ["drawing", "geometry", "shape", "point", "address"];
+
+/**
+ * An agent's change split in two: its drawing alone, which may be published
+ * at once, and the rest, for a moderator. No rest when it changes only the
+ * drawing.
+ */
+export function splitDrawing(raw: string): { drawing: string; rest?: string } {
+  let research: Record<string, unknown>;
+  try {
+    research = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1));
+  } catch {
+    return { drawing: raw };
+  }
+  const entries = Object.entries(research);
+  const kept = (drawn: boolean) =>
+    Object.fromEntries(
+      entries.filter(([key]) => key === "planfri" || drawingKeys.includes(key) === drawn),
+    );
+  const rest = kept(false);
+  return {
+    drawing: JSON.stringify(kept(true), null, 2),
+    ...(Object.keys(rest).some((key) => key !== "planfri" && key !== "project") && {
+      rest: JSON.stringify(rest, null, 2),
+    }),
+  };
+}

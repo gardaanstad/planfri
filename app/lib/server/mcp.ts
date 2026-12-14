@@ -5,7 +5,7 @@ import { filterOpenData, parseOpenDataFilters } from "../open-data";
 import { markdownHref } from "../project-markdown";
 import { shareFacts } from "../share";
 import { readOpenProjects } from "./open-data";
-import { readProjectMarkdown } from "./agent";
+import { readProjectMarkdown, readProjectResearch } from "./agent";
 
 /**
  * A small MCP server (Streamable HTTP, stateless, JSON answers) for AI
@@ -48,11 +48,13 @@ const tools = [
     title: "Les et prosjekt",
     description:
       "One project in full, as Markdown: facts, description, phases with dates, " +
-      "budget and year history, sections, related projects, consultations and news.",
+      "budget and year history, sections, related projects, consultations and news. " +
+      'With format "research", as JSON in the research format Planfri reads, every value with its source page.',
     inputSchema: {
       type: "object",
       properties: {
         id: { type: "string", description: "The project's id, or its page's address." },
+        format: { type: "string", enum: ["markdown", "research"], default: "markdown" },
       },
       required: ["id"],
     },
@@ -93,6 +95,12 @@ async function getProject(args: Record<string, unknown>) {
   const key = decodeURIComponent(
     string(args.id).trim().replace(/\.md$/, "").split("/").filter(Boolean).at(-1) ?? "",
   );
+  if (args.format === "research") {
+    const research = key ? await readProjectResearch(key) : null;
+    return research
+      ? { content: [{ type: "text", text: research.head }, { type: "text", text: research.json }] }
+      : text(`Fant ikke prosjektet «${string(args.id)}».`, true);
+  }
   // An id, as search_projects gives it, or a page's slug.
   const markdown = key ? await readProjectMarkdown(key, { id: true }) : null;
   return markdown ? text(markdown) : text(`Fant ikke prosjektet «${string(args.id)}».`, true);

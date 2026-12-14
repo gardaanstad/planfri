@@ -872,12 +872,16 @@ test("moderators approve an agent's change in place, leaving fields out", async 
 });
 
 /** An agent's research, sent as `research.ts suggest` sends it. */
-async function agentSends(request: APIRequestContext, body: Record<string, unknown>) {
-  const response = await request.post("/api/agent", {
+const agentPosts = (request: APIRequestContext, body: Record<string, unknown>) =>
+  request.post("/api/agent", {
     headers: { Authorization: "Bearer test-agent-token" },
     data: body,
   });
-  expect(response.status()).toBe(201);
+
+/** An agent's research, taken. */
+async function agentSends(request: APIRequestContext, body: Record<string, unknown>) {
+  const response = await agentPosts(request, body);
+  expect(response.status(), await response.text()).toBe(201);
   return (await response.json()) as {
     id: string;
     projectId?: string;
@@ -960,9 +964,14 @@ test("an agent's sure drawing is published at once, else held with why; moderato
     drawing: { grade: "likely" },
   });
 
-  // Planfri has it now: by its title it's a change, which waits; by
-  // another, it lies over the one published.
-  const again = await agentSends(request, { raw: raw(), drawing: sure, publish: true });
+  // Planfri has it now: by its title the same is nothing new, and a new
+  // drawing a change, which waits; by another, it lies over the one published.
+  expect((await agentPosts(request, { raw: raw(), drawing: sure, publish: true })).status()).toBe(422);
+  const again = await agentSends(request, {
+    raw: raw({ geometry: line.map(([y, x]) => stored([y, x + 0.001])) }),
+    drawing: sure,
+    publish: true,
+  });
   expect(again.published).toBe(false);
   expect(again.held).toContain("Prosjektet er alt tegnet; en ny tegning ser en moderator på");
   const copy = await agentSends(request, {
@@ -1058,6 +1067,204 @@ test("an agent's sure drawing is published at once, else held with why; moderato
   expect(read.handled?.find((item) => item.id === another.id)).toMatchObject({
     status: "rejected",
     reason: "Feil linje",
+  });
+});
+
+test("an agent's change must change something, one waits per project, a sure drawing goes up with the rest waiting, and feedback tells what was turned down", async ({
+  request,
+}) => {
+  const moderator = await member({
+    username: uniqueName(),
+    email: "agent-flow-moderator@example.test",
+  });
+  const spot = dovreSpot();
+  const project: Project = {
+    ...apart(seedProjects[0], {
+      city: "Innlandet",
+      geometryType: "area",
+      geometry: [spot],
+      center: spot,
+    }),
+    id: `test-project-${randomUUID()}`,
+    title: `Agentflyt ${randomUUID().slice(0, 6)}`,
+    ...phased({ status: "planned", year: "2030" }),
+    website: "https://example.org/a",
+    updates: [],
+  };
+  const created = await mutation(request, "/api/community", { action: "project", project, create: true }, moderator);
+  expect(created.ok(), await created.text()).toBe(true);
+  const change = (raw: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
+    agentPosts(request, { raw: { planfri: 2, ...raw }, project: project.id, ...extra });
+
+  // What Planfri has already is nothing to send.
+  const same = await change({ website: "https://example.org/a" });
+  expect(same.status()).toBe(422);
+
+  // One waits; a second is refused while it does, unless it replaces it.
+  expect((await change({ website: "https://example.org/b" })).status()).toBe(201);
+  const second = await change({ website: "https://example.org/c" });
+  expect(second.status()).toBe(409);
+  expect(((await second.json()) as { error: string }).error).toContain("nettside");
+  expect((await change({ website: "https://example.org/c" }, { replace: true })).status()).toBe(201);
+  const waiting = (lists: SuggestionLists) =>
+    lists.queue?.filter((item) => item.kind === "agent" && item.projectId === project.id) ?? [];
+  const [replaced, ...others] = waiting(await lists(request, moderator));
+  expect(others).toEqual([]);
+  expect(replaced.kind === "agent" && replaced.data.raw).toContain("https://example.org/c");
+
+  // A sure drawing with other changes: the drawing goes up, the rest waits.
+  const ring = (
+    [
+      spot,
+      [spot[0], spot[1] + 0.002],
+      [spot[0] + 0.001, spot[1] + 0.002],
+      [spot[0] + 0.001, spot[1]],
+    ] as [number, number][]
+  ).map(stored);
+  const drawn = await change(
+    {
+      budget: "2 mrd.",
+      drawing: { building: "Testveien 2, 2660 Dombås" },
+      shape: "area",
+      geometry: ring,
+    },
+    {
+      drawing: { grade: "sure", how: "Bygningen på Testveien 2, 2660 Dombås i OpenStreetMap", issues: [] },
+      publish: true,
+      replace: true,
+    },
+  );
+  expect(drawn.status()).toBe(201);
+  expect(await drawn.json()).toMatchObject({ published: true, rest: true });
+  const now = await readProject(request, project.id);
+  expect(now.geometry).toEqual(ring);
+  expect(now.budget).toBeUndefined();
+  const [rest] = waiting(await lists(request, moderator));
+  const restRaw = rest.kind === "agent" ? JSON.parse(rest.data.raw) : {};
+  expect(restRaw).toMatchObject({ budget: "2 mrd." });
+  expect(restRaw.geometry).toBeUndefined();
+
+  // Turned down, and the agent hears why.
+  expect(
+    (await mutation(request, "/api/suggestions", { action: "reject", id: rest.id, reason: "Feil budsjett" }, moderator)).ok(),
+  ).toBe(true);
+  const feedback = await request.get("/api/agent?days=1", {
+    headers: { Authorization: "Bearer test-agent-token" },
+  });
+  expect(feedback.status()).toBe(200);
+  expect(((await feedback.json()) as { turnedDown: { title: string; reason: string }[] }).turnedDown).toContainEqual(
+    expect.objectContaining({ title: project.title, reason: "Feil budsjett" }),
+  );
+  expect((await request.get("/api/agent")).status()).toBe(401);
+});
+
+test("agents read what waits in Forslag and work on it, publishing only their own sure drawings", async ({
+  request,
+}) => {
+  const moderator = await member({
+    username: uniqueName(),
+    email: "agent-queue-moderator@example.test",
+  });
+  const person = await member({ username: uniqueName() });
+  const headers = { Authorization: "Bearer test-agent-token" };
+  const read = async (id = "") => {
+    const response = await request.get(`/api/agent/queue${id && `/${id}`}`, { headers });
+    expect(response.status(), await response.text()).toBe(200);
+    return response.json();
+  };
+  const act = (id: string, body: Record<string, unknown>) =>
+    request.post(`/api/agent/queue/${id}`, { headers, data: body });
+  const submit = (suggestion: unknown) =>
+    mutation(request, "/api/suggestions", { action: "submit", suggestion }, person);
+
+  // A member's new project as a dot, the agent's own not drawn, and a member's tip.
+  const spot = dovreSpot();
+  const proposal: Project = {
+    ...apart(seedProjects[0], { city: "Innlandet", geometryType: "area", geometry: [spot], center: spot }),
+    id: `test-project-${randomUUID()}`,
+    title: `Medlemsbane ${randomUUID().slice(0, 6)}`,
+    ...phased({ status: "planned", year: "2030" }),
+    updates: [],
+  };
+  const proposed = await submit({ kind: "project", project: proposal, note: "Bare et punkt" });
+  expect(proposed.status(), await proposed.text()).toBe(201);
+  const agentTitle = `Agentkø ${randomUUID().slice(0, 6)}`;
+  const own = await agentSends(request, {
+    raw: { planfri: 2, title: agentTitle, categories: ["Jernbane"], city: "Innlandet", timeline: [{ phase: "completed", now: true }] },
+  });
+  const project = await freshProject(request, moderator);
+  expect(
+    (await submit({ kind: "update", projectId: project.id, text: "Byggestart neste år.", sourceUrl: "https://example.org/tips" })).status(),
+  ).toBe(201);
+
+  // Only with the agents' key, and every kind.
+  expect((await request.get("/api/agent/queue")).status()).toBe(401);
+  type Item = { id: string; kind: string; title: string; author: string; drawn: boolean };
+  const items = (await read()).items as Item[];
+  const memberItem = items.find((item) => item.title === proposal.title)!;
+  expect(memberItem).toMatchObject({ kind: "project", author: person.username, drawn: true });
+  expect(items.find((item) => item.id === own.id)).toMatchObject({ kind: "agent project", drawn: false });
+  const tip = items.find((item) => item.kind === "update" && item.title === project.title)!;
+  expect(tip).toBeTruthy();
+
+  // One reads as research to correct, named by its suggestion.
+  const shown = await read(own.id);
+  expect(JSON.parse(shown.research)).toMatchObject({ suggestion: own.id, title: agentTitle });
+  expect((await read(tip.id)).text).toContain("Byggestart neste år.");
+
+  // The agent's own, drawn sure: published, as it could have been at first.
+  const line = (
+    [
+      [spot[0], spot[1]],
+      [spot[0] + 0.02, spot[1] + 0.005],
+      [spot[0] + 0.04, spot[1] + 0.01],
+    ] as [number, number][]
+  ).map(stored);
+  const sure = { grade: "sure", how: `Fra OpenStreetMap: ${agentTitle} (jernbane), 4,5 km`, issues: [] };
+  const drawn = await act(own.id, {
+    action: "update",
+    raw: JSON.stringify({ ...JSON.parse(shown.research), drawing: { name: agentTitle, kind: "rail" }, shape: "line", geometry: line }),
+    drawing: sure,
+    publish: true,
+  });
+  expect(drawn.status(), await drawn.text()).toBe(200);
+  const publication = (await drawn.json()) as { published: boolean; projectId: string };
+  expect(publication.published).toBe(true);
+  expect((await readProject(request, publication.projectId)).geometry).toEqual(line);
+
+  // A member's, filled in and drawn as a line: it waits for a moderator all the same.
+  const other = line.map(([y, x]) => stored([y + 0.08, x]));
+  const filled = await act(memberItem.id, {
+    action: "update",
+    raw: JSON.stringify({ planfri: 2, budget: "2 mrd.", drawing: { name: "X", kind: "rail" }, shape: "line", geometry: other }),
+    drawing: { ...sure, how: "Fra OpenStreetMap: X (jernbane)" },
+    publish: true,
+  });
+  expect(filled.status(), await filled.text()).toBe(200);
+  expect(await filled.json()).toMatchObject({
+    published: false,
+    held: ["Et medlems forslag godkjennes av en moderator"],
+  });
+  expect((await act(memberItem.id, { action: "review", text: "Budsjettet står i statsbudsjettet." })).ok()).toBe(true);
+
+  // Not the agent's to change: a member's tip. It may turn it down.
+  expect((await act(tip.id, { action: "update", raw: '{"planfri": 2, "budget": "1 mrd."}' })).status()).toBe(400);
+  expect((await act(tip.id, { action: "reject", reason: "Uten kilde for byggestart" })).ok()).toBe(true);
+  // Approving is a moderator's.
+  expect((await act(memberItem.id, { action: "approve" })).status()).toBe(400);
+
+  const seen = await lists(request, moderator);
+  const waiting = seen.queue?.find((item) => item.id === memberItem.id);
+  expect(waiting).toMatchObject({
+    agentReview: { text: "Budsjettet står i statsbudsjettet." },
+    agentEdited: { fields: expect.arrayContaining(["budsjett"]) },
+  });
+  expect(waiting?.kind === "project" && waiting.data.project).toMatchObject({ budget: 2e9, geometry: other });
+  expect(seen.queue?.some((item) => item.id === own.id || item.id === tip.id)).toBe(false);
+  expect(seen.handled?.find((item) => item.id === tip.id)).toMatchObject({
+    status: "rejected",
+    reason: "Uten kilde for byggestart",
+    byAgent: true,
   });
 });
 

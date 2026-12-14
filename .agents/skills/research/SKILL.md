@@ -1,100 +1,141 @@
 ---
 name: research
-description: Research Norwegian infrastructure or building projects, current or historical, on the web (dates, phases, milestones, developer, budget, a quotable description), draw them from OpenStreetMap and Kartverket with the research script, and send them to Planfri as "Agent": published at once when the drawing is sure, else to Forslag for a moderator. One project ("$research dobbeltspor moss") or many ("$research Find any missing large infrastructure projects in Norway", "$research archive: railways opened 1990–2010"). Use when the user writes `$research …` or `/research …`.
+description: Research Norwegian infrastructure or building projects, current or historical, on the web (dates, phases, milestones, developer, budget, a quotable description), draw them from OpenStreetMap and Kartverket with the research script, and send them to Planfri as "Agent": published at once when the drawing is sure, else to Forslag for a moderator. One project ("$research dobbeltspor moss"), many ("$research Find any missing large infrastructure projects in Norway", "$research archive: railways opened 1990–2010"), or what waits in Forslag ("$research draw the queue's projects without a map", "$research review members' suggestions"). Use when the user writes `$research …` or `/research …`.
 ---
 
 # Research for Planfri
 
 Each project found goes to Planfri as "Agent", drawn: you name what its
-line or area is made of (an OpenStreetMap relation, the ways of a name, a
-route through places, an address's building) and the research script
-builds it, grades it and draws a preview you look at. A drawing graded
-**sure** that looks right in the preview is published at once
-(`suggest --sure`); moderators look it over afterwards. Anything else
-waits in Forslag for a moderator.
+line or area is made of and the research script builds it, grades it and
+draws a preview you look at. A drawing graded **sure** that looks right is
+published at once; anything else waits in Forslag for a moderator.
 
 **Accuracy beats completeness.** Every value needs a page you opened this
 session; a key left out costs nothing. Never fill a gap from memory.
 
-All lookups are on the live site (www.planfri.no), never the local
-database: `bun scripts/research.ts find <words> [--place <county|city>]`
-lists matches with ids, `show <id>` prints one with its sources.
+`bun scripts/research.ts <command>`, always on the live site
+(www.planfri.no), never the local database:
+
+| Command | Does |
+| --- | --- |
+| `find <words> [--place <county or city>]` | Planfri's projects that match, with ids |
+| `show <id> --out <file>` | One project as research JSON, every value with its page, written to a file to correct in place |
+| `read <url>… [--links] [--grep <word,word>]` | Pages' text, verbatim. `--links`: subpages. `--grep`: only paragraphs holding a word (`byggestart,åpn,ferdig,kostnad,vedtatt`), for long pages |
+| `osm <name> [--near <place>]` | What OpenStreetMap has by a name, each with its `drawing` |
+| `check <file>` | Checks the file, mends small slips in it, builds the drawing and prints its grade and preview |
+| `suggest <file> [--note "…"] [--sure] [--replace]` | Sends it, if it passes |
+| `feedback` | What moderators turned down lately, and why |
+| `queue [--kind agent\|project\|correction\|update] [--undrawn]` | What waits in Forslag, members' and agents', with ids |
+| `show <suggestion id> --out <file>` | One waiting: a new project or an agent's as research JSON to correct in place; a correction or tip as text |
+| `review <suggestion id> "<text>"` | Your assessment, for the moderator who reviews it |
+| `reject <suggestion id> "<why>"` | Turns it down |
+| `finish` | Ends the run (see below) |
 
 ## Many projects
 
 When the request names a kind of project rather than one:
 
-1. Search the web for candidates (all queries in one turn). Keep the ones
+1. Run `feedback`; don't send again what moderators turned down, for the
+   reason they gave.
+2. Search the web for candidates (all queries in one turn). Keep the ones
    that fit; name each by its established name.
-2. `find` each on Planfri (several in one Bash call). Drop those already
-   there, unless the user asked to update them; then pass the id on.
-3. Start one subagent per project, all in one message: `Agent` with
+3. `find` each on Planfri (several in one Bash call, joined by `;`). Drop
+   those already there, unless the user asked to update them; then pass
+   the id on.
+4. Start one subagent per project, all in one message: `Agent` with
    `subagent_type: "general-purpose"`, `model: "opus"`, `effort: "medium"`,
    in the foreground. Prompt, nothing more:
    > Follow "One project" in .agents/skills/research/SKILL.md for: <name>
    > (<developer, place, if known>). <"New on Planfri." | "On Planfri as
-   > <id>: send only what's missing or wrong.">
-4. Reply in the user's language with short lists, no process:
+   > <id>: correct only what's missing or wrong.">
+5. Reply in the user's language with short lists, no process:
    **Publisert** (title — link), **Sendt til Forslag** (title — new or
    change, one clause worth knowing, such as why it wasn't published) and
    **Ikke sendt** (title — why: already on Planfri, too little sourced,
-   not a project, …). Include the candidates dropped in step 2.
-5. Run `bun scripts/research.ts finish` last, after the reply is written
-   (see below).
+   not a project, …). Include the candidates dropped in step 3.
+6. Run `finish` last, after the reply is written.
 
-An archive (projects done long ago: "railways opened 1980–2010", "Oslo's
-tunnels") is the same, in batches of at most 12 subagents at a time. Their
-timeline ends `completed` with `now`; the built line is in OpenStreetMap,
-so it usually draws sure.
+An archive (projects done long ago: "railways opened 1980–2010") is the
+same, in batches of at most 12 subagents at a time. Their timeline ends
+`completed` with `now`; the built line is in OpenStreetMap, so it usually
+draws sure.
 
 ## One project
 
 Done by you for a single project, or by a subagent. A subagent starts no
-subagents and reads nothing else in the repository.
+subagents and reads nothing else in the repository. Keep files in your
+scratchpad.
 
-1. `find` it on Planfri. If there, `show <id>`: research only what's
-   missing, outdated or wrong, and send only those keys. Its steps are
-   under "Faser" and in `timeline` in its front matter, in order.
+1. `find` it on Planfri. If it's there, `show <id> --out <file>`: that
+   file is what Planfri has. Research only what's missing, outdated or
+   wrong, and change only that in the file; what you leave stands as it
+   is and isn't checked again. If it isn't there, you'll write a new file.
+   For a suggestion waiting in Forslag, `show <its id> --out <file>`
+   instead, and the same holds.
 2. Search once, all queries in one turn: the name, the developer's page,
    Wikipedia, recent news. Settle which project is meant. If the words fit
    several (stages of a corridor), take the best and say so in the note.
-3. Read the pages that matter in one call:
-   `bun scripts/research.ts read <url> … [--links]` (verbatim text;
-   `--links` lists subpages such as `Framdrift`, `Historikk`; read those in
-   one more call). Prefer the developer, then public decisions
-   (regjeringen.no, stortinget.no, the municipality), then Norwegian
-   Wikipedia, then news. Never take dates or quotes from search snippets.
-   When sources disagree, take the developer's newest. WebFetch only for
-   what `read` can't (PDF, JavaScript pages), checking its quotes yourself.
-4. Write the JSON (below) to a file in your scratchpad, with a `drawing`
-   (see **Drawing**), and run `bun scripts/research.ts check <file>
-   [--project <id>]`. Fix what it lists; look at the preview it prints
-   (open the PNG with Read).
-5. `bun scripts/research.ts suggest <file> [--project <id>] [--note "…"]
-   [--sure]`. It checks again and sends nothing until it passes. `--sure`
-   only when the grade is `sure` and the preview shows the right thing.
+3. Read the pages that matter in one call: `read <url> … [--links]`, then
+   subpages (`Framdrift`, `Historikk`) in one more. Prefer the developer,
+   then public decisions (regjeringen.no, stortinget.no, the
+   municipality), then Norwegian Wikipedia, then news. Never take dates or
+   quotes from search snippets. When sources disagree, take the
+   developer's newest. WebFetch only for what `read` can't (PDF,
+   JavaScript pages), checking its quotes yourself.
+4. Write the JSON (below) with a `drawing` (see **Drawing**) and run
+   `check <file>`. It mends small slips in the file itself (order,
+   punctuation) and lists the rest, each with what to do; fix those and
+   check again. Open the preview it prints (Read the PNG).
+5. `suggest <file> [--note "…"] [--sure]`. `--sure` only when `check`
+   graded the drawing `sure` and the preview shows the right thing.
    (`--local` targets this worktree's dev server, for testing.)
 6. Reply with one line: `Publisert: <title> — <url>`, `Sendt: <title> —
    ny|endring <id>[, <what to know>]` or `Ikke sendt: <title> — <why>`.
    Alone with the user, add an open consultation's deadline if any. Never
    repeat the JSON or sources.
-7. Alone with the user, run `bun scripts/research.ts finish` last. A
-   subagent never does.
+7. Alone with the user, run `finish` last. A subagent never does.
+
+`suggest` refuses a change that changes nothing, and one about a project
+the agent already has a suggestion waiting for; `--replace` sends yours in
+its place, so only when yours holds all the waiting one had that you still
+find right.
 
 `finish` removes the run's worktree and branch (stopping its dev server) so
 the thread can be settled; it keeps a main checkout or a worktree with
 changes or commits of its own. Run nothing after it.
 
+## The queue
+
+What waits in Forslag can be worked on as a moderator would, but for
+approving: `queue` lists it, `show <suggestion id> --out <file>` writes one
+to correct like a project's file (`suggestion` names it), and `check` and
+`suggest` of that file update the suggestion rather than send another.
+
+- **An agent's own** (`agent project`, `agent change`): research and draw
+  it as in "One project". With a sure drawing, `suggest --sure` publishes
+  it, as it could have been at first. `queue --undrawn --kind agent` lists
+  those without a map: one subagent each, as in "Many projects", with
+  the prompt `… for the suggestion <id> in Forslag: draw it and correct
+  what's wrong.`
+- **A member's new project** (`project`): fill in what's missing or wrong,
+  sourced as always; it waits for a moderator however sure the drawing.
+- **A member's correction or tip** (`correction`, `update`): not yours to
+  change. Check it against its sources and `review` it: what holds, what
+  doesn't, with the pages, in Norwegian, at most three lines.
+
+`review` every member's suggestion you've looked at. `reject` only what is
+plainly not for Planfri: already on Planfri (name it), not a project, no
+source and none to be found, spam. The member reads why, so say it
+kindly, in Norwegian. In doubt, `review` and leave it.
+
 ## Drawing
 
 `drawing` names what the line or area is made of; never write coordinates.
-Find it first: `bun scripts/research.ts osm <name> [--near <place>]` lists
-what OpenStreetMap has by that name (relations, lines, areas), each with
-the `drawing` that takes it and any Planfri project along it.
-OpenStreetMap's servers are often busy: a first lookup can take a minute;
-the script tries others in turn, and a lookup again is quick. Try the
-project's name, then its line's or tunnel's (`Romeriksporten`); `--near`
-finds names holding the words around a place.
+Find it with `osm <name> [--near <place>]`: it lists what OpenStreetMap has
+by that name, each with the `drawing` that takes it and any Planfri project
+along it. Try the project's name, then its line's or tunnel's
+(`Romeriksporten`). OpenStreetMap's servers are often busy: a first lookup
+can take a minute; a lookup again is quick.
 
 | `drawing` | For |
 | --- | --- |
@@ -110,31 +151,33 @@ finds names holding the words around a place.
 
 A place is a station, town or junction by name; add the municipality when
 it's several (`"Ski, Nordre Follo"`), or give `[lat, lng]` from a source.
+An address comes from a source, with postcode or place (`"Kirkegata 3,
+1530 Moss"`); `check` looks it up in Kartverket's register.
 
-`check` prints what it found (each place as it read it, the municipalities,
-notes), a **grade** and what keeps it from `sure`:
+`check` prints what it found (each place as it read it, the
+municipalities), a **grade** and what keeps it from `sure`:
 
-- `sure`: wholly from OSM (or a building, plot or dot on its address), carrying
-  the project's name or number (or routed between the ends its title
-  names), of its category's kind, as built as its phase, in its `city`, and
-  over no project Planfri has.
+- `sure`: wholly from OSM (or a building, plot or dot on its address),
+  carrying the project's name or number (or routed between the ends its
+  title names), of its category's kind, as built as its phase, in its
+  `city`, and over no project Planfri has.
 - `likely`: a moderator approves it. Often fixable: name it (`name`,
   `ref`), trim it (`from`, `to`), or pick the right relation.
 - `rough`: a sketch, for the moderator to draw.
 
-Then look at the preview: the drawing in red on Kartverket's map, Planfri's
+The preview shows the drawing in red on Kartverket's map, Planfri's
 projects in grey, a long line's ends (A, B) up close. It's right when it
 runs where the sources say, ends where the title says, and its length
 matches theirs. If it lies over a project on Planfri, that may be the same
-project: send changes to it (`--project <id>`) instead.
+project: `show` it and send your changes to it instead.
 
-A drawing for a project without one: the JSON with `planfri` and `drawing`
-alone, `--project <id>`, and `--sure` publishes it at once. Other changes
-go in a suggestion of their own.
+A project on Planfri without a drawing (`show` says "not drawn"): add
+`drawing` to its file. With `--sure` the drawing is published at once and
+any other changes in the file wait in Forslag.
 
 **The note** is for the moderator: Norwegian, at most two short lines, no
-links (they belong in `sources`), only what they must know: what you left
-out and why, a conflict and your pick, other projects the words could
+links (they belong in the sources), only what they must know: what you
+left out and why, a conflict and your pick, other projects the words could
 mean, a cancellation. Usually none.
 
 ## Fields
@@ -144,18 +187,21 @@ All keys are optional but `planfri`.
 | Key | Value |
 | --- | --- |
 | `planfri` | `2`. |
+| `project` | The id of the project on Planfri it changes; `show` writes it. None for a new project. |
+| `suggestion` | The id of the suggestion waiting in Forslag it updates; `show` writes it. |
 | `programme` | `true` only when asked for a whole programme (InterCity Vestfoldbanen); it then has `sections` and no timeline. |
 | `title` | Established name, ≤100 characters. Sections by their ends (`Sandbukta – Moss – Såstad`), named projects by name (`Fornebubanen`). No "Nytt dobbeltspor" or "Prosjekt" prefix. |
 | `categories` | The most specific names below; a main only when no subcategory fits. Several only when it truly is several things. |
 | `city` | `Oslo`, `Bergen`, `Trondheim` or `Stavanger` when within it, else its county below. |
 | `district` | In a city its bydel or area (`Bjørvika`); else the municipality (`Moss`) or a line's ends (`Sandvika - Hønefoss`). Never a repeat of `city`. |
-| `timeline` | The project's way, in order, as steps: `{ "phase", "date"?, "source"?, "now"? }`. See **Timeline** below. |
-| `events` | ≤8 milestones the steps don't cover, oldest first: `{ "date", "title", "body"?, "source" }`. Title in Bokmål, sentence case, ≤50 characters, no full stop or date (`Reguleringsplan vedtatt`, `Kontrakt signert med Implenia`); never a phase's start. `source`: the most specific page that dates it. `body`: one to three sentences verbatim from it, when it adds to the title. A step back or a restart is a step in `timeline`, not an event. |
+| `timeline` | The project's way, in order, as steps: `{ "phase", "date"?, "source"?, "now"? }`. See **Timeline**. |
+| `events` | ≤8 milestones the steps don't cover, oldest first: `{ "date", "title", "body"?, "source" }`. Title in Bokmål, sentence case, ≤50 characters, no date (`Reguleringsplan vedtatt`, `Kontrakt signert med Implenia`); never a phase's start. `source`: the most specific page that dates it. `body`: one to three sentences verbatim from it, when it adds to the title. A step back or a restart is a step in `timeline`, not an event. |
 | `consultations` | Høringer open now or closed in the past year, oldest first: `{ "title", "opened"?, "deadline", "by", "url", "body"? }`. `title` as the consulting body names it; `opened` `"YYYY-MM-DD"` or `"YYYY-MM"`; `deadline` `"YYYY-MM-DD"` (none stated: leave it out); `by` who consults; `url` the documents' page; `body` a verbatim quote. |
-| `sources` | `{ "description" }`: the description's page. A step's page is its own `source`. |
+| `sources` | The pages facts are from: `{ "description", "budget", "developer", "plans" }`. A budget needs its page. A step's, event's or estimate's page is its own `source`. |
 | `description` | **Never your own words** (but the estimate line below). One to three paragraphs verbatim from one page, the developer's or else Wikipedia, in Norwegian, ending at a sentence or paragraph; split by `\n\n`, then the source as its own paragraph: `(Fra Bane NOR)`, `(Fra Wikipedia)`. None in Norwegian: leave it out. |
 | `developer` | The byggherre as commonly named (`Bane NOR`, `Statens vegvesen`, `Nye Veier`, `Oslo kommune`); in a joint project, the lead. |
-| `budget` | `"4,2 mrd."` or `"850 mill."`: the developer's latest kostnadsramme or styringsramme, else the sum granted. With none, an estimate may stand, unsourced: `"Est. 53,2 mrd. kr"`, with the description's last paragraph one line after `(Fra …)` (or the whole description): `Budsjettet er et anslag basert på …`. |
+| `budget` | `"4,2 mrd."` or `"850 mill."`: the developer's latest kostnadsramme or styringsramme, else the sum granted, its page in `sources.budget`. With none, an estimate may stand, unsourced: `"Est. 53,2 mrd. kr"`, with the description's last paragraph one line after `(Fra …)` (or the whole description): `Budsjettet er et anslag basert på …`. |
+| `plans` | The plans that fund or start it, by name: `["NTP 2025–2036"]`, `["KVU Oslonavet"]`; their page in `sources.plans`. |
 | `estimates` | Earlier stated figures, oldest first: `{ "budget": [{ "value": "2,9 mrd.", "date": "2017", "source" }], "completed": [{ "value": "2025", "date": "2017", "source" }] }`. The current one goes in `budget` or the `completed` step ahead. |
 | `website` | The project's page at the developer, `https://`. Not news or Wikipedia. |
 | `partOf` | The programme it's a stage of, as the developer names it. |
@@ -164,10 +210,8 @@ All keys are optional but `planfri`.
 | `drawing` | What its line or area is made of; see **Drawing**. Not for a programme (its sections are drawn). |
 | `shape` | Only without a `drawing`: `"line"` for routes (roads, rail, tunnels, bridges, power lines), `"area"` for buildings, sites and districts. |
 
-`suggest` checks that every source is a page you `read` and that quotes
-stand word for word in it. An address comes from a source, with postcode
-or place (`"Kirkegata 3, 1530 Moss"`); `check` looks it up in Kartverket's
-register. One not found (a new address not yet given): draw it otherwise.
+`check` and `suggest` check that every new source is a page you `read`
+today and that quotes stand word for word in it.
 
 ### Timeline
 
@@ -201,10 +245,11 @@ The way it took decides the steps:
   `completed` with their dates when the developer gives them, undated
   when not. A proposal (`proposed` now) has no `completed` date; a shelved
   one has nothing ahead.
-- Dated steps come in date order; one that doesn't, Planfri flags.
+- Dated steps come in date order.
 
-For a project already on Planfri, `timeline` replaces its timeline: send
-every step (those `show` lists, with your changes), or leave it out.
+On a project from `show`, `timeline` replaces its timeline: edit the steps
+in the file (move `now`, add a step, redate one with its new source), and
+keep those that stand. Events are added to those it has.
 
 Categories (main: subcategories):
 
@@ -241,10 +286,11 @@ planned again from 2019, under construction since 2021, due in 2030.
   "events": [
     { "date": "2019-03", "title": "Reguleringsplan vedtatt", "body": "Bystyret vedtok reguleringsplanen 14. mars.", "source": "https://www.nordby.kommune.no/vedtak/dobbeltspor/" }
   ],
-  "sources": { "description": "https://www.banenor.no/prosjekter/nordby-sorby/" },
-  "description": "Første avsnitt, ordrett.\n\n(Fra Bane NOR)\n\nBudsjettet er et anslag basert på kostnaden per km for Sørby – Vestby.",
+  "sources": { "description": "https://www.banenor.no/prosjekter/nordby-sorby/", "budget": "https://www.banenor.no/nyheter/kostnad/" },
+  "description": "Første avsnitt, ordrett.\n\n(Fra Bane NOR)",
   "developer": "Bane NOR",
-  "budget": "Est. 4,2 mrd. kr",
+  "budget": "4,2 mrd.",
+  "plans": ["NTP 2025–2036"],
   "estimates": { "completed": [{ "value": "2028", "date": "2017", "source": "https://www.banenor.no/nyheter/kostnad/" }] },
   "website": "https://www.banenor.no/prosjekter/nordby-sorby/",
   "partOf": "InterCity Nordbanen",
@@ -256,9 +302,11 @@ planned again from 2019, under construction since 2021, due in 2030.
 
 `readRawInput` (`app/lib/raw-input.ts`, `tests/raw-input.spec.ts`) reads
 this format (and still the first version's, one date per phase with
-`status` and `skip`, for research sent before); the spec also checks the
-category and county lists here. `scripts/research.ts` checks the rules.
-Drawings are read and graded in `app/lib/agent-drawing.ts`
-(`tests/agent-drawing.spec.ts`), fetched and previewed in
-`scripts/research-map.ts`, and published by `app/lib/server/agent-publish.ts`
-(`tests/suggestions.spec.ts`). Change them together.
+`status` and `skip`, for research sent before); `projectResearch`
+(`app/lib/research-json.ts`) writes a project in it for `show`, read back
+unchanged; the spec also checks the category and county lists here.
+`scripts/research.ts` checks the rules. Drawings are read and graded in
+`app/lib/agent-drawing.ts` (`tests/agent-drawing.spec.ts`), fetched and
+previewed in `scripts/research-map.ts`, and published by
+`app/lib/server/agent-publish.ts` (`tests/suggestions.spec.ts`). Change
+them together.

@@ -91,6 +91,8 @@ export default defineConfig({
           "moderator@example.test",
           "agents-moderator@example.test",
           "agent-publish-moderator@example.test",
+          "agent-flow-moderator@example.test",
+          "agent-queue-moderator@example.test",
           "entries-developer-moderator@example.test",
           "entries-plan-moderator@example.test",
           "entries-editor-moderator@example.test",

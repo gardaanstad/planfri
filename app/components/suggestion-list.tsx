@@ -47,11 +47,19 @@ import {
 import {
   blankProject,
   categoryLabels,
+  type Estimate,
+  formatBudget,
+  formatEventDate,
+  formatPhaseDate,
   ownPhotos,
   projectHref,
   projectPhotos,
   type Project,
 } from "../lib/data";
+import { sourceHost } from "../lib/drift";
+import { consultationSummary } from "../lib/consultations";
+import { timelineEvents } from "../lib/project-draft";
+import { nowIndex, standing, standingLabel, stepLabels } from "../lib/timeline";
 import {
   type AgentData,
   type AgentDrawingInfo,
@@ -75,6 +83,8 @@ import {
   primaryTone,
   fieldFrame,
   fieldTone,
+  hostLink,
+  hostLinkFrame,
   menuItem,
   secondaryTone,
   textTone,
@@ -104,7 +114,12 @@ import RelativeTime from "./relative-time";
 import { notify } from "./toast";
 import ReviewSection from "./review-section";
 import type { CheckQueueRow } from "../lib/project-checks";
-import { joinNames, rawFieldNames, readRawInput } from "../lib/raw-input";
+import {
+  joinNames,
+  rawFieldNames,
+  type RawInputField,
+  readRawInput,
+} from "../lib/raw-input";
 
 const ProjectMap = dynamic(() => import("./project-map"), { ssr: false });
 const CheckQueue = dynamic(() => import("./check-queue"));
@@ -357,21 +372,102 @@ function GeometryDiff({ before, after }: { before: Project; after: Project }) {
   );
 }
 
-function ValueChange({ before, after }: { before: string; after: string }) {
+/** Old → new; a value left as it was (its source changed) stands plain. */
+function ValueChange({
+  before,
+  after,
+  children,
+}: {
+  before: string;
+  after: string;
+  /** After it: the source's change. */
+  children?: ReactNode;
+}) {
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-1.5 wrap-anywhere">
-      {before !== "–" && (
+      {before === after ? (
+        <span className={cx(chip, "bg-surface-subtle text-ink-soft")}>{after}</span>
+      ) : (
         <>
-          <del className={removedChip}>{before}</del>
-          <ArrowRight
-            size={14}
-            className="shrink-0 text-muted"
-            aria-label="til"
-          />
+          {before !== "–" && (
+            <>
+              <del className={removedChip}>{before}</del>
+              <ArrowRight
+                size={14}
+                className="shrink-0 text-muted"
+                aria-label="til"
+              />
+            </>
+          )}
+          <ins className={addedChip}>{after}</ins>
         </>
       )}
-      <ins className={addedChip}>{after}</ins>
+      {children}
     </span>
+  );
+}
+
+/**
+ * A fact's source as a review shows it: its page's site, opening the page
+ * (the whole address in its tooltip). In a diff's chip, the chip's colour.
+ */
+function SourceLink({
+  href,
+  fact,
+  inChip = false,
+}: {
+  href: string;
+  /** What it backs, as read out: "budsjett", "byggestart". */
+  fact?: string;
+  inChip?: boolean;
+}) {
+  const host = sourceHost(href);
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noreferrer"
+      className={inChip ? hostLinkFrame : hostLink}
+      aria-label={fact ? `Kilde for ${fact}: ${host}` : `Kilde: ${host}`}
+      data-tooltip={href}
+      data-source-link=""
+    >
+      {host}
+      <ArrowUpRight size={12} className="shrink-0" aria-hidden="true" />
+    </a>
+  );
+}
+
+/**
+ * A source beside the value it backs: as it is when it stayed, else the
+ * old one struck and the new one added.
+ */
+function SourceChange({
+  before,
+  after,
+  fact,
+}: {
+  before?: string;
+  after?: string;
+  fact?: string;
+}) {
+  if (before === after)
+    return after ? <SourceLink href={after} fact={fact} /> : null;
+  return (
+    <>
+      {before && (
+        <del className={removedChip}>
+          <span className="sr-only">Kilde fjernet: </span>
+          <SourceLink href={before} fact={fact} inChip />
+        </del>
+      )}
+      {after && (
+        <ins className={addedChip}>
+          <span className="sr-only">Ny kilde: </span>
+          <SourceLink href={after} fact={fact} inChip />
+        </ins>
+      )}
+    </>
   );
 }
 
@@ -508,8 +604,21 @@ function PhotoDiff({ before, after }: { before: Project; after: Project }) {
   );
 }
 
-/** A line of a timeline's change: new as a chip, gone struck, else its words marked. */
-function LineChange({ before, after }: { before?: string; after?: string }) {
+/**
+ * A line of a timeline's change: new as a chip, gone struck, else its words
+ * marked; its page after it.
+ */
+function LineChange({
+  before,
+  after,
+  sourceBefore,
+  sourceAfter,
+}: {
+  before?: string;
+  after?: string;
+  sourceBefore?: string;
+  sourceAfter?: string;
+}) {
   if (!after)
     return (
       <span className="flex min-w-0 flex-wrap items-center gap-1.5 wrap-anywhere">
@@ -517,11 +626,27 @@ function LineChange({ before, after }: { before?: string; after?: string }) {
         <span className="text-xs text-muted">fjernet</span>
       </span>
     );
-  if (!before) return <ins className={cx(addedChip, "wrap-anywhere")}>{after}</ins>;
+  if (!before)
+    return (
+      <span className="flex min-w-0 flex-wrap items-center gap-1.5 wrap-anywhere">
+        <ins className={cx(addedChip, "wrap-anywhere")}>{after}</ins>
+        {sourceAfter && <SourceLink href={sourceAfter} />}
+      </span>
+    );
   return (
-    <p className="min-w-0 pt-0.5 text-ui leading-relaxed wrap-anywhere">
-      <Parts parts={diffWords(before, after)} />
-    </p>
+    <span className="flex min-w-0 flex-wrap items-center gap-x-1.5">
+      {before !== after && (
+        <span className="min-w-0 pt-0.5 text-ui leading-relaxed wrap-anywhere">
+          <Parts parts={diffWords(before, after)} />
+        </span>
+      )}
+      {before === after && (
+        <span className="min-w-0 text-ui leading-relaxed text-ink-soft wrap-anywhere">
+          {after}
+        </span>
+      )}
+      <SourceChange before={sourceBefore} after={sourceAfter} />
+    </span>
   );
 }
 
@@ -573,6 +698,18 @@ function TimelineDiff({ before, after }: { before: Project; after: Project }) {
                 </span>
               )}
               {step.now && <span className="text-xs font-medium text-muted">nå</span>}
+              {step.sourceChanged ? (
+                <SourceChange
+                  before={step.sourceWas}
+                  after={step.source}
+                  fact={step.text.toLowerCase()}
+                />
+              ) : (
+                step.source &&
+                (step.state === "added" || step.state === "changed") && (
+                  <SourceLink href={step.source} fact={step.text.toLowerCase()} />
+                )
+              )}
             </li>
           ))}
         </ol>
@@ -582,7 +719,14 @@ function TimelineDiff({ before, after }: { before: Project; after: Project }) {
     rows.push({
       key: `${line.kind} ${line.id}`,
       label: line.kind,
-      body: <LineChange before={line.before} after={line.after} />,
+      body: (
+        <LineChange
+          before={line.before}
+          after={line.after}
+          sourceBefore={line.sourceBefore}
+          sourceAfter={line.sourceAfter}
+        />
+      ),
       consultation:
         line.kind === "Høring"
           ? !line.before
@@ -611,6 +755,81 @@ function TimelineDiff({ before, after }: { before: Project; after: Project }) {
   );
 }
 
+/** The fields with a source of their own, by the key that holds it. */
+const sourceKeys: Partial<
+  Record<FieldId, "developerSource" | "budgetSource" | "plansSource">
+> = {
+  developer: "developerSource",
+  budget: "budgetSource",
+  plans: "plansSource",
+};
+
+const budgetValue = (project: Project) =>
+  project.budget === undefined || Number.isNaN(project.budget)
+    ? "–"
+    : formatBudget(project.budget);
+
+/** An earlier figure, as a review lists it. */
+const budgetEstimate = (estimate: Estimate<number>) =>
+  `${Number.isNaN(estimate.value) ? "?" : formatBudget(estimate.value)} i ${formatPhaseDate(estimate.date)}`;
+
+/**
+ * The budget's change: the figure with its source; then each earlier
+ * estimate added, removed or given another source, with its own.
+ */
+function BudgetDiff({ before, after }: { before: Project; after: Project }) {
+  const keyed = (project: Project) =>
+    new Map(
+      (project.budgetEstimates ?? []).map((estimate) => [
+        `${estimate.date} ${estimate.value}`,
+        { text: budgetEstimate(estimate), source: estimate.source || undefined },
+      ]),
+    );
+  const was = keyed(before);
+  const is = keyed(after);
+  const estimates = [...new Set([...is.keys(), ...was.keys()])].filter(
+    (key) =>
+      was.get(key)?.text !== is.get(key)?.text ||
+      was.get(key)?.source !== is.get(key)?.source,
+  );
+  const figure = (
+    <ValueChange before={budgetValue(before)} after={budgetValue(after)}>
+      <SourceChange
+        before={before.budgetSource}
+        after={after.budgetSource}
+        fact="budsjett"
+      />
+    </ValueChange>
+  );
+  if (!estimates.length) return figure;
+  const figureChanged =
+    budgetValue(before) !== budgetValue(after) ||
+    before.budgetSource !== after.budgetSource;
+  return (
+    <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-2">
+      {figureChanged && (
+        <>
+          <dt className="pt-1 text-xs font-medium text-muted">Nå</dt>
+          <dd className="min-w-0">{figure}</dd>
+        </>
+      )}
+      {estimates.map((key) => (
+        <div key={key} className="contents">
+          <dt className="pt-1 text-xs font-medium text-muted">Anslag</dt>
+          <dd className="min-w-0">
+            <LineChange
+              before={was.get(key)?.text}
+              after={is.get(key)?.text}
+              sourceBefore={was.get(key)?.source}
+              sourceAfter={is.get(key)?.source}
+            />
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 /**
  * One field's change, as the queue shows it: long text as a diff, a
  * drawing as an overlay, photos marked, consultations one by one, a
@@ -627,7 +846,36 @@ export function FieldDiff({
 }) {
   const title = useProjectTitle();
   if (field === "description")
-    return <TextDiff before={before.description} after={after.description} />;
+    return (
+      <div className="space-y-1.5">
+        <TextDiff before={before.description} after={after.description} />
+        {(before.descriptionSource || after.descriptionSource) && (
+          <p className="flex flex-wrap items-center gap-1.5 pl-5 text-xs text-muted">
+            Kilde
+            <SourceChange
+              before={before.descriptionSource}
+              after={after.descriptionSource}
+              fact="beskrivelse"
+            />
+          </p>
+        )}
+      </div>
+    );
+  if (field === "budget") return <BudgetDiff before={before} after={after} />;
+  const sourced = sourceKeys[field];
+  if (sourced)
+    return (
+      <ValueChange
+        before={fields[field].show({ ...before, [sourced]: undefined }, title)}
+        after={fields[field].show({ ...after, [sourced]: undefined }, title)}
+      >
+        <SourceChange
+          before={before[sourced]}
+          after={after[sourced]}
+          fact={fields[field].label.toLowerCase()}
+        />
+      </ValueChange>
+    );
   if (field === "title")
     return (
       <p className="text-ui leading-relaxed wrap-anywhere">
@@ -664,6 +912,29 @@ const changedIds = (changes: CorrectionChanges) =>
     fields[id].keys.some((key) => key !== "center" && key in changes),
   );
 
+/** Where each fact's value is kept, beside its source's key. */
+const sourcedValues = {
+  description: ["description", "descriptionSource"],
+  developer: ["developer", "developerSource"],
+  budget: ["budget", "budgetSource"],
+  plans: ["plans", "plansSource"],
+} as const satisfies Partial<Record<RawInputField, readonly [keyof Project, keyof Project]>>;
+
+/**
+ * What an agent's research fills in, by name: "kilde for budsjett" where
+ * it gives a fact's source and not the fact.
+ */
+function filledNames(read: { filled: RawInputField[]; patch: Partial<Project> }) {
+  return joinNames(
+    read.filled.map((field) => {
+      const keys = field in sourcedValues ? sourcedValues[field as keyof typeof sourcedValues] : undefined;
+      return keys && read.patch[keys[0]] === undefined && read.patch[keys[1]]
+        ? `kilde for ${rawFieldNames[field]}`
+        : rawFieldNames[field];
+    }),
+  );
+}
+
 /** The second line, before the date: what the suggestion is about. */
 function summary(suggestion: Suggestion): string {
   if (suggestion.kind === "agent") {
@@ -675,7 +946,7 @@ function summary(suggestion: Suggestion): string {
     const read = readRawInput(suggestion.data.raw, blankProject);
     if ("error" in read) return read.error;
     return suggestion.projectId
-      ? `Fyller ut ${joinNames(read.filled.map((field) => rawFieldNames[field]))}`
+      ? `Fyller ut ${filledNames(read)}`
       : categoryLabels(read.patch.categories ?? []).join(", ") || "Nytt prosjekt";
   }
   if (suggestion.kind === "update")
@@ -889,12 +1160,13 @@ function ProjectBody({
   const title = useProjectTitle();
   // A programme has no timeline or drawing of its own, and is part of none.
   const facts: FieldId[] = project.programme
-    ? ["place", "developer", "budget", "website", "sections", "related"]
+    ? ["place", "developer", "budget", "plans", "website", "sections", "related"]
     : [
         "timeline",
         "place",
         "developer",
         "budget",
+        "plans",
         "website",
         "partOf",
         "related",
@@ -932,13 +1204,22 @@ function ProjectBody({
           {project.description}
         </p>
       )}
+      {project.descriptionSource && (
+        <p className="-mt-2 flex flex-wrap items-center gap-1.5 text-xs text-muted">
+          Kilde
+          <SourceLink href={project.descriptionSource} fact="beskrivelse" />
+        </p>
+      )}
       <PreviewMap project={project} />
       <dl className="grid grid-cols-[104px_minmax(0,1fr)] text-ui leading-5 max-md:grid-cols-[88px_minmax(0,1fr)]">
         {facts
           // Links to other projects only when there are some.
           .filter(
             (id) =>
-              ((id !== "partOf" && id !== "related" && id !== "sections") ||
+              ((id !== "partOf" &&
+                id !== "related" &&
+                id !== "sections" &&
+                id !== "plans") ||
                 fields[id].show(project) !== "–") &&
               // An agent's project, to be drawn by the moderator.
               (id !== "geometry" || project.geometry.length > 0),
@@ -949,15 +1230,123 @@ function ProjectBody({
               {id === "geometry" && address ? "Adresse" : fields[id].label}
             </dt>
             <dd className="border-t border-border py-1.5 pl-3 font-medium wrap-anywhere">
-              {id === "geometry" && address
-                ? address
-                : fields[id].show(project, title)}
+              {id === "geometry" && address ? (
+                address
+              ) : (
+                <FactValue id={id} project={project} title={title} />
+              )}
             </dd>
           </div>
         ))}
       </dl>
       <Photos srcs={projectPhotos(project).map((photo) => photo.src)} />
     </div>
+  );
+}
+
+/**
+ * A fact of a project as a review reads it, each value with its source
+ * beside it to open; the timeline step by step.
+ */
+function FactValue({
+  id,
+  project,
+  title,
+}: {
+  id: FieldId;
+  project: Project;
+  title: (id: string) => string;
+}) {
+  if (id === "timeline") return <TimelineFacts project={project} />;
+  if (id === "website" && project.website)
+    return <SourceLink href={project.website} fact="nettside" />;
+  if (id === "budget")
+    return (
+      <span className="block space-y-0.5">
+        <span className="flex flex-wrap items-center gap-x-2">
+          {budgetValue(project)}
+          {project.budgetSource && (
+            <SourceLink href={project.budgetSource} fact="budsjett" />
+          )}
+        </span>
+        {(project.budgetEstimates ?? []).map((estimate) => (
+          <span
+            key={`${estimate.date} ${estimate.value}`}
+            className="flex flex-wrap items-center gap-x-2 font-normal text-ink-soft"
+          >
+            {budgetEstimate(estimate)}
+            {estimate.source && <SourceLink href={estimate.source} />}
+          </span>
+        ))}
+      </span>
+    );
+  const sourced = sourceKeys[id];
+  if (sourced && project[sourced])
+    return (
+      <span className="flex flex-wrap items-center gap-x-2">
+        {fields[id].show({ ...project, [sourced]: undefined }, title)}
+        <SourceLink href={project[sourced]} fact={fields[id].label.toLowerCase()} />
+      </span>
+    );
+  return fields[id].show(project, title);
+}
+
+/**
+ * A timeline as a review reads it: where the project stands, then each
+ * step on a line of its own with the page that dates it, then the events,
+ * consultations and earlier completion years, each with its page.
+ */
+function TimelineFacts({ project }: { project: Project }) {
+  const labels = stepLabels(project.timeline);
+  const now = nowIndex(project.timeline);
+  const events = timelineEvents(project);
+  const line = "flex flex-wrap items-center gap-x-2";
+  return (
+    <span className="block space-y-0.5" data-timeline-facts="">
+      <span className="block">{standingLabel(standing(project.timeline))}</span>
+      <ol className="list-none p-0 font-normal text-ink-soft">
+        {project.timeline.map((step, index) => (
+          <li key={step.id} className={line} data-step={step.phase}>
+            <span className={cx(index === now && "font-medium text-ink")}>
+              {[labels[index], step.date && formatPhaseDate(step.date)]
+                .filter(Boolean)
+                .join(" ")}
+            </span>
+            {index === now && (
+              <span className="text-xs font-medium text-muted">nå</span>
+            )}
+            {step.source && (
+              <SourceLink href={step.source} fact={labels[index].toLowerCase()} />
+            )}
+          </li>
+        ))}
+      </ol>
+      {events.length > 0 && (
+        <ul className="list-none p-0 font-normal text-ink-soft">
+          {events.map((event) => (
+            <li key={event.id} className={line} data-event="">
+              <span>
+                {event.consultation
+                  ? `${consultationSummary(event)}, åpnet ${formatEventDate(event.date)}`
+                  : `${event.title} ${formatPhaseDate(event.date)}`}
+              </span>
+              {event.sourceUrl && (
+                <SourceLink href={event.sourceUrl} fact={event.title.toLowerCase()} />
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {(project.yearEstimates ?? []).map((estimate) => (
+        <span
+          key={`${estimate.date} ${estimate.value}`}
+          className={cx(line, "font-normal text-ink-soft")}
+        >
+          Ferdig {estimate.value} ifølge anslag fra {formatPhaseDate(estimate.date)}
+          {estimate.source && <SourceLink href={estimate.source} />}
+        </span>
+      ))}
+    </span>
   );
 }
 
@@ -1053,7 +1442,7 @@ function AgentBody({
       {drawing}
       {suggestion.projectId ? (
         <p className="text-ui text-ink-soft">
-          Fyller ut {joinNames(read.filled.map((field) => rawFieldNames[field]))}.
+          Fyller ut {filledNames(read)}.
         </p>
       ) : (
         <ProjectBody
@@ -1229,6 +1618,27 @@ function Byline({
         {note}
       </blockquote>
     </figure>
+  );
+}
+
+/**
+ * What an agent made of a suggestion waiting: what it filled in of a
+ * member's new project, and its assessment, quoted as its note is.
+ */
+function AgentMarksNote({ suggestion }: { suggestion: Suggestion }) {
+  const { agentReview, agentEdited } = suggestion;
+  if (!agentReview && !agentEdited) return null;
+  const note = [
+    agentEdited &&
+      `Fylte ut ${joinNames(agentEdited.fields)}.${agentEdited.how ? ` Tegning: ${agentEdited.how}` : ""}`,
+    agentReview?.text,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+  return (
+    <div data-agent-marks="">
+      <Byline author="Agent" note={note} agent />
+    </div>
   );
 }
 
@@ -1414,7 +1824,7 @@ function SuggestionRow({
           </span>
           {suggestion.status === "rejected" && suggestion.reason && (
             <span className="truncate text-xs text-danger">
-              {suggestion.reason}
+              {suggestion.byAgent && section !== "mine" ? `Agent: ${suggestion.reason}` : suggestion.reason}
             </span>
           )}
         </span>
@@ -1450,6 +1860,7 @@ function SuggestionRow({
                   agent={agent}
                 />
               )}
+              {section !== "mine" && <AgentMarksNote suggestion={suggestion} />}
               {suggestion.kind === "project" && (
                 <ProjectBody
                   project={suggestion.data.project}
