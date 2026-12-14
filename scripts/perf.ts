@@ -15,8 +15,28 @@
  *           mobile  = 390×844 phone UA, CPU 6× slower, 1.6 Mbit/s 150 ms RTT (slow 4G).
  * Each run is a fresh context (cold HTTP cache, no localStorage) except
  * the welcome row and place hint dismissed, as in the specs.
+ *
+ * `--visit` picks which load is measured:
+ *   first    (default) the first visit, as above;
+ *   repeat   a second visit: a first load warms a profile on disk (its HTTP
+ *            and code caches and the service worker, which registers under
+ *            automation here as `planfri:service-worker` asks), then a new
+ *            tab opens the page again, then reloads it (`reload_*`);
+ *   evicted  the same, with the browser's HTTP cache emptied before the
+ *            second visit, as after its eviction or a long time away: what
+ *            the service worker's own caches keep is all that's left.
+ * Throttling reaches workers' requests too, the service worker's and
+ * MapLibre's (a page's emulation doesn't), and `net_*` counts what came
+ * over the network, from the page or a worker, rather than from a cache
+ * (`--net-log` lists it). `kb_*` and `requests` are the page's own, as
+ * before: MapLibre's tiles are in `net_*` only. A page that raced the
+ * network by the service worker's static route counts as a request of 0
+ * bytes: Chromium reports none for it.
  */
-import { chromium, type Page } from "@playwright/test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type Browser, type BrowserContext, chromium, type Page } from "@playwright/test";
 
 const args = process.argv.slice(2);
 const base = args.find((a) => a.startsWith("http")) ?? "http://localhost:3977";
@@ -30,6 +50,10 @@ const path = opt("path", "/");
 const interaction = !args.includes("--no-interaction");
 const jsonOut = opt("json", "");
 const gpu = args.includes("--gpu");
+const visit = opt("visit", "first");
+/** Lists each request answered from the network, on stderr. */
+const netLog = args.includes("--net-log");
+if (!["first", "repeat", "evicted"].includes(visit)) throw new Error(`--visit ${visit}: first, repeat or evicted`);
 
 type Profile = {
   name: string;
@@ -82,61 +106,279 @@ async function frameStats(page: Page, act: () => Promise<void>) {
   };
 }
 
-async function once(profile: Profile) {
-  const browser = await chromium.launch({
-    args: [
-      "--font-render-hinting=none",
-      ...(gpu
-        ? ["--use-gl=angle", "--use-angle=gl-egl", "--enable-gpu", "--ignore-gpu-blocklist"]
-        : ["--enable-unsafe-swiftshader"]),
-    ],
+/** What one load fetched: from anywhere, and what of it came over the network. */
+type Tally = {
+  requests: number;
+  bytes: Record<"js" | "css" | "html" | "img" | "font" | "other" | "firstParty" | "total", number>;
+  /** Requests answered from the network, by the page or a worker, not from a cache. */
+  netRequests: number;
+  netBytes: number;
+  /** The page's requests the service worker answered. */
+  fromWorker: number;
+};
+const newTally = (): Tally => ({
+  requests: 0,
+  bytes: { js: 0, css: 0, html: 0, img: 0, font: 0, other: 0, firstParty: 0, total: 0 },
+  netRequests: 0,
+  netBytes: 0,
+  fromWorker: 0,
+});
+
+type ResponseEvent = {
+  requestId: string;
+  type: string;
+  response: {
+    url: string;
+    fromDiskCache?: boolean;
+    fromServiceWorker?: boolean;
+    fromPrefetchCache?: boolean;
+    /** Set when a static route answered: `network` when it went past the worker to the network. */
+    serviceWorkerRouterInfo?: { actualSourceType?: string };
+  };
+};
+/**
+ * Counts a target's requests into `tally()`: the page's (all of them, as
+ * before, and those from the network) or a worker's (only those from the
+ * network).
+ */
+function counter(tally: () => Tally, worker: boolean) {
+  const responses = new Map<string, ResponseEvent>();
+  const cached = new Set<string>();
+  return {
+    response: (e: ResponseEvent) => responses.set(e.requestId, e),
+    servedFromCache: (e: { requestId: string }) => cached.add(e.requestId),
+    finished: (e: { requestId: string; encodedDataLength: number }) => {
+      const t = tally();
+      const r = responses.get(e.requestId);
+      const n = e.encodedDataLength;
+      const routedPast = r?.response.serviceWorkerRouterInfo?.actualSourceType === "network";
+      const network =
+        !cached.has(e.requestId) &&
+        !r?.response.fromDiskCache &&
+        !r?.response.fromPrefetchCache &&
+        (!r?.response.fromServiceWorker || routedPast);
+      if (network) {
+        t.netRequests++;
+        t.netBytes += n;
+        if (netLog) console.error(`  net ${worker ? "worker" : "page  "} ${Math.round(n / 1024)} kB ${r?.response.url.slice(0, 110)}`);
+      }
+      if (worker) return;
+      if (r?.response.fromServiceWorker && !routedPast) t.fromWorker++;
+      t.requests++;
+      t.bytes.total += n;
+      if (r?.response.url.startsWith(base)) t.bytes.firstParty += n;
+      const k =
+        r?.type === "Script" ? "js" : r?.type === "Stylesheet" ? "css" : r?.type === "Document" ? "html" : r?.type === "Image" ? "img" : r?.type === "Font" ? "font" : "other";
+      t.bytes[k] += n;
+    },
+  };
+}
+
+/**
+ * Throttles and counts workers' own requests, which a page's CDP session
+ * neither sees nor throttles: the service worker's, and MapLibre's (its
+ * dedicated workers fetch the base map's tiles and glyphs). Attached from
+ * the browser's session as each starts (legacy, unflattened sessions, as
+ * Playwright's CDP session can't address flattened ones).
+ */
+async function tapWorkers(browser: Browser, profile: Profile, tally: () => Tally) {
+  const session = await browser.newBrowserCDPSession();
+  const sessions = new Map<string, ReturnType<typeof counter>>();
+  let id = 0;
+  const send = (sessionId: string, method: string, params: object = {}) =>
+    session
+      .send("Target.sendMessageToTarget", { sessionId, message: JSON.stringify({ id: ++id, method, params }) })
+      .catch(() => {});
+  session.on("Target.receivedMessageFromTarget", ({ sessionId, message }) => {
+    const count = sessions.get(sessionId);
+    const { method, params } = JSON.parse(message) as { method?: string; params: never };
+    if (!count || !method) return;
+    if (method === "Network.responseReceived") count.response(params);
+    if (method === "Network.requestServedFromCache") count.servedFromCache(params);
+    if (method === "Network.loadingFinished") count.finished(params);
   });
-  const context = await browser.newContext({
+  const attached = new Set<string>();
+  const attach = async (info: { targetId: string; type: string }) => {
+    if ((info.type !== "service_worker" && info.type !== "worker") || attached.has(info.targetId)) return;
+    attached.add(info.targetId);
+    const { sessionId } = await session.send("Target.attachToTarget", { targetId: info.targetId, flatten: false });
+    sessions.set(sessionId, counter(tally, true));
+    await send(sessionId, "Network.enable");
+    await send(sessionId, "Network.emulateNetworkConditions", {
+      offline: false,
+      latency: profile.rtt,
+      downloadThroughput: profile.down,
+      uploadThroughput: profile.up,
+    });
+  };
+  session.on("Target.targetCreated", ({ targetInfo }) => void attach(targetInfo).catch(() => {}));
+  session.on("Target.targetDestroyed", ({ targetId }) => attached.delete(targetId));
+  await session.send("Target.setDiscoverTargets", { discover: true });
+}
+
+
+async function measure(page: Page, profile: Profile, tally: Tally, navigate: () => Promise<unknown>, interact: boolean) {
+  const t0 = Date.now();
+  await navigate();
+  await page.waitForFunction(
+    () => (window as unknown as { __perf: Record<string, number> }).__perf.mapDots,
+    null,
+    { timeout: 120_000 },
+  );
+  await page
+    .waitForFunction(() => (window as unknown as { __perf: Record<string, number> }).__perf.projectsDrawn, null, {
+      timeout: 20_000,
+    })
+    .catch(() => {});
+  // And the base map's first view in full, as far as a slow phone gets.
+  await page
+    .waitForFunction(() => (window as unknown as { __perf: Record<string, number> }).__perf.basemap, null, {
+      timeout: profile.mobile ? 45_000 : 20_000,
+    })
+    .catch(() => {});
+  // Let late long tasks (basemap, idle preloads) land.
+  await page.waitForTimeout(3000);
+  const wall = Date.now() - t0;
+  const m = await page.evaluate(() => {
+    const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming;
+    const fcp = performance.getEntriesByName("first-contentful-paint")[0]?.startTime ?? 0;
+    const p = (window as unknown as { __perf: Record<string, number> }).__perf;
+    return {
+      ttfb: nav.responseStart,
+      fcp,
+      lcp: p.lcp,
+      dcl: nav.domContentLoadedEventEnd,
+      load: nav.loadEventEnd,
+      hydrated: p.hydrated ?? 0,
+      mapDots: p.mapDots ?? 0,
+      projectsDrawn: p.projectsDrawn ?? 0,
+      baseDrawn: p.baseDrawn ?? 0,
+      basemap: p.basemap ?? 0,
+      tbt: p.tbt,
+      longTasks: p.longTasks,
+      cls: p.cls,
+      domNodes: document.getElementsByTagName("*").length,
+      heapMB: ((performance as unknown as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize ?? 0) / 1e6,
+    };
+  });
+
+  const result: Record<string, number> = {
+    ...m,
+    wall,
+    requests: tally.requests,
+    ...Object.fromEntries(Object.entries(tally.bytes).map(([k, v]) => [`kb_${k}`, v / 1024])),
+    net_requests: tally.netRequests,
+    net_kb: tally.netBytes / 1024,
+    sw_served: tally.fromWorker,
+  };
+
+  if (interact) {
+    // The map is panned first: on phones the list scroll raises the drawer
+    // over the map, so a pan after it would press a list card instead.
+    const map = page.locator("[data-project-map]").first();
+    const mb = await map.boundingBox();
+    if (mb) {
+      const cx = mb.x + mb.width * (profile.mobile ? 0.5 : 0.7);
+      const cy = mb.y + mb.height * (profile.mobile ? 0.3 : 0.5);
+      const s = await frameStats(page, async () => {
+        await page.mouse.move(cx, cy);
+        await page.mouse.down();
+        for (let i = 0; i < 40; i++) {
+          await page.mouse.move(cx + Math.sin(i / 6) * 150, cy + Math.cos(i / 6) * 80);
+          await page.waitForTimeout(16);
+        }
+        await page.mouse.up();
+        // Zoom in and out with the wheel.
+        for (let i = 0; i < 6; i++) {
+          await page.mouse.wheel(0, i < 3 ? -200 : 200);
+          await page.waitForTimeout(150);
+        }
+        await page.waitForTimeout(500);
+      });
+      for (const [k, v] of Object.entries(s)) result[`mapPan_${k}`] = v;
+    }
+    // Unthrottled network for interaction; CPU throttle stays.
+    const list = page.locator("[data-drawer-scroll]").first();
+    if (await list.count()) {
+      const box = await list.boundingBox();
+      if (box) {
+        const s = await frameStats(page, async () => {
+          await page.mouse.move(box.x + box.width / 2, box.y + Math.min(box.height / 2, 300));
+          for (let i = 0; i < 40; i++) {
+            await page.mouse.wheel(0, 120);
+            await page.waitForTimeout(30);
+          }
+          await page.waitForTimeout(300);
+        });
+        for (const [k, v] of Object.entries(s)) result[`listScroll_${k}`] = v;
+      }
+    }
+  }
+  return result;
+}
+
+/** Waits for the service worker the page registered to be active, if it registers one. */
+async function serviceWorkerReady(page: Page) {
+  const registered = await page.evaluate(async () => {
+    // The page registers it once loaded and idle, long before the base map is in.
+    for (let i = 0; i < 20; i++) {
+      if (await navigator.serviceWorker?.getRegistration()) return true;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    return false;
+  });
+  if (!registered) return false;
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => {}));
+  // Its caches filling with what the page goes on fetching.
+  await page.waitForTimeout(3000);
+  return true;
+}
+
+/** The welcome row and place hint dismissed, as in the specs; the service worker asked for. */
+const seeded = [
+  { name: "planfri-welcome-dismissed", value: "1" },
+  { name: "planfri-place-hint-dismissed", value: "1" },
+  // The service worker registers under automation only when asked.
+  { name: "planfri:service-worker", value: "on" },
+];
+
+async function once(profile: Profile) {
+  const args = [
+    "--font-render-hinting=none",
+    ...(gpu
+      ? ["--use-gl=angle", "--use-angle=gl-egl", "--enable-gpu", "--ignore-gpu-blocklist"]
+      : ["--enable-unsafe-swiftshader"]),
+  ];
+  const device = {
     viewport: profile.viewport,
     isMobile: profile.mobile,
     hasTouch: profile.mobile,
     userAgent: profile.mobile ? phoneUA : undefined,
-    storageState: {
-      cookies: [],
-      origins: [
-        {
-          origin: base,
-          localStorage: [
-            { name: "planfri-welcome-dismissed", value: "1" },
-            { name: "planfri-place-hint-dismissed", value: "1" },
-          ],
-        },
-      ],
-    },
-  });
-  const page = await context.newPage();
-  const cdp = await context.newCDPSession(page);
-  await cdp.send("Network.enable");
-  await cdp.send("Network.setCacheDisabled", { cacheDisabled: false });
-  await cdp.send("Network.emulateNetworkConditions", {
-    offline: false,
-    latency: profile.rtt,
-    downloadThroughput: profile.down,
-    uploadThroughput: profile.up,
-  });
-  await cdp.send("Emulation.setCPUThrottlingRate", { rate: profile.cpu });
-
-  const bytes = { js: 0, css: 0, html: 0, img: 0, font: 0, other: 0, firstParty: 0, total: 0 };
-  let requests = 0;
-  cdp.on("Network.loadingFinished", () => requests++);
-  const types = new Map<string, { type: string; url: string }>();
-  cdp.on("Network.responseReceived", (e) => types.set(e.requestId, { type: e.type, url: e.response.url }));
-  cdp.on("Network.loadingFinished", (e) => {
-    const t = types.get(e.requestId);
-    const n = e.encodedDataLength;
-    bytes.total += n;
-    if (t?.url.startsWith(base)) bytes.firstParty += n;
-    const k =
-      t?.type === "Script" ? "js" : t?.type === "Stylesheet" ? "css" : t?.type === "Document" ? "html" : t?.type === "Image" ? "img" : t?.type === "Font" ? "font" : "other";
-    bytes[k] += n;
-  });
-
-  await page.addInitScript(() => {
+  };
+  let context: BrowserContext;
+  let browser: Browser;
+  let profileDir = "";
+  if (visit === "first") {
+    browser = await chromium.launch({ args });
+    context = await browser.newContext({
+      ...device,
+      storageState: { cookies: [], origins: [{ origin: base, localStorage: seeded }] },
+    });
+  } else {
+    // A profile on disk, as a returning visitor's: off the record, as a
+    // new context is, Chromium keeps no V8 code cache for the HTTP cache's
+    // scripts, so a repeat visit without the worker would compile them all
+    // again, as no real browser does. Its Browser comes from a second
+    // connection, for the CDP session the worker's tap needs.
+    profileDir = mkdtempSync(join(tmpdir(), "planfri-perf-"));
+    const port = 9300 + Math.floor(Math.random() * 600);
+    context = await chromium.launchPersistentContext(profileDir, { args: [...args, `--remote-debugging-port=${port}`], ...device });
+    await context.addInitScript((items) => {
+      for (const { name, value } of items) localStorage.setItem(name, value);
+    }, seeded);
+    browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
+  }
+  await context.addInitScript(() => {
     const w = window as unknown as { __perf: Record<string, number> };
     w.__perf = { lcp: 0, tbt: 0, longTasks: 0, cls: 0 };
     new PerformanceObserver((l) => {
@@ -230,96 +472,55 @@ async function once(profile: Profile) {
     };
     requestAnimationFrame(watch);
   });
+  let tally = newTally();
+  await tapWorkers(browser, profile, () => tally);
+  const open = async () => {
+    const page = await context.newPage();
+    const cdp = await context.newCDPSession(page);
+    await cdp.send("Network.enable");
+    await cdp.send("Network.setCacheDisabled", { cacheDisabled: false });
+    await cdp.send("Network.emulateNetworkConditions", {
+      offline: false,
+      latency: profile.rtt,
+      downloadThroughput: profile.down,
+      uploadThroughput: profile.up,
+    });
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: profile.cpu });
+    const count = counter(() => tally, false);
+    cdp.on("Network.responseReceived", count.response);
+    cdp.on("Network.requestServedFromCache", count.servedFromCache);
+    cdp.on("Network.loadingFinished", count.finished);
+    return { page, cdp };
+  };
 
-  const t0 = Date.now();
-  await page.goto(base + path, { waitUntil: "load", timeout: 120_000 });
-  await page.waitForFunction(
-    () => (window as unknown as { __perf: Record<string, number> }).__perf.mapDots,
-    null,
-    { timeout: 120_000 },
-  );
-  await page
-    .waitForFunction(() => (window as unknown as { __perf: Record<string, number> }).__perf.projectsDrawn, null, {
-      timeout: 20_000,
-    })
-    .catch(() => {});
-  // And the base map's first view in full, as far as a slow phone gets.
-  await page
-    .waitForFunction(() => (window as unknown as { __perf: Record<string, number> }).__perf.basemap, null, {
-      timeout: profile.mobile ? 45_000 : 20_000,
-    })
-    .catch(() => {});
-  // Let late long tasks (basemap, idle preloads) land.
-  await page.waitForTimeout(3000);
-  const wall = Date.now() - t0;
-  const m = await page.evaluate(() => {
-    const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming;
-    const fcp = performance.getEntriesByName("first-contentful-paint")[0]?.startTime ?? 0;
-    const p = (window as unknown as { __perf: Record<string, number> }).__perf;
-    return {
-      ttfb: nav.responseStart,
-      fcp,
-      lcp: p.lcp,
-      dcl: nav.domContentLoadedEventEnd,
-      load: nav.loadEventEnd,
-      hydrated: p.hydrated ?? 0,
-      mapDots: p.mapDots ?? 0,
-      projectsDrawn: p.projectsDrawn ?? 0,
-      baseDrawn: p.baseDrawn ?? 0,
-      basemap: p.basemap ?? 0,
-      tbt: p.tbt,
-      longTasks: p.longTasks,
-      cls: p.cls,
-      domNodes: document.getElementsByTagName("*").length,
-      heapMB: ((performance as unknown as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize ?? 0) / 1e6,
-    };
-  });
-
-  const result: Record<string, number> = { ...m, wall, requests, ...Object.fromEntries(Object.entries(bytes).map(([k, v]) => [`kb_${k}`, v / 1024])) };
-
-  if (interaction) {
-    // The map is panned first: on phones the list scroll raises the drawer
-    // over the map, so a pan after it would press a list card instead.
-    const map = page.locator("[data-project-map]").first();
-    const mb = await map.boundingBox();
-    if (mb) {
-      const cx = mb.x + mb.width * (profile.mobile ? 0.5 : 0.7);
-      const cy = mb.y + mb.height * (profile.mobile ? 0.3 : 0.5);
-      const s = await frameStats(page, async () => {
-        await page.mouse.move(cx, cy);
-        await page.mouse.down();
-        for (let i = 0; i < 40; i++) {
-          await page.mouse.move(cx + Math.sin(i / 6) * 150, cy + Math.cos(i / 6) * 80);
-          await page.waitForTimeout(16);
-        }
-        await page.mouse.up();
-        // Zoom in and out with the wheel.
-        for (let i = 0; i < 6; i++) {
-          await page.mouse.wheel(0, i < 3 ? -200 : 200);
-          await page.waitForTimeout(150);
-        }
-        await page.waitForTimeout(500);
-      });
-      for (const [k, v] of Object.entries(s)) result[`mapPan_${k}`] = v;
-    }
-    // Unthrottled network for interaction; CPU throttle stays.
-    const list = page.locator("[data-drawer-scroll]").first();
-    if (await list.count()) {
-      const box = await list.boundingBox();
-      if (box) {
-        const s = await frameStats(page, async () => {
-          await page.mouse.move(box.x + box.width / 2, box.y + Math.min(box.height / 2, 300));
-          for (let i = 0; i < 40; i++) {
-            await page.mouse.wheel(0, 120);
-            await page.waitForTimeout(30);
-          }
-          await page.waitForTimeout(300);
-        });
-        for (const [k, v] of Object.entries(s)) result[`listScroll_${k}`] = v;
-      }
-    }
+  let result: Record<string, number>;
+  if (visit === "first") {
+    const { page } = await open();
+    result = await measure(page, profile, tally, () => page.goto(base + path, { waitUntil: "load", timeout: 120_000 }), interaction);
+  } else {
+    const warm = await open();
+    await measure(warm.page, profile, tally, () => warm.page.goto(base + path, { waitUntil: "load", timeout: 120_000 }), false);
+    // The base map's tiles in, to be found again.
+    await warm.page
+      .waitForFunction(() => (window as unknown as { __perf: Record<string, number> }).__perf.basemap, null, { timeout: 60_000 })
+      .catch(() => {});
+    const worker = await serviceWorkerReady(warm.page);
+    await warm.page.close();
+    const { page, cdp } = await open();
+    if (visit === "evicted") await cdp.send("Network.clearBrowserCache");
+    tally = newTally();
+    const second = await measure(page, profile, tally, () => page.goto(base + path, { waitUntil: "load", timeout: 120_000 }), false);
+    await page
+      .waitForFunction(() => (window as unknown as { __perf: Record<string, number> }).__perf.basemap, null, { timeout: 30_000 })
+      .catch(() => {});
+    second.basemap = await page.evaluate(() => (window as unknown as { __perf: Record<string, number> }).__perf.basemap ?? 0);
+    tally = newTally();
+    const third = await measure(page, profile, tally, () => page.reload({ waitUntil: "load", timeout: 120_000 }), interaction);
+    result = { ...second, worker: Number(worker), ...Object.fromEntries(Object.entries(third).map(([k, v]) => [`reload_${k}`, v])) };
   }
+  await context.close();
   await browser.close();
+  if (profileDir) rmSync(profileDir, { recursive: true, force: true });
   return result;
 }
 
