@@ -23,12 +23,12 @@ import {
   textOn,
   type TransitLadder,
   type TransitMode,
-  transitFiles,
   transitModeColors,
   transitModeColorsDark,
   transitStrandSpacing,
   transitStrandWidths,
 } from "../lib/transit";
+import { transitSourceData } from "./transit-data";
 
 type Expression = maplibregl.ExpressionSpecification;
 type Layer = maplibregl.LayerSpecification;
@@ -722,17 +722,22 @@ export function withTransit(
         type: "geojson",
         // Corridors and marks are files of their own, so MapLibre's worker
         // reads and indexes each once.
-        data: transitFiles.edges,
+        data: transitSourceData("edges"),
         // Offset strands reach past their tile.
         buffer: 96,
         tolerance: 0.3,
       },
-      [markSource]: { type: "geojson", data: transitFiles.marks },
+      [markSource]: { type: "geojson", data: transitSourceData("marks") },
       // Read only once the speed view is first shown.
       ...(speeds
         ? {
-            [transitSpeedSource]: { type: "geojson", data: transitFiles.speeds, buffer: 64, tolerance: 0.3 },
-            [transitConstructionSource]: { type: "geojson", data: transitFiles.construction, buffer: 64, tolerance: 0.3 },
+            [transitSpeedSource]: { type: "geojson", data: transitSourceData("speeds"), buffer: 64, tolerance: 0.3 },
+            [transitConstructionSource]: {
+              type: "geojson",
+              data: transitSourceData("construction"),
+              buffer: 64,
+              tolerance: 0.3,
+            },
           }
         : {}),
     },

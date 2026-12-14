@@ -18,7 +18,7 @@
  * what it writes. Downloads are kept in the system's temp folder.
  */
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -29,7 +29,8 @@ import {
   splitNetwork,
   type TransitBuild,
 } from "../app/lib/transit-build";
-import { transitPaths } from "../app/lib/transit";
+import { type TransitFile, transitFileAddress, transitFileNames, transitFiles, type TransitNetworkIndexFile } from "../app/lib/transit";
+import { packFeatures, type TransitPacked, unpackFeatures } from "../app/lib/transit-pack";
 import { buildConstruction } from "../app/lib/transit-construction";
 import { buildSpeeds } from "../app/lib/transit-speeds";
 
@@ -178,20 +179,41 @@ out body geom;`;
 
 const out = join(process.cwd(), "public");
 
+/**
+ * A file of the build public/transit holds, by its name in transitFiles:
+ * at the address the manifest gives, else (a build from before files were
+ * named by their content) at its plain name; unpacked where packed.
+ */
+function served<T>(name: TransitFile): T {
+  const named = join(out, transitFiles[name]);
+  const path = existsSync(named) ? named : join(out, `transit/${transitFileNames[name]}.json`);
+  const data = JSON.parse(readFileSync(path, "utf8")) as T | TransitPacked;
+  return (data && typeof data === "object" && "f" in data && "t" in data ? unpackFeatures(data) : data) as T;
+}
+
 /** The build public/transit holds: its network whole (as written before it was split) or in two. */
 function written(): Omit<TransitBuild, "report"> {
-  const read = <T>(path: string) => JSON.parse(readFileSync(join(out, path), "utf8")) as T;
   type Network = TransitBuild["network"];
   const whole = join(out, "transit/network.json");
-  const network: Network = existsSync(whole)
-    ? (JSON.parse(readFileSync(whole, "utf8")) as Network)
-    : {
-        type: "FeatureCollection",
-        features: [transitPaths.edges, transitPaths.marks]
-          .flatMap((path) => read<Network>(path).features)
-          .sort((a, b) => (a.id ?? 0) - (b.id ?? 0)),
-      };
-  return { network, index: read(transitPaths.lines), sections: read(transitPaths.sections) };
+  let network: Network;
+  if (existsSync(whole)) network = JSON.parse(readFileSync(whole, "utf8")) as Network;
+  else {
+    // Stations and names are served without their lines, which the index keeps.
+    const index = served<TransitNetworkIndexFile>("networkIndex");
+    const linesOf = new Map<number, string[]>();
+    for (const [line, pairs] of Object.entries(index.lines))
+      for (let at = 0; at < pairs.length; at += 2) linesOf.set(pairs[at], [...(linesOf.get(pairs[at]) ?? []), line]);
+    const marks = served<Network>("marks").features.map((feature) =>
+      feature.properties.l || feature.id === undefined
+        ? feature
+        : { ...feature, properties: { ...feature.properties, l: `|${(linesOf.get(feature.id) ?? []).join("|")}|` } },
+    );
+    network = {
+      type: "FeatureCollection",
+      features: [...served<Network>("edges").features, ...marks].sort((a, b) => (a.id ?? 0) - (b.id ?? 0)),
+    };
+  }
+  return { network, index: served("lines"), sections: served("sections") };
 }
 
 async function downloaded() {
@@ -215,40 +237,48 @@ async function osmTracks() {
 
 const build = split || speedsOnly ? { ...written(), tracks: null } : await downloaded();
 const { network, index, sections } = build;
-const served = splitNetwork(network);
+const servedNetwork = splitNetwork(network);
 // The speed limits, read onto the corridors as served, and the railways
 // being built; kept as they were where nothing is downloaded.
-let speeds: string;
-let construction: string;
+type Features = Parameters<typeof packFeatures>[0];
+let speeds: Features;
+let construction: Features;
 if (split) {
-  speeds = readFileSync(join(out, transitPaths.speeds), "utf8");
-  construction = readFileSync(join(out, transitPaths.construction), "utf8");
+  speeds = served("speeds");
+  construction = served("construction");
 } else {
-  const read = buildSpeeds(served.edges.features, build.tracks ?? (await osmTracks()));
+  const read = buildSpeeds(servedNetwork.edges.features, build.tracks ?? (await osmTracks()));
   console.log(read.report);
-  speeds = JSON.stringify(read.speeds);
+  speeds = read.speeds as Features;
   const built = buildConstruction(await cached("osm-construction.json", () => overpass<OsmTrack>(constructionQuery)));
   console.log(built.report);
-  construction = JSON.stringify(built.construction);
+  construction = built.construction as Features;
 }
 mkdirSync(join(out, "transit"), { recursive: true });
-const files = {
-  [transitPaths.edges]: JSON.stringify(served.edges),
-  [transitPaths.marks]: JSON.stringify(served.marks),
-  [transitPaths.networkIndex]: JSON.stringify(served.index),
-  [transitPaths.lines]: JSON.stringify(index),
-  [transitPaths.sections]: JSON.stringify(sections),
-  [transitPaths.speeds]: speeds,
-  [transitPaths.construction]: construction,
+const files: Record<TransitFile, string> = {
+  edges: JSON.stringify(packFeatures(servedNetwork.edges)),
+  marks: JSON.stringify(packFeatures(servedNetwork.marks)),
+  networkIndex: JSON.stringify(servedNetwork.index),
+  lines: JSON.stringify(index),
+  sections: JSON.stringify(sections),
+  speeds: JSON.stringify(packFeatures(speeds)),
+  construction: JSON.stringify(packFeatures(construction)),
 };
-for (const [path, text] of Object.entries(files)) writeFileSync(join(out, path), text);
-// The network as one file, as builds before the split wrote it.
-rmSync(join(out, "transit/network.json"), { force: true });
-// The map reads them at an address naming this build (see transitFiles).
-const version = createHash("sha256").update(Object.values(files).join("\n")).digest("hex").slice(0, 12);
+// Each file is named by its content (edges.0123456789ab.json), so browsers
+// keep it for good, and the map learns the names from transit-version.ts.
+// What's left of earlier builds goes.
+const hashes = Object.fromEntries(
+  Object.entries(files).map(([name, text]) => [name, createHash("sha256").update(text).digest("hex").slice(0, 12)]),
+) as Record<TransitFile, string>;
+const names = Object.fromEntries(
+  Object.keys(files).map((name) => [name, transitFileAddress(name as TransitFile, hashes[name as TransitFile]).slice("/transit/".length)]),
+);
+for (const old of readdirSync(join(out, "transit")))
+  if (!Object.values(names).includes(old)) rmSync(join(out, "transit", old));
+for (const [name, text] of Object.entries(files)) writeFileSync(join(out, "transit", names[name]), text);
 writeFileSync(
   join(process.cwd(), "app/lib/transit-version.ts"),
-  `/** Written by scripts/transit.ts: the build public/transit holds. */\nexport const transitVersion = "${version}";\n`,
+  `/** Written by scripts/transit.ts: the files of the build public/transit holds, each named by its content. */\nexport const transitHashes = ${JSON.stringify(hashes, null, 2)};\n`,
 );
-const size = (path: string) => `${path} (${Math.round(files[path].length / 1024)} kB)`;
-console.log(`Wrote ${Object.keys(files).map(size).join(", ")}, version ${version}.`);
+const size = (name: string) => `${names[name]} (${Math.round(files[name as TransitFile].length / 1024)} kB)`;
+console.log(`Wrote ${Object.keys(files).map(size).join(", ")}.`);

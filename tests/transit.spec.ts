@@ -7,7 +7,9 @@ import {
   type EnturStopPlace,
   type OsmRoute,
   type OsmTrack,
+  splitNetwork,
 } from "../app/lib/transit-build";
+import { packFeatures, unpackFeatures } from "../app/lib/transit-pack";
 import { sectionAt } from "../app/components/transit-state";
 import { transitModeColors } from "../app/lib/transit";
 import { countCrossings, orderStrands, type OrderChain, swapTargets } from "../app/lib/transit-order";
@@ -114,6 +116,29 @@ const northToSouth = (feature: ReturnType<typeof strands>[number]) => {
   // Slot 0 is the left: north going east.
   return points[points.length - 1][0] > points[0][0] ? colors : colors.reverse();
 };
+
+test("the network is served packed, its marks without what the map doesn't read, and reads back the same", () => {
+  const { network } = buildTransit({
+    lines: [line("TST:Line:A", "A", "metro", "8DC63F", stations, route(west, middle, east))],
+    routes: [],
+  });
+  const served = splitNetwork(network);
+  // Stations and names leave their lines to the index, and a station its own stop.
+  for (const mark of served.marks.features) {
+    expect(mark.properties.l).toBeUndefined();
+    expect(mark.properties.id).toBeUndefined();
+    expect(mark.properties.p).toBeTruthy();
+  }
+  const marks = network.features.filter((feature) => feature.properties.k !== "e").map((feature) => feature.id);
+  expect(served.index.marks).toEqual([marks[0], marks[marks.length - 1]]);
+  expect(Object.keys(served.index.lines)).toEqual(["TST:Line:A"]);
+  // Packed, each file reads back as the GeoJSON it was, ids and all.
+  for (const collection of [served.edges, served.marks]) {
+    const packed = JSON.parse(JSON.stringify(packFeatures(collection)));
+    expect(unpackFeatures(packed).features).toEqual(collection.features);
+    expect(JSON.stringify(packed).length).toBeLessThan(JSON.stringify(collection).length);
+  }
+});
 
 test("lines on a double track draw as one corridor, side by side", () => {
   const track = route(west, middle, east);

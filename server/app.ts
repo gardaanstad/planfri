@@ -103,10 +103,9 @@ export function createApp({ assets, serveStatic, compress: compressed, productio
     const embed = path === "/embed" || path.startsWith("/embed/");
     if (embed || production)
       c.header("Content-Security-Policy", embed ? "frame-ancestors *" : "frame-ancestors 'self'");
-    // The transit layer's network changes with the timetables, a few times
-    // a year: browsers keep it a day, and use it while checking for a new one.
-    if (path.startsWith("/transit/"))
-      c.header("Cache-Control", "public, max-age=86400, stale-while-revalidate=604800");
+    // The transit layer's files are named by their content (scripts/transit.ts):
+    // they never change.
+    if (path.startsWith("/transit/")) c.header("Cache-Control", "public, max-age=31536000, immutable");
   });
 
   if (serveStatic) app.use(serveStatic);

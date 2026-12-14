@@ -7,7 +7,7 @@
  * map share.
  */
 
-import { transitVersion } from "./transit-version";
+import { transitHashes } from "./transit-version";
 
 export type TransitMode = "rail" | "metro" | "tram" | "ferry" | "cable";
 
@@ -121,32 +121,38 @@ export type TransitIndex = {
  * Every feature has a numeric `id`, its place in the network: the map sets
  * hover, pick and highlight state by it, which repaints without re-reading
  * the network. Stations and names list their lines in `l` as corridors
- * do; `o` is a corridor piece's or station's shift, in strands, where a
+ * do, as the build makes them; served, they leave them (and a station its
+ * own stop's `id`) to network-index.json. `o` is a corridor piece's or station's shift, in strands, where a
  * junction left its bundle off centre, and `d{i}` strand `i`'s own, where
  * it swaps places with another as it comes into a node.
  */
 export type TransitFeatureKind = "e" | "s" | "t";
 
 /**
- * The layer's files in public/, as the build writes them. The network is
- * written in two, each its own MapLibre source: its corridors (`edges`) and
- * its stations and names (`marks`), each feature keeping its `id`; and
- * `networkIndex`, which features show each line and station, for the map
- * to mark them without reading the network itself.
+ * The layer's files in public/transit, as the build writes them. The
+ * network is written in two, each its own MapLibre source: its corridors
+ * (`edges`) and its stations and names (`marks`), each feature keeping its
+ * `id`; and `networkIndex`, which features show each line and station, for
+ * the map to mark them without reading the network itself. The files of
+ * features are packed (transit-pack.ts).
  */
-export const transitPaths = {
-  edges: "/transit/edges.json",
-  marks: "/transit/marks.json",
-  networkIndex: "/transit/network-index.json",
-  lines: "/transit/lines.json",
-  sections: "/transit/sections.json",
-  speeds: "/transit/speeds.json",
-  construction: "/transit/construction.json",
+export const transitFileNames = {
+  edges: "edges",
+  marks: "marks",
+  networkIndex: "network-index",
+  lines: "lines",
+  sections: "sections",
+  speeds: "speeds",
+  construction: "construction",
 };
+export type TransitFile = keyof typeof transitFileNames;
+
+/** A file's address, named by its content: `/transit/edges.0123456789ab.json`. */
+export const transitFileAddress = (file: TransitFile, hash: string) => `/transit/${transitFileNames[file]}.${hash}.json`;
 
 /** public/transit/network-index.json; see `networkIndexOf` in transit-build.ts. */
 export type TransitNetworkIndexFile = {
-  /** The ids of the stations and names (marks.json's features). */
+  /** The ids of the stations and names (marks.json's features), as runs: `[first, last, first, last, …]`. */
   marks: number[];
   /** For each line, the features showing it: `[id, bits, id, bits, …]`, a corridor piece's bits its slots. */
   lines: Record<string, number[]>;
@@ -155,14 +161,14 @@ export type TransitNetworkIndexFile = {
 };
 
 /**
- * The files as the map reads them, named by the build that wrote them:
- * browsers keep them a day, so a new build's need a new address, and the
+ * The files as the map reads them, each named by its content: browsers keep
+ * them for good (vercel.json), a new build's have new names, and the
  * network and its sections (which refer to its corridors by place) are
  * always read from the same build.
  */
 export const transitFiles = Object.fromEntries(
-  Object.entries(transitPaths).map(([name, path]) => [name, `${path}?v=${transitVersion}`]),
-) as typeof transitPaths;
+  Object.keys(transitFileNames).map((file) => [file, transitFileAddress(file as TransitFile, transitHashes[file as TransitFile])]),
+) as Record<TransitFile, string>;
 
 /**
  * public/transit/sections.json: the stations each corridor's lines run it

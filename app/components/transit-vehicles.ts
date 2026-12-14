@@ -441,7 +441,7 @@ export function showVehicles(
   };
 
   // Once the network is in, those shown so far are put on their lines.
-  void loadSnapNetwork()
+  void loadSnapNetwork(map)
     .then((loaded) => {
       if (stopped) return;
       network = loaded;

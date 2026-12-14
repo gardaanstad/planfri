@@ -23,6 +23,7 @@ import {
   type TransitSections,
   transitFiles,
 } from "../lib/transit";
+import { readPacked } from "./transit-data";
 import { type SnapNetwork, snapNetwork } from "../lib/transit-snap";
 import type { TransitSection } from "./project-map";
 import { transitDimming, transitMarkSource, transitSource } from "./transit-style";
@@ -36,19 +37,46 @@ export type TransitNetworkIndex = {
   stations: Map<string, number[]>;
 };
 
+/**
+ * Once the map has read and drawn the network's corridors (or isn't
+ * reading them): what's read after them doesn't hold them up, and their
+ * file is in the browser's cache, rather than downloaded twice at once.
+ * Not waited for long.
+ */
+export function corridorsRead(map: maplibregl.Map | undefined) {
+  if (!map) return Promise.resolve();
+  return new Promise<void>((resolve) => {
+    const done = () => {
+      map.off("sourcedata", check);
+      clearTimeout(timer);
+      resolve();
+    };
+    const check = () => {
+      try {
+        if (!map.getSource(transitSource) || map.isSourceLoaded(transitSource)) done();
+      } catch {
+        done();
+      }
+    };
+    const timer = setTimeout(done, 10_000);
+    map.on("sourcedata", check);
+    check();
+  });
+}
+
 type EdgeFeature = {
   properties: Record<string, string | number>;
   geometry: { type: string; coordinates: unknown };
 };
 
 let snapping: Promise<SnapNetwork> | null = null;
-/** The network's corridors (edges.json), to put live vehicles on their lines; read once, again after a failure. */
-export function loadSnapNetwork() {
-  snapping ??= fetch(transitFiles.edges)
-    .then((response) => {
-      if (!response.ok) throw new Error(`${response.status}`);
-      return response.json() as Promise<{ features: EdgeFeature[] }>;
-    })
+/**
+ * The network's corridors (edges.json), to put live vehicles on their
+ * lines; read once `map` has, once, again after a failure.
+ */
+export function loadSnapNetwork(map?: maplibregl.Map) {
+  snapping ??= corridorsRead(map)
+    .then(() => readPacked<{ features: EdgeFeature[] }>("edges"))
     .then(({ features }) => snapNetwork(features))
     .catch((error) => {
       snapping = null;
@@ -72,8 +100,11 @@ export function loadNetworkIndex() {
         for (let at = 0; at < pairs.length; at += 2) shown.set(pairs[at], pairs[at + 1]);
         lines.set(line, shown);
       }
+      const marks = new Set<number>();
+      for (let at = 0; at < file.marks.length; at += 2)
+        for (let id = file.marks[at]; id <= file.marks[at + 1]; id++) marks.add(id);
       return {
-        marks: new Set(file.marks),
+        marks,
         lines,
         stations: new Map(Object.entries(file.stations)),
       };
@@ -92,11 +123,7 @@ let construction: ConstructionFile | null = null;
 let constructionLoading: Promise<ConstructionFile> | null = null;
 /** The railways being built (construction.json), for the speed view to match to projects; read once, again after a failure. */
 export function loadConstruction() {
-  constructionLoading ??= fetch(transitFiles.construction)
-    .then((response) => {
-      if (!response.ok) throw new Error(`${response.status}`);
-      return response.json() as Promise<ConstructionFile>;
-    })
+  constructionLoading ??= readPacked<ConstructionFile>("construction")
     .then((file) => (construction = file))
     .catch((error) => {
       constructionLoading = null;

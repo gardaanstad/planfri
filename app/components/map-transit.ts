@@ -8,7 +8,7 @@ import { type RefObject, useEffect, useRef, useState } from "react";
 import type maplibregl from "maplibre-gl";
 import type { ListProject, Point } from "../lib/data";
 import type { SectionLine } from "../lib/entur";
-import type { TransitLine, TransitMode } from "../lib/transit";
+import { type TransitLine, type TransitMode, transitFiles } from "../lib/transit";
 import { reducedMotion } from "../lib/media";
 import type { TransitMarks } from "./transit-state";
 import type { BaseTone } from "./map-style";
@@ -78,7 +78,21 @@ export type TransitLayer = {
  */
 export type TransitKit = typeof import("./transit-map");
 let transitCode: Promise<TransitKit> | null = null;
-const loadTransitKit = () => (transitCode ??= import("./transit-map"));
+/**
+ * The network's files, downloaded while the code is: MapLibre's workers
+ * then read them from the browser's cache rather than starting once the
+ * code is in. A failure leaves them to read them themselves.
+ */
+const warmTransitFiles = () =>
+  Promise.all(
+    [transitFiles.edges, transitFiles.marks].map((file) =>
+      fetch(file)
+        .then((response) => response.arrayBuffer())
+        .catch(() => null),
+    ),
+  );
+const loadTransitKit = () =>
+  (transitCode ??= Promise.all([import("./transit-map"), warmTransitFiles()]).then(([kit]) => kit));
 
 /** The transit layer's code, once it's first turned on; the ref has it as soon as it's in. */
 export function useTransitKit(on: boolean, kitRef: RefObject<TransitKit | null>) {
@@ -196,8 +210,10 @@ export function useTransitLayer(
       vehicles.current?.fade(marks.highlight);
     };
     transitRemark.current = remark;
+    // Read once the network is drawn, so as not to hold it up.
     kit
-      .loadNetworkIndex()
+      .corridorsRead(map)
+      .then(() => kit.loadNetworkIndex())
       .then((index) => {
         if (cancelled) return;
         marker = kit.transitMarker(map, index);

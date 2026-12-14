@@ -107,11 +107,20 @@ type Network = { type: "FeatureCollection"; features: Feature[] };
 /**
  * The network as the site serves it: its corridors and its marks (stations
  * and names) apart, one source each, and the index of which features show
- * each line and station (see transit-state.ts).
+ * each line and station (see transit-state.ts). Marks are served without
+ * the lines they show (`l`) and a station without its own stop's id, which
+ * the map doesn't read: the index has the lines.
  */
 export function splitNetwork(network: Network) {
   const edges = network.features.filter((feature) => feature.properties.k === "e");
-  const marks = network.features.filter((feature) => feature.properties.k !== "e");
+  const marks = network.features
+    .filter((feature) => feature.properties.k !== "e")
+    .map((feature) => {
+      const properties = { ...feature.properties };
+      delete properties.l;
+      delete properties.id;
+      return { ...feature, properties };
+    });
   return {
     edges: { type: "FeatureCollection", features: edges } satisfies Network,
     marks: { type: "FeatureCollection", features: marks } satisfies Network,
@@ -135,7 +144,10 @@ export function networkIndexOf(features: Feature[]): TransitNetworkIndexFile {
         for (const line of ids(properties[`l${slot}`])) shown.set(line, (shown.get(line) ?? 0) | (1 << slot));
     else for (const line of ids(properties.l)) shown.set(line, 1);
     for (const [line, bits] of shown) (lines[line] ??= []).push(id, bits);
-    if (properties.k !== "e") marks.push(id);
+    // Marks' ids in runs: [first, last, first, last, …].
+    if (properties.k !== "e")
+      if (marks.length && marks[marks.length - 1] === id - 1) marks[marks.length - 1] = id;
+      else marks.push(id, id);
     if (properties.k === "s") (stations[String(properties.p)] ??= []).push(id);
   });
   return { marks, lines, stations };

@@ -28,6 +28,7 @@ export {
 } from "./transit-style";
 export {
   constructionRead,
+  corridorsRead,
   loadConstruction,
   loadNetworkIndex,
   loadSections,
