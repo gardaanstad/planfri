@@ -24,6 +24,10 @@ const app = createProductionApp({
     onFound: (path, c) => {
       // Vite names built files by their content: they never change.
       if (path.includes("/assets/")) c.header("Cache-Control", "public, max-age=31536000, immutable");
+      // The icons browsers ask for by name (the pages link the built ones):
+      // a day, then used while checking (vercel.json sends the same).
+      else if (/\/(favicon\.ico|icon\.svg)$/.test(path))
+        c.header("Cache-Control", "public, max-age=86400, stale-while-revalidate=604800");
     },
   }),
 });

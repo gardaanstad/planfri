@@ -1,0 +1,52 @@
+/**
+ * Early headers for pages whose status can't change: the response's
+ * headers go out as the request comes in, with a `Link` header naming the
+ * page's stylesheets and the font, and the page follows once
+ * its data is read and rendered. The browser fetches what the header names
+ * while the server works (Chromium acts on a `Link` header as the headers
+ * arrive, before the body), rather than after the whole page has come.
+ *
+ * Vercel's Node.js functions stream a Response's body, so its headers leave
+ * at once; it can't send a 103 (Early Hints), which needs Node's own
+ * response object, nor does it turn `Link` headers into one.
+ *
+ * Only where the status is known before the data: a page that may be a 404
+ * (a project's address) or a redirect can't say 200 first. A page that
+ * fails to render once its headers are out ends cut short, where it would
+ * have been a 500.
+ */
+import { fontPreloadHeader } from "../web/head";
+import type { PageName } from "../web/pages";
+import type { Assets, PageContext } from "./render";
+
+/**
+ * The page's `Link` header: what its first paint waits for, its stylesheets
+ * and the font render.tsx names. Not its modules: on a slow phone half a
+ * megabyte of them, asked for before the page, took the line from the page
+ * itself and put its first paint back by half a second. The page's head
+ * names them, as soon as it comes.
+ */
+export function linkHeader(assets: Assets, page: PageName, context: PageContext = {}) {
+  return [...assets.styles(page, context).map((href) => `<${href}>; rel=preload; as=style`), fontPreloadHeader].join(
+    ", ",
+  );
+}
+
+/**
+ * A 200 whose headers are sent now and whose body is `render`'s, when it
+ * comes. `headers` must be the page's own (render.tsx sets the same for a
+ * page): only the body is taken from what `render` returns.
+ */
+export function earlyPage(headers: Record<string, string>, render: () => Promise<Response>) {
+  const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
+  void (async () => {
+    const response = await render();
+    if (response.status !== 200) throw new Error(`An early page rendered ${response.status}.`);
+    if (response.body) await response.body.pipeTo(writable);
+    else await writable.close();
+  })().catch((error) => {
+    console.error(error);
+    writable.abort(error).catch(() => {});
+  });
+  return new Response(readable, { status: 200, headers });
+}

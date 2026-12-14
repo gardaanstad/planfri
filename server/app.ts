@@ -9,13 +9,15 @@
  * then the pages.
  */
 import { Hono, type MiddlewareHandler } from "hono";
-import { compress } from "hono/compress";
 import { NavigationSignal } from "../shims/next/navigation";
+import { compression } from "./compress";
 import { runWithRequest } from "./context";
+import { earlyPage, linkHeader } from "./early";
 import { optimizeImage } from "./image";
 import { robotsResponse, sitemapResponse } from "./metadata-routes";
 import { isExplorerPath } from "../app/lib/explore-route";
 import { explorerPage, loadRoot, notFoundMetadata404, pageRoutes, signedOutRoot, type PageResult } from "./pages";
+import { loadPage } from "../web/pages";
 import { renderPage, type Assets } from "./render";
 import { mountRoutes } from "./routes";
 
@@ -69,15 +71,7 @@ function navigation(error: unknown): PageResult | Response {
 export function createApp({ assets, serveStatic, compress: compressed, production }: AppOptions) {
   const app = new Hono();
 
-  if (compressed) {
-    // Not responses with an ETag: compressing would weaken it, and the app
-    // compares tags exactly (conditionalJson).
-    const gzip = compress();
-    app.use(async (c, next) => {
-      await next();
-      if (!c.res.headers.has("ETag")) await gzip(c, async () => {});
-    });
-  }
+  if (compressed) app.use(compression());
 
   app.use((c, next) =>
     runWithRequest(c.req.raw, async (context) => {
@@ -165,8 +159,28 @@ export function createApp({ assets, serveStatic, compress: compressed, productio
     return c.text("Not found", 404);
   });
 
+  // The map, at `/`, is always there: its headers go out first, naming
+  // what the browser can fetch while the page is read (server/early.ts).
+  // Built servers only: in development the stylesheets are known once the
+  // page's modules have loaded.
+  if (production) {
+    const mapLinks = linkHeader(assets, "explore");
+    app.get("/", (c) => {
+      loadPage("explore").catch(() => {});
+      return earlyPage(
+        { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "private, no-cache", Link: mapLinks },
+        () => page(() => explorerPage(c)),
+      );
+    });
+  }
+
   // Every other path is the explorer's: its views, or its not-found page.
-  app.all("*", (c) => page(() => explorerPage(c)));
+  // Its code starts loading while its data is read: on a cold start, the
+  // explorer's modules (a megabyte) compile while the database answers.
+  app.all("*", (c) => {
+    loadPage("explore").catch(() => {});
+    return page(() => explorerPage(c));
+  });
 
   return app;
 }
