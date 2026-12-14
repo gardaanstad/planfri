@@ -1415,7 +1415,12 @@ export default memo(function Explorer({
     const state = window.history.state ?? {};
     const profile = routeParam(path, "/profil/");
     if (profile) {
-      // Moving forward into a profile keeps whatever it was opened over.
+      // Moving forward into a profile keeps whatever it was opened over,
+      // and opens at the height it did from there.
+      if (!profileName)
+        setProfileSnap(
+          state.profileOver ? projectHeight(state.profileOver) : middleSnapPoint,
+        );
       setProfileName(profile);
       setPostId(state.profileOver ?? null);
       return;
@@ -1429,6 +1434,9 @@ export default memo(function Explorer({
     const next = entryHere ? over : (routeProjectId(path, projects) ?? null);
     const entryMoved = nextEntry !== entryPath || (nextEntry !== null && (over !== null) !== entryOverPost);
     if (entryHere) setEntryArrival("pop");
+    // Come back on top, at the height it opened at from what it lies over.
+    if (entryHere && !entryPath)
+      setEntrySnap(over ? projectHeight(over) : middleSnapPoint);
     setEntryPath(nextEntry);
     setEntryOverPost(over !== null);
     setPostId(next);
@@ -1968,6 +1976,38 @@ export default memo(function Explorer({
   }, [hitsKey, hitsAsked]);
 
   /**
+   * Phones: the height a project's drawer stands at: the middle one when
+   * it rests over the map (folded counts), else the full one.
+   */
+  function projectHeight(id: string): DrawerSnapPoint {
+    return postSnap?.id === id && postSnap.point !== 1 ? middleSnapPoint : 1;
+  }
+  /**
+   * Phones: the height a drawer opened from what's on top opens at. Over a
+   * sheet at full height it takes the full height too, rather than covering
+   * half of it; over one at the middle height, or the list, the middle one,
+   * with what it shows on the map above it.
+   */
+  function openingHeight(): DrawerSnapPoint {
+    const point: DrawerSnapPoint =
+      topLayer === null
+        ? snapPoint ?? middleSnapPoint
+        : topLayer === "project"
+          ? postId
+            ? projectHeight(postId)
+            : 1
+          : topLayer === "entry"
+            ? entrySnap
+            : topLayer === "profile"
+              ? profileSnap
+              : topLayer === "transit"
+                ? transitSnap
+                : topLayer === "account" && accountStart.view !== "settings"
+                  ? accountSnap
+                  : 1;
+    return point === 1 ? 1 : middleSnapPoint;
+  }
+  /**
    * An entry beside the map, from a link to it or the search: over the
    * project it was opened from, in the place of the entry it was opened
    * from, or over the list. The one under the project on top comes back by
@@ -2001,7 +2041,9 @@ export default memo(function Explorer({
     );
     if (isMobile) setModal(null);
     setProfileName(null);
-    if (!entryPath) setEntrySnap(middleSnapPoint);
+    // One on top keeps its height; one coming on top takes the height of
+    // what it was opened from.
+    if (topLayer !== "entry") setEntrySnap(openingHeight());
     setEntryPath(ref.path);
     setEntryArrival("push");
     setEntryOverPost(over !== null);
@@ -2110,7 +2152,7 @@ export default memo(function Explorer({
       withSearch(profileHref(username)),
     );
     setModal(null);
-    if (!profileName) setProfileSnap(middleSnapPoint);
+    if (!profileName) setProfileSnap(openingHeight());
     setProfileName(username);
   }
   const onOpenProfile = useEffectEvent((event: Event) =>
@@ -2778,9 +2820,10 @@ export default memo(function Explorer({
   }
   function chooseSearch(option: SearchOption) {
     if (option.kind === "entry") {
-      // The entry beside the map; the list behind it as it was.
+      // The entry beside the map; the list behind it as it was, but down
+      // from the full height, so the entry's projects show above it.
       clearSearch();
-      closeSearch("back");
+      closeSearch(searchSnap.current === 1 ? "show" : "back");
       openEntry(option.path);
       return;
     }
