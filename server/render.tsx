@@ -96,6 +96,12 @@ export async function renderPage(result: PageResult, root: RootProps, assets: As
         failed = error;
         console.error(error);
       },
+      // Suspense boundaries stay where they are in the HTML, however large:
+      // the page goes out whole (below), so React's outlining (a large
+      // boundary sent after the rest, moved in by script) gains nothing, and
+      // the list's rows (a boundary of their own, see `ListRows`) would be
+      // parsed last and moved into place before they could paint.
+      progressiveChunkSize: Infinity,
     },
   );
   // The whole page at once, as link previewers and search engines want it.
