@@ -99,6 +99,24 @@ export const isMainCategory = (category: string): category is MainCategory =>
  * main, deduplicated, in tree order.
  */
 export function normalizeCategories(values: readonly string[]): Category[] {
+  return [...normalized(values)];
+}
+const held = new Map<string, readonly Category[]>();
+/**
+ * `normalizeCategories`, shared and not to be changed: few sets of
+ * categories are ever asked about (each project's, each filter's), and
+ * asked about over and over, as matching a filter reads it for every project.
+ */
+function normalized(values: readonly string[]): readonly Category[] {
+  const key = values.join("\n");
+  let found = held.get(key);
+  if (!found) {
+    if (held.size > 2000) held.clear();
+    held.set(key, (found = normalizeOnce(values)));
+  }
+  return found;
+}
+function normalizeOnce(values: readonly string[]): Category[] {
   const known = values
     .flatMap((value) => retiredCategories[value] ?? [value])
     .filter(isCategory);
@@ -113,7 +131,7 @@ export const isCategoryName = (value: string) =>
  * the main itself when none is chosen.
  */
 export function categoryLabels(values: readonly string[]): Category[] {
-  const kept = normalizeCategories(values);
+  const kept = normalized(values);
   return categoryTree.flatMap((node) => {
     if (!kept.includes(node.name)) return [];
     const subs = node.subcategories.filter((sub) => kept.includes(sub));

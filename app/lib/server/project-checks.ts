@@ -14,10 +14,13 @@ import { HttpError } from "./http";
 import { serverNow } from "./clock";
 import { projectSnapshot } from "./project-snapshot";
 
-/** Moderators' "Ser riktig ut", by project. */
-export async function readSilences() {
-  const rows = await getDb().select().from(checkSilence);
-  const silences: Record<string, CheckSilence[]> = {};
+export type Silences = Record<string, CheckSilence[]>;
+
+export const silencesQuery = () => getDb().select().from(checkSilence);
+
+/** Moderators' "Ser riktig ut", by project, from `silencesQuery`'s rows. */
+export function silencesFrom(rows: Awaited<ReturnType<typeof silencesQuery>>) {
+  const silences: Silences = {};
   for (const row of rows)
     (silences[row.projectId] ??= []).push({
       check: row.check as CheckId,
@@ -27,10 +30,15 @@ export async function readSilences() {
   return silences;
 }
 
+/** Moderators' "Ser riktig ut", by project. */
+export async function readSilences() {
+  return silencesFrom(await silencesQuery());
+}
+
 /** The queue over `projects`, as the server reads it now. */
 export function checkRows(
   projects: Project[],
-  silences: Awaited<ReturnType<typeof readSilences>>,
+  silences: Silences,
 ) {
   return checkQueue(projects, serverNow().getTime(), silences);
 }

@@ -67,13 +67,11 @@ export function dropCommentAlerts(db: Db, commentId: string) {
 }
 
 /** Alerts the member hasn't seen in an opened list yet: the badge. */
-export async function countUnseenAlerts(userId: string) {
-  const [row] = await getDb()
+export const unseenAlertsQuery = (userId: string) =>
+  getDb()
     .select({ count: sql<number>`count(*)` })
     .from(alert)
     .where(and(eq(alert.userId, userId), isNull(alert.seenAt)));
-  return row?.count ?? 0;
-}
 
 const cursor = (row: { createdAt: Date; id: string }) =>
   `${row.createdAt.getTime()}.${row.id}`;

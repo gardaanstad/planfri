@@ -8,7 +8,8 @@
  * serve them), the image optimizer, Markdown for agents, the route handlers,
  * then the pages.
  */
-import { Hono, type MiddlewareHandler } from "hono";
+import { Hono, type Context, type MiddlewareHandler } from "hono";
+import { getCookie } from "hono/cookie";
 import { NavigationSignal } from "../shims/next/navigation";
 import { compression } from "./compress";
 import { runWithRequest } from "./context";
@@ -18,7 +19,11 @@ import { robotsResponse, sitemapResponse } from "./metadata-routes";
 import { isExplorerPath } from "../app/lib/explore-route";
 import { explorerPage, loadRoot, notFoundMetadata404, pageRoutes, signedOutRoot, type PageResult } from "./pages";
 import { loadPage } from "../web/pages";
-import { renderPage, type Assets } from "./render";
+import { pageHeaders, renderPage, type Assets, type PageContext } from "./render";
+import { entryOf, readEntry } from "../app/lib/entries";
+import { perList } from "../app/lib/memo";
+import { heldSnapshot, type StoredProject } from "../app/lib/server/project-snapshot";
+import { readingAsked, readingCookie } from "../app/components/reading-mode";
 import { mountRoutes } from "./routes";
 
 export type AppOptions = {
@@ -141,7 +146,7 @@ export function createApp({ assets, serveStatic, compress: compressed, productio
    * root's props (the session, theme) load alongside the page's own; a
    * signed-out page's are anyone's.
    */
-  async function page(load: () => Promise<PageResult>, options?: { signedOut: true }) {
+  async function page(load: () => Promise<PageResult>, options?: { signedOut?: true }) {
     const [result, root] = await Promise.all([
       load().catch(navigation),
       options?.signedOut ? signedOutRoot() : loadRoot(),
@@ -149,8 +154,21 @@ export function createApp({ assets, serveStatic, compress: compressed, productio
     return result instanceof Response ? result : renderPage(result, root, assets);
   }
 
+  /**
+   * A page whose headers go out first, naming what the browser can fetch
+   * while the page is read (server/early.ts): built servers only, as in
+   * development the stylesheets are known once the page's modules have
+   * loaded; and GET and HEAD only, as other methods may be answered otherwise.
+   */
+  function early(c: Context, shown: EarlyPage | undefined, render: () => Promise<Response>) {
+    if (!production || !shown || (c.req.method !== "GET" && c.req.method !== "HEAD")) return render();
+    loadPage(shown.page).catch(() => {});
+    return earlyPage(pageHeaders(shown, linkHeader(assets, shown.page, shown.context)), render);
+  }
+
   // Pages answer any method, as Next.js's did.
-  for (const [path, load, options] of pageRoutes) app.all(path, (c) => page(() => load(c), options));
+  for (const [path, load, options] of pageRoutes)
+    app.all(path, (c) => early(c, options?.early, () => page(() => load(c), options)));
 
   // An API that isn't there, or a file: a plain 404 (see notAPage).
   app.all("/api/*", (c) => c.json({ error: "Finnes ikke." }, 404));
@@ -160,28 +178,57 @@ export function createApp({ assets, serveStatic, compress: compressed, productio
     return c.text("Not found", 404);
   });
 
-  // The map, at `/`, is always there: its headers go out first, naming
-  // what the browser can fetch while the page is read (server/early.ts).
-  // Built servers only: in development the stylesheets are known once the
-  // page's modules have loaded.
-  if (production) {
-    const mapLinks = linkHeader(assets, "explore");
-    app.get("/", (c) => {
-      loadPage("explore").catch(() => {});
-      return earlyPage(
-        { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "private, no-cache", Link: mapLinks },
-        () => page(() => explorerPage(c)),
-      );
-    });
-  }
-
   // Every other path is the explorer's: its views, or its not-found page.
   // Its code starts loading while its data is read: on a cold start, the
-  // explorer's modules (a megabyte) compile while the database answers.
+  // explorer's modules (a megabyte) compile while the database answers. A
+  // view that can't be a 404 sends its headers first (earlyExplorer).
   app.all("*", (c) => {
     loadPage("explore").catch(() => {});
-    return page(() => explorerPage(c));
+    return early(c, earlyExplorer(c), () => page(() => explorerPage(c)));
   });
 
   return app;
+}
+
+/** What an early page's headers say: its kind and Cache-Control, and what its stylesheets depend on. */
+type EarlyPage = Pick<PageResult, "page" | "cacheControl"> & { context?: PageContext };
+
+/**
+ * An explorer view whose status is known before its data is read: the
+ * map, Forslag, a profile (one that isn't there is the map), a list of
+ * entries, and a project or an entry the snapshot held names now (a project
+ * by its slug now, not one it had before a rename), as it almost surely
+ * still does once the page has asked the database. Others may be a 404.
+ */
+function earlyExplorer(c: Context): EarlyPage | undefined {
+  const segments = new URL(c.req.url).pathname.split("/").filter(Boolean);
+  if (!isExplorerPath(segments)) return undefined;
+  const [kind, value] = segments;
+  const entry = entryOf(segments);
+  const known = () => {
+    if (kind === undefined || kind === "forslag" || kind === "profil" || entry?.slug === "") return true;
+    const held = heldSnapshot();
+    if (!held) return false;
+    if (kind === "prosjekt") return currentSlugs(held.rows).has(decode(value));
+    return !!entry && !!readEntry(entry, held.open());
+  };
+  if (!known()) return undefined;
+  return {
+    page: "explore",
+    context: {
+      project: kind === "prosjekt",
+      entries: !!entry || readingAsked(getCookie(c, readingCookie)),
+    },
+  };
+}
+
+/** The slugs projects have now, once per snapshot. */
+const currentSlugs = perList((rows: StoredProject[]) => new Set(rows.map((row) => row.slug)));
+
+function decode(value: string) {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return "";
+  }
 }

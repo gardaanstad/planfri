@@ -43,10 +43,13 @@ export type Assets = {
  * makes the few it knows of dates again (web/entry-client.tsx).
  */
 export function serializeData(data: unknown) {
-  return JSON.stringify(data).replace(
-    /[<\u2028\u2029]/g,
-    (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
-  );
+  let json = JSON.stringify(data);
+  // Plain replaces, each skipped where there's nothing to replace: a regex
+  // with a callback was a tenth of a page's time.
+  if (json.includes("<")) json = json.replaceAll("<", "\\u003c");
+  if (json.includes("\u2028")) json = json.replaceAll("\u2028", "\\u2028");
+  if (json.includes("\u2029")) json = json.replaceAll("\u2029", "\\u2029");
+  return json;
 }
 
 /**
@@ -55,6 +58,53 @@ export function serializeData(data: unknown) {
  * back/forward cache).
  */
 const pageCacheControl = "private, no-cache";
+
+/**
+ * A page's response headers, as `renderPage` sends them: also what
+ * server/early.ts sends before the page is read.
+ */
+export function pageHeaders(result: Pick<PageResult, "cacheControl"> = {}, link = fontPreloadHeader) {
+  return {
+    "Content-Type": "text/html; charset=utf-8",
+    "Cache-Control": result.cacheControl ?? pageCacheControl,
+    Link: link,
+  };
+}
+
+/** How React's document ends, whatever the page: `</body></html>`. */
+const tail = new TextEncoder().encode("</body></html>");
+
+/**
+ * React's bytes as they come, with `extra` written before the document's
+ * closing tags: the last few bytes are held back until the stream ends, and
+ * nothing is decoded or encoded again.
+ */
+function beforeTail(extra: Uint8Array) {
+  let held = new Uint8Array(0);
+  return new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      if (chunk.length >= tail.length) {
+        if (held.length) controller.enqueue(held);
+        controller.enqueue(chunk.subarray(0, chunk.length - tail.length));
+        held = chunk.slice(chunk.length - tail.length);
+      } else {
+        const joined = new Uint8Array(held.length + chunk.length);
+        joined.set(held);
+        joined.set(chunk, held.length);
+        const cut = Math.max(0, joined.length - tail.length);
+        if (cut) controller.enqueue(joined.subarray(0, cut));
+        held = joined.slice(cut);
+      }
+    },
+    flush(controller) {
+      const ends = held.length === tail.length && held.every((byte, i) => byte === tail[i]);
+      // Should React's tail ever differ, the scripts go after the document.
+      if (!ends) controller.enqueue(held);
+      controller.enqueue(extra);
+      if (ends) controller.enqueue(held);
+    },
+  });
+}
 
 export async function renderPage(result: PageResult, root: RootProps, assets: Assets) {
   const url = new URL(requestContext().request.url);
@@ -112,20 +162,14 @@ export async function renderPage(result: PageResult, root: RootProps, assets: As
   // React writes its scripts before anything added here. The parser has the
   // data by the time it finds the script. Before them, what machines read
   // of the page (`PageResult.structuredData`), outside its tree.
-  const html = await new Response(stream).text();
-  const end = html.lastIndexOf("</body>");
   const scripts =
     (result.structuredData === undefined
       ? ""
       : `<script type="application/ld+json">${jsonLdText(result.structuredData)}</script>`) +
     `<script type="application/json" id="page-data">${serializeData(data)}</script>` +
     assets.bootstrap.map((src) => `<script type="module" src="${src}" async=""></script>`).join("");
-  return new Response(html.slice(0, end) + scripts + html.slice(end), {
+  return new Response(stream.pipeThrough(beforeTail(new TextEncoder().encode(scripts))), {
     status: result.status ?? 200,
-    headers: {
-      "Content-Type": "text/html; charset=utf-8",
-      "Cache-Control": result.cacheControl ?? pageCacheControl,
-      Link: fontPreloadHeader,
-    },
+    headers: pageHeaders(result),
   });
 }

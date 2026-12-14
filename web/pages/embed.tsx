@@ -7,7 +7,12 @@ import { EmbedMap, EmbedProject } from "../../app/components/embed";
 import { EmbedTheme } from "../../app/embed/embed-theme";
 
 export type EmbedProps = { tema?: string } & (
-  | { kind: "map"; map: ComponentProps<typeof EmbedMap> }
+  | {
+      kind: "map";
+      /** Its own prop: read from an address of its own (`PageResult.external`). */
+      projects: ComponentProps<typeof EmbedMap>["projects"];
+      map: Omit<ComponentProps<typeof EmbedMap>, "projects">;
+    }
   | { kind: "project"; project: ComponentProps<typeof EmbedProject> }
 );
 
@@ -15,7 +20,7 @@ export default function EmbedPage(props: EmbedProps) {
   return (
     <>
       <EmbedTheme tema={props.tema} />
-      {props.kind === "map" ? <EmbedMap {...props.map} /> : <EmbedProject {...props.project} />}
+      {props.kind === "map" ? <EmbedMap {...props.map} projects={props.projects} /> : <EmbedProject {...props.project} />}
     </>
   );
 }

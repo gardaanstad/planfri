@@ -16,7 +16,10 @@ import { programmeBudget, sectionsOf } from "../lib/programmes";
 // `localeCompare`, which without a locale costs as much as the rest of the
 // list's first render on a slow phone.
 const newestFirst = (a: string, b: string) => (a < b ? 1 : a > b ? -1 : 0);
-const byTitle = new Intl.Collator("nb").compare;
+// Made when first sorted with: a collator takes some milliseconds to make,
+// which a cold start would pay as this module loads.
+let titles: Intl.Collator | undefined;
+const byTitle = (a: string, b: string) => (titles ??= new Intl.Collator("nb")).compare(a, b);
 
 /**
  * The explorer's projects through its filters: those on the map, and those

@@ -1,7 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { and, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
-import type { BatchItem } from "drizzle-orm/batch";
+import type { BatchItem, BatchResponse } from "drizzle-orm/batch";
 import { alias } from "drizzle-orm/sqlite-core";
 import { getDb } from "../db/client";
 import {
@@ -27,11 +27,19 @@ import { HttpError } from "./http";
 import { membershipChanges } from "../programmes";
 import { credit, readCredits } from "./credits";
 import { serverNow } from "./clock";
-import { countUnseenAlerts, dropCommentAlerts, replyAlert } from "./alerts";
+import { dropCommentAlerts, replyAlert, unseenAlertsQuery } from "./alerts";
 import { seriousProjects } from "../project-checks";
-import { checkRows, readSilences } from "./project-checks";
-import { projectSnapshot, projectsWritten } from "./project-snapshot";
-import { readViews, type ProjectViewRow } from "./unread";
+import { checkRows, silencesFrom, silencesQuery, type Silences } from "./project-checks";
+import { projectSnapshot, projectsWritten, type ProjectSnapshot } from "./project-snapshot";
+import {
+  commentsQuery,
+  latestQuery,
+  summarizeUnread,
+  viewsQuery,
+  type CommentRow,
+  type ProjectViewRow,
+} from "./unread";
+import type { Unread } from "../unread";
 import {
   type Actor,
   recordedAfter,
@@ -82,76 +90,114 @@ export type CommunityRead = {
   pollJson: () => string;
 };
 
+/** What a member's own reads in the community, and with `unread`, their unread marks. */
+export type MemberRead = {
+  userId: string;
+  moderator: boolean;
+  views: ProjectViewRow[];
+  votes: { commentId: string; value: number }[];
+  pending: number;
+  reviewed: number;
+  alerts: number;
+  silences?: Silences;
+  unread?: { comments: CommentRow[]; latest: { projectId: string; latest: string }[] };
+};
+
+/**
+ * Everything the member's own in the community, in one batch: one round
+ * trip, rather than one per query. With `unread`, the comments their unread
+ * marks are counted from too (`unreadOf`).
+ */
+export async function readMember(
+  { userId, moderator }: { userId: string; moderator: boolean },
+  { unread = false } = {},
+): Promise<MemberRead> {
+  const db = getDb();
+  const count = sql<number>`count(*)`;
+  const core = [
+    viewsQuery(userId),
+    db.select({ commentId: vote.commentId, value: vote.value }).from(vote).where(eq(vote.userId, userId)),
+    db
+      .select({ count })
+      .from(suggestion)
+      .where(and(eq(suggestion.status, "pending"), moderator ? undefined : eq(suggestion.userId, userId))),
+    db
+      .select({ count })
+      .from(suggestion)
+      .where(and(eq(suggestion.userId, userId), isNotNull(suggestion.reviewedAt), isNull(suggestion.seenAt))),
+    unseenAlertsQuery(userId),
+  ] as const;
+  const more: BatchItem<"sqlite">[] = [
+    ...(unread ? [commentsQuery(userId), latestQuery(userId)] : []),
+    ...(moderator ? [silencesQuery()] : []),
+  ];
+  const results = (await db.batch([...core, ...more])) as unknown[];
+  const [views, votes, [pending], [reviewed], [alerts]] = results as unknown as BatchResponse<typeof core>;
+  let rest = results.slice(core.length);
+  let unreadRows: MemberRead["unread"];
+  if (unread) {
+    unreadRows = {
+      comments: rest[0] as CommentRow[],
+      latest: rest[1] as { projectId: string; latest: string }[],
+    };
+    rest = rest.slice(2);
+  }
+  return {
+    userId,
+    moderator,
+    views,
+    votes,
+    pending: pending?.count ?? 0,
+    // A moderator's own reviewed suggestions aren't counted for them.
+    reviewed: moderator ? 0 : (reviewed?.count ?? 0),
+    alerts: alerts?.count ?? 0,
+    silences: moderator ? silencesFrom(rest[0] as Awaited<ReturnType<typeof silencesQuery>>) : undefined,
+    unread: unreadRows,
+  };
+}
+
+/** The member's unread marks, from a `readMember` with `unread`. */
+export function unreadOf(member: MemberRead, snapshot: ProjectSnapshot): Unread | null {
+  if (!member.unread) return null;
+  const { comments, latest } = member.unread;
+  return summarizeUnread(member.userId, serverNow().toISOString(), member.views, comments, latest, snapshot.rows);
+}
+
 /**
  * Everything the explorer shows. `suggestions` counts pending suggestions:
  * the whole queue for moderators, the viewer's own for everyone else.
  * Approved suggestions credit their members on projects and updates.
  *
  * What's the same for everyone is asked for at once, while `viewer` (the
- * session) is still being read; the member's own once it is. `views`, the
- * member's opened projects, may come from the caller, which reads unread
- * marks off the same rows.
+ * session) is still being read; the member's own once it is, in one batch
+ * (`readMember`), or from `member`, the caller's read of it.
  */
 export async function readCommunity(
   viewer: Viewer | Promise<Viewer>,
-  { views }: { views?: Promise<ProjectViewRow[]> } = {},
+  { member }: { member?: Promise<MemberRead | null> } = {},
 ): Promise<CommunityRead> {
-  const db = getDb();
   const shared = Promise.all([projectSnapshot(), readActivity()]);
   // Awaited below; a failed session read mustn't leave it unhandled.
   shared.catch(() => {});
-  const { userId, moderator = false } = await viewer;
-  const [
-    [snapshot, activity],
-    viewed,
-    votes,
-    [pending],
-    [reviewed],
-    alerts,
-    silences,
-  ] = await Promise.all([
-    shared,
-    userId ? (views ?? readViews(userId)) : [],
-    userId ? db.select().from(vote).where(eq(vote.userId, userId)) : [],
-    userId
-      ? db
-          .select({ count: sql<number>`count(*)` })
-          .from(suggestion)
-          .where(
-            and(
-              eq(suggestion.status, "pending"),
-              moderator ? undefined : eq(suggestion.userId, userId),
-            ),
-          )
-      : [{ count: 0 }],
-    userId && !moderator
-      ? db
-          .select({ count: sql<number>`count(*)` })
-          .from(suggestion)
-          .where(
-            and(
-              eq(suggestion.userId, userId),
-              isNotNull(suggestion.reviewedAt),
-              isNull(suggestion.seenAt),
-            ),
-          )
-      : [{ count: 0 }],
-    userId ? countUnseenAlerts(userId) : 0,
-    moderator ? readSilences() : undefined,
-  ]);
+  const own =
+    member ??
+    Promise.resolve(viewer).then(({ userId, moderator = false }) =>
+      userId ? readMember({ userId, moderator }) : null,
+    );
+  const [[snapshot, activity], read] = await Promise.all([shared, own]);
   // All but the projects: the member's own, and the comment counts.
   const rest: Omit<CommunityData, "projects"> = {
     activity,
-    saved: viewed.filter((row) => row.saved).map((row) => row.projectId),
-    votes: Object.fromEntries(votes.map((row) => [row.commentId, row.value])),
-    suggestions: pending?.count ?? 0,
-    reviewed: reviewed?.count ?? 0,
-    alerts,
-    checks: silences
+    saved: read ? read.views.filter((row) => row.saved).map((row) => row.projectId) : [],
+    votes: Object.fromEntries((read?.votes ?? []).map((row) => [row.commentId, row.value])),
+    suggestions: read?.pending ?? 0,
+    reviewed: read?.reviewed ?? 0,
+    alerts: read?.alerts ?? 0,
+    checks: read?.silences
       ? seriousProjects(
           checkRows(
             snapshot.rows.map((row) => row.data),
-            silences,
+            read.silences,
           ),
         )
       : 0,

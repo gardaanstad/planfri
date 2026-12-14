@@ -4,7 +4,7 @@ import { getDb } from "../db/client";
 import { comment, projectSlug, user } from "../db/schema";
 import type { Project } from "../data";
 import { getSeedProfile } from "../profiles";
-import { projectSnapshot } from "./project-snapshot";
+import { heldSnapshot, projectSnapshot, type ProjectSnapshot } from "./project-snapshot";
 
 /**
  * A project for its page's preview tags and image, with its slug; none if
@@ -17,11 +17,21 @@ export async function readSharedProject(id: string) {
 
 /**
  * The project a page's address names by its slug, now or before a rename;
- * see `lib/db/slugs.ts`. The slug's owner and the projects are asked for
+ * see `lib/db/slugs.ts`. A project's slug now is in the projects
+ * themselves: if the snapshot held has it, the projects alone are asked
+ * for, and only a slug they don't have as anyone's now is looked up as an
+ * old one. Otherwise the slug's owner and the projects are asked for
  * together.
  */
 export async function readRouteProject(slug: string) {
   if (!slug) return undefined;
+  const current = (snapshot: ProjectSnapshot) => snapshot.rows.find((row) => row.slug === slug)?.data.id;
+  const held = heldSnapshot();
+  if (held && current(held)) {
+    const snapshot = await projectSnapshot();
+    const id = current(snapshot);
+    if (id) return snapshot.openProject(id);
+  }
   const [[named], snapshot] = await Promise.all([
     getDb()
       .select({ id: projectSlug.projectId })

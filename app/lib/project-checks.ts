@@ -8,6 +8,7 @@ import {
   projectEvents,
   unknownDeveloper,
 } from "./data";
+import { osloDay } from "./consultations";
 import { finishIndex, nowIndex, stepDate, stepLabels } from "./timeline";
 
 /**
@@ -187,17 +188,8 @@ function silenced(
   );
 }
 
-const oslo = new Intl.DateTimeFormat("en-CA", {
-  timeZone: "Europe/Oslo",
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-});
-
 /** Today in Oslo, `2026-12-01`. */
-export function osloDay(now: number) {
-  return oslo.format(now);
-}
+export { osloDay };
 
 /**
  * Whether a year or a month (`2025`, `2025-03`) is wholly behind us in

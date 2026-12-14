@@ -1,3 +1,4 @@
+import { perList } from "./memo";
 import {
   type Category,
   categoryTree,
@@ -164,9 +165,21 @@ export type Entry =
 
 /**
  * The entry an address names, read off the projects; none for a name no
- * project carries (its address is then not found).
+ * project carries (its address is then not found). Each once per list
+ * (`perList`): shared, not to be changed.
  */
 export function readEntry(ref: EntryRef, all: ListProject[]): Entry | undefined {
+  const read = entriesRead(all);
+  const key = `${ref.kind}:${ref.slug}`;
+  if (read.has(key)) return read.get(key);
+  const entry = entryOnce(ref, all);
+  // What names nothing isn't kept: anyone can make up an address.
+  if (entry) read.set(key, entry);
+  return entry;
+}
+const entriesRead = perList<ListProject[], Map<string, Entry | undefined>>(() => new Map());
+
+function entryOnce(ref: EntryRef, all: ListProject[]): Entry | undefined {
   const { path, slug } = ref;
   const byTitle = (list: ListProject[]) =>
     [...list].sort((a, b) => a.title.localeCompare(b.title, "nb"));
@@ -379,7 +392,8 @@ export type EntryName = {
   note: string;
 };
 
-export function entryNames(all: ListProject[]): EntryName[] {
+/** Once per list (`perList`): the search's names over every project. */
+export const entryNames = perList((all: ListProject[]): EntryName[] => {
   const developers = developersOf(all).map(
     (item): EntryName => ({
       kind: "developer",
@@ -424,4 +438,4 @@ export function entryNames(all: ListProject[]): EntryName[] {
     ];
   });
   return [...developers, ...plans, ...categories];
-}
+});

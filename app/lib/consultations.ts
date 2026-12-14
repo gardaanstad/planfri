@@ -12,12 +12,9 @@ import type { ListProject, ListUpdate, ProjectUpdate } from "./data";
 
 export type ConsultationState = "upcoming" | "open" | "closed";
 
-const osloFormat = new Intl.DateTimeFormat("en-CA", {
-  timeZone: "Europe/Oslo",
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-});
+// Made when first asked for: a format with a time zone takes 15–25 ms to
+// make, which a cold start would pay as this module loads.
+let osloFormat: Intl.DateTimeFormat | undefined;
 
 /**
  * The day it is in Norway at `time`: `2026-12-01`. The last answer is kept:
@@ -26,7 +23,15 @@ const osloFormat = new Intl.DateTimeFormat("en-CA", {
  */
 let lastDay = { time: NaN, day: "" };
 export function osloDay(time: number) {
-  if (time !== lastDay.time) lastDay = { time, day: osloFormat.format(time) };
+  if (time !== lastDay.time) {
+    osloFormat ??= new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Europe/Oslo",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+    lastDay = { time, day: osloFormat.format(time) };
+  }
   return lastDay.day;
 }
 

@@ -140,9 +140,18 @@ function asSection<P extends ListProject>(project: P, partOf: string | undefined
  * The projects as read: each section with the programme that lists it, each
  * programme with its sections (those that are there, in its order) and its
  * standing read off them. Unchanged projects keep their reference; with no
- * programmes, the list does too.
+ * programmes, the list does too. Worked out once per list, the same list
+ * read again giving the same list back, so what's memoized per list after
+ * it (`perList` in `lib/memo.ts`) holds across renders and requests.
  */
 export function withProgrammes<P extends ListProject>(projects: P[]): P[] {
+  let read = readLists.get(projects) as P[] | undefined;
+  if (!read) readLists.set(projects, (read = readProgrammes(projects)));
+  return read;
+}
+const readLists = new WeakMap<object, ListProject[]>();
+
+function readProgrammes<P extends ListProject>(projects: P[]): P[] {
   if (!projects.some((project) => project.programme || project.partOf))
     return projects;
   const owner = membership(projects);

@@ -34,18 +34,21 @@ export type SearchIndex<T extends Searchable = Searchable> = Entry<T>[];
 const nonWord = /[^\p{L}\p{N}]+/u;
 const marks = /\p{M}/gu;
 
-// Each character folded once: the explorer folds every project's title,
-// place, categories and developer as it hydrates, and lowercasing and
-// decomposing one character at a time cost a slow phone tens of ms.
-const folded = new Map<string, string>();
+// Each character once: the same few recur in every name.
+const foldedChars = new Map<string, string>();
 function foldChar(char: string) {
-  let out = folded.get(char);
-  if (out === undefined) {
-    const lower = char.toLocaleLowerCase("nb");
-    out = lower === "ø" ? "o" : lower === "æ" ? "ae" : lower.normalize("NFD").replace(marks, "");
-    folded.set(char, out);
+  let folded = foldedChars.get(char);
+  if (folded === undefined) {
+    if (foldedChars.size > 5000) foldedChars.clear();
+    foldedChars.set(char, (folded = foldOne(char)));
   }
-  return out;
+  return folded;
+}
+function foldOne(char: string) {
+  const lower = char.toLocaleLowerCase("nb");
+  if (lower === "ø") return "o";
+  if (lower === "æ") return "ae";
+  return lower.normalize("NFD").replace(marks, "");
 }
 
 /** Text folded for comparing, as the search reads it. */
@@ -87,8 +90,19 @@ function field(text: string, weight: number): Field {
   };
 }
 
-/** Projects made ready to search, once per list. */
+const indexes = new WeakMap<object, SearchIndex<Searchable>>();
+
+/**
+ * Projects made ready to search, once per list: held while the list is
+ * (see `perList` in `lib/memo.ts`).
+ */
 export function searchIndex<T extends Searchable>(projects: T[]): SearchIndex<T> {
+  let index = indexes.get(projects) as SearchIndex<T> | undefined;
+  if (!index) indexes.set(projects, (index = indexOf(projects)));
+  return index;
+}
+
+function indexOf<T extends Searchable>(projects: T[]): SearchIndex<T> {
   return projects.map((project) => ({
     item: project,
     fields: [

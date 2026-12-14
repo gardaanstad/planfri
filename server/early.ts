@@ -11,9 +11,9 @@
  * response object, nor does it turn `Link` headers into one.
  *
  * Only where the status is known before the data: a page that may be a 404
- * (a project's address) or a redirect can't say 200 first. A page that
- * fails to render once its headers are out ends cut short, where it would
- * have been a 500.
+ * or a redirect can't say 200 first (server/app.ts's `earlyExplorer` says
+ * which explorer views can't). A page that fails to render once its
+ * headers are out ends cut short, where it would have been a 500.
  */
 import { fontPreloadHeader } from "../web/head";
 import type { PageName } from "../web/pages";
@@ -34,14 +34,18 @@ export function linkHeader(assets: Assets, page: PageName, context: PageContext 
 
 /**
  * A 200 whose headers are sent now and whose body is `render`'s, when it
- * comes. `headers` must be the page's own (render.tsx sets the same for a
- * page): only the body is taken from what `render` returns.
+ * comes. `headers` must be the page's own (`pageHeaders` in render.tsx):
+ * only the body is taken from what `render` returns. Should the page turn
+ * out not to be there after all (a project deleted elsewhere a moment
+ * before), its not-found page follows as a 200; a redirect, which has no
+ * page, ends it cut short.
  */
 export function earlyPage(headers: Record<string, string>, render: () => Promise<Response>) {
   const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
   void (async () => {
     const response = await render();
-    if (response.status !== 200) throw new Error(`An early page rendered ${response.status}.`);
+    if (response.status !== 200) console.warn(`An early page rendered ${response.status}.`);
+    if (response.status >= 300 && response.status < 400) throw new Error("An early page redirected.");
     if (response.body) await response.body.pipeTo(writable);
     else await writable.close();
   })().catch((error) => {

@@ -27,7 +27,8 @@ export type ProjectViewRow = { projectId: string; saved: boolean; seenAt: Date }
 const slack = 24 * 60 * 60 * 1000;
 const time = (date: string) => Date.parse(date) || 0;
 
-const viewsQuery = (userId: string) =>
+/** The projects the user has opened, saved or not. */
+export const viewsQuery = (userId: string) =>
   getDb()
     .select({
       projectId: projectView.projectId,
@@ -37,16 +38,11 @@ const viewsQuery = (userId: string) =>
     .from(projectView)
     .where(eq(projectView.userId, userId));
 
-/** The projects the user has opened, saved or not. */
-export async function readViews(userId: string): Promise<ProjectViewRow[]> {
-  return viewsQuery(userId);
-}
-
 /**
  * Comments on the projects the user has opened, from the day before each
  * was last seen; asked without first reading which those are.
  */
-function commentsQuery(userId: string) {
+export function commentsQuery(userId: string) {
   const parent = alias(comment, "parent");
   return getDb()
     .select({
@@ -74,7 +70,7 @@ function commentsQuery(userId: string) {
 }
 
 /** The newest comment's date on each project the user has opened. */
-function latestQuery(userId: string) {
+export function latestQuery(userId: string) {
   return getDb()
     .select({
       projectId: comment.projectId,
@@ -90,7 +86,7 @@ function latestQuery(userId: string) {
     .groupBy(comment.projectId);
 }
 
-type CommentRow = Awaited<ReturnType<typeof commentsQuery>>[number];
+export type CommentRow = Awaited<ReturnType<typeof commentsQuery>>[number];
 
 function unreadItems(
   userId: string,
@@ -139,7 +135,8 @@ export async function unreadActivity(userId: string) {
   return unreadItems(userId, views, comments, snapshot.rows);
 }
 
-function summarize(
+/** Unread marks from the rows `viewsQuery`, `commentsQuery` and `latestQuery` read. */
+export function summarizeUnread(
   userId: string,
   readAt: string,
   views: ProjectViewRow[],
@@ -180,23 +177,15 @@ function summarize(
   return { projects: [...summaries.values()], readAt };
 }
 
-/**
- * Each opened project with its unread counts and latest activity, in one
- * round of queries. `views` may come from the caller, which reads saved
- * projects off the same rows (see `readCommunity`).
- */
-export async function readUnread(
-  userId: string,
-  { views }: { views?: Promise<ProjectViewRow[]> } = {},
-): Promise<Unread> {
+/** Each opened project with its unread counts and latest activity, in one round trip. */
+export async function readUnread(userId: string): Promise<Unread> {
   const readAt = serverNow().toISOString();
-  const [viewed, comments, latest, snapshot] = await Promise.all([
-    views ?? viewsQuery(userId),
-    commentsQuery(userId),
-    latestQuery(userId),
+  const db = getDb();
+  const [[viewed, comments, latest], snapshot] = await Promise.all([
+    db.batch([viewsQuery(userId), commentsQuery(userId), latestQuery(userId)]),
     projectSnapshot(),
   ]);
-  return summarize(userId, readAt, viewed, comments, latest, snapshot.rows);
+  return summarizeUnread(userId, readAt, viewed, comments, latest, snapshot.rows);
 }
 
 /**
@@ -232,5 +221,5 @@ export async function markProjectSeen(
     ]),
   ]);
   if (!marked.rowsAffected) throw new HttpError(404, "Prosjektet finnes ikke.");
-  return summarize(userId, now, views, comments, latest, snapshot.rows);
+  return summarizeUnread(userId, now, views, comments, latest, snapshot.rows);
 }

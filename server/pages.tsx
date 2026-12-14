@@ -21,20 +21,19 @@ import {
   norwayBounds,
   projectHref,
   type Point,
-  type Project,
 } from "../app/lib/data";
 import { profileHref } from "../app/lib/profiles";
 import { markdownHref } from "../app/lib/project-markdown";
 import { collectionGraph, projectGraph, siteGraph } from "../app/lib/structured-data";
 import { authorComments, projectComments } from "../app/lib/community";
 import { readRouteProject, readSharedProfile } from "../app/lib/server/share";
-import { readComments, readCommunity } from "../app/lib/server/community";
-import { readUnread, readViews } from "../app/lib/server/unread";
+import { readComments, readCommunity, readMember, unreadOf } from "../app/lib/server/community";
 import { readOpenProject, readOpenProjects } from "../app/lib/server/open-data";
-import { projectSnapshot, shortPoint } from "../app/lib/server/project-snapshot";
+import { projectSnapshot } from "../app/lib/server/project-snapshot";
+import { embedded, embedList, embedListUrl } from "../app/lib/server/embed-list";
 import { listUrl } from "../app/lib/project-wire";
 import { authBackHref, loginHref, safeReturnPath } from "../app/lib/account-rules";
-import { filterOpenData, parseOpenDataFilters } from "../app/lib/open-data";
+import { parseOpenDataFilters } from "../app/lib/open-data";
 import { extentPoints, placeExtent } from "../app/lib/places";
 import { exploreSearch } from "../app/lib/explore-state";
 import { searchOf } from "../app/embed/embed-theme";
@@ -181,26 +180,28 @@ export const explorerPage: Loader = async (c) => {
   const entryRef = known ? entryOf(segments) : undefined;
   // A project's or a profile's name: a project's slug, now or before a rename.
   const name = known && !entryRef && value !== undefined ? decode(value) : "";
-  // One round of queries after the session: what's everyone's (the
-  // projects, the page's project and comments) is asked for while it's read.
+  // One round trip after the session, the member's own in one batch:
+  // what's everyone's (the projects, the page's project and comments) is
+  // asked for while it's read.
   const reading = pageSession();
-  const views = reading.then((session) => (session ? readViews(session.user.id) : []));
+  const own = reading.then((session) =>
+    session
+      ? readMember(
+          { userId: session.user.id, moderator: moderates(session.user, c.req.raw.headers) },
+          { unread: !!session.user.username },
+        )
+      : null,
+  );
   // Awaited by the reads below; one that fails first mustn't leave it unhandled.
-  views.catch(() => {});
+  own.catch(() => {});
   const [session, project, profile, comments, read, unread, snapshot, all, jar] = await Promise.all([
     reading,
     kind === "prosjekt" && name ? readRouteProject(name) : undefined,
     kind === "profil" && name ? readSharedProfile(name) : undefined,
     // A project's page, or a profile, renders with its comments.
     !name ? null : readComments(kind === "prosjekt" ? { slug: name } : authorComments(name)),
-    readCommunity(
-      reading.then((session) => ({
-        userId: session?.user.id,
-        moderator: !!session && moderates(session.user, c.req.raw.headers),
-      })),
-      { views },
-    ),
-    reading.then((session) => (session?.user.username ? readUnread(session.user.id, { views }) : null)),
+    readCommunity({}, { member: own }),
+    Promise.all([own, projectSnapshot()]).then(([read, snapshot]) => (read ? unreadOf(read, snapshot) : null)),
     // The page's project's full record (see `lib/list-project.ts`).
     kind === "prosjekt" && name ? projectSnapshot() : undefined,
     // What an entry gathers.
@@ -326,52 +327,11 @@ const welcome: Loader = async (c) => redirect(authBackHref(safeReturnPath(c.req.
  */
 const embedCacheControl = "public, s-maxage=300, stale-while-revalidate=3600";
 
-/** What neither the embed's map nor its card reads of a project. */
-const notEmbedded = [
-  "images",
-  "imageCredit",
-  "imageDate",
-  "imageSource",
-  "descriptionSource",
-  "website",
-  "budgetEstimates",
-  "yearEstimates",
-  "recorded",
-  "contributors",
-  "related",
-] as const satisfies (keyof Project)[];
-
-/**
- * What an embed's map and card read of a project: its shape (rounded), its
- * standing and timeline; not its texts, photos, sources or history.
- */
-function embedded(project: Project): Project {
-  const shown: Project = {
-    ...project,
-    image: "",
-    description: "",
-    developer: "",
-    center: shortPoint(project.center),
-    geometry: project.geometry.map(shortPoint),
-    // Its steps without where their dates are from.
-    timeline: project.timeline.map((step) => {
-      const shown = { ...step };
-      delete shown.source;
-      return shown;
-    }),
-  };
-  for (const key of notEmbedded) delete shown[key];
-  return shown;
-}
-
 const embedMap: Loader = async (c) => {
   const search = searchOf(c.req.queries() as Record<string, string[]>);
   const filters = parseOpenDataFilters(search);
-  // What the map draws: no posts either, and no programmes, as in the
-  // explorer: their sections are drawn instead.
-  const projects = filterOpenData(await readOpenProjects(), filters)
-    .filter((project) => !project.programme)
-    .map((project) => ({ ...embedded(project), updates: [] }));
+  const list = await embedList(search);
+  const { projects } = list;
   const { bounds, place } = filters;
   const extent = place ? placeExtent(place) : undefined;
   const framePoints: Point[] | undefined = bounds
@@ -406,11 +366,14 @@ const embedMap: Loader = async (c) => {
     page: "embed",
     metadata: { title: "Prosjektkart · Planfri", robots: { index: false } },
     cacheControl: embedCacheControl,
+    // The projects from their own address, kept by browsers and the CDN
+    // until one changes.
+    external: { projects: embedListUrl(search, list) },
     props: {
       kind: "map",
       tema: search.get("tema") ?? undefined,
+      projects,
       map: {
-        projects,
         framePoints,
         explorerHref: query ? `${mapPath}?${query}` : mapPath,
         site: siteURL(),
@@ -448,14 +411,29 @@ const embedProject: Loader = async (c) => {
 /**
  * Paths and their pages; anything else is the explorer's, or not found
  * there. `signedOut` pages render without the session or cookies
- * (signedOutRoot).
+ * (signedOutRoot); `early` ones send their headers first.
  */
-export const pageRoutes: [path: string, loader: Loader, options?: { signedOut: true }][] = [
-  ["/personvern", async () => ({ page: "personvern", props: {}, metadata: privacyMetadata })],
-  ["/apne-data", async () => ({ page: "apne-data", props: { site: siteURL() }, metadata: openDataMetadata })],
+export const pageRoutes: [
+  path: string,
+  loader: Loader,
+  options?: {
+    signedOut?: true;
+    /**
+     * Always there: its headers go out first, these (server/early.ts). The
+     * same page and Cache-Control as its loader gives.
+     */
+    early?: Pick<PageResult, "page" | "cacheControl">;
+  },
+][] = [
+  ["/personvern", async () => ({ page: "personvern", props: {}, metadata: privacyMetadata }), { early: { page: "personvern" } }],
+  [
+    "/apne-data",
+    async () => ({ page: "apne-data", props: { site: siteURL() }, metadata: openDataMetadata }),
+    { early: { page: "apne-data" } },
+  ],
   ["/logg-inn", login],
   ["/konto", account],
   ["/velkommen", welcome],
-  ["/embed", embedMap, { signedOut: true }],
+  ["/embed", embedMap, { signedOut: true, early: { page: "embed", cacheControl: embedCacheControl } }],
   ["/embed/prosjekt/:id", embedProject, { signedOut: true }],
 ];
