@@ -111,7 +111,7 @@ export const unselectable =
   "select-none [&_:is(input,textarea,[contenteditable=true])]:select-text";
 
 /**
- * A desktop dropdown (Base UI `Menu.Popup`, through `DropdownPopup`):
+ * A desktop dropdown (`Menu.Popup` in menu.tsx, through `DropdownPopup`):
  * actions or settings. Menus with long rows or switches widen it with
  * `min-w-60` (`wide` on `DropdownPopup`). No motion: it's there as the mouse
  * goes down. `menuPopupFrame` is it but for its width and padding.

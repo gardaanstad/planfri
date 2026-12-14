@@ -1,7 +1,7 @@
 "use client";
 import { memo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Menu } from "@base-ui/react/menu";
+import { Menu } from "./menu";
 import { BookOpen, Download, FileJson, FileSpreadsheet } from "lucide-react";
 import { cx } from "../lib/cn";
 import {
@@ -120,14 +120,15 @@ export default memo(function DataDownload({
           CSV
         </Menu.Item>
         <Menu.Separator className={menuSeparator} />
-        <Menu.Item
+        <Menu.LinkItem
           className={menuItem}
-          render={<a href={aboutHref} />}
+          href={aboutHref}
+          closeOnClick
           data-download-format="about"
         >
           <BookOpen size={16} />
           Om åpne data
-        </Menu.Item>
+        </Menu.LinkItem>
       </DropdownPopup>
     </DropdownMenu>
   );

@@ -625,6 +625,49 @@ test.describe("desktop headers", () => {
     );
   });
 
+  test("a project's menu works from the keyboard and gives focus back to its button", async ({
+    page,
+  }) => {
+    await page.goto(photolessPath);
+    const trigger = page
+      .locator("[data-project-actions]")
+      .getByRole("button", { name: "Flere valg" });
+    const menu = page.getByRole("menu");
+    const rows = menu.locator("[data-overflow-action]");
+    // Enter opens it on its first row; the arrows, Home and End move and
+    // wrap, and a letter goes to the row it begins.
+    await trigger.focus();
+    await page.keyboard.press("Enter");
+    await expect(trigger).toHaveAttribute("aria-expanded", "true");
+    await expect(rows.first()).toBeFocused();
+    await expect(rows.first()).toHaveAttribute("data-highlighted", "");
+    await page.keyboard.press("ArrowDown");
+    await expect(rows.nth(1)).toBeFocused();
+    await page.keyboard.press("End");
+    await expect(rows.last()).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(rows.first()).toBeFocused();
+    await page.keyboard.press("ArrowUp");
+    await expect(rows.last()).toBeFocused();
+    await page.keyboard.press("Home");
+    await expect(rows.first()).toBeFocused();
+    await page.keyboard.press("b");
+    await expect(menu.getByRole("menuitem", { name: "Bygg inn" })).toBeFocused();
+    // Escape closes it, back on the button; ArrowUp opens it on its last row.
+    await page.keyboard.press("Escape");
+    await expect(menu).toBeHidden();
+    await expect(trigger).toBeFocused();
+    await expect(trigger).toHaveAttribute("aria-expanded", "false");
+    await page.keyboard.press("ArrowUp");
+    await expect(rows.last()).toBeFocused();
+    // The pointer highlights what it is over; leaving the rows, nothing.
+    await rows.nth(1).hover();
+    await expect(rows.nth(1)).toHaveAttribute("data-highlighted", "");
+    await expect(rows.last()).not.toHaveAttribute("data-highlighted", "");
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
+  });
+
   test("a project's photo follows its place, figures and phases on desktop", async ({
     page,
   }) => {

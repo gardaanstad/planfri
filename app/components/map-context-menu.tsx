@@ -1,5 +1,5 @@
 "use client";
-import { Menu } from "@base-ui/react/menu";
+import { Menu } from "./menu";
 import { useEffect, useRef, useState } from "react";
 import { Check, Copy, ExternalLink, Plus } from "lucide-react";
 import type { Point } from "../lib/data";

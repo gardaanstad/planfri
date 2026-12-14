@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { Menu } from "@base-ui/react/menu";
+import { Menu } from "./menu";
 import { Ellipsis, Trash2 } from "lucide-react";
 import { cx } from "../lib/cn";
 import { DropdownMenu, DropdownPopup, DropdownTrigger } from "./dropdown";

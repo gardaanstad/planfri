@@ -91,18 +91,13 @@ and the dev server draws the map in about 2 s instead of about 10 s.
   Date sends a string. The data leaves out the page's assets: `Preloads`
   (web/document.tsx) runs on the server only, as the tags are in the HTML
   by the time the page hydrates.
-- **Phones' drawers render on the server too.** Base UI draws a drawer only
-  through a portal, which never renders on the server, so static copies
-  stood in for the list's drawer and a panel's until the browser drew both
-  again. `patches/@base-ui%2Freact@1.8.0.patch` (bun's `patchedDependencies`)
-  gives `Dialog.Portal`, and so `Drawer.Portal`, an `inline` option that
-  renders its element in place, and has a dialog that is open as it mounts
-  count as mounted from its first render rather than from a layout effect.
-  The drawers stand in `SheetLayer` (drawer.tsx) and hydrate; Base UI
-  places a drawer at its snap point by measuring it, so until it has, the
-  list's sits at the offset its first snap point gives
-  (`--drawer-initial-offset`). Upgrading Base UI means redoing the patch:
-  `bun patch @base-ui/react`, edit, `bun patch --commit`.
+- **Phones' drawers render on the server too.** The drawers (drawer.tsx,
+  in-house since Base UI's left) render in place in `SheetLayer`, not
+  through a portal, so the server renders the list's drawer and an open
+  panel's and the browser hydrates them; one open as it mounts stands where
+  it is. A drawer is placed at its snap point by measuring it, so until it
+  has, the list's sits at the offset its first snap point gives
+  (`--drawer-initial-offset`).
 - **Preloads**: the page's stylesheets as `preinit` (they block its paint);
   its modules as `modulepreload`; the code it loads once it runs (`later`
   in server/production.ts: the map on the explorer and embeds, MapLibre

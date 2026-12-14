@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, type ReactNode } from "react";
-import { Menu } from "@base-ui/react/menu";
+import { Menu } from "./menu";
 import { Ellipsis } from "lucide-react";
 import { cx } from "../lib/cn";
 import {

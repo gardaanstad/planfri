@@ -6,7 +6,7 @@ import {
   type ComponentType,
   type ReactNode,
 } from "react";
-import { Menu } from "@base-ui/react/menu";
+import { Menu } from "./menu";
 import {
   Bell,
   BookOpen,
@@ -268,7 +268,7 @@ export default function AccountMenu({
         className={triggerClassName}
         aria-label={triggerLabel}
         data-tooltip={triggerTooltip}
-        // Base UI opens it on press already; no data-press here.
+        // It opens on press already; no data-press here.
         data-account-menu=""
       >
         {trigger}

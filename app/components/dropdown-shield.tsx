@@ -3,9 +3,8 @@
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 
 /*
- * Apart from dropdown.tsx, which imports Base UI's menu: a page whose only
- * dropdowns are hand-built (the map's layers, `ChoiceSelect`) takes this
- * without the menu's code.
+ * Apart from menu.tsx: a page whose only dropdowns are hand-built (the
+ * map's layers, `ChoiceSelect`) takes this without the menu's code.
  */
 
 /**

@@ -120,7 +120,7 @@ const gripBar = (
  * over the map.
  *
  * Otherwise it sits on the popup, held to the screen edge against the
- * drawer's offset and drag. Base UI's variables don't inherit, so the popup
+ * drawer's offset and drag. The drawer's variables don't inherit, so the popup
  * copies them into one this takes by `inherit`: passed down to all the popup
  * holds, each frame of a drag restyled it all. The offset changes at once
  * while the popup eases to it, so the blur eases back by it in the popup's
@@ -233,9 +233,9 @@ export function PanelDrawer({
   onOpened?: () => void;
   onClosed: () => void;
   /**
-   * The render it is let go to slide up in, or stands in place in. Base UI
-   * starts the slide a few frames on, about as long as another drawer takes
-   * to start moving when told to in it.
+   * The render it is let go to slide up in, or stands in place in. The
+   * drawer starts the slide a frame on, about as long as another drawer
+   * takes to start moving when told to in it.
    */
   onEnter?: () => void;
   /**
@@ -259,7 +259,7 @@ export function PanelDrawer({
   children: ReactNode;
 }) {
   const reading = !!useReading()?.reading;
-  // Mounted open, Base UI shows a drawer in place. One opened after the page
+  // Mounted open, a drawer stands in place. One opened after the page
   // has loaded mounts closed and opens on the next frame, so it slides up;
   // one the page was opened on, rendered by the server, stands in place.
   const opensInPlace = useHydrating();
@@ -285,10 +285,7 @@ export function PanelDrawer({
   return (
     <Drawer
       open={open && entered}
-      modal={false}
-      disablePointerDismissal
       snapPoints={snap?.points}
-      snapToSequentialPoints={snap ? true : undefined}
       snapPoint={snap?.point}
       onSnapPointChange={(point) => {
         // Below the lowest point it closes, through onOpenChange.
@@ -364,8 +361,6 @@ export function PanelDrawer({
           }}
           layer={stackLayers[Math.min(index, stackLayers.length - 1)]}
           contentClassName={cx(panelDrawerInnerClasses, "select-text")}
-          initialFocus={false}
-          finalFocus={false}
           handle={reading ? undefined : gripBar}
           edge={
             <>

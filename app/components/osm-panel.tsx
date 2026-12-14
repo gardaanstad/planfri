@@ -41,7 +41,7 @@ import {
   primaryTone,
   secondaryTone,
 } from "../lib/ui";
-import { Menu } from "@base-ui/react/menu";
+import { Menu } from "./menu";
 import { SwitchTrack } from "./action-sheet";
 import { CheckBox as Box } from "./check-box";
 import type { OsmReview } from "./osm-review";

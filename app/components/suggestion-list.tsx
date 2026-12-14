@@ -80,7 +80,7 @@ import {
   underHeaderGap,
   panelScroll,
 } from "../lib/ui";
-import { Menu } from "@base-ui/react/menu";
+import { Menu } from "./menu";
 import { PanelHeader } from "./panel";
 import BackLink from "./back-link";
 import ProfileAvatar from "./profile-avatar";

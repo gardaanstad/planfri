@@ -5021,18 +5021,15 @@ export default memo(function Explorer({
         <SheetLayer>
           <Drawer
             open
-            modal={false}
-            disablePointerDismissal
             // Lesemodus: the list stands at full height, the map put away.
             snapPoints={reading ? readingSnapPoints : drawerSnapPoints}
-            snapToSequentialPoints
             snapPoint={reading ? 1 : snapPoint}
             onSnapPointChange={(point, details) => {
               if (reading) {
                 if (point !== 1) details.cancel();
                 return;
               }
-              // Reject dismissal before Base UI restores the previous snap point.
+              // Swiped past its lowest point, it stays open:
               // The navigation drawer always settles at its compact height.
               if (point === null) {
                 details.cancel();
@@ -5132,14 +5129,12 @@ export default memo(function Explorer({
                   explorerDrawerClasses,
                   // Lesemodus: a page under the bar, not a sheet.
                   reading && "rounded-t-none!",
-                  // Let Base UI swipe the drawer before its content starts scrolling,
+                  // Let a swipe move the drawer before its content starts scrolling,
                   // unless the content is scrolled already (`useScrolledMark`).
                   snapPoint !== 1 &&
                     "[&_[data-drawer-scroll]:not([data-scrolled])]:overflow-y-hidden",
                 )}
                 contentClassName={cx(mobileDrawerInnerClasses, unselectable)}
-                initialFocus={false}
-                finalFocus={false}
                 onWheel={(event) => {
                   if (
                     snapPoint === 1 ||

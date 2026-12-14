@@ -407,8 +407,9 @@ components built on it).
 
 ### Desktop menus
 
-Base UI `Menu` with `DropdownPopup` (`dropdown.tsx`) and the shared
-classes in `ui.ts`; never a hand-built `role="menu"`.
+`Menu` (`menu.tsx`) through `DropdownMenu`, `DropdownTrigger` and
+`DropdownPopup` (`dropdown.tsx`), and the shared classes in `ui.ts`; never
+another hand-built `role="menu"`.
 
 Every desktop dropdown, menus, `ChoiceSelect`, `FilterPopover` and
 `AlertsPopover` alike, behaves one way:
@@ -443,7 +444,7 @@ rule here.
 - **Counts** (`countBadge`) at a row's end.
 - A menu may name itself in a first row (`text-body font-semibold`), smaller
   than a phone drawer's title.
-- Menus open on press (`data-press` or Base UI's own), close on choosing,
+- Menus open on press (`data-press` or the menu's own), close on choosing,
   Escape, a press outside or a second press on the trigger.
 - **The map's context menu** (`MapContextMenu`): right-clicking the map
   opens a menu at the pointer, to start a project there ("Legg til
@@ -981,7 +982,7 @@ variant); never use `@media (hover)` by hand.
 | Panel pop in / out (blur, scale 97%, fade) | 220 / 110ms | `ease-out-soft` / ease-in |
 | Drawer enter, sidebar collapse | 320ms | `ease-out-soft` |
 | Sheets coming back from under a project's | 280ms | `ease-out-soft` |
-| Sheet between heights         | 450ms    | Base UI's drawer    |
+| Sheet between heights         | 450ms    | `cubic-bezier(0.22,1,0.36,1)` (drawer.tsx) |
 | Page push back / return       | 500 / 520ms | `--push-ease` / `ease-out-soft` |
 | Theme cross-fade              | 360ms    | `ease-out-soft`     |
 | Account view, dock stage (`preview-in`): fade, 7px rise | 180ms | ease-out |

@@ -384,39 +384,25 @@
 }
 
 /*
- * The drawer's per-frame variables (see drawer.tsx) stay on the element that
+ * The drawer's per-frame variables (see drawer.tsx) stay on the popup that
  * declares them. Inherited, every pointermove would restyle the whole list or
- * project inside; Base UI registers its own swipe variables the same way.
+ * project inside.
  */
-@property --translate-x {
-  syntax: "<length-percentage>";
-  inherits: false;
-  initial-value: 0px;
-}
-@property --translate-y {
-  syntax: "<length-percentage>";
-  inherits: false;
-  initial-value: 0px;
-}
-@property --stack-progress {
-  syntax: "<number>";
-  inherits: false;
-  initial-value: 0;
-}
-@property --stack-scale {
-  syntax: "<number>";
-  inherits: false;
-  initial-value: 1;
-}
-@property --stack-shrink {
-  syntax: "<number>";
-  inherits: false;
-  initial-value: 0;
-}
-@property --stack-peek-offset {
+@property --drawer-swipe-movement-y {
   syntax: "<length>";
   inherits: false;
   initial-value: 0px;
+}
+@property --drawer-snap-point-offset {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+/* A swipe's release speed, 0.1 to 1: how fast a swiped-away drawer leaves. */
+@property --drawer-swipe-strength {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
 }
 /* How far a phone's option sheet is dragged closed, for its scrim. */
 @property --sheet-progress {
@@ -692,10 +678,7 @@
 /*
  * Desktop: the explorer fills the window and never scrolls the page; its
  * lists scroll inside it. Locked here, the page never shows a scrollbar,
- * not even while a popup settles past the window's edge, and Base UI's
- * menus and popovers find it locked and leave it be. Their own lock
- * reserved a scrollbar's gutter whenever one was showing, narrowing the
- * page, and the map with it, while they were open.
+ * not even while a popup settles past the window's edge.
  */
 @media (width >= 48rem) {
   :root:has([data-explorer-root]) {
@@ -736,7 +719,7 @@
 }
 
 /*
- * Toasts (toast.tsx): Base UI sets the --toast-* variables. They stack with
+ * Toasts (toast-view.tsx sets the --toast-* variables). They stack with
  * the newest in front, the others peeking out behind, and fan out while
  * hovered or focused. Bottom centre on desktop, top on phones (`data-side`),
  * coming in from that edge and swiped back out to it or to the side.
@@ -853,9 +836,10 @@
   }
 }
 /*
- * The same entry for a toast's first style. Base UI drops data-starting-style
- * as it measures the toast, which can be before the viewport's popover opens;
- * Safari then gives the toast its first style without it, and no transition.
+ * The same entry for a toast's first style. `data-starting-style` is dropped
+ * a frame after the toast mounts, which can be before the viewport's popover
+ * opens; Safari then gives the toast its first style without it, and no
+ * transition.
  */
 @starting-style {
   .toast,
