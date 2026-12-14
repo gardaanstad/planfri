@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useEffectEvent, type ReactNode } from "react";
+import { useEffectEvent, useLayoutEffect, type ReactNode } from "react";
 import { ArrowLeft, X } from "lucide-react";
 import { cx } from "../lib/cn";
 import { iconFrame, iconHover } from "../lib/ui";
@@ -68,7 +68,9 @@ export const controlButton = cx(iconFrame, iconHover, "size-11 rounded-lg");
 
 /**
  * Escape on the panel on top of the stack. Menus and dialogs over it take
- * Escape first.
+ * Escape first. Listened for as the panel commits, so a key pressed as soon
+ * as it shows finds it (a panel whose code came in late paints before its
+ * passive effects run).
  */
 export function usePanelEscape(active: boolean, onEscape: () => void) {
   const onKey = useEffectEvent((event: KeyboardEvent) => {
@@ -81,7 +83,7 @@ export function usePanelEscape(active: boolean, onEscape: () => void) {
     event.preventDefault();
     onEscape();
   });
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!active) return;
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
