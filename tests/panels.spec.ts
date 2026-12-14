@@ -1130,6 +1130,55 @@ test.describe("mobile project actions, signed in", () => {
     await expect(drawer.locator("[data-project-post]")).toBeVisible();
   });
 
+  test("the avatar's sheet keeps to the account, the gear beside it to how things look", async ({
+    page,
+    context,
+  }) => {
+    await signIn(context, await member({ username: uniqueName("split") }));
+    await page.goto("/");
+    const bar = page.locator("[data-map-bar]");
+    // The first: its drawer, with a row of the same name, opens inside the bar.
+    const gear = bar.getByRole("button", { name: "Innstillinger", exact: true }).first();
+    const avatar = bar.getByRole("button", { name: "Konto", exact: true });
+    // The gear before the avatar, at the bar's end.
+    expect((await gear.boundingBox())!.x).toBeLessThan((await avatar.boundingBox())!.x);
+
+    await avatar.click();
+    const account = page.getByRole("dialog", { name: "Konto" });
+    await expect(account.locator("[data-sheet-action]")).toHaveText([
+      /Din profil/,
+      "Lagret",
+      "Varsler",
+      "Logg ut",
+    ]);
+    await page.keyboard.press("Escape");
+    await expect(account).toHaveCount(0);
+    await expect(avatar).toBeFocused();
+
+    await gear.click();
+    await expect(gear).toHaveAttribute("aria-expanded", "true");
+    const settings = page.getByRole("dialog", { name: "Innstillinger" });
+    await expect(settings.locator("[data-sheet-action]")).toHaveText([
+      "Kompakt",
+      "Utvidet",
+      "Tegnforklaring",
+      "Mørk modus",
+      "Lesemodus",
+      "Innstillinger",
+    ]);
+    // A switch flips in place; the way to every setting opens its sheet.
+    const dark = settings.getByRole("switch", { name: "Mørk modus" });
+    await dark.click();
+    await expect(dark).toHaveAttribute("aria-checked", "true");
+    await dark.click();
+    await settings.getByRole("button", { name: "Innstillinger", exact: true }).click();
+    // The drawer gives way to the page of them, a sheet of the same name.
+    await expect(page.locator("[data-sheet-action]")).toHaveCount(0);
+    await expect(
+      page.locator('[data-panel-drawer="account"]').getByRole("heading", { name: "Innstillinger" }),
+    ).toBeVisible();
+  });
+
   test("the account sheet swipes away by itself, not the drawer behind it", async ({
     page,
     context,

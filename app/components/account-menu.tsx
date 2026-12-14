@@ -71,11 +71,11 @@ function Count({ count }: { count: number }) {
 
 /**
  * The signed-in member's menu from their avatar. On phones, a sheet headed
- * by who they are (avatar, name, "Se profil"), then what they saved, their
- * alerts and their suggestions, how the list is laid out, the map's
- * legend, dark mode and the settings, then logging out. Moderators switch
- * moderator mode off to view the app as a member, and, with it on, reach
- * the suggestion queue and Ettersyn just below it. On desktop, a card up
+ * by who they are (avatar, name, "Se profil"), then what they saved and
+ * their alerts, then logging out; the settings' own button beside the
+ * avatar holds how things look. Moderators switch moderator mode off to
+ * view the app as a member, and, with it on, reach the suggestion queue and
+ * Ettersyn just below it. On desktop, a card up
  * from the account's pill previewing their profile, with the way to all of
  * it and logging out; the pill's own buttons hold the rest (what they
  * saved, their alerts, and `SettingsMenu`).
@@ -89,7 +89,6 @@ export default function AccountMenu({
   triggerClassName,
   onProfile,
   onSaved,
-  onSettings,
   onMemberView,
   queued,
   alerts,
@@ -97,7 +96,6 @@ export default function AccountMenu({
   onSuggestions,
   onUsers,
   onSignOut,
-  display = [],
 }: {
   username: string;
   mobile: boolean;
@@ -107,7 +105,6 @@ export default function AccountMenu({
   triggerClassName: string;
   onProfile: () => void;
   onSaved: () => void;
-  onSettings: () => void;
   onMemberView: (on: boolean) => void;
   /** Moderators: suggestions waiting, and projects with a serious issue in Ettersyn. */
   queued: number;
@@ -119,13 +116,8 @@ export default function AccountMenu({
   /** Moderators: Brukere, every registered user. */
   onUsers: () => void;
   onSignOut: () => void;
-  /** Phones: how the list is laid out, chosen above dark mode. */
-  display?: SheetAction[];
 }) {
   const { user, isModerator, memberView, canModerate } = useAuth();
-  const dark = useTheme() === "dark";
-  const legend = useLegend();
-  const readingMode = useReading();
   const [sheetOpen, setSheetOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   // A panel opened from the menu returns focus to the avatar, not to the
@@ -181,8 +173,7 @@ export default function AccountMenu({
         ? [
             {
               id: "suggestions",
-              label: "Forslag",
-              detail: "Med ettersyn",
+              label: "Ettersyn og forslag",
               icon: <Inbox size={20} />,
               trailing: <Count count={queued} />,
               onSelect: onSuggestions,
@@ -195,31 +186,6 @@ export default function AccountMenu({
             },
           ]
         : []),
-      ...display.map((action, index) => ({ ...action, divided: index === 0 })),
-      {
-        id: "legend",
-        label: "Tegnforklaring",
-        icon: <ListIcon size={20} />,
-        checked: legend,
-        onSelect: () => storeLegend(!legend),
-        keepsOpen: true,
-        divided: display.length === 0,
-      },
-      {
-        id: "theme",
-        label: "Mørk modus",
-        icon: <Moon size={20} />,
-        checked: dark,
-        onSelect: toggleTheme,
-        keepsOpen: true,
-      },
-      ...readingRows(readingMode),
-      {
-        id: "settings",
-        label: "Innstillinger",
-        icon: <Settings size={20} />,
-        onSelect: onSettings,
-      },
       {
         id: "sign-out",
         label: "Logg ut",
@@ -330,7 +296,9 @@ export type ViewOption<V extends string> = {
 /**
  * Desktop: the settings' button on the account's pill, and its menu up from
  * it: the list's view (Kompakt / Utvidet, a radio at each row's end), the
- * map's legend, dark mode and, signed in, the way to all the settings.
+ * map's legend, dark mode and Lesemodus, and, signed in, apart from them,
+ * the way to all the settings. Phones' drawer from the bar's gear holds
+ * the same.
  */
 export function SettingsMenu<V extends string>({
   triggerClassName,
@@ -429,10 +397,14 @@ export function SettingsMenu<V extends string>({
           </Menu.CheckboxItem>
         )}
         {onSettings && (
-          <Menu.Item className={item} onClick={() => run(onSettings)}>
-            <Settings size={16} aria-hidden="true" />
-            Innstillinger
-          </Menu.Item>
+          <>
+            {/* The way to every setting, apart from the switches. */}
+            <Menu.Separator className={separator} />
+            <Menu.Item className={item} onClick={() => run(onSettings)}>
+              <Settings size={16} aria-hidden="true" />
+              Innstillinger
+            </Menu.Item>
+          </>
         )}
       </DropdownPopup>
     </DropdownMenu>

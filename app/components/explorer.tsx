@@ -223,6 +223,7 @@ import {
   cellWashLabel,
   mapTile,
   tileCell,
+  tileAvatarButton,
   tileButton,
   bareChoice,
   washChoice,
@@ -241,8 +242,7 @@ const densityOptions = [
   { value: "expanded", label: "Utvidet", Icon: GalleryVertical },
 ] as const;
 
-// Phones: the views as rows of the account's drawer (or, signed out, of
-// settings'), the one shown marked.
+// Phones: the views as rows of the settings' drawer, the one shown marked.
 const densityRows = (density: ListDensity): SheetAction[] =>
   densityOptions.map(({ value, label, Icon }) => ({
     id: `view-${value}`,
@@ -3473,7 +3473,7 @@ export default memo(function Explorer({
   // room above it: the logo, as on desktop's corner card, and the place
   // the list shows at its end. The order and the filters end the quick
   // filters' row under it. No count: the rows and the map say how many.
-  // The views are in the account's drawer. Folded, the sheet is this line
+  // The views are in the settings' drawer. Folded, the sheet is this line
   // alone.
   const listHead = (
     <div
@@ -4021,11 +4021,12 @@ export default memo(function Explorer({
     );
   }
   const dark = useTheme() === "dark";
-  // Phones: a square cell of the bar's account tile, the avatar its wash.
+  // Phones: a square cell of the bar's account tile, its wash a ring round
+  // the avatar.
   // Desktop: the avatar and the name, a pill at the card's start, washed as
   // its buttons are and held so while its card is open.
   const profileButtonClass = isMobile
-    ? cx(tileButton, "text-xs font-semibold")
+    ? cx(tileAvatarButton, "text-xs font-semibold")
     : cx(
         // `tileCell`, from its start.
         "group/cell relative flex h-full min-w-0 shrink-0 items-center justify-start text-xs font-semibold text-ink",
@@ -4107,10 +4108,8 @@ export default memo(function Explorer({
       onUsers={showUsers}
       onProfile={() => openProfile()}
       onSaved={showSaved}
-      onSettings={() => openProfile("settings")}
       onMemberView={switchMemberView}
       onSignOut={() => setSignOutOpen(true)}
-      display={isMobile ? densityRows(density) : undefined}
     />
   ) : user ? (
     <button
@@ -4124,12 +4123,15 @@ export default memo(function Explorer({
     >
       <User size={18} />
     </button>
-  ) : !isMobile ? (
-    loginButton
   ) : (
-    // Signed out on phones, settings stand beside logging in in the bar's
-    // account tile, as on desktop's pill: a drawer with the list's views,
-    // the map's legend and dark mode. Signed in, the account's drawer holds them.
+    loginButton
+  );
+  // Phones: settings stand at the start of the bar's account tile, before
+  // the avatar or logging in, as on desktop's foot: a drawer with the
+  // list's views, the map's legend, dark mode and Lesemodus, and signed
+  // in, the way to every setting. The account's drawer keeps to the
+  // account.
+  const mobileSettings = isMobile && (
     <>
       <button
         type="button"
@@ -4142,7 +4144,6 @@ export default memo(function Explorer({
       >
         <Settings size={18} aria-hidden="true" />
       </button>
-      {loginButton}
       {settingsSheetOpen && (
         <ActionSheet
           label="Innstillinger"
@@ -4166,6 +4167,17 @@ export default memo(function Explorer({
               keepsOpen: true,
             },
             ...readingRows(readingMode),
+            ...(user?.username
+              ? [
+                  {
+                    id: "settings",
+                    label: "Innstillinger",
+                    icon: <Settings size={20} />,
+                    onSelect: () => openProfile("settings"),
+                    divided: true,
+                  },
+                ]
+              : []),
           ]}
           onClose={() => setSettingsSheetOpen(false)}
         />
@@ -5019,10 +5031,11 @@ export default memo(function Explorer({
                 )}
                 <span aria-hidden="true" className="h-5 w-px shrink-0 self-center bg-border" />
                 <div
-                  // Signed out, logging in ends it.
+                  // Settings, then the avatar or, signed out, logging in.
                   className="flex shrink-0 items-stretch"
                   data-account-tile=""
                 >
+                  {mobileSettings}
                   {profileButton}
                 </div>
               </div>

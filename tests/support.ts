@@ -210,7 +210,8 @@ export function accountMenuItem(page: Page, name: string | RegExp) {
 /**
  * Opens one of one's own places: on desktop from the account's pill
  * (Lagret and Varsler are buttons there, Innstillinger is in its settings
- * menu), on phones from the avatar's sheet.
+ * menu), on phones from the avatar's sheet, or Innstillinger from the
+ * settings' sheet beside it.
  */
 export async function openAccountPlace(
   page: Page,
@@ -224,6 +225,16 @@ export async function openAccountPlace(
     return page
       .getByRole("menu", { name: "Innstillinger" })
       .getByRole("menuitem", { name: "Innstillinger" })
+      .click();
+  }
+  if (name === "Innstillinger") {
+    await page
+      .locator("[data-map-bar]")
+      .getByRole("button", { name: "Innstillinger", exact: true })
+      .click();
+    return page
+      .getByRole("dialog", { name: "Innstillinger" })
+      .getByRole("button", { name: "Innstillinger", exact: true })
       .click();
   }
   await page.getByRole("button", { name: /^Konto/ }).first().click();

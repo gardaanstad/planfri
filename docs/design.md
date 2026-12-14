@@ -212,7 +212,8 @@ no rounded top. Logging in,
   its project and closes it. The alerts are fetched as the pointer comes
   to the bell, so it opens at its full height. Innstillinger's menu holds,
   top to bottom, the list's view (see [the view
-  switch](#selected-pressed-set)), Mørk modus and the way to every setting. Signed out, the foot holds Logg inn,
+  switch](#selected-pressed-set)), Tegnforklaring, Mørk modus and
+  Lesemodus, then, apart, the way to every setting. Signed out, the foot holds Logg inn,
   the logo's green pill, and Innstillinger's menu with the view and Mørk
   modus alone. Members have no page of their own suggestions: Forslag is
   the moderators' queue (`/forslag` opens the explorer for anyone else).
@@ -266,9 +267,12 @@ no rounded top. Logging in,
   round, sits concentric in its end, as does "Logg inn"; 8px in
   from the screen's sides and 8px below its top (and the safe area). It
   holds the search (16px, washed a step while typing, ✕ to empty and close it), a
-  hairline, then the account: the avatar with its marks, or signed out a
-  settings button (the views and Mørk modus, in a drawer) and the "Logg
-  inn" pill. In the search, the list folds down and its results
+  hairline, then the account: a settings button (⚙, the views, the
+  legend, Mørk modus and Lesemodus in a drawer, and signed in, below them,
+  Innstillinger), then the avatar with its marks, or signed out the "Logg
+  inn" pill. Its buttons' washes, and their keyboard rings, stay inside the
+  bar: the gear's 4px in, the avatar's a circle 2px out from it,
+  concentric with the bar's end. In the search, the list folds down and its results
   show in a card under the bar (8px below it, as wide and as round),
   reaching down to the keyboard and scrolling past it, scrolling putting
   the keyboard away. Empty, it offers Nær meg and the
@@ -282,7 +286,7 @@ no rounded top. Logging in,
   controls 14px down, clear of the grip: the
   place the list shows as its title, then the sort, named, and the
   filters' button at its end. No count: the rows and the map say how many.
-  The views (Kompakt / Utvidet) are in the account's drawer. Under it the
+  The views (Kompakt / Utvidet) are in the settings' drawer. Under it the
   status filter, then the welcome note.
 - The map has no zoom buttons on touch, where two fingers zoom: only
   Kartlag shows. Its credits ride with the controls, folded behind ⓘ
@@ -674,10 +678,9 @@ Dark mode: canvas and surface are pure black; borders do the lifting that
 shadows do in light mode. Every new colour needs a dark value in the
 `@variant dark` block.
 
-**Choosing the theme**: signed in, "Mørk modus" in the settings menu (the
-account drawer on phones) and under Visning in Innstillinger; signed out,
-in Innstillinger's menu at the end of the sidebar's foot (its drawer on
-phones).
+**Choosing the theme**: "Mørk modus" in the settings menu at the end of
+the sidebar's foot (the drawer from the bar's ⚙ on phones), signed in or
+out, and under Visning in Innstillinger.
 
 ## Sizing and spacing
 
@@ -926,8 +929,7 @@ variant); never use `@media (hover)` by hand.
   group of its own ("Visning") under Mørk modus, Kompakt and Utvidet as
   rows with their icons and a radio at the end, the chosen one in
   `font-medium`; the menu stays open as one is chosen, so the two can be
-  compared. On phones, in the account's
-  drawer (signed out, the settings drawer).
+  compared. On phones, in the drawer from the bar's ⚙.
 - **Tabs** (`tabLabel`): `text-sm font-medium muted`; the current one in
   `ink` with a 2px `ink` underline on the tab bar's hairline.
 - **Icon toggles** (save, vote up): the icon in `accent` when pressed;
@@ -1087,9 +1089,11 @@ variant); never use `@media (hover)` by hand.
   little apart from the next.
 - **Account menu**: on phones a drawer headed by who one is (the avatar,
   the name, "Se profil" under it), then Lagret and Varsler, a moderator's
-  Moderatormodus and Forslag ("Med ettersyn", counting both), the list's
-  view, Mørk modus and Innstillinger, then "Logg
-  ut". On desktop, the foot's profile card and settings menu (see
+  Moderatormodus, Ettersyn og forslag (counting both) and Brukere, then
+  "Logg ut": the account alone. How things look is the ⚙ beside it: a
+  drawer with the list's view, then Tegnforklaring, Mørk modus and
+  Lesemodus, then Innstillinger, as desktop's settings menu holds them. On
+  desktop, the foot's profile card and settings menu (see
   [Desktop](#desktop)).
 - **Innstillinger** is one page, no tabs: Visning (Tema: Auto / Lys /
   Mørk; Prosjektlisten: Kompakt / Utvidet; Tegnforklaring) and Konto (the

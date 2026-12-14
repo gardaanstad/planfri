@@ -389,18 +389,30 @@ export const cellWashLabel = cx(cellWashTone, "h-9 gap-2 px-2.5 text-ui");
 /** `cellWashLabel` a little tighter, where a row of them must fit a phone (the transit bar). */
 export const cellWashLabelTight = cx(cellWashTone, "h-9 gap-1.5 px-2 text-ui");
 /**
+ * A tile's control filling its inner height, its wash drawn under what it
+ * holds; focused from the keyboard, the ring goes round the wash, inside
+ * the tile, rather than round the cell and out past the tile's edge.
+ */
+const tileButtonFrame = cx(
+  tileCell,
+  "h-full before:absolute before:content-['']",
+  "hover:before:bg-ink/[0.05] data-popup-open:before:bg-ink/[0.05] aria-expanded:before:bg-ink/[0.05]",
+  "pointer-coarse:active:before:bg-ink/[0.05] disabled:pointer-events-none disabled:opacity-45",
+  "focus-visible:outline-none focus-visible:before:outline-2 focus-visible:before:outline-focus",
+  "[&>svg]:relative",
+);
+/**
  * A tile's square control whose icon is its only child (a menu's trigger):
  * the cell the tile's inner height, its wash drawn under the icon, 4px in.
  */
-export const tileButtonBase = cx(
-  tileCell,
-  "h-full before:absolute before:inset-1 before:rounded-lg before:content-['']",
-  "hover:before:bg-ink/[0.05] data-popup-open:before:bg-ink/[0.05] aria-expanded:before:bg-ink/[0.05]",
-  "pointer-coarse:active:before:bg-ink/[0.05] disabled:pointer-events-none disabled:opacity-45",
-  "[&>svg]:relative",
-);
+export const tileButtonBase = cx(tileButtonFrame, "before:inset-1 before:rounded-lg");
 /** `tileButtonBase` at a tile's usual width; a wider tile sets its own. */
 export const tileButton = cx(tileButtonBase, "w-[42px]");
+/**
+ * `tileButton` around a 32px avatar in the round end of the phones' bar:
+ * its wash a circle 2px out from the avatar, concentric with the bar's end.
+ */
+export const tileAvatarButton = cx(tileButtonFrame, "w-[42px] before:inset-[3px] before:rounded-full");
 
 /**
  * A `ChoiceSelect` washed as the bar's controls are (the list's sort):
