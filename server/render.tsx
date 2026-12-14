@@ -7,12 +7,16 @@ import { renderToReadableStream } from "react-dom/server";
 import { Document, type PageData, type RootProps } from "../web/document";
 import { fontPreloadHeader } from "../web/head";
 import { loadPage, type PageName } from "../web/pages";
+import { entryOfPath } from "../app/lib/entries";
 import { requestContext } from "./context";
 import { metadataTags } from "./metadata";
 import { rootMetadata, type PageResult } from "./pages";
 
-/** What decides a page's code besides its kind: whether it opens on a project. */
-export type PageContext = { project?: boolean };
+/**
+ * What decides a page's code besides its kind: whether it opens on a
+ * project, or draws entries (on an entry's address, or in Lesemodus).
+ */
+export type PageContext = { project?: boolean; entries?: boolean };
 
 /** Where the browser finds the client's code: the build's manifest, or Vite's dev server. */
 export type Assets = {
@@ -56,7 +60,11 @@ export async function renderPage(result: PageResult, root: RootProps, assets: As
   // The page's code first: in development, loading it finds its stylesheets.
   const Page = await loadPage(result.page);
   // The explorer opened on a project (`/prosjekt/<slug>`) loads its post first.
-  const context = { project: result.page === "explore" && !!result.props.routeProject };
+  const explore = result.page === "explore";
+  const context = {
+    project: explore && !!result.props.routeProject,
+    entries: explore && (!!entryOfPath(url.pathname) || !!result.props.reading),
+  };
   const data: PageData = {
     url: url.pathname + url.search,
     page: result.page,

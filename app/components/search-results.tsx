@@ -4,7 +4,7 @@ import { Fragment, useEffect, useLayoutEffect, useRef, type ReactNode } from "re
 import { ChartColumn, FolderTree, LocateFixed, MapPin, ScrollText, Users } from "lucide-react";
 import { type Category, categoryLabels, type ListProject, projectPlace, statuses } from "../lib/data";
 import { cx } from "../lib/cn";
-import { matchRanges } from "../lib/search";
+import { matchRanges, searchOptionId } from "../lib/search";
 import { statusTone } from "../lib/ui";
 import CategoryIcon from "./category-icon";
 import DeveloperMark from "./developer-mark";
@@ -65,8 +65,7 @@ const headingOf = (option: SearchOption | undefined) =>
 /** What a project's row shows of it. */
 export type SearchProject = Pick<ListProject, "id" | "title" | "city" | "district" | "categories" | "status">;
 
-/** The id of an option's row, for the field's `aria-activedescendant`. */
-export const searchOptionId = (listId: string, index: number) => `${listId}-${index}`;
+export { searchOptionId };
 
 /**
  * Phones: the card the results show in, under the search's bar, as far down

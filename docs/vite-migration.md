@@ -334,20 +334,30 @@ onReady.
   explorer.spec.ts 733, 1733, 2492, 2512, 3115 and 3751 (line numbers as of
   stage 3); open-data.spec.ts 21 and transit.spec.ts 984 also, now and then.
   transit.spec.ts 824 fails at some times of day, under Next too.
-- The client build splits into many small chunks: the explorer's first load
-  is 87 files (328 KB gzipped). Rolldown's `codeSplitting` was tried without
-  a clear win: an `icons` group (lucide-react) brings it to 65 files but adds
-  about 10 KB to every other page; inlining common chunks under 1–2 KB brings
-  it to 52–59 files but duplicates 10 KB; `entriesAware` groups grow the
-  other pages. What the explorer loads first is decided by its static
-  imports. An open project (project-post, with the discussion, relations
-  and project-edit) loads apart, as do the editor's fields (project-fields,
-  with image-picker) and Better Auth's client: about 53 KB gzipped off
-  `/`. On a project's URL the server links project-post's stylesheet and
-  modulepreloads its code as the page's own, and
-  explorer.tsx waits for it at the top level (a top-level `await`, in the
-  browser on `/prosjekt/` only), so the page hydrates the server's project
-  in place rather than rendering it again.
+- The client build's first load is a few chunks, named in vite.config.mts
+  (`chunkGroups`) by what statically reaches each module: `react`, `core`
+  (the entry's), `shared` (the explorer's and another page's), `explore`,
+  and for the lazy parts the server may draw at once, `post`, `entries`
+  and `post-entries`; what only other lazy code reaches is left to
+  Rolldown. The explorer's first load went from 84 files (291 KB gzipped)
+  to 7 (235 KB). Rolldown's own split had left a chunk for each set of
+  lazy modules sharing a module, down to single icons. Two things it
+  needs: lucide-react imported icon by icon (`lucideIcons`), as its index
+  imports every icon and would put all of them in the first load; and
+  explorer.tsx and what imports it out of `explore`, as explorer.tsx waits
+  for a lazy part at its top level and the part imports `explore`, which
+  would deadlock. Tried and dropped: `entriesAware` on `shared` (17 files
+  and more bytes on `/`, 6 KB less on the small pages). An open project
+  (project-post, with the discussion, relations and project-edit) loads
+  apart, as do the editor's fields (project-fields, with image-picker),
+  Better Auth's client, entries and Lesemodus (entry-parts.ts), the
+  search's results, the alerts' inbox, a gallery's lightbox, the
+  username prompt, the user list and the map's menu. On a project's URL,
+  an entry's or in Lesemodus the server links the part's stylesheet and
+  modulepreloads its code as the page's own (`keysOf`), and explorer.tsx
+  waits for it at the top level (a top-level `await`, in the browser on
+  those pages only; `lazyPart` in lazy-part.tsx), so the page hydrates
+  what the server drew in place rather than rendering it again.
 
 ## After both branches meet (the sweep)
 

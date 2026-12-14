@@ -92,7 +92,6 @@ import {
   type MapView,
 } from "../lib/explore-state";
 import type { MapApi, MapContextMenuAt, MapViewChange } from "./project-map";
-import MapContextMenu from "./map-context-menu";
 import OffMapGroup from "./off-map-group";
 import {
   extentPoints,
@@ -104,12 +103,10 @@ import {
   projectPlaces,
 } from "../lib/places";
 import { apiRequest, errorMessage } from "../lib/api-client";
-import { readRawInput } from "../lib/raw-input";
 import { profileHref } from "../lib/profiles";
 import { useAuth } from "./auth-provider";
 import { useCommunity, usePrefetchRecord } from "./community-provider";
 import AccountMenu, { ModeratorMenu, readingRows, SettingsMenu } from "./account-menu";
-import UserList from "./user-list";
 import AlertsPopover from "./alerts-popover";
 import { BrandMark } from "./brand-mark";
 import ProfileAvatar from "./profile-avatar";
@@ -148,12 +145,8 @@ import {
 } from "./panel";
 import { takeLoginIntent } from "../lib/login-intent";
 import { categorySummary } from "../lib/project-filters";
-import { fold, searchNames, searchProjects } from "../lib/search";
-import SearchResults, {
-  SearchCard,
-  searchOptionId,
-  type SearchOption,
-} from "./search-results";
+import { fold, searchNames, searchOptionId, searchProjects } from "../lib/search";
+import type { SearchOption } from "./search-results";
 import { framePoints, sectionsOf } from "../lib/programmes";
 import { highlightProjectEvent, openProjectEvent } from "../lib/project-overlay";
 import { useProjectList } from "./use-project-list";
@@ -191,15 +184,13 @@ import {
   readEntry,
 } from "../lib/entries";
 import { placeHref } from "../lib/landing";
-import EntryPanel from "./entry-panel";
 import {
   ReadingContext,
   readingLabel,
   readingStored,
   storeReading,
 } from "./reading-mode";
-import WikiIndex from "./wiki-index";
-import ProjectTimelines from "./project-timelines";
+import { lazyPart } from "./lazy-part";
 import { cx } from "../lib/cn";
 import { mobileQuery, setInstantMotion, useMediaQuery } from "../lib/media";
 import { openProfileEvent } from "../lib/profile-overlay";
@@ -263,7 +254,7 @@ type PostTarget = {
   /** Opens in edit mode, as from Ettersyn's "Rediger". */
   edit?: boolean;
   /** Edit mode filled with an agent's research, from Forslag. */
-  research?: { raw: string; onSaved: () => void };
+  research?: ComponentProps<PostModule["default"]>["initialResearch"];
   updateId?: string;
   commentId?: string;
   section?: "discussion" | "updates";
@@ -627,6 +618,11 @@ const DataDownload = dynamic(() => import("./data-download"));
 const AlertList = dynamic(() => import("./alert-list"));
 const ProfileOverlay = dynamic(() => import("./profile-overlay"));
 const SuggestionList = dynamic(() => import("./suggestion-list"));
+// Moderators' list of members.
+const UserList = dynamic(() => import("./user-list"));
+// The map's own menu, from its first right click on.
+const mapMenuPart = lazyPart(() => import("./map-context-menu"));
+const MapContextMenu = mapMenuPart.component((menu) => menu.default);
 // Moderators' OSM mode, only while it is on.
 const OsmPanel = dynamic(() => import("./osm-panel").then((m) => m.OsmPanel));
 // A transit station's departures, or a stretch of line's frequencies, once
@@ -654,8 +650,27 @@ function ProjectPost(props: ComponentProps<PostModule["default"]>) {
   const Loaded = postModule?.default;
   return Loaded ? <Loaded {...props} /> : <LazyPost {...props} />;
 }
+// Entries and Lesemodus: loaded with the page on an entry's address or in
+// Lesemodus, as the server draws them there (and preloads them), ahead
+// while the page is idle otherwise, or as one opens.
+const entryParts = lazyPart(() => import("./entry-parts"));
+const EntryPanel = entryParts.component((parts) => parts.EntryPanel);
+const WikiIndex = entryParts.component((parts) => parts.WikiIndex);
+const ProjectTimelines = entryParts.component((parts) => parts.ProjectTimelines);
+if (
+  typeof window !== "undefined" &&
+  (entryOfPath(window.location.pathname) || readingStored())
+)
+  await entryParts.load().catch(() => {});
+// What the search finds, never there at first paint: loaded as the search
+// opens, if not ahead while the page is idle.
+const searchPart = lazyPart(() => import("./search-results"));
+const SearchResults = searchPart.component((search) => search.default);
+const SearchCard = searchPart.component((search) => search.SearchCard);
 const panelModules = [
   loadPost,
+  searchPart.load,
+  entryParts.load,
   () => import("./project-fields"),
   () => import("./saved-projects"),
   () => import("./alert-list"),
@@ -1031,6 +1046,11 @@ export default memo(function Explorer({
   }>({ key: 0 });
   // The desktop map's right-click menu, while open.
   const [mapMenu, setMapMenu] = useState<MapContextMenuAt | null>(null);
+  // Stable, as the map's props are; once its code is in.
+  const openMapMenu = useCallback(
+    (at: MapContextMenuAt) => void mapMenuPart.load().then(() => setMapMenu(at), () => {}),
+    [],
+  );
   // The editor's own close, which asks before dropping a draft.
   const editorClose = useRef<(() => void) | null>(null);
   const editorDirty = useRef<(() => boolean) | null>(null);
@@ -1930,6 +1950,15 @@ export default memo(function Explorer({
   function openEntry(path: string, frame = true) {
     const ref = entryOfPath(path);
     if (!ref) return;
+    // Its code not loaded yet (it loads ahead while the page is idle): it
+    // opens once it has, as a project does.
+    if (!entryParts.loaded) {
+      void entryParts.load().then(
+        () => openEntryLatest.current(path, frame),
+        () => {},
+      );
+      return;
+    }
     if (ref.path === entryPath) {
       if (topLayer === "project" && !entryOverPost) closePost();
       return;
@@ -2308,9 +2337,14 @@ export default memo(function Explorer({
   /** Lesemodus on or off, kept for this browser. */
   const toggleReading = useCallback(() => {
     const next = !readingRef.current;
-    storeReading(next);
-    setReading(next);
-    highlight(null);
+    const toggle = () => {
+      storeReading(next);
+      setReading(next);
+      highlight(null);
+    };
+    // Lesemodus draws with the entries' code: it switches once that's in.
+    if (next && !entryParts.loaded) void entryParts.load().then(toggle, () => {});
+    else toggle();
   }, []);
   const readingMode = useMemo(
     () => ({ reading, toggle: toggleReading }),
@@ -2658,6 +2692,7 @@ export default memo(function Explorer({
   // Phones: the list's height as the search began, to go back to.
   const searchSnap = useRef<DrawerSnapPoint | null>(null);
   function openSearchResults() {
+    void searchPart.load().catch(() => {});
     if (searchOpen) return;
     setSearchOpen(true);
     setSearchActive(-1);
@@ -3163,8 +3198,10 @@ export default memo(function Explorer({
     matching.length === 0 && !savedOnly && !timeTravel.on;
   // Stable, so memoized cards skip re-rendering when the list changes.
   const openLatest = useRef(openPost);
+  const openEntryLatest = useRef(openEntry);
   useLayoutEffect(() => {
     openLatest.current = openPost;
+    openEntryLatest.current = openEntry;
   });
   const newsLatest = useRef(news);
   useLayoutEffect(() => {
@@ -3775,18 +3812,22 @@ export default memo(function Explorer({
    * filled with it, to be drawn; a change opens its project in edit mode.
    */
   function openResearch(suggestionId: string, raw: string, projectId?: string) {
-    if (projectId) {
-      openPost(projectId, {
-        edit: true,
-        research: {
-          raw,
-          onSaved: () => resolveResearch(suggestionId, projectId),
-        },
-      });
-      return;
-    }
-    const read = readRawInput(raw, blankProject, projects);
-    openEditor("error" in read ? {} : read.patch, undefined, suggestionId);
+    // Its reader, which Forslag (a moderator's) has loaded already.
+    void import("../lib/raw-input").then(({ readRawInput }) => {
+      if (projectId) {
+        openLatest.current(projectId, {
+          edit: true,
+          research: {
+            raw,
+            read: readRawInput,
+            onSaved: () => resolveResearch(suggestionId, projectId),
+          },
+        });
+        return;
+      }
+      const read = readRawInput(raw, blankProject, projects);
+      openEditor("error" in read ? {} : read.patch, undefined, suggestionId);
+    });
   }
   /** A new project starts where the map is, and in the place it shows. */
   function openEditorHere() {
@@ -4822,7 +4863,7 @@ export default memo(function Explorer({
               onSelect={(id) => (id ? openPost(id, {}, true) : onMapTap())}
               osm={osm.layer}
               transit={transitLayer}
-              onContextMenu={isMobile ? undefined : setMapMenu}
+              onContextMenu={isMobile ? undefined : openMapMenu}
               legend={legendShown}
               legendUncertain={timeTravel.on}
               legendSpeeds={Boolean(transit.layer?.network && transit.layer.speeds)}
@@ -4893,6 +4934,7 @@ export default memo(function Explorer({
               </div>
             )}
             {isMobile && resultsShown && <SearchCard over={reading}>{searchResults}</SearchCard>}
+            {(mapMenu || mapMenuPart.loaded) && (
             <MapContextMenu
               at={mapMenu}
               canModerate={canModerate}
@@ -4908,6 +4950,7 @@ export default memo(function Explorer({
                 });
               }}
             />
+            )}
             {!isMobile &&
               (transit.on || timeTravel.on) && (
                 // Over the map's top, clear of the sidebar and of a

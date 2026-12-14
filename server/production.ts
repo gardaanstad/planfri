@@ -33,11 +33,15 @@ const later: Partial<Record<PageName, string[]>> = {
  * fetched as the page's own modules are.
  */
 const projectPost = "app/components/project-post.tsx";
+/** Entries and Lesemodus, which the explorer waits for in the same way. */
+const entryParts = "app/components/entry-parts.ts";
 
 const urls = (files: Iterable<string>) => [...new Set(files)].map((file) => `/${file}`);
-function keysOf(page: PageName, { project }: PageContext) {
+function keysOf(page: PageName, { project, entries }: PageContext) {
   const keys = new Set([...closure(entry), ...closure(`web/pages/${page}.tsx`)]);
-  return page === "explore" && project ? closure(projectPost, keys) : keys;
+  if (page === "explore" && project) closure(projectPost, keys);
+  if (page === "explore" && entries) closure(entryParts, keys);
+  return keys;
 }
 function laterKeys(page: PageName) {
   const seen = new Set<string>();

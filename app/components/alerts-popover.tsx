@@ -10,11 +10,18 @@ import {
 import { flushSync } from "react-dom";
 import { cx } from "../lib/cn";
 import { menuPopupFrame } from "../lib/ui";
-import AlertList, { prefetchAlerts } from "./alert-list";
+import dynamic from "next/dynamic";
 import type { FeedTarget } from "./activity-feed";
 import { useDropdownShield } from "./dropdown-shield";
 import { openedByKeyboard } from "./action-sheet";
 import { useAuth } from "./auth-provider";
+
+// The inbox itself, loaded (with its first page of alerts) as a pointer
+// comes to the bell or a key to it.
+const loadAlerts = () => import("./alert-list");
+const AlertList = dynamic(loadAlerts);
+const prefetchAlerts = (user: string) =>
+  void loadAlerts().then((alerts) => alerts.prefetchAlerts(user), () => {});
 
 // Between the popup and the window's edges.
 const edge = 8;

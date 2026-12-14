@@ -277,3 +277,9 @@ export function matchRanges(text: string, query: string): [number, number][] {
   }
   return merged;
 }
+
+/**
+ * The id of a search option's row (search-results.tsx), for the field's
+ * `aria-activedescendant`.
+ */
+export const searchOptionId = (listId: string, index: number) => `${listId}-${index}`;

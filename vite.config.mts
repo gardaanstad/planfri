@@ -6,7 +6,7 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { defineConfig, type Plugin } from "vite";
+import { defineConfig, type Plugin, type Rolldown } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
@@ -67,8 +67,142 @@ function planfri(): Plugin {
   };
 }
 
+/**
+ * `import { X } from "lucide-react"` as an import of X's own module. The
+ * package's index re-exports every icon, so to the chunk groups below
+ * (which follow imports) each module importing one icon would reach all
+ * of them, and the icons only lazy code draws would load with the page.
+ * Types, and anything not an icon, still come from the index.
+ */
+function lucideIcons(): Plugin {
+  const index = resolve(root, "node_modules/lucide-react/dist/esm/lucide-react.mjs");
+  let icons: Map<string, string> | null = null;
+  const iconsOf = () => {
+    icons = new Map();
+    const exports = /export \{ ([^}]+) \} from '\.\/icons\/([\w-]+\.mjs)';/g;
+    for (const [, names, file] of readFileSync(index, "utf8").matchAll(exports))
+      for (const name of names.split(", ")) icons.set(name.replace("default as ", ""), file);
+    return icons;
+  };
+  const imports = /import\s*\{([^}]*)\}\s*from\s*"lucide-react";?/g;
+  return {
+    name: "lucide-icons",
+    enforce: "pre",
+    apply: "build",
+    transform: {
+      filter: { id: /\/(app|web)\/.*\.tsx?$/, code: '"lucide-react"' },
+      handler(code) {
+        const known = icons ?? iconsOf();
+        // Line for line, so the source map the next transform makes still holds.
+        const rewritten = code.replace(imports, (statement: string, specifiers: string) => {
+          const rest: string[] = [];
+          const own: string[] = [];
+          for (const specifier of specifiers.split(",").map((part) => part.trim()).filter(Boolean)) {
+            const [name, local = name] = specifier.split(/\s+as\s+/);
+            const file = known.get(name);
+            if (file && !specifier.startsWith("type "))
+              own.push(`import ${local} from "lucide-react/dist/esm/icons/${file}";`);
+            else rest.push(specifier);
+          }
+          const lines = "\n".repeat(statement.split("\n").length - 1);
+          return [rest.length ? `import { ${rest.join(", ")} } from "lucide-react";` : "", ...own].join(" ") + lines;
+        });
+        return { code: rewritten, map: null };
+      },
+    },
+  };
+}
+
+/**
+ * The browser's first load as a few chunks rather than eighty: the
+ * bundler's own split leaves a chunk for each set of lazy modules that
+ * share a module, down to single icons, all of them fetched on every
+ * page. Named by what statically reaches a module, in this order (a group
+ * takes the modules it captures along with their imports, so each comes
+ * before those that would take its modules):
+ *
+ * - `react`: React and React DOM, as they change least often;
+ * - `core`: the rest of what the entry imports (the document, its head);
+ * - `shared`: what the explorer and another page both use (the pages'
+ *   own, in web/pages/index.ts, load as the page hydrates);
+ * - `explore`: the explorer's own;
+ * - `post` and `entries`: a project's page (project-post.tsx), and
+ *   entries' and Lesemodus' (entry-parts.ts), which the explorer fetches
+ *   ahead, or loads with the page on their addresses; what both use is a
+ *   chunk of its own, `post-entries`.
+ *
+ * What only other lazy code reaches is left to the bundler. The entry,
+ * the explorer's page and the lazy parts' own modules stay chunks of their
+ * own, the code their imports name, rather than stubs re-exporting a
+ * group's. So do explorer.tsx and what imports it: it waits for a lazy
+ * part before it finishes (a top-level await), and the part imports
+ * `explore`, which would then wait on it in turn, and the page never run.
+ */
+function chunkGroups(): Rolldown.CodeSplittingGroup[] {
+  const file = (path: string) => resolve(root, path);
+  const entry = file("web/entry-client.tsx");
+  const explore = file("web/pages/explore.tsx");
+  const parts = { post: file("app/components/project-post.tsx"), entries: file("app/components/entry-parts.ts") };
+  const waits = file("app/components/explorer.tsx");
+  const pages = ["not-found", "personvern", "apne-data", "logg-inn", "konto", "embed"];
+  type Name = "core" | "shared" | "explore" | "post" | "entries" | "post-entries";
+  type Reach = Record<Name, Set<string>>;
+  // Worked out once, on the first module named: a build splits once.
+  let reach: Reach | null = null;
+  const reachOf = (ctx: Rolldown.ChunkingContext): Reach => {
+    const closure = (start: string, into = new Set<string>()) => {
+      const stack = [start];
+      while (stack.length) {
+        const next = stack.pop()!;
+        if (into.has(next)) continue;
+        const info = ctx.getModuleInfo(next);
+        if (!info) continue;
+        into.add(next);
+        stack.push(...info.importedIds);
+      }
+      return into;
+    };
+    const others = new Set<string>();
+    for (const page of pages) closure(file(`web/pages/${page}.tsx`), others);
+    const explored = closure(explore);
+    // explorer.tsx and its importers, up to the page.
+    const waiting = [waits];
+    for (const id of waiting)
+      for (const importer of ctx.getModuleInfo(id)?.importers ?? [])
+        if (explored.has(importer) && !waiting.includes(importer)) waiting.push(importer);
+    for (const id of waiting) explored.delete(id);
+    const post = closure(parts.post);
+    const entries = closure(parts.entries);
+    return {
+      core: closure(entry),
+      shared: new Set([...explored].filter((id) => others.has(id))),
+      explore: explored,
+      "post-entries": new Set([...post].filter((id) => entries.has(id))),
+      post,
+      entries,
+    };
+  };
+  const roots = new Set([entry, explore, parts.post, parts.entries]);
+  const group = (name: Name, priority: number): Rolldown.CodeSplittingGroup => ({
+    name: (id, ctx) => {
+      reach ??= reachOf(ctx);
+      return !roots.has(id) && reach[name].has(id) ? name : null;
+    },
+    priority,
+  });
+  return [
+    { name: "react", test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/, priority: 7 },
+    group("core", 6),
+    group("shared", 5),
+    group("explore", 4),
+    group("post-entries", 3),
+    group("post", 2),
+    group("entries", 1),
+  ];
+}
+
 export default defineConfig(({ command }) => ({
-  plugins: [planfri(), react(), tailwindcss()],
+  plugins: [planfri(), lucideIcons(), react(), tailwindcss()],
   resolve: {
     alias: [
       // The `next/*` modules app/ still imports, until the sweep after
@@ -102,7 +236,10 @@ export default defineConfig(({ command }) => ({
         outDir: `${out}/client`,
         manifest: true,
         sourcemap: true,
-        rollupOptions: { input: resolve(root, "web/entry-client.tsx") },
+        rollupOptions: {
+          input: resolve(root, "web/entry-client.tsx"),
+          output: { codeSplitting: { groups: chunkGroups() } },
+        },
       },
     },
     ssr: {

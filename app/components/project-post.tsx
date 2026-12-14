@@ -65,7 +65,7 @@ import {
 } from "../lib/timeline";
 import { useAuth } from "./auth-provider";
 import { useComments, useCommunity, useProjectRecord } from "./community-provider";
-import { readRawInput } from "../lib/raw-input";
+import type { readRawInput } from "../lib/raw-input";
 import { projectComments } from "../lib/community";
 import { errorMessage } from "../lib/api-client";
 import { cx } from "../lib/cn";
@@ -208,9 +208,10 @@ type Props = {
   initialEdit?: boolean;
   /**
    * An agent's research, from Forslag: edit mode opens filled with it, and
-   * `onSaved` follows once the changes are saved.
+   * `onSaved` follows once the changes are saved. `read` reads it, passed
+   * along so a project's code doesn't carry the reader.
    */
-  initialResearch?: { raw: string; onSaved: () => void };
+  initialResearch?: { raw: string; read: typeof readRawInput; onSaved: () => void };
   /** Desktop panel: Escape closes it (the mobile drawer handles its own). */
   closeOnEscape?: boolean;
   onClose: () => void;
@@ -1716,7 +1717,7 @@ function ProjectPost({
     if (!record) return;
     const start = toDraft(record);
     const raw = canModerate ? research.current?.raw : undefined;
-    const read = raw ? readRawInput(raw, start, projects) : undefined;
+    const read = raw ? research.current!.read(raw, start, projects) : undefined;
     researched.current = read && !("error" in read) ? research.current!.onSaved : null;
     research.current = undefined;
     setDraft(read && !("error" in read) ? { ...start, ...read.patch } : start);
