@@ -250,6 +250,21 @@ export type PopupProps = Omit<ComponentProps<"div">, "children"> & {
  */
 function Popup(props: PopupProps) {
   const menu = useMenu();
+  // Open before its popup has drawn (a first open, its code still coming),
+  // Escape is still the menu's, rather than closing what it's over. Once
+  // drawn, the popup takes Escape itself (menu-popup.tsx).
+  const { open, popupId, setOpen } = menu;
+  useLayoutEffect(() => {
+    if (!open) return;
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.isComposing || document.getElementById(popupId)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setOpen(false, "escape-key", event);
+    };
+    document.addEventListener("keydown", escape, true);
+    return () => document.removeEventListener("keydown", escape, true);
+  }, [open, popupId, setOpen]);
   if (!menu.open) return null;
   return createPortal(<Surface {...props} />, document.body);
 }
