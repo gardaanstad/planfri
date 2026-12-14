@@ -1865,12 +1865,17 @@ function ProjectPost({
   ];
   useEffect(() => {
     // In the frame it first draws in, so the style it asks for is the
-    // frame's own rather than one more on the way.
-    const frame = requestAnimationFrame(() =>
+    // frame's own rather than one more on the way; unless focus has moved on
+    // by then (a key or a press as the page came alive), which it keeps. Not
+    // to the body: a card that opened it and went from view lost it there.
+    const before = document.activeElement;
+    const frame = requestAnimationFrame(() => {
+      const now = document.activeElement;
+      if (now && now !== before && now !== document.body) return;
       document
         .getElementById("project-card-title")
-        ?.focus({ preventScroll: true }),
-    );
+        ?.focus({ preventScroll: true });
+    });
     if (initialUpdateId)
       requestAnimationFrame(() =>
         document
