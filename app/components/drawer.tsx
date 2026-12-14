@@ -8,7 +8,6 @@ import type { watchKeyboard } from "./drawer-keyboard";
 import {
   changeDetails,
   createDrawerSwipe,
-  drawnOffset,
   resolveSnapPoints,
   slideOf,
   snapOffset,
@@ -16,6 +15,7 @@ import {
   type DrawerSnapPoint,
   type SwipeHost,
 } from "./drawer-swipe";
+import { createSheetShape, type ShapeTiming } from "./sheet-shape";
 
 /*
  * Phones' drawers from the screen's bottom: the list's sheet and the
@@ -171,54 +171,63 @@ function useDrawerMotion(
 /**
  * How far a floating drawer stands clear of the screen's sides and bottom,
  * at its middle height: it floats as a card, its corners rounded all round.
+ * The same as `--sheet-gap` in globals.css.
  */
 const floatingGap: number = 8;
 
 /**
- * How long after a floating drawer comes to rest the work its motion put off
- * is done: what of its content was out of sight laid out again, and, resting
- * floating, its lines let go (see `useFloatingGap`). That takes longer than
- * a frame on a phone, so it waits until the motion is well over, and a drag
- * begun before then finds it all still in place.
+ * How long after a floating drawer comes to rest floating its lines are let
+ * go (see `pinLines`): a drag begun before then finds them still pinned.
  */
 const settleDelay = 800;
 
+/** The popup's slide to its point, as its transition has it: how long, and its curve. */
+function slideTiming(popup: HTMLElement): ShapeTiming {
+  const style = getComputedStyle(popup);
+  if (style.transitionProperty === "none") return { duration: 0, easing: "linear" };
+  const duration = Number.parseFloat(style.transitionDuration) * 1000 || 0;
+  const easing = /^[a-z-]+(\([^)]*\))?/.exec(style.transitionTimingFunction)?.[0] ?? "ease";
+  return { duration, easing };
+}
+
 /**
- * A floating drawer stands clear of the screen's edges by `--sheet-gap`:
- * whole resting below full height, none at full height. While it moves, the
- * gap follows it. Dragged, it is whole at the height the drawer last rested
- * floating at and none at full height, in step in between; let go or sent to
- * a point, it goes from the gap it had to the one it will rest at, in step
- * with the drawer's slide there.
+ * A floating drawer is a card resting below full height, edge to edge at it
+ * (`data-sheet-shape`, kept by `createSheetShape`, the shapes in
+ * globals.css; as the page loads, `data-floating`). Between the two, its shape
+ * follows it: dragged, a card at the height it last rested floating at and
+ * edge to edge at full height, in step in between; let go or sent to a
+ * point, from the shape it had to the one it will rest at, in step with its
+ * slide there.
  *
- * The gap sets the drawer's width, so each change lays out its content
- * anew, which on a phone takes longer than a frame. So the gap moves by
- * whole pixels: eight layouts between floating and full height, however many
- * frames the way there takes, and every frame between them only moves the
- * drawer. Its slide is a transition of its transform, which the compositor
- * runs at the screen's rate; a frame loop follows the slide and writes the
- * gap only when its pixel changes. (Eased along with the slide, the gap and
- * its clip were laid out and painted on every frame of it, and the slide
- * stuttered on phones.)
- *
- * Moving, the viewport is marked `data-sheet-moving`, and what of the
- * content is out of sight skips its layout (see globals.css); growing from
- * floating, its text keeps the lines it had (`pinLines`). Both are set up a
- * frame into the motion (`prepare`) and undone `settleDelay` after it comes
- * to rest.
+ * The shape is drawn by `createSheetShape` (sheet-shape.ts): laid out edge
+ * to edge once as it sets off, each element is moved from where it stood in
+ * the card by animations the compositor runs, scrubbed by a finger and run
+ * with the popup's slide when let go. Laid out anew at each step of the way,
+ * as it was, the content's reflow cost a phone more than a frame each time.
+ * Its text keeps the lines it had in the card (`pinLines`) until it rests
+ * floating again.
  */
-function useFloatingGap(content: HTMLElement | null, floating?: boolean) {
+function useFloatingShape(content: HTMLElement | null, floating?: boolean) {
   const floatingRef = React.useRef(floating);
   React.useLayoutEffect(() => {
     floatingRef.current = floating;
   });
+  // Sent to rest as the other shape where it already stands (a short
+  // drawer's points can meet): nothing slides, so it is laid out so here.
+  const restIfStill = React.useRef<() => void>(() => {});
+  React.useEffect(() => {
+    const frame = requestAnimationFrame(() => restIfStill.current());
+    return () => cancelAnimationFrame(frame);
+  }, [floating]);
   const tracking = floating !== undefined && floatingGap > 0;
   React.useEffect(() => {
     const popup = content?.closest<HTMLElement>("[data-slot=drawer-popup]");
     const viewport = popup?.parentElement;
     if (!content || !popup || !viewport || !tracking) return;
-    /** The gap it rests at now, which its class gives (`data-floating`). */
-    const resting = () => (floatingRef.current ? floatingGap : 0);
+    const shape = createSheetShape(viewport, popup);
+    shape.rest(!!floatingRef.current);
+    /** The shape it rests at now: 0 a card, 1 edge to edge. */
+    const resting = () => (floatingRef.current ? 0 : 1);
     // Its height, kept from its last resize. Asked on each write to its
     // style, it laid the page out mid-frame: the fold a pan starts held up
     // the pan's first frame.
@@ -226,114 +235,63 @@ function useFloatingGap(content: HTMLElement | null, floating?: boolean) {
     let offset = drawerMotion(popup).offset;
     // What of it showed when it last rested floating.
     let rest = floatingRef.current ? height - offset : -1;
-    // The gap it last rested at, the one written while it moves (or -1),
-    // and the one its motion has reached, written once it is set up for it.
+    // The shape it last rested at, and the one it is drawn at.
     let rested = resting();
-    let shown = -1;
-    let wanted = -1;
+    let at = rested;
     let pinned = false;
-    // Set up to change width (`prepare`), and that setup while it waits.
-    let prepared = false;
-    let pending: { run(): void; cancel(): void } | null = null;
     let dragging = false;
-    // A slide under way: the gap it goes from and to, and the offsets.
-    let slide: { from: number; to: number; start: number; end: number } | null =
-      null;
-    let frame = 0;
+    let sliding = false;
+    // Each slide's own number: a slide ended by a newer one, or caught,
+    // doesn't settle it.
+    let slide = 0;
     let timer = 0;
 
-    const write = (gap: number) => {
-      shown = gap;
-      viewport.style.setProperty("--sheet-gap", `${gap}px`);
-      viewport.style.setProperty(
-        "--sheet-radius",
-        `calc(var(--radius-sheet) * ${gap / floatingGap})`,
-      );
-    };
-    const show = (gap: number) => {
-      wanted = Math.round(Math.min(floatingGap, Math.max(0, gap)));
-      if (prepared && wanted !== shown) write(wanted);
-    };
-    /**
-     * Sets off: its gap held where it is (its class may have moved on
-     * already), then, once the frame that sets it moving is drawn, set up to
-     * change width: what is out of sight skips its layout, and, grown from
-     * resting floating, its lines are pinned, measured as they are. Done in
-     * the press or the render that set it off, that work held up its first
-     * frame; the gap waits for it.
-     */
-    const prepare = () => {
+    /** Laid out edge to edge, drawn as at `at`; from a card, its lines pinned first. */
+    const begin = () => {
       window.clearTimeout(timer);
-      if (shown < 0) write(rested);
-      const growing = rested === floatingGap;
-      if ((prepared && (pinned || !growing)) || pending) return;
-      prepared = false;
-      let task = 0;
-      const request = requestAnimationFrame(() => {
-        task = window.setTimeout(run);
+      shape.begin(at, () => {
+        if (rested !== 0 || pinned) return;
+        pinLines(content);
+        pinned = true;
       });
-      const cancel = () => {
-        cancelAnimationFrame(request);
-        window.clearTimeout(task);
-        pending = null;
-      };
-      const run = () => {
-        cancel();
-        if (rested === floatingGap && !pinned) {
-          pinLines(content, viewport);
-          pinned = true;
-        }
-        viewport.setAttribute("data-sheet-moving", "");
-        prepared = true;
-        if (wanted >= 0 && wanted !== shown) write(wanted);
-      };
-      pending = { run, cancel };
     };
     const settle = () => {
-      // Come to rest before its setup ran (moved at once): its lines are
-      // pinned now, before its width changes.
-      pending?.run();
-      slide = null;
+      slide++;
+      sliding = false;
+      shape.end(!!floatingRef.current);
       rested = resting();
-      if (rested === floatingGap) rest = height - offset;
-      shown = -1;
-      wanted = -1;
-      viewport.style.removeProperty("--sheet-gap");
-      viewport.style.removeProperty("--sheet-radius");
+      at = rested;
+      if (rested === 0) rest = height - offset;
       window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        viewport.removeAttribute("data-sheet-moving");
-        prepared = false;
-        if (pinned && rested === floatingGap) {
+      if (pinned && rested === 0)
+        timer = window.setTimeout(() => {
           unpinLines(content);
           pinned = false;
-        }
-      }, settleDelay);
+        }, settleDelay);
     };
-    const step = () => {
-      frame = 0;
-      if (!slide) return;
-      // How far along its slide it is drawn, from its transform.
-      const sliding = slideOf(popup);
-      const way = slide.end - slide.start;
-      const progress =
-        sliding && Math.abs(way) >= 1
-          ? Math.min(1, Math.max(0, (drawnOffset(popup) - slide.start) / way))
-          : 1;
-      show(slide.from + (slide.to - slide.from) * progress);
-      if (!sliding) return settle();
-      frame = requestAnimationFrame(step);
-    };
-    /** Sent or let go to a point: the gap follows its slide there. */
+    /**
+     * Sent or let go to a point: its shape slides there with it, and it
+     * rests once the slide is over. (Asked every frame whether it was, the
+     * page sampled every moving element's animation on its own thread.)
+     */
     const follow = () => {
-      cancelAnimationFrame(frame);
-      const from = shown >= 0 ? shown : rested;
+      const run = ++slide;
       const to = resting();
-      if (from !== to) prepare();
-      const { movement } = drawerMotion(popup);
-      // From where it is drawn now; it slides from there.
-      slide = { from, to, start: drawnOffset(popup), end: offset + movement };
-      step();
+      // Read before it is laid out edge to edge and its animations made,
+      // which each style read after would sample again.
+      const timing = slideTiming(popup);
+      const transition = slideOf(popup);
+      if (shape.active || at !== to) {
+        if (!shape.active) begin();
+        shape.slide(at, to, timing);
+        at = to;
+      }
+      const over = () => {
+        if (run === slide) settle();
+      };
+      sliding = true;
+      if (transition) transition.finished.then(over, () => {});
+      else over();
     };
     const read = () => {
       // Hydrating, it isn't placed yet; see `data-unmeasured`.
@@ -344,19 +302,26 @@ function useFloatingGap(content: HTMLElement | null, floating?: boolean) {
       if (popup.hasAttribute("data-swiping")) {
         if (!dragging) {
           dragging = true;
-          slide = null;
-          cancelAnimationFrame(frame);
-          prepare();
+          sliding = false;
+          slide++;
+          window.clearTimeout(timer);
         }
         // Opened at full height, it has not rested floating yet.
         const from = rest > 0 && rest < height ? rest : height * 0.42;
-        show(floatingGap * ((offset + motion.movement) / (height - from)));
+        at = 1 - Math.min(1, Math.max(0, (offset + motion.movement) / (height - from)));
+        // Set off only once it leaves its card: dragged down from one, it
+        // keeps its shape.
+        if (!shape.active && at !== rested) begin();
+        else if (shape.active) shape.scrub(at);
         return;
       }
       if (dragging) {
         dragging = false;
         follow();
       } else if (moved) follow();
+    };
+    restIfStill.current = () => {
+      if (!dragging && !sliding && !shape.active && rested !== resting()) settle();
     };
     const mutations = new MutationObserver(read);
     mutations.observe(popup, {
@@ -370,12 +335,10 @@ function useFloatingGap(content: HTMLElement | null, floating?: boolean) {
     return () => {
       mutations.disconnect();
       resize.disconnect();
-      cancelAnimationFrame(frame);
+      slide++;
       window.clearTimeout(timer);
-      pending?.cancel();
-      viewport.style.removeProperty("--sheet-gap");
-      viewport.style.removeProperty("--sheet-radius");
-      viewport.removeAttribute("data-sheet-moving");
+      shape.end(!!floatingRef.current);
+      viewport.removeAttribute("data-sheet-shape");
       if (pinned) unpinLines(content);
     };
   }, [content, tracking]);
@@ -415,8 +378,9 @@ function wrappingBox(node: Node, boxes: Map<Element, HTMLElement | null>) {
  * width it has floating, so that as the drawer grows into the screen's
  * sides its lines break where they did: the drawer, its edges and its
  * pictures widen, its text doesn't reflow. Text on one line can't rewrap
- * wider, so it is left free. Measured with the gap whole whatever the drawer
- * is doing, so a jump to full height, unanimated, pins it as it was.
+ * wider, so it is left free. Measured laid out as a card (`createSheetShape`
+ * sets that shape for it), so a jump to full height, unanimated, pins it as
+ * it was.
  *
  * Only what can come into sight as it grows is looked at: what lies within
  * a screen's height of the drawer's top. Further down, its text first shows
@@ -424,9 +388,7 @@ function wrappingBox(node: Node, boxes: Map<Element, HTMLElement | null>) {
  * from the start; measuring the whole of a long list took a phone more than
  * a frame.
  */
-function pinLines(content: HTMLElement, viewport: HTMLElement) {
-  const held = viewport.style.getPropertyValue("--sheet-gap");
-  viewport.style.setProperty("--sheet-gap", `${floatingGap}px`);
+function pinLines(content: HTMLElement) {
   const popup = content.closest("[data-slot=drawer-popup]") ?? content;
   const limit = popup.getBoundingClientRect().top + window.innerHeight;
   const runs = new Map<HTMLElement, Text[]>();
@@ -476,8 +438,6 @@ function pinLines(content: HTMLElement, viewport: HTMLElement) {
     box.setAttribute("data-sheet-pinned", align);
     box.style.setProperty(pinnedWidth, `${width}px`);
   }
-  if (held) viewport.style.setProperty("--sheet-gap", held);
-  else viewport.style.removeProperty("--sheet-gap");
 }
 
 function unpinLines(content: HTMLElement) {
@@ -734,7 +694,7 @@ function DrawerContent({
   });
 
   useDrawerMotion(content, restOffset, onMotion);
-  useFloatingGap(content, floating);
+  useFloatingShape(content, floating);
   useScrolledMark(content, hasSnapPoints);
   const measured = useMeasured();
   const inLayer = React.useContext(SheetLayerContext);
@@ -746,7 +706,10 @@ function DrawerContent({
     if (!mounted || !element || !frame) return;
     const measure = () => {
       geometry.current.popup = element.offsetHeight;
-      geometry.current.viewport = frame.offsetHeight;
+      // The screen's height: a floating drawer's viewport stops short of
+      // its bottom edge or runs past it, by its shape (`--sheet-bottom`).
+      geometry.current.viewport =
+        frame.offsetHeight + (Number.parseFloat(getComputedStyle(frame).bottom) || 0);
       writeOffset();
     };
     measure();
@@ -834,17 +797,17 @@ function DrawerContent({
       data-slot="drawer-viewport"
       data-floating={floating}
       className={cx(
-        "pointer-events-none fixed inset-0 select-none",
+        "pointer-events-none fixed select-none",
         layer,
-        // Floating: the popup runs past the screen's bottom edge, so the
-        // viewport clips it a gap above it. The clip stays put on screen
-        // while the popup moves; as the gap closes, it follows the popup by
-        // whole pixels (`useFloatingGap`), so it has no transition.
-        floating !== undefined && [
-          "[--sheet-gap:0px] [--sheet-radius:0px] [clip-path:inset(0_var(--sheet-gap)_var(--sheet-gap)_round_0_0_var(--sheet-radius)_var(--sheet-radius))]",
-          floatingGap > 0 &&
-            "data-[floating=true]:[--sheet-gap:8px] data-[floating=true]:[--sheet-radius:var(--radius-sheet)]",
-        ],
+        // Floating: the card's edge. The popup runs past the screen's bottom
+        // edge, so the viewport clips it, a gap clear of the screen's sides
+        // and bottom with its bottom corners rounded; edge to edge, those
+        // corners are below the screen (its shape in globals.css). It holds
+        // the popup in place of the screen (`contain`), so the popup's sides
+        // are its. Moving, it is narrowed and raised (`useFloatingShape`).
+        floating === undefined
+          ? "inset-0"
+          : "top-0 right-(--sheet-gap) bottom-(--sheet-bottom) left-(--sheet-gap) origin-top overflow-clip rounded-b-sheet [contain:layout]",
         floating === undefined && motion === "instant" && "transition-none",
         floating === undefined && motion === "quick" && "duration-340",
       )}
@@ -871,7 +834,7 @@ function DrawerContent({
         data-starting-style={phase === "starting" ? "" : undefined}
         data-ending-style={phase === "ending" ? "" : undefined}
         className={cx(
-          "group/drawer-popup pointer-events-auto fixed inset-x-0 bottom-0 flex h-(--drawer-content-height) max-h-(--drawer-content-max-height,none) min-h-0 origin-bottom flex-col rounded-t-sheet border-border text-sm text-ink ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform outline-none select-none [interpolate-size:allow-keywords] focus-visible:-outline-offset-2 motion-reduce:transition-none",
+          "group/drawer-popup pointer-events-auto fixed inset-x-0 flex h-(--drawer-content-height) max-h-(--drawer-content-max-height,none) min-h-0 origin-bottom flex-col rounded-t-sheet border-border text-sm text-ink ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform outline-none select-none [interpolate-size:allow-keywords] focus-visible:-outline-offset-2 motion-reduce:transition-none",
           // Where it rests, and a drag's movement. Before it is measured,
           // at the offset its first snap point puts it at (`useMeasured`).
           "transform-[translate3d(0,calc(var(--drawer-initial-offset,var(--drawer-snap-point-offset,0px))+var(--drawer-swipe-movement-y,0px)),0)]",
@@ -882,10 +845,13 @@ function DrawerContent({
           // full height.
           "after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-12 after:bg-(--drawer-bleed-background,var(--color-surface))",
           "[--drawer-content-max-height:calc(100dvh-6rem)] data-snap-points:[--drawer-content-height:100dvh]",
-          // Floating: as narrow as the viewport's clip.
-          floating !== undefined && "[--sheet-gap:inherit] mx-(--sheet-gap)",
-          // Its slide's curve is the swipe's too (`slideCurve`), and its
-          // length the host's (`slideDuration`).
+          // Its bottom on the screen's; floating, the viewport's is above or
+          // below it (`--sheet-bottom`).
+          floating === undefined
+            ? "bottom-0"
+            : "[--sheet-gap:inherit] [--sheet-bottom:inherit] bottom-[calc(-1*var(--sheet-bottom))]",
+          // Its slide's length is the host's (`slideDuration`); let go, its
+          // curve is a spring's (`glide` in drawer-swipe.ts).
           motion === "instant" ? "transition-none" : "transition-[transform,height,opacity,filter]",
           motion === "quick" ? "duration-340" : "duration-450",
           className,

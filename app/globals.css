@@ -428,19 +428,32 @@
   initial-value: 0;
 }
 /*
- * A floating drawer's gap and corner, set on its viewport by whole pixels as
- * it moves; the popup and its content take the gap by `inherit` (see
- * `useFloatingGap` in drawer.tsx).
+ * A floating drawer's shape (drawer.tsx): its viewport, which clips it, a
+ * card resting below full height, 8px clear of the screen's sides and
+ * bottom, its bottom corners rounded (`rounded-b-sheet`); edge to edge at
+ * full height, those corners below the screen. Moving, it is laid out edge
+ * to edge and drawn as either (`data-sheet-shape`, `useFloatingShape`). The
+ * popup and its content take the gap and the bottom by `inherit`: inherited,
+ * a change of shape restyled all the drawer holds.
  */
 @property --sheet-gap {
   syntax: "<length>";
   inherits: false;
   initial-value: 0px;
 }
-@property --sheet-radius {
+@property --sheet-bottom {
   syntax: "<length>";
   inherits: false;
   initial-value: 0px;
+}
+[data-slot="drawer-viewport"][data-floating] {
+  --sheet-gap: 0px;
+  --sheet-bottom: calc(-1 * var(--radius-sheet));
+}
+[data-slot="drawer-viewport"][data-floating="true"]:not([data-sheet-shape]),
+[data-slot="drawer-viewport"][data-sheet-shape="floating"] {
+  --sheet-gap: 8px;
+  --sheet-bottom: 8px;
 }
 /*
  * How far an `EdgeBlur` has come in, 0 to 1 (see edge-blur.tsx): inherited
@@ -466,16 +479,13 @@
   inherits: false;
 }
 /*
- * While the sidebar is dragged wider or narrower, or a phone's floating
- * sheet widens and narrows as it moves, until a while after it rests
- * (`data-sheet-moving`, see drawer.tsx), the list's rows out of sight skip
- * their layout, so each frame lays out only those in sight; each keeps the
- * height it last had (`contain-intrinsic-size: auto`), so nothing moves as
- * a drag starts. Only then: a row swapped in as the map moves would come
- * back at a guess.
+ * While the sidebar is dragged wider or narrower (`data-resizing`), the
+ * list's rows out of sight skip their layout, so each frame lays out only
+ * those in sight; each keeps the height it last had
+ * (`contain-intrinsic-size: auto`), so nothing moves as a drag starts. Only
+ * then: a row swapped in as the map moves would come back at a guess.
  */
-[data-resizing] [data-card-id],
-[data-sheet-moving] [data-card-id] {
+[data-resizing] [data-card-id] {
   content-visibility: auto;
 }
 /* What of a drawer shows, for its `ScrollFade`, which inherits it. */

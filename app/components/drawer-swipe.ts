@@ -150,10 +150,46 @@ const snapVelocity = 0.5;
 const catchDistance = 12;
 
 /**
- * The popup's curve as it slides to a point (`ease-[…]` in drawer.tsx): it
- * sets off at `1 / x1` times its average speed and comes to rest slowly.
+ * Let go, a drawer settles as a critically damped spring would, set off at
+ * the finger's speed: position 1 − (1 + (k − u)s)·e^(−ks) over its slide's
+ * time s, u its start speed over the slide's average. As a cubic-bézier
+ * (fitted offline, within 2%), so the compositor runs it in every browser,
+ * as it does the popup's own curve: `cubic-bezier(x1, u·x1, x2, 1)`, by u.
+ * Over three quarters of the drawer's own time it is as quick as that curve
+ * (90% of the way in 160–190 ms) from any speed, a held finger's too.
  */
-const slideCurve = [0.22, 1, 0.36, 1] as const;
+const springStiffness = 7;
+const springCurves: readonly (readonly [u: number, x1: number, x2: number])[] = [
+  [0, 0.17, 0.12],
+  [0.5, 0.18, 0.13],
+  [1, 0.19, 0.14],
+  [1.5, 0.2, 0.16],
+  [2, 0.21, 0.19],
+  [2.5, 0.22, 0.23],
+  [3, 0.22, 0.28],
+  [3.5, 0.22, 0.34],
+  [4, 0.2, 0.35],
+  [4.5, 0.19, 0.37],
+  [5, 0.18, 0.38],
+  [5.5, 0.17, 0.38],
+  [6, 0.16, 0.37],
+  [6.5, 0.15, 0.35],
+  [7, 0.15, 0.38],
+];
+const springLength = 0.75;
+
+/** The spring's curve set off at `u` times its average speed (0 to `springStiffness`). */
+function springCurve(u: number) {
+  const step = springCurves[1][0];
+  const at = Math.min(springCurves.length - 1, Math.max(0, u / step));
+  const [, a1, a2] = springCurves[Math.floor(at)];
+  const [, b1, b2] = springCurves[Math.ceil(at)];
+  const share = at - Math.floor(at);
+  const x1 = a1 + (b1 - a1) * share;
+  const x2 = a2 + (b2 - a2) * share;
+  const round = (value: number) => Math.round(value * 1000) / 1000;
+  return `cubic-bezier(${round(x1)},${round(u * x1)},${round(x2)},1)`;
+}
 
 /** The popup's slide to a point, a CSS transition of its transform. */
 export function slideOf(popup: HTMLElement) {
@@ -168,7 +204,7 @@ export function slideOf(popup: HTMLElement) {
 }
 
 /** How far down the popup is drawn now, its transform's own. */
-export function drawnOffset(popup: HTMLElement) {
+function drawnOffset(popup: HTMLElement) {
   return new DOMMatrixReadOnly(getComputedStyle(popup).transform).m42;
 }
 
@@ -298,28 +334,28 @@ export function createDrawerSwipe(host: SwipeHost) {
   }
 
   /**
-   * Let go, it slides on to its point at the finger's speed: the curve's
-   * start is made as steep as the release was fast, or, faster than the
-   * curve's own start, the slide shorter. Native sheets carry a flick on so;
-   * at one pace for all it lurched off after a slow drag and braked a fast
-   * one.
+   * Let go, it springs on to its point from the finger's speed (see
+   * `springCurves`), a flick faster than the spring's own start in less
+   * time. Native sheets settle so. At one pace for all it lurched off after
+   * a slow drag and braked a fast one; eased from the finger's speed alone,
+   * it crawled after a slow one.
    */
   function glide(popup: HTMLElement, from: number, to: number, velocity: number) {
     clearGlide(popup);
-    const duration = host.slideDuration();
+    const duration = host.slideDuration() * springLength;
     const distance = Math.abs(to - from);
     if (!(duration > 0) || distance < 2) return;
     // The release's speed towards the point, in px/ms.
     const toward = velocity * Math.sign(to - from);
-    const [x1, , x2, y2] = slideCurve;
-    // The curve's start, as the slide's speed over its average.
-    const natural = 1 / x1;
-    const needed = (toward * duration) / distance;
-    let y1 = 1;
-    let length = duration;
-    if (needed >= natural) length = Math.max(duration / 2, (natural * distance) / toward);
-    else y1 = Math.max(0, needed) * x1;
-    popup.style.transitionTimingFunction = `cubic-bezier(${x1},${y1.toFixed(3)},${x2},${y2})`;
+    // As the slide's speed over its average.
+    const start = (toward * duration) / distance;
+    const length =
+      start > springStiffness
+        ? Math.max(duration / 2, (springStiffness * distance) / toward)
+        : duration;
+    popup.style.transitionTimingFunction = springCurve(
+      Math.min(springStiffness, Math.max(0, start)),
+    );
     popup.style.transitionDuration = `${Math.round(length)}ms`;
     // Its own pace for this slide alone.
     const done = (event: TransitionEvent) => {
