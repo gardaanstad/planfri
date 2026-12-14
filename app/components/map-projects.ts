@@ -212,6 +212,18 @@ type ShapeProperties = {
  */
 const shownFrom = (drawn: Drawn) => Math.min(glZoom(drawn.dotZoom), 99);
 
+/**
+ * Districts' widths inside, by their outlines: finding one takes a few
+ * hundred tests of the outline, and the projects' data is made again each
+ * time the list changes (a filter, say), its unchanged projects as drawn.
+ */
+const innerWidths = new WeakMap<XY[], number>();
+function innerWidthOf(ring: XY[]) {
+  let width = innerWidths.get(ring);
+  if (width === undefined) innerWidths.set(ring, (width = innerWidth(ring)));
+  return width;
+}
+
 export function shapeFeature(drawn: Drawn): GeoJSON.Feature<GeoJSON.Geometry, ShapeProperties> | null {
   const { project, kind } = drawn;
   if (!kind) return null;
@@ -233,7 +245,7 @@ export function shapeFeature(drawn: Drawn): GeoJSON.Feature<GeoJSON.Geometry, Sh
       bright: brighter(color),
       fade: drawn.fade,
       from: shownFrom(drawn),
-      ...(kind === "district" && { inner: innerWidth(drawn.world) }),
+      ...(kind === "district" && { inner: innerWidthOf(drawn.world) }),
     },
   };
 }

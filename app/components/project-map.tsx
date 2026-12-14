@@ -30,9 +30,10 @@ import { useDropdownShield } from "./dropdown-shield";
 import { iconButton, mapControlButton, mapControlDivider, mapControls } from "../lib/ui";
 import { addRoadSign, placeRoadSigns, roadSignSource } from "./road-style";
 import {
-  addMarkImage,
+  addBaseImage,
   type BaseTone,
   basemapEnabled,
+  baseStyleNow,
   cityLabelFilters,
   enturCredit,
   localize,
@@ -43,6 +44,7 @@ import {
   projectMarks,
   type ProjectMarks,
   readBaseStyle,
+  transformBasemapRequest,
 } from "./map-style";
 import MapLegend from "./map-legend";
 import {
@@ -441,8 +443,10 @@ export default function ProjectMap({
   const osmData = useRef(emptyCollection());
   // Sets the style afresh from what's on now; set once the map is made.
   const restyle = useRef(() => {});
-  // The base style as last read, before it's made ours; null without one.
+  // The base style as last read, before it's made ours, and its layer;
+  // null without one.
   const baseJson = useRef<maplibregl.StyleSpecification | null>(null);
+  const baseLayer = useRef<MapLayer | null>(null);
   // Drawing maps and previews have no transit layer.
   const transitOn = Boolean(transit) && !draw && !compact && !frame;
   const transitNetwork = transit?.network ?? true;
@@ -622,11 +626,44 @@ export default function ProjectMap({
     if (!element) return;
     // The region around it carries the map's name; the canvas says what its keys do.
     const label = "Flytt kartet med piltastene, zoom med + og −";
+    // Where it opens, as the effects below frame it once it's made: the
+    // explorer's last view or all of Norway, or a preview's projects.
+    // Drawing maps frame theirs below.
+    const opening = ((): MapView | null => {
+      const size = { width: element.clientWidth, height: element.clientHeight };
+      if (draw || !size.width || !size.height) return null;
+      const limits = { min: 3, max: 19, snap: 0.5 };
+      if (preview) {
+        const shown = framed.current ?? projectsRef.current.flatMap((project) => project.geometry);
+        return shown.length
+          ? framing(size, boxOf(shown), { topLeft: [32, 32], bottomRight: [32, 32], maxZoom: 15 }, limits)
+          : null;
+      }
+      const start = startView.current ?? storedMapView();
+      if (start) return start;
+      const left = handlers.current.leftInset?.() ?? 0;
+      const bottom = handlers.current.bottomInset?.() ?? 0;
+      return framing(size, boxOf(norwayBounds), { topLeft: [16 + left, 16], bottomRight: [16, 16 + bottom] }, limits);
+    })();
+    // Made there with its base map when its style is at hand, as the
+    // overview's always is: its tiles are asked for at once, and the style
+    // isn't set a second time as the map comes up. Elsewhere, the base map
+    // comes once the map has moved to where it opens.
+    const startLayer = styleInputs.current.layer;
+    const startBase = opening && basemapEnabled() ? baseStyleNow(startLayer) : null;
+    baseJson.current = startBase;
+    baseLayer.current = startBase && startLayer;
+    const startCenter = opening?.center ?? cities.Oslo.center;
     const map = new maplibregl.Map({
       container: element,
       style: compose(),
-      center: [cities.Oslo.center[1], cities.Oslo.center[0]],
-      zoom: glZoom(13),
+      // The style is ours, made by code: checked while developing, not on
+      // every visit, where checking all of it held up the map's first frame.
+      validateStyle: import.meta.env.DEV,
+      // The tiles of Norway's whole views come from this site (map-style.ts).
+      transformRequest: transformBasemapRequest,
+      center: [startCenter[1], startCenter[0]],
+      zoom: glZoom(opening?.zoom ?? 13),
       minZoom: glZoom(draw ? 4 : 3),
       maxZoom: glZoom(19),
       // Explorer: half steps, so all of Norway fits snugly above the mobile
@@ -670,14 +707,13 @@ export default function ProjectMap({
     // Before the style is in, MapLibre throws: set once it loads.
     restyle.current = () => {
       if (!map.style) return;
-      map.setStyle(compose(), { diff: true });
+      map.setStyle(compose(), { diff: true, validate: import.meta.env.DEV });
     };
     // Its sources are there once the style is read, before anything has
     // drawn: the projects go in then, so the first frame draws them.
     map.once("style.load", () => setStyled(true));
     map.on("styleimagemissing", ({ id }: { id: string }) => {
-      if (id === projectMarks) addMarkImage(map);
-      else if (!kitRef.current?.addTransitImage(map, id)) addRoadSign(map, id);
+      if (!addBaseImage(map, id) && !kitRef.current?.addTransitImage(map, id)) addRoadSign(map, id);
     });
     // A style built afresh (rather than changed in place) starts with
     // nothing added and no feature state. MapLibre says "style.load" after
@@ -960,19 +996,22 @@ export default function ProjectMap({
     idle(false);
     let removed = false;
     let failures = 0;
-    // Idle only counts once this base map's style is in.
-    let received = false;
-    void Promise.all([readBaseStyle(layer), afterPaint()]).then(
-      ([style]) => {
-        if (removed) return;
-        baseJson.current = style;
-        received = true;
-        restyle.current();
-      },
-      () => {
-        if (!removed) setMapMessage("Kartet kunne ikke lastes. Prøv et annet kartlag.");
-      },
-    );
+    // Idle only counts once this base map's style is in: at once if the
+    // map was made with it.
+    let received = baseLayer.current === layer && Boolean(baseJson.current);
+    if (!received)
+      void Promise.all([readBaseStyle(layer), afterPaint()]).then(
+        ([style]) => {
+          if (removed) return;
+          baseJson.current = style;
+          baseLayer.current = layer;
+          received = true;
+          restyle.current();
+        },
+        () => {
+          if (!removed) setMapMessage("Kartet kunne ikke lastes. Prøv et annet kartlag.");
+        },
+      );
     const busy = () => idle(false);
     const rest = () => {
       if (received) idle(true);

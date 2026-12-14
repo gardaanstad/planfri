@@ -49,8 +49,8 @@ export type Resources = {
   styles: string[];
   /** Its own modules, the entry first. */
   modules: string[];
-  /** Code it loads once it runs, and that code's stylesheets. */
-  later: { scripts: string[]; styles: string[] };
+  /** Code it loads once it runs, that code's stylesheets, and data it fetches first. */
+  later: { scripts: string[]; styles: string[]; fetches?: string[] };
 };
 
 /**
@@ -71,6 +71,9 @@ function Preloads({ styles, modules, later }: Resources) {
   const options = { crossOrigin: "anonymous", fetchPriority: "low" } as const;
   for (const href of later.scripts) preload(href, { as: "script", ...options });
   for (const href of later.styles) preload(href, { as: "style", ...options });
+  // Small, and from another site: at the usual priority, so the connection
+  // is open by the time the map asks for more there.
+  for (const href of later.fetches ?? []) preload(href, { as: "fetch", crossOrigin: "anonymous" });
   return null;
 }
 

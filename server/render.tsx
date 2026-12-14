@@ -33,7 +33,7 @@ export type Assets = {
    */
   modules: (page: PageName, context: PageContext) => string[];
   /** Code the page loads once it runs (the map): its scripts and stylesheets, fetched early. */
-  later: (page: PageName, context: PageContext) => { scripts: string[]; styles: string[] };
+  later: (page: PageName, context: PageContext) => { scripts: string[]; styles: string[]; fetches?: string[] };
 };
 
 /**

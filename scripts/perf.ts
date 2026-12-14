@@ -177,6 +177,7 @@ async function once(profile: Profile) {
     );
     // Projects drawn: the first frame the map draws a project in, shape or
     // dot (a feature of the projects' layers drawn in a tier, not hidden).
+    // Base drawn: the first frame drawing any of the base map's tiles.
     // The map is `mapForTests` on its element (set under automation), or
     // found in React's state for builds from before it.
     type GlMap = {
@@ -209,18 +210,21 @@ async function once(profile: Profile) {
       if (!map) return requestAnimationFrame(watch);
       const drawn = () => {
         let layers: string[];
+        let base: string[];
         try {
-          layers = map
-            .getStyle()
-            .layers.filter((layer) => layer.source === "projects" || layer.source === "project-dots")
+          const style = map.getStyle();
+          layers = style.layers
+            .filter((layer) => layer.source === "projects" || layer.source === "project-dots")
             .map((layer) => layer.id);
+          base = style.layers.filter((layer) => layer.source === "openmaptiles").map((layer) => layer.id);
         } catch {
           return;
         }
-        if (!layers.length) return;
-        if (!map.queryRenderedFeatures({ layers }).some((feature) => Number(feature.state.t ?? 0) > 0)) return;
-        w.__perf.projectsDrawn = performance.now();
-        map.off("render", drawn);
+        if (!w.__perf.baseDrawn && base.length && map.queryRenderedFeatures({ layers: base }).length)
+          w.__perf.baseDrawn = performance.now();
+        if (!w.__perf.projectsDrawn && layers.length && map.queryRenderedFeatures({ layers }).some((feature) => Number(feature.state.t ?? 0) > 0))
+          w.__perf.projectsDrawn = performance.now();
+        if (w.__perf.projectsDrawn && (w.__perf.baseDrawn || !base.length)) map.off("render", drawn);
       };
       map.on("render", drawn);
     };
@@ -239,6 +243,12 @@ async function once(profile: Profile) {
       timeout: 20_000,
     })
     .catch(() => {});
+  // And the base map's first view in full, as far as a slow phone gets.
+  await page
+    .waitForFunction(() => (window as unknown as { __perf: Record<string, number> }).__perf.basemap, null, {
+      timeout: profile.mobile ? 45_000 : 20_000,
+    })
+    .catch(() => {});
   // Let late long tasks (basemap, idle preloads) land.
   await page.waitForTimeout(3000);
   const wall = Date.now() - t0;
@@ -255,6 +265,7 @@ async function once(profile: Profile) {
       hydrated: p.hydrated ?? 0,
       mapDots: p.mapDots ?? 0,
       projectsDrawn: p.projectsDrawn ?? 0,
+      baseDrawn: p.baseDrawn ?? 0,
       basemap: p.basemap ?? 0,
       tbt: p.tbt,
       longTasks: p.longTasks,

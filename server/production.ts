@@ -4,6 +4,7 @@
  * locally (adding the static files Vercel serves itself).
  */
 import chunks from "virtual:client-manifest";
+import { basemapBuilt, tileIndexUrl } from "../app/lib/basemap";
 import type { PageName } from "../web/pages";
 import { createApp, type AppOptions } from "./app";
 import type { Assets, PageContext } from "./render";
@@ -26,6 +27,15 @@ const later: Partial<Record<PageName, string[]>> = {
   explore: ["app/components/project-map.tsx"],
   embed: ["app/components/project-map.tsx"],
 };
+/**
+ * What the map asks for first, from another site, fetched as the page
+ * loads: the base map's tile index, which names its tiles' addresses.
+ * Asking early also opens the connection the map's tiles and fonts come
+ * through.
+ */
+const laterFetches: Partial<Record<PageName, string[]>> = basemapBuilt
+  ? { explore: [tileIndexUrl], embed: [tileIndexUrl] }
+  : {};
 /**
  * On a project's address the explorer opens on its post, a chunk of its own
  * elsewhere: the server draws it open, so its stylesheet is the page's, and
@@ -65,6 +75,7 @@ export const assets: Assets = {
     return {
       scripts: urls(keys.map((key) => chunks[key].file)),
       styles: urls(cssOf(keys).filter((file) => !styles.has(file))),
+      fetches: laterFetches[page] ?? [],
     };
   },
 };

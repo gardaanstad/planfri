@@ -4,7 +4,10 @@
  * OpenStreetMap's own raster map, and the invisible marks that keep the
  * base map's labels clear of the projects' dots and groups.
  */
-import type maplibregl from "maplibre-gl";
+import maplibregl from "maplibre-gl";
+import { tileIndexUrl } from "../lib/basemap";
+import darkStyle from "./basemap/dark.json";
+import ownTiles from "./basemap/tiles.json";
 import { isRoadSigns, roadSignSources, withRoadSignsOrdered, withRoads } from "./road-style";
 
 export type MapLayer = "standard" | "streets" | "osm";
@@ -12,7 +15,9 @@ export type MapLayer = "standard" | "streets" | "osm";
 // by the browser, so labels and lines are sharp at any pixel density and at
 // half zoom steps. The overview is OpenFreeMap's Dark, a quiet base for the
 // projects, recoloured in light mode (see lightOverview); Liberty is a
-// street map, light in both.
+// street map, light in both. Their styles are copies of OpenFreeMap's
+// (scripts/basemap.ts): the overview's comes with the map's code, so the
+// map is made with it and asks for its tiles at once.
 // OpenStreetMap's own map is raster, but it draws what the vector styles
 // leave out, such as lines under construction, so it's the default when
 // drawing a project.
@@ -34,10 +39,15 @@ const osmStyle: maplibregl.StyleSpecification = {
   // changes the style in place.
   glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
 };
-export const mapStyles: Record<MapLayer, string | maplibregl.StyleSpecification> = {
-  standard: "https://tiles.openfreemap.org/styles/dark",
-  streets: "https://tiles.openfreemap.org/styles/liberty",
-  osm: osmStyle,
+const overviewStyle = darkStyle as unknown as maplibregl.StyleSpecification;
+/** Each base map's style as it comes, the street map's once its code is in. */
+const styleOf: Record<MapLayer, () => Promise<maplibregl.StyleSpecification>> = {
+  standard: () => Promise.resolve(overviewStyle),
+  streets: () =>
+    import("./basemap/liberty.json").then(
+      (module) => module.default as unknown as maplibregl.StyleSpecification,
+    ),
+  osm: () => Promise.resolve(osmStyle),
 };
 export type BaseTone = "light" | "dark";
 /**
@@ -214,8 +224,13 @@ export function localize(
   const layers = standard
     ? [...withRoadSignsOrdered(style.layers), projectMarksLayer]
     : style.layers;
+  // The overview's only image from the sprite is the one-way arrow, drawn
+  // here instead (addBaseImage): the sprite was up to 120 kB more for a
+  // phone to load with the first tiles.
+  const base = { ...style };
+  if (standard) delete base.sprite;
   return {
-    ...style,
+    ...base,
     sources: standard
       ? { ...style.sources, ...roadSignSources, [projectMarks]: noMarks }
       : style.sources,
@@ -276,9 +291,37 @@ const projectMarksLayer: maplibregl.LayerSpecification = {
   },
   paint: { "icon-opacity": 0 },
 };
-export function addMarkImage(gl: maplibregl.Map) {
-  const side = markImageSize;
-  gl.addImage(projectMarks, { width: side, height: side, data: new Uint8Array(side * side * 4) });
+/**
+ * The one-way arrow along the overview's streets, close in, as Dark's
+ * sprite draws it: grey, pointing up (the style turns it along the
+ * street), 21 pixels square.
+ */
+function addOneway(gl: maplibregl.Map) {
+  const ratio = 2;
+  const side = 21 * ratio;
+  const context = document.createElement("canvas").getContext("2d");
+  if (!context) return;
+  context.canvas.width = side;
+  context.canvas.height = side;
+  context.scale(ratio, ratio);
+  context.fillStyle = "rgb(112,106,106)";
+  context.beginPath();
+  context.moveTo(10.5, 0.25);
+  context.lineTo(15.5, 5.75);
+  context.lineTo(5.5, 5.75);
+  context.closePath();
+  context.fill();
+  context.fillRect(9.75, 5.5, 1.5, 15.5);
+  gl.addImage("oneway", context.getImageData(0, 0, side, side), { pixelRatio: ratio });
+}
+/** An image the base map asks for that's drawn here: whether it was one. */
+export function addBaseImage(gl: maplibregl.Map, id: string) {
+  if (id === projectMarks) {
+    const side = markImageSize;
+    gl.addImage(projectMarks, { width: side, height: side, data: new Uint8Array(side * side * 4) });
+  } else if (id === "oneway") addOneway(gl);
+  else return false;
+  return true;
 }
 export const mapAttribution =
   '<a href="https://openfreemap.org" target="_blank" rel="noreferrer">OpenFreeMap</a> &copy; <a href="https://www.openmaptiles.org/" target="_blank" rel="noreferrer">OpenMapTiles</a> &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>';
@@ -297,40 +340,159 @@ export function basemapEnabled() {
     return false;
   }
 }
-/** Each base map's style as read, by its address: read once a visit, again after a failure. */
-const baseStyles = new Map<string, Promise<maplibregl.StyleSpecification>>();
+// ---------------------------------------------------------------------------
+// Reading the base map.
+
+type TileIndex = { tiles: string[]; minzoom?: number; maxzoom?: number; bounds?: number[] };
+/** OpenFreeMap's tile index once read: where its tiles are now. */
+let tileIndex: TileIndex | null = null;
+let tileIndexRead: Promise<TileIndex | null> | null = null;
 /**
- * A base map's style. The map is given the style itself rather than its
- * address: given an address, MapLibre reads it while the map goes on, and
- * any other change to the style meanwhile (the transit layer coming in,
- * the page's tone) quietly drops the read, leaving the map without its base.
+ * The tile index, read once a visit (the page's head has asked for it
+ * already, see server/production.ts), again after a failure.
  */
-export function readBaseStyle(layer: MapLayer): Promise<maplibregl.StyleSpecification> {
-  const style = mapStyles[layer];
-  if (typeof style !== "string") return Promise.resolve(style);
-  let read = baseStyles.get(style);
-  if (!read) {
-    read = fetch(style).then((response) => {
-      if (!response.ok) throw new Error(`The base map's style answered ${response.status}`);
-      return response.json() as Promise<maplibregl.StyleSpecification>;
+function readTileIndex() {
+  tileIndexRead ??= fetch(tileIndexUrl)
+    .then((response) => (response.ok ? (response.json() as Promise<TileIndex>) : null))
+    .then((index) => (tileIndex = index?.tiles?.length ? index : null))
+    .catch(() => {
+      tileIndexRead = null;
+      return null;
     });
-    read.catch(() => baseStyles.delete(style));
-    baseStyles.set(style, read);
-  }
-  return read;
+  return tileIndexRead;
 }
 /**
- * The overview's style and the tile index it names, asked for as this module
- * first runs: the map is only made once MapLibre's code is in, and then finds
- * the style read and the index in the browser's cache, instead of waiting on
- * two round trips in a row before the first tile.
+ * The style with its tiles' addresses in place of the index naming them,
+ * so the map asks for tiles as soon as it's made rather than after
+ * reading the index.
  */
-function warmBasemap() {
-  readBaseStyle("standard")
-    .then((spec) => {
-      for (const source of Object.values(spec.sources))
-        if ("url" in source && source.url) void fetch(source.url).catch(() => {});
-    })
+function withTiles(style: maplibregl.StyleSpecification, index: TileIndex) {
+  const sources = { ...style.sources };
+  for (const [id, source] of Object.entries(sources)) {
+    if (source.type !== "vector" || source.url !== tileIndexUrl) continue;
+    const rest = { ...source };
+    delete rest.url;
+    sources[id] = {
+      ...rest,
+      tiles: index.tiles,
+      minzoom: index.minzoom ?? 0,
+      maxzoom: index.maxzoom ?? 14,
+      ...(index.bounds?.length === 4 && { bounds: index.bounds as [number, number, number, number] }),
+    };
+  }
+  return { ...style, sources };
+}
+/** Styles as read, and as handed to the map (see baseStyleNow). */
+const read = new Map<MapLayer, maplibregl.StyleSpecification>([
+  ["standard", overviewStyle],
+  ["osm", osmStyle],
+]);
+const handedOut = new Map<MapLayer, maplibregl.StyleSpecification>();
+/**
+ * A base map's style if it's at hand: the overview's and OpenStreetMap's
+ * always, the street map's once read. Each is handed out in one form for
+ * the visit, with its tiles' addresses if the index is in by then or with
+ * the index's own otherwise, so a style set again doesn't change its
+ * source, which would read all its tiles again.
+ */
+export function baseStyleNow(layer: MapLayer): maplibregl.StyleSpecification | null {
+  const given = handedOut.get(layer);
+  if (given) return given;
+  const style = read.get(layer);
+  if (!style) return null;
+  const next = tileIndex ? withTiles(style, tileIndex) : style;
+  handedOut.set(layer, next);
+  return next;
+}
+/**
+ * A base map's style, read if need be. The map is given the style itself
+ * rather than its address: given an address, MapLibre reads it while the
+ * map goes on, and any other change to the style meanwhile (the transit
+ * layer coming in, the page's tone) quietly drops the read, leaving the
+ * map without its base.
+ */
+export async function readBaseStyle(layer: MapLayer): Promise<maplibregl.StyleSpecification> {
+  if (!read.has(layer)) read.set(layer, await styleOf[layer]());
+  // Its tiles' addresses if the index can be had; else the index's own.
+  if (!handedOut.has(layer)) await readTileIndex();
+  return baseStyleNow(layer)!;
+}
+
+/**
+ * The tiles of the zooms all of Norway is seen at, kept on this site with
+ * only the names the map draws (scripts/basemap.ts): OpenFreeMap's carry
+ * every place's name in some seventy languages, and these are a sixth
+ * of their size.
+ * MapLibre asks for OpenFreeMap's; those kept here are read from here
+ * instead, through the `basemap` protocol below, with OpenFreeMap's
+ * address after it should this site's copy fail.
+ */
+const ownRanges: Record<string, number[]> = ownTiles.ranges;
+const openFreeMapTile = /^https:\/\/tiles\.openfreemap\.org\/planet\/[^/]+\/(\d+)\/(\d+)\/(\d+)\.pbf$/;
+export const transformBasemapRequest: maplibregl.RequestTransformFunction = (url, type) => {
+  if (type !== "Tile" || typeof DecompressionStream === "undefined") return undefined;
+  const match = openFreeMapTile.exec(url);
+  if (!match) return undefined;
+  const [z, x, y] = match.slice(1).map(Number);
+  const range = ownRanges[z];
+  if (!range || x < range[0] || x > range[1] || y < range[2] || y > range[3]) return undefined;
+  return { url: `basemap://${location.origin}/basemap/${ownTiles.version}/${z}/${x}/${y}.pbf.gz#${url}` };
+};
+/**
+ * Reads a tile kept here. They're stored gzipped, and any host serves
+ * them as they are, so they're unpacked here; unless something on the way
+ * has unpacked them already. Self-contained: MapLibre's workers are given
+ * its source (below).
+ */
+async function ownTile({ url }: { url: string }, abort: AbortController) {
+  const [own, fallback] = url.slice("basemap://".length).split("#");
+  const response = await fetch(own, { signal: abort.signal }).catch(() => null);
+  if (!response?.ok) {
+    if (abort.signal.aborted) throw new DOMException("Aborted", "AbortError");
+    const theirs = await fetch(fallback, { signal: abort.signal });
+    if (!theirs.ok) throw new Error(`The base map's tile answered ${theirs.status}`);
+    return { data: await theirs.arrayBuffer() };
+  }
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) return { data: bytes.buffer };
+  const unpacked = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+  return { data: await new Response(unpacked).arrayBuffer() };
+}
+/**
+ * The protocol, in MapLibre's workers, which fetch tiles themselves: the
+ * main thread, busy as the page and map come up, would hold each tile up.
+ * On the main thread too, for a worker that hasn't taken it.
+ */
+function addBasemapProtocol() {
+  maplibregl.addProtocol("basemap", ownTile);
+  const code = `self.addProtocol("basemap", ${ownTile.toString()});`;
+  void maplibregl
+    .importScriptInWorkers(URL.createObjectURL(new Blob([code], { type: "text/javascript" })))
     .catch(() => {});
 }
-if (typeof window !== "undefined" && basemapEnabled()) warmBasemap();
+
+/**
+ * Asked for as the map's code comes in, before the map is made: the tile
+ * index, if the page's head hasn't brought it already, and the overview's
+ * fonts for the letters all of Norway's view needs (Latin and the rest of
+ * Europe's), which MapLibre would otherwise only ask for once the first
+ * tiles were read. The browser keeps them for the map to find.
+ */
+function warmBasemap() {
+  void readTileIndex();
+  const glyphs = overviewStyle.glyphs;
+  if (!glyphs) return;
+  const fonts: [string, string[]][] = [
+    // Punctuation such as dashes in some names, and Romania's cities, whose
+    // letters are past Latin Extended-A and whose names are in bold.
+    ["Noto Sans Regular", ["0-255", "256-511", "8192-8447"]],
+    ["Noto Sans Bold", ["0-255", "256-511", "512-767"]],
+  ];
+  for (const [font, ranges] of fonts)
+    for (const range of ranges)
+      void fetch(glyphs.replace("{fontstack}", font).replace("{range}", range)).catch(() => {});
+}
+if (typeof window !== "undefined") {
+  addBasemapProtocol();
+  if (basemapEnabled()) warmBasemap();
+}
