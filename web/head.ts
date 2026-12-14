@@ -133,8 +133,11 @@ export const headScripts = [
   // moves as visible after a tap, or after a click on something that doesn't
   // take focus itself. Shortcuts (and a held Cmd for Cmd-click) don't count
   // as the keyboard, nor does Escape: closing what a click opened returns
-  // focus to what was clicked, without a ring.
-  `(()=>{const r=document.documentElement;addEventListener("pointerdown",()=>r.setAttribute("data-pointer",""),true);addEventListener("keydown",e=>{if(!e.metaKey&&!e.ctrlKey&&!e.altKey&&e.key!=="Escape")r.removeAttribute("data-pointer")},true)})()`,
+  // focus to what was clicked, without a ring. The focused element says the
+  // same (`data-focus-target`: "pointer" or "keyboard"), which is what the
+  // focus rings read (globals.css): read off the page, every switch
+  // restyled every element with a ring of its own.
+  `(()=>{const r=document.documentElement,a="data-focus-target";let p=!1;const s=(t,v)=>{t instanceof Element&&t.getAttribute(a)!==v&&t.setAttribute(a,v)},o=()=>{const t=document.activeElement;t&&t.hasAttribute(a)&&s(t,p?"pointer":"keyboard")};addEventListener("pointerdown",()=>{if(!p){p=!0;r.setAttribute("data-pointer","");o()}},!0);addEventListener("keydown",e=>{if(p&&!e.metaKey&&!e.ctrlKey&&!e.altKey&&e.key!=="Escape"){p=!1;r.removeAttribute("data-pointer");o()}},!0);addEventListener("focusin",e=>s(e.target,p?"pointer":"keyboard"),!0);addEventListener("focusout",e=>e.target instanceof Element&&e.target.removeAttribute(a),!0)})()`,
   // Browsers with swipe navigation anywhere on the page (Arc Search) take a
   // sideways drag as back or forward unless the page cancels its first move.
   // A sideways start is cancelled everywhere except over a field or a

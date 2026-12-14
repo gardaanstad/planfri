@@ -74,12 +74,12 @@
   outline: none;
 }
 
-:root:not([data-pointer]) .range:focus-visible::-webkit-slider-thumb {
+:root .range:focus-visible:not([data-focus-target="pointer"])::-webkit-slider-thumb {
   outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }
 
-:root:not([data-pointer]) .range:focus-visible::-moz-range-thumb {
+:root .range:focus-visible:not([data-focus-target="pointer"])::-moz-range-thumb {
   outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }

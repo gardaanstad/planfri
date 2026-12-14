@@ -275,8 +275,13 @@
 /*
  * Focus styles are for the keyboard, as the indicator in the base layer:
  * none after a pointer press, whatever the browser's own heuristics say.
+ * The focused element says which it was focused by (`data-focus-target`,
+ * web/head.ts): a selector on the page's `data-pointer` restyled every
+ * element with a focus-visible class, every list row, at each switch
+ * between pressing and typing, such as the search clicked, then typed in.
+ * `:root` keeps the specificity it had with `:not(:root[data-pointer] *)`.
  */
-@custom-variant focus-visible (&:focus-visible:not(:root[data-pointer] *));
+@custom-variant focus-visible (:root &:focus-visible:not([data-focus-target="pointer"]));
 
 /*
  * In a header (or anything else) over a top blur (`EdgeBlur`): as images
@@ -307,6 +312,18 @@
   syntax: "<length>";
   inherits: false;
   initial-value: 0px;
+}
+
+/*
+ * How faded a project's clamped intro's last line is (project-post.module.css):
+ * 0 solid, 1 gone. Registered here, with the page: registered in the
+ * project's own stylesheet, it restyled every element on the page when that
+ * loaded, ahead of a project opening, often as the first click or key landed.
+ */
+@property --intro-fade {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
 }
 
 /*
@@ -507,14 +524,17 @@
 
   /*
    * One focus indicator everywhere; controls with their own opt out. Only
-   * for the keyboard: after a press (`data-pointer`, see layout.tsx) focus
-   * that a script moves shows none, though browsers may count it visible.
+   * for the keyboard: after a press (`data-focus-target="pointer"` on the
+   * focused element, see web/head.ts) focus that a script moves shows none,
+   * though browsers may count it visible. Read off the focused element, not
+   * the page's `data-pointer`: that restyled the whole page at each switch
+   * between pressing and typing.
    */
   :focus-visible {
     outline: 2px solid var(--color-focus);
     outline-offset: 2px;
   }
-  :root[data-pointer] :focus-visible {
+  :root [data-focus-target="pointer"]:focus-visible {
     outline: none;
   }
 
@@ -823,7 +843,7 @@
         translateY(var(--toast-swipe-movement-y));
     }
   }
-  &:focus-visible:not(:root[data-pointer] *) {
+  :root &:focus-visible:not([data-focus-target="pointer"]) {
     outline: 2px solid var(--color-focus);
     outline-offset: 2px;
   }

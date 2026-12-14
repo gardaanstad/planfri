@@ -163,9 +163,5 @@
   }
 }
 
-/* How faded the clamped intro's last line is: 0 solid, 1 gone. */
-@property --intro-fade {
-  syntax: "<number>";
-  inherits: false;
-  initial-value: 0;
-}
+/* `--intro-fade`, how faded the clamped intro's last line is, is registered
+   in globals.css: see there. */
