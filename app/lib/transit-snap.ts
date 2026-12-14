@@ -44,19 +44,30 @@ type Corridor = {
   along: Float64Array;
   /** The nodes at its first and last point. */
   ends: [number, number];
+  /** Its extent: west, north, east, south. */
+  box: [number, number, number, number];
 };
 
 export type SnapNetwork = {
   corridors: Corridor[];
   /** For each node, the corridors ending there. */
   nodes: number[][];
-  /** Each grid cell's segments: corridor and segment, in pairs. */
+  /**
+   * Each grid cell's segments: corridor and segment, in pairs. Filled a
+   * block of cells at a time, as lookups first reach it (`cellAt`): every
+   * cell of the country would cost a few hundred milliseconds at once,
+   * where vehicles are only ever looked up in view.
+   */
   grid: Map<number, number[]>;
+  /** The blocks filled so far. */
+  blocks: Set<number>;
 };
 
 /** A grid cell's side, in world pixels: some 120 m in southern Norway. */
 const cell = 0.0015;
 const cellKey = (gx: number, gy: number) => gx * 1_000_000 + gy;
+/** A block's side, in cells: some 8 km. */
+const block = 64;
 
 type NetworkFeature = {
   properties: Record<string, string | number | undefined>;
@@ -68,7 +79,6 @@ export function snapNetwork(features: NetworkFeature[]): SnapNetwork {
   const corridors: Corridor[] = [];
   const nodes: number[][] = [];
   const nodeIds = new Map<string, number>();
-  const grid = new Map<number, number[]>();
   const nodeAt = (point: number[], corridor: number) => {
     const key = `${point[0]},${point[1]}`;
     let id = nodeIds.get(key);
@@ -102,6 +112,13 @@ export function snapNetwork(features: NetworkFeature[]): SnapNetwork {
       if (i) along[i] = along[i - 1] + Math.hypot(x - xy[i * 2 - 2], y - xy[i * 2 - 1]);
     });
     const index = corridors.length;
+    const box: Corridor["box"] = [Infinity, Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < xy.length; i += 2) {
+      box[0] = Math.min(box[0], xy[i]);
+      box[1] = Math.min(box[1], xy[i + 1]);
+      box[2] = Math.max(box[2], xy[i]);
+      box[3] = Math.max(box[3], xy[i + 1]);
+    }
     corridors.push({
       mode: p.m as TransitMode,
       strands,
@@ -110,15 +127,43 @@ export function snapNetwork(features: NetworkFeature[]): SnapNetwork {
       xy,
       along,
       ends: [nodeAt(coordinates[0], index), nodeAt(coordinates[coordinates.length - 1], index)],
+      box,
     });
-    // Each segment goes in the cells it passes, found by stepping along it
-    // half a cell at a time: a lookup searches a cell further out.
-    for (let s = 0; s < coordinates.length - 1; s++) {
-      const [ax, ay, bx, by] = [xy[s * 2], xy[s * 2 + 1], xy[s * 2 + 2], xy[s * 2 + 3]];
-      const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / (cell / 2)));
+  }
+  return { corridors, nodes, grid: new Map(), blocks: new Set() };
+}
+
+/** A grid cell's segments, its block filled first if it isn't yet. */
+function cellAt(network: SnapNetwork, gx: number, gy: number) {
+  const [bx, by] = [Math.floor(gx / block), Math.floor(gy / block)];
+  const key = cellKey(bx, by);
+  if (!network.blocks.has(key)) {
+    network.blocks.add(key);
+    fillBlock(network, bx, by);
+  }
+  return network.grid.get(cellKey(gx, gy));
+}
+
+/**
+ * Puts each segment in the cells of a block it passes, found by stepping
+ * along it half a cell at a time: a lookup searches a cell further out.
+ */
+function fillBlock({ corridors, grid }: SnapNetwork, bx: number, by: number) {
+  const [x0, y0] = [bx * block, by * block];
+  const [west, north, east, south] = [x0 * cell, y0 * cell, (x0 + block) * cell, (y0 + block) * cell];
+  corridors.forEach(({ xy, box }, index) => {
+    if (box[0] > east || box[2] < west || box[1] > south || box[3] < north) return;
+    for (let s = 0; s < xy.length / 2 - 1; s++) {
+      const [ax, ay, bx2, by2] = [xy[s * 2], xy[s * 2 + 1], xy[s * 2 + 2], xy[s * 2 + 3]];
+      if (Math.min(ax, bx2) > east || Math.max(ax, bx2) < west || Math.min(ay, by2) > south || Math.max(ay, by2) < north)
+        continue;
+      const steps = Math.max(1, Math.ceil(Math.hypot(bx2 - ax, by2 - ay) / (cell / 2)));
       let last = NaN;
       for (let k = 0; k <= steps; k++) {
-        const key = cellKey(Math.floor((ax + ((bx - ax) * k) / steps) / cell), Math.floor((ay + ((by - ay) * k) / steps) / cell));
+        const gx = Math.floor((ax + ((bx2 - ax) * k) / steps) / cell);
+        const gy = Math.floor((ay + ((by2 - ay) * k) / steps) / cell);
+        if (gx < x0 || gx >= x0 + block || gy < y0 || gy >= y0 + block) continue;
+        const key = cellKey(gx, gy);
         if (key === last) continue;
         last = key;
         let list = grid.get(key);
@@ -126,8 +171,7 @@ export function snapNetwork(features: NetworkFeature[]): SnapNetwork {
         if (list[list.length - 2] !== index || list[list.length - 1] !== s) list.push(index, s);
       }
     }
-  }
-  return { corridors, nodes, grid };
+  });
 }
 
 /** A place on a corridor. */
@@ -191,7 +235,7 @@ export function snapVehicle(
   const seen = new Set<number>();
   for (let i = gx - span; i <= gx + span; i++)
     for (let j = gy - span; j <= gy + span; j++) {
-      const list = network.grid.get(cellKey(i, j));
+      const list = cellAt(network, i, j);
       if (!list) continue;
       for (let k = 0; k < list.length; k += 2) {
         const c = list[k];
