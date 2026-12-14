@@ -270,10 +270,11 @@ function Popup(props: PopupProps) {
 }
 
 /**
- * The popup and its rows, loaded apart (menu-popup.tsx): as the pointer
- * comes over a trigger or focus reaches it, or as the menu opens.
+ * The popup and its rows, loaded apart (menu-popup.tsx): ahead while the
+ * page is idle (explorer.tsx), as the pointer comes over a trigger or
+ * focus reaches it, or as the menu opens.
  */
-const popupPart = lazyPart(() => import("./menu-popup"));
+export const popupPart = lazyPart(() => import("./menu-popup"));
 export const preloadMenu = () => void popupPart.load().catch(() => {});
 const Surface = popupPart.component((popup) => popup.Surface);
 const Item = popupPart.component((popup) => popup.Item);

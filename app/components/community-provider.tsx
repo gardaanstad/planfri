@@ -63,6 +63,8 @@ const STALE_AFTER = 30_000;
 const Context = createContext<CommunityContext | null>(null);
 const Comments = createContext<CommentsContext | null>(null);
 const Records = createContext<RecordsContext | null>(null);
+/** Reads a project's record and comments ahead, as it's about to open. */
+const Prefetch = createContext<((project: ListProject) => void) | null>(null);
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 // Polling mostly returns what is already shown; keeping unchanged parts by
 // reference spares the explorer and map from rebuilding on every read.
@@ -227,6 +229,9 @@ export function CommunityProvider({
   const rendered = useRef(
     new Set(Object.keys(initialComments ?? {}) as CommentList[]),
   );
+  // Lists read ahead of their first reader, and when: one read a moment
+  // ago (or still on its way) is current for it too.
+  const readAhead = useRef(new Map<CommentList, number>());
   useEffect(() => {
     identity.current = user?.id;
   }, [user?.id]);
@@ -273,9 +278,15 @@ export function CommunityProvider({
       const readers = watched.current.get(list) ?? 0;
       watched.current.set(list, readers + 1);
       // A list held from before shows at once and is read again (empty if
-      // unchanged). A project's without comments needs no read: a comment
+      // unchanged), unless it was read ahead a moment ago. A project's without comments needs no read: a comment
       // since shows in the counts, and the next read of them loads it.
-      if (!readers && !rendered.current.delete(list)) {
+      const ahead = readAhead.current.get(list);
+      if (!readers) readAhead.current.delete(list);
+      if (
+        !readers &&
+        !rendered.current.delete(list) &&
+        !(ahead !== undefined && Date.now() - ahead < STALE_AFTER)
+      ) {
         if (
           list.startsWith("project:") &&
           !activity.current[list.slice("project:".length)]
@@ -598,6 +609,32 @@ export function CommunityProvider({
     () => ({ records, load: loadRecord }),
     [records, loadRecord],
   );
+  const recordsHeld = useRef(records);
+  useEffect(() => {
+    recordsHeld.current = records;
+  }, [records]);
+  const prefetch = useCallback(
+    (project: ListProject) => {
+      if (recordsHeld.current[project.id]?.rev !== project.rev) loadRecord(project);
+      // Its comments, if it has any and no one reads them already.
+      const list: CommentList = `project:${project.id}`;
+      const ahead = readAhead.current.get(list);
+      if (
+        activity.current[project.id] &&
+        !watched.current.has(list) &&
+        !(ahead !== undefined && Date.now() - ahead < STALE_AFTER)
+      ) {
+        readAhead.current.set(list, Date.now());
+        const failed = () => {
+          readAhead.current.delete(list);
+          // A reader that came meanwhile left the read to this one.
+          if (watched.current.has(list)) void loadList(list).catch(() => {});
+        };
+        void loadList(list).catch(failed);
+      }
+    },
+    [loadRecord, loadList],
+  );
   const value = useMemo(
     () => ({
       ...state.data,
@@ -624,7 +661,9 @@ export function CommunityProvider({
   return (
     <Context.Provider value={value}>
       <Records.Provider value={recordsValue}>
-        <Comments.Provider value={discussion}>{children}</Comments.Provider>
+        <Prefetch.Provider value={prefetch}>
+          <Comments.Provider value={discussion}>{children}</Comments.Provider>
+        </Prefetch.Provider>
       </Records.Provider>
     </Context.Provider>
   );
@@ -657,19 +696,14 @@ export function useProjectRecord(project: ListProject): Project | undefined {
     [project, held],
   );
 }
-/** Reads a project's record ahead, as it's about to open. */
-export function usePrefetchRecord() {
-  const { records, load } = useRecords();
-  const held = useRef(records);
-  useEffect(() => {
-    held.current = records;
-  }, [records]);
-  return useCallback(
-    (project: ListProject) => {
-      if (held.current[project.id]?.rev !== project.rev) load(project);
-    },
-    [load],
-  );
+/**
+ * Reads a project's record and comments ahead, as it's about to open.
+ * Stable: reading it doesn't render again as records come in.
+ */
+export function usePrefetchProject() {
+  const prefetch = useContext(Prefetch);
+  if (!prefetch) throw new Error("usePrefetchProject requires CommunityProvider");
+  return prefetch;
 }
 function useDiscussion() {
   const context = useContext(Comments);

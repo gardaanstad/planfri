@@ -105,12 +105,13 @@ import {
 import { apiRequest, errorMessage } from "../lib/api-client";
 import { profileHref } from "../lib/profiles";
 import { useAuth } from "./auth-provider";
-import { useCommunity, usePrefetchRecord } from "./community-provider";
+import { useCommunity, usePrefetchProject } from "./community-provider";
 import AccountMenu, { ModeratorMenu, readingRows, SettingsMenu } from "./account-menu";
 import AlertsPopover from "./alerts-popover";
 import { BrandMark } from "./brand-mark";
 import ProfileAvatar from "./profile-avatar";
 import ChoiceSelect, { choiceMenuPart } from "./choice-select";
+import { popupPart as menuPopupPart } from "./menu";
 import {
   CategoryFilter,
   FilterPopover,
@@ -643,7 +644,8 @@ const ProfileOverlay = dynamic(() => import("./profile-overlay"));
 const SuggestionList = dynamic(() => import("./suggestion-list"));
 // Moderators' list of members.
 const UserList = dynamic(() => import("./user-list"));
-// The map's own menu, from its first right click on.
+// The map's own menu: ahead while the page is idle, or at its first right
+// click.
 const mapMenuPart = lazyPart(() => import("./map-context-menu"));
 const MapContextMenu = mapMenuPart.component((menu) => menu.default);
 // Moderators' OSM mode, only while it is on.
@@ -695,10 +697,14 @@ const SearchResults = searchPart.component((search) => search.default);
 const SearchCard = searchPart.component((search) => search.SearchCard);
 const panelModules = [
   choiceMenuPart.load,
+  menuPopupPart.load,
   filterPart.load,
   loadPost,
   searchPart.load,
   entryParts.load,
+  // A project's photos full size: a mouse loads it pointing at one, a
+  // touch has nothing to load it on before the tap.
+  () => import("./lightbox"),
   () => import("./project-fields"),
   () => import("./saved-projects"),
   () => import("./alert-list"),
@@ -710,6 +716,7 @@ const panelModules = [
   () => import("./project-editor"),
   () => import("./suggestion-list"),
   () => import("./login-prompt"),
+  mapMenuPart.load,
 ];
 let panelsPreloaded = false;
 // Settled once the map is up (`onMapReady`), so the panels' code doesn't
@@ -717,15 +724,18 @@ let panelsPreloaded = false;
 let mapUp: () => void = () => {};
 const mapIsUp = new Promise<void>((resolve) => (mapUp = resolve));
 /**
- * Loads the panels' code one at a time when the browser is idle, from the
- * first input or a while after the page and the map have loaded, so opening
- * one later doesn't wait on the network and the first paint doesn't wait on
- * them.
+ * Loads the panels' and popups' code one at a time when the browser is
+ * idle, from the first input or a while after the page and the map have
+ * loaded, so opening one later doesn't wait on the network and the first
+ * paint doesn't wait on them. Not with Data Saver on.
  */
 function usePreloadPanels() {
   useEffect(() => {
     if (panelsPreloaded) return;
     panelsPreloaded = true;
+    // Data Saver asks for nothing ahead: each loads as it opens.
+    const connection = (navigator as { connection?: { saveData?: boolean } }).connection;
+    if (connection?.saveData) return;
     const idle = (run: () => void) =>
       "requestIdleCallback" in window
         ? requestIdleCallback(run, { timeout: 2000 })
@@ -3317,12 +3327,22 @@ export default memo(function Explorer({
     const { id } = openPostLatest.current;
     if (id) saveLatest.current(id);
   }, []);
-  // A project's full record, read ahead while a pointer rests on its card.
-  const prefetchRecord = usePrefetchRecord();
+  // A project's full record, comments and cover, read ahead while a
+  // pointer rests on its card, or as a finger comes down on it.
+  const prefetchProject = usePrefetchProject();
   const prefetchLatest = useRef({ projects, timer: 0 });
   useLayoutEffect(() => {
     prefetchLatest.current.projects = projects;
   });
+  const prefetchCard = useCallback((id: string, cover = true) => {
+    const project = prefetchLatest.current.projects.find((item) => item.id === id);
+    if (!project) return;
+    prefetchProject(project);
+    if (cover && hasPhoto(project)) preloadPanelImage(project.image);
+  }, [prefetchProject]);
+  // Not its cover: a finger landing to scroll the list would fetch every
+  // one it lands on.
+  const touchCard = useCallback((id: string) => prefetchCard(id, false), [prefetchCard]);
   const hoverCard = useCallback((id: string, hovering: boolean) => {
     const current = hoveredId.current;
     const next = hovering ? id : current === id ? null : current;
@@ -3331,14 +3351,8 @@ export default memo(function Explorer({
     const ahead = prefetchLatest.current;
     window.clearTimeout(ahead.timer);
     // Not every card a pointer sweeps over on its way.
-    if (hovering)
-      ahead.timer = window.setTimeout(() => {
-        const project = ahead.projects.find((item) => item.id === id);
-        if (!project) return;
-        prefetchRecord(project);
-        if (hasPhoto(project)) preloadPanelImage(project.image);
-      }, 150);
-  }, [prefetchRecord]);
+    if (hovering) ahead.timer = window.setTimeout(() => prefetchCard(id), 150);
+  }, [prefetchCard]);
   // The search's project the arrows or the pointer are on, on the map.
   useEffect(() => {
     if (!activeProjectId) return;
@@ -3400,9 +3414,10 @@ export default memo(function Explorer({
         // Stable, as every callback here: a fresh one would render every row
         // with the explorer, a phone's sheet let go included.
         onHover={hoverCard}
+        onPrefetch={touchCard}
       />
     ),
-    [activity, density, savedIds, sectionLists, news, openListCard, saveCard, hoverCard],
+    [activity, density, savedIds, sectionLists, news, openListCard, saveCard, hoverCard, touchCard],
   );
   // Desktop: what collapses the sidebar and brings it back. One button over
   // the bar and the corner card alike, each leaving it a 44px square, so it

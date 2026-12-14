@@ -267,6 +267,7 @@ export default memo(function ProjectCard({
   onOpen,
   onSave,
   onHover,
+  onPrefetch,
 }: {
   project: ListProject;
   commentCount: number;
@@ -282,6 +283,8 @@ export default memo(function ProjectCard({
   onSave: (id: string) => void;
   /** Pointer or keyboard focus entering (true) or leaving the card. */
   onHover?: (id: string, hovering: boolean) => void;
+  /** A touch landing on it, which may be about to open it. */
+  onPrefetch?: (id: string) => void;
 }) {
   const expanded = density === "expanded";
   const lede = expanded && projectLede(project);
@@ -461,6 +464,13 @@ export default memo(function ProjectCard({
       }}
       onPointerLeave={(event) => {
         if (event.pointerType === "mouse") onHover?.(project.id, false);
+      }}
+      // A touch has no hover to read ahead on: what it opens is read from
+      // the moment it lands, a tap's tenth of a second or so before it opens
+      // (its record and comments, a few kB: a finger landing to scroll the
+      // list reads them too).
+      onPointerDown={(event) => {
+        if (event.pointerType !== "mouse") onPrefetch?.(hoveredIn(event.target, project));
       }}
       // From the keyboard only: a tap focuses the card too.
       onFocus={(event) => {
