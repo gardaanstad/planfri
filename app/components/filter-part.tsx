@@ -14,6 +14,8 @@ export type { FilterSection } from "./filter-sheet";
 
 export const filterPart = lazyPart(() => import("./filter-sheet"));
 export const FilterSheet = filterPart.component((filters) => filters.default);
+/** Only ever in a filter section, drawn once the filters' code is in. */
+export const CategoryFilter = filterPart.component((filters) => filters.CategoryFilter);
 const Popover = filterPart.component((filters) => filters.FilterPopover);
 
 export function FilterPopover(props: ComponentProps<Popover>) {

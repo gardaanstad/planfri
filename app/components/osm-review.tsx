@@ -11,18 +11,28 @@ import {
 import { Construction } from "lucide-react";
 import type { Point, ListProject } from "../lib/data";
 import { apiRequest, errorMessage } from "../lib/api-client";
-import {
-  covered,
-  matchProject,
-  type OsmCandidate,
-  type OsmFeed,
-  type OsmKind,
-  type OsmMatch,
-  type OsmStatus,
-  osmTitles,
+import type {
+  OsmCandidate,
+  OsmFeed,
+  OsmKind,
+  OsmMatch,
+  OsmStatus,
 } from "../lib/osm-candidates";
 import type { MapOverlay, OsmLayer, OsmLine } from "./project-map";
 import { notify } from "./toast";
+
+// The candidates' code (matching them to projects, naming them), which
+// only a moderator in the OSM mode or drawing needs: it comes with the
+// feed, which is set only once both are in.
+let osm: typeof import("../lib/osm-candidates") | null = null;
+async function readFeed(init?: RequestInit) {
+  const [feed, code] = await Promise.all([
+    apiRequest<OsmFeed>("/api/osm-candidates", init),
+    import("../lib/osm-candidates"),
+  ]);
+  osm = code;
+  return feed;
+}
 
 /** A switch kept in this browser, off at first. */
 function storedSwitch(key: string) {
@@ -75,7 +85,7 @@ export function useOsmDrawing(allowed: boolean) {
   useEffect(() => {
     if (!on || feed) return;
     let gone = false;
-    apiRequest<OsmFeed>("/api/osm-candidates").then(
+    readFeed().then(
       (read) => {
         if (gone) return;
         setFeed(read);
@@ -98,7 +108,7 @@ export function useOsmDrawing(allowed: boolean) {
   const lines = useMemo<OsmLine[] | undefined>(() => {
     if (!on || !feed) return undefined;
     const dismissed = new Set(feed.dismissed);
-    const titles = osmTitles(feed.candidates);
+    const titles = osm!.osmTitles(feed.candidates);
     return feed.candidates
       .filter(({ id }) => !dismissed.has(id))
       .map((candidate) => ({
@@ -170,7 +180,7 @@ export function useOsmReview({
     setLoading(true);
     setError("");
     try {
-      setFeed(await apiRequest<OsmFeed>("/api/osm-candidates"));
+      setFeed(await readFeed());
     } catch (failure) {
       setError(errorMessage(failure, "Kunne ikke hente kandidatene."));
     } finally {
@@ -184,7 +194,7 @@ export function useOsmReview({
     setError("");
     try {
       setFeed(
-        await apiRequest<OsmFeed>("/api/osm-candidates", {
+        await readFeed({
           method: "POST",
           body: JSON.stringify({ action: "refresh" }),
         }),
@@ -205,13 +215,16 @@ export function useOsmReview({
   }, [on]);
 
   const candidates = feed?.candidates;
-  const titles = useMemo(() => osmTitles(candidates ?? []), [candidates]);
+  const titles = useMemo(
+    () => (candidates ? osm!.osmTitles(candidates) : new Map<string, string>()),
+    [candidates],
+  );
   const matches = useMemo(
     () =>
       new Map(
         (candidates ?? []).map((candidate) => [
           candidate.id,
-          matchProject(candidate, projects),
+          osm!.matchProject(candidate, projects),
         ]),
       ),
     [candidates, projects],
@@ -223,7 +236,7 @@ export function useOsmReview({
       const found = matches.get(candidate.id) ?? null;
       const state = dismissed.has(candidate.id)
         ? "dismissed"
-        : covered(found)
+        : osm!.covered(found)
           ? "exists"
           : "new";
       if (state === "dismissed" && !showHidden) return [];

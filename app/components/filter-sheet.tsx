@@ -24,6 +24,9 @@ import { useSwipeDismiss } from "./use-swipe-dismiss";
 import { useDropdownShield } from "./dropdown-shield";
 import { unselectable } from "../lib/ui";
 
+// The category filter, a section's content, comes with the filters' code.
+export { default as CategoryFilter } from "./category-filter";
+
 export type FilterSection = {
   id: string;
   label: string;

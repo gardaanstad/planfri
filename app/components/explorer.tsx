@@ -111,8 +111,13 @@ import AlertsPopover from "./alerts-popover";
 import { BrandMark } from "./brand-mark";
 import ProfileAvatar from "./profile-avatar";
 import ChoiceSelect, { choiceMenuPart } from "./choice-select";
-import { FilterPopover, FilterSheet, filterPart, type FilterSection } from "./filter-part";
-import CategoryFilter from "./category-filter";
+import {
+  CategoryFilter,
+  FilterPopover,
+  FilterSheet,
+  filterPart,
+  type FilterSection,
+} from "./filter-part";
 import { useOsmModeStored, useOsmReview } from "./osm-review";
 import { useTransit } from "./use-transit";
 import { TransitBar } from "./transit-bar";
