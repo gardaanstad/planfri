@@ -4,7 +4,6 @@ import { getDb } from "../db/client";
 import { comment, projectSlug, user } from "../db/schema";
 import type { Project } from "../data";
 import { getSeedProfile } from "../profiles";
-import { findProfile } from "./accounts";
 import { projectSnapshot } from "./project-snapshot";
 
 /**
@@ -49,7 +48,10 @@ export async function readSharedSections(programme: Project) {
  * components, which this site doesn't have).
  */
 export async function readSharedProfile(username: string) {
-  return username ? getSeedProfile(username) || (await findProfile(username)) : null;
+  if (!username) return null;
+  // Loaded here, for a profile: accounts.ts brings zod, which no other page
+  // needs, into the cold start.
+  return getSeedProfile(username) || (await (await import("./accounts")).findProfile(username));
 }
 
 /** Members with a comment to show on their profile, and their latest's date. */

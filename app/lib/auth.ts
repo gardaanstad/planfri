@@ -1,8 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { headers } from "next/headers";
-import { getCookies } from "better-auth/cookies";
-import { createAppAuth } from "./auth-config";
+import type { createAppAuth } from "./auth-config";
 import { getDb } from "./db/client";
 
 export function googleConfigured() {
@@ -25,7 +24,13 @@ export function siteURL() {
   if (!url) throw new Error("Set BETTER_AUTH_URL to the public site origin.");
   return url;
 }
-let instance: ReturnType<typeof createAppAuth> | undefined;
+type Auth = ReturnType<typeof createAppAuth>;
+let instance: Promise<Auth> | undefined;
+/**
+ * Better Auth, loaded on the first request that needs it: a signed-out
+ * page never does (readSession), so a cold start for one skips its
+ * megabyte of code and its setup.
+ */
 export function getAuth() {
   if (instance) return instance;
   const secret = process.env.BETTER_AUTH_SECRET;
@@ -33,13 +38,24 @@ export function getAuth() {
     throw new Error(
       "Set BETTER_AUTH_SECRET to at least 32 random characters. Run bun run setup.",
     );
-  instance = createAppAuth(getDb(), {
+  const config = {
     secret,
     baseURL: siteURL(),
     googleClientId: process.env.GOOGLE_CLIENT_ID,
     googleClientSecret: process.env.GOOGLE_CLIENT_SECRET,
-  });
+  };
+  instance = import("./auth-config").then(({ createAppAuth }) => createAppAuth(getDb(), config));
+  instance.catch(() => (instance = undefined));
   return instance;
+}
+/**
+ * Whether the request carries a session at all: Better Auth's session token
+ * cookie (`better-auth.session_token`, `__Secure-` first over HTTPS).
+ * Without it there's no session to read (with the cookie cache on, Better
+ * Auth answers null before anything else).
+ */
+function carriesSession(requestHeaders: Headers) {
+  return requestHeaders.get("cookie")?.includes("better-auth.session_token=") ?? false;
 }
 /**
  * Reads the session without renewing it; renewal happens through
@@ -47,8 +63,9 @@ export function getAuth() {
  * is cached in while that lasts (`cookieCache` in auth-config.ts), or with
  * `fresh`, from the database: what a write acts on.
  */
-export function readSession(requestHeaders: Headers, fresh = false) {
-  return getAuth().api.getSession({
+export async function readSession(requestHeaders: Headers, fresh = false) {
+  if (!carriesSession(requestHeaders)) return null;
+  return (await getAuth()).api.getSession({
     headers: requestHeaders,
     query: { disableRefresh: true, disableCookieCache: fresh },
   });
@@ -58,8 +75,9 @@ export function readSession(requestHeaders: Headers, fresh = false) {
  * so the next read takes the account from the database: for a response to
  * a change of the account's own fields (a username, a profile).
  */
-export function forgetCachedSession(requestHeaders: Headers) {
-  const { name, attributes } = getCookies(getAuth().options).sessionData;
+export async function forgetCachedSession(requestHeaders: Headers) {
+  const { getCookies } = await import("better-auth/cookies");
+  const { name, attributes } = getCookies((await getAuth()).options).sessionData;
   const sent = (requestHeaders.get("cookie") ?? "")
     .split(";")
     .map((pair) => pair.split("=")[0].trim())

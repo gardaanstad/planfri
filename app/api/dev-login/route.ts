@@ -22,7 +22,7 @@ export async function POST(request: Request) {
         target: user.id,
         set: { username: account.username, name: account.name },
       });
-    const context = await getAuth().$context;
+    const context = await (await getAuth()).$context;
     const session = await context.internalAdapter.createSession(account.id);
     const signature = createHmac("sha256", context.secret)
       .update(session.token)

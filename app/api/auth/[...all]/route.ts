@@ -14,6 +14,6 @@ async function handler(request: Request) {
       503,
     );
   }
-  return getAuth().handler(request);
+  return (await getAuth()).handler(request);
 }
 export { handler as GET, handler as POST };

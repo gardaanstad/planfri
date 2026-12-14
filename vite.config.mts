@@ -36,6 +36,15 @@ function planfri(): Plugin {
     enforce: "pre",
     resolveId(id, importer) {
       if (id === "virtual:client-manifest") return "\0client-manifest";
+      // The built server's React renderer alone: `react-dom/server` bundles
+      // the legacy one (renderToString) beside it, which nothing here calls.
+      if (id === "react-dom/server" && this.environment.name === "ssr" && this.environment.mode === "build")
+        return resolve(root, "node_modules/react-dom/cjs/react-dom-server.node.production.js");
+      // The map draws in the browser alone (its components load with
+      // `ssr: false`): MapLibre stays out of the server's bundle, a stand-in
+      // that fails if anything there ever reaches for it.
+      if (id === "maplibre-gl" && this.environment.name === "ssr" && this.environment.mode === "build")
+        return "\0maplibre-stand-in";
       if (id !== "server-only") return;
       // Server-only modules load on the server; in the browser, they fail the build.
       if (this.environment.name === "client")
@@ -44,6 +53,8 @@ function planfri(): Plugin {
     },
     load(id) {
       if (id === "\0server-only") return "export {};";
+      if (id === "\0maplibre-stand-in")
+        return `export default new Proxy({}, { get(_, key) { if (typeof key === "symbol" || key === "__esModule" || key === "then" || key === "default") return undefined; throw new Error(\`MapLibre isn't on the server (maplibregl.\${key}).\`); } });`;
       // The client build's manifest, for the server's <script> and <link> tags (server/production.ts).
       if (id === "\0client-manifest") {
         const file = resolve(clientOut, ".vite/manifest.json");
@@ -254,6 +265,10 @@ export default defineConfig(({ command }) => ({
         command === "build"
           ? { noExternal: true, external: ["sharp", "@libsql/client", "libsql", "@resvg/resvg-js"] }
           : { noExternal: ["server-only"] },
+      // A production build is production's, as Next.js inlined it: React's
+      // development builds drop out of the bundle (a megabyte the cold start
+      // read), and the dev sign-in can't be reached (dev-login.ts).
+      define: command === "build" ? { "process.env.NODE_ENV": JSON.stringify("production") } : {},
       build: {
         outDir: `${out}/server`,
         copyPublicDir: false,

@@ -1,3 +1,4 @@
+import { matchesTag } from "@/app/lib/server/http";
 import { projectSnapshot } from "@/app/lib/server/project-snapshot";
 
 /**
@@ -32,7 +33,7 @@ export async function GET(
         : "public, max-age=0, must-revalidate",
     ETag: etag,
   };
-  if (request.headers.get("if-none-match") === etag)
+  if (matchesTag(request, etag))
     return new Response(null, { status: 304, headers });
   return new Response(record.json, {
     headers: { ...headers, "Content-Type": "application/json" },

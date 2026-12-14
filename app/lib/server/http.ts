@@ -23,8 +23,8 @@ export function json(data: unknown, status = 200) {
  * A response to a change of the account's own fields: it also expires the
  * session's cached copy, which still has the old ones.
  */
-export function accountChanged(request: Request, response: Response) {
-  for (const cookie of forgetCachedSession(request.headers))
+export async function accountChanged(request: Request, response: Response) {
+  for (const cookie of await forgetCachedSession(request.headers))
     response.headers.append("Set-Cookie", cookie);
   return response;
 }
@@ -46,11 +46,22 @@ export function conditionalJson(request: Request, data: unknown) {
  */
 export function taggedJson(request: Request, etag: string, body: () => string) {
   const headers = { "Cache-Control": "private, no-store", ETag: etag };
-  if (request.headers.get("if-none-match") === etag)
+  if (matchesTag(request, etag))
     return new Response(null, { status: 304, headers });
   return new Response(body(), {
     headers: { ...headers, "Content-Type": "application/json" },
   });
+}
+/**
+ * Whether the request's `If-None-Match` names `etag`, weakly: a server or
+ * CDN that compresses a response marks its tag weak (`W/"…"`, as the local
+ * server does, server/compress.ts), and the browser sends that back.
+ */
+export function matchesTag(request: Request, etag: string) {
+  const sent = request.headers.get("if-none-match");
+  if (!sent) return false;
+  const bare = (tag: string) => tag.trim().replace(/^W\//, "");
+  return sent === "*" || sent.split(",").some((tag) => bare(tag) === bare(etag));
 }
 export async function api(action: () => Promise<Response>) {
   try {
