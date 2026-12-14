@@ -1,0 +1,150 @@
+/**
+ * The specs' output when no one watches a terminal (agents' shells, a log
+ * file): quiet while tests pass, each failure in full as it happens, and a
+ * summary at the end that fits in a `tail`. A terminal gets Playwright's
+ * `list` (playwright.config.ts); `--reporter` picks another.
+ *
+ * - Passing tests print nothing; a progress line comes every 30 seconds, so
+ *   a run in the background shows it's alive.
+ * - A failure prints once it's final (after its retry): the error, the code
+ *   where it failed, and the files Playwright kept (error-context.md is the
+ *   page's ARIA snapshot at the failure, the screenshot what it showed).
+ * - A test that failed, then passed on its retry, is flaky: listed at the
+ *   end with its first error's line.
+ * - The summary ends with how to rerun what failed.
+ */
+import { relative } from "node:path";
+import type {
+  FullConfig,
+  FullResult,
+  Reporter,
+  Suite,
+  TestCase,
+  TestError,
+  TestResult,
+} from "@playwright/test/reporter";
+
+const plain = (text: string) => text.replace(/\u001b\[[0-9;]*m/g, "");
+
+export default class AgentReporter implements Reporter {
+  private total = 0;
+  private done = 0;
+  private passed = 0;
+  private skipped = 0;
+  private failed: TestCase[] = [];
+  private flaky: { test: TestCase; first: string }[] = [];
+  private firstErrors = new Map<TestCase, string>();
+  private started = Date.now();
+  private timer: ReturnType<typeof setInterval> | undefined;
+
+  printsToStdio() {
+    return true;
+  }
+
+  onBegin(config: FullConfig, suite: Suite) {
+    this.total = suite.allTests().length;
+    const retries = config.projects[0]?.retries ?? 0;
+    console.log(
+      `Running ${this.total} tests with ${config.workers} workers${retries ? `, a failure retried ${retries === 1 ? "once" : `${retries} times`}` : ""}.`,
+    );
+    this.timer = setInterval(() => this.progress(), 30_000);
+    this.timer.unref?.();
+  }
+
+  onTestEnd(test: TestCase, result: TestResult) {
+    const final = result.status === "skipped" || result.status === test.expectedStatus || result.retry >= test.retries;
+    if (result.status !== test.expectedStatus && result.status !== "skipped" && !this.firstErrors.has(test))
+      this.firstErrors.set(test, firstLine(result.errors[0]));
+    if (!final) return;
+    this.done++;
+    const outcome = test.outcome();
+    if (outcome === "expected") this.passed++;
+    else if (outcome === "skipped") this.skipped++;
+    else if (outcome === "flaky") this.flaky.push({ test, first: this.firstErrors.get(test) ?? "" });
+    else if (outcome === "unexpected") {
+      this.failed.push(test);
+      this.printFailure(test, result);
+    }
+  }
+
+  onError(error: TestError) {
+    console.log(`\nError outside a test:\n${indent(plain(error.stack ?? error.message ?? String(error.value)))}`);
+  }
+
+  onEnd(result: FullResult) {
+    clearInterval(this.timer);
+    const seconds = (Date.now() - this.started) / 1000;
+    const time = seconds >= 90 ? `${(seconds / 60).toFixed(1)}m` : `${seconds.toFixed(1)}s`;
+    console.log("");
+    if (this.flaky.length) {
+      console.log(`Flaky, passed on retry (mention them; look into any your branch touches):`);
+      for (const { test, first } of this.flaky) console.log(`  ${this.title(test)}\n      first try: ${first}`);
+    }
+    if (this.failed.length) {
+      console.log(`Failed:`);
+      for (const test of this.failed) console.log(`  ${this.title(test)}`);
+    }
+    const counts = [
+      this.failed.length && `${this.failed.length} failed`,
+      this.flaky.length && `${this.flaky.length} flaky`,
+      `${this.passed} passed`,
+      this.skipped && `${this.skipped} skipped`,
+      this.total - this.done && `${this.total - this.done} did not run`,
+    ].filter(Boolean);
+    console.log(`${counts.join(", ")} (${time})${result.status === "interrupted" ? ", interrupted" : result.status === "timedout" ? ", timed out" : ""}`);
+    if (this.failed.length) console.log(`Rerun the failures: bun run test --last-failed`);
+  }
+
+  private progress() {
+    const failed = this.failed.length ? `, ${this.failed.length} failed` : "";
+    console.log(`… ${this.done}/${this.total} done${failed}`);
+  }
+
+  private title(test: TestCase) {
+    const file = relative(process.cwd(), test.location.file);
+    // Past the root, project and file.
+    const path = test.titlePath().slice(3).filter(Boolean).join(" › ");
+    const repeat = test.repeatEachIndex ? ` (repeat ${test.repeatEachIndex})` : "";
+    return `${file}:${test.location.line} › ${path}${repeat}`;
+  }
+
+  private printFailure(test: TestCase, result: TestResult) {
+    const lines = [`\n✘ ${this.title(test)}${result.retry ? ` (also on retry ${result.retry})` : ""}`];
+    if (result.status === "timedOut") lines.push(`  Timed out after ${(result.duration / 1000).toFixed(0)} s.`);
+    for (const error of result.errors) {
+      const message = plain(error.message ?? String(error.value ?? ""))
+        .split("\n")
+        // Playwright's call log repeats the locator's retries; its head says enough.
+        .slice(0, 24)
+        .join("\n");
+      lines.push(indent(message));
+      if (error.snippet) lines.push(indent(plain(error.snippet)));
+      if (error.location) lines.push(`    at ${relative(process.cwd(), error.location.file)}:${error.location.line}:${error.location.column}`);
+    }
+    for (const attachment of result.attachments) {
+      if (!attachment.path) continue;
+      if (attachment.name === "error-context" || attachment.name === "screenshot" || attachment.name === "trace")
+        lines.push(`  ${attachment.name}: ${relative(process.cwd(), attachment.path)}`);
+    }
+    for (const [name, chunks] of [["stdout", result.stdout], ["stderr", result.stderr]] as const) {
+      const text = chunks.map((chunk) => plain(String(chunk))).join("").trim().split("\n").slice(-20).join("\n");
+      if (text) lines.push(`  ${name} (last lines):\n${indent(text, 4)}`);
+    }
+    console.log(lines.join("\n"));
+  }
+}
+
+function firstLine(error: TestError | undefined) {
+  if (!error) return "";
+  const message = plain(error.message ?? String(error.value ?? ""));
+  const where = error.location ? ` (line ${error.location.line})` : "";
+  return (message.split("\n").find((line) => line.trim()) ?? "").trim().slice(0, 160) + where;
+}
+
+function indent(text: string, by = 2) {
+  const pad = " ".repeat(by);
+  return text
+    .split("\n")
+    .map((line) => (line ? pad + line : line))
+    .join("\n");
+}

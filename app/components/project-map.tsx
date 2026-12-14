@@ -755,7 +755,9 @@ export default function ProjectMap({
       element.classList.toggle("is-over-project", Boolean(hit || line));
     };
     const move = (event: maplibregl.MapMouseEvent) => {
-      if (dragging) return;
+      // A move with no button held is after the drag, even when MapLibre
+      // ends the drag on a frame still to come (a busy page's): taken.
+      if (dragging && event.originalEvent.buttons) return;
       pointer = { point: [event.point.x, event.point.y], target: event.originalEvent.target };
       hoverFrame ||= requestAnimationFrame(read);
     };

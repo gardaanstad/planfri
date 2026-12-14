@@ -220,6 +220,8 @@ function chunkGroups(): Rolldown.CodeSplittingGroup[] {
   };
   const roots = new Set([entry, explore, parts.post, parts.entries]);
   const group = (name: Name, priority: number): Rolldown.CodeSplittingGroup => ({
+    // Named for the bundler's timing report, which otherwise warns on every build.
+    debugName: name,
     name: (id, ctx) => {
       reach ??= reachOf(ctx);
       return !roots.has(id) && reach[name].has(id) ? name : null;
@@ -265,6 +267,16 @@ export default defineConfig(({ command }) => ({
     // Fonts and icons stay files.
     assetsInlineLimit: 0,
     target: "es2022",
+    // The map's chunk (MapLibre) is about a megabyte and loads apart from
+    // the page; warn only past it, so a build's output stays quiet.
+    chunkSizeWarningLimit: 1200,
+    rollupOptions: {
+      // Tailwind's generated stylesheet has no source map to break.
+      onLog(level, log, handler) {
+        if (log.code === "SOURCEMAP_BROKEN" && log.plugin?.startsWith("@tailwindcss/vite")) return;
+        handler(level, log);
+      },
+    },
   },
   environments: {
     client: {

@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
+import { availableParallelism, loadavg } from "node:os";
 import { defineConfig } from "@playwright/test";
 // One port per checkout so test runs in separate worktrees never collide.
 // Set on process.env so test workers (and tests/support.ts) see the same value.
@@ -6,19 +8,39 @@ process.env.TEST_PORT ||= String(
   3100 + (createHash("sha1").update(__dirname).digest().readUInt16BE(0) % 900),
 );
 const origin = `http://127.0.0.1:${process.env.TEST_PORT}`;
+// The map draws with WebGL. Without a GPU, Chromium runs it on the CPU
+// (SwiftShader), which took half the suite's CPU time: each page's map cost
+// about 1.5 s of CPU in the GPU process, against 0.25 s on WSL's GPU (WSLg's
+// D3D12, through ANGLE). TEST_GPU=0 forces software, TEST_GPU=1 the GPU.
+const gpu = process.env.TEST_GPU ? process.env.TEST_GPU !== "0" : existsSync("/dev/dxg");
+const gpuArgs = ["--use-gl=angle", "--use-angle=gl-egl", "--enable-gpu", "--ignore-gpu-blocklist"];
+// A browser test keeps about one and a half cores busy (the page, its
+// browser, the server), and other worktrees' runs share the machine: as many
+// workers as the cores left idle allow, from 2 to 6. `--workers` overrides.
+const workers = Math.max(2, Math.min(6, Math.floor((availableParallelism() - loadavg()[0]) / 1.5)));
+// Hunting a flake (`--repeat-each`) wants every failure; otherwise a failure
+// is retried once, and one that then passes is reported flaky, not failed.
+const repeating = process.argv.some((arg) => arg.startsWith("--repeat-each"));
 export default defineConfig({
   testDir: "./tests",
   fullyParallel: true,
-  workers: 4,
+  workers,
+  retries: repeating ? 0 : 1,
   timeout: 45_000,
-  // On GitHub Actions, failures also show as annotations on the run.
-  reporter: process.env.GITHUB_ACTIONS ? [["github"], ["list"]] : "list",
+  // On GitHub Actions, failures also show as annotations on the run. Without
+  // a terminal (an agent's shell, a log), tests/agent-reporter.ts: quiet
+  // while tests pass, failures in full, a summary that fits a `tail`.
+  reporter: process.env.GITHUB_ACTIONS
+    ? [["github"], ["list"]]
+    : process.stdout.isTTY
+      ? "list"
+      : "./tests/agent-reporter.ts",
   use: {
     baseURL: origin,
     browserName: "chromium",
     // Headless Chromium on Linux snaps glyphs to the pixel grid, which wrecks
     // IBM Plex's spacing in screenshots and its metrics everywhere else.
-    launchOptions: { args: ["--font-render-hinting=none"] },
+    launchOptions: { args: ["--font-render-hinting=none", ...(gpu ? gpuArgs : [])] },
     // Recording traces roughly doubles test time; rerun a failure with
     // `--trace on` to get one.
     trace: "off",
@@ -45,7 +67,7 @@ export default defineConfig({
     command:
       // A production build: pages respond in milliseconds instead of compiling
       // on first request.
-      `bun scripts/test-db.ts && vite build --logLevel warn && PORT=${process.env.TEST_PORT} HOSTNAME=127.0.0.1 node dist-test/server/start.mjs`,
+      `bun scripts/test-db.ts && vite build --logLevel error && PORT=${process.env.TEST_PORT} HOSTNAME=127.0.0.1 node dist-test/server/start.mjs`,
     url: `${origin}/api/auth/get-session`,
     reuseExistingServer: false,
     timeout: 180_000,

@@ -30,7 +30,7 @@
  * origin).
  */
 import { spawnSync } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { type Browser, type BrowserContext, chromium, devices, type Locator, type Page } from "@playwright/test";
@@ -79,7 +79,10 @@ export async function browse(options: BrowseOptions = {}): Promise<Browse> {
   const base = server.url.replace(/\/$/, "");
   const out = resolve(options.out ?? join(worktree, ".dev", "shots"));
   mkdirSync(out, { recursive: true });
-  const browser = await chromium.launch({ args: ["--font-render-hinting=none"] });
+  // The machine's GPU where WSL has one (as the specs, playwright.config.ts):
+  // the map draws on it rather than in software on the CPU.
+  const gpu = existsSync("/dev/dxg") ? ["--use-gl=angle", "--use-angle=gl-egl", "--enable-gpu", "--ignore-gpu-blocklist"] : [];
+  const browser = await chromium.launch({ args: ["--font-render-hinting=none", ...gpu] });
   const phone = options.phone ? devices["iPhone 13"] : undefined;
   const context = await browser.newContext({
     ...(phone && { userAgent: phone.userAgent, isMobile: true, hasTouch: true }),

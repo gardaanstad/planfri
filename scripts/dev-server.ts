@@ -99,7 +99,7 @@ function listening(port: number) {
   return spawnSync("ss", ["-ltnH", `sport = :${port}`], { encoding: "utf8" }).stdout.trim() !== "";
 }
 
-function freePort(start: number) {
+export function freePort(start: number) {
   for (let port = start; port < start + 200; port++) {
     if (port !== previewPort && !listening(port)) return port;
   }

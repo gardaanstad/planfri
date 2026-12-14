@@ -56,6 +56,9 @@ const results = await Promise.all([
         "node_modules/.cache/eslint",
         "--cache-strategy",
         "content",
+        // Threads when there are enough files to share (ESLint decides).
+        "--concurrency",
+        "auto",
         ...lintable,
       ])
     : Promise.resolve({ name: "lint", ok: true, output: "" }),

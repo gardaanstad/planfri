@@ -5,6 +5,17 @@
  *   bun scripts/perf.ts http://localhost:3977 [--runs 5] [--profile desktop|mobile|both]
  *                       [--path /] [--no-interaction] [--json out.json] [--gpu]
  *
+ * To compare: `--ab` builds this branch and its base (scripts/base.ts; another
+ * commit with `--ref <rev>`), serves both on this worktree's local.db, and
+ * measures them by turns (base, branch, branch, base, …), so the machine's
+ * load, which other worktrees change by the minute, falls on both alike. Two
+ * or more URLs are compared the same way. It prints each metric's medians,
+ * the change, and how far the base's own runs spread (`noise`): a change
+ * within it is no change. Builds of the base are kept for the next run.
+ *
+ *   bun scripts/perf.ts --ab [--ref <rev>] [--runs 7] [--profile mobile] …
+ *   bun scripts/perf.ts http://localhost:3940 http://localhost:3941 …
+ *
  * The map (MapLibre) always loads its base map unless the build had
  * NEXT_PUBLIC_BASEMAP=off; headless Chromium renders it with software WebGL
  * (SwiftShader), so map-pan frame times include that cost, all of it on the
@@ -33,17 +44,32 @@
  * network by the service worker's static route counts as a request of 0
  * bytes: Chromium reports none for it.
  */
-import { mkdtempSync, rmSync } from "node:fs";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, openSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Browser, type BrowserContext, chromium, type Page } from "@playwright/test";
+import { baseCheckout, baseCommit, dependenciesDiffer } from "./base";
+import { freePort, refreshDevData, worktree } from "./dev-server";
 
+/** Production servers this run started (`--ab`), stopped as it ends. */
+const servers: ChildProcess[] = [];
 const args = process.argv.slice(2);
-const base = args.find((a) => a.startsWith("http")) ?? "http://localhost:3977";
 const opt = (name: string, d: string) => {
   const i = args.indexOf(`--${name}`);
   return i >= 0 ? args[i + 1] : d;
 };
+const ab = args.includes("--ab");
+/** What's measured: one URL, or several compared by turns. */
+const targets: { label: string; url: string }[] = ab
+  ? await abServers(opt("ref", ""))
+  : (() => {
+      const urls = args.filter((a) => a.startsWith("http"));
+      if (!urls.length) urls.push("http://localhost:3977");
+      return urls.map((url, i) => ({ label: urls.length > 1 ? String.fromCharCode(65 + i) : url, url }));
+    })();
+/** The server being measured right now (one run at a time). */
+let base = targets[0].url;
 const runs = Number(opt("runs", "5"));
 const profileArg = opt("profile", "both");
 const path = opt("path", "/");
@@ -529,21 +555,130 @@ const median = (xs: number[]) => {
   return s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2;
 };
 
-const out: Record<string, Record<string, number>> = {};
+const round1 = (n: number) => Math.round(n * 10) / 10;
+/** Each target's runs, by profile. */
+const results = new Map(targets.map((t) => [t.label, {} as Record<string, Record<string, number>[]>]));
 for (const profile of profiles) {
-  const all: Record<string, number>[] = [];
   // One warm-up so the server's own first-request costs don't skew run 1.
-  await fetch(base + path).catch(() => {});
+  for (const target of targets) await fetch(target.url + path).catch(() => {});
   for (let i = 0; i < runs; i++) {
-    all.push(await once(profile));
+    // By turns, the order flipped each round (A B, B A, …): what drifts
+    // over the minutes falls on every target alike.
+    const order = i % 2 ? [...targets].reverse() : targets;
+    for (const target of order) {
+      base = target.url;
+      ((results.get(target.label)![profile.name] ??= [])).push(await once(profile));
+    }
     process.stderr.write(".");
   }
   process.stderr.write("\n");
-  const keys = Object.keys(all[0]);
-  out[profile.name] = Object.fromEntries(keys.map((k) => [k, Math.round(median(all.map((r) => r[k] ?? 0)) * 10) / 10]));
 }
-console.log(`perf ${base}${path} runs=${runs}`);
-const keys = [...new Set(Object.values(out).flatMap((o) => Object.keys(o)))];
-console.log(["metric".padEnd(22), ...profiles.map((p) => p.name.padStart(10))].join(" "));
-for (const k of keys) console.log([k.padEnd(22), ...profiles.map((p) => String(out[p.name][k] ?? "").padStart(10))].join(" "));
-if (jsonOut) await Bun.write(jsonOut, JSON.stringify(out, null, 2));
+const medians = (runs: Record<string, number>[]) => {
+  const keys = [...new Set(runs.flatMap((r) => Object.keys(r)))];
+  return Object.fromEntries(keys.map((k) => [k, round1(median(runs.map((r) => r[k] ?? 0)))]));
+};
+
+if (targets.length === 1) {
+  const out = Object.fromEntries(profiles.map((p) => [p.name, medians(results.get(targets[0].label)![p.name])]));
+  console.log(`perf ${base}${path} runs=${runs}`);
+  const keys = [...new Set(Object.values(out).flatMap((o) => Object.keys(o)))];
+  console.log(["metric".padEnd(22), ...profiles.map((p) => p.name.padStart(10))].join(" "));
+  for (const k of keys) console.log([k.padEnd(22), ...profiles.map((p) => String(out[p.name][k] ?? "").padStart(10))].join(" "));
+  if (jsonOut) await Bun.write(jsonOut, JSON.stringify(out, null, 2));
+} else {
+  const [first, ...rest] = targets;
+  console.log(`perf ${path} runs=${runs}, by turns: ${targets.map((t) => `${t.label} ${t.url}`).join(", ")}`);
+  const out: Record<string, Record<string, Record<string, number>>> = {};
+  for (const profile of profiles) {
+    const runsOf = (label: string) => results.get(label)![profile.name];
+    for (const t of targets) (out[t.label] ??= {})[profile.name] = medians(runsOf(t.label));
+    const keys = Object.keys(out[first.label][profile.name]);
+    console.log(
+      `\n${profile.name.padEnd(22)} ${[first, ...rest].map((t) => t.label.padStart(10)).join(" ")} ${rest.map(() => "change".padStart(8)).join(" ")}    noise`,
+    );
+    for (const k of keys) {
+      const a = out[first.label][profile.name][k];
+      const values = runsOf(first.label).map((r) => r[k] ?? 0);
+      // How far the first target's own runs spread around their median.
+      const noise = a ? (Math.max(...values) - Math.min(...values)) / 2 / Math.abs(a) : 0;
+      const changes = rest.map((t) => {
+        const b = out[t.label][profile.name][k];
+        if (a === b) return "";
+        return a ? `${b > a ? "+" : ""}${Math.round(((b - a) / Math.abs(a)) * 100)}%` : "new";
+      });
+      console.log(
+        [
+          k.padEnd(22),
+          ...targets.map((t) => String(out[t.label][profile.name][k] ?? "").padStart(10)),
+          ...changes.map((c) => c.padStart(8)),
+          noise ? `±${Math.round(noise * 100)}%`.padStart(8) : "",
+        ].join(" "),
+      );
+    }
+  }
+  if (jsonOut) await Bun.write(jsonOut, JSON.stringify(out, null, 2));
+}
+stopServers();
+
+function stopServers() {
+  for (const server of servers) if (server.exitCode === null) server.kill("SIGTERM");
+}
+
+/**
+ * Builds this worktree and its base (another commit with `ref`) and serves
+ * both on free ports, on the worktree's local.db: `[base, branch]`.
+ */
+async function abServers(ref: string) {
+  const dir = worktree();
+  refreshDevData(dir);
+  const commit = baseCommit(dir, ref || undefined);
+  const checkout = baseCheckout(dir, commit);
+  if (dependenciesDiffer(dir, commit))
+    console.error("The base's dependencies (bun.lock) differ from this worktree's; it builds with this worktree's node_modules.");
+  const vite = join(dir, "node_modules", ".bin", "vite");
+  const build = (cwd: string, out: string, what: string) => {
+    const started = Date.now();
+    const result = spawnSync(vite, ["build", "--logLevel", "error"], {
+      cwd,
+      env: { ...process.env, BUILD_DIR: out },
+      stdio: ["ignore", "inherit", "inherit"],
+    });
+    if (result.status !== 0) throw new Error(`Building ${what} failed.`);
+    console.error(`built ${what} in ${((Date.now() - started) / 1000).toFixed(1)} s`);
+  };
+  // The base's build stays with its checkout, which is made again when the commit changes.
+  const baseOut = join(checkout.dir, "dist-ab");
+  if (!existsSync(join(baseOut, "server", "start.mjs"))) build(checkout.dir, "dist-ab", `the base (${commit.slice(0, 8)})`);
+  const branchOut = join(dir, ".dev", "ab-branch");
+  build(dir, branchOut, "this branch");
+  process.on("exit", stopServers);
+  for (const signal of ["SIGINT", "SIGTERM"] as const)
+    process.on(signal, () => {
+      stopServers();
+      process.exit(1);
+    });
+  const serve = async (out: string, label: string) => {
+    const port = freePort(4900);
+    const log = openSync(join(dir, ".dev", `ab-${label}.log`), "w");
+    // From the worktree, for its .env files; on its local.db, as the dev server.
+    const server = spawn("node", [join(out, "server", "start.mjs")], {
+      cwd: dir,
+      env: {
+        ...process.env,
+        PORT: String(port),
+        HOSTNAME: "127.0.0.1",
+        DATABASE_URL: `file:${join(dir, "local.db")}`,
+        DATABASE_AUTH_TOKEN: "",
+      },
+      stdio: ["ignore", log, log],
+    });
+    servers.push(server);
+    const url = `http://127.0.0.1:${port}`;
+    for (let i = 0; i < 300 && server.exitCode === null; i++) {
+      if (await fetch(`${url}/favicon.ico`).then((r) => r.ok, () => false)) return { label, url };
+      await Bun.sleep(50);
+    }
+    throw new Error(`The ${label} server didn't come up; see .dev/ab-${label}.log.`);
+  };
+  return [await serve(baseOut, "base"), await serve(branchOut, "branch")];
+}
