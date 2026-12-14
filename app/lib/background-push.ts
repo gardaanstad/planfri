@@ -12,6 +12,10 @@ import { useCallback, useLayoutEffect, useRef } from "react";
  */
 
 let pushes = 0;
+let returning = 0;
+
+/** As long as it takes the page to come forward (`--push-return`), and a little more. */
+const returnTime = 700;
 
 function apply() {
   const root = document.documentElement;
@@ -20,7 +24,21 @@ function apply() {
   // eases back from the last push the page would look too tall.
   const fits =
     document.body.offsetHeight <= root.clientHeight + 1 && !window.scrollY;
-  root.toggleAttribute("data-pushed", pushes > 0 && fits);
+  const was = root.hasAttribute("data-pushed");
+  const pushed = pushes > 0 && fits;
+  root.toggleAttribute("data-pushed", pushed);
+  // Coming forward, it keeps its clip and transitions until it is back;
+  // then the body has none (see globals.css).
+  if (pushed) {
+    window.clearTimeout(returning);
+    root.setAttribute("data-push-returning", "");
+  } else if (was) {
+    window.clearTimeout(returning);
+    returning = window.setTimeout(
+      () => root.removeAttribute("data-push-returning"),
+      returnTime,
+    );
+  }
 }
 
 /**

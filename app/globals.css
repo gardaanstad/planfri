@@ -660,6 +660,12 @@
  * at once, the colour behind them fading in with the scrim. Closing, they
  * square off as the page comes forward, in step with it. A drag on the
  * sheet carries them with it.
+ *
+ * At rest the body has none of it (`data-push-returning` holds it while it
+ * comes forward): a clip on the body, even a square one, has Safari clip
+ * every layer of the page through it, the list's sheet moving its content
+ * by a hundred compositor animations among them, and with it the sheet
+ * stuttered or drew blank after a menu had pushed the page once.
  */
 @media (width < 48rem) {
   :root {
@@ -668,10 +674,10 @@
     --push-return: 520ms var(--ease-out-soft);
     transition: background-color var(--push-return);
   }
-  body {
+  :root:is([data-pushed], [data-push-returning]) body {
     --push: calc(1 - var(--push-progress, 0));
     transform-origin: 50% 0;
-    /* Square at rest, so the corners can ease back to it. */
+    /* Square as it returns, so the corners can ease back to it. */
     clip-path: inset(0 round 0);
     transition:
       scale var(--push-return),
