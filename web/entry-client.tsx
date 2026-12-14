@@ -8,8 +8,17 @@ import { Document, type PageData } from "./document";
 import { loadPage } from "./pages";
 
 // A page left open across a deploy asks for code that is gone: load the
-// new version instead (docs/vite-migration.md, "After a deploy").
+// new version instead (docs/vite-migration.md, "After a deploy"). Not
+// offline, nor again within a minute: the page would be the same, and fail
+// the same way.
 addEventListener("vite:preloadError", (event) => {
+  if (!navigator.onLine) return;
+  try {
+    if (Date.now() - Number(sessionStorage.getItem("planfri:reloaded") ?? 0) < 60_000) return;
+    sessionStorage.setItem("planfri:reloaded", String(Date.now()));
+  } catch {
+    // Without sessionStorage, reload anyway.
+  }
   event.preventDefault();
   location.reload();
 });
