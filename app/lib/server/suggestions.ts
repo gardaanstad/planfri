@@ -8,6 +8,7 @@ import {
   isNotNull,
   isNull,
   ne,
+  not,
   sql,
 } from "drizzle-orm";
 import type { z } from "zod";
@@ -30,6 +31,9 @@ import {
   tipTitle,
 } from "../suggestions";
 import type { submitSchema } from "../suggestion-schemas";
+import type { AgentDrawingInfo } from "../suggestions";
+import { publishAgent } from "./agent-publish";
+import { selfPublished } from "./self-published";
 import { findProject, saveProject, throttle } from "./community";
 import { HttpError } from "./http";
 import { publishUploads, requireOwnImages } from "./uploads";
@@ -176,6 +180,10 @@ export async function submitAgentSuggestion(input: {
   /** Without `project`: one by this title is the project it changes. */
   title?: string;
   note: string;
+  /** How its drawing was made, by the research script. */
+  drawing?: AgentDrawingInfo;
+  /** Publish at once if it may stand (see `publishAgent`). */
+  publish?: boolean;
 }) {
   const db = getDb();
   let projectId: string | undefined;
@@ -216,16 +224,31 @@ export async function submitAgentSuggestion(input: {
     })
     .onConflictDoNothing();
   const id = crypto.randomUUID();
+  const data = { raw: input.raw, ...(input.drawing && { drawing: input.drawing }) };
   await db.insert(suggestion).values({
     id,
     kind: "agent",
     userId: agentUserId,
     projectId,
     note: input.note,
-    data: { raw: input.raw },
+    data,
     createdAt: now,
   });
-  return { id, projectId, matched };
+  if (!input.publish) return { id, projectId, matched, published: false };
+  const publication = await publishAgent({
+    id,
+    raw: input.raw,
+    projectId,
+    drawing: input.drawing,
+  });
+  if (publication.published)
+    return { id, projectId: publication.projectId, matched, published: true, url: publication.url };
+  // Waiting for a moderator, who sees why it wasn't published.
+  await db
+    .update(suggestion)
+    .set({ data: { ...data, held: publication.held } })
+    .where(eq(suggestion.id, id));
+  return { id, projectId, matched, published: false, held: publication.held };
 }
 
 /** Claims a pending suggestion so two moderators never apply it twice. */
@@ -472,6 +495,7 @@ function toView({
       title: current?.title ?? rawTitle(data.raw),
       data,
       project: current ?? undefined,
+      ...(row.status === "approved" && row.reviewerId === agentUserId && { selfPublished: true }),
     };
   if (row.kind === "project" && "project" in data)
     return {
@@ -528,19 +552,24 @@ export async function readSuggestions(
     .orderBy(desc(suggestion.createdAt))
     .limit(100);
   if (!moderator) return { mine: mine.map((row) => toView(row)) };
-  const [queue, handled] = await Promise.all([
+  const [queue, published, handled] = await Promise.all([
     select()
       .where(eq(suggestion.status, "pending"))
       .orderBy(asc(suggestion.createdAt))
       .limit(200),
     select()
-      .where(ne(suggestion.status, "pending"))
+      .where(selfPublished)
+      .orderBy(desc(suggestion.reviewedAt))
+      .limit(200),
+    select()
+      .where(and(ne(suggestion.status, "pending"), not(selfPublished)))
       .orderBy(desc(suggestion.reviewedAt))
       .limit(50),
   ]);
   return {
     mine: mine.map((row) => toView(row)),
     queue: queue.map((row) => toView(row)),
+    published: published.map((row) => toView(row)),
     handled: handled.map((row) => toView(row)),
   };
 }

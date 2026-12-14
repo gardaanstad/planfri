@@ -5,22 +5,9 @@
  */
 import { createContext, useContext } from "react";
 import type { Project } from "../lib/data";
+import type { FieldId } from "../lib/project-draft";
 
-export type FieldId =
-  | "title"
-  | "description"
-  | "images"
-  | "timeline"
-  | "categories"
-  | "place"
-  | "developer"
-  | "budget"
-  | "plans"
-  | "website"
-  | "partOf"
-  | "sections"
-  | "related"
-  | "geometry";
+export type { FieldId };
 
 export type EditStage = "edit" | "review" | "discard";
 

@@ -211,6 +211,62 @@ test("an address's point places a new project as a dot, which needs no drawing",
   expect(abroad.warnings).toEqual(["Punktet er ikke i Norge; tegn prosjektet i kartet"]);
 });
 
+test("a drawing the research script built fills the map; one not built yet only warns", () => {
+  const line = [
+    [62.2, 9.3],
+    [62.21, 9.3],
+    [62.22, 9.31],
+  ];
+  const result = readRawInput(
+    JSON.stringify({
+      planfri: 2,
+      title: "Testbanen",
+      drawing: { name: "Testbanen", kind: "rail" },
+      shape: "line",
+      geometry: line,
+    }),
+    { ...blank, geometryType: "area" },
+  );
+  if ("error" in result) throw new Error(result.error);
+  expect(result.filled).toEqual(["title", "geometry"]);
+  expect(result.patch).toMatchObject({ geometry: line, geometryType: "line" });
+  expect(result.patch.center![0]).toBeCloseTo(62.21, 5);
+  expect(result.warnings).toEqual([]);
+
+  // Over a drawing the project has, it says so; a dot it replaces quietly.
+  const over = readRawInput(JSON.stringify({ shape: "line", geometry: line }), {
+    ...blank,
+    geometry: [[59, 10], [59.1, 10.1]],
+  });
+  if ("error" in over) throw new Error(over.error);
+  expect(over.patch.geometry).toEqual(line);
+  expect(over.warnings).toEqual(["Erstatter tegningen prosjektet har"]);
+  const dot = readRawInput(JSON.stringify({ shape: "area", geometry: [...line, [62.2, 9.31]] }), {
+    ...blank,
+    geometryType: "area",
+    geometry: [[62.2, 9.3]],
+  });
+  if ("error" in dot) throw new Error(dot.error);
+  expect(dot.patch.geometryType).toBe("area");
+  expect(dot.warnings).toEqual([]);
+
+  // The spec alone, or a drawing without its shape, or abroad.
+  const unbuilt = readRawInput('{"title": "Ny", "drawing": {"osm": "r1"}}', blank);
+  if ("error" in unbuilt) throw new Error(unbuilt.error);
+  expect(unbuilt.patch.geometry).toBeUndefined();
+  expect(unbuilt.warnings).toEqual(["Tegningen er ikke laget ennå; kjør research-skriptets check"]);
+  for (const [raw, warning] of [
+    [{ title: "Ny", geometry: line }, "Tegningen sier ikke om den er en trasé eller et område"],
+    [{ title: "Ny", shape: "line", geometry: [[48.85, 2.35], [48.86, 2.35]] }, "Tegningen er ikke gyldig; tegn prosjektet i kartet"],
+    [{ title: "Ny", shape: "area", geometry: line.slice(0, 2) }, "Tegningen er ikke gyldig; tegn prosjektet i kartet"],
+  ] as const) {
+    const read = readRawInput(JSON.stringify(raw), blank);
+    if ("error" in read) throw new Error(read.error);
+    expect(read.patch.geometry).toBeUndefined();
+    expect(read.warnings).toEqual([warning]);
+  }
+});
+
 test("research adds consultations with their deadlines, and updates one it knows", () => {
   const draft: Project = {
     ...blank,

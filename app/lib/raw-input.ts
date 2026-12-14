@@ -85,6 +85,11 @@
  * (Kartverket's addresses): a project not yet drawn gets a dot there (a
  * drawing of that one point, shown as a dot however close the map is), and
  * needs no drawing to be added.
+ * `drawing` names what the project's line or area is made of (OpenStreetMap
+ * elements, a route through places, an address's building or plot; see
+ * `agent-drawing.ts`); the research script builds it into `geometry`, its
+ * points `[lat, lng]` (an area's outline without its closing point), drawn
+ * as `shape` says. The drawing replaces the one the form has.
  * `estimates` lists earlier figures for the budget and the year it's due:
  * each the value then, when it was given and the page that says so.
  *
@@ -95,12 +100,14 @@
  * out with a warning, in Norwegian, for the editor to show.
  */
 import {
+  centroid,
   isCategoryName,
   isPost,
   normalizeCategories,
   parseBudget,
   type ListProject,
   type PhaseStep,
+  type Point,
   type Project,
   type ProjectUpdate,
   type Status,
@@ -278,6 +285,8 @@ const known = new Set([
   "shape",
   "address",
   "point",
+  "drawing",
+  "geometry",
   "partOf",
   "programme",
   "sections",
@@ -796,6 +805,32 @@ export function readRawInput(
       filled.add("geometry");
     } else warnings.push("Punktet er ikke i Norge; tegn prosjektet i kartet");
   }
+
+  // A line or an area the research script drew from its `drawing`.
+  if (raw.geometry !== undefined && raw.programme !== true && !draft.programme) {
+    const points = Array.isArray(raw.geometry) ? raw.geometry : [];
+    const shape = fold(String(raw.shape ?? ""));
+    const type = ["line", "trasé", "trase", "linje"].includes(shape)
+      ? "line"
+      : ["area", "område", "omrade"].includes(shape)
+        ? "area"
+        : undefined;
+    if (!type) warnings.push("Tegningen sier ikke om den er en trasé eller et område");
+    else if (
+      points.length < (type === "line" ? 2 : 3) ||
+      points.length > 5000 ||
+      !points.every((point) => inNorway(point))
+    )
+      warnings.push("Tegningen er ikke gyldig; tegn prosjektet i kartet");
+    else {
+      if (draft.geometry.length > 1) warnings.push("Erstatter tegningen prosjektet har");
+      patch.geometry = points as Point[];
+      patch.geometryType = type;
+      patch.center = centroid(patch.geometry);
+      filled.add("geometry");
+    }
+  } else if (raw.drawing !== undefined && raw.geometry === undefined && raw.point === undefined)
+    warnings.push("Tegningen er ikke laget ennå; kjør research-skriptets check");
 
   // A new project only: a programme, made of sections.
   if (raw.programme === true && !draft.id) {

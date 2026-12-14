@@ -1,5 +1,5 @@
 import type { Project } from "./data";
-import type { SuggestionKind } from "./suggestions";
+import { agentName, type SuggestionKind } from "./suggestions";
 
 /**
  * What a revision recorded: the state a project was in when history began
@@ -31,6 +31,7 @@ export type ProjectHistory = {
 /** Who a change is credited to, as the history reads it. */
 export function revisionAuthor(revision: Revision) {
   if (revision.kind === "baseline") return undefined;
+  if (revision.suggestion?.kind === "agent") return { name: agentName };
   if (revision.suggestion) {
     const via = revision.suggestion.via;
     return via ? { username: via } : { name: "slettet bruker" };
@@ -48,6 +49,9 @@ const kindLabels: Record<RevisionKind, string> = {
 /** What happened, as a revision's heading says it. */
 export function revisionLabel(revision: Revision) {
   if (revision.suggestion?.kind === "project") return "Opprettet fra forslag";
+  // Published by an agent without review.
+  if (revision.suggestion?.kind === "agent")
+    return revision.kind === "create" ? "Lagt til av agent" : "Tegnet av agent";
   if (revision.suggestion?.kind === "correction") return "Rettelse";
   if (revision.suggestion?.kind === "update") return "Tips publisert";
   return kindLabels[revision.kind];

@@ -73,11 +73,33 @@ type TipData = {
   updateId?: string;
 };
 /**
- * An agent's research, as the research skill writes it (see `readRawInput`):
- * a new project, or with `projectId` changes to one. It has no drawing; the
- * moderator opens it in the editor, draws it and saves.
+ * How an agent's drawing was made and how far it can be trusted, as the
+ * research script graded it (see `app/lib/agent-drawing.ts`).
  */
-type AgentData = { raw: string };
+export type AgentDrawingInfo = {
+  /** `sure` may be published without review; `likely` waits; `rough` is a sketch. */
+  grade: "sure" | "likely" | "rough";
+  /** How it was drawn, in a line: "Fra OpenStreetMap: Follobanen (jernbane), 23 km". */
+  how: string;
+  /** What kept it from sure. */
+  issues: string[];
+  /** The OpenStreetMap elements it's made of: `w123`, `r456`. */
+  osm?: string[];
+};
+/**
+ * An agent's research, as the research skill writes it (see `readRawInput`):
+ * a new project, or with `projectId` changes to one. Its drawing, when it
+ * has one, is in `raw` as the script built it (`geometry` or `point`); one
+ * without is drawn by the moderator in the editor.
+ */
+export type AgentData = {
+  raw: string;
+  drawing?: AgentDrawingInfo;
+  /** Asked to be published at once, but held back for a moderator: why. */
+  held?: string[];
+  /** Published at once as a drawing for a project: the drawing it replaced, to put back. */
+  published?: { base: Pick<Project, "geometry" | "geometryType" | "center"> };
+};
 export type SuggestionData =
   | { project: Project }
   | CorrectionData
@@ -111,14 +133,18 @@ export type Suggestion = SuggestionBase &
     | {
         kind: "agent";
         data: AgentData;
-        /** A change's project as it is now. */
+        /** A change's project as it is now; a published one's too. */
         project?: Project;
+        /** Published by the agent without review (approved by itself). */
+        selfPublished?: boolean;
       }
   );
 export type SuggestionLists = {
   mine: Suggestion[];
   /** Moderators only. */
   queue?: Suggestion[];
+  /** What the agent published without review, for a moderator to look over. */
+  published?: Suggestion[];
   handled?: Suggestion[];
 };
 

@@ -17,7 +17,7 @@ Before landing (see Landing), run `bun run lint`, `bun run typecheck`, and the s
 - `accounts.spec.ts`: sign-in, onboarding, usernames, profiles, account settings, authorization
 - `discussion.spec.ts`: comments, replies, votes, sorting, project updates
 - `saved.spec.ts`: read state, unread marks, saving, Lagret
-- `suggestions.spec.ts`: suggestions and moderation, Ettersyn
+- `suggestions.spec.ts`: suggestions and moderation, Ettersyn, agents' research published at once and Publisert av agent
 - `history.spec.ts`: project revisions, and budget and year drift
 - `timeline.spec.ts`: timelines of steps (a phase more than once, shelved, taken up again), status changes, labels, reading the old form, and the migration to steps (no browser)
 - `time-travel.spec.ts`: Tidsreise's steps through a project's timeline, year by year (no browser)
@@ -29,6 +29,7 @@ Before landing (see Landing), run `bun run lint`, `bun run typecheck`, and the s
 - `transit.spec.ts`: the transit layer's network build (no browser), its switch and a station's departures
 - `diff.spec.ts`: suggestion diff (no browser)
 - `raw-input.spec.ts`: reading pasted research into the project form (no browser)
+- `agent-drawing.spec.ts`: agents' drawings from OpenStreetMap: their spec, lines through ways, routes along the network, areas, grading and the server's check (no browser)
 - `categories.spec.ts`: the category tree and retired names (no browser)
 - `share.spec.ts`: link previews (titles, Open Graph and Twitter tags, preview images), the 404 for a missing project, sitemap and robots
 - `project-checks.spec.ts`: Ettersyn's checks and silences (no browser)

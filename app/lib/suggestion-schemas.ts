@@ -110,6 +110,14 @@ export const suggestionMutationSchema = z.discriminatedUnion("action", [
     id,
     reason: z.string().trim().max(300).default(""),
   }),
+  /** What the agent published without review: it stands, a moderator has looked. */
+  z.object({ action: z.literal("confirm"), id }),
+  /** What the agent published without review, taken back. */
+  z.object({
+    action: z.literal("unpublish"),
+    id,
+    reason: z.string().trim().max(300).default(""),
+  }),
 ]);
 export type SuggestionMutation = z.input<typeof suggestionMutationSchema> extends infer T
   ? T extends { action: "submit" }

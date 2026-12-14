@@ -15,6 +15,7 @@ import {
   rejectSuggestion,
   submitSuggestion,
 } from "@/app/lib/server/suggestions";
+import { confirmPublished, unpublish } from "@/app/lib/server/agent-publish";
 
 export function GET(request: Request) {
   return api(async () => {
@@ -46,6 +47,8 @@ export function POST(request: Request) {
     if (!moderator)
       throw new HttpError(403, "Bare moderatorer kan behandle forslag.");
     if (body.action === "approve") await approveSuggestion(member.id, body);
+    else if (body.action === "confirm") await confirmPublished(member.id, body.id);
+    else if (body.action === "unpublish") await unpublish(member.id, body.id, body.reason);
     else await rejectSuggestion(member.id, body.id, body.reason);
     return json(await readSuggestions(member.id, true));
   });

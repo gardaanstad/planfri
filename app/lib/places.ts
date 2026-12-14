@@ -337,3 +337,18 @@ export function placeCenter(name: string): Point | undefined {
   const extent = byName.get(name)?.extent;
   return extent && [(extent[0] + extent[2]) / 2, (extent[1] + extent[3]) / 2];
 }
+
+/**
+ * Every place a point may lie in, by the places' generous extents: the
+ * cities around it, their counties and the counties framing it. For a loose
+ * check of a drawing against its place, where `projectPlaces` picks one.
+ */
+export function placesAt(point: Point): string[] {
+  const found = new Set<string>();
+  for (const place of places)
+    if (contains(place.extent, point)) {
+      found.add(place.name);
+      if (place.county) found.add(place.county);
+    }
+  return [...found];
+}

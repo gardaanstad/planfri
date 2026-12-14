@@ -5,8 +5,9 @@
  *   bun scripts/research.ts find <words> [--place <county or city>] [--local]
  *   bun scripts/research.ts show <id|address> [--local]
  *   bun scripts/research.ts read <url>... [--links] [--max <chars>]
- *   bun scripts/research.ts check [file]      (the answer; stdin without a file)
- *   bun scripts/research.ts suggest [file] [--project <url|id>] [--note <text>] [--local]
+ *   bun scripts/research.ts osm <words> [--near <place>] [--local]
+ *   bun scripts/research.ts check [file] [--project <url|id>] [--local]   (stdin without a file)
+ *   bun scripts/research.ts suggest [file] [--project <url|id>] [--note <text>] [--sure] [--local]
  *   bun scripts/research.ts finish
  *
  * `find` lists the projects on Planfri that match, each with its id; `show`
@@ -20,6 +21,9 @@
  * page's links on the same site (to find a project's subpages). Pages are
  * kept in the system's temp folder for `check`.
  *
+ * `osm` lists what OpenStreetMap has by a name (relations, lines, areas),
+ * each with the `drawing` that takes it, and the Planfri project near it.
+ *
  * `check` reads the answer as Planfri's editor will (`readRawInput`), and
  * prints what it fills and what it can't use, then what breaks the skill's
  * rules: a description or an event's text not found word for
@@ -28,14 +32,21 @@
  * `now` or with a dated step unsourced, an estimated budget (`Est. …`)
  * without its line in the description ("Budsjettet er et anslag …", after
  * the quote's source). An `address` is looked up in Kartverket's addresses
- * (Geonorge), and must name one: its spot is printed.
+ * (Geonorge), and must name one: its spot is printed. A `drawing` is built
+ * from what it names (scripts/research-map.ts), graded (sure, likely,
+ * rough; see app/lib/agent-drawing.ts) and drawn on the map as a preview,
+ * whose file is printed for the agent to look at.
  *
  * `suggest` checks the answer as `check` does and, with nothing to fix, sends
  * it to Planfri's Forslag as "Agent" (`/api/agent`): a new project, or changes
  * to one named by `--project` (its address or id) or by the same title. A
  * moderator opens it in the editor, draws it and saves; one with an
  * `address` goes with its spot as `point`, a dot on the map, and is
- * approved in Forslag as it is. It goes to
+ * approved in Forslag as it is; one with a `drawing` goes with its line or
+ * area. With `--sure` (the drawing graded sure, and the agent has looked at
+ * its preview) a new project, or a drawing for a project without one, is
+ * published at once, if the site's own checks agree, and moderators look it
+ * over afterwards; else it waits in Forslag. It goes to
  * www.planfri.no with `PLANFRI_AGENT_TOKEN` (from the environment or
  * `~/.config/planfri/agent.env`), or with `--local` to this worktree's dev
  * server, which takes "dev" unless it has an `AGENT_TOKEN` of its own.
@@ -50,9 +61,20 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { blankProject, type Project } from "../app/lib/data";
+import {
+  type DrawingFacts,
+  drawingSummary,
+  readDrawingSpec,
+} from "../app/lib/agent-drawing";
+import { blankProject, type Point, type Project, type Status } from "../app/lib/data";
 import { estimatedBudget, readRawInput } from "../app/lib/raw-input";
 import { devServer, worktree } from "./dev-server";
+import {
+  locateAddress,
+  renderPreview,
+  resolveDrawing,
+  searchOsm,
+} from "./research-map";
 
 const pagesDir = join(tmpdir(), "planfri-research");
 const agent = "Mozilla/5.0 (compatible; PlanfriResearch/1.0)";
@@ -352,6 +374,7 @@ const keyOrder = [
   "related",
   "shape",
   "address",
+  "drawing",
 ];
 /** A step's phase: the four, and `shelved` for a proposal set aside. */
 const stepPhases = ["proposed", "shelved", "planned", "construction", "completed"];
@@ -360,26 +383,80 @@ const stepKeys = ["phase", "date", "source", "now"];
 const blank: Project = { ...blankProject, geometryType: "line" };
 
 async function checkCommand(args: string[]) {
-  const pasted = args[0] ? readFileSync(args[0], "utf8") : await Bun.stdin.text();
-  if (!(await review(pasted))) process.exit(1);
+  const project = option(args, "--project");
+  const local = args.includes("--local");
+  const file = args.find((arg) => !arg.startsWith("--"));
+  const pasted = file ? readFileSync(file, "utf8") : await Bun.stdin.text();
+  if (!(await review(pasted, { project, site: await siteFor(local) }))) process.exit(1);
   console.log("No problems found.");
+}
+
+/** What a drawing sends along: its line or area, and how it was made for the moderator. */
+type Drawn = {
+  shape: "line" | "area" | "dot";
+  points: Point[];
+  grade: "sure" | "likely" | "rough";
+  /** For the moderator, in Norwegian. */
+  how: string;
+  issues: string[];
+  osm: string[];
+};
+
+/** The facts of a project on Planfri a change's drawing is checked against. */
+async function projectFacts(site: string, project: string) {
+  try {
+    const response = await fetch(`${site}/api/mcp`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "get_project", arguments: { id: project } } }),
+    });
+    const body = (await response.json()) as { result?: { content?: { text?: string }[]; isError?: boolean } };
+    const text = body.result?.content?.[0]?.text ?? "";
+    if (body.result?.isError) return undefined;
+    const front = /^---\n([^]*?)\n---/.exec(text)?.[1] ?? "";
+    const field = (key: string) => {
+      const line = new RegExp(`^${key}: (.+)$`, "m").exec(front)?.[1];
+      try {
+        return line ? JSON.parse(line) : undefined;
+      } catch {
+        return undefined;
+      }
+    };
+    return {
+      id: field("id") as string | undefined,
+      title: field("title") as string | undefined,
+      categories: field("categories") as string[] | undefined,
+      city: field("city") as string | undefined,
+      phase: field("status") as Status | undefined,
+    };
+  } catch {
+    return undefined;
+  }
 }
 
 /**
  * Prints what breaks the skill's rules; whether nothing does, and then the
- * spot its `address` is on, if any.
+ * spot its `address` is on, and its drawing, if any.
  */
-async function review(pasted: string): Promise<false | { point?: [number, number] }> {
+async function review(
+  pasted: string,
+  { project, site }: { project?: string; site: string },
+): Promise<false | { point?: [number, number]; drawn?: Drawn }> {
   const problems: string[] = [];
-  const result = readRawInput(pasted, blank);
+  let result = readRawInput(pasted, blank);
+  // A drawing alone, for a project without one, fills nothing until it's built below.
+  if ("error" in result && result.error.startsWith("Tegningen er ikke laget"))
+    result = { patch: {}, filled: [], warnings: [] };
   if ("error" in result) {
     console.log(`Planfri can't read it: ${result.error}`);
     return false;
   }
   // Programmes and related projects are matched in the editor, against
   // the projects on Planfri, which this check doesn't have.
+  // The drawing is built below, from "drawing".
   for (const warning of result.warnings)
-    if (!warning.startsWith("Fant ikke")) problems.push(`Planfri: ${warning}`);
+    if (!warning.startsWith("Fant ikke") && !warning.startsWith("Tegningen er ikke laget"))
+      problems.push(`Planfri: ${warning}`);
 
   const start = pasted.indexOf("{");
   const raw = JSON.parse(pasted.slice(start, pasted.lastIndexOf("}") + 1)) as Record<
@@ -397,6 +474,8 @@ async function review(pasted: string): Promise<false | { point?: [number, number
   // The pages `read` fetched today, by address.
   const pages = existsDir(pagesDir)
     ? readdirSync(pagesDir)
+        // The pages, not the maps' caches beside them.
+        .filter((name) => name.endsWith(".txt"))
         .map((name) => join(pagesDir, name))
         .filter((path) => Date.now() - statSync(path).mtimeMs < 86_400_000)
         .map((path) => {
@@ -543,12 +622,16 @@ async function review(pasted: string): Promise<false | { point?: [number, number
   let point: [number, number] | undefined;
   if (raw.point !== undefined)
     problems.push(`"point" is looked up from "address"; leave it out`);
+  if (raw.geometry !== undefined)
+    problems.push(`"geometry" is built from "drawing"; leave it out`);
   if (raw.address !== undefined) {
     if (raw.programme === true) problems.push(`A programme has no "address"`);
     if (raw.shape === "line") problems.push(`A line has no "address"; leave it out`);
+    if (raw.drawing !== undefined)
+      problems.push(`"address" and "drawing" both place it; keep "drawing" ({ "building": "…" } or { "dot": "…" })`);
     const found =
       typeof raw.address === "string" && raw.address.trim()
-        ? await locate(raw.address.trim())
+        ? await locateAddress(raw.address.trim())
         : `"address" is a street address: "Kirkegata 3, 1530 Moss"`;
     if (typeof found === "string") problems.push(found);
     else {
@@ -557,50 +640,70 @@ async function review(pasted: string): Promise<false | { point?: [number, number
     }
   }
 
-  if (problems.length) console.log(problems.map((problem) => `- ${problem}`).join("\n"));
-  return problems.length ? false : { point };
-}
-
-/**
- * An address's spot, `[lat, lng]`, from Kartverket's addresses (Geonorge's
- * open API), or what's wrong: none found, or several.
- */
-async function locate(address: string) {
-  const url = new URL("https://ws.geonorge.no/adresser/v1/sok");
-  url.searchParams.set("sok", address);
-  url.searchParams.set("treffPerSide", "5");
-  url.searchParams.set("utkoordsys", "4258");
-  let body: {
-    adresser?: {
-      adressetekst: string;
-      postnummer: string;
-      poststed: string;
-      representasjonspunkt: { lat: number; lon: number };
-    }[];
-  };
-  try {
-    const response = await fetch(url, { headers: { "user-agent": agent } });
-    if (!response.ok) return `Kartverket's addresses answered ${response.status}; try again`;
-    body = await response.json();
-  } catch (error) {
-    return `Couldn't reach Kartverket's addresses: ${(error as Error).message}`;
+  let drawn: Drawn | undefined;
+  if (raw.drawing !== undefined) {
+    if (raw.programme === true) problems.push(`A programme has no drawing of its own: its sections have`);
+    const known = project ? await projectFacts(site, project) : undefined;
+    if (project && !known) problems.push(`No project "${project}" on Planfri to check the drawing against`);
+    const timeline = Array.isArray(raw.timeline) ? (raw.timeline as Record<string, unknown>[]) : [];
+    const now = timeline.find((step) => step?.now === true)?.phase;
+    const facts: DrawingFacts = {
+      title: result.patch.title ?? known?.title ?? "",
+      partOf: typeof raw.partOf === "string" ? raw.partOf : undefined,
+      categories: result.patch.categories ?? known?.categories ?? [],
+      city: result.patch.city ?? known?.city ?? "",
+      phase: typeof now === "string" ? (now as DrawingFacts["phase"]) : known?.phase,
+    };
+    const spec = readDrawingSpec(raw.drawing, facts.categories);
+    if ("error" in spec) problems.push(spec.error);
+    else if (spec.method !== "dot" && raw.shape !== undefined)
+      problems.push(`"shape" comes from the drawing; leave it out`);
+    else {
+      const resolved = await resolveDrawing(spec, facts, { site, except: known?.id });
+      if ("error" in resolved) problems.push(`Drawing: ${resolved.error}`);
+      else {
+        const { drawing, assessment } = resolved;
+        const how = drawingSummary(drawing, assessment.size);
+        const preview = await renderPreview(resolved, facts.title || "Tegning").catch(
+          (error: Error) => `(no preview: ${error.message})`,
+        );
+        const lines = [
+          `Drawing: ${drawing.shape}, ${drawing.points.length} points. ${how}`,
+          ...drawing.places.map((place) => `  «${place.asked}» → ${place.found}${place.detail ? ` (${place.detail})` : ""}`),
+          ...(resolved.regions.length ? [`  In ${[...new Set(resolved.regions.map((r) => `${r.municipality} (${r.county})`))].join(", ")}`] : []),
+          ...drawing.notes.map((note) => `  Note: ${note}`),
+          ...assessment.overlaps
+            .filter((overlap) => overlap.share < 0.5)
+            .map((overlap) => `  Near Planfri's «${overlap.title}» (${overlap.id}), ${Math.round(overlap.share * 100)} % along it`),
+          `  Grade: ${assessment.grade}${
+            assessment.grade === "sure"
+              ? " — look at the preview; if it's right, send with --sure to publish it at once"
+              : assessment.grade === "likely"
+                ? " — a moderator approves it"
+                : " — a sketch: a moderator draws it"
+          }`,
+          ...assessment.issues.map((issue) => `  - ${issue.text}`),
+          ...assessment.overlaps
+            .filter((overlap) => overlap.share >= 0.5)
+            .slice(0, 1)
+            .map((overlap) => `  If it's the same project, send what's new as changes: suggest --project ${overlap.id}`),
+          `  Preview: ${preview}`,
+        ];
+        console.log(lines.join("\n"));
+        drawn = {
+          shape: drawing.shape,
+          points: drawing.points,
+          grade: assessment.grade,
+          how,
+          issues: assessment.issues.map((issue) => issue.text),
+          osm: [...new Set(drawing.parts.flatMap((part) => part.ids))].slice(0, 40),
+        };
+      }
+    }
   }
-  const hits = body.adresser ?? [];
-  const named = (hit: (typeof hits)[number]) =>
-    `${hit.adressetekst}, ${hit.postnummer} ${hit.poststed}`;
-  if (!hits.length)
-    return `No address "${address}" in Kartverket's register; check it, or leave "address" out (one not built may have none yet)`;
-  if (hits.length > 1)
-    return `"${address}" is several addresses (${hits.slice(0, 3).map(named).join("; ")}); add the postcode or place`;
-  const [hit] = hits;
-  const round = (value: number) => Math.round(value * 1e6) / 1e6;
-  return {
-    name: named(hit),
-    point: [round(hit.representasjonspunkt.lat), round(hit.representasjonspunkt.lon)] as [
-      number,
-      number,
-    ],
-  };
+
+  if (problems.length) console.log(problems.map((problem) => `- ${problem}`).join("\n"));
+  return problems.length ? false : { point, drawn };
 }
 
 /** The line an estimated budget adds to the description. */
@@ -643,6 +746,22 @@ async function lookupCommand(command: "find" | "show", args: string[]) {
   if (!response.ok || body.error || body.result?.isError) process.exit(1);
 }
 
+async function osmCommand(args: string[]) {
+  const near = option(args, "--near");
+  const local = args.includes("--local");
+  const words = args.filter((arg) => !arg.startsWith("--")).join(" ").trim();
+  if (!words) {
+    console.error("Usage: bun scripts/research.ts osm <name> [--near <place>]");
+    process.exit(1);
+  }
+  try {
+    console.log(await searchOsm(words, { near, site: await siteFor(local) }));
+  } catch (error) {
+    console.error((error as Error).message);
+    process.exit(1);
+  }
+}
+
 function option(args: string[], name: string) {
   const at = args.indexOf(name);
   if (at < 0) return undefined;
@@ -658,6 +777,7 @@ async function suggestCommand(args: string[]) {
   const project = option(args, "--project");
   const note = option(args, "--note") ?? "";
   const local = args.includes("--local");
+  const sure = args.includes("--sure");
   const file = args.find((arg) => !arg.startsWith("--"));
   const pasted = file ? readFileSync(file, "utf8") : await Bun.stdin.text();
   // The note is for the moderator, read at a glance; links go in the sources.
@@ -665,16 +785,39 @@ async function suggestCommand(args: string[]) {
     console.log("The note is short (≤300 characters) and has no links: put them in the JSON's sources.");
     process.exit(1);
   }
-  const located = await review(pasted);
+  const site = await siteFor(local);
+  const located = await review(pasted, { project, site });
   if (!located) {
     console.log("Not sent: fix these and run it again.");
     process.exit(1);
   }
+  const { drawn } = located;
+  if (sure && drawn?.grade !== "sure") {
+    console.log(
+      drawn
+        ? `Not sent: the drawing is ${drawn.grade}, not sure; send it without --sure for a moderator, or make it sure`
+        : `Not sent: --sure publishes a drawing, and this has none`,
+    );
+    process.exit(1);
+  }
   let raw = pasted.slice(pasted.indexOf("{"), pasted.lastIndexOf("}") + 1);
-  // The address's spot goes along, for the dot on the map.
+  // The address's spot goes along, for the dot on the map; a drawing's
+  // line or area as it was built.
   if (located.point)
     raw = JSON.stringify({ ...JSON.parse(raw), point: located.point }, null, 2);
-  const site = await siteFor(local);
+  if (drawn)
+    raw = JSON.stringify(
+      {
+        ...JSON.parse(raw),
+        ...(drawn.shape === "dot"
+          ? { point: drawn.points[0] }
+          : { shape: drawn.shape, geometry: drawn.points }),
+      },
+      (key, value) =>
+        // The points on one line each, not a number per line.
+        key === "geometry" ? (value as Point[]).map((point) => `\u0000${point[0]},${point[1]}`) : value,
+      2,
+    ).replace(/"\\u0000(-?[\d.]+),(-?[\d.]+)"/g, "[$1, $2]");
   let token = process.env.PLANFRI_AGENT_TOKEN;
   if (local) token = process.env.AGENT_TOKEN || "dev";
   else if (!token) {
@@ -693,25 +836,44 @@ async function suggestCommand(args: string[]) {
   const response = await fetch(`${site}/api/agent`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ raw, project, note }),
+    body: JSON.stringify({
+      raw,
+      project,
+      note,
+      ...(drawn && {
+        drawing: { grade: drawn.grade, how: drawn.how, issues: drawn.issues, osm: drawn.osm },
+        publish: sure,
+      }),
+    }),
   });
   const body = (await response.json().catch(() => ({}))) as {
     error?: string;
     projectId?: string;
     matched?: boolean;
+    published?: boolean;
+    url?: string;
+    held?: string[];
     warnings?: string[];
   };
   if (!response.ok) {
     console.error(`Planfri refused it (${response.status}): ${body.error ?? response.statusText}`);
     process.exit(1);
   }
-  console.log(
-    body.matched
-      ? `Sent to Forslag as changes to ${body.projectId}, already on Planfri by that title.`
-      : body.projectId
-        ? `Sent to Forslag as changes to ${body.projectId}.`
-        : "Sent to Forslag as a new project.",
-  );
+  if (body.published)
+    console.log(
+      `Published at once${body.url ? `: ${body.url}` : ""}. Moderators look it over in Forslag.`,
+    );
+  else {
+    console.log(
+      body.matched
+        ? `Sent to Forslag as changes to ${body.projectId}, already on Planfri by that title.`
+        : body.projectId
+          ? `Sent to Forslag as changes to ${body.projectId}.`
+          : "Sent to Forslag as a new project.",
+    );
+    if (sure && body.held?.length)
+      console.log(`Not published at once; a moderator approves it, as:\n${body.held.map((why) => `- ${why}`).join("\n")}`);
+  }
   for (const warning of body.warnings ?? []) console.log(`- ${warning}`);
 }
 
@@ -767,10 +929,11 @@ if (command === "read") await readCommand(rest);
 else if (command === "check") await checkCommand(rest);
 else if (command === "suggest") await suggestCommand(rest);
 else if (command === "find" || command === "show") await lookupCommand(command, rest);
+else if (command === "osm") await osmCommand(rest);
 else if (command === "finish") finishCommand();
 else {
   console.error(
-    "Usage: bun scripts/research.ts find <words> [--place <place>] | show <id|url> | read <url>... | check [file] | suggest [file] [--project <url|id>] [--note <text>] [--local] | finish",
+    "Usage: bun scripts/research.ts find <words> [--place <place>] | show <id|url> | read <url>... | osm <name> [--near <place>] | check [file] [--project <url|id>] | suggest [file] [--project <url|id>] [--note <text>] [--sure] [--local] | finish",
   );
   process.exit(1);
 }

@@ -11,6 +11,11 @@ import { submitAgentSuggestion } from "@/app/lib/server/suggestions";
  * (`bun scripts/research.ts suggest`), as "Agent", with `AGENT_TOKEN` as a
  * bearer token. A new project needs no drawing: the moderator draws it. One
  * whose title a project on Planfri already has changes that project.
+ *
+ * With `publish`, a new project whose drawing the script graded sure (or a
+ * drawing for a project without one) goes on the map at once, if the
+ * site's own checks agree (see `server/agent-publish.ts`); moderators look
+ * it over afterwards. Else it waits in Forslag, and `held` says why.
  */
 const bodySchema = z.object({
   /** The research, as the skill writes it; an object or its text. */
@@ -21,6 +26,17 @@ const bodySchema = z.object({
    */
   project: z.string().trim().min(1).max(500).optional(),
   note: z.string().trim().max(500).default(""),
+  /** How its drawing was made and graded, by the research script. */
+  drawing: z
+    .object({
+      grade: z.enum(["sure", "likely", "rough"]),
+      how: z.string().trim().max(500),
+      issues: z.array(z.string().trim().max(300)).max(20).default([]),
+      osm: z.array(z.string().regex(/^[nwr]\d{1,12}$/)).max(60).optional(),
+    })
+    .optional(),
+  /** Publish at once, without review, if it may stand. */
+  publish: z.boolean().default(false),
 });
 
 function authorized(request: Request) {
@@ -50,15 +66,14 @@ export function POST(request: Request) {
     if ("error" in read) throw new HttpError(400, read.error);
     if (!input.project && !read.patch.title)
       throw new HttpError(400, "Et nytt prosjekt trenger en tittel.");
-    const { id, projectId, matched } = await submitAgentSuggestion({
+    const result = await submitAgentSuggestion({
       raw,
       project: input.project,
       title: read.patch.title,
       note: input.note,
+      drawing: input.drawing,
+      publish: input.publish,
     });
-    return json(
-      { id, projectId, matched, fills: read.filled, warnings: read.warnings },
-      201,
-    );
+    return json({ ...result, fills: read.filled, warnings: read.warnings }, 201);
   });
 }

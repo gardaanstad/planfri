@@ -871,6 +871,196 @@ test("moderators approve an agent's change in place, leaving fields out", async 
   await context.close();
 });
 
+/** An agent's research, sent as `research.ts suggest` sends it. */
+async function agentSends(request: APIRequestContext, body: Record<string, unknown>) {
+  const response = await request.post("/api/agent", {
+    headers: { Authorization: "Bearer test-agent-token" },
+    data: body,
+  });
+  expect(response.status()).toBe(201);
+  return (await response.json()) as {
+    id: string;
+    projectId?: string;
+    published: boolean;
+    held?: string[];
+    url?: string;
+  };
+}
+
+/** A point as the server stores it, to six decimals. */
+const stored = ([lat, lng]: [number, number]): [number, number] => [
+  Math.round(lat * 1e6) / 1e6,
+  Math.round(lng * 1e6) / 1e6,
+];
+
+/** A spot of a spec's own around Dovre, in Innlandet, where no other project lies. */
+function dovreSpot(): [number, number] {
+  // To four decimals, so its sums keep within the six the server stores.
+  const round = (value: number) => Math.round(value * 1e4) / 1e4;
+  return [round(62.05 + Math.random() * 0.5), round(9.1 + Math.random() * 0.6)];
+}
+
+test("an agent's sure drawing is published at once, else held with why; moderators look it over or take it back", async ({
+  browser,
+  request,
+}) => {
+  const moderator = await member({
+    username: uniqueName(),
+    email: "agent-publish-moderator@example.test",
+  });
+  const title = `Agentbanen ${randomUUID().slice(0, 6)}`;
+  const [lat, lng] = dovreSpot();
+  const line = (
+    [
+      [lat, lng],
+      [lat + 0.02, lng + 0.005],
+      [lat + 0.04, lng + 0.01],
+    ] as [number, number][]
+  ).map(stored);
+  const raw = (extra: Record<string, unknown> = {}) => ({
+    planfri: 2,
+    title,
+    categories: ["Jernbane"],
+    city: "Innlandet",
+    timeline: [{ phase: "completed", now: true }],
+    drawing: { name: title, kind: "rail" },
+    shape: "line",
+    geometry: line,
+    ...extra,
+  });
+  const sure = {
+    grade: "sure",
+    how: `Fra OpenStreetMap: ${title} (jernbane), 4,5 km`,
+    issues: [],
+    osm: ["w1", "w2"],
+  };
+
+  // Not sure: it waits for a moderator, saying why.
+  const likely = await agentSends(request, {
+    raw: raw({ title: `${title} B` }),
+    drawing: { ...sure, grade: "likely" },
+    publish: true,
+  });
+  expect(likely).toMatchObject({ published: false, held: ["Tegningen er ikke sikker (sannsynlig)"] });
+
+  // Sure: on the map at once, as the agent's, for moderators to look over.
+  const sent = await agentSends(request, { raw: raw(), drawing: sure, publish: true });
+  expect(sent.published).toBe(true);
+  expect(sent.url).toContain("/prosjekt/");
+  const published = await readProject(request, sent.projectId!);
+  expect(published).toMatchObject({ title, geometry: line, geometryType: "line", status: "completed" });
+  let read = await lists(request, moderator);
+  expect(read.published?.find((item) => item.id === sent.id)).toMatchObject({
+    kind: "agent",
+    selfPublished: true,
+    projectId: sent.projectId,
+  });
+  expect(read.queue?.find((item) => item.id === likely.id)?.data).toMatchObject({
+    held: ["Tegningen er ikke sikker (sannsynlig)"],
+    drawing: { grade: "likely" },
+  });
+
+  // Planfri has it now: by its title it's a change, which waits; by
+  // another, it lies over the one published.
+  const again = await agentSends(request, { raw: raw(), drawing: sure, publish: true });
+  expect(again.published).toBe(false);
+  expect(again.held).toContain("Prosjektet er alt tegnet; en ny tegning ser en moderator på");
+  const copy = await agentSends(request, {
+    raw: raw({ title: `${title} kopi` }),
+    drawing: sure,
+    publish: true,
+  });
+  expect(copy.published).toBe(false);
+  expect(copy.held).toContain(`Ligger over «${title}» (${sent.projectId})`);
+
+  // "Ser bra ut": it stands, and leaves the group.
+  const confirmed = await mutation(
+    request,
+    "/api/suggestions",
+    { action: "confirm", id: sent.id },
+    moderator,
+  );
+  expect(confirmed.ok()).toBe(true);
+  read = (await confirmed.json()) as SuggestionLists;
+  expect(read.published?.some((item) => item.id === sent.id)).toBe(false);
+  expect(read.handled?.find((item) => item.id === sent.id)?.status).toBe("approved");
+  expect((await readProject(request, sent.projectId!)).title).toBe(title);
+
+  // A drawing for a project placed by a dot: published at once.
+  const spot = dovreSpot();
+  const dotted: Project = {
+    ...apart(seedProjects[0], {
+      city: "Innlandet",
+      geometryType: "area",
+      geometry: [spot],
+      center: spot,
+    }),
+    id: `test-project-${randomUUID()}`,
+    title: `Agentbygg ${randomUUID().slice(0, 6)}`,
+    ...phased({ status: "planned", year: "2030" }),
+    updates: [],
+  };
+  expect(
+    (await mutation(request, "/api/community", { action: "project", project: dotted, create: true }, moderator)).ok(),
+  ).toBe(true);
+  const ring = (
+    [
+      spot,
+      [spot[0], spot[1] + 0.002],
+      [spot[0] + 0.001, spot[1] + 0.002],
+      [spot[0] + 0.001, spot[1]],
+    ] as [number, number][]
+  ).map(stored);
+  const drawn = await agentSends(request, {
+    raw: { planfri: 2, drawing: { building: "Testveien 1, 2660 Dombås" }, shape: "area", geometry: ring },
+    project: dotted.id,
+    drawing: { ...sure, how: "Bygningen på Testveien 1, 2660 Dombås i OpenStreetMap, 2 400 m²" },
+    publish: true,
+  });
+  expect(drawn).toMatchObject({ published: true, projectId: dotted.id });
+  expect((await readProject(request, dotted.id)).geometry).toEqual(ring);
+
+  // Taken back from Forslag: the dot is back.
+  const context = await browser.newContext({ baseURL: origin });
+  await signIn(context, moderator);
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/forslag");
+  const section = page.locator('[data-review-section="published"]');
+  const row = section.locator("article").filter({ hasText: dotted.title });
+  await expect(row.locator("[data-summary]")).toHaveText("Tegning lagt til");
+  await row.locator("[data-row-toggle]").click();
+  await expect(row.locator("[data-drawing-note]")).toContainText("Tegning · Sikker: Bygningen på Testveien 1");
+  await row.getByRole("button", { name: "Avpubliser", exact: true }).click();
+  await row.getByRole("button", { name: "Avpubliser prosjektet" }).click();
+  await expect(row).toHaveCount(0);
+  await expect
+    .poll(async () => (await readProject(request, dotted.id)).geometry)
+    .toEqual([spot]);
+  await context.close();
+
+  // A new project taken back is gone.
+  const another = await agentSends(request, {
+    raw: raw({ title: `${title} C`, geometry: line.map(([y, x]) => stored([y + 0.06, x])) }),
+    drawing: sure,
+    publish: true,
+  });
+  expect(another.published).toBe(true);
+  const taken = await mutation(
+    request,
+    "/api/suggestions",
+    { action: "unpublish", id: another.id, reason: "Feil linje" },
+    moderator,
+  );
+  expect(taken.ok()).toBe(true);
+  expect((await request.get(`/api/projects/${another.projectId}`)).status()).toBe(404);
+  read = (await taken.json()) as SuggestionLists;
+  expect(read.handled?.find((item) => item.id === another.id)).toMatchObject({
+    status: "rejected",
+    reason: "Feil linje",
+  });
+});
+
 test("Ettersyn lists projects to check for moderators only; Godkjenn silences an issue, and one is fixed in place", async ({
   browser,
   request,

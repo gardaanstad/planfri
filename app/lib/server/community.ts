@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { and, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import type { BatchItem, BatchResponse } from "drizzle-orm/batch";
 import { alias } from "drizzle-orm/sqlite-core";
 import { getDb } from "../db/client";
@@ -31,6 +31,7 @@ import { dropCommentAlerts, replyAlert, unseenAlertsQuery } from "./alerts";
 import { seriousProjects } from "../project-checks";
 import { checkRows, silencesFrom, silencesQuery, type Silences } from "./project-checks";
 import { projectSnapshot, projectsWritten, type ProjectSnapshot } from "./project-snapshot";
+import { selfPublished } from "./self-published";
 import {
   commentsQuery,
   latestQuery,
@@ -120,7 +121,12 @@ export async function readMember(
     db
       .select({ count })
       .from(suggestion)
-      .where(and(eq(suggestion.status, "pending"), moderator ? undefined : eq(suggestion.userId, userId))),
+      .where(
+        moderator
+          ? // The queue, and what the agent published that no one has looked over.
+            or(eq(suggestion.status, "pending"), selfPublished)
+          : and(eq(suggestion.status, "pending"), eq(suggestion.userId, userId)),
+      ),
     db
       .select({ count })
       .from(suggestion)

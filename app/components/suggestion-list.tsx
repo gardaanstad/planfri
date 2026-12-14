@@ -53,6 +53,8 @@ import {
   type Project,
 } from "../lib/data";
 import {
+  type AgentData,
+  type AgentDrawingInfo,
   applyChanges,
   type CorrectionChanges,
   correctionValue,
@@ -66,7 +68,6 @@ import {
   type SuggestionStatus,
   tipTitle,
 } from "../lib/suggestions";
-import type { ListProject } from "../lib/data";
 import {
   button,
   filledButton,
@@ -85,17 +86,20 @@ import { PanelHeader } from "./panel";
 import BackLink from "./back-link";
 import ProfileAvatar from "./profile-avatar";
 import {
-  changedFields,
-  changesToSave,
   fields,
   finalize,
-  invalidFields,
-  toDraft,
   useProjectTitle,
   type FieldId,
 } from "./project-edit";
 import { useCommunity } from "./community-provider";
-import { withRecord } from "../lib/list-project";
+import {
+  type AgentChange,
+  type AgentProject,
+  appliedAgentChange,
+  asListed,
+  readAgentChange,
+  readAgentProject,
+} from "../lib/agent-project";
 import RelativeTime from "./relative-time";
 import { notify } from "./toast";
 import ReviewSection from "./review-section";
@@ -125,8 +129,11 @@ const OpenProject = createContext<((projectId: string) => void) | null>(null);
 type OpenResearchFn = (suggestionId: string, raw: string, projectId?: string) => void;
 const OpenResearch = createContext<OpenResearchFn | null>(null);
 
-/** Which group a row is in: what waits, what has been handled, one's own. */
-type Section = "queue" | "handled" | "mine";
+/**
+ * Which group a row is in: what waits, what the agent published without
+ * review, what has been handled, one's own.
+ */
+type Section = "queue" | "published" | "handled" | "mine";
 /** Reviews a suggestion; `before` runs first (an agent's change, saved). */
 type Review = (
   mutation: SuggestionMutation,
@@ -660,6 +667,11 @@ const changedIds = (changes: CorrectionChanges) =>
 /** The second line, before the date: what the suggestion is about. */
 function summary(suggestion: Suggestion): string {
   if (suggestion.kind === "agent") {
+    // Published by the agent: a drawing for a project, or a new project.
+    if (suggestion.selfPublished)
+      return suggestion.data.published
+        ? "Tegning lagt til"
+        : categoryLabels(suggestion.project?.categories ?? []).join(", ") || "Nytt prosjekt";
     const read = readRawInput(suggestion.data.raw, blankProject);
     if ("error" in read) return read.error;
     return suggestion.projectId
@@ -807,12 +819,6 @@ function ChangeList({
   );
 }
 
-/** A project as the explorer reads it: the list's form over its record. */
-function asListed(record: Project, projects: ListProject[]) {
-  const listed = projects.find((item) => item.id === record.id);
-  return listed ? withRecord(listed, record) : record;
-}
-
 function CorrectionBody({
   suggestion,
   queue,
@@ -854,78 +860,6 @@ function CorrectionBody({
       }
     />
   );
-}
-
-/**
- * An agent's change to a project, read as the editor reads it: what it
- * would change of the project as it is now, as the editor would save it.
- */
-type AgentChange = {
-  before: Project;
-  draft: Project;
-  ids: FieldId[];
-  /** Fields the editor wouldn't save as they are. */
-  invalid: FieldId[];
-  warnings: string[];
-};
-function readAgentChange(
-  raw: string,
-  record: Project,
-  projects: ListProject[],
-): AgentChange | { error: string } {
-  const before = asListed(record, projects);
-  const start = toDraft(before);
-  const read = readRawInput(raw, start, projects);
-  if ("error" in read) return read;
-  const draft = { ...start, ...read.patch };
-  const ids = changedFields(draft, before);
-  return {
-    before,
-    draft,
-    ids,
-    invalid: invalidFields(draft).filter((id) => ids.includes(id)),
-    warnings: read.warnings,
-  };
-}
-/** The project with an agent's change applied, but for the fields left out. */
-function appliedAgentChange(change: AgentChange, included: FieldId[]) {
-  const changes = changesToSave(change.draft, included);
-  return {
-    project: applyChanges(change.before, changes, { trusted: true }),
-    membership: "partOf" in changes || "sections" in changes,
-  };
-}
-
-/**
- * An agent's new project placed by its address (a dot), saved as it reads:
- * approved here, without drawing it in the editor. None without a dot.
- */
-type AgentProject = {
-  project: Project;
-  /** Fields the editor wouldn't save as they are. */
-  invalid: FieldId[];
-  warnings: string[];
-  address?: string;
-};
-function readAgentProject(
-  raw: string,
-  projects: ListProject[],
-): AgentProject | null {
-  const read = readRawInput(raw, blankProject, projects);
-  if ("error" in read || !read.filled.includes("geometry")) return null;
-  const draft = { ...blankProject, ...read.patch } as Project;
-  const project = finalize(draft);
-  return {
-    project: {
-      ...project,
-      id: `prosjekt-${crypto.randomUUID().slice(0, 8)}`,
-      center: read.patch.center ?? project.center,
-      updated: new Date().toISOString(),
-    },
-    invalid: invalidFields(draft),
-    warnings: read.warnings,
-    address: read.address,
-  };
 }
 
 function PreviewMap({ project }: { project: Project }) {
@@ -1057,12 +991,14 @@ function AgentBody({
   onExclude: (field: FieldId, excluded: boolean) => void;
 }) {
   const { projects } = useCommunity();
+  const drawing = <DrawingNote data={suggestion.data} />;
   if (change) {
     if ("error" in change)
       return <p className="text-ui text-danger">{change.error}</p>;
     const { project: after } = appliedAgentChange(change, change.ids);
     return (
       <div className="space-y-3">
+        {drawing}
         {change.ids.length ? (
           <ChangeList
             ids={change.ids}
@@ -1091,6 +1027,7 @@ function AgentBody({
   if (placed)
     return (
       <div className="space-y-3">
+        {drawing}
         <ProjectBody
           project={placed.project}
           address={placed.address}
@@ -1113,6 +1050,7 @@ function AgentBody({
     return <p className="text-ui text-danger">{read.error}</p>;
   return (
     <div className="space-y-3">
+      {drawing}
       {suggestion.projectId ? (
         <p className="text-ui text-ink-soft">
           Fyller ut {joinNames(read.filled.map((field) => rawFieldNames[field]))}.
@@ -1126,6 +1064,66 @@ function AgentBody({
         />
       )}
       <Warnings warnings={read.warnings} />
+    </div>
+  );
+}
+
+const gradeLabels: Record<AgentDrawingInfo["grade"], string> = {
+  sure: "Sikker",
+  likely: "Sannsynlig",
+  rough: "Skisse",
+};
+
+/**
+ * How an agent's drawing was made, and how far the research script trusted
+ * it; why it wasn't published at once, if it was meant to be.
+ */
+function DrawingNote({ data }: { data: AgentData }) {
+  const { drawing, held } = data;
+  if (!drawing && !held?.length) return null;
+  return (
+    <div className="space-y-1.5" data-drawing-note="">
+      {drawing && (
+        <p className="text-ui leading-5 text-ink-soft">
+          <span className="font-medium text-ink">Tegning · {gradeLabels[drawing.grade]}:</span>{" "}
+          {drawing.how}
+        </p>
+      )}
+      <Warnings
+        warnings={[
+          ...(drawing?.grade === "rough" ? ["En skisse: tegn prosjektet i editoren"] : []),
+          ...(drawing?.issues ?? []),
+          ...(held?.length ? [`Ble ikke publisert: ${held.join("; ")}`] : []),
+        ]}
+      />
+    </div>
+  );
+}
+
+/**
+ * What the agent published without review, as it stands now: the project
+ * and its drawing, for a moderator to look over.
+ */
+function PublishedBody({
+  suggestion,
+}: {
+  suggestion: Extract<Suggestion, { kind: "agent" }>;
+}) {
+  const { projects } = useCommunity();
+  const current = suggestion.project;
+  return (
+    <div className="space-y-3">
+      <DrawingNote data={suggestion.data} />
+      {current ? (
+        <ProjectBody
+          project={asListed(current, projects)}
+          editing={false}
+          overrides={{}}
+          onChange={() => {}}
+        />
+      ) : (
+        <p className="text-ui text-ink-soft">Prosjektet finnes ikke lenger.</p>
+      )}
     </div>
   );
 }
@@ -1260,6 +1258,8 @@ function SuggestionRow({
   const agent = suggestion.kind === "agent";
   const { projects, mutate } = useCommunity();
   const queue = section === "queue";
+  // Published by the agent: looked over, or taken back.
+  const published = section === "published";
   // The body mounts on first open and stays, so closing can animate.
   const [mounted, setMounted] = useState(expanded);
   if (expanded && !mounted) setMounted(true);
@@ -1282,13 +1282,15 @@ function SuggestionRow({
     () => (mounted && record ? readAgentChange(raw, record, projects) : null),
     [mounted, record, raw, projects],
   );
-  // A new project an agent placed on its address: approved here as it is.
+  // A new project an agent placed on its address, or drew: approved here
+  // as it is, but a sketch, which is drawn in the editor.
+  const sketch = suggestion.kind === "agent" && suggestion.data.drawing?.grade === "rough";
   const placed = useMemo(
     () =>
-      mounted && suggestion.kind === "agent" && !suggestion.projectId
+      mounted && suggestion.kind === "agent" && !suggestion.projectId && !sketch
         ? readAgentProject(raw, projects)
         : null,
-    [mounted, suggestion, raw, projects],
+    [mounted, suggestion, raw, projects, sketch],
   );
   const changeIds =
     suggestion.kind === "correction"
@@ -1365,7 +1367,10 @@ function SuggestionRow({
     );
   }
   const reject = () =>
-    void run(() => onReview({ action: "reject", id: suggestion.id, reason }));
+    void run(() =>
+      onReview({ action: published ? "unpublish" : "reject", id: suggestion.id, reason }),
+    );
+  const confirm = () => void run(() => onReview({ action: "confirm", id: suggestion.id }));
   // Approved here, or (a new project from an agent) drawn in the editor.
   const inEditor = agent && !record && !placed;
   const canEdit = queue && (suggestion.kind === "project" || suggestion.kind === "update");
@@ -1413,7 +1418,7 @@ function SuggestionRow({
             </span>
           )}
         </span>
-        {!queue && <StatusBadge status={suggestion.status} />}
+        {!queue && !published && <StatusBadge status={suggestion.status} />}
         <ChevronDown
           size={16}
           aria-hidden="true"
@@ -1461,16 +1466,19 @@ function SuggestionRow({
                   onExclude={onExclude}
                 />
               )}
-              {suggestion.kind === "agent" && (
-                <AgentBody
-                  suggestion={suggestion}
-                  change={agentChange}
-                  placed={placed}
-                  queue={queue}
-                  excluded={excluded}
-                  onExclude={onExclude}
-                />
-              )}
+              {suggestion.kind === "agent" &&
+                (suggestion.selfPublished ? (
+                  <PublishedBody suggestion={suggestion} />
+                ) : (
+                  <AgentBody
+                    suggestion={suggestion}
+                    change={agentChange}
+                    placed={placed}
+                    queue={queue}
+                    excluded={excluded}
+                    onExclude={onExclude}
+                  />
+                ))}
               {suggestion.kind === "update" && (
                 <TipBody
                   suggestion={suggestion}
@@ -1488,7 +1496,7 @@ function SuggestionRow({
                   {error}
                 </p>
               )}
-              {queue && rejecting ? (
+              {(queue || published) && rejecting ? (
                 <div className="flex flex-wrap items-center gap-2" data-reject="">
                   <input
                     ref={reasonRef}
@@ -1517,7 +1525,7 @@ function SuggestionRow({
                       disabled={busy}
                       onClick={reject}
                     >
-                      Avvis forslag
+                      {published ? "Avpubliser prosjektet" : "Avvis forslag"}
                     </button>
                   </div>
                 </div>
@@ -1571,6 +1579,27 @@ function SuggestionRow({
                         <ArrowRight size={14} aria-hidden="true" />
                       </a>
                     ))}
+                  {published && (
+                    <div className="ml-auto flex items-center gap-2">
+                      <button
+                        type="button"
+                        className={cx(button(secondaryTone, actionSize), tallReach)}
+                        disabled={busy}
+                        onClick={() => setRejecting(true)}
+                      >
+                        Avpubliser
+                      </button>
+                      <button
+                        type="button"
+                        className={cx(filledButton(primaryTone, actionSize), tallReach)}
+                        disabled={busy}
+                        onClick={confirm}
+                      >
+                        <Check size={16} aria-hidden="true" />
+                        Ser bra ut
+                      </button>
+                    </div>
+                  )}
                   {queue && (
                     <div className="ml-auto flex items-center gap-2">
                       <button
@@ -1711,6 +1740,7 @@ export default function SuggestionList({
   const toggle = (id: string) => setOpenId(openId === id ? null : id);
   const listRef = useRef<HTMLDivElement>(null);
   const queue = lists?.queue ?? [];
+  const published = lists?.published ?? [];
   const handled = lists?.handled ?? [];
   const mine = lists?.mine ?? [];
 
@@ -1729,7 +1759,12 @@ export default function SuggestionList({
       toggle.closest("article")?.contains(document.activeElement),
     );
     const id = "id" in mutation ? mutation.id : "";
-    const at = queue.findIndex((suggestion) => suggestion.id === id);
+    // The group it leaves: the queue, or what the agent published.
+    const group: "queue" | "published" = published.some((item) => item.id === id)
+      ? "published"
+      : "queue";
+    const list = group === "queue" ? queue : published;
+    const at = list.findIndex((suggestion) => suggestion.id === id);
     const send = async () => {
       await before?.();
       return apiRequest<SuggestionLists>("/api/suggestions", {
@@ -1737,10 +1772,13 @@ export default function SuggestionList({
         body: JSON.stringify(mutation),
       });
     };
-    const done =
-      mutation.action === "approve"
-        ? "Forslaget er godkjent"
-        : "Forslaget er avvist";
+    const done = {
+      approve: "Forslaget er godkjent",
+      reject: "Forslaget er avvist",
+      confirm: "Merket som sett over",
+      unpublish: "Prosjektet er avpublisert",
+      submit: "",
+    }[mutation.action];
     // Keyboard reviews carry on with the next suggestion.
     const refocus = () =>
       requestAnimationFrame(() => {
@@ -1758,13 +1796,13 @@ export default function SuggestionList({
     }
     // From the queue: the row leaves at once and the next one opens, while
     // the review is sent.
-    const suggestion = queue[at];
-    const following = queue[at + 1] ?? queue[at - 1];
+    const suggestion = list[at];
+    const following = list[at + 1] ?? list[at - 1];
     reviewing.current.add(id);
     setLists((current) =>
       current && {
         ...current,
-        queue: current.queue?.filter((item) => item.id !== id),
+        [group]: current[group]?.filter((item) => item.id !== id),
       },
     );
     setOpenId((open) => (open === id ? (following?.id ?? null) : open));
@@ -1776,16 +1814,18 @@ export default function SuggestionList({
       setLists({
         ...next,
         queue: next.queue?.filter((item) => !reviewing.current.has(item.id)),
+        published: next.published?.filter((item) => !reviewing.current.has(item.id)),
       });
       onChange?.();
     } catch (failure) {
       reviewing.current.delete(id);
       setLists((current) => {
-        if (!current?.queue || current.queue.some((item) => item.id === id))
+        const items = current?.[group];
+        if (!current || !items || items.some((item) => item.id === id))
           return current;
-        const queue = [...current.queue];
-        queue.splice(Math.min(at, queue.length), 0, suggestion);
-        return { ...current, queue };
+        const restored = [...items];
+        restored.splice(Math.min(at, restored.length), 0, suggestion);
+        return { ...current, [group]: restored };
       });
       setOpenId(id);
       notify(errorMessage(failure, "Kunne ikke behandle forslaget."), {
@@ -1815,7 +1855,7 @@ export default function SuggestionList({
   // Moderators: one list, what waits first: the queue, then Ettersyn's
   // projects, then (folded) what's been handled. Empty groups leave out.
   const settled = checks !== null || Boolean(checksError);
-  const clear = !queue.length && checks?.length === 0;
+  const clear = !queue.length && !published.length && checks?.length === 0;
   const body = !lists ? (
     <LoadingState className="min-h-40" error={loadError}>
       Henter forslag …
@@ -1831,6 +1871,17 @@ export default function SuggestionList({
           count={queue.length}
         >
           {rows(queue, "queue")}
+        </ReviewSection>
+      )}
+      {published.length > 0 && (
+        <ReviewSection
+          id="published"
+          title="Publisert av agent"
+          icon={Bot}
+          tone="text-accent"
+          count={published.length}
+        >
+          {rows(published, "published")}
         </ReviewSection>
       )}
       {checks ? (

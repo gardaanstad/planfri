@@ -102,6 +102,9 @@ type Way = {
   tags: Record<string, string>;
 };
 
+/** What the alignment needs of a way: its nodes and their points. */
+export type Track = Pick<Way, "nodes" | "points">;
+
 const round = ([lat, lng]: Point): Point => [
   Math.round(lat * 1e5) / 1e5,
   Math.round(lng * 1e5) / 1e5,
@@ -316,7 +319,7 @@ function dijkstra(edges: Map<number, [number, number][]>, start: number) {
  * what reaches past it, if that goes on from one of its ends; branches are
  * left out.
  */
-function spine(ways: Way[]): Point[] {
+function spine(ways: Track[]): Point[] {
   const edges = new Map<number, [number, number][]>();
   const at = new Map<number, Point>();
   const link = (a: number, b: number, length: number) => {
@@ -692,7 +695,7 @@ function centreline(route: Point[], tracks: Point[][]): Point[] {
  * Ways stitched end to end where nothing branches, longest first: each
  * track or carriageway as one line.
  */
-function chains(ways: Way[]): Point[][] {
+function chains(ways: Track[]): Point[][] {
   // Per node, how many way ends meet there (an inner node counts twice).
   const degree = new Map<number, number>();
   for (const way of ways)
@@ -700,14 +703,14 @@ function chains(ways: Way[]): Point[][] {
       const end = i === 0 || i === way.nodes.length - 1;
       degree.set(node, (degree.get(node) ?? 0) + (end ? 1 : 2));
     });
-  const byEnd = new Map<number, Way[]>();
+  const byEnd = new Map<number, Track[]>();
   for (const way of ways)
     for (const node of [way.nodes[0], way.nodes.at(-1)!]) {
       const list = byEnd.get(node);
       if (list) list.push(way);
       else byEnd.set(node, [way]);
     }
-  const used = new Set<Way>();
+  const used = new Set<Track>();
   // Follows the line on from `node`, appending oriented points.
   const extend = (node: number, out: Point[]) => {
     for (;;) {
@@ -753,6 +756,32 @@ function wikipediaUrl(value: string | undefined) {
   if (!match) return undefined;
   return `https://${match[1]}.wikipedia.org/wiki/${encodeURIComponent(match[2].replaceAll(" ", "_"))}`;
 }
+
+/**
+ * One end-to-end alignment through the ways of one line, built or not, as
+ * a candidate gets its own: the route between its farthest ends (double
+ * track and loops travelled once, branches and hooks left out), midway
+ * between parallel tracks or carriageways, simplified to at most
+ * `maxPoints`. The agents' drawings start from it (see agent-drawing.ts).
+ */
+export function alignWays(ways: Track[], maxPoints = maxPathPoints): Point[] {
+  const usable = ways.filter(
+    (way) => way.points.length > 1 && way.nodes.length === way.points.length,
+  );
+  if (!usable.length) return [];
+  const path = centreline(spine(usable), chains(usable));
+  if (path.length < 2) return path;
+  let tolerance = 3;
+  let simplified = simplify(path, tolerance);
+  while (simplified.length > maxPoints) simplified = simplify(path, (tolerance *= 1.5));
+  return simplified.map(round);
+}
+
+/** Each way's tracks stitched end to end where nothing branches, longest first. */
+export const trackChains = (ways: Track[]) => chains(ways);
+
+/** A route moved midway between the parallel tracks or carriageways beside it. */
+export const centreOn = (route: Point[], tracks: Point[][]) => centreline(route, tracks);
 
 export function buildOsmCandidates(elements: OverpassWay[]): OsmCandidate[] {
   const ways = elements
