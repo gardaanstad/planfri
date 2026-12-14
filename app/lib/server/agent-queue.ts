@@ -211,7 +211,10 @@ export async function updateQueued(
       if ("error" in change) throw new HttpError(400, change.error);
       if (!change.ids.length) throw new HttpError(422, "Planfri har alt dette forslaget sier.");
     }
-    if (raw === data.raw && input.note === undefined) throw new HttpError(422, "Forslaget er det samme som før.");
+    // Unchanged is still sent to be published: one held before (for a check
+    // since changed, such as a limit) may pass now.
+    if (raw === data.raw && input.note === undefined && !input.publish)
+      throw new HttpError(422, "Forslaget er det samme som før.");
     const drawing = input.drawing ?? (places ? data.drawing : undefined);
     const stored: SuggestionData = { raw, ...(drawing && { drawing }), ...marks };
     await db
