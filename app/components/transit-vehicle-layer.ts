@@ -365,14 +365,15 @@ function rgb(color: string): [number, number, number] {
 type View = { zoom: number; x: number; y: number; width: number; height: number; ratio: number };
 
 /**
- * Draws vehicles on `map`, under the layer named `before`, until removed:
+ * Draws vehicles on `map`, under the layer named `before` (as the layer
+ * is added, after each style set afresh), until removed:
  * `set` gives what to draw, in order, the last on top; `find` the one at a
  * point on the map's container. `onFrame` hears every frame drawn, for
  * what rides along.
  */
 export function vehicleLayer(
   map: maplibregl.Map,
-  { onFrame, before }: { onFrame?: (now: number) => void; before?: string },
+  { onFrame, before }: { onFrame?: (now: number) => void; before?: string | (() => string) },
 ) {
   const root = map.getContainer().closest<HTMLElement>("[data-project-map]") ?? map.getContainer();
   // Over the map, for the line codes; it also says how many vehicles show.
@@ -712,7 +713,8 @@ export function vehicleLayer(
   };
   const add = () => {
     if (map.getLayer(layer.id)) return;
-    map.addLayer(layer, before && map.getLayer(before) ? before : undefined);
+    const under = typeof before === "function" ? before() : before;
+    map.addLayer(layer, under && map.getLayer(under) ? under : undefined);
   };
   add();
   // A style set afresh leaves custom layers out.

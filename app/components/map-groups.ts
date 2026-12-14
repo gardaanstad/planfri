@@ -41,6 +41,18 @@ export type Grouping = {
 };
 
 /**
+ * The groups each project can join, smallest first (see mapGroups): kept
+ * while the project is drawn as it is, as the map groups again at each
+ * zoom step.
+ */
+const chains = new WeakMap<Drawn, string[]>();
+function chainOf(entry: Drawn) {
+  let chain = chains.get(entry);
+  if (!chain) chains.set(entry, (chain = mapGroups(entry.project.city, entry.project.center)));
+  return chain;
+}
+
+/**
  * Groups at a zoom, on the zoom steps. Each city's projects gather at its
  * centre, in a pill carrying its name. Where pills would meet, they merge
  * into the smallest place holding both (an area, a county, a part of the
@@ -67,13 +79,6 @@ export function groupsAt(zoom: number, { drawn, apart, step, keepClear }: Groupi
     );
   };
 
-  // The groups each project can join, smallest first (see mapGroups).
-  const chains = new Map<Drawn, string[]>();
-  const chainOf = (entry: Drawn) => {
-    let chain = chains.get(entry);
-    if (!chain) chains.set(entry, (chain = mapGroups(entry.project.city, entry.project.center)));
-    return chain;
-  };
   /** The smallest place in both chains, if any. */
   const common = (a: string[], b: string[]) => a.find((place) => b.includes(place));
   /** A place's chain from the place up, as a member's chain has it. */

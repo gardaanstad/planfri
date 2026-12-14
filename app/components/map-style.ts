@@ -119,19 +119,39 @@ const labelHalo: Record<BaseTone, string> = {
   light: "rgba(242,242,239,0.92)",
   dark: "rgba(18,18,18,0.9)",
 };
+/** Whether a layer is a city's or town's label, which a group named for it leaves out. */
+const isCityLabel = (layer: maplibregl.LayerSpecification) => {
+  const tier = labelTiers[layer.id];
+  return (tier === "city" || tier === "town") && layer.type === "symbol" && Boolean(layer.filter);
+};
 /**
  * A base style's city and town labels, by layer, with their own filters:
  * a city a group is named for leaves its label out (see projectMarks).
  */
 export function cityLabelFilters(style: maplibregl.StyleSpecification | null) {
   const filters = new Map<string, maplibregl.FilterSpecification>();
-  for (const layer of style?.layers ?? []) {
-    const tier = labelTiers[layer.id];
-    if ((tier === "city" || tier === "town") && layer.type === "symbol" && layer.filter)
-      filters.set(layer.id, layer.filter);
-  }
+  for (const layer of style?.layers ?? [])
+    if (isCityLabel(layer) && "filter" in layer && layer.filter) filters.set(layer.id, layer.filter);
   return filters;
 }
+/** A city or town label's filter, leaving out the places named (sorted) on groups. */
+export const withoutCities = (
+  filter: maplibregl.FilterSpecification,
+  names: readonly string[],
+): maplibregl.FilterSpecification =>
+  names.length
+    ? ["all", filter as maplibregl.ExpressionSpecification, ["!", ["in", norwegianName, ["literal", [...names]]]]]
+    : filter;
+/**
+ * The overview's tiles again, for its city and town labels alone. A new
+ * filter has MapLibre lay out its source's tiles afresh, every layer of
+ * them; the labels' filters change as groups merge and split, so they
+ * have a source of their own, read from the same tiles (the browser's
+ * cache answers the second ask), and only their few labels are laid out
+ * again, not the whole base map.
+ */
+const cityLabelSource = "openmaptiles-places";
+const baseSource = "openmaptiles";
 function placeLabel(layer: maplibregl.LayerSpecification, tone: BaseTone) {
   const tier = labelTiers[layer.id];
   if (!tier || layer.type !== "symbol") return layer;
@@ -213,12 +233,14 @@ const missingImage = (value: unknown) =>
 /**
  * Norwegian place names, not the English ones the styles prefer. On the
  * overview map place names are inked in tiers (see placeLabel) and the other
- * labels step back behind the projects.
+ * labels step back behind the projects; the cities and towns named on
+ * groups (`named`, sorted) leave their labels out.
  */
 export function localize(
   style: maplibregl.StyleSpecification,
   standard: boolean,
   tone: BaseTone,
+  named: readonly string[] = [],
 ): maplibregl.StyleSpecification {
   const palette = !standard ? {} : tone === "light" ? lightOverview : darkOverview;
   const layers = standard
@@ -229,13 +251,23 @@ export function localize(
   // phone to load with the first tiles.
   const base = { ...style };
   if (standard) delete base.sprite;
+  const tiles = standard ? style.sources[baseSource] : undefined;
   return {
     ...base,
     sources: standard
-      ? { ...style.sources, ...roadSignSources, [projectMarks]: noMarks }
+      ? {
+          ...style.sources,
+          ...(tiles && { [cityLabelSource]: tiles }),
+          ...roadSignSources,
+          [projectMarks]: noMarks,
+        }
       : style.sources,
     layers: layers.flatMap((layer): maplibregl.LayerSpecification[] => {
       if (layer.type === "fill" && missingImage(layer.paint?.["fill-pattern"])) return [];
+      if (standard && isCityLabel(layer) && "filter" in layer && layer.filter) {
+        layer = { ...layer, filter: withoutCities(layer.filter, named) };
+        if (tiles && layer.source === baseSource) layer = { ...layer, source: cityLabelSource };
+      }
       const colours = palette[layer.id];
       if (standard) layer = placeLabel(layer, tone);
       if (colours)
@@ -245,10 +277,10 @@ export function localize(
         } as maplibregl.LayerSpecification;
       if (standard) layer = withRoads(layer, tone);
       if (layer.type !== "symbol" || (standard && isRoadSigns(layer))) return [layer];
-      const named = JSON.stringify(layer.layout?.["text-field"] ?? "").includes("name");
+      const nameField = JSON.stringify(layer.layout?.["text-field"] ?? "").includes("name");
       // Keys are only set when changed: MapLibre rejects an undefined `paint`.
       const next = { ...layer };
-      if (named) next.layout = { ...layer.layout, "text-field": norwegianName };
+      if (nameField) next.layout = { ...layer.layout, "text-field": norwegianName };
       if (missingImage(layer.layout?.["icon-image"])) {
         next.layout = { ...next.layout };
         delete next.layout["icon-image"];
@@ -494,5 +526,7 @@ function warmBasemap() {
 }
 if (typeof window !== "undefined") {
   addBasemapProtocol();
-  if (basemapEnabled()) warmBasemap();
+  // In a task of its own, out of the one evaluating MapLibre's code, long
+  // already: each ask takes a few milliseconds of a slow phone's time.
+  if (basemapEnabled()) setTimeout(warmBasemap);
 }

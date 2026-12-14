@@ -14,6 +14,7 @@ import type { TransitMarks } from "./transit-state";
 import type { BaseTone } from "./map-style";
 import type { XY } from "./map-view";
 import { mapTooltip, type MapTooltip } from "./map-tooltip";
+import { beneathCandidates } from "./map-osm";
 
 /** A station on the transit layer, as a press on the map picks it. */
 export type TransitStation = {
@@ -639,7 +640,7 @@ export function useTransitLayer(
       },
       onLoading: setVehiclesLoading,
       // Under the candidates and projects.
-      before: "osm-casing",
+      before: () => beneathCandidates(map),
     });
     vehicles.current = shown;
     transitRemark.current();

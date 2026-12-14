@@ -24,6 +24,9 @@ export function watchRemoval(map: maplibregl.Map) {
  */
 export const mapAlive = (map: maplibregl.Map) => !removedMaps.has(map);
 
+/** The furthest in a map zooms. */
+export const mapMaxZoom = 19;
+
 /** MapLibre's zoom for one of ours. */
 export const glZoom = (zoom: number) => zoom - 1;
 /** Our zoom, as the map stands. */
@@ -32,9 +35,9 @@ export const zoomOf = (map: maplibregl.Map) => map.getZoom() + 1;
 const maxLatitude = 85.0511287798;
 
 /** A point in world pixels at zoom 0, the world 256 wide (spherical Mercator). */
-export function worldOf([lat, lng]: Point): XY {
-  const s = Math.sin((Math.max(-maxLatitude, Math.min(maxLatitude, lat)) * Math.PI) / 180);
-  return [((lng + 180) / 360) * 256, (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * 256];
+export function worldOf(point: Point): XY {
+  const s = Math.sin((Math.max(-maxLatitude, Math.min(maxLatitude, point[0])) * Math.PI) / 180);
+  return [((point[1] + 180) / 360) * 256, (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * 256];
 }
 
 /** The point at a place in world pixels at zoom 0. */
@@ -54,9 +57,10 @@ export type View = {
 };
 
 export function viewOf(map: maplibregl.Map): View {
-  const container = map.getContainer();
-  const width = container.clientWidth;
-  const height = container.clientHeight;
+  // The size the map last took (it follows its container: see ProjectMap),
+  // as it draws, rather than the container's, read off a page that may
+  // have to be laid out for it first.
+  const { width, height } = map.transform;
   const zoom = zoomOf(map);
   const scale = 2 ** zoom;
   const center = map.getCenter();
@@ -65,9 +69,9 @@ export function viewOf(map: maplibregl.Map): View {
 }
 
 /** Where a world point lies in the view, in pixels from its top-left corner. */
-export const screenOf = (view: View, [x, y]: XY): XY => [x * view.scale - view.left, y * view.scale - view.top];
+export const screenOf = (view: View, at: XY): XY => [at[0] * view.scale - view.left, at[1] * view.scale - view.top];
 /** The world point at a pixel of the view. */
-export const worldAt = (view: View, [x, y]: XY): XY => [(x + view.left) / view.scale, (y + view.top) / view.scale];
+export const worldAt = (view: View, at: XY): XY => [(at[0] + view.left) / view.scale, (at[1] + view.top) / view.scale];
 
 /** The extent of some points in world pixels. */
 export function boxOf(points: Point[]): Box {
@@ -140,11 +144,17 @@ export function framing(
 }
 
 // ---------------------------------------------------------------------------
-// Plane geometry.
+// Plane geometry. The loops index their points rather than destructure them:
+// they run first as the map comes up, before the engine has optimized them,
+// where unpacking an array goes through its iterator, several times slower.
 
-const distanceToSegment = ([px, py]: XY, [ax, ay]: XY, [bx, by]: XY) => {
-  const dx = bx - ax;
-  const dy = by - ay;
+const distanceToSegment = (p: XY, a: XY, b: XY) => {
+  const px = p[0];
+  const py = p[1];
+  const ax = a[0];
+  const ay = a[1];
+  const dx = b[0] - ax;
+  const dy = b[1] - ay;
   const length = dx * dx + dy * dy;
   const t = length ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / length)) : 0;
   return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
@@ -176,25 +186,33 @@ export function distanceToPath(at: XY, points: XY[], closed: boolean) {
  */
 export function innerWidth(ring: XY[]): number {
   if (ring.length < 3) return 0;
-  const box = ring.reduce<Box>(
-    ([x0, y0, x1, y1], [x, y]) => [Math.min(x0, x), Math.min(y0, y), Math.max(x1, x), Math.max(y1, y)],
-    [Infinity, Infinity, -Infinity, -Infinity],
-  );
+  const box: Box = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const point of ring) {
+    box[0] = Math.min(box[0], point[0]);
+    box[1] = Math.min(box[1], point[1]);
+    box[2] = Math.max(box[2], point[0]);
+    box[3] = Math.max(box[3], point[1]);
+  }
   let best: XY = [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2];
   let radius = insideRing(best, ring) ? distanceToPath(best, ring, true) : 0;
   let cell = Math.max(box[2] - box[0], box[3] - box[1]) / 16;
   let around: XY = best;
+  // The side that last came as near as the best yet: the next spot, close
+  // by, is most often as near to it too.
+  let near = 0;
   for (let round = 0; round < 3 && cell > 0; round++) {
     const steps = round ? 4 : 8;
     for (let i = -steps; i <= steps; i++)
       for (let j = -steps; j <= steps; j++) {
         const at: XY = [around[0] + i * cell, around[1] + j * cell];
         if (!insideRing(at, ring)) continue;
-        const distance = distanceToPath(at, ring, true);
-        if (distance > radius) {
-          radius = distance;
-          best = at;
-        }
+        // Only a spot further from every side than the best yet counts: the
+        // sides are measured until one is as near, mostly the first few.
+        near = nearSide(at, ring, radius, near);
+        if (near >= 0) continue;
+        near = 0;
+        radius = distanceToPath(at, ring, true);
+        best = at;
       }
     around = best;
     cell /= 4;
@@ -202,11 +220,28 @@ export function innerWidth(ring: XY[]): number {
   return radius * 2;
 }
 
-export function insideRing([x, y]: XY, ring: XY[]) {
+/**
+ * A side of a ring within `radius` of a point, looked for from the side
+ * `from` on, or -1 if every side is further.
+ */
+function nearSide(at: XY, ring: XY[], radius: number, from: number) {
+  const count = ring.length;
+  for (let step = 0; step < count; step++) {
+    const index = (from + step) % count;
+    if (distanceToSegment(at, ring[index], ring[(index + 1) % count]) <= radius) return index;
+  }
+  return -1;
+}
+
+export function insideRing(at: XY, ring: XY[]) {
+  const x = at[0];
+  const y = at[1];
   let inside = false;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const [xi, yi] = ring[i];
-    const [xj, yj] = ring[j];
+    const xi = ring[i][0];
+    const yi = ring[i][1];
+    const xj = ring[j][0];
+    const yj = ring[j][1];
     if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
   }
   return inside;

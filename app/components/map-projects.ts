@@ -28,12 +28,14 @@ import {
   transportMode,
 } from "../lib/data";
 import { isUncertain } from "../lib/time-travel";
-import { type Box, distanceToPath, glZoom, innerWidth, insideRing, worldOf, type XY } from "./map-view";
+import { type Box, distanceToPath, glZoom, innerWidth, insideRing, mapMaxZoom, worldOf, type XY } from "./map-view";
 
 type Expression = maplibregl.ExpressionSpecification;
 type Layer = maplibregl.LayerSpecification;
 
 export const shapeSource = "projects";
+/** The lowest of the projects' layers, which what's drawn beneath them goes under. */
+export const lowestProjectLayer = "p-district-band";
 export const dotSource = "project-dots";
 /** Whether a project is open: the others step back. Global state, see `setSelecting`. */
 export const selectingState = "projectSelecting";
@@ -90,8 +92,14 @@ const lineMode = (project: ListProject) =>
     ? transportMode(project.categories)
     : null;
 
-/** A status colour a little more vivid, for an alignment under the pointer. */
+/** A status colour a little more vivid, for an alignment under the pointer; one per status. */
+const brightened = new Map<string, string>();
 const brighter = (hex: string) => {
+  let bright = brightened.get(hex);
+  if (bright === undefined) brightened.set(hex, (bright = brighten(hex)));
+  return bright;
+};
+const brighten = (hex: string) => {
   const [r, g, b] = [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255);
   const max = Math.max(r, g, b);
   const min = Math.min(r, g, b);
@@ -157,7 +165,9 @@ export function drawnOf(project: ListProject): Drawn {
   const kind: ShapeKind | null = !enough || isDot(project) ? null : district ? "district" : line ? "line" : "area";
   const world = kind ? project.geometry.map(worldOf) : [];
   let box: Box | null = null;
-  for (const [x, y] of world) {
+  for (const point of world) {
+    const x = point[0];
+    const y = point[1];
     if (!box) box = [x, y, x, y];
     else {
       if (x < box[0]) box[0] = x;
@@ -180,8 +190,10 @@ export function drawnOf(project: ListProject): Drawn {
   };
 }
 
+/** GeoJSON's longitude first, latitude second. */
+const position = (point: Point): GeoJSON.Position => [point[1], point[0]];
 const ring = (points: Point[]): GeoJSON.Position[] => {
-  const ring = points.map(([lat, lng]) => [lng, lat]);
+  const ring = points.map(position);
   const [first] = ring;
   const last = ring[ring.length - 1];
   if (first[0] !== last[0] || first[1] !== last[1]) ring.push([...first]);
@@ -230,7 +242,7 @@ export function shapeFeature(drawn: Drawn): GeoJSON.Feature<GeoJSON.Geometry, Sh
   const color = statuses[project.status].color;
   const geometry: GeoJSON.Geometry =
     kind === "line"
-      ? { type: "LineString", coordinates: project.geometry.map(([lat, lng]) => [lng, lat]) }
+      ? { type: "LineString", coordinates: project.geometry.map(position) }
       : { type: "Polygon", coordinates: [ring(project.geometry)] };
   return {
     type: "Feature",
@@ -414,7 +426,10 @@ export function projectLayers({ halo, accent }: MapInk): Layer[] {
 
   const notDistrict: maplibregl.FilterSpecification = ["!=", ["get", "kind"], "district"];
   const shown: Expression = ["!", tierIs(Tier.Hidden)];
-  const focused: Expression = ["all", flag("focused"), shown];
+  // A layer's lines have no width but in the tier it draws, so whatever has
+  // a width is shown: focus alone says whether it's ringed. (The fewer the
+  // expressions, the sooner the map is made.)
+  const focused = flag("focused");
   /** The keyboard's ring: what has focus draws its own line in the accent, 5px wide. */
   const ringed = (width: number | Expression): Expression => ["case", focused, 5, width];
   const inkOf = (ink: Expression): Expression => ["case", focused, accent, ink];
@@ -430,23 +445,31 @@ export function projectLayers({ halo, accent }: MapInk): Layer[] {
   // world pixels at our zoom 0, MapLibre's zoom z ours less one).
   const emphasizedDistrict: Expression = ["any", flag("emphasized"), flag("hovered")];
   const band = (emphasized: boolean) => districtBand(emphasized).weight / 2;
-  const bandAt = (share: number, hidden: number | null): Expression => [
-    "interpolate",
-    ["exponential", 2],
-    ["zoom"],
-    ...Array.from({ length: 23 }, (_, z) => {
-      const width: Expression = [
-        "*",
-        share,
-        ["min", ["case", flag("emphasized"), band(true), band(false)], ["*", ["get", "inner"], 2 ** (z + 1) / 2]],
-      ];
-      return [z, hidden === null ? width : ["case", shown, width, hidden]];
-    }).flat(),
+  // A stop at each of MapLibre's whole zooms up to where the map stops, no
+  // further (each a little of the layer's making): beyond it the last holds.
+  const zooms = Array.from({ length: Math.ceil(glZoom(mapMaxZoom)) + 1 }, (_, z) => z);
+  // Its widest (`cap`) and whether it shows (`on`) are worked out once, not
+  // at every stop, and its share of the band (the offset's half) is in the
+  // figures, halving exactly.
+  const bandAt = (share: 1 | 0.5, hideable: boolean): Expression => [
+    "let",
+    "cap",
+    ["case", flag("emphasized"), band(true) * share, band(false) * share],
+    ...(hideable ? ["on", shown] : []),
+    [
+      "interpolate",
+      ["exponential", 2],
+      ["zoom"],
+      ...zooms.flatMap((z) => {
+        const width: Expression = ["min", ["var", "cap"], ["*", ["get", "inner"], (2 ** (z + 1) / 2) * share]];
+        return [z, hideable ? ["case", ["var", "on"], width, 0] : width];
+      }),
+    ],
   ] as Expression;
-  line("p-district-band", isKind("district"), { "line-join": "miter", "line-miter-limit": 100 }, {
+  line(lowestProjectLayer, isKind("district"), { "line-join": "miter", "line-miter-limit": 100 }, {
     "line-color": color(false),
-    "line-width": bandAt(1, 0),
-    "line-offset": bandAt(0.5, null),
+    "line-width": bandAt(1, true),
+    "line-offset": bandAt(0.5, false),
     "line-opacity": faded(["case", emphasizedDistrict, 0.3, 0.2]),
   });
   line("p-district-edge", isKind("district"), round, {
@@ -626,8 +649,8 @@ export function hitAt(
     }
     if (shape === Tier.Hidden || !drawn.box) continue;
     const near = (drawn.kind === "area" ? 2 : reach) / scale;
-    const [x0, y0, x1, y1] = drawn.box;
-    if (at[0] < x0 - near || at[0] > x1 + near || at[1] < y0 - near || at[1] > y1 + near) continue;
+    const box = drawn.box;
+    if (at[0] < box[0] - near || at[0] > box[2] + near || at[1] < box[1] - near || at[1] > box[3] + near) continue;
     if (drawn.kind === "line") {
       if (distanceToPath(at, drawn.world, false) <= near) offer({ drawn, part: "shape" }, shape, order);
     } else if (drawn.kind === "area") {

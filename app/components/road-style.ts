@@ -262,6 +262,12 @@ type Sign = {
   depth: number;
   order: number;
 };
+/** The roads that may be numbered at some zoom (see `numbered`), as the tiles are asked for them. */
+const numberedRoads: maplibregl.FilterSpecification = [
+  "all",
+  ["has", "ref"],
+  ["match", ["get", "class"], ["motorway", "trunk", "primary", "secondary"], true, false],
+];
 /** The zoom the plates are worked out from, and how far out from there. */
 const farthest = 5;
 const rank: Record<string, number> = { motorway: 0, trunk: 1, primary: 2, secondary: 3 };
@@ -291,8 +297,9 @@ function signPoints(map: maplibregl.Map, before: Placed): GeoJSON.FeatureCollect
   const zoom = map.getZoom();
   const level = Math.round(zoom);
   const scale = 512 * 2 ** level;
-  const world = ([lng, lat]: GeoJSON.Position): Point => {
-    const sin = Math.sin((Math.max(-85, Math.min(85, lat)) * Math.PI) / 180);
+  const world = (position: GeoJSON.Position): Point => {
+    const lng = position[0];
+    const sin = Math.sin((Math.max(-85, Math.min(85, position[1])) * Math.PI) / 180);
     return [
       ((lng + 180) / 360) * scale,
       (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * scale,
@@ -301,7 +308,8 @@ function signPoints(map: maplibregl.Map, before: Placed): GeoJSON.FeatureCollect
   // A pixel on screen, in this grid's pixels.
   const pixel = 2 ** (level - zoom);
   const signs: Sign[] = [];
-  for (const feature of map.querySourceFeatures(roadSource, { sourceLayer: roadNames })) {
+  const features = map.querySourceFeatures(roadSource, { sourceLayer: roadNames, filter: numberedRoads, validate: false });
+  for (const feature of features) {
     const { ref: rawRef, class: roadClass, route_1_network: network } = feature.properties ?? {};
     if (rawRef == null || typeof roadClass !== "string") continue;
     const ref = String(rawRef);
@@ -342,7 +350,7 @@ function signPoints(map: maplibregl.Map, before: Placed): GeoJSON.FeatureCollect
   for (const sign of signs) {
     const near = now
       .get(sign.ref)
-      ?.find(([x, y]) => Math.hypot(x - sign.at[0], y - sign.at[1]) < 10 * pixel);
+      ?.find((at) => Math.hypot(at[0] - sign.at[0], at[1] - sign.at[1]) < 10 * pixel);
     if (near) sign.at = near;
   }
   // Zoom by zoom from far out, each keeping the plates of the one before and
@@ -383,14 +391,19 @@ function signPoints(map: maplibregl.Map, before: Placed): GeoJSON.FeatureCollect
  * roads a little differently (where a road's numbers join, which roads
  * there are), so plates worked out from the last zoom's tiles would shift
  * again as the new ones came in. Placing them again moves none that still
- * fit. Nothing to do on a map without them.
+ * fit. Nothing to do on a map without them. Worked out once the page is
+ * idle too, in a task of its own: reading the roads out of the tiles comes
+ * to tens of milliseconds on a phone, which on the frame the map came to
+ * rest on would make it a long one.
  */
 export function placeRoadSigns(map: maplibregl.Map) {
   let last = "";
   let placed: Placed = new Map();
   let stale = true;
+  let waiting: (() => void) | null = null;
   const place = () => {
-    if (!stale) return;
+    waiting = null;
+    if (!stale || map.isMoving()) return;
     const source = map.getSource<maplibregl.GeoJSONSource>(roadSignSource);
     if (!source) return;
     stale = false;
@@ -403,6 +416,9 @@ export function placeRoadSigns(map: maplibregl.Map) {
     if (json === last) return;
     last = json;
     source.setData(data);
+  };
+  const idle = () => {
+    if (stale && !waiting) waiting = whenIdle(place);
   };
   const moved = () => {
     stale = true;
@@ -418,14 +434,25 @@ export function placeRoadSigns(map: maplibregl.Map) {
   };
   map.on("moveend", moved);
   map.on("sourcedata", tiles);
-  map.on("idle", place);
+  map.on("idle", idle);
   map.on("style.load", restyled);
   return () => {
+    waiting?.();
     map.off("moveend", moved);
     map.off("sourcedata", tiles);
-    map.off("idle", place);
+    map.off("idle", idle);
     map.off("style.load", restyled);
   };
+}
+
+/** Runs `task` once the page is idle, or within half a second; returns what cancels it. */
+function whenIdle(task: () => void) {
+  if (typeof requestIdleCallback === "function") {
+    const handle = requestIdleCallback(task, { timeout: 500 });
+    return () => cancelIdleCallback(handle);
+  }
+  const handle = setTimeout(task, 50);
+  return () => clearTimeout(handle);
 }
 
 /** The plates' own source, empty until placed. */

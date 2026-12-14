@@ -39,12 +39,12 @@ import {
   localize,
   mapAttribution,
   type MapLayer,
-  norwegianName,
   osmAttribution,
   projectMarks,
   type ProjectMarks,
   readBaseStyle,
   transformBasemapRequest,
+  withoutCities,
 } from "./map-style";
 import MapLegend from "./map-legend";
 import {
@@ -59,6 +59,7 @@ import {
   framing,
   glZoom,
   limitsOf,
+  mapMaxZoom,
   pointOf,
   viewOf,
   watchRemoval,
@@ -194,6 +195,9 @@ const layerThumb =
   "flex h-8 w-10 shrink-0 items-center justify-center rounded-md border border-border";
 // A part of an overlay: its icon unframed, its label under the overlay's.
 const nestedThumb = "flex h-8 w-10 shrink-0 items-center justify-center text-muted";
+
+/** The cities named on groups, in order, whose own labels the overview leaves out. */
+const namedCities = (marks: ProjectMarks) => [...(marks.cities ?? [])].sort();
 
 /** The halo round shapes and dots, in the base map's tone (see project-map.css). */
 const haloOf = (tone: BaseTone) => (tone === "dark" ? "rgb(12,12,12)" : "#ffffff");
@@ -584,7 +588,7 @@ export default function ProjectMap({
   const compose = (): maplibregl.StyleSpecification => {
     const { layer, tone, transit, network, speeds, selecting, osmSelecting } = styleInputs.current;
     const base = baseJson.current;
-    let style = base ? localize(base, layer === "standard", tone) : blankStyle;
+    let style = base ? localize(base, layer === "standard", tone, namedCities(marksRef.current)) : blankStyle;
     const kit = kitRef.current;
     if (transit && kit) {
       style = kit.withTransit(style, tone, network, transitQuiet.current, speeds);
@@ -599,6 +603,8 @@ export default function ProjectMap({
       if (source && sources[id]) sources[id] = source.serialize();
     }
     const halo = haloOf(tone);
+    // The candidates' source and layers only while there are any (their mode).
+    const candidates = osmData.current.features.length > 0;
     const accent =
       (container.current && getComputedStyle(container.current).getPropertyValue("--color-accent").trim()) ||
       "#1f5a43";
@@ -611,13 +617,13 @@ export default function ProjectMap({
       },
       sources: {
         ...sources,
-        [osmSource]: { type: "geojson", data: osmData.current, promoteId: "id" },
+        ...(candidates && { [osmSource]: { type: "geojson", data: osmData.current, promoteId: "id" } }),
         ...(() => {
           const { shapes, dots } = projectLayer.current?.data ?? emptyProjectData();
           return projectSources(shapes, dots);
         })(),
       },
-      layers: [...style.layers, ...osmLayers(halo), ...projectLayers({ halo, accent })],
+      layers: [...style.layers, ...(candidates ? osmLayers(halo) : []), ...projectLayers({ halo, accent })],
     };
   };
 
@@ -665,7 +671,7 @@ export default function ProjectMap({
       center: [startCenter[1], startCenter[0]],
       zoom: glZoom(opening?.zoom ?? 13),
       minZoom: glZoom(draw ? 4 : 3),
-      maxZoom: glZoom(19),
+      maxZoom: glZoom(mapMaxZoom),
       // Explorer: half steps, so all of Norway fits snugly above the mobile
       // drawer as well as beside the desktop list.
       zoomSnap: draw ? 1 : 0.5,
@@ -954,7 +960,10 @@ export default function ProjectMap({
     });
     // The scale bar follows the view; previews are too small for one.
     const measure = () => {
-      if (!preview) setScale(scaleOf(map, 80));
+      if (preview) return;
+      const next = scaleOf(map, 80);
+      // Unchanged after a pan, as it mostly is: nothing to draw again.
+      setScale((now) => (now?.width === next.width && now.label === next.label ? now : next));
     };
     map.on("moveend", measure);
     measure();
@@ -1046,31 +1055,40 @@ export default function ProjectMap({
     if (!styled || !map) return;
     const root = map.getContainer().parentElement;
     const stopSigns = placeRoadSigns(map);
-    // A style set afresh starts without marks.
+    // The marks as last given to their source, and that source: one set
+    // afresh (a style built anew, the overview chosen again) starts with
+    // the marks the style carried, or none.
     let marksPushed: ProjectMarks | null = null;
+    let pushedTo: maplibregl.Source | undefined;
     const push = () => {
       const source = map.getSource<maplibregl.GeoJSONSource>(projectMarks);
-      if (!source || marksPushed === marksRef.current) return;
-      marksPushed = marksRef.current;
-      const { cities = [], ...marks } = marksPushed;
-      source.setData(marks);
+      if (!source) return;
+      if (source !== pushedTo) {
+        pushedTo = source;
+        marksPushed = null;
+      }
+      const next = marksRef.current;
+      if (marksPushed !== next) {
+        // A source as it starts, with nothing to mark yet, is left so.
+        if (marksPushed || next.features.length)
+          source.setData({ type: "FeatureCollection", features: next.features });
+        marksPushed = next;
+      }
       // Refiltering lays the labels' tiles out again: only when it changes.
       // The overview's labels only: it's the map the groups are named on.
-      const names = [...cities].sort();
+      // The style is made with them as they stand (compose), so this is
+      // only for groups placed since.
+      const names = namedCities(next);
       const overview = styleInputs.current.layer === "standard" ? baseJson.current : null;
       for (const [id, filter] of cityLabelFilters(overview)) {
         if (!map.getLayer(id)) continue;
-        const next: maplibregl.FilterSpecification = names.length
-          ? ["all", filter as maplibregl.ExpressionSpecification, ["!", ["in", norwegianName, ["literal", names]]]]
-          : filter;
-        if (JSON.stringify(map.getFilter(id)) !== JSON.stringify(next)) map.setFilter(id, next);
+        const wanted = withoutCities(filter, names);
+        if (JSON.stringify(map.getFilter(id)) !== JSON.stringify(wanted))
+          map.setFilter(id, wanted, { validate: import.meta.env.DEV });
       }
     };
     labelMarks.current = push;
-    const restyled = () => {
-      marksPushed = null;
-      push();
-    };
+    const restyled = push;
     // Whether the transit layer's network is in; for tests.
     const sourced = (event: maplibregl.MapSourceDataEvent) => {
       if (event.sourceId === "transit" && event.isSourceLoaded)
@@ -1442,7 +1460,10 @@ export default function ProjectMap({
     if (!styled || !map) return;
     const lines = osmLines ?? [];
     osmData.current = osmFeatures(lines);
-    map.getSource<maplibregl.GeoJSONSource>(osmSource)?.setData(osmData.current);
+    const source = map.getSource<maplibregl.GeoJSONSource>(osmSource);
+    // The style has the candidates' layers only while there are any.
+    if (Boolean(source) !== osmData.current.features.length > 0) restyle.current();
+    else source?.setData(osmData.current);
     if (!lines.length) return;
     const made = osmCandidates(map, lines, {
       draw,

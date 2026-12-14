@@ -191,7 +191,11 @@ export function showVehicles(
     onPick,
     onLoading,
     before,
-  }: { onPick?: (vehicle: Vehicle | null) => void; onLoading?: (loading: boolean) => void; before?: string } = {},
+  }: {
+    onPick?: (vehicle: Vehicle | null) => void;
+    onLoading?: (loading: boolean) => void;
+    before?: string | (() => string);
+  } = {},
 ) {
   const moving = reducedMotion() ? 0 : glide;
   const coarse = window.matchMedia("(pointer: coarse)").matches;

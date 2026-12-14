@@ -14,6 +14,7 @@ import {
   osmStatusLabels,
 } from "../lib/osm-candidates";
 import { boxOf, distanceToPath, type Pointer, viewOf, worldAt, worldOf, type XY } from "./map-view";
+import { lowestProjectLayer } from "./map-projects";
 import { mapTooltip } from "./map-tooltip";
 import { placeOverBox, standInLayer } from "./map-stand-ins";
 
@@ -33,6 +34,16 @@ const osmLineWeight = (selected: boolean) => (selected ? 6 : 3.5);
 const osmHoverWeight = 5.5;
 // Proposed lines dotted: round dots spaced evenly at every zoom.
 const osmDots = [0.1, 7];
+
+/** The lowest of the candidates' layers. */
+const lowestCandidateLayer = "osm-casing";
+/**
+ * The layer what's drawn beneath the candidates and the projects goes
+ * under: the candidates' lowest while they're drawn (only in their mode),
+ * else the projects'.
+ */
+export const beneathCandidates = (map: maplibregl.Map) =>
+  map.getLayer(lowestCandidateLayer) ? lowestCandidateLayer : lowestProjectLayer;
 
 /** The candidates' layers, their halo in the base map's tone. */
 export function osmLayers(halo: string): maplibregl.LayerSpecification[] {
@@ -85,7 +96,7 @@ export function osmLayers(halo: string): maplibregl.LayerSpecification[] {
   return [
     // Casings first, so no candidate's halo cuts through another's line.
     {
-      id: "osm-casing",
+      id: lowestCandidateLayer,
       type: "line",
       source: osmSource,
       layout: round,

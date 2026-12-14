@@ -119,6 +119,8 @@ type GroupMarker = {
   hides: string[];
   /** A circle's width and height; a pill's is read off the page. */
   size: number | null;
+  /** A pill's box as the page last laid it out, once it has. */
+  box: { width: number; height: number } | null;
 };
 
 export type ProjectData = { shapes: GeoJSON.FeatureCollection; dots: GeoJSON.FeatureCollection };
@@ -220,12 +222,15 @@ export function createProjectLayer(
     }
     if (appearing.size) appearFrame = requestAnimationFrame(fadeIn);
   };
+  // Whether the projects have been placed once: the dots placed first, as
+  // the map comes up, show at once rather than fading in.
+  let placed = false;
   const setDot = (entry: Entry, next: DotState, force = false) => {
     if ((!force && sameDot(entry.dotState, next)) || !mapAlive(map)) return;
     const appears = entry.dotState.tier === Tier.Hidden && next.tier !== Tier.Hidden;
     entry.dotState = next;
     const state = featureState(next);
-    if (appears && !force && !reducedMotion()) {
+    if (appears && placed && !force && !reducedMotion()) {
       appearing.set(entry.project.id, performance.now());
       Object.assign(state, appearState(0));
       appearFrame ||= requestAnimationFrame(fadeIn);
@@ -376,7 +381,11 @@ export function createProjectLayer(
   let groupedAt: number | null = null;
   const step = () => map.getZoomSnap() || 1;
   const stepAt = () => Math.floor(zoomOf(map) / step() + 1e-6) * step();
+  // The first grouping, waiting for a task of its own (see setProjects).
+  let firstGrouping = 0;
   const cluster = () => {
+    window.clearTimeout(firstGrouping);
+    firstGrouping = 0;
     groupOf.clear();
     // Grouped on the zoom step at or below where the map is: a group
     // splits once the map is in far enough for its parts to stand apart.
@@ -412,7 +421,7 @@ export function createProjectLayer(
       // A group gaining or losing its city's name is drawn afresh.
       if (marker && marker.city !== city) {
         if (marker.marker.getElement().contains(document.activeElement)) lostFocus = list.map((project) => project.id);
-        marker.marker.remove();
+        dropMarker(marker);
         marker = undefined;
       }
       const where = pointOf(at);
@@ -435,7 +444,7 @@ export function createProjectLayer(
       if (!kept.has(key)) {
         if (groupTip.key === key) groupTip.hide();
         if (marker.marker.getElement().contains(document.activeElement)) lostFocus = key.split(" ");
-        marker.marker.remove();
+        dropMarker(marker);
         groupMarkers.delete(key);
       }
     for (const entry of drawn.values()) {
@@ -467,7 +476,9 @@ export function createProjectLayer(
           .find(Boolean) ?? map.getCanvas();
       next.focus({ preventScroll: true });
     }
-    options.onMarks(marks());
+    placed = true;
+    // New pills' marks wait for the page to lay them out (see pillSizes).
+    if (![...groupMarkers.values()].some((group) => group.city && !group.box)) options.onMarks(marks());
     layout();
   };
   /** The dots and groups as placed, for the base map's labels to keep clear of. */
@@ -478,8 +489,7 @@ export function createProjectLayer(
       properties: { size },
     });
     // A pill, wider than tall, is marked by a row of squares its height.
-    const pillMarks = (marker: maplibregl.Marker) => {
-      const box = marker.getElement().firstElementChild?.getBoundingClientRect();
+    const pillMarks = ({ marker, box }: GroupMarker) => {
       if (!box?.height) return [];
       const lngLat = marker.getLngLat();
       const at = map.project(lngLat);
@@ -495,19 +505,42 @@ export function createProjectLayer(
       type: "FeatureCollection",
       cities,
       features: [
-        ...[...groupMarkers.values()].flatMap(({ marker, city, hides, size }) => {
+        ...[...groupMarkers.values()].flatMap((group) => {
+          const { marker, city, hides, size } = group;
           if (!city) {
             const lngLat = marker.getLngLat();
             return [mark([lngLat.lat, lngLat.lng], size ?? 0)];
           }
           cities.push(...hides);
-          return pillMarks(marker);
+          return pillMarks(group);
         }),
         ...[...drawn.values()]
           .filter((entry) => entry.dotState.tier !== Tier.Hidden)
           .map((entry) => mark(entry.dot, dotRadius(entry.dotState.grown) * 2 + 2)),
       ],
     };
+  };
+  // Pills' sizes, as the page lays them out: measuring them as they're
+  // made would have the page laid out there and then, in the middle of
+  // the map's work, and again once it's done. Their marks follow.
+  const pillOf = new WeakMap<Element, GroupMarker>();
+  const pillSizes = new ResizeObserver((records) => {
+    let changed = false;
+    for (const { target, borderBoxSize } of records) {
+      const group = pillOf.get(target);
+      const size = borderBoxSize[0];
+      if (!group || !size) continue;
+      const box = { width: size.inlineSize, height: size.blockSize };
+      if (group.box && group.box.width === box.width && group.box.height === box.height) continue;
+      group.box = box;
+      changed = true;
+    }
+    if (changed && mapAlive(map)) options.onMarks(marks());
+  });
+  const dropMarker = ({ marker }: GroupMarker) => {
+    const inner = marker.getElement().firstElementChild;
+    if (inner) pillSizes.unobserve(inner);
+    marker.remove();
   };
   /** A group's marker: a count in a circle, or a place's name and count in a pill. */
   const groupMarker = (list: ListProject[], city: string | undefined, key: string): GroupMarker => {
@@ -556,7 +589,12 @@ export function createProjectLayer(
     // Placed before it's added, so it never shows at the corner.
     const where = list.length ? list[0].center : ([0, 0] as Point);
     marker.setLngLat([where[1], where[0]]).addTo(map);
-    return { marker, city, hides: [], size };
+    const group: GroupMarker = { marker, city, hides: [], size, box: null };
+    if (city) {
+      pillOf.set(inner, group);
+      pillSizes.observe(inner);
+    }
+    return group;
   };
   /** Whether a project is drawn over the rest: open, or hovered unless a proposal. */
   const isUp = (id: string, project: ListProject) =>
@@ -764,7 +802,12 @@ export function createProjectLayer(
       data = dataOf(list);
       map.getSource<maplibregl.GeoJSONSource>(shapeSource)?.setData(data.shapes);
       map.getSource<maplibregl.GeoJSONSource>(dotSource)?.setData(data.dots);
-      regroup();
+      // As the map comes up, the projects are grouped in a task after this
+      // one, while MapLibre's worker cuts their tiles: two shorter tasks
+      // rather than one long one, and nothing drawn any later. After that,
+      // at once, so the groups never lag the projects drawn.
+      if (placed) regroup();
+      else firstGrouping ||= window.setTimeout(regroup);
     },
     select(id) {
       const previous = selectedId;
@@ -798,7 +841,9 @@ export function createProjectLayer(
     },
     destroy() {
       cancelAnimationFrame(appearFrame);
+      window.clearTimeout(firstGrouping);
       modality.disconnect();
+      pillSizes.disconnect();
       map.off("moveend", settled);
       hoverTip.remove();
       hintTip.remove();
