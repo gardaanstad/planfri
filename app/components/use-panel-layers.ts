@@ -17,17 +17,22 @@ export type Layer =
   | "users"
   | "account"
   | "transit"
+  | "entry"
   | "project"
   | "profile"
   | "editor";
-const layerOrder: Layer[] = [
+/**
+ * The panels' order; an entry (see `lib/entries.ts`) lies under the project
+ * opened from it, or over the one it was opened from.
+ */
+const layerOrder = (entryOverProject: boolean): Layer[] => [
   "saved",
   "alerts",
   "suggestions",
   "users",
   "account",
   "transit",
-  "project",
+  ...(entryOverProject ? ["project", "entry"] as const : ["entry", "project"] as const),
   "profile",
   "editor",
 ];
@@ -39,10 +44,13 @@ const layerOrder: Layer[] = [
  */
 export function usePanelLayers({
   live,
+  entryOverProject = false,
   isMobile,
   panelRef,
 }: {
   live: Layer[];
+  /** The entry lies over the project, not under it. */
+  entryOverProject?: boolean;
   isMobile: boolean;
   /** The desktop sidebar the panels are in. */
   panelRef: RefObject<HTMLElement | null>;
@@ -67,7 +75,7 @@ export function usePanelLayers({
     held = isMobile && added.length ? removed : [];
     setHeld(held);
   }
-  const layers = layerOrder.filter(
+  const layers = layerOrder(entryOverProject).filter(
     (layer) => live.includes(layer) || exiting.includes(layer),
   );
   const leaving = (layer: Layer) =>
@@ -124,7 +132,7 @@ export function usePanelLayers({
   }
   useEffect(() => {
     const gone = shownLayers.current.filter(
-      (layer) => layer !== "project" && !live.includes(layer),
+      (layer) => layer !== "project" && layer !== "entry" && !live.includes(layer),
     );
     shownLayers.current = live;
     for (const layer of gone) {

@@ -7,12 +7,11 @@
  * To give a developer more: add its entry here. A logo goes in
  * `public/utviklere/<slug>.svg` (or .png) and is named in `logo`; a
  * section is one of `DeveloperSectionKind`, each drawn by
- * `developer-sections.tsx` from the developer's projects.
+ * `entry-sections.tsx` from the developer's projects. Every entry lists its
+ * projects with their timelines under them (`ProjectTimelines`).
  */
 
 export type DeveloperSectionKind =
-  /** When each project is being built, as bars along the years. */
-  | "schedule"
   /** Its projects by county or city, with what they cost. */
   | "places"
   /** Its projects by category. */
@@ -37,7 +36,7 @@ export type DeveloperProfile = {
   sections?: DeveloperSectionKind[];
 };
 
-export const defaultSections: DeveloperSectionKind[] = ["schedule", "places"];
+export const defaultSections: DeveloperSectionKind[] = ["places"];
 
 export const developerProfiles: Record<string, DeveloperProfile> = {
   "bane-nor": {
@@ -49,7 +48,7 @@ export const developerProfiles: Record<string, DeveloperProfile> = {
       { label: "Eier", value: "Samferdselsdepartementet" },
       { label: "Siden", value: "2017" },
     ],
-    sections: ["schedule", "plans", "places"],
+    sections: ["plans", "places"],
   },
   "nye-veier": {
     fullName: "Nye Veier AS",
@@ -60,14 +59,14 @@ export const developerProfiles: Record<string, DeveloperProfile> = {
       { label: "Eier", value: "Samferdselsdepartementet" },
       { label: "Siden", value: "2015" },
     ],
-    sections: ["schedule", "plans", "places"],
+    sections: ["plans", "places"],
   },
   "statens-vegvesen": {
     kind: "Statlig etat",
     website: "https://www.vegvesen.no",
     tone: "clay",
     facts: [{ label: "Under", value: "Samferdselsdepartementet" }],
-    sections: ["places", "schedule", "plans"],
+    sections: ["places", "plans"],
   },
   sporveien: {
     fullName: "Sporveien AS",
@@ -75,13 +74,13 @@ export const developerProfiles: Record<string, DeveloperProfile> = {
     website: "https://www.sporveien.com",
     tone: "blue",
     facts: [{ label: "Eier", value: "Oslo kommune" }],
-    sections: ["schedule", "categories"],
+    sections: ["categories"],
   },
   "oslo-kommune": {
     kind: "Kommune",
     website: "https://www.oslo.kommune.no",
     tone: "sage",
-    sections: ["categories", "places", "schedule"],
+    sections: ["categories", "places"],
   },
   statsbygg: {
     kind: "Statlig forvaltningsbedrift",

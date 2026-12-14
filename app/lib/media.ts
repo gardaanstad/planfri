@@ -4,8 +4,19 @@ import { useCallback, useSyncExternalStore } from "react";
 /** Tailwind's `max-md`: drawers, sheets and top toasts below 768px. */
 export const mobileQuery = "(width < 48rem)";
 
+// Lesemodus moves nothing: what the page animates in code asks here, as
+// for a system asking for reduced motion (and CSS stops the rest, see
+// globals.css). Set by the explorer.
+let instant = false;
+
+/** Lesemodus on or off: everything at once, nothing moving into place. */
+export function setInstantMotion(on: boolean) {
+  instant = on;
+}
+
+/** Whether to show changes at once: in Lesemodus, or when the system asks for reduced motion. */
 export const reducedMotion = () =>
-  window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  instant || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** Whether phones' sheets move between heights: unless the system asks for reduced motion. */
 export const sheetMotion = () => !reducedMotion();

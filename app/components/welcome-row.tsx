@@ -1,12 +1,15 @@
 "use client";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { X } from "lucide-react";
+import Link from "next/link";
 import {
   dismissWelcome,
   storedWelcomeDismissed,
   subscribeWelcome,
 } from "../lib/explore-state";
 import { cx } from "../lib/cn";
+import { developersPath, figuresPath } from "../lib/entries";
+import { textLink } from "../lib/ui";
 import { foldAway, useFoldAway } from "../lib/use-fold-away";
 
 /**
@@ -76,7 +79,15 @@ export default function WelcomeRow() {
           </h2>
           <p className="mt-1 text-sm leading-5 text-pretty text-ink-soft">
             Kart over bygge- og samferdselsprosjekter i Norge: når de blir
-            ferdige, hva de koster og hva som skjer nå.
+            ferdige, hva de koster og hva som skjer nå. Se{" "}
+            <Link href={developersPath} className={cx("text-ink", textLink)}>
+              hvem som bygger
+            </Link>
+            , eller{" "}
+            <Link href={figuresPath} className={cx("text-ink", textLink)}>
+              tall for hele landet
+            </Link>
+            .
           </p>
           <button
             type="button"

@@ -4,6 +4,7 @@ import {
   formatBudget,
   formatDateYear,
   formatPhaseDate,
+  type ListProject,
   type Project,
   type Recorded,
   type RecordedFigure,
@@ -208,7 +209,7 @@ export type DriftSummary = {
   year: { of: number; moved: number; median?: number };
 };
 
-export function driftSummary(projects: Project[]): DriftSummary {
+export function driftSummary(projects: ListProject[]): DriftSummary {
   const own = projects.filter((project) => !project.programme);
   const budgets = own.filter((project) => project.budget);
   const years = own.filter((project) => finishYear(project));

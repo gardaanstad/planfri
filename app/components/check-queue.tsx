@@ -18,7 +18,7 @@ import {
   type ListProject,
   type PhaseStep,
   type Project,
-  mapProjectHref,
+  projectHref,
   projectPlace,
   unknownDeveloper,
   statuses,
@@ -720,7 +720,7 @@ function RowActions({
         </button>
       ) : (
         <a
-          href={mapProjectHref(project.id, project.slug)}
+          href={projectHref(project.id, project.slug)}
           className={cx(openLink, "px-1.5")}
         >
           Åpne prosjekt

@@ -67,7 +67,7 @@ export default async function sitemap(): Promise<Sitemap> {
       changeFrequency: "weekly" as const,
       priority: 0.6,
     })),
-    ...["/kart", "/tall", "/naer-meg", "/horinger", "/apner-i-ar", "/sist-endret", "/byggestart", "/overskridelser", "/utviklere", "/planer"].map(
+    ...["/steder", "/kategorier", "/utviklere", "/planer", "/tall"].map(
       (path) => ({
         url: at(path),
         lastModified: newest || undefined,

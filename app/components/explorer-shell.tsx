@@ -9,12 +9,19 @@ import {
   routeParam,
   routeProjectId,
 } from "../lib/explore-route";
+import { entryOfPath } from "../lib/entries";
 
 export default function ExplorerShell({
   mobileHint,
+  reading = false,
   routeProject,
+  notFound = false,
 }: {
   mobileHint: boolean;
+  /** Lesemodus, chosen in this browser. */
+  reading?: boolean;
+  /** The server found nothing at the address (an entry nothing names). */
+  notFound?: boolean;
   /**
    * The project the address names, as the server found it: by a slug it
    * had before a rename, too, which the projects as read no longer know.
@@ -34,7 +41,7 @@ export default function ExplorerShell({
     () => routeProject ?? routeProjectId(pathname, projects),
   );
   const [missingPath] = useState(() =>
-    projectId && !projects.some((project) => project.id === projectId)
+    notFound || (projectId && !projects.some((project) => project.id === projectId))
       ? pathname
       : null,
   );
@@ -45,9 +52,11 @@ export default function ExplorerShell({
     <Explorer
       initialProjectId={projectId}
       initialProfile={routeParam(pathname, "/profil/")}
+      initialEntry={entryOfPath(pathname)?.path}
       initialPanel={pathname === "/forslag" ? "suggestions" : undefined}
       initialSearch={initialSearch}
       mobileHint={mobileHint}
+      initialReading={reading}
     />
   );
 }

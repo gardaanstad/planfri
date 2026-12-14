@@ -9,6 +9,7 @@ import {
 import { Menu } from "@base-ui/react/menu";
 import {
   Bell,
+  BookOpen,
   Bookmark,
   ChevronRight,
   Inbox,
@@ -24,6 +25,7 @@ import { useAuth } from "./auth-provider";
 import { toggleTheme, useTheme } from "./theme-toggle";
 import ActionSheet, { SwitchTrack, type SheetAction } from "./action-sheet";
 import ProfileAvatar from "./profile-avatar";
+import { useReading } from "./reading-mode";
 import { DropdownMenu, DropdownPopup, DropdownTrigger } from "./dropdown";
 import { Radio } from "./choice-mark";
 import { cx } from "../lib/cn";
@@ -37,6 +39,24 @@ import {
   menuItem as item,
   menuSeparator as separator,
 } from "../lib/ui";
+
+/**
+ * Phones: Lesemodus's switch in a settings sheet, below Mørk modus: the
+ * list and panels at full height, the map put away.
+ */
+export function readingRows(mode: ReturnType<typeof useReading>): SheetAction[] {
+  if (!mode) return [];
+  return [
+    {
+      id: "reading",
+      label: "Lesemodus",
+      icon: <BookOpen size={20} />,
+      checked: mode.reading,
+      onSelect: mode.toggle,
+      keepsOpen: true,
+    },
+  ];
+}
 
 /** Whether the map's legend is shown, as the settings keep it. */
 function useLegend() {
@@ -105,6 +125,7 @@ export default function AccountMenu({
   const { user, isModerator, memberView, canModerate } = useAuth();
   const dark = useTheme() === "dark";
   const legend = useLegend();
+  const readingMode = useReading();
   const [sheetOpen, setSheetOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   // A panel opened from the menu returns focus to the avatar, not to the
@@ -192,6 +213,7 @@ export default function AccountMenu({
         onSelect: toggleTheme,
         keepsOpen: true,
       },
+      ...readingRows(readingMode),
       {
         id: "settings",
         label: "Innstillinger",
@@ -327,6 +349,7 @@ export function SettingsMenu<V extends string>({
 }) {
   const dark = useTheme() === "dark";
   const legend = useLegend();
+  const readingMode = useReading();
   const button = useRef<HTMLButtonElement>(null);
   // A panel opened from the menu returns focus to the button, not to the
   // item that is gone once the menu closes.
@@ -393,6 +416,18 @@ export function SettingsMenu<V extends string>({
           <span className="mr-3 flex-1">Mørk modus</span>
           <SwitchTrack on={dark} />
         </Menu.CheckboxItem>
+        {readingMode && (
+          <Menu.CheckboxItem
+            className={item}
+            checked={readingMode.reading}
+            onCheckedChange={readingMode.toggle}
+            data-reading-switch=""
+          >
+            <BookOpen size={16} aria-hidden="true" />
+            <span className="mr-3 flex-1">Lesemodus</span>
+            <SwitchTrack on={readingMode.reading} />
+          </Menu.CheckboxItem>
+        )}
         {onSettings && (
           <Menu.Item className={item} onClick={() => run(onSettings)}>
             <Settings size={16} aria-hidden="true" />

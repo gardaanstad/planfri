@@ -2,8 +2,7 @@ import { expect } from "@playwright/test";
 import sharp from "sharp";
 import { seedProjects } from "../scripts/seed-data";
 import { shareDescription } from "../app/lib/share";
-import {
-  pageOf, origin, test } from "./support";
+import { addressOf, origin, test } from "./support";
 
 // Link previewers don't run scripts, so they get every tag in the head.
 const previewer = { "User-Agent": "facebookexternalhit/1.1" };
@@ -154,7 +153,6 @@ test("a project that isn't there is a 404, with nothing to preview", async ({
   await expect(page.locator("[data-project-map]")).toHaveCount(0);
   await expect(page).toHaveTitle("Fant ikke siden · Planfri");
   await page.getByRole("link", { name: "Til kartet" }).click();
-  await expect(page).toHaveURL(/\/kart$/);
   await expect(page.locator("[data-project-map]")).toBeVisible();
   await expect(page).toHaveTitle("Planfri");
 });
@@ -180,7 +178,7 @@ test("the tab's title follows the open project, beside a preview's prefix", asyn
     });
   });
   const project = seedProjects[0];
-  await page.goto("/kart");
+  await page.goto("/");
   await expect(page).toHaveTitle("[Forhåndsvisning] Planfri");
   await page.locator(`[data-card-id="${project.id}"] h2 a`).click();
   await expect(page).toHaveTitle(`[Forhåndsvisning] ${project.title} · Planfri`);
@@ -196,7 +194,7 @@ test("the sitemap lists every project, and robots keep out of private routes", a
   const sitemap = await (await request.get("/sitemap.xml")).text();
   expect(sitemap).toContain(`<loc>${origin}/</loc>`);
   for (const { id } of seedProjects)
-    expect(sitemap).toContain(`<loc>${origin}${await pageOf(id)}</loc>`);
+    expect(sitemap).toContain(`<loc>${origin}${await addressOf(id)}</loc>`);
   expect(sitemap).toMatch(/<lastmod>\d{4}-\d{2}-\d{2}T/);
 
   const robots = await (await request.get("/robots.txt")).text();

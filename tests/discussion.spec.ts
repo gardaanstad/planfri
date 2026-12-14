@@ -8,7 +8,6 @@ import {
   discussionThreads,
 } from "../app/lib/discussion";
 import {
-  pageOf,
   expectDropdown,
   apart,
   member,
@@ -34,7 +33,7 @@ const project = seedProjects[0];
 async function namedTimeline(page: Page, id: string) {
   const embed = await page.context().newPage();
   await embed.setViewportSize({ width: 465, height: 800 });
-  await embed.goto(`/embed${await pageOf(id)}`);
+  await embed.goto(`/embed${await addressOf(id)}`);
   return embed.getByRole("list", { name: "Fase" });
 }
 const path = seedPath(project);

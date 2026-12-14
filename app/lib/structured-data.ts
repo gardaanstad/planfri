@@ -53,7 +53,7 @@ export function siteGraph(site: string) {
         "@type": "SearchAction",
         target: {
           "@type": "EntryPoint",
-          urlTemplate: `${absolute(site, "/kart")}?q={search_term_string}`,
+          urlTemplate: `${absolute(site, "/")}?q={search_term_string}`,
         },
         "query-input": "required name=search_term_string",
       },
@@ -152,7 +152,7 @@ export function projectGraph(project: Project, site: string) {
   );
 }
 
-/** A place's or a category's page: its projects, in order, and the way to it. */
+/** An entry (a place, a category, a developer, a plan): its projects, in order, and the way to it. */
 export function collectionGraph({
   site,
   path,
@@ -166,7 +166,7 @@ export function collectionGraph({
   title: string;
   description: string;
   crumbs: Crumb[];
-  projects: Project[];
+  projects: Pick<Project, "id" | "slug" | "title">[];
 }) {
   const url = absolute(site, path);
   return graph(

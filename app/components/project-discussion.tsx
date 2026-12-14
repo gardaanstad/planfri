@@ -19,7 +19,7 @@ import { useAuth } from "./auth-provider";
 import { takeLoginIntent } from "../lib/login-intent";
 import { useCommunity, useVotes } from "./community-provider";
 import { cx } from "../lib/cn";
-import { mobileQuery } from "../lib/media";
+import { mobileQuery, reducedMotion } from "../lib/media";
 import { errorMessage } from "../lib/api-client";
 import {
   composer,
@@ -182,7 +182,7 @@ export default function ProjectDiscussion({
       requestAnimationFrame(() =>
         document
           .querySelector(`[data-comment-id="${CSS.escape(id)}"]`)
-          ?.scrollIntoView({ block: "nearest", behavior: "smooth" }),
+          ?.scrollIntoView({ block: "nearest", behavior: reducedMotion() ? "auto" : "smooth" }),
       );
   }
   // A click anywhere but the open reply form, or the button that opened it, closes it.
@@ -220,7 +220,7 @@ export default function ProjectDiscussion({
       requestAnimationFrame(() =>
         document
           .querySelector(`[data-comment-id="${CSS.escape(id)}"]`)
-          ?.scrollIntoView({ block: "nearest", behavior: "smooth" }),
+          ?.scrollIntoView({ block: "nearest", behavior: reducedMotion() ? "auto" : "smooth" }),
       );
   }
   const scoped = !!updateId;

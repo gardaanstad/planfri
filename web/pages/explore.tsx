@@ -1,5 +1,6 @@
 /**
- * The explorer's pages (`/`, `/forslag`, `/prosjekt/<id>`, `/profil/<name>`):
+ * The explorer's pages (`/`, `/forslag`, `/prosjekt/<id>`, `/profil/<name>`,
+ * an entry such as `/utvikler/<navn>`):
  * the explorer, then what machines read (structured data), or the not-found
  * page for a path the explorer doesn't know.
  */
@@ -22,6 +23,8 @@ export type ExploreProps = {
   /** The full record of the page's project, which the list leaves short. */
   records?: ComponentProps<typeof CommunityProvider>["initialRecords"];
   mobileHint: boolean;
+  /** Lesemodus, chosen in this browser (see `reading-mode.tsx`). */
+  reading?: boolean;
   routeProject?: string;
   structuredData?: unknown;
   notFound?: boolean;
@@ -37,7 +40,12 @@ export default function ExplorePage(props: ExploreProps) {
       initialRecords={props.records}
     >
       <UnreadProvider initialUnread={props.unread} initialUserId={props.member}>
-        <ExplorerShell mobileHint={props.mobileHint} routeProject={props.routeProject} />
+        <ExplorerShell
+          mobileHint={props.mobileHint}
+          reading={props.reading}
+          routeProject={props.routeProject}
+          notFound={props.notFound}
+        />
         {props.notFound ? <NotFound /> : props.structuredData ? <JsonLd data={props.structuredData} /> : null}
         <UsernamePrompt />
       </UnreadProvider>

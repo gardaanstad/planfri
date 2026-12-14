@@ -6,16 +6,9 @@ import type { ComponentType } from "react";
 
 const pages = {
   explore: () => import("./explore"),
-  front: () => import("./front"),
-  project: () => import("./project"),
-  brief: () => import("./brief"),
-  directory: () => import("./directory"),
-  figures: () => import("./figures"),
-  near: () => import("./near"),
   "not-found": () => import("./not-found"),
   personvern: () => import("./personvern"),
   "apne-data": () => import("./apne-data"),
-  collection: () => import("./collection"),
   "logg-inn": () => import("./logg-inn"),
   konto: () => import("./konto"),
   embed: () => import("./embed"),

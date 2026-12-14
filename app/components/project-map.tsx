@@ -316,8 +316,6 @@ type Props = {
   modes?: MapOverlay[];
   /** What the statuses' colours and lines mean, in the top-left corner. */
   legend?: boolean;
-  /** No zoom or layer buttons: a map only looked at (the front page's). */
-  hideControls?: boolean;
   /** How far the legend steps in, past what lies over the map's corner. */
   legendOffset?: { top?: number | string; left?: number | string };
   /** Tidsreise is on: the legend explains faint, uncertain projects. */
@@ -377,7 +375,6 @@ export default function ProjectMap({
   transit,
   overlays = noOverlays,
   modes = noOverlays,
-  hideControls = false,
   legend = false,
   legendOffset,
   legendUncertain = false,
@@ -1228,7 +1225,7 @@ export default function ProjectMap({
       if (resizing.current || syncing.current || event?.settling) return;
       const center = map.getCenter();
       const view: MapView = { center: [center.lat, center.lng], zoom: zoomOf(map) };
-      // A preview (an embed, the front page's) isn't where one left the map.
+      // A preview (an embed) isn't where one left the map.
       if (!preview) storeMapView(view);
       // What lies over the left edge (the desktop sidebar) is out of sight
       // too: the first view is reported before the explorer can measure it.
@@ -1781,7 +1778,7 @@ export default function ProjectMap({
         <MapLegend offset={legendOffset} uncertain={legendUncertain} speeds={legendSpeeds} tone={baseTone} />
       )}
       {controlsContainer === undefined
-        ? !hideControls && controls
+        ? controls
         : controlsContainer &&
           createPortal(
             <>

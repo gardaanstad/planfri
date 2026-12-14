@@ -519,7 +519,7 @@ export const keyboardFocused = (element: Element | null) =>
  * budget and drift): cells on the sheet's quiet fill, each a muted label
  * over its figure. `plateCell` is the cell, `plateLabel` its label line,
  * `plateFigure` the figure, in ink (`plateFigureNone` while it's nothing),
- * and `plateNote` a line under it. A cell that leads somewhere takes
+ * `plateDetail` words in its place, and `plateNote` a line under it. A cell that leads somewhere takes
  * `plateCellLink` on its link, its wash the whole cell.
  */
 export const plateCell = "relative isolate min-w-0 rounded-xl bg-surface-muted/70";
@@ -527,26 +527,28 @@ export const plateLabel = "flex items-center gap-1.5 px-3 pt-2.5 text-xs whitesp
 export const plateFigure = "block px-3 pb-2.5 text-xl leading-7 font-semibold tabular-nums text-ink";
 export const plateFigureNone = "block px-3 pb-2.5 text-xl leading-7 font-semibold tabular-nums text-muted";
 export const plateNote = "-mt-2 block px-3 pb-2.5 text-xs leading-4 font-normal text-muted";
+/** `plateFigure`'s place taken by words: a line or two, quieter than a figure. */
+export const plateDetail = "block px-3 pt-1 pb-2.5 text-sm leading-5 text-ink-soft";
 export const plateCellLink =
   "after:absolute after:inset-0 after:-z-1 after:rounded-xl hover:after:bg-ink/[0.05] pointer-coarse:active:after:bg-ink/[0.05] focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-focus";
 
 /**
- * A row of a page's list that presses as a whole (a place's projects, the
- * front page's lists): its wash stops short of the hairlines and bleeds
- * past the text, as the list's cards do. Add `before:inset-y-*` for how far
- * short of the hairlines.
+ * A row that's a link as a whole (an entry's projects, a list of entries,
+ * a section's shares, Lesemodus's index): no mark of its own at rest; a
+ * wash out past its text, under the pointer, pressed on touch, and around
+ * it focused from the keyboard, dark mode's a step lighter. `rowWash`
+ * reaches 12px past (8px on phones) and stops 4px short of the hairlines
+ * between rows; `rowWashTight`, for rows with no hairlines, 8px past and
+ * their full height. The element is `relative isolate`.
  */
-export const rowWash = cx(
-  "before:absolute before:inset-x-[-12px] before:-z-1 before:rounded-xl max-md:before:inset-x-[-8px]",
+const rowWashTone = cx(
+  "relative isolate outline-none before:absolute before:-z-1",
   "hover:before:bg-ink/[0.05] dark:hover:before:bg-surface-muted/65",
   "pointer-coarse:active:before:bg-ink/[0.05] dark:pointer-coarse:active:before:bg-surface-muted/65",
-  "focus-visible:outline-none focus-visible:before:outline-2 focus-visible:before:outline-focus",
+  "focus-visible:before:outline-2 focus-visible:before:outline-focus",
 );
-
-/** A page's section heading with a link to all of it at its end ("Se alle", `seeAllLink`: muted, in ink under the pointer). */
-export const sectionHead = "flex min-h-11 items-center gap-3 border-b border-border";
-export const seeAllLink =
-  "-mr-1 inline-flex min-h-11 items-center gap-0.5 rounded-lg px-1 text-ui text-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-focus";
+export const rowWash = cx(rowWashTone, "before:inset-y-1 before:-inset-x-3 before:rounded-xl max-md:before:-inset-x-2");
+export const rowWashTight = cx(rowWashTone, "before:inset-y-0 before:-inset-x-2 before:rounded-lg");
 
 /**
  * A value in a field of several (a project's plans): a quiet pill, its
@@ -581,45 +583,4 @@ export const sourceMark = cx(
   "after:absolute after:-inset-x-1.5 after:-inset-y-2",
   "hover:text-ink hover:underline hover:underline-offset-2",
   "focus-visible:rounded-xs focus-visible:outline-2 focus-visible:outline-focus",
-);
-
-/**
- * A page of its own's header: its search field (`siteSearch`, at the
- * header's controls' height, its icon inside) and the map's way in
- * (`mapButton`), filled as the explorer's "Logg inn" is: in the logo's
- * green, as tall as the logo, its corner the logo's, its hit area 44px.
- */
-export const siteSearch = cx(fieldFrame, fieldTone, "min-h-10 rounded-xl pr-3 pl-9 text-sm max-sm:text-base");
-export const mapButton = cx(
-  "relative inline-flex h-8 shrink-0 items-center rounded-[calc(2rem*0.23)] bg-brand px-3 text-body font-medium whitespace-nowrap text-on-brand",
-  "hover:bg-brand-strong after:absolute after:-inset-y-1.5 after:inset-x-0",
-  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
-);
-
-/**
- * A row of a short list of pages (the front page's places, categories and
- * developers): a small mark, the name, how many at its end, the whole row
- * a link washed as a list's rows are (`rowWash`).
- */
-export const browseRow =
-  "group relative isolate flex min-h-9 items-center gap-2.5 text-sm text-ink";
-
-/**
- * A project's page's way onto the map, "Se på kartet": the page's one
- * prominent control, filled as `mapButton` is, at a button's full height.
- */
-export const mapProjectButton = cx(
-  "inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl bg-brand px-4 text-body font-medium whitespace-nowrap text-on-brand",
-  "hover:bg-brand-strong [&>svg]:shrink-0",
-  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
-);
-
-/**
- * A share of the front page's status bar (`StatusBar`): its status's colour
- * as wide as its share, its ends round, washed a little darker under the
- * pointer, growing in from the left after `--delay` as the page opens.
- */
-export const statusBarSegment = cx(
-  "block h-full min-w-1.5 basis-0 rounded-full origin-left hover:brightness-90",
-  "motion-safe:animate-bar-grow",
 );

@@ -14,6 +14,7 @@ import {
 } from "react";
 import { ArrowLeft, X } from "lucide-react";
 import { cx } from "../lib/cn";
+import { useReading } from "./reading-mode";
 import { iconFrame, iconHover, panelTitle, panelTitleTop } from "../lib/ui";
 import { SheetGrip } from "./action-sheet";
 import {
@@ -65,6 +66,9 @@ export const mobileDrawerClasses = cx("z-[800]", drawerSurface, drawerSheet);
 // Panels sit a little lower than the explorer, so it shows behind them.
 const panelDrawerHeight =
   "[--drawer-content-max-height:calc(100dvh_-_22px_-_env(safe-area-inset-top))]!";
+// Lesemodus: a page under the search's bar (which stays), flat, not a sheet.
+const readingDrawer =
+  "rounded-t-none! [--drawer-content-max-height:calc(100dvh_-_60px_-_env(safe-area-inset-top))]!";
 /** Holds a drawer's `ScrollFade` to the screen's bottom edge. */
 export const visibleBottomClasses =
   "[--drawer-visible-bottom:calc(var(--drawer-initial-offset,var(--drawer-snap-point-offset))+var(--drawer-swipe-movement-y))]";
@@ -254,6 +258,7 @@ export function PanelDrawer({
   onMotion?: (motion: DrawerMotion) => void;
   children: ReactNode;
 }) {
+  const reading = !!useReading()?.reading;
   // Mounted open, Base UI shows a drawer in place. One opened after the page
   // has loaded mounts closed and opens on the next frame, so it slides up;
   // one the page was opened on, rendered by the server, stands in place.
@@ -317,7 +322,7 @@ export function PanelDrawer({
           className={cx(
             "z-[800]",
             drawerSheet,
-            panelDrawerHeight,
+            reading ? readingDrawer : panelDrawerHeight,
             drawerSurface,
             snap && visibleBottomClasses,
             snap &&
@@ -361,7 +366,7 @@ export function PanelDrawer({
           contentClassName={cx(panelDrawerInnerClasses, "select-text")}
           initialFocus={false}
           finalFocus={false}
-          handle={gripBar}
+          handle={reading ? undefined : gripBar}
           edge={
             <>
               {edge}
@@ -447,6 +452,10 @@ export function PanelHeader({
   if (!frame) throw new Error("PanelHeader must be used within a Panel.");
   const { mobile, onClose, closeLabel, closeUntipped } = frame;
   const onBack = back ?? frame.onBack;
+  // Lesemodus: a page, not a sheet over the map: closing it is going back,
+  // an arrow before the title in place of the ✕ (a panel with a back of its
+  // own keeps both).
+  const backCloses = !!useReading()?.reading && !onBack;
   const control = mobile ? mobileHeaderControl : desktopHeaderControl;
   const header = useRef<HTMLElement>(null);
   useFloatingHeader(header);
@@ -469,24 +478,27 @@ export function PanelHeader({
         corners={mobile ? sheetEdgeCorners : undefined}
         style={{ bottom: -edgeReach }}
       />
-      {onBack && (
-        <button
-          type="button"
-          // The arrow's glyph, not its hit area, on the content's edge.
-          className={cx(control, "-mr-1.5", mobile ? "-ml-2.5" : "-ml-3")}
-          onClick={onBack}
-          aria-label="Tilbake"
-          data-tooltip={mobile ? undefined : "Tilbake"}
-        >
-          <ArrowLeft size={20} />
-        </button>
-      )}
       <div
         className={cx(
           "flex min-w-0 flex-1 items-center gap-2.5",
           mobile ? panelTitleTop.mobile : panelTitleTop.desktop,
         )}
       >
+        {(onBack || backCloses) && (
+          <button
+            type="button"
+            // In the title's row, centred on it (and on a mark before it),
+            // its hit area reaching past the row; the arrow's glyph, not
+            // its hit area, on the content's edge.
+            className={cx(control, "-my-2 -mr-1", mobile ? "-ml-2.5" : "-ml-3")}
+            onClick={onBack ?? onClose}
+            aria-label="Tilbake"
+            data-tooltip={mobile ? undefined : "Tilbake"}
+            data-sidebar-close={backCloses ? "" : undefined}
+          >
+            <ArrowLeft size={20} />
+          </button>
+        )}
         {icon}
         <h1
           id={id}
@@ -509,6 +521,7 @@ export function PanelHeader({
             {actions}
           </div>
         )}
+        {!backCloses && (
         <button
           type="button"
           className={control}
@@ -519,6 +532,7 @@ export function PanelHeader({
         >
           <X size={20} />
         </button>
+        )}
       </div>
     </header>
   );

@@ -1,17 +1,14 @@
-import { categories, type Category, finishYear, formatBudget, isMainCategory, type Project } from "./data";
+import { categories, type Category, finishYear, formatBudget, isMainCategory, type ListProject } from "./data";
 import { driftSummary, percentText, totalBudget, yearsText } from "./drift";
 import { builtBy, developerHref, developersOf } from "./developers";
 import { categoryHref, inCategoryPage } from "./landing";
 import { firstDate } from "./timeline";
 
 /*
- * The figures page (`/tall`): what's being built year by year, and how
- * budgets and years have moved, by category and by developer, read off the
- * projects as they stand. "Under bygging nær meg" (`/naer-meg`) is its
- * neighbour.
+ * Tall (`/tall`, an entry in the sidebar): what's being built year by year,
+ * and how budgets and years have moved, by category and by developer, read
+ * off the projects as they stand.
  */
-export const figuresPath = "/tall";
-export const nearPath = "/naer-meg";
 
 /** A year's column: what the projects being built that year are budgeted at. */
 export type YearBar = {
@@ -28,7 +25,7 @@ export type YearBar = {
  * began). A project being built with no Ferdig year is counted through
  * `now`. None without a Byggestart, or with one and no end.
  */
-export function buildYears(project: Project, now: number): [number, number] | undefined {
+export function buildYears(project: ListProject, now: number): [number, number] | undefined {
   const start = Number(firstDate(project.timeline, "construction")?.slice(0, 4));
   if (!start) return undefined;
   const done = Number(finishYear(project)) || Number(firstDate(project.timeline, "completed")?.slice(0, 4));
@@ -42,7 +39,7 @@ export function buildYears(project: Project, now: number): [number, number] | un
  * For each year from `from` to `to`, the budgets of the projects being
  * built in it, added up. Programmes are left out: their sections count.
  */
-export function buildingByYear(projects: Project[], now: number, from = now - 10, to = now + 8): YearBar[] {
+export function buildingByYear(projects: ListProject[], now: number, from = now - 10, to = now + 8): YearBar[] {
   const bars: YearBar[] = [];
   for (let year = from; year <= to; year++) bars.push({ year, budget: 0, count: 0, ahead: year > now });
   for (const project of projects) {
@@ -76,7 +73,7 @@ export type DriftRow = {
   yearOf: number;
 };
 
-function driftRow(name: string, href: string, projects: Project[]): DriftRow {
+function driftRow(name: string, href: string, projects: ListProject[]): DriftRow {
   const { budget, year } = driftSummary(projects);
   const total = totalBudget(projects);
   return {
@@ -97,7 +94,7 @@ function driftRow(name: string, href: string, projects: Project[]): DriftRow {
  * Each category with `least` projects or more and how they've done, as the
  * tree orders them: a main, then its subcategories (`sub`).
  */
-export function driftByCategory(projects: Project[], least = 2): DriftRow[] {
+export function driftByCategory(projects: ListProject[], least = 2): DriftRow[] {
   return categories
     .map((category: Category) => ({
       ...driftRow(
@@ -111,7 +108,7 @@ export function driftByCategory(projects: Project[], least = 2): DriftRow[] {
 }
 
 /** Each developer with two projects or more, and how they've done. */
-export function driftByDeveloper(projects: Project[], least = 2): DriftRow[] {
+export function driftByDeveloper(projects: ListProject[], least = 2): DriftRow[] {
   return developersOf(projects)
     .filter((developer) => developer.count >= least)
     .map((developer) =>

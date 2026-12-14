@@ -190,7 +190,7 @@ test.describe("login prompt", () => {
   test("signed out, the header offers a labelled log-in button and no suggesting", async ({
     page,
   }) => {
-    await page.goto("/kart");
+    await page.goto("/");
     const header = page.locator("[data-explorer-pill]");
     const login = header.getByRole("button", { name: "Logg inn", exact: true });
     await expect(login).toBeVisible();
@@ -220,7 +220,7 @@ test.describe("login prompt", () => {
     page,
   }) => {
     await page.emulateMedia({ colorScheme: "light" });
-    await page.goto("/kart");
+    await page.goto("/");
     const header = page.locator("[data-explorer-pill]");
     const root = page.locator("html");
     // Signed out too, the settings menu holds dark mode (and the views),
@@ -288,7 +288,7 @@ test.describe("desktop panels", () => {
       context,
       await member({ username: uniqueName(), email: "raw-input-moderator@example.test" }),
     );
-    await page.goto("/kart");
+    await page.goto("/");
     await page
       .getByRole("region", { name: "Prosjektliste" })
       .getByRole("button", { name: "Legg til prosjekt", exact: true })
@@ -445,7 +445,7 @@ test.describe("map menu", () => {
       });
       await signIn(context, account);
       const page = await context.newPage();
-      await page.goto("/kart?kart=60.3913,5.3221,13");
+      await page.goto("/?kart=60.3913,5.3221,13");
       const map = page.locator("[data-project-map] [data-map-view]");
       await expect(map).toBeVisible();
       const box = (await map.boundingBox())!;
@@ -561,8 +561,10 @@ test.describe("desktop headers", () => {
     const actions = post.locator("[data-project-actions]");
     const menu = actions.getByRole("button", { name: "Flere valg" });
     await expect(menu).toBeVisible();
-    // Saving has a cell of its own; nothing else shares the bar.
-    await expect(actions.getByRole("button")).toHaveCount(3);
+    // Lesemodus and saving have cells of their own; nothing else shares
+    // the bar.
+    await expect(actions.getByRole("button")).toHaveCount(4);
+    await expect(actions.getByRole("button", { name: "Lesemodus", exact: true })).toBeVisible();
     const box = (selector: string) =>
       post.locator(selector).first().evaluate((element) => {
         const rect = element.getBoundingClientRect();
@@ -805,7 +807,7 @@ test.describe("desktop headers", () => {
     await page.goto("/forslag");
     await expect(page.locator('[data-sidebar-panel="suggestions"]')).toBeVisible();
     await level("suggestions");
-    await page.goto("/kart");
+    await page.goto("/");
     await openSaved(page);
     await expect(page.locator('[data-sidebar-panel="saved"]')).toBeVisible();
     await level("saved");
@@ -821,7 +823,7 @@ test.describe("flows stay in the explorer", () => {
   }) => {
     await page.goto("/forslag");
     await expect(page.locator(".toast")).toContainText("se forslag");
-    await expect(page).toHaveURL(/:\d+\/kart(\?|$)/);
+    await expect(page).toHaveURL(/:\d+\/(\?|$)/);
     await expect(
       page.getByRole("region", { name: "Prosjektliste", exact: true }),
     ).toBeVisible();
@@ -846,7 +848,7 @@ test.describe("flows stay in the explorer", () => {
     const person = await member({ username: uniqueName("flow") });
     await signIn(context, person);
     // Settings open from the menu in a dialog over the map, in place.
-    await page.goto("/kart?kart=59.9100,10.7500,13");
+    await page.goto("/?kart=59.9100,10.7500,13");
     await openAccountPlace(page, "Innstillinger");
     const account = page.getByRole("dialog", { name: "Innstillinger" });
     await expect(
@@ -863,7 +865,7 @@ test.describe("flows stay in the explorer", () => {
     ).toBeVisible();
     await expect(account).toHaveCount(0);
     await expect(page.getByText("Du er logget ut")).toBeVisible();
-    await expect(page).toHaveURL(/:\d+\/kart\?kart=59\.91/);
+    await expect(page).toHaveURL(/:\d+\/\?kart=59\.91/);
   });
 });
 
@@ -876,7 +878,7 @@ test.describe("account menu", () => {
   }) => {
     const person = await member({ username: uniqueName("menu") });
     await signIn(context, person);
-    await page.goto("/kart?kart=59.9100,10.7500,13");
+    await page.goto("/?kart=59.9100,10.7500,13");
     const pill = page.locator("[data-explorer-pill]");
     const trigger = page.getByRole("button", { name: "Konto", exact: true });
     await trigger.click();
@@ -901,9 +903,9 @@ test.describe("account menu", () => {
     await settingsButton.click();
     await expect(
       settingsMenu.locator('[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]'),
-    ).toHaveText(["Kompakt", "Utvidet", "Tegnforklaring", "Mørk modus", "Innstillinger"]);
+    ).toHaveText(["Kompakt", "Utvidet", "Tegnforklaring", "Mørk modus", "Lesemodus", "Innstillinger"]);
     await expect(settingsMenu.getByRole("menuitem")).toHaveText(["Innstillinger"]);
-    await expect(settingsMenu.getByRole("menuitemcheckbox")).toHaveText(["Tegnforklaring", "Mørk modus"]);
+    await expect(settingsMenu.getByRole("menuitemcheckbox")).toHaveText(["Tegnforklaring", "Mørk modus", "Lesemodus"]);
     await expect(
       settingsMenu.getByRole("group", { name: "Visning" }).getByRole("menuitemradio"),
     ).toHaveText(["Kompakt", "Utvidet"]);
@@ -968,7 +970,7 @@ test.describe("account menu", () => {
     await expect(
       page.getByRole("button", { name: "Logg inn", exact: true }).first(),
     ).toBeVisible();
-    await expect(page).toHaveURL(/:\d+\/kart\?kart=59\.91/);
+    await expect(page).toHaveURL(/:\d+\/\?kart=59\.91/);
   });
 
   test("moderators can view the app, and its rights, as a member", async ({
@@ -982,7 +984,7 @@ test.describe("account menu", () => {
     await signIn(context, moderator);
     // Wide enough that every header action fits beside the others.
     await page.setViewportSize({ width: 1680, height: 900 });
-    await page.goto("/kart");
+    await page.goto("/");
     const list = page.getByRole("region", { name: "Prosjektliste" });
     const add = list.getByRole("button", { name: "Legg til prosjekt", exact: true });
     const suggest = list.getByRole("button", { name: "Foreslå prosjekt", exact: true });
@@ -1006,7 +1008,7 @@ test.describe("account menu", () => {
       page
         .getByRole("menu", { name: "Innstillinger" })
         .locator('[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]'),
-    ).toHaveText(["Kompakt", "Utvidet", "Tegnforklaring", "Mørk modus", "Innstillinger"]);
+    ).toHaveText(["Kompakt", "Utvidet", "Tegnforklaring", "Mørk modus", "Lesemodus", "Innstillinger"]);
     await page.keyboard.press("Escape");
 
     await shield.click();
@@ -1090,7 +1092,7 @@ test.describe("mobile project actions, signed in", () => {
     context,
   }) => {
     await signIn(context, await member({ username: uniqueName("swipe") }));
-    await page.goto("/kart");
+    await page.goto("/");
     const drawer = page.locator("[data-explorer-drawer]");
     await expect(drawer).toBeVisible();
     const top = () => drawer.evaluate((e) => e.getBoundingClientRect().top);
@@ -1381,7 +1383,7 @@ test.describe("programmes", () => {
 
     // The list shows the programme in its sections' place, they listed in
     // its row in its order; a search for a section finds the programme.
-    await page.goto(`/kart?q=${encodeURIComponent(`Strekning 2 ${tag}`)}`);
+    await page.goto(`/?q=${encodeURIComponent(`Strekning 2 ${tag}`)}`);
     const card = page.locator(`[data-card-id="${id("programme")}"]`);
     await expect(page.locator("[data-card-id]")).toHaveCount(1);
     await expect(
@@ -1553,7 +1555,7 @@ test.describe("programmes", () => {
     ]);
 
     // A new programme has no drawing or timeline of its own.
-    await page.goto("/kart");
+    await page.goto("/");
     await page
       .getByRole("region", { name: "Prosjektliste" })
       .getByRole("button", { name: "Legg til prosjekt", exact: true })

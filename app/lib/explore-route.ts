@@ -1,10 +1,11 @@
-import { findRouteProject, mapProjectPrefix, type Project } from "./data";
+import { findRouteProject, type Project } from "./data";
+import { entryOf } from "./entries";
 
-/** The explorer's list and map, under the front page. */
-export const mapPath = "/kart";
+/** The explorer's list and map: the front page. */
+export const mapPath = "/";
 
 /**
- * The map with a filter or a view in its address: `/kart?sted=Bergen`.
+ * The map with a filter or a view in its address: `/?sted=Bergen`.
  * Commas stay as they are, as the explorer writes them.
  */
 export function mapHref(params: Record<string, string | undefined> = {}) {
@@ -16,20 +17,18 @@ export function mapHref(params: Record<string, string | undefined> = {}) {
   return search ? `${mapPath}?${search}` : mapPath;
 }
 
-/** The map framed on all of Norway, whatever view this browser left last: the pages' way in. */
-export const norwayMapHref = `${mapPath}?sted=Norge`;
-
 /**
- * Whether path segments name an explorer view: the list (`/kart`), a
- * project beside the map (`/kart/prosjekt/<slug>`), `/forslag` or
- * `/profil/<username>`. The front page (`/`) and a project's page
- * (`/prosjekt/<slug>`) are pages of their own.
+ * Whether path segments name an explorer view: the list (no segments),
+ * `/forslag`, `/prosjekt/<id>`, `/profil/<username>`, or an entry beside
+ * the map (`/utvikler/<navn>`, `/sted/<navn>`, `/tall` …; see
+ * `lib/entries.ts`).
  */
-export function isExplorerPath([first, ...rest]: string[]) {
-  if (first === undefined) return false;
-  if (first === "kart") return rest.length === 0 || (rest[0] === "prosjekt" && rest.length === 2);
+export function isExplorerPath(segments: string[]) {
+  const [first, ...rest] = segments;
+  if (first === undefined) return true;
   if (first === "forslag") return rest.length === 0;
-  return first === "profil" && rest.length === 1;
+  if ((first === "prosjekt" || first === "profil") && rest.length === 1) return true;
+  return entryOf(segments) !== undefined;
 }
 
 /**
@@ -40,7 +39,7 @@ export function routeProjectId(
   pathname: string,
   projects: Pick<Project, "id" | "slug">[],
 ) {
-  const param = routeParam(pathname, mapProjectPrefix);
+  const param = routeParam(pathname, "/prosjekt/");
   if (param === undefined) return undefined;
   return findRouteProject(param, projects)?.id ?? param;
 }
@@ -55,10 +54,3 @@ export function routeParam(pathname: string, prefix: string) {
     ? decodeURIComponent(pathname.slice(prefix.length).split("/")[0])
     : undefined;
 }
-
-/**
- * What the explorer reads from the front page's address, from before the
- * list moved to `/kart`: a link shared then (`/?sted=Bergen`) is sent on
- * there.
- */
-export const explorerParams = ["q", "status", "kategori", "sorter", "kart", "sted", "ar"];

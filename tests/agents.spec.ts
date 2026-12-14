@@ -146,14 +146,16 @@ test("llms.txt says where everything is, and llms-full.txt holds it all", async 
   expect(full).toContain("\n# Follobanen\n");
 });
 
-test("places and categories have pages of their own", async ({ request }) => {
+test("places and categories have addresses of their own, their entries beside the map", async ({ request }) => {
   const oslo = await request.get("/sted/oslo");
   expect(oslo.status()).toBe(200);
   const html = await oslo.text();
   expect(html).toContain("<title>Byutvikling og infrastruktur i Oslo · Planfri</title>");
   expect(html).toContain(`<link rel="canonical" href="${origin}/sted/oslo"/>`);
+  expect(html).toContain('data-entry-path="/sted/oslo"');
   expect(html).toContain('href="/prosjekt/follobanen"');
-  expect(html).toContain('href="/kart?sted=Oslo"');
+  const crumbs = jsonLd(html).find((node) => node["@type"] === "CollectionPage")!;
+  expect(JSON.stringify(crumbs)).toContain(`${origin}/prosjekt/follobanen`);
 
   const rail = await (await request.get("/kategori/jernbane")).text();
   expect(rail).toContain('href="/prosjekt/follobanen"');

@@ -346,7 +346,7 @@ export function llmsText({
     "",
     `- Hvert prosjekt har en side, ${at("/prosjekt/<navn>-<id>")}, og den samme som Markdown med \`.md\` på slutten, eller med \`Accept: text/markdown\`. Listen under lenker til Markdown-versjonene.`,
     `- Markdown-sidene begynner med front matter (YAML) med prosjektets faste felter: id, status, kategorier, sted, utvikler, budsjett i kroner, år, tidslinjen og koordinater. Tidslinjen (timeline) er hvert steg i rekkefølge som fase:dato, skilt med «;», der nå er merket med *; en fase kan komme flere ganger, og shelved er et forslag lagt på is.`,
-    `- Kartet tar filtre i adressen: ${at("/kart?q=fornebubanen")}, ${at("/kart?sted=Bergen")}, ${at("/kart?kategori=Jernbane&status=construction")}.`,
+    `- Kartet tar filtre i adressen: ${at("/?q=fornebubanen")}, ${at("/?sted=Bergen")}, ${at("/?kategori=Jernbane&status=construction")}.`,
     `- Alle prosjektene som Markdown i én fil: ${at("/llms-full.txt")}`,
     "",
     "## Data og API",

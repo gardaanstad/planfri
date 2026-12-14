@@ -7,9 +7,16 @@ import { figureCell, figureHead, figureTable, nameCell, nameHead, textLink } fro
 const ofText = (moved: number, of: number) => (moved ? `${moved} av ${of}` : "");
 
 /**
+ * Fewer moved than this, a median is one or two projects' own change:
+ * shown muted, without its bar, not as how the row's projects tend to go.
+ */
+const fewMoved = 3;
+
+/**
  * How projects have done, a row each for a category or a developer: how
  * many, what they cost, the median change in budget (a bar beside it, as
- * far as +200 %) and in years, among those whose figure has moved.
+ * far as +200 %) and in years, among those whose figure has moved; muted
+ * where only one or two have.
  */
 export default function DriftTable({ rows, label }: { rows: DriftRow[]; label: string }) {
   return (
@@ -20,10 +27,10 @@ export default function DriftTable({ rows, label }: { rows: DriftRow[]; label: s
             <th scope="col" className={nameHead}>
               {label}
             </th>
-            <th scope="col" className={cx(figureHead, "max-sm:hidden")}>
+            <th scope="col" className={cx(figureHead, "@max-lg:hidden")}>
               Prosjekter
             </th>
-            <th scope="col" className={cx(figureHead, "max-sm:hidden")}>
+            <th scope="col" className={cx(figureHead, "@max-lg:hidden")}>
               Budsjett
             </th>
             <th scope="col" className={figureHead}>
@@ -45,23 +52,23 @@ export default function DriftTable({ rows, label }: { rows: DriftRow[]; label: s
                     {row.name}
                   </Link>
                 </th>
-                <td className={cx(figureCell, "max-sm:hidden")}>{row.count}</td>
-                <td className={cx(figureCell, "max-sm:hidden")}>{row.budget ?? "–"}</td>
+                <td className={cx(figureCell, "@max-lg:hidden")}>{row.count}</td>
+                <td className={cx(figureCell, "@max-lg:hidden")}>{row.budget ?? "–"}</td>
                 <td className={figureCell}>
                   <span className="flex items-center justify-end gap-2">
-                    {row.budgetChange !== undefined && row.budgetChange > 0 && (
+                    {row.budgetChange !== undefined && row.budgetChange > 0 && row.budgetMoved >= fewMoved && (
                       <i
                         aria-hidden="true"
-                        className="block h-1.5 rounded-full bg-ink-soft/45 max-sm:hidden"
+                        className="block h-1.5 rounded-full bg-ink-soft/45 @max-lg:hidden"
                         style={{ width: `${(Math.min(row.budgetChange, 200) / 200) * 4}rem` }}
                       />
                     )}
-                    <span className={budget ? undefined : "text-muted"}>{budget ?? "–"}</span>
+                    <span className={budget && row.budgetMoved >= fewMoved ? undefined : "text-muted"}>{budget ?? "–"}</span>
                   </span>
                   <span className="block text-xs text-muted">{ofText(row.budgetMoved, row.budgetOf)}</span>
                 </td>
                 <td className={figureCell}>
-                  <span className={year ? undefined : "text-muted"}>{year ?? "–"}</span>
+                  <span className={year && row.yearMoved >= fewMoved ? undefined : "text-muted"}>{year ?? "–"}</span>
                   <span className="block text-xs text-muted">{ofText(row.yearMoved, row.yearOf)}</span>
                 </td>
               </tr>

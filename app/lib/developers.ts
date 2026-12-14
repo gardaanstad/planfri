@@ -94,5 +94,9 @@ export function developersOf(projects: Pick<Project, "developer" | "programme">[
 }
 
 /** Whether the project is built by the developer with this slug. */
+/** The slug of the developer a project names, if it names one. */
+export const projectDeveloperSlug = (project: Pick<Project, "developer">) =>
+  named(project.developer) ? developerSlug(project.developer) : undefined;
+
 export const builtBy = (project: Pick<Project, "developer">, slug: string) =>
   named(project.developer) && developerSlug(project.developer) === slug;

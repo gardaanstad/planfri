@@ -208,10 +208,20 @@ export function useFloatingHeader(
     if (layout === false || !node || !frame) return;
     const blur = node.querySelector<HTMLElement>(":scope > [data-edge-blur]");
     const measure = () =>
-      frame.style.setProperty("--header-height", `${node.offsetHeight}px`);
-    const follow = (scroller: Element) => {
-      setEdgeIn(blur, scroller.scrollTop / edgeReach);
-      setOverBlur(blur, scroller);
+      setVariable(frame, "--header-height", `${node.offsetHeight}px`);
+    // Instant (Lesemodus) draws no blurs: nothing to follow.
+    const blurless = () => document.documentElement.hasAttribute("data-instant");
+    const follow = (scroller: Element, scrolled = scroller.scrollTop) => {
+      // Lesemodus: no blur; a hairline under the header (`data-scrolled`,
+      // globals.css) once anything has passed under it.
+      if (blurless()) {
+        if (node.hasAttribute("data-scrolled") !== scrolled > 0) node.toggleAttribute("data-scrolled", scrolled > 0);
+        return;
+      }
+      setEdgeIn(blur, scrolled / edgeReach);
+      // At the top, nothing is under the header yet: no image to look for.
+      if (scrolled > 0) setOverBlur(blur, scroller);
+      else if (blur?.parentElement) setVariable(blur.parentElement, "--over-blur", "0");
     };
     // Scroll doesn't bubble, but it does pass ancestors on the way down.
     // Only the content's own scroller counts, not menus inside it.
@@ -222,9 +232,18 @@ export function useFloatingHeader(
       )
         follow(event.target);
     };
-    measure();
+    // Read, then write: the panel just mounted, and each read after a
+    // write lays the page out again, in the frame that shows it.
+    const height = node.offsetHeight;
     const scroller = frame.querySelector("[data-drawer-scroll]");
-    if (scroller) follow(scroller);
+    const scrolled = scroller?.scrollTop ?? 0;
+    setVariable(frame, "--header-height", `${height}px`);
+    if (scroller) {
+      // Scrolled already (a scroll brought back): the images' places
+      // follow the height just set, so look once the frame is drawn.
+      if (scrolled > 0) requestAnimationFrame(() => follow(scroller));
+      else follow(scroller, 0);
+    }
     const resize = new ResizeObserver(measure);
     resize.observe(node);
     frame.addEventListener("scroll", onScroll, { capture: true, passive: true });
@@ -233,6 +252,7 @@ export function useFloatingHeader(
       frame.removeEventListener("scroll", onScroll, { capture: true });
       frame.style.removeProperty("--header-height");
       node.style.removeProperty("--over-blur");
+      node.removeAttribute("data-scrolled");
     };
   }, [header, layout]);
 }

@@ -14,7 +14,7 @@ import { NavigationSignal } from "../shims/next/navigation";
 import { runWithRequest } from "./context";
 import { optimizeImage } from "./image";
 import { robotsResponse, sitemapResponse } from "./metadata-routes";
-import { explorerParams, isExplorerPath, mapPath } from "../app/lib/explore-route";
+import { isExplorerPath } from "../app/lib/explore-route";
 import { explorerPage, loadRoot, notFoundMetadata404, pageRoutes, signedOutRoot, type PageResult } from "./pages";
 import { renderPage, type Assets } from "./render";
 import { mountRoutes } from "./routes";
@@ -126,13 +126,17 @@ export function createApp({ assets, serveStatic, compress: compressed, productio
     return app.fetch(new Request(url, c.req.raw));
   });
 
-  // The front page's address, with what the explorer reads from it: a link
-  // from before the list moved to `/kart` goes on there.
-  app.get("/", async (c, next) => {
+  // For a few days in December 2026 the map was at `/kart`, a project
+  // beside it at `/kart/prosjekt/<slug>`, under a front page, with lists
+  // and Under bygging nær meg of their own: links shared then go on to the
+  // map, as it is again at `/`.
+  app.get("/kart", (c) => c.redirect(`/${new URL(c.req.url).search}`, 308));
+  app.get("/kart/prosjekt/:slug", (c) => {
     const url = new URL(c.req.url);
-    if (!explorerParams.some((name) => url.searchParams.has(name))) return next();
-    return c.redirect(`${mapPath}${url.search}`, 308);
+    return c.redirect(`${url.pathname.slice("/kart".length)}${url.search}`, 308);
   });
+  for (const path of ["/naer-meg", "/horinger", "/sist-endret", "/byggestart", "/apner-i-ar", "/overskridelser"])
+    app.get(path, (c) => c.redirect("/", 308));
 
   mountRoutes(app);
   app.get("/robots.txt", robotsResponse);

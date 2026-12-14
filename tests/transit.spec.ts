@@ -1065,7 +1065,7 @@ test("the transit layer turns on from the layer menu, and a station shows its de
   await page.addInitScript(() => localStorage.setItem("planfri:basemap", "on"));
   await entur(page);
   // Centred on Grønland's station.
-  await page.goto("/kart?kart=59.91279,10.76017,15");
+  await page.goto("/?kart=59.91279,10.76017,15");
   const map = page.locator("[data-project-map]");
   await expect(map).toHaveAttribute("data-basemap", "idle", { timeout: 20_000 });
   await page.getByRole("button", { name: "Visninger", exact: true }).click();
@@ -1188,7 +1188,7 @@ test("vehicles open their cards, and the transit bar hides vehicles and lines ap
   });
   await entur(page);
   // Centred on Grønland's station.
-  await page.goto("/kart?kart=59.91279,10.76017,15");
+  await page.goto("/?kart=59.91279,10.76017,15");
   const map = page.locator("[data-project-map]");
   await expect(map).toHaveAttribute("data-transit", "");
   await expect(map).toHaveAttribute("data-transit-network", "loaded", { timeout: 20_000 });
@@ -1259,7 +1259,7 @@ test("vehicles still draw after the base map is switched and back", async ({ pag
     localStorage.setItem("planfri-map-transit", "1");
   });
   await entur(page);
-  await page.goto("/kart?kart=59.91279,10.76017,15");
+  await page.goto("/?kart=59.91279,10.76017,15");
   const map = page.locator("[data-project-map]");
   const vehicles = map.locator(".transit-vehicles");
   await expect(map).toHaveAttribute("data-basemap", "idle", { timeout: 20_000 });
@@ -1297,7 +1297,7 @@ test("a press on a line shows the lines running that stretch, and how often each
   });
   await entur(page);
   // On the metro between Grønland and Tøyen.
-  await page.goto("/kart?kart=59.9126,10.76328,16");
+  await page.goto("/?kart=59.9126,10.76328,16");
   const map = page.locator("[data-project-map]");
   await expect(map).toHaveAttribute("data-transit-network", "loaded", { timeout: 20_000 });
   await expect(map).toHaveAttribute("data-basemap", "idle", { timeout: 20_000 });

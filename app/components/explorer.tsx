@@ -4,6 +4,7 @@ import {
   type ComponentProps,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
   Fragment,
   type ReactNode,
   type RefObject,
@@ -26,8 +27,10 @@ import { flushSync } from "react-dom";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
+  ArrowLeft,
   ArrowDownUp,
   Bell,
+  BookOpen,
   Bookmark,
   CalendarClock,
   Construction,
@@ -53,22 +56,24 @@ import {
   X,
 } from "lucide-react";
 import {
+  hasPhoto,
   blankProject,
   type Bounds,
+  type Category,
   type ListProject,
   type Project,
   norwayBounds,
   projectInBounds,
   statuses,
   statusOrder,
-  mapProjectHref,
-  mapProjectPrefix,
+  projectHref,
 } from "../lib/data";
 import {
   defaultDensity,
   defaultSort,
   defaultStatus,
   parseExploreState,
+  parseView,
   sameValues,
   sortOptions,
   storeCollapsed,
@@ -103,7 +108,7 @@ import { readRawInput } from "../lib/raw-input";
 import { profileHref } from "../lib/profiles";
 import { useAuth } from "./auth-provider";
 import { useCommunity, usePrefetchRecord } from "./community-provider";
-import AccountMenu, { ModeratorMenu, SettingsMenu } from "./account-menu";
+import AccountMenu, { ModeratorMenu, readingRows, SettingsMenu } from "./account-menu";
 import UserList from "./user-list";
 import AlertsPopover from "./alerts-popover";
 import { BrandMark } from "./brand-mark";
@@ -172,8 +177,31 @@ import {
   routeParam,
   routeProjectId,
 } from "../lib/explore-route";
+import {
+  categoriesPath,
+  developersPath,
+  type Entry,
+  entryHeadline,
+  entryNames,
+  entryOfPath,
+  figuresPath,
+  gathers,
+  placesPath,
+  plansPath,
+  readEntry,
+} from "../lib/entries";
+import { placeHref } from "../lib/landing";
+import EntryPanel from "./entry-panel";
+import {
+  ReadingContext,
+  readingLabel,
+  readingStored,
+  storeReading,
+} from "./reading-mode";
+import WikiIndex from "./wiki-index";
+import ProjectTimelines from "./project-timelines";
 import { cx } from "../lib/cn";
-import { mobileQuery, useMediaQuery } from "../lib/media";
+import { mobileQuery, setInstantMotion, useMediaQuery } from "../lib/media";
 import { openProfileEvent } from "../lib/profile-overlay";
 import type { SidebarMode } from "./sidebar-panel";
 import { DrawSurfaceContext } from "./draw-surface";
@@ -188,10 +216,12 @@ import {
   useFloatingHeader,
 } from "./edge-blur";
 import StatusKey from "./status-key";
+import { preloadPanelImage } from "./image-gallery";
 import { toggleTheme, useTheme } from "./theme-toggle";
 import {
   countBadge,
   cellWash,
+  cellWashLabel,
   mapTile,
   tileCell,
   tileButton,
@@ -203,6 +233,7 @@ import {
   underHeader,
   statusTone,
   unselectable,
+  textLink,
 } from "../lib/ui";
 import { useDocumentTitle } from "./use-document-title";
 
@@ -240,6 +271,55 @@ type PostTarget = {
 // A project opened over the map rests at this height, the map above it, and
 // so does the list as the page opens (`explorerDrawerClasses` places it
 // there for the server's HTML).
+/** An entry opened in this tab, for the search to offer again. */
+type RecentEntry = { path: string; label: string; kind: string };
+const recentKey = "planfri-sist-apnet";
+const recentNotes: Record<string, string> = {
+  developer: "Utvikler",
+  plan: "Plan",
+  category: "Kategori",
+  place: "Sted",
+};
+let recent: RecentEntry[] | null = null;
+const recentListeners = new Set<() => void>();
+const noRecentList: RecentEntry[] = [];
+/** None on the server, and while hydrating what it rendered. */
+const noRecent = () => noRecentList;
+function readRecent(): RecentEntry[] {
+  if (recent) return recent;
+  try {
+    const kept = JSON.parse(sessionStorage.getItem(recentKey) ?? "[]");
+    recent = Array.isArray(kept) ? kept.filter((item) => typeof item?.path === "string").slice(0, 4) : [];
+  } catch {
+    recent = [];
+  }
+  return recent;
+}
+function subscribeRecent(listener: () => void) {
+  recentListeners.add(listener);
+  return () => {
+    recentListeners.delete(listener);
+  };
+}
+/** An entry opened: first among the recent, kept for the tab. */
+function recordRecent(item: RecentEntry) {
+  const list = readRecent();
+  if (list[0]?.path === item.path && list[0].label === item.label) return;
+  recent = [item, ...list.filter((other) => other.path !== item.path)].slice(0, 4);
+  try {
+    sessionStorage.setItem(recentKey, JSON.stringify(recent));
+  } catch {
+    // Private windows and blocked storage: kept for this page alone.
+  }
+  for (const listener of recentListeners) listener();
+}
+
+/**
+ * Runs once the frame being drawn now is on screen: what opens paints
+ * first, and the map's work (a fit, its marks) comes after it.
+ */
+const afterPaint = (run: () => void) => requestAnimationFrame(() => setTimeout(run));
+
 const middleSnapPoint = 0.58;
 // The compact drawer shows just its head, floating 8px clear of the
 // screen's bottom as the sheet does below full height: its edge (1px), the
@@ -288,6 +368,8 @@ const meetTime = 340;
 // height is a stop only while it rests there: a swipe down from the middle
 // height closes the project in one go.
 const projectSnapPoints: DrawerSnapPoint[] = [middleSnapPoint, 1];
+/** Lesemodus on phones: the list at full height alone. */
+const readingSnapPoints: DrawerSnapPoint[] = [1];
 /** Folded, a project's snap point is its height in pixels. */
 const isFolded = (point: DrawerSnapPoint) => typeof point === "string";
 /** The place menu's first option: the place the map is in. */
@@ -566,7 +648,7 @@ let postModule: PostModule | null = null;
 const loadPost = () =>
   (postCode ??= import("./project-post").then((loaded) => (postModule = loaded)));
 const LazyPost = lazy(loadPost);
-if (typeof window !== "undefined" && window.location.pathname.startsWith(mapProjectPrefix))
+if (typeof window !== "undefined" && window.location.pathname.startsWith("/prosjekt/"))
   await loadPost().catch(() => {});
 function ProjectPost(props: ComponentProps<PostModule["default"]>) {
   const Loaded = postModule?.default;
@@ -636,6 +718,12 @@ function usePreloadPanels() {
         : new Promise((resolve) =>
             window.addEventListener("load", resolve, { once: true }),
           );
+    // Lesemodus has no map to wait for, and every press opens a panel:
+    // they load as soon as the page has.
+    if (readingStored()) {
+      void loaded.then(begin);
+      return;
+    }
     // A map that never comes up holds them back a while at most.
     const mapOrLate = Promise.race([
       mapIsUp,
@@ -650,7 +738,12 @@ function usePreloadPanels() {
 // meanwhile, as soon as this module runs in the browser, so it's ready then.
 let mapCode: Promise<typeof import("./project-map")> | null = null;
 const loadMap = () => (mapCode ??= import("./project-map"));
-if (typeof window !== "undefined") void loadMap();
+// Not in Lesemodus, which doesn't show it: it loads once the map is asked
+// for. Lesemodus is instant from its first render (see `setInstantMotion`).
+if (typeof window !== "undefined") {
+  if (readingStored()) setInstantMotion(true);
+  else void loadMap();
+}
 const ProjectMap = dynamic(() => loadMap(), {
   ssr: false,
   loading: () => (
@@ -668,21 +761,47 @@ const ProjectMap = dynamic(() => loadMap(), {
 export default memo(function Explorer({
   initialProjectId,
   initialProfile,
+  initialEntry,
   initialPanel,
   initialSearch = "",
   mobileHint = false,
+  initialReading = false,
 }: {
   initialProjectId?: string;
   initialProfile?: string;
+  /** An entry's address, such as `/utvikler/bane-nor` (see `lib/entries.ts`). */
+  initialEntry?: string;
   /** A sidebar panel with a route of its own, such as `/forslag`. */
   initialPanel?: "suggestions";
   /** The query string the page was opened with: filters and map position. */
   initialSearch?: string;
   /** From the request's user agent, so phones render mobile on the server. */
   mobileHint?: boolean;
+  /** Lesemodus, chosen in this browser (see `reading-mode.tsx`). */
+  initialReading?: boolean;
 }) {
   usePreloadPanels();
   const isMobile = useMediaQuery(mobileQuery, mobileHint);
+  // Lesemodus: the list and panels across the window, the map put away. The
+  // map isn't there until it's first shown; then it stays, hidden, so
+  // coming back to it is at once, framed on what was read meanwhile.
+  const [reading, setReading] = useState(initialReading);
+  const [mapWanted, setMapWanted] = useState(!initialReading);
+  if (!reading && !mapWanted) setMapWanted(true);
+  const readingRef = useRef(reading);
+  useLayoutEffect(() => {
+    readingRef.current = reading;
+  });
+  // Lesemodus is instant: nothing slides, pops or fades, in code or CSS
+  // (`data-instant` on the page reaches the phone's sheets, outside it).
+  useLayoutEffect(() => {
+    setInstantMotion(reading);
+    document.documentElement.toggleAttribute("data-instant", reading);
+    return () => {
+      setInstantMotion(false);
+      document.documentElement.removeAttribute("data-instant");
+    };
+  }, [reading]);
   // The list opens at the middle height, the map above it. Projects open in
   // their own drawer above it.
   const [snapPoint, setSnapPoint] = useState<DrawerSnapPoint | null>(
@@ -747,9 +866,9 @@ export default memo(function Explorer({
     alerts,
     checks = 0,
   } = useCommunity();
-  /** A project beside the map, named by its title. */
+  /** A project's page, named by its title. */
   const pathOf = (id: string) =>
-    mapProjectHref(id, projects.find((project) => project.id === id)?.slug);
+    projectHref(id, projects.find((project) => project.id === id)?.slug);
   const { news, markSeen } = useUnread();
   const [initial] = useState(() =>
     parseExploreState(new URLSearchParams(initialSearch)),
@@ -833,7 +952,7 @@ export default memo(function Explorer({
   // without its toggle, until the mode is off.
   const osmStored = useOsmModeStored();
   const osmFocus = canModerate && osmStored && !isMobile;
-  const collapsed = collapsedPref || osmFocus;
+  const collapsed = !reading && (collapsedPref || osmFocus);
   const sidebarMode: SidebarMode = collapsed ? "collapsed" : "normal";
   const panelRef = useRef<HTMLElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -859,6 +978,25 @@ export default memo(function Explorer({
   const lastZoom = useRef<number | null>(null);
   const [profileName, setProfileName] = useState<string | null>(
     initialProfile || null,
+  );
+  // An entry beside the map (`/utvikler/<navn>`, `/sted/<navn>`, `/tall`
+  // …; see `lib/entries.ts`): over the project it was opened from
+  // (`entryOverPost`), or under a project opened from it.
+  const [entryPath, setEntryPath] = useState<string | null>(
+    initialEntry || null,
+  );
+  const [entryOverPost, setEntryOverPost] = useState(false);
+  // How the entry on top came: a step on ("push") or back or forward
+  // ("pop"), for its panel to take focus and its scroll back; none for the
+  // page's own.
+  const [entryArrival, setEntryArrival] = useState<"push" | "pop" | null>(null);
+  // An entry asked to be framed, once its panel is drawn (`openEntry`).
+  const frameAsked = useRef<string | null>(null);
+  // Phones: an entry's drawer rests at the middle height or the full one;
+  // swiped down from the middle, it closes. One the page was opened on
+  // stands at full height, as the server renders it.
+  const [entrySnap, setEntrySnap] = useState<DrawerSnapPoint>(
+    initialEntry ? 1 : middleSnapPoint,
   );
   const [modal, setModal] = useState<"profile" | null>(null);
   const [signOutOpen, setSignOutOpen] = useState(false);
@@ -921,6 +1059,8 @@ export default memo(function Explorer({
   // slow phone a pick can come first. Done once the map is ready, in place
   // of the address's own framing.
   const beforeMap = useRef<((api: MapApi) => void) | null>(null);
+  // Not up as the page opened (Lesemodus), so not on the address's view.
+  const mapLate = useRef(initialReading);
   const withMap = (act: (api: MapApi) => void) => {
     if (mapApi.current) act(mapApi.current);
     else beforeMap.current = act;
@@ -1109,14 +1249,18 @@ export default memo(function Explorer({
   }, [timeTravel.on, timeTravel.toggle, transit.on, toggleTransit, osm.allowed, osm.on, osm.toggle]);
 
   const openSearch = useCallback(() => {
-    if (postId || profileName || modal || savedOnly || suggestionsOpen) return;
+    if (
+      !readingRef.current &&
+      (postId || entryPath || profileName || modal || savedOnly || suggestionsOpen)
+    )
+      return;
     // A collapsed list comes back to show what it finds.
     if (!isMobile)
       flushSync(() => {
         if (storedCollapsed()) storeCollapsed(false);
       });
     searchRef.current?.focus({ preventScroll: true });
-  }, [isMobile, modal, postId, profileName, savedOnly, suggestionsOpen]);
+  }, [isMobile, modal, postId, entryPath, profileName, savedOnly, suggestionsOpen]);
 
   const { syncUrl, syncSoon, withSearch } = useUrlSync({
     state: {
@@ -1133,10 +1277,10 @@ export default memo(function Explorer({
   // when it was opened by one it had before.
   const openSlug = projects.find((project) => project.id === postId)?.slug;
   useEffect(() => {
-    const shown = routeParam(window.location.pathname, mapProjectPrefix);
+    const shown = routeParam(window.location.pathname, "/prosjekt/");
     if (!postId || !openSlug || shown === undefined || shown === openSlug) return;
     if (steppingBack.current) return;
-    replaceUrl(withSearch(mapProjectHref(postId, openSlug)));
+    replaceUrl(withSearch(projectHref(postId, openSlug)));
   }, [postId, openSlug, withSearch]);
 
   function enterPostView(id: string, frame = true) {
@@ -1156,9 +1300,10 @@ export default memo(function Explorer({
     };
     if (isMobile) return;
     const project = projects.find((item) => item.id === id);
-    // Clear of the panel, over the map's left edge (`leftInset`).
+    // Clear of the panel, over the map's left edge (`leftInset`), once
+    // the panel is drawn.
     if (frame && project)
-      mapApi.current?.fit(framePoints(project, projects));
+      afterPaint(() => mapApi.current?.fit(framePoints(project, projects)));
   }
   /** Desktop: how far over the map's left edge the sidebar reaches. */
   function sidebarCover() {
@@ -1221,17 +1366,38 @@ export default memo(function Explorer({
     setSuggestionsOpen(
       path === "/forslag" || Boolean(window.history.state?.suggestionsBelow),
     );
+    const state = window.history.state ?? {};
     const profile = routeParam(path, "/profil/");
     if (profile) {
       // Moving forward into a profile keeps whatever it was opened over.
       setProfileName(profile);
-      setPostId(window.history.state?.profileOver ?? null);
+      setPostId(state.profileOver ?? null);
       return;
     }
-    const next = routeProjectId(path, projects) ?? null;
     setProfileName(null);
+    // An entry on top, over the project it was opened from (`entryOver`),
+    // or one under the project on top (`entryBelow`).
+    const entryHere = entryOfPath(path);
+    const over: string | null = entryHere ? (state.entryOver ?? null) : null;
+    const nextEntry = entryHere?.path ?? state.entryBelow ?? null;
+    const next = entryHere ? over : (routeProjectId(path, projects) ?? null);
+    const entryMoved = nextEntry !== entryPath || (nextEntry !== null && (over !== null) !== entryOverPost);
+    if (entryHere) setEntryArrival("pop");
+    setEntryPath(nextEntry);
+    setEntryOverPost(over !== null);
     setPostId(next);
-    setSelectedId(next);
+    // An entry on top shows its projects, none of them picked out.
+    setSelectedId(entryHere ? null : next);
+    if (entryMoved) {
+      // The map goes back to where it was on that step, as its address
+      // kept it, but stays on a place one leaves for the list.
+      if (next) enterPostView(next, false);
+      else postView.current = null;
+      const view = parseView(new URLSearchParams(window.location.search).get("kart"));
+      const leftPlace = !next && !nextEntry && entryOfPath(entryPath ?? "")?.kind === "place";
+      if (view && !leftPlace) afterPaint(() => withMap((api) => api.show(view)));
+      return;
+    }
     if (next && next !== postId) enterPostView(next);
     else if (!next) leavePostView();
   });
@@ -1244,7 +1410,7 @@ export default memo(function Explorer({
         !document.querySelector("dialog[open]")
       ) {
         event.preventDefault();
-        openSearch();
+        slashSearch();
       }
       // The results left open, the field left: Escape closes them, unless
       // it's for a panel or dialog over them.
@@ -1263,7 +1429,7 @@ export default memo(function Explorer({
     };
   }, [openSearch]);
   const escapeSearch = useEffectEvent(() => {
-    if (searchOpen && liveLayers.length === 0) cancelSearch();
+    if (searchOpen && (liveLayers.length === 0 || reading || searchOver)) cancelSearch();
   });
 
   const savedIds = useMemo(() => new Set(saved), [saved]);
@@ -1297,9 +1463,10 @@ export default memo(function Explorer({
     category,
     sort,
     selectedId,
-    bounds: searching ? null : listBounds,
-    place: "",
-    nearby: listBounds && !searching ? place : "",
+    // In Lesemodus, with no map to follow, "Sted" filters the list.
+    bounds: searching || reading ? null : listBounds,
+    place: reading && !searching ? place : "",
+    nearby: listBounds && !searching && !reading ? place : "",
   });
   // Tidsreise's "N åpner i 2030" pressed: only what's done that year, a
   // programme while any of its sections is.
@@ -1326,19 +1493,40 @@ export default memo(function Explorer({
       ).map((section) => section.id),
     [projects, selectedId],
   );
+  // The entry's panel keeps it while sliding away.
+  const [panelEntryPath, setPanelEntryPath] = useState(entryPath);
+  if (entryPath && entryPath !== panelEntryPath) setPanelEntryPath(entryPath);
+  const entry = useMemo(() => {
+    const ref = panelEntryPath ? entryOfPath(panelEntryPath) : undefined;
+    return ref ? readEntry(ref, projects) : undefined;
+  }, [panelEntryPath, projects]);
+  // An open entry's projects alone on the map (its programmes by their
+  // sections), whatever the list's filters, in Tidsreise as they stood.
+  const entryShown = useMemo(() => {
+    if (!entryPath || !entry || !gathers(entry)) return null;
+    const ids = new Set(
+      entry.projects.flatMap((project) =>
+        project.programme ? (project.sections ?? []) : [project.id],
+      ),
+    );
+    return timeTravel.projects.filter(
+      (project) => !project.programme && ids.has(project.id),
+    );
+  }, [entryPath, entry, timeTravel.projects]);
   // Projects switched off in the layer menu: only the open one (and an open
   // programme's sections) stays on the map, so it still shows where it lies,
   // in Tidsreise even in a year it isn't there.
   const shownMapProjects = useMemo(() => {
+    const base = entryShown ?? mapProjects;
     const shown =
       projectsHidden || openingOnly
-        ? mapProjects.filter(
+        ? base.filter(
             (project) =>
               project.id === selectedId ||
               openSections.includes(project.id) ||
               (!projectsHidden && isOpening(project)),
           )
-        : mapProjects;
+        : base;
     // A programme has no drawing of its own: its sections stand for it.
     const open = projects.find((project) => project.id === selectedId);
     const kept = open?.programme
@@ -1350,7 +1538,11 @@ export default memo(function Explorer({
       (project) => !shown.some((other) => other.id === project.id),
     );
     return missing.length ? [...shown, ...missing] : shown;
-  }, [projectsHidden, openingOnly, mapProjects, projects, selectedId, openSections]);
+  }, [projectsHidden, openingOnly, mapProjects, entryShown, projects, selectedId, openSections]);
+
+  // The map takes what it shows at low priority: what opens (an entry, its
+  // list) paints first, the map's marks after.
+  const mapShownProjects = useDeferredValue(shownMapProjects);
 
   // The project and profile panels keep theirs while sliding away.
   const [panelPostId, setPanelPostId] = useState(postId);
@@ -1364,7 +1556,9 @@ export default memo(function Explorer({
   if (found && found !== heldPost) setHeldPost(found);
   const post = found ?? (heldPost?.id === panelPostId ? heldPost : undefined);
   useDocumentTitle({
-    project: postId ? found?.title : undefined,
+    // A project under the entry opened from it isn't what shows.
+    project: postId && !(entryPath && entryOverPost) ? found?.title : undefined,
+    entry: entryPath && entry ? entryHeadline(entry) : undefined,
     profile: profileName,
     suggestions: suggestionsOpen,
   });
@@ -1383,17 +1577,35 @@ export default memo(function Explorer({
           : usersOpen
             ? "users"
             : null;
+  // An entry lies under the project opened from it, or over the one it
+  // was opened from.
   const liveLayers: Layer[] = [
     ...(section ? [section] : []),
     ...(transit.pick ? ["transit" as const] : []),
+    ...(entryPath && !entryOverPost ? ["entry" as const] : []),
     ...(postId ? ["project" as const] : []),
+    ...(entryPath && entryOverPost ? ["entry" as const] : []),
     ...(profileName ? ["profile" as const] : []),
     ...(editorOpen && user ? ["editor" as const] : []),
   ];
   const topLayer = liveLayers.at(-1) ?? null;
+  // Desktop beside the map: the search over an entry on top, from its
+  // header's Søk or "/", in a sheet of its own over the panels (the
+  // sidebar's own is under them).
+  const [searchOverState, setSearchOver] = useState(false);
+  const searchOver = searchOverState && !reading && !isMobile;
+  const openSearchOver = useCallback(() => {
+    flushSync(() => setSearchOver(true));
+    searchRef.current?.focus({ preventScroll: true });
+  }, []);
+  const slashSearch = useEffectEvent(() => {
+    if (!isMobile && !reading && topLayer === "entry") openSearchOver();
+    else openSearch();
+  });
   const { layers, exiting, held, setHeld, exited, leaving, rememberTrigger } =
     usePanelLayers({
       live: liveLayers,
+      entryOverProject: entryOverPost,
       isMobile,
       panelRef,
     });
@@ -1401,6 +1613,7 @@ export default memo(function Explorer({
   if (!postId && !panelClosing && panelPostId) setPanelPostId(null);
   if (!profileName && !leaving("profile") && panelProfileName)
     setPanelProfileName(null);
+  if (!entryPath && !leaving("entry") && panelEntryPath) setPanelEntryPath(null);
   // The station's panel keeps it while sliding away.
   const [panelPick, setPanelPick] = useState(transit.pick);
   if (transit.pick && transit.pick !== panelPick) setPanelPick(transit.pick);
@@ -1461,8 +1674,8 @@ export default memo(function Explorer({
   /** Beside the map, "Velg sted" names the place the view shows. */
   function followPlace(view: MapViewChange, shown?: ListProject[]) {
     // An open project's framing is passing. Under the full drawer the map
-    // is out of sight.
-    if (postView.current) return;
+    // is out of sight, as it is in Lesemodus, where "Sted" is the list's.
+    if (postView.current || readingRef.current) return;
     if (isMobile && snapRef.current === 1) return;
     const previousZoom = lastZoom.current ?? view.zoom;
     lastZoom.current = view.zoom;
@@ -1602,13 +1815,23 @@ export default memo(function Explorer({
     // (a linked project still opens, unframed).
     const asked = beforeMap.current;
     beforeMap.current = null;
+    // First shown on leaving Lesemodus: what's open, framed, rather than
+    // the address the page was opened on.
+    if (mapLate.current) {
+      mapLate.current = false;
+      if (asked) return asked(api);
+      if (postId) return enterPostView(postId, true);
+      if (entryPath) frameEntry(entryPath);
+      return;
+    }
     if (asked) {
       if (initialProjectId) enterPostView(initialProjectId, false);
       return asked(api);
     }
+    // A linked entry, without a view of its own, frames its projects.
+    if (initialEntry && !initial.view) return frameEntry(initialEntry);
     // A linked place, without a view of its own, frames the map; Norge
-    // (`?sted=Norge`, the front page's links) all of Norway, whatever view
-    // was left last.
+    // (`?sted=Norge`) all of Norway, whatever view was left last.
     if (!initial.view && !initialProjectId && (place || isNorway(initial.place)))
       return goToPlace(place);
     // A project link frames its project, unless the URL already places the map.
@@ -1619,7 +1842,7 @@ export default memo(function Explorer({
    * drag or a pinch folds it instead (see `onMapGesture`).
    */
   function onMapTap() {
-    setSelectedId(postId);
+    setSelectedId(topLayer === "entry" ? null : postId);
     if (postOverMap) closePost();
   }
   function foldPost() {
@@ -1698,12 +1921,134 @@ export default memo(function Explorer({
     return () => window.clearTimeout(timer);
   }, [hitsKey, hitsAsked]);
 
+  /**
+   * An entry beside the map, from a link to it or the search: over the
+   * project it was opened from, in the place of the entry it was opened
+   * from, or over the list. The one under the project on top comes back by
+   * closing the project.
+   */
+  function openEntry(path: string, frame = true) {
+    const ref = entryOfPath(path);
+    if (!ref) return;
+    if (ref.path === entryPath) {
+      if (topLayer === "project" && !entryOverPost) closePost();
+      return;
+    }
+    // Over the project it was opened from, or the one the entry it was
+    // opened from was over.
+    const over =
+      topLayer === "project" ? postId : entryPath && entryOverPost ? postId : null;
+    keepEntryPlace();
+    window.history.pushState(
+      { entryOverlay: true, entryOver: over, suggestionsBelow: suggestionsOpen },
+      "",
+      withSearch(ref.path),
+    );
+    if (isMobile) setModal(null);
+    setProfileName(null);
+    if (!entryPath) setEntrySnap(middleSnapPoint);
+    setEntryPath(ref.path);
+    setEntryArrival("push");
+    setEntryOverPost(over !== null);
+    if (!over && postId) setPostId(null);
+    // Its projects, none of them picked out; the project under it is
+    // again once it closes.
+    setSelectedId(null);
+    highlight(null);
+    // Framed once its panel is drawn, from the entry it reads then.
+    frameAsked.current = frame ? ref.path : null;
+  }
+  const frameOpened = useEffectEvent((found: Entry) => afterPaint(() => frameEntry(found.path, found)));
+  useEffect(() => {
+    const asked = frameAsked.current;
+    if (!asked || entry?.path !== asked) return;
+    frameAsked.current = null;
+    frameOpened(entry);
+  }, [entry]);
+  /**
+   * The entry on top's scroll, kept in its step of the history before a
+   * step on, for back to bring it back (see `EntryPanel`).
+   */
+  function keepEntryPlace() {
+    if (!entryPath || topLayer !== "entry") return;
+    const scroller = document.querySelector(`[data-entry-path="${CSS.escape(entryPath)}"] [data-entry-scroll]`);
+    if (scroller)
+      window.history.replaceState({ ...window.history.state, entryScroll: scroller.scrollTop }, "");
+  }
+  /** Frames an entry's projects (a place: the place) clear of its panel. */
+  function frameEntry(path: string, known?: Entry) {
+    const ref = known ? undefined : entryOfPath(path);
+    const found = known ?? (ref && readEntry(ref, projects));
+    if (!found || !gathers(found)) return;
+    const bottom = isMobile ? middleMapInset() : undefined;
+    const extent = found.kind === "place" ? placeExtent(found.place.name) : undefined;
+    if (extent) withMap((api) => api.fit(extentPoints(extent), { bottom, maxZoom: 14 }));
+    else if (found.projects.length) fitProjects(found.projects, bottom);
+  }
+  /** Back to what the entry was opened over: the list, or a project. */
+  function closeEntry() {
+    if (window.history.state?.entryOverlay) return stepBack();
+    // Opened by its link: the list, or the project under it, as it is.
+    const under = entryOverPost ? postId : null;
+    setEntryPath(null);
+    setEntryOverPost(false);
+    window.history.replaceState(
+      {},
+      "",
+      withSearch(under ? pathOf(under) : suggestionsOpen ? "/forslag" : mapPath),
+    );
+  }
+  const onOpenEntry = useEffectEvent((event: MouseEvent) => {
+    // Links opening an entry or a project, in the explorer's panels, open
+    // them beside the map; a click the page handled, or one asking for a
+    // new tab or window, is the browser's.
+    if (
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    )
+      return;
+    const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
+    if (!(link instanceof HTMLAnchorElement) || link.hasAttribute("download")) return;
+    if (link.target && link.target !== "_self") return;
+    if (!rootRef.current?.contains(link) && !link.closest("[data-panel-drawer]")) return;
+    const url = new URL(link.href);
+    if (url.origin !== window.location.origin) return;
+    // The overview (an entry's trail in Lesemodus): what's open closes.
+    if (url.pathname === mapPath && !url.search) {
+      event.preventDefault();
+      return showOverview();
+    }
+    const ref = entryOfPath(url.pathname);
+    if (ref) {
+      event.preventDefault();
+      return openEntry(ref.path);
+    }
+    const id = routeProjectId(url.pathname, projects);
+    if (id && projects.some((project) => project.id === id)) {
+      event.preventDefault();
+      // The project already on top stays as it is.
+      if (!(id === postId && topLayer === "project")) openPost(id);
+    }
+  });
+  // A layout effect, so the listener is there in the commit that hydrates
+  // the page.
+  useLayoutEffect(() => {
+    document.addEventListener("click", onOpenEntry);
+    return () => document.removeEventListener("click", onOpenEntry);
+  }, []);
+
   function showProfile(username: string) {
     if (username === profileName) return;
+    keepEntryPlace();
     window.history[profileName ? "replaceState" : "pushState"](
       {
         profileOverlay: true,
         profileOver: postId,
+        entryBelow: entryPath,
         suggestionsBelow: suggestionsOpen,
       },
       "",
@@ -1794,9 +2139,21 @@ export default memo(function Explorer({
     node: stationControlsSlotNode,
     follow: followStationDrawer,
   } = useControlsSlot();
+  const {
+    slot: entryControlsSlot,
+    node: entryControlsSlotNode,
+    follow: followEntryDrawer,
+  } = useControlsSlot();
   // Phones: a station's departures resting at the middle height.
   const stationOverMap =
     isMobile && topLayer === "transit" && transitSnap !== 1;
+  // Phones: an entry resting at the middle height, its projects above it,
+  // unless it lies over a project standing at full height.
+  const entryOverMap =
+    isMobile &&
+    topLayer === "entry" &&
+    entrySnap !== 1 &&
+    (!entryOverPost || (postSnap?.id === postId && postSnap.point !== 1));
   // Phones: a project resting at the middle height, the map above it.
   const postOverMap =
     isMobile &&
@@ -1813,10 +2170,10 @@ export default memo(function Explorer({
   useLayoutEffect(() => {
     mapInset.current = postFolded
       ? postFolded
-      : postOverMap || stationOverMap || listAtMiddle
+      : postOverMap || stationOverMap || entryOverMap || listAtMiddle
         ? middleMapInset()
         : compactMapInset;
-  }, [postOverMap, stationOverMap, postFolded, listAtMiddle]);
+  }, [postOverMap, stationOverMap, entryOverMap, postFolded, listAtMiddle]);
   const mobileMapInset = useCallback(() => mapInset.current, []);
   // A project closed before the list reached it, or while folded over it,
   // leaves the list at the middle height all the same.
@@ -1859,6 +2216,13 @@ export default memo(function Explorer({
       if (isFolded(postSnap.point)) movePost(middleSnapPoint);
       return;
     }
+    // The project the entry on top was opened from: back to it.
+    if (topLayer === "entry" && entryOverPost && id === postId) return closeEntry();
+    // An entry stays under a project opened from it, or from one over it.
+    const entryBelow =
+      entryPath && (topLayer === "entry" || !entryOverPost) ? entryPath : null;
+    if (entryPath && !entryBelow) setEntryPath(null);
+    setEntryOverPost(false);
     setPostTarget(target);
     // It takes the place of a station's panel.
     transit.close();
@@ -1894,14 +2258,16 @@ export default memo(function Explorer({
     highlight(null);
     // Opened from the map over another project, it takes that one's place:
     // closing it goes back to what was under both.
-    if (overMap && postId && !profileName)
+    if (overMap && postId && !profileName && topLayer === "project")
       replaceUrl(withSearch(pathOf(id)));
-    else
+    else {
+      keepEntryPlace();
       window.history.pushState(
-        { projectOverlay: true, suggestionsBelow: suggestionsOpen },
+        { projectOverlay: true, entryBelow, suggestionsBelow: suggestionsOpen },
         "",
         withSearch(pathOf(id)),
       );
+    }
   }
 
   /**
@@ -1930,12 +2296,26 @@ export default memo(function Explorer({
       window.history.replaceState(
         {},
         "",
-        withSearch(suggestionsOpen ? "/forslag" : mapPath),
+        withSearch(
+          entryPath && !entryOverPost ? entryPath : suggestionsOpen ? "/forslag" : mapPath,
+        ),
       );
       leavePostView();
       after?.();
     }
   }
+
+  /** Lesemodus on or off, kept for this browser. */
+  const toggleReading = useCallback(() => {
+    const next = !readingRef.current;
+    storeReading(next);
+    setReading(next);
+    highlight(null);
+  }, []);
+  const readingMode = useMemo(
+    () => ({ reading, toggle: toggleReading }),
+    [reading, toggleReading],
+  );
 
   function toggleCollapsed() {
     animateFrom();
@@ -2014,6 +2394,46 @@ export default memo(function Explorer({
     setCategory([]);
   }
 
+  function showList() {
+    setModal(null);
+    setSavedOnly(false);
+    setSnapPoint(1);
+  }
+
+  /**
+   * The logo's link: the list afresh, over all of Norway. What was open
+   * (a project, an entry) stays a step back in history.
+   */
+  /** The list again, all that's open closed, the filters as they are. */
+  function showOverview() {
+    if (!(postId || entryPath || profileName)) return;
+    keepEntryPlace();
+    postView.current = null;
+    setFrozenBounds(null);
+    setPostId(null);
+    setSelectedId(null);
+    setProfileName(null);
+    setEntryPath(null);
+    setEntryOverPost(false);
+    window.history.pushState({}, "", withSearch(mapPath));
+    showList();
+  }
+  function goHome(event: ReactMouseEvent) {
+    event.preventDefault();
+    resetFilters();
+    if (postId || entryPath || profileName) {
+      postView.current = null;
+      setFrozenBounds(null);
+      setPostId(null);
+      setSelectedId(null);
+      setProfileName(null);
+      setEntryPath(null);
+      setEntryOverPost(false);
+      window.history.pushState({}, "", withSearch(mapPath));
+    }
+    mapApi.current?.showNorway();
+    showList();
+  }
   const brand = (
     <Link
       className={cx(
@@ -2021,9 +2441,9 @@ export default memo(function Explorer({
         "text-xl tracking-[-0.025em]",
         isMobile ? "gap-1.5" : "gap-2",
       )}
-      // The front page.
       href="/"
       aria-label="Planfri hjem"
+      onClick={goHome}
     >
       {/* On desktop as tall as the toggle's wash and the log-in button. */}
       <BrandMark className={isMobile ? "size-6" : "size-8"} />
@@ -2043,6 +2463,7 @@ export default memo(function Explorer({
         aria-label="Planfri hjem"
         data-tooltip="Planfri hjem"
         data-explorer-brand=""
+        onClick={goHome}
       >
         <BrandMark className="size-8" />
       </Link>
@@ -2060,8 +2481,31 @@ export default memo(function Explorer({
       for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
     return counts;
   }, [placesOf]);
+  // Developers, plans and categories by name, and the lists of them, to
+  // open as entries beside the map.
+  const entryIndex = useMemo(() => entryNames(projects), [projects]);
+  // The lists of entries, for the search: what each is called and holds,
+  // Planer once any project names a plan.
+  const entryLists = useMemo(() => {
+    const plansNamed = projects.some((project) => project.plans?.length);
+    return [
+      { label: "Alle steder", path: placesPath, note: "Fylker og byer", words: "Alle steder fylker byer kommuner" },
+      { label: "Alle kategorier", path: categoriesPath, note: "Vei, bane, bolig …", words: "Alle kategorier typer vei bane bolig" },
+      { label: "Alle utviklere", path: developersPath, note: "Hvem som bygger", words: "Alle utviklere utbyggere byggherrer" },
+      ...(plansNamed
+        ? [{ label: "Alle planer", path: plansPath, note: "NTP, KVU og regionale planer", words: "Alle planer NTP nasjonal transportplan KVU" }]
+        : []),
+      { label: "Tall", path: figuresPath, note: "Budsjetter og forsinkelser", words: "Tall statistikk budsjetter forsinkelser overskridelser" },
+    ];
+  }, [projects]);
+  // The entries opened last in this tab, newest first, for the search to
+  // offer with nothing typed.
+  const recentEntries = useSyncExternalStore(subscribeRecent, readRecent, noRecent);
+  useEffect(() => {
+    if (entry && entryPath) recordRecent({ path: entry.path, label: entry.title, kind: entry.kind });
+  }, [entry, entryPath]);
   const searchOptions = useMemo((): SearchOption[] => {
-    const placeOption = (name: string): SearchOption => {
+    const placeOption = (name: string): SearchOption & { kind: "place" } => {
       const found = findPlace(name);
       return {
         kind: "place",
@@ -2080,13 +2524,70 @@ export default memo(function Explorer({
       note: "Din posisjon",
       near: true,
     };
-    // Nothing typed (phones): where one is, and the places one goes to most.
+    const listOption = (list: (typeof entryLists)[number], group?: string): SearchOption => ({
+      kind: "entry",
+      key: `entry:${list.path}`,
+      entry: "list",
+      path: list.path,
+      label: list.label,
+      note: list.note,
+      group,
+    });
+    // Nothing typed: the entries opened last (not the one open), then on
+    // phones where one is and the places one goes to most; on desktop the
+    // places and developers most projects name; then the lists.
     if (!typedSearch) {
-      if (!isMobile) return [];
-      const quick = mainCities
-        .filter((name) => findPlace(name))
-        .slice(0, 6);
-      return [near, ...quick.map(placeOption)];
+      const recent = recentEntries
+        .filter((item) => item.path !== entryPath)
+        .slice(0, 3)
+        .map((item): SearchOption => {
+          const named = entryIndex.find((other) => other.path === item.path);
+          return {
+            kind: "entry",
+            key: `recent:${item.path}`,
+            entry:
+              item.kind === "developer" || item.kind === "plan" || item.kind === "category" || item.kind === "place"
+                ? item.kind
+                : "list",
+            path: item.path,
+            label: item.label,
+            note: recentNotes[item.kind] ?? "Oversikt",
+            ...(item.kind === "category" && { category: item.label as Category }),
+            ...(named && { count: named.count }),
+            group: "Sist åpnet",
+          };
+        });
+      const lists = entryLists.map((list) => listOption(list));
+      if (isMobile) {
+        const quick = mainCities
+          .filter((name) => findPlace(name))
+          .slice(0, 6);
+        return [...recent, near, ...quick.map(placeOption), ...lists];
+      }
+      // Those under "Sist åpnet" once.
+      const offered = new Set(recent.map((option) => (option.kind === "entry" ? option.path : "")));
+      const places = [...placeCounts]
+        .filter(([name]) => !offered.has(placeHref(name)))
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 3)
+        .map(([name]): SearchOption => ({ ...placeOption(name), group: "Mest omtalt" }));
+      const developers = entryIndex
+        .filter((item) => item.kind === "developer" && !offered.has(item.path))
+        .sort((a, b) => b.count - a.count)
+        .slice(0, 3)
+        .map(
+          (item): SearchOption => ({
+            kind: "entry",
+            key: `top:${item.path}`,
+            entry: "developer",
+            path: item.path,
+            label: item.name,
+            note: item.note,
+            count: item.count,
+            group: "Mest omtalt",
+          }),
+        );
+      return [...recent, ...places, ...developers, ...lists];
     }
     // In "Sted"'s order: the main cities, then the rest A–Å.
     const names = [
@@ -2105,19 +2606,49 @@ export default memo(function Explorer({
             ? { kind: "place", key: "place:", value: "", label: "Norge", note: "Hele landet" }
             : placeOption(name),
       );
+    // Entries by their names, as places are, then the lists by what
+    // they're called and what they hold.
+    const named = new Map<string, (typeof entryIndex)[number]>();
+    for (const item of entryIndex)
+      if (!named.has(item.name)) named.set(item.name, item);
+    // The best four, each kind under its heading: developers, plans, then categories.
+    const kindOrder = ["developer", "plan", "category"];
+    const foundEntries = searchNames([...named.keys()], typedSearch)
+      .slice(0, 4)
+      .sort((a, b) => kindOrder.indexOf(named.get(a)!.kind) - kindOrder.indexOf(named.get(b)!.kind))
+      .map((name): SearchOption => {
+        const item = named.get(name)!;
+        return {
+          kind: "entry",
+          key: `entry:${item.path}`,
+          entry: item.kind,
+          path: item.path,
+          label: item.name,
+          note: item.note,
+          count: item.count,
+          ...(item.kind === "category" && { category: item.name as Category }),
+        };
+      });
+    const foundLists = searchNames(entryLists.map((list) => list.words), typedSearch)
+      .slice(0, 2)
+      .map((words) => listOption(entryLists.find((item) => item.words === words)!));
     const hits = searchProjects(searchIndex, typedSearch) ?? [];
     return [
       ...foundPlaces,
+      ...foundEntries,
+      ...foundLists,
       ...hits.slice(0, 8).map(
         ({ item }): SearchOption => ({ kind: "project", key: item.id, project: item }),
       ),
     ];
-  }, [typedSearch, isMobile, placeCounts, searchIndex]);
+  }, [typedSearch, isMobile, placeCounts, searchIndex, entryIndex, entryLists, recentEntries, entryPath]);
   // Over the list (desktop) or the map (phones), while nothing else is:
   // with something typed, if only to say nothing matches it.
   const resultsShown =
     searchOpen &&
-    liveLayers.length === 0 &&
+    // Lesemodus's search is in the top bar, over whatever is open; beside
+    // the map, one opened over an entry has a sheet of its own.
+    (liveLayers.length === 0 || reading || searchOver) &&
     (typedSearch !== "" || searchOptions.length > 0);
   const activeIndex =
     searchActive < 0 ? -1 : Math.min(searchActive, searchOptions.length - 1);
@@ -2155,6 +2686,7 @@ export default memo(function Explorer({
    */
   function closeSearch(list: "back" | "show" | "stay") {
     setSearchOpen(false);
+    setSearchOver(false);
     const before = searchSnap.current;
     searchSnap.current = null;
     if (document.activeElement === searchRef.current) searchRef.current?.blur();
@@ -2184,13 +2716,22 @@ export default memo(function Explorer({
     listRef.current?.scrollTo({ top: 0 });
   }
   function chooseSearch(option: SearchOption) {
+    if (option.kind === "entry") {
+      // The entry beside the map; the list behind it as it was.
+      clearSearch();
+      closeSearch("back");
+      openEntry(option.path);
+      return;
+    }
     if (option.kind === "place") {
-      // As "Sted" does: the search goes, and the list follows the map there.
+      // As "Sted" does: the search goes, and the list follows the map
+      // there; a place with projects opens its entry over it.
       const from = searchSnap.current ?? snapPoint;
       clearSearch();
       closeSearch("stay");
-      if (option.value === nearMeValue) locate(from);
-      else goToPlace(option.value, from);
+      if (option.value === nearMeValue) return locate(from);
+      goToPlace(option.value, from);
+      if (option.value && option.count) openEntry(placeHref(option.value), false);
       return;
     }
     // The project, over the list of what was found.
@@ -2298,12 +2839,14 @@ export default memo(function Explorer({
         {...searchField}
         className="h-full min-w-0 flex-1 border-0 bg-transparent p-0 text-ui text-ink outline-none shadow-none"
       />
-      {draft && (
+      {/* While its results show, empty too: the way to close them (over
+          an entry, its sheet's arrow is). */}
+      {(draft || (resultsShown && !searchOver)) && (
         <button
           type="button"
           className={cx(tileCell, "h-full w-[38px] cursor-pointer")}
-          aria-label="Tøm søk"
-          data-tooltip="Tøm søk"
+          aria-label={draft ? "Tøm søk" : "Lukk søk"}
+          data-tooltip={draft ? "Tøm søk" : "Lukk søk"}
           onClick={endSearch}
         >
           {/* Smaller than the bar's washes, 4px clear of the field's own. */}
@@ -2685,7 +3228,9 @@ export default memo(function Explorer({
     if (hovering)
       ahead.timer = window.setTimeout(() => {
         const project = ahead.projects.find((item) => item.id === id);
-        if (project) prefetchRecord(project);
+        if (!project) return;
+        prefetchRecord(project);
+        if (hasPhoto(project)) preloadPanelImage(project.image);
       }, 150);
   }, [prefetchRecord]);
   // The search's project the arrows or the pointer are on, on the map.
@@ -2716,6 +3261,17 @@ export default memo(function Explorer({
     ],
     [listedProjects, offMapProjects],
   );
+  // Lesemodus's rows: a programme by its sections, which have timelines.
+  const readingList = useMemo(
+    () =>
+      reading
+        ? listItems.flatMap(({ project }) => {
+            const sections = project.programme ? sectionLists.get(project.id) : undefined;
+            return sections?.length ? sections : [project];
+          })
+        : noProjects,
+    [reading, listItems, sectionLists],
+  );
   // "Ingen prosjekter her": the empty state stands in for the count.
   const nothingHere =
     !filtersChanged &&
@@ -2741,6 +3297,21 @@ export default memo(function Explorer({
   // the bar and the corner card alike, each leaving it a 44px square, so it
   // stays under the pointer, and keeps its focus, as one gives way to the other.
   const toggleLabel = collapsed ? "Vis prosjektlisten" : "Skjul prosjektlisten";
+  // Lesemodus: in the toggle's place in the bar, the way back to the map.
+  const readingExit = (
+    <button
+      type="button"
+      className={cx(tileCell, "h-full")}
+      data-reading-toggle=""
+      data-press=""
+      onClick={toggleReading}
+    >
+      <span className={cellWashLabel}>
+        <MapIcon size={18} aria-hidden="true" />
+        {readingLabel(true)}
+      </span>
+    </button>
+  );
   const sidebarToggle = (
     <button
       type="button"
@@ -2848,8 +3419,12 @@ export default memo(function Explorer({
       // place's over it, whatever the scrollbar (`-mx-gutter-bar`), the
       // chips scrolling out under the sheet's left edge; 4px up into the room under the bar's washes (`listUnderHeaderAndChips`).
       // Phones: made to fit the row.
+      // Lesemodus: the first chip's edge and the sort's chevron on the
+      // column's edges, as the list's text and its axis are.
       compact={isMobile}
-      className={isMobile ? undefined : "-mx-gutter-bar -mt-1 pb-1.5 pl-4"}
+      className={
+        isMobile ? undefined : reading ? "-mt-1 -mr-2.5 pb-1.5" : "-mx-gutter-bar -mt-1 pb-1.5 pl-4"
+      }
       // Phones: the filters and the order, as icons, at its end, the last
       // one's icon on the gutter.
       end={
@@ -2868,12 +3443,19 @@ export default memo(function Explorer({
   // the search across the rest, the filters and the place at its end,
   // hairlines between the three. It floats over the list, which scrolls on
   // under its blur (`useFloatingHeader`), the quick filters at its top.
+  // Lesemodus (desktop): gone, empty, its search in the top bar
+  // (`readingNav`), its filters and place over the list. Kept mounted, so
+  // its height is measured again as it comes back.
+  const readingDesktop = reading && !isMobile;
   const sidebarBar = (
     <header
       ref={sidebarHeader}
       className={cx(floatingHeader, "flex shrink-0 flex-col")}
       data-sidebar-header=""
+      hidden={readingDesktop}
     >
+      {!readingDesktop && (
+      <>
       <EdgeBlur
         edge="top"
         data-list-fade="top"
@@ -2889,13 +3471,15 @@ export default memo(function Explorer({
           className="flex min-w-0 flex-1 items-center"
           aria-label="Filtrer prosjekter"
         >
-          {desktopSearch}
+          {searchOver ? <span className="min-w-0 flex-1" /> : desktopSearch}
           {/* As far from the filters' wash as the search's is on its other side. */}
           <span aria-hidden="true" className="mr-1 h-5 w-px shrink-0 bg-border" />
           {filterButton}
           {placeFilter}
         </section>
       </div>
+      </>
+      )}
     </header>
   );
   /**
@@ -2925,6 +3509,18 @@ export default memo(function Explorer({
   }, [isMobile]);
   // Desktop: the quick filters lead the list.
   const listChips = !isMobile && !nothingHere;
+  // Lesemodus (desktop): the list's heading, its filters and its place at
+  // its end.
+  const readingListHead = readingDesktop && (
+    // The place's chevron on the column's edge: its wash and margin
+    // (14px) past it.
+    <div className="mt-2 -mr-3.5 flex h-11 items-center gap-1" data-reading-list-head="">
+      <h1 className="min-w-0 flex-1 text-heading text-ink">Prosjekter</h1>
+      {filterButton}
+      {placeFilter}
+    </div>
+  );
+  const readingHeadSticks = readingDesktop && listItems.length > 0;
   // On phones the header scrolls away with the rows.
   const projectResults = (header?: ReactNode) => (
     <section
@@ -2969,17 +3565,41 @@ export default memo(function Explorer({
           // follows the last row, as the drawer's height keeps changing.
           // Desktop: as far below its icons as their edge is beside them,
           // 7px under the button's 44px.
-          "flex min-h-full flex-col pb-1.75 max-md:px-4.5 max-md:pt-0 max-md:pb-6 md:px-gutter-scroll",
+          "@container flex min-h-full flex-col pb-1.75 max-md:px-4.5 max-md:pt-0 max-md:pb-6 md:px-gutter-scroll",
         )}
       >
-        {listChips && statusKey}
+        {/* Lesemodus: the way into the entries, over the projects, then
+            the projects' heading with the filters and place at its end. */}
+        {reading && !searching && <WikiIndex projects={projects} />}
+        {/* Lesemodus: with projects, its heading, filters and chips stay
+            over the cards with their axis (`ProjectTimelines`' head). */}
+        {!readingHeadSticks && readingListHead}
+        {listChips && !readingHeadSticks && statusKey}
         {isMobile ? filterSheet : filterPopover}
         {openingToggle}
         {!nothingHere && isMobile && statusKey}
-        {!searching && <WelcomeRow />}
+        {/* Lesemodus has its index in its place. */}
+        {!searching && !reading && <WelcomeRow />}
         {/* Desktop: what the list holds, for screen readers alone: the
             rows and the map say it to the eye. */}
         {!isMobile && <div className="sr-only">{listCount}</div>}
+        {reading && listItems.length > 0 ? (
+          // Lesemodus: each project a row with its timeline, as entries'
+          // are, a programme by its sections, in the list's order.
+          <ProjectTimelines
+            projects={readingList}
+            label="Prosjekter"
+            sticky={!isMobile}
+            head={
+              readingHeadSticks ? (
+                <>
+                  {readingListHead}
+                  {listChips && statusKey}
+                </>
+              ) : undefined
+            }
+          />
+        ) : (
         <ListRows
           items={listItems}
           scroller={listRef}
@@ -3012,10 +3632,27 @@ export default memo(function Explorer({
               </div>
           }
         />
+        )}
         {!nothingHere && (
           // Over the list's bottom blur, never blurred by it (under the
           // head's, at z-20).
-          <div className="relative z-11 flex items-center justify-between gap-x-3 pt-3 md:mt-auto">
+          <div className="relative z-11 pt-3 md:mt-auto">
+          {/* Beside the map, the way into the entries, at the list's end
+              (Lesemodus has its index at the top). */}
+          {!reading && (
+            <nav aria-label="Utforsk" className="pb-1.5 text-xs leading-5 text-muted" data-list-explore="">
+              Utforsk:{" "}
+              {entryLists.map((list, index) => (
+                <Fragment key={list.path}>
+                  {index > 0 && <span aria-hidden="true"> · </span>}
+                  <Link href={list.path} className={cx("text-ink-soft", textLink)}>
+                    {list.label.replace(/^Alle (.)/, (_, first: string) => first.toLocaleUpperCase("nb"))}
+                  </Link>
+                </Fragment>
+              ))}
+            </nav>
+          )}
+          <div className="flex items-center justify-between gap-x-3">
             {/* Pulled out by its padding, border and the plus's own inset, so
               the plus lines up with the rows' text. */}
             <button
@@ -3033,6 +3670,7 @@ export default memo(function Explorer({
               className={cx(quietAction, "-mr-3")}
               filters={downloadFilters}
             />
+          </div>
           </div>
         )}
       </div>
@@ -3397,6 +4035,7 @@ export default memo(function Explorer({
               onSelect: toggleTheme,
               keepsOpen: true,
             },
+            ...readingRows(readingMode),
           ]}
           onClose={() => setSettingsSheetOpen(false)}
         />
@@ -3489,6 +4128,23 @@ export default memo(function Explorer({
           />
         </>
       )}
+      {/* Lesemodus: the list and its entries across the window, without
+          the map; in it, its top bar has the way back. */}
+      {!reading && (
+      <button
+        type="button"
+        className={pillButton}
+        aria-label="Lesemodus"
+        data-tooltip="Lesemodus"
+        data-reading-toggle=""
+        data-press=""
+        onClick={toggleReading}
+      >
+        <span className={cellWash}>
+          <BookOpen size={18} aria-hidden="true" />
+        </span>
+      </button>
+      )}
       <SettingsMenu
         triggerClassName={pillButton}
         trigger={
@@ -3505,6 +4161,7 @@ export default memo(function Explorer({
   /** What closes each panel: its close button, Escape, or a swipe down. */
   function closeLayer(layer: Layer) {
     if (layer === "project") return closePost();
+    if (layer === "entry") return closeEntry();
     if (layer === "profile") return closeProfile();
     if (layer === "account") return setModal(null);
     if (layer === "saved") return setSavedOnly(false);
@@ -3517,6 +4174,7 @@ export default memo(function Explorer({
   }
   const layerTitles: Record<Layer, string> = {
     project: post?.title || "Prosjektet finnes ikke",
+    entry: entry?.title || "Fant ikke oppslaget",
     profile: `Profilen til ${panelProfileName ?? ""}`,
     account: accountStart.view === "settings" ? "Innstillinger" : "Din profil",
     saved: "Lagret",
@@ -3542,6 +4200,28 @@ export default memo(function Explorer({
       onClose: () => closeLayer(layer),
     };
     switch (layer) {
+      case "entry":
+        return (
+          <Panel {...frame} titled>
+            {entry ? (
+              <EntryPanel
+                key={entry.path}
+                entry={entry}
+                all={projects}
+                arrival={entryArrival}
+                onSearch={!isMobile && !reading ? openSearchOver : undefined}
+              />
+            ) : (
+              <div className="flex min-h-[250px] flex-col items-center justify-center gap-[18px] px-6 py-[55px] text-center text-muted">
+                <MapPin size={24} />
+                <h2 className="text-body font-medium text-ink">Fant ikke oppslaget</h2>
+                <button className={primaryCta} onClick={() => closeEntry()}>
+                  Tilbake
+                </button>
+              </div>
+            )}
+          </Panel>
+        );
       case "profile":
         return (
           <Panel {...frame} closeLabel="Lukk profil" titled>
@@ -3711,6 +4391,8 @@ export default memo(function Explorer({
   ];
   /** Heights a panel's drawer rests at; without them, the full one. */
   function layerSnap(layer: Layer) {
+    // Lesemodus: every panel at full height, as a page.
+    if (reading) return undefined;
     if (layer === "transit")
       return {
         points: projectSnapPoints,
@@ -3722,6 +4404,12 @@ export default memo(function Explorer({
         points: projectSnapPoints,
         point: profileSnap,
         onChange: setProfileSnap,
+      };
+    if (layer === "entry")
+      return {
+        points: projectSnapPoints,
+        point: entrySnap,
+        onChange: setEntrySnap,
       };
     if (layer === "account")
       return accountStart.view === "settings"
@@ -3745,7 +4433,13 @@ export default memo(function Explorer({
     isMobile &&
     mobileLayers.map((layer, index) => (
       <PanelDrawer
-        key={layer === "project" ? `project-${panelPostId}` : layer}
+        key={
+          layer === "project"
+            ? `project-${panelPostId}`
+            : layer === "entry"
+              ? `entry-${panelEntryPath}`
+              : layer
+        }
         name={layer}
         title={layerTitles[layer]}
         index={index}
@@ -3793,6 +4487,12 @@ export default memo(function Explorer({
               data-map-controls-slot=""
               className={controlsSlotClasses}
             />
+          ) : layer === "entry" ? (
+            <div
+              ref={entryControlsSlotNode}
+              data-map-controls-slot=""
+              className={controlsSlotClasses}
+            />
           ) : undefined
         }
         onMotion={
@@ -3800,7 +4500,9 @@ export default memo(function Explorer({
             ? followPostDrawer
             : layer === "transit"
               ? followStationDrawer
-              : undefined
+              : layer === "entry"
+                ? followEntryDrawer
+                : undefined
         }
         snap={layerSnap(layer)}
       >
@@ -3808,7 +4510,33 @@ export default memo(function Explorer({
       </PanelDrawer>
     ));
 
+  // Lesemodus (desktop): one plain bar across the top, lined up with the
+  // column under it: the mark and name, the search, then the way back to
+  // the map, one's own places and settings, and the account.
+  const readingNav = readingDesktop && (
+    <header
+      className="pointer-events-auto flex h-13 shrink-0 items-stretch gap-3 border-b border-border bg-surface"
+      data-reading-nav=""
+    >
+      <div className="flex shrink-0 items-center">{brand}</div>
+      <div className="flex min-w-0 max-w-sm flex-1 items-stretch" role="search">
+        {desktopSearch}
+      </div>
+      {/* Signed in, the name on the column's edge, its wash past it, as
+          the list's place and sort under it; signed out, the pill. */}
+      <nav
+        className={cx("ml-auto flex shrink-0 items-stretch", user?.username && "-mr-3")}
+        aria-label="Konto"
+        data-explorer-nav=""
+      >
+        {readingExit}
+        {pillActions}
+        {profileButton}
+      </nav>
+    </header>
+  );
   return (
+    <ReadingContext value={readingMode}>
     <DrawSurfaceContext value={isMobile ? null : drawSurface}>
       <div
         className={cx(
@@ -3820,6 +4548,8 @@ export default memo(function Explorer({
         ref={rootRef}
         // Desktop: the page doesn't scroll under it (see globals.css).
         data-explorer-root=""
+        // Lesemodus: content in a column down the window (see globals.css).
+        data-reading={reading ? "" : undefined}
       >
         {!isMobile && (
           // The sidebar floats over the map, which runs on under it: a
@@ -3828,7 +4558,12 @@ export default memo(function Explorer({
           <aside
             ref={panelRef}
             id="project-panel"
-            className="pointer-events-none absolute inset-y-2 left-2 z-10 flex w-(--sidebar-width) flex-col"
+            className={cx(
+              "pointer-events-none absolute z-10 flex flex-col",
+              // Lesemodus: the whole window, a plain page, the map put
+              // away under it.
+              reading ? "inset-0 bg-surface" : "inset-y-2 left-2 w-(--sidebar-width)",
+            )}
             // The width (`--panel-width`, see `PanelResizer`) is set here,
             // not on the page: a change there would restyle the map's every
             // shape each frame of a resize.
@@ -3866,20 +4601,21 @@ export default memo(function Explorer({
                 </div>
               </div>
             )}
-            {!osmFocus && (
+            {!osmFocus && !reading && (
               // Inside the sheet's border and the bar's padding. Panels
               // (z 40 up) cover it.
               <div className="pointer-events-auto absolute top-px left-[5px] z-30 h-13">
                 {sidebarToggle}
               </div>
             )}
+            {readingNav}
             <div className="relative min-h-0 flex-1" data-sidebar-sheet="">
               {/* The base layer: stays mounted under panels, so it keeps its scroll. */}
               <CoveredLayer
                 className={cx(
                   "pointer-events-auto absolute inset-0 flex flex-col",
-                  sidebarSheet,
-                  explorerHidden ? "invisible" : sheetShadow,
+                  reading ? "bg-surface" : sidebarSheet,
+                  explorerHidden ? "invisible" : !reading && sheetShadow,
                 )}
                 data-explorer-layer=""
                 // Live again as soon as a panel starts sliding away, so focus
@@ -3890,7 +4626,7 @@ export default memo(function Explorer({
                 {sidebarBar}
                 {projectResults()}
                 {/* What the search finds, in the list's place under the bar. */}
-                {resultsShown && (
+                {resultsShown && !reading && (
                   <div
                     className="absolute inset-x-0 top-(--header-height) bottom-0 z-10 overflow-y-auto overscroll-contain bg-surface px-gutter-scroll scroller"
                     data-search-ui=""
@@ -3899,13 +4635,62 @@ export default memo(function Explorer({
                   </div>
                 )}
               </CoveredLayer>
+              {searchOver && (
+                // Beside the map: the search opened over an entry, its
+                // field and what it finds on a sheet over the panels; a
+                // pick opens in the entry's place, Escape goes back to it.
+                <div
+                  className={cx("pointer-events-auto absolute inset-0 z-[80] flex flex-col", sidebarSheet, sheetShadow)}
+                  data-search-over=""
+                >
+                  <div className="flex h-13 shrink-0 items-stretch px-1">
+                    {/* Back to the entry it was opened over; its ✕ in the
+                        field empties it, as the sidebar's does. */}
+                    <button
+                      type="button"
+                      className={cx(tileCell, "h-full w-11")}
+                      onClick={() => cancelSearch("stay")}
+                      aria-label="Tilbake"
+                      data-tooltip="Tilbake"
+                      data-search-back=""
+                    >
+                      <span className={cellWash}>
+                        <ArrowLeft size={18} aria-hidden="true" />
+                      </span>
+                    </button>
+                    {desktopSearch}
+                  </div>
+                  <div
+                    className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-gutter-scroll scroller"
+                    data-search-ui=""
+                  >
+                    {resultsShown && searchResults}
+                  </div>
+                </div>
+              )}
+              {readingDesktop && resultsShown && (
+                // Lesemodus: what the top bar's search finds, over the
+                // page, whatever is open.
+                <div
+                  className="pointer-events-auto absolute inset-0 z-[80] overflow-y-auto overscroll-contain bg-surface scroller"
+                  data-search-ui=""
+                >
+                  {searchResults}
+                </div>
+              )}
               {layers.map((layer, index) => (
                 // Panels cover the list, sheets of their own laid on it, and
                 // slide in from the left.
                 <div
-                  key={layer === "project" ? `project-${panelPostId}` : layer}
+                  key={
+                    layer === "project"
+                      ? `project-${panelPostId}`
+                      : layer === "entry"
+                        ? `entry-${panelEntryPath}`
+                        : layer
+                  }
                   className={cx(
-                    sidebarSheet,
+                    reading ? "bg-surface" : sidebarSheet,
                     // Over a collapsed sidebar, the first panel casts it.
                     explorerHidden && index === 0 && sheetShadow,
                     "pointer-events-auto absolute inset-0 flex animate-panel-in flex-col",
@@ -3920,7 +4705,7 @@ export default memo(function Explorer({
                 </div>
               ))}
             </div>
-            {!explorerHidden && (
+            {!explorerHidden && !reading && (
               // The account, on a card of its own under the sheet: the
               // avatar and name (or logging in) at its start, its buttons at
               // its end. Panels leave it be.
@@ -3944,6 +4729,7 @@ export default memo(function Explorer({
             )}
             {/* The column's right edge, the sheet and its foot alike. */}
             {!modeFrom &&
+              !reading &&
               (sidebarMode === "normal" || liveLayers.length > 0) && (
                 <PanelResizer
                   className="pointer-events-auto"
@@ -3962,8 +4748,14 @@ export default memo(function Explorer({
         )}
 
         <main
-          className="relative isolate flex min-h-0 min-w-0 flex-1 overflow-hidden bg-surface"
+          className={cx(
+            "relative isolate flex min-h-0 min-w-0 flex-1 overflow-hidden bg-surface",
+            // Lesemodus on desktop: put away, as it was, to come back to
+            // at once (the sidebar lies across it).
+            reading && !isMobile && "invisible",
+          )}
           aria-label="Utforsk prosjekter"
+          inert={(reading && !isMobile) || undefined}
         >
           <section
             className="relative isolate h-full min-h-0 w-full min-w-0 flex-1"
@@ -3996,9 +4788,13 @@ export default memo(function Explorer({
               }
               data-draw-surface=""
             />
+            {mapWanted && (
+              // Lesemodus: hidden where it lies, so it keeps its size and
+              // view; on phones the bar over it stays, with the search.
+              <div className={cx("contents", reading && "invisible")} inert={reading || undefined}>
             <ProjectMap
               projects={
-                osm.on && osm.hideProjects ? noProjects : shownMapProjects
+                osm.on && osm.hideProjects ? noProjects : mapShownProjects
               }
               initialView={initial.view}
               onViewChange={onMapView}
@@ -4016,7 +4812,9 @@ export default memo(function Explorer({
                     ? postControlsSlot
                     : stationOverMap
                       ? stationControlsSlot
-                      : controlsSlot
+                      : entryOverMap
+                        ? entryControlsSlot
+                        : controlsSlot
                   : undefined
               }
               selectedId={selectedId}
@@ -4042,11 +4840,15 @@ export default memo(function Explorer({
               overlays={mapOverlays}
               modes={mapModes}
             />
+              </div>
+            )}
             {/* Phones: the bar, tiles over the map's top as the desktop
                 sidebar's are: the search, then the account. The list's
                 sheet stops under it at full height; a panel takes its
                 place, as it does on desktop. */}
-            {isMobile && liveLayers.length === 0 && (
+            {/* Lesemodus keeps it over what's open, its panels a page
+                under it. */}
+            {isMobile && (liveLayers.length === 0 || reading) && (
               <div
                 // One tile: the search, a hairline, the account. Rounded as
                 // the sheets are (`rounded-sheet`, half its 44px), so the
@@ -4064,6 +4866,22 @@ export default memo(function Explorer({
                 >
                   {mobileSearch}
                 </div>
+                {reading && (
+                  // Lesemodus: the way back to the map, as the desktop
+                  // bar's "Vis kartet".
+                  <button
+                    type="button"
+                    className={cx(tileCell, "h-full w-11")}
+                    aria-label={readingLabel(true)}
+                    data-reading-toggle=""
+                    data-press=""
+                    onClick={toggleReading}
+                  >
+                    <span className={cellWash}>
+                      <MapIcon size={18} aria-hidden="true" />
+                    </span>
+                  </button>
+                )}
                 <span aria-hidden="true" className="h-5 w-px shrink-0 self-center bg-border" />
                 <div
                   // Signed out, logging in ends it.
@@ -4074,7 +4892,7 @@ export default memo(function Explorer({
                 </div>
               </div>
             )}
-            {isMobile && resultsShown && <SearchCard>{searchResults}</SearchCard>}
+            {isMobile && resultsShown && <SearchCard over={reading}>{searchResults}</SearchCard>}
             <MapContextMenu
               at={mapMenu}
               canModerate={canModerate}
@@ -4162,10 +4980,15 @@ export default memo(function Explorer({
             open
             modal={false}
             disablePointerDismissal
-            snapPoints={drawerSnapPoints}
+            // Lesemodus: the list stands at full height, the map put away.
+            snapPoints={reading ? readingSnapPoints : drawerSnapPoints}
             snapToSequentialPoints
-            snapPoint={snapPoint}
+            snapPoint={reading ? 1 : snapPoint}
             onSnapPointChange={(point, details) => {
+              if (reading) {
+                if (point !== 1) details.cancel();
+                return;
+              }
               // Reject dismissal before Base UI restores the previous snap point.
               // The navigation drawer always settles at its compact height.
               if (point === null) {
@@ -4201,7 +5024,7 @@ export default memo(function Explorer({
               <DrawerContent
                 ref={drawerContentRef}
                 restOffset
-                floating={snapPoint !== 1}
+                floating={!reading && snapPoint !== 1}
                 onMotion={followDrawer}
                 edge={
                   <>
@@ -4264,6 +5087,8 @@ export default memo(function Explorer({
                 motion={snapInstantly ? "instant" : meetQuickly ? "quick" : undefined}
                 className={cx(
                   explorerDrawerClasses,
+                  // Lesemodus: a page under the bar, not a sheet.
+                  reading && "rounded-t-none!",
                   // Let Base UI swipe the drawer before its content starts scrolling,
                   // unless the content is scrolled already (`useScrolledMark`).
                   snapPoint !== 1 &&
@@ -4328,5 +5153,6 @@ export default memo(function Explorer({
         </SheetLayer>
       )}
     </DrawSurfaceContext>
+    </ReadingContext>
   );
 });

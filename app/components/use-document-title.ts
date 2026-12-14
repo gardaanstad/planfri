@@ -8,14 +8,17 @@ import { siteName } from "../lib/share";
  */
 export function useDocumentTitle({
   project,
+  entry,
   profile,
   suggestions,
 }: {
   project?: string;
+  /** An entry's headline (see `lib/entries.ts`), under the project shown over it. */
+  entry?: string;
   profile?: string | null;
   suggestions: boolean;
 }) {
-  const view = profile ?? project ?? (suggestions ? "Forslag" : undefined);
+  const view = profile ?? project ?? entry ?? (suggestions ? "Forslag" : undefined);
   const title = view ? `${view} · ${siteName}` : siteName;
   useEffect(() => {
     const apply = () => {

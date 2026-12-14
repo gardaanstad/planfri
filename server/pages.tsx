@@ -12,34 +12,14 @@ import { memberViewCookie } from "../app/lib/member-view";
 import { isModerator, moderates } from "../app/lib/server/http";
 import { devLoginEnabled } from "../app/lib/server/dev-login";
 import { pageMetadata, shareDescription, shareImagePath, siteName } from "../app/lib/share";
-import { isExplorerPath, mapHref, mapPath } from "../app/lib/explore-route";
-import { type BriefList, briefLength, briefLists, briefRows } from "../app/lib/front-page";
-import { osloDay } from "../app/lib/consultations";
-import { serverNow } from "../app/lib/server/clock";
-import type { FrontProps } from "../web/pages/front";
-import { frontMapMarks } from "../app/lib/front-map";
-import type { BriefProps } from "../web/pages/brief";
-import type { ProjectPageProps } from "../web/pages/project";
-import { commentCount } from "../app/lib/server/agent";
-import { budgetDrift, budgetDriftText } from "../app/lib/drift";
-import { placesOf } from "../app/lib/landing";
-import { projectPlans } from "../app/lib/plans";
+import { isExplorerPath, mapPath } from "../app/lib/explore-route";
+import { readingAsked, readingCookie } from "../app/components/reading-mode";
+import { entryDescription, entryHeadline, entryOf, gathers, readEntry, type Entry } from "../app/lib/entries";
+import { categoryHref, placeHref } from "../app/lib/landing";
 import {
-  categoryLabels,
-  categoryTree,
   findRouteProject,
-  isPost,
-  mapProjectHref,
-  projectEvents,
-  projectPhotos,
-  unknownDeveloper,
-  finishYear,
-  formatBudget,
-  formatPhaseDate,
-  isMainCategory,
   norwayBounds,
   projectHref,
-  projectPlace,
   type Point,
   type Project,
 } from "../app/lib/data";
@@ -53,38 +33,13 @@ import { readUnread, readViews } from "../app/lib/server/unread";
 import { readOpenProject, readOpenProjects } from "../app/lib/server/open-data";
 import { projectSnapshot, shortPoint } from "../app/lib/server/project-snapshot";
 import { authBackHref, loginHref, safeReturnPath } from "../app/lib/account-rules";
-import {
-  categoriesWithProjects,
-  categoryBySlug,
-  categoryHeadline,
-  categoryHref,
-  inCategoryPage,
-  inPlacePage,
-  parentCategory,
-  placeBySlug,
-  placeHeadline,
-  placeHref,
-  placesWithProjects,
-} from "../app/lib/landing";
-import { filterOpenData, openDataSearch, parseOpenDataFilters } from "../app/lib/open-data";
-import { inPlan, planHref, planKinds, plansOf } from "../app/lib/plans";
-import type { DirectoryProps } from "../web/pages/directory";
-import type { FiguresProps } from "../web/pages/figures";
-import type { NearProps } from "../web/pages/near";
-import { buildingByYear, driftByCategory, driftByDeveloper, figuresPath, nearPath } from "../app/lib/figures";
-import { builtBy, developerHref, developersOf } from "../app/lib/developers";
-import { defaultSections, developerProfile } from "../app/lib/developer-profiles";
-import { developerSections } from "../app/lib/developer-page";
-import { driftSummary, percentText, totalBudget, yearsText } from "../app/lib/drift";
-import type { PlateFigure } from "../app/components/figure-plate";
+import { filterOpenData, parseOpenDataFilters } from "../app/lib/open-data";
 import { extentPoints, placeExtent } from "../app/lib/places";
-import { exploreSearch, parseView } from "../app/lib/explore-state";
-import { collectionRows, collectionSummary, type CollectionLink } from "../app/components/project-collection";
+import { exploreSearch } from "../app/lib/explore-state";
 import { searchOf } from "../app/embed/embed-theme";
 import type { RootProps } from "../web/document";
 import type { PageName } from "../web/pages";
 import type { ExploreProps } from "../web/pages/explore";
-import type { CollectionProps } from "../web/pages/collection";
 import type { EmbedProps } from "../web/pages/embed";
 import { perRequest } from "./context";
 import type { Metadata } from "./metadata";
@@ -187,25 +142,39 @@ function decode(value: string, fallback = "") {
 // The explorer
 
 /**
- * Every explorer view (`/kart`, `/kart/prosjekt/<slug>`, `/forslag`, `/profil/<name>`):
+ * The trail to an entry, for search engines: a city's county before it, a
+ * subcategory's main before it.
+ */
+function entryCrumbs(entry: Entry) {
+  const own = { name: entry.title, path: entry.path };
+  if (entry.kind === "place" && entry.county)
+    return [{ name: entry.county.name, path: placeHref(entry.county.name) }, own];
+  if (entry.kind === "category" && entry.parent)
+    return [{ name: entry.parent, path: categoryHref(entry.parent) }, own];
+  return [own];
+}
+
+/**
+ * Every explorer view (`/`, `/forslag`, `/prosjekt/<slug>`,
+ * `/profil/<name>`, an entry such as `/utvikler/<navn>` or `/sted/<navn>`):
  * the explorer with what its layout reads (the community, unread marks, the
  * page's comments), and the view's metadata and structured data; any other
- * path is the not-found page in it.
+ * path, or an entry nothing names, is the not-found page in it.
  */
 export const explorerPage: Loader = async (c) => {
   const segments = new URL(c.req.url).pathname.split("/").filter(Boolean);
-  // A project beside the map is `/kart/prosjekt/<slug>`.
-  const [kind, value] = segments[0] === "kart" ? segments.slice(1) : segments;
+  const [kind, value] = segments;
   const known = isExplorerPath(segments);
+  const entryRef = known ? entryOf(segments) : undefined;
   // A project's or a profile's name: a project's slug, now or before a rename.
-  const name = known && value !== undefined ? decode(value) : "";
+  const name = known && !entryRef && value !== undefined ? decode(value) : "";
   // One round of queries after the session: what's everyone's (the
   // projects, the page's project and comments) is asked for while it's read.
   const reading = pageSession();
   const views = reading.then((session) => (session ? readViews(session.user.id) : []));
   // Awaited by the reads below; one that fails first mustn't leave it unhandled.
   views.catch(() => {});
-  const [session, project, profile, comments, read, unread, snapshot] = await Promise.all([
+  const [session, project, profile, comments, read, unread, snapshot, all, jar] = await Promise.all([
     reading,
     kind === "prosjekt" && name ? readRouteProject(name) : undefined,
     kind === "profil" && name ? readSharedProfile(name) : undefined,
@@ -221,7 +190,11 @@ export const explorerPage: Loader = async (c) => {
     reading.then((session) => (session?.user.username ? readUnread(session.user.id, { views }) : null)),
     // The page's project's full record (see `lib/list-project.ts`).
     kind === "prosjekt" && name ? projectSnapshot() : undefined,
+    // What an entry gathers.
+    entryRef ? readOpenProjects() : undefined,
+    cookies(),
   ]);
+  const entry = entryRef && all ? readEntry(entryRef, all) : undefined;
   const userId = session?.user.id;
   const member = session?.user.username ? userId : undefined;
   const list = !name ? null : kind === "prosjekt" ? (project ? projectComments(project.id) : null) : authorComments(name);
@@ -239,6 +212,8 @@ export const explorerPage: Loader = async (c) => {
       records: project && snapshot ? [snapshot.record(project.id)?.project].filter((item) => !!item) : undefined,
       // Phones get the mobile layout in the first HTML, so it doesn't swap after load.
       mobileHint: isMobile(c.req.header("user-agent")),
+      // Lesemodus, chosen in this browser: rendered so, the map not loaded.
+      reading: readingAsked(jar.get(readingCookie)?.value),
       routeProject: project?.id,
       ...more,
     } satisfies ExploreProps,
@@ -246,8 +221,24 @@ export const explorerPage: Loader = async (c) => {
     status: more?.notFound ? 404 : undefined,
   });
 
-  if (!known || (kind === "prosjekt" && !project)) return page(notFoundMetadata404, { notFound: true });
+  if (!known || (kind === "prosjekt" && !project) || (entryRef && !entry))
+    return page(notFoundMetadata404, { notFound: true });
   if (kind === "forslag") return page(pageMetadata({ title: `Forslag · ${siteName}`, path: "/forslag" }));
+  if (entry) {
+    const title = entryHeadline(entry);
+    const description = entryDescription(entry);
+    const gathered = gathers(entry) ? entry.projects : [];
+    return page(pageMetadata({ title: `${title} · ${siteName}`, description, path: entry.path }), {
+      structuredData: collectionGraph({
+        site: siteURL(),
+        path: entry.path,
+        title,
+        description,
+        crumbs: entryCrumbs(entry),
+        projects: gathered,
+      }),
+    });
+  }
   if (project) {
     const metadata = pageMetadata({
       title: `${project.title} · ${siteName}`,
@@ -275,496 +266,7 @@ export const explorerPage: Loader = async (c) => {
       }),
     );
   }
-  return page(pageMetadata({ title: siteName, path: mapPath }));
-};
-
-// ---------------------------------------------------------------------------
-// The front page and its lists: /, /horinger, /sist-endret, /byggestart, /overskridelser
-
-const frontTitle = "Byutvikling og infrastruktur i Norge";
-
-
-const front: Loader = async () => {
-  const projects = await readOpenProjects();
-  const now = serverNow();
-  const today = osloDay(now.getTime());
-  const year = Number(today.slice(0, 4));
-  const lists = briefRows(projects, today);
-  const own = projects.filter((project) => !project.programme);
-  const building = own.filter((project) => project.status === "construction");
-  const planned = own.filter((project) => project.status === "planned");
-  const total = totalBudget(building);
-  const headline = "Utforsk infrastruktur- og byutviklingsprosjekter i Norge";
-  // The next to open: what's being built and due soonest, this year or later.
-  const next = building
-    .flatMap((project) => {
-      const finish = project.timeline.findLast((step) => step.phase === "completed")?.date;
-      return finish && Number(finish.slice(0, 4)) >= year ? [{ project, finish }] : [];
-    })
-    .sort((a, b) => a.finish.localeCompare(b.finish) || (b.project.budget ?? 0) - (a.project.budget ?? 0))[0];
-  // What opens and starts, then overruns; what's empty is left out.
-  const order: BriefList[] = ["apner-i-ar", "byggestart", "overskridelser"];
-  const places = placesWithProjects(projects)
-    .map((item) => ({
-      name: item.name,
-      href: placeHref(item.name),
-      count: projects.filter((project) => !project.programme && inPlacePage(project, item)).length,
-    }))
-    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, "nb"))
-    .slice(0, 5);
-  // The kinds with most projects: subcategories (Vei, Jernbane, Bolig), the
-  // mains being few and wide; the mains where there are few of those.
-  const subcategories = categoriesWithProjects(projects).filter((item) => !isMainCategory(item));
-  const categories = (subcategories.length >= 3
-    ? subcategories
-    : categoriesWithProjects(projects).filter((item) => isMainCategory(item))
-  )
-    .map((item) => ({
-      name: item,
-      href: categoryHref(item),
-      count: projects.filter((project) => !project.programme && inCategoryPage(project, item)).length,
-    }))
-    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, "nb"))
-    .slice(0, 5);
-  const developers = developersOf(projects)
-    .slice(0, 5)
-    .map((item) => ({ name: item.name, slug: item.slug, href: developerHref(item.name), count: item.count }));
-  return {
-    page: "front",
-    metadata: pageMetadata({
-      title: siteName,
-      description: `${frontTitle}: ${building.length} prosjekter under bygging for ${formatBudget(total)} og ${planned.length} som planlegges, med budsjett, forsinkelser og kart.`,
-      path: "/",
-    }),
-    props: {
-      headline,
-      building: { count: building.length, ...(total && { budget: formatBudget(total) }) },
-      shares: (["construction", "planned", "proposed", "completed"] as const).map((status) => ({
-        status,
-        count: own.filter((project) => project.status === status).length,
-        href: mapHref({ status }),
-      })),
-      opening: { count: lists["apner-i-ar"].length, href: briefLists["apner-i-ar"].href },
-      count: projects.length,
-      marks: frontMapMarks(own),
-      spotlight: next && {
-        key: next.project.id,
-        href: projectHref(next.project.id, next.project.slug),
-        title: next.project.title,
-        place: projectPlace(next.project),
-        status: next.project.status,
-        figure: "",
-        when: next.finish.length > 4 ? formatPhaseDate(next.finish) : next.finish,
-        budget: next.project.budget ? formatBudget(next.project.budget) : undefined,
-      },
-      lists: order
-        .filter((list) => lists[list].length)
-        .map((list) => ({ list, rows: lists[list].slice(0, briefLength), count: lists[list].length })),
-      places,
-      categories,
-      developers,
-      structuredData: siteGraph(siteURL()),
-    } satisfies FrontProps,
-  };
-};
-
-/** One of the front page's lists in full. */
-const briefPage =
-  (list: BriefList): Loader =>
-  async () => {
-    const projects = await readOpenProjects();
-    const rows = briefRows(projects, osloDay(serverNow().getTime()))[list];
-    const { title, href } = briefLists[list];
-    return {
-      page: "brief",
-      metadata: pageMetadata({ title: `${title} · ${siteName}`, path: href }),
-      props: { list, rows } satisfies BriefProps,
-    };
-  };
-
-// ---------------------------------------------------------------------------
-// A project's page: /prosjekt/<slug>
-
-const projectPage: Loader = async (c) => {
-  const slug = decode(c.req.param("slug") ?? "");
-  const [found, all] = await Promise.all([readRouteProject(slug), readOpenProjects()]);
-  if (!found) notFound();
-  // Named by a slug it had before a rename: its address now.
-  if (found.slug && found.slug !== slug) redirect(projectHref(found.id, found.slug));
-  const project = all.find((item) => item.id === found.id) ?? found;
-  const byId = new Map(all.map((item) => [item.id, item]));
-  const link = (id: string) => {
-    const item = byId.get(id);
-    return item ? [{ name: item.title, href: projectHref(item.id, item.slug) }] : [];
-  };
-  const developerName = project.developer && project.developer !== unknownDeveloper ? project.developer : "";
-  const drift = budgetDrift(project);
-  const path = projectHref(project.id, project.slug);
-  const metadata = pageMetadata({
-    title: `${project.title} · ${siteName}`,
-    description: shareDescription(project),
-    path,
-    image: shareImagePath(project),
-    imageAlt: project.title,
-    type: "article",
-  });
-  return {
-    page: "project",
-    metadata: { ...metadata, alternates: { ...metadata.alternates, types: { "text/markdown": markdownHref(project) } } },
-    props: {
-      // Its drawing is the map's.
-      project: { ...project, geometry: [], center: shortPoint(project.center) },
-      mapHref: mapProjectHref(project.id, project.slug),
-      places: placesOf(project).map((place) => ({ name: place.name, href: placeHref(place.name) })),
-      categories: categoryLabels(project.categories).map((name) => ({ name, href: categoryHref(name) })),
-      developer: developerName ? { name: developerName, href: developerHref(developerName) } : undefined,
-      plans: projectPlans(project).map((name) => ({ name, href: planHref(name) })),
-      partOf: project.partOf ? link(project.partOf)[0] : undefined,
-      sections: (project.sections ?? []).flatMap(link),
-      related: (project.related ?? []).flatMap(link),
-      photos: projectPhotos(project),
-      budgetDrift: drift ? budgetDriftText(drift) : undefined,
-      entries: projectEvents(project)
-        .filter((update) => isPost(update) || update.body)
-        .reverse()
-        .map((update) => ({
-          id: update.id,
-          date: update.date,
-          title: update.title,
-          body: update.body,
-          source: update.sourceUrl,
-        })),
-      comments: await commentCount(project.id),
-      structuredData: projectGraph(project, siteURL()),
-    } satisfies ProjectPageProps,
-  };
-};
-
-// ---------------------------------------------------------------------------
-// Places and categories
-
-/** The projects on a place's or a category's page, by title; not found without any. */
-async function collectionProjects(belongs: (project: Project) => boolean) {
-  const all = await readOpenProjects();
-  const projects = all.filter(belongs).sort((a, b) => a.title.localeCompare(b.title, "nb"));
-  if (!projects.length) notFound();
-  return { all, projects, summary: collectionSummary(projects) };
-}
-
-/**
- * A place's or a category's page: its heading names it in the head and to
- * search engines. The browser gets each project's row, not the project.
- */
-function collectionPage({
-  heading,
-  description,
-  path,
-  crumbs,
-  projects,
-  ...props
-}: Omit<CollectionProps, "structuredData" | "rows"> & {
-  heading: string;
-  description: string;
-  path: string;
-  crumbs: { name: string; path: string }[];
-  projects: Project[];
-}): PageResult {
-  return {
-    page: "collection",
-    metadata: pageMetadata({ title: `${heading} · ${siteName}`, description, path }),
-    props: {
-      ...props,
-      rows: collectionRows(projects),
-      structuredData: collectionGraph({ site: siteURL(), path, title: heading, description, crumbs, projects }),
-    } satisfies CollectionProps,
-  };
-}
-
-/** Links to narrower pages, with how many projects each has; none without any. */
-function linkGroup<T>(title: string, items: T[], link: (item: T) => CollectionLink) {
-  return items.length ? [{ title, links: items.map(link) }] : [];
-}
-
-const place: Loader = async (c) => {
-  const found = placeBySlug(c.req.param("slug") ?? "");
-  if (!found) notFound();
-  const { all, projects, summary } = await collectionProjects((project) => inPlacePage(project, found));
-  const withProjects = placesWithProjects(all);
-  const county = found.county ? withProjects.find((item) => item.name === found.county) : undefined;
-  const path = placeHref(found.name);
-  return collectionPage({
-    heading: placeHeadline(found.name),
-    description: `Byutviklingsprosjekter, vei, bane, kollektiv og sykkel i ${found.name}. ${summary} Se status, når de står ferdige, budsjett og kart.`,
-    path,
-    crumbs: [...(county ? [{ name: county.name, path: placeHref(county.name) }] : []), { name: found.name, path }],
-    title: placeHeadline(found.name),
-    intro: `Boliger, byrom, veier, baner og annen infrastruktur som planlegges og bygges i ${found.name}: hvor langt hvert prosjekt har kommet, når det skal stå ferdig og hva det koster.`,
-    mapHref: mapHref({ sted: found.name }),
-    projects,
-    groups: linkGroup(
-      `Byer i ${found.name}`,
-      withProjects.filter((item) => item.county === found.name),
-      (city) => ({
-        name: city.name,
-        href: placeHref(city.name),
-        count: all.filter((project) => inPlacePage(project, city)).length,
-      }),
-    ),
-    others: {
-      title: "Andre steder",
-      links: withProjects
-        .filter((item) => item.name !== found.name)
-        .map((item) => ({ name: item.name, href: placeHref(item.name) })),
-    },
-  });
-};
-
-const category: Loader = async (c) => {
-  const found = categoryBySlug(c.req.param("slug") ?? "");
-  if (!found) notFound();
-  const { all, projects, summary } = await collectionProjects((project) => inCategoryPage(project, found));
-  const withProjects = categoriesWithProjects(all);
-  const main = parentCategory(found);
-  const path = categoryHref(found);
-  return collectionPage({
-    heading: categoryHeadline(found),
-    description: `${categoryHeadline(found)}. ${summary} Se status, når de står ferdige, budsjett og kart.`,
-    path,
-    crumbs: [...(main ? [{ name: main, path: categoryHref(main) }] : []), { name: found, path }],
-    title: categoryHeadline(found),
-    intro: `Prosjektene innen ${found.toLocaleLowerCase("nb")} som planlegges og bygges i hele Norge: hvor langt hvert har kommet, når det skal stå ferdig og hva det koster.`,
-    mapHref: mapHref({ kategori: found }),
-    projects,
-    showCategory: false,
-    groups: linkGroup(
-      "Underkategorier",
-      isMainCategory(found)
-        ? (categoryTree.find((node) => node.name === found)?.subcategories ?? []).filter((sub) =>
-            withProjects.includes(sub),
-          )
-        : [],
-      (sub) => ({ name: sub, href: categoryHref(sub), count: all.filter((project) => inCategoryPage(project, sub)).length }),
-    ),
-    others: {
-      title: "Andre kategorier",
-      links: withProjects.filter((item) => item !== found).map((item) => ({ name: item, href: categoryHref(item) })),
-    },
-  });
-};
-
-// ---------------------------------------------------------------------------
-// Developers: /utvikler/<slug>
-
-/** A developer's figures: what its projects cost, and how their budgets and years have moved. */
-export function developerFigures(projects: Project[]): PlateFigure[] {
-  const { budget, year } = driftSummary(projects);
-  const total = totalBudget(projects);
-  const of = (moved: number, all: number) =>
-    moved ? `median, ${moved} av ${all} endret` : all ? `ingen av ${all} endret` : "ingen kjent";
-  return [
-    { label: "Samlet budsjett", value: total ? formatBudget(total) : undefined },
-    {
-      label: "Budsjettendring",
-      value: budget.median === undefined ? undefined : percentText(budget.median),
-      note: of(budget.moved, budget.of),
-    },
-    {
-      label: "Forsinkelse",
-      value: year.median === undefined ? undefined : yearsText(year.median),
-      note: of(year.moved, year.of),
-    },
-  ];
-}
-
-const developer: Loader = async (c) => {
-  const slug = c.req.param("slug") ?? "";
-  const all = await readOpenProjects();
-  const found = developersOf(all).find((item) => item.slug === slug);
-  if (!found) notFound();
-  const projects = all
-    .filter((project) => builtBy(project, slug))
-    .sort((a, b) => a.title.localeCompare(b.title, "nb"));
-  const path = developerHref(found.name);
-  const summary = collectionSummary(projects);
-  return collectionPage({
-    heading: found.name,
-    description: `Prosjektene ${found.name} er utvikler for. ${summary} Se status, budsjett, forsinkelser og kart.`,
-    path,
-    crumbs: [{ name: found.name, path }],
-    title: found.name,
-    mapHref: mapHref({ q: found.name }),
-    developer: {
-      slug,
-      profile: developerProfile(slug),
-      sections: developerSections(
-        developerProfile(slug).sections ?? defaultSections,
-        projects,
-        Number(osloDay(serverNow().getTime()).slice(0, 4)),
-      ),
-    },
-    figures: developerFigures(projects),
-    projects,
-    others: {
-      title: "Andre utviklere",
-      links: developersOf(all)
-        .filter((item) => item.slug !== slug)
-        .map((item) => ({ name: item.name, href: developerHref(item.name), count: item.count })),
-    },
-  });
-};
-
-const developers: Loader = async () => {
-  const projects = await readOpenProjects();
-  return {
-    page: "directory",
-    metadata: pageMetadata({ title: `Utviklere · ${siteName}`, path: "/utviklere" }),
-    props: {
-      title: "Utviklere",
-      empty: "Ingen utviklere ennå.",
-      groups: [
-        {
-          rows: developersOf(projects).map((item) => {
-            const own = projects.filter((project) => builtBy(project, item.slug));
-            const total = totalBudget(own);
-            return {
-              key: item.slug,
-              href: developerHref(item.name),
-              title: item.name,
-              place: "",
-              figure: `${item.count} ${item.count === 1 ? "prosjekt" : "prosjekter"}`,
-              note: total ? formatBudget(total) : undefined,
-            };
-          }),
-        },
-      ],
-    } satisfies DirectoryProps,
-  };
-};
-
-// ---------------------------------------------------------------------------
-// Figures: /tall, /naer-meg
-
-const figuresPage: Loader = async () => {
-  const projects = await readOpenProjects();
-  const now = Number(osloDay(serverNow().getTime()).slice(0, 4));
-  const own = projects.filter((project) => !project.programme);
-  const building = own.filter((project) => project.status === "construction");
-  const { budget, year } = driftSummary(projects);
-  return {
-    page: "figures",
-    metadata: pageMetadata({
-      title: `Tall · ${siteName}`,
-      description: "Hva som bygges i Norge år for år, og hvordan budsjetter og ferdigår har endret seg, per kategori og per utvikler.",
-      path: figuresPath,
-    }),
-    props: {
-      figures: [
-        { label: "Under bygging", value: formatBudget(totalBudget(building)), note: `${building.length} prosjekter` },
-        {
-          label: "Budsjettendring",
-          value: budget.median === undefined ? undefined : percentText(budget.median),
-          note: `median, ${budget.moved} av ${budget.of} endret`,
-        },
-        {
-          label: "Forsinkelse",
-          value: year.median === undefined ? undefined : yearsText(year.median),
-          note: `median, ${year.moved} av ${year.of} endret`,
-        },
-      ],
-      years: buildingByYear(projects, now),
-      now,
-      categories: driftByCategory(projects),
-      developers: driftByDeveloper(projects),
-    } satisfies FiguresProps,
-  };
-};
-
-const near: Loader = async () => {
-  const projects = await readOpenProjects();
-  const rows = projects
-    .filter((project) => !project.programme && project.status === "construction")
-    .sort((a, b) => a.title.localeCompare(b.title, "nb"))
-    .map((project) => ({
-      key: project.id,
-      href: projectHref(project.id, project.slug),
-      title: project.title,
-      place: projectPlace(project),
-      status: project.status,
-      figure: finishYear(project) ? `Ferdig ${finishYear(project)}` : "",
-      at: shortPoint(project.center),
-    }));
-  return {
-    page: "near",
-    metadata: pageMetadata({ title: `Under bygging nær meg · ${siteName}`, path: nearPath }),
-    props: { rows } satisfies NearProps,
-  };
-};
-
-// ---------------------------------------------------------------------------
-// Plans: /plan/<slug>, /planer
-
-const plan: Loader = async (c) => {
-  const slug = c.req.param("slug") ?? "";
-  const all = await readOpenProjects();
-  const found = plansOf(all).find((item) => item.slug === slug);
-  if (!found) notFound();
-  const projects = all
-    .filter((project) => inPlan(project, slug))
-    .sort((a, b) => a.title.localeCompare(b.title, "nb"));
-  const path = planHref(found.name);
-  // Where they are: a programme's sections are drawn, not the programme.
-  const drawn = all.filter(
-    (project) =>
-      !project.programme &&
-      (inPlan(project, slug) || projects.some((item) => item.programme && item.sections?.includes(project.id))),
-  );
-  return collectionPage({
-    heading: found.name,
-    description: `Prosjektene i ${found.name}. ${collectionSummary(projects)} Se hvor de er, status, budsjett og forsinkelser.`,
-    path,
-    crumbs: [{ name: found.name, path }],
-    title: found.name,
-    figures: developerFigures(projects),
-    mapEmbed: drawn.length ? `/embed${openDataSearch({ ids: drawn.map((project) => project.id) })}` : undefined,
-    projects,
-    others: {
-      title: "Andre planer",
-      links: plansOf(all)
-        .filter((item) => item.slug !== slug)
-        .map((item) => ({ name: item.name, href: planHref(item.name), count: item.count })),
-    },
-  });
-};
-
-const plans: Loader = async () => {
-  const projects = await readOpenProjects();
-  const all = plansOf(projects);
-  return {
-    page: "directory",
-    metadata: pageMetadata({ title: `Planer · ${siteName}`, path: "/planer" }),
-    props: {
-      title: "Planer",
-      empty: "Ingen planer ennå.",
-      groups: planKinds
-        .map(({ kind, label }) => ({
-          title: label,
-          rows: all
-            .filter((item) => item.kind === kind)
-            .map((item) => {
-              const total = totalBudget(projects.filter((project) => inPlan(project, item.slug)));
-              return {
-                key: item.slug,
-                href: planHref(item.name),
-                title: item.name,
-                place: "",
-                figure: `${item.count} ${item.count === 1 ? "prosjekt" : "prosjekter"}`,
-                note: total ? formatBudget(total) : undefined,
-              };
-            }),
-        }))
-        .filter((group) => group.rows.length),
-    } satisfies DirectoryProps,
-  };
+  return page(pageMetadata({ title: siteName, path: mapPath }), { structuredData: siteGraph(siteURL()) });
 };
 
 // ---------------------------------------------------------------------------
@@ -888,10 +390,9 @@ const embedMap: Loader = async (c) => {
       map: {
         projects,
         framePoints,
-        bare: c.req.query("ramme") === "0",
-        // Only bare: the front page's picture is drawn from exactly this view.
-        view: c.req.query("ramme") === "0" ? parseView(c.req.query("kart") ?? null) : null,
-        explorerHref: query ? `${mapPath}?${query}` : mapPath, site: siteURL() },
+        explorerHref: query ? `${mapPath}?${query}` : mapPath,
+        site: siteURL(),
+      },
     } satisfies EmbedProps,
   };
 };
@@ -928,23 +429,8 @@ const embedProject: Loader = async (c) => {
  * (signedOutRoot).
  */
 export const pageRoutes: [path: string, loader: Loader, options?: { signedOut: true }][] = [
-  ["/", front],
-  ["/horinger", briefPage("horinger")],
-  ["/sist-endret", briefPage("sist-endret")],
-  ["/byggestart", briefPage("byggestart")],
-  ["/apner-i-ar", briefPage("apner-i-ar")],
-  ["/overskridelser", briefPage("overskridelser")],
-  ["/prosjekt/:slug", projectPage],
   ["/personvern", async () => ({ page: "personvern", props: {}, metadata: privacyMetadata })],
   ["/apne-data", async () => ({ page: "apne-data", props: { site: siteURL() }, metadata: openDataMetadata })],
-  ["/sted/:slug", place],
-  ["/kategori/:slug", category],
-  ["/utvikler/:slug", developer],
-  ["/utviklere", developers],
-  ["/plan/:slug", plan],
-  ["/planer", plans],
-  ["/tall", figuresPage],
-  ["/naer-meg", near],
   ["/logg-inn", login],
   ["/konto", account],
   ["/velkommen", welcome],

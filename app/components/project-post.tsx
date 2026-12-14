@@ -113,6 +113,7 @@ import dynamic from "next/dynamic";
 import { profileHref } from "../lib/profiles";
 import { developerHref } from "../lib/developers";
 import { planHref, projectPlans } from "../lib/plans";
+import { categoryHref, placeHref, placesOf, primaryCategory } from "../lib/landing";
 import SourceMark from "./source-mark";
 import { openProfile } from "../lib/profile-overlay";
 import {
@@ -476,7 +477,9 @@ function sourceNumbers(facts: [key: "developer" | "plans" | "budget", source: st
 }
 
 /**
- * Where it is, who builds it and its site, on one muted line; under it its
+ * Where it is, what kind it is, who builds it and the plans it's in, each
+ * a link to its entry beside the map (see `lib/entries.ts`), and its site,
+ * on one muted line; under it its
  * figures (status, when it's done, budget) on another; then how far along it
  * is, at a glance under the title. A budget that has moved says by how much
  * beside it, pressed for every earlier figure. On desktop the photos follow
@@ -506,6 +509,9 @@ function ProjectMeta({
   const drift = budgetDrift(project);
   const driftNote = drift && budgetDriftText(drift);
   const plans = projectPlans(project);
+  // Its place's entry: the city it's in, else its county.
+  const place = placesOf(project)[0];
+  const category = primaryCategory(project);
   // Where its facts are from, numbered as they come on the page.
   const marks = sourceNumbers([
     ["developer", developer ? project.developerSource : undefined],
@@ -525,10 +531,24 @@ function ProjectMeta({
         className="text-sm leading-5 text-pretty text-muted max-md:text-[13px]"
         data-meta-row=""
       >
-        <span>
-          {projectPlace(project)}
-          {(developer || plans.length > 0 || project.website) && separator}
+        <span data-meta-place="">
+          {place ? (
+            <a href={placeHref(place.name)} className={cx("text-ink-soft", inlineLink)}>
+              {projectPlace(project)}
+            </a>
+          ) : (
+            projectPlace(project)
+          )}
+          {(category || developer || plans.length > 0 || project.website) && separator}
         </span>
+        {category && (
+          <span data-meta-category="">
+            <a href={categoryHref(category)} className={cx("text-ink-soft", inlineLink)}>
+              {category}
+            </a>
+            {(developer || plans.length > 0 || project.website) && separator}
+          </span>
+        )}
         {developer && (
           <span data-meta-developer="">
             Utvikler{" "}

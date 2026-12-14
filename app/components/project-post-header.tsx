@@ -3,11 +3,11 @@
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import dynamic from "next/dynamic";
-import Link from "next/link";
 import {
+  ArrowLeft,
+  BookOpen,
   Bookmark,
   Check,
-  ChevronLeft,
   Code,
   Ellipsis,
   History,
@@ -18,9 +18,9 @@ import {
 } from "lucide-react";
 import type { ListProject } from "../lib/data";
 import { cx } from "../lib/cn";
-import { returnToOrigin, useCollectionOrigin } from "../lib/collection-origin";
 import { clampRoom, lockedCursor, panelTitle, panelTitleBottom, panelTitleTop, wrapTitle } from "../lib/ui";
 import ActionSheet, { type SheetAction } from "./action-sheet";
+import { readingLabel, useReading } from "./reading-mode";
 import {
   EdgeBlur,
   edgeReach,
@@ -94,42 +94,14 @@ const floatingButton = (solid: boolean) =>
     ],
   );
 
-/** Opened from a place's or a category's page: a line leading back to it. */
-function OriginLink({ projectId, mobile }: { projectId: string; mobile: boolean }) {
-  const origin = useCollectionOrigin(projectId);
-  if (!origin) return null;
-  return (
-    <Link
-      href={origin.href}
-      className={cx(
-        // The chevron's stroke on the title's edge.
-        "-ml-1 flex min-h-8 w-fit max-w-full items-center gap-0.5 rounded-lg pr-2 text-ui font-medium text-muted",
-        "hover:text-ink pointer-coarse:min-h-11",
-        mobile ? "mt-1" : "mt-0.5",
-      )}
-      aria-label={`Tilbake til ${origin.title}`}
-      data-project-origin=""
-      onClick={(event) => {
-        if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
-          return;
-        returnToOrigin(event, origin.href);
-      }}
-    >
-      <ChevronLeft size={16} className="shrink-0" aria-hidden="true" />
-      <span className="min-w-0 truncate">{origin.title}</span>
-    </Link>
-  );
-}
-
 /**
  * Phones: a project's title under its lead photo, at the top of its
- * scroll, the line back to a place's page above it. It docks into the bar
- * over the photo as it scrolls up (see `ProjectPostHeader`).
+ * scroll. It docks into the bar over the photo as it scrolls up (see
+ * `ProjectPostHeader`).
  */
 export function ProjectTitle({ project }: { project: ListProject }) {
   return (
     <>
-      <OriginLink projectId={project.id} mobile />
       <h1
         id="project-card-title"
         tabIndex={-1}
@@ -342,10 +314,25 @@ export default function ProjectPostHeader({
       document.body,
     );
   const edit = useProjectEdit();
+  const readingMode = useReading();
   const editing = Boolean(edit);
+  // Lesemodus: a page, not a sheet: closing it is going back, an arrow
+  // before the title in place of the ✕.
+  const backCloses = !!readingMode?.reading;
+  const back = (className: string) => (
+    <button
+      type="button"
+      data-project-close=""
+      className={className}
+      onClick={onClose}
+      aria-label="Tilbake"
+      data-tooltip={mobile ? undefined : "Tilbake"}
+    >
+      <ArrowLeft size={20} />
+    </button>
+  );
   // Edit mode has the title in the bar, its photos among the fields.
   const below = mobile && photos && !editing;
-  const origin = useCollectionOrigin(project.id);
   const header = useRef<HTMLElement>(null);
   // Over the photo, the header is placed over the top of the scroll instead.
   useFloatingHeader(header, !below);
@@ -447,6 +434,11 @@ export default function ProjectPostHeader({
           corners={sheetEdgeCorners}
           style={{ bottom: -edgeReach }}
         />
+        {backCloses && (
+          <div className="pointer-events-auto -ml-2.5 flex shrink-0">
+            {back(cx(headerControl(true), floatingButton(solid)))}
+          </div>
+        )}
         {/* The title proper is under the photo; this one keeps it in view
             once that has scrolled away. */}
         <p
@@ -470,15 +462,17 @@ export default function ProjectPostHeader({
           data-project-actions=""
         >
           <MobileActions {...actions} buttonClassName={floatingButton(solid)} />
-          <button
-            type="button"
-            data-project-close=""
-            className={cx(headerControl(true), floatingButton(solid))}
-            onClick={onClose}
-            aria-label="Lukk prosjekt"
-          >
-            <X size={20} />
-          </button>
+          {!backCloses && (
+            <button
+              type="button"
+              data-project-close=""
+              className={cx(headerControl(true), floatingButton(solid))}
+              onClick={onClose}
+              aria-label="Lukk prosjekt"
+            >
+              <X size={20} />
+            </button>
+          )}
         </div>
         {embedCode}
       </header>
@@ -500,12 +494,13 @@ export default function ProjectPostHeader({
         corners={mobile ? sheetEdgeCorners : undefined}
         style={{ bottom: -edgeReach }}
       />
+      {/* The arrow's glyph, not its hit area, on the content's edge. */}
+      {backCloses && back(cx(headerControl(mobile), "-mr-1.5", mobile ? "-ml-2.5" : "-ml-3"))}
       <div className="flex min-w-0 flex-1 flex-col">
-        {origin && !editing && <OriginLink projectId={project.id} mobile={mobile} />}
         <div
           className={cx(
             "flex min-w-0 items-center gap-2.5",
-            !(origin && !editing) && (mobile ? panelTitleTop.mobile : panelTitleTop.desktop),
+            mobile ? panelTitleTop.mobile : panelTitleTop.desktop,
             // The room the buttons leave under one line, kept as it wraps.
             mobile ? panelTitleBottom.mobile : panelTitleBottom.desktop,
           )}
@@ -539,18 +534,36 @@ export default function ProjectPostHeader({
         {mobile ? (
           <MobileActions {...actions} editing={editing} />
         ) : (
-          <DesktopActions {...actions} editing={editing} />
+          <>
+            {readingMode && !readingMode.reading && !editing && (
+              // Lesemodus: the project across the window; its top bar has
+              // the way back.
+              <button
+                type="button"
+                className={headerControl(false)}
+                onClick={readingMode.toggle}
+                aria-label={readingLabel(false)}
+                data-tooltip={readingLabel(false)}
+                data-reading-toggle=""
+              >
+                <BookOpen size={20} />
+              </button>
+            )}
+            <DesktopActions {...actions} editing={editing} />
+          </>
         )}
-        <button
-          type="button"
-          data-project-close=""
-          className={headerControl(mobile)}
-          onClick={onClose}
-          // Its ✕ says it, beside the title: no tooltip.
-          aria-label="Lukk prosjekt"
-        >
-          <X size={20} />
-        </button>
+        {!backCloses && (
+          <button
+            type="button"
+            data-project-close=""
+            className={headerControl(mobile)}
+            onClick={onClose}
+            // Its ✕ says it, beside the title: no tooltip.
+            aria-label="Lukk prosjekt"
+          >
+            <X size={20} />
+          </button>
+        )}
       </div>
       {embedCode}
     </header>

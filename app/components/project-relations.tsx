@@ -2,41 +2,29 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import {
-  dateTime,
   finishYear,
-  mapProjectHref,
+  projectHref,
   projectPlace,
   type ListProject,
   statuses,
 } from "../lib/data";
-import {
-  phaseSpans,
-  type PhaseSpan,
-  programmeOf,
-  relatedOf,
-  sectionsOf,
-} from "../lib/programmes";
-import { stepNames } from "../lib/timeline";
+import { programmeOf, relatedOf, sectionsOf } from "../lib/programmes";
 import { highlightProject, openProject } from "../lib/project-overlay";
 import { cx } from "../lib/cn";
-import { keyboardFocused, statusTone } from "../lib/ui";
+import { keyboardFocused, rowWashTight, statusTone } from "../lib/ui";
 import { useCommunity } from "./community-provider";
 import { openInPlace } from "./project-card";
 import { useNow } from "./relative-time";
+import { barTimeline, doneWhen, PhaseBar, TimeAxis, timeScale } from "./phase-bars";
 
 /** A row that opens another project, washing as list rows do. */
-const rowLink = cx(
-  "relative block rounded-lg py-2 outline-none",
-  "before:absolute before:inset-y-0 before:-inset-x-2 before:-z-1 before:rounded-lg",
-  "hover:before:bg-ink/[0.05] pointer-coarse:active:before:bg-ink/[0.05]",
-  "focus-visible:before:outline-2 focus-visible:before:outline-focus",
-);
+export const rowLink = cx(rowWashTight, "block rounded-lg py-2");
 
 /**
  * Opens the project in the explorer; a modifier key opens its page. Pointed
  * at with a mouse, or focused from the keyboard, it lights up on the map.
  */
-function ProjectLink({
+export function ProjectLink({
   project,
   className,
   children,
@@ -62,7 +50,7 @@ function ProjectLink({
   return (
     <a
       {...props}
-      href={mapProjectHref(project.id, project.slug)}
+      href={projectHref(project.id, project.slug)}
       className={className}
       onClick={(event) => openInPlace(event, () => openProject(project.id))}
       onPointerEnter={(event) => {
@@ -135,41 +123,6 @@ function LinkList({
   );
 }
 
-const year = (time: number) => new Date(time).getUTCFullYear();
-
-/** Round years between two times: a step giving five or so. */
-function yearTicks(from: number, to: number) {
-  const first = year(from) + 1;
-  const last = year(to);
-  const step = [1, 2, 5, 10, 20].find((step) => (last - first) / step < 5) ?? 50;
-  const ticks: number[] = [];
-  for (let at = Math.ceil(first / step) * step; at <= last; at += step)
-    ticks.push(at);
-  return ticks;
-}
-
-/**
- * A stretch of a section's timeline as its bar's tooltip names it: the one
- * it's in up to now "Planlegges siden 2018", one before it as over
- * ("Planlagt 2014–2020", "Lå på is 2023–2026"), others "Under bygging
- * 2020–2030".
- */
-function spanLabel(name: string, { from, to }: PhaseSpan, running: boolean) {
-  if (running) return `${name} siden ${year(from)}`;
-  const years = year(from) === year(to) ? `${year(from)}` : `${year(from)}–${year(to)}`;
-  return `${name} ${years}`;
-}
-
-/**
- * When a section is done, beside its status: "ferdig 2027" while it's due,
- * the year alone once it is.
- */
-function doneWhen(section: ListProject) {
-  const year = finishYear(section);
-  if (!year) return "";
-  return section.status === "completed" ? year : `ferdig ${year}`;
-}
-
 /**
  * A programme's sections in order, each with when its phases run as bars
  * along one time axis (a small Gantt chart): in a programme's page, where
@@ -187,40 +140,9 @@ export function ProgrammeSections({
   // Until the reader's clock is known (the server's render, hydration),
   // the programme's last change stands in for today.
   const now = useNow() ?? Date.parse(programme.updated);
-  const timelines = sections.map((section) => {
-    const { spans, done } = phaseSpans(section, now);
-    const names = stepNames(section.timeline, { past: true });
-    const finish = finishYear(section);
-    // When it's due, if it isn't done yet: a ring where it should finish.
-    const due =
-      section.status !== "completed" && finish ? dateTime(finish) : undefined;
-    return { spans, done, due, names };
-  });
-  const times = timelines.flatMap(({ spans, done, due }) => [
-    ...spans.flatMap((span) => [span.from, span.to]),
-    ...[done, due].filter((time) => time !== undefined),
-  ]);
-  const charted = times.length > 0;
-  const from = Math.min(...times, now);
-  // A little room past the last year, so a ring there isn't cut in half.
-  const latest = Math.max(...times, now);
-  const to = latest + (latest - from) * 0.02;
-  const range = to - from || 1;
-  const at = (time: number) => `${((time - from) / range) * 100}%`;
-  const share = (time: number) => (time - from) / range;
-  // Along the bottom: the first and last years at the ends, today where it
-  // falls, and round years in between where they have room.
-  const todayAt = share(now);
-  const showToday = todayAt > 0.1 && todayAt < 0.88;
-  const ticks = yearTicks(from, latest).filter((tick) => {
-    const place = share(Date.UTC(tick, 0, 1));
-    return (
-      place > 0.1 &&
-      place < 0.88 &&
-      tick !== year(latest) &&
-      (!showToday || Math.abs(place - todayAt) > 0.12)
-    );
-  });
+  const timelines = sections.map((section) => barTimeline(section, now));
+  const scale = timeScale(timelines, now);
+  const { charted, at } = scale;
   // Today, one line from the first bar down to the axis's "Nå".
   const chart = useRef<HTMLDivElement>(null);
   const [todayTop, setTodayTop] = useState<number>();
@@ -256,7 +178,6 @@ export function ProgrammeSections({
       )}
       <ol className="isolate -my-2" aria-label="Delstrekninger">
         {sections.map((section, index) => {
-          const { spans, done, due, names } = timelines[index];
           const when = doneWhen(section);
           return (
             <li key={section.id}>
@@ -281,102 +202,14 @@ export function ProgrammeSections({
                   </span>
                 </span>
                 {charted && (
-                  <span
-                    className="relative mt-1.5 block h-2 rounded-full bg-ink/[0.05]"
-                    aria-hidden="true"
-                    data-section-bar=""
-                  >
-                    {spans.flatMap((span) => {
-                      const { phase, from: start, to: end } = span;
-                      const label = spanLabel(
-                        names[span.index],
-                        span,
-                        phase === section.status && end === Math.max(now, start),
-                      );
-                      // What lies ahead is lighter than what has been.
-                      const parts =
-                        start < now && end > now
-                          ? [
-                              { start, end: now, future: false },
-                              { start: now, end, future: true },
-                            ]
-                          : [{ start, end, future: start >= now }];
-                      return parts.map((part) => (
-                        <span
-                          key={`${phase}-${part.start}`}
-                          className={cx(
-                            "absolute inset-y-0 rounded-[3px] border-x border-surface",
-                            // Easier to point at than the bar is tall.
-                            "before:absolute before:-inset-y-1.5 before:inset-x-0",
-                            statusTone[phase].dot,
-                            part.future && "opacity-40",
-                          )}
-                          style={{
-                            left: at(part.start),
-                            width: `calc(${at(part.end)} - ${at(part.start)})`,
-                          }}
-                          data-phase={phase}
-                          data-tooltip={label}
-                          data-tooltip-follow=""
-                        />
-                      ));
-                    })}
-                    {done !== undefined && (
-                      <span
-                        className={cx(
-                          "absolute top-1/2 size-2.5 -translate-1/2 rounded-full ring-2 ring-surface",
-                          statusTone.completed.dot,
-                        )}
-                        style={{ left: at(done) }}
-                        data-phase="completed"
-                        data-tooltip={`Ferdigstilt ${year(done)}`}
-                      />
-                    )}
-                    {due !== undefined && (
-                      <span
-                        // Due: the same dot, hollow, as it's still ahead.
-                        className="absolute top-1/2 size-2.5 -translate-1/2 rounded-full border-2 border-status-completed bg-surface"
-                        style={{ left: at(due) }}
-                        data-phase-due=""
-                        data-tooltip={`Ferdig ${year(due)}`}
-                      />
-                    )}
-                  </span>
+                  <PhaseBar timeline={timelines[index]} scale={scale} now={now} className="mt-1.5" />
                 )}
               </ProjectLink>
             </li>
           );
         })}
       </ol>
-      {charted && (
-        <div
-          className="relative mt-3 h-4 text-2xs leading-4 text-muted tabular-nums"
-          aria-hidden="true"
-          data-programme-axis=""
-        >
-          <span className="absolute left-0">{year(from)}</span>
-          {ticks.map((tick) => (
-            <span
-              key={tick}
-              className="absolute -translate-x-1/2"
-              style={{ left: at(Date.UTC(tick, 0, 1)) }}
-            >
-              {tick}
-            </span>
-          ))}
-          {showToday && (
-            <span
-              className="absolute -translate-x-1/2 font-medium text-ink-soft"
-              style={{ left: at(now) }}
-            >
-              Nå
-            </span>
-          )}
-          {year(latest) !== year(from) && (
-            <span className="absolute right-0">{year(latest)}</span>
-          )}
-        </div>
-      )}
+      {charted && <TimeAxis scale={scale} now={now} className="mt-3" data-programme-axis="" />}
     </div>
   );
 }

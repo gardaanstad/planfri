@@ -461,11 +461,6 @@ export const blankProject: Project = {
 export function projectHref(id: string, slug?: string) {
   return `/prosjekt/${slug || encodeURIComponent(id)}`;
 }
-/** Where the map opens on a project, in the sidebar beside it: `/kart/prosjekt/fornebubanen`. */
-export const mapProjectPrefix = "/kart/prosjekt/";
-export function mapProjectHref(id: string, slug?: string) {
-  return `${mapProjectPrefix}${slug || encodeURIComponent(id)}`;
-}
 /** The project a page's address names among `projects`, by its slug. */
 export function findRouteProject<T extends Pick<Project, "slug">>(
   param: string,

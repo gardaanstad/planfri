@@ -1,12 +1,13 @@
 "use client";
 
 import { Fragment, useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
-import { LocateFixed, MapPin } from "lucide-react";
-import { categoryLabels, type ListProject, projectPlace, statuses } from "../lib/data";
+import { ChartColumn, FolderTree, LocateFixed, MapPin, ScrollText, Users } from "lucide-react";
+import { type Category, categoryLabels, type ListProject, projectPlace, statuses } from "../lib/data";
 import { cx } from "../lib/cn";
 import { matchRanges } from "../lib/search";
 import { statusTone } from "../lib/ui";
 import CategoryIcon from "./category-icon";
+import DeveloperMark from "./developer-mark";
 
 /** A row of the search's results, by what choosing it does. */
 export type SearchOption =
@@ -20,8 +21,46 @@ export type SearchOption =
       note: string;
       count?: number;
       near?: boolean;
+      /** A heading of its own, in place of "Steder" ("Mest omtalt"). */
+      group?: string;
+    }
+  /**
+   * An entry beside the map (see `lib/entries.ts`): a developer, a plan, a
+   * category, a place (one opened before), or a list of them (Alle
+   * steder, Alle utviklere, Tall …).
+   */
+  | {
+      kind: "entry";
+      key: string;
+      entry: "developer" | "plan" | "category" | "place" | "list";
+      path: string;
+      label: string;
+      /** What it is: "Utvikler", "Nasjonal transportplan". */
+      note: string;
+      count?: number;
+      /** A category's, for its icon. */
+      category?: Category;
+      /** A heading of its own, in place of its kind's ("Sist åpnet"). */
+      group?: string;
     }
   | { kind: "project"; key: string; project: SearchProject };
+
+/** The heading over each kind of entry. */
+const entryHeadings = {
+  developer: "Utviklere",
+  plan: "Planer",
+  category: "Kategorier",
+  place: "Steder",
+  list: "Oversikter",
+};
+
+/** The heading a row stands under: its group's, or its kind's. */
+const headingOf = (option: SearchOption | undefined) =>
+  !option
+    ? undefined
+    : option.kind === "project"
+      ? "Prosjekter"
+      : (option.group ?? (option.kind === "place" ? "Steder" : entryHeadings[option.entry]));
 
 /** What a project's row shows of it. */
 export type SearchProject = Pick<ListProject, "id" | "title" | "city" | "district" | "categories" | "status">;
@@ -33,7 +72,14 @@ export const searchOptionId = (listId: string, index: number) => `${listId}-${in
  * Phones: the card the results show in, under the search's bar, as far down
  * as the keyboard leaves room for, scrolling past that.
  */
-export function SearchCard({ children }: { children: ReactNode }) {
+export function SearchCard({
+  children,
+  over = false,
+}: {
+  children: ReactNode;
+  /** Over panels too (Lesemodus, where the bar stays over them). */
+  over?: boolean;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const card = ref.current;
@@ -59,7 +105,8 @@ export function SearchCard({ children }: { children: ReactNode }) {
       ref={ref}
       className={cx(
         // 8px under the bar, its width, round as it.
-        "absolute inset-x-2 top-[calc(60px+env(safe-area-inset-top))] z-[650]",
+        "absolute inset-x-2 top-[calc(60px+env(safe-area-inset-top))]",
+        over ? "z-[850]" : "z-[650]",
         "overflow-y-auto overscroll-contain rounded-sheet border border-border bg-surface shadow-popover",
       )}
       data-search-ui=""
@@ -93,8 +140,10 @@ const projectsWord = (count: number) => (count === 1 ? "prosjekt" : "prosjekter"
 
 /**
  * What a search finds as it's typed, to choose from: the places "Sted"
- * offers, then the projects, two lines each (the title; where it is and its
- * status). Enter in the field, on none of them, lists every hit.
+ * offers, then developers, plans, categories and the lists of them, then
+ * the projects (with nothing typed: the entries opened last, those most
+ * projects name, and the lists), two lines each (the name or title; what it is, or where it
+ * is and its status). Enter in the field, on none of them, lists every hit.
  * On desktop it takes the list's place in the sidebar, on phones a card
  * under the search's bar. The field keeps focus: the arrows move `active`,
  * and a press on a row chooses it.
@@ -151,8 +200,7 @@ export default function SearchResults({
       ?.scrollIntoView({ block: "nearest" });
   }, [active]);
 
-  const places = options.some((option) => option.kind === "place");
-  const projects = options.some((option) => option.kind === "project");
+  const found = options.length > 0;
   const row = cx(
     "relative flex w-full cursor-pointer items-center text-left",
     menu
@@ -225,12 +273,65 @@ export default function SearchResults({
           onClick: () => onChoose(option),
         } as const;
         const before = options[index - 1];
+        if (option.kind === "entry")
+          return (
+            <Fragment key={option.key}>
+              {headingOf(before) !== headingOf(option) && (
+                <div aria-hidden="true" className={heading}>
+                  {headingOf(option)}
+                </div>
+              )}
+              <div
+                {...shared}
+                aria-label={`${option.label}, ${option.note}${option.count === undefined ? "" : `, ${option.count} ${projectsWord(option.count)}`}`}
+                data-search-entry={option.path}
+              >
+                <span className={icon}>
+                  {option.entry === "developer" ? (
+                    <DeveloperMark slug={option.path.split("/").pop() ?? ""} name={option.label} size="xs" className="size-5 rounded-[5px] text-[9px]" />
+                  ) : option.entry === "category" && option.category ? (
+                    <CategoryIcon category={option.category} size={16} />
+                  ) : option.entry === "plan" ? (
+                    <ScrollText size={16} aria-hidden="true" />
+                  ) : option.entry === "place" || option.path === "/steder" ? (
+                    <MapPin size={16} aria-hidden="true" />
+                  ) : option.path === "/kategorier" ? (
+                    <FolderTree size={16} aria-hidden="true" />
+                  ) : option.path === "/tall" ? (
+                    <ChartColumn size={16} aria-hidden="true" />
+                  ) : option.path === "/utviklere" ? (
+                    <Users size={16} aria-hidden="true" />
+                  ) : (
+                    <ScrollText size={16} aria-hidden="true" />
+                  )}
+                </span>
+                <span className={lines}>
+                  <span className={firstLine}>
+                    <Marked text={option.label} query={query} />
+                  </span>
+                  <span className={cx(secondLine, "truncate")}>
+                    {option.note}
+                    {option.count !== undefined && (
+                      <>
+                        <span aria-hidden="true" className="px-1.5">
+                          ·
+                        </span>
+                        <span className="tabular-nums">
+                          {option.count} {projectsWord(option.count)}
+                        </span>
+                      </>
+                    )}
+                  </span>
+                </span>
+              </div>
+            </Fragment>
+          );
         if (option.kind === "place")
           return (
             <Fragment key={option.key}>
-              {before?.kind !== "place" && (
+              {headingOf(before) !== headingOf(option) && (
                 <div aria-hidden="true" className={heading}>
-                  Steder
+                  {headingOf(option)}
                 </div>
               )}
               <div {...shared} aria-label={`${option.label}, ${option.note}${option.count === undefined ? "" : `, ${option.count} ${projectsWord(option.count)}`}`}>
@@ -268,7 +369,7 @@ export default function SearchResults({
         const [category] = categoryLabels(project.categories);
         return (
           <Fragment key={option.key}>
-            {before?.kind !== "project" && (
+            {headingOf(before) !== headingOf(option) && (
               <div aria-hidden="true" className={heading}>
                 Prosjekter
               </div>
@@ -300,9 +401,9 @@ export default function SearchResults({
           </Fragment>
         );
       })}
-      {query && !places && !projects && (
+      {query && !found && (
         <p className={cx("text-ui text-muted", mobile ? "px-3 py-3" : "py-3")}>
-          Ingen prosjekter eller steder passer søket.
+          Ingen prosjekter, steder eller utviklere passer søket.
         </p>
       )}
     </div>

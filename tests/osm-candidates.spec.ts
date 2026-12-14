@@ -475,7 +475,7 @@ test.describe("on the map", () => {
       await expect(page.getByRole("switch", { name: "Tidsreise" })).toBeVisible();
       await expect(page.getByRole("switch", { name: "Nye veier og baner" })).toHaveCount(0);
     };
-    await page.goto("/kart");
+    await page.goto("/");
     await check();
     await signIn(context, await member({ username: uniqueName() }));
     await page.reload();
@@ -492,7 +492,7 @@ test.describe("on the map", () => {
       await member({ username: uniqueName(), email: "osm-create-moderator@example.test" }),
     );
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto("/kart?kart=69.95,23.15,10");
+    await page.goto("/?kart=69.95,23.15,10");
     const panel = await turnOn(page);
     const line = page.locator(`[data-osm-id="${alta.id}"]`);
     await expect(line).toHaveAttribute("data-osm-state", "new");
@@ -576,7 +576,7 @@ test.describe("on the map", () => {
       await member({ username: uniqueName(), email: "osm-draw-moderator@example.test" }),
     );
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto("/kart?kart=69.95,23.15,10");
+    await page.goto("/?kart=69.95,23.15,10");
     await page.getByRole("button", { name: "Legg til prosjekt" }).first().click();
     const map = page.locator("[data-draw-surface-map]");
     const line = map.locator(`[data-osm-id="${alta.id}"]`);
@@ -608,7 +608,7 @@ test.describe("on the map", () => {
       await member({ username: uniqueName(), email: "osm-filter-moderator@example.test" }),
     );
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto("/kart?kart=70.02,24.15,10");
+    await page.goto("/?kart=70.02,24.15,10");
     const panel = await turnOn(page);
     const roadLine = page.locator(`[data-osm-id="${testfjorden.id}"]`);
     await pressOnMap(page, testfjorden.id, { osm: true });
@@ -638,7 +638,7 @@ test.describe("on the map", () => {
       await member({ username: uniqueName(), email: "osm-hide-moderator@example.test" }),
     );
     await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto("/kart?kart=69.6,18.82,11");
+    await page.goto("/?kart=69.6,18.82,11");
     const panel = await turnOn(page);
     const line = page.locator(`[data-osm-id="${tromso.id}"]`);
     await pressOnMap(page, tromso.id, { osm: true });

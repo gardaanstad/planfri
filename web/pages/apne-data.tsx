@@ -1,7 +1,7 @@
 /** Åpne data, with the site's origin as a prop. */
 import Link from "next/link";
 import type { ReactNode } from "react";
-import PageShell from "../../app/components/page-shell";
+import AuthShell from "../../app/components/auth-shell";
 import { categoryTree, statusOrder, statuses } from "../../app/lib/data";
 import { openDataFields, openDataFormats, openDataLicence } from "../../app/lib/open-data";
 import { textLink } from "../../app/lib/ui";
@@ -37,7 +37,7 @@ export default function OpenDataPage({ site }: { site: string }) {
   const geojson = new URL(openDataFormats.geojson.path, site).href;
   const csv = new URL(openDataFormats.csv.path, site).href;
   return (
-    <PageShell column="max-w-2xl">
+    <AuthShell wide>
       <JsonLd data={datasetGraph(site)} />
       <h1 className="text-display text-ink">Åpne data</h1>
       <p className="mt-2 text-body leading-6 text-ink-soft">
@@ -188,6 +188,6 @@ export default function OpenDataPage({ site }: { site: string }) {
           Personvern
         </Link>
       </p>
-    </PageShell>
+    </AuthShell>
   );
 }
