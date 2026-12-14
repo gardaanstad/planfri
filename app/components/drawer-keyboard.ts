@@ -86,8 +86,17 @@ export function watchKeyboard(root: HTMLElement) {
   let focusingByTap = false;
   let tap: { x: number; y: number; moved: boolean } | null = null;
 
-  const setInset = (inset: number) =>
-    root.style.setProperty("--drawer-keyboard-inset", `${Math.max(0, Math.ceil(inset))}px`);
+  // Written only when it changes: it is inherited, so each write restyles
+  // all the drawer holds, and each focus that isn't a field clears it (a
+  // press on any button, the grip's too, restyled the whole list).
+  let inset = 0;
+  const setInset = (next: number) => {
+    const value = Math.max(0, Math.ceil(next));
+    if (value === inset) return;
+    inset = value;
+    if (value) root.style.setProperty("--drawer-keyboard-inset", `${value}px`);
+    else root.style.removeProperty("--drawer-keyboard-inset");
+  };
 
   function restore() {
     if (!adjusted) return;

@@ -428,8 +428,9 @@
   initial-value: 0;
 }
 /*
- * A floating drawer's gap and corner, set on its viewport on every frame of a
- * drag; the popup and its content take the gap by `inherit` (see drawer.tsx).
+ * A floating drawer's gap and corner, set on its viewport by whole pixels as
+ * it moves; the popup and its content take the gap by `inherit` (see
+ * `useFloatingGap` in drawer.tsx).
  */
 @property --sheet-gap {
   syntax: "<length>";
@@ -466,7 +467,7 @@
 }
 /*
  * While the sidebar is dragged wider or narrower, or a phone's floating
- * sheet widens and narrows as it is dragged and eases to rest
+ * sheet widens and narrows as it moves, until a while after it rests
  * (`data-sheet-moving`, see drawer.tsx), the list's rows out of sight skip
  * their layout, so each frame lays out only those in sight; each keeps the
  * height it last had (`contain-intrinsic-size: auto`), so nothing moves as

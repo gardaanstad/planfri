@@ -8,7 +8,9 @@ import type { watchKeyboard } from "./drawer-keyboard";
 import {
   changeDetails,
   createDrawerSwipe,
+  drawnOffset,
   resolveSnapPoints,
+  slideOf,
   snapOffset,
   type DrawerChangeDetails,
   type DrawerSnapPoint,
@@ -173,14 +175,37 @@ function useDrawerMotion(
 const floatingGap: number = 8;
 
 /**
- * A floating drawer stands clear of the screen's edges by `--sheet-gap`. While
- * it is dragged, the gap follows it: whole at the height it rested at, none
- * at full height, in step in between. Let go, the gap eases on to its rest.
+ * How long after a floating drawer comes to rest the work its motion put off
+ * is done: what of its content was out of sight laid out again, and, resting
+ * floating, its lines let go (see `useFloatingGap`). That takes longer than
+ * a frame on a phone, so it waits until the motion is well over, and a drag
+ * begun before then finds it all still in place.
+ */
+const settleDelay = 800;
+
+/**
+ * A floating drawer stands clear of the screen's edges by `--sheet-gap`:
+ * whole resting below full height, none at full height. While it moves, the
+ * gap follows it. Dragged, it is whole at the height the drawer last rested
+ * floating at and none at full height, in step in between; let go or sent to
+ * a point, it goes from the gap it had to the one it will rest at, in step
+ * with the drawer's slide there.
  *
- * Its width changes with the gap, which lays out its content anew on every
- * frame: from the drag's start until it has eased to rest, the viewport is
- * marked `data-sheet-moving`, and what of the content is out of sight skips
- * its layout then (see globals.css).
+ * The gap sets the drawer's width, so each change lays out its content
+ * anew, which on a phone takes longer than a frame. So the gap moves by
+ * whole pixels: eight layouts between floating and full height, however many
+ * frames the way there takes, and every frame between them only moves the
+ * drawer. Its slide is a transition of its transform, which the compositor
+ * runs at the screen's rate; a frame loop follows the slide and writes the
+ * gap only when its pixel changes. (Eased along with the slide, the gap and
+ * its clip were laid out and painted on every frame of it, and the slide
+ * stuttered on phones.)
+ *
+ * Moving, the viewport is marked `data-sheet-moving`, and what of the
+ * content is out of sight skips its layout (see globals.css); growing from
+ * floating, its text keeps the lines it had (`pinLines`). Both are set up a
+ * frame into the motion (`prepare`) and undone `settleDelay` after it comes
+ * to rest.
  */
 function useFloatingGap(content: HTMLElement | null, floating?: boolean) {
   const floatingRef = React.useRef(floating);
@@ -192,79 +217,166 @@ function useFloatingGap(content: HTMLElement | null, floating?: boolean) {
     const popup = content?.closest<HTMLElement>("[data-slot=drawer-popup]");
     const viewport = popup?.parentElement;
     if (!content || !popup || !viewport || !tracking) return;
+    /** The gap it rests at now, which its class gives (`data-floating`). */
+    const resting = () => (floatingRef.current ? floatingGap : 0);
     // Its height, kept from its last resize. Asked on each write to its
     // style, it laid the page out mid-frame: the fold a pan starts held up
     // the pan's first frame.
     let height = popup.offsetHeight;
+    let offset = drawerMotion(popup).offset;
     // What of it showed when it last rested floating.
-    let rest = -1;
+    let rest = floatingRef.current ? height - offset : -1;
+    // The gap it last rested at, the one written while it moves (or -1),
+    // and the one its motion has reached, written once it is set up for it.
+    let rested = resting();
+    let shown = -1;
+    let wanted = -1;
+    let pinned = false;
+    // Set up to change width (`prepare`), and that setup while it waits.
+    let prepared = false;
+    let pending: { run(): void; cancel(): void } | null = null;
     let dragging = false;
+    // A slide under way: the gap it goes from and to, and the offsets.
+    let slide: { from: number; to: number; start: number; end: number } | null =
+      null;
     let frame = 0;
     let timer = 0;
-    const release = () => {
-      viewport.style.removeProperty("--sheet-gap");
-      viewport.style.removeProperty("--sheet-radius");
-      viewport.removeAttribute("data-sheet-dragging");
-    };
-    const read = () => {
-      const { offset, movement } = drawerMotion(popup);
-      if (!popup.hasAttribute("data-swiping")) {
-        if (floatingRef.current) rest = height - offset;
-        if (dragging) {
-          dragging = false;
-          // Held until the drawer has re-rendered at the point it snaps to,
-          // so the gap eases from here to there and not by way of the old.
-          cancelAnimationFrame(frame);
-          frame = requestAnimationFrame(() => {
-            frame = requestAnimationFrame(release);
-          });
-          // At rest, it lays out whole again; let go floating, it frees
-          // what the drag pinned.
-          window.clearTimeout(timer);
-          timer = window.setTimeout(() => {
-            viewport.removeAttribute("data-sheet-moving");
-            if (floatingRef.current) unpinLines(content);
-          }, drawerDuration + 30);
-        }
-        return;
-      }
-      if (!dragging) {
-        dragging = true;
-        cancelAnimationFrame(frame);
-        window.clearTimeout(timer);
-        if (floatingRef.current) pinLines(content, viewport);
-        viewport.setAttribute("data-sheet-dragging", "");
-        viewport.setAttribute("data-sheet-moving", "");
-      }
-      // Opened at full height, it has not rested floating yet.
-      const from = rest > 0 && rest < height ? rest : height * 0.42;
-      const share = Math.min(
-        1,
-        Math.max(0, (offset + movement) / (height - from)),
-      );
-      viewport.style.setProperty("--sheet-gap", `${floatingGap * share}px`);
+
+    const write = (gap: number) => {
+      shown = gap;
+      viewport.style.setProperty("--sheet-gap", `${gap}px`);
       viewport.style.setProperty(
         "--sheet-radius",
-        `calc(var(--radius-sheet) * ${share})`,
+        `calc(var(--radius-sheet) * ${gap / floatingGap})`,
       );
+    };
+    const show = (gap: number) => {
+      wanted = Math.round(Math.min(floatingGap, Math.max(0, gap)));
+      if (prepared && wanted !== shown) write(wanted);
+    };
+    /**
+     * Sets off: its gap held where it is (its class may have moved on
+     * already), then, once the frame that sets it moving is drawn, set up to
+     * change width: what is out of sight skips its layout, and, grown from
+     * resting floating, its lines are pinned, measured as they are. Done in
+     * the press or the render that set it off, that work held up its first
+     * frame; the gap waits for it.
+     */
+    const prepare = () => {
+      window.clearTimeout(timer);
+      if (shown < 0) write(rested);
+      const growing = rested === floatingGap;
+      if ((prepared && (pinned || !growing)) || pending) return;
+      prepared = false;
+      let task = 0;
+      const request = requestAnimationFrame(() => {
+        task = window.setTimeout(run);
+      });
+      const cancel = () => {
+        cancelAnimationFrame(request);
+        window.clearTimeout(task);
+        pending = null;
+      };
+      const run = () => {
+        cancel();
+        if (rested === floatingGap && !pinned) {
+          pinLines(content, viewport);
+          pinned = true;
+        }
+        viewport.setAttribute("data-sheet-moving", "");
+        prepared = true;
+        if (wanted >= 0 && wanted !== shown) write(wanted);
+      };
+      pending = { run, cancel };
+    };
+    const settle = () => {
+      // Come to rest before its setup ran (moved at once): its lines are
+      // pinned now, before its width changes.
+      pending?.run();
+      slide = null;
+      rested = resting();
+      if (rested === floatingGap) rest = height - offset;
+      shown = -1;
+      wanted = -1;
+      viewport.style.removeProperty("--sheet-gap");
+      viewport.style.removeProperty("--sheet-radius");
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        viewport.removeAttribute("data-sheet-moving");
+        prepared = false;
+        if (pinned && rested === floatingGap) {
+          unpinLines(content);
+          pinned = false;
+        }
+      }, settleDelay);
+    };
+    const step = () => {
+      frame = 0;
+      if (!slide) return;
+      // How far along its slide it is drawn, from its transform.
+      const sliding = slideOf(popup);
+      const way = slide.end - slide.start;
+      const progress =
+        sliding && Math.abs(way) >= 1
+          ? Math.min(1, Math.max(0, (drawnOffset(popup) - slide.start) / way))
+          : 1;
+      show(slide.from + (slide.to - slide.from) * progress);
+      if (!sliding) return settle();
+      frame = requestAnimationFrame(step);
+    };
+    /** Sent or let go to a point: the gap follows its slide there. */
+    const follow = () => {
+      cancelAnimationFrame(frame);
+      const from = shown >= 0 ? shown : rested;
+      const to = resting();
+      if (from !== to) prepare();
+      const { movement } = drawerMotion(popup);
+      // From where it is drawn now; it slides from there.
+      slide = { from, to, start: drawnOffset(popup), end: offset + movement };
+      step();
+    };
+    const read = () => {
+      // Hydrating, it isn't placed yet; see `data-unmeasured`.
+      if (popup.hasAttribute("data-unmeasured")) return;
+      const motion = drawerMotion(popup);
+      const moved = motion.offset !== offset;
+      offset = motion.offset;
+      if (popup.hasAttribute("data-swiping")) {
+        if (!dragging) {
+          dragging = true;
+          slide = null;
+          cancelAnimationFrame(frame);
+          prepare();
+        }
+        // Opened at full height, it has not rested floating yet.
+        const from = rest > 0 && rest < height ? rest : height * 0.42;
+        show(floatingGap * ((offset + motion.movement) / (height - from)));
+        return;
+      }
+      if (dragging) {
+        dragging = false;
+        follow();
+      } else if (moved) follow();
     };
     const mutations = new MutationObserver(read);
     mutations.observe(popup, {
       attributes: true,
-      attributeFilter: ["style", "data-swiping"],
+      attributeFilter: ["style", "data-swiping", "data-unmeasured"],
     });
     const resize = new ResizeObserver(() => {
       height = popup.offsetHeight;
     });
     resize.observe(popup);
-    read();
     return () => {
       mutations.disconnect();
       resize.disconnect();
       cancelAnimationFrame(frame);
       window.clearTimeout(timer);
-      release();
+      pending?.cancel();
+      viewport.style.removeProperty("--sheet-gap");
+      viewport.style.removeProperty("--sheet-radius");
       viewport.removeAttribute("data-sheet-moving");
+      if (pinned) unpinLines(content);
     };
   }, [content, tracking]);
 }
@@ -305,13 +417,32 @@ function wrappingBox(node: Node, boxes: Map<Element, HTMLElement | null>) {
  * pictures widen, its text doesn't reflow. Text on one line can't rewrap
  * wider, so it is left free. Measured with the gap whole whatever the drawer
  * is doing, so a jump to full height, unanimated, pins it as it was.
+ *
+ * Only what can come into sight as it grows is looked at: what lies within
+ * a screen's height of the drawer's top. Further down, its text first shows
+ * once the drawer is at full height and scrolled, laid out at that width
+ * from the start; measuring the whole of a long list took a phone more than
+ * a frame.
  */
 function pinLines(content: HTMLElement, viewport: HTMLElement) {
   const held = viewport.style.getPropertyValue("--sheet-gap");
   viewport.style.setProperty("--sheet-gap", `${floatingGap}px`);
+  const popup = content.closest("[data-slot=drawer-popup]") ?? content;
+  const limit = popup.getBoundingClientRect().top + window.innerHeight;
   const runs = new Map<HTMLElement, Text[]>();
   const boxes = new Map<Element, HTMLElement | null>();
-  const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT);
+  const walker = document.createTreeWalker(
+    content,
+    NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
+    {
+      acceptNode: (node) =>
+        node instanceof Element
+          ? node.getBoundingClientRect().top > limit
+            ? NodeFilter.FILTER_REJECT
+            : NodeFilter.FILTER_SKIP
+          : NodeFilter.FILTER_ACCEPT,
+    },
+  );
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     if (!node.nodeValue?.trim()) continue;
     const box = wrappingBox(node, boxes);
@@ -356,37 +487,6 @@ function unpinLines(content: HTMLElement) {
     box.removeAttribute("data-sheet-pinned");
     box.style.removeProperty(pinnedWidth);
   }
-}
-
-/**
- * Keeps a floating drawer's text from reflowing as it grows to full height
- * (see `pinLines`), whether dragged there (pinned in `useFloatingGap`) or
- * sent; it is freed once the drawer rests floating again.
- */
-function usePinnedLines(content: HTMLElement | null, floating?: boolean) {
-  const floated = React.useRef(floating);
-  React.useLayoutEffect(() => {
-    const was = floated.current;
-    floated.current = floating;
-    const viewport = content?.closest<HTMLElement>(
-      "[data-slot=drawer-popup]",
-    )?.parentElement;
-    if (!content || !viewport || !floatingGap) return;
-    // Dragged there, the drag pinned them as it began (`useFloatingGap`).
-    if (
-      floating === false &&
-      was === true &&
-      !viewport.hasAttribute("data-sheet-moving")
-    )
-      pinLines(content, viewport);
-    if (!floating) return;
-    // Shrinking, it stays pinned until its sides have come back in.
-    const timer = window.setTimeout(
-      () => unpinLines(content),
-      drawerDuration + 30,
-    );
-    return () => window.clearTimeout(timer);
-  }, [content, floating]);
 }
 
 /**
@@ -572,8 +672,10 @@ function DrawerContent({
 }) {
   const root = useDrawer();
   const latest = React.useRef(root);
+  const pace = React.useRef(motion);
   React.useLayoutEffect(() => {
     latest.current = root;
+    pace.current = motion;
   });
   const { open, snapPoints } = root;
   const hasSnapPoints = (snapPoints?.length ?? 0) > 0;
@@ -609,6 +711,13 @@ function DrawerContent({
       activeOffset: () =>
         snapOffset(points(), snapPoint(), geometry.current.popup, geometry.current.viewport),
       popupHeight: () => geometry.current.popup,
+      // The popup's own, by its classes below.
+      slideDuration: () =>
+        pace.current === "instant" || window.matchMedia("(prefers-reduced-motion: reduce)").matches
+          ? 0
+          : pace.current === "quick"
+            ? 340
+            : drawerDuration,
       onSnapPointChange: (point, details) => latest.current.onSnapPointChange?.(point, details),
       onOpenChange: (next, details) => latest.current.onOpenChange?.(next, details),
       keyboard: () => keyboardWatch.current,
@@ -626,7 +735,6 @@ function DrawerContent({
 
   useDrawerMotion(content, restOffset, onMotion);
   useFloatingGap(content, floating);
-  usePinnedLines(content, floating);
   useScrolledMark(content, hasSnapPoints);
   const measured = useMeasured();
   const inLayer = React.useContext(SheetLayerContext);
@@ -730,13 +838,12 @@ function DrawerContent({
         layer,
         // Floating: the popup runs past the screen's bottom edge, so the
         // viewport clips it a gap above it. The clip stays put on screen
-        // while the popup moves, and eases with it as the gap closes.
+        // while the popup moves; as the gap closes, it follows the popup by
+        // whole pixels (`useFloatingGap`), so it has no transition.
         floating !== undefined && [
-          "[--sheet-gap:0px] [--sheet-radius:0px] [clip-path:inset(0_var(--sheet-gap)_var(--sheet-gap)_round_0_0_var(--sheet-radius)_var(--sheet-radius))] ease-[cubic-bezier(0.22,1,0.36,1)] data-sheet-dragging:transition-none motion-reduce:transition-none",
+          "[--sheet-gap:0px] [--sheet-radius:0px] [clip-path:inset(0_var(--sheet-gap)_var(--sheet-gap)_round_0_0_var(--sheet-radius)_var(--sheet-radius))]",
           floatingGap > 0 &&
             "data-[floating=true]:[--sheet-gap:8px] data-[floating=true]:[--sheet-radius:var(--radius-sheet)]",
-          motion === "instant" ? "transition-none" : "transition-[clip-path]",
-          motion === "quick" ? "duration-340" : "duration-450",
         ],
         floating === undefined && motion === "instant" && "transition-none",
         floating === undefined && motion === "quick" && "duration-340",
@@ -777,11 +884,9 @@ function DrawerContent({
           "[--drawer-content-max-height:calc(100dvh-6rem)] data-snap-points:[--drawer-content-height:100dvh]",
           // Floating: as narrow as the viewport's clip.
           floating !== undefined && "[--sheet-gap:inherit] mx-(--sheet-gap)",
-          motion === "instant"
-            ? "transition-none"
-            : floating !== undefined
-              ? "transition-[transform,height,opacity,filter,margin]"
-              : "transition-[transform,height,opacity,filter]",
+          // Its slide's curve is the swipe's too (`slideCurve`), and its
+          // length the host's (`slideDuration`).
+          motion === "instant" ? "transition-none" : "transition-[transform,height,opacity,filter]",
           motion === "quick" ? "duration-340" : "duration-450",
           className,
         )}
