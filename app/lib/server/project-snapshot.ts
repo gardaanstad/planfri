@@ -6,6 +6,7 @@ import { project, projectRevision } from "../db/schema";
 import { withSlug } from "../db/slugs";
 import type { ListProject, Point, Project, Recorded } from "../data";
 import { listProject } from "../list-project";
+import { encodeList, type WireList } from "../project-wire";
 import { withProgrammes } from "../programmes";
 import { credit, creditRows, creditsFrom } from "./credits";
 import { withRecorded } from "./revisions";
@@ -43,8 +44,15 @@ export type ProjectSnapshot = {
    * what only a project's own page reads (see `lib/list-project.ts`).
    */
   list: ListProject[];
-  /** `list` as JSON, and its hash, for the community read and its tag. */
-  projectsJson: string;
+  /** `list` as JSON, as `/api/community` answers readers other than the explorer. */
+  projectsJson: () => string;
+  /**
+   * `list` as it travels to the explorer (see `lib/project-wire.ts`), as
+   * JSON, and that JSON's hash: what names it at `/api/projects?v=` and in
+   * the community read's tag.
+   */
+  wire: WireList;
+  wireJson: string;
   hash: string;
   /**
    * One of `projects`, as JSON too, and the `rev` its list form names: a
@@ -81,19 +89,32 @@ const versionQuery = () =>
     .from(projectRevision);
 
 /**
- * The version now. Callers in the same turn of the event loop (a page's
- * reads, started together) share one query: nothing can have been written
- * and answered between them.
+ * How long one ask of the version answers for: a page's reads, started
+ * together, and the requests that follow it (the page's list, a project's
+ * record as it's pointed at) share one query. What this process writes
+ * shows at once (`projectsWritten`); another instance's within this time.
  */
-let asking: Promise<number> | undefined;
+const versionWindow = 1000;
+let asked: { at: number; version: Promise<number> } | undefined;
 function currentVersion() {
-  if (!asking) {
-    asking = versionQuery().then(([row]) => row.version);
-    setImmediate(() => {
-      asking = undefined;
+  const now = performance.now();
+  if (!asked || now - asked.at > versionWindow) {
+    const version = versionQuery().then(([row]) => row.version);
+    const entry = { at: now, version };
+    asked = entry;
+    version.catch(() => {
+      if (asked === entry) asked = undefined;
     });
   }
-  return asking;
+  return asked.version;
+}
+
+/**
+ * After this process has written projects (and their revisions): the next
+ * read asks the version again, whatever it asked a moment ago.
+ */
+export function projectsWritten() {
+  asked = undefined;
 }
 
 type Held = ProjectSnapshot & { readAt: number };
@@ -134,7 +155,9 @@ async function read(): Promise<Held> {
     }),
   );
   const list = projects.map((item) => listProject(item, records.get(item.id)!.rev));
-  const projectsJson = JSON.stringify(list);
+  const wire = encodeList(list);
+  const wireJson = JSON.stringify(wire);
+  let projectsJson: string | undefined;
   let open: Project[] | undefined;
   let openById: Map<string, Project> | undefined;
   const readOpen = () =>
@@ -146,8 +169,11 @@ async function read(): Promise<Held> {
     rows,
     projects,
     list,
-    projectsJson,
-    hash: createHash("sha1").update(projectsJson).digest("base64url"),
+    projectsJson: () => (projectsJson ??= JSON.stringify(list)),
+    wire,
+    wireJson,
+    // Short: it's in every page's address for the list.
+    hash: createHash("sha1").update(wireJson).digest("base64url").slice(0, 16),
     record: (id) => records.get(id),
     open: readOpen,
     openProject: (id) =>
@@ -173,6 +199,15 @@ function readFrom(since: number) {
     })
     .catch(() => {});
   return snapshot;
+}
+
+/**
+ * The snapshot held, however old: for what never changes once named, such
+ * as the list a hash names, which it serves without asking the database if
+ * it's the one held.
+ */
+export function heldSnapshot(): ProjectSnapshot | undefined {
+  return state.held;
 }
 
 /**

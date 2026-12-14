@@ -41,6 +41,11 @@ export type PageData = {
   props: Record<string, unknown>;
   head: HeadTag[];
   root: RootProps;
+  /**
+   * Props read from addresses of their own, by name, before the page
+   * hydrates: left out of `props` (server/render.tsx), preloaded from the head.
+   */
+  external?: Record<string, string>;
 };
 
 /** What the server's HTML asks the browser to fetch early (server/render.tsx). */
@@ -51,6 +56,8 @@ export type Resources = {
   modules: string[];
   /** Code it loads once it runs, that code's stylesheets, and data it fetches first. */
   later: { scripts: string[]; styles: string[]; fetches?: string[] };
+  /** Data it hydrates with, from addresses of its own (`PageData.external`). */
+  data?: string[];
 };
 
 /**
@@ -58,9 +65,11 @@ export type Resources = {
  * them). On the server only: the tags are in the HTML by the time the page
  * hydrates, and they render nothing in the tree itself.
  */
-function Preloads({ styles, modules, later }: Resources) {
+function Preloads({ styles, modules, later, data = [] }: Resources) {
   for (const href of styles) preinit(href, { as: "style", precedence: "default" });
   for (const href of modules) preloadModule(href);
+  // Fetched as the entry fetches it (web/entry-client.tsx), with its code.
+  for (const href of data) preload(href, { as: "fetch", crossOrigin: "anonymous", fetchPriority: "high" });
   // What it loads later is fetched, not compiled: a modulepreload is
   // compiled as it comes in, which held up hydration (the map's MapLibre
   // is large), so the page wasn't live by its load event. Anonymous, as

@@ -20,6 +20,11 @@ import {
   requireUser,
   taggedJson,
 } from "@/app/lib/server/http";
+/**
+ * The community: every project and the reader's own. With `?list`, as the
+ * explorer polls it, the projects are named by their hash, read from
+ * `/api/projects?v=` only when it moves (see `lib/project-wire.ts`).
+ */
 export function GET(request: Request) {
   return api(async () => {
     // What's everyone's is asked for while the session is read.
@@ -29,7 +34,8 @@ export function GET(request: Request) {
         moderator: !!session && moderates(session.user, request.headers),
       })),
     );
-    return taggedJson(request, read.etag, read.json);
+    const polled = new URL(request.url).searchParams.has("list");
+    return taggedJson(request, read.etag, polled ? read.pollJson : read.json);
   });
 }
 /** Each change answers with only what it changed. */

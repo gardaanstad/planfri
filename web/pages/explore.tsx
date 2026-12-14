@@ -9,11 +9,19 @@ import { CommunityProvider } from "../../app/components/community-provider";
 import { UnreadProvider } from "../../app/components/unread-provider";
 import ExplorerShell from "../../app/components/explorer-shell";
 import UsernamePrompt from "../../app/components/username-prompt";
-import { JsonLd } from "../../app/components/json-ld";
 import NotFound from "./not-found";
+import { decodeList, type WireList } from "../../app/lib/project-wire";
+import type { CommunityData } from "../../app/lib/community";
 
 export type ExploreProps = {
-  community: ComponentProps<typeof CommunityProvider>["initialData"];
+  /** The community read but the projects, */
+  community: Omit<CommunityData, "projects">;
+  /**
+   * which come as they travel (see `lib/project-wire.ts`), from their own
+   * address (server/pages.tsx), named by their hash.
+   */
+  projects: WireList;
+  list: string;
   /** The community read's tag, for the client's first poll. */
   communityTag?: string;
   userId?: string;
@@ -26,14 +34,14 @@ export type ExploreProps = {
   /** Lesemodus, chosen in this browser (see `reading-mode.tsx`). */
   reading?: boolean;
   routeProject?: string;
-  structuredData?: unknown;
   notFound?: boolean;
 };
 
 export default function ExplorePage(props: ExploreProps) {
   return (
     <CommunityProvider
-      initialData={props.community}
+      initialData={{ ...props.community, projects: decodeList(props.projects) }}
+      initialList={props.list}
       initialTag={props.communityTag}
       initialUserId={props.userId}
       initialComments={props.comments}
@@ -46,7 +54,7 @@ export default function ExplorePage(props: ExploreProps) {
           routeProject={props.routeProject}
           notFound={props.notFound}
         />
-        {props.notFound ? <NotFound /> : props.structuredData ? <JsonLd data={props.structuredData} /> : null}
+        {props.notFound && <NotFound />}
         <UsernamePrompt />
       </UnreadProvider>
     </CommunityProvider>

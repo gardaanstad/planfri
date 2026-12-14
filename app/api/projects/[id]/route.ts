@@ -1,5 +1,5 @@
 import { matchesTag } from "@/app/lib/server/http";
-import { projectSnapshot } from "@/app/lib/server/project-snapshot";
+import { heldSnapshot, projectSnapshot } from "@/app/lib/server/project-snapshot";
 
 /**
  * A project's full record, as its panel reads it: what the explorer's list
@@ -17,14 +17,17 @@ export async function GET(
   } catch {
     id = "";
   }
-  const record = id ? (await projectSnapshot()).record(id) : undefined;
+  const asked = new URL(request.url).searchParams.get("rev");
+  // The one a `rev` names, if the snapshot held has it, without asking
+  // the database whether that snapshot is still current.
+  const held = asked ? heldSnapshot()?.record(id) : undefined;
+  const record = held?.rev === asked ? held : id ? (await projectSnapshot()).record(id) : undefined;
   if (!record)
     return Response.json(
       { error: "Prosjektet finnes ikke." },
       { status: 404, headers: { "Cache-Control": "no-store" } },
     );
   const etag = `"${record.rev}"`;
-  const asked = new URL(request.url).searchParams.get("rev");
   const headers = {
     "Cache-Control":
       asked === record.rev

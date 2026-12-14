@@ -168,10 +168,11 @@ test("places and categories have addresses of their own, their entries beside th
     expect(sitemap).toContain(`<loc>${origin}${path}</loc>`);
 });
 
-test("robots let crawlers read the open data and photos", async ({ request }) => {
+test("robots let crawlers read the open data and photos, and the projects the pages load", async ({ request }) => {
   const robots = await (await request.get("/robots.txt")).text();
   expect(robots).toContain("Allow: /api/data/");
   expect(robots).toContain("Allow: /api/uploads/");
+  expect(robots).toContain("Allow: /api/projects?v=");
 });
 
 test("the export narrows to projects by id, and is described as OpenAPI", async ({ request }) => {

@@ -23,6 +23,7 @@ import {
 import type { CommunityMutation } from "../lib/community-rules";
 import type { Comment, ListProject, Project } from "../lib/data";
 import { listProject, recordUrl, withRecord } from "../lib/list-project";
+import { decodeList, listUrl, type WireList } from "../lib/project-wire";
 import { withProgrammes } from "../lib/programmes";
 import type { SuggestionInput, SuggestionMutation } from "../lib/suggestions";
 
@@ -84,6 +85,11 @@ function reuseProjects(current: ListProject[], next: ListProject[]) {
   return changed ? merged : current;
 }
 type Held = Omit<CommunityData, "votes">;
+/**
+ * The community as the explorer polls it: the projects named by their
+ * hash, read from their own address only when it moves.
+ */
+type CommunityPoll = Omit<CommunityData, "projects"> & { list: string };
 /** The read laid over what's held, unchanged parts kept; `current` if all are. */
 function merge(current: Held, next: Held): Held {
   const merged: Held = {
@@ -106,6 +112,12 @@ function withoutVotes(data: CommunityData): Held {
   const rest: Partial<CommunityData> = { ...data };
   delete rest.votes;
   return rest as Held;
+}
+/** The projects a hash names, read back (see `lib/project-wire.ts`). */
+async function readList(hash: string) {
+  const response = await fetch(listUrl(hash));
+  if (!response.ok) throw new Error("Noe gikk galt. Prøv igjen.");
+  return decodeList((await response.json()) as WireList);
 }
 /** Reads `url`, or null if it's unchanged since the read tagged `etag`. */
 async function readTagged<T>(url: string, etag: string | null | undefined) {
@@ -141,6 +153,7 @@ function changedLists(
 export function CommunityProvider({
   children,
   initialData,
+  initialList,
   initialTag,
   initialUserId,
   initialComments,
@@ -148,6 +161,8 @@ export function CommunityProvider({
 }: {
   children: ReactNode;
   initialData: CommunityData;
+  /** The hash that names `initialData`'s projects, which polls compare. */
+  initialList?: string;
   /** Records the page was rendered with: its project's. */
   initialRecords?: Project[];
   /** The server's tag for `initialData`, so the first poll can come back empty. */
@@ -196,6 +211,8 @@ export function CommunityProvider({
   const loadedFor = useRef(initialUserId);
   // The tag of the read held, sent back so an unchanged read is empty.
   const etag = useRef<string | null>(initialTag ?? null);
+  // The hash of the projects held, as the server named them.
+  const list = useRef(initialList);
   // The comment counts held, to tell which watched lists a read changed.
   const activity = useRef(initialData.activity);
   // When the last read or write went out, so returning to the tab reads
@@ -282,12 +299,18 @@ export function CommunityProvider({
     const current = user?.id;
     const version = ++revision.current;
     lastRequest.current = Date.now();
-    const read = await readTagged<CommunityData>(
-      "/api/community",
+    const read = await readTagged<CommunityPoll>(
+      "/api/community?list",
       loadedFor.current === current ? etag.current : null,
     );
     if (!read || identity.current !== current || revision.current !== version)
       return;
+    // The projects, if they've changed: from their own address, which the
+    // browser and the CDN keep.
+    const { list: hash, ...polled } = read.data;
+    const projects = hash === list.current ? undefined : await readList(hash);
+    if (identity.current !== current || revision.current !== version) return;
+    list.current = hash;
     loadedFor.current = current;
     etag.current = read.etag;
     // Watched lists are read again only where the comment counts moved.
@@ -299,11 +322,13 @@ export function CommunityProvider({
     );
     activity.current = read.data.activity;
     reloadWatched((list) => changed.includes(list));
-    const next = withoutVotes(read.data);
-    setState((state) => ({
-      data: state.userId === current ? merge(state.data, next) : next,
-      userId: current,
-    }));
+    setState((state) => {
+      const next = withoutVotes({ ...polled, projects: projects ?? state.data.projects });
+      return {
+        data: state.userId === current ? merge(state.data, next) : next,
+        userId: current,
+      };
+    });
     setConfirmedVotes((votes) => reuse(votes, read.data.votes));
   }, [user?.id, reloadWatched]);
   useEffect(() => {

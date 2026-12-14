@@ -1,9 +1,11 @@
 /**
  * The explorer's list form of a project, and its full record.
  *
- * Every explorer page carries every project in its first HTML, and every
- * poll of `/api/community` again: the list, the map, the filters and the
- * sorts read them all at once. What only a project's own page reads (its
+ * Every explorer page reads every project as it loads, from an address of
+ * their own that a hash of them names (`/api/projects?v=`, in the form
+ * `lib/project-wire.ts` gives them), and again whenever the community's
+ * poll names another: the list, the map, the filters and the sorts read
+ * them all at once. What only a project's own page reads (its
  * description past a card's lede, its link and sources, where its steps'
  * dates are from, what its updates say) is left out of that form and loads as the project opens, from
  * `/api/projects/<id>` (see `components/community-provider.tsx`). A

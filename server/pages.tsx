@@ -32,6 +32,7 @@ import { readComments, readCommunity } from "../app/lib/server/community";
 import { readUnread, readViews } from "../app/lib/server/unread";
 import { readOpenProject, readOpenProjects } from "../app/lib/server/open-data";
 import { projectSnapshot, shortPoint } from "../app/lib/server/project-snapshot";
+import { listUrl } from "../app/lib/project-wire";
 import { authBackHref, loginHref, safeReturnPath } from "../app/lib/account-rules";
 import { filterOpenData, parseOpenDataFilters } from "../app/lib/open-data";
 import { extentPoints, placeExtent } from "../app/lib/places";
@@ -52,6 +53,18 @@ export type PageResult = {
   status?: number;
   /** Its own Cache-Control; pages are the viewer's own otherwise (server/render.tsx). */
   cacheControl?: string;
+  /**
+   * Props the browser reads from an address of their own rather than the
+   * page's data, by name: what's the same for everyone and kept for good,
+   * so a page seen again doesn't bring it again (server/render.tsx).
+   */
+  external?: Record<string, string>;
+  /**
+   * What machines read of the page (JSON-LD, see `lib/structured-data.ts`):
+   * written into its HTML beside the page, not rendered by it, so it isn't
+   * sent again in the page's data to hydrate with.
+   */
+  structuredData?: unknown;
 };
 
 type Loader = (c: Context) => Promise<PageResult>;
@@ -198,10 +211,15 @@ export const explorerPage: Loader = async (c) => {
   const userId = session?.user.id;
   const member = session?.user.username ? userId : undefined;
   const list = !name ? null : kind === "prosjekt" ? (project ? projectComments(project.id) : null) : authorComments(name);
-  const page = (metadata: Metadata, more?: Partial<ExploreProps>): PageResult => ({
+  const page = (
+    metadata: Metadata,
+    { structuredData, ...more }: Partial<ExploreProps> & { structuredData?: unknown } = {},
+  ): PageResult => ({
     page: "explore",
     props: {
-      community: read.data,
+      community: read.rest,
+      projects: read.wire,
+      list: read.list,
       // The poll's first read is empty if nothing changed since.
       communityTag: read.etag,
       userId,
@@ -218,7 +236,11 @@ export const explorerPage: Loader = async (c) => {
       ...more,
     } satisfies ExploreProps,
     metadata,
-    status: more?.notFound ? 404 : undefined,
+    structuredData,
+    status: more.notFound ? 404 : undefined,
+    // The projects from their own address, kept by the browser and the CDN
+    // until one changes: a page seen again brings only what's the viewer's.
+    external: { projects: listUrl(read.list) },
   });
 
   if (!known || (kind === "prosjekt" && !project) || (entryRef && !entry))

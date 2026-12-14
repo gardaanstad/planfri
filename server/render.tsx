@@ -8,6 +8,7 @@ import { Document, type PageData, type RootProps } from "../web/document";
 import { fontPreloadHeader } from "../web/head";
 import { loadPage, type PageName } from "../web/pages";
 import { entryOfPath } from "../app/lib/entries";
+import { jsonLdText } from "../app/lib/structured-data";
 import { requestContext } from "./context";
 import { metadataTags } from "./metadata";
 import { rootMetadata, type PageResult } from "./pages";
@@ -65,12 +66,17 @@ export async function renderPage(result: PageResult, root: RootProps, assets: As
     project: explore && !!result.props.routeProject,
     entries: explore && (!!entryOfPath(url.pathname) || !!result.props.reading),
   };
+  // Props read from their own address are rendered with, not sent.
+  const external = result.external;
+  const props = { ...result.props };
+  for (const key in external) delete props[key];
   const data: PageData = {
     url: url.pathname + url.search,
     page: result.page,
-    props: result.props,
+    props,
     head: metadataTags({ ...rootMetadata(), ...result.metadata }),
     root,
+    ...(external && { external }),
   };
   let failed: unknown;
   const stream = await renderToReadableStream(
@@ -80,6 +86,7 @@ export async function renderPage(result: PageResult, root: RootProps, assets: As
         styles: assets.styles(result.page, context),
         modules: assets.modules(result.page, context),
         later: assets.later(result.page, context),
+        data: external && Object.values(external),
       }}
     >
       <Page {...result.props} />
@@ -97,10 +104,14 @@ export async function renderPage(result: PageResult, root: RootProps, assets: As
   // The data, then the scripts, at the end of <body>, as React's
   // `bootstrapModules` writes them (`async`): the data must come first, and
   // React writes its scripts before anything added here. The parser has the
-  // data by the time it finds the script.
+  // data by the time it finds the script. Before them, what machines read
+  // of the page (`PageResult.structuredData`), outside its tree.
   const html = await new Response(stream).text();
   const end = html.lastIndexOf("</body>");
   const scripts =
+    (result.structuredData === undefined
+      ? ""
+      : `<script type="application/ld+json">${jsonLdText(result.structuredData)}</script>`) +
     `<script type="application/json" id="page-data">${serializeData(data)}</script>` +
     assets.bootstrap.map((src) => `<script type="module" src="${src}" async=""></script>`).join("");
   return new Response(html.slice(0, end) + scripts + html.slice(end), {

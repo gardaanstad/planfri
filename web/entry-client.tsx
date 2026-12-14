@@ -32,8 +32,26 @@ function userDates(user: PageData["root"]["user"]) {
   user.updatedAt = new Date(user.updatedAt);
 }
 
+/**
+ * The props the page reads from addresses of their own (`PageData.external`),
+ * laid into its props: fetched as the head's preloads asked for them, while
+ * its code loads. Once more if the first try fails.
+ */
+async function readExternal(data: PageData) {
+  const read = async (url: string) => {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`${url}: ${response.status}`);
+    return response.json();
+  };
+  await Promise.all(
+    Object.entries(data.external ?? {}).map(async ([key, url]) => {
+      data.props[key] = await read(url).catch(() => read(url));
+    }),
+  );
+}
+
 const data = pageData();
-const Page = await loadPage(data.page);
+const [Page] = await Promise.all([loadPage(data.page), readExternal(data)]);
 
 hydrateRoot(
   document,

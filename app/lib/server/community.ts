@@ -22,6 +22,7 @@ import type {
   CommunityData,
   ProjectActivity,
 } from "../community";
+import type { WireList } from "../project-wire";
 import { HttpError } from "./http";
 import { membershipChanges } from "../programmes";
 import { credit, readCredits } from "./credits";
@@ -29,7 +30,7 @@ import { serverNow } from "./clock";
 import { countUnseenAlerts, dropCommentAlerts, replyAlert } from "./alerts";
 import { seriousProjects } from "../project-checks";
 import { checkRows, readSilences } from "./project-checks";
-import { projectSnapshot } from "./project-snapshot";
+import { projectSnapshot, projectsWritten } from "./project-snapshot";
 import { readViews, type ProjectViewRow } from "./unread";
 import {
   type Actor,
@@ -69,9 +70,16 @@ export type Viewer = { userId?: string; moderator?: boolean };
 /** A community read, with the tag the client sends back to ask if it changed. */
 export type CommunityRead = {
   data: CommunityData;
+  /** All but the projects. */
+  rest: Omit<CommunityData, "projects">;
+  /** The projects as they travel, and the hash that names them (see `lib/project-wire.ts`). */
+  wire: WireList;
+  list: string;
   etag: string;
   /** `data` as JSON, the projects' part as the snapshot holds it. */
   json: () => string;
+  /** As the explorer polls it: the list's hash in the projects' place. */
+  pollJson: () => string;
 };
 
 /**
@@ -151,8 +159,13 @@ export async function readCommunity(
   const restJson = JSON.stringify(rest);
   return {
     data: { projects: snapshot.list, ...rest },
+    rest,
+    wire: snapshot.wire,
+    list: snapshot.hash,
+    // The same for both forms: each names the same projects and the rest.
     etag: `"${createHash("sha1").update(snapshot.hash).update(restJson).digest("base64url")}"`,
-    json: () => `{"projects":${snapshot.projectsJson},${restJson.slice(1)}`,
+    json: () => `{"projects":${snapshot.projectsJson()},${restJson.slice(1)}`,
+    pollJson: () => `{"list":${JSON.stringify(snapshot.hash)},${restJson.slice(1)}`,
   };
 }
 
@@ -373,6 +386,7 @@ export async function saveProject(
     ]),
     ...also,
   ]);
+  projectsWritten();
   const [credits, slugs] = await Promise.all([
     readCredits(),
     db
@@ -420,6 +434,7 @@ export async function deleteProject(id: string, by: Actor) {
     // Its last state, to restore it from.
     revisionInsert(db, "delete", existing, by),
   ]);
+  projectsWritten();
 }
 
 export async function castVote(
