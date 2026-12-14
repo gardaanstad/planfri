@@ -1,7 +1,7 @@
 import "server-only";
-import { and, eq, gt, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { getDb } from "../db/client";
-import { projectRevision, suggestion } from "../db/schema";
+import { suggestion } from "../db/schema";
 import { readAgentChange, readAgentProject, splitDrawing } from "../agent-project";
 import { drawingProblems, type ExistingProject } from "../agent-drawing";
 import { projectSchema } from "../community-rules";
@@ -31,9 +31,6 @@ import { projectSnapshot } from "./project-snapshot";
  * it wasn't published.
  */
 
-/** At most this many published in an hour; the rest wait for a moderator. */
-const hourlyLimit = Number(process.env.AGENT_PUBLISH_LIMIT) || 30;
-
 /** The projects as the server holds them, as drawings to compare with. */
 function drawn(projects: Project[]): ExistingProject[] {
   return projects
@@ -52,20 +49,6 @@ function seriousIssues(project: Project) {
   return projectChecks(project, serverNow().getTime())
     .filter((issue) => issue.severity === "serious")
     .map((issue) => issue.reason);
-}
-
-/** How many the agent published in the last hour, looked over since or not. */
-async function publishedLastHour() {
-  const [row] = await getDb()
-    .select({ count: sql<number>`count(*)` })
-    .from(projectRevision)
-    .where(
-      and(
-        eq(projectRevision.userId, agentUserId),
-        gt(projectRevision.createdAt, new Date(serverNow().getTime() - 3_600_000)),
-      ),
-    );
-  return row?.count ?? 0;
 }
 
 export type Publication =
@@ -93,8 +76,6 @@ export async function publishAgent(input: {
   if (!input.drawing) held.push("Forslaget har ingen tegning fra research-skriptet");
   else if (input.drawing.grade !== "sure")
     held.push(`Tegningen er ikke sikker (${input.drawing.grade === "likely" ? "sannsynlig" : "skisse"})`);
-  if ((await publishedLastHour()) >= hourlyLimit)
-    held.push(`Agenten har publisert ${hourlyLimit} prosjekter den siste timen`);
   if (held.length) return { published: false, held };
 
   const snapshot = await projectSnapshot();

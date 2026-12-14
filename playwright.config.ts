@@ -83,9 +83,8 @@ export default defineConfig({
       NEXT_PUBLIC_BASEMAP: "off",
       // All test pages share one IP; see auth-config.ts.
       AUTH_SESSION_RATE_LIMIT: "off",
-      // Agents' suggestions (/api/agent), and no hourly cap on publishing.
+      // Agents' suggestions (/api/agent).
       AGENT_TOKEN: "test-agent-token",
-      AGENT_PUBLISH_LIMIT: "100000",
       MODERATOR_EMAILS:
         [
           "moderator@example.test",
