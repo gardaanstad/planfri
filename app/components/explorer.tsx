@@ -149,7 +149,7 @@ import { fold, searchNames, searchOptionId, searchProjects } from "../lib/search
 import type { SearchOption } from "./search-results";
 import { framePoints, sectionsOf } from "../lib/programmes";
 import { highlightProjectEvent, openProjectEvent } from "../lib/project-overlay";
-import { useProjectList } from "./use-project-list";
+import { useProjectList, useRevealed } from "./use-project-list";
 import { usePanelLayers, type Layer } from "./use-panel-layers";
 import {
   defaultSidebarWidth,
@@ -454,8 +454,9 @@ function ListRows({
   empty: ReactNode;
 }) {
   const rows = useListMotion(items, rowKey, scroller, "data-card-id");
-  const inView = rows.filter((row) => !row.offMap);
-  const outOfView = rows.filter((row) => row.offMap);
+  const shown = useRevealed(rows);
+  const inView = shown.filter((row) => !row.offMap);
+  const outOfView = shown.filter((row) => row.offMap);
   return (
     <>
       {/* Kept when empty, so rows filtered out can fade in it. */}

@@ -6,6 +6,7 @@ import { rowWash, statusTone, wrapTitle } from "../lib/ui";
 import { barTimeline, doneWhen, PhaseBar, TimeAxis, timeScale } from "./phase-bars";
 import { ProjectLink } from "./project-relations";
 import { useNow } from "./relative-time";
+import { useRevealed } from "./use-project-list";
 
 /** A list longer than this, its axis not kept in sight, has its years under the bars too. */
 const axisBelow = 8;
@@ -72,6 +73,8 @@ export default memo(function ProjectTimelines({
     return { timelines, scale: timeScale(timelines, now, { before: 20, after: 15 }) };
   }, [projects, now]);
   const axis = scale.charted && <TimeAxis scale={scale} now={now} data-entry-axis="" />;
+  // The first screenful as the page hydrates, the rest after.
+  const shown = useRevealed(projects);
   return (
     <div data-project-timelines="">
       {(head || axis) && (
@@ -92,7 +95,7 @@ export default memo(function ProjectTimelines({
         </div>
       )}
       <ol className="isolate" aria-label={label}>
-        {projects.map((project, index) => {
+        {shown.map((project, index) => {
           const when = doneWhen(project);
           const place = projectPlace(project);
           const budget = project.budget ? formatBudget(project.budget) : "";

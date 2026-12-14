@@ -1,5 +1,5 @@
 "use client";
-import { useMemo } from "react";
+import { startTransition, useEffect, useMemo, useState } from "react";
 import {
   matchesCategories,
   projectAddedAt,
@@ -184,4 +184,33 @@ export function useProjectList({
     /** Each programme's sections, by its id, as its row lists them. */
     sectionLists,
   };
+}
+
+/** Rows the page's first render has, on the server and as it hydrates: a screenful or two. */
+const firstRows = 16;
+/** Rows each step adds after it, so no step holds up the page for long. */
+const stepRows = 16;
+/** Whether the page has hydrated: rows mounted after it show at once. */
+let hydrated = false;
+
+/**
+ * The rows a list shows: all of them, but in the page's first render only
+ * the first screenful or two, the rest added in steps once the page is
+ * live, each a task of its own and rendered as a transition, so input and
+ * the map's start go between them. The page's HTML and its hydration carry
+ * a few cards rather than a hundred, and the cards below the fold follow
+ * within a second or so, out of sight. Crawlers that don't run the page
+ * find every project in the sitemap. (Waiting for idle time instead, they
+ * took many seconds on a slow phone while the map started.)
+ */
+export function useRevealed<T>(rows: T[]): T[] {
+  const [count, setCount] = useState(() => (hydrated ? Infinity : firstRows));
+  const more = count < rows.length;
+  useEffect(() => {
+    hydrated = true;
+    if (!more) return;
+    const next = setTimeout(() => startTransition(() => setCount((count) => count + stepRows)));
+    return () => clearTimeout(next);
+  }, [more, count]);
+  return more ? rows.slice(0, count) : rows;
 }

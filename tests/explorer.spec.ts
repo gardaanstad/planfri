@@ -272,15 +272,15 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
         Math.max(...getComputedStyle(element).transitionDuration.split(",").map(parseFloat)),
       );
     expect(await duration()).toBeGreaterThan(0.3);
+    // On its way, it passes between the heights: its transition runs. Heard
+    // as it starts, as the page may be busy starting up until it has ended.
+    await drawer.evaluate((element) =>
+      element.addEventListener("transitionrun", (event) => {
+        if (event.target === element) element.dataset.glided = "";
+      }),
+    );
     await page.getByRole("button", { name: "Utvid prosjektlisten", exact: true }).click();
-    // On its way, it passes between the heights.
-    await expect
-      .poll(() =>
-        drawer.evaluate((element) =>
-          element.getAnimations().some((animation) => animation instanceof CSSTransition),
-        ),
-      )
-      .toBe(true);
+    await expect(drawer).toHaveAttribute("data-glided");
     await expectDrawerHeight(page, 1);
     await page.emulateMedia({ reducedMotion: "reduce" });
     expect(
