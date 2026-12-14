@@ -487,3 +487,165 @@ export function apart<T extends Project>(seed: T, overrides: Partial<Project> = 
     ...overrides,
   };
 }
+
+/** A project's paint as the map draws it in one layer, evaluated for it. */
+export type DrawnPaint = { width?: number; opacity: number; color: string };
+
+/**
+ * How the map draws a project now: each layer that draws it, with its width
+ * (a line's, a dot's radius), opacity and colour as MapLibre evaluates them
+ * for it, with its feature state, at the map's zoom. Layers that leave it
+ * out, or draw it at no width or opacity, are left out. Read off the map
+ * itself (`mapForTests`, set only under automation), so a broken layer
+ * expression shows here as it would on screen.
+ */
+export async function drawnLayers(page: Page, id: string): Promise<Record<string, DrawnPaint>> {
+  return page.evaluate((id) => {
+    type Evaluated = { evaluate: (feature: unknown, state: unknown) => unknown };
+    type Map = {
+      getStyle: () => { layers: { id: string; type: string; source?: string }[] };
+      getLayer: (id: string) => { paint: { get: (name: string) => Evaluated } };
+      getCanvas: () => HTMLCanvasElement;
+      queryRenderedFeatures: (
+        box: [[number, number], [number, number]],
+        options: { layers: string[] },
+      ) => { layer: { id: string }; properties: Record<string, unknown>; state: unknown; id?: unknown }[];
+    };
+    // Nothing yet while the map is still coming up.
+    const map = (document.querySelector("[data-map-view]") as unknown as { mapForTests?: Map } | null)?.mapForTests;
+    if (!map) return {};
+    const layers = map
+      .getStyle()
+      .layers.filter((layer) => layer.source === "projects" || layer.source === "project-dots");
+    const types = new Map(layers.map((layer) => [layer.id, layer.type]));
+    const canvas = map.getCanvas();
+    const found = map.queryRenderedFeatures(
+      [
+        [0, 0],
+        [canvas.clientWidth, canvas.clientHeight],
+      ],
+      { layers: layers.map((layer) => layer.id) },
+    );
+    const hex = (color: unknown) => {
+      const { r, g, b } = color as { r: number; g: number; b: number };
+      return `#${[r, g, b].map((part) => Math.round(part * 255).toString(16).padStart(2, "0")).join("")}`;
+    };
+    const out: Record<string, { width?: number; opacity: number; color: string }> = {};
+    for (const feature of found) {
+      if (feature.properties.id !== id || out[feature.layer.id]) continue;
+      const type = types.get(feature.layer.id)!;
+      const paint = map.getLayer(feature.layer.id).paint;
+      const read = (name: string) =>
+        paint.get(`${type}-${name}`).evaluate({ type: 2, properties: feature.properties, id }, feature.state);
+      const width = type === "line" ? Number(read("width")) : type === "circle" ? Number(read("radius")) : undefined;
+      const opacity = Number(read("opacity"));
+      if (width === 0 || opacity === 0) continue;
+      out[feature.layer.id] = { ...(width !== undefined && { width }), opacity, color: hex(read("color")) };
+    }
+    return out;
+  }, id);
+}
+
+/**
+ * Presses a project on the map as a person would: with the mouse, or a tap
+ * on a touch screen, at a point on its shape or dot where the map draws it
+ * on top of every other project and nothing on the page lies over the map.
+ * The point is found by asking the map what it draws there, so the press
+ * goes through the map's own hit testing, as `dispatchEvent` on a stand-in
+ * wouldn't.
+ */
+type OnMap = {
+  /** An OpenStreetMap candidate's line rather than a project. */
+  osm?: boolean;
+  /** The map, or what holds it, when the page has more than one (a drawing map over the explorer's). */
+  map?: Locator;
+};
+export async function pressOnMap(page: Page, id: string, options: OnMap = {}) {
+  const at = await pointOnMap(page, id, options);
+  const touch = await page.evaluate(() => matchMedia("(pointer: coarse)").matches);
+  if (touch) await page.touchscreen.tap(at.x, at.y);
+  else await page.mouse.click(at.x, at.y);
+}
+/** Moves the mouse onto a project on the map, as `pressOnMap` finds it. */
+export async function hoverOnMap(page: Page, id: string, options: OnMap = {}) {
+  const at = await pointOnMap(page, id, options);
+  await page.mouse.move(at.x, at.y);
+}
+/**
+ * A point in the window on a project's shape or dot (or an OpenStreetMap
+ * candidate's line) where the map draws it over every other, with nothing
+ * on the page over the map there.
+ */
+async function pointOnMap(page: Page, id: string, { osm = false, map: within }: OnMap) {
+  const sources = osm ? ["osm-lines"] : ["projects", "project-dots"];
+  const holder = within ?? page.locator("[data-map-view]").first();
+  // The map may still be moving, or drawing what it shows: asked again
+  // until it draws the project in the open, for a few seconds.
+  for (let attempt = 0; ; attempt++) {
+    const at = await findOnMap(holder, id, sources);
+    if (at) return at;
+    if (attempt === 40) throw new Error(`No point on the map where ${id} is drawn on top and in the open`);
+    await page.waitForTimeout(100);
+  }
+}
+function findOnMap(holder: Locator, id: string, sources: string[]) {
+  return holder.evaluate((element, [id, sources]) => {
+    type Geometry = { type: string; coordinates: unknown };
+    type Map = {
+      getStyle: () => { layers: { id: string; source?: string }[] };
+      getCanvas: () => HTMLCanvasElement;
+      project: (lngLat: [number, number]) => { x: number; y: number };
+      queryRenderedFeatures: (
+        at: [number, number] | [[number, number], [number, number]],
+        options: { layers: string[] },
+      ) => { properties: Record<string, unknown>; geometry: Geometry }[];
+    };
+    const view = element.matches("[data-map-view]") ? element : element.querySelector("[data-map-view]");
+    const map = (view as unknown as { mapForTests?: Map } | null)?.mapForTests;
+    if (!map) throw new Error("No map to read (mapForTests)");
+    const layers = map
+      .getStyle()
+      .layers.filter((layer) => layer.source && sources.includes(layer.source))
+      .map((layer) => layer.id);
+    const canvas = map.getCanvas();
+    const box = canvas.getBoundingClientRect();
+    const mine = map
+      .queryRenderedFeatures(
+        [
+          [0, 0],
+          [canvas.clientWidth, canvas.clientHeight],
+        ],
+        { layers },
+      )
+      .filter((feature) => feature.properties.id === id);
+    // Its points, and points along its lines and edges between them.
+    const points: [number, number][] = [];
+    const along = (line: [number, number][]) => {
+      for (let index = 0; index < line.length; index++) {
+        const a = map.project(line[index]);
+        points.push([a.x, a.y]);
+        const next = line[index + 1];
+        if (!next) continue;
+        const b = map.project(next);
+        for (const t of [0.5, 0.25, 0.75]) points.push([a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t]);
+      }
+    };
+    for (const { geometry } of mine) {
+      const { type, coordinates } = geometry;
+      if (type === "Point") along([coordinates as [number, number]]);
+      else if (type === "LineString") along(coordinates as [number, number][]);
+      else if (type === "MultiLineString" || type === "Polygon")
+        for (const line of coordinates as [number, number][][]) along(line);
+      else if (type === "MultiPolygon")
+        for (const polygon of coordinates as [number, number][][][]) for (const line of polygon) along(line);
+    }
+    for (const [x, y] of points) {
+      if (x < 1 || y < 1 || x > canvas.clientWidth - 1 || y > canvas.clientHeight - 1) continue;
+      const client = { x: box.left + x, y: box.top + y };
+      if (document.elementFromPoint(client.x, client.y) !== canvas) continue;
+      const top = map.queryRenderedFeatures([x, y], { layers })[0];
+      if (top?.properties.id === id) return client;
+    }
+    return null;
+  }, [id, sources] as const);
+}

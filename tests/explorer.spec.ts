@@ -26,9 +26,27 @@ import {
   apart,
   seedPath,
   test,
+  drawnLayers,
+  hoverOnMap,
+  pressOnMap,
 } from "./support";
 
 const project = seedProjects[0];
+// Phones: the project in the open above the list at its middle height.
+const aboveDrawer = "/kart?kart=59.8915,10.7608,13";
+
+/**
+ * An area drawn as when hovered or its card is: over the rest, filled
+ * deeper, its thin outline firmer; not in its own tier as well.
+ */
+async function expectLitUp(page: Page, id: string) {
+  await expect
+    .poll(() => drawnLayers(page, id))
+    .toEqual({
+      "p-up-fill": expect.objectContaining({ opacity: expect.closeTo(0.34, 3) }),
+      "p-up-edge": expect.objectContaining({ width: 2, opacity: 1 }),
+    });
+}
 const projectPath = seedPath(project);
 // Explorer URLs carry the filters and map position as a query string.
 const atProject = new RegExp(`${projectPath}(\\?|$)`);
@@ -583,10 +601,8 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
   test("Les mer takes a project at the middle height to the full height", async ({
     page,
   }) => {
-    await page.goto("/kart?kart=59.9100,10.7500,13");
-    const shape = page.locator(`[data-project-id="${project.id}"]`);
-    await shape.dispatchEvent("pointerdown");
-    await shape.dispatchEvent("click");
+    await page.goto(aboveDrawer);
+    await pressOnMap(page, project.id);
     await expect(page).toHaveURL(atProject);
     await expectDrawerHeight(page, 0.58, "project");
     const drawer = page.locator("[data-project-drawer]");
@@ -603,11 +619,9 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
   test("a project tapped on the map opens at the middle height, centered above it", async ({
     page,
   }) => {
-    await page.goto("/kart?kart=59.9100,10.7500,13");
+    await page.goto(aboveDrawer);
     const shape = page.locator(`[data-project-id="${project.id}"]`);
-    // Other tests' projects can lie on top of it, so the press is dispatched.
-    await shape.dispatchEvent("pointerdown");
-    await shape.dispatchEvent("click");
+    await pressOnMap(page, project.id);
     await expect(page).toHaveURL(atProject);
     await expectDrawerHeight(page, 0.58, "project");
     // Centered in the map the drawer leaves open, at the same zoom.
@@ -654,7 +668,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     // Back to the area it was opened from at the zoom it had.
     await expect
       .poll(() => new URL(page.url()).searchParams.get("kart"))
-      .toMatch(/^59\.\d+,10\.7500,13$/);
+      .toMatch(/^59\.\d+,10\.7608,13$/);
   });
 
   test("a project's text keeps its lines as its drawer grows to full width", async ({
@@ -711,12 +725,10 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
   test("a touch on the map folds a project over it down to its header", async ({
     page,
   }) => {
-    await page.goto("/kart?kart=59.9100,10.7500,13");
+    await page.goto(aboveDrawer);
     // From the list at the middle height, which folds under the project.
     await expectDrawerHeight(page, 0.58);
-    const shape = page.locator(`[data-project-id="${project.id}"]`);
-    await shape.dispatchEvent("pointerdown");
-    await shape.dispatchEvent("click");
+    await pressOnMap(page, project.id);
     await expect(page).toHaveURL(atProject);
     const drawer = page.locator("[data-project-drawer]");
     await expectDrawerHeight(page, 0.58, "project");
@@ -765,9 +777,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
   test("a tap on the map closes a project opened from it", async ({ page }) => {
     await page.goto("/kart?kart=59.9100,10.7500,13");
     await foldList(page);
-    const shape = page.locator(`[data-project-id="${project.id}"]`);
-    await shape.dispatchEvent("pointerdown");
-    await shape.dispatchEvent("click");
+    await pressOnMap(page, project.id);
     await expect(page).toHaveURL(atProject);
     const drawer = page.locator("[data-project-drawer]");
     await expectDrawerHeight(page, 0.58, "project");
@@ -791,9 +801,8 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     const kart = () => new URL(page.url()).searchParams.get("kart")!;
     await expect.poll(kart).toMatch(/,6$/);
     const before = kart().split(",").map(Number);
-    const dot = page.locator(`[data-project-id="${project.id}"]`);
-    await dot.dispatchEvent("pointerdown");
-    await dot.dispatchEvent("click");
+    // Grouped at this zoom: opened from its stand-in, as from the list.
+    await page.locator(`[data-project-id="${project.id}"]`).dispatchEvent("click");
     await expect(page).toHaveURL(atProject);
     await expect.poll(() => Number(kart().split(",")[2])).toBeGreaterThan(10);
     await page
@@ -815,8 +824,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     await page.goto("/kart?kart=59.9100,10.7500,13");
     await foldList(page);
     const shape = page.locator(`[data-project-id="${project.id}"]`);
-    await shape.dispatchEvent("pointerdown");
-    await shape.dispatchEvent("click");
+    await pressOnMap(page, project.id);
     await expect(page).toHaveURL(atProject);
     await expectDrawerHeight(page, 0.58, "project");
     // Where on screen the project lies: the drawer's height changes the
@@ -2236,9 +2244,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     const y = box.y + 3;
     await page.mouse.move(x, y);
     // Its shape lights up once the page is hydrated.
-    await expect(
-      page.locator(`[data-project-id="${project.id}"]`),
-    ).toHaveAttribute("data-emphasized", "");
+    await expectLitUp(page, project.id);
     expect(
       await page.evaluate(
         ([x, y]) => document.elementFromPoint(x, y)?.hasAttribute("data-card-gap"),
@@ -2625,13 +2631,12 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
   }) => {
     await page.goto(oslo);
     await card(page, project.title).hover();
-    const shape = page.locator(`[data-project-id="${project.id}"]`);
     // An area fills deeper and its thin outline firms up, as a district's does.
-    await expect(shape).toHaveAttribute("data-emphasized", "");
+    await expectLitUp(page, project.id);
     // The list stays put when a shape is hovered.
     const list = listRegion(page);
     const top = await list.evaluate((element) => element.scrollTop);
-    await page.locator('[data-project-id="regjeringskvartalet"]').hover({ force: true });
+    await hoverOnMap(page, "regjeringskvartalet");
     await page.waitForTimeout(300);
     expect(await list.evaluate((element) => element.scrollTop)).toBe(top);
   });
@@ -2732,7 +2737,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     );
     await page.mouse.up();
     await card(page, project.title).hover();
-    await expect(path).toHaveAttribute("data-emphasized", "");
+    await expectLitUp(page, project.id);
     await page.waitForTimeout(300);
     await expect(tooltip).toHaveCount(0);
   });
@@ -2910,6 +2915,30 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await expect(page.getByRole("heading", { level: 1, name: "E39 Rogfast" })).toBeFocused();
   });
 
+  test("the shapes' stand-ins follow the map as it's dragged", async ({ page }) => {
+    await page.goto(oslo);
+    const shape = page.locator(`[data-project-id="${project.id}"]`);
+    const before = (await shape.boundingBox())!;
+    const view = (await page.locator("[data-map-view]").boundingBox())!;
+    const from = { x: view.x + view.width - 200, y: view.y + 200 };
+    const by = { x: -120, y: 80 };
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x + by.x, from.y + by.y, { steps: 10 });
+    // Held still, so the map doesn't glide on after.
+    await page.waitForTimeout(250);
+    await page.mouse.up();
+    await expect
+      .poll(async () => {
+        const box = (await shape.boundingBox())!;
+        return [box.x - before.x, box.y - before.y, box.width - before.width];
+      })
+      .toEqual([expect.closeTo(by.x, 0), expect.closeTo(by.y, 0), expect.closeTo(0, 0)]);
+    // Still where the map draws it: pressed there, it opens.
+    await pressOnMap(page, project.id);
+    await expect(page).toHaveURL(atProject);
+  });
+
   test("a view in a link opens at the scale it always did", async ({ page }) => {
     // The map's zoom is 256-pixel tiles' (as when it was Leaflet), not MapLibre's.
     await page.goto("/kart?kart=59.9100,10.7500,13");
@@ -2921,9 +2950,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     page,
   }) => {
     await page.goto(oslo);
-    const shape = page.locator(`[data-project-id="${project.id}"]`);
-    await shape.dispatchEvent("pointerdown");
-    await shape.dispatchEvent("click");
+    await pressOnMap(page, project.id);
     await expect(page).toHaveURL(atProject);
     const map = page.locator("[data-map-view]");
     // Framed on the project, then dragged by hand.
@@ -2950,12 +2977,12 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
   }) => {
     await page.goto(oslo);
     const open = async (id: string) => {
-      const shape = page.locator(`[data-project-id="${id}"]`);
-      await shape.dispatchEvent("pointerdown");
-      await shape.dispatchEvent("click");
+      await pressOnMap(page, id);
       await expect(page).toHaveURL(new RegExp(`${await addressOf(id!)}(\\?|$)`));
     };
     await open(project.id);
+    // Out again from where it flew in, to the other.
+    for (let step = 0; step < 3; step++) await page.getByRole("button", { name: "Zoom ut", exact: true }).click();
     await open("regjeringskvartalet");
     await expect(
       page.getByRole("button", { name: "Lukk prosjekt", exact: true }),
@@ -2973,24 +3000,26 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
   }) => {
     await page.goto(oslo);
     const shape = page.locator(`[data-project-id="${project.id}"]`);
-    // The ring is drawn on the map; its stand-in says so.
-    const stroke = () =>
-      shape.evaluate((element) => [
-        getComputedStyle(element).outlineStyle,
-        element.hasAttribute("data-focus-ring"),
-      ]);
+    // The ring is drawn on the map, in the accent, rather than round the
+    // stand-in.
+    const accent = await page
+      .locator("[data-map-view]")
+      .evaluate((element) => getComputedStyle(element).getPropertyValue("--color-accent").trim().toLowerCase());
+    const stroke = async () => [
+      await shape.evaluate((element) => getComputedStyle(element).outlineStyle),
+      Object.values(await drawnLayers(page, project.id)).some(
+        ({ width, color }) => width === 5 && color === accent,
+      ),
+    ];
     const drawn = await stroke();
     expect(drawn).toEqual(["none", false]);
     // Opened and closed by pointer, focus comes back to it without a ring.
-    // Other tests' projects can lie on top of it, so the press is dispatched.
-    await shape.dispatchEvent("pointerdown");
-    await shape.dispatchEvent("click");
+    await pressOnMap(page, project.id);
     await page.getByRole("button", { name: "Lukk prosjekt", exact: true }).click();
     await expect(shape).toBeFocused();
     expect(await stroke()).toEqual(drawn);
     // Closed with Escape, too: Escape isn't taken for keyboard navigation.
-    await shape.dispatchEvent("pointerdown");
-    await shape.dispatchEvent("click");
+    await pressOnMap(page, project.id);
     await expect(
       page.getByRole("button", { name: "Lukk prosjekt", exact: true }),
     ).toBeVisible();
@@ -3040,9 +3069,9 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await expect(dot).toBeVisible();
     await expect(line).toBeHidden();
     // The map takes the pointer: its stand-in only says where the dot is.
-    await dot.hover({ force: true });
+    await hoverOnMap(page, "rogfast");
     await expect(page.locator(".project-tooltip")).toContainText("E39 Rogfast");
-    await dot.click({ force: true });
+    await pressOnMap(page, "rogfast");
     await expect(page).toHaveURL(/\/prosjekt\/e39-rogfast\?/);
   });
 
@@ -3397,11 +3426,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       [beforeWash.x, beforeWash.y, beforeWash.width, beforeWash.height].map(Math.round),
     );
     // A project picked on the map opens as the usual sidebar panel...
-    // Other tests' projects can lie on top of it, so no pointer here.
-    await page
-      .locator(`[data-project-id="${project.id}"]`)
-      .first()
-      .dispatchEvent("click");
+    await pressOnMap(page, project.id);
     const layer = page.locator("[data-project-layer]");
     await expect(layer).toBeVisible();
     await expect

@@ -14,7 +14,7 @@ import {
   osmTitles,
   samples,
 } from "../app/lib/osm-candidates";
-import { cookieHeaders, db, member, mutation, shot, signIn, uniqueName, test } from "./support";
+import { cookieHeaders, db, member, mutation, pressOnMap, shot, signIn, uniqueName, test } from "./support";
 import { standing } from "../app/lib/timeline";
 
 
@@ -497,8 +497,7 @@ test.describe("on the map", () => {
     const line = page.locator(`[data-osm-id="${alta.id}"]`);
     await expect(line).toHaveAttribute("data-osm-state", "new");
 
-    // The map finds the line under the press; its stand-in covers the line's extent.
-    await page.locator(`[data-osm-hit="${alta.id}"]`).click({ force: true });
+    await pressOnMap(page, alta.id, { osm: true });
     await expect(panel.getByRole("heading", { name: "Altabanen" })).toBeVisible();
     // Second longest of what's left to review.
     await expect(panel.locator("[data-osm-position]")).toHaveText("2 / 4");
@@ -588,7 +587,7 @@ test.describe("on the map", () => {
     await expect(line).toHaveCount(1);
     await page.keyboard.press("Escape");
     await expect(page.locator("[data-project-editor]")).toBeVisible();
-    await map.locator(`[data-osm-hit="${alta.id}"]`).click({ force: true });
+    await pressOnMap(page, alta.id, { osm: true, map });
     const vertices = map.locator(".draw-vertex");
     await expect(vertices).toHaveCount(alta.path.length);
     const shape = (name: string) => map.getByRole("button", { name, exact: true });
@@ -612,8 +611,7 @@ test.describe("on the map", () => {
     await page.goto("/kart?kart=70.02,24.15,10");
     const panel = await turnOn(page);
     const roadLine = page.locator(`[data-osm-id="${testfjorden.id}"]`);
-    // The map finds the line under the press; its stand-in covers the line's extent.
-    await page.locator(`[data-osm-hit="${testfjorden.id}"]`).click({ force: true });
+    await pressOnMap(page, testfjorden.id, { osm: true });
     await expect(panel.getByRole("heading", { name: "E6 Testfjorden" })).toBeVisible();
     await expect(panel).toContainText("Under bygging · Vei · E6 · ");
     await shot(page, "osm-road");
@@ -643,8 +641,7 @@ test.describe("on the map", () => {
     await page.goto("/kart?kart=69.6,18.82,11");
     const panel = await turnOn(page);
     const line = page.locator(`[data-osm-id="${tromso.id}"]`);
-    // The map finds the line under the press; its stand-in covers the line's extent.
-    await page.locator(`[data-osm-hit="${tromso.id}"]`).click({ force: true });
+    await pressOnMap(page, tromso.id, { osm: true });
     await expect(panel.getByRole("heading", { name: "Tromsøtrikken" })).toBeVisible();
     await expect(panel).toContainText("Foreslått · Trikk");
     await panel.getByRole("button", { name: "Skjul", exact: true }).click();

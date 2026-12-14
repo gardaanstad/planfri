@@ -159,14 +159,72 @@ async function once(profile: Profile) {
       if (!w.__perf.mapDots && document.querySelector("[data-project-map] .project-dot, [data-project-map] [data-project-dot]")) {
         w.__perf.mapDots = performance.now();
       }
+      if (!w.__perf.hydrated && document.documentElement.hasAttribute("data-hydrated")) {
+        w.__perf.hydrated = performance.now();
+      }
       if (!w.__perf.basemap && document.querySelector('[data-basemap="idle"]')) {
         w.__perf.basemap = performance.now();
       }
-      if (w.__perf.mapDots && w.__perf.basemap) mo.disconnect();
+      if (w.__perf.mapDots && w.__perf.basemap && w.__perf.hydrated) mo.disconnect();
     });
     document.addEventListener("DOMContentLoaded", () =>
-      mo.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-basemap"] }),
+      mo.observe(document.documentElement, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["data-basemap", "data-hydrated"],
+      }),
     );
+    // Projects drawn: the first frame the map draws a project in, shape or
+    // dot (a feature of the projects' layers drawn in a tier, not hidden).
+    // The map is `mapForTests` on its element (set under automation), or
+    // found in React's state for builds from before it.
+    type GlMap = {
+      getStyle: () => { layers: { id: string; source?: string }[] };
+      on: (type: string, listener: () => void) => void;
+      off: (type: string, listener: () => void) => void;
+      queryRenderedFeatures: (options: { layers: string[] }) => { state: Record<string, unknown> }[];
+    };
+    const findMap = (): GlMap | null => {
+      const element = document.querySelector("[data-map-view]") as (Element & { mapForTests?: GlMap }) | null;
+      if (!element) return null;
+      if (element.mapForTests) return element.mapForTests;
+      for (const node of [element, element.parentElement]) {
+        const key = node && Object.keys(node).find((name) => name.startsWith("__reactFiber"));
+        let fiber = key ? (node as unknown as Record<string, { memoizedState: unknown; return: unknown }>)[key] : null;
+        while (fiber) {
+          let state = fiber.memoizedState as { memoizedState?: { current?: { getStyle?: unknown } }; next?: unknown } | null;
+          while (state) {
+            const value = state.memoizedState?.current;
+            if (value && typeof value.getStyle === "function") return value as unknown as GlMap;
+            state = state.next as typeof state;
+          }
+          fiber = fiber.return as typeof fiber;
+        }
+      }
+      return null;
+    };
+    const watch = () => {
+      const map = findMap();
+      if (!map) return requestAnimationFrame(watch);
+      const drawn = () => {
+        let layers: string[];
+        try {
+          layers = map
+            .getStyle()
+            .layers.filter((layer) => layer.source === "projects" || layer.source === "project-dots")
+            .map((layer) => layer.id);
+        } catch {
+          return;
+        }
+        if (!layers.length) return;
+        if (!map.queryRenderedFeatures({ layers }).some((feature) => Number(feature.state.t ?? 0) > 0)) return;
+        w.__perf.projectsDrawn = performance.now();
+        map.off("render", drawn);
+      };
+      map.on("render", drawn);
+    };
+    requestAnimationFrame(watch);
   });
 
   const t0 = Date.now();
@@ -176,6 +234,11 @@ async function once(profile: Profile) {
     null,
     { timeout: 120_000 },
   );
+  await page
+    .waitForFunction(() => (window as unknown as { __perf: Record<string, number> }).__perf.projectsDrawn, null, {
+      timeout: 20_000,
+    })
+    .catch(() => {});
   // Let late long tasks (basemap, idle preloads) land.
   await page.waitForTimeout(3000);
   const wall = Date.now() - t0;
@@ -189,7 +252,9 @@ async function once(profile: Profile) {
       lcp: p.lcp,
       dcl: nav.domContentLoadedEventEnd,
       load: nav.loadEventEnd,
+      hydrated: p.hydrated ?? 0,
       mapDots: p.mapDots ?? 0,
+      projectsDrawn: p.projectsDrawn ?? 0,
       basemap: p.basemap ?? 0,
       tbt: p.tbt,
       longTasks: p.longTasks,

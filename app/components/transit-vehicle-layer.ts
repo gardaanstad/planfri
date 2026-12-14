@@ -380,6 +380,10 @@ export function vehicleLayer(
   const box = document.createElement("div");
   box.className = "transit-vehicles";
   map.getCanvas().after(box);
+  // Under automation, the frames that drew vehicles are counted on it, for
+  // specs to see the layer still draws (the count above is the overlay's).
+  const counting = navigator.webdriver;
+  let framesDrawn = 0;
   let labels: HTMLCanvasElement | null = null;
   let gl: WebGL2RenderingContext | null = null;
   let kit: ReturnType<typeof build> = null;
@@ -648,6 +652,7 @@ export function vehicleLayer(
       context.blendFunc(context.ONE, context.ONE_MINUS_SRC_ALPHA);
       context.drawArraysInstanced(context.TRIANGLE_STRIP, 0, 4, count);
       context.bindVertexArray(null);
+      if (counting) box.dataset.framesDrawn = String(++framesDrawn);
     }
     drawLabels(now);
     onFrame?.(now);
@@ -717,6 +722,24 @@ export function vehicleLayer(
     redraw();
   };
   map.on("resize", resize);
+  // Labels fade in and out over 300ms (see the map's `fadeDuration`), so
+  // MapLibre places them anew at most that often while the map moves. At
+  // rest, though, every frame a vehicle asks for, after a while without
+  // one, starts a placement, which spreads over frames and asks for more,
+  // and each fade asks for frames till it's done: a frame a vehicle drew a
+  // dozen. Without fades, a frame is a frame, the placement done in it. So
+  // once the map has come to rest, labels show and hide at once, until it
+  // moves again. (MapLibre has no setter for it: its field is set.)
+  const faded = map as unknown as { _fadeDuration: number };
+  const fade = faded._fadeDuration;
+  const rest = () => {
+    faded._fadeDuration = 0;
+  };
+  const move = () => {
+    faded._fadeDuration = fade;
+  };
+  map.on("idle", rest);
+  map.on("movestart", move);
 
   return {
     /** Draws these from now on, in this order, the last on top. */
@@ -761,6 +784,9 @@ export function vehicleLayer(
       tone.disconnect();
       map.off("style.load", add);
       map.off("resize", resize);
+      map.off("idle", rest);
+      map.off("movestart", move);
+      move();
       // Gone with the map, if it went first.
       if (mapAlive(map) && map.getLayer(layer.id)) map.removeLayer(layer.id);
       box.remove();

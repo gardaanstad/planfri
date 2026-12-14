@@ -26,6 +26,7 @@ import {
   touchMove,
   uniqueName,
   addressOf,
+  drawnLayers,
   seedPath,
   test,
 } from "./support";
@@ -677,6 +678,30 @@ test.describe("desktop headers", () => {
     await expect(page.locator("[data-project-post]")).toBeVisible();
     const shape = page.locator(`[data-project-id="${project.id}"]`).first();
     await expect(shape).toHaveClass(/is-selected/);
+    // Over the rest, at full strength, while the others step back.
+    await expect
+      .poll(() => drawnLayers(page, project.id))
+      .toEqual({
+        "p-up-fill": expect.objectContaining({ opacity: expect.closeTo(0.34, 3) }),
+        "p-up-edge": expect.objectContaining({ width: 2, opacity: 1 }),
+      });
+    // Another project in sight, drawn faint.
+    const others = await page.evaluate(() =>
+      [...document.querySelectorAll("[data-map-stand-ins] [data-project-id]:not([hidden]):not(.is-selected)")]
+        .filter((element) => {
+          const box = element.getBoundingClientRect();
+          return box.right > 0 && box.bottom > 0 && box.left < innerWidth && box.top < innerHeight;
+        })
+        .map((element) => element.getAttribute("data-project-id")!),
+    );
+    let faint = 0;
+    for (const id of others) {
+      const drawn = Object.values(await drawnLayers(page, id));
+      if (!drawn.length) continue;
+      for (const { opacity } of drawn) expect(opacity).toBeLessThanOrEqual(0.4);
+      faint++;
+    }
+    expect(faint).toBeGreaterThan(0);
   });
 
   test("moderators delete a project from its edit menu, after asking", async ({

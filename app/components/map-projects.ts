@@ -28,7 +28,7 @@ import {
   transportMode,
 } from "../lib/data";
 import { isUncertain } from "../lib/time-travel";
-import { type Box, distanceToPath, glZoom, insideRing, worldOf, type XY } from "./map-view";
+import { type Box, distanceToPath, glZoom, innerWidth, insideRing, worldOf, type XY } from "./map-view";
 
 type Expression = maplibregl.ExpressionSpecification;
 type Layer = maplibregl.LayerSpecification;
@@ -201,6 +201,8 @@ type ShapeProperties = {
   fade: number;
   /** MapLibre's zoom from which its shape shows rather than its dot (see `shownFrom`). */
   from: number;
+  /** A district's width inside, in world pixels at zoom 0 (see `innerWidth`), which its band keeps within. */
+  inner?: number;
 };
 
 /**
@@ -231,6 +233,7 @@ export function shapeFeature(drawn: Drawn): GeoJSON.Feature<GeoJSON.Geometry, Sh
       bright: brighter(color),
       fade: drawn.fade,
       from: shownFrom(drawn),
+      ...(kind === "district" && { inner: innerWidth(drawn.world) }),
     },
   };
 }
@@ -409,12 +412,29 @@ export function projectLayers({ halo, accent }: MapInk): Layer[] {
   // way (clockwise on screen), so the inside is always to the right, where
   // a positive offset puts the band. Mitred, with no limit, the band's
   // corners meet the edge's exactly instead of overlapping themselves.
+  // The band reaches at most halfway across the district, so a district
+  // drawn small is tinted all over rather than spilt out of: its width is
+  // read at each zoom step, doubling from one to the next (`inner` is in
+  // world pixels at our zoom 0, MapLibre's zoom z ours less one).
   const emphasizedDistrict: Expression = ["any", flag("emphasized"), flag("hovered")];
   const band = (emphasized: boolean) => districtBand(emphasized).weight / 2;
+  const bandAt = (share: number, hidden: number | null): Expression => [
+    "interpolate",
+    ["exponential", 2],
+    ["zoom"],
+    ...Array.from({ length: 23 }, (_, z) => {
+      const width: Expression = [
+        "*",
+        share,
+        ["min", ["case", flag("emphasized"), band(true), band(false)], ["*", ["get", "inner"], 2 ** (z + 1) / 2]],
+      ];
+      return [z, hidden === null ? width : ["case", shown, width, hidden]];
+    }).flat(),
+  ] as Expression;
   line("p-district-band", isKind("district"), { "line-join": "miter", "line-miter-limit": 100 }, {
     "line-color": color(false),
-    "line-width": ["case", shown, ["case", flag("emphasized"), band(true), band(false)], 0],
-    "line-offset": ["case", flag("emphasized"), band(true) / 2, band(false) / 2],
+    "line-width": bandAt(1, 0),
+    "line-offset": bandAt(0.5, null),
     "line-opacity": faded(["case", emphasizedDistrict, 0.3, 0.2]),
   });
   line("p-district-edge", isKind("district"), round, {

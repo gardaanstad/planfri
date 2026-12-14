@@ -1253,6 +1253,43 @@ test("vehicles open their cards, and the transit bar hides vehicles and lines ap
   await expect(map).not.toHaveAttribute("data-transit", "");
 });
 
+test("vehicles still draw after the base map is switched and back", async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem("planfri:basemap", "on");
+    localStorage.setItem("planfri-map-transit", "1");
+  });
+  await entur(page);
+  await page.goto("/kart?kart=59.91279,10.76017,15");
+  const map = page.locator("[data-project-map]");
+  const vehicles = map.locator(".transit-vehicles");
+  await expect(map).toHaveAttribute("data-basemap", "idle", { timeout: 20_000 });
+  await expect(vehicles).toHaveAttribute("data-vehicles", "3");
+  const view = (await page.locator("[data-map-view]").boundingBox())!;
+  // The frames the vehicles' own layer has drawn, not its labels' count.
+  const frames = async () => Number((await vehicles.getAttribute("data-frames-drawn")) ?? 0);
+  // Drawn again as the map is dragged a little.
+  const drawsOnDrag = async () => {
+    const before = await frames();
+    const from = { x: view.x + view.width - 200, y: view.y + 200 };
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x - 40, from.y + 20, { steps: 5 });
+    await page.mouse.up();
+    await expect.poll(frames).toBeGreaterThan(before);
+  };
+  await drawsOnDrag();
+  const layers = page.getByRole("group", { name: "Kartlag" });
+  for (const name of ["OpenStreetMap", "Oversiktskart"]) {
+    await page.getByRole("button", { name: "Kartlag", exact: true }).click();
+    await layers.getByRole("button", { name, exact: true }).click();
+    await page.keyboard.press("Escape");
+    await expect(map).toHaveAttribute("data-map-style", name === "OpenStreetMap" ? "osm" : "standard");
+    await expect(map).toHaveAttribute("data-basemap", "idle", { timeout: 20_000 });
+    await drawsOnDrag();
+  }
+  await expect(vehicles).toHaveAttribute("data-vehicles", "3");
+});
+
 test("a press on a line shows the lines running that stretch, and how often each way", async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem("planfri:basemap", "on");

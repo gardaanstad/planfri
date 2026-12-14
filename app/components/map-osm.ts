@@ -1,0 +1,282 @@
+/**
+ * OpenStreetMap candidates, for moderators: railways and roads that may be
+ * projects, drawn beneath the projects, so a project over one still takes
+ * the click. Their layers (part of the style `compose()` builds), and what
+ * answers the pointer and the keyboard over them once they're drawn.
+ */
+import type maplibregl from "maplibre-gl";
+import {
+  formatLength,
+  formatRef,
+  type OsmCandidate,
+  osmColors,
+  osmModeLabels,
+  osmStatusLabels,
+} from "../lib/osm-candidates";
+import { boxOf, distanceToPath, type Pointer, viewOf, worldAt, worldOf, type XY } from "./map-view";
+import { mapTooltip } from "./map-tooltip";
+import { placeOverBox, standInLayer } from "./map-stand-ins";
+
+export type OsmLine = {
+  candidate: OsmCandidate;
+  title: string;
+  /** New, already covered by a project, or hidden by a moderator. */
+  state: "new" | "exists" | "dismissed";
+  /** The covering project's title. */
+  match?: string;
+};
+
+export const osmSource = "osm-lines";
+/** Global state: whether a candidate is picked, so the others step back. */
+export const osmSelectingState = "osmSelecting";
+const osmLineWeight = (selected: boolean) => (selected ? 6 : 3.5);
+const osmHoverWeight = 5.5;
+// Proposed lines dotted: round dots spaced evenly at every zoom.
+const osmDots = [0.1, 7];
+
+/** The candidates' layers, their halo in the base map's tone. */
+export function osmLayers(halo: string): maplibregl.LayerSpecification[] {
+  const flag = (key: string): maplibregl.ExpressionSpecification => ["boolean", ["feature-state", key], false];
+  // With one picked, the others step back.
+  const stepBack: maplibregl.ExpressionSpecification = [
+    "case",
+    ["all", ["boolean", ["global-state", osmSelectingState], false], ["!", flag("s")]],
+    0.45,
+    1,
+  ];
+  const dismissed = (on: number, off: number): maplibregl.ExpressionSpecification => [
+    "case",
+    ["get", "dismissed"],
+    on,
+    off,
+  ];
+  const weight: maplibregl.ExpressionSpecification = [
+    "case",
+    flag("s"),
+    osmLineWeight(true),
+    flag("h"),
+    osmHoverWeight,
+    osmLineWeight(false),
+  ];
+  const round = { "line-cap": "round", "line-join": "round" } as const;
+  // Dotted lines, one layer for each width, so the dots keep their spacing.
+  const dotted = (id: string, state: "normal" | "h" | "s", width: number): maplibregl.LayerSpecification => ({
+    id,
+    type: "line",
+    source: osmSource,
+    filter: ["==", ["get", "proposed"], true],
+    layout: round,
+    paint: {
+      "line-color": ["get", "color"],
+      "line-width": [
+        "case",
+        state === "s"
+          ? flag("s")
+          : state === "h"
+            ? ["all", flag("h"), ["!", flag("s")]]
+            : ["all", ["!", flag("h")], ["!", flag("s")]],
+        width,
+        0,
+      ],
+      "line-opacity": ["*", dismissed(0.45, 1), stepBack],
+      "line-dasharray": osmDots.map((length) => length / width),
+    },
+  });
+  return [
+    // Casings first, so no candidate's halo cuts through another's line.
+    {
+      id: "osm-casing",
+      type: "line",
+      source: osmSource,
+      layout: round,
+      paint: {
+        "line-color": halo,
+        "line-width": ["+", weight, 4],
+        "line-opacity": ["*", dismissed(0.4, 0.9), stepBack],
+      },
+    },
+    {
+      id: "osm-line",
+      type: "line",
+      source: osmSource,
+      filter: ["==", ["get", "proposed"], false],
+      layout: round,
+      paint: {
+        "line-color": ["get", "color"],
+        "line-width": weight,
+        "line-opacity": ["*", dismissed(0.45, 1), stepBack],
+      },
+    },
+    dotted("osm-dotted", "normal", osmLineWeight(false)),
+    dotted("osm-dotted-hovered", "h", osmHoverWeight),
+    dotted("osm-dotted-picked", "s", osmLineWeight(true)),
+  ];
+}
+
+/** The candidates as the map's source holds them. */
+export function osmFeatures(lines: OsmLine[]): GeoJSON.FeatureCollection {
+  return {
+    type: "FeatureCollection",
+    features: lines.map(({ candidate, state }) => ({
+      type: "Feature",
+      geometry: {
+        type: "MultiLineString",
+        coordinates: candidate.lines.map((line) => line.map(([lat, lng]) => [lng, lat])),
+      },
+      properties: {
+        id: candidate.id,
+        color: osmColors[candidate.kind],
+        proposed: candidate.status === "proposed",
+        dismissed: state === "dismissed",
+      },
+    })),
+  };
+}
+
+function osmTooltip({ candidate, title, match }: OsmLine, draw: boolean) {
+  const tooltip = document.createElement("div");
+  const heading = document.createElement("strong");
+  heading.className = "block text-ui font-semibold";
+  heading.textContent = title;
+  const meta = document.createElement("span");
+  meta.className = "mt-0.5 block text-xs text-muted";
+  meta.textContent = [
+    osmStatusLabels[candidate.status],
+    osmModeLabels[candidate.mode],
+    candidate.ref && formatRef(candidate.ref),
+    formatLength(candidate.length),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  tooltip.append(heading, meta);
+  if (match) {
+    const exists = document.createElement("span");
+    exists.className = "mt-0.5 block text-xs text-muted";
+    exists.textContent = `Finnes: ${match}`;
+    tooltip.append(exists);
+  }
+  if (draw) {
+    const use = document.createElement("span");
+    use.className = "mt-0.5 block text-xs text-muted";
+    use.textContent = "Klikk for å bruke som trasé";
+    tooltip.append(use);
+  }
+  return tooltip;
+}
+
+export type OsmCandidates = {
+  /** What's under the pointer, and what a press or hover on one does. */
+  pointer: Pointer<string>;
+  /** Feature state set afresh, after a style that came back new. */
+  restate: () => void;
+  /** Another candidate is picked. */
+  select: (previous: string | null, next: string | null) => void;
+  destroy: () => void;
+};
+
+/**
+ * The candidates' stand-ins, hover and presses, for lines already in the
+ * map's source (`osmFeatures`).
+ */
+export function osmCandidates(
+  map: maplibregl.Map,
+  lines: OsmLine[],
+  options: {
+    /** A drawing map: a press makes the line the drawing. */
+    draw: boolean;
+    /** The drawing's picked points: while there are any, clicks draw on over the lines. */
+    picked: () => readonly number[];
+    selected: () => string | null;
+    onSelect: (id: string) => void;
+  },
+): OsmCandidates {
+  const { draw } = options;
+  const reach = window.matchMedia("(pointer: coarse)").matches ? 13 : 8;
+  const tip = mapTooltip(map, { className: "project-tooltip", opacity: 0.9 });
+  const standIns = standInLayer(map);
+  const drawn = new Map<string, { item: OsmLine; world: XY[][]; box: ReturnType<typeof boxOf> }>();
+  const press = (id: string) => {
+    tip.hide();
+    options.onSelect(id);
+  };
+  const buttons: [HTMLButtonElement, ReturnType<typeof boxOf>][] = [];
+  for (const item of lines) {
+    const world = item.candidate.lines.map((line) => line.map(worldOf));
+    const box = boxOf(item.candidate.lines.flat());
+    const standIn = document.createElement("button");
+    standIn.type = "button";
+    standIn.setAttribute("aria-label", item.title);
+    standIn.setAttribute("data-osm-id", item.candidate.id);
+    standIn.setAttribute("data-osm-hit", item.candidate.id);
+    standIn.setAttribute("data-osm-state", item.state);
+    standIn.addEventListener("click", () => press(item.candidate.id));
+    standIns.append(standIn);
+    buttons.push([standIn, box]);
+    drawn.set(item.candidate.id, { item, world, box });
+  }
+  const layout = () => {
+    const view = viewOf(map);
+    for (const [button, box] of buttons) placeOverBox(view, button, box);
+  };
+  layout();
+  map.on("moveend", layout);
+
+  let hovered: string | null = null;
+  const state = (id: string) => ({ s: id === options.selected(), h: id === hovered });
+  const setState = (id: string | null) => {
+    if (id && drawn.has(id)) map.setFeatureState({ source: osmSource, id }, state(id));
+  };
+  const restate = () => {
+    for (const id of drawn.keys()) setState(id);
+  };
+  restate();
+
+  return {
+    pointer: {
+      at: (point) => {
+        // While points are picked, clicks draw on over the lines rather
+        // than take one as the drawing.
+        if (draw && options.picked().length) return null;
+        const view = viewOf(map);
+        const at = worldAt(view, point);
+        const near = reach / view.scale;
+        for (const [id, { world, box }] of drawn)
+          if (
+            at[0] >= box[0] - near &&
+            at[0] <= box[2] + near &&
+            at[1] >= box[1] - near &&
+            at[1] <= box[3] + near &&
+            world.some((line) => distanceToPath(at, line, false) <= near)
+          )
+            return id;
+        return null;
+      },
+      hover: (id, point) => {
+        if (id !== hovered) {
+          const previous = hovered;
+          hovered = id;
+          setState(previous);
+          setState(id);
+        }
+        const entry = id ? drawn.get(id) : undefined;
+        if (!id || !entry || !point || id === options.selected()) tip.hide();
+        else {
+          const lngLat = map.unproject(point);
+          tip.show(id, () => osmTooltip(entry.item, draw), [lngLat.lat, lngLat.lng]);
+        }
+      },
+      press,
+    },
+    restate,
+    select(previous, next) {
+      setState(previous);
+      setState(next);
+      if (next) tip.hide();
+    },
+    destroy() {
+      map.off("moveend", layout);
+      tip.remove();
+      standIns.remove();
+    },
+  };
+}

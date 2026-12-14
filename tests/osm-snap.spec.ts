@@ -166,6 +166,24 @@ test("drawing snaps to OpenStreetMap's lines, follows them between clicks, and c
   await page.mouse.click(spot.x, spot.y);
   await page.keyboard.up("Alt");
   await expect(vertices).toHaveCount(2);
+  // That point dragged by its handle to a few pixels off the line lands on it.
+  const distanceToArc = ({ x, y }: { x: number; y: number }) =>
+    Math.min(
+      ...Array.from({ length: 1001 }, (_, i) => {
+        const at = screen(arc(i / 1000));
+        return Math.hypot(at.x - x, at.y - y);
+      }),
+    );
+  const held = await centre(vertices.last());
+  const target = near(0.5);
+  expect(distanceToArc(target)).toBeGreaterThan(4);
+  await page.mouse.move(held.x, held.y);
+  await page.mouse.down();
+  await page.mouse.move(target.x, target.y, { steps: 8 });
+  await expect(surface.locator(".draw-snap")).toHaveCount(1);
+  await page.mouse.up();
+  await expect.poll(async () => distanceToArc(await centre(vertices.last()))).toBeLessThan(2);
+  await tools.getByRole("button", { name: "Angre", exact: true }).click();
   await tools.getByRole("button", { name: "Angre", exact: true }).click();
 
   // Switched off, nothing snaps, and it stays off.

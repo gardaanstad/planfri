@@ -169,6 +169,39 @@ export function distanceToPath(at: XY, points: XY[], closed: boolean) {
 }
 
 /** Whether a point lies inside a ring (even-odd). */
+/**
+ * About how wide a ring is inside, in its units: twice the radius of the
+ * largest circle that fits in it, found on a grid over it and refined
+ * twice around the best spot.
+ */
+export function innerWidth(ring: XY[]): number {
+  if (ring.length < 3) return 0;
+  const box = ring.reduce<Box>(
+    ([x0, y0, x1, y1], [x, y]) => [Math.min(x0, x), Math.min(y0, y), Math.max(x1, x), Math.max(y1, y)],
+    [Infinity, Infinity, -Infinity, -Infinity],
+  );
+  let best: XY = [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2];
+  let radius = insideRing(best, ring) ? distanceToPath(best, ring, true) : 0;
+  let cell = Math.max(box[2] - box[0], box[3] - box[1]) / 16;
+  let around: XY = best;
+  for (let round = 0; round < 3 && cell > 0; round++) {
+    const steps = round ? 4 : 8;
+    for (let i = -steps; i <= steps; i++)
+      for (let j = -steps; j <= steps; j++) {
+        const at: XY = [around[0] + i * cell, around[1] + j * cell];
+        if (!insideRing(at, ring)) continue;
+        const distance = distanceToPath(at, ring, true);
+        if (distance > radius) {
+          radius = distance;
+          best = at;
+        }
+      }
+    around = best;
+    cell /= 4;
+  }
+  return radius * 2;
+}
+
 export function insideRing([x, y]: XY, ring: XY[]) {
   let inside = false;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
@@ -263,3 +296,13 @@ export function areaInSight(points: XY[], view: Box) {
   if (!total) return 0;
   return polygonArea(clipPolygon(points, view)) / total;
 }
+
+/** What lies under the pointer, for each kind of thing on the map that answers it. */
+export type Pointer<T> = {
+  /** What's under a point of the map's container. */
+  at: (point: XY) => T | null;
+  /** Hovered: what's under the pointer, or null; where it is, while on the map. */
+  hover: (target: T | null, point: XY | null) => void;
+  /** Pressed. */
+  press: (target: T) => void;
+};
