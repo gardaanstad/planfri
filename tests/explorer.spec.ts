@@ -3916,10 +3916,12 @@ test.describe("the place follows the map", () => {
       await pick("Bergen", "Norge");
       await expectDrawerHeight(page, compact);
       await expect.poll(() => zoomOf(page)).toBeLessThan(7);
-      // At the full height, it comes down to the middle one.
-      await page
-        .getByRole("button", { name: "Utvid prosjektlisten", exact: true })
-        .click();
+      // At the full height (a press on the grip unfolds it a step at a
+      // time: folded to the middle, then up), it comes down to the middle one.
+      const expand = page.getByRole("button", { name: "Utvid prosjektlisten", exact: true });
+      await expand.click();
+      await expectDrawerHeight(page, 0.58);
+      await expand.click();
       await expectDrawerHeight(page, 1);
       await pick("Norge", "Bergen");
       await expectDrawerHeight(page, 0.58);

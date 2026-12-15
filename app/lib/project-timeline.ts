@@ -38,6 +38,25 @@ export type TimelineEntry<U extends ListUpdate = ProjectUpdate> = {
 );
 
 /**
+ * When the project last moved, in ms: the newest of its posts and of the
+ * steps it has taken (the one it's in too), by their dates; none when
+ * nothing of them is dated. What "Aktuelt" ranks by: an edit to its
+ * record is upkeep, not news, and a batch of them would bring a whole
+ * town's projects to the top. It reads no clock, so the server's list
+ * orders as the page's does.
+ */
+export function latestHappening(project: Pick<ListProject, "timeline" | "updates">) {
+  let latest = -Infinity;
+  const current = nowIndex(project.timeline);
+  project.timeline.forEach((step, index) => {
+    if (index <= current && step.date) latest = Math.max(latest, dateTime(step.date));
+  });
+  for (const update of project.updates)
+    if (isPost(update)) latest = Math.max(latest, dateTime(update.date));
+  return latest;
+}
+
+/**
  * A step's entry's id: `phase-planned` for steps read from the old form,
  * which named one step per phase, as entries were named before.
  */

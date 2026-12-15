@@ -7,6 +7,7 @@
  */
 import maplibregl from "maplibre-gl";
 import { categoryLabels, finishYear, type ListProject, type Point, statuses } from "../lib/data";
+import { standingLabel } from "../lib/timeline";
 import { projectPoints } from "../lib/project-filters";
 import { isUncertain } from "../lib/time-travel";
 import { extentPoints, inMapGroup, mapGroupExtent, mapGroupKind } from "../lib/places";
@@ -86,7 +87,7 @@ function projectTooltip(project: ListProject) {
   meta.className = "mt-0.5 block text-xs text-muted";
   meta.textContent = [
     categoryLabels(project.categories).join(", "),
-    statuses[project.status].label + (isUncertain(project) ? " (usikkert)" : ""),
+    standingLabel(project) + (isUncertain(project) ? " (usikkert)" : ""),
     finishYear(project),
   ]
     .filter(Boolean)

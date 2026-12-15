@@ -213,6 +213,15 @@ export const textHover = "border border-transparent hover:text-accent-strong hov
 export const textTone = cx(textHover, "text-accent");
 export const textSize = "min-h-11 rounded-lg px-2 text-sm";
 export const textButton = button(textTone, textSize);
+/**
+ * A `textButton` muted and small: a way on at a list's end ("Foreslå
+ * prosjekt", "Last ned data"), or under a search that found nothing.
+ */
+export const quietAction = cx(
+  "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-transparent px-2 text-xs font-medium text-muted",
+  "hover:text-ink hover:underline hover:underline-offset-4",
+  "disabled:pointer-events-none disabled:opacity-45",
+);
 
 /** Inline link text: a faint underline that darkens on hover. */
 export const textLink =

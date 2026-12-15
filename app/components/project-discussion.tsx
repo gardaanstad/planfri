@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowDownUp,
@@ -9,6 +9,7 @@ import {
   MessageCircle,
 } from "lucide-react";
 import { type Comment, isPost, type ListUpdate } from "../lib/data";
+import { useSessionDraft } from "./use-session-draft";
 import RelativeTime from "./relative-time";
 import {
   commentCounts,
@@ -100,7 +101,19 @@ export default function ProjectDiscussion({
   const { user, requireLogin, openLogin } = useAuth();
   const { mutate } = useCommunity();
   const votes = useVotes();
-  const [draft, setDraft] = useState("");
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+  // Kept in the tab: a comment begun, the project closed and opened again,
+  // is still there to send.
+  const [draft, setDraft] = useSessionDraft(`comment:${projectId}:${updateId ?? ""}`);
+  // A draft come back (the page hydrated, the project opened again) has its
+  // box sized to it, as typing it did.
+  const drafted = draft !== "";
+  useLayoutEffect(() => {
+    const box = composerRef.current;
+    if (!box || !drafted) return;
+    box.style.height = "auto";
+    box.style.height = `${Math.min(box.scrollHeight, 260)}px`;
+  }, [drafted]);
   const [replyTo, setReplyTo] = useState<string | null>(null);
   const [replyText, setReplyText] = useState("");
   // Whose reply the draft is: a reply closed by a click elsewhere keeps it.
@@ -108,7 +121,6 @@ export default function ProjectDiscussion({
   const [sending, setSending] = useState(false);
   const sendingRef = useRef(false);
   const replyButtons = useRef(new Map<string, HTMLButtonElement>());
-  const composerRef = useRef<HTMLTextAreaElement>(null);
   const idPrefix = useId();
   const [ownSort, setOwnSort] = useState<DiscussionSort>("relevant");
   const sort = sortProp ?? ownSort;

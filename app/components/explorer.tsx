@@ -61,6 +61,7 @@ import {
   type Bounds,
   type Category,
   type ListProject,
+  type Point,
   type Project,
   norwayBounds,
   projectInBounds,
@@ -154,6 +155,7 @@ import {
 import { takeLoginIntent } from "../lib/login-intent";
 import { categorySummary } from "../lib/project-filters";
 import { fold, searchNames, searchOptionId, searchProjects } from "../lib/search";
+import { farPlaceNote, type FarPlace } from "../lib/far-places";
 import type { SearchOption } from "./search-results";
 import { framePoints, sectionsOf } from "../lib/programmes";
 import { highlightProjectEvent, openProjectEvent } from "../lib/project-overlay";
@@ -234,6 +236,7 @@ import {
   statusTone,
   unselectable,
   textLink,
+  quietAction,
 } from "../lib/ui";
 import { useDocumentTitle } from "./use-document-title";
 
@@ -372,7 +375,7 @@ const projectSnapPoints: DrawerSnapPoint[] = [middleSnapPoint, 1];
 /** Lesemodus on phones: the list at full height alone. */
 const readingSnapPoints: DrawerSnapPoint[] = [1];
 /** Folded, a project's snap point is its height in pixels. */
-const isFolded = (point: DrawerSnapPoint) => typeof point === "string";
+const isFolded = (point: DrawerSnapPoint | null) => typeof point === "string";
 /** The place menu's first option: the place the map is in. */
 const herePlaceValue = "\u0000here";
 /** The place menu's next: the map round where one is. */
@@ -453,6 +456,7 @@ function ListRows({
   scroller,
   renderCard,
   offMapLabel,
+  offMapPlace,
   empty,
 }: {
   items: ListRow[];
@@ -460,6 +464,8 @@ function ListRows({
   /** With the row's place in its list. */
   renderCard: (row: ListRow, index: number) => ReactNode;
   offMapLabel: string;
+  /** The place the rows out of view are in, said when none is in it. */
+  offMapPlace: string;
   /** Shown once the last rows are gone. */
   empty: ReactNode;
 }) {
@@ -482,6 +488,14 @@ function ListRows({
       <ol className="relative" data-list-motion="">
         {inView}
       </ol>
+      {/* With none in the view (a town the search went to), a word that
+          those below aren't there, but elsewhere in its place; with some,
+          the order says where they start. */}
+      {outOfView.length > 0 && inView.length === 0 && (
+        <p className="pt-4 pb-1 text-xs leading-4.5 text-muted" data-off-map-note="">
+          {`Ingen prosjekter i kartutsnittet. Andre i ${offMapPlace}:`}
+        </p>
+      )}
       {/* A list of their own, so a project coming into view is one row
           moving across rather than every row before it moving down. */}
       {outOfView.length > 0 && <OffMapGroup label={offMapLabel}>{outOfView}</OffMapGroup>}
@@ -528,12 +542,6 @@ const clearWash = cx(
   "group-hover/cell:bg-ink/[0.05] pointer-coarse:group-active/cell:bg-ink/[0.05]",
 );
 const primaryCta = filledButton(primaryTone, "min-h-11 rounded-lg px-4 text-xs");
-/** A `textButton` muted and small, at the list's end. */
-const quietAction = cx(
-  "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-transparent px-2 text-xs font-medium text-muted",
-  "hover:text-ink hover:underline hover:underline-offset-4",
-  "disabled:pointer-events-none disabled:opacity-45",
-);
 /**
  * Marks a moderator's avatar (phones) or Forslag button (desktop) while
  * suggestions wait in the queue or projects need a look.
@@ -800,7 +808,10 @@ if (typeof window !== "undefined") {
 const ProjectMap = dynamic(() => loadMap(), {
   ssr: false,
   loading: () => (
-    <div className="absolute inset-0 z-[700] flex flex-col items-center justify-center gap-[15px] bg-surface-muted text-ui text-muted">
+    // Under the phone's bar (z-650), so the search and the account are
+    // there from the first paint rather than once the map's code is in;
+    // on phones its words stand above the list's sheet, where they're seen.
+    <div className="absolute inset-0 z-[600] flex flex-col items-center justify-center gap-[15px] bg-surface-muted text-ui text-muted max-md:pb-[45dvh]">
       <MapIcon size={24} />
       <span>Laster kartet …</span>
     </div>
@@ -1465,8 +1476,13 @@ export default memo(function Explorer({
     if (next && next !== postId) enterPostView(next);
     else if (!next) leavePostView();
   });
+  // The last key pressed, cleared by a press on the search: tabbed into,
+  // it waits for a key before showing what it offers, so the list it
+  // would cover stays on the way through the page.
+  const lastKey = useRef("");
   useEffect(() => {
     const keys = (event: KeyboardEvent) => {
+      lastKey.current = event.key;
       if (
         event.key === "/" &&
         !(event.target instanceof HTMLInputElement) &&
@@ -1828,6 +1844,41 @@ export default memo(function Explorer({
   // "Nær meg": the map about 10 km round where one is, the place no
   // filter (Norge) until the view names one.
   const [locating, setLocating] = useState(false);
+  /**
+   * The map `reach` km round a point, with no place filter (Norge): the
+   * view names the place it comes to, and the list holds what's there.
+   * Where one is ("Nær meg"), or a place only Kartverket knows (Jessheim).
+   */
+  function frameAround(
+    [latitude, longitude]: Point,
+    reach: number,
+    from = snapPoint,
+    /** Marks the point as where the reader is. */
+    here = false,
+  ) {
+    setPlace("");
+    placeHold.current = null;
+    if (isMobile) {
+      const point =
+        from === compactSnapPoint ? compactSnapPoint : middleSnapPoint;
+      setSnapPoint(point);
+      mapInset.current = listMapInset(point);
+    }
+    const lat = reach / 111.32;
+    const lng = lat / Math.cos((latitude * Math.PI) / 180);
+    withMap((api) => {
+      if (here) api.markPosition([latitude, longitude]);
+      api.fit(
+        [
+          [latitude - lat, longitude - lng],
+          [latitude - lat, longitude + lng],
+          [latitude + lat, longitude - lng],
+          [latitude + lat, longitude + lng],
+        ],
+        { maxZoom: 14 },
+      );
+    });
+  }
   function locate(from = snapPoint) {
     const failed = () => {
       setLocating(false);
@@ -1838,26 +1889,8 @@ export default memo(function Explorer({
     navigator.geolocation.getCurrentPosition(
       ({ coords: { latitude, longitude } }) => {
         setLocating(false);
-        // No place filter: the view names the place it comes to.
-        setPlace("");
-        placeHold.current = null;
-        if (isMobile) {
-          const point =
-            from === compactSnapPoint ? compactSnapPoint : middleSnapPoint;
-          setSnapPoint(point);
-          mapInset.current = listMapInset(point);
-        }
-        const lat = nearMeReach / 111.32;
-        const lng = lat / Math.cos((latitude * Math.PI) / 180);
-        mapApi.current?.fit(
-          [
-            [latitude - lat, longitude - lng],
-            [latitude - lat, longitude + lng],
-            [latitude + lat, longitude - lng],
-            [latitude + lat, longitude + lng],
-          ],
-          { maxZoom: 14 },
-        );
+        // A dot where one is, so what's near reads against it.
+        frameAround([latitude, longitude], nearMeReach, from, true);
       },
       failed,
       { timeout: 15000, maximumAge: 300000 },
@@ -2587,12 +2620,18 @@ export default memo(function Explorer({
   // first. Worked out as React gets to it, so typing never waits on them.
   const searchListId = useId();
   const typedSearch = useDeferredValue(draft).trim();
+  // How many projects each place has, programmes left out as the places'
+  // entries and the lists of them count: their sections are counted.
   const placeCounts = useMemo(() => {
+    const programmes = new Set(
+      projects.filter((project) => project.programme).map((project) => project.id),
+    );
     const counts = new Map<string, number>();
-    for (const names of placesOf.values())
-      for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
+    for (const [id, names] of placesOf)
+      if (!programmes.has(id))
+        for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
     return counts;
-  }, [placesOf]);
+  }, [placesOf, projects]);
   // Developers, plans and categories by name, and the lists of them, to
   // open as entries beside the map.
   const entryIndex = useMemo(() => entryNames(projects), [projects]);
@@ -2616,6 +2655,29 @@ export default memo(function Explorer({
   useEffect(() => {
     if (entry && entryPath) recordRecent({ path: entry.path, label: entry.title, kind: entry.kind });
   }, [entry, entryPath]);
+  // Places anywhere in Norway named as what's typed begins (Kartverket's,
+  // through `api/steder`): a town no project names is still found, and the
+  // map goes there. Asked a beat after typing stops; the browser keeps
+  // each answer a day.
+  const [farFound, setFarFound] = useState<{ query: string; places: FarPlace[] }>({
+    query: "",
+    places: [],
+  });
+  useEffect(() => {
+    const query = typedSearch;
+    if (!searchOpen || query.length < 2) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      fetch(`/api/steder?q=${encodeURIComponent(query)}`, { signal: controller.signal })
+        .then((response) => (response.ok ? (response.json() as Promise<FarPlace[]>) : []))
+        .then((places) => setFarFound({ query, places }))
+        .catch(() => {});
+    }, 150);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [searchOpen, typedSearch]);
   const searchOptions = useMemo((): SearchOption[] => {
     const placeOption = (name: string): SearchOption & { kind: "place" } => {
       const found = findPlace(name);
@@ -2682,7 +2744,7 @@ export default memo(function Explorer({
         .filter(([name]) => !offered.has(placeHref(name)))
         .sort((a, b) => b[1] - a[1])
         .slice(0, 3)
-        .map(([name]): SearchOption => ({ ...placeOption(name), group: "Mest omtalt" }));
+        .map(([name]): SearchOption => ({ ...placeOption(name), group: "Flest prosjekter" }));
       const developers = entryIndex
         .filter((item) => item.kind === "developer" && !offered.has(item.path))
         .sort((a, b) => b.count - a.count)
@@ -2696,20 +2758,22 @@ export default memo(function Explorer({
             label: item.name,
             note: item.note,
             count: item.count,
-            group: "Mest omtalt",
+            group: "Flest prosjekter",
           }),
         );
       return [...recent, ...places, ...developers, ...lists];
     }
-    // In "Sted"'s order: the main cities, then the rest A–Å.
+    // In "Sted"'s order: the main cities, then the rest A–Å, those
+    // without projects too (the map goes there, the list showing what's
+    // near).
     const names = [
       ...mainCities,
       ...places
         .map(({ name }) => name)
-        .filter((name) => placeCounts.has(name) && !mainCities.includes(name))
+        .filter((name) => !mainCities.includes(name))
         .sort((a, b) => a.localeCompare(b, "nb")),
     ];
-    const foundPlaces = searchNames(["Nær meg", "Norge", ...names], typedSearch)
+    const ownPlaces = searchNames(["Nær meg", "Norge", ...names], typedSearch)
       .slice(0, 4)
       .map((name): SearchOption =>
         name === "Nær meg"
@@ -2718,6 +2782,26 @@ export default memo(function Explorer({
             ? { kind: "place", key: "place:", value: "", label: "Norge", note: "Hele landet" }
             : placeOption(name),
       );
+    // Then Kartverket's, those the site doesn't know by name, five places
+    // in all at most.
+    const known = new Set(places.map(({ name }) => fold(name)));
+    const farOnes =
+      farFound.query === typedSearch
+        ? farFound.places
+            .filter((place) => !known.has(fold(place.name)))
+            .slice(0, Math.max(0, 5 - ownPlaces.length))
+            .map(
+              (place): SearchOption => ({
+                kind: "place",
+                key: `far:${place.name}|${place.municipality}`,
+                value: "",
+                label: place.name,
+                note: farPlaceNote(place),
+                at: { center: place.center, reach: place.reach },
+              }),
+            )
+        : [];
+    const foundPlaces = [...ownPlaces, ...farOnes];
     // Entries by their names, as places are, then the lists by what
     // they're called and what they hold.
     const named = new Map<string, (typeof entryIndex)[number]>();
@@ -2752,8 +2836,12 @@ export default memo(function Explorer({
       ...hits.slice(0, 8).map(
         ({ item }): SearchOption => ({ kind: "project", key: item.id, project: item }),
       ),
+      // More than the rows show: the way to all of them, as Enter is.
+      ...(hits.length > 8
+        ? [{ kind: "all", key: "all", count: hits.length } satisfies SearchOption]
+        : []),
     ];
-  }, [typedSearch, isMobile, placeCounts, searchIndex, entryIndex, entryLists, recentEntries, entryPath]);
+  }, [typedSearch, isMobile, placeCounts, searchIndex, entryIndex, entryLists, recentEntries, entryPath, farFound]);
   // Over the list (desktop) or the map (phones), while nothing else is:
   // with something typed, if only to say nothing matches it.
   const resultsShown =
@@ -2829,6 +2917,7 @@ export default memo(function Explorer({
     listRef.current?.scrollTo({ top: 0 });
   }
   function chooseSearch(option: SearchOption) {
+    if (option.kind === "all") return searchAll();
     if (option.kind === "entry") {
       // The entry beside the map; the list behind it as it was, but down
       // from the full height, so the entry's projects show above it.
@@ -2844,6 +2933,7 @@ export default memo(function Explorer({
       clearSearch();
       closeSearch("stay");
       if (option.value === nearMeValue) return locate(from);
+      if (option.at) return frameAround(option.at.center, option.at.reach, from);
       goToPlace(option.value, from);
       if (option.value && option.count) openEntry(placeHref(option.value), false);
       return;
@@ -2855,7 +2945,11 @@ export default memo(function Explorer({
   }
   function searchKeys(event: ReactKeyboardEvent<HTMLInputElement>) {
     const count = searchOptions.length;
-    if ((event.key === "ArrowDown" || event.key === "ArrowUp") && resultsShown) {
+    if ((event.key === "ArrowDown" || event.key === "ArrowUp") && !searchOpen) {
+      // Tabbed in, an arrow shows what it offers.
+      event.preventDefault();
+      openSearchResults();
+    } else if ((event.key === "ArrowDown" || event.key === "ArrowUp") && resultsShown) {
       event.preventDefault();
       // Round the rows and back to the field (-1), where Enter searches.
       const step = event.key === "ArrowDown" ? 1 : -1;
@@ -2864,8 +2958,17 @@ export default memo(function Explorer({
       // Enter that ends composing a character is the input method's.
       if (event.nativeEvent.isComposing) return;
       event.preventDefault();
-      // The row the arrows are on, if any; else what's typed, every hit.
-      if (activeOption && typedSearch === draft.trim()) chooseSearch(activeOption);
+      // The row the arrows are on, if any; else what's typed, every hit,
+      // or where it names, when it names a place and no project.
+      const current = typedSearch === draft.trim();
+      const place = searchOptions.find((option) => option.kind === "place");
+      if (activeOption && current) chooseSearch(activeOption);
+      else if (
+        current &&
+        place &&
+        !searchOptions.some((option) => option.kind === "project")
+      )
+        chooseSearch(place);
       else searchAll();
     } else if (event.key === "Escape") {
       // Empties it, then leaves it.
@@ -2896,7 +2999,12 @@ export default memo(function Explorer({
         : undefined,
     onChange: (event: React.ChangeEvent<HTMLInputElement>) =>
       typeSearch(event.target.value),
-    onFocus: openSearchResults,
+    onPointerDown: () => {
+      lastKey.current = "";
+    },
+    onFocus: () => {
+      if (lastKey.current !== "Tab") openSearchResults();
+    },
     onKeyDown: searchKeys,
   } as const;
   const searchResults = (
@@ -2912,6 +3020,12 @@ export default memo(function Explorer({
       onHover={(id, hovering) => hoverCard(id, hovering)}
       // Phones: the keyboard goes down, to see more of them.
       onScrollStart={() => searchRef.current?.blur()}
+      // Nothing found: the project it lacks, suggested where the map is.
+      onSuggest={() => {
+        endSearch();
+        openEditorHere();
+      }}
+      suggestLabel={canModerate ? "Legg til prosjekt" : "Foreslå prosjekt"}
     />
   );
   // Desktop: the search, the start of the box it shares with the filters
@@ -2933,6 +3047,7 @@ export default memo(function Explorer({
       onMouseDown={(event) => {
         if ((event.target as Element).closest("input, button")) return;
         event.preventDefault();
+        lastKey.current = "";
         searchRef.current?.focus({ preventScroll: true });
       }}
     >
@@ -3482,6 +3597,13 @@ export default memo(function Explorer({
       // between the sheet's top and bottom (17px each way).
       className="relative flex h-[52px] shrink-0 items-end gap-x-3 px-4.5 pb-0.5"
       data-list-head=""
+      // Folded, a tap anywhere on it but its controls unfolds it a step,
+      // as the grip does: the head is all that shows of the list.
+      onClick={(event) => {
+        if (!isFolded(snapPoint)) return;
+        if ((event.target as Element).closest("button, a, input")) return;
+        setSnapPoint(middleSnapPoint);
+      }}
     >
       {listHeading}
       <div className="flex h-11 shrink-0" data-explorer-brand="">
@@ -3731,6 +3853,7 @@ export default memo(function Explorer({
           scroller={listRef}
           renderCard={renderCard}
           offMapLabel={`Utenfor kartet i ${place}`}
+          offMapPlace={place}
           empty={
             // Fades in as the last rows fade out over it.
             <div className="animate-panel-fade-in">
@@ -5254,7 +5377,8 @@ export default memo(function Explorer({
                     return;
                   }
 
-                  setSnapPoint(1);
+                  // A step: folded, to the middle, the map still in sight.
+                  setSnapPoint(isFolded(snapPoint) ? middleSnapPoint : 1);
                 }}
                 handle={
                   <div className={gripStrip}>
@@ -5274,8 +5398,12 @@ export default memo(function Explorer({
                           ? "Vis mer av kartet"
                           : "Utvid prosjektlisten"
                       }
+                      // A step at a time: folded to the middle, the map
+                      // still in sight; from there to the full height.
                       onClick={() =>
-                        snapPoint === 1 ? minimizeDrawer() : setSnapPoint(1)
+                        snapPoint === 1
+                          ? minimizeDrawer()
+                          : setSnapPoint(isFolded(snapPoint) ? middleSnapPoint : 1)
                       }
                     >
                       <DrawerGrip />

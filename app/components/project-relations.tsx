@@ -8,6 +8,7 @@ import {
   type ListProject,
   statuses,
 } from "../lib/data";
+import { standingLabel } from "../lib/timeline";
 import { programmeOf, relatedOf, sectionsOf } from "../lib/programmes";
 import { highlightProject, openProject } from "../lib/project-overlay";
 import { cx } from "../lib/cn";
@@ -95,7 +96,7 @@ function ProjectRow({ project }: { project: ListProject }) {
             aria-hidden="true"
           />
           <span className="truncate">
-            {[statuses[project.status].label, years, projectPlace(project)]
+            {[standingLabel(project), years, projectPlace(project)]
               .filter(Boolean)
               .join(" · ")}
           </span>
@@ -141,7 +142,10 @@ export function ProgrammeSections({
   // the programme's last change stands in for today.
   const now = useNow() ?? Date.parse(programme.updated);
   const timelines = sections.map((section) => barTimeline(section, now));
-  const scale = timeScale(timelines, now);
+  // Held to twenty years back and fifteen ahead, as entries' timelines
+  // are: one section proposed in the 1800s doesn't squeeze the rest into a
+  // sliver at the end.
+  const scale = timeScale(timelines, now, { before: 20, after: 15 });
   const { charted, at } = scale;
   // Today, one line from the first bar down to the axis's "Nå".
   const chart = useRef<HTMLDivElement>(null);

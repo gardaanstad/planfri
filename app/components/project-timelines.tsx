@@ -1,6 +1,7 @@
 "use client";
 import { memo, type ReactNode, useMemo } from "react";
-import { formatBudget, type ListProject, projectPlace, statuses } from "../lib/data";
+import { formatBudget, type ListProject, projectPlace } from "../lib/data";
+import { standingLabel } from "../lib/timeline";
 import { cx } from "../lib/cn";
 import { rowWash, statusTone, wrapTitle } from "../lib/ui";
 import { barTimeline, doneWhen, PhaseBar, TimeAxis, timeScale } from "./phase-bars";
@@ -99,7 +100,7 @@ export default memo(function ProjectTimelines({
           const when = doneWhen(project);
           const place = projectPlace(project);
           const budget = project.budget ? formatBudget(project.budget) : "";
-          const facts = [statuses[project.status].label, when, place].filter(Boolean).join(" · ");
+          const facts = [standingLabel(project), when, place].filter(Boolean).join(" · ");
           return (
             // Off screen, a card is neither laid out nor drawn until it
             // nears (a long list's cost), held at the height it had.

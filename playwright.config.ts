@@ -83,6 +83,8 @@ export default defineConfig({
       NEXT_PUBLIC_BASEMAP: "off",
       // All test pages share one IP; see auth-config.ts.
       AUTH_SESSION_RATE_LIMIT: "off",
+      // Kartverket's place names (api/steder): specs don't reach out.
+      PLACE_SEARCH: "off",
       // Agents' suggestions (/api/agent).
       AGENT_TOKEN: "test-agent-token",
       MODERATOR_EMAILS:

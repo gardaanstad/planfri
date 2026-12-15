@@ -149,6 +149,11 @@ export type MapApi = {
    * hovered. Outside React, so hovering re-renders nothing.
    */
   highlight: (id: string | null) => void;
+  /**
+   * Marks where the reader is ("Nær meg"), an ink dot ringed in the
+   * surface, apart from every status's colour; null takes it away.
+   */
+  markPosition: (point: Point | null) => void;
 };
 /** A right click on the map: the point under it at the map's zoom, and where on screen. */
 export type { PointPick } from "./map-editor";
@@ -213,6 +218,11 @@ if (typeof window !== "undefined") maplibregl.prewarm();
 const blankStyle: maplibregl.StyleSpecification = { version: 8, sources: {}, layers: [] };
 
 /** Leaves at full speed and settles gently, sharper than MapLibre's own curve. */
+/**
+ * The room over Norway as the map frames it: on phones, clear of the
+ * search's bar over the map's top (8px down, 44px tall), as `fit` keeps.
+ */
+const norwayTop = () => (window.matchMedia(mobileQuery).matches ? 64 : 16);
 const easeOut = (t: number) => 1 - (1 - t) ** 4;
 /** A pan in step with a drawer sliding (450ms, easing out). */
 const panEase = (t: number) => 1 - (1 - t) ** 5;
@@ -649,7 +659,7 @@ export default function ProjectMap({
       if (start) return start;
       const left = handlers.current.leftInset?.() ?? 0;
       const bottom = handlers.current.bottomInset?.() ?? 0;
-      return framing(size, boxOf(norwayBounds), { topLeft: [16 + left, 16], bottomRight: [16, 16 + bottom] }, limits);
+      return framing(size, boxOf(norwayBounds), { topLeft: [16 + left, norwayTop()], bottomRight: [16, 16 + bottom] }, limits);
     })();
     // Made there with its base map when its style is at hand, as the
     // overview's always is: its tiles are asked for at once, and the style
@@ -1250,7 +1260,7 @@ export default function ProjectMap({
       const view = framing(
         viewOf(map),
         boxOf(norwayBounds),
-        { topLeft: [16 + leftInset(), 16], bottomRight: [16, 16 + inset()] },
+        { topLeft: [16 + leftInset(), norwayTop()], bottomRight: [16, 16 + inset()] },
         limitsOf(map),
       );
       if (animate)
@@ -1310,6 +1320,8 @@ export default function ProjectMap({
       else map.easeTo({ center: [target[1], target[0]], duration: 450, easing: panEase });
     };
     let wantedHighlight = highlightedRef.current;
+    // Where the reader is, once "Nær meg" has found it.
+    let position: maplibregl.Marker | null = null;
     let highlightFrame = 0;
     let highlightTimer = 0;
     // When a highlight was last drawn: each is a whole frame of the map.
@@ -1395,8 +1407,23 @@ export default function ProjectMap({
           highlightTimer = window.setTimeout(applyHighlight, 100);
         } else highlightFrame ||= requestAnimationFrame(applyHighlight);
       },
+      markPosition(point) {
+        position?.remove();
+        position = null;
+        if (!point) return;
+        const dot = document.createElement("div");
+        dot.className =
+          "pointer-events-none size-3.5 rounded-full border-2 border-surface bg-ink shadow-[0_0_0_7px_color-mix(in_srgb,var(--color-ink)_14%,transparent)]";
+        dot.setAttribute("role", "img");
+        dot.setAttribute("aria-label", "Din posisjon");
+        dot.dataset.position = "";
+        position = new maplibregl.Marker({ element: dot, anchor: "center" })
+          .setLngLat([point[1], point[0]])
+          .addTo(map);
+      },
     });
     return () => {
+      position?.remove();
       cancelAnimationFrame(highlightFrame);
       window.clearTimeout(highlightTimer);
       reportRef.current = () => {};

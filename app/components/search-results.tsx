@@ -1,11 +1,12 @@
 "use client";
 
 import { Fragment, useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
-import { ChartColumn, FolderTree, LocateFixed, MapPin, ScrollText, Users } from "lucide-react";
-import { type Category, categoryLabels, type ListProject, projectPlace, statuses } from "../lib/data";
+import { ChartColumn, CornerDownLeft, FolderTree, List, LocateFixed, MapPin, Plus, ScrollText, Users } from "lucide-react";
+import { type Category, categoryLabels, type ListProject, type Point, projectPlace } from "../lib/data";
+import { standingLabel } from "../lib/timeline";
 import { cx } from "../lib/cn";
 import { matchRanges, searchOptionId } from "../lib/search";
-import { statusTone } from "../lib/ui";
+import { quietAction, statusTone } from "../lib/ui";
 import CategoryIcon from "./category-icon";
 import DeveloperMark from "./developer-mark";
 
@@ -21,7 +22,12 @@ export type SearchOption =
       note: string;
       count?: number;
       near?: boolean;
-      /** A heading of its own, in place of "Steder" ("Mest omtalt"). */
+      /**
+       * A place the site doesn't know by name (Kartverket's, see
+       * `lib/far-places.ts`): the map frames `reach` km round its centre.
+       */
+      at?: { center: Point; reach: number };
+      /** A heading of its own, in place of "Steder" ("Flest prosjekter"). */
       group?: string;
     }
   /**
@@ -43,7 +49,9 @@ export type SearchOption =
       /** A heading of its own, in place of its kind's ("Sist åpnet"). */
       group?: string;
     }
-  | { kind: "project"; key: string; project: SearchProject };
+  | { kind: "project"; key: string; project: SearchProject }
+  /** More projects than the rows show: every hit, in the list, as Enter does. */
+  | { kind: "all"; key: string; count: number };
 
 /** The heading over each kind of entry. */
 const entryHeadings = {
@@ -58,7 +66,7 @@ const entryHeadings = {
 const headingOf = (option: SearchOption | undefined) =>
   !option
     ? undefined
-    : option.kind === "project"
+    : option.kind === "project" || option.kind === "all"
       ? "Prosjekter"
       : (option.group ?? (option.kind === "place" ? "Steder" : entryHeadings[option.entry]));
 
@@ -157,6 +165,8 @@ export default function SearchResults({
   onActive,
   onHover,
   onScrollStart,
+  onSuggest,
+  suggestLabel = "Foreslå prosjekt",
   menu = false,
 }: {
   id: string;
@@ -172,6 +182,9 @@ export default function SearchResults({
   onHover?: (id: string, hovering: boolean) => void;
   /** Phones: the results are scrolled, to see more of them than the keyboard leaves. */
   onScrollStart?: () => void;
+  /** Nothing found: the way to suggest the project that's missing. */
+  onSuggest?: () => void;
+  suggestLabel?: string;
   /**
    * In a dropdown under a field (the pages' search): its rows inset 6px from
    * its edges, their washes inside it, as a menu's are.
@@ -364,6 +377,25 @@ export default function SearchResults({
               </div>
             </Fragment>
           );
+        if (option.kind === "all")
+          return (
+            <div
+              key={option.key}
+              {...shared}
+              aria-label={`Vis alle ${option.count} treff`}
+              data-search-all=""
+            >
+              <span className={icon}>
+                <List size={16} aria-hidden="true" />
+              </span>
+              <span className={cx(firstLine, "flex-1 py-3")}>
+                Vis alle {option.count} treff
+              </span>
+              {!mobile && !menu && (
+                <CornerDownLeft size={14} className="shrink-0 text-muted" aria-hidden="true" />
+              )}
+            </div>
+          );
         const { project } = option;
         const [category] = categoryLabels(project.categories);
         return (
@@ -375,7 +407,7 @@ export default function SearchResults({
             )}
             <div
               {...shared}
-              aria-label={`${project.title}, ${projectPlace(project)}, ${statuses[project.status].label}`}
+              aria-label={`${project.title}, ${projectPlace(project)}, ${standingLabel(project)}`}
               data-search-project={project.id}
             >
               <span className={icon}>
@@ -392,7 +424,7 @@ export default function SearchResults({
                   </span>
                   <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap">
                     <i className={statusTone[project.status].mark} />
-                    {statuses[project.status].label}
+                    {standingLabel(project)}
                   </span>
                 </span>
               </span>
@@ -401,9 +433,21 @@ export default function SearchResults({
         );
       })}
       {query && !found && (
-        <p className={cx("text-ui text-muted", mobile ? "px-3 py-3" : "py-3")}>
-          Ingen prosjekter, steder eller utviklere passer søket.
-        </p>
+        <div className={cx("text-ui text-muted", mobile ? "px-3 py-3" : "py-3")}>
+          <p>Ingen prosjekter, steder eller utviklere passer søket.</p>
+          {/* Planfri is what its readers add: a project it lacks is one
+              to suggest, where the map is. */}
+          {onSuggest && (
+            <button
+              type="button"
+              className={cx(quietAction, "mt-3", mobile ? "-ml-1" : "-ml-3")}
+              onClick={onSuggest}
+            >
+              <Plus size={16} aria-hidden="true" />
+              {suggestLabel}
+            </button>
+          )}
+        </div>
       )}
     </div>
   );

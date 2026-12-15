@@ -12,6 +12,7 @@ import {
   Ellipsis,
   History,
   Pencil,
+  Share,
   Share2,
   Trash2,
   X,
@@ -45,6 +46,11 @@ export type ProjectActionsProps = {
   saved: boolean;
   onSave: () => void;
   onShare: () => void;
+  /**
+   * Phones with a share sheet: the system's, to send the link on (Messages,
+   * WhatsApp …); copying it stays beside it.
+   */
+  onSend?: () => void;
   /** Opens "Endringer", the project's history. */
   onHistory?: () => void;
   /** Signed out: saving and suggesting ask to log in first. */
@@ -135,6 +141,7 @@ function projectActions(
     saved,
     onSave,
     onShare,
+    onSend,
     onHistory,
     guest = false,
     onDelete,
@@ -170,6 +177,12 @@ function projectActions(
       icon: <Pencil size={size} />,
       onSelect: onEdit,
       locked: guest && suggest,
+    },
+    onSend && {
+      id: "send",
+      label: "Del …",
+      icon: <Share size={size} />,
+      onSelect: onSend,
     },
     {
       id: "share",

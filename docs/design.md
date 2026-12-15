@@ -71,8 +71,8 @@ sidebar on desktop, a drawer on phones (`EntryPanel`), at its own address
 server renders with the panel open for search engines and link previews.
 One opens from the search (its own rows under "Utviklere", "Planer",
 "Kategorier" and "Oversikter"; a place with projects opens its entry as
-the map goes there; with nothing typed, "Sist åpnet", on desktop "Mest
-omtalt", and the lists), from the list's foot ("Utforsk: Steder ·
+the map goes there; with nothing typed, "Sist åpnet", on desktop "Flest
+prosjekter", and the lists), from the list's foot ("Utforsk: Steder ·
 Kategorier · …"), the welcome, and any link to it: a project's place,
 category, developer and plans, an entry's shares and foot. An entry on
 top has Søk in its header ("/" too): the search on a sheet of its own
@@ -181,13 +181,20 @@ no rounded top. Logging in,
   while typing. Escape empties it, then leaves it.
 - **Search results** take the list's place under the bar as soon as
   something is typed (`SearchResults`): "Steder", the places "Sted" offers,
-  each with its county and count, which go there as "Sted" does; then
+  each with its county and count, which go there as "Sted" does, then
+  any town, village, district or municipality Kartverket's place names
+  know (`api/steder`, `lib/far-places.ts`: "Jessheim", "By i
+  Ullensaker"), which frame the map round it with no place filter; then
   "Prosjekter", best first, two lines each (the title, the query's words
   in it set bold; the place, then the status's dot and name), which open
-  the project. Rows are the cards' wash, the arrows moving it and the map
+  the project, and past eight, "Vis alle N treff". Nothing found offers
+  "Foreslå prosjekt". Rows are the cards' wash, the arrows moving it and the map
   highlighting the project it's on; Enter takes the row it's on, or, on
-  none (as at first), shows every hit in the list and frames them on the
-  map. Leaving the field (panning the map, Tab) leaves them
+  none (as at first), a place when it names one and no project, else
+  shows every hit in the list and frames them on the map, which then
+  shows only them. Tabbed into, the field shows nothing until a key (an
+  arrow, or typing), so the list stays on the way through the page.
+  Leaving the field (panning the map, Tab) leaves them
   open and searches nothing; ✕ empties the field and closes them (with
   nothing typed, "Lukk søk", there whenever they're open, as on phones:
   never only Escape), and Escape, out of the field, closes them, the

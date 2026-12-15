@@ -37,7 +37,6 @@ import {
   type Project,
   projectEvents,
   projectHref,
-  projectPosts,
   hasPhoto,
   projectPhotos,
   projectPlace,
@@ -174,6 +173,19 @@ const sourceLink = cx(
   "[&>svg]:shrink-0 [&>svg]:text-muted",
 );
 /** The source link, for the end of an entry's text. */
+/**
+ * A source as typed or pasted, made an https address: `www.vg.no/…` and
+ * `http://…` take `https://`; anything with another scheme, or no dot in
+ * its host, is left for the field to refuse.
+ */
+function withHttps(typed: string) {
+  const value = typed.trim();
+  if (!value || /^https:\/\//i.test(value)) return value;
+  if (/^http:\/\//i.test(value)) return `https://${value.slice(7)}`;
+  if (/^[\p{L}\p{N}-]+(\.[\p{L}\p{N}-]+)+([/?#:].*)?$/u.test(value)) return `https://${value}`;
+  return value;
+}
+
 function SourceLink({ href }: { href: string }) {
   return (
     <a className={sourceLink} href={href} target="_blank" rel="noreferrer">
@@ -1152,7 +1164,7 @@ function UpdateComposer({
       if (onTip) {
         await onTip({
           text: body.trim(),
-          sourceUrl: source.trim(),
+          sourceUrl: withHttps(source),
           image: images[0],
         });
         reset();
@@ -1171,7 +1183,7 @@ function UpdateComposer({
             title: title.trim(),
             body: body.trim(),
             date,
-            sourceUrl: source.trim() || undefined,
+            sourceUrl: withHttps(source) || undefined,
             images: credits.photos(images),
           },
           ...project.updates,
@@ -1311,6 +1323,9 @@ function UpdateComposer({
             className={composerField}
             value={source}
             onChange={(event) => setSource(event.target.value)}
+            // An address pasted without its https:// (www.vg.no/…), or
+            // with http://, takes the https:// a source needs.
+            onBlur={() => setSource(withHttps(source))}
           />
           {picking && (
             <ImagePicker
@@ -1600,14 +1615,16 @@ function ProjectPost({
   const [updateSorts, setUpdateSorts] = useState<
     Record<string, DiscussionSort>
   >({});
-  // A project with updates opens on them; a linked comment opens its tab,
-  // the discussion's until the comments say it's under an update.
+  // A project with updates opens on them, its events dated by a month or
+  // a year as much as its posts: what has happened says more than an empty
+  // discussion. A linked comment opens its tab, the discussion's until the
+  // comments say it's under an update.
   const [tab, setTab] = useState<string>(
     () =>
       initialSection ??
       (initialUpdateId
         ? "updates"
-        : !initialCommentId && projectPosts(project).length > 0
+        : !initialCommentId && projectEvents(project).length > 0
           ? "updates"
           : "discussion"),
   );
@@ -2134,6 +2151,18 @@ function ProjectPost({
       });
     }
   }
+  // Phones: the system's share sheet, the link sent on with the title.
+  // Closed without sending, nothing more is said.
+  const canSend =
+    mobile && typeof navigator !== "undefined" && typeof navigator.share === "function";
+  function send() {
+    navigator
+      .share({
+        title: project.title,
+        url: `${window.location.origin}${projectHref(project.id, project.slug)}`,
+      })
+      .catch(() => {});
+  }
   async function deleteProject() {
     setDeleting("busy");
     try {
@@ -2166,6 +2195,7 @@ function ProjectPost({
     saved,
     onSave,
     onShare: share,
+    onSend: canSend ? send : undefined,
     onHistory: () => setHistory(true),
     guest: !user,
   };

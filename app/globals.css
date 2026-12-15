@@ -17,7 +17,7 @@
   --color-accent: #1f5a43;
   --color-accent-strong: #17452f;
   --color-accent-soft: #dcebe2;
-  --color-focus: color-mix(in srgb, var(--color-accent) 55%, white);
+  --color-focus: color-mix(in srgb, var(--color-accent) 72%, white);
   --color-border: #e4e7e3;
   --color-border-strong: #d0d6d1;
   --color-danger: #a63f38;

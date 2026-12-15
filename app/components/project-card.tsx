@@ -383,7 +383,7 @@ export default memo(function ProjectCard({
       {!project.programme && (
         <i className={cx("size-2 shrink-0 rounded-full", statusTone[project.status].dot)} />
       )}
-      {statuses[project.status].label}
+      {standingLabel(project)}
       {since && ` siden ${since}`}
     </span>
   );

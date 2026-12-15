@@ -11,11 +11,20 @@ import type { ProjectActivity } from "../lib/community";
 import { inPlace as placeHas, projectPlaces } from "../lib/places";
 import { searchIds, searchIndex } from "../lib/search";
 import { programmeBudget, sectionsOf } from "../lib/programmes";
+import { latestHappening } from "../lib/project-timeline";
 
 // Dates are ISO strings, which order as plain strings: far quicker than
 // `localeCompare`, which without a locale costs as much as the rest of the
 // list's first render on a slow phone.
 const newestFirst = (a: string, b: string) => (a < b ? 1 : a > b ? -1 : 0);
+// Each project's latest happening, read once per record rather than on
+// every move of the map.
+const happenings = new WeakMap<ListProject, number>();
+function happened(project: ListProject) {
+  let latest = happenings.get(project);
+  if (latest === undefined) happenings.set(project, (latest = latestHappening(project)));
+  return latest;
+}
 // Made when first sorted with: a collator takes some milliseconds to make,
 // which a cold start would pay as this module loads.
 let titles: Intl.Collator | undefined;
@@ -64,7 +73,8 @@ export function useProjectList({
       ),
     [projects],
   );
-  // The map gets every match in Norway, unsorted, so re-ranking never redraws it.
+  // The map gets every match in Norway, unsorted, so re-ranking never
+  // redraws it.
   const matching = useMemo(
     () =>
       projects.filter(
@@ -74,25 +84,37 @@ export function useProjectList({
       ),
     [category, projects, status],
   );
-  // Programmes aren't drawn: their sections are. An open programme's
-  // sections stay on the map with it, as an open project does.
-  const mapProjects = useMemo(() => {
-    const open = projects.find((project) => project.id === selectedId);
-    const drawn = matching.some((project) => project.programme)
-      ? matching.filter((project) => !project.programme)
-      : matching;
-    const kept = open?.programme ? sectionsOf(open, projects) : open ? [open] : [];
-    const missing = kept.filter((project) => !drawn.includes(project));
-    return missing.length ? [...drawn, ...missing] : drawn;
-  }, [matching, projects, selectedId]);
   const needle = query.trim();
   // Read once per list, so each search is quick to run as it's typed.
   const index = useMemo(() => searchIndex(projects), [projects]);
-  // Search narrows the list, not the map; it can find places outside the view.
+  // A search made (Enter, or a project picked from its results) narrows
+  // the list and the map alike, so the map shows where what was found
+  // lies; the list holds every hit, in the view or not.
   const searchHits = useMemo(() => {
     const ids = needle ? searchIds(index, needle) : null;
     return ids ? matching.filter((project) => ids.has(project.id)) : matching;
   }, [index, matching, needle]);
+  // Programmes aren't drawn: their sections are, a programme found by
+  // name as the sections of it that match. An open programme's sections
+  // stay on the map with it, as an open project does.
+  const mapProjects = useMemo(() => {
+    const open = projects.find((project) => project.id === selectedId);
+    let drawn = searchHits;
+    if (needle && searchHits.some((project) => project.programme)) {
+      const found = new Set(searchHits);
+      const shown = new Set(matching);
+      for (const hit of searchHits)
+        if (hit.programme)
+          for (const section of sectionsOf(hit, projects))
+            if (shown.has(section)) found.add(section);
+      drawn = [...found];
+    }
+    if (drawn.some((project) => project.programme))
+      drawn = drawn.filter((project) => !project.programme);
+    const kept = open?.programme ? sectionsOf(open, projects) : open ? [open] : [];
+    const missing = kept.filter((project) => !drawn.includes(project));
+    return missing.length ? [...drawn, ...missing] : drawn;
+  }, [matching, needle, projects, searchHits, selectedId]);
   // Each programme's sections, found once per read, and the programme each
   // section is listed as.
   const { sectionLists, rowOf } = useMemo(() => {
@@ -125,23 +147,26 @@ export function useProjectList({
   const [listed, offMap, outsideHits] = useMemo(() => {
     // A programme ranks as its liveliest part, by its sections' figures
     // where it has none of its own: they are what its row stands for.
-    const rank = new Map<ListProject, { recent: number; updated: string; budget: number }>();
+    const rank = new Map<ListProject, { recent: number; latest: number; budget: number }>();
     const rankOf = (row: ListProject) => {
       let held = rank.get(row);
       if (held) return held;
       const sections = sectionLists.get(row.id) ?? [];
-      held = { recent: 0, updated: "", budget: programmeBudget(row, sections) ?? -1 };
+      held = { recent: 0, latest: -Infinity, budget: programmeBudget(row, sections) ?? -1 };
       for (const item of [row, ...sections]) {
         held.recent += activity[item.id]?.recent ?? 0;
-        if (item.updated > held.updated) held.updated = item.updated;
+        held.latest = Math.max(held.latest, happened(item));
       }
       rank.set(row, held);
       return held;
     };
-    // "Aktuelt" ranks by discussion over the past week, then by latest update.
+    // "Aktuelt" ranks by discussion over the past week, then by what
+    // happened last (news, or a step taken), then the larger first: what
+    // a visitor would call current, never what was last edited.
     const current = (a: ListProject, b: ListProject) =>
       rankOf(b).recent - rankOf(a).recent ||
-      newestFirst(rankOf(a).updated, rankOf(b).updated);
+      (rankOf(b).latest - rankOf(a).latest || 0) ||
+      rankOf(b).budget - rankOf(a).budget;
     const compare = (a: ListProject, b: ListProject) =>
       sort === "title"
         ? byTitle(a.title, b.title)
