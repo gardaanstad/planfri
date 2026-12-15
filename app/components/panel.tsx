@@ -112,9 +112,12 @@ export function ScrollFade({
       data-scroll-fade={shown ? "" : undefined}
       className={cx(
         // Held, over its popup (`mobileDrawerClasses`), its sibling, its
-        // bottom on the screen's as the popup's is (`--sheet-bottom`).
+        // bottom on the sheet's visible edge: the screen's, edge to edge,
+        // where the viewport runs past it (`--sheet-bottom` below 0); the
+        // card's, floating, where the viewport clips the popup short of the
+        // screen and would cut off the blur's deepest band.
         held
-          ? "[--sheet-bottom:inherit] bottom-[calc(-1*var(--sheet-bottom,0px))] z-[801] h-16"
+          ? "[--sheet-bottom:inherit] bottom-[max(0px,calc(-1*var(--sheet-bottom,0px)))] z-[801] h-16"
           : "bottom-0 z-10 h-16",
         "ease-[cubic-bezier(0.22,1,0.36,1)] duration-450 motion-reduce:transition-none",
         held
