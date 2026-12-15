@@ -25,6 +25,7 @@ import { perList } from "../app/lib/memo";
 import { heldSnapshot, type StoredProject } from "../app/lib/server/project-snapshot";
 import { readingAsked, readingCookie } from "../app/components/reading-mode";
 import { mountRoutes } from "./routes";
+import { ownPage, sharedHeaders, sharedRequest, signedInMark } from "./shared-page";
 
 export type AppOptions = {
   assets: Assets;
@@ -76,7 +77,14 @@ function navigation(error: unknown): PageResult | Response {
 export function createApp({ assets, serveStatic, compress: compressed, production }: AppOptions) {
   const app = new Hono();
 
+  // A browser's own page asked for (`?_p`): answered as its address without
+  // that, by the whole app again, before anything else here.
+  app.use(ownPage((request) => app.fetch(request)));
+
   if (compressed) app.use(compression());
+
+  // Around the request's context, to see the session cookies it sets.
+  app.use(signedInMark);
 
   app.use((c, next) =>
     runWithRequest(c.req.raw, async (context) => {
@@ -146,12 +154,13 @@ export function createApp({ assets, serveStatic, compress: compressed, productio
    * root's props (the session, theme) load alongside the page's own; a
    * signed-out page's are anyone's.
    */
-  async function page(load: () => Promise<PageResult>, options?: { signedOut?: true }) {
+  async function page(load: () => Promise<PageResult>, options?: { signedOut?: true; shared?: boolean }) {
     const [result, root] = await Promise.all([
       load().catch(navigation),
-      options?.signedOut ? signedOutRoot() : loadRoot(),
+      options?.signedOut || options?.shared ? signedOutRoot() : loadRoot(),
     ]);
-    return result instanceof Response ? result : renderPage(result, root, assets);
+    if (result instanceof Response) return result;
+    return renderPage(result, options?.shared ? { ...root, shared: true } : root, assets);
   }
 
   /**
@@ -181,17 +190,21 @@ export function createApp({ assets, serveStatic, compress: compressed, productio
   // Every other path is the explorer's: its views, or its not-found page.
   // Its code starts loading while its data is read: on a cold start, the
   // explorer's modules (a megabyte) compile while the database answers. A
-  // view that can't be a 404 sends its headers first (earlyExplorer).
+  // view that can't be a 404 sends its headers first (earlyExplorer). One
+  // asked for without a session or a cookie of one's own is the page
+  // everyone shares, which Vercel's CDN keeps (app/lib/shared-page.ts):
+  // built servers only, as in development a page kept would be stale.
   app.all("*", (c) => {
     loadPage("explore").catch(() => {});
-    return early(c, earlyExplorer(c), () => page(() => explorerPage(c)));
+    const shared = production && sharedRequest(c.req.raw);
+    return early(c, earlyExplorer(c, shared), () => page(() => explorerPage(c, shared), { shared }));
   });
 
   return app;
 }
 
-/** What an early page's headers say: its kind and Cache-Control, and what its stylesheets depend on. */
-type EarlyPage = Pick<PageResult, "page" | "cacheControl"> & { context?: PageContext };
+/** What an early page's headers say: its kind, Cache-Control and Vary, and what its stylesheets depend on. */
+type EarlyPage = Pick<PageResult, "page" | "cacheControl" | "vary"> & { context?: PageContext };
 
 /**
  * An explorer view whose status is known before its data is read: the
@@ -200,7 +213,7 @@ type EarlyPage = Pick<PageResult, "page" | "cacheControl"> & { context?: PageCon
  * by its slug now, not one it had before a rename), as it almost surely
  * still does once the page has asked the database. Others may be a 404.
  */
-function earlyExplorer(c: Context): EarlyPage | undefined {
+function earlyExplorer(c: Context, shared: boolean): EarlyPage | undefined {
   const segments = new URL(c.req.url).pathname.split("/").filter(Boolean);
   if (!isExplorerPath(segments)) return undefined;
   const [kind, value] = segments;
@@ -215,6 +228,7 @@ function earlyExplorer(c: Context): EarlyPage | undefined {
   if (!known()) return undefined;
   return {
     page: "explore",
+    ...(shared && sharedHeaders),
     context: {
       project: kind === "prosjekt",
       entries: !!entry || readingAsked(getCookie(c, readingCookie)),

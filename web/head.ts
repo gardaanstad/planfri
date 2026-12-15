@@ -8,6 +8,7 @@
  * web/fonts/, only.
  */
 import { themeColors } from "../app/lib/theme";
+import { leftSharedKey, ownCookies, ownParam } from "../app/lib/shared-page";
 import favicon from "../app/favicon.ico?url";
 import icon from "../app/icon.svg?url";
 
@@ -122,6 +123,11 @@ export const viewportMeta = [
 
 /** Inline scripts that run before the page paints, in this order. */
 export const headScripts = [
+  // A browser's own page asked for (app/lib/shared-page.ts): the mark comes
+  // out of the address. The page everyone shares, in a browser whose
+  // cookies make its page its own (signed in, a theme, Lesemodus): its own
+  // is asked for instead, before anything paints. Once a page, at most.
+  `(()=>{const l=location,p=${JSON.stringify(ownParam)},q=l.search.slice(1).split("&").filter(x=>x),k=q.filter(x=>x.split("=")[0]!==p),at=s=>l.pathname+(s.length?"?"+s.join("&"):"")+l.hash;if(k.length<q.length){history.replaceState(history.state,"",at(k));return}if(!document.documentElement.hasAttribute("data-shared"))return;const o=${JSON.stringify(ownCookies)};if(!document.cookie.split(";").some(c=>o.includes(c.split("=")[0].trim())))return;try{const t=${JSON.stringify(leftSharedKey)};if(Date.now()-Number(sessionStorage.getItem(t))<3e4)return;sessionStorage.setItem(t,String(Date.now()))}catch{}l.replace(at([...k,p+"="]))})()`,
   // How wide a thin scrollbar is here (0 where they overlay), for
   // `px-gutter-scroll`: the same box as a `scroller`'s,
   // off-screen rather than hidden, since hidden boxes get no scrollbar.

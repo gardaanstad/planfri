@@ -25,6 +25,7 @@ import type { Comment, ListProject, Project } from "../lib/data";
 import { listProject, recordUrl, withRecord } from "../lib/list-project";
 import { decodeList, listUrl, type WireList } from "../lib/project-wire";
 import { withProgrammes } from "../lib/programmes";
+import { leaveSharedPage } from "../lib/shared-page";
 import type { SuggestionInput, SuggestionMutation } from "../lib/suggestions";
 
 type CommentLists = Partial<Record<CommentList, Comment[]>>;
@@ -91,7 +92,7 @@ type Held = Omit<CommunityData, "votes">;
  * The community as the explorer polls it: the projects named by their
  * hash, read from their own address only when it moves.
  */
-type CommunityPoll = Omit<CommunityData, "projects"> & { list: string };
+type CommunityPoll = Omit<CommunityData, "projects"> & { list: string; signedIn?: true };
 /** The read laid over what's held, unchanged parts kept; `current` if all are. */
 function merge(current: Held, next: Held): Held {
   const merged: Held = {
@@ -160,9 +161,16 @@ export function CommunityProvider({
   initialUserId,
   initialComments,
   initialRecords,
+  shared = false,
 }: {
   children: ReactNode;
   initialData: CommunityData;
+  /**
+   * The page everyone shares (lib/shared-page.ts): read at once, as the CDN
+   * may have kept it a while, and left for the browser's own if the read
+   * finds it signed in.
+   */
+  shared?: boolean;
   /** The hash that names `initialData`'s projects, which polls compare. */
   initialList?: string;
   /** Records the page was rendered with: its project's. */
@@ -209,8 +217,10 @@ export function CommunityProvider({
   const queues = useRef(new Map<string, Promise<unknown>>());
   const identity = useRef(user?.id);
   const revision = useRef(0);
-  // Whose data is held: the server's render needs no immediate refetch.
+  // Whose data is held: the server's render needs no immediate refetch,
+  // but a shared page's does.
   const loadedFor = useRef(initialUserId);
+  const readNow = useRef(shared);
   // The tag of the read held, sent back so an unchanged read is empty.
   const etag = useRef<string | null>(initialTag ?? null);
   // The hash of the projects held, as the server named them.
@@ -316,9 +326,12 @@ export function CommunityProvider({
     );
     if (!read || identity.current !== current || revision.current !== version)
       return;
+    // A member's browser given the page everyone shares: its own instead.
+    if (shared && read.data.signedIn && !current) return leaveSharedPage();
     // The projects, if they've changed: from their own address, which the
     // browser and the CDN keep.
     const { list: hash, ...polled } = read.data;
+    delete polled.signedIn;
     const projects = hash === list.current ? undefined : await readList(hash);
     if (identity.current !== current || revision.current !== version) return;
     list.current = hash;
@@ -341,14 +354,17 @@ export function CommunityProvider({
       };
     });
     setConfirmedVotes((votes) => reuse(votes, read.data.votes));
-  }, [user?.id, reloadWatched]);
+  }, [user?.id, reloadWatched, shared]);
   useEffect(() => {
     const update = () => {
       void refresh().catch(() => {
         /* Keep the last successful read. Mutations show errors. */
       });
     };
-    if (loadedFor.current !== user?.id) update();
+    if (loadedFor.current !== user?.id || readNow.current) {
+      readNow.current = false;
+      update();
+    }
     else lastRequest.current = Date.now();
     // Focus and visibilitychange both fire on returning to the tab.
     const updateIfStale = () => {

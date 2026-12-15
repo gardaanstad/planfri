@@ -1,5 +1,6 @@
 import "server-only";
 import { createHash } from "node:crypto";
+import { waitUntil } from "@vercel/functions";
 import { sql } from "drizzle-orm";
 import { getDb } from "../db/client";
 import { project, projectRevision } from "../db/schema";
@@ -29,9 +30,11 @@ export type StoredProject = {
  * also records what credits the member), so a request that finds the
  * version where the snapshot has it holds what the database holds. Credits
  * also follow accounts renamed or deleted, which write no revision: a
- * snapshot is read again once it's `maxAge` old whatever the version says.
- * Scripts that write projects without a revision (migrations, samples)
- * show within that time too.
+ * snapshot is read again once it's `maxAge` old whatever the version says,
+ * in the background, the request that finds it so answered from it as it
+ * stands (a whole read took some 700 ms on Vercel, and on a quiet site the
+ * first visitor after five minutes waited for it). Scripts that write
+ * projects without a revision (migrations, samples) show by then too.
  */
 export type ProjectSnapshot = {
   version: number;
@@ -212,15 +215,21 @@ export function heldSnapshot(): ProjectSnapshot | undefined {
 
 /**
  * The projects as the database holds them now: the snapshot held, if the
- * version still names it, for one small query; else read anew.
+ * version still names it, for one small query; else read anew. One held
+ * past `maxAge` is read again behind the request, which it still answers.
  */
 export async function projectSnapshot(): Promise<ProjectSnapshot> {
   const since = performance.now();
   const held = state.held;
-  if (!held || since - held.readAt > maxAge) return readFrom(since);
+  if (!held) return readFrom(since);
   const version = await currentVersion();
-  if (version === held.version) return held;
   // Another instance changed them. A read that began before the version
   // was asked may predate the change; one after can't.
-  return readFrom(since);
+  if (version !== held.version) return readFrom(since);
+  if (since - held.readAt > maxAge && !state.reading) {
+    // Kept alive past the response on Vercel; a failure waits for the next request.
+    const reading = readFrom(since).catch(() => {});
+    waitUntil(reading);
+  }
+  return held;
 }

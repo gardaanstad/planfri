@@ -44,6 +44,7 @@ import type { EmbedProps } from "../web/pages/embed";
 import { perRequest } from "./context";
 import type { Metadata } from "./metadata";
 import { isMobile } from "./user-agent";
+import { sharedHeaders } from "./shared-page";
 
 export type PageResult = {
   page: PageName;
@@ -52,6 +53,8 @@ export type PageResult = {
   status?: number;
   /** Its own Cache-Control; pages are the viewer's own otherwise (server/render.tsx). */
   cacheControl?: string;
+  /** The request headers a cache tells its answers apart by, besides the address. */
+  vary?: string;
   /**
    * Props the browser reads from an address of their own rather than the
    * page's data, by name: what's the same for everyone and kept for good,
@@ -173,7 +176,7 @@ function entryCrumbs(entry: Entry) {
  * page's comments), and the view's metadata and structured data; any other
  * path, or an entry nothing names, is the not-found page in it.
  */
-export const explorerPage: Loader = async (c) => {
+export const explorerPage = async (c: Context, shared = false): Promise<PageResult> => {
   const segments = new URL(c.req.url).pathname.split("/").filter(Boolean);
   const [kind, value] = segments;
   const known = isExplorerPath(segments);
@@ -233,6 +236,7 @@ export const explorerPage: Loader = async (c) => {
       mobileHint: isMobile(c.req.header("user-agent")),
       // Lesemodus, chosen in this browser: rendered so, the map not loaded.
       reading: readingAsked(jar.get(readingCookie)?.value),
+      shared: shared || undefined,
       routeProject: project?.id,
       ...more,
     } satisfies ExploreProps,
@@ -242,6 +246,8 @@ export const explorerPage: Loader = async (c) => {
     // The projects from their own address, kept by the browser and the CDN
     // until one changes: a page seen again brings only what's the viewer's.
     external: { projects: listUrl(read.list) },
+    // The page everyone shares, kept by the CDN; not a page that isn't there.
+    ...(shared && !more.notFound && sharedHeaders),
   });
 
   if (!known || (kind === "prosjekt" && !project) || (entryRef && !entry))

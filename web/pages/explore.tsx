@@ -33,6 +33,8 @@ export type ExploreProps = {
   mobileHint: boolean;
   /** Lesemodus, chosen in this browser (see `reading-mode.tsx`). */
   reading?: boolean;
+  /** The page everyone shares, kept by the CDN (see `lib/shared-page.ts`). */
+  shared?: boolean;
   routeProject?: string;
   notFound?: boolean;
 };
@@ -46,6 +48,7 @@ export default function ExplorePage(props: ExploreProps) {
       initialUserId={props.userId}
       initialComments={props.comments}
       initialRecords={props.records}
+      shared={props.shared}
     >
       <UnreadProvider initialUnread={props.unread} initialUserId={props.member}>
         <ExplorerShell

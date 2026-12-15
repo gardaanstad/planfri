@@ -32,6 +32,8 @@ export type RootProps = {
   googleEnabled: boolean;
   devLogin: boolean;
   theme: Theme | undefined;
+  /** The page everyone shares, kept by the CDN (app/lib/shared-page.ts). */
+  shared?: boolean;
 };
 
 /** Everything a page renders from, sent along as JSON to hydrate with. */
@@ -108,6 +110,9 @@ export function Document({
     <html
       lang="nb"
       data-theme={root.theme}
+      // The page everyone shares: its first script leaves it for the
+      // browser's own if the browser's cookies say it has one (web/head.ts).
+      data-shared={root.shared ? "" : undefined}
       className="h-full bg-canvas font-sans text-ink antialiased"
       // The scripts in the head set a variable and an attribute on it before
       // hydration; `data-hydrated` comes after.

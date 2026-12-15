@@ -29,6 +29,7 @@ import { Radio } from "./choice-mark";
 import { useDropdownShield } from "./dropdown-shield";
 import { iconButton, mapControlButton, mapControlDivider, mapControls } from "../lib/ui";
 import { addRoadSign, placeRoadSigns, roadSignSource } from "./road-style";
+import { warmMapPrograms } from "./map-warmup";
 import {
   addBaseImage,
   type BaseTone,
@@ -717,6 +718,9 @@ export default function ProjectMap({
     canvas.setAttribute("aria-label", label);
     mapRef.current = map;
     watchRemoval(map);
+    // The programs the map will draw with, compiled while the page is idle
+    // rather than in the frame a zoom or a project first needs them.
+    const stopWarming = preview ? undefined : warmMapPrograms(map);
     // Specs read what the map draws off the map itself (tests/support.ts),
     // only in a browser run by automation.
     if (navigator.webdriver) Object.assign(element, { mapForTests: map });
@@ -997,6 +1001,7 @@ export default function ProjectMap({
       mapRef.current = null;
       setReady(false);
       setStyled(false);
+      stopWarming?.();
       map.remove();
     };
   }, [draw, preview]);

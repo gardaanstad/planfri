@@ -5,6 +5,7 @@
  * Zooms here are the base map's, one less than the explorer's (256-pixel tiles).
  */
 import type maplibregl from "maplibre-gl";
+import { imageContext } from "./map-image";
 
 type Expression = maplibregl.ExpressionSpecification;
 type Layer = maplibregl.LayerSpecification;
@@ -182,7 +183,7 @@ export function addRoadSign(map: maplibregl.Map, id: string) {
   if (prefix !== signPrefix || (tone !== "light" && tone !== "dark")) return false;
   if (map.hasImage(id)) return true;
   const numbers = [...new Set(rest.join(":").split(";").map((part) => part.trim()))].filter(Boolean);
-  const context = document.createElement("canvas").getContext("2d");
+  const context = imageContext();
   if (!context || !numbers.length) return true;
   const font = signFont();
   context.font = font;

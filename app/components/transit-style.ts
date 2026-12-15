@@ -28,6 +28,7 @@ import {
   transitStrandSpacing,
   transitStrandWidths,
 } from "../lib/transit";
+import { imageContext } from "./map-image";
 import { transitSourceData } from "./transit-data";
 
 type Expression = maplibregl.ExpressionSpecification;
@@ -753,11 +754,11 @@ const pillUnit = 10;
 const ratio = 2;
 
 function canvas(width: number, height: number) {
-  const element = document.createElement("canvas");
-  element.width = Math.ceil(width * ratio);
-  element.height = Math.ceil(height * ratio);
-  const context = element.getContext("2d");
-  context?.scale(ratio, ratio);
+  const context = imageContext();
+  if (!context) return null;
+  context.canvas.width = Math.ceil(width * ratio);
+  context.canvas.height = Math.ceil(height * ratio);
+  context.scale(ratio, ratio);
   return context;
 }
 

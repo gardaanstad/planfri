@@ -54,9 +54,11 @@ export function getAuth() {
  * Without it there's no session to read (with the cookie cache on, Better
  * Auth answers null before anything else).
  */
-function carriesSession(requestHeaders: Headers) {
-  return requestHeaders.get("cookie")?.includes("better-auth.session_token=") ?? false;
+export function carriesSession(requestHeaders: Headers) {
+  return requestHeaders.get("cookie")?.includes(`${sessionTokenCookie}=`) ?? false;
 }
+/** The session token's cookie, as named after any `__Secure-` prefix. */
+export const sessionTokenCookie = "better-auth.session_token";
 /**
  * Reads the session without renewing it; renewal happens through
  * /api/auth/get-session, which can send cookies. From the signed cookie it

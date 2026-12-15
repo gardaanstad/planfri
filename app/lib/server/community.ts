@@ -209,15 +209,25 @@ export async function readCommunity(
       : 0,
   };
   const restJson = JSON.stringify(rest);
+  // Whether the reader is signed in, which the poll says: a page everyone
+  // shares (lib/shared-page.ts) that a member's browser was given asks for
+  // its own on learning so. In the tag too, so a member's first poll from
+  // that page isn't answered as unchanged.
+  const signedIn = !!read;
   return {
     data: { projects: snapshot.list, ...rest },
     rest,
     wire: snapshot.wire,
     list: snapshot.hash,
     // The same for both forms: each names the same projects and the rest.
-    etag: `"${createHash("sha1").update(snapshot.hash).update(restJson).digest("base64url")}"`,
+    etag: `"${createHash("sha1")
+      .update(snapshot.hash)
+      .update(restJson)
+      .update(signedIn ? "signed-in" : "")
+      .digest("base64url")}"`,
     json: () => `{"projects":${snapshot.projectsJson()},${restJson.slice(1)}`,
-    pollJson: () => `{"list":${JSON.stringify(snapshot.hash)},${restJson.slice(1)}`,
+    pollJson: () =>
+      `{"list":${JSON.stringify(snapshot.hash)},${signedIn ? `"signedIn":true,` : ""}${restJson.slice(1)}`,
   };
 }
 

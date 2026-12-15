@@ -63,10 +63,11 @@ const pageCacheControl = "private, no-cache";
  * A page's response headers, as `renderPage` sends them: also what
  * server/early.ts sends before the page is read.
  */
-export function pageHeaders(result: Pick<PageResult, "cacheControl"> = {}, link = fontPreloadHeader) {
+export function pageHeaders(result: Pick<PageResult, "cacheControl" | "vary"> = {}, link = fontPreloadHeader) {
   return {
     "Content-Type": "text/html; charset=utf-8",
     "Cache-Control": result.cacheControl ?? pageCacheControl,
+    ...(result.vary && { Vary: result.vary }),
     Link: link,
   };
 }

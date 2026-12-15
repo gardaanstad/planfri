@@ -8,6 +8,7 @@ import maplibregl from "maplibre-gl";
 import { tileIndexUrl } from "../lib/basemap";
 import darkStyle from "./basemap/dark.json";
 import ownTiles from "./basemap/tiles.json";
+import { imageContext } from "./map-image";
 import { isRoadSigns, roadSignSources, withRoadSignsOrdered, withRoads } from "./road-style";
 
 export type MapLayer = "standard" | "streets" | "osm";
@@ -225,6 +226,28 @@ export const norwegianName: maplibregl.ExpressionSpecification = [
   ["get", "name"],
 ];
 /**
+ * The overview's own tiles' fonts (scripts/basemap.ts): only the letters
+ * their labels are written in, the map's first view's in 77 kB where
+ * OpenFreeMap's fonts, 256 letters to a file, were 277 kB.
+ */
+const ownFonts: Record<string, string[]> = ownTiles.fonts;
+const ownFontPrefix = "Planfri ";
+/**
+ * A label's font, its letters from the overview's own tiles' fonts if the
+ * label is from one of those tiles: OpenFreeMap's tiles name every place
+ * internationally too (`name_int`), which the own tiles leave out. Any
+ * other label, or a font not kept here, is OpenFreeMap's as before.
+ */
+function ownLetters(font: unknown) {
+  if (!Array.isArray(font) || font.length !== 1 || !ownFonts[font[0]]) return font as maplibregl.DataDrivenPropertyValueSpecification<string[]>;
+  return [
+    "case",
+    ["all", ["has", "name"], ["!", ["has", "name_int"]]],
+    ["literal", [ownFontPrefix + font[0]]],
+    ["literal", font],
+  ] as maplibregl.DataDrivenPropertyValueSpecification<string[]>;
+}
+/**
  * Images the dark style names but OpenFreeMap's sprite lacks. They never
  * drew, so the wood fill and town dots using them go, rather than warn.
  */
@@ -281,6 +304,7 @@ export function localize(
       // Keys are only set when changed: MapLibre rejects an undefined `paint`.
       const next = { ...layer };
       if (nameField) next.layout = { ...layer.layout, "text-field": norwegianName };
+      if (standard && nameField) next.layout = { ...next.layout, "text-font": ownLetters(next.layout?.["text-font"]) };
       if (missingImage(layer.layout?.["icon-image"])) {
         next.layout = { ...next.layout };
         delete next.layout["icon-image"];
@@ -331,7 +355,7 @@ const projectMarksLayer: maplibregl.LayerSpecification = {
 function addOneway(gl: maplibregl.Map) {
   const ratio = 2;
   const side = 21 * ratio;
-  const context = document.createElement("canvas").getContext("2d");
+  const context = imageContext();
   if (!context) return;
   context.canvas.width = side;
   context.canvas.height = side;
@@ -461,7 +485,21 @@ export async function readBaseStyle(layer: MapLayer): Promise<maplibregl.StyleSp
  */
 const ownRanges: Record<string, number[]> = ownTiles.ranges;
 const openFreeMapTile = /^https:\/\/tiles\.openfreemap\.org\/planet\/[^/]+\/(\d+)\/(\d+)\/(\d+)\.pbf$/;
+const openFreeMapLetters = /^(https:\/\/tiles\.openfreemap\.org\/fonts\/)([^/]+)\/(\d+-\d+)\.pbf$/;
+/** Where a range of an own font's letters is kept on this site. */
+const ownLettersUrl = (font: string, range: string) =>
+  `${location.origin}/basemap/${ownTiles.version}/fonts/${font.toLowerCase().replaceAll(" ", "-")}/${range}.pbf.gz`;
 export const transformBasemapRequest: maplibregl.RequestTransformFunction = (url, type) => {
+  if (type === "Glyphs") {
+    const match = openFreeMapLetters.exec(url);
+    const stack = match ? decodeURIComponent(match[2]) : "";
+    if (!stack.startsWith(ownFontPrefix)) return undefined;
+    // The font's own file at OpenFreeMap, with every letter in the range.
+    const font = stack.slice(ownFontPrefix.length);
+    const theirs = `${match![1]}${encodeURIComponent(font)}/${match![3]}.pbf`;
+    if (typeof DecompressionStream === "undefined" || !ownFonts[font]?.includes(match![3])) return { url: theirs };
+    return { url: `basemap://${ownLettersUrl(font, match![3])}#${theirs}` };
+  }
   if (type !== "Tile" || typeof DecompressionStream === "undefined") return undefined;
   const match = openFreeMapTile.exec(url);
   if (!match) return undefined;
@@ -471,10 +509,10 @@ export const transformBasemapRequest: maplibregl.RequestTransformFunction = (url
   return { url: `basemap://${location.origin}/basemap/${ownTiles.version}/${z}/${x}/${y}.pbf.gz#${url}` };
 };
 /**
- * Reads a tile kept here. They're stored gzipped, and any host serves
- * them as they are, so they're unpacked here; unless something on the way
- * has unpacked them already. Self-contained: MapLibre's workers are given
- * its source (below).
+ * Reads a tile, or a range of letters, kept here. They're stored gzipped,
+ * and any host serves them as they are, so they're unpacked here; unless
+ * something on the way has unpacked them already. Self-contained:
+ * MapLibre's workers are given its source (below).
  */
 async function ownTile({ url }: { url: string }, abort: AbortController) {
   const [own, fallback] = url.slice("basemap://".length).split("#");
@@ -505,24 +543,16 @@ function addBasemapProtocol() {
 
 /**
  * Asked for as the map's code comes in, before the map is made: the tile
- * index, if the page's head hasn't brought it already, and the overview's
- * fonts for the letters all of Norway's view needs (Latin and the rest of
+ * index, if the page's head hasn't brought it already, and the letters of
+ * the overview's own tiles' labels (all of Norway's view, and the rest of
  * Europe's), which MapLibre would otherwise only ask for once the first
  * tiles were read. The browser keeps them for the map to find.
  */
 function warmBasemap() {
   void readTileIndex();
-  const glyphs = overviewStyle.glyphs;
-  if (!glyphs) return;
-  const fonts: [string, string[]][] = [
-    // Punctuation such as dashes in some names, and Romania's cities, whose
-    // letters are past Latin Extended-A and whose names are in bold.
-    ["Noto Sans Regular", ["0-255", "256-511", "8192-8447"]],
-    ["Noto Sans Bold", ["0-255", "256-511", "512-767"]],
-  ];
-  for (const [font, ranges] of fonts)
-    for (const range of ranges)
-      void fetch(glyphs.replace("{fontstack}", font).replace("{range}", range)).catch(() => {});
+  if (typeof DecompressionStream === "undefined") return;
+  for (const [font, ranges] of Object.entries(ownFonts))
+    for (const range of ranges) void fetch(ownLettersUrl(font, range)).catch(() => {});
 }
 if (typeof window !== "undefined") {
   addBasemapProtocol();
