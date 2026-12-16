@@ -75,6 +75,7 @@ import {
   type SuggestionMutation,
   type SuggestionStatus,
   tipTitle,
+  unpublished,
 } from "../lib/suggestions";
 import {
   button,
@@ -938,11 +939,15 @@ function filledNames(read: { filled: RawInputField[]; patch: Partial<Project> })
 /** The second line, before the date: what the suggestion is about. */
 function summary(suggestion: Suggestion): string {
   if (suggestion.kind === "agent") {
-    // Published by the agent: a drawing for a project, or a new project.
-    if (suggestion.selfPublished)
-      return suggestion.data.published
+    // Published by the agent: a change to a project, or a new project.
+    if (suggestion.selfPublished) {
+      const changed = suggestion.data.published;
+      if (!changed) return categoryLabels(suggestion.project?.categories ?? []).join(", ") || "Nytt prosjekt";
+      const ids: FieldId[] = changed.fields ?? ["geometry"];
+      return ids.length === 1 && ids[0] === "geometry"
         ? "Tegning lagt til"
-        : categoryLabels(suggestion.project?.categories ?? []).join(", ") || "Nytt prosjekt";
+        : `Endret ${joinNames(ids.map((id) => fields[id].label.toLowerCase()))}`;
+    }
     const read = readRawInput(suggestion.data.raw, blankProject);
     if ("error" in read) return read.error;
     return suggestion.projectId
@@ -1500,10 +1505,22 @@ function PublishedBody({
 }) {
   const { projects } = useCommunity();
   const current = suggestion.project;
+  const changed = suggestion.data.published;
+  // A change: what it replaced, and the project as it stands.
+  const ids = changed?.fields?.filter((id) => id !== "geometry") ?? [];
   return (
     <div className="space-y-3">
       <DrawingNote data={suggestion.data} />
-      {current ? (
+      {current && changed && ids.length ? (
+        <ChangeList
+          ids={changed.fields ?? ids}
+          before={asListed(unpublished(current, changed.base), projects)}
+          after={asListed(current, projects)}
+          queue={false}
+          excluded={[]}
+          onExclude={() => {}}
+        />
+      ) : current ? (
         <ProjectBody
           project={asListed(current, projects)}
           editing={false}
@@ -1936,7 +1953,11 @@ function SuggestionRow({
                       disabled={busy}
                       onClick={reject}
                     >
-                      {published ? "Avpubliser prosjektet" : "Avvis forslag"}
+                      {!published
+                        ? "Avvis forslag"
+                        : suggestion.kind === "agent" && suggestion.data.published
+                          ? "Angre endringen"
+                          : "Avpubliser prosjektet"}
                     </button>
                   </div>
                 </div>

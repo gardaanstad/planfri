@@ -12,10 +12,12 @@ import { agentFeedback, submitAgentSuggestion } from "@/app/lib/server/suggestio
  * bearer token. A new project needs no drawing: the moderator draws it. One
  * whose title a project on Planfri already has changes that project.
  *
- * With `publish`, a new project whose drawing the script graded sure (or a
- * drawing for a project without one) goes on the map at once, if the
- * site's own checks agree (see `server/agent-publish.ts`); moderators look
- * it over afterwards. Else it waits in Forslag, and `held` says why. A
+ * A change to a project goes up at once, if the site's own checks agree;
+ * its drawing too, with `publish`, when the script graded it sure and the
+ * project had none, else the drawing waits in Forslag. With `publish`, a
+ * new project whose drawing is sure goes on the map at once too (see
+ * `server/agent-publish.ts`); moderators look it over afterwards. What
+ * waits in Forslag comes back with `held`, saying why. A
  * change that changes nothing is refused, and so is a second suggestion
  * about a project while the first waits, unless it's to `replace` it.
  *
@@ -41,7 +43,7 @@ const bodySchema = z.object({
       osm: z.array(z.string().regex(/^[nwr]\d{1,12}$/)).max(60).optional(),
     })
     .optional(),
-  /** Publish at once, without review, if it may stand. */
+  /** Publish a new project, or a change's drawing, at once if the drawing is sure. */
   publish: z.boolean().default(false),
   /** Take the place of the agent's suggestion about the same project still waiting. */
   replace: z.boolean().default(false),

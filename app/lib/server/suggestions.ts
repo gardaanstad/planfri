@@ -187,7 +187,10 @@ export async function submitAgentSuggestion(input: {
   note: string;
   /** How its drawing was made, by the research script. */
   drawing?: AgentDrawingInfo;
-  /** Publish at once if it may stand (see `publishAgent`). */
+  /**
+   * Publish a new project at once, or a change's drawing, if its drawing
+   * is sure; a change's other fields go up regardless (see `publishAgent`).
+   */
   publish?: boolean;
   /** Take the place of the agent's suggestion about it still waiting, if any. */
   replace?: boolean;
@@ -293,23 +296,30 @@ export async function submitAgentSuggestion(input: {
     data,
     createdAt: now,
   });
-  if (!input.publish) return { id, projectId, matched, published: false, ...changing };
+  // A change to a project goes up at once if it may; a new project only
+  // when asked, with a sure drawing.
+  if (!input.publish && !projectId) return { id, projectId, matched, published: false, ...changing };
   const publication = await publishAgent({
     id,
     raw: input.raw,
     projectId,
     drawing: input.drawing,
+    publish: input.publish ?? false,
   });
   if (publication.published) {
-    // What it changes besides the drawing waits for a moderator.
-    if (publication.rest)
+    // Its drawing, when it may not go up, waits for a moderator.
+    if (publication.waiting)
       await db.insert(suggestion).values({
         id: crypto.randomUUID(),
         kind: "agent",
         userId: agentUserId,
         projectId: publication.projectId,
         note: input.note,
-        data: { raw: publication.rest },
+        data: {
+          raw: publication.waiting.raw,
+          ...(input.drawing && { drawing: input.drawing }),
+          held: publication.waiting.held,
+        },
         createdAt: now,
       });
     return {
@@ -318,7 +328,7 @@ export async function submitAgentSuggestion(input: {
       matched,
       published: true,
       url: publication.url,
-      ...(publication.rest && { rest: true }),
+      ...(publication.waiting && { held: publication.waiting.held }),
       ...changing,
     };
   }

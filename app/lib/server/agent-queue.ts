@@ -179,8 +179,10 @@ export async function agentQueueItem(id: string) {
 
 /**
  * Replaces what a suggestion holds with an agent's research: an agent's
- * own, wholly (its drawing kept when the research names none), and with
- * `publish` published if its drawing is sure and the site's checks agree;
+ * own, wholly (its drawing kept when the research names none), and
+ * published as when sent: a change to a project at once (its drawing with
+ * `publish`, if sure), a new project with `publish` and a sure drawing, if
+ * the site's checks agree;
  * a member's new project, filled in, to wait for a moderator. A member's
  * correction or tip isn't the agent's to change.
  */
@@ -221,20 +223,33 @@ export async function updateQueued(
       .update(suggestion)
       .set({ data: stored, ...(input.note !== undefined && { note: input.note }) })
       .where(and(eq(suggestion.id, id), eq(suggestion.status, "pending")));
-    if (!input.publish) return { id, projectId: row.projectId ?? undefined, published: false };
-    const publication = await publishAgent({ id, raw, projectId: row.projectId ?? undefined, drawing });
+    // An agent's change to a project goes up at once if it may, as when sent.
+    if (!input.publish && !row.projectId) return { id, projectId: undefined, published: false };
+    const publication = await publishAgent({
+      id,
+      raw,
+      projectId: row.projectId ?? undefined,
+      drawing,
+      publish: input.publish ?? false,
+    });
     if (publication.published) {
-      if (publication.rest)
+      if (publication.waiting)
         await db.insert(suggestion).values({
           id: crypto.randomUUID(),
           kind: "agent",
           userId: agentUserId,
           projectId: publication.projectId,
           note: input.note ?? row.note,
-          data: { raw: publication.rest },
+          data: { raw: publication.waiting.raw, ...(drawing && { drawing }), held: publication.waiting.held },
           createdAt: now,
         });
-      return { id, projectId: publication.projectId, published: true, url: publication.url, ...(publication.rest && { rest: true }) };
+      return {
+        id,
+        projectId: publication.projectId,
+        published: true,
+        url: publication.url,
+        ...(publication.waiting && { held: publication.waiting.held }),
+      };
     }
     await db.update(suggestion).set({ data: { ...stored, held: publication.held } }).where(eq(suggestion.id, id));
     return { id, projectId: row.projectId ?? undefined, published: false, held: publication.held };

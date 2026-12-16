@@ -2,14 +2,14 @@ import "server-only";
 import { and, eq } from "drizzle-orm";
 import { getDb } from "../db/client";
 import { suggestion } from "../db/schema";
-import { readAgentChange, readAgentProject, splitDrawing } from "../agent-project";
+import { appliedAgentChange, readAgentChange, readAgentProject, splitDrawing } from "../agent-project";
 import { drawingProblems, type ExistingProject } from "../agent-drawing";
 import { projectSchema } from "../community-rules";
 import { isDot, type Project } from "../data";
 import { placesAt } from "../places";
 import { projectChecks } from "../project-checks";
 import { fields } from "../project-draft";
-import { agentUserId, type AgentDrawingInfo, type SuggestionData } from "../suggestions";
+import { agentUserId, type AgentDrawingInfo, type PublishedBase, type SuggestionData, unpublished } from "../suggestions";
 import { joinNames } from "../raw-input";
 import { siteURL } from "../auth";
 import { deleteProject, findProject, saveProject } from "./community";
@@ -18,17 +18,18 @@ import { serverNow } from "./clock";
 import { projectSnapshot } from "./project-snapshot";
 
 /**
- * Agents publishing without review: a new project whose drawing the
- * research script graded sure (see app/lib/agent-drawing.ts), or a drawing
- * for a project that has none, goes on the map at once when the site's own
- * checks agree. Its suggestion is kept as approved by the agent itself, and
- * Forslag lists it under "Publisert av agent" until a moderator has looked
- * it over (`confirmPublished`) or taken it back (`unpublish`).
+ * Agents publishing without review. A change to a project on Planfri goes
+ * up at once when the site's own checks agree: its fields as the editor
+ * would save them, and its drawing too when the research script graded it
+ * sure (sent with `publish`) and the project had none. A new project goes
+ * up when its drawing is sure. Its suggestion is kept as approved by the
+ * agent itself, with what it replaced, and Forslag lists it under
+ * "Publisert av agent" until a moderator has looked it over
+ * (`confirmPublished`) or taken it back (`unpublish`).
  *
- * A drawing sent with other changes to a project goes up on its own; the
- * rest waits in Forslag as a suggestion of its own. Anything else the
- * agent sends, or what these checks hold back, waits in Forslag, with why
- * it wasn't published.
+ * A change whose drawing may not go up publishes the rest, and the drawing
+ * waits in Forslag as a suggestion of its own, with why. Anything else the
+ * checks hold back waits in Forslag whole, with why it wasn't published.
  */
 
 /** The projects as the server holds them, as drawings to compare with. */
@@ -51,13 +52,37 @@ function seriousIssues(project: Project) {
     .map((issue) => issue.reason);
 }
 
+/** Why a drawing may not go up without review; none when it may. */
+function drawingHeld(drawing: AgentDrawingInfo | undefined, publish: boolean) {
+  if (!drawing) return ["Forslaget har ingen tegning fra research-skriptet"];
+  if (drawing.grade !== "sure")
+    return [`Tegningen er ikke sikker (${drawing.grade === "likely" ? "sannsynlig" : "skisse"})`];
+  if (!publish) return ["Tegningen ble ikke sendt for publisering"];
+  return [];
+}
+
+/**
+ * What a published change replaced of the stored project (`record`), key by
+ * key: `null` where it had none. The keys are those the change made differ
+ * from the project as it read it (`before`).
+ */
+function replaced(record: Project, before: Project, after: Project): PublishedBase {
+  const base: Record<string, unknown> = {};
+  for (const key of new Set([...Object.keys(before), ...Object.keys(after)]) as Set<keyof Project>) {
+    if (key === "updated") continue;
+    if (JSON.stringify(before[key] ?? null) !== JSON.stringify(after[key] ?? null))
+      base[key] = record[key] ?? null;
+  }
+  return base as PublishedBase;
+}
+
 export type Publication =
   | {
       published: true;
       projectId: string;
       url: string;
-      /** A change's other fields, left for a moderator: the research without its drawing. */
-      rest?: string;
+      /** A change's drawing, held back for a moderator: its research alone, and why. */
+      waiting?: { raw: string; held: string[] };
     }
   | { published: false; held: string[] };
 
@@ -71,88 +96,114 @@ export async function publishAgent(input: {
   /** The project it changes, by id; none for a new project. */
   projectId?: string;
   drawing?: AgentDrawingInfo;
+  /** Asked to publish its drawing, which the agent graded sure and looked at. */
+  publish: boolean;
 }): Promise<Publication> {
-  const held: string[] = [];
-  if (!input.drawing) held.push("Forslaget har ingen tegning fra research-skriptet");
-  else if (input.drawing.grade !== "sure")
-    held.push(`Tegningen er ikke sikker (${input.drawing.grade === "likely" ? "sannsynlig" : "skisse"})`);
+  if (input.projectId) return publishChange({ ...input, projectId: input.projectId });
+  const held = drawingHeld(input.drawing, input.publish);
   if (held.length) return { published: false, held };
 
-  const snapshot = await projectSnapshot();
-  const projects = snapshot.open();
+  const projects = (await projectSnapshot()).open();
   const now = serverNow();
-  let project: Project;
-  let base: Pick<Project, "geometry" | "geometryType" | "center"> | undefined;
-  let split: ReturnType<typeof splitDrawing> | undefined;
-  if (!input.projectId) {
-    const read = readAgentProject(input.raw, projects, undefined, now);
-    if (!read) return { published: false, held: ["Forslaget har ingen tegning"] };
-    if (read.invalid.length)
-      held.push(
-        `Må rettes: ${joinNames(read.invalid.map((id) => fields[id].label.toLowerCase()))}`,
-      );
-    project = read.project;
-  } else {
-    const current = await findProject(input.projectId);
-    if (current.geometry.length > 1 || (current.geometry.length && !isDot(current)))
-      held.push("Prosjektet er alt tegnet; en ny tegning ser en moderator på");
-    const change = readAgentChange(input.raw, current, projects);
-    if ("error" in change) return { published: false, held: [change.error] };
-    if (!change.ids.includes("geometry")) held.push("Endringen har ingen ny tegning");
-    if (held.length) return { published: false, held };
-    // The drawing goes on the map; anything else it changes waits for a
-    // moderator, as a suggestion of its own.
-    if (change.ids.some((id) => id !== "geometry")) split = splitDrawing(input.raw);
-    const geometry = change.draft.geometry;
-    project = {
-      ...current,
-      geometry,
-      geometryType: change.draft.geometryType,
-      center: change.draft.center,
-    };
-    base = { geometry: current.geometry, geometryType: current.geometryType, center: current.center };
-  }
+  const read = readAgentProject(input.raw, projects, undefined, now);
+  if (!read) return { published: false, held: ["Forslaget har ingen tegning"] };
+  if (read.invalid.length)
+    held.push(`Må rettes: ${joinNames(read.invalid.map((id) => fields[id].label.toLowerCase()))}`);
+  const project = read.project;
   held.push(...drawingProblems(project, drawn(projects), placesAt));
   held.push(...seriousIssues(project));
-  if (!input.projectId) {
-    const same = projects.find(
-      (other) => other.title.trim().toLocaleLowerCase("nb") === project.title.trim().toLocaleLowerCase("nb"),
-    );
-    if (same) held.push(`Planfri har alt «${same.title}» (${same.id})`);
-  }
+  const same = projects.find(
+    (other) => other.title.trim().toLocaleLowerCase("nb") === project.title.trim().toLocaleLowerCase("nb"),
+  );
+  if (same) held.push(`Planfri har alt «${same.title}» (${same.id})`);
   const parsed = projectSchema.safeParse(project);
   if (!parsed.success) held.push(`Prosjektet kan ikke lagres som det er: ${parsed.error.issues[0]?.message ?? "ugyldig"}`);
   if (held.length) return { published: false, held };
 
-  const db = getDb();
-  const record = db
+  const record = getDb()
+    .update(suggestion)
+    .set({ status: "approved", reviewerId: agentUserId, reviewedAt: now, projectId: project.id })
+    .where(eq(suggestion.id, input.id));
+  const [saved] = await saveProject(
+    parsed.data as Project,
+    true,
+    { userId: agentUserId, suggestionId: input.id },
+    Boolean(project.partOf),
+    [record],
+  );
+  return { published: true, projectId: saved.id, url: `${siteURL()}/prosjekt/${saved.slug ?? saved.id}` };
+}
+
+/**
+ * An agent's change to a project, published as the editor would save it:
+ * its drawing only when it may go up without review, else left to wait.
+ */
+async function publishChange(input: {
+  id: string;
+  raw: string;
+  projectId: string;
+  drawing?: AgentDrawingInfo;
+  publish: boolean;
+}): Promise<Publication> {
+  const projects = (await projectSnapshot()).open();
+  const current = await findProject(input.projectId);
+  const change = readAgentChange(input.raw, current, projects);
+  if ("error" in change) return { published: false, held: [change.error] };
+  if (!change.ids.length) return { published: false, held: ["Endringen endrer ingenting"] };
+
+  // The drawing, when it may not go up, waits on its own.
+  let ids = change.ids;
+  let drawingWaits: string[] = [];
+  if (ids.includes("geometry")) {
+    drawingWaits = drawingHeld(input.drawing, input.publish);
+    if (current.geometry.length > 1 || (current.geometry.length && !isDot(current)))
+      drawingWaits.push("Prosjektet er alt tegnet; en ny tegning ser en moderator på");
+    if (!drawingWaits.length) {
+      const { project } = appliedAgentChange(change, ["geometry"]);
+      drawingWaits = drawingProblems(project, drawn(projects), placesAt);
+    }
+    if (drawingWaits.length) ids = ids.filter((id) => id !== "geometry");
+  }
+  if (!ids.length) return { published: false, held: drawingWaits };
+
+  const held: string[] = [];
+  const invalid = change.invalid.filter((id) => ids.includes(id));
+  if (invalid.length)
+    held.push(`Må rettes: ${joinNames(invalid.map((id) => fields[id].label.toLowerCase()))}`);
+  const { project, membership } = appliedAgentChange(change, ids);
+  // Only what the change brings: a project already off isn't the agent's to answer for.
+  const already = new Set(seriousIssues(change.before));
+  held.push(...seriousIssues(project).filter((reason) => !already.has(reason)));
+  const parsed = projectSchema.safeParse(project);
+  if (!parsed.success) held.push(`Prosjektet kan ikke lagres som det er: ${parsed.error.issues[0]?.message ?? "ugyldig"}`);
+  if (held.length) return { published: false, held: [...held, ...drawingWaits] };
+
+  const split = drawingWaits.length ? splitDrawing(input.raw) : undefined;
+  const record = getDb()
     .update(suggestion)
     .set({
       status: "approved",
       reviewerId: agentUserId,
-      reviewedAt: now,
-      projectId: project.id,
-      ...(base && {
-        data: {
-          raw: split?.drawing ?? input.raw,
-          drawing: input.drawing,
-          published: { base },
-        } satisfies SuggestionData,
-      }),
+      reviewedAt: serverNow(),
+      data: {
+        raw: split?.rest ?? input.raw,
+        ...(!split && input.drawing && { drawing: input.drawing }),
+        published: { base: replaced(current, change.before, parsed.data as Project), fields: ids },
+      } satisfies SuggestionData,
     })
     .where(eq(suggestion.id, input.id));
   const [saved] = await saveProject(
     parsed.data as Project,
-    !input.projectId,
+    false,
     { userId: agentUserId, suggestionId: input.id },
-    !input.projectId && Boolean(project.partOf),
+    membership,
     [record],
   );
   return {
     published: true,
     projectId: saved.id,
     url: `${siteURL()}/prosjekt/${saved.slug ?? saved.id}`,
-    ...(split?.rest && { rest: split.rest }),
+    ...(split && { waiting: { raw: split.drawing, held: drawingWaits } }),
   };
 }
 
@@ -191,7 +242,7 @@ export async function unpublish(moderatorId: string, id: string, reason: string)
     const current = await findProject(row.projectId);
     const by = { userId: moderatorId };
     if (data.published?.base) {
-      await saveProject({ ...current, ...data.published.base }, false, by);
+      await saveProject(unpublished(current, data.published.base), false, by);
       return;
     }
     // Kept, rejected, without the project it made; deleting the project

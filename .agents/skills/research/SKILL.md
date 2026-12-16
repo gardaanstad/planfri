@@ -1,6 +1,6 @@
 ---
 name: research
-description: Research Norwegian infrastructure or building projects, current or historical, on the web (dates, phases, milestones, developer, budget, a quotable description), draw them from OpenStreetMap and Kartverket with the research script, and send them to Planfri as "Agent": published at once when the drawing is sure, else to Forslag for a moderator. One project ("$research dobbeltspor moss"), many ("$research Find any missing large infrastructure projects in Norway", "$research archive: railways opened 1990–2010"), or what waits in Forslag ("$research draw the queue's projects without a map", "$research review members' suggestions"). Use when the user writes `$research …` or `/research …`.
+description: Research Norwegian infrastructure or building projects, current or historical, on the web (dates, phases, milestones, developer, budget, a quotable description), draw them from OpenStreetMap and Kartverket with the research script, and send them to Planfri as "Agent": published at once when correcting a project on Planfri or when the drawing is sure, else to Forslag for a moderator. One project ("$research dobbeltspor moss"), many ("$research Find any missing large infrastructure projects in Norway", "$research archive: railways opened 1990–2010"), or what waits in Forslag ("$research draw the queue's projects without a map", "$research review members' suggestions"). Use when the user writes `$research …` or `/research …`.
 ---
 
 # Research for Planfri
@@ -8,8 +8,10 @@ description: Research Norwegian infrastructure or building projects, current or 
 Each project found goes to Planfri as "Agent", drawn: you name what its
 line or area is made of (OpenStreetMap, the developer's map data, a plan
 drawing) and the research script builds it, grades it and draws a preview
-you look at. A drawing graded **sure** that looks right is
-published at once; anything else waits in Forslag for a moderator.
+you look at. Corrections to a project on Planfri are published at once;
+so is a new project, or a drawing, graded **sure** that looks right.
+Anything else waits in Forslag for a moderator, who also looks over what
+went up.
 
 **Accuracy beats completeness.** Every value needs a page you opened this
 session; a key left out costs nothing. Never fill a gap from memory.
@@ -95,6 +97,8 @@ plain `e39.json` is another's file overwritten.
    check again. Open the preview it prints (Read the PNG).
 5. `suggest <file> [--note "…"] [--sure]`. `--sure` only when `check`
    graded the drawing `sure` and the preview shows the right thing.
+   Changes to a project on Planfri go up at once without it, so send only
+   what you're sure of.
    (`--local` targets this worktree's dev server, for testing.)
 6. Reply with one line: `Publisert: <title> — <url>`, `Sendt: <title> —
    ny|endring <id>[, <what to know>]` or `Ikke sendt: <title> — <why>`.
@@ -244,8 +248,8 @@ matches theirs. If it lies over a project on Planfri, that may be the same
 project: `show` it and send your changes to it instead.
 
 A project on Planfri without a drawing (`show` says "not drawn"): add
-`drawing` to its file. With `--sure` the drawing is published at once and
-any other changes in the file wait in Forslag.
+`drawing` to its file. The other changes in the file are published at
+once; with `--sure` the drawing too, else it waits in Forslag.
 
 **The note** is for the moderator: Norwegian, at most two short lines, no
 links (they belong in the sources), only what they must know: what you

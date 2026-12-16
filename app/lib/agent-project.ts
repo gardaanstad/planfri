@@ -110,9 +110,9 @@ export function readAgentProject(
 const drawingKeys = ["drawing", "geometry", "shape", "point", "address"];
 
 /**
- * An agent's change split in two: its drawing alone, which may be published
- * at once, and the rest, for a moderator. No rest when it changes only the
- * drawing.
+ * An agent's change split in two: its drawing alone, for a moderator when
+ * it may not be published at once, and the rest, published. No rest when it
+ * changes only the drawing.
  */
 export function splitDrawing(raw: string): { drawing: string; rest?: string } {
   let research: Record<string, unknown>;

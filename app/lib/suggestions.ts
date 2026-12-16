@@ -8,6 +8,7 @@ import {
   withEvents,
   withPhotos,
 } from "./data";
+import type { FieldId } from "./project-draft";
 import { withTimeline } from "./timeline";
 
 export type SuggestionKind = "project" | "correction" | "update" | "agent";
@@ -97,9 +98,24 @@ export type AgentData = {
   drawing?: AgentDrawingInfo;
   /** Asked to be published at once, but held back for a moderator: why. */
   held?: string[];
-  /** Published at once as a drawing for a project: the drawing it replaced, to put back. */
-  published?: { base: Pick<Project, "geometry" | "geometryType" | "center"> };
+  /**
+   * Published at once as a change to a project: what it replaced, to put
+   * back, and the fields it changed (none for an early drawing alone).
+   */
+  published?: { base: PublishedBase; fields?: FieldId[] };
 };
+/** What a published change replaced, by key: `null` where the project had none. */
+export type PublishedBase = { [K in keyof Project]?: Project[K] | null };
+
+/** A project with what a published change replaced put back. */
+export function unpublished(current: Project, base: PublishedBase): Project {
+  const next: Record<string, unknown> = { ...current };
+  for (const [key, value] of Object.entries(base)) {
+    if (value === null) delete next[key];
+    else next[key] = value;
+  }
+  return next as Project;
+}
 /**
  * What an agent made of a suggestion waiting in Forslag, a member's or an
  * agent's, for the moderator who reviews it (`app/lib/server/agent-queue.ts`):

@@ -1041,7 +1041,7 @@ test("an agent's sure drawing is published at once, else held with why; moderato
   await row.locator("[data-row-toggle]").click();
   await expect(row.locator("[data-drawing-note]")).toContainText("Tegning · Sikker: Bygningen på Testveien 1");
   await row.getByRole("button", { name: "Avpubliser", exact: true }).click();
-  await row.getByRole("button", { name: "Avpubliser prosjektet" }).click();
+  await row.getByRole("button", { name: "Angre endringen" }).click();
   await expect(row).toHaveCount(0);
   await expect
     .poll(async () => (await readProject(request, dotted.id)).geometry)
@@ -1070,7 +1070,7 @@ test("an agent's sure drawing is published at once, else held with why; moderato
   });
 });
 
-test("an agent's change must change something, one waits per project, a sure drawing goes up with the rest waiting, and feedback tells what was turned down", async ({
+test("an agent's change must change something and goes up at once, its drawing only when sure, one waits per project, and feedback tells what was turned down", async ({
   request,
 }) => {
   const moderator = await member({
@@ -1100,19 +1100,23 @@ test("an agent's change must change something, one waits per project, a sure dra
   const same = await change({ website: "https://example.org/a" });
   expect(same.status()).toBe(422);
 
-  // One waits; a second is refused while it does, unless it replaces it.
-  expect((await change({ website: "https://example.org/b" })).status()).toBe(201);
-  const second = await change({ website: "https://example.org/c" });
-  expect(second.status()).toBe(409);
-  expect(((await second.json()) as { error: string }).error).toContain("nettside");
-  expect((await change({ website: "https://example.org/c" }, { replace: true })).status()).toBe(201);
-  const waiting = (lists: SuggestionLists) =>
-    lists.queue?.filter((item) => item.kind === "agent" && item.projectId === project.id) ?? [];
-  const [replaced, ...others] = waiting(await lists(request, moderator));
-  expect(others).toEqual([]);
-  expect(replaced.kind === "agent" && replaced.data.raw).toContain("https://example.org/c");
+  // A change goes up at once, for a moderator to look over, and taken back it's undone.
+  const website = await change({ website: "https://example.org/b" });
+  expect(website.status(), await website.text()).toBe(201);
+  const sent = (await website.json()) as { id: string; published: boolean };
+  expect(sent.published).toBe(true);
+  expect((await readProject(request, project.id)).website).toBe("https://example.org/b");
+  const looked = await lists(request, moderator);
+  expect(looked.published?.find((item) => item.id === sent.id)).toMatchObject({
+    selfPublished: true,
+    data: { published: { base: { website: "https://example.org/a" }, fields: ["website"] } },
+  });
+  expect(
+    (await mutation(request, "/api/suggestions", { action: "unpublish", id: sent.id, reason: "Feil side" }, moderator)).ok(),
+  ).toBe(true);
+  expect((await readProject(request, project.id)).website).toBe("https://example.org/a");
 
-  // A sure drawing with other changes: the drawing goes up, the rest waits.
+  // A drawing not sure waits; a second is refused while it does, unless it replaces it.
   const ring = (
     [
       spot,
@@ -1121,39 +1125,63 @@ test("an agent's change must change something, one waits per project, a sure dra
       [spot[0] + 0.001, spot[1]],
     ] as [number, number][]
   ).map(stored);
-  const drawn = await change(
-    {
-      budget: "2 mrd.",
-      drawing: { building: "Testveien 2, 2660 Dombås" },
-      shape: "area",
-      geometry: ring,
-    },
-    {
-      drawing: { grade: "sure", how: "Bygningen på Testveien 2, 2660 Dombås i OpenStreetMap", issues: [] },
-      publish: true,
-      replace: true,
-    },
-  );
+  const sketch = (budget?: string) => ({
+    ...(budget && { budget }),
+    drawing: { building: "Testveien 2, 2660 Dombås" },
+    shape: "area",
+    geometry: ring,
+  });
+  const likely = { grade: "likely", how: "Bygningen på Testveien 2, 2660 Dombås i OpenStreetMap", issues: ["Uten navn"] };
+  const held = await change(sketch(), { drawing: likely, publish: true });
+  expect(held.status()).toBe(201);
+  expect(await held.json()).toMatchObject({ published: false, held: ["Tegningen er ikke sikker (sannsynlig)"] });
+  expect((await readProject(request, project.id)).geometry).toEqual([spot]);
+  const second = await change(sketch(), { drawing: likely, publish: true });
+  expect(second.status()).toBe(409);
+  const waiting = (lists: SuggestionLists) =>
+    lists.queue?.filter((item) => item.kind === "agent" && item.projectId === project.id) ?? [];
+
+  // A sure drawing with other changes, in its place: all of it goes up.
+  const drawn = await change(sketch("2 mrd."), {
+    drawing: { ...likely, grade: "sure", issues: [] },
+    publish: true,
+    replace: true,
+  });
   expect(drawn.status()).toBe(201);
-  expect(await drawn.json()).toMatchObject({ published: true, rest: true });
-  const now = await readProject(request, project.id);
+  expect(await drawn.json()).toMatchObject({ published: true });
+  let now = await readProject(request, project.id);
   expect(now.geometry).toEqual(ring);
-  expect(now.budget).toBeUndefined();
+  expect(now.budget).toBe(2e9);
+  expect(waiting(await lists(request, moderator))).toEqual([]);
+
+  // A new drawing for a project drawn already waits; the rest goes up.
+  const redrawn = await change(
+    { budget: "3 mrd.", ...sketch(), geometry: ring.map(([y, x]) => stored([y, x + 0.001])) },
+    { drawing: { ...likely, grade: "sure", issues: [] }, publish: true },
+  );
+  expect(redrawn.status()).toBe(201);
+  expect(await redrawn.json()).toMatchObject({
+    published: true,
+    held: ["Prosjektet er alt tegnet; en ny tegning ser en moderator på"],
+  });
+  now = await readProject(request, project.id);
+  expect(now.budget).toBe(3e9);
+  expect(now.geometry).toEqual(ring);
   const [rest] = waiting(await lists(request, moderator));
   const restRaw = rest.kind === "agent" ? JSON.parse(rest.data.raw) : {};
-  expect(restRaw).toMatchObject({ budget: "2 mrd." });
-  expect(restRaw.geometry).toBeUndefined();
+  expect(restRaw.geometry).toHaveLength(4);
+  expect(restRaw.budget).toBeUndefined();
 
   // Turned down, and the agent hears why.
   expect(
-    (await mutation(request, "/api/suggestions", { action: "reject", id: rest.id, reason: "Feil budsjett" }, moderator)).ok(),
+    (await mutation(request, "/api/suggestions", { action: "reject", id: rest.id, reason: "Feil tegning" }, moderator)).ok(),
   ).toBe(true);
   const feedback = await request.get("/api/agent?days=1", {
     headers: { Authorization: "Bearer test-agent-token" },
   });
   expect(feedback.status()).toBe(200);
   expect(((await feedback.json()) as { turnedDown: { title: string; reason: string }[] }).turnedDown).toContainEqual(
-    expect.objectContaining({ title: project.title, reason: "Feil budsjett" }),
+    expect.objectContaining({ title: project.title, reason: "Feil tegning" }),
   );
   expect((await request.get("/api/agent")).status()).toBe(401);
 });

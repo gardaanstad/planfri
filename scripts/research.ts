@@ -60,13 +60,14 @@
  * `suggest` of the same file.
  *
  * `suggest` sends the answer, checked as `check` does (or as `check` last
- * passed it), to Planfri's Forslag as "Agent" (`/api/agent`): a new
- * project, or changes to the one it names or has the same title. A drawing
- * goes with its line or area, an address with its spot. With `--sure` (the
- * drawing graded sure by a `check` whose preview the agent looked at) a
- * new project, or a drawing for a project without one, is published at
- * once if the site's own checks agree, any other changes waiting in
- * Forslag; else it all waits there. Planfri refuses a second suggestion
+ * passed it), to Planfri as "Agent" (`/api/agent`): a new project, or
+ * changes to the one it names or has the same title. A drawing goes with
+ * its line or area, an address with its spot. Changes to a project are
+ * published at once if the site's own checks agree; its drawing too with
+ * `--sure` (graded sure by a `check` whose preview the agent looked at)
+ * when the project had none, else the drawing waits in Forslag. A new
+ * project is published at once with `--sure`; else it waits in Forslag
+ * for a moderator. Planfri refuses a second suggestion
  * about a project while the agent's first waits, unless `--replace`. It
  * goes to www.planfri.no with `PLANFRI_AGENT_TOKEN` (from the environment
  * or `~/.config/planfri/agent.env`), or with `--local` to this worktree's
@@ -1237,7 +1238,6 @@ async function suggestCommand(args: string[]) {
     projectId?: string;
     matched?: boolean;
     published?: boolean;
-    rest?: boolean;
     url?: string;
     held?: string[];
     changes?: string[];
@@ -1251,12 +1251,11 @@ async function suggestCommand(args: string[]) {
     );
     process.exit(1);
   }
-  if (body.published)
-    console.log(
-      `Published at once${body.url ? `: ${body.url}` : ""}. Moderators look it over in Forslag.${
-        body.rest ? " The other changes wait in Forslag for a moderator." : ""
-      }`,
-    );
+  if (body.published) {
+    console.log(`Published at once${body.url ? `: ${body.url}` : ""}. Moderators look it over in Forslag.`);
+    if (body.held?.length)
+      console.log(`The drawing waits in Forslag for a moderator, as:\n${body.held.map((why) => `- ${why}`).join("\n")}`);
+  }
   else if (located.suggestion) {
     console.log(`Updated the suggestion in Forslag; it waits for a moderator.`);
     if (body.changes) console.log(`It fills in: ${body.changes.join(", ")}.`);
@@ -1270,7 +1269,7 @@ async function suggestCommand(args: string[]) {
           : "Sent to Forslag as a new project.",
     );
     if (body.changes) console.log(`It changes: ${body.changes.join(", ")}.`);
-    if (sure && body.held?.length)
+    if ((sure || body.projectId) && body.held?.length)
       console.log(`Not published at once; a moderator approves it, as:\n${body.held.map((why) => `- ${why}`).join("\n")}`);
   }
   for (const warning of body.warnings ?? []) console.log(`- ${warning}`);
