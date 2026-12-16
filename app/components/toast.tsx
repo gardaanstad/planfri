@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { Component, useEffect, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 
 type Manager = {
@@ -93,6 +93,23 @@ export function attachToasts(next: Manager) {
 const ToastView = dynamic(() => import("./toast-view"), { ssr: false });
 
 /**
+ * Toasts' code loads on its own while the page is idle, not as anything is
+ * asked for: should it fail (a deploy since the page came, a phone that
+ * lost the network), the page goes without toasts rather than past its
+ * error boundary (web/page-error-boundary.tsx), which would load it again
+ * under the reader.
+ */
+class WithoutToasts extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
+
+/**
  * Renders every toast. Mounted once, in the root layout. Nothing shows until
  * a toast does, so their code loads once the page is idle, or at once for
  * the first toast.
@@ -123,5 +140,9 @@ export function Toaster() {
       requestView = () => {};
     };
   }, []);
-  return load ? <ToastView /> : null;
+  return load ? (
+    <WithoutToasts>
+      <ToastView />
+    </WithoutToasts>
+  ) : null;
 }

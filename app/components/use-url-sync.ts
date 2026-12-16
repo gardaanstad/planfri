@@ -55,16 +55,18 @@ export function useUrlSync({
   const { query, status, category, sort, year } = state;
   useEffect(() => {
     const last = current.current;
-    const typed =
-      last.query !== query &&
+    // The search as it's typed, and Tidsreise's year as it's dragged or
+    // played (a write for every year it passes), wait for a pause, as the
+    // map does: Safari throws after 100 replacements in 10 seconds, which
+    // a few drags across the years reached, and the effect that threw
+    // took the page with it.
+    const gradual =
+      (last.query !== query || last.year !== year) &&
       last.status === status &&
       last.category === category &&
-      last.sort === sort &&
-      last.year === year;
+      last.sort === sort;
     current.current = { query, status, category, sort, year };
-    // The search as it's typed waits for a pause, as the map does: Safari
-    // throws after 100 replacements in 30 seconds.
-    if (typed) syncSoon();
+    if (gradual) syncSoon();
     else syncUrl();
   }, [query, status, category, sort, year, syncUrl, syncSoon]);
   useEffect(() => {

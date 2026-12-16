@@ -15,7 +15,7 @@
 import { lazy, Suspense, useState, type ComponentType } from "react";
 
 export type LazyPart<M> = {
-  /** Loads it, once. */
+  /** Loads it, once (again if it failed). */
   load: () => Promise<M>;
   /** The module, once loaded. */
   readonly loaded: M | null;
@@ -27,7 +27,16 @@ export function lazyPart<M>(load: () => Promise<M>): LazyPart<M> {
   let code: Promise<M> | null = null;
   let loaded: M | null = null;
   const part: LazyPart<M> = {
-    load: () => (code ??= load().then((module) => (loaded = module))),
+    // A load that failed is forgotten, so the next asks again rather than
+    // failing as it did (it may have been the network, for a moment).
+    load: () =>
+      (code ??= load().then(
+        (module) => (loaded = module),
+        (error: unknown) => {
+          code = null;
+          throw error;
+        },
+      )),
     get loaded() {
       return loaded;
     },

@@ -9,7 +9,12 @@ export function replaceUrl(url: string) {
   const state = { ...window.history.state };
   delete state.__NA;
   delete state._N;
-  window.history.replaceState(state, "", url);
+  try {
+    window.history.replaceState(state, "", url);
+  } catch {
+    // Past Safari's limit (100 in 10 seconds) it throws: the address
+    // catches up with the next write.
+  }
 }
 /**
  * Runs once Next.js has written its state for the history entry stepped to,

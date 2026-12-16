@@ -30,6 +30,7 @@ import { useDropdownShield } from "./dropdown-shield";
 import { iconButton, mapControlButton, mapControlDivider, mapControls } from "../lib/ui";
 import { addRoadSign, placeRoadSigns, roadSignSource } from "./road-style";
 import { warmMapPrograms } from "./map-warmup";
+import { reportError } from "../lib/page-errors";
 import {
   addBaseImage,
   type BaseTone,
@@ -214,6 +215,22 @@ const haloOf = (tone: BaseTone) => (tone === "dark" ? "rgb(12,12,12)" : "#ffffff
 // MapLibre's workers start as its code comes in, while the page renders,
 // rather than once the map is made, which holds up the projects' first draw.
 if (typeof window !== "undefined") maplibregl.prewarm();
+
+/**
+ * The map, or null where WebGL won't start (MapLibre throws): a phone short
+ * of GPU memory, or one whose GPU process just restarted. Thrown from the
+ * effect that makes it, it took the whole page with it; without the map,
+ * the list and the rest still work.
+ */
+function startMap(make: () => maplibregl.Map) {
+  try {
+    return make();
+  } catch (error) {
+    console.error(error);
+    reportError("map", error);
+    return null;
+  }
+}
 
 /** No base map (Playwright runs, see basemapEnabled): the page shows through. */
 const blankStyle: maplibregl.StyleSpecification = { version: 8, sources: {}, layers: [] };
@@ -671,7 +688,7 @@ export default function ProjectMap({
     baseJson.current = startBase;
     baseLayer.current = startBase && startLayer;
     const startCenter = opening?.center ?? cities.Oslo.center;
-    const map = new maplibregl.Map({
+    const map = startMap(() => new maplibregl.Map({
       container: element,
       style: compose(),
       // The style is ours, made by code: checked while developing, not on
@@ -703,7 +720,8 @@ export default function ProjectMap({
       // 2x the map looks the same and costs less than half.
       pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
       locale: { "Map.Title": label },
-    });
+    }));
+    if (!map) return;
     // Finn's wheel: a notch zooms half a level, and the map rests on its
     // zoom steps (zoomSnap). A trackpad zooms freely, as a pinch does, and
     // settles on the nearest step after (below).

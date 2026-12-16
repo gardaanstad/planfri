@@ -155,6 +155,7 @@ import {
 import { takeLoginIntent } from "../lib/login-intent";
 import { categorySummary } from "../lib/project-filters";
 import { fold, searchNames, searchOptionId, searchProjects } from "../lib/search";
+import { reloadForCode } from "../lib/page-errors";
 import { farPlaceNote, type FarPlace } from "../lib/far-places";
 import type { SearchOption } from "./search-results";
 import { framePoints, sectionsOf } from "../lib/programmes";
@@ -675,7 +676,14 @@ type PostModule = typeof import("./project-post");
 let postCode: Promise<PostModule> | null = null;
 let postModule: PostModule | null = null;
 const loadPost = () =>
-  (postCode ??= import("./project-post").then((loaded) => (postModule = loaded)));
+  (postCode ??= import("./project-post").then(
+    (loaded) => (postModule = loaded),
+    // Failed, it's asked for again next time (see lazyPart).
+    (error: unknown) => {
+      postCode = null;
+      throw error;
+    },
+  ));
 const LazyPost = lazy(loadPost);
 if (typeof window !== "undefined" && window.location.pathname.startsWith("/prosjekt/"))
   await loadPost().catch(() => {});
@@ -2064,7 +2072,7 @@ export default memo(function Explorer({
     if (!entryParts.loaded) {
       void entryParts.load().then(
         () => openEntryLatest.current(path, frame),
-        () => {},
+        (error: unknown) => reloadForCode(error, withSearch(ref.path)),
       );
       return;
     }
@@ -2347,7 +2355,9 @@ export default memo(function Explorer({
     if (!postModule) {
       void loadPost().then(
         () => openLatest.current(id, target, overMap),
-        () => {},
+        // It didn't load (a deploy since the page came, or the network):
+        // the project's page, loaded anew.
+        (error: unknown) => reloadForCode(error, withSearch(pathOf(id))),
       );
       return;
     }

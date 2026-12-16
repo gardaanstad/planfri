@@ -3,8 +3,8 @@
  * here instead of blanking the page: without a boundary, React unmounts the
  * whole document, and nothing short of a reload brings it back. Fast Refresh
  * retries a boundary that caught an error on the next edit, so the page comes
- * back by itself once the code works again. In production it renders its
- * children alone (docs/vite-migration.md, "Development errors").
+ * back by itself once the code works again. Production has its own
+ * (page-error-boundary.tsx; docs/vite-migration.md, "Errors in the page").
  *
  * Styled inline, as the error may be in the stylesheets too.
  */

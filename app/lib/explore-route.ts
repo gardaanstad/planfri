@@ -50,7 +50,12 @@ export const pathSegments = (pathname: string) =>
 
 /** The decoded id after a route prefix such as "/prosjekt/", if on that route. */
 export function routeParam(pathname: string, prefix: string) {
-  return pathname.startsWith(prefix)
-    ? decodeURIComponent(pathname.slice(prefix.length).split("/")[0])
-    : undefined;
+  if (!pathname.startsWith(prefix)) return undefined;
+  const param = pathname.slice(prefix.length).split("/")[0];
+  try {
+    return decodeURIComponent(param);
+  } catch {
+    // A stray `%` (`/prosjekt/100%`): no project's, as it's written.
+    return param;
+  }
 }

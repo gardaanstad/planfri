@@ -14,6 +14,7 @@ import { ThemeColorSync } from "../app/components/theme-toggle";
 import type { Theme } from "../app/lib/theme";
 import { UrlProvider } from "../shims/next/navigation";
 import { DevErrorBoundary } from "./dev-error-boundary";
+import { PageErrorBoundary } from "./page-error-boundary";
 import { fontCss, headScripts, icons, viewportMeta } from "./head";
 import type { PageName } from "./pages";
 import "../app/globals.css";
@@ -88,6 +89,10 @@ function Preloads({ styles, modules, later, data = [] }: Resources) {
   return null;
 }
 
+// An error while rendering shows itself (development) or a way back
+// (production) instead of unmounting the whole document.
+const ErrorBoundary = import.meta.env.DEV ? DevErrorBoundary : PageErrorBoundary;
+
 export function Document({
   data,
   resources,
@@ -142,7 +147,7 @@ export function Document({
         ))}
       </head>
       <body className="flex min-h-full flex-col bg-canvas text-ink">
-        <DevErrorBoundary>
+        <ErrorBoundary>
           <UrlProvider url={data.url}>
             <AuthProvider
               initialUser={root.user}
@@ -151,7 +156,7 @@ export function Document({
               googleEnabled={root.googleEnabled}
               devLogin={root.devLogin}
             >
-              <DevErrorBoundary>{children}</DevErrorBoundary>
+              <ErrorBoundary>{children}</ErrorBoundary>
             </AuthProvider>
             {resources && <Preloads {...resources} />}
             <TooltipLayer />
@@ -159,7 +164,7 @@ export function Document({
             <PressLayer />
             <ThemeColorSync />
           </UrlProvider>
-        </DevErrorBoundary>
+        </ErrorBoundary>
       </body>
     </html>
   );

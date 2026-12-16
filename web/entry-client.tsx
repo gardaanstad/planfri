@@ -6,22 +6,12 @@ import "@vitejs/plugin-react/preamble";
 import { hydrateRoot } from "react-dom/client";
 import { Document, type PageData } from "./document";
 import { loadPage } from "./pages";
+import { reportError, watchCodeLoads, type ErrorKind } from "../app/lib/page-errors";
 
-// A page left open across a deploy asks for code that is gone: load the
-// new version instead (docs/vite-migration.md, "After a deploy"). Not
-// offline, nor again within a minute: the page would be the same, and fail
-// the same way.
-addEventListener("vite:preloadError", (event) => {
-  if (!navigator.onLine) return;
-  try {
-    if (Date.now() - Number(sessionStorage.getItem("planfri:reloaded") ?? 0) < 60_000) return;
-    sessionStorage.setItem("planfri:reloaded", String(Date.now()));
-  } catch {
-    // Without sessionStorage, reload anyway.
-  }
-  event.preventDefault();
-  location.reload();
-});
+// A page left open across a deploy asks for code that is gone, and a
+// phone can lose the network as it asks: the part that needed it loads the
+// page again (web/page-error-boundary.tsx, app/lib/page-errors.ts).
+watchCodeLoads();
 
 /**
  * The page's data, as the server sent it (server/render.tsx). JSON has no
@@ -62,9 +52,26 @@ async function readExternal(data: PageData) {
 const data = pageData();
 const [Page] = await Promise.all([loadPage(data.page), readExternal(data)]);
 
+/** Logs an error React met as it would, and tells the server (production). */
+const report = (kind: ErrorKind) => (error: unknown, info: { componentStack?: string }) => {
+  console.error(error);
+  reportError(kind, error, info.componentStack);
+};
+
 hydrateRoot(
   document,
   <Document data={data}>
     <Page {...data.props} />
   </Document>,
+  import.meta.env.DEV
+    ? {}
+    : {
+        // Shown in place of the page (web/page-error-boundary.tsx).
+        onCaughtError: report("caught"),
+        // Past every boundary: the document is gone.
+        onUncaughtError: report("uncaught"),
+        // A mismatch with the server's HTML, which React rendered over in
+        // the browser: past every Suspense boundary, the whole document.
+        onRecoverableError: report("recoverable"),
+      },
 );

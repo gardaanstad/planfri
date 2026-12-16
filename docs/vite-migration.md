@@ -34,8 +34,8 @@ and the dev server draws the map in about 2 s instead of about 10 s.
 | `server/load-env.ts` | The `.env` files, for `server/start.ts`, `drizzle.config.ts` and the db scripts (as `@next/env` read them). |
 | `server/context.ts` | The current request (AsyncLocalStorage, one per process on `globalThis` so a dev reload can't split it) behind `headers()`, `cookies()`, `after()`. |
 | `server/image.ts` | `/_image`, the sharp image optimizer used outside Vercel (sharp loads on its first image). |
-| `server/dev.ts` | Dev server: Vite middleware mode + the Hono app, server rendering like production; its error page (see "Development errors"). |
-| `web/dev-error-boundary.tsx` | In development, catches render errors so the page doesn't blank (see "Development errors"). |
+| `server/dev.ts` | Dev server: Vite middleware mode + the Hono app, server rendering like production; its error page (see "Errors in the page"). |
+| `web/dev-error-boundary.tsx`, `web/page-error-boundary.tsx` | Catch render errors so the page doesn't blank: in development with the stack, in production with a way back (see "Errors in the page"). |
 | `server/start.ts`, `server/production.ts` | The built server (Node), and the app built for production (manifest → assets: each page's styles and the modules it preloads). |
 | `web/document.tsx` | The whole HTML document: `<html>`, head, providers. Hydrated as a whole. |
 | `web/head.ts` | **Fonts, icons, theme-color and inline head scripts, as data** (see "Fonts"). |
@@ -172,10 +172,19 @@ and the dev server draws the map in about 2 s instead of about 10 s.
   (96 and 256, 640, 1080 and 1920) and quality 75 only, as Next 16, for the props the app passes: a string `src`, numeric `width` and
   `height`, `fill`, `sizes`, `loading`, `unoptimized` (no `priority`,
   `placeholder` or imported images).
-- **After a deploy**: a page left open asks for chunks that are gone; a
-  `vite:preloadError` listener reloads it. Vercel Skew Protection is not
-  used: outside Next it needs the deployment id sent by hand on every asset
-  request, and a reload is enough for this site.
+- **After a deploy**: a page left open asks for chunks that are gone (and a
+  phone's network can drop as it asks). The part that needed one throws as
+  it renders, and the page's error boundary (`web/page-error-boundary.tsx`)
+  loads the page again, once a minute at most and only online
+  (`app/lib/page-errors.ts`); a press that waited on one (a project, an
+  entry) loads where it was headed. Not from `vite:preloadError`: kept
+  from its default, Vite's loader resolves the part as `undefined`, which
+  React failed on as it rendered, with no boundary to catch it, so the
+  whole document went blank before the reload came; and the idle preloads
+  reloaded the page under the reader. A failed load is forgotten
+  (`lazyPart`, `loadPost`), so the next asks again. Vercel Skew Protection
+  is not used: outside Next it needs the deployment id sent by hand on
+  every asset request, and a reload is enough for this site.
 
 ## Next → replacement
 
@@ -281,7 +290,16 @@ means the full files from Google and the script rerun with a wider range,
 and its entry in `head.ts`. Geist Mono (raw input and suggestion diffs) is
 variable and loads only where it's used.
 
-## Development errors
+## Errors in the page
+
+An error thrown while rendering, or in an effect, past every error
+boundary unmounts the whole document, as it is one React root: the page
+goes blank until it is reloaded. In production `web/page-error-boundary.tsx`
+stands around the page and around everything in `<body>`: it loads the
+page again for code that failed to load, and otherwise says something went
+wrong, with a button to reload. React's errors (caught, uncaught and
+hydration mismatches it rendered over) go to `/api/client-errors`, which
+logs them (`Client error` in the function's log), a few per page at most.
 
 Next's dev server kept a page up through a passing error; without help, a
 Vite page goes blank. Three things keep it up while an edit is half done:
