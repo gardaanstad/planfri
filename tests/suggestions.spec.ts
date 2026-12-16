@@ -142,7 +142,7 @@ test("suggestions are authorized, validated and applied on the server", async ({
     (item) => item.projectId === project.id,
   );
   expect(queue).toHaveLength(2);
-  const [pendingCorrection, pendingTip] = queue;
+  const [pendingTip, pendingCorrection] = queue;
   const community = await (
     await request.get("/api/community", { headers: cookieHeaders(moderator) })
   ).json();

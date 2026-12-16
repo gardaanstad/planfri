@@ -2,7 +2,6 @@ import "server-only";
 import {
   aliasedTable,
   and,
-  asc,
   desc,
   eq,
   gte,
@@ -677,7 +676,7 @@ export async function readSuggestions(
   const [queue, published, handled] = await Promise.all([
     select()
       .where(eq(suggestion.status, "pending"))
-      .orderBy(asc(suggestion.createdAt))
+      .orderBy(desc(suggestion.createdAt))
       .limit(200),
     select()
       .where(selfPublished)
