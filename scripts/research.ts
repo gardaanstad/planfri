@@ -6,6 +6,10 @@
  *   bun scripts/research.ts show <id|address> [--out <file>] [--md] [--local]
  *   bun scripts/research.ts read <url>... [--links] [--grep <word,word>] [--max <chars>]
  *   bun scripts/research.ts osm <words> [--near <place>] [--local]
+ *   bun scripts/research.ts layers <words> | layers --fields <layer url>
+ *   bun scripts/research.ts plan <url|file> [--page N] [--crop x0,y0,x1,y1] [--out <png>] | --find <words> | --text [--page N] | --pages --out <png> [--from N]
+ *   bun scripts/research.ts map <place|address|lat,lng>... [--km 1] --out <png>
+ *   bun scripts/research.ts inks <url|file> x,y... [--page N]
  *   bun scripts/research.ts check [file] [--project <url|id>] [--local]   (stdin without a file)
  *   bun scripts/research.ts suggest [file] [--project <url|id>] [--note <text>] [--sure] [--replace] [--local]
  *   bun scripts/research.ts feedback [--days <n>] [--local]
@@ -27,6 +31,18 @@
  *
  * `osm` lists what OpenStreetMap has by a name (relations, lines, areas),
  * each with the `drawing` that takes it, and the Planfri project near it.
+ * `layers` lists the map data developers publish (ArcGIS Online's public
+ * layers and web maps, Statens vegvesen's road projects in NVDB), each with
+ * its `drawing`; `--fields` shows a layer's fields, to pick features by.
+ *
+ * For what OpenStreetMap doesn't have yet (scripts/research-plan.ts):
+ * `plan` fetches a plan drawing (a PDF of any size, or an image), renders
+ * a page and shows it with a grid in its pixels (`--crop` part of it), and
+ * says if it prints coordinates that place it; `--find` lists the pages
+ * holding words, `--text` a page's text (what `read` can't open), `--pages`
+ * shows a dozen pages small. `map` shows
+ * Kartverket's map around places with a grid in its pixels, for control
+ * points and tracing. `inks` lists the colours at spots on a drawing.
  *
  * `check` reads the answer as Planfri's editor will (`readRawInput`), and
  * prints what breaks the skill's rules, each with what to do: a quote not
@@ -76,7 +92,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve as resolvePath } from "node:path";
 import {
   type DrawingFacts,
   drawingSummary,
@@ -87,11 +103,15 @@ import { estimatedBudget, readRawInput } from "../app/lib/raw-input";
 import { formatResearch } from "../app/lib/research-json";
 import { devServer, worktree } from "./dev-server";
 import {
+  findPlace,
+  layerFields,
   locateAddress,
   renderPreview,
   resolveDrawing,
+  searchLayers,
   searchOsm,
 } from "./research-map";
+import { inksAt, loadPlan, mapView, planPages, planText, planThumbnails, planView } from "./research-plan";
 
 const pagesDir = join(tmpdir(), "planfri-research");
 const agent = "Mozilla/5.0 (compatible; PlanfriResearch/1.0)";
@@ -503,7 +523,7 @@ async function checkCommand(args: string[]) {
     console.log(`Mended in ${file}: ${mended.join("; ")}.`);
   }
   const site = await siteFor(local);
-  const result = await review(raw, { project, site });
+  const result = await review(raw, { project, site, folder: file ? dirname(resolvePath(file)) : process.cwd() });
   if (!result) process.exit(1);
   remember(raw, project, site, result);
   console.log(
@@ -615,7 +635,7 @@ const str = (value: unknown) => (typeof value === "string" ? value : undefined);
  */
 async function review(
   raw: Raw,
-  { project: given, site }: { project?: string; site: string },
+  { project: given, site, folder }: { project?: string; site: string; folder: string },
 ): Promise<false | Reviewed> {
   const problems: string[] = [];
   const pasted = JSON.stringify(raw);
@@ -871,7 +891,7 @@ async function review(
     else if (spec.method !== "dot" && raw.shape !== undefined)
       problems.push(`"shape" comes from the drawing; leave it out`);
     else {
-      const resolved = await resolveDrawing(spec, facts, { site, except: str(current?.raw.project) });
+      const resolved = await resolveDrawing(spec, facts, { site, except: str(current?.raw.project), folder });
       if ("error" in resolved) problems.push(`Drawing: ${resolved.error}`);
       else {
         const { drawing, assessment } = resolved;
@@ -880,6 +900,14 @@ async function review(
           (error: Error) => `(no preview: ${error.message})`,
         );
         const lines = [
+          ...(resolved.report ?? []),
+          ...(resolved.overlay
+            ? [
+                drawing.parts.some((part) => part.kind === "plan")
+                  ? `  The drawing laid on the map (look at it: its roads, tracks and shores should lie on the map's): ${resolved.overlay}`
+                  : `  The line on the map, up close: ${resolved.overlay}`,
+              ]
+            : []),
           `Drawing: ${drawing.shape}, ${drawing.points.length} points. ${how}`,
           ...drawing.places.map((place) => `  «${place.asked}» → ${place.found}${place.detail ? ` (${place.detail})` : ""}`),
           ...(resolved.regions.length ? [`  In ${[...new Set(resolved.regions.map((r) => `${r.municipality} (${r.county})`))].join(", ")}`] : []),
@@ -997,6 +1025,106 @@ async function osmCommand(args: string[]) {
   }
 }
 
+async function planCommand(args: string[]) {
+  const out = option(args, "--out");
+  const page = Number(option(args, "--page") ?? 0);
+  const crop = option(args, "--crop");
+  const find = option(args, "--find");
+  const from = Number(option(args, "--from") ?? 1);
+  const thumbs = args.includes("--pages");
+  const textOnly = args.includes("--text");
+  const [source] = args.filter((arg) => !arg.startsWith("--"));
+  if (!source) {
+    console.error(
+      "Usage: bun scripts/research.ts plan <url|file> [--page N] [--out <view.png>] [--crop x0,y0,x1,y1] | plan <url|file> --find <words> | plan <url|file> --pages [--from N] --out <sheet.png>",
+    );
+    process.exit(1);
+  }
+  try {
+    if (find) return console.log(await planPages(source, find.split(",").map((word) => word.trim()).filter(Boolean)));
+    if (textOnly) return console.log(await planText(source, page || undefined));
+    if (thumbs) {
+      if (!out) throw new Error("--pages needs --out <sheet.png>");
+      return console.log(await planThumbnails(source, from, out));
+    }
+    const plan = await loadPlan(source, page || undefined);
+    if (plan.pages > 1 && !page && !/#page=/i.test(source))
+      console.log(`${plan.pages} pages; page 1 shown. Find the map with --find <words> or --pages, then --page N.`);
+    const view = await planView(plan, out ?? join(dirname(plan.png), "view.png"), crop?.split(",").map(Number) as [number, number, number, number] | undefined);
+    console.log(
+      `${view.out}  (drawing ${plan.width}×${plan.height} px${plan.dpi ? `, rendered at ${plan.dpi} dpi` : ""}; shows ${view.shown.join(",")}; grid every ${view.step} px of the drawing)`,
+    );
+    console.log(`Spots on it are the drawing's pixels, as the grid labels them: "plan": "${source}"${plan.pages > 1 ? `, "page": ${plan.page}` : ""}`);
+    if (plan.georef)
+      console.log(
+        `It prints its coordinates (${plan.georef.labels} read, ${plan.georef.projections.length === 1 ? plan.georef.projections[0] : "projection from where it lands"}): it needs no "control"`,
+      );
+  } catch (error) {
+    console.error((error as Error).message);
+    process.exit(1);
+  }
+}
+
+async function mapCommand(args: string[]) {
+  const out = option(args, "--out");
+  const km = Number(option(args, "--km") ?? 1);
+  const places = args.filter((arg) => !arg.startsWith("--"));
+  if (!out || !places.length) {
+    console.error('Usage: bun scripts/research.ts map <place> [<place>…] [--km 1] --out <map.png>   (a place, "Name, Municipality", an address or "lat,lng")');
+    process.exit(1);
+  }
+  const points: Point[] = [];
+  for (const name of places) {
+    const coords = name.split(",").map(Number);
+    if (coords.length === 2 && coords.every(Number.isFinite)) {
+      points.push(coords as Point);
+      continue;
+    }
+    const address = /\d/.test(name) ? await locateAddress(name) : null;
+    if (address && typeof address !== "string") {
+      console.log(`  ${name} → ${address.name}`);
+      points.push(address.point);
+      continue;
+    }
+    const found = await findPlace(name, { kind: "any" });
+    if ("error" in found) {
+      console.error(found.error);
+      process.exit(1);
+    }
+    console.log(`  ${name} → ${found.found} (${found.detail ?? ""})`);
+    points.push(found.point);
+  }
+  const view = await mapView(points, out, { km });
+  console.log(`${view.out}  (zoom ${view.zoom.toFixed(1)}, ${Math.round(view.metresPer100)} m per 100 px; spots on it: "map": "${out}", [x, y] as its grid labels them)`);
+}
+
+async function inksCommand(args: string[]) {
+  const page = Number(option(args, "--page") ?? 0) || undefined;
+  const [source, ...spots] = args.filter((arg) => !arg.startsWith("--"));
+  if (!source || !spots.length) {
+    console.error("Usage: bun scripts/research.ts inks <url|file> x,y [x,y…] [--page N]");
+    process.exit(1);
+  }
+  const plan = await loadPlan(source, page);
+  console.log((await inksAt(plan, spots.map((spot) => spot.split(",").map(Number) as [number, number]))).join("\n"));
+}
+
+async function layersCommand(args: string[]) {
+  const fields = option(args, "--fields");
+  try {
+    if (fields) return console.log(await layerFields(fields));
+    const words = args.filter((arg) => !arg.startsWith("--")).join(" ").trim();
+    if (!words) {
+      console.error("Usage: bun scripts/research.ts layers <words> | layers --fields <layer url>");
+      process.exit(1);
+    }
+    console.log(await searchLayers(words));
+  } catch (error) {
+    console.error((error as Error).message);
+    process.exit(1);
+  }
+}
+
 function option(args: string[], name: string) {
   const at = args.indexOf(name);
   if (at < 0) return undefined;
@@ -1055,7 +1183,7 @@ async function suggestCommand(args: string[]) {
     console.log("Not sent: --sure publishes only a drawing whose preview you've looked at; run check on this file first.");
     process.exit(1);
   }
-  const located = checked ?? (await review(raw, { project, site }));
+  const located = checked ?? (await review(raw, { project, site, folder: file ? dirname(resolvePath(file)) : process.cwd() }));
   if (!located) {
     console.log("Not sent: fix these and run it again.");
     process.exit(1);
@@ -1288,13 +1416,17 @@ else if (command === "check") await checkCommand(rest);
 else if (command === "suggest") await suggestCommand(rest);
 else if (command === "find" || command === "show") await lookupCommand(command, rest);
 else if (command === "osm") await osmCommand(rest);
+else if (command === "layers") await layersCommand(rest);
+else if (command === "plan") await planCommand(rest);
+else if (command === "map") await mapCommand(rest);
+else if (command === "inks") await inksCommand(rest);
 else if (command === "feedback") await feedbackCommand(rest);
 else if (command === "queue") await queueCommand(rest);
 else if (command === "review" || command === "reject") await judgeCommand(command, rest);
 else if (command === "finish") finishCommand();
 else {
   console.error(
-    "Usage: bun scripts/research.ts find <words> [--place <place>] | show <id|url|suggestion id> [--out <file>] | queue [--kind <kind>] [--undrawn] | review|reject <suggestion id> <text> | read <url>... [--links] [--grep <words>] | osm <name> [--near <place>] | check [file] | suggest [file] [--note <text>] [--sure] [--replace] | feedback | finish",
+    "Usage: bun scripts/research.ts find <words> [--place <place>] | show <id|url|suggestion id> [--out <file>] | queue [--kind <kind>] [--undrawn] | review|reject <suggestion id> <text> | read <url>... [--links] [--grep <words>] | osm <name> [--near <place>] | layers <words> | plan <url|file> [--page N] [--crop …] [--find <words>] [--pages] | map <place>… --out <png> | inks <url|file> x,y… | check [file] | suggest [file] [--note <text>] [--sure] [--replace] | feedback | finish",
   );
   process.exit(1);
 }

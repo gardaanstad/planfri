@@ -6,8 +6,9 @@ description: Research Norwegian infrastructure or building projects, current or 
 # Research for Planfri
 
 Each project found goes to Planfri as "Agent", drawn: you name what its
-line or area is made of and the research script builds it, grades it and
-draws a preview you look at. A drawing graded **sure** that looks right is
+line or area is made of (OpenStreetMap, the developer's map data, a plan
+drawing) and the research script builds it, grades it and draws a preview
+you look at. A drawing graded **sure** that looks right is
 published at once; anything else waits in Forslag for a moderator.
 
 **Accuracy beats completeness.** Every value needs a page you opened this
@@ -22,6 +23,10 @@ session; a key left out costs nothing. Never fill a gap from memory.
 | `show <id> --out <file>` | One project as research JSON, every value with its page, written to a file to correct in place |
 | `read <url>… [--links] [--grep <word,word>]` | Pages' text, verbatim. `--links`: subpages. `--grep`: only paragraphs holding a word (`byggestart,åpn,ferdig,kostnad,vedtatt`), for long pages |
 | `osm <name> [--near <place>]` | What OpenStreetMap has by a name, each with its `drawing` |
+| `layers <words>` | The developer's own map data: public map layers (ArcGIS) and Statens vegvesen's road projects (NVDB), each with its `drawing` |
+| `plan <url\|file> [--page N] [--crop x0,y0,x1,y1] --out <png>` | A plan drawing (PDF of any size, or image) with a grid in its pixels, to read spots off. `--find <words>`: the pages that hold them; `--text [--page N]`: a page's text (PDFs `read` can't open); `--pages --out <png>`: small pictures of a dozen pages |
+| `map <place>… [--km 1] --out <png>` | Kartverket's map around places with a grid in its pixels, for control points or tracing |
+| `inks <url\|file> x,y… [--page N]` | The colours a plan drawing is drawn in at spots |
 | `check <file>` | Checks the file, mends small slips in it, builds the drawing and prints its grade and preview |
 | `suggest <file> [--note "…"] [--sure] [--replace]` | Sends it, if it passes |
 | `feedback` | What moderators turned down lately, and why |
@@ -132,12 +137,29 @@ kindly, in Norwegian. In doubt, `review` and leave it.
 
 ## Drawing
 
-`drawing` names what the line or area is made of; never write coordinates.
-Find it with `osm <name> [--near <place>]`: it lists what OpenStreetMap has
-by that name, each with the `drawing` that takes it and any Planfri project
-along it. Try the project's name, then its line's or tunnel's
-(`Romeriksporten`). OpenStreetMap's servers are often busy: a first lookup
-can take a minute; a lookup again is quick.
+`drawing` names what the line or area is made of; never write coordinates
+you didn't read off a source or a picture. Try, in order:
+
+1. **OpenStreetMap**: `osm <name> [--near <place>]` lists what it has by
+   that name, each with the `drawing` that takes it and any Planfri project
+   along it. Try the project's name, then its line's or tunnel's
+   (`Romeriksporten`). OSM's servers are often busy: a first lookup can
+   take a minute; a lookup again is quick.
+2. **The developer's map data**: `layers <words>` (the project's or the
+   developer's name for it). Nye Veier's, Statens vegvesen's and Bane NOR's
+   own layers that name the project draw `sure`; others' are a start for a
+   moderator. Old sketches and alternatives sit there too: check the
+   layer's date and that it is the chosen alignment.
+3. **A plan drawing** (see below): the plankart, an overview map in the
+   planbeskrivelse, a situasjonsplan for a building.
+4. **Traced on the map** (`map`), from the sources' words, when no drawing
+   shows it.
+5. `sketch`, only when nothing else does.
+
+A building or site is an area: the building (`building`) once OSM has it;
+before that its property (`plot`) when the project fills it, or the
+plan's own field or footprint (`plan` with `fill` or `area`) when it is
+part of a larger property or spans several.
 
 | `drawing` | For |
 | --- | --- |
@@ -146,8 +168,12 @@ can take a minute; a lookup again is quick.
 | `{ "name": "Follobanen", "kind": "rail" }` | Every way of that name (tunnel and bridge names too). `kind`: `rail`, `metro`, `tram`, `road`, `cycle`, `power`, `any`; from the category when left out. `"near": "<place>"` keeps to around it; `"status"`: `built`, `construction` or `proposed` when the name covers several. |
 | `… "from": "Lysaker", "to": "Sandvika"` | With `osm` or `name`: only the stretch between them. |
 | `{ "follow": "road", "via": ["Lysaker", "Ramstadsletta"], "ref": "E18" }` | Along the network through places in order, keeping to ways of `ref` (road number) or `name`. For a stretch of a longer line, or a line OSM has no name for. Name the title's ends in `via`. |
+| `{ "layer": "<…/FeatureServer/0>", "where": "parsell = 'E16 Skaret-Høgkastet'" }` | A map layer's features, as `layers` lists them; `where` picks the project's (`layers --fields <layer>` shows the fields). |
+| `{ "nvdb": 1017729339 }` | A road project in NVDB, as `layers` lists it. |
+| `{ "plan": "<url>", … }` | Traced on a plan drawing put on the map; see below. |
+| `{ "map": "<png>", "line": [[x, y], …] }` | Traced on a `map` picture (`"area"` for corners). |
 | `{ "building": "<address>" }` | The building on an address (OSM). |
-| `{ "plot": "<address>" }` | The property on it (Kartverket): a site not yet built. |
+| `{ "plot": "<address or number>" }` | The property (Kartverket): a site not yet built. By address, or by number from the plan's documents (`"4067/15, Larvik"`, `"3909-4067/15"`); a list joins several. |
 | `{ "dot": "<address>" }` | A dot there, when neither fits. |
 | `{ "sketch": ["Sandvika", "Hønefoss"] }` | Straight between places: a line not in OSM yet (a proposal). Always a moderator's. |
 
@@ -156,16 +182,60 @@ it's several (`"Ski, Nordre Follo"`), or give `[lat, lng]` from a source.
 An address comes from a source, with postcode or place (`"Kirkegata 3,
 1530 Moss"`); `check` looks it up in Kartverket's register.
 
+### From a plan drawing
+
+The plan documents are on the developer's project page (`Plandokumenter`,
+`Reguleringsplan`) or the municipality's; a planbeskrivelse has overview
+maps among its figures. Download nothing yourself and don't Read big PDFs:
+
+1. `plan <url> --find kart,plankart,oversikt` lists the pages that mention
+   them; `plan <url> --pages --out <png>` shows a dozen pages small. Then
+   `plan <url> --page N --out <png>` shows the page with a grid in its
+   pixels; `--crop x0,y0,x1,y1` (in those pixels) shows part of it larger.
+   Read spots off the grid's labels, not the picture's own pixels.
+2. If `plan` says the drawing prints its coordinates (a plankart's frame),
+   it places itself: go to 4.
+3. Else give `control`: three or four spots on it, spread out, each paired
+   with where it is: a station or church by name (`place`), an `address`,
+   a `point` (`[lat, lng]` a source gives), or the same spot on a `map`
+   picture (`map`, `px`). Names are rough (a
+   few hundred metres); that is enough when you also give `match`: an ink
+   on the drawing that shows what OpenStreetMap has (`rail` for today's
+   railway, `road`, `main-road`, `water` for shores and lakes, `building`),
+   which pulls the drawing onto it. Find inks' colours with `inks`. A page
+   with text or other figures beside the map: `crop` to the map.
+4. Trace it in the drawing's pixels: `line` (spots along it; with `ink`, it
+   follows that colour between them, so a few spots do, across dotted
+   tunnel stretches too), `area` (corners), or `fill` (spots inside an area
+   filled in `ink`: its outline).
+5. `check` prints how well it fits and the drawing laid over the map: its
+   roads, tracks and shores must lie on the map's. A line in several
+   drawings: `"pieces": [{ "plan": … }, { "plan": … }]`, in order.
+
+```json
+"drawing": {
+  "plan": "https://www.banenor.no/…/kart.jpg",
+  "control": [{ "at": [755, 80], "place": "Stokke stasjon" }, { "at": [435, 651], "place": "Sandefjord stasjon" }, { "at": [480, 418], "map": "m1.png", "px": [512, 300] }],
+  "match": [{ "ink": "#b49650", "osm": "rail" }],
+  "line": [[755, 80], [634, 163], [559, 368], [435, 651]],
+  "ink": "#a80000"
+}
+```
+
+Plan drawings and traces are graded `likely`: a moderator looks them over.
+
 `check` prints what it found (each place as it read it, the
 municipalities), a **grade** and what keeps it from `sure`:
 
-- `sure`: wholly from OSM (or a building, plot or dot on its address),
-  carrying the project's name or number (or routed between the ends its
-  title names), of its category's kind, as built as its phase, in its
-  `city`, and over no project Planfri has.
+- `sure`: wholly from OSM, a trusted developer's layer, NVDB (or a
+  building, plot or dot on its address), carrying the project's name or
+  number (or routed between the ends its title names), of its category's
+  kind, as built as its phase, in its `city`, and over no project Planfri
+  has.
 - `likely`: a moderator approves it. Often fixable: name it (`name`,
   `ref`), trim it (`from`, `to`), or pick the right relation.
-- `rough`: a sketch, for the moderator to draw.
+- `rough`: a sketch, or a drawing that fits the map badly, for the
+  moderator to draw.
 
 The preview shows the drawing in red on Kartverket's map, Planfri's
 projects in grey, a long line's ends (A, B) up close. It's right when it
@@ -309,6 +379,7 @@ this format (and still the first version's, one date per phase with
 unchanged; the spec also checks the category and county lists here.
 `scripts/research.ts` checks the rules. Drawings are read and graded in
 `app/lib/agent-drawing.ts` (`tests/agent-drawing.spec.ts`), fetched and
-previewed in `scripts/research-map.ts`, and published by
+previewed in `scripts/research-map.ts`, plan drawings put on the map in
+`scripts/research-plan.ts` with `app/lib/georef.ts`, and published by
 `app/lib/server/agent-publish.ts` (`tests/suggestions.spec.ts`). Change
 them together.

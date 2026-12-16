@@ -68,8 +68,49 @@ export type DrawingSpec =
     }
   /** Straight between places: a sketch, never more. */
   | { method: "sketch"; via: Via[] }
-  /** The building on an address, its plot (Kartverket's property), or a dot there. */
-  | { method: "building" | "plot" | "dot"; address: string };
+  /** The building on an address, or a dot there. */
+  | { method: "building" | "dot"; address: string }
+  /** Properties (Kartverket's cadastre) by address or number ("3909-4067/15"), joined. */
+  | { method: "plot"; plots: string[] }
+  /** Traced on a plan drawing put on the map, or on a map view, in pieces joined in order. */
+  | { method: "plan"; pieces: PlanPiece[] }
+  /** Features of a public map layer (ArcGIS) the developer or another publishes. */
+  | { method: "layer"; url: string; where?: string }
+  /** A road project in Statens vegvesen's road database (NVDB's Veganlegg). */
+  | { method: "nvdb"; id: number };
+
+/** A spot on a drawing, `[x, y]` in its pixels, and where it is on the map. */
+export type PlanControl = { at: [number, number] } & (
+  | { place: string }
+  | { address: string }
+  | { map: string; px: [number, number] }
+  | { point: Point }
+);
+/** An ink on a drawing that shows features OpenStreetMap has, to fit the drawing to them. */
+export type PlanMatch = { ink: string; osm: "rail" | "road" | "main-road" | "water" | "building"; tolerance?: number };
+export const planMatchKinds: PlanMatch["osm"][] = ["rail", "road", "main-road", "water", "building"];
+type Traced = {
+  /** Spots along the line, in order; with `ink`, the line follows that ink between them. */
+  line?: [number, number][];
+  /** An area's corners, in order. */
+  area?: [number, number][];
+  /** Spots inside an area drawn filled in `ink`: its outline. */
+  fill?: [number, number][];
+  ink?: string;
+  tolerance?: number;
+};
+/** A piece of a drawing: traced on a plan drawing (a file or URL, a PDF's page), or on a map view. */
+export type PlanPiece =
+  | ({
+      plan: string;
+      page?: number;
+      /** The part of the page that is the map, [x0, y0, x1, y1]: the rest (text, other figures) ignored. */
+      crop?: [number, number, number, number];
+      control?: PlanControl[];
+      match?: PlanMatch[];
+      transform?: "similarity" | "affine";
+    } & Traced)
+  | ({ map: string } & Pick<Traced, "line" | "area">);
 
 export type DrawingMethod = DrawingSpec["method"];
 /** How far along the ways a `name` drawing takes are: in use, being built, proposed. */
@@ -104,7 +145,90 @@ const specKeys: Record<DrawingMethod, string[]> = {
   building: ["building"],
   plot: ["plot"],
   dot: ["dot"],
+  plan: ["plan", "page", "crop", "control", "match", "transform", "line", "area", "fill", "ink", "tolerance", "map", "pieces"],
+  layer: ["layer", "where"],
+  nvdb: ["nvdb"],
 };
+const pieceKeys = ["plan", "page", "crop", "control", "match", "transform", "line", "area", "fill", "ink", "tolerance"];
+
+const spot = (value: unknown): value is [number, number] =>
+  Array.isArray(value) && value.length === 2 && value.every((v) => typeof v === "number" && Number.isFinite(v) && v >= 0);
+
+/** A piece of a `plan` drawing, checked. */
+function readPiece(fields: Record<string, unknown>, at: string): PlanPiece | Fail {
+  const spots = (key: "line" | "area" | "fill", least: number): [number, number][] | undefined | Fail => {
+    const list = fields[key];
+    if (list === undefined) return undefined;
+    if (!Array.isArray(list) || list.length < least || !list.every(spot))
+      return { error: `${at}"${key}" lists ${least} spots at least, each [x, y] in the picture's pixels` };
+    return list as [number, number][];
+  };
+  const traced = ["line", "area", "fill"].filter((key) => fields[key] !== undefined);
+  if (traced.length !== 1) return { error: `${at}one of "line", "area" or "fill" says what to trace` };
+  const line = spots("line", 2);
+  const area = spots("area", 3);
+  const fill = spots("fill", 1);
+  for (const value of [line, area, fill]) if (value && !Array.isArray(value)) return value;
+  const shape = {
+    ...(line && { line: line as [number, number][] }),
+    ...(area && { area: area as [number, number][] }),
+    ...(fill && { fill: fill as [number, number][] }),
+  };
+  if (fields.map !== undefined) {
+    for (const key of Object.keys(fields))
+      if (!["map", "line", "area"].includes(key)) return { error: `${at}a piece on a map view takes "map" and "line" or "area", not "${key}"` };
+    if (typeof fields.map !== "string" || !fields.map.trim()) return { error: `${at}"map" is a map view's picture, as \`map\` made it` };
+    if (fill) return { error: `${at}"fill" needs a drawing's ink; on a map view, give the area's corners ("area")` };
+    return { map: fields.map.trim(), ...shape };
+  }
+  for (const key of Object.keys(fields))
+    if (!pieceKeys.includes(key)) return { error: `${at}a piece of a plan drawing takes ${pieceKeys.map((k) => `"${k}"`).join(", ")}, not "${key}"` };
+  if (typeof fields.plan !== "string" || !fields.plan.trim()) return { error: `${at}"plan" is the drawing: its URL or file` };
+  if (fields.page !== undefined && !(Number.isInteger(fields.page) && (fields.page as number) >= 1)) return { error: `${at}"page" is a page number, from 1` };
+  const crop = fields.crop;
+  if (crop !== undefined && !(Array.isArray(crop) && crop.length === 4 && crop.every((v) => typeof v === "number" && v >= 0) && crop[2] > crop[0] && crop[3] > crop[1]))
+    return { error: `${at}"crop" is the map's part of the page, [x0, y0, x1, y1] in its pixels` };
+  if (fields.transform !== undefined && !["similarity", "affine"].includes(fields.transform as string))
+    return { error: `${at}"transform" is "similarity" (the default) or "affine"` };
+  let control: PlanControl[] | undefined;
+  if (fields.control !== undefined) {
+    if (!Array.isArray(fields.control)) return { error: `${at}"control" lists spots on the drawing and where they are` };
+    control = [];
+    for (const [i, item] of (fields.control as Record<string, unknown>[]).entries()) {
+      const where = `${at}control point ${i + 1}: `;
+      if (!item || typeof item !== "object" || !spot(item.at)) return { error: `${where}"at" is the spot on the drawing, [x, y] in its pixels` };
+      const keys = Object.keys(item).filter((key) => key !== "at");
+      if (typeof item.place === "string" && keys.length === 1) control.push({ at: item.at, place: item.place.trim() });
+      else if (typeof item.address === "string" && keys.length === 1) control.push({ at: item.at, address: item.address.trim() });
+      else if (typeof item.map === "string" && spot(item.px) && keys.length === 2) control.push({ at: item.at, map: item.map.trim(), px: item.px });
+      else if (inNorway(item.point) && keys.length === 1) control.push({ at: item.at, point: item.point });
+      else return { error: `${where}pair "at" with one of "place", "address", "map" and "px" (a map view's pixel) or "point" ([lat, lng] from a source)` };
+    }
+  }
+  let match: PlanMatch[] | undefined;
+  if (fields.match !== undefined) {
+    if (!Array.isArray(fields.match)) return { error: `${at}"match" lists inks and what they show: [{ "ink": "#b49650", "osm": "rail" }]` };
+    match = [];
+    for (const item of fields.match as Record<string, unknown>[]) {
+      if (!item || typeof item.ink !== "string" || !planMatchKinds.includes(item.osm as PlanMatch["osm"]))
+        return { error: `${at}each "match" is { "ink": "#rrggbb", "osm": ${planMatchKinds.map((k) => `"${k}"`).join(" | ")} }` };
+      match.push({ ink: item.ink, osm: item.osm as PlanMatch["osm"], ...(typeof item.tolerance === "number" && { tolerance: item.tolerance }) });
+    }
+  }
+  if (fields.ink !== undefined && typeof fields.ink !== "string") return { error: `${at}"ink" is a colour, "#e3000f"` };
+  if (fill && fields.ink === undefined) return { error: `${at}"fill" fills an ink's patch: give its "ink"` };
+  return {
+    plan: fields.plan.trim(),
+    ...(fields.page !== undefined && { page: fields.page as number }),
+    ...(crop !== undefined && { crop: crop as [number, number, number, number] }),
+    ...(control && { control }),
+    ...(match && { match }),
+    ...(fields.transform !== undefined && { transform: fields.transform as "similarity" | "affine" }),
+    ...shape,
+    ...(typeof fields.ink === "string" && { ink: fields.ink }),
+    ...(typeof fields.tolerance === "number" && { tolerance: fields.tolerance }),
+  };
+}
 
 /**
  * The research's `drawing`, checked: one of
@@ -122,11 +246,14 @@ export function readDrawingSpec(
   if (!value || typeof value !== "object" || Array.isArray(value))
     return { error: `"drawing" is an object, such as { "osm": "r123" } or { "follow": "rail", "via": ["A", "B"] }` };
   const fields = value as Record<string, unknown>;
-  const method = (Object.keys(specKeys) as DrawingMethod[]).find(
-    (key) => fields[key] !== undefined && key !== "name",
-  ) ?? (fields.name !== undefined ? "name" : undefined);
+  const method: DrawingMethod | undefined =
+    fields.plan !== undefined || fields.map !== undefined || fields.pieces !== undefined
+      ? "plan"
+      : ((Object.keys(specKeys) as DrawingMethod[]).find(
+          (key) => fields[key] !== undefined && key !== "name" && key !== "plan",
+        ) ?? (fields.name !== undefined ? "name" : undefined));
   if (!method)
-    return { error: `"drawing" names what it's made of: "osm", "name", "follow", "sketch", "building", "plot" or "dot"` };
+    return { error: `"drawing" names what it's made of: "osm", "name", "follow", "building", "plot", "dot", "plan", "map", "layer", "nvdb" or "sketch"` };
   for (const key of Object.keys(fields))
     if (!specKeys[method].includes(key))
       return { error: `"drawing" with "${method}" takes ${specKeys[method].map((k) => `"${k}"`).join(", ")}, not "${key}"` };
@@ -208,6 +335,43 @@ export function readDrawingSpec(
       const places = vias(fields.sketch, "sketch");
       if (failed(places)) return places;
       return { method, via: places.via };
+    }
+    case "plot": {
+      const plots = [fields.plot].flat();
+      if (!plots.length || !plots.every((plot) => typeof plot === "string" && plot.trim()))
+        return { error: `"plot" is an address ("Kirkegata 3, 1530 Moss") or a property's number ("3909-4067/15"), or a list of them` };
+      return { method, plots: (plots as string[]).map((plot) => plot.trim()) };
+    }
+    case "plan": {
+      if (fields.pieces !== undefined) {
+        for (const key of Object.keys(fields)) if (key !== "pieces") return { error: `"pieces" stands alone: each piece has its own keys` };
+        if (!Array.isArray(fields.pieces) || !fields.pieces.length) return { error: `"pieces" lists the drawing's pieces, in order along the line` };
+        const pieces: PlanPiece[] = [];
+        for (const [i, item] of (fields.pieces as unknown[]).entries()) {
+          if (!item || typeof item !== "object") return { error: `"pieces" item ${i + 1} is an object` };
+          const piece = readPiece(item as Record<string, unknown>, `Piece ${i + 1}: `);
+          if (failed(piece)) return piece;
+          pieces.push(piece);
+        }
+        if (pieces.length > 1 && pieces.some((piece) => piece.area || ("fill" in piece && piece.fill)))
+          return { error: `An area is one piece; "pieces" join lines` };
+        return { method, pieces };
+      }
+      const piece = readPiece(fields, "");
+      if (failed(piece)) return piece;
+      return { method, pieces: [piece] };
+    }
+    case "layer": {
+      if (typeof fields.layer !== "string" || !/^https:\/\/[^\s]+\/(FeatureServer|MapServer)\/\d+\/?$/.test(fields.layer.trim()))
+        return { error: `"layer" is a map layer's address, ".../FeatureServer/0", as \`layers\` lists it` };
+      if (fields.where !== undefined && (typeof fields.where !== "string" || !fields.where.trim()))
+        return { error: `"where" picks the layer's features: "parsell = 'E16 Skaret-Høgkastet'"` };
+      return { method, url: fields.layer.trim().replace(/\/$/, ""), ...(typeof fields.where === "string" && { where: fields.where.trim() }) };
+    }
+    case "nvdb": {
+      const id = Number(fields.nvdb);
+      if (!Number.isInteger(id) || id <= 0) return { error: `"nvdb" is a Veganlegg's id in NVDB, as \`layers\` lists it` };
+      return { method, id };
     }
     default: {
       const address = fields[method];
@@ -393,11 +557,41 @@ export function namedIn(tags: OsmTags, text: string) {
   );
 }
 
+// ------------------------------------------------------------ map layers
+
+/** Whether a layer's names bear the project out: one of them in its title, or the title's two ends among them. */
+export function layerNamed(values: string[], title: string) {
+  const names = values.map(foldName).filter((value) => value.length >= 3);
+  const words = ` ${foldName(title)} `;
+  if (names.some((name) => words.includes(` ${name} `) || name.includes(foldName(title)))) return true;
+  const ends = title.split(/\s+[–—-]\s+/).map(foldName).filter(Boolean);
+  if (ends.length < 2) return false;
+  const last = (end: string) => end.split(" ").at(-1)!;
+  return names.some((name) => name.includes(last(ends[0]))) && names.some((name) => name.includes(last(ends.at(-1)!)));
+}
+
+/**
+ * ArcGIS Online organisations whose layers are the developer's own, by the
+ * suffix their users' names carry ("…_nyeveieras"): a layer of theirs that
+ * names the project draws it as surely as OpenStreetMap would.
+ */
+export const trustedOwners: Record<string, string> = {
+  nyeveieras: "Nye Veier",
+  kart_vegves: "Statens vegvesen",
+  banenor: "Bane NOR",
+};
+/** The developer behind an ArcGIS item's owner, when trusted. */
+export function ownerOrg(owner?: string) {
+  if (!owner) return undefined;
+  const parts = owner.split("_");
+  return trustedOwners[parts.slice(-2).join("_")] ?? trustedOwners[parts.at(-1)!];
+}
+
 // -------------------------------------------------------------- drawings
 
 /** A stretch of the drawing and what it lies on. */
 export type DrawingPart = {
-  kind: WayKind | "area" | "building" | "plot" | "address" | "sketch";
+  kind: WayKind | "area" | "building" | "plot" | "address" | "sketch" | "plan" | "map" | "layer";
   lifecycle?: Lifecycle;
   names: string[];
   refs: string[];
@@ -424,6 +618,8 @@ export type Drawing = {
   places: FoundPlace[];
   /** Said about it, for the agent and the moderator. */
   notes: string[];
+  /** A plan drawing's worst misfit on the map, in metres: how far its control points or grid disagree. */
+  misfit?: number;
 };
 
 /** Metres per degree of latitude. */
@@ -1107,6 +1303,9 @@ const kindNames: Record<DrawingPart["kind"], string> = {
   plot: "eiendom",
   address: "adresse",
   sketch: "skisse",
+  plan: "plantegning",
+  map: "tegnet på kartet",
+  layer: "kartlag",
 };
 
 /**
@@ -1153,9 +1352,25 @@ export function assessDrawing(
 
   // How it was made.
   if (drawing.method === "sketch") cap("rough", "En skisse mellom stedene, ikke langs vei eller spor");
+  if (drawing.method === "plan") {
+    const onPlan = parts.some((part) => part.kind === "plan");
+    if (drawing.misfit !== undefined && drawing.misfit > 250)
+      cap("rough", `Plantegningen passer dårlig på kartet (avvik opptil ${formatLength(drawing.misfit)})`);
+    else
+      cap(
+        "likely",
+        onPlan
+          ? "Tegnet etter en plantegning lagt på kartet, ikke fra OpenStreetMap: en moderator ser over"
+          : "Tegnet på kartet etter kildene, ikke fra OpenStreetMap: en moderator ser over",
+      );
+  }
+  if ((drawing.method === "layer" || drawing.method === "nvdb") && !parts.some((part) => part.named))
+    cap("likely", "Kartlaget bærer ikke prosjektets navn: sjekk at det er riktig objekt");
 
   // What it runs on, against what the project is.
-  const lineParts = parts.filter((part) => part.kind !== "sketch" && part.lifecycle !== undefined && shape === "line");
+  const lineParts = parts.filter(
+    (part) => !["sketch", "plan", "map", "layer"].includes(part.kind) && part.lifecycle !== undefined && shape === "line",
+  );
   const onWays = lineParts.reduce((sum, part) => sum + part.size, 0);
   if (shape === "line" && onWays > 0) {
     const kind = kindFor(facts.categories);
@@ -1189,6 +1404,8 @@ export function assessDrawing(
   }
   if (shape === "area" && drawing.method === "osm" && !parts[0]?.named)
     cap("likely", "Området i OpenStreetMap har ikke prosjektets navn");
+  if (drawing.method === "plot" && parts.length > 1 && parts[0].size < parts.reduce((sum, part) => sum + part.size, 0) * 0.85)
+    cap("likely", "Eiendommene henger ikke sammen; bare den største er tatt med");
 
   // Drawn as the project's kind is.
   const categories = facts.categories as readonly Category[];
@@ -1265,7 +1482,15 @@ export function drawingSummary(drawing: Drawing, size = drawingSize(drawing)) {
     case "building":
       return `Bygningen på ${drawing.places[0]?.found ?? "adressen"} i OpenStreetMap, ${size}`;
     case "plot":
-      return `Eiendommen på ${drawing.places[0]?.found ?? "adressen"} (Kartverket), ${size}`;
+      return drawing.places.length > 1
+        ? `Eiendommene ${drawing.places.map((place) => place.found).join(", ")} (Kartverket), ${size}`
+        : `Eiendommen ${drawing.places[0]?.found ?? "på adressen"} (Kartverket), ${size}`;
+    case "plan":
+      return `${drawing.notes[0] ?? "Tegnet etter en plantegning"}, ${size}`;
+    case "layer":
+      return `Fra kartlaget ${drawing.parts[0]?.names.join(", ") || "(uten navn)"}, ${size}`;
+    case "nvdb":
+      return `Fra NVDB (Veganlegg ${drawing.parts[0]?.ids[0] ?? ""}): ${drawing.parts[0]?.names[0] ?? ""}, ${size}`;
     case "dot":
       return `Punkt på ${drawing.places[0]?.found ?? "adressen"} (Kartverket)`;
   }

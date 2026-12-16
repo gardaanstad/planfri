@@ -33,8 +33,10 @@ import {
   kindFor,
   lineFromWays,
   type LineKind,
+  layerNamed,
   namedIn,
   namesOf,
+  ownerOrg,
   type OsmRelation,
   type OsmTags,
   type OsmWay,
@@ -54,6 +56,7 @@ import {
 } from "../app/lib/agent-drawing";
 import type { Point } from "../app/lib/data";
 import { insidePolygon } from "../app/lib/geometry";
+import { alignWays } from "../app/lib/osm-build";
 import { coveredShare, distanceToLine, formatLength, pathLength, samples } from "../app/lib/osm-candidates";
 import { places as placeList } from "../app/lib/places";
 
@@ -337,6 +340,21 @@ const stationTypes = ["Stasjon", "Holdeplass", "Jernbanestasjon", "T-banestasjon
 const townTypes = ["By", "Tettsted", "Bydel", "Tettbebyggelse", "Tettstedsdel", "Grend", "Kommune", "Annen administrativ inndeling", "Bygdelag (bygd)"];
 const crossingTypes = ["Vegkryss", "Kryss", "Bru", "Tunnel", "Ferjekai", "Ferjested"];
 
+/** A name's other spellings, bokmål and nynorsk: sykehus/sjukehus, vei/veg, -veien/-vegen, kirke/kyrkje. */
+export function otherSpellings(name: string): string[] {
+  const pairs: [RegExp, string][] = [
+    [/sykehus/i, "sjukehus"],
+    [/sjukehus/i, "sykehus"],
+    [/veien\b/i, "vegen"],
+    [/vegen\b/i, "veien"],
+    [/vei\b/i, "veg"],
+    [/veg\b/i, "vei"],
+    [/kirke\b/i, "kyrkje"],
+    [/kyrkje\b/i, "kirke"],
+  ];
+  return pairs.filter(([from]) => from.test(name)).map(([from, to]) => name.replace(from, to));
+}
+
 /**
  * A place by its name (Kartverket's place names; "Name, Municipality" to
  * pick one), the best of its kind for the line: a station for railways, a
@@ -354,7 +372,9 @@ export async function findPlace(
   const hit = cached<FoundPlace | { error: string }>(key, 30 * day);
   if (hit) return hit;
   const railLike = ["rail", "metro", "tram"].includes(kind);
-  const queries = [name];
+  // Bokmål and nynorsk spellings of the same name: Sandviken sykehus is Kartverket's "Sandviken sjukehus".
+  const spellings = [...new Set([name, ...otherSpellings(name)])];
+  const queries = [...spellings];
   if (railLike && !/stasjon$|holdeplass$/i.test(name)) queries.push(`${name} stasjon`);
   const hits: NameHit[] = [];
   // A lookup that failed isn't kept as "no such place".
@@ -372,7 +392,7 @@ export async function findPlace(
     }),
   );
   for (const answer of answers) hits.push(...answer);
-  const wanted = foldName(name);
+  const wanted = spellings.map(foldName);
   const typeRank = (type: string) => {
     const order = railLike ? [...stationTypes, ...townTypes, ...crossingTypes] : kind === "road" ? [...townTypes, ...crossingTypes, ...stationTypes] : [...townTypes, ...stationTypes, ...crossingTypes];
     const at = order.indexOf(type);
@@ -385,7 +405,7 @@ export async function findPlace(
   const scored = hits
     .map((hit) => {
       const folded = foldName(hit.skrivemåte);
-      const exact = folded === wanted || folded === `${wanted} stasjon` || folded.replace(/ stasjon$/, "") === wanted;
+      const exact = wanted.some((w) => folded === w || folded === `${w} stasjon` || folded.replace(/ stasjon$/, "") === w);
       const regions = region(hit);
       const inside = within ? regions.some((r) => foldName(r) === foldName(within)) : false;
       const local = city ? regions.includes(city) : false;
@@ -540,7 +560,7 @@ export async function planfriProjects(site: string): Promise<ExistingProject[]> 
 // ----------------------------------------------------------- the drawing
 
 /** A box around places, in degrees, padded by `km`. */
-function boxAround(points: Point[], km: number) {
+export function boxAround(points: Point[], km: number) {
   const lats = points.map((p) => p[0]);
   const lngs = points.map((p) => p[1]);
   const dLat = km / 111;
@@ -659,6 +679,10 @@ export type Resolved = {
   assessment: DrawingAssessment;
   regions: Region[];
   existing: ExistingProject[];
+  /** How a plan drawing was put on the map, line by line, for the agent. */
+  report?: string[];
+  /** A plan drawing laid over the map with the result, for the agent to look at. */
+  overlay?: string;
 };
 
 /** Who `named` counts as bearing the project out: its title's or programme's names and numbers. */
@@ -673,15 +697,34 @@ const namedBy = (facts: DrawingFacts) => (tags: OsmTags) =>
 export async function resolveDrawing(
   spec: DrawingSpec,
   facts: DrawingFacts,
-  { site, except }: { site: string; except?: string },
+  { site, except, folder = process.cwd() }: { site: string; except?: string; folder?: string },
 ): Promise<Resolved | { error: string }> {
   const existing = planfriProjects(site);
   const named = namedBy(facts);
   const kind = spec.method === "follow" || spec.method === "name" ? spec.kind : kindFor(facts.categories);
   const place = (via: Via) => findPlace(via, { kind, city: facts.city });
   let drawing: Drawing | { error: string };
+  let report: string[] | undefined;
+  let overlay: string | undefined;
   try {
     switch (spec.method) {
+      case "plan": {
+        // Loaded here, as it loads this module.
+        const { resolvePlanDrawing } = await import("./research-plan");
+        const built = await resolvePlanDrawing(spec.pieces, { city: facts.city, kind, title: facts.title || "drawing" }, folder);
+        if ("error" in built) return built;
+        ({ drawing, report, overlay } = built);
+        break;
+      }
+      case "plot":
+        drawing = await plotsDrawing(spec.plots);
+        break;
+      case "layer":
+        drawing = await layerDrawing(spec.url, spec.where, facts);
+        break;
+      case "nvdb":
+        drawing = await nvdbDrawing(spec.id, facts);
+        break;
       case "osm": {
         // The elements asked for while the ends are looked up.
         const relationAsked = spec.ids[0][0] === "r";
@@ -779,25 +822,12 @@ export async function resolveDrawing(
             places: [at],
             notes: [],
           };
-        } else if (spec.method === "building") {
+        } else {
           const building = await buildingAt(located.point);
           if (!building)
             return { error: `No building outline at ${located.name} in OpenStreetMap; use "plot" (the property) or "dot"` };
           drawing = { ...areaFromWays(building.ways, { method: "building", id: building.id, tags: building.tags, named: true, kind: "building" }) } as Drawing;
           if (!("error" in drawing)) drawing.places = [at];
-        } else {
-          const plot = await plotAt(located.point);
-          if (!plot) return { error: `Kartverket has no property at ${located.name}; use "building" or "dot"` };
-          drawing = {
-            shape: "area",
-            points: simplifyRing(plot.ring),
-            method: "plot",
-            parts: [{ kind: "plot", names: [plot.id], refs: [], size: ringArea(plot.ring), ids: [], named: true }],
-            gap: 0,
-            leftOut: 0,
-            places: [at],
-            notes: [`Eiendommen ${plot.id}, ikke bygningen`],
-          };
         }
       }
     }
@@ -812,7 +842,322 @@ export async function resolveDrawing(
     assessment: assessDrawing(drawing, facts, projects, regions, except),
     regions,
     existing: projects,
+    ...(report && { report }),
+    ...(overlay && { overlay }),
   };
+}
+
+// ------------------------------------------------------------- properties
+
+/** A property's outline by its number: "3909-4067/15" (municipality-gnr/bnr), or "4067/15, Larvik". */
+async function plotByNumber(text: string): Promise<{ ring: Point[]; id: string } | { error: string } | null> {
+  const match = /^(?:(\d{4})\s*[-–/ ]\s*)?(\d{1,5})\s*\/\s*(\d{1,5})(?:\s*\/\s*(\d{1,4}))?(?:\s*,\s*(.+))?$/.exec(text.trim());
+  if (!match) return null;
+  const [, number, gnr, bnr, fnr, municipality] = match;
+  let kommune = number;
+  if (!kommune) {
+    if (!municipality) return { error: `"${text}": give the municipality, "${gnr}/${bnr}, Larvik" or "3909-${gnr}/${bnr}"` };
+    const url = `https://ws.geonorge.no/kommuneinfo/v1/sok?knavn=${encodeURIComponent(municipality)}`;
+    const found = await kartverket(() => getJson<{ kommuner?: { kommunenummer: string; kommunenavnNorsk: string }[] }>(url)).catch(() => null);
+    const hit = found?.kommuner?.find((k) => foldName(k.kommunenavnNorsk) === foldName(municipality)) ?? found?.kommuner?.[0];
+    if (!hit) return { error: `No municipality «${municipality}» in Kartverket's register` };
+    kommune = hit.kommunenummer;
+  }
+  const url = new URL("https://ws.geonorge.no/eiendom/v1/geokoding");
+  url.search = new URLSearchParams({
+    kommunenummer: kommune,
+    gardsnummer: gnr,
+    bruksnummer: bnr,
+    ...(fnr && { festenummer: fnr }),
+    omrade: "true",
+    utkoordsys: "4258",
+  }).toString();
+  const body = await kartverket(() =>
+    getJson<{ features?: { geometry?: { type: string; coordinates: number[][][] | number[][][][] } }[] }>(url.href),
+  ).catch(() => null);
+  const rings = (body?.features ?? []).flatMap((feature) => {
+    const geometry = feature.geometry;
+    if (!geometry) return [];
+    const polygons = geometry.type === "MultiPolygon" ? (geometry.coordinates as number[][][][]) : [geometry.coordinates as number[][][]];
+    return polygons.map((polygon) => polygon[0].map(([lng, lat]): Point => [lat, lng]).slice(0, -1));
+  });
+  if (!rings.length) return { error: `Kartverket has no property ${kommune}-${gnr}/${bnr}${fnr ? `/${fnr}` : ""}` };
+  // A property in several pieces (teiger): its largest.
+  rings.sort((a, b) => ringArea(b) - ringArea(a));
+  return { ring: rings[0], id: `${kommune}-${gnr}/${bnr}${fnr ? `/${fnr}` : ""}` };
+}
+
+/**
+ * Properties joined into one outline: each by its address or number, laid
+ * side by side on a fine grid and traced round. Properties that don't
+ * touch leave all but the largest patch out, which the grade says.
+ */
+async function plotsDrawing(plots: string[]): Promise<Drawing | { error: string }> {
+  const found: { ring: Point[]; id: string; place: FoundPlace }[] = [];
+  for (const plot of plots) {
+    const numbered = await plotByNumber(plot);
+    if (numbered && "error" in numbered) return numbered;
+    if (numbered) {
+      found.push({ ...numbered, place: { asked: plot, found: numbered.id, point: centroidOf(numbered.ring) } });
+      continue;
+    }
+    const located = await locateAddress(plot);
+    if (typeof located === "string") return { error: located };
+    const at = await plotAt(located.point);
+    if (!at) return { error: `Kartverket has no property at ${located.name}; use "building" or "dot"` };
+    found.push({ ...at, place: { asked: plot, found: `${at.id} (${located.name})`, point: located.point } });
+  }
+  const sizes = found.map((plot) => ringArea(plot.ring));
+  let outline = found[0].ring;
+  let kept = sizes[0];
+  if (found.length > 1) {
+    const { joinRings } = await import("./research-plan");
+    const joined = joinRings(found.map((plot) => plot.ring));
+    outline = joined.ring;
+    kept = ringArea(outline);
+  }
+  const total = sizes.reduce((sum, size) => sum + size, 0);
+  return {
+    shape: "area",
+    points: simplifyRing(outline),
+    method: "plot",
+    parts: [
+      { kind: "plot", names: found.map((plot) => plot.id), refs: [], size: Math.min(kept, total), ids: [], named: true },
+      ...(kept < total * 0.85 ? [{ kind: "plot" as const, names: [], refs: [], size: total - kept, ids: [], named: false }] : []),
+    ],
+    gap: 0,
+    leftOut: 0,
+    places: found.map((plot) => plot.place),
+    notes: [found.length > 1 ? `Eiendommene ${found.map((plot) => plot.id).join(", ")} slått sammen` : `Eiendommen ${found[0].id}, ikke bygningen`],
+  };
+}
+
+// --------------------------------------------------------------- layers
+
+type LayerFeature = { attributes: Record<string, unknown>; geometry: { type: string; coordinates: unknown } | null };
+
+/** Who publishes a hosted ArcGIS layer: its item's owner, when ArcGIS Online knows it. */
+type LayerItem = { owner?: string; title?: string; modified?: number };
+async function layerOwner(url: string): Promise<LayerItem> {
+  const service = url.replace(/\/\d+$/, "");
+  const info = await getJson<{ serviceItemId?: string }>(`${service}?f=json`).catch((): { serviceItemId?: string } => ({}));
+  if (!info.serviceItemId) return {};
+  return getJson<LayerItem>(`https://www.arcgis.com/sharing/rest/content/items/${info.serviceItemId}?f=json`).catch((): LayerItem => ({}));
+}
+
+/** Points as a Track for `alignWays`: shared spots as shared nodes. */
+function tracksOf(lines: Point[][]) {
+  const ids = new Map<string, number>();
+  const node = ([lat, lng]: Point) => {
+    const key = `${lat.toFixed(6)},${lng.toFixed(6)}`;
+    if (!ids.has(key)) ids.set(key, ids.size + 1);
+    return ids.get(key)!;
+  };
+  return lines.map((points, i): OsmWay => ({ id: i + 1, points, nodes: points.map(node), tags: {} }));
+}
+
+/** A public map layer's features (ArcGIS REST), those `where` picks: lines joined, or the largest area. */
+async function layerDrawing(url: string, where: string | undefined, facts: DrawingFacts): Promise<Drawing | { error: string }> {
+  const query = new URLSearchParams({ where: where ?? "1=1", outFields: "*", outSR: "4326", f: "geojson", resultRecordCount: "200" });
+  type Body = { features?: { properties?: Record<string, unknown>; geometry: LayerFeature["geometry"] }[]; error?: { message: string } };
+  let body: Body;
+  try {
+    body = await getJson<Body>(`${url}/query?${query}`, {}, 60_000);
+  } catch (error) {
+    return { error: `The layer didn't answer: ${(error as Error).message}` };
+  }
+  if (body.error) return { error: `The layer answered: ${body.error.message}` };
+  const [meta, owner] = await Promise.all([
+    getJson<{ name?: string }>(`${url}?f=json`).catch((): { name?: string } => ({})),
+    layerOwner(url),
+  ]);
+  const features = body.features ?? [];
+  if (!features.length) return { error: `No features in ${url}${where ? ` where ${where}` : ""}` };
+  if (features.length >= 200) return { error: `More than 200 features: pick the project's with "where"` };
+  // Its names: the features' own, the layer's and its map's (a trusted layer titled for the project names all it holds).
+  const values = [
+    ...features.flatMap((f) => Object.values(f.properties ?? {}).filter((v): v is string => typeof v === "string")),
+    ...[meta.name, owner.title].filter((v): v is string => Boolean(v)),
+  ];
+  const org = ownerOrg(owner.owner);
+  const named = Boolean(org) && layerNamed(values, facts.title);
+  const flip = (coords: number[][]) => coords.map(([lng, lat]): Point => [lat, lng]);
+  const lines: Point[][] = [];
+  const rings: Point[][] = [];
+  for (const { geometry } of features) {
+    if (!geometry) continue;
+    const c = geometry.coordinates as never;
+    if (geometry.type === "LineString") lines.push(flip(c));
+    else if (geometry.type === "MultiLineString") for (const line of c as number[][][]) lines.push(flip(line));
+    else if (geometry.type === "Polygon") rings.push(flip((c as number[][][])[0]).slice(0, -1));
+    else if (geometry.type === "MultiPolygon") for (const polygon of c as number[][][][]) rings.push(flip(polygon[0]).slice(0, -1));
+  }
+  const names = [meta.name, owner.title].filter((v): v is string => Boolean(v)).slice(0, 1);
+  const who = org ?? owner.owner ?? new URL(url).host;
+  const note = `Kartlaget «${names[0] ?? url}» (${who}${owner.modified ? `, endret ${new Date(owner.modified).toISOString().slice(0, 10)}` : ""}), ${features.length} objekt${features.length > 1 ? "er" : ""}`;
+  if (lines.length) {
+    const line = alignWays(tracksOf(lines), 400);
+    if (line.length < 2) return { error: "The layer's lines make no line" };
+    return {
+      shape: "line",
+      points: line,
+      method: "layer",
+      parts: [{ kind: "layer", names: [`${names[0] ?? "kartlag"} (${who})`], refs: [], size: pathLength(line), ids: [url], named }],
+      gap: 0,
+      leftOut: Math.max(0, lines.reduce((sum, l) => sum + pathLength(l), 0) - pathLength(line) * 1.05),
+      places: [],
+      notes: [note],
+    };
+  }
+  if (!rings.length) return { error: "The layer has no lines or areas there (points can't be drawn)" };
+  rings.sort((a, b) => ringArea(b) - ringArea(a));
+  const total = rings.reduce((sum, ring) => sum + ringArea(ring), 0);
+  return {
+    shape: "area",
+    points: simplifyRing(rings[0]),
+    method: "layer",
+    parts: [
+      { kind: "layer", names: [`${names[0] ?? "kartlag"} (${who})`], refs: [], size: ringArea(rings[0]), ids: [url], named },
+      ...(rings.length > 1 ? [{ kind: "layer" as const, names: [], refs: [], size: total - ringArea(rings[0]), ids: [], named: false }] : []),
+    ],
+    gap: 0,
+    leftOut: 0,
+    places: [],
+    notes: [note, ...(rings.length > 1 ? [`Har ${rings.length} deler; den største er tatt med`] : [])],
+  };
+}
+
+// ------------------------------------------------------------------ NVDB
+
+const nvdbApi = "https://nvdbapiles.atlas.vegvesen.no";
+type NvdbObject = {
+  id: number;
+  egenskaper?: { navn: string; verdi?: unknown }[];
+  geometri?: { wkt?: string };
+  lokasjon?: { lengde?: number };
+};
+const nvdbProps = (object: NvdbObject) =>
+  Object.fromEntries((object.egenskaper ?? []).filter((e) => e.verdi !== undefined).map((e) => [e.navn, e.verdi])) as Record<string, unknown>;
+
+/** WKT's lines or rings, as `[lat, lng]` (NVDB gives latitude first in EPSG:4326). */
+function wktParts(wkt: string): { lines: Point[][]; rings: Point[][] } {
+  const body = wkt.replace(/^\w+(\s+Z)?\s*/i, "");
+  const groups = [...body.matchAll(/\(([^()]+)\)/g)].map((m) =>
+    m[1].split(",").map((pair) => pair.trim().split(/\s+/).slice(0, 2).map(Number) as Point),
+  );
+  return /^\s*(MULTI)?POLYGON/i.test(wkt) ? { lines: [], rings: groups.map((ring) => ring.slice(0, -1)) } : { lines: groups, rings: [] };
+}
+
+/** Statens vegvesen's road projects (Veganlegg, type 30), kept a day: name, status and geometry. */
+export async function nvdbProjects(): Promise<{ id: number; name: string; status: string; kind: string; wkt: string }[]> {
+  const key = "nvdb-veganlegg";
+  const hit = cached<{ id: number; name: string; status: string; kind: string; wkt: string }[]>(key, day);
+  if (hit) return hit;
+  const all: { id: number; name: string; status: string; kind: string; wkt: string }[] = [];
+  let url: string | undefined = `${nvdbApi}/vegobjekter/api/v4/vegobjekter/30?inkluder=egenskaper,geometri&srid=4326&antall=1000`;
+  while (url) {
+    const body: { objekter?: NvdbObject[]; metadata?: { neste?: { href?: string } } } = await getJson(url, { headers: { "X-Client": "planfri-research" } }, 90_000);
+    for (const object of body.objekter ?? []) {
+      const props = nvdbProps(object);
+      all.push({ id: object.id, name: String(props.Navn ?? ""), status: String(props.Status ?? ""), kind: String(props["Type prosjekt"] ?? ""), wkt: object.geometri?.wkt ?? "" });
+    }
+    const next = body.objekter?.length ? body.metadata?.neste?.href : undefined;
+    url = next ? (next.includes("srid") ? next : `${next}&srid=4326`) : undefined;
+  }
+  return keep(key, all);
+}
+
+async function nvdbDrawing(id: number, facts: DrawingFacts): Promise<Drawing | { error: string }> {
+  const object = (await nvdbProjects()).find((item) => item.id === id);
+  if (!object) return { error: `NVDB has no Veganlegg ${id}; find it with \`layers <words>\`` };
+  const { lines, rings } = wktParts(object.wkt);
+  const named = layerNamed([object.name], facts.title) || namedIn({ name: object.name }, facts.title);
+  const part = { kind: "layer" as const, names: [object.name], refs: [], ids: [String(id)], named };
+  const note = `NVDB Veganlegg ${id}: «${object.name}» (${object.status || "uten status"}${object.kind ? `, ${object.kind.toLowerCase()}` : ""})`;
+  if (rings.length) {
+    rings.sort((a, b) => ringArea(b) - ringArea(a));
+    return { shape: "area", points: simplifyRing(rings[0]), method: "nvdb", parts: [{ ...part, size: ringArea(rings[0]) }], gap: 0, leftOut: 0, places: [], notes: [note] };
+  }
+  const line = alignWays(tracksOf(lines), 400);
+  if (line.length < 2) return { error: `NVDB's Veganlegg ${id} has no geometry to draw` };
+  return { shape: "line", points: line, method: "nvdb", parts: [{ ...part, size: pathLength(line) }], gap: 0, leftOut: 0, places: [], notes: [note] };
+}
+
+/**
+ * Map layers a project's developer (or another) publishes, by words: ArcGIS
+ * Online's public feature layers and web maps, and Statens vegvesen's road
+ * projects in NVDB, each with the `drawing` that takes it.
+ */
+export async function searchLayers(words: string): Promise<string> {
+  const q = `${words} (type:"Feature Service" OR type:"Map Service" OR type:"Web Map")`;
+  const [arcgis, nvdb] = await Promise.all([
+    getJson<{ results?: { id: string; type: string; title: string; owner: string; url?: string; modified?: number; snippet?: string }[] }>(
+      `https://www.arcgis.com/sharing/rest/search?${new URLSearchParams({ f: "json", num: "12", q })}`,
+    ).catch(() => ({ results: [] })),
+    nvdbProjects().catch(() => []),
+  ]);
+  const out: string[] = [];
+  const wanted = foldName(words).split(" ").filter((word) => word.length >= 3);
+  const nvdbHits = nvdb
+    .filter((item) => {
+      const name = foldName(item.name);
+      return wanted.length && wanted.every((word) => name.includes(word));
+    })
+    .slice(0, 8);
+  if (nvdbHits.length) {
+    out.push("NVDB (Statens vegvesen's road projects):");
+    for (const item of nvdbHits) {
+      const { lines, rings } = wktParts(item.wkt);
+      const what = rings.length ? `area ${Math.round(ringArea(rings[0])).toLocaleString("nb-NO")} m²` : `line ${formatLength(lines.reduce((sum, l) => sum + pathLength(l), 0))}`;
+      out.push(`  ${item.id}  ${item.name} · ${item.status || "?"}${item.kind ? ` · ${item.kind}` : ""} · ${what}`);
+      out.push(`     "drawing": { "nvdb": ${item.id} }`);
+    }
+  }
+  const items = arcgis.results ?? [];
+  if (items.length) out.push("ArcGIS Online (public layers and maps):");
+  for (const item of items) {
+    const org = ownerOrg(item.owner);
+    const date = item.modified ? new Date(item.modified).toISOString().slice(0, 10) : "?";
+    out.push(`  ${item.title} · ${item.type} · ${org ? `${org} (${item.owner})` : item.owner} · ${date}`);
+    let layers: { url: string; name: string; type?: string }[] = [];
+    if (item.type === "Web Map") {
+      const data = await getJson<{ operationalLayers?: { title?: string; url?: string; layers?: { title?: string; url?: string }[] }[] }>(
+        `https://www.arcgis.com/sharing/rest/content/items/${item.id}/data?f=json`,
+      ).catch(() => ({}) as { operationalLayers?: [] });
+      layers = (data.operationalLayers ?? [])
+        .flatMap((layer) => [layer, ...(layer.layers ?? [])])
+        .filter((layer): layer is { title: string; url: string } => Boolean(layer.url && /\/(FeatureServer|MapServer)\/\d+$/.test(layer.url)))
+        .map((layer) => ({ url: layer.url, name: layer.title }));
+    } else if (item.url) {
+      const service = await getJson<{ layers?: { id: number; name: string; geometryType?: string }[] }>(`${item.url}?f=json`).catch(() => ({}) as { layers?: [] });
+      layers = (service.layers ?? []).map((layer) => ({ url: `${item.url!.replace(/\/$/, "")}/${layer.id}`, name: layer.name, type: layer.geometryType?.replace("esriGeometry", "").toLowerCase() }));
+    }
+    for (const layer of layers.slice(0, 6)) {
+      out.push(`     ${layer.name}${layer.type ? ` (${layer.type})` : ""}: "drawing": { "layer": "${layer.url}" }`);
+    }
+    if (layers.length > 6) out.push(`     … ${layers.length - 6} more layers`);
+  }
+  if (!out.length) return `No public map layers or NVDB road projects for «${words}»; try other words (the developer's name for it, a place)`;
+  out.push(`A layer of many features: pick the project's with "where", as the layer's fields name it ("parsell = 'E16 Skaret-Høgkastet'"); see them with \`layers --fields <layer url>\`.`);
+  return out.join("\n");
+}
+
+/** A layer's fields and its first features' values, to write a `where` with. */
+export async function layerFields(url: string): Promise<string> {
+  const [meta, body] = await Promise.all([
+    getJson<{ name?: string; geometryType?: string; fields?: { name: string; type: string }[] }>(`${url}?f=json`),
+    getJson<{ features?: { attributes: Record<string, unknown> }[] }>(
+      `${url}/query?${new URLSearchParams({ where: "1=1", outFields: "*", returnGeometry: "false", f: "json", resultRecordCount: "40" })}`,
+    ).catch(() => ({ features: [] })),
+  ]);
+  const out = [`${meta.name ?? url} (${meta.geometryType?.replace("esriGeometry", "") ?? "?"})`];
+  const fields = (meta.fields ?? []).filter((field) => !/^(OBJECTID|FID|Shape|GlobalID|SHAPE)/i.test(field.name));
+  out.push(`Fields: ${fields.map((field) => field.name).join(", ")}`);
+  for (const feature of body.features ?? []) {
+    const shown = Object.entries(feature.attributes).filter(([name, value]) => value !== null && value !== "" && fields.some((field) => field.name === name));
+    out.push(`  ${shown.map(([name, value]) => `${name}=${String(value).slice(0, 50)}`).join(" · ")}`);
+  }
+  return out.join("\n");
 }
 
 // --------------------------------------------------------------- preview
@@ -847,13 +1192,13 @@ async function tile(z: number, x: number, y: number): Promise<Buffer | null> {
  * A window on the map: tiles of `zoom`, scaled by `scale` (at most 1, so
  * nothing is blown up), `left` and `top` in the scaled map's pixels.
  */
-type Frame = { zoom: number; scale: number; left: number; top: number; width: number; height: number };
+export type Frame = { zoom: number; scale: number; left: number; top: number; width: number; height: number };
 
 /**
  * The zoom and window that show `points` within `width` × `height`, padded,
  * clear of `top` pixels (a header) above them.
  */
-function frameFor(points: Point[], width: number, height: number, maxZoom = 17, minSpan = 0.000012, top = 0): Frame {
+export function frameFor(points: Point[], width: number, height: number, maxZoom = 17, minSpan = 0.000012, top = 0): Frame {
   const xy = points.map(world);
   let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
   for (const [x, y] of xy) {
@@ -880,14 +1225,14 @@ function frameFor(points: Point[], width: number, height: number, maxZoom = 17, 
 }
 
 /** A point's pixel in a frame. */
-function pixelIn(frame: Frame, point: Point): [number, number] {
+export function pixelIn(frame: Frame, point: Point): [number, number] {
   const size = 256 * 2 ** frame.zoom * frame.scale;
   const [x, y] = world(point);
   return [x * size - frame.left, y * size - frame.top];
 }
 
 /** The base map for a frame, as PNG. */
-async function baseMap(frame: Frame): Promise<Buffer> {
+export async function baseMap(frame: Frame): Promise<Buffer> {
   if (frame.scale < 1) {
     // The tiles' own zoom, the window as large, then shrunk to the frame.
     const full = {
@@ -1020,12 +1365,12 @@ function apart(other: ExistingProject, drawing: Pick<Drawing, "points" | "shape"
 }
 
 /** Text with a white halo. */
-function text(x: number, y: number, value: string, size: number, color: string, weight = 600) {
+export function text(x: number, y: number, value: string, size: number, color: string, weight = 600) {
   const body = escape(value);
   return `<text x="${x}" y="${y}" font-family="IBM Plex Sans" font-weight="${weight}" font-size="${size}" fill="${color}" stroke="#fff" stroke-width="3.5" stroke-linejoin="round" paint-order="stroke">${body}</text>`;
 }
 
-function svgPng(svg: string) {
+export function svgPng(svg: string) {
   return new Resvg(svg, {
     font: {
       fontFiles: [join(fontDir, "IBMPlexSans-Regular.ttf"), join(fontDir, "IBMPlexSans-SemiBold.ttf")],

@@ -10,8 +10,10 @@ import {
   type ExistingProject,
   foldRef,
   type FoundPlace,
+  layerNamed,
   lineFromWays,
   namedIn,
+  ownerOrg,
   type OsmTags,
   type OsmWay,
   readDrawingSpec,
@@ -23,7 +25,28 @@ import {
   wayMatches,
 } from "../app/lib/agent-drawing";
 import type { Point } from "../app/lib/data";
-import { pathLength } from "../app/lib/osm-candidates";
+import {
+  applyTransform,
+  closeMask,
+  fillRings,
+  fitTransform,
+  followInk,
+  gridLabels,
+  gridTransform,
+  inkOutline,
+  type Mask,
+  nearestOnLines,
+  project,
+  projections,
+  refineTransform,
+  residuals,
+  robustFit,
+  thin,
+  transformScale,
+  unproject,
+  type XY,
+} from "../app/lib/georef";
+import { distance, pathLength } from "../app/lib/osm-candidates";
 import { placesAt } from "../app/lib/places";
 
 // Fixtures in Innlandet, around Dovre, where no project lies.
@@ -358,4 +381,242 @@ test("the server's own check of a drawing: valid, in its place, over no project"
   );
   // A dot on its address.
   expect(drawingProblems({ ...project, geometryType: "area", geometry: [[62.2, 9.3]] }, [], placesAt)).toEqual([]);
+});
+
+// ------------------------------------------------- what OSM doesn't have
+
+test("reads plan drawings, map traces, plots, layers and NVDB in a drawing's spec", () => {
+  expect(
+    readDrawingSpec({
+      plan: "https://example.no/kart.jpg",
+      control: [
+        { at: [755, 80], place: "Stokke stasjon" },
+        { at: [435, 651], map: "m1.png", px: [484, 687] },
+        { at: [10, 10], point: [59.1, 10.2] },
+      ],
+      match: [{ ink: "#b49650", osm: "rail" }],
+      line: [
+        [755, 80],
+        [435, 651],
+      ],
+      ink: "#a80000",
+    }),
+  ).toEqual({
+    method: "plan",
+    pieces: [
+      {
+        plan: "https://example.no/kart.jpg",
+        control: [
+          { at: [755, 80], place: "Stokke stasjon" },
+          { at: [435, 651], map: "m1.png", px: [484, 687] },
+          { at: [10, 10], point: [59.1, 10.2] },
+        ],
+        match: [{ ink: "#b49650", osm: "rail" }],
+        line: [
+          [755, 80],
+          [435, 651],
+        ],
+        ink: "#a80000",
+      },
+    ],
+  });
+  expect(readDrawingSpec({ map: "m1.png", area: [[1, 1], [9, 1], [9, 9]] })).toEqual({
+    method: "plan",
+    pieces: [{ map: "m1.png", area: [[1, 1], [9, 1], [9, 9]] }],
+  });
+  expect(
+    readDrawingSpec({ pieces: [{ plan: "a.pdf", page: 3, crop: [0, 0, 100, 100], line: [[1, 1], [2, 2]] }, { map: "m.png", line: [[3, 3], [4, 4]] }] }),
+  ).toMatchObject({ method: "plan", pieces: [{ plan: "a.pdf", page: 3, crop: [0, 0, 100, 100] }, { map: "m.png" }] });
+  expect(readDrawingSpec({ plot: "4067/15, Larvik" })).toEqual({ method: "plot", plots: ["4067/15, Larvik"] });
+  expect(readDrawingSpec({ plot: ["3909-4067/15", "Vassvikveien 5, 3263 Larvik"] })).toEqual({
+    method: "plot",
+    plots: ["3909-4067/15", "Vassvikveien 5, 3263 Larvik"],
+  });
+  expect(readDrawingSpec({ layer: "https://services.example.com/x/arcgis/rest/services/A/FeatureServer/0", where: "parsell = 'X'" })).toEqual({
+    method: "layer",
+    url: "https://services.example.com/x/arcgis/rest/services/A/FeatureServer/0",
+    where: "parsell = 'X'",
+  });
+  expect(readDrawingSpec({ nvdb: 1017729339 })).toEqual({ method: "nvdb", id: 1017729339 });
+  for (const wrong of [
+    { plan: "a.jpg" },
+    { plan: "a.jpg", line: [[1, 1]] },
+    { plan: "a.jpg", line: [[1, 1], [2, 2]], area: [[1, 1], [2, 2], [3, 3]] },
+    { plan: "a.jpg", fill: [[1, 1]] },
+    { plan: "a.jpg", line: [[1, 1], [2, 2]], control: [{ at: [1, 1] }] },
+    { plan: "a.jpg", line: [[1, 1], [2, 2]], control: [{ at: [1, 1], place: "A", address: "B" }] },
+    { plan: "a.jpg", line: [[1, 1], [2, 2]], match: [{ ink: "#000", osm: "river" }] },
+    { plan: "a.jpg", line: [[1, 1], [2, 2]], crop: [10, 10, 5, 5] },
+    { plan: "a.jpg", line: [[-1, 1], [2, 2]] },
+    { map: "m.png", fill: [[1, 1]] },
+    { map: "m.png", line: [[1, 1], [2, 2]], ink: "#000" },
+    { pieces: [{ plan: "a.jpg", area: [[1, 1], [2, 2], [3, 3]] }, { map: "m.png", line: [[1, 1], [2, 2]] }] },
+    { plot: [] },
+    { layer: "https://example.com/layer" },
+    { nvdb: "x" },
+  ])
+    expect(readDrawingSpec(wrong)).toHaveProperty("error");
+});
+
+test("a plan drawing or a trace waits for a moderator, and one that fits badly is a sketch", () => {
+  const line: Point[] = [
+    [62.2, 9.3],
+    [62.25, 9.3],
+  ];
+  const plan: Drawing = {
+    shape: "line",
+    points: line,
+    method: "plan",
+    parts: [{ kind: "plan", names: ["kart.jpg"], refs: [], size: pathLength(line), ids: [], named: false }],
+    gap: 0,
+    leftOut: 0,
+    places: [],
+    notes: ["Tegnet etter kart.jpg, lagt på kartet etter 3 kontrollpunkter (avvik opptil 20 m)"],
+    misfit: 20,
+  };
+  const fair = assessDrawing(plan, facts, [], dovre);
+  expect(fair.grade).toBe("likely");
+  // Not held to OSM's names or kinds: it isn't made of OSM's ways.
+  expect(fair.issues.map((issue) => issue.text)).toEqual(["Tegnet etter en plantegning lagt på kartet, ikke fra OpenStreetMap: en moderator ser over"]);
+  expect(assessDrawing({ ...plan, misfit: 600 }, facts, [], dovre).grade).toBe("rough");
+  expect(drawingSummary(plan)).toBe("Tegnet etter kart.jpg, lagt på kartet etter 3 kontrollpunkter (avvik opptil 20 m), 5,6 km");
+  // A developer's layer naming the project is as sure as OSM; one that doesn't name it isn't.
+  const layer: Drawing = { ...plan, method: "layer", misfit: undefined, parts: [{ ...plan.parts[0], kind: "layer", named: true }] };
+  expect(assessDrawing(layer, facts, [], dovre).grade).toBe("sure");
+  expect(assessDrawing({ ...layer, parts: [{ ...layer.parts[0], named: false }] }, facts, [], dovre).grade).toBe("likely");
+});
+
+test("knows the developers' own map layers and when they name the project", () => {
+  expect(ownerOrg("ole.magnus.tonsberg@nyeveier.no_nyeveieras")).toBe("Nye Veier");
+  expect(ownerOrg("kirhog_kart_vegves")).toBe("Statens vegvesen");
+  expect(ownerOrg("admin_banenor")).toBe("Bane NOR");
+  expect(ownerOrg("Norconsult")).toBeUndefined();
+  expect(ownerOrg(undefined)).toBeUndefined();
+  // The project's two ends among the layer's names: two parcels of one road.
+  expect(layerNamed(["E16 Skaret-Høgkastet", "E16 Høgkastet-Hønefoss", "RP"], "E16 Skaret – Hønefoss")).toBe(true);
+  expect(layerNamed(["Ringeriksbanen"], "Ringeriksbanen")).toBe(true);
+  expect(layerNamed(["E6 GSV Enebakkveien, delstrekning 1 fra Ryen til Sandstuveien"], "E6 Enebakkveien Ryen - Sandstuveien")).toBe(true);
+  expect(layerNamed(["E39 Mandal-Lyngdal"], "E16 Skaret – Hønefoss")).toBe(false);
+});
+
+// ---------------------------------------------------- putting it on the map
+
+test("projects to and from UTM and NTM as Kartverket does", () => {
+  // Karl Johans gate 22, Oslo, as Kartverket's address register gives it in each.
+  const at: Point = [59.9132131480396, 10.740325239380262];
+  for (const [name, easting, northing] of [
+    ["UTM32", 597317.9998384, 6643025.0027438],
+    ["UTM33", 261892.4039421, 6649409.8763595],
+    ["NTM10", 113445.2367662, 1213145.4885117],
+  ] as const) {
+    const [e, n] = project(projections[name], at);
+    expect(Math.abs(e - easting)).toBeLessThan(0.01);
+    expect(Math.abs(n - northing)).toBeLessThan(0.01);
+    const [lat, lng] = unproject(projections[name], [easting, northing]);
+    expect(distance([lat, lng], at)).toBeLessThan(0.01);
+  }
+});
+
+test("fits a drawing to its control points, and leaves out a wrong one", () => {
+  // A drawing at 2 m a pixel, turned 20°, its y running down.
+  const turn = (20 * Math.PI) / 180;
+  const truth = { kind: "similarity" as const, m: [2 * Math.cos(turn), 2 * Math.sin(turn), 1000, 2 * Math.sin(turn), -2 * Math.cos(turn), 5000] as [number, number, number, number, number, number] };
+  const spots: [number, number][] = [
+    [0, 0],
+    [800, 50],
+    [100, 900],
+    [700, 700],
+    [400, 400],
+  ];
+  const pairs = spots.map((u) => ({ u, x: applyTransform(truth, u) }));
+  const fit = fitTransform(pairs)!;
+  expect(transformScale(fit)).toBeCloseTo(2, 6);
+  expect(Math.max(...residuals(fit, pairs))).toBeLessThan(1e-6);
+  // One paired with the wrong spot, 900 m off: dropped, the rest fit exactly.
+  const wrong = pairs.map((pair, i) => (i === 2 ? { ...pair, x: [pair.x[0] + 900, pair.x[1]] as [number, number] } : pair));
+  const robust = robustFit(wrong);
+  expect(robust.kept).toEqual([0, 1, 3, 4]);
+  expect(Math.max(...residuals(robust.transform!, pairs.filter((_, i) => i !== 2)))).toBeLessThan(1e-6);
+});
+
+test("reads a plankart's printed grid, its inset's and other numbers aside", () => {
+  // A 1:1000 sheet at 72 dpi: 0.3528 m a pixel, labels by the grid lines 100 m apart.
+  const metres = 0.3528;
+  const label = (text: string, x: number, y: number) => ({ text, x: x - 4, y: y - 4, w: 8, h: 8 });
+  const labels = [
+    ...[0, 1, 2, 3].map((i) => label(`Ø${595600 + i * 100}`, 50 + (i * 100) / metres, 2900)),
+    ...[0, 1, 2, 3].map((i) => label(`N ${6647400 - i * 100}`, 2330, 160 + (i * 100) / metres)),
+    // An overview inset at another scale, a date, a scale bar.
+    label("595700", 1860, 3340),
+    label("595800", 1980, 3340),
+    label("6646600", 2340, 3330),
+    label("6646700", 2340, 3210),
+    label("17.06.2019", 100, 2970),
+    label("500", 300, 3100),
+  ];
+  const found = gridLabels(labels);
+  expect(found.filter((l) => l.axis === "e")).toHaveLength(6);
+  const grid = gridTransform(found)!;
+  expect(grid.used).toBe(8);
+  expect(grid.error).toBeLessThan(0.01);
+  expect(transformScale(grid.transform)).toBeCloseTo(metres, 6);
+  const [e, n] = applyTransform(grid.transform, [50, 160]);
+  expect(Math.round(e)).toBe(595600);
+  expect(Math.round(n)).toBe(6647400);
+});
+
+test("pulls a roughly placed drawing onto the features its ink shows", () => {
+  // A railway curving through a quarter circle and on, in metres, and the drawing's pixels of it at 5 m a pixel.
+  const railway: XY[] = [];
+  for (let i = 0; i <= 60; i++) railway.push([i * 20, 0]);
+  for (let i = 1; i <= 40; i++) {
+    const angle = (i / 40) * (Math.PI / 2);
+    railway.push([1200 + 800 * Math.sin(angle), 800 - 800 * Math.cos(angle)]);
+  }
+  for (let i = 1; i <= 40; i++) railway.push([2000, 800 + i * 20]);
+  const truth = { kind: "similarity" as const, m: [5, 0, 0, 0, -5, 0] as [number, number, number, number, number, number] };
+  const inverse = ([x, y]: XY): XY => [x / 5, -y / 5];
+  const ink = railway.map(inverse);
+  // Placed 300 m off and turned 3°, as names would.
+  const turn = (3 * Math.PI) / 180;
+  const rough = { kind: "similarity" as const, m: [5 * Math.cos(turn), 5 * Math.sin(turn), 250, 5 * Math.sin(turn), -5 * Math.cos(turn), 150] as [number, number, number, number, number, number] };
+  const refined = refineTransform(rough, ink, nearestOnLines([railway]), [], { reach: 800 });
+  expect(refined.median).toBeLessThan(2);
+  for (const u of [[0, 0], [240, 0], [400, -320]] as XY[]) {
+    const [a, b] = [applyTransform(refined.transform, u), applyTransform(truth, u)];
+    expect(Math.hypot(a[0] - b[0], a[1] - b[1])).toBeLessThan(5);
+  }
+});
+
+test("follows a drawn line and fills a drawn area", () => {
+  // A 200 × 120 drawing: an arc of ink 3 px wide, with a gap (a dotted tunnel).
+  const width = 200;
+  const height = 120;
+  const data = new Uint8Array(width * height);
+  for (let x = 10; x < 190; x++) {
+    if (x > 90 && x < 100) continue;
+    const y = Math.round(100 - 0.008 * (x - 100) ** 2 * -1 - 80);
+    for (let d = -1; d <= 1; d++) data[(y + d) * width + x] = 1;
+  }
+  const mask: Mask = { data, width, height };
+  const path = followInk(mask, [[10, 85], [189, 85]]);
+  // It keeps to the ink, but for the gap.
+  const off = path.filter(([x, y]) => !data[y * width + x]).length;
+  expect(off).toBeLessThan(15);
+  expect(path[0][0]).toBe(10);
+  expect(path.at(-1)![0]).toBe(189);
+
+  // A filled square crossed by a thin line and holding a label: one area.
+  const square = new Uint8Array(width * height);
+  for (let y = 20; y < 100; y++)
+    for (let x = 40; x < 160; x++) square[y * width + x] = x === 100 || (y > 50 && y < 60 && x > 60 && x < 80) ? 0 : 1;
+  const outline = inkOutline(closeMask({ data: square, width, height }, 1), [[50, 30]])!;
+  const xs = outline.map((p) => p[0]);
+  const ys = outline.map((p) => p[1]);
+  expect([Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]).toEqual([40, 159, 20, 99]);
+  // Rings filled side by side, a sliver between them closed, make one.
+  const joined = closeMask(fillRings([[[10, 10], [50, 10], [50, 50], [10, 50]], [[50.4, 10], [90, 10], [90, 50], [50.4, 50]]], 100, 60), 1);
+  const both = inkOutline(joined, [[20, 20]])!;
+  expect(Math.max(...both.map((p) => p[0])) - Math.min(...both.map((p) => p[0]))).toBeGreaterThan(75);
+  expect(thin([[0, 0], [1, 0.1], [2, 0], [3, 0]], 0.5)).toEqual([[0, 0], [3, 0]]);
 });
