@@ -14,7 +14,7 @@ import {
   type Status,
 } from "./data";
 import { douglasPeucker, insidePolygon } from "./geometry";
-import { projectPlaces } from "./places";
+import { placesAt } from "./places";
 import { timelineFromLegacy } from "./timeline";
 
 export type OsmKind = "rail" | "road";
@@ -189,7 +189,7 @@ export const namelike = (text: string) =>
 
 /** The place a candidate lies in: its middle's city, or county. */
 export function osmPlace(candidate: OsmCandidate) {
-  return projectPlaces("", lineMidpoint(candidate.path))[0] ?? "";
+  return placesAt(lineMidpoint(candidate.path))[0] ?? "";
 }
 
 /**

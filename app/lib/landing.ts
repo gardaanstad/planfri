@@ -9,7 +9,7 @@ import {
   slugify,
   type Status,
 } from "./data";
-import { findPlace, inPlace, type Place, places, projectPlaces } from "./places";
+import { findPlace, inPlace, type Place, places, placesAt } from "./places";
 
 /**
  * Pages for a place (`/sted/bergen`) and a category (`/kategori/jernbane`):
@@ -29,12 +29,12 @@ export const categoryBySlug = (slug: string) => categoriesBySlug.get(slug);
 
 /** The places a project belongs to, smallest first: its city, then its county. */
 export const placesOf = (project: ListProject) =>
-  projectPlaces(project.city, project.center).flatMap(
+  placesAt(project.center).flatMap(
     (name) => findPlace(name) ?? [],
   );
 
 export const inPlacePage = (project: ListProject, place: Place) =>
-  inPlace(projectPlaces(project.city, project.center), place.name);
+  inPlace(placesAt(project.center), place.name);
 
 export const inCategoryPage = (project: ListProject, category: Category) =>
   inCategory(project.categories, category);

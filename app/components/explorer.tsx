@@ -100,7 +100,7 @@ import {
   placeExtent,
   placeInView,
   places,
-  projectPlaces,
+  placesAt,
 } from "../lib/places";
 import { apiRequest, errorMessage } from "../lib/api-client";
 import { profileHref } from "../lib/profiles";
@@ -3995,7 +3995,7 @@ export default memo(function Explorer({
     const center: [number, number] = shown
       ? [(shown.south + shown.north) / 2, (shown.west + shown.east) / 2]
       : view.center;
-    const [city] = view.zoom >= 9 ? projectPlaces("", center) : [];
+    const [city] = view.zoom >= 9 ? placesAt(center) : [];
     openEditor(city ? { city } : undefined, { center, zoom: view.zoom });
   }
   function openProfile(start: "profile" | "settings" = "profile") {
@@ -5117,7 +5117,7 @@ export default memo(function Explorer({
               onCreate={() => {
                 if (!mapMenu) return;
                 const { point, zoom } = mapMenu;
-                const [place] = projectPlaces("", point);
+                const [place] = placesAt(point);
                 openEditor(place ? { city: place } : undefined, {
                   center: point,
                   // Close enough to draw at, or as close as it already was.

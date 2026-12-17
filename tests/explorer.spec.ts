@@ -8,7 +8,7 @@ import { seedProjects } from "../scripts/seed-data";
 import { districtCategory } from "../app/lib/categories";
 import { drawnOf, hitAt, Tier } from "../app/components/map-projects";
 import { worldOf } from "../app/components/map-view";
-import { findPlace, mainCities, placeInView, projectPlaces } from "../app/lib/places";
+import { findPlace, mainCities, placeInView, placesAt } from "../app/lib/places";
 import {
   expectDropdown,
   member,
@@ -3510,10 +3510,10 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
 });
 
 test("a view is named for the place most of its projects are in; each city is its own place", () => {
-  const oslo = projectPlaces("Oslo", [59.91, 10.75]);
-  const baerum = projectPlaces("Bærum", [59.9, 10.53]);
-  const bergen = projectPlaces("Bergen", [60.39, 5.32]);
-  const vestland = projectPlaces("Vestland", [61.2, 6.0]);
+  const oslo = placesAt([59.91, 10.75]);
+  const baerum = placesAt([59.9, 10.53]);
+  const bergen = placesAt([60.39, 5.32]);
+  const vestland = placesAt([61.2, 6.0]);
   expect(placeInView([oslo, oslo, baerum], 12)).toBe("Oslo");
   expect(placeInView([baerum, baerum, oslo], 12)).toBe("Bærum");
   // None holding most of them: the one holding the most, a main city first.
@@ -3534,11 +3534,11 @@ test("a view is named for the place most of its projects are in; each city is it
   expect(placeInView([], 16, "", 16, around([63.41, 10.4]))).toBe("");
   expect(placeInView([], 10, "", 11, around([59.99, 10.86]))).toBe("");
   expect(placeInView([], 10, "Oslo", 10, around([59.99, 10.86]))).toBe("Oslo");
-  expect(projectPlaces("Sandnes", [58.85, 5.74])).toEqual([
+  expect(placesAt([58.85, 5.74])).toEqual([
     "Sandnes",
     "Rogaland",
   ]);
-  expect(projectPlaces("Stavanger", [58.97, 5.73])[0]).toBe("Stavanger");
+  expect(placesAt([58.97, 5.73])[0]).toBe("Stavanger");
 });
 
 test.describe("the place menu", () => {

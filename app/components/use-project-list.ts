@@ -2,7 +2,7 @@
 import { startTransition, useEffect, useMemo, useState } from "react";
 import { matchesCategories, projectAddedAt, type ListProject } from "../lib/data";
 import type { ProjectActivity } from "../lib/community";
-import { inPlace as placeHas, projectPlaces } from "../lib/places";
+import { inPlace as placeHas, placesAt } from "../lib/places";
 import { searchIds, searchIndex } from "../lib/search";
 import { programmeBudget, sectionsOf } from "../lib/programmes";
 import { latestHappening } from "../lib/project-timeline";
@@ -57,7 +57,7 @@ export function useProjectList({
       new Map(
         projects.map((project) => [
           project.id,
-          projectPlaces(project.city, project.center),
+          placesAt(project.center),
         ]),
       ),
     [projects],

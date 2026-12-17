@@ -1,10 +1,32 @@
 import type { Point } from "./data";
+import { countyShapes, kommuneShapes } from "./place-shapes";
+
+/**
+ * Where things are in Norway, on four levels, each inside the one above:
+ *
+ *   region  Østlandet …  a part of the country (SSB's landsdeler): its counties
+ *   county  Akershus …   a fylke
+ *   area    Oslo …       a city and the kommuner around it, one place on the map
+ *   city    Bærum …      a kommune
+ *
+ * A point's places come from the outlines of the counties and kommuner it
+ * lies in (Kartverket's, simplified: `place-shapes.ts`), never from the
+ * names a project carries: a project is listed, filtered and grouped on the
+ * map by where it is drawn. The rest is set by hand: where a city's name
+ * stands, how a place is framed, which kommuner make up an area, and each
+ * region's core.
+ *
+ * The site's lists (the "Sted" menu, search, `/sted/…` pages) offer cities
+ * and counties; areas and regions are for the map's groups alone.
+ */
 
 /** South, west, north and east edges in degrees. */
 export type Extent = [number, number, number, number];
+/** A place the site lists: a county or a city. */
 export type Place = {
   name: string;
   kind: "county" | "city";
+  /** How it's framed when picked. */
   extent: Extent;
   /** A city's county; none for Oslo, which is its own. */
   county?: string;
@@ -29,49 +51,107 @@ const counties: Record<string, Extent> = {
   Finnmark: [68.55, 20.6, 71.2, 31.2],
 };
 
-// Cities by centre and the reach of their built-up area in kilometres.
-const cities: [string, Point, number, string][] = [
-  ["Oslo", [59.93, 10.75], 13, ""],
-  ["Bergen", [60.37, 5.33], 13, "Vestland"],
-  ["Trondheim", [63.41, 10.4], 10, "Trøndelag"],
-  ["Stavanger", [58.95, 5.72], 7, "Rogaland"],
-  ["Sandnes", [58.85, 5.74], 6, "Rogaland"],
-  ["Kristiansand", [58.15, 8.0], 8, "Agder"],
-  ["Arendal", [58.46, 8.77], 6, "Agder"],
-  ["Drammen", [59.74, 10.2], 7, "Buskerud"],
-  ["Kongsberg", [59.67, 9.65], 5, "Buskerud"],
-  ["Bærum", [59.9, 10.53], 7, "Akershus"],
-  ["Asker", [59.83, 10.43], 6, "Akershus"],
-  ["Lillestrøm", [59.96, 11.05], 6, "Akershus"],
-  ["Fredrikstad", [59.22, 10.94], 7, "Østfold"],
-  ["Sarpsborg", [59.28, 11.11], 6, "Østfold"],
-  ["Moss", [59.43, 10.66], 5, "Østfold"],
-  ["Halden", [59.12, 11.39], 5, "Østfold"],
-  ["Tønsberg", [59.27, 10.41], 5, "Vestfold"],
-  ["Sandefjord", [59.13, 10.22], 5, "Vestfold"],
-  ["Larvik", [59.05, 10.03], 5, "Vestfold"],
-  ["Skien", [59.21, 9.6], 5, "Telemark"],
-  ["Porsgrunn", [59.14, 9.66], 5, "Telemark"],
-  ["Haugesund", [59.41, 5.27], 5, "Rogaland"],
-  ["Ålesund", [62.47, 6.2], 7, "Møre og Romsdal"],
-  ["Molde", [62.74, 7.16], 5, "Møre og Romsdal"],
-  ["Kristiansund", [63.11, 7.73], 4, "Møre og Romsdal"],
-  ["Hamar", [60.79, 11.07], 5, "Innlandet"],
-  ["Lillehammer", [61.12, 10.47], 5, "Innlandet"],
-  ["Gjøvik", [60.8, 10.69], 5, "Innlandet"],
-  ["Steinkjer", [64.01, 11.5], 4, "Trøndelag"],
-  ["Bodø", [67.28, 14.4], 6, "Nordland"],
-  ["Mo i Rana", [66.31, 14.14], 5, "Nordland"],
-  ["Narvik", [68.44, 17.43], 5, "Nordland"],
-  ["Harstad", [68.8, 16.54], 5, "Troms"],
-  ["Tromsø", [69.67, 18.95], 8, "Troms"],
-  ["Alta", [69.97, 23.27], 6, "Finnmark"],
-  ["Hammerfest", [70.66, 23.68], 4, "Finnmark"],
-  ["Kirkenes", [69.73, 30.05], 4, "Finnmark"],
+/**
+ * Cities: the kommune each is (its own name unless given), the centre its
+ * name stands at on the map, and the reach of its built-up area in
+ * kilometres, framed when it's picked.
+ */
+const cities: { name: string; at: Point; km: number; county: string; kommune?: string }[] = [
+  { name: "Oslo", at: [59.93, 10.75], km: 13, county: "" },
+  { name: "Bergen", at: [60.37, 5.33], km: 13, county: "Vestland" },
+  { name: "Trondheim", at: [63.41, 10.4], km: 10, county: "Trøndelag" },
+  { name: "Stavanger", at: [58.95, 5.72], km: 7, county: "Rogaland" },
+  { name: "Sandnes", at: [58.85, 5.74], km: 6, county: "Rogaland" },
+  { name: "Kristiansand", at: [58.15, 8.0], km: 8, county: "Agder" },
+  { name: "Arendal", at: [58.46, 8.77], km: 6, county: "Agder" },
+  { name: "Drammen", at: [59.74, 10.2], km: 7, county: "Buskerud" },
+  { name: "Kongsberg", at: [59.67, 9.65], km: 5, county: "Buskerud" },
+  { name: "Bærum", at: [59.9, 10.53], km: 7, county: "Akershus" },
+  { name: "Asker", at: [59.83, 10.43], km: 6, county: "Akershus" },
+  { name: "Lillestrøm", at: [59.96, 11.05], km: 6, county: "Akershus" },
+  { name: "Fredrikstad", at: [59.22, 10.94], km: 7, county: "Østfold" },
+  { name: "Sarpsborg", at: [59.28, 11.11], km: 6, county: "Østfold" },
+  { name: "Moss", at: [59.43, 10.66], km: 5, county: "Østfold" },
+  { name: "Halden", at: [59.12, 11.39], km: 5, county: "Østfold" },
+  { name: "Tønsberg", at: [59.27, 10.41], km: 5, county: "Vestfold" },
+  { name: "Sandefjord", at: [59.13, 10.22], km: 5, county: "Vestfold" },
+  { name: "Larvik", at: [59.05, 10.03], km: 5, county: "Vestfold" },
+  { name: "Skien", at: [59.21, 9.6], km: 5, county: "Telemark" },
+  { name: "Porsgrunn", at: [59.14, 9.66], km: 5, county: "Telemark" },
+  { name: "Haugesund", at: [59.41, 5.27], km: 5, county: "Rogaland" },
+  { name: "Ålesund", at: [62.47, 6.2], km: 7, county: "Møre og Romsdal" },
+  { name: "Molde", at: [62.74, 7.16], km: 5, county: "Møre og Romsdal" },
+  { name: "Kristiansund", at: [63.11, 7.73], km: 4, county: "Møre og Romsdal" },
+  { name: "Hamar", at: [60.79, 11.07], km: 5, county: "Innlandet" },
+  { name: "Lillehammer", at: [61.12, 10.47], km: 5, county: "Innlandet" },
+  { name: "Gjøvik", at: [60.8, 10.69], km: 5, county: "Innlandet" },
+  { name: "Steinkjer", at: [64.01, 11.5], km: 4, county: "Trøndelag" },
+  { name: "Bodø", at: [67.28, 14.4], km: 6, county: "Nordland" },
+  { name: "Mo i Rana", at: [66.31, 14.14], km: 5, county: "Nordland", kommune: "Rana" },
+  { name: "Narvik", at: [68.44, 17.43], km: 5, county: "Nordland" },
+  { name: "Harstad", at: [68.8, 16.54], km: 5, county: "Troms" },
+  { name: "Tromsø", at: [69.67, 18.95], km: 8, county: "Troms" },
+  { name: "Alta", at: [69.97, 23.27], km: 6, county: "Finnmark" },
+  { name: "Hammerfest", at: [70.66, 23.68], km: 4, county: "Finnmark" },
+  { name: "Kirkenes", at: [69.73, 30.05], km: 4, county: "Finnmark", kommune: "Sør-Varanger" },
 ];
+
+/**
+ * Areas: a city and the kommuner around it that people count as part of it
+ * ("Oslo" of Bærum and Lillestrøm too), named for the city, framed as
+ * given. On the map, the city's pill grows into its area's before its
+ * county's.
+ */
+const areas: { name: string; extent: Extent; kommuner: string[] }[] = [
+  {
+    name: "Oslo",
+    extent: [59.62, 10.28, 60.1, 11.15],
+    kommuner: ["Oslo", "Bærum", "Asker", "Lillestrøm", "Lørenskog", "Rælingen", "Nittedal", "Nordre Follo", "Nesodden"],
+  },
+  { name: "Bergen", extent: [60.12, 4.9, 60.6, 5.65], kommuner: ["Bergen", "Askøy", "Øygarden", "Bjørnafjorden", "Alver"] },
+  { name: "Trondheim", extent: [63.25, 10.0, 63.55, 10.75], kommuner: ["Trondheim", "Malvik", "Melhus"] },
+  { name: "Stavanger", extent: [58.7, 5.5, 59.05, 5.95], kommuner: ["Stavanger", "Sandnes", "Sola", "Randaberg"] },
+  { name: "Skien", extent: [59.0, 9.45, 59.3, 9.85], kommuner: ["Skien", "Porsgrunn"] },
+  { name: "Fredrikstad", extent: [59.1, 10.8, 59.4, 11.25], kommuner: ["Fredrikstad", "Sarpsborg"] },
+];
+
+/**
+ * Regions, and the core of each: where most of its projects lie and will,
+ * framed when its pill on the map is pressed (Østlandet from Lillehammer
+ * to Halden, not out to Lom). Set by hand, so the view stays the same as
+ * projects come and go. A county alone in its region shares its core; one
+ * with a core of its own is in `countyCores`; the rest are framed by all
+ * their projects.
+ */
+const regions: { name: string; counties: string[]; core: Extent }[] = [
+  {
+    name: "Østlandet",
+    counties: ["Oslo", "Akershus", "Østfold", "Buskerud", "Vestfold", "Telemark", "Innlandet"],
+    // Lillehammer to Halden, Skien to Kongsvinger.
+    core: [59.0, 9.45, 61.15, 11.45],
+  },
+  // Mandal to Risør.
+  { name: "Sørlandet", counties: ["Agder"], core: [57.95, 7.3, 58.8, 9.25] },
+  // Stavanger to Molde.
+  { name: "Vestlandet", counties: ["Rogaland", "Vestland", "Møre og Romsdal"], core: [58.7, 4.8, 62.8, 7.5] },
+  // Trondheim to Steinkjer.
+  { name: "Trøndelag", counties: ["Trøndelag"], core: [63.0, 9.6, 64.1, 11.6] },
+  // Bodø to Tromsø.
+  { name: "Nord-Norge", counties: ["Nordland", "Troms", "Finnmark"], core: [66.1, 13.2, 70.0, 19.5] },
+];
+const countyCores: Record<string, Extent> = {
+  // Around Mjøsa, out to Kongsvinger.
+  Innlandet: [60.1, 9.9, 61.2, 12.2],
+};
 
 /** The cities first in the place menus, largest first; the rest follow A–Å. */
 export const mainCities = ["Oslo", "Bergen", "Trondheim", "Stavanger"];
+
+/** Every kommune and county with an outline, for `scripts/place-shapes.ts`. */
+export const outlined = {
+  kommuner: [...new Set([...cities.map((city) => city.kommune ?? city.name), ...areas.flatMap((area) => area.kommuner)])],
+  counties: [...Object.keys(counties), "Oslo"],
+};
 
 function around([lat, lng]: Point, km: number): Extent {
   const dLat = km / 111;
@@ -80,28 +160,19 @@ function around([lat, lng]: Point, km: number): Extent {
 }
 
 export const places: Place[] = [
-  ...Object.entries(counties).map(
-    ([name, extent]): Place => ({ name, kind: "county", extent }),
-  ),
+  ...Object.entries(counties).map(([name, extent]): Place => ({ name, kind: "county", extent })),
   ...cities.map(
-    ([name, center, km, county]): Place => ({
-      name,
-      kind: "city",
-      extent: around(center, km),
-      ...(county && { county }),
-    }),
+    ({ name, at, km, county }): Place => ({ name, kind: "city", extent: around(at, km), ...(county && { county }) }),
   ),
 ];
 const byName = new Map(places.map((place) => [place.name, place]));
 /** A place by name. */
 export const findPlace = (name: string) => byName.get(name);
 
-/** Whether a project in `names` (see `projectPlaces`) is in the place. */
-export const inPlace = (names: string[] | undefined, name: string) =>
-  names?.includes(name) ?? false;
+/** Whether a project in `names` (see `placesAt`) is in the place. */
+export const inPlace = (names: string[] | undefined, name: string) => names?.includes(name) ?? false;
 /** A place's framing. */
-export const placeExtent = (name: string): Extent | undefined =>
-  byName.get(name)?.extent;
+export const placeExtent = (name: string): Extent | undefined => byName.get(name)?.extent;
 
 export function extentPoints([south, west, north, east]: Extent): Point[] {
   return [
@@ -113,37 +184,153 @@ export function extentPoints([south, west, north, east]: Extent): Point[] {
 const contains = ([south, west, north, east]: Extent, [lat, lng]: Point) =>
   lat >= south && lat <= north && lng >= west && lng <= east;
 
-/** Whether a point lies within the named place. */
-export function placeContains(name: string, point: Point) {
-  const place = byName.get(name);
-  return !!place && contains(place.extent, point);
+// ---------------------------------------------------------------------------
+// Outlines
+
+type Outline = { ring: Point[]; box: Extent };
+
+/** An outline from `place-shapes.ts`: lat and lng in hundredths of a degree, each pair after the first a step from the one before. */
+function decode(shape: string): Outline {
+  const numbers = shape.split(" ").map(Number);
+  const ring: Point[] = [];
+  let lat = 0;
+  let lng = 0;
+  for (let i = 0; i < numbers.length; i += 2) {
+    lat += numbers[i];
+    lng += numbers[i + 1];
+    ring.push([lat / 100, lng / 100]);
+  }
+  const lats = ring.map((point) => point[0]);
+  const lngs = ring.map((point) => point[1]);
+  return { ring, box: [Math.min(...lats), Math.min(...lngs), Math.max(...lats), Math.max(...lngs)] };
 }
 
+const kmPerDegree = 111.2;
+
+/** Whether a point lies inside an outline. */
+function inside({ ring, box }: Outline, point: Point): boolean {
+  if (!contains(box, point)) return false;
+  const [lat, lng] = point;
+  let within = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [aLat, aLng] = ring[j];
+    const [bLat, bLng] = ring[i];
+    if (bLat > lat !== aLat > lat && lng < ((aLng - bLng) * (lat - bLat)) / (aLat - bLat) + bLng) within = !within;
+  }
+  return within;
+}
+
+/** How far a point lies from an outline's edge, in km; at most `limit`, beyond which it's not worked out. */
+function edgeDistance({ ring, box }: Outline, [lat, lng]: Point, limit = Infinity): number {
+  const kx = kmPerDegree * Math.cos((lat * Math.PI) / 180);
+  const outBy = Math.max(
+    (box[0] - lat) * kmPerDegree,
+    (lat - box[2]) * kmPerDegree,
+    (box[1] - lng) * kx,
+    (lng - box[3]) * kx,
+  );
+  if (outBy > limit) return limit;
+  let nearest = limit;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    // On a plane around the point.
+    const ax = (ring[j][1] - lng) * kx;
+    const ay = (ring[j][0] - lat) * kmPerDegree;
+    const dx = (ring[i][1] - ring[j][1]) * kx;
+    const dy = (ring[i][0] - ring[j][0]) * kmPerDegree;
+    const length = dx * dx + dy * dy;
+    const t = length ? Math.min(1, Math.max(0, -(ax * dx + ay * dy) / length)) : 0;
+    nearest = Math.min(nearest, Math.hypot(ax + t * dx, ay + t * dy));
+  }
+  return nearest;
+}
+
+type Outlined = { name: string; outline: Outline };
+let outlines: { kommuner: (Outlined & { county: string })[]; counties: Outlined[] } | null = null;
+const outlinesOf = () =>
+  (outlines ??= {
+    kommuner: Object.entries(kommuneShapes).map(([name, { county, shape }]) => ({
+      name,
+      county,
+      outline: decode(shape),
+    })),
+    counties: Object.entries(countyShapes).map(([name, shape]) => ({ name, outline: decode(shape) })),
+  });
+
+/**
+ * The one a point lies in; where simplified outlines overlap, the one it's
+ * furthest inside. Else, given a `reach` in km, the nearest that close.
+ */
+function lying<T extends Outlined>(items: T[], point: Point, reach = 0): T | undefined {
+  const hits = items.filter((item) => inside(item.outline, point));
+  const ranked = hits.length ? hits : reach ? items : [];
+  if (ranked.length < 2) return ranked[0];
+  const distance = (item: T) => edgeDistance(item.outline, point, hits.length ? Infinity : reach);
+  const sorted = ranked.map((item) => ({ item, at: distance(item) })).sort((a, b) => (hits.length ? b.at - a.at : a.at - b.at));
+  return hits.length || sorted[0].at < reach ? sorted[0].item : undefined;
+}
+
+// A point off every county's outline, out at sea or over the border, is in
+// the nearest county this close.
+const countyReach = 30;
+
+/** The kommune (of those outlined) and county a point lies in. */
+const located = new Map<string, { kommune?: string; county?: string }>();
+function locate(point: Point): { kommune?: string; county?: string } {
+  const key = `${point[0]},${point[1]}`;
+  let found = located.get(key);
+  if (!found) {
+    const { kommuner, counties } = outlinesOf();
+    const kommune = lying(kommuner, point);
+    found = kommune
+      ? { kommune: kommune.name, county: kommune.county }
+      : { county: lying(counties, point, countyReach)?.name };
+    if (located.size > 5000) located.clear();
+    located.set(key, found);
+  }
+  return found;
+}
+
+const cityOfKommune = new Map(cities.map((city) => [city.kommune ?? city.name, city.name]));
+
+/**
+ * The places a point lies in, as the site lists them, smallest first: its
+ * city, if it's in one, and its county.
+ */
+export function placesAt(point: Point): string[] {
+  const { kommune, county } = locate(point);
+  const city = kommune && cityOfKommune.get(kommune);
+  return [...new Set([city, county].filter((name): name is string => !!name))];
+}
+
+/**
+ * Every place a point lies in or near: those within a couple of km of it
+ * too. For a loose check of a drawing against its place, where `placesAt`
+ * picks one.
+ */
+export function placesNear(point: Point): string[] {
+  const reach = 3;
+  const { kommuner, counties } = outlinesOf();
+  const found = new Set(placesAt(point));
+  const near = (outline: Outline) => inside(outline, point) || edgeDistance(outline, point, reach) < reach;
+  for (const kommune of kommuner)
+    if (near(kommune.outline)) {
+      const city = cityOfKommune.get(kommune.name);
+      if (city) found.add(city);
+      found.add(kommune.county);
+    }
+  for (const county of counties) if (near(county.outline)) found.add(county.name);
+  return [...found];
+}
+
+// ---------------------------------------------------------------------------
+// The view's place
+
 // Areas are compared as drawn on the map (Web Mercator), not on the globe.
-const mercatorY = (lat: number) =>
-  Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360));
+const mercatorY = (lat: number) => Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360));
 function area([south, west, north, east]: Extent) {
   return Math.max(0, east - west) * Math.max(0, mercatorY(north) - mercatorY(south)) * (180 / Math.PI);
 }
 const size = new Map(places.map((place) => [place, area(place.extent)]));
-
-/**
- * The places a project belongs to: the city it names and that city's county,
- * or a county it names. Other names fall back to where the project lies: a
- * city around it, and the smallest county framing it.
- */
-export function projectPlaces(city: string, center: Point): string[] {
-  const named = findPlace(city);
-  if (named) return named.county ? [named.name, named.county] : [named.name];
-  const near = places.find(
-    (place) => place.kind === "city" && contains(place.extent, center),
-  );
-  if (near) return near.county ? [near.name, near.county] : [near.name];
-  const county = places
-    .filter((place) => place.kind === "county" && contains(place.extent, center))
-    .sort((a, b) => size.get(a)! - size.get(b)!)[0];
-  return county ? [county.name] : [];
-}
 
 // Below this zoom the view is too wide to name a place it shows.
 const placeZoom = 11;
@@ -170,21 +357,13 @@ export function placeInView(
   if (zoom < placeZoom && zoom < previousZoom) return "";
   if (!inView.length) {
     if (!around) return "";
-    if (current && placeContains(current, around.center)) return current;
+    const here = placesAt(around.center);
+    if (current && here.includes(current)) return current;
     if (zoom < placeZoom) return "";
-    let best: Place | null = null;
-    for (const place of places)
-      if (
-        around.withProjects.has(place.name) &&
-        contains(place.extent, around.center) &&
-        (!best || size.get(place)! < size.get(best)!)
-      )
-        best = place;
-    return best?.name ?? "";
+    return here.find((name) => around.withProjects.has(name)) ?? "";
   }
   const counts = new Map<string, number>();
-  for (const names of inView)
-    for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
+  for (const names of inView) for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
   let best: Place | null = null;
   for (const [name, count] of counts) {
     const place = byName.get(name);
@@ -202,65 +381,41 @@ export function placeInView(
 /** The place most projects lie in, each counted in its smallest. */
 function mostPlace(inView: string[][]): string {
   const counts = new Map<string, number>();
-  for (const names of inView)
-    if (names.length) counts.set(names[0], (counts.get(names[0]) ?? 0) + 1);
+  for (const names of inView) if (names.length) counts.set(names[0], (counts.get(names[0]) ?? 0) + 1);
   const rank = (name: string) => {
     const main = mainCities.indexOf(name);
     return main < 0 ? mainCities.length : main;
   };
   return (
     [...counts.keys()].sort(
-      (a, b) =>
-        counts.get(b)! - counts.get(a)! ||
-        rank(a) - rank(b) ||
-        a.localeCompare(b, "nb"),
+      (a, b) => counts.get(b)! - counts.get(a)! || rank(a) - rank(b) || a.localeCompare(b, "nb"),
     )[0] ?? ""
   );
 }
 
-// The map's groups, from small to large: a city, the area around one or a
-// few cities that belong together (named for the first, as people say
-// "Oslo" of Bærum and Lillestrøm too), a county, a part of the country. Where
-// groups of projects meet on the map, they merge into the smallest of these
-// holding them all, named for it and holding every project in it.
-type Area = { name: string; extent: Extent; cities: string[]; within: string };
-const areas: Area[] = [
-  {
-    name: "Oslo",
-    extent: [59.62, 10.28, 60.1, 11.15],
-    cities: ["Oslo", "Bærum", "Asker", "Lillestrøm"],
-    within: "Østlandet",
-  },
-  { name: "Bergen", extent: [60.12, 4.9, 60.6, 5.65], cities: ["Bergen"], within: "Vestland" },
-  {
-    name: "Trondheim",
-    extent: [63.25, 10.0, 63.55, 10.75],
-    cities: ["Trondheim"],
-    within: "Trøndelag",
-  },
-  { name: "Stavanger", extent: [58.7, 5.5, 59.05, 5.95], cities: ["Stavanger", "Sandnes"], within: "Rogaland" },
-  { name: "Skien", extent: [59.0, 9.45, 59.3, 9.85], cities: ["Skien", "Porsgrunn"], within: "Telemark" },
-  {
-    name: "Fredrikstad",
-    extent: [59.1, 10.8, 59.4, 11.25],
-    cities: ["Fredrikstad", "Sarpsborg"],
-    within: "Østfold",
-  },
-];
-const parts: Record<string, string[]> = {
-  Østlandet: ["Oslo", "Akershus", "Østfold", "Buskerud", "Vestfold", "Telemark", "Innlandet"],
-  Sørlandet: ["Agder"],
-  Vestlandet: ["Rogaland", "Vestland", "Møre og Romsdal"],
-  Trøndelag: ["Trøndelag"],
-  "Nord-Norge": ["Nordland", "Troms", "Finnmark"],
-};
-const partOf = new Map(
-  Object.entries(parts).flatMap(([part, counties]) => counties.map((county) => [county, part])),
-);
+// ---------------------------------------------------------------------------
+// The map's groups
+
 const areaByName = new Map(areas.map((area) => [area.name, area]));
+const areaOfKommune = new Map(areas.flatMap((area) => area.kommuner.map((kommune) => [kommune, area.name])));
+const regionByName = new Map(regions.map((region) => [region.name, region]));
+const regionOfCounty = new Map(regions.flatMap((region) => region.counties.map((county) => [county, region.name])));
+/** Areas whose kommuner lie in more than one county (Oslo's): above them is their region. */
+let spanning: Set<string> | null = null;
+const spansCounties = (area: string) =>
+  (spanning ??= new Set(
+    areas
+      .filter((item) => new Set(item.kommuner.map((kommune) => kommuneShapes[kommune]?.county)).size > 1)
+      .map((item) => item.name),
+  )).has(area);
 /** Said "på Østlandet"; the rest take "i". */
 const onPlaces = new Set(["Østlandet", "Sørlandet", "Vestlandet"]);
 
+/**
+ * A group's level. Where levels share a name (Oslo the city, its area and
+ * its county; Trøndelag the county and the region) the smallest is meant,
+ * the rest being the same place grown.
+ */
 export type MapGroupKind = "city" | "area" | "county" | "part";
 export function mapGroupKind(name: string): MapGroupKind {
   const place = byName.get(name);
@@ -269,86 +424,44 @@ export function mapGroupKind(name: string): MapGroupKind {
 }
 
 /**
- * The groups a project can join on the map, smallest first: its city, its
- * area, its county and its part of the country, those it has.
+ * The groups a point's project can join on the map, smallest first: its
+ * city, its area, its county and its region, those it has. An area
+ * spanning counties leads straight to its region. Names repeated up the
+ * chain (Oslo's) are given once.
  */
-export function mapGroups(city: string, center: Point): string[] {
-  const named = projectCity(city, center);
-  // Named for a city it lies well outside of (a tunnel out to the islands):
-  // its county's, not the city's, whose pill stands in the city.
-  const reach = named && areas.find((area) => area.cities.includes(named))?.extent;
-  const own =
-    named && (contains(byName.get(named)!.extent, center) || (reach && contains(reach, center)))
-      ? named
-      : undefined;
-  if (named && !own) {
-    const county = byName.get(named)?.county;
-    return [county, partOf.get(county ?? named)].filter((name): name is string => !!name);
-  }
-  // A city's projects are in its area, if it has one; others in the area
-  // they lie in.
-  const area = own
-    ? areas.find((area) => area.cities.includes(own))
-    : areas.find((area) => contains(area.extent, center));
-  const county = own
-    ? (byName.get(own)?.county ?? own)
-    : projectPlaces(city, center).find((name) => byName.get(name)?.kind === "county");
-  // An area spanning counties (Oslo's) leads straight to its part.
-  const spans = area && parts[area.within];
-  const chain = [own, area?.name, spans ? undefined : county, partOf.get(county ?? "")];
+export function mapGroups(point: Point): string[] {
+  const { kommune, county } = locate(point);
+  const city = kommune && cityOfKommune.get(kommune);
+  const area = kommune && areaOfKommune.get(kommune);
+  const chain = [city, area, area && spansCounties(area) ? undefined : county, county && regionOfCounty.get(county)];
   return [...new Set(chain.filter((name): name is string => !!name))];
 }
 
-/** A map group's framing. */
-export function mapGroupExtent(name: string): Extent | undefined {
+/**
+ * How pressing a group's pill frames it. A city or its area as a whole
+ * (`extent`), with its projects in view; a county or a region by its
+ * projects within its `core` (see `regions`), or all of them where it has
+ * no core or none lie there.
+ */
+export function mapGroupFraming(name: string): { extent?: Extent; core?: Extent } {
   const area = areaByName.get(name);
-  if (area) return area.extent;
-  const own = byName.get(name)?.extent;
-  if (own) return own;
-  const extents = (parts[name] ?? []).map((county) => byName.get(county)?.extent).filter((e) => !!e);
-  if (!extents.length) return undefined;
-  return [
-    Math.min(...extents.map((e) => e[0])),
-    Math.min(...extents.map((e) => e[1])),
-    Math.max(...extents.map((e) => e[2])),
-    Math.max(...extents.map((e) => e[3])),
-  ];
+  if (area) return { extent: area.extent };
+  const place = byName.get(name);
+  if (place?.kind === "city") return { extent: place.extent };
+  const core =
+    regionByName.get(name)?.core ??
+    countyCores[name] ??
+    regions.find((region) => region.counties.length === 1 && region.counties[0] === name)?.core;
+  return core ? { core } : {};
 }
+
+/** Whether a point lies in a box. */
+export const extentContains = contains;
 
 /** "i Oslo", "på Østlandet". */
 export const inMapGroup = (name: string) => `${onPlaces.has(name) ? "på" : "i"} ${name}`;
 
-/**
- * The city a project belongs to (see `projectPlaces`) or lies in, if one: on the map,
- * below the zoom where projects group, a city's projects gather in one
- * marker carrying its name.
- */
-export function projectCity(city: string, center: Point): string | undefined {
-  const name = projectPlaces(city, center)[0];
-  if (name && byName.get(name)?.kind === "city") return name;
-  // One named for its county or a stretch is the city's if it lies there.
-  return places
-    .filter((place) => place.kind === "city" && contains(place.extent, center))
-    .sort((a, b) => size.get(a)! - size.get(b)!)[0]?.name;
-}
-
-/** A place's centre. */
+/** A city's centre, where its name stands on the map. */
 export function placeCenter(name: string): Point | undefined {
-  const extent = byName.get(name)?.extent;
-  return extent && [(extent[0] + extent[2]) / 2, (extent[1] + extent[3]) / 2];
-}
-
-/**
- * Every place a point may lie in, by the places' generous extents: the
- * cities around it, their counties and the counties framing it. For a loose
- * check of a drawing against its place, where `projectPlaces` picks one.
- */
-export function placesAt(point: Point): string[] {
-  const found = new Set<string>();
-  for (const place of places)
-    if (contains(place.extent, point)) {
-      found.add(place.name);
-      if (place.county) found.add(place.county);
-    }
-  return [...found];
+  return cities.find((city) => city.name === name)?.at;
 }

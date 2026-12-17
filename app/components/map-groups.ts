@@ -48,7 +48,7 @@ export type Grouping = {
 const chains = new WeakMap<Drawn, string[]>();
 function chainOf(entry: Drawn) {
   let chain = chains.get(entry);
-  if (!chain) chains.set(entry, (chain = mapGroups(entry.project.city, entry.project.center)));
+  if (!chain) chains.set(entry, (chain = mapGroups(entry.project.center)));
   return chain;
 }
 

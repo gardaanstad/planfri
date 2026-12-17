@@ -6,7 +6,7 @@ import { appliedAgentChange, readAgentChange, readAgentProject, splitDrawing } f
 import { drawingProblems, type ExistingProject } from "../agent-drawing";
 import { projectSchema } from "../community-rules";
 import { isDot, type Project } from "../data";
-import { placesAt } from "../places";
+import { placesNear } from "../places";
 import { projectChecks } from "../project-checks";
 import { fields } from "../project-draft";
 import { agentUserId, type AgentDrawingInfo, type PublishedBase, type SuggestionData, unpublished } from "../suggestions";
@@ -110,7 +110,7 @@ export async function publishAgent(input: {
   if (read.invalid.length)
     held.push(`Må rettes: ${joinNames(read.invalid.map((id) => fields[id].label.toLowerCase()))}`);
   const project = read.project;
-  held.push(...drawingProblems(project, drawn(projects), placesAt));
+  held.push(...drawingProblems(project, drawn(projects), placesNear));
   held.push(...seriousIssues(project));
   const same = projects.find(
     (other) => other.title.trim().toLocaleLowerCase("nb") === project.title.trim().toLocaleLowerCase("nb"),
@@ -160,7 +160,7 @@ async function publishChange(input: {
       drawingWaits.push("Prosjektet er alt tegnet; en ny tegning ser en moderator på");
     if (!drawingWaits.length) {
       const { project } = appliedAgentChange(change, ["geometry"]);
-      drawingWaits = drawingProblems(project, drawn(projects), placesAt);
+      drawingWaits = drawingProblems(project, drawn(projects), placesNear);
     }
     if (drawingWaits.length) ids = ids.filter((id) => id !== "geometry");
   }

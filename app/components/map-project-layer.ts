@@ -10,7 +10,7 @@ import { categoryLabels, finishYear, type ListProject, type Point, statuses } fr
 import { standingLabel } from "../lib/timeline";
 import { projectPoints } from "../lib/project-filters";
 import { isUncertain } from "../lib/time-travel";
-import { extentPoints, inMapGroup, mapGroupExtent, mapGroupKind } from "../lib/places";
+import { extentContains, extentPoints, inMapGroup, mapGroupFraming } from "../lib/places";
 import { reducedMotion } from "../lib/media";
 import type { ProjectMarks } from "./base-style";
 import {
@@ -610,13 +610,14 @@ export function createProjectLayer(
   // projects if they show there, else on the spot it stood on until then.
   // In the part of the map no sheet covers.
   const zoomToGroup = (list: ListProject[], city?: string) => {
-    const points = list.flatMap(projectPoints);
+    let points = list.flatMap(projectPoints);
     // A city's pill (or its area's) frames the city, with its projects in
-    // view; a county's or a part of the country's frames its projects, not
-    // the mountains and forests around them.
-    const kind = city ? mapGroupKind(city) : undefined;
-    const extent = city && (kind === "city" || kind === "area") ? mapGroupExtent(city) : undefined;
+    // view; a county's or a region's frames its projects in its core, not
+    // the mountains and forests around them, nor the odd project far out.
+    const { extent, core } = city ? mapGroupFraming(city) : {};
     if (extent) points.push(...extentPoints(extent));
+    if (core && points.some((point) => extentContains(core, point)))
+      points = points.filter((point) => extentContains(core, point));
     const box = boxOf(points);
     const topLeft: XY = [48 + options.leftInset(), 48];
     const bottomRight: XY = [48, 48 + options.bottomInset()];

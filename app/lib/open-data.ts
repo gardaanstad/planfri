@@ -13,7 +13,7 @@ import {
   type Bounds,
 } from "./data";
 import { exploreSearch, parseExploreState } from "./explore-state";
-import { inPlace, placeExtent, projectPlaces } from "./places";
+import { inPlace, placeExtent, placesAt } from "./places";
 import { searchIds, searchIndex } from "./search";
 import { firstDate } from "./timeline";
 
@@ -137,7 +137,7 @@ export function filterOpenData(projects: Project[], filters: OpenDataFilters) {
         matchesCategories(project.categories, filters.category) &&
         (!found || found.has(project.id)) &&
         (!filters.place ||
-          inPlace(projectPlaces(project.city, project.center), filters.place)) &&
+          inPlace(placesAt(project.center), filters.place)) &&
         (!filters.bounds || projectInBounds(project, filters.bounds)),
     )
     .sort((a, b) => a.title.localeCompare(b.title, "nb"));

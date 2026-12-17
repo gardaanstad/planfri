@@ -14,7 +14,7 @@ import {
   type Project,
   withPhotos,
 } from "../lib/data";
-import { extentPoints, placeExtent, projectPlaces } from "../lib/places";
+import { extentPoints, placeExtent, placesAt } from "../lib/places";
 import type { MapView } from "../lib/explore-state";
 import { errorMessage } from "../lib/api-client";
 import { cx } from "../lib/cn";
@@ -82,7 +82,7 @@ export default function ProjectEditor({
   function drawn(geometry: Point[]) {
     const patch: Partial<Project> = { geometry };
     if (autoCity.current && geometry.length) {
-      const [place] = projectPlaces("", centroid(geometry));
+      const [place] = placesAt(centroid(geometry));
       if (place) patch.city = place;
     }
     change(patch);

@@ -47,7 +47,7 @@ import {
   type XY,
 } from "../app/lib/georef";
 import { distance, pathLength } from "../app/lib/osm-candidates";
-import { placesAt } from "../app/lib/places";
+import { placesNear } from "../app/lib/places";
 
 // Fixtures in Innlandet, around Dovre, where no project lies.
 const metresEast = (metres: number, lat: number) =>
@@ -367,11 +367,11 @@ test("the server's own check of a drawing: valid, in its place, over no project"
     [62.25, 9.3],
   ];
   const project = { title: "Testbanen", categories: ["Jernbane"], city: "Innlandet", geometry: line, geometryType: "line" as const };
-  expect(drawingProblems(project, [], placesAt)).toEqual([]);
-  expect(drawingProblems({ ...project, city: "Oslo" }, [], placesAt)).toEqual(["Tegningen ligger ikke i Oslo"]);
-  expect(drawingProblems({ ...project, geometry: [[62.2, 9.3], [62.2, 9.3]] }, [], placesAt)).toContain("Linjen er for kort");
+  expect(drawingProblems(project, [], placesNear)).toEqual([]);
+  expect(drawingProblems({ ...project, city: "Oslo" }, [], placesNear)).toEqual(["Tegningen ligger ikke i Oslo"]);
+  expect(drawingProblems({ ...project, geometry: [[62.2, 9.3], [62.2, 9.3]] }, [], placesNear)).toContain("Linjen er for kort");
   expect(
-    drawingProblems(project, [{ id: "p1", title: "Testbanen", categories: ["Jernbane"], geometry: line, geometryType: "line" }], placesAt),
+    drawingProblems(project, [{ id: "p1", title: "Testbanen", categories: ["Jernbane"], geometry: line, geometryType: "line" }], placesNear),
   ).toEqual(["Ligger over «Testbanen» (p1)"]);
   // An outline crossing itself.
   const bow: Point[] = [
@@ -380,11 +380,11 @@ test("the server's own check of a drawing: valid, in its place, over no project"
     [62.201, 9.3],
     [62.2, 9.302],
   ];
-  expect(drawingProblems({ ...project, geometryType: "area", geometry: bow }, [], placesAt)).toContain(
+  expect(drawingProblems({ ...project, geometryType: "area", geometry: bow }, [], placesNear)).toContain(
     "Området er ikke et gyldig omriss",
   );
   // A dot on its address.
-  expect(drawingProblems({ ...project, geometryType: "area", geometry: [[62.2, 9.3]] }, [], placesAt)).toEqual([]);
+  expect(drawingProblems({ ...project, geometryType: "area", geometry: [[62.2, 9.3]] }, [], placesNear)).toEqual([]);
 });
 
 // ------------------------------------------------- what OSM doesn't have
