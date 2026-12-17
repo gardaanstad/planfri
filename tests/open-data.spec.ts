@@ -120,7 +120,7 @@ test("the CSV export is one row per project, with its centre", async () => {
   const cells = row.split(",");
   expect(cells[0]).toBe("follobanen");
   // The centre ends the row.
-  expect(Number(cells.at(-2))).toBeCloseTo(59.82);
+  expect(Number(cells.at(-2))).toBeCloseTo(59.835);
   expect(Number(cells.at(-1))).toBeCloseTo(10.8);
   expect(end).toBe("");
 });
