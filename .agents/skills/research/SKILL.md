@@ -36,6 +36,7 @@ session; a key left out costs nothing. Never fill a gap from memory.
 | `show <suggestion id> --out <file>` | One waiting: a new project or an agent's as research JSON to correct in place; a correction or tip as text |
 | `review <suggestion id> "<text>"` | Your assessment, for the moderator who reviews it |
 | `reject <suggestion id> "<why>"` | Turns it down |
+| `approve <suggestion id>…` | Publishes an agent's change to a project waiting in Forslag, as it stands |
 | `finish` | Ends the run (see below) |
 
 ## Many projects
@@ -118,7 +119,7 @@ changes or commits of its own. Run nothing after it.
 ## The queue
 
 What waits in Forslag can be worked on as a moderator would, but for
-approving: `queue` lists it, `show <suggestion id> --out <file>` writes one
+approving (save an agent's own change to a project, below): `queue` lists it, `show <suggestion id> --out <file>` writes one
 to correct like a project's file (`suggestion` names it), and `check` and
 `suggest` of that file update the suggestion rather than send another.
 
@@ -128,6 +129,12 @@ to correct like a project's file (`suggestion` names it), and `check` and
   those without a map: one subagent each, as in "Many projects", with
   the prompt `… for the suggestion <id> in Forslag: draw it and correct
   what's wrong.`
+- **An agent's change to a project** (`agent change`), sent before
+  changes went up at once or held by a check since passed: when asked to,
+  `approve` publishes it as it stands, after you've read what it changes
+  against `show <project id>`; only additions and corrections, never one
+  that drops what the project has for less. The site's checks still hold
+  back what they would, and its drawing keeps waiting for a moderator.
 - **A member's new project** (`project`): fill in what's missing or wrong,
   sourced as always; it waits for a moderator however sure the drawing.
 - **A member's correction or tip** (`correction`, `update`): not yours to

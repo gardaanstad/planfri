@@ -15,6 +15,7 @@
  *   bun scripts/research.ts feedback [--days <n>] [--local]
  *   bun scripts/research.ts queue [--kind <kind>] [--undrawn] [--local]
  *   bun scripts/research.ts review|reject <suggestion id> <text> [--local]
+ *   bun scripts/research.ts approve <suggestion id>... [--local]
  *   bun scripts/research.ts finish
  *
  * `find` lists the projects on Planfri that match, each with its id; `show`
@@ -82,7 +83,11 @@
  * it rather than send another (see `app/lib/server/agent-queue.ts`).
  * `review` gives the moderator the agent's assessment of one, `reject`
  * turns it down with why. Approving is a moderator's, but for an agent's
- * own suggestion with a sure drawing, published as `suggest --sure` would.
+ * own suggestion with a sure drawing, published as `suggest --sure` would,
+ * and an agent's change to a project, which `approve` publishes as it
+ * would go up when sent now (one sent before changes went up at once, or
+ * held by a check since passed): the site's checks still hold back what
+ * they would, and its drawing waits for a moderator.
  *
  * `finish` ends a research run in a worktree of its own: it stops the dev
  * server, if it runs, and removes the worktree and its branch, so the thread can be
@@ -1362,6 +1367,61 @@ async function judgeCommand(action: "review" | "reject", args: string[]) {
   console.log(action === "review" ? "Assessment saved; the moderator sees it with the suggestion." : "Turned down.");
 }
 
+/**
+ * Publishes an agent's change to a project waiting in Forslag, as it
+ * stands: sent back unchanged, with its note, it goes up as a change sent
+ * now would. Its drawing, if any, keeps waiting for a moderator.
+ */
+async function approveCommand(args: string[]) {
+  const local = args.includes("--local");
+  const ids = args.filter((arg) => !arg.startsWith("--"));
+  if (!ids.length) {
+    console.error("Usage: approve <suggestion id>...");
+    process.exit(1);
+  }
+  const site = await siteFor(local);
+  let failed = false;
+  for (const id of ids) {
+    const waiting = await currentSuggestion(site, id);
+    const [first = "", ...lines] = waiting?.head.split("\n") ?? [];
+    if (!waiting?.raw || !first.startsWith("Changes to") || !first.includes("by the agent")) {
+      console.log(`${id}: not an agent's change to a project waiting in Forslag (see: queue --kind agent); a moderator approves it.`);
+      failed = true;
+      continue;
+    }
+    // The note as it stands: sent along, it marks the unchanged research as sent again.
+    const at = lines.findIndex((line) => line.startsWith("Note: "));
+    const end = lines.findIndex(
+      (line, index) => index > at && /^(Not published, as: |Drawing \(|Assessed: )/.test(line),
+    );
+    const note = at < 0 ? "" : lines.slice(at, end < 0 ? undefined : end).join("\n").slice("Note: ".length);
+    const response = await agentFetch(site, `/api/agent/queue/${encodeURIComponent(id)}`, {
+      method: "POST",
+      // Without its `drawing`, which the queue gives without what was built
+      // from it, Planfri keeps the drawing as stored.
+      body: JSON.stringify({ action: "update", raw: JSON.stringify({ ...waiting.raw, drawing: undefined }), note }),
+    });
+    const body = (await response.json().catch(() => ({}))) as {
+      error?: string;
+      published?: boolean;
+      url?: string;
+      held?: string[];
+    };
+    const title = first.match(/«(.*)»/)?.[1] ?? id;
+    if (!response.ok) {
+      console.log(`${title}: Planfri refused (${response.status}): ${body.error ?? response.statusText}`);
+      failed = true;
+    } else if (body.published) {
+      console.log(`${title}: published${body.url ? `, ${body.url}` : ""}.`);
+      if (body.held?.length) console.log(`  The drawing waits for a moderator, as: ${body.held.join("; ")}`);
+    } else {
+      console.log(`${title}: not published, as: ${(body.held ?? []).join("; ")}`);
+      failed = true;
+    }
+  }
+  if (failed) process.exit(1);
+}
+
 /** An address as it compares: no fragment, `www.` or closing slash. */
 function address(url: string) {
   try {
@@ -1422,10 +1482,11 @@ else if (command === "inks") await inksCommand(rest);
 else if (command === "feedback") await feedbackCommand(rest);
 else if (command === "queue") await queueCommand(rest);
 else if (command === "review" || command === "reject") await judgeCommand(command, rest);
+else if (command === "approve") await approveCommand(rest);
 else if (command === "finish") finishCommand();
 else {
   console.error(
-    "Usage: bun scripts/research.ts find <words> [--place <place>] | show <id|url|suggestion id> [--out <file>] | queue [--kind <kind>] [--undrawn] | review|reject <suggestion id> <text> | read <url>... [--links] [--grep <words>] | osm <name> [--near <place>] | layers <words> | plan <url|file> [--page N] [--crop …] [--find <words>] [--pages] | map <place>… --out <png> | inks <url|file> x,y… | check [file] | suggest [file] [--note <text>] [--sure] [--replace] | feedback | finish",
+    "Usage: bun scripts/research.ts find <words> [--place <place>] | show <id|url|suggestion id> [--out <file>] | queue [--kind <kind>] [--undrawn] | review|reject <suggestion id> <text> | approve <suggestion id>... | read <url>... [--links] [--grep <words>] | osm <name> [--near <place>] | layers <words> | plan <url|file> [--page N] [--crop …] [--find <words>] [--pages] | map <place>… --out <png> | inks <url|file> x,y… | check [file] | suggest [file] [--note <text>] [--sure] [--replace] | feedback | finish",
   );
   process.exit(1);
 }
