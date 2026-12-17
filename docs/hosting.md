@@ -1,6 +1,6 @@
 # Hosting: Cloudflare in front, one server with its database
 
-Production is moving off Vercel. In the new setup Cloudflare serves the pages everyone shares from its Oslo location, and one persistent Node.js server on Fly.io answers the rest, with the database as a SQLite file on its own disk. Litestream sends every change to Cloudflare R2 within a second. Vercel keeps working from the same code until the cutover, and is the way back.
+Production moved off Vercel on 17 December 2026. Cloudflare serves the pages everyone shares from its Oslo location, and one persistent Node.js server on Fly.io answers the rest, with the database as a SQLite file on its own disk. Litestream sends every change to Cloudflare R2 within a second. Vercel stays as it was, read-only on the last of Turso, as the way back for a few weeks.
 
 ```
 browser ──3 ms── Cloudflare (Oslo) ──20 ms── Fly machine (Frankfurt)
@@ -114,7 +114,7 @@ Zone settings: Full (strict) TLS, HTTP/3, 0-RTT, Early Hints, Always Online off.
 
 ## Deploying
 
-`.github/workflows/deploy.yml` runs on every push to main, which is what `scripts/land.sh` makes. It runs `flyctl deploy --remote-only` (the image is built on Fly's builders from `Dockerfile`), then `cloudflare.ts check`. It stays off until the repository secret `FLY_API_TOKEN` exists. Until the cutover, Vercel builds main as before. `vercel.json` and `api/server.ts` are unchanged.
+`.github/workflows/deploy.yml` runs on every push to main, which is what `bun run land` makes. It runs `flyctl deploy --remote-only` (the image is built on Fly's builders from `Dockerfile`), then `cloudflare.ts check`. It runs only while the repository secret `FLY_API_TOKEN` exists. Vercel still builds main too, read-only, until its Git connection is removed. `vercel.json` and `api/server.ts` are unchanged.
 
 **Preview deploys.** Nothing lands through pull requests, so there are few to preview. Two options:
 - `bun scripts/prodlike.ts` covers production-like checks on this machine.
@@ -172,6 +172,8 @@ The Fly certificate: run `fly certs add www.planfri.no` and add the `_acme-chall
 
 ### 5. Cutover (writes paused for about 5–10 minutes)
 
+Done on 17 December 2026: writes were paused for about three minutes, from Vercel's read-only redeploy to www pointing at Fly.
+
 1. Set `READ_ONLY=1` on Vercel's production environment and redeploy. The site stays readable; changes get a 503 saying Planfri is moving.
 2. Copy Turso into `./cutover.db` with `bun scripts/db-copy.ts`, and check the counts it prints.
 3. Seed `LITESTREAM_PATH=cutover-<date>` from it, as in the rehearsal. Set that path in `fly.toml`.
@@ -183,7 +185,7 @@ The Fly certificate: run `fly certs add www.planfri.no` and add the `_acme-chall
 5. Check `https://planfri.fly.dev/healthz`.
 6. In Cloudflare, point `www` at `planfri.fly.dev` with the proxy on, and the apex too (the redirect rule sends it on).
 7. Run `bun scripts/cloudflare.ts check https://www.planfri.no` and sign in.
-8. Turn deploys on: add the repository secret `FLY_API_TOKEN` from `fly tokens create deploy -a planfri`.
+8. Turn deploys on: add the repository secret `FLY_API_TOKEN`, a deploy token from the app's Tokens page on fly.io (or `fly tokens create deploy -a planfri` signed in as yourself: a deploy token can't make another).
 9. Leave Vercel as it is, read-only, as the way back.
 10. In `~/.config/planfri/prod.env`, replace the Turso lines with `PROD_EXPORT_URL=https://www.planfri.no/api/export` and `PROD_EXPORT_TOKEN=<EXPORT_TOKEN>`. `bun run db:pull` then downloads the server's own export of the same tables.
 

@@ -1,12 +1,11 @@
 # Production on Fly.io (docs/hosting.md): every push to main, as
-# scripts/land.sh makes them, builds the image on Fly's builders and
+# `bun run land` makes them, builds the image on Fly's builders and
 # replaces the machine. The server migrates its database as it starts,
 # and purges the CDN's pages once it serves the new build.
 #
-# Off until the repository secret FLY_API_TOKEN exists (Settings → Secrets
-# and variables → Actions), a token from `fly tokens create deploy -a
-# planfri`; deleting it turns deploys off again. Until the cutover Vercel
-# builds main as before.
+# On while the repository secret FLY_API_TOKEN exists (Settings → Secrets
+# and variables → Actions), a deploy token from the app's Tokens page on
+# fly.io; deleting it turns deploys off again.
 name: Deploy
 
 on:
