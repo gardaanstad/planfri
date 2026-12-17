@@ -23,6 +23,10 @@ export async function GET(request: Request) {
     }
   }
   return Response.json(found, {
-    headers: { "Cache-Control": "public, max-age=86400, s-maxage=604800, stale-while-revalidate=604800" },
+    headers: {
+      "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800",
+      // Cloudflare keeps it a week (a stale copy only beside `max-age`).
+      "Cloudflare-CDN-Cache-Control": "max-age=604800, stale-while-revalidate=604800",
+    },
   });
 }

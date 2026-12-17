@@ -2,37 +2,27 @@
  * `next/image` without Next.js: the same `<img>` attributes Next renders
  * (after next/dist/shared/lib/get-img-props.js with Next's default config),
  * for the props this app passes: `src` as a string, numeric `width` and
- * `height`, `fill`, `sizes`, `loading`, `unoptimized`. It points at an
- * image optimizer:
- *
- * - on Vercel, its own (`/_vercel/image`, configured under `images` in
- *   vercel.json, whose `sizes` must hold every width below);
- * - elsewhere, the server's sharp endpoint (`/_image`, server/image.ts).
- *
- * `imagePath` is fixed at build time (vite.config.mts).
+ * `height`, `fill`, `sizes`, `loading`, `unoptimized`. It points at the
+ * server's image optimizer (`/_image`, server/image.ts).
  */
 import { useState, type CSSProperties, type ImgHTMLAttributes, type Ref } from "react";
 
-declare const __IMAGE_PATH__: string;
-export const imagePath = typeof __IMAGE_PATH__ === "string" ? __IMAGE_PATH__ : "/_image";
+export const imagePath = "/_image";
 
 /**
- * Vercel bills each width of each photo it makes, so few widths, all for
- * the galleries: the panel's (540 px, 1080 at 2x), a phone's width (1080
- * at 2x, 1280 for a 3x phone, which would otherwise jump to 1920 at nearly
- * twice the bytes) and the lightbox's (1120, 1920 at 2x); smaller previews
- * take the gallery's file too. No thumbnail widths: nothing on the site
- * shows a thumbnail. vercel.json's `images.sizes` lists the same widths.
+ * Each width of each photo is made once and kept by the CDN, so few widths,
+ * all for the galleries: the panel's (540 px, 1080 at 2x), a phone's width
+ * (1080 at 2x, 1280 for a 3x phone, which would otherwise jump to 1920 at
+ * nearly twice the bytes) and the lightbox's (1120, 1920 at 2x); smaller
+ * previews take the gallery's file too. No thumbnail widths: nothing on the
+ * site shows a thumbnail. server/image.ts makes only these.
  */
 export const deviceSizes = [640, 1080, 1280, 1920];
 export const imageSizes: number[] = [];
-/**
- * Uploads never change, so a made one is kept the longest Vercel keeps
- * any, 31 days (vercel.json's `images.minimumCacheTTL`).
- */
+/** Uploads never change, so a made one is kept for 31 days. */
 export const imageMaxAge = 2678400;
 const allSizes = [...deviceSizes, ...imageSizes].sort((a, b) => a - b);
-/** Next 16 allows only quality 75 unless configured; so does vercel.json. */
+/** Next 16 allows only quality 75 unless configured; so does server/image.ts. */
 const quality = 75;
 
 export type ImageProps = Omit<ImgHTMLAttributes<HTMLImageElement>, "src" | "width" | "height" | "loading"> & {

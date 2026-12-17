@@ -19,6 +19,6 @@ export async function GET() {
     center: shortPoint(project.center),
   }));
   return Response.json(projects, {
-    headers: { "Cache-Control": "public, max-age=300, s-maxage=300, stale-while-revalidate=3600" },
+    headers: { "Cache-Control": "public, max-age=300, stale-while-revalidate=3600" },
   });
 }

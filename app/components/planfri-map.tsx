@@ -22,7 +22,7 @@ import { flightEnded, flightStarted } from "../lib/map-flight";
 import { type MapView, parseView, storedMapView, storeMapView } from "../lib/explore-state";
 import { mobileQuery, reducedMotion } from "../lib/media";
 import { endStill, stillFraming, stillGroupsLive, stillOn, stillView } from "../lib/map-still";
-import { basemapEnabled, enturCredit, mapAttribution, osmAttribution } from "../lib/basemap";
+import { bakedBase, basemapEnabled, enturCredit, mapAttribution, osmAttribution } from "../lib/basemap";
 import { glWorkerChosen, maplibreBuild } from "../lib/renderer-choice";
 import { boundsZoom, boxOf, framing, pointOf, scaleBar, worldOf, type XY } from "./map-view";
 import { GlMap } from "./gl-map/gl-map";
@@ -115,7 +115,7 @@ function drawingView(size: { width: number; height: number }, points: Point[], s
 const osmTiles = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 
 /** Where the baked overview is served; the specs' builds draw no base map. */
-const baseOf = () => (basemapEnabled() ? "/baked/" : null);
+const baseOf = () => (basemapEnabled() ? bakedBase : null);
 
 /** The halo round shapes and dots in the base map's tone, and the keyboard's ring (see project-map.css). */
 function inkOf(tone: "light" | "dark", element: Element | null): Ink {

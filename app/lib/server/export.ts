@@ -18,8 +18,7 @@ export const exportedTables = ["__drizzle_migrations", "project", "upload"];
 /**
  * The export, made by the sqlite3 program in a process of its own, so the
  * server's own work goes on meanwhile (its database calls block while
- * they run). Only where the database is a file on this server (the
- * persistent host's); Turso's is pulled from Turso.
+ * they run). None where the database isn't a file.
  */
 export async function exportDatabase(): Promise<Uint8Array | undefined> {
   const { url } = databaseConfig();

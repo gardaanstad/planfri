@@ -25,7 +25,6 @@ import type { Comment, ListProject, Project } from "../lib/data";
 import { listProject, recordUrl, withRecord } from "../lib/list-project";
 import { decodeList, listUrl, type WireList } from "../lib/project-wire";
 import { withProgrammes } from "../lib/programmes";
-import { leaveSharedPage } from "../lib/shared-page";
 import type { SuggestionInput, SuggestionMutation } from "../lib/suggestions";
 
 type CommentLists = Partial<Record<CommentList, Comment[]>>;
@@ -92,7 +91,7 @@ type Held = Omit<CommunityData, "votes">;
  * The community as the explorer polls it: the projects named by their
  * hash, read from their own address only when it moves.
  */
-type CommunityPoll = Omit<CommunityData, "projects"> & { list: string; signedIn?: true };
+type CommunityPoll = Omit<CommunityData, "projects"> & { list: string };
 /** The read laid over what's held, unchanged parts kept; `current` if all are. */
 function merge(current: Held, next: Held): Held {
   const merged: Held = {
@@ -173,9 +172,8 @@ export function CommunityProvider({
    */
   live?: boolean;
   /**
-   * The page everyone shares (lib/shared-page.ts): read at once, as the CDN
-   * may have kept it a while, and left for the browser's own if the read
-   * finds it signed in.
+   * The page everyone shares (lib/shared-page.ts): read at once, as
+   * Cloudflare may have kept it a while.
    */
   shared?: boolean;
   /** The hash that names `initialData`'s projects, which polls compare. */
@@ -333,12 +331,9 @@ export function CommunityProvider({
     );
     if (!read || identity.current !== current || revision.current !== version)
       return;
-    // A member's browser given the page everyone shares: its own instead.
-    if (shared && read.data.signedIn && !current) return leaveSharedPage();
     // The projects, if they've changed: from their own address, which the
     // browser and the CDN keep.
     const { list: hash, ...polled } = read.data;
-    delete polled.signedIn;
     const projects = hash === list.current ? undefined : await readList(hash);
     if (identity.current !== current || revision.current !== version) return;
     list.current = hash;
@@ -361,7 +356,7 @@ export function CommunityProvider({
       };
     });
     setConfirmedVotes((votes) => reuse(votes, read.data.votes));
-  }, [user?.id, reloadWatched, shared]);
+  }, [user?.id, reloadWatched]);
   useEffect(() => {
     const update = () => {
       void refresh().catch(() => {
@@ -381,12 +376,23 @@ export function CommunityProvider({
     };
     // Told of changes as they happen, where the server can: read then (or
     // on coming back to a hidden tab), and not each minute while it holds.
-    // The browser opens it again itself after a drop, polling meanwhile.
+    // The browser opens it again itself after a drop (a deploy), polling
+    // meanwhile, and reads once it has: what changed in between wasn't told.
     let streaming = false;
+    let dropped = false;
     const source = live && typeof EventSource === "function" ? new EventSource("/api/community/live") : undefined;
     if (source) {
-      source.onopen = () => (streaming = true);
-      source.onerror = () => (streaming = false);
+      source.onopen = () => {
+        streaming = true;
+        if (!dropped) return;
+        dropped = false;
+        if (document.hidden) lastRequest.current = 0;
+        else update();
+      };
+      source.onerror = () => {
+        streaming = false;
+        dropped = true;
+      };
       source.onmessage = () => {
         if (document.hidden) lastRequest.current = 0;
         else update();

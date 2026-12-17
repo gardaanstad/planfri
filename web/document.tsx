@@ -83,9 +83,15 @@ function Preloads({ styles, modules, later, data = [] }: Resources) {
   const options = { crossOrigin: "anonymous", fetchPriority: "low" } as const;
   for (const href of later.scripts) preload(href, { as: "script", ...options });
   for (const href of later.styles) preload(href, { as: "style", ...options });
-  // Small, and from another site: at the usual priority, so the connection
-  // is open by the time the map asks for more there.
-  for (const href of later.fetches ?? []) preload(href, { as: "fetch", crossOrigin: "anonymous" });
+  // Data the map reads first. Its own (the baked overview's manifest and
+  // glyphs) at low priority: it's read once the map's code runs, and at
+  // the usual priority it would go before the map's still's picture
+  // (lib/map-still.ts), asked for only once the head's script runs, after
+  // every preload here. From another site (MapLibre's tile index), at the
+  // usual priority, so the connection is open by the time the map asks
+  // for more there.
+  for (const href of later.fetches ?? [])
+    preload(href, { as: "fetch", crossOrigin: "anonymous", fetchPriority: href.startsWith("/") ? "low" : undefined });
   return null;
 }
 

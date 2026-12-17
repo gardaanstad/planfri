@@ -44,5 +44,6 @@ jobs:
           bun-version-file: package.json
       - name: Check the site behind the CDN
         run: |
-          bun install --frozen-lockfile
+          # The check needs React alone: not the build's tools.
+          bun install --frozen-lockfile --production
           bun scripts/cloudflare.ts check https://www.planfri.no

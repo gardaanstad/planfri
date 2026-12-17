@@ -1,8 +1,9 @@
 /**
  * The built site as a Node.js server: for `bun run start` and the specs, and
  * as production's persistent server (docs/hosting.md): the app
- * (server/production.ts) and the files Vercel would serve itself, the
- * client build's and public/.
+ * (server/production.ts) and the client build's files, public/'s among
+ * them. Where scripts/release.ts has compressed a file beside it
+ * (`x.js.br`, `x.js.gz`), that is sent as it is.
  *
  *   node dist/server/start.mjs   (PORT, HOSTNAME)
  *
@@ -13,9 +14,12 @@
  * - `DATA_DIR`: where it keeps what outlasts a deploy: every recent
  *   build's files (server/origin-cache.ts), share images and photos it has
  *   drawn, and which build the CDN last saw.
- * - `CDN=cloudflare`: purges the shared pages when what they show changes,
- *   and once as a new build first serves (app/lib/server/cdn.ts).
- * - `LIVE_UPDATES=1`: tells open pages of changes (app/lib/server/live.ts).
+ * - `CLOUDFLARE_ZONE_ID` and `CLOUDFLARE_API_TOKEN`: purges the shared
+ *   pages when what they show changes, and once as a new build first
+ *   serves (app/lib/server/cdn.ts).
+ *
+ * Open pages are told of changes over a live stream wherever it runs
+ * (app/lib/server/live.ts), but for `LIVE_UPDATES=0`.
  *
  * On SIGTERM or SIGINT it stops taking connections, ends live streams,
  * finishes what's under way (ten seconds at most), sends purges gathered,
@@ -23,6 +27,7 @@
  * of it on).
  */
 import { createHash } from "node:crypto";
+import type { Server } from "node:http";
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { serve } from "@hono/node-server";
@@ -65,15 +70,17 @@ const [{ createProductionApp }, { diskCache, archiveAssets }, cdn, live, db, cha
   ]);
 
 const immutable = "public, max-age=31536000, immutable";
+// The rest of public/'s (transit, basemap, map-still) get theirs in
+// server/app.ts, with the frame-ancestors policy.
 const staticHeaders = (path: string, c: { header: (name: string, value: string) => void }) => {
   // Vite names built files by their content: they never change.
   if (path.includes("/assets/")) c.header("Cache-Control", immutable);
   // The icons browsers ask for by name (the pages link the built ones):
-  // a day, then used while checking (vercel.json sends the same).
-  else if (/\/(favicon\.ico|icon\.svg)$/.test(path))
+  // a day, then used while checking.
+  else if (/\/(favicon\.ico|icon\.svg)(\.br|\.gz)?$/.test(path))
     c.header("Cache-Control", "public, max-age=86400, stale-while-revalidate=604800");
 };
-const current = serveStatic({ root: client, onFound: staticHeaders });
+const current = serveStatic({ root: client, precompressed: true, onFound: staticHeaders });
 
 // Earlier builds' files, for pages made before this deploy.
 let archive: ReturnType<typeof serveStatic> | undefined;
@@ -83,6 +90,7 @@ if (dataDir) {
   console.log(`Build files kept: ${copied} new, ${removed} past two weeks removed.`);
   archive = serveStatic({
     root: dataDir,
+    precompressed: true,
     onFound: (_path, c) => c.header("Cache-Control", immutable),
   });
 }
@@ -93,8 +101,11 @@ const app = createProductionApp({
     ? (c, next) =>
         current(c, async () => {
           if (!new URL(c.req.url).pathname.startsWith("/assets/")) return next();
+          // A file found is a Response; one not found, whatever `next`
+          // gave back (Hono's own dispatch returns the Context, which, set
+          // as c.res, broke the not-found page into a 500).
           const found = await archive(c, next);
-          if (found) c.res = found;
+          if (found instanceof Response) c.res = found;
         })
     : current,
   // Share images by version, and photos resized: drawn once, kept on disk.
@@ -138,7 +149,17 @@ const fetch: typeof app.fetch = async (request, ...rest) => {
   headers.set("X-Robots-Tag", "noindex");
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 };
-const server = serve({ fetch, port, hostname }, () => console.log(`Planfri on http://${hostname}:${port}`));
+const server = serve({ fetch, port, hostname }, () => console.log(`Planfri on http://${hostname}:${port}`)) as Server;
+// Fly's proxy keeps its connections to the machine open between requests,
+// and closes one idle for 60 s; Node's own default closes them after 5 s,
+// so the proxy would now and then send a request down a connection the
+// server is closing (a 502). Idle connections stay longer than the proxy
+// keeps them, then, and the headers' timeout stays above that, as Node
+// wants it. Long answers aren't timed: `requestTimeout` (Node's 5 minutes)
+// is for receiving a request, and the live streams and held requests send
+// something every 25 and 15 s.
+server.keepAliveTimeout = 75_000;
+server.headersTimeout = 76_000;
 
 // A new build's pages name new files: the CDN's copies of the last one's
 // go, once, as this build first serves (where a CDN is purged at all).

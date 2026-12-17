@@ -43,11 +43,9 @@ import type { ExploreProps } from "../web/pages/explore";
 import type { EmbedProps } from "../web/pages/embed";
 import { perRequest } from "./context";
 import type { Metadata } from "./metadata";
-import { isMobile } from "./user-agent";
-import { sharedHeaders } from "./shared-page";
+import { pageIsPhone, sharedHeaders } from "./shared-page";
 import { stillMarks, stillScript } from "../app/lib/server/map-still";
 import type { ListProject } from "../app/lib/data";
-import { edgeDeviceIsPhone } from "../app/lib/server/cdn";
 import { liveUpdates } from "../app/lib/server/live";
 
 export type PageResult = {
@@ -224,6 +222,8 @@ export const explorerPage = async (c: Context, shared = false): Promise<PageResu
     cookies(),
   ]);
   const entry = entryRef && all ? readEntry(entryRef, all) : undefined;
+  // As Cloudflare reads the device, whose copy of a shared page this is.
+  const phone = pageIsPhone(c.req.raw.headers);
   const userId = session?.user.id;
   const member = session?.user.username ? userId : undefined;
   const list = !name ? null : kind === "prosjekt" ? (project ? projectComments(project.id) : null) : authorComments(name);
@@ -245,7 +245,7 @@ export const explorerPage = async (c: Context, shared = false): Promise<PageResu
       // Its panel renders in full: the list leaves out what only it shows.
       records: project && snapshot ? [snapshot.record(project.id)?.project].filter((item) => !!item) : undefined,
       // Phones get the mobile layout in the first HTML, so it doesn't swap after load.
-      mobileHint: edgeDeviceIsPhone(c.req.raw.headers) ?? isMobile(c.req.header("user-agent")),
+      mobileHint: phone,
       // Lesemodus, chosen in this browser: rendered so, the map not loaded.
       reading: readingAsked(jar.get(readingCookie)?.value),
       shared: shared || undefined,
@@ -310,7 +310,6 @@ export const explorerPage = async (c: Context, shared = false): Promise<PageResu
   }
   // The map's own address opens on Norway, as its still shows it, unless
   // the query says otherwise or Lesemodus puts the map away.
-  const phone = isMobile(c.req.header("user-agent"));
   const still = !new URL(c.req.url).search && !readingAsked(jar.get(readingCookie)?.value);
   return {
     ...page(pageMetadata({ title: siteName, path: mapPath }), {
@@ -352,9 +351,10 @@ const welcome: Loader = async (c) => redirect(authBackHref(safeReturnPath(c.req.
 
 /**
  * Embeds render as anyone sees them (other sites' frames get no cookies of
- * Planfri's), so Vercel's CDN keeps each a few minutes.
+ * Planfri's), so the CDN and browsers keep each five minutes, and the CDN
+ * serves it an hour more while it reads it anew.
  */
-const embedCacheControl = "public, s-maxage=300, stale-while-revalidate=3600";
+const embedCacheControl = "public, max-age=300, stale-while-revalidate=3600";
 
 const embedMap: Loader = async (c) => {
   const search = searchOf(c.req.queries() as Record<string, string[]>);

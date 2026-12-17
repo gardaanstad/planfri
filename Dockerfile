@@ -11,11 +11,19 @@
 FROM oven/bun:1.4.2 AS build
 WORKDIR /src
 COPY package.json bun.lock ./
-RUN bun install --frozen-lockfile
+# Bun's download cache stays on the builder: a changed lockfile fetches
+# only what changed.
+RUN --mount=type=cache,target=/root/.bun/install/cache bun install --frozen-lockfile
 COPY . .
-# Photos resized by the server's own /_image (server/image.ts), not Vercel's.
-ENV IMAGE_PATH=/_image
-RUN bun run build && bun scripts/release.ts /release
+# The map's overview for its own renderer (scripts/bake.ts: 7 MB of
+# OpenFreeMap's tiles in, 9 MB out, in seconds), which the build carries
+# under a name from its content (scripts/bake/build.ts). Should it fail
+# (OpenFreeMap down), the build draws with MapLibre alone, as before, and
+# the deploy's check says so.
+RUN bun scripts/bake.ts || echo "The bake failed: this build draws the map with MapLibre alone."
+# The packages apart from the build: unchanged from one deploy to the
+# next (35 MB), their layer is the last one's.
+RUN bun run build && bun scripts/release.ts /release && mv /release/node_modules /modules
 
 FROM debian:bookworm-slim AS litestream
 ARG LITESTREAM_VERSION=0.5.19
@@ -29,9 +37,13 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates sqlite3 \
   && rm -rf /var/lib/apt/lists/*
 COPY --from=litestream /usr/local/bin/litestream /usr/local/bin/litestream
-COPY --from=build /release /app
 COPY deploy/litestream.yml /etc/litestream.yml
 COPY deploy/entrypoint.sh /entrypoint.sh
+# Memory, on a 1 GB machine (fly.toml): the server's JavaScript used under
+# 100 MB serving every page and image; V8 would cap it at a quarter of the
+# machine, 384 MB leaves room for a spike without risking the machine.
+# sharp's threads each grew a malloc arena of their own: two arenas cut
+# the server's peak from 310 to 264 MB (December 2026).
 ENV NODE_ENV=production \
     PORT=8080 \
     HOSTNAME=0.0.0.0 \
@@ -39,6 +51,10 @@ ENV NODE_ENV=production \
     DATABASE_PATH=/data/planfri.db \
     DATABASE_URL=file:/data/planfri.db \
     MIGRATE_ON_START=1 \
-    LIVE_UPDATES=1
+    NODE_OPTIONS=--max-old-space-size=384 \
+    MALLOC_ARENA_MAX=2
+# What changes with every deploy last.
+COPY --from=build /modules /app/node_modules
+COPY --from=build /release /app
 EXPOSE 8080
 CMD ["/entrypoint.sh"]

@@ -1,5 +1,5 @@
 /**
- * Production's new setup on this machine (docs/hosting.md): the built
+ * Production's setup on this machine (docs/hosting.md): the built
  * server as it runs on the host (`node dist/server/start.mjs`, SQLite in
  * its own process, its data directory, migrations as it starts, purges
  * and live updates), behind scripts/edge.ts, which stands in for
@@ -18,9 +18,11 @@
  * What `bench` measures, each as the median and 90th percentile of `--runs`:
  * the server's start (spawned to listening, then its first page); reads
  * from the database in its own process; pages and data through the edge,
- * kept (HIT) and not (MISS, after a purge), signed out and in (members go
- * past the cache); a comment's way to the CDN (the project's page purged
- * and drawn again) and to an open page (live update).
+ * kept (HIT) and not (MISS, after a purge: the server's own copy), and
+ * kept by neither (after a write, which the server's copies don't outlast,
+ * server/shared-cache.ts), signed out and in (members go past the cache);
+ * a comment's way to the CDN (the project's page
+ * purged and drawn again) and to an open page (live update).
  */
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { createHmac, randomUUID } from "node:crypto";
@@ -49,7 +51,8 @@ const desktop = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like
 const phone =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
 
-const work = join(root, ".dev", "prodlike");
+// Its own per `--port`, so runs side by side don't share a database.
+const work = join(root, ".dev", base === 4800 ? "prodlike" : `prodlike-${base}`);
 const dataDir = join(work, "data");
 const dbFile = join(dataDir, "planfri.db");
 
@@ -98,11 +101,9 @@ function originEnv(edgeUrl: string) {
     BETTER_AUTH_URL: edgeUrl,
     DATA_DIR: dataDir,
     MIGRATE_ON_START: "1",
-    CDN: "cloudflare",
     CLOUDFLARE_ZONE_ID: "prodlike",
     CLOUDFLARE_API_TOKEN: "prodlike",
     CLOUDFLARE_API_URL: `${edgeUrl}/client/v4`,
-    LIVE_UPDATES: "1",
     EXPORT_TOKEN: "prodlike",
   };
 }
@@ -183,6 +184,8 @@ async function main() {
     edge.server.stop(true);
   };
   process.on("SIGINT", () => void stopAll().then(() => process.exit(0)));
+  // Not left behind should this fail.
+  process.on("exit", () => origin.child.kill());
 
   if (!bench) {
     console.log(`Server  http://127.0.0.1:${ports.origin}  (${runtime}, ${dbFile})`);
@@ -236,6 +239,19 @@ async function main() {
 
   const purgeAll = () =>
     fetch(`${site}/client/v4/zones/prodlike/purge_cache`, { method: "POST", body: JSON.stringify({ purge_everything: true }) });
+  // A write (the member's profile, which isn't rate-limited), which the
+  // server's own copies of shared pages don't outlast
+  // (server/shared-cache.ts), then a purge.
+  let writes = 0;
+  const write = async () => {
+    const response = await fetch(`${site}/api/account/profile`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", cookie: member.cookie, origin: site },
+      body: JSON.stringify({ bio: `Prodlike ${++writes}`, location: "" }),
+    });
+    if (!response.ok) throw new Error(`The save failed: ${response.status} ${await response.text()}`);
+    await purgeAll();
+  };
   const home = await (await fetch(`${site}/`, { headers: { "user-agent": desktop } })).text();
   const listUrl = home.match(/\/api\/projects\?v=[\w-]+/)?.[0] ?? "/api/projects";
   const pages: [string, string, Record<string, string>][] = [
@@ -258,6 +274,8 @@ async function main() {
     for (let i = 0; i < 5; i++) await timed(`${site}${path}`, headers);
     report(`edge, kept: ${label}`, await repeat(`${site}${path}`, headers));
     report(`edge, not kept: ${label}`, await repeat(`${site}${path}`, headers, purgeAll));
+    if (path.startsWith("/api/")) continue;
+    report(`edge nor server, not kept: ${label}`, await repeat(`${site}${path}`, headers, write));
   }
   report("edge, member: / (their own page)", await repeat(`${site}/`, { "user-agent": desktop, cookie: member.cookie }));
   report(

@@ -20,7 +20,7 @@ export function markdownResponse(body: string, type = "text/markdown") {
     headers: {
       "Content-Type": `${type}; charset=utf-8`,
       "Access-Control-Allow-Origin": "*",
-      "Cache-Control": "public, max-age=300, s-maxage=300, stale-while-revalidate=3600",
+      "Cache-Control": "public, max-age=300, stale-while-revalidate=3600",
       // A project's page answers with Markdown or HTML by `Accept`.
       Vary: "Accept",
       "X-Robots-Tag": "noindex",

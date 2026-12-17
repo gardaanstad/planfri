@@ -1,14 +1,10 @@
 /**
  * The parts of `next/server` route handlers use, without Next.js: `after()`
- * runs work once the response is sent, through Vercel's `waitUntil` there
- * (it keeps the function alive) and on its own elsewhere.
+ * runs work once the response is on its way. The server is one long-lived
+ * process, so the work just runs on; a failure is logged, never thrown.
  */
-import { waitUntil } from "@vercel/functions";
-
 export function after(task: Promise<unknown> | (() => unknown)) {
-  waitUntil(
-    Promise.resolve()
-      .then(() => (typeof task === "function" ? task() : task))
-      .catch((error) => console.error("after():", error)),
-  );
+  void Promise.resolve()
+    .then(() => (typeof task === "function" ? task() : task))
+    .catch((error) => console.error("after():", error));
 }

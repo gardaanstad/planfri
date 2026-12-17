@@ -22,7 +22,14 @@ export function GET() {
       );
     return Response.json(
       { vehicles },
-      { headers: { "Cache-Control": "public, max-age=0, s-maxage=5, stale-while-revalidate=5" } },
+      {
+        headers: {
+          // Browsers ask each time; Cloudflare keeps it 5 s, and 5 more while it asks
+          // again (it serves stale copies only beside `max-age`, not `s-maxage`).
+          "Cache-Control": "public, max-age=0",
+          "Cloudflare-CDN-Cache-Control": "max-age=5, stale-while-revalidate=5",
+        },
+      },
     );
   });
 }

@@ -14,6 +14,7 @@
  * token (CLOUDFLARE_API_TOKEN on the host) needs Cache Purge alone.
  */
 import { cacheRules, redirectRules, zoneSettings } from "./cloudflare-rules";
+import { sessionTokenCookie } from "../app/lib/shared-page";
 import tilesIndex from "../app/components/basemap/tiles.json";
 
 const api = process.env.CLOUDFLARE_API_URL || "https://api.cloudflare.com/client/v4";
@@ -95,8 +96,14 @@ async function check(site: string) {
   const phoneHtml = await phonePage.text();
   expect("phones get their own copy", status(phonePage) === "HIT" && phoneHtml !== html, status(phonePage));
 
-  const member = await get("/", { cookie: "planfri-signed-in=1" });
-  expect("a member's browser goes past the cache", ["BYPASS", "DYNAMIC"].includes(status(member)), status(member));
+  // A member's browser, as the rule tells it: by the session cookie's name.
+  const member = { cookie: `${sessionTokenCookie}=x` };
+  // A session's cookie, by either of its names: the rule goes by the name,
+  // whatever the value.
+  for (const name of [sessionTokenCookie, `__Secure-${sessionTokenCookie}`]) {
+    const member = await get("/", { cookie: `${name}=x` });
+    expect(`a member's browser goes past the cache (${name})`, ["BYPASS", "DYNAMIC"].includes(status(member)), status(member));
+  }
   const theme = await get("/", { cookie: "planfri-theme=dark" });
   expect("a chosen theme goes past the cache", ["BYPASS", "DYNAMIC"].includes(status(theme)), status(theme));
 
@@ -115,6 +122,8 @@ async function check(site: string) {
     const response = await twice(list);
     expect("the projects' list by its hash is kept", status(response) === "HIT", status(response));
     expect("for good", /immutable/.test(response.headers.get("cache-control") ?? ""), response.headers.get("cache-control") ?? "");
+    const forMember = await get(list, member);
+    expect("and given to members from the cache", status(forMember) === "HIT", status(forMember));
   } else expect("the page names the projects' list", false, "none found");
 
   const asset = html.match(/\/assets\/[\w.-]+\.js/)?.[0];
@@ -122,6 +131,8 @@ async function check(site: string) {
     const response = await twice(asset);
     expect("built files are kept", status(response) === "HIT", status(response));
     expect("for good", /immutable/.test(response.headers.get("cache-control") ?? ""), response.headers.get("cache-control") ?? "");
+    const forMember = await get(asset, member);
+    expect("and given to members from the cache", status(forMember) === "HIT", status(forMember));
   }
   // The base map's own tiles, as app/components/basemap/tiles.json names them.
   const { version, ranges } = tilesIndex as { version: string; ranges: Record<string, number[]> };
@@ -131,9 +142,24 @@ async function check(site: string) {
     expect("the base map's tiles are kept", status(response) === "HIT", status(response));
     expect("for good", /immutable/.test(response.headers.get("cache-control") ?? ""), response.headers.get("cache-control") ?? "");
   }
+  // The map's own renderer's overview, as the build names it (scripts/bake/build.ts):
+  // none there means the image's bake failed and the map draws with MapLibre alone.
+  const baked = html.match(/\/assets\/baked-[0-9a-f]+\//)?.[0];
+  expect("the map draws its own overview", Boolean(baked), baked ?? "the page names no bake");
+  if (baked) {
+    const manifest = await twice(`${baked}manifest.json`);
+    const tile = ((await manifest.json()) as { tiles: string[] }).tiles.at(-1);
+    const response = await twice(`${baked}tiles/${tile}.pft`);
+    expect("its tiles are kept", status(manifest) === "HIT" && status(response) === "HIT", `${status(manifest)}, ${status(response)}`);
+    expect("for good", /immutable/.test(response.headers.get("cache-control") ?? ""), response.headers.get("cache-control") ?? "");
+    const forMember = await get(`${baked}tiles/${tile}.pft`, member);
+    expect("and given to members from the cache", status(forMember) === "HIT", status(forMember));
+  }
 
   const community = await get("/api/community?list");
   expect("the community's read isn't kept", status(community) !== "HIT", status(community));
+  const ownCommunity = await get("/api/community?list", member);
+  expect("nor a member's, which goes past the cache", ["BYPASS", "DYNAMIC"].includes(status(ownCommunity)), status(ownCommunity));
   const health = await get("/healthz");
   expect("the server is healthy", health.ok && (await health.text()) === "ok", String(health.status));
 

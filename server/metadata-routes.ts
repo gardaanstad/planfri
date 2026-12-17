@@ -62,13 +62,12 @@ const xmlEntities: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&
 const escapeXml = (value: string) => value.replace(/[&<>"']/g, (c) => xmlEntities[c]);
 
 /**
- * Browsers check each time; Vercel's CDN keeps them an hour, and serves the
- * last one for a day while it reads a new one: crawlers ask often, and the
- * sitemap reads every project.
+ * Kept an hour, then served for a day while a new one is read: crawlers ask
+ * often, and the sitemap reads every project.
  */
 const headers = (type: string) => ({
   "Content-Type": type,
-  "Cache-Control": "public, max-age=0, s-maxage=3600, stale-while-revalidate=86400",
+  "Cache-Control": "public, max-age=3600, stale-while-revalidate=86400",
 });
 
 export const robotsResponse = async () => new Response(robotsText(robots()), { headers: headers("text/plain") });

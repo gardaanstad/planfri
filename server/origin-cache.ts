@@ -6,12 +6,13 @@
  * - `diskCache`: responses that cost hundreds of milliseconds to make and
  *   never change once named (share images by version, photos resized),
  *   kept by their address. A project saved draws its share image at once
- *   (`warmShareImages`), so the first link preview doesn't wait for it.
- * - `assetArchive`: every build's own files, kept two weeks after a deploy,
+ *   (server/start.ts), so the first link preview doesn't wait for it.
+ * - `archiveAssets`: every build's own files, kept two weeks after a deploy,
  *   so a page made before it (in a browser's tab, or the CDN's stale copy)
  *   still finds the chunks it names when it loads them later.
  */
 import { createHash } from "node:crypto";
+import { cpSync } from "node:fs";
 import { copyFile, mkdir, readdir, readFile, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { MiddlewareHandler } from "hono";
@@ -91,20 +92,28 @@ const archiveAge = 14 * 24 * 60 * 60 * 1000;
 /**
  * Copies this build's files (`client`/assets) into `archive`, keeping
  * earlier builds' for two weeks after they were last a build's own; source
- * maps stay out. Run as the server starts.
+ * maps stay out. A folder there, named by its content as the files are
+ * (the baked overview, scripts/bake/build.ts), is kept or dropped whole.
+ * Run as the server starts.
  */
 export async function archiveAssets(client: string, archive: string) {
   const source = join(client, "assets");
   await mkdir(archive, { recursive: true });
-  const own = new Set((await readdir(source)).filter((name) => !name.endsWith(".map")));
+  const entries = (await readdir(source, { withFileTypes: true })).filter((entry) => !entry.name.endsWith(".map"));
+  const own = new Set(entries.map((entry) => entry.name));
   const now = new Date();
   let copied = 0;
-  for (const name of own) {
-    const target = join(archive, name);
-    // Named by content: a file already there is this one.
+  for (const entry of entries) {
+    const target = join(archive, entry.name);
+    // Named by content: one already there is this one.
     if (!(await stat(target).catch(() => undefined))) {
-      await copyFile(join(source, name), `${target}.part`);
-      await rename(`${target}.part`, target);
+      const part = `${target}.part`;
+      if (entry.isDirectory()) {
+        await rm(part, { recursive: true, force: true });
+        // Node's own copy: its promised one goes file by file, ten times as long.
+        cpSync(join(source, entry.name), part, { recursive: true });
+      } else await copyFile(join(source, entry.name), part);
+      await rename(part, target);
       copied++;
     }
     // Still this build's: its two weeks start again.
@@ -115,7 +124,7 @@ export async function archiveAssets(client: string, archive: string) {
     if (own.has(name)) continue;
     const info = await stat(join(archive, name)).catch(() => undefined);
     if (info && now.getTime() - info.mtimeMs > archiveAge) {
-      await rm(join(archive, name), { force: true });
+      await rm(join(archive, name), { recursive: true, force: true });
       removed++;
     }
   }

@@ -1,9 +1,8 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { waitUntil } from "@vercel/functions";
 import { sql } from "drizzle-orm";
 import { getDb } from "../db/client";
-import { project, projectRevision } from "../db/schema";
+import { project } from "../db/schema";
 import { withSlug } from "../db/slugs";
 import type { ListProject, Point, Project, Recorded } from "../data";
 import { listProject } from "../list-project";
@@ -21,24 +20,24 @@ export type StoredProject = {
 };
 
 /**
- * Every project, read once per process and kept until it changes: the
- * explorer's every page and poll, and the open data, places, categories,
- * sitemap and agents' pages all read the whole table.
+ * Every project, read once and kept until it changes: the explorer's every
+ * page and poll, and the open data, places, categories, sitemap and agents'
+ * pages all read the whole table. A read takes some 17 ms, nearly all of it
+ * making the forms below; the queries 3.
  *
- * `version` is the newest project revision's rowid. Every change to a
- * project row writes a revision in the same batch (`saveProject`,
- * `deleteProject`, and an approved suggestion through `saveProject`, which
- * also records what credits the member), so a request that finds the
- * version where the snapshot has it holds what the database holds. Credits
- * also follow accounts renamed or deleted, which write no revision: a
- * snapshot is read again once it's `maxAge` old whatever the version says,
- * in the background, the request that finds it so answered from it as it
- * stands (a whole read took some 700 ms on Vercel, and on a quiet site the
- * first visitor after five minutes waited for it). Scripts that write
- * projects without a revision (migrations, samples) show by then too.
+ * One server owns the database (docs/hosting.md), so it knows what it
+ * writes: `projectsWritten` after a project's save or deletion, or an
+ * approved suggestion, which credits its member. Anything else that writes
+ * the file (a migration, `sqlite3` over `fly ssh`, `db:sample` beside a dev
+ * server) does so on a connection of its own, which `PRAGMA data_version`
+ * shows: asked on every read of the snapshot, for some 0.03 ms. Litestream
+ * writes its own table after each checkpoint it makes, which shows the same
+ * way: after writes, the snapshot is read again about once a minute,
+ * finding the same projects (the same hash, so nothing is told). What this
+ * server writes that changes credits without a revision (an account
+ * renamed or deleted) shows once the snapshot is `maxAge` old.
  */
 export type ProjectSnapshot = {
-  version: number;
   /** As stored. */
   rows: StoredProject[];
   /** As a project's panel reads them: credited, coordinates shortened. */
@@ -87,59 +86,38 @@ function shortCoordinates(data: Project): Project {
   };
 }
 
-const versionQuery = () =>
-  getDb()
-    .select({ version: sql<number>`coalesce(max(rowid), 0)` })
-    .from(projectRevision);
+/** Changes when another connection commits to the file; never for this one's. */
+const dataVersion = () => sql<{ data_version: number }>`pragma data_version`;
 
-/**
- * How long one ask of the version answers for: a page's reads, started
- * together, and the requests that follow it (the page's list, a project's
- * record as it's pointed at) share one query. What this process writes
- * shows at once (`projectsWritten`); another instance's within this time.
- */
-const versionWindow = 1000;
-let asked: { at: number; version: Promise<number> } | undefined;
-function currentVersion() {
-  const now = performance.now();
-  if (!asked || now - asked.at > versionWindow) {
-    const version = versionQuery().then(([row]) => row.version);
-    const entry = { at: now, version };
-    asked = entry;
-    version.catch(() => {
-      if (asked === entry) asked = undefined;
-    });
-  }
-  return asked.version;
-}
-
-/**
- * After this process has written projects (and their revisions): the next
- * read asks the version again, whatever it asked a moment ago.
- */
-export function projectsWritten() {
-  asked = undefined;
-  // Where something listens for changes (a persistent server's CDN and
-  // open pages), read them now: the read tells it, if they changed.
-  if (listening()) void projectSnapshot().catch(() => {});
-}
-
-type Held = ProjectSnapshot & { readAt: number };
+type Held = ProjectSnapshot & { version: number; readAt: number };
 // On globalThis: in development, modules evaluated again share it.
 const store = globalThis as typeof globalThis & {
   planfriProjects?: {
     held?: Held;
     reading?: { since: number; snapshot: Promise<Held> };
+    /** When this server last wrote projects. */
+    writtenAt?: number;
   };
 };
 const state = (store.planfriProjects ??= {});
 
+/**
+ * After this server has written projects (and their revisions): the next
+ * read reads them anew. Where something listens for changes (the CDN's
+ * purges, open pages), that read is now: it tells them, if they changed.
+ */
+export function projectsWritten() {
+  state.writtenAt = performance.now();
+  if (listening())
+    void projectSnapshot().catch((error) => console.error("Reading the projects after a write failed:", error));
+}
+
 async function read(): Promise<Held> {
   const db = getDb();
   const readAt = performance.now();
-  // One batch, one transaction: the version names what the rows hold.
-  const [[{ version }], rows, credited] = await db.batch([
-    versionQuery(),
+  // One transaction: the version names what the rows hold.
+  const [{ data_version: version }, rows, credited] = await db.batch([
+    db.get<{ data_version: number }>(dataVersion()),
     db
       .select({ data: project.data, recorded: project.recorded, slug: project.slug })
       .from(project),
@@ -227,22 +205,19 @@ export function heldSnapshot(): ProjectSnapshot | undefined {
 }
 
 /**
- * The projects as the database holds them now: the snapshot held, if the
- * version still names it, for one small query; else read anew. One held
- * past `maxAge` is read again behind the request, which it still answers.
+ * The projects as the database holds them now: the snapshot held, unless
+ * this server wrote projects since it was read, another connection wrote
+ * to the file, or it's `maxAge` old.
  */
 export async function projectSnapshot(): Promise<ProjectSnapshot> {
   const since = performance.now();
   const held = state.held;
   if (!held) return readFrom(since);
-  const version = await currentVersion();
-  // Another instance changed them. A read that began before the version
-  // was asked may predate the change; one after can't.
+  // Any read begun since a write, or since this one grew old, will do.
+  const written = state.writtenAt ?? 0;
+  if (held.readAt <= written) return readFrom(written);
+  if (since - held.readAt > maxAge) return readFrom(held.readAt + maxAge);
+  const [{ data_version: version }] = await getDb().all<{ data_version: number }>(dataVersion());
   if (version !== held.version) return readFrom(since);
-  if (since - held.readAt > maxAge && !state.reading) {
-    // Kept alive past the response on Vercel; a failure waits for the next request.
-    const reading = readFrom(since).catch(() => {});
-    waitUntil(reading);
-  }
   return held;
 }

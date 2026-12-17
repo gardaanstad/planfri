@@ -7,7 +7,8 @@
 #
 # Secrets (`fly secrets set`, never here): BETTER_AUTH_SECRET,
 # GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, MODERATOR_EMAILS, AGENT_TOKEN,
-# CLOUDFLARE_ZONE_ID, CLOUDFLARE_API_TOKEN (Cache Purge only),
+# CLOUDFLARE_ZONE_ID, CLOUDFLARE_API_TOKEN (Cache Purge only: without
+# them nothing is purged),
 # LITESTREAM_ACCESS_KEY_ID, LITESTREAM_SECRET_ACCESS_KEY, EXPORT_TOKEN.
 
 app = "planfri"
@@ -29,7 +30,6 @@ swap_size_mb = 512
 
 [env]
   BETTER_AUTH_URL = "https://www.planfri.no"
-  CDN = "cloudflare"
   LITESTREAM_BUCKET = "planfri-db"
   LITESTREAM_PATH = "cutover-20261217"
   # The Cloudflare account's R2 endpoint.
@@ -58,10 +58,13 @@ swap_size_mb = 512
     soft_limit = 800
     hard_limit = 1500
 
+  # The server answers about a second after it starts (migrations
+  # included); a new volume's restore from R2 adds a few more. The deploy
+  # ends at the first check passed, so a short grace ends it sooner.
   [[http_service.checks]]
-    grace_period = "15s"
-    interval = "15s"
-    timeout = "3s"
+    grace_period = "5s"
+    interval = "10s"
+    timeout = "2s"
     method = "GET"
     path = "/healthz"
 

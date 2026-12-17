@@ -1,8 +1,11 @@
 /**
  * The overview baked for the map's own renderer (scripts/bake.ts), served
- * from this machine's .dev/bake/out/ (or BAKED_DIR) where it has one:
- * development and local measurements. Where production serves it from
- * isn't settled; without it, the map draws as before.
+ * at /baked/ as it lies in this machine's .dev/bake/out/ (or BAKED_DIR),
+ * read again each time: for the dev server, where it may be baked again in
+ * place, and for a build without a copy of its own. A build carries its
+ * own, named by its content (scripts/bake/build.ts), which the server
+ * serves with the build's other files, for good; production's is baked as
+ * its image is built (Dockerfile).
  */
 import { readFile } from "node:fs/promises";
 import { join, normalize } from "node:path";

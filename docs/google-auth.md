@@ -6,7 +6,7 @@ The app uses Better Auth with Google OAuth, persistent database sessions, and on
 
 Create an OAuth client with application type **Web application** in [Google Cloud Console](https://console.cloud.google.com/auth/clients). Configure the project's Google Auth Platform branding and audience first if prompted.
 
-Copy these two values into `.env.local` for development and your hosting provider's environment settings for production:
+Copy these two values into `.env.local` for development and into Fly's secrets for production:
 
 ```dotenv
 GOOGLE_CLIENT_ID=your-client-id.apps.googleusercontent.com
@@ -20,7 +20,7 @@ Add the following **Authorized redirect URIs** to the OAuth client:
 | Environment       | Exact redirect URI                               |
 | ----------------- | ------------------------------------------------ |
 | Local development | `http://localhost:3000/api/auth/callback/google` |
-| Production        | `https://YOUR-DOMAIN/api/auth/callback/google`   |
+| Production        | `https://www.planfri.no/api/auth/callback/google` |
 
 Set `BETTER_AUTH_URL` to the corresponding origin, without `/api/auth`:
 
@@ -28,9 +28,9 @@ Set `BETTER_AUTH_URL` to the corresponding origin, without `/api/auth`:
 BETTER_AUTH_URL=http://localhost:3000
 ```
 
-The browser address, `BETTER_AUTH_URL`, and registered callback must agree on scheme, hostname, and port. If you use a different development port or `127.0.0.1`, register that exact callback too. Use a stable production or staging domain for OAuth; arbitrary preview domains are not automatically trusted.
+The browser address, `BETTER_AUTH_URL`, and registered callback must agree on scheme, hostname, and port. If you use a different development port or `127.0.0.1`, register that exact callback too. Use a stable production or staging domain for OAuth; other domains are not trusted.
 
-This server redirect flow does not require Authorized JavaScript origins. If you fill them in, use `http://localhost:3000` and `https://YOUR-DOMAIN` (no path). Request only the basic Google identity scopes: `openid`, `email`, and `profile`; the provider config already does this. You do not need to enable the People API.
+This server redirect flow does not require Authorized JavaScript origins. If you fill them in, use `http://localhost:3000` and `https://www.planfri.no` (no path). Request only the basic Google identity scopes: `openid`, `email`, and `profile`; the provider config already does this. You do not need to enable the People API.
 
 Choose an External audience for a community open to people outside your organization. While the app is in Testing, add the Google accounts you will test with under Audience → Test users. Before public launch, publish the OAuth app and complete any branding/domain requirements Google presents.
 
@@ -49,27 +49,19 @@ bun dev
 
 The UI remains browsable without Google credentials and explains that sign-in is unavailable. The secret and database still need to be initialized with `setup`.
 
-## Deploy to Vercel
+## Production
 
-1. Import the GitHub repository in Vercel. `vercel.json` sets the build command, the output, the one function (`api/server.ts`) and the Stockholm (`arn1`) region; Vercel detects Bun.
-2. Add a Turso database from the Vercel Marketplace (Storage → Turso), in an EU region near Stockholm. It provides `TURSO_DATABASE_URL` and `TURSO_AUTH_TOKEN`, which the app reads directly. `DATABASE_URL` and `DATABASE_AUTH_TOKEN` also work and take precedence.
-3. Add these environment variables for Production and Preview:
+Production runs on Fly.io behind Cloudflare ([Hosting](hosting.md)). `fly.toml` sets `BETTER_AUTH_URL = "https://www.planfri.no"`, so the callback registered with Google is `https://www.planfri.no/api/auth/callback/google`. The rest are Fly secrets:
 
-```dotenv
-BETTER_AUTH_SECRET=a-separate-random-production-secret-at-least-32-characters
-GOOGLE_CLIENT_ID=your-client-id.apps.googleusercontent.com
-GOOGLE_CLIENT_SECRET=your-client-secret
-MODERATOR_EMAILS=your-verified-google-email@example.com
+```sh
+fly secrets set BETTER_AUTH_SECRET=… GOOGLE_CLIENT_ID=… GOOGLE_CLIENT_SECRET=… MODERATOR_EMAILS=…
 ```
 
-4. Add `https://YOUR-DOMAIN/api/auth/callback/google` to the Google OAuth client and publish the OAuth app.
-5. Deploy.
+Generate the secret with `openssl rand -base64 32`. Keep it stable across deployments; rotating it signs everyone out and invalidates encrypted OAuth tokens. In production the site's origin comes from `BETTER_AUTH_URL` alone, with no fallback.
 
-Generate the secret with `openssl rand -base64 32`. Keep it stable across deployments; rotating it signs everyone out and invalidates encrypted OAuth tokens.
+The server migrates its database as it starts (`MIGRATE_ON_START=1`). Production starts without content; the illustrative seed is test-only. `planfri.fly.dev` serves the same site, but sign-in works only on `www.planfri.no`. A staging app needs its own `BETTER_AUTH_URL` and its callback added in Google's console.
 
-Production builds apply pending migrations before `bun run build`. Production starts without content; the illustrative seed is test-only. The site origin defaults to Vercel's production domain (your custom domain once added), so `BETTER_AUTH_URL` is only needed to override it. Preview deployments use that same origin for sign-in and so are browse-only: sign-in and saving work only on the production domain. Previews read whichever database their environment variables point to, and never run migrations.
-
-Outside Vercel, set `BETTER_AUTH_URL` and `DATABASE_URL` explicitly, run `bun run db:migrate` as a release step (or set `MIGRATE_ON_START=1`), then `bun run build` and `bun start`. A local SQLite file is only suitable on a single server with persistent disk: [Hosting](hosting.md) describes production's, on Fly.io behind Cloudflare, backed up by Litestream.
+To run it elsewhere, set `BETTER_AUTH_URL` and `DATABASE_URL`, run `bun run db:migrate` as a release step (or set `MIGRATE_ON_START=1`), then `bun run build` and `bun start`. A SQLite file suits a single server with a persistent disk.
 
 `MODERATOR_EMAILS` is an optional comma-separated list of verified Google email addresses. Only those accounts can create or update projects. User input cannot grant moderator access. Leave it empty to keep all accounts as regular members.
 
@@ -95,6 +87,6 @@ bun run build
 
 Tests run on a port derived from the checkout path (3100–3999, override with `TEST_PORT`) with a separate `test-auth.db` and `dist-test` build directory. Test sessions are inserted directly into that isolated database.
 
-`bun dev` against a local SQLite file also offers **Moderator** and **Bruker** buttons under the Google button. They sign in as fixed local accounts (`moderator`, `bruker`) through `/api/dev-login`, without Google. Production builds inline `NODE_ENV`, so there the endpoint answers 404, the buttons are absent and the dev moderator's email grants nothing; it is also off on Vercel and against a remote database.
+`bun dev` against a local SQLite file also offers **Moderator** and **Bruker** buttons under the Google button. They sign in as fixed local accounts (`moderator`, `bruker`) through `/api/dev-login`, without Google. Production builds inline `NODE_ENV`, so there the endpoint answers 404, the buttons are absent and the dev moderator's email grants nothing; it is also off on Fly (`FLY_APP_NAME`) and against a remote database.
 
 Automated coverage includes username races and validation, server-side authorization, forged/expired sessions, CSRF rejection, profile privacy, per-account persistence, moderator enforcement, account deletion, OAuth initiation/state rejection, and desktop/mobile onboarding. A real Google authorization-code exchange still requires the configured credentials and an interactive Google login.

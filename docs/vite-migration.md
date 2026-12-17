@@ -1,8 +1,8 @@
 # Off Next.js: Vite, React 19 and Hono
 
 Planfri moved from Next.js to **Vite + React 19**, with a small **Hono**
-server for server rendering and the API, hosted on **Vercel** as one Node.js
-function. Pages, URLs, markup, metadata, headers, auth and API responses
+server for server rendering and the API, run as one Node server
+(`server/start.ts`; [Hosting](hosting.md) says where). Pages, URLs, markup, metadata, headers, auth and API responses
 stayed the same; the 303 Playwright specs were the acceptance suite (they
 are black-box and never touched `_next`). The work happened on the
 long-lived branch `vite-migration`, merged into `main` once Next.js was gone
@@ -33,7 +33,7 @@ and the dev server draws the map in about 2 s instead of about 10 s.
 | `server/metadata-routes.ts` | `robots.txt` and `sitemap.xml` from app/robots.ts and app/sitemap.ts, and their types. |
 | `server/load-env.ts` | The `.env` files, for `server/start.ts`, `drizzle.config.ts` and the db scripts (as `@next/env` read them). |
 | `server/context.ts` | The current request (AsyncLocalStorage, one per process on `globalThis` so a dev reload can't split it) behind `headers()`, `cookies()`, `after()`. |
-| `server/image.ts` | `/_image`, the sharp image optimizer used outside Vercel (sharp loads on its first image). |
+| `server/image.ts` | `/_image`, the sharp image optimizer (sharp loads on its first image). |
 | `server/dev.ts` | Dev server: Vite middleware mode + the Hono app, server rendering like production; its error page (see "Errors in the page"). |
 | `web/dev-error-boundary.tsx`, `web/page-error-boundary.tsx` | Catch render errors so the page doesn't blank: in development with the stack, in production with a way back (see "Errors in the page"). |
 | `server/start.ts`, `server/production.ts` | The built server (Node), and the app built for production (manifest → assets: each page's styles and the modules it preloads). |
@@ -42,7 +42,6 @@ and the dev server draws the map in about 2 s instead of about 10 s.
 | `web/pages/` | One component per page kind, rendered from its loader's props on both sides; the metadata of pages without a loader of their own (`personvern`, `apne-data`, `not-found`) is in `server/pages.tsx`, so each page module exports only its component and stays a Fast Refresh boundary. |
 | `web/entry-client.tsx` | Hydrates the document with the data the server sent. |
 | `shims/next/` | Stand-ins for the `next/*` modules app/ imports (`link`, `image`, `dynamic`, `navigation`, `headers`, `server`, `og`); `resolve.alias` in vite.config.mts and `paths` in tsconfig.json point `next/*` here. |
-| `scripts/compare-stacks.ts` | Diffs two running servers path by path: status, headers, head tags, bodies (production, still on Next until this branch lands, against a local build). |
 
 ## Decisions
 
@@ -63,19 +62,9 @@ and the dev server draws the map in about 2 s instead of about 10 s.
   `@next/next/no-img-element` in comments, so a rule of that name stands in,
   doing nothing, for those two files until the sweep.
 - **Route handlers export methods only.** Next's segment config (`dynamic`,
-  `runtime`, `maxDuration`) is gone: every response is dynamic, the
-  function runs on Node, and vercel.json gives it 300 s (for
-  `/api/osm-candidates`, which reads Overpass).
-- **One Vercel Function** (`api/server.ts`, `handle(app)` from `hono/vercel`,
-  Node.js runtime) runs the Hono app; a catch-all rewrite sends everything
-  else to it. Vercel serves files before rewrites, so `/assets/*` and
-  `public/` never reach it. Not Vercel's zero-config Hono (it serves statics
-  from `public/` only) and not Nitro: the plain function plus `vercel.json`
-  is smaller and clearer. `api/package.json` (`"type": "module"`) must stay:
-  without it Vercel compiles the function to ESM syntax but loads it as
-  CommonJS, and every request fails with `FUNCTION_INVOCATION_FAILED`. The
-  function imports the app on its first request and, on previews, answers a
-  failure to load it with the error rather than crashing.
+  `runtime`, `maxDuration`) is gone: every response is dynamic, on Node.
+- **One Node server** (`server/start.ts`) serves the built files and runs
+  the Hono app for everything else.
 - **The whole document renders and hydrates as one React tree**, as Next does,
   with `renderToReadableStream`, awaiting `allReady` so the HTML is complete
   (link previewers and search engines see every tag in the head; this
@@ -122,12 +111,14 @@ and the dev server draws the map in about 2 s instead of about 10 s.
   `goForward` return once it's there.
 - **Caching.** Pages are `private, no-cache`: browsers check before showing
   one again, shared caches keep none, and the back/forward cache still
-  works (`no-store` turned it off). Vercel's CDN keeps a function's
-  response only with `s-maxage`: share images (a year when versioned, five
-  minutes otherwise), the site's share image (a day), sitemap and robots
-  (an hour, then stale while revalidating), public uploads (a year), OSM
-  lines (an hour), the open data and Markdown (five minutes), and the
-  embeds (five minutes, an hour stale; a loader's `cacheControl`). Embeds
+  works (`no-store` turned it off); shared pages, the same for everyone
+  signed out, are the exception (`app/lib/shared-page.ts`,
+  `app/lib/server/cdn.ts`). The CDN (Cloudflare, docs/hosting.md) keeps
+  what the headers say: share images (a year when versioned, five minutes
+  otherwise), the site's share image (a day), sitemap and robots (an hour,
+  then stale while revalidating), public uploads (a year), OSM lines (an
+  hour), the open data and Markdown (five minutes), and the embeds (five
+  minutes, an hour stale; a loader's `cacheControl`). Embeds
   render signed out (`signedOut` in `pageRoutes`, `signedOutRoot()`): other
   sites' frames get no cookies of Planfri's, so reading the session or the
   theme cookie would only make the shared copy depend on who asked first.
@@ -140,14 +131,11 @@ and the dev server draws the map in about 2 s instead of about 10 s.
   their binaries by platform (`sharp`, `@libsql/client`, `libsql`,
   `@resvg/resvg-js`). (Leaflet, which read `window` as it loaded, was
   left out too while the map used it.)
-  Loading `dist/server/app.mjs` went from 1,007 files in about 1 s to
+  Loading the server's bundle went from 1,007 files in about 1 s to
   under 200 in about 0.3 s, a cold start's worth; the build takes 2 s more.
   Only the build: the dev server's module runner can't run CommonJS, so it
-  loads dependencies from node_modules. On Vercel the function's file trace
-  finds the external packages' JS; vercel.json's `includeFiles` adds the
-  linux-x64-gnu binaries their loaders pick by name at run time (Vercel's
-  runtime is glibc), and `excludeFiles` drops the musl ones the trace finds
-  through literal requires (resvg's, sharp's): 73 MB of files → 50 MB.
+  loads dependencies from node_modules. `scripts/release.ts` copies the
+  external packages beside the bundle for the host.
 - **Pages split per kind**: `web/pages/index.ts` loads the page's component
   when it hydrates, so the account and place pages don't load the explorer.
 - **Dev renders on the server like production** (Vite middleware mode inside
@@ -166,8 +154,7 @@ and the dev server draws the map in about 2 s instead of about 10 s.
 - **`next/og` → Satori + resvg (`@resvg/resvg-js`).** `@vercel/og` 1.0.3
   crashes under Node ESM ("Dynamic require of fs"). The share images are the
   same pictures.
-- **Images**: on Vercel, `/_vercel/image` (an `images` block in vercel.json);
-  elsewhere `/_image` (sharp). The shim writes the `<img>` Next's
+- **Images**: `/_image` (sharp, `server/image.ts`). The shim writes the `<img>` Next's
   `get-img-props.js` writes, with the widths main's next.config.ts gave
   (96 and 256, 640, 1080 and 1920) and quality 75 only, as Next 16, for the props the app passes: a string `src`, numeric `width` and
   `height`, `fill`, `sizes`, `loading`, `unoptimized` (no `priority`,
@@ -182,9 +169,8 @@ and the dev server draws the map in about 2 s instead of about 10 s.
   React failed on as it rendered, with no boundary to catch it, so the
   whole document went blank before the reload came; and the idle preloads
   reloaded the page under the reader. A failed load is forgotten
-  (`lazyPart`, `loadPost`), so the next asks again. Vercel Skew Protection
-  is not used: outside Next it needs the deployment id sent by hand on
-  every asset request, and a reload is enough for this site.
+  (`lazyPart`, `loadPost`), so the next asks again. Earlier builds' files
+  aren't kept for such pages: a reload is enough for this site.
 
 ## Next → replacement
 
@@ -197,15 +183,15 @@ and the dev server draws the map in about 2 s instead of about 10 s.
 | postcss.config.mjs (`@tailwindcss/postcss`) | `@tailwindcss/vite`; the CSS is byte for byte the same without it. |
 | `not-found.tsx`, `notFound()`, `redirect()` | `shims/next/navigation.tsx` throws a `NavigationSignal`; `server/app.ts` answers 404 with the not-found page (in the explorer's layout on its paths) or 307. |
 | `proxy.ts` | Hono: Markdown negotiation for `/prosjekt/:id`; the comment list comes from the path in the explorer's loader (`commentListHeader` and `parseCommentList` are gone). |
-| `next.config.ts` headers | Hono middleware (frame-ancestors, `/embed`, `/transit`); vercel.json for static files. Trailing slashes redirect (308). |
-| `next start` compression | Vercel compresses; `server/start.ts` gzips locally, but not responses with an ETag (it would weaken them, and `conditionalJson` and `taggedJson` compare exactly). |
+| `next.config.ts` headers | Hono middleware (frame-ancestors, `/embed`, `/transit`, static files). Trailing slashes redirect (308). |
+| `next start` compression | `server/compress.ts`: Brotli or gzip, a tagged response's ETag marked weak. |
 | `next/font` | `web/head.ts`: @font-face from data, preloads in the `Link` header; the woff2 files Next downloaded are in `web/fonts/`. |
 | `next/image` | `shims/next/image.tsx` (`data-nimg`, srcset, sizes, preload as Next). |
 | `next/link` | A plain `<a>` with a string `href` (links that navigate in place already prevent the default). |
 | `next/dynamic` | `React.lazy` + Suspense; `ssr: false` renders `loading` until mounted. |
 | `next/navigation` hooks | `usePathname`/`useSearchParams` from the server's URL, then `location`; `useRouter` navigates the document. |
 | `next/headers` | `headers()`/`cookies()` on the request context; `cookies().set()` adds Set-Cookie. |
-| `next/server` `after()` | `waitUntil` from `@vercel/functions` (keeps the function alive on Vercel; runs on its own elsewhere). |
+| `next/server` `after()` | `shims/next/server.ts`: the work runs on in the long-lived server, its failure logged. |
 | `next/server` `userAgent` | `server/user-agent.ts`: phones, not tablets, for `mobileHint`. |
 | `react` `cache()` | Outside React Server Components it's a passthrough. server/pages.tsx reads the session through `perRequest()` (server/context.ts), once per request for the root and the page; loaders otherwise read what they need once. The root's reads run alongside the page's loader. |
 | `next/og` | `shims/next/og.ts` (Satori + resvg, rendering off the main thread; `renderPixels` gives the RGBA pixels, which share-image.tsx encodes as JPEG). |
@@ -221,21 +207,15 @@ and the dev server draws the map in about 2 s instead of about 10 s.
   rendered on the server, then the other pages, all runnable next to Next.
 - [x] **2. Metadata and the remaining pages.** Every page, its metadata and
   structured data, OG images, embeds, 404, sitemap, robots, Markdown.
-  `scripts/compare-stacks.ts` finds no differences but JPEG bytes.
+  Compared path by path, the two servers differed in JPEG bytes alone.
 - [x] **3. Switch the tooling.** `bun dev`, `build`, `start`, Preview
   (`scripts/preview.ts`, `.dev/lock`), check and the Playwright web server
   run the new stack; `scripts/seed-dev-cache.ts` is gone. Specs pass against
   the Vite production build. Lint and typecheck still run Next's config and
   `next typegen` until stage 5 (the page files still need them).
-- [x] **4. Vercel.** `api/server.ts` and `vercel.json` (images, headers,
-  rewrites, region, function files) are in, and the preview of 7d96d63
-  built and deployed, but every request failed with
-  `FUNCTION_INVOCATION_FAILED` (the function loaded as CommonJS; fixed with
-  `api/package.json`, checked by building it with Vercel's own `@vercel/node`
-  builder and serving pages from it on Node 22.11 and 24). The preview of
-  aa2536e checked out. Sign-in can't be tried on a preview (previews are
-  browse-only, docs/google-auth.md): check it on production after the
-  merge.
+- [x] **4. Hosting.** The built app ran as one Vercel Function at first;
+  since 17 December 2026 it runs as one Node server on Fly.io behind
+  Cloudflare ([Hosting](hosting.md)).
 - [x] **5. Remove Next.** `next`, `@next/env`, `eslint-config-next`,
   `@tailwindcss/postcss` and postcss.config.mjs, next.config.ts, proxy.ts,
   app/layout.tsx and the page files (the not-found, privacy and open-data
@@ -251,7 +231,6 @@ bun dev                           # dev server (server/dev.ts), server-rendered,
 bun run build                     # dist/client + dist/server, about 4 s
 bun run start                     # node dist/server/start.mjs (PORT, HOSTNAME)
 bun run test …                    # the specs against the Vite build (dist-test/)
-bun scripts/compare-stacks.ts https://<production> http://127.0.0.1:<port>
 ```
 
 ## Merging branches from before the move
@@ -263,7 +242,7 @@ table says (`git log <merge-base>..<branch> -- <file>` shows what changed).
 
 | Deleted | Its change goes to |
 | --- | --- |
-| `next.config.ts` (headers, `images`) | `server/app.ts` and `vercel.json`; image widths and cache time to `shims/next/image.tsx` (`deviceSizes`, `imageSizes`, `imageMaxAge`) and `vercel.json` (`images.sizes`, `minimumCacheTTL`). |
+| `next.config.ts` (headers, `images`) | `server/app.ts`; image widths and cache time to `shims/next/image.tsx` (`deviceSizes`, `imageSizes`, `imageMaxAge`). |
 | `app/layout.tsx` (fonts, head scripts, viewport, providers) | `web/head.ts`, `web/document.tsx`, `loadRoot`/`rootMetadata` in `server/pages.tsx` |
 | `app/(explore)/layout.tsx`, `[[...path]]/page.tsx`, `proxy.ts` | `server/pages.tsx` (`explorerPage`), `web/pages/explore.tsx`, `server/app.ts` |
 | `app/sted/[slug]`, `app/kategori/[slug]` | `server/pages.tsx` (`place`, `category`), `web/pages/collection.tsx` |
@@ -271,7 +250,7 @@ table says (`git log <merge-base>..<branch> -- <file>` shows what changed).
 | `app/embed`, `app/embed/prosjekt/[id]` | `server/pages.tsx`, `web/pages/embed.tsx` |
 | `app/apne-data/page.tsx`, `app/personvern/page.tsx`, `app/not-found.tsx` | `web/pages/apne-data.tsx`, `web/pages/personvern.tsx`, `web/pages/not-found.tsx` |
 | a new `page.tsx` or `layout.tsx` | a loader in `server/pages.tsx` and a component in `web/pages/` (`web/pages/index.ts` names it) |
-| a route handler's `dynamic`, `runtime` or `maxDuration` | nothing, or vercel.json's `functions` |
+| a route handler's `dynamic`, `runtime` or `maxDuration` | nothing |
 
 ## Fonts
 
@@ -299,7 +278,7 @@ stands around the page and around everything in `<body>`: it loads the
 page again for code that failed to load, and otherwise says something went
 wrong, with a button to reload. React's errors (caught, uncaught and
 hydration mismatches it rendered over) go to `/api/client-errors`, which
-logs them (`Client error` in the function's log), a few per page at most.
+logs them (`Client error` in the server's log), a few per page at most.
 
 Next's dev server kept a page up through a passing error; without help, a
 Vite page goes blank. Three things keep it up while an edit is half done:

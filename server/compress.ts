@@ -1,11 +1,17 @@
 /**
- * Compression for the local servers (server/start.ts; Vercel compresses at
- * its edge): Brotli where the browser takes it, as Vercel serves it, else
- * gzip. Pages and data are made per request, so Brotli at level 4, which
- * beats gzip's default on the explorer's page in both size and time;
- * the client's built files never change, so each is compressed once, at
- * level 6, and kept (11 is 7% smaller but took eight seconds, all told, for
- * a first page load's files; Vercel serves them at its own).
+ * Compression for the built server (server/start.ts): Brotli where the
+ * browser takes it, else gzip. Cloudflare passes the server's Brotli on
+ * and keeps it.
+ *
+ * - Pages and data are made per request: Brotli at level 4, streamed. On
+ *   the map's page (98 KB) it took 1.1 ms for 16.1 KB; level 5 saves 1 KB
+ *   more for 0.4 ms, 9 another 0.2 KB for 14 ms, on a fast machine (the
+ *   host's shared CPU takes about twice as long). The CDN keeps what is
+ *   shared, so a page is compressed again only once it's purged.
+ * - The client's own files come compressed already, at the best levels,
+ *   where scripts/release.ts did that (production's image). Elsewhere
+ *   (`bun run start`, the specs) each built file is compressed once, at
+ *   level 6, and kept in memory.
  *
  * A tagged response is compressed too, its tag marked weak (`W/"…"`), as
  * nginx does: the app compares tags weakly (`matchesTag` in
@@ -29,7 +35,7 @@ function chosen(accept: string | undefined): Encoding | undefined {
   if (offered.includes("gzip")) return "gzip";
 }
 
-/** Built files (`/assets/…`), compressed once at the best level. */
+/** Built files (`/assets/…`) not compressed by the release, compressed once. */
 const kept = new Map<string, Uint8Array>();
 const keptLimit = 500;
 

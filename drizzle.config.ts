@@ -5,6 +5,7 @@ loadEnv();
 export default defineConfig({
   schema: "./app/lib/db/schema.ts",
   out: "./drizzle",
-  dialect: "turso",
-  dbCredentials: databaseConfig(),
+  // Plain SQLite: what drizzle-kit writes runs in the sqlite3 program too.
+  dialect: "sqlite",
+  dbCredentials: { url: databaseConfig().url },
 });

@@ -9,6 +9,7 @@ import { resolve } from "node:path";
 import { defineConfig, type Plugin, type Rolldown } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+import { bakedAt, bakedBuild, bakeOut } from "./scripts/bake/build";
 
 const root = import.meta.dirname;
 /** Where builds go: `dist`, or the specs' own (`BUILD_DIR`), so a test build leaves yours alone. */
@@ -16,22 +17,17 @@ const out = process.env.BUILD_DIR || "dist";
 const clientOut = resolve(root, out, "client");
 
 /**
- * `next/image`'s optimizer: Vercel's own on Vercel (vercel.json), the
- * server's sharp endpoint elsewhere (server/image.ts).
+ * The map's own renderer draws where the baked overview is served: a
+ * build carries its own copy, from the machine's .dev/bake/out/ or
+ * BAKED_DIR (scripts/bake/build.ts; production's image bakes as it builds),
+ * and the dev server serves it from there (server/baked.ts). Without one
+ * (a worktree that hasn't baked; an image whose bake failed), the build
+ * draws with MapLibre alone, as before, rather than asking for the
+ * overview on every visit and loading MapLibre once it's found missing.
+ * Builds for the specs, without a base map, keep the own renderer;
+ * NEXT_PUBLIC_RENDERER chooses otherwise (lib/renderer-choice.ts).
  */
-const imagePath = process.env.IMAGE_PATH ?? (process.env.VERCEL ? "/_vercel/image" : "/_image");
-
-/**
- * The map's own renderer draws where the baked overview is served
- * (scripts/bake.ts; server/baked.ts serves it from the machine's
- * .dev/bake/out/, or BAKED_DIR). Where it isn't (production, until the
- * tiles are hosted; a worktree that hasn't baked), the build draws with
- * MapLibre alone, as before, rather than asking for the overview on every
- * visit and loading MapLibre once it's found missing. Builds for the specs,
- * without a base map, keep the own renderer; NEXT_PUBLIC_RENDERER chooses
- * otherwise (lib/renderer-choice.ts).
- */
-const bakedHere = existsSync(resolve(process.env.BAKED_DIR || resolve(root, ".dev/bake/out"), "manifest.json"));
+const bakedHere = bakedAt(bakeOut(root));
 if (!process.env.NEXT_PUBLIC_RENDERER && process.env.NEXT_PUBLIC_BASEMAP !== "off" && !bakedHere)
   process.env.NEXT_PUBLIC_RENDERER = "maplibre";
 
@@ -254,7 +250,7 @@ function chunkGroups(): Rolldown.CodeSplittingGroup[] {
 }
 
 export default defineConfig(({ command }) => ({
-  plugins: [planfri(), lucideIcons(), react(), tailwindcss()],
+  plugins: [planfri(), bakedBuild(root), lucideIcons(), react(), tailwindcss()],
   resolve: {
     alias: [
       // The `next/*` modules app/ still imports, until the sweep after
@@ -265,7 +261,7 @@ export default defineConfig(({ command }) => ({
     ],
     dedupe: ["react", "react-dom"],
   },
-  define: { __IMAGE_PATH__: JSON.stringify(imagePath), ...publicEnv },
+  define: publicEnv,
   // Dev: find the browser's dependencies from its entry up front, rather
   // than on the first visit, which would then reload.
   optimizeDeps: { entries: ["web/entry-client.tsx", "web/pages/*.tsx"] },
@@ -326,7 +322,7 @@ export default defineConfig(({ command }) => ({
         // For scripts/spec-map.ts, which maps what the server ran back to its sources.
         sourcemap: Boolean(process.env.PLANFRI_SOURCEMAP),
         rollupOptions: {
-          input: { app: resolve(root, "server/production.ts"), start: resolve(root, "server/start.ts") },
+          input: { start: resolve(root, "server/start.ts") },
         },
       },
     },

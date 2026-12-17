@@ -31,8 +31,9 @@ export default function PrivacyPage() {
         Kun én nødvendig informasjonskapsel som holder deg innlogget.
       </Section>
       <Section title="Tredjeparter">
-        Vercel (drift), Turso (database) og Google (innlogging). Kartet lastes
-        fra Esri og OpenStreetMap, som ser IP-adressen din.
+        Fly.io (drift, i Frankfurt), Cloudflare (CDN, og sikkerhetskopier av
+        databasen i R2) og Google (innlogging). Kartet lastes fra OpenFreeMap
+        og kollektivtrafikken fra Entur, som begge ser IP-adressen din.
       </Section>
       <Section title="Sletting og rettigheter">
         Du kan slette kontoen din under kontoinnstillinger. Da slettes

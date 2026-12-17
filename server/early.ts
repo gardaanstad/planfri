@@ -6,9 +6,11 @@
  * while the server works (Chromium acts on a `Link` header as the headers
  * arrive, before the body), rather than after the whole page has come.
  *
- * Vercel's Node.js functions stream a Response's body, so its headers leave
- * at once; it can't send a 103 (Early Hints), which needs Node's own
- * response object, nor does it turn `Link` headers into one.
+ * Cloudflare (Early Hints on, docs/hosting.md) also keeps the `Link`
+ * header of the pages it sees and sends it as a 103 to later requests for
+ * the same address, before the server has answered: what matters for the
+ * pages it doesn't keep (members', and the first after a purge). It takes
+ * `rel=preload` and `rel=preconnect` only, which is what this names.
  *
  * Only where the status is known before the data: a page that may be a 404
  * or a redirect can't say 200 first (server/app.ts's `earlyExplorer` says

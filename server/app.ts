@@ -1,7 +1,7 @@
 /**
  * The site on Hono: its headers, the route handlers and the pages.
- * server/dev.ts runs it under Vite's dev
- * server, server/start.ts as a built server, api/server.ts on Vercel.
+ * server/dev.ts runs it under Vite's dev server, server/start.ts as a
+ * built server.
  *
  * In order: compression (locally), the request's context (server/context.ts),
  * trailing slashes, response headers, static files (where the host doesn't
@@ -26,9 +26,10 @@ import { heldSnapshot, type StoredProject } from "../app/lib/server/project-snap
 import { readingAsked, readingCookie } from "../app/components/reading-mode";
 import { mountRoutes } from "./routes";
 import { serveBaked } from "./baked";
-import { cdn } from "../app/lib/server/cdn";
+import { written } from "../app/lib/server/changes";
 import { rawClient } from "../app/lib/db/client";
-import { ownPage, sharedHeaders, sharedRequest, signedInMark } from "./shared-page";
+import { pageIsPhone, sharedHeaders, sharedRequest } from "./shared-page";
+import { keepPage, keptPage, sharedPageKey } from "./shared-cache";
 
 export type AppOptions = {
   assets: Assets;
@@ -36,7 +37,7 @@ export type AppOptions = {
   serveStatic?: MiddlewareHandler;
   /** Keeps what's costly to make on the server's disk (server/origin-cache.ts): a persistent server's. */
   originCache?: MiddlewareHandler;
-  /** Compresses responses, where the host doesn't (local servers; Vercel does). */
+  /** Compresses responses (the built server; Cloudflare passes it on). */
   compress?: boolean;
   /** Whether to send production's headers (the frame-ancestors policy). */
   production: boolean;
@@ -94,25 +95,29 @@ export function createApp({ assets, serveStatic, originCache, compress: compress
     }
   });
 
-  // A browser's own page asked for (`?_p`): answered as its address without
-  // that, by the whole app again, before anything else here.
-  app.use(ownPage((request) => app.fetch(request)));
-
   if (compressed) app.use(compression());
 
-  // While the database moves between hosts (docs/hosting.md, "Cutover"),
-  // nothing is written: what was would be left behind.
+  // While the database moves between hosts or volumes (docs/hosting.md,
+  // "Backups and restores"), nothing is written: what was would be left behind.
   if (process.env.READ_ONLY === "1")
     app.use(async (c, next) => {
       if (c.req.method === "GET" || c.req.method === "HEAD" || c.req.method === "OPTIONS") return next();
-      return c.json({ error: "Planfri flytter til en ny server. Prøv igjen om noen minutter." }, 503, {
+      return c.json({ error: "Planfri tar ikke imot endringer akkurat nå. Prøv igjen om noen minutter." }, 503, {
         "Cache-Control": "no-store",
         "Retry-After": "300",
       });
     });
 
-  // Around the request's context, to see the session cookies it sets.
-  app.use(signedInMark);
+  // A write may change what a shared page shows (server/shared-cache.ts),
+  // whether or not it says what: all but those that never do, and those
+  // refused. Writes are the API's: a page asked for by POST renders as by
+  // GET, and anyone may send one, which mustn't empty what's kept.
+  app.use(async (c, next) => {
+    await next();
+    const method = c.req.method;
+    if (method === "GET" || method === "HEAD" || method === "OPTIONS" || c.res.status >= 400) return;
+    if (c.req.path.startsWith("/api/") && !quietWrites.includes(c.req.path)) written();
+  });
 
   app.use((c, next) =>
     runWithRequest(c.req.raw, async (context) => {
@@ -129,7 +134,7 @@ export function createApp({ assets, serveStatic, originCache, compress: compress
     return next();
   });
 
-  // Response headers; vercel.json sends the same for static files.
+  // Response headers.
   app.use(async (c, next) => {
     await next();
     const path = new URL(c.req.url).pathname;
@@ -168,7 +173,7 @@ export function createApp({ assets, serveStatic, originCache, compress: compress
     // Asked for by `Accept` at the page's own address: Cloudflare keys on
     // the address alone (its rules let such requests past the cache,
     // docs/hosting.md), so it must never keep this as the page.
-    if (!markdown && cdn) response.headers.set("Cloudflare-CDN-Cache-Control", "no-store");
+    if (!markdown) response.headers.set("Cloudflare-CDN-Cache-Control", "no-store");
     return response;
   });
 
@@ -231,16 +236,35 @@ export function createApp({ assets, serveStatic, originCache, compress: compress
   // explorer's modules (a megabyte) compile while the database answers. A
   // view that can't be a 404 sends its headers first (earlyExplorer). One
   // asked for without a session or a cookie of one's own is the page
-  // everyone shares, which Vercel's CDN keeps (app/lib/shared-page.ts):
-  // built servers only, as in development a page kept would be stale.
-  app.all("*", (c) => {
+  // everyone shares, which Cloudflare keeps (app/lib/shared-page.ts), and
+  // this server too, as last rendered (server/shared-cache.ts): built
+  // servers only, as in development a page kept would be stale.
+  app.all("*", async (c) => {
     loadPage("explore").catch(() => {});
     const shared = production && sharedRequest(c.req.raw);
-    return early(c, earlyExplorer(c, shared), () => page(() => explorerPage(c, shared), { shared }));
+    const render = () => page(() => explorerPage(c, shared), { shared });
+    if (!shared) return early(c, earlyExplorer(c, false), render);
+    const key = sharedPageKey(new URL(c.req.url), pageIsPhone(c.req.raw.headers));
+    const kept = await keptPage(c.req.raw, key);
+    if (kept) {
+      // As a page rendered now names them with its early headers: Cloudflare
+      // sends early hints from what it last saw.
+      const shown = earlyExplorer(c, true);
+      if (shown) kept.headers.set("Link", linkHeader(assets, shown.page, shown.context));
+      return kept;
+    }
+    return early(c, earlyExplorer(c, true), () => keepPage(c.req.raw, key, render));
   });
 
   return app;
 }
+
+/**
+ * Writes that change nothing a shared page shows, and come often: a
+ * member's views and alerts marked read, errors reported, and the agents'
+ * MCP server, which only reads (JSON-RPC over POST, open to anyone).
+ */
+const quietWrites = ["/api/seen", "/api/alerts", "/api/client-errors", "/api/mcp"];
 
 /** What an early page's headers say: its kind, Cache-Control and Vary, and what its stylesheets depend on. */
 type EarlyPage = Pick<PageResult, "page" | "cacheControl" | "vary" | "edgeHeaders"> & { context?: PageContext };

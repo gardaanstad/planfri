@@ -30,7 +30,7 @@ Use `scripts/browse.ts`, not a Playwright script from scratch: `bun scripts/brow
 
 # The map's renderer
 
-The map has its own WebGL2 renderer (`app/components/gl-map/`, chosen by `map-shell.tsx`), which draws where the baked overview is served: `bun scripts/bake.ts` writes it to `.dev/bake/out/` (gitignored; its source tiles are downloaded once into `.dev/bake/source/`), and the dev server and local builds serve it at `/baked/`. A build without one (a worktree that hasn't baked; production, until the tiles are hosted) draws with MapLibre alone, as before. Bake in your worktree before working on the map, measuring it or screenshotting it. The specs' builds use the own renderer either way.
+The map has its own WebGL2 renderer (`app/components/gl-map/`, chosen by `map-shell.tsx`), which draws where the baked overview is served: `bun scripts/bake.ts` writes it to `.dev/bake/out/` (gitignored; its source tiles are downloaded once into `.dev/bake/source/`), which the dev server serves at `/baked/` and a build carries as `/assets/baked-<hash>/` (production's image bakes as it's built). A build without one (a worktree that hasn't baked) draws with MapLibre alone, as before. Bake in your worktree before working on the map, measuring it or screenshotting it. The specs' builds use the own renderer either way.
 
 # Measuring performance
 
@@ -44,7 +44,7 @@ The map has its own WebGL2 renderer (`app/components/gl-map/`, chosen by `map-sh
 
 A project's timeline is `timeline`, a list of steps in order, one of them `now`; a phase may come more than once. `status`, `shelved` and `year` are read off it (`withTimeline` in `app/lib/timeline.ts`) and never set on their own: change where a project stands with `moveTo`, `setNow`, `addPhase` and the like, which keep its history. Specs build one with `phased()` in `tests/support.ts`, or list the steps.
 
-Stored data SQL can't rewrite is migrated in code after the SQL migrations (`scripts/migrate.ts`), recorded by name in `data_migration` (see `app/lib/db/timelines.ts`), and the app reads anything not yet migrated as it would be (the JSON columns' read in `app/lib/db/schema.ts`). Keep a migration idempotent, and the old form's fields for the deploy that runs it: the old code serves while the new one builds. A migration in `drizzle/` gets a journal `when` after the last one's; drizzle-kit stamps today's time, which drizzle skips if it's earlier.
+Stored data SQL can't rewrite is migrated in code after the SQL migrations (`scripts/migrate.ts`), recorded by name in `data_migration` (see `app/lib/db/timelines.ts`), and the app reads anything not yet migrated as it would be (the JSON columns' read in `app/lib/db/schema.ts`). Keep a migration idempotent, and the old form's fields for the deploy that runs it: pages opened before the deploy keep running the old code. A migration in `drizzle/` gets a journal `when` after the last one's; drizzle-kit stamps today's time, which drizzle skips if it's earlier.
 
 # Reporting
 

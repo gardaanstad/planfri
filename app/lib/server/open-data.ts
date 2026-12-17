@@ -57,7 +57,7 @@ export async function openDataResponse(request: Request, format: OpenDataFormat)
       "Content-Disposition": `inline; filename="${file}"`,
       // Projects change a few times a day: five minutes fresh, then served
       // while a new copy is fetched.
-      "Cache-Control": "public, max-age=300, s-maxage=300, stale-while-revalidate=3600",
+      "Cache-Control": "public, max-age=300, stale-while-revalidate=3600",
     },
   });
 }

@@ -7,7 +7,7 @@
  * The page's code comes in parts (`dynamic()`, `lazyPart`), each loaded as
  * it's first needed or ahead while the page is idle. A part can fail to
  * load: after a deploy, a page left open asks for files the new version
- * doesn't have (Vercel serves the current deployment's alone), and on a
+ * doesn't have (the server serves its own build's alone), and on a
  * phone the network can drop as it's asked for. Loading the page again
  * gets the version that's there, whole.
  */

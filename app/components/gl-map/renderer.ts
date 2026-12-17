@@ -173,9 +173,7 @@ const premultiply = ([r, g, b, a]: number[], opacity = 1): [number, number, numb
 
 /**
  * A file of the baked map's, read whole, asked for again after a failure
- * (twice at most), past the cache: reading the page's preload of it under
- * Chromium's throttled network failed now and then ("Failed to fetch") with
- * nothing asked for anew.
+ * (twice at most), past the cache.
  */
 async function read<T>(url: string, body: (response: Response) => Promise<T>, tries = 3): Promise<T> {
   try {
@@ -193,8 +191,14 @@ async function read<T>(url: string, body: (response: Response) => Promise<T>, tr
 export function readBase(base: string) {
   return Promise.all([
     read(`${base}manifest.json`, (response) => response.json() as Promise<Manifest>),
+    // Read as bytes, not as a blob: Chromium fails a blob read of a response
+    // the page's preload of it (server/production.ts) is still bringing in,
+    // as that comes in ("Failed to fetch"), and the atlas then came again
+    // over the network: on a phone, the map's code is often in first.
     read(`${base}glyphs.png`, (response) =>
-      response.blob().then((blob) => createImageBitmap(blob, { premultiplyAlpha: "none", colorSpaceConversion: "none" })),
+      response
+        .arrayBuffer()
+        .then((bytes) => createImageBitmap(new Blob([bytes]), { premultiplyAlpha: "none", colorSpaceConversion: "none" })),
     ),
   ]);
 }

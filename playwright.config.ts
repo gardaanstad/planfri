@@ -87,6 +87,9 @@ export default defineConfig({
       NEXT_PUBLIC_BASEMAP: "off",
       // All test pages share one IP; see auth-config.ts.
       AUTH_SESSION_RATE_LIMIT: "off",
+      // No live updates (app/lib/server/live.ts): each worker's writes would
+      // have every other worker's pages read the community again mid-test.
+      LIVE_UPDATES: "0",
       // Kartverket's place names (api/steder): specs don't reach out.
       PLACE_SEARCH: "off",
       // Agents' suggestions (/api/agent).

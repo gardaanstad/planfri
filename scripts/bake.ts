@@ -8,13 +8,14 @@
  *   bun scripts/bake.ts             bake into .dev/bake/out/
  *
  * Tiles are written gzipped (the renderer unzips them itself, so any static
- * host serves them as they are). The output is generated and large: it
- * stays out of git (.dev/). Where it's served from in production isn't
- * settled; the dev and production servers serve .dev/bake/out/ at /baked/
- * when it's there (server/app.ts).
+ * host serves them as they are). The output is generated (about 9 MB in
+ * 460 files): it stays out of git (.dev/). The dev server serves it at
+ * /baked/ as it lies (server/baked.ts); a build carries a copy named by its
+ * content (scripts/bake/build.ts), and production's image bakes as it's
+ * built (Dockerfile). The same source and code bake the same bytes.
  */
 import { gzipSync } from "node:zlib";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { VectorTile } from "@mapbox/vector-tile";
 import Pbf from "pbf";
@@ -96,8 +97,10 @@ for (let z = minZoom; z <= maxZoom; z++) {
   }
 }
 
-// Out.
-const out = join(bakeRoot, "out");
+// Out: beside the bake there, which it replaces once whole, so a server
+// reading it, or a build copying it, never finds half of one.
+const done = join(bakeRoot, "out");
+const out = join(bakeRoot, "out.next");
 rmSync(out, { recursive: true, force: true });
 let raw = 0;
 let zipped = 0;
@@ -139,7 +142,9 @@ const streets = Object.fromEntries(
   tones.map((tone) => [tone, styleLayers[tone].filter((layer, index) => isVectorLayer(styles.light[index]) && (layer.maxzoom ?? 24) > maxZoom + 1)]),
 );
 writeFileSync(join(out, streetsFile), JSON.stringify(streets));
+rmSync(done, { recursive: true, force: true });
+renameSync(out, done);
 console.log(
   `${written.length} tiles, ${batches.batches.length} batches: ${(raw / 1e6).toFixed(1)} MB, ${(zipped / 1e6).toFixed(1)} MB gzipped,` +
-    ` in ${out}, ${((Date.now() - started) / 1000).toFixed(1)} s`,
+    ` in ${done}, ${((Date.now() - started) / 1000).toFixed(1)} s`,
 );

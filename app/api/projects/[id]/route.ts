@@ -31,8 +31,7 @@ export async function GET(
   const headers = {
     "Cache-Control":
       asked === record.rev
-        ? // Vercel's CDN keeps it too (it caches only with s-maxage).
-          "public, max-age=31536000, s-maxage=31536000, immutable"
+        ? "public, max-age=31536000, immutable"
         : "public, max-age=0, must-revalidate",
     ETag: etag,
   };

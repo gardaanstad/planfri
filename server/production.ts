@@ -1,10 +1,9 @@
 /**
  * The built server's app: pages point at the client build's files, as its
- * manifest names them. api/server.ts serves it on Vercel, server/start.ts
- * locally (adding the static files Vercel serves itself).
+ * manifest names them. server/start.ts serves it, with those files.
  */
 import chunks from "virtual:client-manifest";
-import { basemapBuilt, tileIndexUrl } from "../app/lib/basemap";
+import { bakedBase, basemapBuilt, tileIndexUrl } from "../app/lib/basemap";
 import { maplibreBuild } from "../app/lib/renderer-choice";
 import type { PageName } from "../web/pages";
 import { createApp, type AppOptions } from "./app";
@@ -40,7 +39,10 @@ const laterFetches: Partial<Record<PageName, string[]>> = !basemapBuilt
   ? {}
   : maplibreBuild
     ? { explore: [tileIndexUrl], embed: [tileIndexUrl] }
-    : { explore: ["/baked/manifest.json", "/baked/glyphs.png"], embed: ["/baked/manifest.json", "/baked/glyphs.png"] };
+    : {
+        explore: [`${bakedBase}manifest.json`, `${bakedBase}glyphs.png`],
+        embed: [`${bakedBase}manifest.json`, `${bakedBase}glyphs.png`],
+      };
 /**
  * On a project's address the explorer opens on its post, a chunk of its own
  * elsewhere: the server draws it open, so its stylesheet is the page's, and
@@ -76,13 +78,25 @@ export const assets: Assets = {
   // "Preloads"). The script finds the preloaded module, not fetching it again.
   modules: (page, context) =>
     urls([entry, ...keysOf(page, context)].map((key) => chunks[key].file)),
+  // Not the explorer's map's code, which its module asks for as it runs,
+  // stylesheets and all (`loadMap` in explorer.tsx). From the head it went
+  // before the map's still's picture (lib/map-still.ts), which the head's
+  // script asks for after every preload there: a stylesheet's preload stays
+  // at high priority whatever it asks, and the scripts' low priority still
+  // shared the line. The picture came in after the last paint before the
+  // page hydrated, and showed only after that, a third of a second later on
+  // a desktop. There the code is in long before the page has hydrated, when
+  // the map can be made. A phone's scripts are preloaded still: its map's
+  // drawing starts as their code runs (planfri-map.tsx), before the page
+  // hydrates, which waits there for the projects' data.
   later: (page, context) => {
     const now = keysOf(page, context);
     const keys = [...laterKeys(page)].filter((key) => !now.has(key));
     const styles = new Set(cssOf(now));
+    const explorer = page === "explore";
     return {
-      scripts: urls(keys.map((key) => chunks[key].file)),
-      styles: urls(cssOf(keys).filter((file) => !styles.has(file))),
+      scripts: explorer && !context.phone ? [] : urls(keys.map((key) => chunks[key].file)),
+      styles: explorer ? [] : urls(cssOf(keys).filter((file) => !styles.has(file))),
       fetches: laterFetches[page] ?? [],
     };
   },
@@ -91,5 +105,3 @@ export const assets: Assets = {
 export function createProductionApp(options: Omit<AppOptions, "assets" | "production"> = {}) {
   return createApp({ assets, production: true, ...options });
 }
-
-export default createProductionApp();

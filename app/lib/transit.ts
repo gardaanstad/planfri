@@ -162,7 +162,7 @@ export type TransitNetworkIndexFile = {
 
 /**
  * The files as the map reads them, each named by its content: browsers keep
- * them for good (vercel.json), a new build's have new names, and the
+ * them for good (server/app.ts), a new build's have new names, and the
  * network and its sections (which refer to its corridors by place) are
  * always read from the same build.
  */

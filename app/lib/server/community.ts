@@ -31,7 +31,7 @@ import { dropCommentAlerts, replyAlert, unseenAlertsQuery } from "./alerts";
 import { seriousProjects } from "../project-checks";
 import { checkRows, silencesFrom, silencesQuery, type Silences } from "./project-checks";
 import { projectSnapshot, projectsWritten, type ProjectSnapshot } from "./project-snapshot";
-import { changed } from "./changes";
+import { changed, generation } from "./changes";
 import { selfPublished } from "./self-published";
 import {
   commentsQuery,
@@ -72,6 +72,25 @@ async function readActivity(projectId?: string) {
   return Object.fromEntries(
     rows.map(({ projectId, ...counts }) => [projectId, counts]),
   ) as Record<string, ProjectActivity>;
+}
+
+/**
+ * Every project's comment counts, as every page and poll reads them: kept
+ * while nothing is written (`generation`), and a minute at most, as the
+ * week's counts move with the clock.
+ */
+let heldActivity: { generation: number; at: number; activity: Promise<Record<string, ProjectActivity>> } | undefined;
+function everyonesActivity() {
+  const now = Date.now();
+  const at = generation();
+  if (!heldActivity || heldActivity.generation !== at || now - heldActivity.at > 60_000) {
+    const entry = { generation: at, at: now, activity: readActivity() };
+    heldActivity = entry;
+    entry.activity.catch(() => {
+      if (heldActivity === entry) heldActivity = undefined;
+    });
+  }
+  return heldActivity.activity;
 }
 
 /** Who reads the community: a member, a moderator acting as one, or anyone. */
@@ -183,7 +202,7 @@ export async function readCommunity(
   viewer: Viewer | Promise<Viewer>,
   { member }: { member?: Promise<MemberRead | null> } = {},
 ): Promise<CommunityRead> {
-  const shared = Promise.all([projectSnapshot(), readActivity()]);
+  const shared = Promise.all([projectSnapshot(), everyonesActivity()]);
   // Awaited below; a failed session read mustn't leave it unhandled.
   shared.catch(() => {});
   const own =
@@ -210,11 +229,6 @@ export async function readCommunity(
       : 0,
   };
   const restJson = JSON.stringify(rest);
-  // Whether the reader is signed in, which the poll says: a page everyone
-  // shares (lib/shared-page.ts) that a member's browser was given asks for
-  // its own on learning so. In the tag too, so a member's first poll from
-  // that page isn't answered as unchanged.
-  const signedIn = !!read;
   return {
     data: { projects: snapshot.list, ...rest },
     rest,
@@ -224,11 +238,10 @@ export async function readCommunity(
     etag: `"${createHash("sha1")
       .update(snapshot.hash)
       .update(restJson)
-      .update(signedIn ? "signed-in" : "")
       .digest("base64url")}"`,
     json: () => `{"projects":${snapshot.projectsJson()},${restJson.slice(1)}`,
     pollJson: () =>
-      `{"list":${JSON.stringify(snapshot.hash)},${signedIn ? `"signedIn":true,` : ""}${restJson.slice(1)}`,
+      `{"list":${JSON.stringify(snapshot.hash)},${restJson.slice(1)}`,
   };
 }
 

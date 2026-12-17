@@ -11,6 +11,11 @@ snapshot:
   interval: 6h
   retention: 168h
 
+# On SIGTERM it waits for the server (up to 10 s, server/start.ts), then
+# sends what's left: 15 s at most for that, so both end within fly.toml's
+# kill_timeout of 30 s (Litestream's own default is 30 s).
+shutdown-sync-timeout: 15s
+
 dbs:
   - path: ${DATABASE_PATH}
     # The server's own connection waits 5 s for a lock (app/lib/db/client.ts);
@@ -19,7 +24,7 @@ dbs:
     replica:
       type: s3
       bucket: ${LITESTREAM_BUCKET}
-      # A new path starts a new history: the cutover seeds one (docs/hosting.md).
+      # A new path starts a new history: a restore seeds one (docs/hosting.md).
       path: ${LITESTREAM_PATH}
       endpoint: ${LITESTREAM_ENDPOINT}
       region: auto

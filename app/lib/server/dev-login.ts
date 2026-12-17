@@ -2,14 +2,17 @@ import "server-only";
 import { databaseConfig } from "../db/config";
 
 /**
- * Development only: `next dev` against a local SQLite file. Next inlines
- * NODE_ENV into production builds, so there this is constant false and the
- * dev sign-in can't be reached, whatever the environment variables say.
+ * Development only: the dev server against a local SQLite file. Builds
+ * inline NODE_ENV as production (vite.config.mts), so there this is
+ * constant false and the dev sign-in can't be reached, whatever the
+ * environment variables say. Production's database is a local file too, so
+ * the file check alone doesn't keep it out there: Fly's machines set
+ * FLY_APP_NAME, which turns it off even under a dev server.
  */
 export function devLoginEnabled() {
   return (
     process.env.NODE_ENV === "development" &&
-    !process.env.VERCEL &&
+    !process.env.FLY_APP_NAME &&
     databaseConfig().url.startsWith("file:")
   );
 }

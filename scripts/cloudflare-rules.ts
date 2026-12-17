@@ -9,9 +9,11 @@
  *
  * 1. A request with a session or any cookie that makes a page someone's
  *    own (app/lib/shared-page.ts), or asking for Markdown by `Accept`,
- *    goes past the cache to the server: members never get a shared page,
- *    so the head script's switch to one's own page (`?_p`) never fires
- *    here, as it must on Vercel, whose CDN can't tell cookies apart.
+ *    goes past the cache to the server: members never get a shared page.
+ *    Not for files that are everyone's (`everyonesFiles`: built files, the
+ *    base map, pictures, the projects' list by its hash), which a
+ *    member's browser is given from the cache too. None of those answers
+ *    differs by cookie, and those that aren't to be kept say so.
  * 2. Everything else may be kept, for as long as the server's headers say
  *    (`Cloudflare-CDN-Cache-Control` first, then `Cache-Control`'s
  *    `s-maxage`/`max-age`), and not at all without them.
@@ -27,16 +29,24 @@ export const apexHost = "planfri.no";
 /** Cookies that send a request past the cache: the session's (both names) and `ownCookies`. */
 export const bypassCookies = [sessionTokenCookie, ...ownCookies];
 
-/** Paths whose answers are the same on every device: kept once, not per device type. */
-export const deviceFreePrefixes = [
+/**
+ * Files that are the same for everyone, cookies or not: kept for members
+ * too. The projects' list only by its hash (`/api/projects?v=`), which the
+ * server keeps for good where the hash is the list's, and not otherwise.
+ */
+export const everyonesPrefixes = [
   "/assets/",
   "/basemap/",
   "/transit/",
+  "/map-still/",
   "/images/",
-  "/api/",
   "/_image",
   "/delingsbilde",
 ];
+const projectList = "/api/projects";
+
+/** Paths whose answers are the same on every device: kept once, not per device type. */
+export const deviceFreePrefixes = [...everyonesPrefixes, "/api/"];
 
 /** Cloudflare's own escaping of a string in an expression. */
 const quote = (value: string) => JSON.stringify(value);
@@ -46,7 +56,7 @@ export type Rule = {
   /** Cloudflare's expression (Rules language). */
   expression: string;
   /** The same, for the stand-in. */
-  test: (request: { path: string; cookie: string; accept: string; host: string }) => boolean;
+  test: (request: { path: string; query: string; cookie: string; accept: string; host: string }) => boolean;
 };
 
 const cookieNamed = (cookie: string, name: string) =>
@@ -55,16 +65,25 @@ const cookieNamed = (cookie: string, name: string) =>
     return key === name || key === `__Secure-${name}`;
   });
 
+/** Whether a request is for one of everyone's files, as Cloudflare's expression and as the stand-in's test. */
+const everyonesExpression = [
+  ...everyonesPrefixes.map((prefix) => `starts_with(http.request.uri.path, ${quote(prefix)})`),
+  `(http.request.uri.path eq ${quote(projectList)} and starts_with(http.request.uri.query, "v="))`,
+].join(" or ");
+const everyones = (path: string, query: string) =>
+  everyonesPrefixes.some((prefix) => path.startsWith(prefix)) || (path === projectList && query.startsWith("v="));
+
 export const bypassRule: Rule = {
-  description: "Members, chosen looks and Markdown past the cache",
+  description: "Members, chosen looks and Markdown past the cache, but for everyone's files",
   // `contains` on the whole header also finds `__Secure-` names; a cookie
   // whose name merely contains one of these would go past too, harmlessly.
-  expression: [
+  expression: `(${[
     ...bypassCookies.map((name) => `http.cookie contains ${quote(`${name}=`)}`),
     `any(http.request.headers["accept"][*] contains "text/markdown")`,
-  ].join(" or "),
-  test: ({ cookie, accept }) =>
-    bypassCookies.some((name) => cookieNamed(cookie, name)) || accept.includes("text/markdown"),
+  ].join(" or ")}) and not (${everyonesExpression})`,
+  test: ({ path, query, cookie, accept }) =>
+    (bypassCookies.some((name) => cookieNamed(cookie, name)) || accept.includes("text/markdown")) &&
+    !everyones(path, query),
 };
 
 export const cacheRule: Rule = {
@@ -107,7 +126,7 @@ export const cacheRules = [
   },
 ];
 
-/** The apex to www, at the edge (Vercel's took 100–300 ms), path and query kept. */
+/** The apex to www, at the edge, path and query kept. */
 export const redirectRules = [
   {
     description: "planfri.no to www.planfri.no",

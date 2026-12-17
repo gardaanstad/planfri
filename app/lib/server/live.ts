@@ -2,16 +2,17 @@ import "server-only";
 import { onChange, type Change } from "./changes";
 
 /**
- * Open pages told when the community changes, on a persistent server
- * (`LIVE_UPDATES=1`, docs/hosting.md): `/api/community/live` holds a
- * stream of server-sent events open, and each change in what everyone
- * reads (the projects, a discussion, votes) sends its kind, a quarter of a
- * second after the last of a burst. The page then reads the community as
- * its poll would (community-provider.tsx), and polls no more while the
- * stream holds. On Vercel, where a function can't hold one open for long,
- * pages poll.
+ * Open pages told when the community changes (docs/hosting.md):
+ * `/api/community/live` holds a stream of server-sent events open, and
+ * each change in what everyone reads (the projects, a discussion, votes)
+ * sends its kind, a quarter of a second after the last of a burst. The
+ * page then reads the community as its poll would (community-provider.tsx),
+ * and polls no more while the stream holds.
+ *
+ * On wherever the server runs, but for `LIVE_UPDATES=0`: the specs', whose
+ * workers' writes would have every other worker's pages read again.
  */
-export const liveUpdates = process.env.LIVE_UPDATES === "1";
+export const liveUpdates = process.env.LIVE_UPDATES !== "0";
 
 /** A comment every 25 s: proxies (Cloudflare's after 100 s) close a quiet stream. */
 const heartbeat = 25_000;

@@ -13,14 +13,12 @@ export function googleConfigured() {
   );
 }
 /**
- * The public site origin. On Vercel it defaults to the production domain,
- * so preview deployments are browse-only; development falls back to localhost.
+ * The public site origin: BETTER_AUTH_URL (fly.toml sets production's);
+ * development falls back to localhost.
  */
 export function siteURL() {
-  const vercel = process.env.VERCEL_PROJECT_PRODUCTION_URL;
   const url =
     process.env.BETTER_AUTH_URL ||
-    (vercel ? `https://${vercel}` : "") ||
     (process.env.NODE_ENV !== "production" ? "http://localhost:3000" : "");
   if (!url) throw new Error("Set BETTER_AUTH_URL to the public site origin.");
   return url;

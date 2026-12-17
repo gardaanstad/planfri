@@ -1,7 +1,8 @@
 /**
  * A local stand-in for Cloudflare in front of the server (docs/hosting.md),
  * doing with requests what scripts/cloudflare-rules.ts tells Cloudflare to:
- * past the cache with a member's cookies or for Markdown; else kept for as
+ * past the cache with a member's cookies or for Markdown (but for files that
+ * are everyone's, kept for members too); else kept for as
  * long as the server's headers say (`Cloudflare-CDN-Cache-Control` before
  * `Cache-Control`; `stale-while-revalidate` only beside `max-age`, as
  * Cloudflare reads it), pages per device type (`CF-Device-Type` to the
@@ -134,6 +135,8 @@ export function startEdge({ origin, port }: { origin: string; port: number }) {
 
       const facts = {
         path: url.pathname,
+        // Without its `?`, as Cloudflare's `http.request.uri.query`.
+        query: url.search.slice(1),
         cookie: request.headers.get("cookie") ?? "",
         accept: request.headers.get("accept") ?? "",
         host: url.host,

@@ -12,4 +12,11 @@ dist-test
 local-samples
 test-results
 playwright-report
-.vercel
+# Nor what the build never reads: a land that changes only these then
+# builds nothing (Fly's builders keep the last image's layers).
+docs
+tests
+.agents
+.claude
+.github
+*.md

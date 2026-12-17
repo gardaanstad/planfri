@@ -6,11 +6,22 @@
  * (vite.config.mts: those with native binaries) with what they depend on,
  * copied as installed, so the versions are the lockfile's.
  *
+ * The client's text files (scripts, stylesheets, data, icons) are
+ * compressed here, once, at the best levels, beside each: `x.js.br`
+ * (Brotli 11) and `x.js.gz` (gzip 9). The server sends those as they are
+ * (server/start.ts), so it compresses none of its own files as it runs,
+ * and Cloudflare passes the Brotli on. Brotli 11 is about 10% smaller
+ * than the level 6 the server would use, and took six seconds for the
+ * whole build on one core (December 2026), here rather than on the host.
+ *
  *   bun run build && bun scripts/release.ts <folder>
  *   cd <folder> && node dist/server/start.mjs
  */
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
+import { promisify } from "node:util";
+import { brotliCompress, constants, gzip } from "node:zlib";
 
 const root = resolve(import.meta.dirname, "..");
 const target = resolve(process.argv[2] ?? "");
@@ -83,6 +94,42 @@ for (const name of external) {
   if (!found) throw new Error(`${name} isn't installed.`);
   copyPackage(found);
 }
+
+/** Text the server sends compressed (server/compress.ts); below 1 KB it doesn't. */
+const compressible = /\.(js|mjs|css|json|svg|ico|txt|xml|html|webmanifest)$/;
+const brotliAsync = promisify(brotliCompress);
+const gzipAsync = promisify(gzip);
+const clientDir = join(target, "dist/client");
+const texts = (readdirSync(clientDir, { recursive: true }) as string[])
+  .filter((name) => compressible.test(name) && !name.startsWith(".vite"))
+  .map((name) => join(clientDir, name))
+  .filter((file) => statSync(file).size >= 1024);
+let raw = 0;
+let brotli = 0;
+// In libuv's pool, a few at a time.
+await Promise.all(
+  texts.map(async (file) => {
+    const body = await readFile(file);
+    const [br, gz] = await Promise.all([
+      brotliAsync(body, {
+        params: {
+          [constants.BROTLI_PARAM_QUALITY]: 11,
+          [constants.BROTLI_PARAM_SIZE_HINT]: body.byteLength,
+          [constants.BROTLI_PARAM_MODE]: /\.(js|mjs|css|json|svg|txt|xml|html)$/.test(file)
+            ? constants.BROTLI_MODE_TEXT
+            : constants.BROTLI_MODE_GENERIC,
+        },
+      }),
+      gzipAsync(body, { level: 9 }),
+    ]);
+    raw += body.byteLength;
+    brotli += br.byteLength;
+    // Only where it saves something.
+    if (br.byteLength < body.byteLength) await writeFile(`${file}.br`, br);
+    if (gz.byteLength < body.byteLength) await writeFile(`${file}.gz`, gz);
+  }),
+);
+console.log(`Compressed ${texts.length} files: ${(raw / 1e6).toFixed(1)} MB, ${(brotli / 1e6).toFixed(1)} MB as Brotli.`);
 
 const own = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { name: string; version: string };
 writeFileSync(
