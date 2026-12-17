@@ -2631,6 +2631,29 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     expect(await list.evaluate((element) => element.scrollTop)).toBe(top);
   });
 
+  test("a project opened from the map closes back to the list scrolled as it was", async ({
+    page,
+  }) => {
+    await page.goto(oslo);
+    const list = listRegion(page);
+    // Once the list has narrowed to the place the map shows, and its rows
+    // are still.
+    await expect(page.getByRole("button", { name: "Sted: Oslo", exact: true })).toBeVisible();
+    await expect
+      .poll(() => list.evaluate((element) => element.getAnimations({ subtree: true }).length))
+      .toBe(0);
+    await list.evaluate((element) => (element.scrollTop = element.scrollHeight));
+    const top = await list.evaluate((element) => element.scrollTop);
+    // Its card is out of sight above.
+    await expect(card(page, project.title)).not.toBeInViewport();
+    await pressOnMap(page, project.id);
+    await expect(page).toHaveURL(atProject);
+    await page.getByRole("button", { name: "Lukk prosjekt", exact: true }).click();
+    await expect(page).toHaveURL(atList);
+    await page.waitForTimeout(300);
+    expect(await list.evaluate((element) => element.scrollTop)).toBe(top);
+  });
+
   test("hovering a card shows its tooltip over the middle of its shape", async ({
     page,
   }) => {

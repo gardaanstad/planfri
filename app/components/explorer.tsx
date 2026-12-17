@@ -1137,6 +1137,8 @@ export default memo(function Explorer({
   const postView = useRef<{
     id: string;
     before: MapViewChange | null;
+    /** Opened from the map: closing leaves the list scrolled as it was. */
+    fromMap: boolean;
   } | null>(null);
   // Map moves after closing a project wait until history has stepped back:
   // replacing the URL mid-step makes Next.js reload the page.
@@ -1343,12 +1345,13 @@ export default memo(function Explorer({
     replaceUrl(withSearch(projectHref(postId, openSlug)));
   }, [postId, openSlug, withSearch]);
 
-  function enterPostView(id: string, frame = true) {
+  function enterPostView(id: string, frame = true, fromMap = false) {
     // Phones: what of the map is in sight above the list right now, which its
     // last view may predate if the list has changed height since.
     const view = mapViewRef.current;
     postView.current = {
       id,
+      fromMap,
       before: postView.current
         ? postView.current.before
         : view && isMobile && mapApi.current
@@ -1390,6 +1393,9 @@ export default memo(function Explorer({
     else if (view.before) mapApi.current?.show(view.before);
     // The folded list shows only its filters, so it stays at its top.
     if (isMobile && snapPoint === compactSnapPoint) return;
+    // Opened from the map, its card isn't what the list was showing: the
+    // list stays where it was scrolled.
+    if (view.fromMap) return;
     // A section's place is in its programme's card.
     const id = CSS.escape(view.id);
     requestAnimationFrame(() =>
@@ -2341,7 +2347,7 @@ export default memo(function Explorer({
     if (!(isMobile && overMap)) listStaysFolded.current = false;
     setPostSnap(isMobile && overMap ? { id, point: middleSnapPoint } : null);
     // Before the map moves, so closing returns to where it was.
-    enterPostView(id);
+    enterPostView(id, true, overMap);
     const project = projects.find((item) => item.id === id);
     if (isMobile && overMap) {
       // The list comes to the middle height behind it, unless it was folded
