@@ -45,7 +45,7 @@ const fold = { duration: 300, easing: "cubic-bezier(0.22, 1, 0.36, 1)" };
  * fade in, those closing shrink away and fade out, so the rows under them,
  * and the box around them, follow. `panel` holds the rows.
  */
-function useFold() {
+function useFold({ lift = false }: { lift?: boolean } = {}) {
   const panel = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState<string | null>(null);
   // The options folding away, kept in view until they have.
@@ -59,6 +59,7 @@ function useFold() {
       setActive(next);
       return;
     }
+    if (lift) return slide(box, next);
     const options = () => [
       ...box.querySelectorAll<HTMLElement>("[data-filter-options]"),
     ];
@@ -126,6 +127,141 @@ function useFold() {
     );
   }
 
+  /**
+   * The phone's sheet, which stands on the screen's bottom: the same fold
+   * by transforms and opacity alone, which the compositor plays, where
+   * animating heights laid out and painted the whole sheet each frame on
+   * the main thread, beside the map. The rows are laid out where they end
+   * at once; the sheet (`box`) is drawn where its top was and slides to
+   * where it is, each section's group follows the change in its own place,
+   * and the options are revealed by their box moving one way and their
+   * content the other, so its clip uncovers them from the top.
+   */
+  function slide(box: HTMLElement, next: string | null) {
+    const options = () => [
+      ...box.querySelectorAll<HTMLElement>("[data-filter-options]"),
+    ];
+    const groups = () => [
+      ...box.querySelectorAll<HTMLElement>("[data-filter-group]"),
+    ];
+    // Where each is seen now, mid-move or not.
+    const boxTop = box.getBoundingClientRect().top;
+    const tops = new Map(
+      groups().map((group) => [
+        group.dataset.filterGroup,
+        group.getBoundingClientRect().top,
+      ]),
+    );
+    const from = new Map(
+      options().map((element) => {
+        if (element.hidden) return [element.dataset.filterOptions, null];
+        const style = getComputedStyle(element);
+        return [
+          element.dataset.filterOptions,
+          {
+            height:
+              element.offsetHeight + new DOMMatrixReadOnly(style.transform).m42,
+            opacity: Number(style.opacity),
+          },
+        ];
+      }),
+    );
+    for (const animation of box.getAnimations({ subtree: true }))
+      if (animation.id === "fold") animation.cancel();
+    for (const element of options()) letBe(element);
+    const clip = box.querySelector<HTMLElement>("[data-fold-clip]");
+    const going =
+      active && active !== next
+        ? active
+        : leaving && leaving !== next
+          ? leaving
+          : null;
+    flushSync(() => {
+      setActive(next);
+      setLeaving(going);
+    });
+    // The options folding away are out of the rows' flow, over the place
+    // they had under their row, so the rows are laid out where they end.
+    const goingOptions = going
+      ? box.querySelector<HTMLElement>(`[data-filter-options="${going}"]`)
+      : null;
+    const row = goingOptions?.previousElementSibling as HTMLElement | null;
+    if (goingOptions && row)
+      Object.assign(goingOptions.style, {
+        position: "absolute",
+        insetInline: "0",
+        top: `${row.offsetTop + row.offsetHeight}px`,
+        height: `${from.get(going!)?.height ?? 0}px`,
+      });
+    // Rows below a section folding away move down past the sheet's edge,
+    // over the surface under it, until they're back in place.
+    clip?.style.setProperty("overflow", "visible");
+    const shift = boxTop - box.getBoundingClientRect().top;
+    const moves: Animation[] = [];
+    const move = (
+      element: Element,
+      start: number,
+      end: number,
+      opacity?: [number, number],
+      fill: FillMode = "none",
+    ) =>
+      moves.push(
+        element.animate(
+          [
+            {
+              transform: `translateY(${start}px)`,
+              ...(opacity && { opacity: opacity[0] }),
+            },
+            {
+              transform: `translateY(${end}px)`,
+              ...(opacity && { opacity: opacity[1] }),
+            },
+          ],
+          { ...fold, id: "fold", fill },
+        ),
+      );
+    // Measured where they end before any moves.
+    const offsets = groups().flatMap((group) => {
+      const top = tops.get(group.dataset.filterGroup);
+      return top === undefined
+        ? []
+        : [[group, top - group.getBoundingClientRect().top - shift] as const];
+    });
+    const heights = options().map((element) => element.offsetHeight);
+    if (Math.abs(shift) >= 0.5) move(box, shift, 0);
+    for (const [group, offset] of offsets)
+      if (Math.abs(offset) >= 0.5) move(group, offset, 0);
+    for (const [index, element] of options().entries()) {
+      if (element.hidden) continue;
+      const id = element.dataset.filterOptions!;
+      const opening = id === next;
+      const height = heights[index];
+      const start = Math.min(from.get(id)?.height ?? 0, height);
+      const end = opening ? height : 0;
+      if (Math.abs(start - end) < 0.5) continue;
+      // Closing, it stays folded until it is hidden, not back for the
+      // frame between.
+      const fill = opening ? "none" : "forwards";
+      const opacity: [number, number] = [
+        from.get(id)?.opacity ?? 0,
+        opening ? 1 : 0,
+      ];
+      move(element, start - height, end - height, opacity, fill);
+      const content = element.firstElementChild;
+      if (content) move(content, height - start, height - end, undefined, fill);
+    }
+    Promise.all(moves.map((animation) => animation.finished)).then(
+      () => {
+        flushSync(() => setLeaving(null));
+        for (const animation of moves) animation.cancel();
+        for (const element of options()) letBe(element);
+        clip?.style.removeProperty("overflow");
+      },
+      // Cut short by the next move, which carries on from here.
+      () => {},
+    );
+  }
+
   // All closed, without motion: as the menu opens.
   function reset() {
     setLeaving(null);
@@ -133,6 +269,12 @@ function useFold() {
   }
 
   return { panel, active, leaving, toggle, reset };
+}
+
+/** Options that folded away back in the rows' flow. */
+function letBe(element: HTMLElement) {
+  for (const property of ["position", "inset-inline", "top", "height"])
+    element.style.removeProperty(property);
 }
 
 /** The sections' rows, each opening onto its options under it. */
@@ -156,21 +298,15 @@ function FilterRows({
   return sections.map((section, index) => {
     const open = active === section.id;
     const going = leaving === section.id;
-    const previous = sections[index - 1]?.id;
     return (
       <div
         key={section.id}
         className={cx(
-          "flex min-h-0 flex-col",
+          "relative flex min-h-0 flex-col",
           open || going ? "shrink" : "shrink-0",
-          // A line under the open options before it, fading as they fold;
-          // its room stays, so nothing moves as it comes and goes. Clear
-          // of it, so a row's tint doesn't touch it.
-          index > 0 &&
-            cx(
-              "border-t pt-1 transition-[border-color] duration-300 motion-reduce:transition-none",
-              previous === active ? "border-border" : "border-transparent",
-            ),
+          // Room above each row after the first, clear of the options
+          // before it, so a row's tint doesn't touch them.
+          index > 0 && "pt-[5px]",
         )}
         data-filter-group={section.id}
         data-open={open || undefined}
@@ -184,8 +320,7 @@ function FilterRows({
             data-press=""
             className={cx(
               "flex w-full items-center rounded-lg text-left -outline-offset-2",
-              // Reaching up across the line and its room, to the options or
-              // row above, and down to the options under it.
+              // Reaching up across its room, to the options or row above, and down to the options under it.
               "relative before:absolute before:inset-x-0 before:-bottom-0.5",
               index > 0 ? "before:-top-[5px]" : "before:top-0",
               "pointer-coarse:active:bg-ink/[0.05] dark:pointer-coarse:active:bg-surface-muted/65",
@@ -256,7 +391,7 @@ export default function FilterSheet({
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   // It opens with its sections closed.
-  const { panel: sheet, active, leaving, toggle } = useFold();
+  const { panel: sheet, active, leaving, toggle } = useFold({ lift: true });
   // The open section's options, which scroll; a drag waits for their top.
   const scroller = useRef<HTMLDivElement | null>(null);
   const trigger = useRef<Element | null>(null);
@@ -328,11 +463,16 @@ export default function FilterSheet({
       {/* Moves as one with what it holds; the surface under it fills the
           gap below as it springs in or is dragged. */}
       <div ref={sheet} className="relative isolate">
+        {/* Into the sheet's bottom padding by a pixel, so no seam shows
+            where the sheet's edge stops between pixels; under the rows,
+            which pass over it as a section folds away (they're
+            positioned, and come after it). */}
         <div
           aria-hidden="true"
-          className="absolute inset-x-0 top-full -z-10 h-dvh bg-surface"
+          className="absolute inset-x-0 top-[calc(100%-1px)] h-dvh bg-surface"
         />
         <div
+          data-fold-clip=""
           className={cx(
             // Short of the top, over the keyboard too.
             "flex max-h-[min(85dvh,calc(100dvh-var(--keyboard,0px)-24px),640px)] flex-col overflow-hidden rounded-t-sheet border-t border-border bg-surface shadow-bar",
