@@ -323,6 +323,8 @@ export default defineConfig(({ command }) => ({
       build: {
         outDir: `${out}/server`,
         copyPublicDir: false,
+        // For scripts/spec-map.ts, which maps what the server ran back to its sources.
+        sourcemap: Boolean(process.env.PLANFRI_SOURCEMAP),
         rollupOptions: {
           input: { app: resolve(root, "server/production.ts"), start: resolve(root, "server/start.ts") },
         },

@@ -17,15 +17,19 @@ const gpuArgs = ["--use-gl=angle", "--use-angle=gl-egl", "--enable-gpu", "--igno
 // A browser test keeps about one and a half cores busy (the page, its
 // browser, the server), and other worktrees' runs share the machine: as many
 // workers as the cores left idle allow, from 2 to 6. `--workers` overrides.
+// scripts/slot.ts keeps to two such runs at a time across worktrees.
 const workers = Math.max(2, Math.min(6, Math.floor((availableParallelism() - loadavg()[0]) / 1.5)));
 // Hunting a flake (`--repeat-each`) wants every failure; otherwise a failure
 // is retried once, and one that then passes is reported flaky, not failed.
 const repeating = process.argv.some((arg) => arg.startsWith("--repeat-each"));
+// scripts/spec-map.ts: one worker, so what the server runs is the one test's
+// (tests/coverage.ts), its inspector open, and source maps to read it by.
+const mapping = Boolean(process.env.SPEC_MAP);
 export default defineConfig({
   testDir: "./tests",
   fullyParallel: true,
-  workers,
-  retries: repeating ? 0 : 1,
+  workers: mapping ? 1 : workers,
+  retries: repeating || mapping ? 0 : 1,
   timeout: 45_000,
   // On GitHub Actions, failures also show as annotations on the run. Without
   // a terminal (an agent's shell, a log), tests/agent-reporter.ts: quiet
@@ -67,7 +71,7 @@ export default defineConfig({
     command:
       // A production build: pages respond in milliseconds instead of compiling
       // on first request.
-      `bun scripts/test-db.ts && vite build --logLevel error && PORT=${process.env.TEST_PORT} HOSTNAME=127.0.0.1 node dist-test/server/start.mjs`,
+      `bun scripts/test-db.ts && ${mapping ? "PLANFRI_SOURCEMAP=1 " : ""}vite build --logLevel error && PORT=${process.env.TEST_PORT} HOSTNAME=127.0.0.1 node ${mapping ? `--inspect=127.0.0.1:${process.env.SPEC_MAP_INSPECT} ` : ""}dist-test/server/start.mjs`,
     url: `${origin}/api/auth/get-session`,
     reuseExistingServer: false,
     timeout: 180_000,

@@ -6,7 +6,8 @@
  *   bun server/dev.ts [--port 3000] [--hostname 127.0.0.1]
  *
  * Writes `.dev/lock` ({ pid, port }) while it runs, where scripts/dev-server.ts
- * finds it.
+ * finds it. With PLANFRI_DEV_IDLE_MINUTES set (as the preview router and
+ * scripts start it), it stops after that long without a request.
  */
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
@@ -24,7 +25,9 @@ const hostname = values.hostname ?? "127.0.0.1";
 
 const http = createHttpServer();
 const vite = await createServer({
-  server: { middlewareMode: true, hmr: { server: http } },
+  // Vite takes localhost and its subdomains (the preview router's
+  // <branch>.localhost); a phone comes in through Tailscale's name.
+  server: { middlewareMode: true, hmr: { server: http }, allowedHosts: [".ts.net"] },
   appType: "custom",
 });
 /** Vite's server environment, looked up each time: an edit to vite.config.mts restarts Vite with a new one. */
@@ -104,7 +107,19 @@ const listener = getRequestListener(async (request) => {
     return errorResponse(error, request);
   }
 });
-http.on("request", (req, res) => vite.middlewares(req, res, () => listener(req, res)));
+let lastRequest = Date.now();
+http.on("request", (req, res) => {
+  lastRequest = Date.now();
+  vite.middlewares(req, res, () => listener(req, res));
+});
+const idleMinutes = Number(process.env.PLANFRI_DEV_IDLE_MINUTES);
+if (idleMinutes > 0)
+  setInterval(() => {
+    if (Date.now() - lastRequest < idleMinutes * 60_000) return;
+    console.log(`No requests for ${idleMinutes} minutes; stopping.`);
+    release();
+    process.exit(0);
+  }, 30_000).unref();
 const lock = join(vite.config.root, ".dev", "lock");
 http.listen(port, hostname, () => {
   mkdirSync(join(vite.config.root, ".dev"), { recursive: true });

@@ -56,6 +56,12 @@ import { join } from "node:path";
 import { type Browser, type BrowserContext, chromium, type Page } from "@playwright/test";
 import { baseCheckout, baseCommit, dependenciesDiffer } from "./base";
 import { freePort, refreshDevData, worktree } from "./dev-server";
+import { inSlot } from "./slot";
+
+// Measures in one of the machine's slots for heavy jobs (scripts/slot.ts), so
+// other worktrees' spec runs don't skew it, nor it them.
+if (!process.env.PLANFRI_SLOT)
+  process.exit(await inSlot(["bun", ...process.argv.slice(1)], { cwd: process.cwd(), who: `perf ${process.argv.slice(2).join(" ")}` }));
 
 /** Production servers this run started (`--ab`), stopped as it ends. */
 const servers: ChildProcess[] = [];

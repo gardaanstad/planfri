@@ -12,8 +12,10 @@ import type {
   BrowserContext,
   Locator,
   Page,
+  TestInfo,
 } from "@playwright/test";
 import { expect, test as base } from "@playwright/test";
+import { beginTest, cover, coverContext, endTest, mapping } from "./coverage";
 /**
  * Waits for the page to be live: the server renders it whole, so without
  * this a click or keystroke right after a navigation can land before React
@@ -52,6 +54,9 @@ function waitsForHydration(page: Page) {
 function contextWaitsForHydration(context: BrowserContext) {
   for (const page of context.pages()) waitsForHydration(page);
   context.on("page", waitsForHydration);
+  coverContext(context);
+  for (const page of context.pages()) cover(page);
+  context.on("page", cover);
   return context;
 }
 
@@ -80,6 +85,17 @@ export const test = base.extend({
     },
     { scope: "worker" },
   ],
+  // scripts/spec-map.ts's runs alone: what each test ran (tests/coverage.ts).
+  ...(mapping && {
+    coverage: [
+      async ({ context }: { context: BrowserContext }, use: () => Promise<void>, info: TestInfo) => {
+        await beginTest();
+        await use();
+        await endTest(context, info);
+      },
+      { auto: true },
+    ],
+  }),
 });
 
 export const origin = `http://127.0.0.1:${process.env.TEST_PORT}`;

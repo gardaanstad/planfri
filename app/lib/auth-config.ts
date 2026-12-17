@@ -11,12 +11,14 @@ export function createAppAuth(
     baseURL: string;
     googleClientId?: string;
     googleClientSecret?: string;
+    trustedOrigins?: (request?: Request) => (string | null | undefined)[];
   },
 ) {
   return betterAuth({
     appName: "Planfri",
     onAPIError: { errorURL: "/logg-inn" },
     baseURL: config.baseURL,
+    trustedOrigins: config.trustedOrigins,
     secret: config.secret,
     database: drizzleAdapter(db, {
       provider: "sqlite",

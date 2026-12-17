@@ -13,6 +13,20 @@ export function devLoginEnabled() {
     databaseConfig().url.startsWith("file:")
   );
 }
+/**
+ * In development, whether a request's Origin is the page's own: a worktree's
+ * port on localhost, its name under localhost (`<branch>.localhost:3000`,
+ * scripts/preview.ts), or the host it came in on (a phone through Tailscale).
+ */
+export function devOrigin(origin: string | null | undefined, host: string | null | undefined) {
+  if (!origin || !devLoginEnabled()) return false;
+  if (/^http:\/\/(([a-z0-9-]+\.)*localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) return true;
+  try {
+    return new URL(origin).host === host;
+  } catch {
+    return false;
+  }
+}
 export const devAccounts = {
   moderator: {
     id: "dev-moderator",

@@ -6,6 +6,7 @@
     "dev": "bun scripts/pull-prod.ts --background; bun scripts/sample.ts --if-stale; bun server/dev.ts",
     "build": "vite build",
     "check": "bun scripts/check.ts",
+    "land": "bun scripts/land.ts",
     "start": "node dist/server/start.mjs",
     "lint": "eslint --cache --cache-location node_modules/.cache/eslint --cache-strategy content",
     "setup": "bun scripts/setup.ts && bun run db:migrate && bun run db:sample",
@@ -13,7 +14,7 @@
     "db:migrate": "bun scripts/migrate.ts",
     "db:sample": "bun scripts/sample.ts",
     "db:pull": "bun scripts/pull-prod.ts",
-    "test": "playwright test",
+    "test": "bun scripts/test.ts",
     "typecheck": "node_modules/typescript-7/bin/tsc --noEmit"
   },
   "dependencies": {

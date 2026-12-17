@@ -11,6 +11,9 @@
  *   page's ARIA snapshot at the failure, the screenshot what it showed).
  * - A test that failed, then passed on its retry, is flaky: listed at the
  *   end with its first error's line.
+ * - Each failure says how the test fared elsewhere this week (other
+ *   branches, main), from the results every run records (scripts/results.ts):
+ *   one that's flaky or broken there is listed apart, not this branch's doing.
  * - The summary ends with how to rerun what failed.
  */
 import { relative } from "node:path";
@@ -23,6 +26,7 @@ import type {
   TestError,
   TestResult,
 } from "@playwright/test/reporter";
+import { describeHistory, describeRun, history, known, record, type Result, type Run } from "../scripts/results";
 
 const plain = (text: string) => text.replace(/\u001b\[[0-9;]*m/g, "");
 
@@ -36,6 +40,9 @@ export default class AgentReporter implements Reporter {
   private firstErrors = new Map<TestCase, string>();
   private started = Date.now();
   private timer: ReturnType<typeof setInterval> | undefined;
+  private run: Run | undefined;
+  private results: Result[] = [];
+  private knownFailures = new Set<TestCase>();
 
   printsToStdio() {
     return true;
@@ -43,6 +50,11 @@ export default class AgentReporter implements Reporter {
 
   onBegin(config: FullConfig, suite: Suite) {
     this.total = suite.allTests().length;
+    try {
+      this.run = describeRun(config.rootDir);
+    } catch {
+      // Not in a git checkout: nothing to record against.
+    }
     const retries = config.projects[0]?.retries ?? 0;
     console.log(
       `Running ${this.total} tests with ${config.workers} workers${retries ? `, a failure retried ${retries === 1 ? "once" : `${retries} times`}` : ""}.`,
@@ -58,6 +70,15 @@ export default class AgentReporter implements Reporter {
     if (!final) return;
     this.done++;
     const outcome = test.outcome();
+    this.results.push({
+      file: relative(process.cwd(), test.location.file),
+      test: this.path(test),
+      line: test.location.line,
+      outcome: outcome === "expected" ? "passed" : outcome === "unexpected" ? "failed" : outcome,
+      duration: result.duration,
+      retry: result.retry,
+      error: outcome === "expected" ? "" : (this.firstErrors.get(test) ?? ""),
+    });
     if (outcome === "expected") this.passed++;
     else if (outcome === "skipped") this.skipped++;
     else if (outcome === "flaky") this.flaky.push({ test, first: this.firstErrors.get(test) ?? "" });
@@ -73,6 +94,11 @@ export default class AgentReporter implements Reporter {
 
   onEnd(result: FullResult) {
     clearInterval(this.timer);
+    try {
+      if (this.run && result.status !== "interrupted") record(this.run, this.results);
+    } catch (error) {
+      console.log(`(Couldn't record the results: ${error instanceof Error ? error.message : error})`);
+    }
     const seconds = (Date.now() - this.started) / 1000;
     const time = seconds >= 90 ? `${(seconds / 60).toFixed(1)}m` : `${seconds.toFixed(1)}s`;
     console.log("");
@@ -80,9 +106,15 @@ export default class AgentReporter implements Reporter {
       console.log(`Flaky, passed on retry (mention them; look into any your branch touches):`);
       for (const { test, first } of this.flaky) console.log(`  ${this.title(test)}\n      first try: ${first}`);
     }
-    if (this.failed.length) {
+    const own = this.failed.filter((test) => !this.knownFailures.has(test));
+    const elsewhere = this.failed.filter((test) => this.knownFailures.has(test));
+    if (elsewhere.length) {
+      console.log(`Failed, but flaky or broken elsewhere too (not this branch's doing; mention them):`);
+      for (const test of elsewhere) console.log(`  ${this.title(test)}`);
+    }
+    if (own.length) {
       console.log(`Failed:`);
-      for (const test of this.failed) console.log(`  ${this.title(test)}`);
+      for (const test of own) console.log(`  ${this.title(test)}`);
     }
     const counts = [
       this.failed.length && `${this.failed.length} failed`,
@@ -100,10 +132,14 @@ export default class AgentReporter implements Reporter {
     console.log(`… ${this.done}/${this.total} done${failed}`);
   }
 
+  /** The test's titles past the root, project and file. */
+  private path(test: TestCase) {
+    return test.titlePath().slice(3).filter(Boolean).join(" › ");
+  }
+
   private title(test: TestCase) {
     const file = relative(process.cwd(), test.location.file);
-    // Past the root, project and file.
-    const path = test.titlePath().slice(3).filter(Boolean).join(" › ");
+    const path = this.path(test);
     const repeat = test.repeatEachIndex ? ` (repeat ${test.repeatEachIndex})` : "";
     return `${file}:${test.location.line} › ${path}${repeat}`;
   }
@@ -129,6 +165,15 @@ export default class AgentReporter implements Reporter {
     for (const [name, chunks] of [["stdout", result.stdout], ["stderr", result.stderr]] as const) {
       const text = chunks.map((chunk) => plain(String(chunk))).join("").trim().split("\n").slice(-20).join("\n");
       if (text) lines.push(`  ${name} (last lines):\n${indent(text, 4)}`);
+    }
+    if (this.run) {
+      try {
+        const h = history(relative(process.cwd(), test.location.file), this.path(test), this.run);
+        if (known(h)) this.knownFailures.add(test);
+        lines.push(`  Elsewhere ${describeHistory(h)}.`);
+      } catch {
+        // The shared results can't be read: say nothing about them.
+      }
     }
     console.log(lines.join("\n"));
   }

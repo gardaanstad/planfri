@@ -22,6 +22,9 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, 
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { worktree } from "./dev-server";
+import { landBranch } from "./results";
+
+export { landBranch };
 
 const cacheRoot = join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "planfri", "base");
 
@@ -31,18 +34,6 @@ const git = (dir: string, ...args: string[]) => {
   const result = spawnSync("git", args, { cwd: dir, encoding: "utf8" });
   return result.status === 0 ? result.stdout.trim() : "";
 };
-
-/** The branch this worktree lands on: main, or its .land-branch file's (as scripts/land.sh reads it). */
-export function landBranch(dir: string) {
-  const file = join(dir, ".land-branch");
-  if (!existsSync(file)) return "main";
-  return (
-    readFileSync(file, "utf8")
-      .split("\n")
-      .map((line) => line.trim())
-      .find((line) => line && !line.startsWith("#")) ?? "main"
-  );
-}
 
 /** The commit `ref` names, or where this branch left the one it lands on. */
 export function baseCommit(dir: string, ref?: string) {

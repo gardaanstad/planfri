@@ -8,25 +8,23 @@
  * 2. Lists the spec lines that mention text this branch removed or changed:
  *    labels, roles' names, `data-*` attributes. Those specs may need updating;
  *    they are not run here.
+ * 3. Prints this worktree's preview address (scripts/preview.ts), its dev
+ *    server started and the map's page compiled meanwhile, so the first look
+ *    is quick.
  *
- * Exits 1 if lint or typecheck fails. The full lint, typecheck and specs run
- * once, before landing.
+ * Exits 1 if lint or typecheck fails. The full lint, typecheck and the specs
+ * a change reaches run when it lands (`bun run land`).
  */
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { ensureRouter, phoneUrl, startDevServer, worktreeUrl } from "./dev-server";
+import { landBranch } from "./results";
 
 const dir = spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).stdout.trim() || process.cwd();
 const git = (...args: string[]) => spawnSync("git", args, { cwd: dir, encoding: "utf8" }).stdout;
 
-// The branch this one lands on (see scripts/land.sh): main, or a .land-branch file's.
-const landBranch = existsSync(join(dir, ".land-branch"))
-  ? readFileSync(join(dir, ".land-branch"), "utf8")
-      .split("\n")
-      .map((line) => line.trim())
-      .find((line) => line && !line.startsWith("#"))
-  : undefined;
-const base = git("merge-base", "HEAD", `origin/${landBranch ?? "main"}`).trim() || "HEAD";
+const base = git("merge-base", "HEAD", `origin/${landBranch(dir)}`).trim() || "HEAD";
 const changed = [
   ...new Set([...git("diff", "--name-only", base).split("\n"), ...git("ls-files", "--others", "--exclude-standard").split("\n")]),
 ].filter((file) => file && existsSync(join(dir, file)));
@@ -45,6 +43,16 @@ function run(name: string, command: string[]) {
     );
   });
 }
+
+// The preview, warmed while the checks run: the router, and the dev server
+// with the map's page compiled, when the change is to the site.
+const preview = ensureRouter(dir).then(async (routed) => {
+  if (routed && changed.some((file) => /^(app|web|server|public)\//.test(file)))
+    await startDevServer(dir)
+      .then((port) => fetch(`http://127.0.0.1:${port}/`))
+      .catch(() => {});
+  return routed;
+});
 
 const bin = (name: string) => join(dir, "node_modules", ".bin", name);
 const results = await Promise.all([
@@ -148,5 +156,12 @@ if (hits.size) {
 } else {
   console.log("✓ no spec mentions text this branch removed or changed");
 }
+
+const phone = phoneUrl(dir);
+console.log(
+  (await preview)
+    ? `\nPreview: ${worktreeUrl(dir)}/${phone ? `  Phone: ${phone}` : ""}`
+    : `\nPreview: port 3000 is held by an older worktree's Preview; ${worktreeUrl(dir)} works once it stops.`,
+);
 
 process.exit(results.every((r) => r.ok) ? 0 : 1);
