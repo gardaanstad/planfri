@@ -1,6 +1,6 @@
 import { expect, type APIRequestContext } from "@playwright/test";
 import { randomUUID } from "node:crypto";
-import type { Project } from "../app/lib/data";
+import type { Point, Project } from "../app/lib/data";
 import { builtBy, developerHref, developerSlug, developersOf } from "../app/lib/developers";
 import { entryNames, entryOfPath, readEntry } from "../app/lib/entries";
 import { entrySections } from "../app/lib/entry-sections";
@@ -29,6 +29,10 @@ import {
 type Account = Awaited<ReturnType<typeof member>>;
 
 /** A project of a spec's own, its facts as given. */
+// Where the places these projects name are: a project is in the place it lies in.
+const inMoss: Point = [59.43, 10.66];
+const inHalden: Point = [59.12, 11.39];
+
 function fresh(overrides: Partial<Project> = {}): Project {
   return {
     ...apart(seedProjects[0]),
@@ -185,8 +189,8 @@ test("a developer's profile names its pieces; each is drawn from its projects, n
   expect(developerInitials("Statsbygg")).toBe("ST");
   expect(developerProfile("bane-nor").kind).toBe("Statsforetak");
   expect(developerProfile("ukjent")).toEqual({});
-  const first = fresh({ city: "Moss", plans: ["NTP 2025–2036"] });
-  const second = fresh({ city: "Moss" });
+  const first = fresh({ city: "Moss", center: inMoss, plans: ["NTP 2025–2036"] });
+  const second = fresh({ city: "Moss", center: inMoss });
   const sections = entrySections(["places", "categories", "plans", "developers"], [first, second]);
   // One place, one category and one developer: nothing to compare, so left out.
   expect(sections.map((section) => section.kind)).toEqual(["plans"]);
@@ -198,7 +202,7 @@ test("an address names an entry; one nothing carries isn't there", () => {
   expect(entryOfPath("/tall")).toEqual({ kind: "figures", slug: "", path: "/tall" });
   expect(entryOfPath("/utvikler")).toBeUndefined();
   expect(entryOfPath("/sted/oslo/mer")).toBeUndefined();
-  const moss = fresh({ city: "Moss", developer: "Bane NOR", plans: ["NTP 2025–2036"] });
+  const moss = fresh({ city: "Moss", center: inMoss, developer: "Bane NOR", plans: ["NTP 2025–2036"] });
   const place = readEntry(entryOfPath("/sted/ostfold")!, [moss]);
   expect(place).toMatchObject({ kind: "place", title: "Østfold", projects: [moss] });
   // A place, a developer or a plan no project names has no entry.
@@ -216,8 +220,8 @@ test("an address names an entry; one nothing carries isn't there", () => {
 });
 
 test("the lists of places and categories nest theirs; lists say what each costs; a category never lists itself", () => {
-  const moss = fresh({ city: "Moss", developer: "Bane NOR", budget: 3_000_000_000 });
-  const halden = fresh({ city: "Halden", developer: "Bane NOR", budget: 1_000_000_000 });
+  const moss = fresh({ city: "Moss", center: inMoss, developer: "Bane NOR", budget: 3_000_000_000 });
+  const halden = fresh({ city: "Halden", center: inHalden, developer: "Bane NOR", budget: 1_000_000_000 });
   expect(entryOfPath("/steder")).toEqual({ kind: "places", slug: "", path: "/steder" });
   expect(entryOfPath("/kategorier")).toEqual({ kind: "categories", slug: "", path: "/kategorier" });
   const places = readEntry(entryOfPath("/steder")!, [moss, halden]);

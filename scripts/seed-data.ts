@@ -165,7 +165,7 @@ export const seedProjects: Project[] = ([
     image: "/images/railway.jpg",
     description:
       "Dobbeltsporet jernbane mellom Oslo og Ski, med Norges lengste jernbanetunnel. Banen halverer reisetiden og frigjør kapasitet på Østfoldbanen.",
-    center: [59.82, 10.8],
+    center: [59.835, 10.8],
     geometry: [
       [59.9105, 10.756],
       [59.88, 10.79],
