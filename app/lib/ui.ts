@@ -393,6 +393,8 @@ export const tileCell = cx(
 const cellWashTone =
   "inline-flex items-center justify-center rounded-lg group-hover/cell:bg-ink/[0.05] pointer-coarse:group-active/cell:bg-ink/[0.05]";
 export const cellWash = cx(cellWashTone, "size-9");
+/** `cellWash` washed too while its popover is open (`aria-expanded`), as `washChoice` is beside it (the list's filters). */
+export const cellWashHeld = cx(cellWash, "group-aria-expanded/cell:bg-ink/[0.05]");
 /** `cellWash` around a mark and its label, 36px tall and as wide as they are (the transit bar's switches). */
 export const cellWashLabel = cx(cellWashTone, "h-9 gap-2 px-2.5 text-ui");
 /** `cellWashLabel` a little tighter, where a row of them must fit a phone (the transit bar). */

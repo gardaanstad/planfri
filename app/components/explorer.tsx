@@ -223,6 +223,7 @@ import { toggleTheme, useTheme } from "./theme-toggle";
 import {
   countBadge,
   cellWash,
+  cellWashHeld,
   cellWashLabel,
   mapTile,
   tileCell,
@@ -3074,10 +3075,9 @@ export default memo(function Explorer({
               "relative flex size-11 shrink-0 items-center justify-center [-webkit-tap-highlight-color:transparent]",
               filtersSet ? "text-ink" : "text-muted",
             )
-          : // After the search, its wash 4px clear of the frame above and
-            // below, as of the separator before it; named beside its icon
-            // unless the sidebar is narrow.
-            cx(tileCell, "h-full min-w-[42px] px-1")
+          : // Before the sort at the end of the quick filters' row, as
+            // tall as its wash, washed as it is under the pointer and open.
+            cx(tileCell, "size-9 rounded-lg")
       }
       aria-label="Filtre"
       aria-haspopup="dialog"
@@ -3094,13 +3094,14 @@ export default memo(function Explorer({
           <SlidersHorizontal size={18} aria-hidden="true" />
         </span>
       ) : (
-        <span className={cellWash}>
+        <span className={cellWashHeld}>
           <span className="relative flex">
-            <SlidersHorizontal size={18} aria-hidden="true" />
+            <SlidersHorizontal size={16} aria-hidden="true" />
             {filtersSet && (
+              // Where the sort's is on its icon.
               <span
                 aria-hidden="true"
-                className="absolute -top-1.5 -right-2 size-2 box-content rounded-full border-[1.5px] border-surface bg-accent"
+                className="absolute -top-1 -right-1 size-2 box-content rounded-full border-[1.5px] border-surface bg-accent"
               />
             )}
           </span>
@@ -3623,8 +3624,12 @@ export default memo(function Explorer({
             {filterButton}
             {listItems.length > 0 && sortFilter}
           </div>
-        ) : listItems.length === 0 ? undefined : (
-          sortFilter
+        ) : (
+          // Desktop: the filters' icon, then the order in words.
+          <div className="flex shrink-0 items-center gap-0.5">
+            {filterButton}
+            {listItems.length > 0 && sortFilter}
+          </div>
         )
       }
     />
@@ -3662,9 +3667,8 @@ export default memo(function Explorer({
           aria-label="Filtrer prosjekter"
         >
           {searchOver ? <span className="min-w-0 flex-1" /> : desktopSearch}
-          {/* As far from the filters' wash as the search's is on its other side. */}
+          {/* As far from the place's wash as the search's is on its other side. */}
           <span aria-hidden="true" className="mr-1 h-5 w-px shrink-0 bg-border" />
-          {filterButton}
           {placeFilter}
         </section>
       </div>
@@ -3706,7 +3710,6 @@ export default memo(function Explorer({
     // (14px) past it.
     <div className="mt-2 -mr-3.5 flex h-11 items-center gap-1" data-reading-list-head="">
       <h1 className="min-w-0 flex-1 text-heading text-ink">Prosjekter</h1>
-      {filterButton}
       {placeFilter}
     </div>
   );

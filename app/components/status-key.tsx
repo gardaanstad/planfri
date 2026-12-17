@@ -20,11 +20,11 @@ export function pressStatus(shown: readonly string[], pressed: string) {
     : statusOrder.filter((value) => value === pressed || shown.includes(value));
 }
 
-/** The statuses with a chip: what's being decided and built. */
-const chipStatuses = ["planned", "construction"] as const;
+/** The statuses with a chip: what's being built. */
+const chipStatuses = ["construction"] as const;
 /** The main categories with a chip, after the statuses. */
 const chipCategories = ["Samferdsel", "Byutvikling"] as const;
-/** Short enough for the row to hold all four (read out in full). */
+/** Short enough for the row to hold all of them (read out in full). */
 const shortLabels: Record<string, string> = { construction: "Bygges" };
 
 /** A main category's press: on with all of it, or off with its narrowing. */
@@ -52,8 +52,8 @@ function SteadyLabel({ children }: { children: string }) {
 /**
  * The quick filters at the top of the list: Alle, picked while nothing is
  * filtered (every status shown, no category, whether set here or under
- * Filtre), its press undoing both; Planlegges and Under bygging (their
- * chips the key to those status dots too), then Samferdsel and
+ * Filtre), its press undoing both; Under bygging (its chip the key to
+ * that status's dot too), then Samferdsel and
  * Byutvikling. A status's press follows `pressStatus`; a category's adds
  * or takes away that main category, as the filter's own row does. Each a
  * chip, its mark (a status's dot, a category's icon) and name, outlined in

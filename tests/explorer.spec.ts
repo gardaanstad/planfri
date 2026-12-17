@@ -139,7 +139,6 @@ async function expectMembersIn(
 // Desktop: the filter popover, open on one of its sections.
 async function openFilter(page: Page, section: "Kategori" | "Status") {
   await page
-    .getByRole("region", { name: "Filtrer prosjekter", exact: true })
     .getByRole("button", { name: "Filtre", exact: true })
     .click();
   const popover = page.locator("[data-filter-popover]");
@@ -1917,14 +1916,14 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await expect(page.locator("[data-list-count]")).toHaveCount(0);
     const firstRow = (await list.locator("[data-card-id]").first().boundingBox())!;
     expect(firstRow.y).toBeGreaterThanOrEqual(barBox.y + barBox.height - 1);
-    // The search takes the bar's free width, from the logo to the filters.
-    const [logo, field, filters] = await Promise.all([
+    // The search takes the bar's free width, from the logo to the place.
+    const [logo, field, place] = await Promise.all([
       bar.getByRole("link", { name: "Planfri hjem", exact: true }).boundingBox(),
       page.locator("[data-search-field]").boundingBox(),
-      page.getByRole("button", { name: "Filtre", exact: true }).boundingBox(),
+      bar.getByRole("button", { name: /^Sted: / }).boundingBox(),
     ]);
     expect(field!.x - (logo!.x + logo!.width)).toBeLessThanOrEqual(1);
-    expect(filters!.x - (field!.x + field!.width)).toBeLessThanOrEqual(12);
+    expect(place!.x - (field!.x + field!.width)).toBeLessThanOrEqual(12);
     // How far an edge's blur has come in (see `EdgeBlur`): the top is the
     // bar's, floating over the list.
     const fade = (edge: "top" | "bottom") =>
@@ -2367,12 +2366,8 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     page,
   }) => {
     await page.goto("/");
-    const filters = page.getByRole("region", {
-      name: "Filtrer prosjekter",
-      exact: true,
-    });
     // No place filter: the map is the place.
-    const filterButton = filters.getByRole("button", {
+    const filterButton = page.getByRole("button", {
       name: "Filtre",
       exact: true,
     });
@@ -3192,7 +3187,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       page
         .locator("[data-explorer-layer]")
         .evaluate((layer) => layer.getBoundingClientRect().width < 450);
-    const filterButton = filters.getByRole("button", {
+    const filterButton = page.getByRole("button", {
       name: "Filtre",
       exact: true,
     });
@@ -4081,10 +4076,6 @@ test("search, filters, saving and menus act as the mouse goes down", async ({
   await signIn(context, await member({ username: uniqueName() }));
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/");
-  const filters = page.getByRole("region", {
-    name: "Filtrer prosjekter",
-    exact: true,
-  });
   const sort = page.getByRole("button", { name: /^Sorter prosjekter:/ });
   await sort.click();
   await expect(sort).toHaveAttribute("aria-expanded", "true");
@@ -4105,7 +4096,7 @@ test("search, filters, saving and menus act as the mouse goes down", async ({
   await expect(field).not.toBeFocused();
 
   // The filter button opens its popover, and its rows open.
-  const filterButton = filters.getByRole("button", {
+  const filterButton = page.getByRole("button", {
     name: "Filtre",
     exact: true,
   });

@@ -606,8 +606,12 @@ export function FilterPopover({
     // The button opens it by hand, the layer first so it lands under it (a
     // popover can't be shown while another is showing). `popoverTarget`
     // stays for its tie to the button: a press there isn't a press outside.
-    const button = anchor.current;
+    // Listened for on the document: the button may be drawn anew (it sits
+    // in the list's quick filters' row) while this stays.
     const onPress = (event: MouseEvent) => {
+      const button = anchor.current;
+      if (!button || !(event.target instanceof Node) || !button.contains(event.target))
+        return;
       event.preventDefault();
       if (popover.matches(":popover-open")) return popover.hidePopover();
       showShield();
@@ -622,11 +626,11 @@ export function FilterPopover({
     };
     popover.addEventListener("beforetoggle", onBeforeToggle);
     popover.addEventListener("toggle", onToggle);
-    button?.addEventListener("click", onPress);
+    document.addEventListener("click", onPress);
     window.addEventListener("resize", place);
     mounted.current?.();
     return () => {
-      button?.removeEventListener("click", onPress);
+      document.removeEventListener("click", onPress);
       popover.removeEventListener("beforetoggle", onBeforeToggle);
       popover.removeEventListener("toggle", onToggle);
       window.removeEventListener("resize", place);
