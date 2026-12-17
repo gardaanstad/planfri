@@ -52,6 +52,13 @@ export function landBranch(dir: string) {
 
 /** What a run in `dir` tests: its commit, where it left the branch it lands on, and whether that's all it is. */
 export function describeRun(dir: string): Run {
+  // scripts/base.ts's copy of the commit this branch left its target at:
+  // no .git, but what it runs is the target as it was, so it counts as main.
+  if (process.env.PLANFRI_BASE && !process.env.SPEC_MAP) {
+    const { commit, branch } = JSON.parse(process.env.PLANFRI_BASE) as { commit: string; branch: string };
+    const run = process.env.PLANFRI_RUN_ID || `${Date.now().toString(36)}-${process.pid}`;
+    return { run, worktree: dir, branch, commit, base: commit, main: true };
+  }
   const git = (...args: string[]) => spawnSync("git", args, { cwd: dir, encoding: "utf8" }).stdout.trim();
   const commit = git("rev-parse", "HEAD");
   // Not a git checkout (spec-map.ts's copy, which runs one test at a time): nothing to compare with.
@@ -99,6 +106,14 @@ export function failures(run: Run) {
     const h = history(row.file, row.test, run);
     return { ...row, known: known(h), history: describeHistory(h) };
   });
+}
+
+/** How often each test failed in a run, by `file › test`: its repeats counted apart. */
+export function tally(run: string) {
+  const rows = db()
+    .prepare("SELECT file, test, SUM(outcome = 'failed') AS failed, COUNT(*) AS runs FROM results WHERE run = ? AND outcome != 'skipped' GROUP BY file, test")
+    .all(run) as { file: string; test: string; failed: number; runs: number }[];
+  return new Map(rows.map((row) => [`${row.file} › ${row.test}`, { failed: Number(row.failed), runs: Number(row.runs) }]));
 }
 
 export type History = { runs: number; failed: number; flaky: number; otherBranches: number; mainRuns: number; mainFailed: number };

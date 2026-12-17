@@ -11,7 +11,9 @@
  * 2. Rebases on the target. A conflict stops it, with the files.
  * 3. Lint, typecheck and the tests the branch's changes reach (`bun run test
  *    --affected`), in parallel with other worktrees' landings. A failing test
- *    that's flaky elsewhere this week, or failing on main, doesn't hold it up.
+ *    that's flaky elsewhere this week, or failing on main, doesn't hold it up;
+ *    nor does one that passes when run again on its own, or that fails on
+ *    the target too (each tried 5 times, there and here; see triage()).
  * 4. Under the lock every landing shares (land.lock in the repository's .git,
  *    as scripts/land.sh's), catches up with whatever landed meanwhile:
  *    rebases again and, if anything did, reruns lint, typecheck and the tests
@@ -21,7 +23,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { worktree } from "./dev-server";
-import { describeRun, failures, landBranch } from "./results";
+import { describeRun, failures, landBranch, tally } from "./results";
 import { affected, mapIsStale } from "./spec-map";
 
 const dir = worktree();
@@ -82,17 +84,65 @@ async function verify(tests: "affected" | "all" | string[], what: string) {
   if (specs.ok) return say(`lint, typecheck and specs pass${what}: ${summary.join("; ")}`);
   const failed = failures(testRun);
   const own = failed.filter((f) => !f.known);
-  if (failed.length && !own.length) {
-    say(`specs${what}: ${summary.join("; ")}; the failures are flaky or broken elsewhere too, so they don't hold this up:`);
-    for (const f of failed) console.log(`  ${f.file} › ${f.test} (${f.history})`);
+  // A few failures of its own are tried again before they hold the landing up.
+  const verdict = own.length && own.length <= 5 ? await triage(own) : undefined;
+  if (failed.length && (!own.length || (verdict && !verdict.blocking))) {
+    say(`specs${what}: ${summary.join("; ")}; the failures don't come from this branch, so they don't hold this up:`);
+    for (const f of failed.filter((f) => f.known)) console.log(`  ${f.file} › ${f.test} (${f.history})`);
+    for (const line of verdict?.notes ?? []) console.log(`  ${line}`);
     return;
   }
-  fail(`specs failed${what}:\n${specs.output}\nFix it (or the spec, if the change was deliberate), commit, then rerun bun run land.`);
+  fail(`specs failed${what}:
+${specs.output}
+${verdict ? `Tried again on their own:\n${verdict.notes.map((line) => `  ${line}`).join("\n")}\n` : ""}Fix it (or the spec, if the change was deliberate), commit, then rerun bun run land.`);
 }
 
-function writeList(tests: string[]) {
+/** How many times a failed test runs again on its own, here and on the base. */
+const repeats = 5;
+
+/**
+ * Tells a branch's own failures from load and from what it started on: each
+ * runs again on its own, `repeats` times, and those that still fail run as
+ * often on the target as this branch left it (scripts/base.ts, recorded as
+ * the target's, so they count as known from then on). A failure holds the
+ * landing up only if it fails on its own here and never there.
+ */
+async function triage(own: { file: string; test: string }[]) {
+  const tests = own.map((f) => ({ key: `${f.file} › ${f.test}`, entry: `${f.file.replace(/^tests\//, "")} › ${f.test}` }));
+  say(`${own.length === 1 ? "a test" : `${own.length} tests`} failed; trying ${own.length === 1 ? "it" : "them"} again on ${own.length === 1 ? "its" : "their"} own, ${repeats} times`);
+  const again = async (list: typeof tests, base: boolean) => {
+    const id = `land-${Date.now().toString(36)}-${process.pid}-${base ? "base" : "again"}`;
+    const file = writeList(
+      list.map((t) => t.entry),
+      base ? "land-failures-base.txt" : "land-failures.txt",
+    );
+    const command = ["bun", "run", "test", "--test-list", file, "--repeat-each", String(repeats)];
+    await run(base ? ["bun", join(dir, "scripts", "base.ts"), ...command] : command, { ...process.env, PLANFRI_RUN_ID: id });
+    return tally(id);
+  };
+  const here = await again(tests, false);
+  const still = tests.filter((t) => (here.get(t.key)?.failed ?? 1) > 0 || !here.get(t.key)?.runs);
+  if (still.length) say(`${still.length === 1 ? "it fails" : `${still.length} fail`} on ${still.length === 1 ? "its" : "their"} own too; trying ${still.length === 1 ? "it" : "them"} on ${target} as this branch left it`);
+  const there = still.length ? await again(still, true) : new Map<string, { failed: number; runs: number }>();
+  let blocking = false;
+  const notes = tests.map(({ key }) => {
+    const h = here.get(key);
+    const b = there.get(key);
+    if (!h?.runs) {
+      blocking = true;
+      return `${key}: didn't run again`;
+    }
+    if (!h.failed) return `${key}: passes ${h.runs}/${h.runs} on its own: flaky under load`;
+    if (b?.failed) return `${key}: fails ${b.failed}/${b.runs} on ${target} too: not this branch's doing`;
+    blocking = true;
+    return `${key}: fails ${h.failed}/${h.runs} on its own here, ${b ? `${b.failed}/${b.runs}` : "couldn't run"} on ${target}: this branch's`;
+  });
+  return { blocking, notes };
+}
+
+function writeList(tests: string[], name = "land-tests.txt") {
   mkdirSync(join(dir, ".dev"), { recursive: true });
-  const file = join(dir, ".dev", "land-tests.txt");
+  const file = join(dir, ".dev", name);
   writeFileSync(file, `${tests.join("\n")}\n`);
   return file;
 }

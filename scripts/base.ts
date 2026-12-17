@@ -110,6 +110,10 @@ if (import.meta.main) {
   // The checkout's own port: playwright.config.ts derives it from where it runs.
   const env = { ...process.env };
   delete env.TEST_PORT;
+  // Specs there are recorded as the target's own (scripts/results.ts), so a
+  // test failing there too counts as broken on main, not on the branch.
+  if (!ref) env.PLANFRI_BASE = JSON.stringify({ commit, branch: landBranch(dir) });
+  else delete env.PLANFRI_BASE;
   const result = spawnSync(args[0], args.slice(1), { cwd: base.dir, env, stdio: "inherit" });
   process.exit(result.status ?? 1);
 }
