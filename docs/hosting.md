@@ -26,7 +26,9 @@ These were measured on 2026-12-16 from Oslo on a warm connection: production as 
 | Reading the projects' version | one round trip to Ireland (about 30 ms) | 0.04 ms | 0.04 ms |
 | Reading every project | over 50 ms | 2.6 ms | 2.6 ms |
 
-The server's own render takes 10–17 ms whatever the host. What changes is how far the server is from its data, and how often it starts.
+The server's own render takes 10–17 ms on a fast machine. What changes is how far the server is from its data, and how often it starts.
+
+**On Fly itself** (the rehearsal, 2026-12-17, timed on the machine, shared-cpu-1x): `/` renders in 24 ms at the median, a project's page in 31 ms, `/api/projects` in 19 ms, the community's read in 3.4 ms. The shared CPU is about half as fast as the machine above, so a page the CDN doesn't keep comes to about 50 ms from Oslo. A deploy left the server unavailable for 8 s, from SIGTERM to the new machine serving, migrations included; a change written a minute before it came back whole in a restore from R2. From one Norwegian ISP, Fly's shared address went to its Johannesburg edge (213 ms): reach the machine through Cloudflare, not directly.
 
 ### Decisions
 
@@ -140,7 +142,7 @@ Vercel's previews can stay too, browse-only, pointed at a Turso copy.
 
 ### 2. Secrets and environment
 
-`fly.toml` already sets `BETTER_AUTH_URL`, `CDN=cloudflare`, `LITESTREAM_BUCKET` and `LITESTREAM_PATH`. Fill in `LITESTREAM_ENDPOINT` as `<account id>.r2.cloudflarestorage.com`. The rest are secrets:
+`fly.toml` already sets `BETTER_AUTH_URL`, `CDN=cloudflare`, `LITESTREAM_BUCKET` and `LITESTREAM_PATH`. `LITESTREAM_ENDPOINT` is `https://<account id>.r2.cloudflarestorage.com`. The rest are secrets:
 
 ```
 fly secrets set \

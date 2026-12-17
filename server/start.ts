@@ -129,7 +129,16 @@ const stopWarming = dataDir
 
 const port = Number(process.env.PORT) || 3000;
 const hostname = process.env.HOSTNAME || "0.0.0.0";
-const server = serve({ fetch: app.fetch, port, hostname }, () => console.log(`Planfri on http://${hostname}:${port}`));
+// The host's own address (planfri.fly.dev) serves the same site as
+// www.planfri.no, for checks: not for search engines.
+const fetch: typeof app.fetch = async (request, ...rest) => {
+  const response = await app.fetch(request, ...rest);
+  if (!new URL(request.url).hostname.endsWith(".fly.dev")) return response;
+  const headers = new Headers(response.headers);
+  headers.set("X-Robots-Tag", "noindex");
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+};
+const server = serve({ fetch, port, hostname }, () => console.log(`Planfri on http://${hostname}:${port}`));
 
 // A new build's pages name new files: the CDN's copies of the last one's
 // go, once, as this build first serves (where a CDN is purged at all).

@@ -98,7 +98,7 @@ export const cacheRules = [
   {
     ...deviceRule,
     action: "set_cache_settings",
-    action_parameters: { cache_key: { custom_key: { user: { device_type: true } } } },
+    action_parameters: { cache_key: { cache_by_device_type: true } },
   },
   {
     ...bypassRule,

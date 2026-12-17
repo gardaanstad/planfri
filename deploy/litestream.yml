@@ -4,7 +4,7 @@
 # the changes between them.
 #
 # From the environment (fly.toml and Fly's secrets): DATABASE_PATH,
-# LITESTREAM_BUCKET, LITESTREAM_PATH, LITESTREAM_ENDPOINT (<account id>.r2.cloudflarestorage.com),
+# LITESTREAM_BUCKET, LITESTREAM_PATH, LITESTREAM_ENDPOINT (https://<account id>.r2.cloudflarestorage.com),
 # and the R2 token's LITESTREAM_ACCESS_KEY_ID and LITESTREAM_SECRET_ACCESS_KEY,
 # which Litestream reads itself.
 snapshot:

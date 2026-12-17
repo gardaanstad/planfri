@@ -32,8 +32,8 @@ swap_size_mb = 512
   CDN = "cloudflare"
   LITESTREAM_BUCKET = "planfri-db"
   LITESTREAM_PATH = "planfri"
-  # Set to the account's R2 endpoint, <account id>.r2.cloudflarestorage.com.
-  LITESTREAM_ENDPOINT = ""
+  # The Cloudflare account's R2 endpoint.
+  LITESTREAM_ENDPOINT = "https://e2b41f2b94286fda460a475c2e824e5c.r2.cloudflarestorage.com"
 
 [[mounts]]
   source = "planfri_data"
