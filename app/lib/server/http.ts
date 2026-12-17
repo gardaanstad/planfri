@@ -63,6 +63,41 @@ export function matchesTag(request: Request, etag: string) {
   const bare = (tag: string) => tag.trim().replace(/^W\//, "");
   return sent === "*" || sent.split(",").some((tag) => bare(tag) === bare(etag));
 }
+/**
+ * JSON that may take minutes (the OSM refresh asks Overpass, up to two
+ * minutes a query): its headers go out at once and a space every 15 s
+ * until it comes, as a proxy that hears nothing for a while ends the
+ * request (Cloudflare's after 100 s, docs/hosting.md). Its status is sent
+ * before the answer is known: a failure comes as its JSON with `failed`,
+ * which `apiRequest` reads as one.
+ */
+export function heldJson(answer: Promise<Response>) {
+  const encoder = new TextEncoder();
+  const body = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const timer = setInterval(() => controller.enqueue(encoder.encode(" ")), 15_000);
+      try {
+        const response = await answer;
+        const text = await response.text();
+        controller.enqueue(
+          encoder.encode(response.ok ? text : JSON.stringify({ ...JSON.parse(text || "{}"), failed: true })),
+        );
+      } catch {
+        controller.enqueue(encoder.encode(JSON.stringify({ error: "Noe gikk galt. Prøv igjen.", failed: true })));
+      } finally {
+        clearInterval(timer);
+        controller.close();
+      }
+    },
+  });
+  return new Response(body, {
+    headers: {
+      "Content-Type": "application/json",
+      // Not compressed on the way (server/compress.ts), which would hold the spaces back.
+      "Cache-Control": "private, no-store, no-transform",
+    },
+  });
+}
 export async function api(action: () => Promise<Response>) {
   try {
     return await action();

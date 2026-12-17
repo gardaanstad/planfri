@@ -13,7 +13,7 @@ bun dev
 
 Open http://localhost:3000. Working in several worktrees? `bun scripts/preview.ts` (T3's Preview script) stops whichever worktree's dev server holds port 3000 and serves this one there instead; refresh open tabs after a switch. See [Google OAuth and production setup](docs/google-auth.md) for the Client ID, Client Secret, callback URLs, and Turso configuration.
 
-Deployment: see [Deploy to Vercel](docs/google-auth.md#deploy-to-vercel). Validation: `bun run lint`, `bun run typecheck`, and `bun run test` (Playwright/Chromium).
+Deployment: see [Deploy to Vercel](docs/google-auth.md#deploy-to-vercel), and [Hosting](docs/hosting.md) for the move to Cloudflare in front of one server on Fly.io with its database on its own disk. Validation: `bun run lint`, `bun run typecheck`, and `bun run test` (Playwright/Chromium).
 
 ## Included
 

@@ -11,6 +11,7 @@ import { encodeList, type WireList } from "../project-wire";
 import { withProgrammes } from "../programmes";
 import { credit, creditRows, creditsFrom } from "./credits";
 import { withRecorded } from "./revisions";
+import { changed, listening } from "./changes";
 
 /** A project row as stored. */
 export type StoredProject = {
@@ -118,6 +119,9 @@ function currentVersion() {
  */
 export function projectsWritten() {
   asked = undefined;
+  // Where something listens for changes (a persistent server's CDN and
+  // open pages), read them now: the read tells it, if they changed.
+  if (listening()) void projectSnapshot().catch(() => {});
 }
 
 type Held = ProjectSnapshot & { readAt: number };
@@ -191,7 +195,16 @@ function readFrom(since: number) {
   if (reading && reading.since >= since) return reading.snapshot;
   const started = performance.now();
   const snapshot = read().then((next) => {
-    if (!state.held || next.readAt > state.held.readAt) state.held = next;
+    if (!state.held || next.readAt > state.held.readAt) {
+      const before = state.held;
+      state.held = next;
+      // What's shown changed: by this process or another, or credits renamed.
+      if (before && before.hash !== next.hash)
+        changed({
+          kind: "projects",
+          ids: next.projects.map((item) => item.id).filter((id) => before.record(id)?.rev !== next.record(id)?.rev),
+        });
+    }
     return next;
   });
   const entry = { since: started, snapshot };

@@ -1,11 +1,30 @@
 /**
- * The built site as a Node.js server, for `bun run start` and the specs:
- * the app (server/production.ts) and the files Vercel would serve itself,
- * the client build's and public/.
+ * The built site as a Node.js server: for `bun run start` and the specs, and
+ * as production's persistent server (docs/hosting.md): the app
+ * (server/production.ts) and the files Vercel would serve itself, the
+ * client build's and public/.
  *
  *   node dist/server/start.mjs   (PORT, HOSTNAME)
+ *
+ * As a persistent server, by its environment:
+ *
+ * - `MIGRATE_ON_START=1`: migrates the database before serving
+ *   (app/lib/db/migrate.ts; the folder from `MIGRATIONS_DIR`, else ./drizzle).
+ * - `DATA_DIR`: where it keeps what outlasts a deploy: every recent
+ *   build's files (server/origin-cache.ts), share images and photos it has
+ *   drawn, and which build the CDN last saw.
+ * - `CDN=cloudflare`: purges the shared pages when what they show changes,
+ *   and once as a new build first serves (app/lib/server/cdn.ts).
+ * - `LIVE_UPDATES=1`: tells open pages of changes (app/lib/server/live.ts).
+ *
+ * On SIGTERM or SIGINT it stops taking connections, ends live streams,
+ * finishes what's under way (ten seconds at most), sends purges gathered,
+ * and closes the database (Litestream, which runs it, then sends the last
+ * of it on).
  */
-import { resolve } from "node:path";
+import { createHash } from "node:crypto";
+import { readdir, readFile, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { loadEnv } from "./load-env";
@@ -15,23 +34,150 @@ import { loadEnv } from "./load-env";
 (process.env as Record<string, string>).NODE_ENV ??= "production";
 loadEnv();
 
-const { createProductionApp } = await import("./production");
 const client = resolve(import.meta.dirname, "../client");
+const dataDir = process.env.DATA_DIR;
+
+if (process.env.MIGRATE_ON_START === "1") {
+  const started = performance.now();
+  const [{ createClient }, { databaseConfig }, { migrateDatabase }] = await Promise.all([
+    import("@libsql/client"),
+    import("../app/lib/db/config"),
+    import("../app/lib/db/migrate"),
+  ]);
+  const { url, authToken } = databaseConfig();
+  const migrations = createClient({ url, authToken, timeout: 5000, concurrency: 1 });
+  for (const line of await migrateDatabase(migrations, { url, folder: process.env.MIGRATIONS_DIR || "./drizzle" }))
+    console.log(line);
+  migrations.close();
+  console.log(`Database migrated in ${Math.round(performance.now() - started)} ms.`);
+}
+
+const [{ createProductionApp }, { diskCache, archiveAssets }, cdn, live, db, changes, snapshot, share] =
+  await Promise.all([
+    import("./production"),
+    import("./origin-cache"),
+    import("../app/lib/server/cdn"),
+    import("../app/lib/server/live"),
+    import("../app/lib/db/client"),
+    import("../app/lib/server/changes"),
+    import("../app/lib/server/project-snapshot"),
+    import("../app/lib/share"),
+  ]);
+
+const immutable = "public, max-age=31536000, immutable";
+const staticHeaders = (path: string, c: { header: (name: string, value: string) => void }) => {
+  // Vite names built files by their content: they never change.
+  if (path.includes("/assets/")) c.header("Cache-Control", immutable);
+  // The icons browsers ask for by name (the pages link the built ones):
+  // a day, then used while checking (vercel.json sends the same).
+  else if (/\/(favicon\.ico|icon\.svg)$/.test(path))
+    c.header("Cache-Control", "public, max-age=86400, stale-while-revalidate=604800");
+};
+const current = serveStatic({ root: client, onFound: staticHeaders });
+
+// Earlier builds' files, for pages made before this deploy.
+let archive: ReturnType<typeof serveStatic> | undefined;
+if (dataDir) {
+  const assets = join(dataDir, "assets");
+  const { copied, removed } = await archiveAssets(client, assets);
+  console.log(`Build files kept: ${copied} new, ${removed} past two weeks removed.`);
+  archive = serveStatic({
+    root: dataDir,
+    onFound: (_path, c) => c.header("Cache-Control", immutable),
+  });
+}
+
 const app = createProductionApp({
   compress: true,
-  serveStatic: serveStatic({
-    root: client,
-    onFound: (path, c) => {
-      // Vite names built files by their content: they never change.
-      if (path.includes("/assets/")) c.header("Cache-Control", "public, max-age=31536000, immutable");
-      // The icons browsers ask for by name (the pages link the built ones):
-      // a day, then used while checking (vercel.json sends the same).
-      else if (/\/(favicon\.ico|icon\.svg)$/.test(path))
-        c.header("Cache-Control", "public, max-age=86400, stale-while-revalidate=604800");
-    },
-  }),
+  serveStatic: archive
+    ? (c, next) =>
+        current(c, async () => {
+          if (!new URL(c.req.url).pathname.startsWith("/assets/")) return next();
+          const found = await archive(c, next);
+          if (found) c.res = found;
+        })
+    : current,
+  // Share images by version, and photos resized: drawn once, kept on disk.
+  originCache: dataDir
+    ? diskCache(
+        join(dataDir, "cache"),
+        (url) =>
+          url.pathname.startsWith("/delingsbilde") ||
+          (url.pathname === "/_image" && (url.searchParams.get("url") ?? "").startsWith("/api/uploads/")),
+      )
+    : undefined,
 });
+
+const stopPurging = cdn.purgeOnChange();
+
+// A project saved has its share image drawn now, kept on disk, rather
+// than while the first link preview waits (a few at a time, one by one).
+const stopWarming = dataDir
+  ? changes.onChange((change) => {
+      if (change.kind !== "projects" || !change.ids?.length || change.ids.length > 20) return;
+      const held = snapshot.heldSnapshot();
+      void (async () => {
+        for (const id of change.ids ?? []) {
+          const project = held?.openProject(id);
+          if (!project) continue;
+          const response = await app.fetch(new Request(`http://localhost${share.shareImagePath(project)}`));
+          await response.arrayBuffer();
+        }
+      })().catch((error) => console.error("Drawing share images failed:", error));
+    })
+  : () => {};
 
 const port = Number(process.env.PORT) || 3000;
 const hostname = process.env.HOSTNAME || "0.0.0.0";
-serve({ fetch: app.fetch, port, hostname }, () => console.log(`Planfri on http://${hostname}:${port}`));
+const server = serve({ fetch: app.fetch, port, hostname }, () => console.log(`Planfri on http://${hostname}:${port}`));
+
+// A new build's pages name new files: the CDN's copies of the last one's
+// go, once, as this build first serves (where a CDN is purged at all).
+if (cdn.cdn && dataDir) {
+  const seen = join(dataDir, "cdn-build");
+  void (async () => {
+    const buildId = await buildHash();
+    const last = await readFile(seen, "utf8").catch(() => "");
+    if (last.trim() === buildId) return;
+    if (await cdn.purgeAllShared()) {
+      await writeFile(seen, buildId);
+      console.log(`Purged the shared pages for build ${buildId}.`);
+    }
+  })().catch((error) => console.error("Purging the last build's pages failed:", error));
+}
+
+let stopping = false;
+async function stop(signal: string) {
+  if (stopping) return;
+  stopping = true;
+  console.log(`${signal}: stopping.`);
+  const deadline = setTimeout(() => {
+    console.error("Requests still open after 10 s; stopping anyway.");
+    process.exit(1);
+  }, 10_000);
+  deadline.unref();
+  live.closeLiveStreams();
+  await new Promise<void>((done) => server.close(() => done()));
+  stopPurging();
+  stopWarming();
+  await cdn.purgesSent();
+  try {
+    db.rawClient().close();
+  } catch {
+    /* Never opened. */
+  }
+  clearTimeout(deadline);
+  process.exit(0);
+}
+process.on("SIGTERM", () => void stop("SIGTERM"));
+process.on("SIGINT", () => void stop("SIGINT"));
+
+/** This build's own: the server's code and the client's manifest, hashed. */
+async function buildHash() {
+  const hash = createHash("sha1");
+  const serverDir = import.meta.dirname;
+  const files = (await readdir(serverDir, { recursive: true })).filter((name) => name.endsWith(".mjs")).sort();
+  for (const name of files) hash.update(name).update(await readFile(join(serverDir, name)));
+  hash.update(await readFile(join(client, ".vite/manifest.json")).catch(() => ""));
+  return hash.digest("base64url").slice(0, 16);
+}

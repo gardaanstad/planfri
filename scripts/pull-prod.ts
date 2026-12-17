@@ -25,6 +25,10 @@ import { createClient, type InValue } from "@libsql/client";
  *
  * Reads PROD_DATABASE_URL and a read-only PROD_DATABASE_AUTH_TOKEN from
  * ~/.config/planfri/prod.env (`turso db tokens create <db> --read-only`).
+ * Once production's database is a file on its own server (docs/hosting.md),
+ * PROD_EXPORT_URL (`https://www.planfri.no/api/export`) and
+ * PROD_EXPORT_TOKEN (its EXPORT_TOKEN) there instead: the server makes the
+ * same copy itself (app/lib/server/export.ts), and this downloads it.
  * Afterwards it runs `db:sample --worktrees --if-stale`, so every
  * worktree's local.db catches up, running dev servers included.
  *
@@ -42,16 +46,34 @@ const maxAge = 12 * 60 * 60 * 1000;
 /** Tables whose rows are copied; the rest only get their schema. */
 const copied = ["__drizzle_migrations", "project", "upload"];
 
-function readConfig() {
+type Config = { exportUrl: string; exportToken: string } | { exportUrl?: undefined; url: string; authToken: string };
+
+function readConfig(): Config | undefined {
   if (!existsSync(configPath)) return undefined;
   const env: Record<string, string> = {};
   for (const line of readFileSync(configPath, "utf8").split("\n")) {
     const match = line.match(/^\s*([A-Z_]+)\s*=\s*(.*?)\s*$/);
     if (match) env[match[1]] = match[2].replace(/^["']|["']$/g, "");
   }
+  if (env.PROD_EXPORT_URL && env.PROD_EXPORT_TOKEN)
+    return { exportUrl: env.PROD_EXPORT_URL, exportToken: env.PROD_EXPORT_TOKEN };
   const url = env.PROD_DATABASE_URL;
   const authToken = env.PROD_DATABASE_AUTH_TOKEN;
   return url && authToken ? { url, authToken } : undefined;
+}
+
+/** The server's own export, downloaded beside the old copy. */
+async function download({ exportUrl, exportToken }: { exportUrl: string; exportToken: string }) {
+  const partial = `${target}.partial`;
+  rmSync(partial, { force: true });
+  const response = await fetch(exportUrl, {
+    headers: { Authorization: `Bearer ${exportToken}` },
+    signal: AbortSignal.timeout(5 * 60_000),
+  });
+  if (!response.ok) throw new Error(`${exportUrl} answered ${response.status}`);
+  await Bun.write(partial, response);
+  renameSync(partial, target);
+  console.log(`Wrote ${target} from ${exportUrl}`);
 }
 
 const age = () => (existsSync(target) ? Date.now() - statSync(target).mtimeMs : Infinity);
@@ -135,7 +157,9 @@ if (process.argv.includes("--background")) {
 } else if (!config) {
   console.error(
     `No production credentials. Create ${configPath} with\n` +
-      `PROD_DATABASE_URL=libsql://...\nPROD_DATABASE_AUTH_TOKEN=<turso db tokens create <db> --read-only>`,
+      `PROD_DATABASE_URL=libsql://...\nPROD_DATABASE_AUTH_TOKEN=<turso db tokens create <db> --read-only>\n` +
+      `or, once production runs on its own server (docs/hosting.md),\n` +
+      `PROD_EXPORT_URL=https://www.planfri.no/api/export\nPROD_EXPORT_TOKEN=<its EXPORT_TOKEN>`,
   );
   process.exitCode = 1;
 } else if (!lock()) {
@@ -143,7 +167,7 @@ if (process.argv.includes("--background")) {
 } else {
   try {
     mkdirSync(dirname(target), { recursive: true });
-    await pull(config);
+    await (config.exportUrl !== undefined ? download(config) : pull(config));
     spawnSync("bun", [join(here, "scripts", "sample.ts"), "--worktrees", "--if-stale"], {
       cwd: here,
       stdio: "inherit",

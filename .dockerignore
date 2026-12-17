@@ -1,0 +1,15 @@
+# What the image's build doesn't need (Dockerfile): dependencies are
+# installed in it, builds and databases are local, credentials never go.
+node_modules
+dist
+dist-test
+.dev
+.git
+.env*
+!.env.example
+*.db
+*.db-*
+local-samples
+test-results
+playwright-report
+.vercel

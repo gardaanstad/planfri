@@ -1,7 +1,9 @@
 /**
  * The image optimizer `next/image` points at outside Vercel (shims/next/image.tsx):
  * `/_image?url=/api/uploads/…&w=640&q=75`, the source resized with sharp to
- * that width, as WebP for browsers that take it. Only the site's own images,
+ * that width, as WebP: every browser the site runs in reads it, and one
+ * answer per address is what a CDN that keys on the address alone (as
+ * Cloudflare does) can keep. Only the site's own images,
  * read through the app itself, so private uploads stay private. On Vercel,
  * `/_vercel/image` does this instead (vercel.json), so sharp (libvips) loads
  * on the first image asked for here, not with the app.
@@ -19,8 +21,7 @@ export async function optimizeImage(request: Request, fetchLocal: (path: string)
   const quality = Number(params.get("q") ?? 75);
   if (!src.startsWith("/") || src.startsWith("//") || !widths.has(width) || quality !== 75)
     return new Response("Bad image request", { status: 400 });
-  const webp = request.headers.get("accept")?.includes("image/webp") ?? false;
-  const key = `${src}|${width}|${webp}`;
+  const key = `${src}|${width}`;
   let image = cache.get(key);
   if (!image) {
     const upstream = await fetchLocal(src);
@@ -31,11 +32,7 @@ export async function optimizeImage(request: Request, fetchLocal: (path: string)
     else {
       const { default: sharp } = await import("sharp");
       const resized = sharp(original).rotate().resize({ width, withoutEnlargement: true });
-      image = webp
-        ? { body: new Uint8Array(await resized.webp({ quality }).toBuffer()), type: "image/webp" }
-        : type === "image/png"
-          ? { body: new Uint8Array(await resized.png().toBuffer()), type }
-          : { body: new Uint8Array(await resized.jpeg({ quality }).toBuffer()), type: "image/jpeg" };
+      image = { body: new Uint8Array(await resized.webp({ quality }).toBuffer()), type: "image/webp" };
     }
     if (cache.size >= cacheLimit) cache.delete(cache.keys().next().value!);
     cache.set(key, image);
@@ -44,7 +41,6 @@ export async function optimizeImage(request: Request, fetchLocal: (path: string)
     headers: {
       "Content-Type": image.type,
       "Cache-Control": `public, max-age=${imageMaxAge}, must-revalidate`,
-      Vary: "Accept",
       "Content-Security-Policy": "script-src 'none'; frame-src 'none'; sandbox;",
     },
   });

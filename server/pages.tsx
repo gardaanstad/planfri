@@ -47,6 +47,8 @@ import { isMobile } from "./user-agent";
 import { sharedHeaders } from "./shared-page";
 import { stillMarks, stillScript } from "../app/lib/server/map-still";
 import type { ListProject } from "../app/lib/data";
+import { edgeDeviceIsPhone } from "../app/lib/server/cdn";
+import { liveUpdates } from "../app/lib/server/live";
 
 export type PageResult = {
   page: PageName;
@@ -57,6 +59,8 @@ export type PageResult = {
   cacheControl?: string;
   /** The request headers a cache tells its answers apart by, besides the address. */
   vary?: string;
+  /** Headers for the CDN alone (lib/server/cdn.ts): its own Cache-Control, the page's tags. */
+  edgeHeaders?: Record<string, string>;
   /**
    * Props the browser reads from an address of their own rather than the
    * page's data, by name: what's the same for everyone and kept for good,
@@ -241,10 +245,11 @@ export const explorerPage = async (c: Context, shared = false): Promise<PageResu
       // Its panel renders in full: the list leaves out what only it shows.
       records: project && snapshot ? [snapshot.record(project.id)?.project].filter((item) => !!item) : undefined,
       // Phones get the mobile layout in the first HTML, so it doesn't swap after load.
-      mobileHint: isMobile(c.req.header("user-agent")),
+      mobileHint: edgeDeviceIsPhone(c.req.raw.headers) ?? isMobile(c.req.header("user-agent")),
       // Lesemodus, chosen in this browser: rendered so, the map not loaded.
       reading: readingAsked(jar.get(readingCookie)?.value),
       shared: shared || undefined,
+      live: liveUpdates || undefined,
       routeProject: project?.id,
       ...more,
     } satisfies ExploreProps,
@@ -255,7 +260,7 @@ export const explorerPage = async (c: Context, shared = false): Promise<PageResu
     // until one changes: a page seen again brings only what's the viewer's.
     external: { projects: listUrl(read.list) },
     // The page everyone shares, kept by the CDN; not a page that isn't there.
-    ...(shared && !more.notFound && sharedHeaders),
+    ...(shared && !more.notFound && sharedHeaders(project?.id)),
   });
 
   if (!known || (kind === "prosjekt" && !project) || (entryRef && !entry))

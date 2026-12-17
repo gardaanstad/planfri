@@ -31,6 +31,7 @@ import { dropCommentAlerts, replyAlert, unseenAlertsQuery } from "./alerts";
 import { seriousProjects } from "../project-checks";
 import { checkRows, silencesFrom, silencesQuery, type Silences } from "./project-checks";
 import { projectSnapshot, projectsWritten, type ProjectSnapshot } from "./project-snapshot";
+import { changed } from "./changes";
 import { selfPublished } from "./self-published";
 import {
   commentsQuery,
@@ -530,6 +531,7 @@ export async function castVote(
     .leftJoin(vote, eq(vote.commentId, comment.id))
     .where(eq(comment.id, commentId))
     .groupBy(comment.id);
+  changed({ kind: "votes" });
   return total.votes;
 }
 
@@ -611,6 +613,7 @@ export async function addComment(
       .onConflictDoNothing(),
     ...(alerted ? [alerted] : []),
   ]);
+  changed({ kind: "discussion", projectId: input.projectId });
   const [comments, activity] = await Promise.all([
     readComments(`project:${input.projectId}`),
     readActivity(input.projectId),
@@ -672,6 +675,7 @@ export async function deleteComment(userId: string, commentId: string) {
     id = parent && !parent.text ? parentId : null;
     own = false;
   }
+  changed({ kind: "discussion", projectId: target.projectId });
   const [comments, activity] = await Promise.all([
     readComments(`project:${target.projectId}`),
     readActivity(target.projectId),

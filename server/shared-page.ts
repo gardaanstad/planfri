@@ -6,12 +6,22 @@
 import type { Context, MiddlewareHandler } from "hono";
 import { carriesSession, sessionTokenCookie } from "../app/lib/auth";
 import { hasOwnCookie, ownParam, ownQuery, sharedCacheControl, signedInCookie } from "../app/lib/shared-page";
+import { projectTag, sharedEdgeHeaders } from "../app/lib/server/cdn";
 
 /**
  * A shared page's caching: the CDN's, and by browser (`User-Agent`), as
- * phones get their own layout in the first HTML (`mobileHint`).
+ * phones get their own layout in the first HTML (`mobileHint`). Behind
+ * Cloudflare, its own: kept longer and purged by tag when what it shows
+ * changes (lib/server/cdn.ts), by device type rather than `Vary`, which
+ * Cloudflare doesn't key on. A project's page carries its project's tag.
  */
-export const sharedHeaders = { cacheControl: sharedCacheControl, vary: "User-Agent" };
+export function sharedHeaders(projectId?: string) {
+  return {
+    cacheControl: sharedCacheControl,
+    vary: "User-Agent",
+    edgeHeaders: sharedEdgeHeaders(projectId ? [projectTag(projectId)] : []),
+  };
+}
 
 /** Set on a request that asked for its own page (`ownParam`), read as one without it. */
 const ownHeader = "x-planfri-own";

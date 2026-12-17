@@ -1,0 +1,25 @@
+# Litestream (docs/hosting.md): every change to the database, sent on to
+# Cloudflare R2 within a second of its commit. A restore brings back any
+# moment of the last week: snapshots every six hours, kept seven days, and
+# the changes between them.
+#
+# From the environment (fly.toml and Fly's secrets): DATABASE_PATH,
+# LITESTREAM_BUCKET, LITESTREAM_PATH, LITESTREAM_ENDPOINT (<account id>.r2.cloudflarestorage.com),
+# and the R2 token's LITESTREAM_ACCESS_KEY_ID and LITESTREAM_SECRET_ACCESS_KEY,
+# which Litestream reads itself.
+snapshot:
+  interval: 6h
+  retention: 168h
+
+dbs:
+  - path: ${DATABASE_PATH}
+    # The server's own connection waits 5 s for a lock (app/lib/db/client.ts);
+    # Litestream's checkpoints take one briefly.
+    busy-timeout: 5s
+    replica:
+      type: s3
+      bucket: ${LITESTREAM_BUCKET}
+      # A new path starts a new history: the cutover seeds one (docs/hosting.md).
+      path: ${LITESTREAM_PATH}
+      endpoint: ${LITESTREAM_ENDPOINT}
+      region: auto

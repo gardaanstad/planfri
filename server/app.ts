@@ -26,12 +26,16 @@ import { heldSnapshot, type StoredProject } from "../app/lib/server/project-snap
 import { readingAsked, readingCookie } from "../app/components/reading-mode";
 import { mountRoutes } from "./routes";
 import { serveBaked } from "./baked";
+import { cdn } from "../app/lib/server/cdn";
+import { rawClient } from "../app/lib/db/client";
 import { ownPage, sharedHeaders, sharedRequest, signedInMark } from "./shared-page";
 
 export type AppOptions = {
   assets: Assets;
   /** Serves the client's files and public/, where the host doesn't (local servers). */
   serveStatic?: MiddlewareHandler;
+  /** Keeps what's costly to make on the server's disk (server/origin-cache.ts): a persistent server's. */
+  originCache?: MiddlewareHandler;
   /** Compresses responses, where the host doesn't (local servers; Vercel does). */
   compress?: boolean;
   /** Whether to send production's headers (the frame-ancestors policy). */
@@ -75,14 +79,37 @@ function navigation(error: unknown): PageResult | Response {
   return new Response(null, { status: error.status, headers: { Location: error.location! } });
 }
 
-export function createApp({ assets, serveStatic, compress: compressed, production }: AppOptions) {
+export function createApp({ assets, serveStatic, originCache, compress: compressed, production }: AppOptions) {
   const app = new Hono();
+
+  // For the host's health checks (fly.toml): the database answers. First,
+  // so nothing else runs for it.
+  app.get("/healthz", async (c) => {
+    try {
+      await rawClient().execute("select 1");
+      return c.text("ok", 200, { "Cache-Control": "no-store" });
+    } catch (error) {
+      console.error("Health check:", error);
+      return c.text("database unavailable", 503, { "Cache-Control": "no-store" });
+    }
+  });
 
   // A browser's own page asked for (`?_p`): answered as its address without
   // that, by the whole app again, before anything else here.
   app.use(ownPage((request) => app.fetch(request)));
 
   if (compressed) app.use(compression());
+
+  // While the database moves between hosts (docs/hosting.md, "Cutover"),
+  // nothing is written: what was would be left behind.
+  if (process.env.READ_ONLY === "1")
+    app.use(async (c, next) => {
+      if (c.req.method === "GET" || c.req.method === "HEAD" || c.req.method === "OPTIONS") return next();
+      return c.json({ error: "Planfri flytter til en ny server. Prøv igjen om noen minutter." }, 503, {
+        "Cache-Control": "no-store",
+        "Retry-After": "300",
+      });
+    });
 
   // Around the request's context, to see the session cookies it sets.
   app.use(signedInMark);
@@ -123,6 +150,7 @@ export function createApp({ assets, serveStatic, compress: compressed, productio
   app.get("/baked/*", async (c) => serveBaked(c.req.path.slice("/baked/".length)));
 
   if (serveStatic) app.use(serveStatic);
+  if (originCache) app.use(originCache);
 
   app.get("/_image", (c) =>
     optimizeImage(c.req.raw, async (path) => app.fetch(new Request(new URL(path, c.req.url)))),
@@ -136,7 +164,12 @@ export function createApp({ assets, serveStatic, compress: compressed, productio
     if (!markdown && !wantsMarkdown(c.req.header("accept"))) return next();
     const url = new URL(c.req.url);
     url.pathname = `/api/markdown/prosjekt/${markdown ? value.slice(0, -3) : value}`;
-    return app.fetch(new Request(url, c.req.raw));
+    const response = await app.fetch(new Request(url, c.req.raw));
+    // Asked for by `Accept` at the page's own address: Cloudflare keys on
+    // the address alone (its rules let such requests past the cache,
+    // docs/hosting.md), so it must never keep this as the page.
+    if (!markdown && cdn) response.headers.set("Cloudflare-CDN-Cache-Control", "no-store");
+    return response;
   });
 
   // For a few days in December 2026 the map was at `/kart`, a project
@@ -210,7 +243,7 @@ export function createApp({ assets, serveStatic, compress: compressed, productio
 }
 
 /** What an early page's headers say: its kind, Cache-Control and Vary, and what its stylesheets depend on. */
-type EarlyPage = Pick<PageResult, "page" | "cacheControl" | "vary"> & { context?: PageContext };
+type EarlyPage = Pick<PageResult, "page" | "cacheControl" | "vary" | "edgeHeaders"> & { context?: PageContext };
 
 /**
  * An explorer view whose status is known before its data is read: the
@@ -232,9 +265,10 @@ function earlyExplorer(c: Context, shared: boolean): EarlyPage | undefined {
     return !!entry && !!readEntry(entry, held.open());
   };
   if (!known()) return undefined;
+  const projectId = kind === "prosjekt" ? heldSnapshot()?.rows.find((row) => row.slug === decode(value))?.data.id : undefined;
   return {
     page: "explore",
-    ...(shared && sharedHeaders),
+    ...(shared && sharedHeaders(projectId)),
     context: {
       project: kind === "prosjekt",
       entries: !!entry || readingAsked(getCookie(c, readingCookie)),

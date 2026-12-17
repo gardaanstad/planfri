@@ -69,7 +69,7 @@ Generate the secret with `openssl rand -base64 32`. Keep it stable across deploy
 
 Production builds apply pending migrations before `bun run build`. Production starts without content; the illustrative seed is test-only. The site origin defaults to Vercel's production domain (your custom domain once added), so `BETTER_AUTH_URL` is only needed to override it. Preview deployments use that same origin for sign-in and so are browse-only: sign-in and saving work only on the production domain. Previews read whichever database their environment variables point to, and never run migrations.
 
-Outside Vercel, set `BETTER_AUTH_URL` and `DATABASE_URL` explicitly, run `bun run db:migrate` as a release step, then `bun run build` and `bun start`. A local SQLite file is only suitable on a single server with persistent disk.
+Outside Vercel, set `BETTER_AUTH_URL` and `DATABASE_URL` explicitly, run `bun run db:migrate` as a release step (or set `MIGRATE_ON_START=1`), then `bun run build` and `bun start`. A local SQLite file is only suitable on a single server with persistent disk: [Hosting](hosting.md) describes production's, on Fly.io behind Cloudflare, backed up by Litestream.
 
 `MODERATOR_EMAILS` is an optional comma-separated list of verified Google email addresses. Only those accounts can create or update projects. User input cannot grant moderator access. Leave it empty to keep all accounts as regular members.
 

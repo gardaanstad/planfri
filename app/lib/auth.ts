@@ -3,6 +3,7 @@ import { cache } from "react";
 import { headers } from "next/headers";
 import type { createAppAuth } from "./auth-config";
 import { getDb } from "./db/client";
+import { sessionTokenCookie } from "./shared-page";
 
 export function googleConfigured() {
   return Boolean(
@@ -57,8 +58,7 @@ export function getAuth() {
 export function carriesSession(requestHeaders: Headers) {
   return requestHeaders.get("cookie")?.includes(`${sessionTokenCookie}=`) ?? false;
 }
-/** The session token's cookie, as named after any `__Secure-` prefix. */
-export const sessionTokenCookie = "better-auth.session_token";
+export { sessionTokenCookie };
 /**
  * Reads the session without renewing it; renewal happens through
  * /api/auth/get-session, which can send cookies. From the signed cookie it

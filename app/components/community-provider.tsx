@@ -162,9 +162,16 @@ export function CommunityProvider({
   initialComments,
   initialRecords,
   shared = false,
+  live = false,
 }: {
   children: ReactNode;
   initialData: CommunityData;
+  /**
+   * The server tells open pages when the community changes
+   * (`/api/community/live`, lib/server/live.ts): read then, rather than
+   * polled each minute while the stream holds.
+   */
+  live?: boolean;
   /**
    * The page everyone shares (lib/shared-page.ts): read at once, as the CDN
    * may have kept it a while, and left for the browser's own if the read
@@ -372,15 +379,31 @@ export function CommunityProvider({
       if (Date.now() - lastRequest.current < STALE_AFTER) return;
       update();
     };
-    const timer = window.setInterval(updateIfStale, 60_000);
+    // Told of changes as they happen, where the server can: read then (or
+    // on coming back to a hidden tab), and not each minute while it holds.
+    // The browser opens it again itself after a drop, polling meanwhile.
+    let streaming = false;
+    const source = live && typeof EventSource === "function" ? new EventSource("/api/community/live") : undefined;
+    if (source) {
+      source.onopen = () => (streaming = true);
+      source.onerror = () => (streaming = false);
+      source.onmessage = () => {
+        if (document.hidden) lastRequest.current = 0;
+        else update();
+      };
+    }
+    const timer = window.setInterval(() => {
+      if (!streaming) updateIfStale();
+    }, 60_000);
     window.addEventListener("focus", updateIfStale);
     document.addEventListener("visibilitychange", updateIfStale);
     return () => {
+      source?.close();
       window.clearInterval(timer);
       window.removeEventListener("focus", updateIfStale);
       document.removeEventListener("visibilitychange", updateIfStale);
     };
-  }, [refresh, user?.id]);
+  }, [refresh, user?.id, live]);
 
   /** Lays a confirmed change over the data held. */
   const apply = useCallback(

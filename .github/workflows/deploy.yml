@@ -1,0 +1,49 @@
+# Production on Fly.io (docs/hosting.md): every push to main, as
+# scripts/land.sh makes them, builds the image on Fly's builders and
+# replaces the machine. The server migrates its database as it starts,
+# and purges the CDN's pages once it serves the new build.
+#
+# Off until the repository secret FLY_API_TOKEN exists (Settings → Secrets
+# and variables → Actions), a token from `fly tokens create deploy -a
+# planfri`; deleting it turns deploys off again. Until the cutover Vercel
+# builds main as before.
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# One deploy at a time, in order: a newer push waits for the one under way.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  enabled:
+    runs-on: ubuntu-latest
+    outputs:
+      fly: ${{ steps.token.outputs.set }}
+    steps:
+      - id: token
+        run: echo "set=${{ secrets.FLY_API_TOKEN != '' }}" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    needs: enabled
+    if: needs.enabled.outputs.fly == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: superfly/flyctl-actions/setup-flyctl@1.6
+      - name: Deploy
+        run: flyctl deploy --remote-only --wait-timeout 5m
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - name: Check the site behind the CDN
+        run: |
+          bun install --frozen-lockfile
+          bun scripts/cloudflare.ts check https://www.planfri.no

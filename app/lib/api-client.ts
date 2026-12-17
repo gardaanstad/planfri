@@ -9,7 +9,8 @@ export async function apiRequest<T>(
     headers: { "Content-Type": "application/json", ...options?.headers },
   });
   const data = await response.json().catch(() => null);
-  if (!response.ok)
+  // A long answer's failure comes with the 200 sent before it (`heldJson`).
+  if (!response.ok || data?.failed)
     throw new Error(
       data?.error || data?.message || "Noe gikk galt. Prøv igjen.",
     );

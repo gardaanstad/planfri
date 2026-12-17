@@ -36,6 +36,8 @@ export type ExploreProps = {
   reading?: boolean;
   /** The page everyone shares, kept by the CDN (see `lib/shared-page.ts`). */
   shared?: boolean;
+  /** The server tells the page when the community changes (see `lib/server/live.ts`). */
+  live?: boolean;
   routeProject?: string;
   notFound?: boolean;
   /**
@@ -56,6 +58,7 @@ export default function ExplorePage(props: ExploreProps) {
       initialComments={props.comments}
       initialRecords={props.records}
       shared={props.shared}
+      live={props.live}
     >
       <UnreadProvider initialUnread={props.unread} initialUserId={props.member}>
         <ExplorerShell

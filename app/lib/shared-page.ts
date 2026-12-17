@@ -19,6 +19,13 @@ import { readingCookie } from "../components/reading-mode";
 import { memberViewCookie } from "./member-view";
 import { themeCookie } from "./theme";
 
+/**
+ * The session token's cookie, as named after any `__Secure-` prefix (Better
+ * Auth's): here rather than in lib/auth.ts, for what reads cookie names
+ * without the server's code (scripts/cloudflare-rules.ts).
+ */
+export const sessionTokenCookie = "better-auth.session_token";
+
 /** Says a session's cookie is there, for scripts; not the session itself. */
 export const signedInCookie = "planfri-signed-in";
 
