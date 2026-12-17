@@ -1,6 +1,13 @@
 "use client";
 
-import { memo, type KeyboardEvent } from "react";
+import {
+  memo,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from "react";
 import { categoryTree, type MainCategory } from "../lib/data";
 import { cx } from "../lib/cn";
 import CategoryIcon from "./category-icon";
@@ -25,6 +32,53 @@ const chipChosen =
   "bg-ink/[0.08] hover:bg-ink/[0.12] focus-visible:bg-ink/[0.12] pointer-fine:active:bg-ink/[0.12]";
 
 /**
+ * The categories chosen, shown at once, and told to `onChange` once what
+ * the choice set moving in `root` (a card opening or closing) has stopped,
+ * a run of choices as one. Told at once, the filter's work (the explorer
+ * rendered anew, the list and the map redrawn) held up the card's first
+ * frame and stalled it as it opened, its height eased frame by frame on the
+ * same thread. A value given meanwhile (the filters reset) wins.
+ */
+function useChoice(value: string[], onChange: (value: string[]) => void) {
+  const root = useRef<HTMLDivElement>(null);
+  const [draft, setDraft] = useState<{ value: string[]; from: string[] } | null>(null);
+  const shown = draft && draft.from === value ? draft.value : value;
+  const latest = useRef({ value, onChange });
+  useLayoutEffect(() => {
+    latest.current = { value, onChange };
+  });
+  const pending = useRef<() => void>(() => {});
+  useEffect(() => () => pending.current(), []);
+
+  function choose(next: string[]) {
+    const from = draft && draft.from === value ? draft.from : value;
+    setDraft({ value: next, from });
+    pending.current();
+    let live = true;
+    let timer = 0;
+    // A frame on, what it set moving is under way.
+    const frame = requestAnimationFrame(() => {
+      const motions = root.current?.getAnimations({ subtree: true }) ?? [];
+      void Promise.allSettled(motions.map((motion) => motion.finished)).then(() => {
+        timer = window.setTimeout(() => {
+          if (!live) return;
+          pending.current = () => {};
+          setDraft(null);
+          if (latest.current.value === from) latest.current.onChange(next);
+        });
+      });
+    });
+    pending.current = () => {
+      live = false;
+      cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+    };
+  }
+
+  return { root, shown, choose };
+}
+
+/**
  * The filter's categories, in its sheet (phones) or popover: each main
  * category a row; chosen, it becomes an
  * outlined card with its subcategories as chips under it, "Alle" first.
@@ -43,7 +97,8 @@ export default memo(function CategoryFilter({
   /** Desktop: sized for a pointer, in the interface's text size. */
   compact?: boolean;
 }) {
-  const chosen = new Set(value);
+  const { root, shown, choose } = useChoice(value, onChange);
+  const chosen = new Set(shown);
   // One main or more chosen, the others go muted, as a status left out of
   // the quick filters does; under the pointer they're ink again.
   const narrowing = categoryTree.some((node) => chosen.has(node.name));
@@ -52,21 +107,21 @@ export default memo(function CategoryFilter({
 
   function toggleMain(node: Node) {
     const subs = new Set<string>(node.subcategories);
-    if (!chosen.has(node.name)) onChange([...value, node.name]);
+    if (!chosen.has(node.name)) choose([...shown, node.name]);
     else
-      onChange(value.filter((item) => item !== node.name && !subs.has(item)));
+      choose(shown.filter((item) => item !== node.name && !subs.has(item)));
   }
 
   /** Narrowed, back to all of it; otherwise off, as the row does. */
   function all(node: Node) {
     const subs = new Set<string>(node.subcategories);
-    if (narrowed(node)) onChange(value.filter((item) => !subs.has(item)));
+    if (narrowed(node)) choose(shown.filter((item) => !subs.has(item)));
     else toggleMain(node);
   }
 
   function toggleSub(main: MainCategory, sub: string) {
-    if (chosen.has(sub)) onChange(value.filter((item) => item !== sub));
-    else onChange([...value, ...(chosen.has(main) ? [] : [main]), sub]);
+    if (chosen.has(sub)) choose(shown.filter((item) => item !== sub));
+    else choose([...shown, ...(chosen.has(main) ? [] : [main]), sub]);
   }
 
   function chip(label: string, on: boolean, onClick: () => void) {
@@ -127,6 +182,7 @@ export default memo(function CategoryFilter({
 
   return (
     <div
+      ref={root}
       role="listbox"
       aria-label="Kategori"
       aria-multiselectable

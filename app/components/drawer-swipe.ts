@@ -8,7 +8,7 @@
  *
  * It moves the drawer by `--drawer-swipe-movement-y` on the popup, marked
  * `data-swiping` from the gesture's first movement (a tap leaves it be), and
- * lets go to a snap point by `onSnapPointChange` or away by `onOpenChange`,
+ * lets go to a snap point by `letGo` or away by `onOpenChange`,
  * the release's speed setting how fast it leaves (`--drawer-swipe-strength`,
  * from 0.1 to 1). Let go to a point, it slides on at the finger's speed
  * (`glide`). Caught as it slides, it stops where it is (`caught`).
@@ -125,6 +125,11 @@ export type SwipeHost = {
   /** How long its slide to a point takes, in ms: 0 when it moves at once. */
   slideDuration(): number;
   onSnapPointChange(point: DrawerSnapPoint | null, details: DrawerChangeDetails): void;
+  /**
+   * Let go to a point: it is placed there at once, for its slide to set off
+   * this frame, and `onSnapPointChange` follows once it is under way.
+   */
+  letGo(point: DrawerSnapPoint, details: DrawerChangeDetails): void;
   onOpenChange(open: boolean, details: DrawerChangeDetails): void;
   /** The keyboard's watch, while there is one, told of each touch. */
   keyboard(): {
@@ -201,6 +206,26 @@ export function slideOf(popup: HTMLElement) {
         animation.transitionProperty === "transform" &&
         animation.playState === "running",
     );
+}
+
+/** When each popup was last let go to glide, until its slide takes it. */
+const releases = new WeakMap<HTMLElement, number>();
+/**
+ * The most a slide is set back to its release: a page held up longer jumps
+ * no further ahead, as if the finger had been let go that much later.
+ */
+const releaseLag = 34;
+
+/**
+ * When `popup` was let go to glide, on the document's timeline (as
+ * `event.timeStamp`), for its slide to have started then, once: started as
+ * the browser gets to it, two frames on, its first frame showed the drawer
+ * where the finger left it, and it went on from there, late.
+ */
+export function takeRelease(popup: HTMLElement) {
+  const time = releases.get(popup);
+  releases.delete(popup);
+  return time ?? null;
 }
 
 /** How far down the popup is drawn now, its transform's own. */
@@ -329,6 +354,7 @@ export function createDrawerSwipe(host: SwipeHost) {
   /** The let-go's own pace, its speed and length (`glide`), set aside. */
   function clearGlide(popup: HTMLElement | null) {
     stopGlide();
+    if (popup) releases.delete(popup);
     popup?.style.removeProperty("transition-timing-function");
     popup?.style.removeProperty("transition-duration");
   }
@@ -340,7 +366,7 @@ export function createDrawerSwipe(host: SwipeHost) {
    * a slow drag and braked a fast one; eased from the finger's speed alone,
    * it crawled after a slow one.
    */
-  function glide(popup: HTMLElement, from: number, to: number, velocity: number) {
+  function glide(popup: HTMLElement, from: number, to: number, velocity: number, time: number) {
     clearGlide(popup);
     const duration = host.slideDuration() * springLength;
     const distance = Math.abs(to - from);
@@ -357,6 +383,7 @@ export function createDrawerSwipe(host: SwipeHost) {
       Math.min(springStiffness, Math.max(0, start)),
     );
     popup.style.transitionDuration = `${Math.round(length)}ms`;
+    releases.set(popup, Math.max(time, performance.now() - releaseLag));
     // Its own pace for this slide alone.
     const done = (event: TransitionEvent) => {
       if (event.target === popup && event.propertyName === "transform") clearGlide(popup);
@@ -539,7 +566,7 @@ export function createDrawerSwipe(host: SwipeHost) {
     const from = (host.activeOffset() ?? 0) + current.base;
     const target = clamp(from + dy, 0, height);
     const settle = (point: ResolvedPoint) => {
-      host.onSnapPointChange(point.value, changeDetails("swipe", event));
+      host.letGo(point.value, changeDetails("swipe", event));
       return point;
     };
     const away = (fallback: ResolvedPoint) => {
@@ -627,7 +654,7 @@ export function createDrawerSwipe(host: SwipeHost) {
     restoreTransition();
     if (landing === "away") return dismiss(event);
     writeMovement(0);
-    if (landing && popup && current.engaged) glide(popup, drawn, landing.offset, released);
+    if (landing && popup && current.engaged) glide(popup, drawn, landing.offset, released, time);
   }
 
   /** A press of another button mid-drag drops it where it began. */

@@ -11,6 +11,7 @@ import {
   resolveSnapPoints,
   slideOf,
   snapOffset,
+  takeRelease,
   type DrawerChangeDetails,
   type DrawerSnapPoint,
   type SwipeHost,
@@ -183,6 +184,16 @@ const settleDelay = 800;
 
 /** The popup's slide to its point, as its transition has it: how long, and its curve. */
 function slideTiming(popup: HTMLElement): ShapeTiming {
+  // Let go, its own (`glide` in drawer-swipe.ts), written on it: read there,
+  // it costs no restyle of the page before the slide's first frame.
+  const own = popup.style;
+  if (own.transitionDuration && own.transitionTimingFunction) {
+    const length = Number.parseFloat(own.transitionDuration) || 0;
+    return {
+      duration: own.transitionDuration.endsWith("ms") ? length : length * 1000,
+      easing: own.transitionTimingFunction,
+    };
+  }
   const style = getComputedStyle(popup);
   if (style.transitionProperty === "none") return { duration: 0, easing: "linear" };
   const duration = Number.parseFloat(style.transitionDuration) * 1000 || 0;
@@ -207,7 +218,11 @@ function slideTiming(popup: HTMLElement): ShapeTiming {
  * Its text keeps the lines it had in the card (`pinLines`) until it rests
  * floating again.
  */
-function useFloatingShape(content: HTMLElement | null, floating?: boolean) {
+function useFloatingShape(
+  content: HTMLElement | null,
+  floating: boolean | undefined,
+  letGoFloating: () => boolean | null,
+) {
   const floatingRef = React.useRef(floating);
   React.useLayoutEffect(() => {
     floatingRef.current = floating;
@@ -225,16 +240,18 @@ function useFloatingShape(content: HTMLElement | null, floating?: boolean) {
     const viewport = popup?.parentElement;
     if (!content || !popup || !viewport || !tracking) return;
     const shape = createSheetShape(viewport, popup);
-    shape.rest(!!floatingRef.current);
+    // Let go to a point, it floats there or not before its parent says.
+    const floats = () => letGoFloating() ?? !!floatingRef.current;
+    shape.rest(floats());
     /** The shape it rests at now: 0 a card, 1 edge to edge. */
-    const resting = () => (floatingRef.current ? 0 : 1);
+    const resting = () => (floats() ? 0 : 1);
     // Its height, kept from its last resize. Asked on each write to its
     // style, it laid the page out mid-frame: the fold a pan starts held up
     // the pan's first frame.
     let height = popup.offsetHeight;
     let offset = drawerMotion(popup).offset;
     // What of it showed when it last rested floating.
-    let rest = floatingRef.current ? height - offset : -1;
+    let rest = floats() ? height - offset : -1;
     // The shape it last rested at, and the one it is drawn at.
     let rested = resting();
     let at = rested;
@@ -258,7 +275,7 @@ function useFloatingShape(content: HTMLElement | null, floating?: boolean) {
     const settle = () => {
       slide++;
       sliding = false;
-      shape.end(!!floatingRef.current);
+      shape.end(floats());
       rested = resting();
       at = rested;
       if (rested === 0) rest = height - offset;
@@ -280,12 +297,17 @@ function useFloatingShape(content: HTMLElement | null, floating?: boolean) {
       // Read before it is laid out edge to edge and its animations made,
       // which each style read after would sample again.
       const timing = slideTiming(popup);
-      const transition = slideOf(popup);
+      // Let go, the slide starts as the finger left, the popup's and the
+      // shape's alike (see `takeRelease`).
+      const start = takeRelease(popup);
       if (shape.active || at !== to) {
         if (!shape.active) begin();
-        shape.slide(at, to, timing);
+        shape.slide(at, to, timing, start);
         at = to;
       }
+      // Restyled once, all of it, for the slide's first frame.
+      const transition = slideOf(popup);
+      if (transition && start !== null) transition.startTime = start;
       const over = () => {
         if (run === slide) settle();
       };
@@ -337,11 +359,11 @@ function useFloatingShape(content: HTMLElement | null, floating?: boolean) {
       resize.disconnect();
       slide++;
       window.clearTimeout(timer);
-      shape.end(!!floatingRef.current);
+      shape.end(floats());
       viewport.removeAttribute("data-sheet-shape");
       if (pinned) unpinLines(content);
     };
-  }, [content, tracking]);
+  }, [content, tracking, letGoFloating]);
 }
 
 /** The width a floating drawer's text wraps to, pinned while it grows. */
@@ -657,19 +679,77 @@ function DrawerContent({
   const keyboardWatch = React.useRef<ReturnType<typeof watchKeyboard> | null>(null);
   const withKeyboard = React.useContext(KeyboardContext);
 
-  const [host] = React.useState<SwipeHost>(() => {
+  // The point a swipe let it go to, until its parent has heard (`letGo`).
+  const letGoTo = React.useRef<{
+    point: DrawerSnapPoint;
+    /** The parent's point as it was let go. */
+    from: DrawerSnapPoint | null | undefined;
+    cancel(): void;
+  } | null>(null);
+
+  const [{ host, writeOffset, letGoFloating }] = React.useState(() => {
     const points = () =>
       resolveSnapPoints(latest.current.snapPoints, geometry.current.popup, geometry.current.viewport);
-    const snapPoint = () => latest.current.snapPoint ?? latest.current.snapPoints?.[0] ?? null;
-    return {
+    const snapPoint = () =>
+      letGoTo.current?.point ?? latest.current.snapPoint ?? latest.current.snapPoints?.[0] ?? null;
+    const activeOffset = () =>
+      snapOffset(points(), snapPoint(), geometry.current.popup, geometry.current.viewport);
+    /** Its point's offset, written to the popup when it moves. */
+    const writeOffset = () => {
+      const element = popup.current;
+      if (!element) return;
+      const value = `${activeOffset() ?? 0}px`;
+      if (value === geometry.current.offset) return;
+      geometry.current.offset = value;
+      element.style.setProperty("--drawer-snap-point-offset", value);
+    };
+    /**
+     * Let go to a point, it slides there at once, and the parent hears of
+     * it a frame on, once the compositor draws the slide: told at once, the
+     * parent's render (all the explorer, for the list's drawer) held up the
+     * slide's first frame, and the drawer stood still under the finger's
+     * flick. Until then the point is the drawer's own; a point the parent
+     * sets meanwhile wins (see below), and one it refuses is gone back to.
+     */
+    const letGo = (point: DrawerSnapPoint, details: DrawerChangeDetails) => {
+      letGoTo.current?.cancel();
+      let timer = 0;
+      const frame = requestAnimationFrame(() => {
+        timer = window.setTimeout(() => {
+          if (letGoTo.current !== request) return;
+          flushSync(() => latest.current.onSnapPointChange?.(point, details));
+          letGoTo.current = null;
+          writeOffset();
+        });
+      });
+      const request = {
+        point,
+        from: latest.current.snapPoint,
+        cancel: () => {
+          cancelAnimationFrame(frame);
+          window.clearTimeout(timer);
+        },
+      };
+      letGoTo.current = request;
+      writeOffset();
+    };
+    /**
+     * Whether it floats at the point it was let go to, ahead of `floating`:
+     * below its highest point, as the parents have it. Null with none.
+     */
+    const letGoFloating = () => {
+      if (!letGoTo.current) return null;
+      const highest = Math.min(...points().map((point) => point.offset));
+      return (activeOffset() ?? highest) > highest + 0.5;
+    };
+    const host: SwipeHost = {
       popup: () => popup.current,
       viewport: () => viewport.current,
       open: () => latest.current.open,
       snapPoints: () => latest.current.snapPoints,
       snapPoint,
       points,
-      activeOffset: () =>
-        snapOffset(points(), snapPoint(), geometry.current.popup, geometry.current.viewport),
+      activeOffset,
       popupHeight: () => geometry.current.popup,
       // The popup's own, by its classes below.
       slideDuration: () =>
@@ -679,22 +759,16 @@ function DrawerContent({
             ? 340
             : drawerDuration,
       onSnapPointChange: (point, details) => latest.current.onSnapPointChange?.(point, details),
+      letGo,
       onOpenChange: (next, details) => latest.current.onOpenChange?.(next, details),
       keyboard: () => keyboardWatch.current,
     };
+    return { host, writeOffset, letGoFloating };
   });
   const [swipe] = React.useState(() => createDrawerSwipe(host));
-  const [writeOffset] = React.useState(() => () => {
-    const element = popup.current;
-    if (!element) return;
-    const value = `${host.activeOffset() ?? 0}px`;
-    if (value === geometry.current.offset) return;
-    geometry.current.offset = value;
-    element.style.setProperty("--drawer-snap-point-offset", value);
-  });
 
   useDrawerMotion(content, restOffset, onMotion);
-  useFloatingShape(content, floating);
+  useFloatingShape(content, floating, letGoFloating);
   useScrolledMark(content, hasSnapPoints);
   const measured = useMeasured();
   const inLayer = React.useContext(SheetLayerContext);
@@ -721,10 +795,18 @@ function DrawerContent({
       geometry.current = { popup: 0, viewport: 0, offset: "" };
     };
   }, [mounted, writeOffset]);
-  // A new point, or new points: written only when the offset moves.
+  // A new point, or new points: written only when the offset moves. The
+  // parent's own point, set while one let go to waited, wins.
   React.useLayoutEffect(() => {
+    const request = letGoTo.current;
+    if (request && !Object.is(latest.current.snapPoint, request.from)) {
+      request.cancel();
+      letGoTo.current = null;
+    }
     if (mounted) writeOffset();
   });
+  // Gone, it tells no one where it was let go.
+  React.useEffect(() => () => letGoTo.current?.cancel(), []);
   // Open, it rests where it is and isn't leaving.
   React.useLayoutEffect(() => {
     if (open && mounted) swipe.reset();

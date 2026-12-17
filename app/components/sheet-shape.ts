@@ -36,7 +36,10 @@ type Candidate = {
   element: Element;
   /** Its computed style, read once, as it stands. */
   style: CSSStyleDeclaration;
-  /** As laid out in the card, and edge to edge; none for `display: contents`. */
+  /**
+   * As laid out in the card, and edge to edge; none for `display: contents`.
+   * Collected into `card` as it rests, either shape (see `measure`).
+   */
   card: DOMRect | null;
   full: DOMRect | null;
   /** It lays out text, or inline boxes, itself: moved by where its text sits. */
@@ -123,19 +126,35 @@ function overlaid(element: Element) {
 }
 
 /**
- * What lies within `limit` of the screen's top and below it, as laid out now
- * (in the card): each element's style read once, its box, and what it
- * holds, down to text and pictures.
+ * How far down a walk of the drawer looks: what can come into sight as it
+ * moves (`limit`), and past that, with a margin (`reach`), what is out of
+ * it all the way and remembers its size (`contain-intrinsic-size: auto`, as
+ * a list's rows do), to skip its layout meanwhile (`asleep`).
  */
-function collect(element: Element, style: CSSStyleDeclaration, limit: number): Candidate | null {
+type Scope = { limit: number; reach: number; asleep: HTMLElement[] };
+
+/**
+ * What lies within `limit` of the screen's top and below it, as laid out now
+ * (`card`, as it rests: a card or edge to edge): each element's style read
+ * once, its box, and what it holds, down to text and pictures.
+ */
+function collect(element: Element, style: CSSStyleDeclaration, scope: Scope): Candidate | null {
   if (style.display === "none") return null;
   if (style.display === "contents") {
-    const { children } = collectChildren(element, limit);
+    const { children } = collectChildren(element, scope);
     return { element, style, card: null, full: null, text: false, leaf: false, children };
   }
   const card = element.getBoundingClientRect();
   // Out of reach of the screen, now or at full height: as it was.
-  if (card.top > limit || (card.bottom < 0 && card.height > 0)) return null;
+  if (card.top > scope.limit || (card.bottom < 0 && card.height > 0)) {
+    if (
+      card.top > scope.reach &&
+      element instanceof HTMLElement &&
+      style.containIntrinsicHeight.startsWith("auto")
+    )
+      scope.asleep.push(element);
+    return null;
+  }
   let leaf = replaced.has(element.tagName) || element instanceof SVGElement;
   let text = false;
   // Its content skipped for being out of sight (`content-visibility`): as
@@ -155,7 +174,7 @@ function collect(element: Element, style: CSSStyleDeclaration, limit: number): C
       }
   let children: Candidate[] = [];
   if (!leaf) {
-    const held = collectChildren(element, limit);
+    const held = collectChildren(element, scope);
     if (held.inline) text = leaf = true;
     else children = held.children;
   }
@@ -163,22 +182,29 @@ function collect(element: Element, style: CSSStyleDeclaration, limit: number): C
 }
 
 /** Its children's candidates, or that it lays out inline boxes itself. */
-function collectChildren(element: Element, limit: number) {
+function collectChildren(element: Element, scope: Scope) {
   const children: Candidate[] = [];
   for (const child of element.children) {
     if (skipped.has(child.tagName) || overlaid(child)) continue;
     const style = getComputedStyle(child);
     if (style.display === "inline") return { children: [], inline: true };
-    const candidate = collect(child, style, limit);
+    const candidate = collect(child, style, scope);
     if (candidate) children.push(candidate);
   }
   return { children, inline: false };
 }
 
-function measure(candidates: Candidate[]) {
+/**
+ * Each one's box as laid out now, as the shape `into`: collected resting
+ * as the other one, in `card`, it moves to `full` first if `into` is the card.
+ */
+function measure(candidates: Candidate[], into: "card" | "full") {
   for (const candidate of candidates) {
-    if (candidate.card) candidate.full = candidate.element.getBoundingClientRect();
-    measure(candidate.children);
+    if (candidate.card) {
+      if (into === "card") candidate.full = candidate.card;
+      candidate[into] = candidate.element.getBoundingClientRect();
+    }
+    measure(candidate.children, into);
   }
 }
 
@@ -278,6 +304,39 @@ function frame(mover: Pick<Mover, "pose" | "individual">, at: number): Keyframe 
     : { transform: `translate(${x}px, ${y}px) scale(${sx}, ${sy})` };
 }
 
+/** Timing functions' keywords as cubic-béziers. */
+const keywordCurves: Record<string, readonly number[]> = {
+  linear: [0, 0, 1, 1],
+  ease: [0.25, 0.1, 0.25, 1],
+  "ease-in": [0.42, 0, 1, 1],
+  "ease-out": [0, 0, 0.58, 1],
+  "ease-in-out": [0.42, 0, 0.58, 1],
+};
+
+/**
+ * The way from `from` to `to` (of `at`) eased by `easing`, a cubic-bézier,
+ * as a `linear()` timing function of the slide's time: one curve for every
+ * element, as each one's transform is an even share of the way at each
+ * `at`, its keyframes those of `at` 0 and 1. Null for another curve.
+ */
+function sweep(from: number, to: number, easing: string) {
+  const curve =
+    keywordCurves[easing] ??
+    /^cubic-bezier\(([^)]*)\)$/.exec(easing)?.[1].split(",").map(Number);
+  if (curve?.length !== 4 || !curve.every(Number.isFinite)) return null;
+  const [x1, y1, x2, y2] = curve;
+  const along = (a: number, b: number, t: number) =>
+    3 * a * t * (1 - t) ** 2 + 3 * b * t * t * (1 - t) + t ** 3;
+  const stops: string[] = [];
+  // Even steps along the curve: closest where it turns fastest.
+  for (let step = 0; step <= 24; step++) {
+    const t = step / 24;
+    const at = from + (to - from) * along(y1, y2, t);
+    stops.push(`${Math.round(at * 1e5) / 1e5} ${Math.round(along(x1, x2, t) * 1e4) / 100}%`);
+  }
+  return `linear(${stops.join(", ")})`;
+}
+
 /**
  * The shape of the floating drawer whose viewport (its clip) is `viewport`,
  * and whose popup is `popup`, between the card (`at` 0) and edge to edge
@@ -292,19 +351,27 @@ function frame(mover: Pick<Mover, "pose" | "individual">, at: number): Keyframe 
  */
 export function createSheetShape(viewport: HTMLElement, popup: HTMLElement) {
   let movers: Mover[] = [];
+  /** Out of sight all the way, skipping their layout while it moves, and their own `content-visibility`. */
+  let asleep: [HTMLElement, string][] = [];
   let scrubbing = false;
+  /** Each one's keyframes are its look at `at` 0 and 1, as they are made. */
+  let keyed = true;
   const scrubLength = 1000;
+  const scrubTiming = { duration: scrubLength, easing: "linear" };
+  // Without `linear()` (Safari before 17.2), a slide keys each element anew.
+  const sweeps = CSS.supports("transition-timing-function", "linear(0, 1)");
 
   function scrubAll(at: number) {
     for (const mover of movers) {
-      const effect = mover.animation.effect as KeyframeEffect;
       if (!scrubbing) {
-        effect.setKeyframes([frame(mover, 0), frame(mover, 1)]);
-        effect.updateTiming({ duration: scrubLength, easing: "linear" });
+        const effect = mover.animation.effect as KeyframeEffect;
+        if (!keyed) effect.setKeyframes([frame(mover, 0), frame(mover, 1)]);
+        effect.updateTiming(scrubTiming);
         mover.animation.pause();
       }
       mover.animation.currentTime = at * scrubLength;
     }
+    keyed = true;
     scrubbing = true;
   }
 
@@ -314,20 +381,38 @@ export function createSheetShape(viewport: HTMLElement, popup: HTMLElement) {
     },
     /**
      * Measures it in the card and edge to edge, then lays it out edge to
-     * edge, drawn as at `at`. `pin` runs in the card's layout, first.
+     * edge, drawn as at `at`. `pin` runs first, resting as a card.
+     *
+     * Walked as it rests, laid out already, it is laid out again only as
+     * the other shape and back: what is out of sight all the way down skips
+     * those layouts (`content-visibility: hidden`, see `Scope`) until it
+     * rests, which in a long list was most of their cost.
      */
     begin(at: number, pin?: () => void) {
+      this.wake();
       for (const mover of movers) mover.animation.cancel();
       movers = [];
-      viewport.setAttribute("data-sheet-shape", "floating");
-      pin?.();
+      const fromCard = viewport.getAttribute("data-sheet-shape") !== "full";
+      if (fromCard) pin?.();
       // What can come into sight as it grows: a screen's height from its top.
       const limit = popup.getBoundingClientRect().top + window.innerHeight;
-      const viewportCard = viewport.getBoundingClientRect();
-      const { children: candidates } = collectChildren(viewport, limit);
-      viewport.setAttribute("data-sheet-shape", "full");
-      const viewportFull = viewport.getBoundingClientRect();
-      measure(candidates);
+      const viewportRest = viewport.getBoundingClientRect();
+      const scope: Scope = { limit, reach: limit + window.innerHeight / 4, asleep: [] };
+      const { children: candidates } = collectChildren(viewport, scope);
+      asleep = scope.asleep.map((element) => [element, element.style.contentVisibility]);
+      for (const [element] of asleep) element.style.contentVisibility = "hidden";
+      let viewportCard = viewportRest;
+      let viewportFull = viewportRest;
+      if (fromCard) {
+        viewport.setAttribute("data-sheet-shape", "full");
+        viewportFull = viewport.getBoundingClientRect();
+        measure(candidates, "full");
+      } else {
+        viewport.setAttribute("data-sheet-shape", "floating");
+        viewportCard = viewport.getBoundingClientRect();
+        measure(candidates, "card");
+        viewport.setAttribute("data-sheet-shape", "full");
+      }
       // The viewport, its clip the card's edge: narrowed about its middle,
       // its bottom edge raised to the card's.
       const middle = viewportFull.left + viewportFull.width / 2;
@@ -350,15 +435,16 @@ export function createSheetShape(viewport: HTMLElement, popup: HTMLElement) {
       };
       const planned: Omit<Mover, "animation">[] = [root];
       for (const candidate of candidates) plan(candidate, map, planned);
-      movers = planned.map((mover) => ({
-        ...mover,
-        animation: mover.element.animate([frame(mover, 0), frame(mover, 1)], {
-          duration: scrubLength,
-          easing: "linear",
+      movers = planned.map((mover) => {
+        const animation = mover.element.animate([frame(mover, 0), frame(mover, 1)], {
+          ...scrubTiming,
           fill: "both",
-        }),
-      }));
-      scrubbing = false;
+        });
+        animation.pause();
+        return { ...mover, animation };
+      });
+      keyed = true;
+      scrubbing = true;
       scrubAll(at);
       return movers.length;
     },
@@ -366,26 +452,42 @@ export function createSheetShape(viewport: HTMLElement, popup: HTMLElement) {
     scrub(at: number) {
       scrubAll(at);
     },
-    /** Moved from `from` to `to` with the popup's slide, which starts with it. */
-    slide(from: number, to: number, timing: ShapeTiming) {
+    /**
+     * Moved from `from` to `to` with the popup's slide, which starts with
+     * it, at `start` on the document's timeline if given, else now: their
+     * timing changed, their keyframes kept (see `sweep`).
+     */
+    slide(from: number, to: number, timing: ShapeTiming, start: number | null = null) {
+      const easing = sweeps && keyed ? sweep(from, to, timing.easing) : null;
+      const retimed = { duration: timing.duration, easing: easing ?? timing.easing };
       for (const mover of movers) {
         const effect = mover.animation.effect as KeyframeEffect;
-        effect.setKeyframes([frame(mover, from), frame(mover, to)]);
-        effect.updateTiming({ duration: timing.duration, easing: timing.easing });
-        mover.animation.currentTime = 0;
-        mover.animation.play();
+        if (!easing) effect.setKeyframes([frame(mover, from), frame(mover, to)]);
+        effect.updateTiming(retimed);
+        if (start !== null) mover.animation.startTime = start;
+        else {
+          mover.animation.currentTime = 0;
+          mover.animation.play();
+        }
       }
+      keyed = !!easing;
       scrubbing = false;
     },
     /** Laid out at rest: a card, or edge to edge. */
     rest(floating: boolean) {
       viewport.setAttribute("data-sheet-shape", floating ? "floating" : "full");
     },
+    /** What slept while it moved laid out again. */
+    wake() {
+      for (const [element, own] of asleep) element.style.contentVisibility = own;
+      asleep = [];
+    },
     /** Its animations gone, laid out at rest. */
     end(floating: boolean) {
       for (const mover of movers) mover.animation.cancel();
       movers = [];
       scrubbing = false;
+      this.wake();
       this.rest(floating);
     },
   };

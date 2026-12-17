@@ -456,6 +456,22 @@
   --sheet-bottom: 8px;
 }
 /*
+ * How far the page is pushed back behind a phone's sheet, and how far a
+ * drag on the sheet has brought it forward (background-push.ts). The
+ * body's own: inherited, a push restyled every element of the page, some
+ * 4,000, as the sheet set off, and a drag did on each frame.
+ */
+@property --push {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+@property --push-progress {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+/*
  * How far an `EdgeBlur` has come in, 0 to 1 (see edge-blur.tsx): inherited
  * from the header or sheet that sets it, and eased where a class sets it.
  */
@@ -659,7 +675,9 @@
  * Opening, only the transform eases, on the compositor: the corners round
  * at once, the colour behind them fading in with the scrim. Closing, they
  * square off as the page comes forward, in step with it. A drag on the
- * sheet carries them with it.
+ * sheet carries them with it. The colour is a layer of its own under the
+ * body (`:root::before`), its opacity eased: a change of the root's own
+ * background restyled every element of the page as a sheet set off.
  *
  * At rest the body has none of it (`data-push-returning` holds it while it
  * comes forward): a clip on the body, even a square one, has Safari clip
@@ -672,7 +690,20 @@
     --push-ease: cubic-bezier(0.32, 0.72, 0, 1);
     /* Coming forward, a long soft tail, so the page settles into place. */
     --push-return: 520ms var(--ease-out-soft);
-    transition: background-color var(--push-return);
+  }
+  :root::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    background-color: var(--color-surface);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--push-return);
+  }
+  :root[data-pushed]::before {
+    opacity: 1;
+    transition-duration: 500ms;
   }
   :root:is([data-pushed], [data-push-returning]) body {
     --push: calc(1 - var(--push-progress, 0));
@@ -683,10 +714,6 @@
       scale var(--push-return),
       translate var(--push-return),
       clip-path var(--push-return);
-  }
-  :root[data-pushed] {
-    background-color: var(--color-surface);
-    transition-duration: 500ms;
   }
   :root[data-pushed] body {
     scale: calc(1 - 0.085 * var(--push));
