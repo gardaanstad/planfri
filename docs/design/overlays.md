@@ -1,0 +1,209 @@
+# Overlays
+
+Pick the overlay by **what it holds**, not by where it's opened from.
+
+| Holds                                     | Phone                       | Desktop                          |
+| ----------------------------------------- | --------------------------- | -------------------------------- |
+| A page of arbitrary length (list, project, profile, a transit station, Lagret, Forslag, editor) | **Sheet** with heights | Sidebar panel                    |
+| A fixed set of actions (⋯, account, comment) | **Drawer** (`ActionSheet`), untitled | Dropdown menu (`menuPopup`) |
+| One or more choices (sort, category, layers) | **Drawer** (`ChoiceSelect` sheet), titled | Anchored menu (`ChoiceSelect`) |
+| Several filter sections                   | **Drawer** (`FilterSheet`), titled | Popover (`FilterPopover`) |
+| A yes/no question before a destructive or account action | **Drawer** (`ActionSheet`) titled with the question | `Dialog` |
+| A short form (profile, username, login)   | Drawer                      | `Dialog`                         |
+| Settings (Innstillinger)                  | Sheet, full height          | `Dialog`                         |
+| Feedback after an action                  | Toast, top                  | Toast, bottom centre             |
+| An icon-only control's name               | —                           | Tooltip (`data-tooltip`)         |
+
+## Sheets: pages of arbitrary length (phones)
+
+A sheet is a non-modal drawer that holds a page and rests at set heights.
+
+- **Heights**: `middle` (58% of the screen, map above) and `full`, for
+  pages that go with the map: the list, a project opened from the map, a
+  profile, the account. A sheet that sits over the map may also **fold**
+  down to its header (the list to its head at 72px, still floating 8px
+  clear of the bottom, a project to its
+  header alone) when the map is touched; a tap on a folded sheet
+  unfolds it a step.
+- Below full height, a wheel or trackpad scroll on a sheet unfolds it a
+  step, as a tap on a folded one does.
+- **Full height only** for pages that stand on their own: Lagret, Forslag,
+  Innstillinger, the editor, and a project opened from the list, which
+  covers the list it came from.
+- A sheet with a middle height opens there, unless the user asked for the
+  whole page (a deep link, "Les mer", writing a comment), which takes it to
+  `full`.
+- **Grip** (`SheetGrip`, the same as every drawer's), centred in a 20px
+  strip (`gripStrip`) that the content rises all the way under, to the
+  sheet's top edge, the grip drawn over it; only the grip's middle takes a
+  press. Nothing solid sits behind the grip: content scrolls up under it.
+  Sheets keep their grips behind a modal drawer; the list at full height,
+  which can go no higher, has none.
+- **Header** (`PanelHeader`): back (if any), the title, the panel's actions,
+  close. Its ink stands as far below the sheet's top edge as it is in from
+  the sides: the title's capitals and the close glyph alike. It floats over
+  the content, with no surface or border of its own; content scrolling
+  under it blurs in behind it (see [Edges](edges.md)), right up to the
+  sheet's top edge, its blur rounded to the sheet's corners.
+- A project with photos leads with them under the header, edge to edge,
+  the sheet's corners rounding them.
+- Below full height, a swipe on the content moves the sheet; at full height
+  it scrolls. A blur along the screen's bottom edge says there is more.
+- Swiping below the lowest height closes it. Never a scrim: the map stays
+  live.
+- Floating at `middle`, a sheet stands 8px clear of the screen edges and
+  grows into them on its way to `full`; its text doesn't reflow as it does.
+
+## Drawers: fixed-length menus (phones)
+
+A drawer is a modal bottom sheet sized to its content (`BottomSheet` and the
+components built on it).
+
+- **Titled when it chooses or asks**: a choice ("Kartlag", "Sorter",
+  "Filtrer prosjekter"), a
+  question ("Logg ut?", "Slette kommentaren?") or a short form. The title is an `h2` under the grip, left-aligned
+  (`sheetTitle`: `text-heading`, full ink), passed as `BottomSheet`'s
+  `title`. Its capitals stand as far below the top edge as they are in from
+  the side (`sheetTitleGap` from the grip).
+- **Untitled when it's a menu of actions** from a control that names it
+  (a project's ⋯, a comment's ⋯). The account's drawer is headed by who
+  one is instead (see [the account menu](account.md)).
+- **Grip** (`SheetGrip`): 36×4px, `ink/15`, darkening under a pointer. No
+  close button on phones: it closes by a swipe down, a tap on the scrim,
+  Escape, or choosing a row. A drawer that must be answered (choosing a
+  username) has no grip and doesn't close.
+- **Short forms** on phones (login) are drawers built on `BottomSheet`,
+  swiping closed like every drawer.
+- **Scrim**: `scrim/25` (`scrim-dim`), fading in; the page behind is
+  pushed back.
+- **Rows** (`ActionSheet`): 48px tall (`min-h-12`), `text-body`, a 20px
+  muted icon on the left, 12px gap. Destructive rows are in `danger`, icon
+  too. A group divides from the one above with a hairline. Guests see
+  locked rows muted.
+- A drawer that **asks a question** ends with a neutral "Avbryt" row,
+  divided from the action above (`ActionSheet`'s cancel option).
+- Opens with a slide from the bottom (`animate-sheet-in`, 320ms,
+  `ease-out-soft`); closes sliding back down before its action runs, so
+  focus is back on the trigger.
+- Scrolls only if its content is taller than the screen allows; a swipe in
+  the scroller waits until it's at its top. Scrolled, options pass under
+  the grip and title through a blur, and blur out at the bottom while there
+  is more (see [Edges](edges.md)).
+- **"Sted" leads with where the map is, zoomed in there**: zoomed in on the
+  place the view names ("Norge" for none), past what framing it shows, that
+  place leads the menu, above "Nær meg", in ink and medium weight
+  (`aria-current`), and not again in its own spot. Its name follows a muted
+  back arrow (`Undo2`, 16px, lined up with "Nær meg"'s mark), its tooltip "Vis hele …";
+  choosing it frames all of the place again. With all of it in sight, the
+  menu opens on "Nær meg" and the place is marked in its own spot.
+- **"Sted" sorts its places under headings**: "Nær meg" and "Norge" first,
+  under none; then "Byer" (the main cities, then the others with projects,
+  A–Å) and "Fylker" (the counties with projects, A–Å), each heading muted in
+  `text-xs` as the search's "Steder" is. On phones the drawer lays them two
+  to a row (`ChoiceSelect`'s `sheetColumns`), the place leading it while
+  zoomed in a row of its own, and may stand up to 85% of the screen, so on
+  most phones every place shows at once, without scrolling.
+- **A tip** for something only a gesture reveals sits atop the drawer's
+  rows: one line in the list welcome's title style over
+  `accent-soft`, its ✕ centred on it. It folds away once closed or once the gesture
+  has been used, and doesn't come back.
+
+## Desktop menus
+
+`Menu` (`menu.tsx`) through `DropdownMenu`, `DropdownTrigger` and
+`DropdownPopup` (`dropdown.tsx`), and the shared classes in `ui.ts`; never
+another hand-built `role="menu"`.
+
+Every desktop dropdown, menus, `ChoiceSelect`, `FilterPopover` and
+`AlertsPopover` alike, behaves one way:
+
+- **At once**: it opens and closes as the mouse goes down, with no motion.
+- **It takes the pointer**: while it's open, a clear layer covers
+  everything but the dropdown and its trigger. Nothing behind it hovers,
+  and a press there only closes it. Menus get the layer from
+  `DropdownPopup`, hand-built dropdowns in the top layer from
+  `useDropdownShield`.
+- **The trigger stays in reach**: it still hovers, and pressing it again
+  closes what it opened.
+
+`expectDropdown` in `tests/support.ts` checks all of this; a new dropdown
+gets a spec calling it. The map's Kartlag menu alone stays open while
+layers are chosen, so they can be compared; otherwise it follows every
+rule here.
+
+- **Popup** (`menuPopup`): `rounded-xl border bg-surface p-1.5 text-ui
+  shadow-popover`. 208px wide at least; `min-w-60` for menus with long rows
+  or switches.
+- **Rows** (`menuItem`, `menuItemDanger`): 36px (44px on a coarse
+  pointer), `rounded-lg px-2.5 py-1.5`, 10px gap, a 16px muted icon.
+  Highlight is `bg-surface-muted`, the same for hover and keyboard.
+  Rows take the pointer cursor, like buttons. A row that destroys (Slett
+  prosjekt, Slett) is `menuItemDanger`; Logg
+  ut is neutral, since it can be undone. A row that opens a page may end its
+  label in a chevron (Gå til profil).
+- **Separators** (`menuSeparator`): a hairline out to the popup's edges.
+  The rows on either side reach over half its space each (`menuItem`), so
+  no press between groups is dead.
+- **Counts** (`countBadge`) at a row's end.
+- A menu may name itself in a first row (`text-body font-semibold`), smaller
+  than a phone drawer's title.
+- Menus open on press (`data-press` or the menu's own), close on choosing,
+  Escape, a press outside or a second press on the trigger.
+- **The map's context menu** (`MapContextMenu`): right-clicking the map
+  opens a menu at the pointer, to start a project there ("Legg til
+  prosjekt her" / "Foreslå prosjekt her"), copy its coordinates ("Kopier
+  koordinater", as `59,9139° N  10,7522° Ø`) or open the spot in Google
+  Maps ("Åpne Google Maps her").
+
+## Dialogs
+
+- Desktop only for confirmations; phones ask in a titled drawer instead
+  (see the overlay table).
+- `Dialog`: centred card, 480px by default (360–400px for confirmations),
+  `rounded-dialog` (18px), `shadow-dialog`, `animate-dialog-enter` (180ms). Scrim
+  `scrim/33` with a 4px blur.
+- Inside: 20px padding, a `text-title` heading, a `text-ui` muted line
+  under it, then the buttons.
+- A ✕ at the top right (tooltip "Lukk"), except on a confirmation, which
+  closes by its buttons.
+- Buttons are right-aligned, cancel first: `secondaryButton` "Avbryt", then
+  `primaryButton` or `dangerButton`. On small screens they stack, the action
+  on top.
+- A press that starts and ends on the backdrop closes it; Escape closes it
+  unless it's busy.
+
+## Toasts and tooltips
+
+- **Toasts** use the inverse colours, `rounded-2xl`, `shadow-float`,
+  `text-ui`. A success leads with a check on an `on-inverse` disc, an error
+  with an alert icon, an info toast with nothing. One action at most
+  (usually "Angre", `font-medium`), plus close. They stack with the newest
+  in front and fan out on hover. Bottom centre on desktop, top on phones;
+  swipe away.
+- Feedback a control's own label can give stays there instead of a toast
+  ("Kopier lenke" turns to "Lenke kopiert").
+- **Tooltips** (`data-tooltip`, `TooltipLayer`) name icon-only controls and
+  explain compact stats. Inverse colours, `rounded-md`, `text-xs` medium,
+  `animate-tooltip-in` (90ms). They show after 200ms; explanatory ones
+  (`data-tooltip-delay="long"`: a clipped card title, a stat) after 600ms;
+  moving to another tooltipped control within 500ms skips the delay.
+- Every icon-only control's tooltip is the same text as its `aria-label`,
+  ✕ included, but for a project's ✕, which stands beside its title.
+- A control whose name shows beside its icon (a card's comments) has no
+  tooltip while the name shows: the name carries
+  `data-tooltip-label`, and a narrow layout hiding it brings the tooltip
+  back. The status chips have none.
+- Tooltips are desktop only. Anything a phone can't hover says what it is
+  in words instead, except a count beside an icon that names itself
+  (comments, updates, votes): its accessible name says it.
+
+## Components
+
+- **Filter sheet** (`FilterSheet`, and `FilterPopover` on desktop): its
+  sections fold, each a row with its name and a summary of what's set at
+  the end, all closed as it opens. Options open by growing from nothing and
+  close by shrinking away, inside the sheet or popover, which follows; a
+  line under the open options fades with them, its room always kept. On
+  phones the sheet rides above the on-screen keyboard (`trackKeyboard`).
+  On desktop the category rows sit snug as a menu's, a chosen card a
+  little apart from the next.

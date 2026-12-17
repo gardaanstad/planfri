@@ -1,0 +1,104 @@
+# Entries beside the map
+
+There are no pages to read apart from the map. A developer, a plan, a
+place or a category, the lists of places, categories, developers and
+plans, and Tall are **entries** (`lib/entries.ts`): each a panel in the
+sidebar on desktop, a drawer on phones (`EntryPanel`), at its own address
+(`/utvikler/<navn>`, `/plan/<navn>`, `/sted/<navn>`, `/kategori/<navn>`,
+`/steder`, `/kategorier`, `/utviklere`, `/planer`, `/tall`), which the
+server renders with the panel open for search engines and link previews.
+One opens from the search (its own rows under "Utviklere", "Planer",
+"Kategorier" and "Oversikter"; a place with projects opens its entry as
+the map goes there; with nothing typed, "Sist åpnet", on desktop "Flest
+prosjekter", and the lists), from the list's foot ("Utforsk: Steder ·
+Kategorier · …"), the welcome, and any link to it: a project's place,
+category, developer and plans, an entry's shares and foot. An entry on
+top has Søk in its header ("/" too): the search on a sheet of its own
+over the panels, back to the entry by its arrow or Escape, a pick
+opening in the entry's place. Back to an entry brings its scroll and
+order back; opened, focus goes to its heading. The panel paints first
+and the map follows (its marks a deferred value, its fit after the
+frame). Over the project it was opened from, it comes back to that project
+as it closes; a project opened from it lies over it, and closing that
+comes back to the entry. While a developer's, plan's, place's or
+category's entry is open, the map shows its projects alone, framed (a
+place: the place), and goes back to where it was as it closes, but stays
+on a place one leaves for the list. Its panel, its projects first in
+weight: the title (`panelTitle`) after its mark (a developer's initials
+or logo, a category's icon); one muted paragraph of what it is and what
+holds it (a city's county, a subcategory's main), dots between, and how
+many projects stand where (`projectsSummary`); its figures
+(`FigurePlate`: two side by side, of three the first across both): what
+they cost, a median change only where three or more have moved, fewer
+said in words in a cell of their own ("Endringer: Budsjett +50 % for 1
+av 2"); how its projects share out, quietly (`EntrySections`: columns as
+the index's, a small muted heading, five names with their counts, then
+"Vis alle 13", each a link to its entry; a main category by its
+subcategories, a subcategory by what else its projects are, "Også i",
+neither listing itself); its projects with their timelines
+(`ProjectTimelines`), their heading, sort and axis staying at the top as
+they scroll; and a quiet foot linking the lists.
+
+**Lesemodus** (`reading-mode.tsx`) is the quicker, lighter way through
+them, never the default: switched on from an entry's or project's header
+(`BookOpen`), the account's card or the settings, it's a plain page. One
+bar across the top (`data-reading-nav`, under a hairline): the mark and
+name, the search (its results over whatever is open), then "Vis kartet",
+Lagret, Varsler, the settings and the account; no card under the sheet,
+no blurs (headers on the surface), no shadows or rounded sheet. Under it
+the list or the open panel, in a column down the window, 48rem wide,
+every line's text and marks on its edges, washes reaching past them: the
+logo and the account's name, the heading and the first chip, the place's
+and the sort's chevrons, the axis, the cards (`data-reading`,
+globals.css); the map
+is put away and comes back framed on what's open. It is instant: no
+panel pops in or out, no sheet slides, nothing fades or eases
+(`data-instant`, and `reducedMotion()` says so, `lib/media.ts`), the
+panels' code loads as the page has. The same addresses, panels and
+history. A panel is closed by going back: an arrow before its title in
+place of the ✕. A header gets a hairline under it once anything has
+passed under it (`data-scrolled`, there being no blur to say so). An
+entry has its trail over its lead ("Oversikt › Steder › Akershus"). The list is the projects' rows with timelines
+(`ProjectTimelines`; its heading, filters, chips and axis staying at the
+top) under an index (`WikiIndex`): the places,
+categories, developers and plans with most projects, a column each of
+names with their counts at the end (three on a narrow page), the list of
+them all under each, Tall on a line below; "Sted" filters the list. Rows
+fold onto one line and figures sit three across where the column has
+room (container queries, `@2xl`). The choice holds in the browser (a
+cookie), so the server renders it so and the map isn't loaded until
+asked for. On phones, the search's bar stays over everything, with "Vis
+kartet" (`Map`) in it, and the panels are flat pages under it: no grip,
+no rounded top. Logging in,
+`/konto`, Personvern and Åpne data stay on a card (`AuthShell`).
+
+## Components
+
+- **An entry** (`EntryPanel`, see [Entries beside the map](#entries-beside-the-map)): its
+  sections under `text-heading` heads over a hairline (`SectionHead`), a
+  sort at the end of its projects' head (Status, Byggestart, Ferdig,
+  Budsjett, Alfabetisk); its shares in quiet columns (two in the sidebar,
+  three across a page): a share's row, the whole of it a link
+  (`rowWashTight`), its name and how many in muted figures, what they cost
+  on hover; past five, "Vis alle 13". A list's rows
+  (Steder, Kategorier, Utviklere, Planer) on one line: mark, name, how
+  many projects, what they cost; a county's cities and a main category's
+  subcategories indented under it; past twenty, a field to filter them,
+  and Utviklere and Planer a sort (Flest prosjekter, Størst budsjett,
+  Alfabetisk). Rows that are links take `rowWash` (`rowWashTight` with no
+  hairlines between, as the index's).
+- **Projects' timelines** (`phase-bars.tsx`): a programme's sections
+  (`ProgrammeSections`) and an entry's projects (`ProjectTimelines`) as a
+  small Gantt chart, each row a link washing as list rows do, its bar
+  (`PhaseBar`) along one axis the rows share (`TimeAxis`): each stretch in
+  its phase's colour, what lies ahead at 40%, a dot where it was done and
+  a ring where it's due, each stretch naming itself on hover. An entry's
+  project is a compact card (`rowWash`): the title (`text-item`) with its
+  budget at the end, a muted line of its status's dot, when it's done and
+  where, then its bar across the card; the axis over the list (under it
+  too past eight), twenty years back and fifteen ahead at most, today a
+  hairline across each bar. Cards off screen skip layout and paint
+  (`content-visibility`); each card's row reaches as far as its wash, so
+  the containment doesn't cut it, its hairline the card's own. The
+  heading, sort and axis stick under the panel's header (`-top-1`: sticky
+  offsets count inside the scroller's padding, which clears the header).
