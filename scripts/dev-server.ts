@@ -5,17 +5,21 @@
  * A dev server writes `.dev/lock` ({ pid, port }) while it runs. One started
  * here runs on its worktree's own port, detached, and stops itself after
  * `idleMinutes` without a request, so it stays warm for the next look.
+ *
+ * The router runs as a systemd user service (`bun scripts/preview.ts
+ * install`), apart from any agent's thread, whose processes end with it; so
+ * scripts have the router start dev servers (`warm`) rather than start them.
  */
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, openSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, openSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 
 /** The router's port, and plain localhost's: the worktree picked with `bun scripts/preview.ts`. */
 export const previewPort = 3000;
 /** Bumped when the router changes, so an older one running is replaced. */
-export const routerVersion = 1;
+export const routerVersion = 2;
 export const idleMinutes = 30;
 export const cacheDir = join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "planfri");
 /** Tailscale, for the phone (`bun scripts/preview.ts phone`). */
@@ -119,9 +123,22 @@ export async function startDevServer(dir: string): Promise<number> {
   throw new Error(`The dev server didn't come up; see ${log}.`);
 }
 
+/**
+ * Has the router start this worktree's dev server, if it isn't running, and
+ * fetch `path` through it (the map's page compiles on its first request).
+ * Resolves with the server's port, or null without a router.
+ */
+export async function warm(dir: string, path = "/favicon.ico") {
+  if (!(await ensureRouter(dir))) return null;
+  const host = new URL(worktreeUrl(dir)).host;
+  await fetch(`http://127.0.0.1:${previewPort}${path}`, { headers: { host }, signal: AbortSignal.timeout(90_000) }).catch(() => {});
+  return runningDevServer(dir)?.port ?? null;
+}
+
 /** For scripts (browse.ts, research.ts --local): this worktree's dev server, started if need be. */
 export async function devServer(dir: string): Promise<{ url: string; stop: () => void }> {
-  return { url: `http://127.0.0.1:${await startDevServer(dir)}`, stop: () => {} };
+  const port = (await warm(dir)) ?? (await startDevServer(dir));
+  return { url: `http://127.0.0.1:${port}`, stop: () => {} };
 }
 
 type RouterInfo = { router: true; version: number; pid: number };
@@ -136,27 +153,52 @@ async function routerInfo(): Promise<RouterInfo | "other" | null> {
   }
 }
 
+/** The systemd user unit that keeps the router running (`bun scripts/preview.ts install`). */
+export const routerUnit = "planfri-preview";
+export const unitDir = join(homedir(), ".config", "systemd", "user");
+const systemctl = (...args: string[]) => spawnSync("systemctl", ["--user", ...args], { encoding: "utf8" });
+
 /**
- * Makes sure the router serves port 3000, started from this worktree's
- * scripts if none does (or an older one). False when something else holds
- * the port: an older worktree's Preview, which runs its dev server there.
+ * Makes sure the router serves port 3000: its service, (re)started if it's
+ * down or older than this worktree's scripts know, or else one started from
+ * them. False when something else holds the port: an older worktree's
+ * Preview, which runs its dev server there.
  */
 export async function ensureRouter(dir: string) {
   const info = await routerInfo();
   if (info === "other") return false;
   if (info && info.version >= routerVersion) return true;
-  if (info) {
-    process.kill(info.pid, "SIGTERM");
-    for (let i = 0; i < 100 && listening(previewPort); i++) await Bun.sleep(20);
+  const service = existsSync(join(unitDir, `${routerUnit}.service`));
+  if (service) systemctl(info ? "restart" : "start", routerUnit);
+  else {
+    if (info) {
+      process.kill(info.pid, "SIGTERM");
+      for (let i = 0; i < 100 && listening(previewPort); i++) await Bun.sleep(20);
+    }
+    mkdirSync(cacheDir, { recursive: true });
+    const out = openSync(join(cacheDir, "router.log"), "a");
+    spawn("bun", [join(dir, "scripts", "preview.ts"), "serve"], { cwd: dirname(commonDir(dir)), detached: true, stdio: ["ignore", out, out] }).unref();
   }
-  mkdirSync(cacheDir, { recursive: true });
-  const out = openSync(join(cacheDir, "router.log"), "a");
-  spawn("bun", [join(dir, "scripts", "preview.ts"), "serve"], { cwd: dirname(commonDir(dir)), detached: true, stdio: ["ignore", out, out] }).unref();
-  for (let i = 0; i < 150; i++) {
+  for (let i = 0; i < 250; i++) {
     if ((await routerInfo()) !== null) return true;
     await Bun.sleep(20);
   }
   return false;
+}
+
+/** PATH for a service: this shell's, with fnm's per-shell folders (gone once the shell is) resolved. */
+export function servicePath() {
+  return (process.env.PATH ?? "")
+    .split(":")
+    .map((entry) => {
+      try {
+        return entry.includes("fnm_multishells") ? realpathSync(entry) : entry;
+      } catch {
+        return "";
+      }
+    })
+    .filter((entry) => entry && existsSync(entry))
+    .join(":");
 }
 
 export function alive(pid: number) {

@@ -7,9 +7,11 @@
  *
  *   bun scripts/preview.ts        pick this worktree for localhost:3000 (T3's Preview)
  *   bun scripts/preview.ts stop   stop this worktree's dev server
+ *   bun scripts/preview.ts install  run the router (and Tailscale) as systemd user
+ *                                 services: from boot, apart from any agent's thread
  *   bun scripts/preview.ts phone  set up the phone's way in, or say what's missing
- *   bun scripts/preview.ts serve  the router itself (started by the others and
- *                                 `bun run check` when nothing serves the port)
+ *   bun scripts/preview.ts serve  the router itself (the service runs it, from
+ *                                 main's latest scripts at each start)
  *
  * The router starts a worktree's dev server on the first request for it (in
  * about a second) and the server stops itself after half an hour without one;
@@ -18,16 +20,34 @@
  * The phone: Tailscale, run here without root (userspace networking) from
  * ~/.cache/planfri/tailscale, serves the router over HTTPS to the owner's
  * own devices only. Any host but localhost's sees the worktree chosen at
- * /__worktrees (kept in a cookie), or else the pick.
+ * /__worktrees (kept in a cookie; until one is, its home page is that list),
+ * or a link's: /__worktree/<branch>/<path>, as `bun run check` prints.
  */
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import net from "node:net";
 import { basename, dirname, join } from "node:path";
 import type { Duplex } from "node:stream";
-import { commonDir, ensureRouter, hostLabel, previewPort, routerVersion, runningDevServer, startDevServer, tailscaleDir, tailscaleHost, worktree, worktreeUrl } from "./dev-server";
-
+import {
+  cacheDir,
+  commonDir,
+  ensureRouter,
+  hostLabel,
+  listeners,
+  previewPort,
+  routerUnit,
+  routerVersion,
+  runningDevServer,
+  servicePath,
+  startDevServer,
+  tailscaleDir,
+  tailscaleHost,
+  unitDir,
+  warm,
+  worktree,
+  worktreeUrl,
+} from "./dev-server";
 
 async function pick() {
   const dir = worktree();
@@ -36,9 +56,8 @@ async function pick() {
     console.error(`Port ${previewPort} is held by an older worktree's Preview; stop it (Ctrl-C in its terminal), then run this again.`);
     process.exit(1);
   }
-  const port = await startDevServer(dir);
-  // Has the server compile the map's page, so the first look is quick.
-  await fetch(`http://127.0.0.1:${port}/`).catch(() => {});
+  // The router starts the server and compiles the map's page, so the first look is quick.
+  await warm(dir, "/");
   console.log(`http://localhost:${previewPort} now shows this worktree, as does ${worktreeUrl(dir)}.`);
 }
 
@@ -55,14 +74,56 @@ const tailscale = tailscaleDir;
 const socket = join(tailscale, "tailscaled.sock");
 const ts = (...args: string[]) => spawnSync(join(tailscale, "tailscale"), [`--socket=${socket}`, ...args], { encoding: "utf8", timeout: 20_000 });
 
-function startTailscaled() {
-  if (ts("status", "--json").status === 0 || !existsSync(join(tailscale, "tailscaled"))) return;
-  mkdirSync(join(tailscale, "state"), { recursive: true });
-  const out = openSync(join(tailscale, "tailscaled.log"), "a");
-  spawn(join(tailscale, "tailscaled"), ["--tun=userspace-networking", `--statedir=${join(tailscale, "state")}`, `--socket=${socket}`], {
-    detached: true,
-    stdio: ["ignore", out, out],
-  }).unref();
+const tailscaledUnit = "planfri-tailscaled";
+
+/** Writes and starts the services: the router, and Tailscale once it's downloaded. */
+function install() {
+  const repo = dirname(commonDir(worktree()));
+  const code = join(cacheDir, "router");
+  const units: Record<string, string> = {
+    [routerUnit]: `[Unit]
+Description=Planfri's preview router: <branch>.localhost:3000 for every worktree
+After=network-online.target
+
+[Service]
+Environment=PATH=${servicePath()}
+Environment=PLANFRI_REPO=${repo}
+# Main's latest router, fetched at each start (offline, the last one fetched).
+ExecStartPre=-/bin/sh -c 'git -C "${repo}" fetch -q origin main; mkdir -p "${code}" && git -C "${repo}" archive origin/main scripts/preview.ts scripts/dev-server.ts | tar -x -C "${code}"'
+ExecStart=${process.execPath} ${join(code, "scripts", "preview.ts")} serve
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=default.target
+`,
+  };
+  if (existsSync(join(tailscale, "tailscaled")))
+    units[tailscaledUnit] = `[Unit]
+Description=Tailscale for Planfri's preview, without root (userspace networking)
+After=network-online.target
+
+[Service]
+ExecStart=${join(tailscale, "tailscaled")} --tun=userspace-networking --statedir=${join(tailscale, "state")} --socket=${socket}
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
+`;
+  mkdirSync(unitDir, { recursive: true });
+  for (const [name, unit] of Object.entries(units)) writeFileSync(join(unitDir, `${name}.service`), unit);
+  const systemctl = (...args: string[]) => spawnSync("systemctl", ["--user", ...args], { encoding: "utf8" });
+  systemctl("daemon-reload");
+  // A router or Tailscale started by hand before gives way to the services.
+  for (const pid of [...listeners(previewPort)]) process.kill(pid, "SIGTERM");
+  spawnSync("pkill", ["-f", `tailscaled --tun=userspace-networking --statedir=${join(tailscale, "state")}`]);
+  for (const name of Object.keys(units)) {
+    const enabled = systemctl("enable", "--now", name);
+    if (enabled.status !== 0) throw new Error(`systemctl --user enable --now ${name}: ${enabled.stderr}`);
+    systemctl("restart", name);
+  }
+  console.log(`Running as services from boot: ${Object.keys(units).join(", ")} (systemctl --user status <name>).`);
 }
 
 async function phone() {
@@ -73,7 +134,7 @@ async function phone() {
     const unpack = spawnSync("sh", ["-c", `curl -fsSL https://pkgs.tailscale.com/stable/${Tarballs.amd64} | tar -xz --strip-components=1 -C "${tailscale}"`]);
     if (unpack.status !== 0) throw new Error(`Couldn't download Tailscale: ${unpack.stderr}`);
   }
-  startTailscaled();
+  if (ts("status", "--json").status !== 0) install();
   let status: { BackendState?: string; AuthURL?: string; Self?: { DNSName?: string } } = {};
   for (let i = 0; i < 100; i++) {
     status = JSON.parse(ts("status", "--json").stdout || "{}");
@@ -103,7 +164,8 @@ Then run this again.` : "Tailscale didn't start; see ~/.cache/planfri/tailscale/
 type Worktree = { dir: string; label: string; branch: string };
 
 function serve() {
-  const common = commonDir(import.meta.dir);
+  // The service runs a copy of these scripts outside the repository.
+  const common = commonDir(process.env.PLANFRI_REPO || import.meta.dir);
   const main = dirname(common);
   let listed: { at: number; list: Worktree[] } | undefined;
   const starting = new Map<string, Promise<number>>();
@@ -162,14 +224,34 @@ function serve() {
     const host = (req.headers.host ?? "").replace(/:\d+$/, "");
     const current = target(req);
     const rows = worktrees()
+      .map((w) => ({ ...w, used: lastUsed(w.dir) }))
+      .sort((a, b) => b.used - a.used)
       .map((w) => {
         const href = local(host) || host.endsWith(".localhost") ? `http://${w.label}.localhost:${previewPort}/` : `/__worktree/${w.label}/`;
         const on = runningDevServer(w.dir) ? " ●" : "";
-        const here = w.dir === current?.dir ? " (here)" : "";
-        return `<li style="margin:6px 0"><a href="${href}">${w.label}</a>${on}${here}</li>`;
+        const here = w.dir === current?.dir ? " · showing" : "";
+        return `<li style="margin:10px 0"><a href="${href}" style="font-size:17px">${w.label}</a>${on}<br><small style="opacity:.6">${ago(w.used)}${here}</small></li>`;
       })
       .join("");
-    page(res, status, title, `<ul style="padding-left:20px">${rows}</ul><p style="opacity:.6">● running. A tab on a stopped one starts it.</p>`);
+    page(res, status, title, `<ul style="padding-left:20px;list-style:none;padding:0">${rows}</ul><p style="opacity:.6">● running; a stopped one starts in a few seconds.</p>`);
+  }
+
+  /** When a worktree was last worked in: its dev server's last start or its last commit. */
+  function lastUsed(dir: string) {
+    const times = [Number(spawnSync("git", ["-C", dir, "log", "-1", "--format=%ct"], { encoding: "utf8" }).stdout.trim()) * 1000 || 0];
+    for (const file of [".dev/server.log", ".dev/lock"])
+      try {
+        times.push(statSync(join(dir, file)).mtimeMs);
+      } catch {
+        // Never served.
+      }
+    return Math.max(...times);
+  }
+  function ago(at: number) {
+    const minutes = Math.round((Date.now() - at) / 60_000);
+    if (minutes < 60) return `${minutes} min ago`;
+    const hours = Math.round(minutes / 60);
+    return hours < 48 ? `${hours} h ago` : `${Math.round(hours / 24)} days ago`;
   }
 
   function proxy(req: IncomingMessage, res: ServerResponse) {
@@ -179,6 +261,9 @@ function serve() {
       return res.end(JSON.stringify({ router: true, version: routerVersion, pid: process.pid }));
     }
     if (url === "/__worktrees") return index(req, res);
+    // From afar (the phone), before a worktree is chosen: the list is the home page.
+    const host = (req.headers.host ?? "").replace(/:\d+$/, "").toLowerCase();
+    if (url === "/" && !local(host) && !host.endsWith(".localhost") && !/(?:^|;\s*)planfri-worktree=/.test(req.headers.cookie ?? "")) return index(req, res);
     const choose = /^\/__worktree\/([a-z0-9-]+)(\/.*)?$/.exec(url);
     if (choose) {
       if (!byLabel(choose[1])) return index(req, res, 404, `No worktree "${choose[1]}"`);
@@ -223,9 +308,6 @@ function serve() {
     );
   }
 
-  // After a restart of the machine, the phone's way in comes back with the router.
-  if (existsSync(tailscaleHost)) startTailscaled();
-
   const server = http.createServer(proxy);
   server.on("upgrade", upgrade);
   server.on("error", (error: NodeJS.ErrnoException) => {
@@ -240,8 +322,9 @@ const mode = process.argv[2] ?? "pick";
 if (mode === "pick") await pick();
 else if (mode === "stop") stop();
 else if (mode === "phone") await phone();
+else if (mode === "install") install();
 else if (mode === "serve") serve();
 else {
-  console.error(`Unknown mode "${mode}". Use no mode (pick), stop, phone or serve.`);
+  console.error(`Unknown mode "${mode}". Use no mode (pick), stop, install, phone or serve.`);
   process.exit(1);
 }

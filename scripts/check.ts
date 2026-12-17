@@ -18,7 +18,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ensureRouter, phoneUrl, startDevServer, worktreeUrl } from "./dev-server";
+import { ensureRouter, phoneUrl, warm, worktreeUrl } from "./dev-server";
 import { landBranch } from "./results";
 
 const dir = spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).stdout.trim() || process.cwd();
@@ -47,10 +47,7 @@ function run(name: string, command: string[]) {
 // The preview, warmed while the checks run: the router, and the dev server
 // with the map's page compiled, when the change is to the site.
 const preview = ensureRouter(dir).then(async (routed) => {
-  if (routed && changed.some((file) => /^(app|web|server|public)\//.test(file)))
-    await startDevServer(dir)
-      .then((port) => fetch(`http://127.0.0.1:${port}/`))
-      .catch(() => {});
+  if (routed && changed.some((file) => /^(app|web|server|public)\//.test(file))) await warm(dir, "/");
   return routed;
 });
 
