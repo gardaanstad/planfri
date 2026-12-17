@@ -22,7 +22,7 @@ export const previewPort = 3000;
 export const routerVersion = 3;
 export const idleMinutes = 30;
 export const cacheDir = join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "planfri");
-/** Tailscale, for the phone (`bun scripts/preview.ts phone`). */
+/** Tailscale, for remote devices: a phone or laptop (`bun scripts/preview.ts phone`). */
 export const tailscaleDir = join(cacheDir, "tailscale");
 /** Written once Tailscale serves the router: the machine's name on the tailnet. */
 export const tailscaleHost = join(tailscaleDir, "host");
@@ -53,8 +53,8 @@ export function worktreeUrl(dir: string) {
   return `http://${hostLabel(branch) || hostLabel(basename(dir))}.localhost:${previewPort}`;
 }
 
-/** A worktree's address on the phone, once `bun scripts/preview.ts phone` has set it up. */
-export function phoneUrl(dir: string) {
+/** A worktree's address over Tailscale (any device on the tailnet), once `bun scripts/preview.ts phone` has set it up. */
+export function remoteUrl(dir: string) {
   if (!existsSync(tailscaleHost)) return null;
   return `https://${readFileSync(tailscaleHost, "utf8").trim()}/__worktree/${new URL(worktreeUrl(dir)).hostname.split(".")[0]}/`;
 }

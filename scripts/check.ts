@@ -18,7 +18,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ensureRouter, phoneUrl, warm, worktreeUrl } from "./dev-server";
+import { ensureRouter, remoteUrl, warm, worktreeUrl } from "./dev-server";
 import { landBranch } from "./results";
 
 const dir = spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).stdout.trim() || process.cwd();
@@ -154,11 +154,11 @@ if (hits.size) {
   console.log("✓ no spec mentions text this branch removed or changed");
 }
 
-const phone = phoneUrl(dir);
+const remote = remoteUrl(dir);
 console.log(
   (await preview)
-    ? `\nPreview: ${worktreeUrl(dir)}/${phone ? `  Phone: ${phone}` : ""}`
-    : `\nPreview: port 3000 is held by an older worktree's Preview; ${worktreeUrl(dir)} works once it stops.`,
+    ? `\nLocal: ${worktreeUrl(dir)}/${remote ? `\nRemote: ${remote}` : ""}`
+    : `\nLocal: port 3000 is held by an older worktree's Preview; ${worktreeUrl(dir)} works once it stops.`,
 );
 
 process.exit(results.every((r) => r.ok) ? 0 : 1);
