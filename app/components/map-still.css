@@ -1,0 +1,113 @@
+/*
+ * The map's still (lib/map-still.ts): a picture of the map's first view
+ * and the projects' marks over it, from the first paint until the map has
+ * drawn the same view. The head script sets <html>'s `data-still` and the
+ * variables placing the picture; without them, none of this shows.
+ */
+.map-still {
+  display: none;
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  pointer-events: none;
+  /* Its groups stack among themselves only, under the map that comes up over it. */
+  isolation: isolate;
+  /* Where the picture stops (under a phone's sheet), the map's own ground. */
+  background: var(--still-ground);
+}
+
+:root[data-still] .map-still {
+  display: block;
+}
+
+/*
+ * Placed by a transform, as the map's markers are: a box's own place is
+ * rounded to whole pixels as it's painted, and the picture must stand
+ * where the map will draw, to the half pixel.
+ */
+.map-still-image {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform: translate(var(--still-left), var(--still-top));
+  width: var(--still-width);
+  height: var(--still-height);
+  background: var(--still-image) 0 0 / 100% 100% no-repeat;
+}
+
+/* Each zoom's marks, the zoom the head script picked shown. */
+[data-still-zoom] {
+  display: none;
+}
+
+:root[data-still="3"] [data-still-zoom="3"],
+:root[data-still="3.5"] [data-still-zoom="3.5"],
+:root[data-still="4"] [data-still-zoom="4"],
+:root[data-still="4.5"] [data-still-zoom="4.5"],
+:root[data-still="5"] [data-still-zoom="5"],
+:root[data-still="5.5"] [data-still-zoom="5.5"],
+:root[data-still="6"] [data-still-zoom="6"],
+:root[data-still="6.5"] [data-still-zoom="6.5"],
+:root[data-still="7"] [data-still-zoom="7"] {
+  display: block;
+}
+
+/* The dots, as the map's layers draw them, from Norway's centre. */
+.map-still-dots {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform: translate(var(--still-x), var(--still-y));
+  overflow: visible;
+}
+
+.map-still-halo {
+  fill: none;
+  stroke: var(--still-halo, #fff);
+  stroke-width: 2px;
+}
+
+:root[data-still-tone="dark"] {
+  --still-halo: rgb(12 12 12);
+}
+
+/*
+ * The groups, where the map's markers will stand: centred on their point,
+ * rounded to whole pixels as a marker at rest is, each in a layer of its
+ * own as markers are, so their type is drawn alike.
+ */
+.map-still .still-group {
+  position: absolute;
+  top: 0;
+  left: 0;
+  will-change: transform;
+  transform: translate(-50%, -50%) translate(calc(var(--still-x) + var(--x)), calc(var(--still-y) + var(--y)));
+  transform: translate(-50%, -50%)
+    translate(round(calc(var(--still-x) + var(--x)), 1px), round(calc(var(--still-y) + var(--y)), 1px));
+}
+
+/* The map's own groups are up over it: the still's give way to them. */
+:root[data-still-live] .map-still .still-group {
+  visibility: hidden;
+}
+
+/*
+ * The map under way: see-through over the still, its canvas hidden, its
+ * loading notice not shown, until it has drawn the view; then its canvas
+ * fades in over the still, which goes.
+ */
+:root[data-still] [data-map-loading] {
+  display: none;
+}
+
+:root[data-still] [data-project-map] {
+  background: transparent;
+}
+
+:root[data-still]:not([data-still-done]) [data-project-map] [data-map-canvas] {
+  opacity: 0;
+}
+
+:root[data-still-done] [data-project-map] [data-map-canvas] {
+  transition: opacity 200ms ease-out;
+}

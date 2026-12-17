@@ -12,6 +12,7 @@ import UsernamePrompt from "../../app/components/username-prompt";
 import NotFound from "./not-found";
 import { decodeList, type WireList } from "../../app/lib/project-wire";
 import type { CommunityData } from "../../app/lib/community";
+import type { ListProject } from "../../app/lib/data";
 
 export type ExploreProps = {
   /** The community read but the projects, */
@@ -37,6 +38,12 @@ export type ExploreProps = {
   shared?: boolean;
   routeProject?: string;
   notFound?: boolean;
+  /**
+   * The marks on the map's still, drawn from the projects the map gets
+   * (server/map-still.ts): on the server alone, a function, which the
+   * page's data (JSON) leaves out.
+   */
+  still?: (projects: ListProject[]) => string;
 };
 
 export default function ExplorePage(props: ExploreProps) {
@@ -56,6 +63,7 @@ export default function ExplorePage(props: ExploreProps) {
           reading={props.reading}
           routeProject={props.routeProject}
           notFound={props.notFound}
+          still={props.still}
         />
         {props.notFound && <NotFound />}
         <UsernamePrompt />

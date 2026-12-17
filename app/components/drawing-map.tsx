@@ -32,14 +32,14 @@ import {
 } from "../lib/explore-state";
 import type { SnapStatus } from "../lib/osm-snap-source";
 import { selectedStretch, smoothStretch } from "../lib/smooth";
-import type { PointPick } from "./project-map";
+import type { PointPick } from "./map-editor";
 import { cx } from "../lib/cn";
 import { button, iconFrame, iconHover, segmentedFrame, segmentedOption } from "../lib/ui";
 import { useAuth } from "./auth-provider";
 import { useOsmDrawing } from "./osm-review";
 import { useDrawSurface } from "./draw-surface";
 
-const ProjectMap = dynamic(() => import("./project-map"), { ssr: false });
+const MapShell = dynamic(() => import("./map-shell"), { ssr: false });
 
 type Shape = "area" | "line";
 
@@ -250,7 +250,7 @@ export default function DrawingMap({
   }
 
   const map = (
-    <ProjectMap
+    <MapShell
       city={city}
       initialView={view}
       draw

@@ -73,6 +73,33 @@ export const screenOf = (view: View, at: XY): XY => [at[0] * view.scale - view.l
 /** The world point at a pixel of the view. */
 export const worldAt = (view: View, at: XY): XY => [(at[0] + view.left) / view.scale, (at[1] + view.top) / view.scale];
 
+/**
+ * The metric scale bar's length and label: a round distance at most `max`
+ * pixels long, measured along the parallel through the view's middle, as
+ * Leaflet measured.
+ */
+export function scaleBar(view: View, max: number) {
+  const y = view.height / 2;
+  const [lat1, lng1] = pointOf(worldAt(view, [0, y]));
+  const [lat2, lng2] = pointOf(worldAt(view, [max, y]));
+  // The great-circle distance (haversine), on MapLibre's earth.
+  const radians = Math.PI / 180;
+  const a =
+    Math.sin(((lat2 - lat1) * radians) / 2) ** 2 +
+    Math.cos(lat1 * radians) * Math.cos(lat2 * radians) * Math.sin(((lng2 - lng1) * radians) / 2) ** 2;
+  const metres = 2 * 6371008.8 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  const round = (value: number) => {
+    const power = 10 ** (`${Math.floor(value)}`.length - 1);
+    const d = value / power;
+    return power * (d >= 10 ? 10 : d >= 5 ? 5 : d >= 3 ? 3 : d >= 2 ? 2 : 1);
+  };
+  const length = round(metres);
+  return {
+    width: Math.round((max * length) / metres),
+    label: length < 1000 ? `${length} m` : `${length / 1000} km`,
+  };
+}
+
 /** The extent of some points in world pixels. */
 export function boxOf(points: Point[]): Box {
   const box: Box = [Infinity, Infinity, -Infinity, -Infinity];

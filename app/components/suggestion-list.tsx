@@ -122,7 +122,8 @@ import {
   readRawInput,
 } from "../lib/raw-input";
 
-const ProjectMap = dynamic(() => import("./project-map"), { ssr: false });
+// The map's own renderer, MapLibre where it can't draw (map-shell.tsx).
+const ProjectMap = dynamic(() => import("./map-shell"), { ssr: false });
 const CheckQueue = dynamic(() => import("./check-queue"));
 const openLink =
   "relative inline-flex min-h-8 items-center gap-1 text-ui font-medium text-accent hover:underline hover:underline-offset-4 after:absolute after:inset-x-0 after:-inset-y-1.5";

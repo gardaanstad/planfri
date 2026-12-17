@@ -28,7 +28,8 @@ import {
   transportMode,
 } from "../lib/data";
 import { isUncertain } from "../lib/time-travel";
-import { type Box, distanceToPath, glZoom, innerWidth, insideRing, mapMaxZoom, worldOf, type XY } from "./map-view";
+import { type Box, distanceToPath, glZoom, innerWidth, insideRing, mapAlive, mapMaxZoom, worldOf, type XY } from "./map-view";
+import type { ProjectSink } from "./map-project-layer";
 
 type Expression = maplibregl.ExpressionSpecification;
 type Layer = maplibregl.LayerSpecification;
@@ -44,9 +45,9 @@ export const selectingState = "projectSelecting";
 // The look, in CSS pixels, as the map has always drawn it.
 
 /** An alignment's width; open or hovered, heavier. */
-const lineWeight = (emphasized: boolean) => (emphasized ? 5 : 3.5);
+export const lineWeight = (emphasized: boolean) => (emphasized ? 5 : 3.5);
 /** Every area's edge, a district's too: a thin line. */
-const areaWeight = (emphasized: boolean) => (emphasized ? 2 : 1.25);
+export const areaWeight = (emphasized: boolean) => (emphasized ? 2 : 1.25);
 /**
  * Once decided on, a line's shape says its kind and its colour its status.
  * A road is a double line, its status colour either side of a core in the
@@ -54,10 +55,10 @@ const areaWeight = (emphasized: boolean) => (emphasized ? 2 : 1.25);
  * short dashes in that tone down its middle, as maps draw railways; anything
  * else a plain line. Each over a soft casing in the map's tone.
  */
-const roadWeight = (emphasized: boolean) => (emphasized ? 9.5 : 8);
-const railWeight = (emphasized: boolean) => (emphasized ? 6.5 : 5);
-const roadCore = (emphasized: boolean) => roadWeight(emphasized) - 4.5;
-const railInlay = (emphasized: boolean) => railWeight(emphasized) - 3;
+export const roadWeight = (emphasized: boolean) => (emphasized ? 9.5 : 8);
+export const railWeight = (emphasized: boolean) => (emphasized ? 6.5 : 5);
+export const roadCore = (emphasized: boolean) => roadWeight(emphasized) - 4.5;
+export const railInlay = (emphasized: boolean) => railWeight(emphasized) - 3;
 /** A railway's dashes, a little longer than the band is wide. */
 export const railDashes = "6, 5";
 /**
@@ -67,11 +68,11 @@ export const railDashes = "6, 5";
  */
 export const proposedDashes = "7, 5";
 /** A proposed area's edge is dotted; round caps add the width to each dot. */
-const areaDots = "3, 9";
+export const areaDots = "3, 9";
 /** A dot's radius, its 2px halo straddling the edge; open or its card hovered, larger. */
 export const dotRadius = (grown: boolean) => (grown ? 8 : 6);
 /** A district's soft band inside its boundary. */
-const districtBand = (emphasized: boolean) => ({
+export const districtBand = (emphasized: boolean) => ({
   weight: emphasized ? 20 : 14,
   opacity: emphasized ? 0.3 : 0.2,
 });
@@ -87,14 +88,14 @@ export function bandWeight(project: ListProject, emphasized: boolean) {
 }
 
 /** A line's kind, once decided on: a proposal is drawn plain. */
-const lineMode = (project: ListProject) =>
+export const lineMode = (project: ListProject) =>
   project.geometryType === "line" && project.status !== "proposed"
     ? transportMode(project.categories)
     : null;
 
 /** A status colour a little more vivid, for an alignment under the pointer; one per status. */
 const brightened = new Map<string, string>();
-const brighter = (hex: string) => {
+export const brighter = (hex: string) => {
   let bright = brightened.get(hex);
   if (bright === undefined) brightened.set(hex, (bright = brighten(hex)));
   return bright;
@@ -230,7 +231,7 @@ const shownFrom = (drawn: Drawn) => Math.min(glZoom(drawn.dotZoom), 99);
  * time the list changes (a filter, say), its unchanged projects as drawn.
  */
 const innerWidths = new WeakMap<XY[], number>();
-function innerWidthOf(ring: XY[]) {
+export function innerWidthOf(ring: XY[]) {
   let width = innerWidths.get(ring);
   if (width === undefined) innerWidths.set(ring, (width = innerWidth(ring)));
   return width;
@@ -597,6 +598,40 @@ export function projectSources(shapes: GeoJSON.FeatureCollection, dots: GeoJSON.
     },
     [dotSource]: { type: "geojson", data: dots, promoteId: "id", buffer: 16 },
   } satisfies Record<string, maplibregl.GeoJSONSourceSpecification>;
+}
+
+/** The sources' data for the projects as drawn. */
+export type ProjectData = { shapes: GeoJSON.FeatureCollection; dots: GeoJSON.FeatureCollection };
+export const emptyProjectData = (): ProjectData => ({ shapes: emptyCollection(), dots: emptyCollection() });
+
+/**
+ * The projects as MapLibre draws them: their data in the two sources, each
+ * one's state as its features' state; with the data as last given, for a
+ * style set afresh to carry.
+ */
+export function maplibreProjectSink(map: maplibregl.Map): ProjectSink & { readonly data: ProjectData } {
+  let data = emptyProjectData();
+  return {
+    setDrawn(list) {
+      data = {
+        shapes: { type: "FeatureCollection", features: list.flatMap((entry) => shapeFeature(entry) ?? []) },
+        dots: { type: "FeatureCollection", features: list.map(dotFeature) },
+      };
+      map.getSource<maplibregl.GeoJSONSource>(shapeSource)?.setData(data.shapes);
+      map.getSource<maplibregl.GeoJSONSource>(dotSource)?.setData(data.dots);
+    },
+    shape: (id, state) => map.setFeatureState({ source: shapeSource, id }, featureState(state)),
+    dot: (id, state) => map.setFeatureState({ source: dotSource, id }, featureState(state)),
+    appear: (id, progress) => map.setFeatureState({ source: dotSource, id }, appearState(progress)),
+    forget(id) {
+      map.removeFeatureState({ source: shapeSource, id });
+      map.removeFeatureState({ source: dotSource, id });
+    },
+    alive: () => mapAlive(map),
+    get data() {
+      return data;
+    },
+  };
 }
 
 // ---------------------------------------------------------------------------

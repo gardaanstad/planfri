@@ -80,45 +80,47 @@ export function withBusRoute(
   };
 }
 
-/** Draws the route of the line `show` is given, until shown another or none. */
-export function busRoute(map: maplibregl.Map) {
+/** Draws the route of the line `show` is given (by `draw`: its paths, in its colour, or none), until shown another or none. */
+export function busRoute(draw: (paths: [number, number][][] | null, color: string) => void) {
   let current: string | null = null;
   let color = "";
-  const set = (data: GeoJSON.FeatureCollection) => {
-    routes.set(map, data);
-    // Gone with the map, if it went first.
-    if (mapAlive(map)) map.getSource<maplibregl.GeoJSONSource>(routeSource)?.setData(data);
-  };
-
   return {
     show(line: string | null, nextColor: string) {
       if (line === current && nextColor === color) return;
       const same = line === current;
       current = line;
       color = nextColor;
-      if (!same || !line) set(none());
+      if (!same || !line) draw(null, "");
       if (!line) return;
       void pathsOf(line).then((drawn) => {
         if (current !== line) return;
-        if (!drawn) return set(none());
-        set({
-          type: "FeatureCollection",
-          features: [
-            {
-              type: "Feature",
-              geometry: {
-                type: "MultiLineString",
-                coordinates: drawn.map((path) => path.map(([lat, lng]) => [lng, lat])),
-              },
-              properties: { color },
-            },
-          ],
-        });
+        draw(drawn, color);
       });
     },
     remove() {
       current = null;
-      set(none());
+      draw(null, "");
     },
+  };
+}
+
+/** MapLibre's map's route: its source's data set (the style carries it, so a style set afresh keeps it). */
+export function maplibreRoute(map: maplibregl.Map) {
+  return (paths: [number, number][][] | null, color: string) => {
+    const data: GeoJSON.FeatureCollection = paths
+      ? {
+          type: "FeatureCollection",
+          features: [
+            {
+              type: "Feature",
+              geometry: { type: "MultiLineString", coordinates: paths.map((path) => path.map(([lat, lng]) => [lng, lat])) },
+              properties: { color },
+            },
+          ],
+        }
+      : none();
+    routes.set(map, data);
+    // Gone with the map, if it went first.
+    if (mapAlive(map)) map.getSource<maplibregl.GeoJSONSource>(routeSource)?.setData(data);
   };
 }

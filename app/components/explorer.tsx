@@ -92,7 +92,7 @@ import {
   type ListDensity,
   type MapView,
 } from "../lib/explore-state";
-import type { MapApi, MapContextMenuAt, MapViewChange } from "./project-map";
+import type { MapApi, MapContextMenuAt, MapViewChange } from "./map-api";
 import OffMapGroup from "./off-map-group";
 import {
   extentPoints,
@@ -208,6 +208,8 @@ import { openProfileEvent } from "../lib/profile-overlay";
 import type { SidebarMode } from "./sidebar-panel";
 import { DrawSurface, DrawSurfaceProvider } from "./draw-surface";
 import WelcomeRow from "./welcome-row";
+import MapStill from "./map-still";
+import { maplibreChosen } from "../lib/renderer-choice";
 import {
   EdgeBlur,
   edgeReach,
@@ -805,8 +807,13 @@ function usePreloadPanels() {
 }
 // The map only renders once the page has hydrated; its code is fetched
 // meanwhile, as soon as this module runs in the browser, so it's ready then.
-let mapCode: Promise<typeof import("./project-map")> | null = null;
-const loadMap = () => (mapCode ??= import("./project-map"));
+let mapCode: Promise<typeof import("./map-shell")> | null = null;
+const loadMap = () =>
+  (mapCode ??= maplibreChosen()
+    ? // MapLibre alone, where chosen (lib/renderer-choice.ts): it takes the
+      // same props.
+      (import("./project-map") as Promise<typeof import("./map-shell")>)
+    : import("./map-shell"));
 // Not in Lesemodus, which doesn't show it: it loads once the map is asked
 // for. Lesemodus is instant from its first render (see `setInstantMotion`).
 if (typeof window !== "undefined") {
@@ -819,7 +826,11 @@ const ProjectMap = dynamic(() => loadMap(), {
     // Under the phone's bar (z-650), so the search and the account are
     // there from the first paint rather than once the map's code is in;
     // on phones its words stand above the list's sheet, where they're seen.
-    <div className="absolute inset-0 z-[600] flex flex-col items-center justify-center gap-[15px] bg-surface-muted text-ui text-muted max-md:pb-[45dvh]">
+    <div
+      className="absolute inset-0 z-[600] flex flex-col items-center justify-center gap-[15px] bg-surface-muted text-ui text-muted max-md:pb-[45dvh]"
+      // Not over the map's still (map-still.css).
+      data-map-loading=""
+    >
       <MapIcon size={24} />
       <span>Laster kartet …</span>
     </div>
@@ -838,6 +849,7 @@ export default memo(function Explorer({
   initialSearch = "",
   mobileHint = false,
   initialReading = false,
+  still,
 }: {
   initialProjectId?: string;
   initialProfile?: string;
@@ -851,6 +863,11 @@ export default memo(function Explorer({
   mobileHint?: boolean;
   /** Lesemodus, chosen in this browser (see `reading-mode.tsx`). */
   initialReading?: boolean;
+  /**
+   * On the server: the projects' marks for the map's still, as the map will
+   * draw them (server/map-still.ts). Never in the browser.
+   */
+  still?: (projects: ListProject[]) => string;
 }) {
   usePreloadPanels();
   const isMobile = useMediaQuery(mobileQuery, mobileHint);
@@ -1631,6 +1648,17 @@ export default memo(function Explorer({
   // The map takes what it shows at low priority: what opens (an entry, its
   // list) paints first, the map's marks after.
   const mapShownProjects = useDeferredValue(shownMapProjects);
+  // The map opens on Norway, as its still shows it (lib/map-still.ts): the
+  // map's own address, with nothing in its query and the map in sight.
+  const [stillFirst] = useState(
+    () =>
+      !initialProjectId &&
+      !initialProfile &&
+      !initialEntry &&
+      !initialPanel &&
+      !initialSearch &&
+      !initialReading,
+  );
 
   // The project and profile panels keep theirs while sliding away.
   const [panelPostId, setPanelPostId] = useState(postId);
@@ -5054,6 +5082,11 @@ export default memo(function Explorer({
                   } as CSSProperties)
             }
           >
+            {/* The map's still, under it until it has drawn its first
+                view of Norway: only where it opens on that view. */}
+            {stillFirst && (
+              <MapStill marks={still ? still(shownMapProjects) : undefined} />
+            )}
             {/* Desktop: a project being drawn takes the map beside the
                 sidebar. */}
             {/* Where the editor draws a project (see `useDrawSurface`). */}

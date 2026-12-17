@@ -9,6 +9,8 @@ const minWidth = 360;
 const maxWidth = 760;
 // The map keeps at least this much of the window.
 const minMap = 360;
+/** How the sidebar is sized, for the map's still to frame as the map will (`lib/map-still.ts`). */
+export const panelSizing = { key: storageKey, min: minWidth, max: maxWidth, minMap, share: 0.32, narrowest: 452, widest: 480 };
 // Narrower, the sidebar's controls give way (`narrow:`, see globals.css):
 // its list's 450px inside the sheet's 1px border.
 const narrowBelow = 452;
@@ -19,14 +21,15 @@ const largeKeyStep = 64;
  * The widest the panel is before anyone resizes it, on a wide window; what
  * its photos are fetched for (`panelImageSizes` in panel-image.ts).
  */
-export const defaultMaxWidth = 480;
+export const defaultMaxWidth = panelSizing.widest;
 
 /**
  * The width the panel has before anyone resizes it: 32% of the window, but
  * never narrow (450px inside its 1px border), where the bar's and the foot's names give way.
  */
 function defaultWidth() {
-  return Math.round(Math.min(Math.max(window.innerWidth * 0.32, 452), defaultMaxWidth));
+  const { share, narrowest, widest } = panelSizing;
+  return Math.round(Math.min(Math.max(window.innerWidth * share, narrowest), widest));
 }
 function bounds() {
   const min = minWidth;

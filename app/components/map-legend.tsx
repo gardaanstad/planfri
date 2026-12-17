@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { cx } from "../lib/cn";
 import { statuses, statusOrder } from "../lib/data";
 import { speedScale, speedUnknown } from "../lib/transit";
-import type { BaseTone } from "./map-style";
+import type { BaseTone } from "./base-style";
 import { proposedDashes, railDashes } from "./map-projects";
 
 /**

@@ -6,7 +6,7 @@
  */
 import maplibregl from "maplibre-gl";
 import { type TransitFile, transitFiles } from "../lib/transit";
-import { type TransitPacked, transitPackCode, unpackFeatures } from "../lib/transit-pack";
+import { readPacked as readPackedFile, transitPackCode } from "../lib/transit-pack";
 
 const scheme = typeof location === "undefined" ? "https:" : location.protocol;
 const pack = transitPackCode(scheme);
@@ -24,9 +24,5 @@ export const transitSourceData = (file: TransitFile) =>
   `${pack.prefix}${new URL(transitFiles[file], location.href).href.slice(scheme.length)}`;
 
 /** A packed file, unpacked on the page. */
-export async function readPacked<T>(file: TransitFile) {
-  const response = await fetch(transitFiles[file]);
-  if (!response.ok) throw new Error(`${response.status}`);
-  return unpackFeatures((await response.json()) as TransitPacked) as T;
-}
+export const readPacked = <T>(file: TransitFile) => readPackedFile<T>(transitFiles[file]);
 

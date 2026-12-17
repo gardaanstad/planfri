@@ -1335,12 +1335,12 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     const sheet = page.getByRole("dialog", { name: "Kartlag" });
     await expect(sheet).toBeVisible();
     await expect(page.getByRole("group", { name: "Kartlag" })).toHaveCount(0);
-    await sheet.getByRole("button", { name: "Gatekart", exact: true }).tap();
-    await expect(map).toHaveAttribute("data-map-style", "streets");
+    await sheet.getByRole("button", { name: "OpenStreetMap", exact: true }).tap();
+    await expect(map).toHaveAttribute("data-map-style", "osm");
     // It stays open as layers are chosen, so they can be compared.
     await expect(sheet).toBeVisible();
     await expect(
-      sheet.getByRole("button", { name: "Gatekart", exact: true }),
+      sheet.getByRole("button", { name: "OpenStreetMap", exact: true }),
     ).toHaveAttribute("aria-pressed", "true");
     await sheet.getByRole("button", { name: "Oversiktskart", exact: true }).tap();
     await expect(map).toHaveAttribute("data-map-style", "standard");
@@ -1682,9 +1682,9 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     );
     // Choosing a layer leaves it open, so layers can be compared.
     await trigger.click();
-    const streets = popup.getByRole("button", { name: "Gatekart", exact: true });
-    await streets.click();
-    await expect(streets).toHaveAttribute("aria-pressed", "true");
+    const osm = popup.getByRole("button", { name: "OpenStreetMap", exact: true });
+    await osm.click();
+    await expect(osm).toHaveAttribute("aria-pressed", "true");
     await expect(popup).toBeVisible();
   });
 
@@ -2776,14 +2776,15 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await page.goto("/?kart=59.9100,10.7500,10");
     const group = page.locator(`.project-cluster[data-cluster~="${project.id}"]`);
     await expect(group).toBeVisible();
-    // Hovering touches the existing markers; nothing is redrawn.
-    await page.locator(".maplibregl-canvas-container").evaluate((pane) => {
+    // Hovering touches the existing markers; nothing is redrawn. (What
+    // holds them is the map's: MapLibre's canvas container, or its own.)
+    await group.evaluate((marker) => {
       const changes = { count: 0 };
       Object.assign(window, { markerChanges: changes });
       new MutationObserver((records) => {
         for (const record of records)
           changes.count += record.addedNodes.length + record.removedNodes.length;
-      }).observe(pane, { childList: true, subtree: true });
+      }).observe(marker.parentElement!, { childList: true, subtree: true });
     });
     await card(page, project.title).hover();
     await expect(group).toHaveClass(/is-highlighted/);
@@ -3521,18 +3522,18 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       expect(await rows()).toEqual(before);
     });
 
-  test("the street and OpenStreetMap maps load", async ({ page }) => {
+  test("the OpenStreetMap map loads, and the overview again after it", async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem("planfri:basemap", "on"));
     await page.goto(oslo);
     const basemap = page.locator("[data-basemap]");
     await expect(basemap).toHaveAttribute("data-basemap", "idle", { timeout: 20_000 });
     await page.getByRole("button", { name: "Kartlag", exact: true }).click();
-    await page.getByRole("button", { name: "Gatekart", exact: true }).click();
-    await expect(basemap).toHaveAttribute("data-map-style", "streets");
-    await expect(basemap).toHaveAttribute("data-basemap", "idle", { timeout: 20_000 });
-    // The menu stays open while layers are compared.
     await page.getByRole("button", { name: "OpenStreetMap", exact: true }).click();
     await expect(basemap).toHaveAttribute("data-map-style", "osm");
+    await expect(basemap).toHaveAttribute("data-basemap", "idle", { timeout: 20_000 });
+    // The menu stays open while layers are compared.
+    await page.getByRole("button", { name: "Oversiktskart", exact: true }).click();
+    await expect(basemap).toHaveAttribute("data-map-style", "standard");
     await expect(basemap).toHaveAttribute("data-basemap", "idle", { timeout: 20_000 });
     await expect(page.getByText("Kartet kunne ikke lastes")).toHaveCount(0);
   });

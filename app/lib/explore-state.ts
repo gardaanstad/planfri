@@ -103,12 +103,13 @@ export function exploreSearch(state: ExploreState) {
   return search ? `?${search}` : "";
 }
 
-const storageKey = "planfri-map-view";
+/** Where the map was last left (also read by the still's head script, `lib/map-still.ts`). */
+export const mapViewKey = "planfri-map-view";
 
 /** The last map position in this browser, for visits without one in the URL. */
 export function storedMapView() {
   try {
-    const stored = JSON.parse(localStorage.getItem(storageKey) || "null");
+    const stored = JSON.parse(localStorage.getItem(mapViewKey) || "null");
     return stored ? parseView(`${stored.center},${stored.zoom}`) : null;
   } catch {
     return null;
@@ -117,7 +118,7 @@ export function storedMapView() {
 
 export function storeMapView(view: MapView) {
   try {
-    localStorage.setItem(storageKey, JSON.stringify(view));
+    localStorage.setItem(mapViewKey, JSON.stringify(view));
   } catch {
     /* The map still works without browser storage. */
   }
@@ -234,7 +235,7 @@ export function subscribeLegend(callback: () => void) {
   };
 }
 
-const timeTravelKey = "planfri-map-time-travel";
+export const timeTravelKey = "planfri-map-time-travel";
 const timeTravelEvent = "planfri-map-time-travel";
 let timeTravelFallback = false;
 
@@ -267,7 +268,7 @@ export function subscribeTimeTravel(callback: () => void) {
   };
 }
 
-const projectsHiddenKey = "planfri-map-projects-hidden";
+export const projectsHiddenKey = "planfri-map-projects-hidden";
 const projectsHiddenEvent = "planfri-map-projects-hidden";
 let projectsHiddenFallback = false;
 
@@ -333,7 +334,7 @@ export function subscribeDrawSnap(callback: () => void) {
   };
 }
 
-const transitKey = "planfri-map-transit";
+export const transitKey = "planfri-map-transit";
 const transitEvent = "planfri-map-transit";
 let transitFallback = false;
 

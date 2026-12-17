@@ -7,3 +7,26 @@ export const basemapOrigin = "https://tiles.openfreemap.org";
 export const tileIndexUrl = `${basemapOrigin}/planet`;
 /** Builds for the specs (NEXT_PUBLIC_BASEMAP=off) leave the base map out. */
 export const basemapBuilt = process.env.NEXT_PUBLIC_BASEMAP !== "off";
+
+/**
+ * Whether the base map is drawn: builds for the specs leave it out (drawing
+ * vector tiles with software WebGL is slow there and loads them over the
+ * network), unless a spec that needs it opts in with
+ * `localStorage["planfri:basemap"] = "on"`.
+ */
+export function basemapEnabled() {
+  if (basemapBuilt) return true;
+  try {
+    return localStorage.getItem("planfri:basemap") === "on";
+  } catch {
+    return false;
+  }
+}
+
+/** The base maps' credits, as the map's corner shows them. */
+export const mapAttribution =
+  '<a href="https://openfreemap.org" target="_blank" rel="noreferrer">OpenFreeMap</a> &copy; <a href="https://www.openmaptiles.org/" target="_blank" rel="noreferrer">OpenMapTiles</a> &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>';
+export const osmAttribution =
+  '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>';
+/** The transit layer's, after the base map's. */
+export const enturCredit = 'Rutedata <a href="https://entur.no" target="_blank" rel="noreferrer">Entur</a>';

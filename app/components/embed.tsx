@@ -15,7 +15,8 @@ import { statusTone, textLink, wrapTitle } from "../lib/ui";
 import { BrandMark } from "./brand-mark";
 import PhaseTimeline from "./phase-timeline";
 
-const ProjectMap = dynamic(() => import("./project-map"), { ssr: false });
+// The map's own renderer, MapLibre where it can't draw (map-shell.tsx).
+const ProjectMap = dynamic(() => import("./map-shell"), { ssr: false });
 
 /** A project opens on Planfri itself, in a new tab, never inside the frame. */
 function openOnPlanfri(site: string, projects: Project[], id: string | null) {

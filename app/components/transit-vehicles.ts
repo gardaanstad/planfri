@@ -14,7 +14,6 @@
  * (transit-snap.ts); buses, and those far from any line, stay where they
  * say they are.
  */
-import maplibregl from "maplibre-gl";
 import { followVehicles, type Vehicle, type VehicleMode, type VehicleScope } from "../lib/entur-vehicles";
 import { reducedMotion } from "../lib/media";
 import {
@@ -35,11 +34,24 @@ import {
   transitModeLabels,
 } from "../lib/transit";
 import { busRoute } from "./transit-route";
-import { loadSnapNetwork } from "./transit-state";
-import { busZoom, type Drawn, placeOf, positionOf, vehicleLayer } from "./transit-vehicle-layer";
+import { busZoom, type Drawn, placeOf, positionOf, vehicleLayer, type VehicleLayerHost } from "./transit-vehicle-layer";
+import type { MapSurface } from "./map-surface";
 import type { Point } from "../lib/data";
 import { mapTooltip } from "./map-tooltip";
-import { pointOf, zoomOf } from "./map-view";
+import { pointOf } from "./map-view";
+
+/** What vehicles need of the map they're shown on: MapLibre's (map-transit.ts) or the own one's (gl-transit-layer.ts). */
+export type VehicleHost = {
+  surface: MapSurface;
+  /** The view's bounds, in degrees. */
+  bounds: () => Area;
+  /** The network's corridors, to put vehicles on their lines. */
+  network: () => Promise<SnapNetwork>;
+  /** Draws an open bus's route (its paths, in its colour), or none. */
+  route: (paths: [number, number][][] | null, color: string) => void;
+  /** What the vehicles are drawn with. */
+  layer: VehicleLayerHost;
+};
 
 /** Below this zoom the map shows too much to read vehicles from, but for trains, from further out. */
 export const vehicleZoom = 12;
@@ -177,24 +189,21 @@ const holds = (outer: Area, inner: Area) =>
   inner.south >= outer.south && inner.north <= outer.north && inner.west >= outer.west && inner.east <= outer.east;
 
 /**
- * Shows vehicles on the map until `stop`, drawn under the layer `before`
- * names. `lines` gives each line its colour; `onPick` hears a vehicle's
+ * Shows vehicles on the map its host gives until `stop`. `lines` gives each line its colour; `onPick` hears a vehicle's
  * card open (or close, with null); `onLoading`, whether the vehicles of
  * the area just followed are still to come. The map passes on the
  * pointer: `hover` and `press` take a point on its container and say
  * whether a vehicle is there.
  */
 export function showVehicles(
-  map: maplibregl.Map,
+  host: VehicleHost,
   lines: Map<string, TransitLine>,
   {
     onPick,
     onLoading,
-    before,
   }: {
     onPick?: (vehicle: Vehicle | null) => void;
     onLoading?: (loading: boolean) => void;
-    before?: string | (() => string);
   } = {},
 ) {
   const moving = reducedMotion() ? 0 : glide;
@@ -211,11 +220,8 @@ export function showVehicles(
   let pending: Vehicle[] = [];
   let flushing: ReturnType<typeof setTimeout> | undefined;
 
-  const pointAt = (item: Drawn, now: number): Point => pointOf(positionOf(item, now, zoomOf(map)));
-  const lngLatOf = (item: Drawn, now: number): [number, number] => {
-    const [lat, lng] = pointAt(item, now);
-    return [lng, lat];
-  };
+  const surface = host.surface;
+  const pointAt = (item: Drawn, now: number): Point => pointOf(positionOf(item, now, surface.zoom()));
 
   // The network's corridors, once read, to put vehicles on their lines.
   let network: SnapNetwork | null = null;
@@ -310,7 +316,7 @@ export function showVehicles(
   };
 
   // Hovering names a vehicle; the tooltip rides along as it glides.
-  const tip = mapTooltip(map, { className: "project-tooltip", offset: -10 });
+  const tip = mapTooltip(surface, { className: "project-tooltip", offset: -10 });
   // An open vehicle's card, over the projects, above the vehicle.
   const card = document.createElement("div");
   card.className = "transit-vehicle-card";
@@ -318,24 +324,22 @@ export function showVehicles(
   const cardIcon = document.createElement("div");
   cardIcon.className = "transit-vehicle-card-icon";
   cardIcon.append(card);
-  const cardMarker = new maplibregl.Marker({ element: cardIcon, anchor: "center" });
+  const cardMarker = surface.marker(cardIcon);
   cardIcon.removeAttribute("role");
   cardIcon.addEventListener("click", (event) => {
     // A press on the card isn't one on the map; inside it only its ✕ does anything.
     event.stopPropagation();
     if ((event.target as Element | null)?.closest("[data-close]")) pick(null);
   });
-  let cardShown = false;
 
   // An open bus's line, which the transit diagram doesn't draw.
-  const route = busRoute(map);
+  const route = busRoute(host.route);
   const showRoute = () =>
     route.show(open?.bus ? open.vehicle.line : null, open ? colorOf(open.vehicle, lines.get(open.vehicle.line)) : "");
 
-  const layer = vehicleLayer(map, {
-    before,
+  const layer = vehicleLayer(host.layer, {
     onFrame: (now) => {
-      if (open) cardMarker.setLngLat(lngLatOf(open, now));
+      if (open) cardMarker.setAt(pointAt(open, now));
       if (hovered && tip.point) tip.move(pointAt(hovered, now));
     },
   });
@@ -366,12 +370,9 @@ export function showVehicles(
     open = next;
     if (open) {
       fillCard(card, open.vehicle, lines.get(open.vehicle.line));
-      cardMarker.setLngLat(lngLatOf(open, performance.now()));
-      if (!cardShown) cardMarker.addTo(map);
-      cardShown = true;
+      cardMarker.setAt(pointAt(open, performance.now()));
     } else {
       cardMarker.remove();
-      cardShown = false;
     }
     showRoute();
     showTip();
@@ -445,7 +446,8 @@ export function showVehicles(
   };
 
   // Once the network is in, those shown so far are put on their lines.
-  void loadSnapNetwork(map)
+  void host
+    .network()
     .then((loaded) => {
       if (stopped) return;
       network = loaded;
@@ -465,7 +467,7 @@ export function showVehicles(
 
   /** Follows the view, with some to spare: trains alone far out, buses too close enough in. */
   const follow = () => {
-    const zoom = zoomOf(map);
+    const zoom = surface.zoom();
     if (document.hidden || zoom < trainZoom) {
       if (zoom < trainZoom && shown.size) {
         for (const [id, item] of shown) forgetOne(id, item);
@@ -476,8 +478,7 @@ export function showVehicles(
       feed.follow(null, "transit");
       return;
     }
-    const seen = map.getBounds();
-    const view: Area = { south: seen.getSouth(), west: seen.getWest(), north: seen.getNorth(), east: seen.getEast() };
+    const view: Area = host.bounds();
     const scope: VehicleScope = zoom >= busZoom ? "all" : zoom >= vehicleZoom ? "transit" : "trains";
     const span = (bounds: Area) => bounds.north - bounds.south;
     // Zoomed in a long way, a smaller area brings fewer vehicles.
@@ -490,7 +491,7 @@ export function showVehicles(
     flush();
   };
   const visibility = () => follow();
-  map.on("moveend", follow);
+  surface.on("moveend", follow);
   document.addEventListener("visibilitychange", visibility);
   follow();
 
@@ -523,7 +524,7 @@ export function showVehicles(
       stopped = true;
       clearTimeout(flushing);
       feed.stop();
-      map.off("moveend", follow);
+      surface.off("moveend", follow);
       document.removeEventListener("visibilitychange", visibility);
       tip.remove();
       cardMarker.remove();

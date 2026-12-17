@@ -13,7 +13,7 @@
  * the change, and how far the base's own runs spread (`noise`): a change
  * within it is no change. Builds of the base are kept for the next run.
  *
- *   bun scripts/perf.ts --ab [--ref <rev>] [--runs 7] [--profile mobile] …
+ *   bun scripts/perf.ts --ab [--ref <rev>] [--runs 7] [--profile mobile] [--open] …
  *   bun scripts/perf.ts http://localhost:3940 http://localhost:3941 …
  *
  * The map (MapLibre) always loads its base map unless the build had
@@ -26,6 +26,11 @@
  *           mobile  = 390×844 phone UA, CPU 6× slower, 1.6 Mbit/s 150 ms RTT (slow 4G).
  * Each run is a fresh context (cold HTTP cache, no localStorage) except
  * the welcome row and place hint dismissed, as in the specs.
+ *
+ * The map's times: `mapStill` its still's picture painted (lib/map-still.ts),
+ * `mapShown` a map first in sight (that picture, or the map's first frame of
+ * base tiles), `baseDrawn` that first frame, `basemap` the base map's first
+ * view drawn in full (where the map takes over from its still).
  *
  * `--visit` picks which load is measured:
  *   first    (default) the first visit, as above;
@@ -74,6 +79,8 @@ const runs = Number(opt("runs", "5"));
 const profileArg = opt("profile", "both");
 const path = opt("path", "/");
 const interaction = !args.includes("--no-interaction");
+/** Opens the list's first project once the map is in, and measures what that costs (`open_*`). */
+const openProject = args.includes("--open");
 const jsonOut = opt("json", "");
 const gpu = args.includes("--gpu");
 const visit = opt("visit", "first");
@@ -246,11 +253,24 @@ async function tapWorkers(browser: Browser, profile: Profile, tally: () => Tally
 async function measure(page: Page, profile: Profile, tally: Tally, navigate: () => Promise<unknown>, interact: boolean) {
   const t0 = Date.now();
   await navigate();
-  await page.waitForFunction(
-    () => (window as unknown as { __perf: Record<string, number> }).__perf.mapDots,
-    null,
-    { timeout: 120_000 },
-  );
+  await page
+    .waitForFunction(() => (window as unknown as { __perf: Record<string, number> }).__perf.mapDots, null, { timeout: 120_000 })
+    .catch(async (error: unknown) => {
+      // What the page had come to, to tell a hang from a slow load.
+      const state = await page
+        .evaluate(() => ({
+          url: location.href,
+          maps: [...document.querySelectorAll("[data-map-shell] > div > div")].map((element) =>
+            [...element.attributes].map((attribute) => `${attribute.name}=${attribute.value}`).join(" "),
+          ),
+          dots: document.querySelectorAll("[data-project-dot]").length,
+          groups: document.querySelectorAll("[data-cluster]").length,
+          hydrated: document.documentElement.hasAttribute("data-hydrated"),
+        }))
+        .catch(() => null);
+      console.error("No project dots on the map:", JSON.stringify(state));
+      throw error;
+    });
   await page
     .waitForFunction(() => (window as unknown as { __perf: Record<string, number> }).__perf.projectsDrawn, null, {
       timeout: 20_000,
@@ -280,6 +300,9 @@ async function measure(page: Page, profile: Profile, tally: Tally, navigate: () 
       projectsDrawn: p.projectsDrawn ?? 0,
       baseDrawn: p.baseDrawn ?? 0,
       basemap: p.basemap ?? 0,
+      // A map in sight: the still's picture, or else the map's first base frame.
+      mapStill: p.mapStill ?? 0,
+      mapShown: p.mapStill ? Math.min(p.mapStill, p.baseDrawn || Infinity) : (p.baseDrawn ?? 0),
       tbt: p.tbt,
       longTasks: p.longTasks,
       cls: p.cls,
@@ -297,6 +320,28 @@ async function measure(page: Page, profile: Profile, tally: Tally, navigate: () 
     net_kb: tally.netBytes / 1024,
     sw_served: tally.fromWorker,
   };
+
+  if (openProject) {
+    // A project opened from the list: the panel opens and the map frames it.
+    // What it costs: blocking time and the longest task in the two seconds
+    // after the press, and when the map has drawn the project's view.
+    const card = page.locator("[data-card-link]").first();
+    if (await card.count()) {
+      const t0 = await page.evaluate(() => performance.now());
+      await card.click();
+      const moved = await page
+        .waitForFunction(() => document.querySelector('[data-basemap="loading"]'), null, { timeout: 1500 })
+        .then(() => true, () => false);
+      if (moved) await page.waitForFunction(() => document.querySelector('[data-basemap="idle"]'), null, { timeout: 30_000 }).catch(() => {});
+      const t1 = await page.evaluate(() => performance.now());
+      await page.waitForTimeout(Math.max(0, 2000 - (t1 - t0)) + 200);
+      const tasks = await page.evaluate(() => (window as unknown as { __tasks?: number[][] }).__tasks ?? []);
+      const after = tasks.filter(([start]) => start >= t0 && start < t0 + 2000);
+      result.open_settled = moved ? t1 - t0 : 0;
+      result.open_tbt = after.reduce((sum, [, duration]) => sum + Math.max(0, duration - 50), 0);
+      result.open_longest = Math.max(0, ...after.map(([, duration]) => duration));
+    }
+  }
 
   if (interact) {
     // The map is panned first: on phones the list scroll raises the drawer
@@ -410,21 +455,33 @@ async function once(profile: Profile) {
     new PerformanceObserver((l) => {
       for (const e of l.getEntries()) w.__perf.lcp = e.startTime;
     }).observe({ type: "largest-contentful-paint", buffered: true });
+    // The map's still painted (lib/map-still.ts): its picture's element timing.
+    try {
+      new PerformanceObserver((l) => {
+        for (const e of l.getEntries() as unknown as { identifier: string; renderTime: number; loadTime: number }[])
+          if (e.identifier === "map-still" && !w.__perf.mapStill) w.__perf.mapStill = e.renderTime || e.loadTime;
+      }).observe({ type: "element", buffered: true });
+    } catch {
+      // No element timing: no still measured.
+    }
     new PerformanceObserver((l) => {
       for (const e of l.getEntries()) {
         w.__perf.longTasks++;
         w.__perf.tbt += Math.max(0, e.duration - 50);
+        ((w as unknown as { __tasks: number[][] }).__tasks ??= []).push([e.startTime, e.duration]);
       }
     }).observe({ type: "longtask", buffered: true });
     new PerformanceObserver((l) => {
       for (const e of l.getEntries() as unknown as { value: number; hadRecentInput: boolean }[])
         if (!e.hadRecentInput) w.__perf.cls += e.value;
     }).observe({ type: "layout-shift", buffered: true });
-    // Map drawn: the first project dot on the map. Base map shown: all its
+    // Map drawn: the first project dot (or group) on the map. Base map shown: all its
     // tiles for the first view in (the map's own data-basemap, which both
     // the Leaflet and the MapLibre map set), not merely its canvas made.
     const mo = new MutationObserver(() => {
-      if (!w.__perf.mapDots && document.querySelector("[data-project-map] .project-dot, [data-project-map] [data-project-dot]")) {
+      // A view with every project in a group has no dot: its groups, made
+      // as the dots are, count.
+      if (!w.__perf.mapDots && document.querySelector("[data-project-map] .project-dot, [data-project-map] [data-project-dot], [data-project-map] [data-cluster]")) {
         w.__perf.mapDots = performance.now();
       }
       if (!w.__perf.hydrated && document.documentElement.hasAttribute("data-hydrated")) {
@@ -454,6 +511,10 @@ async function once(profile: Profile) {
       off: (type: string, listener: () => void) => void;
       queryRenderedFeatures: (options: { layers: string[] }) => { state: Record<string, unknown> }[];
     };
+    type GlMapLike = {
+      on: (type: string, listener: (info?: { tiles: number; dots: number }) => void) => void;
+      off: (type: string, listener: (info?: { tiles: number; dots: number }) => void) => void;
+    };
     const findMap = (): GlMap | null => {
       const element = document.querySelector("[data-map-view]") as (Element & { mapForTests?: GlMap }) | null;
       if (!element) return null;
@@ -474,6 +535,18 @@ async function once(profile: Profile) {
       return null;
     };
     const watch = () => {
+      // The map's own renderer (planfri-map.tsx) says what each frame drew.
+      const gl = (document.querySelector("[data-map-view]") as (Element & { glMapForTests?: GlMapLike }) | null)?.glMapForTests;
+      if (gl) {
+        const drawn = (info?: { tiles: number; dots: number }) => {
+          if (!info) return;
+          if (!w.__perf.baseDrawn && info.tiles > 0) w.__perf.baseDrawn = performance.now();
+          if (!w.__perf.projectsDrawn && info.dots > 0) w.__perf.projectsDrawn = performance.now();
+          if (w.__perf.baseDrawn && w.__perf.projectsDrawn) gl.off("render", drawn);
+        };
+        gl.on("render", drawn);
+        return;
+      }
       const map = findMap();
       if (!map) return requestAnimationFrame(watch);
       const drawn = () => {

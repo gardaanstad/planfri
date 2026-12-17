@@ -5,16 +5,15 @@
  * focus, the keyboard and assistive technology. They're also what specs
  * find a project or candidate by. Styled in project-map.css.
  */
-import type maplibregl from "maplibre-gl";
 import { type Box, screenOf, type View } from "./map-view";
 
-/** A layer of stand-ins over the map, under its markers and tooltips. */
-export function standInLayer(map: maplibregl.Map, { hook = false }: { hook?: boolean } = {}) {
+/** A layer of stand-ins over the map (in its container), under its markers and tooltips. */
+export function standInLayer(container: HTMLElement, { hook = false }: { hook?: boolean } = {}) {
   const layer = document.createElement("div");
   layer.className = "map-stand-ins";
   // The projects' layer, for tests.
   if (hook) layer.setAttribute("data-map-stand-ins", "");
-  map.getContainer().append(layer);
+  container.append(layer);
   return layer;
 }
 

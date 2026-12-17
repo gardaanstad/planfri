@@ -173,18 +173,32 @@ const signPrefix = "planfri-road";
 const signFont = () =>
   `600 10px ${getComputedStyle(document.body).fontFamily || "sans-serif"}`;
 
+/** A plate's image's name: its tone, where its road is, and its numbers. */
+export const roadSignId = (tone: RoadTone, abroad: boolean, ref: string) => `${signPrefix}:${tone}:${abroad ? "abroad" : "norway"}:${ref}`;
+
 /**
  * A road's numbers as plates side by side ("E 6;E 16", "150;Ring 3"), drawn
  * when the map first asks for them: a border runs just inside a green
  * plate's edge, around a white one's, and a ring road's has round ends.
  */
 export function addRoadSign(map: maplibregl.Map, id: string) {
-  const [prefix, tone, where, ...rest] = id.split(":");
-  if (prefix !== signPrefix || (tone !== "light" && tone !== "dark")) return false;
+  if (!id.startsWith(`${signPrefix}:`)) return false;
   if (map.hasImage(id)) return true;
+  const image = roadSignImage(id);
+  if (image) map.addImage(id, image.data, { pixelRatio: image.ratio });
+  return true;
+}
+
+/**
+ * A plate's image as `roadSignId` names it, at twice its size in CSS pixels
+ * (`ratio`); null for a name that isn't a plate's, or with no canvas.
+ */
+export function roadSignImage(id: string): { data: ImageData; ratio: number } | null {
+  const [prefix, tone, where, ...rest] = id.split(":");
+  if (prefix !== signPrefix || (tone !== "light" && tone !== "dark")) return null;
   const numbers = [...new Set(rest.join(":").split(";").map((part) => part.trim()))].filter(Boolean);
   const context = imageContext();
-  if (!context || !numbers.length) return true;
+  if (!context || !numbers.length) return null;
   const font = signFont();
   context.font = font;
   const height = 16;
@@ -225,10 +239,7 @@ export function addRoadSign(map: maplibregl.Map, id: string) {
     context.fillText(text, x + plateWidth / 2, (height + actualBoundingBoxAscent) / 2);
     x += plateWidth + gap;
   }
-  map.addImage(id, context.getImageData(0, 0, context.canvas.width, context.canvas.height), {
-    pixelRatio: ratio,
-  });
-  return true;
+  return { data: context.getImageData(0, 0, context.canvas.width, context.canvas.height), ratio };
 }
 
 /** A road's network, where it's another country's own ("SE:RV"); E roads have none. */
@@ -294,8 +305,34 @@ function hash(text: string) {
 /** Plates up now, by number, where they are. */
 type Placed = Map<string, GeoJSON.Position[]>;
 
+/** A numbered road in the view's tiles: its number, class, network and lines (longitude, latitude). */
+export type NumberedRoad = { ref: string; roadClass: string; network: unknown; lines: GeoJSON.Position[][] };
+/** A plate placed: its numbers, where its road is, its rank (main roads first) and its place. */
+export type PlacedSign = { ref: string; abroad: boolean; rank: number; at: GeoJSON.Position };
+
 function signPoints(map: maplibregl.Map, before: Placed): GeoJSON.FeatureCollection {
-  const zoom = map.getZoom();
+  const roads: NumberedRoad[] = [];
+  for (const feature of map.querySourceFeatures(roadSource, { sourceLayer: roadNames, filter: numberedRoads, validate: false })) {
+    const { ref, class: roadClass, route_1_network: network } = feature.properties ?? {};
+    const { geometry } = feature;
+    const lines = geometry.type === "LineString" ? [geometry.coordinates] : geometry.type === "MultiLineString" ? geometry.coordinates : [];
+    if (ref != null && typeof roadClass === "string") roads.push({ ref: String(ref), roadClass, network, lines });
+  }
+  return {
+    type: "FeatureCollection",
+    features: placeSigns(roads, map.getZoom(), before).map(({ ref, abroad, rank, at }) => ({
+      type: "Feature",
+      properties: { ref, where: abroad ? "abroad" : "norway", rank },
+      geometry: { type: "Point", coordinates: at },
+    })),
+  };
+}
+
+/**
+ * The plates for the roads in view at a zoom (MapLibre's), those up before
+ * (`before`) kept where they are: see `placeRoadSigns`.
+ */
+export function placeSigns(roads: NumberedRoad[], zoom: number, before: Placed): PlacedSign[] {
   const level = Math.round(zoom);
   const scale = 512 * 2 ** level;
   const world = (position: GeoJSON.Position): Point => {
@@ -309,21 +346,10 @@ function signPoints(map: maplibregl.Map, before: Placed): GeoJSON.FeatureCollect
   // A pixel on screen, in this grid's pixels.
   const pixel = 2 ** (level - zoom);
   const signs: Sign[] = [];
-  const features = map.querySourceFeatures(roadSource, { sourceLayer: roadNames, filter: numberedRoads, validate: false });
-  for (const feature of features) {
-    const { ref: rawRef, class: roadClass, route_1_network: network } = feature.properties ?? {};
-    if (rawRef == null || typeof roadClass !== "string") continue;
-    const ref = String(rawRef);
+  for (const { ref, roadClass, network, lines } of roads) {
     // Long ones abroad are lists rather than numbers; fylkesveier from 1000 up carry none.
     if (ref.length > 14 || Number(ref) >= 1000 || !numbered(zoom, roadClass, ref)) continue;
     const sign = { ref, roadClass, abroad: isAbroad(network), rank: rank[roadClass] ?? 4 };
-    const { geometry } = feature;
-    const lines =
-      geometry.type === "LineString"
-        ? [geometry.coordinates]
-        : geometry.type === "MultiLineString"
-          ? geometry.coordinates
-          : [];
     for (const line of lines) {
       const points = line.map(world);
       for (let i = 1; i < points.length; i++) {
@@ -370,20 +396,12 @@ function signPoints(map: maplibregl.Map, before: Placed): GeoJSON.FeatureCollect
       kept.set(sign.ref, same);
     }
   }
-  return {
-    type: "FeatureCollection",
-    features: [...kept.values()].flat().map(({ ref, abroad, rank, at: [x, y] }) => ({
-      type: "Feature",
-      properties: { ref, where: abroad ? "abroad" : "norway", rank },
-      geometry: {
-        type: "Point",
-        coordinates: [
-          (x / scale) * 360 - 180,
-          (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / scale))) * 180) / Math.PI,
-        ],
-      },
-    })),
-  };
+  return [...kept.values()].flat().map(({ ref, abroad, rank, at: [x, y] }) => ({
+    ref,
+    abroad,
+    rank,
+    at: [(x / scale) * 360 - 180, (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / scale))) * 180) / Math.PI],
+  }));
 }
 
 /**

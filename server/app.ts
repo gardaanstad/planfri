@@ -25,6 +25,7 @@ import { perList } from "../app/lib/memo";
 import { heldSnapshot, type StoredProject } from "../app/lib/server/project-snapshot";
 import { readingAsked, readingCookie } from "../app/components/reading-mode";
 import { mountRoutes } from "./routes";
+import { serveBaked } from "./baked";
 import { ownPage, sharedHeaders, sharedRequest, signedInMark } from "./shared-page";
 
 export type AppOptions = {
@@ -110,11 +111,16 @@ export function createApp({ assets, serveStatic, compress: compressed, productio
     const embed = path === "/embed" || path.startsWith("/embed/");
     if (embed || production)
       c.header("Content-Security-Policy", embed ? "frame-ancestors *" : "frame-ancestors 'self'");
-    // The transit layer's files are named by their content (scripts/transit.ts),
-    // the base map's own tiles by their version (scripts/basemap.ts): they never change.
-    if (path.startsWith("/transit/") || path.startsWith("/basemap/"))
+    // The transit layer's files and the map's still's pictures are named by
+    // their content (scripts/transit.ts, scripts/map-still.ts), the base
+    // map's own tiles by their version (scripts/basemap.ts): they never change.
+    if (path.startsWith("/transit/") || path.startsWith("/basemap/") || path.startsWith("/map-still/"))
       c.header("Cache-Control", "public, max-age=31536000, immutable");
   });
+
+  // The overview baked for the map's own renderer (scripts/bake.ts), where
+  // this machine has one: tiles come gzipped and are unzipped by the map.
+  app.get("/baked/*", async (c) => serveBaked(c.req.path.slice("/baked/".length)));
 
   if (serveStatic) app.use(serveStatic);
 

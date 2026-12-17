@@ -16,7 +16,6 @@
  * on its own, shifted sideways as far as the strands are spaced at the
  * map's zoom.
  */
-import type maplibregl from "maplibre-gl";
 import {
   ladderAt,
   textOn,
@@ -26,7 +25,21 @@ import {
   transitStrandSpacing,
 } from "../lib/transit";
 import { bearingOf, worldPoint } from "../lib/transit-snap";
-import { mapAlive, zoomOf } from "./map-view";
+/**
+ * What the vehicles' layer needs of the map it's drawn on: its container
+ * and canvas (the line codes' box goes beside it), the view as last drawn,
+ * a GL context to draw in with the map's frames (MapLibre's own, through a
+ * custom layer; on the own renderer, a canvas of its own over the map's),
+ * and a frame asked for. `attach` gives back what takes the layer away.
+ */
+export type VehicleLayerHost = {
+  container: HTMLElement;
+  canvas: HTMLElement;
+  view: () => { zoom: number; center: [lat: number, lng: number]; width: number; height: number; ratio: number };
+  attach: (layer: { onAdd: (gl: WebGLRenderingContext | WebGL2RenderingContext) => void; render: (gl: WebGLRenderingContext | WebGL2RenderingContext) => void; onRemove: () => void }) => () => void;
+  redraw: () => void;
+  onResize: (listener: () => void) => () => void;
+};
 
 /** Buses show from this zoom, their arrows from the next. */
 export const busZoom = 13;
@@ -365,22 +378,18 @@ function rgb(color: string): [number, number, number] {
 type View = { zoom: number; x: number; y: number; width: number; height: number; ratio: number };
 
 /**
- * Draws vehicles on `map`, under the layer named `before` (as the layer
- * is added, after each style set afresh), until removed:
+ * Draws vehicles on the map its host gives (`VehicleLayerHost`), until removed:
  * `set` gives what to draw, in order, the last on top; `find` the one at a
  * point on the map's container. `onFrame` hears every frame drawn, for
  * what rides along.
  */
-export function vehicleLayer(
-  map: maplibregl.Map,
-  { onFrame, before }: { onFrame?: (now: number) => void; before?: string | (() => string) },
-) {
-  const root = map.getContainer().closest<HTMLElement>("[data-project-map]") ?? map.getContainer();
+export function vehicleLayer(host: VehicleLayerHost, { onFrame }: { onFrame?: (now: number) => void }) {
+  const root = host.container.closest<HTMLElement>("[data-project-map]") ?? host.container;
   // Over the map, for the line codes; it also says how many vehicles show.
   // Beside the canvas, under the markers (a vehicle's card, the groups).
   const box = document.createElement("div");
   box.className = "transit-vehicles";
-  map.getCanvas().after(box);
+  host.canvas.after(box);
   // Under automation, the frames that drew vehicles are counted on it, for
   // specs to see the layer still draws (the count above is the overlay's).
   const counting = navigator.webdriver;
@@ -396,15 +405,9 @@ export function vehicleLayer(
   let uploadedZoom = NaN;
   const epoch = performance.now();
   const readView = (): View => {
-    const container = map.getContainer();
-    const width = container.clientWidth;
-    const height = container.clientHeight;
-    const zoom = zoomOf(map);
+    const { zoom, center, width, height, ratio } = host.view();
     const scale = 2 ** zoom;
-    const center = map.getCenter();
-    const [cx, cy] = worldPoint(center.lat, center.lng);
-    // As the map draws: at most twice the CSS pixels.
-    const ratio = map.getPixelRatio();
+    const [cx, cy] = worldPoint(center[0], center[1]);
     return { zoom, x: cx * scale - width / 2, y: cy * scale - height / 2, width, height, ratio };
   };
   let view = readView();
@@ -440,7 +443,7 @@ export function vehicleLayer(
   });
   tone.observe(root, { attributes: true, attributeFilter: ["data-base-tone"] });
 
-  const family = getComputedStyle(map.getContainer()).fontFamily;
+  const family = getComputedStyle(host.container).fontFamily;
   const font = `600 10.5px ${family}`;
   const widths = new Map<string, number>();
   const sprites = new Map<string, HTMLCanvasElement>();
@@ -682,22 +685,19 @@ export function vehicleLayer(
   const tick = () => {
     frame = 0;
     const now = performance.now();
-    if (now - lastDraw >= Math.max(2, pause(now))) map.triggerRepaint();
+    if (now - lastDraw >= Math.max(2, pause(now))) host.redraw();
     if (now < until) frame = requestAnimationFrame(tick);
   };
   const schedule = () => {
     if (!frame) frame = requestAnimationFrame(tick);
   };
   const redraw = () => {
-    map.triggerRepaint();
+    host.redraw();
     schedule();
   };
 
-  const layer: maplibregl.CustomLayerInterface = {
-    id: "transit-vehicles",
-    type: "custom",
-    renderingMode: "2d",
-    onAdd(_, context) {
+  const detach = host.attach({
+    onAdd(context) {
       // Instanced drawing needs WebGL 2; without it, vehicles don't show.
       gl = "drawArraysInstanced" in context ? (context as WebGL2RenderingContext) : null;
       kit = gl ? build(gl) : null;
@@ -710,38 +710,11 @@ export function vehicleLayer(
       kit = null;
       gl = null;
     },
-  };
-  const add = () => {
-    if (map.getLayer(layer.id)) return;
-    const under = typeof before === "function" ? before() : before;
-    map.addLayer(layer, under && map.getLayer(under) ? under : undefined);
-  };
-  add();
-  // A style set afresh leaves custom layers out.
-  map.on("style.load", add);
-  const resize = () => {
+  });
+  const stopResize = host.onResize(() => {
     follow();
     redraw();
-  };
-  map.on("resize", resize);
-  // Labels fade in and out over 300ms (see the map's `fadeDuration`), so
-  // MapLibre places them anew at most that often while the map moves. At
-  // rest, though, every frame a vehicle asks for, after a while without
-  // one, starts a placement, which spreads over frames and asks for more,
-  // and each fade asks for frames till it's done: a frame a vehicle drew a
-  // dozen. Without fades, a frame is a frame, the placement done in it. So
-  // once the map has come to rest, labels show and hide at once, until it
-  // moves again. (MapLibre has no setter for it: its field is set.)
-  const faded = map as unknown as { _fadeDuration: number };
-  const fade = faded._fadeDuration;
-  const rest = () => {
-    faded._fadeDuration = 0;
-  };
-  const move = () => {
-    faded._fadeDuration = fade;
-  };
-  map.on("idle", rest);
-  map.on("movestart", move);
+  });
 
   return {
     /** Draws these from now on, in this order, the last on top. */
@@ -784,13 +757,8 @@ export function vehicleLayer(
     remove() {
       cancelAnimationFrame(frame);
       tone.disconnect();
-      map.off("style.load", add);
-      map.off("resize", resize);
-      map.off("idle", rest);
-      map.off("movestart", move);
-      move();
-      // Gone with the map, if it went first.
-      if (mapAlive(map) && map.getLayer(layer.id)) map.removeLayer(layer.id);
+      stopResize();
+      detach();
       box.remove();
     },
   };

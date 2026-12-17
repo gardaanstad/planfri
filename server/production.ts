@@ -5,6 +5,7 @@
  */
 import chunks from "virtual:client-manifest";
 import { basemapBuilt, tileIndexUrl } from "../app/lib/basemap";
+import { maplibreBuild } from "../app/lib/renderer-choice";
 import type { PageName } from "../web/pages";
 import { createApp, type AppOptions } from "./app";
 import type { Assets, PageContext } from "./render";
@@ -24,8 +25,10 @@ function closure(key: string, seen = new Set<string>()) {
  * map, MapLibre and all.
  */
 const later: Partial<Record<PageName, string[]>> = {
-  explore: ["app/components/project-map.tsx"],
-  embed: ["app/components/project-map.tsx"],
+  // The map's own renderer, unless the build chose MapLibre alone
+  // (lib/renderer-choice.ts); MapLibre's code comes once a view needs it.
+  explore: [maplibreBuild ? "app/components/project-map.tsx" : "app/components/map-shell.tsx"],
+  embed: [maplibreBuild ? "app/components/project-map.tsx" : "app/components/map-shell.tsx"],
 };
 /**
  * What the map asks for first, from another site, fetched as the page
@@ -33,9 +36,11 @@ const later: Partial<Record<PageName, string[]>> = {
  * Asking early also opens the connection the map's tiles and fonts come
  * through.
  */
-const laterFetches: Partial<Record<PageName, string[]>> = basemapBuilt
-  ? { explore: [tileIndexUrl], embed: [tileIndexUrl] }
-  : {};
+const laterFetches: Partial<Record<PageName, string[]>> = !basemapBuilt
+  ? {}
+  : maplibreBuild
+    ? { explore: [tileIndexUrl], embed: [tileIndexUrl] }
+    : { explore: ["/baked/manifest.json", "/baked/glyphs.png"], embed: ["/baked/manifest.json", "/baked/glyphs.png"] };
 /**
  * On a project's address the explorer opens on its post, a chunk of its own
  * elsewhere: the server draws it open, so its stylesheet is the page's, and

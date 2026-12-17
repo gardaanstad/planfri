@@ -1,7 +1,5 @@
 "use client";
 import {
-  type ReactNode,
-  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -9,9 +7,10 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import maplibregl from "maplibre-gl";
+import "./map-groups.css";
 import "./project-map.css";
 import { useTheme } from "./theme-toggle";
-import { Building2, Info, Layers, LoaderCircle, Minus, Plus, Telescope, X } from "lucide-react";
+import { Building2, LoaderCircle, X } from "lucide-react";
 import {
   cities,
   type ListProject,
@@ -20,14 +19,13 @@ import {
   type ViewBounds,
 } from "../lib/data";
 import { type MapView, storedMapView, storeMapView } from "../lib/explore-state";
-import type { SnapStatus } from "../lib/osm-snap-source";
 import { cx } from "../lib/cn";
 import { extentPoints, placeExtent } from "../lib/places";
-import { mobileQuery, reducedMotion, useMediaQuery } from "../lib/media";
-import ActionSheet, { SwitchTrack, type SheetAction } from "./action-sheet";
-import { Radio } from "./choice-mark";
-import { useDropdownShield } from "./dropdown-shield";
-import { iconButton, mapControlButton, mapControlDivider, mapControls } from "../lib/ui";
+import { mobileQuery, reducedMotion } from "../lib/media";
+import { endStill, stillGroupsLive, stillOn, stillView } from "../lib/map-still";
+import { iconButton } from "../lib/ui";
+import { MapControls, MapCredits } from "./map-controls";
+import { rootState } from "./root-state";
 import { addRoadSign, placeRoadSigns, roadSignSource } from "./road-style";
 import { warmMapPrograms } from "./map-warmup";
 import { reportError } from "../lib/page-errors";
@@ -51,14 +49,18 @@ import {
 import MapLegend from "./map-legend";
 import {
   emptyCollection,
+  emptyProjectData,
+  maplibreProjectSink,
   projectLayers,
   projectSources,
   selectingState,
 } from "./map-projects";
+import { maplibreSurface } from "./maplibre-surface";
 import {
   boundsZoom,
   boxOf,
   framing,
+  scaleBar,
   glZoom,
   limitsOf,
   mapMaxZoom,
@@ -70,8 +72,9 @@ import {
   type XY,
   zoomOf,
 } from "./map-view";
-import { type OsmCandidates, osmCandidates, osmFeatures, osmLayers, type OsmLine, osmSelectingState, osmSource } from "./map-osm";
-import { createProjectLayer, emptyProjectData, type ProjectLayer, quietFocus } from "./map-project-layer";
+import type { DrawingProps, MapContextMenuAt, MapEngine, MapOverlay, MapViewChange, OsmLayer } from "./map-api";
+import { type OsmCandidates, osmCandidates, osmFeatures, osmLayers, osmSelectingState, osmSource } from "./map-osm";
+import { createProjectLayer, type ProjectLayer, quietFocus } from "./map-project-layer";
 import { type DrawingEditor, drawingEditor, followSnapLines, loadedSnapKit, loadSnapKit, type PointPick } from "./map-editor";
 import {
   type TransitKit,
@@ -81,127 +84,10 @@ import {
   useTransitLayer,
 } from "./map-transit";
 
-
 export type { OsmLine } from "./map-osm";
-/**
- * OpenStreetMap candidates, for moderators: drawn beneath the projects, so
- * a project over one still takes the click.
- */
-export type OsmLayer = {
-  lines: OsmLine[];
-  selectedId: string | null;
-  onSelect: (id: string | null) => void;
-};
+export type { MapApi, MapContextMenuAt, MapEngine, MapOverlay, MapViewChange, OsmLayer } from "./map-api";
 export type { TransitCover, TransitLayer, TransitPick, TransitSection, TransitStation } from "./map-transit";
-
-/** A switchable layer in the layer menu, such as the OSM mode. */
-export type MapOverlay = {
-  label: string;
-  icon: ReactNode;
-  on: boolean;
-  onToggle: () => void;
-  /** Only changes how the map is read, such as the legend: no dot on the button. */
-  quiet?: boolean;
-  /** A part of the overlay above it, listed only while that's on: set in under it. */
-  nested?: boolean;
-};
-
-/** Moves the explorer map from outside, e.g. to frame an opened project. */
-export type MapApi = {
-  /**
-   * Frames the points; `bottom` keeps room for a sheet over the map, `left`
-   * for a panel over its left edge, `top` for a card over its top.
-   */
-  fit: (
-    points: Point[],
-    options?: {
-      bottom?: number;
-      left?: number;
-      top?: number;
-      maxZoom?: number;
-    },
-  ) => void;
-  /**
-   * Centers the points in the part of the map a sheet leaves open, at the
-   * current zoom; zoomed far out, it zooms in to frame them.
-   */
-  center: (points: Point[], options?: { bottom?: number; maxZoom?: number }) => void;
-  /**
-   * Shows the view; with `area`, the middle of that area is centered above
-   * a sheet that may have changed height since, at the view's zoom.
-   * `bottom` is the height the sheet comes to rest at, if not its current.
-   */
-  show: (view: MapView, area?: ViewBounds, bottom?: number) => void;
-  showNorway: () => void;
-  /**
-   * The view down to `inset` pixels above the map's bottom edge, and right
-   * of `left` pixels from the window's left edge, where the map lies under it.
-   */
-  boundsAbove: (inset: number, left?: number) => ViewBounds;
-  /**
-   * The map follows its container on its own, keeping the geography on
-   * screen in place; `syncSize` does so at once. While the container is
-   * resized by hand, views are reported once it ends.
-   */
-  beginResize: () => void;
-  syncSize: () => void;
-  endResize: () => void;
-  /**
-   * Draws the project like the selected one, e.g. while its list card is
-   * hovered. Outside React, so hovering re-renders nothing.
-   */
-  highlight: (id: string | null) => void;
-  /**
-   * Marks where the reader is ("Nær meg"), an ink dot ringed in the
-   * surface, apart from every status's colour; null takes it away.
-   */
-  markPosition: (point: Point | null) => void;
-};
-/** A right click on the map: the point under it at the map's zoom, and where on screen. */
 export type { PointPick } from "./map-editor";
-
-export type MapContextMenuAt = { point: Point; zoom: number; x: number; y: number };
-
-/** A view the map has settled on, and the area it covers. */
-export type MapViewChange = MapView & { bounds: ViewBounds };
-
-const layerOptions: ReadonlyArray<{
-  value: MapLayer;
-  label: string;
-  swatch: string;
-}> = [
-  {
-    value: "standard",
-    label: "Oversiktskart",
-    swatch:
-      "bg-[linear-gradient(32deg,#e0e9d4_0_35%,white_35%_45%,#e9e4d8_45%_65%,#d4e4e0_65%)] saturate-[0.3] dark:bg-[linear-gradient(32deg,#1d201e_0_35%,#3b3e3c_35%_45%,#252826_45%_65%,#161a1c_65%)]",
-  },
-  {
-    value: "streets",
-    label: "Gatekart",
-    swatch:
-      "bg-[repeating-linear-gradient(36deg,transparent_0_8px,#fff_8px_11px,transparent_11px_24px),repeating-linear-gradient(-38deg,#e3ebd9_0_12px,#fff_12px_16px,#e7e2d9_16px_27px)]",
-  },
-  {
-    value: "osm",
-    label: "OpenStreetMap",
-    swatch:
-      "bg-[repeating-linear-gradient(-38deg,transparent_0_9px,#f7fabf_9px_12px,transparent_12px_22px),repeating-linear-gradient(40deg,#f2efe9_0_10px,#e8a7a3_10px_13px,#cdebb0_13px_25px)]",
-  },
-];
-
-// Rows as in the other menus: a tint at once on hover, a radio by each layer.
-const layerOptionButton = cx(
-  "flex min-h-11 w-full items-center gap-2.5 rounded-lg px-1.5 py-1 text-left text-ui text-ink -outline-offset-2",
-  "hover:bg-surface-muted focus-visible:bg-surface-muted aria-pressed:font-medium",
-);
-// A map layer's preview, or an overlay's icon in the same frame.
-// (`cx` doesn't merge, so the background is the caller's: `bg-surface`
-// under a swatch, `bg-surface-muted` behind an icon.)
-const layerThumb =
-  "flex h-8 w-10 shrink-0 items-center justify-center rounded-md border border-border";
-// A part of an overlay: its icon unframed, its label under the overlay's.
-const nestedThumb = "flex h-8 w-10 shrink-0 items-center justify-center text-muted";
 
 /** The cities named on groups, in order, whose own labels the overview leaves out. */
 const namedCities = (marks: ProjectMarks) => [...(marks.cities ?? [])].sort();
@@ -241,6 +127,8 @@ const blankStyle: maplibregl.StyleSpecification = { version: 8, sources: {}, lay
  * search's bar over the map's top (8px down, 44px tall), as `fit` keeps.
  */
 const norwayTop = () => (window.matchMedia(mobileQuery).matches ? 64 : 16);
+/** What the map frames as it opens on Norway, in world pixels at zoom 0. */
+const norwayBox = boxOf(norwayBounds);
 const easeOut = (t: number) => 1 - (1 - t) ** 4;
 /** A pan in step with a drawer sliding (450ms, easing out). */
 const panEase = (t: number) => 1 - (1 - t) ** 5;
@@ -255,17 +143,15 @@ const noOverlays: MapOverlay[] = [];
 const noIds: string[] = [];
 const noIndices: readonly number[] = [];
 
-type Props = {
+type Props = DrawingProps & {
   projects?: ListProject[];
-  /** Drawing maps open on this place's preset view. */
-  city?: string;
   /**
    * Explorer: where to open; otherwise the last view here, or all of Norway.
    * Drawing maps: where to open in place of the place's preset view.
    */
   initialView?: MapView | null;
   onViewChange?: (view: MapViewChange) => void;
-  onReady?: (api: MapApi) => void;
+  onReady?: (api: MapEngine) => void;
   /** The user starts panning or zooming the map by hand: a drag, a pinch or a double tap. */
   onGestureStart?: () => void;
   /**
@@ -292,42 +178,12 @@ type Props = {
    */
   selectedGroup?: string[];
   onSelect?: (id: string | null) => void;
-  draw?: boolean;
   /** Small inline map: no layer menu. */
   compact?: boolean;
   /** A preview framed on its projects; the explorer's view is left alone. */
   frame?: boolean;
   /** A preview framed on these points (a place, say) instead of its projects. */
   framePoints?: Point[];
-  points?: Point[];
-  geometryType?: "area" | "line";
-  /**
-   * Every drawing edit: added, moved, inserted or removed points, with the
-   * points picked after it (the new end, while drawing on).
-   */
-  onPointsChange?: (points: Point[], picked?: number[]) => void;
-  /**
-   * The point drawing goes on from, or null when not drawing (an empty
-   * drawing is always drawn). On a route, its first point grows it
-   * backwards; any other, forwards. On an area, new points follow it.
-   */
-  extendFrom?: number | null;
-  /** The drawing's selected points, by index. */
-  pickedPoints?: readonly number[];
-  /**
-   * A point clicked: alone, with Shift (it and those between it and the
-   * last one picked) or with Ctrl or ⌘ (in or out of the selection). Null
-   * for a click on the map with points picked and nothing to draw on from,
-   * which clears them.
-   */
-  onPointPick?: (index: number | null, how: PointPick) => void;
-  /**
-   * Points snap to OpenStreetMap's lines and outlines, and a point placed
-   * further along a line follows it there; Alt held draws freely.
-   */
-  snap?: boolean;
-  /** Whether what snapping needs for the view is there yet. */
-  onSnapStatus?: (status: SnapStatus) => void;
   /**
    * Where the zoom and layer controls go instead of over the map, such as a
    * slot on the mobile drawer so they move with it. `null` holds them back
@@ -356,27 +212,30 @@ type Props = {
   legendUncertain?: boolean;
   /** The transit layer's speed view is on: the legend gives its colours. */
   legendSpeeds?: boolean;
+  /**
+   * The base map, where the explorer's map shell chooses it from controls of
+   * its own (map-shell.tsx); else the map's own Kartlag does.
+   */
+  layer?: MapLayer;
+  /** The base map has drawn all the view needs and the map is still. */
+  onIdle?: () => void;
+  /**
+   * Where it opens, asked as it's made: the view of the map it takes over
+   * from (map-shell.tsx); null for `initialView`.
+   */
+  openAt?: () => MapView | null;
+  /**
+   * In the map shell (map-shell.tsx), which shows the
+   * controls, the docked credits and the legend over either engine: none of
+   * them here.
+   */
+  bare?: boolean;
+  /**
+   * Coming up under the map's own renderer, to take over from it: its root
+   * isn't yet the explorer's map (`data-project-map`) for what finds it.
+   */
+  standby?: boolean;
 };
-
-/** The metric scale bar's length and label: a round distance at most `max` pixels long. */
-function scaleOf(map: maplibregl.Map, max: number) {
-  const view = viewOf(map);
-  const y = view.height / 2;
-  const a = pointOf(worldAt(view, [0, y]));
-  const b = pointOf(worldAt(view, [max, y]));
-  // Along the parallel through the middle, as Leaflet measured.
-  const metres = new maplibregl.LngLat(a[1], a[0]).distanceTo(new maplibregl.LngLat(b[1], b[0]));
-  const round = (value: number) => {
-    const power = 10 ** (`${Math.floor(value)}`.length - 1);
-    const d = value / power;
-    return power * (d >= 10 ? 10 : d >= 5 ? 5 : d >= 3 ? 3 : d >= 2 ? 2 : 1);
-  };
-  const length = round(metres);
-  return {
-    width: Math.round((max * length) / metres),
-    label: length < 1000 ? `${length} m` : `${length / 1000} km`,
-  };
-}
 
 export default function ProjectMap({
   projects = noProjects,
@@ -414,6 +273,11 @@ export default function ProjectMap({
   legendUncertain = false,
   legendSpeeds = false,
   onContextMenu,
+  layer: layerProp,
+  onIdle,
+  openAt,
+  bare = false,
+  standby = false,
 }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -437,12 +301,14 @@ export default function ProjectMap({
   const handlers = useRef<{
     onSelect: (id: string | null) => void;
     onViewChange?: (view: MapViewChange) => void;
-    onReady?: (api: MapApi) => void;
+    onReady?: (api: MapEngine) => void;
     onGestureStart?: () => void;
     onUserMove?: () => void;
     bottomInset?: () => number;
     leftInset?: () => number;
     onContextMenu?: (at: MapContextMenuAt) => void;
+    onIdle?: () => void;
+    openAt?: () => MapView | null;
     draw: boolean;
     commit: (next: Point[], picked?: number[]) => void;
     pick?: (index: number | null, how: PointPick) => void;
@@ -463,6 +329,13 @@ export default function ProjectMap({
   // the projects, then the OSM candidates; what lies under neither is the
   // transit layer's. A drawing map's editor takes its presses.
   const projectLayer = useRef<ProjectLayer | null>(null);
+  // What the root says of the map, only while it's the map in use.
+  const states = useRef(rootState());
+  useLayoutEffect(() => {
+    states.current.standby(standby);
+  }, [standby]);
+  // What draws the projects, holding their sources' data for a style set afresh.
+  const projectSink = useRef<ReturnType<typeof maplibreProjectSink> | null>(null);
   const osmLayer = useRef<OsmCandidates | null>(null);
   const editor = useRef<DrawingEditor | null>(null);
   const transitPointer = useRef<TransitPointer | null>(null);
@@ -494,11 +367,9 @@ export default function ProjectMap({
   const [styled, setStyled] = useState(false);
   // Counts styles set afresh, so what's added to the map follows each.
   const [styleCount, setStyleCount] = useState(0);
-  // Which of the controls' menus is open: Kartlag, or Visninger (the modes).
-  const [openMenu, setOpenMenu] = useState<"layers" | "modes" | null>(null);
-  const layersOpen = openMenu !== null;
-  const setLayersOpen = useCallback((open: boolean) => setOpenMenu(open ? "layers" : null), []);
-  const [layer, setLayer] = useState<MapLayer>(draw ? "osm" : "standard");
+  const [ownLayer, setLayer] = useState<MapLayer>(draw ? "osm" : "standard");
+  // The layer the explorer's shell chose, where it chooses (map-shell.tsx).
+  const layer = layerProp ?? ownLayer;
   const [mapMessage, setMapMessage] = useState("");
   // On a drawer the map's credits ride with the controls, folded behind a
   // button: a tap opens them, and moving the map folds them again.
@@ -516,58 +387,6 @@ export default function ProjectMap({
   const theme = useTheme();
   const darkBase = theme === "dark" && layer === "standard";
   const baseTone: BaseTone = darkBase ? "dark" : "light";
-  const layerMenu = useRef<HTMLDivElement>(null);
-  const layerButton = useRef<HTMLButtonElement>(null);
-  const modeButton = useRef<HTMLButtonElement>(null);
-  // Phones choose a layer from a sheet; the sheet minds its own focus.
-  const mobile = useMediaQuery(mobileQuery);
-  // Desktop: a dropdown as the others are (see dropdown.tsx). A clear layer
-  // takes the pointer from all but the menu and its button, and a press on
-  // it only closes the menu.
-  const {
-    shield: layerShield,
-    show: showLayerShield,
-    hide: hideLayerShield,
-  } = useDropdownShield(openMenu === "modes" ? modeButton : layerButton, () => setLayersOpen(false));
-  useLayoutEffect(() => {
-    const popup = layerMenu.current;
-    if (!layersOpen || mobile || !popup) return;
-    // The layer first, so the menu lands over it in the top layer.
-    showLayerShield();
-    popup.showPopover();
-    // Above the controls, their right edges lined up.
-    const place = () => {
-      const button = layerButton.current?.parentElement?.getBoundingClientRect();
-      if (!button) return;
-      popup.style.right = `${Math.round(window.innerWidth - button.right)}px`;
-      popup.style.bottom = `${Math.round(window.innerHeight - button.top + 8)}px`;
-    };
-    place();
-    popup
-      .querySelector<HTMLButtonElement>('[aria-pressed="true"], [role="switch"]')
-      ?.focus({ preventScroll: true });
-    window.addEventListener("resize", place);
-    window.addEventListener("scroll", place, true);
-    return () => {
-      window.removeEventListener("resize", place);
-      window.removeEventListener("scroll", place, true);
-      if (popup.matches(":popover-open")) popup.hidePopover();
-      hideLayerShield();
-    };
-  }, [layersOpen, openMenu, mobile, showLayerShield, hideLayerShield]);
-  useEffect(() => {
-    if (!layersOpen || mobile) return;
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        (openMenu === "modes" ? modeButton : layerButton).current?.focus();
-        setLayersOpen(false);
-      }
-    };
-    window.addEventListener("keydown", escape, true);
-    return () => window.removeEventListener("keydown", escape, true);
-  }, [layersOpen, mobile, openMenu, setLayersOpen]);
   useEffect(() => {
     handlers.current = {
       onSelect,
@@ -578,6 +397,8 @@ export default function ProjectMap({
       bottomInset,
       leftInset,
       onContextMenu,
+      onIdle,
+      openAt,
       draw,
       commit(next, picked) {
         onPointsChange?.(next, picked);
@@ -594,6 +415,8 @@ export default function ProjectMap({
     bottomInset,
     leftInset,
     onContextMenu,
+    onIdle,
+    openAt,
     draw,
     onPointsChange,
     onPointPick,
@@ -616,7 +439,7 @@ export default function ProjectMap({
   const compose = (): maplibregl.StyleSpecification => {
     const { layer, tone, transit, network, speeds, selecting, osmSelecting } = styleInputs.current;
     const base = baseJson.current;
-    let style = base ? localize(base, layer === "standard", tone, namedCities(marksRef.current)) : blankStyle;
+    let style = !base ? blankStyle : layer === "standard" ? localize(base, tone, namedCities(marksRef.current)) : base;
     const kit = kitRef.current;
     if (transit && kit) {
       style = kit.withTransit(style, tone, network, transitQuiet.current, speeds);
@@ -647,7 +470,7 @@ export default function ProjectMap({
         ...sources,
         ...(candidates && { [osmSource]: { type: "geojson", data: osmData.current, promoteId: "id" } }),
         ...(() => {
-          const { shapes, dots } = projectLayer.current?.data ?? emptyProjectData();
+          const { shapes, dots } = projectSink.current?.data ?? emptyProjectData();
           return projectSources(shapes, dots);
         })(),
       },
@@ -673,7 +496,7 @@ export default function ProjectMap({
           ? framing(size, boxOf(shown), { topLeft: [32, 32], bottomRight: [32, 32], maxZoom: 15 }, limits)
           : null;
       }
-      const start = startView.current ?? storedMapView();
+      const start = handlers.current.openAt?.() ?? startView.current ?? storedMapView();
       if (start) return start;
       const left = handlers.current.leftInset?.() ?? 0;
       const bottom = handlers.current.bottomInset?.() ?? 0;
@@ -729,6 +552,8 @@ export default function ProjectMap({
     map.touchZoomRotate.disableRotation();
     map.keyboard.disableRotation();
     const canvas = map.getCanvas();
+    // What the map's still waits on (map-still.css).
+    canvas.setAttribute("data-map-canvas", "");
     // The region is the container's; the canvas is what keys move.
     canvas.removeAttribute("role");
     canvas.setAttribute("role", "application");
@@ -750,6 +575,30 @@ export default function ProjectMap({
     // Its sources are there once the style is read, before anything has
     // drawn: the projects go in then, so the first frame draws them.
     map.once("style.load", () => setStyled(true));
+    // The still under the map (lib/map-still.ts) shows the view the map
+    // opens on until the map has drawn it (below): a map that opens on
+    // another, or moves off it, ends it at once.
+    let stillMoved: (() => void) | null = null;
+    if (stillOn()) {
+      const offset = element.getBoundingClientRect();
+      const [lat, lng] = pointOf([(norwayBox[0] + norwayBox[2]) / 2, (norwayBox[1] + norwayBox[3]) / 2]);
+      const onStill = () => {
+        const still = stillView();
+        if (!still || Math.abs(zoomOf(map) - still.zoom) > 1e-6) return false;
+        const at = map.project([lng, lat]);
+        return Math.hypot(at.x + offset.left - still.x, at.y + offset.top - still.y) < 0.5;
+      };
+      if (draw || preview || !onStill()) endStill(false, true);
+      else {
+        stillMoved = () => {
+          if (onStill()) return;
+          endStill(false, true);
+          if (stillMoved) map.off("move", stillMoved);
+          stillMoved = null;
+        };
+        map.on("move", stillMoved);
+      }
+    }
     map.on("styleimagemissing", ({ id }: { id: string }) => {
       if (!addBaseImage(map, id) && !kitRef.current?.addTransitImage(map, id)) addRoadSign(map, id);
     });
@@ -838,7 +687,7 @@ export default function ProjectMap({
       // Groups, a vehicle's card and the drawing's handles take their own.
       if (event.originalEvent.target !== canvas) return;
       // Drawing, a press draws, or takes the line from OpenStreetMap under it.
-      if (handlers.current.draw) return editor.current?.click(event);
+      if (handlers.current.draw) return editor.current?.click([event.point.x, event.point.y], event.originalEvent.altKey);
       const point: XY = [event.point.x, event.point.y];
       const projects = projectLayer.current?.pointer;
       const hit = projects?.at(point);
@@ -995,7 +844,7 @@ export default function ProjectMap({
     // The scale bar follows the view; previews are too small for one.
     const measure = () => {
       if (preview) return;
-      const next = scaleOf(map, 80);
+      const next = scaleBar(viewOf(map), 80);
       // Unchanged after a pan, as it mostly is: nothing to draw again.
       setScale((now) => (now?.width === next.width && now.label === next.label ? now : next));
     };
@@ -1016,6 +865,8 @@ export default function ProjectMap({
       syncRef.current = () => {};
       holdRef.current = () => {};
       restyle.current = () => {};
+      if (stillMoved) map.off("move", stillMoved);
+      endStill(false, true);
       mapRef.current = null;
       setReady(false);
       setStyled(false);
@@ -1031,11 +882,19 @@ export default function ProjectMap({
     if (!styled || !map) return;
     const root = map.getContainer().parentElement;
     // Whether the base map has drawn everything for the view; for tests.
-    const idle = (value: boolean) => root?.setAttribute("data-basemap", value ? "idle" : "loading");
+    states.current.attach(root);
+    const idle = (value: boolean) => states.current.set("data-basemap", value ? "idle" : "loading");
     styleInputs.current.layer = layer;
     if (!basemapEnabled()) {
       idle(true);
-      return;
+      endStill(false, true);
+      // Drawn whenever the map is still: there's nothing else to wait for.
+      const still = () => handlers.current.onIdle?.();
+      map.on("idle", still);
+      if (map.loaded() && !map.isMoving()) queueMicrotask(still);
+      return () => {
+        map.off("idle", still);
+      };
     }
     idle(false);
     let removed = false;
@@ -1058,10 +917,16 @@ export default function ProjectMap({
       );
     const busy = () => idle(false);
     const rest = () => {
-      if (received) idle(true);
+      if (!received) return;
+      idle(true);
+      // The view drawn in full: the map fades in over its still.
+      endStill(true, reducedMotion());
+      handlers.current.onIdle?.();
     };
     const error = () => {
-      if (++failures > 4) setMapMessage("Kartet kunne ikke lastes. Prøv et annet kartlag.");
+      if (++failures <= 4) return;
+      setMapMessage("Kartet kunne ikke lastes. Prøv et annet kartlag.");
+      endStill(false, true);
     };
     // Only after failures, so loading tiles doesn't touch React state.
     const data = () => {
@@ -1127,7 +992,8 @@ export default function ProjectMap({
     // Whether the transit layer's network is in; for tests.
     const sourced = (event: maplibregl.MapSourceDataEvent) => {
       if (event.sourceId === "transit" && event.isSourceLoaded)
-        root?.setAttribute("data-transit-network", "loaded");
+        states.current.attach(root);
+        states.current.set("data-transit-network", "loaded");
     };
     map.on("styledata", restyled);
     map.on("sourcedata", sourced);
@@ -1154,7 +1020,7 @@ export default function ProjectMap({
     });
     const map = mapRef.current;
     if (!styled || !map) return;
-    if (!transitOn) map.getContainer().parentElement?.removeAttribute("data-transit-network");
+    if (!transitOn) states.current.set("data-transit-network", null);
     // The theme sets the focus ring's colour.
     const signature = [baseTone, theme, withTransit, transitNetwork, transitSpeeds].join();
     const first = !composed.current;
@@ -1291,7 +1157,7 @@ export default function ProjectMap({
       else jump(view.center, view.zoom);
     };
     // Previews keep their framing (above).
-    const start = preview ? null : (startView.current ?? storedMapView());
+    const start = preview ? null : (handlers.current.openAt?.() ?? startView.current ?? storedMapView());
     if (start) jump(start.center, start.zoom);
     else if (!preview) showNorway(false);
     const boundsAbove = (bottom: number, left = 0): ViewBounds => {
@@ -1430,6 +1296,14 @@ export default function ProjectMap({
           highlightTimer = window.setTimeout(applyHighlight, 100);
         } else highlightFrame ||= requestAnimationFrame(applyHighlight);
       },
+      zoomIn: () => map.zoomIn({ duration: 250 }),
+      zoomOut: () => map.zoomOut({ duration: 250 }),
+      view() {
+        const center = map.getCenter();
+        return { center: [center.lat, center.lng], zoom: zoomOf(map) };
+      },
+      moving: () => map.isMoving(),
+      jumpTo: (view) => jump(view.center, view.zoom),
       markPosition(point) {
         position?.remove();
         position = null;
@@ -1454,11 +1328,14 @@ export default function ProjectMap({
     };
   }, [ready, draw, preview]);
 
-  // The projects, drawn once the style is in.
+  // The projects, drawn once the style is in; under the map's own
+  // renderer, once this map takes over from it, so their groups and
+  // stand-ins are never on the page twice.
   useEffect(() => {
     const map = mapRef.current;
-    if (!styled || !map) return;
-    const made = createProjectLayer(map, {
+    if (!styled || !map || standby) return;
+    const sink = maplibreProjectSink(map);
+    const made = createProjectLayer(maplibreSurface(map), sink, {
       selected: selectedRef.current,
       group: groupRef.current,
       highlighted: highlightedRef.current,
@@ -1468,15 +1345,19 @@ export default function ProjectMap({
       onMarks: (marks) => {
         marksRef.current = marks;
         labelMarks.current?.();
+        // Its groups are up: the still's give way.
+        stillGroupsLive();
       },
     });
     projectLayer.current = made;
+    projectSink.current = sink;
     made.setProjects(projectsRef.current);
     return () => {
       projectLayer.current = null;
       made.destroy();
+      projectSink.current = null;
     };
-  }, [styled, draw]);
+  }, [styled, draw, standby]);
   useEffect(() => {
     projectLayer.current?.setProjects(projects);
   }, [projects]);
@@ -1516,8 +1397,10 @@ export default function ProjectMap({
     // The style has the candidates' layers only while there are any.
     if (Boolean(source) !== osmData.current.features.length > 0) restyle.current();
     else source?.setData(osmData.current);
-    if (!lines.length) return;
-    const made = osmCandidates(map, lines, {
+    // Their stand-ins and pointer only on the map in use (map-shell.tsx).
+    if (!lines.length || standby) return;
+    const made = osmCandidates(maplibreSurface(map), lines, {
+      state: (id, state) => map.setFeatureState({ source: osmSource, id }, state),
       draw,
       picked: () => handlers.current.picked,
       selected: () => osmSelected.current,
@@ -1529,7 +1412,7 @@ export default function ProjectMap({
       osmLayer.current = null;
       made.destroy();
     };
-  }, [styled, draw, osmLines]);
+  }, [styled, draw, osmLines, standby]);
   const osmSelectedId = osm?.selectedId ?? null;
   const osmSelecting = !draw && Boolean(osmSelectedId);
   useEffect(() => {
@@ -1575,14 +1458,15 @@ export default function ProjectMap({
   }, [draw, snap, snapKit]);
   useEffect(() => {
     const map = mapRef.current;
-    if (!ready || !map || !draw || !snap || !snapKit) return;
-    return followSnapLines(map, snapKit, geometryType === "area", (status) => snapStatus.current?.(status));
-  }, [ready, draw, snap, snapKit, geometryType]);
-  // The drawing's editor, made afresh for every change to the drawing.
+    if (!ready || !map || !draw || standby || !snap || !snapKit) return;
+    return followSnapLines(maplibreSurface(map), snapKit, geometryType === "area", (status) => snapStatus.current?.(status));
+  }, [ready, draw, standby, snap, snapKit, geometryType]);
+  // The drawing's editor, made afresh for every change to the drawing; only
+  // on the map in use (map-shell.tsx).
   useEffect(() => {
     const map = mapRef.current;
-    if (!ready || !map || !draw) return;
-    const made = drawingEditor(map, {
+    if (!ready || !map || !draw || standby) return;
+    const made = drawingEditor(maplibreSurface(map), {
       points,
       area: geometryType === "area",
       extendFrom,
@@ -1598,269 +1482,36 @@ export default function ProjectMap({
       editor.current = null;
       made.destroy();
     };
-  }, [points, ready, draw, geometryType, extendFrom, snap]);
+  }, [points, ready, draw, standby, geometryType, extendFrom, snap]);
   // Picked points stand out; their handles stay as they are.
   useEffect(() => {
     if (ready && draw) editor.current?.pick(pickedPoints);
-  }, [pickedPoints, points, ready, draw, geometryType, extendFrom, snap]);
-  const layerActions: SheetAction[] = [
-    ...layerOptions.map(({ value, label, swatch }) => ({
-      id: value,
-      label,
-      icon: <span className={cx(layerThumb, "bg-surface", swatch)} />,
-      selected: layer === value,
-      onSelect: () => setLayer(value),
-      // The sheet stays open, so layers can be compared and overlays set.
-      keepsOpen: true,
-    })),
-    ...overlays.map((overlay, index) => ({
-      id: `overlay-${index}`,
-      label: overlay.label,
-      icon: (
-        <span className={overlay.nested ? nestedThumb : cx(layerThumb, "bg-surface-muted")}>
-          {overlay.icon}
-        </span>
-      ),
-      checked: overlay.on,
-      onSelect: overlay.onToggle,
-      keepsOpen: true,
-      divided: index === 0,
-    })),
-  ];
-  const modeActions: SheetAction[] = modes.map((mode, index) => ({
-    id: `mode-${index}`,
-    label: mode.label,
-    icon: <span className={cx(layerThumb, "bg-surface-muted")}>{mode.icon}</span>,
-    checked: mode.on,
-    onSelect: mode.onToggle,
-  }));
-  /** A menu's switch, as Kartlag's overlays and Visninger's modes list them. */
-  const switchRow = (overlay: MapOverlay) => (
-    <button
-      type="button"
-      key={overlay.label}
-      role="switch"
-      aria-checked={overlay.on}
-      className={layerOptionButton}
-      onClick={overlay.onToggle}
-    >
-      <span
-        className={overlay.nested ? nestedThumb : cx(layerThumb, "bg-surface-muted")}
-        aria-hidden="true"
-      >
-        {overlay.icon}
-      </span>
-      {overlay.label}
-      <span className="mr-1 ml-auto">
-        <SwitchTrack on={overlay.on} />
-      </span>
-    </button>
-  );
+  }, [pickedPoints, points, ready, draw, standby, geometryType, extendFrom, snap]);
   const controls = (
-    <div
-      data-map-controls=""
-      // On a drawer, a press here is not a swipe of it.
-      data-base-ui-swipe-ignore=""
-      className={cx(
-        "absolute z-600 flex flex-col items-end gap-2 max-sm:gap-1.5",
-        compact || draw
-          ? "right-2 bottom-6 max-lg:right-2 max-sm:right-2 max-sm:bottom-6"
-          : "right-4.5 bottom-10 max-lg:right-3.75 max-sm:right-3 max-sm:bottom-8",
-      )}
-    >
-      {layersOpen && !compact && !mobile && layerShield}
-      {layersOpen && !compact && !mobile && (
-        <div
-          // In the top layer, over the shield; placed by its button. No
-          // motion: it's there as the mouse goes down. It stays open as
-          // layers are chosen, so they can be compared.
-          popover="manual"
-          className="fixed inset-auto m-0 flex w-60 flex-col gap-0.5 overflow-visible rounded-xl border border-border bg-surface p-1.5 text-ui text-ink shadow-popover"
-          ref={layerMenu}
-          id="map-layer-options"
-          role="group"
-          aria-label={openMenu === "modes" ? "Visninger" : "Kartlag"}
-          onBlur={(event) => {
-            // Safari moves focus nowhere on a press, not to the pressed
-            // option; presses outside land on the shield.
-            if (
-              event.relatedTarget &&
-              !event.currentTarget.contains(event.relatedTarget) &&
-              event.relatedTarget !== layerButton.current &&
-              event.relatedTarget !== modeButton.current
-            )
-              setLayersOpen(false);
-          }}
-        >
-          <span
-            aria-hidden="true"
-            className="px-2.5 pt-1.5 pb-1 text-body leading-5 font-semibold text-ink"
-          >
-            {openMenu === "modes" ? "Visninger" : "Kartlag"}
-          </span>
-          {openMenu === "modes" && modes.map(switchRow)}
-          {openMenu === "layers" && layerOptions.map(({ value, label, swatch }) => (
-            <button
-              type="button"
-              key={value}
-              className={layerOptionButton}
-              aria-pressed={layer === value}
-              // The menu stays open, so layers can be compared.
-              onClick={() => setLayer(value)}
-            >
-              <span className={cx(layerThumb, "bg-surface", swatch)} aria-hidden="true" />
-              {label}
-              <Radio chosen={layer === value} className="mr-1 ml-auto" />
-            </button>
-          ))}
-          {openMenu === "layers" && overlays.length > 0 && (
-            <>
-              <hr className="-mx-1.5 my-1.5 border-border" />
-              {overlays.map(switchRow)}
-            </>
-          )}
-        </div>
-      )}
-      {layersOpen && !compact && mobile && (
-        <ActionSheet
-          label={openMenu === "modes" ? "Visninger" : "Kartlag"}
-          title={openMenu === "modes" ? "Visninger" : "Kartlag"}
-          actions={openMenu === "modes" ? modeActions : layerActions}
-          onClose={() => setLayersOpen(false)}
-        />
-      )}
-      <div className={mapControls} data-map-control-box="">
-        {modes.length > 0 && !compact && (
-          <>
-            <button
-              ref={modeButton}
-              type="button"
-              // As Kartlag: the menu opening is the response; the reach
-              // takes in the hairline below.
-              className={cx(
-                mapControlButton,
-                "after:-bottom-[7px]",
-                !mobile && "aria-expanded:bg-surface-muted",
-              )}
-              aria-label="Visninger"
-              aria-haspopup={mobile ? "dialog" : undefined}
-              aria-expanded={openMenu === "modes"}
-              aria-controls={openMenu === "modes" && !mobile ? "map-layer-options" : undefined}
-              data-tooltip="Visninger"
-              data-press=""
-              onClick={() => setOpenMenu(openMenu === "modes" ? null : "modes")}
-            >
-              <Telescope size={20} aria-hidden="true" />
-              {modes.some((mode) => mode.on) && (
-                <span
-                  className="absolute top-1 right-1 size-2.5 rounded-full border-2 border-surface bg-accent"
-                  data-mode-on=""
-                  aria-hidden="true"
-                />
-              )}
-            </button>
-            <hr className={mapControlDivider} />
-          </>
-        )}
-        <button
-          ref={layerButton}
-          type="button"
-          hidden={compact}
-          // No press effect: the menu opening is the response. The reach
-          // takes in the hairline below.
-          className={cx(
-            mapControlButton,
-            "after:-bottom-[7px]",
-            // Phones show no open state, the sheet covering the button.
-            !mobile && "aria-expanded:bg-surface-muted",
-          )}
-          aria-label="Kartlag"
-          aria-haspopup={mobile ? "dialog" : undefined}
-          aria-expanded={openMenu === "layers"}
-          aria-controls={openMenu === "layers" && !mobile ? "map-layer-options" : undefined}
-          data-tooltip="Kartlag"
-          // Opens and closes as the mouse goes down, as the other dropdowns.
-          data-press=""
-          onClick={() => setOpenMenu(openMenu === "layers" ? null : "layers")}
-        >
-          <Layers size={20} aria-hidden="true" />
-          {overlays.some((overlay) => overlay.on && !overlay.quiet) && (
-            <span
-              className="absolute top-1 right-1 size-2.5 rounded-full border-2 border-surface bg-accent"
-              data-overlay-on=""
-              aria-hidden="true"
-            />
-          )}
-        </button>
-        {/* Touch zooms with two fingers: there, only Kartlag shows. */}
-        {!compact && <hr className={cx(mapControlDivider, "pointer-coarse:hidden")} />}
-        <button
-          type="button"
-          // Under the hairline, its reach takes in the gap above.
-          className={cx(mapControlButton, !compact && "after:-top-1.5 pointer-coarse:hidden")}
-          aria-label="Zoom inn"
-          data-tooltip="Zoom inn"
-          onClick={() => {
-            handlers.current.onUserMove?.();
-            mapRef.current?.zoomIn({ duration: 250 });
-          }}
-        >
-          <Plus size={20} aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          className={cx(mapControlButton, !compact && "pointer-coarse:hidden")}
-          aria-label="Zoom ut"
-          data-tooltip="Zoom ut"
-          onClick={() => {
-            handlers.current.onUserMove?.();
-            mapRef.current?.zoomOut({ duration: 250 });
-          }}
-        >
-          <Minus size={20} aria-hidden="true" />
-        </button>
-      </div>
-    </div>
+    <MapControls
+      layer={layer}
+      onLayer={setLayer}
+      overlays={overlays}
+      modes={modes}
+      compact={compact}
+      draw={draw}
+      onZoomIn={() => {
+        handlers.current.onUserMove?.();
+        mapRef.current?.zoomIn({ duration: 250 });
+      }}
+      onZoomOut={() => {
+        handlers.current.onUserMove?.();
+        mapRef.current?.zoomOut({ duration: 250 });
+      }}
+    />
   );
   const attribution = (layer === "osm" ? osmAttribution : mapAttribution) + (transitOn ? ` · ${enturCredit}` : "");
-  // Opposite the controls, just above the drawer: in line with them at the
-  // side, 8px clear of the drawer.
-  const credits = (
-    <div
-      className="absolute bottom-0 left-1 z-600"
-      data-map-credits=""
-      // On a drawer, a press here is not a swipe of it.
-      data-base-ui-swipe-ignore=""
-    >
-      {/* Its 40px reaches 44px. */}
-      <button
-        type="button"
-        className="relative grid size-10 place-items-center text-muted after:absolute after:-inset-0.5 hover:text-ink"
-        aria-label="Kartkilder"
-        data-tooltip="Kartkilder"
-        aria-expanded={creditsOpen}
-        aria-controls={creditsOpen ? "map-credits" : undefined}
-        onClick={() => setCreditsOpen(!creditsOpen)}
-      >
-        <span className="grid size-6 place-items-center rounded-full bg-surface/80">
-          <Info size={16} aria-hidden="true" />
-        </span>
-      </button>
-      {creditsOpen && (
-        <p
-          id="map-credits"
-          // Short of the controls; narrow phones wrap it.
-          className="absolute top-1/2 left-full -translate-y-1/2 rounded-sm bg-surface/80 px-1.5 py-0.5 text-[9px] leading-tight w-max max-w-[calc(100vw-7.5rem)] text-muted [&_a]:text-muted"
-          dangerouslySetInnerHTML={{ __html: attribution }}
-        />
-      )}
-    </div>
-  );
+  const credits = <MapCredits attribution={attribution} open={creditsOpen} onOpen={setCreditsOpen} />;
   return (
     <div
       // The map's own layers stay inside, below the page's own layers.
       className="relative isolate h-full w-full overflow-clip bg-surface-muted"
-      data-project-map=""
+      data-project-map={standby ? undefined : ""}
       data-selection={selecting ? "" : undefined}
       data-osm-selection={osmSelecting ? "" : undefined}
       data-transit={transitOn ? "" : undefined}
@@ -1876,20 +1527,22 @@ export default function ProjectMap({
         role="region"
         aria-label={draw ? "Tegn prosjektområdet på kartet" : "Prosjektkart"}
         // Once the map is up and takes input; for tests.
-        data-map-view={styled ? "" : undefined}
+        data-map-view={styled && !standby ? "" : undefined}
       />
       {!docked && (
-        <p className="map-attribution" data-map-attribution="" dangerouslySetInnerHTML={{ __html: attribution }} />
+        <p className="map-attribution" data-map-attribution={standby ? undefined : ""} dangerouslySetInnerHTML={{ __html: attribution }} />
       )}
       {scale && !frame && (
-        <div className="map-scale" data-map-scale="" style={{ width: scale.width }} aria-hidden="true">
+        <div className="map-scale" data-map-scale={standby ? undefined : ""} style={{ width: scale.width }} aria-hidden="true">
           {scale.label}
         </div>
       )}
-      {legend && !compact && !draw && (
+      {legend && !compact && !draw && !bare && (
         <MapLegend offset={legendOffset} uncertain={legendUncertain} speeds={legendSpeeds} tone={baseTone} />
       )}
-      {controlsContainer === undefined
+      {bare
+        ? null
+        : controlsContainer === undefined
         ? controls
         : controlsContainer &&
           createPortal(
@@ -1932,6 +1585,8 @@ export default function ProjectMap({
           className="pointer-events-none absolute inset-0 z-700 flex flex-col items-center justify-center gap-3.75 bg-surface-muted text-xs text-ink"
           role="status"
           aria-live="polite"
+          // Not over the map's still (map-still.css).
+          data-map-loading=""
         >
           <Building2
             className="animate-pulse motion-reduce:animate-none"

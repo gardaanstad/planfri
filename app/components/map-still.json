@@ -1,0 +1,129 @@
+{
+  "inputs": "6ecb6bea84f1e653",
+  "ground": {
+    "light": "#f2f2ef",
+    "dark": "rgb(12,12,12)"
+  },
+  "variants": [
+    {
+      "layout": "desktop",
+      "zoom": 5,
+      "x": 1268,
+      "y": 276,
+      "width": 2048,
+      "height": 552,
+      "files": {
+        "light": {
+          "1": "/map-still/desktop-5-light@1x.d6802d0359.avif",
+          "2": "/map-still/desktop-5-light@2x.bd1c873535.avif"
+        },
+        "dark": {
+          "1": "/map-still/desktop-5-dark@1x.733648a13c.avif",
+          "2": "/map-still/desktop-5-dark@2x.fb77078d2f.avif"
+        }
+      }
+    },
+    {
+      "layout": "desktop",
+      "zoom": 5.5,
+      "x": 1268,
+      "y": 384,
+      "width": 2048,
+      "height": 768,
+      "files": {
+        "light": {
+          "1": "/map-still/desktop-5.5-light@1x.2929e2a3c2.avif",
+          "2": "/map-still/desktop-5.5-light@2x.c6bf155d96.avif"
+        },
+        "dark": {
+          "1": "/map-still/desktop-5.5-dark@1x.a4c5092d91.avif",
+          "2": "/map-still/desktop-5.5-dark@2x.a1f0453a67.avif"
+        }
+      }
+    },
+    {
+      "layout": "desktop",
+      "zoom": 6,
+      "x": 1268,
+      "y": 536,
+      "width": 2048,
+      "height": 1072,
+      "files": {
+        "light": {
+          "1": "/map-still/desktop-6-light@1x.e38d0ea75d.avif",
+          "2": "/map-still/desktop-6-light@2x.9971799a56.avif"
+        },
+        "dark": {
+          "1": "/map-still/desktop-6-dark@1x.b617a25e9a.avif",
+          "2": "/map-still/desktop-6-dark@2x.74a5f8a69f.avif"
+        }
+      }
+    },
+    {
+      "layout": "desktop",
+      "zoom": 6.5,
+      "x": 1268,
+      "y": 750,
+      "width": 2048,
+      "height": 1500,
+      "files": {
+        "light": {
+          "1": "/map-still/desktop-6.5-light@1x.0601038c34.avif",
+          "2": "/map-still/desktop-6.5-light@2x.2a89339ee6.avif"
+        },
+        "dark": {
+          "1": "/map-still/desktop-6.5-dark@1x.804e56c894.avif",
+          "2": "/map-still/desktop-6.5-dark@2x.7e99ec004b.avif"
+        }
+      }
+    },
+    {
+      "layout": "phone",
+      "zoom": 3.5,
+      "x": 240,
+      "y": 156,
+      "width": 480,
+      "height": 304,
+      "files": {
+        "light": {
+          "2": "/map-still/phone-3.5-light@2x.c60ad9c089.avif"
+        },
+        "dark": {
+          "2": "/map-still/phone-3.5-dark@2x.a2e258c00f.avif"
+        }
+      }
+    },
+    {
+      "layout": "phone",
+      "zoom": 4,
+      "x": 240,
+      "y": 194,
+      "width": 480,
+      "height": 380,
+      "files": {
+        "light": {
+          "2": "/map-still/phone-4-light@2x.b61bce91d7.avif"
+        },
+        "dark": {
+          "2": "/map-still/phone-4-dark@2x.40411ef25e.avif"
+        }
+      }
+    },
+    {
+      "layout": "phone",
+      "zoom": 4.5,
+      "x": 240,
+      "y": 234,
+      "width": 480,
+      "height": 460,
+      "files": {
+        "light": {
+          "2": "/map-still/phone-4.5-light@2x.e23be09c7f.avif"
+        },
+        "dark": {
+          "2": "/map-still/phone-4.5-dark@2x.5ce5502bbd.avif"
+        }
+      }
+    }
+  ]
+}

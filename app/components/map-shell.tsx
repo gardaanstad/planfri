@@ -1,0 +1,349 @@
+"use client";
+/**
+ * The map, whichever engine draws it: the map's own renderer (planfri-map.tsx)
+ * wherever it can draw what's asked for, and MapLibre (project-map.tsx),
+ * loaded only once a view needs what the own one doesn't draw (the overview
+ * past its baked zooms where the street map's style isn't served), or where
+ * the own one can't start (no WebGL2, no baked overview served). The explorer's
+ * map, the previews' (embeds, suggestions) and the drawing maps'.
+ *
+ * One engine is in use at a time. Taking over, the other comes up under
+ * it, hidden, at its view; once it has drawn a view whole, at rest, that's
+ * the one in use's, and the one in use is still (put on that one's view
+ * again if it moved meanwhile), it shows and the other fades away over it.
+ * Back to what the own renderer draws, it takes over again the same way.
+ * The controls, the docked credits and the legend are the shell's, over
+ * either, so they stay put through it; the MapApi goes to the one in use.
+ */
+import { type ComponentProps, type CSSProperties, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import dynamic from "next/dynamic";
+import { useTheme } from "./theme-toggle";
+import type { Point } from "../lib/data";
+import { type MapView, storedMapView } from "../lib/explore-state";
+import { enturCredit, mapAttribution, osmAttribution } from "../lib/basemap";
+import { cx } from "../lib/cn";
+import { MapControls, MapCredits } from "./map-controls";
+import MapLegend from "./map-legend";
+import type { MapEngine, MapViewChange } from "./map-api";
+import { worldOf } from "./map-view";
+import { takeWarmed } from "./gl-map/engine";
+import { maplibreBuild } from "../lib/renderer-choice";
+import type { MapLayer } from "./base-style";
+import type ProjectMap from "./project-map";
+import PlanfriMap from "./planfri-map";
+
+type Props = ComponentProps<typeof ProjectMap>;
+
+/** MapLibre's map, its code loaded only once it's needed. */
+const MapLibreMap = dynamic(() => import("./project-map"), { ssr: false });
+
+type Engine = "own" | "maplibre";
+/** The engine in use, the one coming up under it to take over, and the one fading away over it once it has. */
+type Engines = { active: Engine; incoming: Engine | null; fading: Engine | null };
+
+/** How long a map coming up to take over is waited for: one that can't come up says so itself then. */
+const takeoverDeadline = 8000;
+
+/** Two views alike to half a pixel. */
+function sameView(a: MapView, b: MapView) {
+  if (Math.abs(a.zoom - b.zoom) > 1e-6) return false;
+  const [ax, ay] = worldOf(a.center);
+  const [bx, by] = worldOf(b.center);
+  return Math.hypot(ax - bx, ay - by) * 2 ** a.zoom < 0.5;
+}
+
+export default function MapShell(props: Props) {
+  const {
+    initialView = null,
+    onViewChange,
+    onReady,
+    onUserMove,
+    onGestureStart,
+    controlsContainer,
+    foldCredits = false,
+    osm,
+    transit,
+    overlays,
+    modes,
+    legend = false,
+    legendOffset,
+    legendUncertain = false,
+    legendSpeeds = false,
+    compact = false,
+    frame = false,
+  } = props;
+  const theme = useTheme();
+  // A drawing map draws on OpenStreetMap's own map, which shows what's being built.
+  const [layer, setLayer] = useState<MapLayer>(props.draw ? "osm" : "standard");
+  const transitOn = Boolean(transit);
+  // The zoom the map last settled at, for whether the own renderer draws it.
+  const [zoom, setZoom] = useState(() => (initialView ?? storedMapView())?.zoom ?? 0);
+  // What the own renderer draws: the deepest zoom of the overview, the baked
+  // overview's deepest tiles drawn up to twice their size, and where it has
+  // the street map's style, all the way in (planfri-map.tsx says once it knows).
+  const [ownReach, setOwnReach] = useState(19);
+  // The own renderer couldn't start here, or isn't used in this build (lib/renderer-choice.ts): MapLibre from then on.
+  const [ownFailed, setOwnFailed] = useState(maplibreBuild);
+  const ownCan = !ownFailed && (layer === "osm" || zoom <= ownReach);
+  const wanted: Engine = ownCan ? "own" : "maplibre";
+  const [engines, setEngines] = useState<Engines>(() => ({ active: wanted, incoming: null, fading: null }));
+  const enginesRef = useRef(engines);
+  useLayoutEffect(() => {
+    enginesRef.current = engines;
+  });
+  // MapLibre from the start: the own map's drawing, started as its code
+  // loaded (planfri-map.tsx), isn't needed.
+  useEffect(() => {
+    if (enginesRef.current.active === "maplibre") takeWarmed()?.remove();
+  }, []);
+  const handlers = useRef({ onViewChange, onReady, onUserMove, onGestureStart });
+  useLayoutEffect(() => {
+    handlers.current = { onViewChange, onReady, onUserMove, onGestureStart };
+  });
+
+  // Each engine's API, and what the explorer holds: one that goes to the
+  // one in use, with the highlight and the reader's position carried over.
+  const apis = useRef<Record<Engine, MapEngine | null>>({ own: null, maplibre: null });
+  const active = useCallback(() => apis.current[enginesRef.current.active], []);
+  const carried = useRef<{ highlight: string | null; position: Point | null }>({ highlight: null, position: null });
+  const api = useMemo<MapEngine>(
+    () => ({
+      fit: (points, options) => active()?.fit(points, options),
+      center: (points, options) => active()?.center(points, options),
+      show: (view, area, bottom) => active()?.show(view, area, bottom),
+      showNorway: () => active()?.showNorway(),
+      boundsAbove: (inset, left) => active()!.boundsAbove(inset, left),
+      beginResize: () => active()?.beginResize(),
+      syncSize: () => active()?.syncSize(),
+      endResize: () => active()?.endResize(),
+      highlight(id) {
+        carried.current.highlight = id;
+        active()?.highlight(id);
+      },
+      markPosition(point) {
+        carried.current.position = point;
+        active()?.markPosition(point);
+      },
+      zoomIn: () => active()?.zoomIn(),
+      zoomOut: () => active()?.zoomOut(),
+      view: () => active()!.view(),
+      moving: () => active()?.moving() ?? false,
+      jumpTo: (view) => active()?.jumpTo(view),
+    }),
+    [active],
+  );
+  const announced = useRef(false);
+  const ready = (engine: Engine, made: MapEngine) => {
+    apis.current[engine] = made;
+    if (announced.current) return;
+    announced.current = true;
+    handlers.current.onReady?.(api);
+  };
+
+  // The engine wanted takes over: it comes up under the one in use, at its
+  // view (`openAt`). One coming up and no longer wanted goes.
+  if (engines.incoming && engines.incoming !== wanted) setEngines({ ...engines, incoming: null });
+  else if (!engines.incoming && engines.active !== wanted) setEngines({ ...engines, incoming: wanted });
+  /** Where an engine opens as it's made: the view of the one in use, if that's the other. */
+  const openAt = useCallback((engine: Engine) => {
+    const { active: now } = enginesRef.current;
+    return now === engine ? null : (apis.current[now]?.view() ?? null);
+  }, []);
+
+  // The one coming up shows once it has drawn a view whole, at rest, that's
+  // the one in use's, the one in use still; else it's put on that view and
+  // waited for again. Where it settles a little apart from a view it was
+  // put on (its own limits), it shows there.
+  const drawnAt = useRef<Record<Engine, MapView | null>>({ own: null, maplibre: null });
+  const askedFor = useRef<MapView | null>(null);
+  const swap = useCallback(() => {
+    const { active: from, incoming: to } = enginesRef.current;
+    if (!to) return;
+    const next = apis.current[to];
+    next?.highlight(carried.current.highlight);
+    next?.markPosition(carried.current.position);
+    askedFor.current = null;
+    setEngines({ active: to, incoming: null, fading: from });
+  }, []);
+  const trySwap = useCallback(() => {
+    const { active: from, incoming: to } = enginesRef.current;
+    if (!to) return;
+    const next = apis.current[to];
+    const drawn = drawnAt.current[to];
+    const current = apis.current[from];
+    if (!next || !drawn) return;
+    if (current) {
+      if (current.moving()) return;
+      const view = current.view();
+      if (!sameView(view, drawn) && !(askedFor.current && sameView(view, askedFor.current))) {
+        askedFor.current = view;
+        drawnAt.current[to] = null;
+        next.jumpTo(view);
+        return;
+      }
+    }
+    swap();
+  }, [swap]);
+  const idle = (engine: Engine) => {
+    drawnAt.current[engine] = apis.current[engine]?.view() ?? null;
+    trySwap();
+  };
+  useEffect(() => {
+    if (!engines.incoming) return;
+    const late = window.setTimeout(swap, takeoverDeadline);
+    return () => window.clearTimeout(late);
+  }, [engines.incoming, swap]);
+  // The one taken over from goes once it has faded out.
+  useEffect(() => {
+    if (!engines.fading) return;
+    const done = window.setTimeout(() => setEngines((now) => ({ ...now, fading: null })), 200);
+    return () => window.clearTimeout(done);
+  }, [engines.fading]);
+
+  // Views reach the explorer from the engine in use only.
+  const reported = useCallback(
+    (engine: Engine, view: MapViewChange) => {
+      if (enginesRef.current.active !== engine) return;
+      setZoom(view.zoom);
+      handlers.current.onViewChange?.(view);
+      // At rest again: the one coming up may take over now.
+      trySwap();
+    },
+    [trySwap],
+  );
+
+  // The credits, folded behind a button on a drawer: a tap opens them, and
+  // moving the map folds them again.
+  const docked = controlsContainer !== undefined;
+  const [creditsOpen, setCreditsOpen] = useState(false);
+  const [creditsFolded, setCreditsFolded] = useState(foldCredits);
+  if (creditsFolded !== foldCredits) {
+    setCreditsFolded(foldCredits);
+    if (foldCredits) setCreditsOpen(false);
+  }
+  const userMove = useCallback(() => {
+    setCreditsOpen(false);
+    handlers.current.onUserMove?.();
+  }, []);
+  const gesture = useCallback(() => {
+    setCreditsOpen(false);
+    handlers.current.onGestureStart?.();
+  }, []);
+
+  /** Where an engine stands: in use, coming up under it, or fading away over it; null when not there. */
+  const roleOf = (engine: Engine) =>
+    engines.active === engine ? "active" : engines.incoming === engine ? "incoming" : engines.fading === engine ? "fading" : null;
+  /** An engine's place: one coming up hidden under the one in use, one going fading out over it. */
+  const holder = (engine: Engine, children: ReactNode) => {
+    const role = roleOf(engine);
+    if (!role) return null;
+    return (
+      <div
+        key={engine}
+        className={cx(
+          "absolute inset-0",
+          role === "fading" ? "z-2 pointer-events-none opacity-0 transition-opacity duration-200 motion-reduce:transition-none" : role === "active" ? "z-1" : "z-0",
+        )}
+        style={role === "incoming" ? ({ visibility: "hidden" } as CSSProperties) : undefined}
+        inert={role !== "active" || undefined}
+        data-engine={engine}
+        data-engine-role={role}
+      >
+        {children}
+      </div>
+    );
+  };
+  const attribution = (layer === "osm" ? osmAttribution : mapAttribution) + (transitOn ? ` · ${enturCredit}` : "");
+  const controls = (
+    <MapControls
+      layer={layer}
+      onLayer={setLayer}
+      overlays={overlays ?? []}
+      modes={modes ?? []}
+      compact={compact}
+      draw={props.draw}
+      onZoomIn={() => {
+        handlers.current.onUserMove?.();
+        api.zoomIn();
+      }}
+      onZoomOut={() => {
+        handlers.current.onUserMove?.();
+        api.zoomOut();
+      }}
+    />
+  );
+  return (
+    <div className="relative isolate h-full w-full" data-map-shell="">
+      {holder(
+        "own",
+        <PlanfriMap
+          projects={props.projects}
+          initialView={initialView}
+          openAt={() => openAt("own")}
+          onViewChange={(view) => reported("own", view)}
+          onReady={(made) => ready("own", made)}
+          onGestureStart={gesture}
+          onUserMove={userMove}
+          bottomInset={props.bottomInset}
+          leftInset={props.leftInset}
+          selectedId={props.selectedId}
+          selectedGroup={props.selectedGroup}
+          onSelect={props.onSelect}
+          onContextMenu={props.onContextMenu}
+          docked={docked}
+          layer={layer}
+          transit={transitOn}
+          transitLayer={transit}
+          osm={osm}
+          frame={frame}
+          framePoints={props.framePoints}
+          draw={props.draw}
+          city={props.city}
+          points={props.points}
+          geometryType={props.geometryType}
+          onPointsChange={props.onPointsChange}
+          extendFrom={props.extendFrom}
+          pickedPoints={props.pickedPoints}
+          onPointPick={props.onPointPick}
+          snap={props.snap}
+          onSnapStatus={props.onSnapStatus}
+          onIdle={() => idle("own")}
+          onReach={setOwnReach}
+          onFail={() => setOwnFailed(true)}
+          standby={roleOf("own") !== "active"}
+        />,
+      )}
+      {holder(
+        "maplibre",
+        <MapLibreMap
+          {...props}
+          initialView={initialView}
+          openAt={() => openAt("maplibre")}
+          onViewChange={(view: MapViewChange) => reported("maplibre", view)}
+          onReady={(made: MapEngine) => ready("maplibre", made)}
+          onGestureStart={gesture}
+          onUserMove={userMove}
+          layer={layer}
+          onIdle={() => idle("maplibre")}
+          bare
+          standby={roleOf("maplibre") !== "active"}
+          legend={false}
+        />,
+      )}
+      {legend && !compact && (
+        <MapLegend offset={legendOffset} uncertain={legendUncertain} speeds={legendSpeeds} tone={theme === "dark" && layer === "standard" ? "dark" : "light"} />
+      )}
+      {controlsContainer === undefined
+        ? controls
+        : controlsContainer &&
+          createPortal(
+            <>
+              {controls}
+              <MapCredits attribution={attribution} open={creditsOpen} onOpen={setCreditsOpen} />
+            </>,
+            controlsContainer,
+          )}
+    </div>
+  );
+}

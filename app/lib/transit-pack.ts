@@ -94,3 +94,10 @@ export function transitPackCode(scheme = "https:") {
 }
 
 export const { unpack: unpackFeatures } = transitPackCode();
+
+/** A packed file (lib/transit.ts's `transitFiles`), read and unpacked on the page. */
+export async function readPacked<T>(url: string) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`${response.status}`);
+  return unpackFeatures((await response.json()) as TransitPacked) as T;
+}

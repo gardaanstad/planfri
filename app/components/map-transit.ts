@@ -11,10 +11,14 @@ import type { SectionLine } from "../lib/entur";
 import { type TransitLine, type TransitMode, transitFiles } from "../lib/transit";
 import { reducedMotion } from "../lib/media";
 import type { TransitMarks } from "./transit-state";
-import type { BaseTone } from "./map-style";
+import type { BaseTone } from "./base-style";
 import type { XY } from "./map-view";
 import { mapTooltip, type MapTooltip } from "./map-tooltip";
+import { maplibreSurface } from "./maplibre-surface";
 import { beneathCandidates } from "./map-osm";
+import { mapAlive, zoomOf } from "./map-view";
+import type { VehicleHost } from "./transit-vehicles";
+import type { VehicleLayerHost } from "./transit-vehicle-layer";
 
 /** A station on the transit layer, as a press on the map picks it. */
 export type TransitStation = {
@@ -385,8 +389,8 @@ export function useTransitLayer(
     });
     let hovered: Named | null = null;
     let moving = false;
-    const linesTip = mapTooltip(map, { className: "transit-tip", offset: -12 });
-    const plainTip = mapTooltip(map, { className: "project-tooltip", offset: -10 });
+    const linesTip = mapTooltip(maplibreSurface(map), { className: "transit-tip", offset: -12 });
+    const plainTip = mapTooltip(maplibreSurface(map), { className: "project-tooltip", offset: -10 });
     let tip: MapTooltip = linesTip;
     const settle = () => {
       const shown = moving ? null : hovered;
@@ -630,7 +634,18 @@ export function useTransitLayer(
   useEffect(() => {
     const map = mapRef.current;
     if (!styled || !map || !transitOn || !transitVehicles || !transitLines || !kit) return;
-    const shown = kit.showVehicles(map, transitLines, {
+    const host: VehicleHost = {
+      surface: maplibreSurface(map),
+      bounds: () => {
+        const seen = map.getBounds();
+        return { south: seen.getSouth(), west: seen.getWest(), north: seen.getNorth(), east: seen.getEast() };
+      },
+      network: () => kit.loadSnapNetwork(map),
+      route: kit.maplibreRoute(map),
+      // Under the candidates and projects.
+      layer: maplibreVehicleLayer(map, () => beneathCandidates(map)),
+    };
+    const shown = kit.showVehicles(host, transitLines, {
       // An open vehicle brings its line out, if the layer draws it: a
       // bus's has nothing to show.
       onPick: (vehicle) => {
@@ -639,8 +654,6 @@ export function useTransitLayer(
         transitRemark.current();
       },
       onLoading: setVehiclesLoading,
-      // Under the candidates and projects.
-      before: () => beneathCandidates(map),
     });
     vehicles.current = shown;
     transitRemark.current();
@@ -655,4 +668,65 @@ export function useTransitLayer(
   }, [styled, transitOn, transitVehicles, transitLines, kit, mapRef]);
 
   return vehiclesLoading;
+}
+
+/**
+ * The vehicles' layer on MapLibre's map: drawn in its context as a custom
+ * layer under the layer `before` names (added again after each style set
+ * afresh). Once the map's at rest, its labels show and hide at once until
+ * it moves again: at rest, every frame a vehicle asks for would otherwise
+ * start a placement that fades over a dozen frames more.
+ */
+function maplibreVehicleLayer(map: maplibregl.Map, before: () => string): VehicleLayerHost {
+  return {
+    container: map.getContainer(),
+    canvas: map.getCanvas(),
+    view: () => {
+      const center = map.getCenter();
+      const container = map.getContainer();
+      // As the map draws: at most twice the CSS pixels.
+      return { zoom: zoomOf(map), center: [center.lat, center.lng], width: container.clientWidth, height: container.clientHeight, ratio: map.getPixelRatio() };
+    },
+    attach(drawn) {
+      const layer: maplibregl.CustomLayerInterface = {
+        id: "transit-vehicles",
+        type: "custom",
+        renderingMode: "2d",
+        onAdd: (_, context) => drawn.onAdd(context),
+        render: (context) => drawn.render(context),
+        onRemove: () => drawn.onRemove(),
+      };
+      const add = () => {
+        if (map.getLayer(layer.id)) return;
+        const under = before();
+        map.addLayer(layer, under && map.getLayer(under) ? under : undefined);
+      };
+      add();
+      // A style set afresh leaves custom layers out.
+      map.on("style.load", add);
+      const faded = map as unknown as { _fadeDuration: number };
+      const fade = faded._fadeDuration;
+      const rest = () => {
+        faded._fadeDuration = 0;
+      };
+      const move = () => {
+        faded._fadeDuration = fade;
+      };
+      map.on("idle", rest);
+      map.on("movestart", move);
+      return () => {
+        map.off("style.load", add);
+        map.off("idle", rest);
+        map.off("movestart", move);
+        move();
+        // Gone with the map, if it went first.
+        if (mapAlive(map) && map.getLayer(layer.id)) map.removeLayer(layer.id);
+      };
+    },
+    redraw: () => map.triggerRepaint(),
+    onResize(listener) {
+      map.on("resize", listener);
+      return () => map.off("resize", listener);
+    },
+  };
 }

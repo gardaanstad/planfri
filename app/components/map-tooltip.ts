@@ -4,8 +4,8 @@
  * the map moves, and takes no pointer. Shaped by its class: `project-tooltip`
  * or `transit-tip` (project-map.css, transit-map.css).
  */
-import type maplibregl from "maplibre-gl";
 import type { Point } from "../lib/data";
+import type { MapSurface } from "./map-surface";
 
 /** How far the arrow reaches below the box. */
 const arrow = 6;
@@ -15,7 +15,7 @@ export type MapTooltip = ReturnType<typeof mapTooltip>;
 let made = 0;
 
 export function mapTooltip(
-  map: maplibregl.Map,
+  map: MapSurface,
   { className, offset = -10, opacity = 1 }: { className: string; offset?: number; opacity?: number },
 ) {
   const element = document.createElement("div");
@@ -30,9 +30,9 @@ export function mapTooltip(
 
   const place = () => {
     if (!at) return;
-    const point = map.project([at[1], at[0]]);
+    const [x, y] = map.project(at);
     // The arrow's tip `lift` pixels from the point, the box centred over it.
-    element.style.transform = `translate(${point.x}px, ${point.y + lift - arrow}px) translate(-50%, -100%)`;
+    element.style.transform = `translate(${x}px, ${y + lift - arrow}px) translate(-50%, -100%)`;
   };
   map.on("move", place);
 
@@ -47,7 +47,7 @@ export function mapTooltip(
       shownFor = key;
       at = point;
       lift = options.offset ?? offset;
-      if (!element.isConnected) map.getContainer().append(element);
+      if (!element.isConnected) map.container.append(element);
       place();
     },
     /** Moves it to another point, with what it shows. */

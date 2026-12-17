@@ -107,6 +107,52 @@ function beforeTail(extra: Uint8Array) {
   });
 }
 
+/** Where a page's head script goes: after the viewport, before anything React writes. */
+const viewportTag = new TextEncoder().encode('<meta name="viewport" content="width=device-width, initial-scale=1"/>');
+
+/** Where `part` first starts in `bytes`, or -1. */
+function indexOf(bytes: Uint8Array, part: Uint8Array) {
+  search: for (let at = 0; at <= bytes.length - part.length; at++) {
+    for (let i = 0; i < part.length; i++) if (bytes[at + i] !== part[i]) continue search;
+    return at;
+  }
+  return -1;
+}
+
+/**
+ * React's bytes with `extra` written right after the head's viewport tag,
+ * before the stylesheets React writes next: a script there runs as soon as
+ * it comes, where one after a stylesheet waits for it. The head is in
+ * React's first bytes; should the tag not be there, nothing is added.
+ */
+function afterViewport(extra: Uint8Array) {
+  let seen = new Uint8Array(0);
+  let done = false;
+  return new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      if (done) return controller.enqueue(chunk);
+      const joined = new Uint8Array(seen.length + chunk.length);
+      joined.set(seen);
+      joined.set(chunk, seen.length);
+      seen = joined;
+      const at = indexOf(seen, viewportTag);
+      if (at < 0 && seen.length < 4096) return;
+      done = true;
+      if (at < 0) {
+        console.warn("No viewport tag in the head: its script is left out.");
+        return controller.enqueue(seen);
+      }
+      const end = at + viewportTag.length;
+      controller.enqueue(seen.subarray(0, end));
+      controller.enqueue(extra);
+      controller.enqueue(seen.subarray(end));
+    },
+    flush(controller) {
+      if (!done && seen.length) controller.enqueue(seen);
+    },
+  });
+}
+
 export async function renderPage(result: PageResult, root: RootProps, assets: Assets) {
   const url = new URL(requestContext().request.url);
   // The page's code first: in development, loading it finds its stylesheets.
@@ -171,7 +217,8 @@ export async function renderPage(result: PageResult, root: RootProps, assets: As
       : `<script type="application/ld+json">${jsonLdText(result.structuredData)}</script>`) +
     `<script type="application/json" id="page-data">${serializeData(data)}</script>` +
     assets.bootstrap.map((src) => `<script type="module" src="${src}" async=""></script>`).join("");
-  return new Response(stream.pipeThrough(beforeTail(new TextEncoder().encode(scripts))), {
+  const body = stream.pipeThrough(beforeTail(new TextEncoder().encode(scripts)));
+  return new Response(result.headScript ? body.pipeThrough(afterViewport(new TextEncoder().encode(`<script>${result.headScript}</script>`))) : body, {
     status: result.status ?? 200,
     headers: pageHeaders(result),
   });

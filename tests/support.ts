@@ -499,10 +499,14 @@ export type DrawnPaint = { width?: number; opacity: number; color: string };
  * for it, with its feature state, at the map's zoom. Layers that leave it
  * out, or draw it at no width or opacity, are left out. Read off the map
  * itself (`mapForTests`, set only under automation), so a broken layer
- * expression shows here as it would on screen.
+ * expression shows here as it would on screen. The map's own renderer
+ * (planfri-map.tsx) answers the same for the same layers (`ownMapForTests`).
  */
 export async function drawnLayers(page: Page, id: string): Promise<Record<string, DrawnPaint>> {
   return page.evaluate((id) => {
+    type OwnMap = { drawnLayers: (id: string) => Record<string, { width?: number; opacity: number; color: string }> };
+    const own = (document.querySelector("[data-map-view]") as unknown as { ownMapForTests?: OwnMap } | null)?.ownMapForTests;
+    if (own) return own.drawnLayers(id);
     type Evaluated = { evaluate: (feature: unknown, state: unknown) => unknown };
     type Map = {
       getStyle: () => { layers: { id: string; type: string; source?: string }[] };
@@ -592,19 +596,49 @@ async function pointOnMap(page: Page, id: string, { osm = false, map: within }: 
 }
 function findOnMap(holder: Locator, id: string, sources: string[]) {
   return holder.evaluate((element, [id, sources]) => {
+    // The map's own renderer: points on the project, and what it takes a
+    // press at each for (its own hit testing, as a press goes through).
+    type OwnMap = {
+      pointsOf: (id: string) => [number, number][];
+      projectAt: (x: number, y: number) => string | null;
+      candidatePointsOf: (id: string) => [number, number][];
+      candidateAt: (x: number, y: number) => string | null;
+      moving: () => boolean;
+      canvas: HTMLCanvasElement;
+    };
+    const holder = element.matches("[data-map-view]") ? element : element.querySelector("[data-map-view]");
+    // Nothing yet while the map is still coming up.
+    if (!holder) return null;
+    const own = (holder as unknown as { ownMapForTests?: OwnMap }).ownMapForTests;
+    if (own) {
+      if (own.moving()) return null;
+      const osm = sources.includes("osm-lines");
+      const canvas = own.canvas;
+      const box = canvas.getBoundingClientRect();
+      for (const [x, y] of osm ? own.candidatePointsOf(id) : own.pointsOf(id)) {
+        if (x < 1 || y < 1 || x > canvas.clientWidth - 1 || y > canvas.clientHeight - 1) continue;
+        const client = { x: box.left + x, y: box.top + y };
+        if (document.elementFromPoint(client.x, client.y) !== canvas) continue;
+        if ((osm ? own.candidateAt(x, y) : own.projectAt(x, y)) === id) return client;
+      }
+      return null;
+    }
     type Geometry = { type: string; coordinates: unknown };
     type Map = {
       getStyle: () => { layers: { id: string; source?: string }[] };
       getCanvas: () => HTMLCanvasElement;
+      loaded: () => boolean;
+      isMoving: () => boolean;
       project: (lngLat: [number, number]) => { x: number; y: number };
       queryRenderedFeatures: (
         at: [number, number] | [[number, number], [number, number]],
         options: { layers: string[] },
       ) => { properties: Record<string, unknown>; geometry: Geometry }[];
     };
-    const view = element.matches("[data-map-view]") ? element : element.querySelector("[data-map-view]");
-    const map = (view as unknown as { mapForTests?: Map } | null)?.mapForTests;
-    if (!map) throw new Error("No map to read (mapForTests)");
+    const map = (holder as unknown as { mapForTests?: Map }).mapForTests;
+    // Its style still coming in; or moving, or still making the tiles of a
+    // new zoom, whose projects may stand elsewhere than the tiles drawn now.
+    if (!map || !map.loaded() || map.isMoving()) return null;
     const layers = map
       .getStyle()
       .layers.filter((layer) => layer.source && sources.includes(layer.source))

@@ -1,10 +1,10 @@
 /**
- * The drawing editor on a drawing map: the outline and its handles, where
- * the next point lands, snapping to OpenStreetMap's lines, and presses that
- * draw. Made afresh for every drawing (its points, where it goes on from);
- * the drawing itself is the caller's, changed through `commit`.
+ * The drawing editor on a drawing map, whichever engine draws it (its
+ * surface, map-surface.ts): the outline and its handles, where the next
+ * point lands, snapping to OpenStreetMap's lines, and presses that draw.
+ * Made afresh for every drawing (its points, where it goes on from); the
+ * drawing itself is the caller's, changed through `commit`.
  */
-import maplibregl from "maplibre-gl";
 import type { Point } from "../lib/data";
 import type { SnapStatus } from "../lib/osm-snap-source";
 import {
@@ -19,7 +19,8 @@ import {
   type Spot,
   type XY as WorldXY,
 } from "../lib/osm-snap";
-import { closestOnSegment, type XY, zoomOf } from "./map-view";
+import type { MapSurface, SurfaceMarker } from "./map-surface";
+import { closestOnSegment, type XY } from "./map-view";
 
 /** A point clicked: alone, with Shift (a range) or with Ctrl or ⌘ (toggled). */
 export type PointPick = "one" | "range" | "toggle";
@@ -46,34 +47,33 @@ export const loadSnapKit = () =>
 const snapReach = { fine: 12, coarse: 22 };
 
 /** A view's corners in snapping's world (see osm-snap.ts), grown by a fraction each way. */
-function worldView(map: maplibregl.Map, pad = 0): [WorldXY, WorldXY] {
-  const bounds = map.getBounds();
-  const dy = (bounds.getNorth() - bounds.getSouth()) * pad;
-  const dx = (bounds.getEast() - bounds.getWest()) * pad;
-  return [
-    toWorld([bounds.getNorth() + dy, bounds.getWest() - dx]),
-    toWorld([bounds.getSouth() - dy, bounds.getEast() + dx]),
-  ];
+function worldView(surface: MapSurface, pad = 0): [WorldXY, WorldXY] {
+  const { width, height } = surface.view();
+  const [north, west] = surface.unproject([0, 0]);
+  const [south, east] = surface.unproject([width, height]);
+  const dy = (north - south) * pad;
+  const dx = (east - west) * pad;
+  return [toWorld([north + dy, west - dx]), toWorld([south - dy, east + dx])];
 }
 
 /** Snapping's lines for the view, loaded as the map moves; reports whether they're in. */
 export function followSnapLines(
-  map: maplibregl.Map,
+  surface: MapSurface,
   kit: SnapKit,
   outlines: boolean,
   onStatus: (status: SnapStatus) => void,
 ) {
   const source = kit.snapSource();
-  const report = () => onStatus(source.status(worldView(map), zoomOf(map), outlines));
+  const report = () => onStatus(source.status(worldView(surface), surface.zoom(), outlines));
   const load = () => {
-    source.load(worldView(map, 0.1), zoomOf(map), outlines);
+    source.load(worldView(surface, 0.1), surface.zoom(), outlines);
     report();
   };
   load();
-  map.on("moveend", load);
+  surface.on("moveend", load);
   const unsubscribe = source.subscribe(report);
   return () => {
-    map.off("moveend", load);
+    surface.off("moveend", load);
     unsubscribe();
   };
 }
@@ -85,15 +85,63 @@ const pathThrough = (points: XY[], closed: boolean) =>
     : "";
 
 export type DrawingEditor = {
-  /** A press on the map's canvas, which draws. */
-  click: (event: maplibregl.MapMouseEvent) => void;
+  /** A press on the map's canvas, at a point of it, which draws; Alt held draws free of snapping. */
+  click: (at: XY, alt: boolean) => void;
   /** Marks the picked points' handles. */
   pick: (picked: readonly number[]) => void;
   destroy: () => void;
 };
 
+/**
+ * A handle dragged as MapLibre's draggable markers are: pressed, it follows
+ * the pointer once that has moved a few pixels, kept where it was pressed
+ * on, and the map under it holds still.
+ */
+function dragHandle(
+  surface: MapSurface,
+  marker: SurfaceMarker,
+  on: { start: () => void; drag: () => void; end: () => void },
+) {
+  const node = marker.element;
+  // Neither map takes a press on a handle for a pan: MapLibre's listens
+  // for mice and touches, the own one for pointers.
+  for (const type of ["pointerdown", "mousedown", "touchstart"] as const)
+    node.addEventListener(type, (event) => event.stopPropagation());
+  const local = (event: PointerEvent): XY => {
+    const box = surface.canvas.getBoundingClientRect();
+    return [event.clientX - box.left, event.clientY - box.top];
+  };
+  let press: { pointer: number; from: XY; offset: XY; dragging: boolean } | null = null;
+  node.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0 || press) return;
+    node.setPointerCapture(event.pointerId);
+    const from = local(event);
+    const [x, y] = surface.project(marker.at());
+    press = { pointer: event.pointerId, from, offset: [from[0] - x, from[1] - y], dragging: false };
+  });
+  node.addEventListener("pointermove", (event) => {
+    if (!press || event.pointerId !== press.pointer) return;
+    const at = local(event);
+    if (!press.dragging) {
+      if (Math.hypot(at[0] - press.from[0], at[1] - press.from[1]) < 3) return;
+      press.dragging = true;
+      on.start();
+    }
+    marker.setAt(surface.unproject([at[0] - press.offset[0], at[1] - press.offset[1]]));
+    on.drag();
+  });
+  const release = (event: PointerEvent) => {
+    if (!press || event.pointerId !== press.pointer) return;
+    const dragged = press.dragging;
+    press = null;
+    if (dragged) on.end();
+  };
+  node.addEventListener("pointerup", release);
+  node.addEventListener("pointercancel", release);
+}
+
 export function drawingEditor(
-  map: maplibregl.Map,
+  surface: MapSurface,
   options: {
     points: Point[];
     area: boolean;
@@ -109,15 +157,10 @@ export function drawingEditor(
   },
 ): DrawingEditor {
   const { points, area, extendFrom, snap } = options;
-  const element = map.getContainer();
-  const canvas = map.getCanvas();
+  const element = surface.container;
+  const canvas = surface.canvas;
   const { commit } = options;
-  const lngLatOf = ([lat, lng]: Point): [number, number] => [lng, lat];
-  const pointOfLngLat = ({ lat, lng }: maplibregl.LngLat): Point => [lat, lng];
-  const screen = (point: Point): XY => {
-    const at = map.project(lngLatOf(point));
-    return [at.x, at.y];
-  };
+  const screen = (point: Point): XY => surface.project(point);
   // Clicks on the map draw on from a point while one is set to.
   const from = extendFrom !== null && extendFrom < points.length ? extendFrom : null;
   const drawing = from !== null || !points.length;
@@ -164,8 +207,8 @@ export function drawingEditor(
     paint();
   };
   paint();
-  map.on("move", paint);
-  map.on("resize", paint);
+  surface.on("move", paint);
+  surface.on("resize", paint);
   const hover = window.matchMedia("(hover: hover)").matches;
 
   // Snapping to OpenStreetMap: off while Alt is held, for a free point.
@@ -176,24 +219,27 @@ export function drawingEditor(
   // handle held as it lands would otherwise be dropped.
   let kit = snap ? snapLoaded : null;
   const network = (): SnapNetwork | null =>
-    snap && !free && kit ? kit.snapSource().network(zoomOf(map)) : null;
-  const unit = () => pixel(zoomOf(map));
+    snap && !free && kit ? kit.snapSource().network(surface.zoom()) : null;
+  const unit = () => pixel(surface.zoom());
 
-  /** A handle on the map: a dot inside a larger reach, so points are easy to grab on touch. */
-  const handles: maplibregl.Marker[] = [];
-  const handle = (className: string, at: Point, draggable: boolean) => {
+  /**
+   * A handle on the map: a dot inside a larger reach, so points are easy to
+   * grab on touch. On the map once it's put somewhere (`setAt`).
+   */
+  const handles: SurfaceMarker[] = [];
+  const handle = (className: string) => {
     const node = document.createElement("div");
     node.className = className;
     // Out of assistive technology's way, as the drawing's handles were.
     node.setAttribute("role", "presentation");
     node.setAttribute("aria-label", "");
     node.setAttribute("aria-hidden", "true");
-    const marker = new maplibregl.Marker({ element: node, anchor: "center", draggable }).setLngLat(lngLatOf(at));
+    const marker = surface.marker(node);
     handles.push(marker);
     return marker;
   };
   // Where the next point snaps to: a ring on a line, a square on a corner.
-  const ring = handle("draw-snap", [0, 0], false);
+  const ring = handle("draw-snap");
   let ringShown = false;
   const showSnap = (spot: Spot | null) => {
     if (!spot) {
@@ -201,9 +247,8 @@ export function drawingEditor(
       ringShown = false;
       return;
     }
-    ring.getElement().classList.toggle("draw-snap-corner", spot.node !== undefined);
-    ring.setLngLat(lngLatOf(toLatLng(spot.at)));
-    if (!ringShown) ring.addTo(map);
+    ring.element.classList.toggle("draw-snap-corner", spot.node !== undefined);
+    ring.setAt(toLatLng(spot.at));
     ringShown = true;
   };
   const snapTo = (net: SnapNetwork, at: Point, prefer?: Spot | null) =>
@@ -237,10 +282,10 @@ export function drawingEditor(
     return { added: [toLatLng(spot.at)], spot };
   };
   // A handle being dragged lands on the line under it.
-  const snapHandle = (marker: maplibregl.Marker) => {
+  const snapHandle = (marker: SurfaceMarker) => {
     const net = network();
-    const spot = net && snapTo(net, pointOfLngLat(marker.getLngLat()));
-    if (spot) marker.setLngLat(lngLatOf(toLatLng(spot.at)));
+    const spot = net && snapTo(net, marker.at());
+    if (spot) marker.setAt(toLatLng(spot.at));
     showSnap(spot);
   };
   const snappedPoint = (at: Point) => {
@@ -253,7 +298,7 @@ export function drawingEditor(
   let editing = false;
   // A handle let go after a drag isn't pressed as well.
   let dragged = false;
-  const startEditing = (dragging?: maplibregl.Marker) => {
+  const startEditing = (dragging?: SurfaceMarker) => {
     editing = true;
     dragged = true;
     element.classList.add("is-handle-dragging");
@@ -265,7 +310,7 @@ export function drawingEditor(
   const stopEditing = () => element.classList.remove("is-handle-dragging");
   // Dragged near the map's edge, a handle pans the map along with it.
   let panFrame = 0;
-  let panning: { marker: maplibregl.Marker; at: XY; moved: () => void } | null = null;
+  let panning: { marker: SurfaceMarker; at: XY; moved: () => void } | null = null;
   const autoPan = () => {
     panFrame = 0;
     if (!panning) return;
@@ -277,14 +322,13 @@ export function drawingEditor(
     const dx = at[0] < edge ? -speed : at[0] > width - edge ? speed : 0;
     const dy = at[1] < edge ? -speed : at[1] > height - edge ? speed : 0;
     if (!dx && !dy) return;
-    map.panBy([dx, dy], { duration: 0 });
-    marker.setLngLat(map.unproject(at));
+    surface.panBy(dx, dy);
+    marker.setAt(surface.unproject(at));
     moved();
     panFrame = requestAnimationFrame(autoPan);
   };
-  const follow = (marker: maplibregl.Marker, moved: () => void) => {
-    const at = map.project(marker.getLngLat());
-    panning = { marker, at: [at.x, at.y], moved };
+  const follow = (marker: SurfaceMarker, moved: () => void) => {
+    panning = { marker, at: surface.project(marker.at()), moved };
     panFrame ||= requestAnimationFrame(autoPan);
   };
   const letGo = () => {
@@ -310,30 +354,33 @@ export function drawingEditor(
   };
 
   const vertices = points.map((point, index) => {
-    const vertex = handle("draw-vertex", point, true).addTo(map);
+    const vertex = handle("draw-vertex");
+    vertex.setAt(point);
     const moved = () => {
       const next = [...points];
-      next[index] = pointOfLngLat(vertex.getLngLat());
+      next[index] = vertex.at();
       return next;
     };
     const drag = () => {
       snapHandle(vertex);
       reshape(moved());
     };
-    vertex.on("dragstart", () => {
-      startEditing(vertex);
-      hideGhost();
+    dragHandle(surface, vertex, {
+      start() {
+        startEditing(vertex);
+        hideGhost();
+      },
+      drag() {
+        drag();
+        follow(vertex, drag);
+      },
+      // What's picked stays picked, so drawing goes on.
+      end() {
+        letGo();
+        commit(moved(), [...options.picked()]);
+      },
     });
-    vertex.on("drag", () => {
-      drag();
-      follow(vertex, drag);
-    });
-    // What's picked stays picked, so drawing goes on.
-    vertex.on("dragend", () => {
-      letGo();
-      commit(moved(), [...options.picked()]);
-    });
-    pressed(vertex.getElement(), ({ shiftKey, ctrlKey, metaKey }) =>
+    pressed(vertex.element, ({ shiftKey, ctrlKey, metaKey }) =>
       options.pick?.(index, shiftKey ? "range" : ctrlKey || metaKey ? "toggle" : "one"),
     );
     return vertex;
@@ -361,70 +408,74 @@ export function drawingEditor(
       )
         best = { side, spot, distance };
     }
-    return best && { side: best.side, point: pointOfLngLat(map.unproject(best.spot)) };
+    return best && { side: best.side, point: surface.unproject(best.spot) };
   };
   // Fine pointers get a handle that slides along the outline under the
   // cursor: click to add a point there, or drag it into place.
   let ghostSide = 0;
   let ghostShown = false;
-  const ghost = handle("draw-midpoint", [0, 0], true);
+  const ghost = handle("draw-midpoint");
   const hideGhost = () => {
     if (ghostShown) ghost.remove();
     ghostShown = false;
   };
-  const ghostInserted = () => inserted(ghostSide, pointOfLngLat(ghost.getLngLat()));
+  const ghostInserted = () => inserted(ghostSide, ghost.at());
   const ghostDrag = () => {
     snapHandle(ghost);
     reshape(ghostInserted());
   };
-  ghost.on("dragstart", () => startEditing(ghost));
-  ghost.on("drag", () => {
-    ghostDrag();
-    follow(ghost, ghostDrag);
+  dragHandle(surface, ghost, {
+    start: () => startEditing(ghost),
+    drag() {
+      ghostDrag();
+      follow(ghost, ghostDrag);
+    },
+    end() {
+      letGo();
+      commit(ghostInserted());
+    },
   });
-  ghost.on("dragend", () => {
-    letGo();
-    commit(ghostInserted());
-  });
-  pressed(ghost.getElement(), () => commit(inserted(ghostSide, snappedPoint(pointOfLngLat(ghost.getLngLat())))));
+  pressed(ghost.element, () => commit(inserted(ghostSide, snappedPoint(ghost.at()))));
   // Touch has no hover, so each side gets a fixed handle at its middle.
-  const midpoints: maplibregl.Marker[] = [];
+  const midpoints: SurfaceMarker[] = [];
   if (!hover)
     for (let side = 0; side < sides; side++) {
       const a = points[side];
       const b = points[(side + 1) % points.length];
-      const midpoint = handle("draw-midpoint", [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], true).addTo(map);
+      const midpoint = handle("draw-midpoint");
+      midpoint.setAt([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
       midpoints.push(midpoint);
-      const placedHandle = () => inserted(side, pointOfLngLat(midpoint.getLngLat()));
+      const placedHandle = () => inserted(side, midpoint.at());
       const drag = () => {
         snapHandle(midpoint);
         reshape(placedHandle());
       };
-      midpoint.on("dragstart", () => startEditing(midpoint));
-      midpoint.on("drag", () => {
-        drag();
-        follow(midpoint, drag);
+      dragHandle(surface, midpoint, {
+        start: () => startEditing(midpoint),
+        drag() {
+          drag();
+          follow(midpoint, drag);
+        },
+        end() {
+          letGo();
+          commit(placedHandle());
+        },
       });
-      midpoint.on("dragend", () => {
-        letGo();
-        commit(placedHandle());
-      });
-      pressed(midpoint.getElement(), () => commit(placedHandle()));
+      pressed(midpoint.element, () => commit(placedHandle()));
     }
   // A railway or road from OpenStreetMap under a point. None while points
   // are picked, which draws (see the candidates' pointer).
   const osmUnder = (at: XY) => options.osmAt(at);
   // A tap on a side adds a point there; on a line from OpenStreetMap, makes
   // it the drawing; anywhere else draws on, or lets what's picked go.
-  const click = (event: maplibregl.MapMouseEvent) => {
-    free = event.originalEvent.altKey;
-    const at: XY = [event.point.x, event.point.y];
+  const click = (at: XY, alt: boolean) => {
+    free = alt;
     const spot = near(at);
     const line = spot ? null : osmUnder(at);
     if (spot) commit(inserted(spot.side, snappedPoint(spot.point)));
     else if (line) options.onOsmSelect(line);
     else if (drawing) {
-      const { next, last } = extended(placed(pointOfLngLat(event.lngLat)).added);
+      const { next, last } = extended(placed(surface.unproject(at)).added);
       commit(next, [last]);
     } else if (options.picked().length) options.pick?.(null, "one");
   };
@@ -440,8 +491,7 @@ export function drawingEditor(
     const spot = hover && !onVertex ? near(cursor) : null;
     if (spot) {
       ghostSide = spot.side;
-      ghost.setLngLat(lngLatOf(spot.point));
-      if (!ghostShown) ghost.addTo(map);
+      ghost.setAt(spot.point);
       ghostShown = true;
     } else if (!(event.target instanceof Element && event.target.closest(".draw-midpoint"))) hideGhost();
     if (onVertex || spot || !drawing || !onMap || osmUnder(cursor)) {
@@ -449,7 +499,7 @@ export function drawingEditor(
       showSnap(null);
       return;
     }
-    const next = placed(pointOfLngLat(map.unproject(cursor)));
+    const next = placed(surface.unproject(cursor));
     showSnap(next.spot);
     const last = points[end];
     showPreview(
@@ -503,14 +553,14 @@ export function drawingEditor(
     click,
     pick(picked) {
       const set = new Set(picked);
-      vertices.forEach((marker, index) => marker.getElement().classList.toggle("draw-vertex-picked", set.has(index)));
+      vertices.forEach((marker, index) => marker.element.classList.toggle("draw-vertex-picked", set.has(index)));
     },
     destroy() {
       disposed = true;
       cancelAnimationFrame(panFrame);
       stopEditing();
-      map.off("move", paint);
-      map.off("resize", paint);
+      surface.off("move", paint);
+      surface.off("resize", paint);
       element.removeEventListener("mousemove", track);
       element.removeEventListener("mouseleave", leave);
       window.removeEventListener("keydown", key);

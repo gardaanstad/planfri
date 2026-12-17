@@ -2,11 +2,10 @@
  * The base map's own copies, read by the map from this site rather than
  * from OpenFreeMap as it starts:
  *
- * - The overview's and the street map's styles (OpenFreeMap's Dark and
- *   Liberty) in app/components/basemap/: the overview's comes with the
- *   map's code, so the map is made with its whole style and asks for tiles
- *   at once, rather than after reading the style and then its tile index;
- *   the street map's loads as it's chosen.
+ * - The overview's style (OpenFreeMap's Dark) in app/components/basemap/:
+ *   it comes with the map's code, so the map is made with its whole style
+ *   and asks for tiles at once, rather than after reading the style and
+ *   then its tile index.
  * - The tiles of the zooms Norway is seen whole at (2 to 5 in MapLibre's
  *   zooms), around the Nordic countries, in public/basemap/<version>/.
  *   OpenFreeMap's carry every place's name in some seventy languages: a
@@ -56,14 +55,12 @@ type Style = { sources: Record<string, unknown>; layers: { source?: string }[] }
 
 if (both || args.includes("--styles")) {
   mkdirSync(styleDir, { recursive: true });
-  for (const name of ["dark", "liberty"]) {
-    const style = await json<Style>(`${openFreeMap}/styles/${name}`);
-    // Sources no layer draws (Dark names Liberty's relief and never uses it).
-    const used = new Set(style.layers.map((layer) => layer.source));
-    style.sources = Object.fromEntries(Object.entries(style.sources).filter(([id]) => used.has(id)));
-    writeFileSync(join(styleDir, `${name}.json`), `${JSON.stringify(style)}\n`);
-    console.log(`app/components/basemap/${name}.json`);
-  }
+  const style = await json<Style>(`${openFreeMap}/styles/dark`);
+  // Sources no layer draws (Dark names Liberty's relief and never uses it).
+  const used = new Set(style.layers.map((layer) => layer.source));
+  style.sources = Object.fromEntries(Object.entries(style.sources).filter(([id]) => used.has(id)));
+  writeFileSync(join(styleDir, "dark.json"), `${JSON.stringify(style)}\n`);
+  console.log("app/components/basemap/dark.json");
 }
 
 // ---------------------------------------------------------------------------
@@ -83,7 +80,7 @@ const tileRanges: Record<number, [x0: number, x1: number, y0: number, y1: number
 
 /** Names the map draws; any other `name:*` or `name_*` goes. */
 const keptName = (key: string) => !/^name[:_]/.test(key) || key === "name:no" || key === "name:latin";
-/** Layers neither style draws. */
+/** Layers the overview doesn't draw. */
 const unusedLayers = new Set(["mountain_peak", "housenumber"]);
 
 /** Protocol buffers' wire types. */

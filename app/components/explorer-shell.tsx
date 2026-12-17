@@ -10,12 +10,14 @@ import {
   routeProjectId,
 } from "../lib/explore-route";
 import { entryOfPath } from "../lib/entries";
+import type { ListProject } from "../lib/data";
 
 export default function ExplorerShell({
   mobileHint,
   reading = false,
   routeProject,
   notFound = false,
+  still,
 }: {
   mobileHint: boolean;
   /** Lesemodus, chosen in this browser. */
@@ -27,6 +29,8 @@ export default function ExplorerShell({
    * had before a rename, too, which the projects as read no longer know.
    */
   routeProject?: string;
+  /** On the server: the marks on the map's still (see Explorer). */
+  still?: (projects: ListProject[]) => string;
 }) {
   const pathname = usePathname();
   // Read once: the explorer writes the query string itself as the map moves,
@@ -57,6 +61,7 @@ export default function ExplorerShell({
       initialSearch={initialSearch}
       mobileHint={mobileHint}
       initialReading={reading}
+      still={still}
     />
   );
 }

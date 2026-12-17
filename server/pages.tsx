@@ -45,6 +45,8 @@ import { perRequest } from "./context";
 import type { Metadata } from "./metadata";
 import { isMobile } from "./user-agent";
 import { sharedHeaders } from "./shared-page";
+import { stillMarks, stillScript } from "../app/lib/server/map-still";
+import type { ListProject } from "../app/lib/data";
 
 export type PageResult = {
   page: PageName;
@@ -67,6 +69,12 @@ export type PageResult = {
    * sent again in the page's data to hydrate with.
    */
   structuredData?: unknown;
+  /**
+   * A script that runs as the page's head comes in, before its stylesheets
+   * (which hold up any script after them): the map's still asks for its
+   * picture there (lib/map-still.ts).
+   */
+  headScript?: string;
 };
 
 type Loader = (c: Context) => Promise<PageResult>;
@@ -295,7 +303,17 @@ export const explorerPage = async (c: Context, shared = false): Promise<PageResu
       }),
     );
   }
-  return page(pageMetadata({ title: siteName, path: mapPath }), { structuredData: siteGraph(siteURL()) });
+  // The map's own address opens on Norway, as its still shows it, unless
+  // the query says otherwise or Lesemodus puts the map away.
+  const phone = isMobile(c.req.header("user-agent"));
+  const still = !new URL(c.req.url).search && !readingAsked(jar.get(readingCookie)?.value);
+  return {
+    ...page(pageMetadata({ title: siteName, path: mapPath }), {
+      structuredData: siteGraph(siteURL()),
+      ...(still && { still: (projects: ListProject[]) => stillMarks(projects, phone, read.list) }),
+    }),
+    ...(still && { headScript: stillScript(phone) }),
+  };
 };
 
 // ---------------------------------------------------------------------------

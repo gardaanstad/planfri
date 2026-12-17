@@ -21,6 +21,20 @@ const clientOut = resolve(root, out, "client");
  */
 const imagePath = process.env.IMAGE_PATH ?? (process.env.VERCEL ? "/_vercel/image" : "/_image");
 
+/**
+ * The map's own renderer draws where the baked overview is served
+ * (scripts/bake.ts; server/baked.ts serves it from the machine's
+ * .dev/bake/out/, or BAKED_DIR). Where it isn't (production, until the
+ * tiles are hosted; a worktree that hasn't baked), the build draws with
+ * MapLibre alone, as before, rather than asking for the overview on every
+ * visit and loading MapLibre once it's found missing. Builds for the specs,
+ * without a base map, keep the own renderer; NEXT_PUBLIC_RENDERER chooses
+ * otherwise (lib/renderer-choice.ts).
+ */
+const bakedHere = existsSync(resolve(process.env.BAKED_DIR || resolve(root, ".dev/bake/out"), "manifest.json"));
+if (!process.env.NEXT_PUBLIC_RENDERER && process.env.NEXT_PUBLIC_BASEMAP !== "off" && !bakedHere)
+  process.env.NEXT_PUBLIC_RENDERER = "maplibre";
+
 /** `NEXT_PUBLIC_*` variables, inlined where the browser's code reads them. */
 const publicEnv = Object.fromEntries(
   [

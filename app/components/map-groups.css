@@ -1,0 +1,79 @@
+/*
+ * The projects' groups on the map (map-project-layer.ts) and on its still
+ * (map-still.tsx, `.still-group`), alike: the still's are drawn as the
+ * map's are, where the map's will stand. Hover, focus and highlight are the map's own
+ * (project-map.css).
+ */
+
+/* Grouped projects: a count in place of their shapes. */
+:is([data-project-map] .project-cluster, .map-still .still-group) {
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+:is([data-project-map] .project-cluster, .map-still .still-group) > span {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  border: 1px solid var(--color-border);
+  border-radius: 50%;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-control);
+  color: var(--color-ink);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  line-height: 1;
+  /* The marker itself carries the map's positioning transform. */
+  transition:
+    transform 120ms ease,
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease;
+}
+
+/* A group standing for a city: its name and count in a pill, in place of the
+   base map's label, centred on its point. */
+:is([data-project-map] .project-cluster, .map-still .still-group).is-named {
+  width: max-content;
+  height: 32px;
+  border-radius: 999px;
+}
+
+:is([data-project-map] .project-cluster, .map-still .still-group).is-named > span {
+  display: inline-flex;
+  width: auto;
+  align-items: center;
+  gap: 7px;
+  padding: 0 5px 0 12px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+:is([data-project-map] .project-cluster, .map-still .still-group).is-named b {
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: -0.005em;
+}
+
+:is([data-project-map] .project-cluster, .map-still .still-group).is-named i {
+  display: grid;
+  min-width: 22px;
+  height: 22px;
+  place-items: center;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--color-surface-subtle);
+  color: var(--color-ink-soft);
+  font-size: 11.5px;
+  font-style: normal;
+  font-weight: 600;
+}
+

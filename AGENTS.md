@@ -53,6 +53,10 @@ To see your work or probe the page, use `scripts/browse.ts` rather than a Playwr
 
 Its screenshots have the type right: headless Chromium on Linux hints fonts to the pixel grid unless launched with `--font-render-hinting=none`, and anything shown to the user wants `deviceScaleFactor: 2`. A script of your own that doesn't use it needs both, and to wait for `document.fonts.ready`. It also draws the map on the machine's GPU (WSL's), as the specs do; software WebGL costs seconds of CPU a page.
 
+# The map's renderer
+
+The map has its own WebGL2 renderer (`app/components/gl-map/`, chosen by `map-shell.tsx`), which draws where the baked overview is served: `bun scripts/bake.ts` writes it to `.dev/bake/out/` (gitignored; its source tiles are downloaded once into `.dev/bake/source/`), and the dev server and local builds serve it at `/baked/`. A build without one (a worktree that hasn't baked; production, until the tiles are hosted) draws with MapLibre alone, as before. Bake in your worktree before working on the map, measuring it or screenshotting it. The specs' builds use the own renderer either way.
+
 # Measuring performance
 
 `bun scripts/perf.ts --ab` compares this branch with its base: it builds both (the base's build is kept for the next run), serves them on your local.db, measures them by turns, and prints each metric's medians, the change and the base's own run-to-run noise; a change within the noise is none. `--ref <rev>` compares with another commit; `--runs`, `--profile`, `--path`, `--gpu` and the rest are perf.ts's own (see its header). Don't build your own A/B servers and loops. Other worktrees load the machine unevenly, so trust measures taken by turns, bytes and request counts over a single run's times.
