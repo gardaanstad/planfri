@@ -3260,6 +3260,11 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       );
       expect(new Set(clamps)).toEqual(new Set(["2"]));
     }
+    // The expanded view's photos come in a part of their own: once they're
+    // in, the cards stay put under the pointer.
+    await expect(
+      page.locator("[data-card-id]").nth(1).getByRole("group", { name: /^Bilder av / }),
+    ).toBeVisible();
     // A title shown whole needs no tooltip.
     const tooltip = page.locator("[role=tooltip][popover]");
     const [first, second] = [titles.nth(0), titles.nth(1)];
