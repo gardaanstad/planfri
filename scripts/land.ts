@@ -168,8 +168,27 @@ async function underLock(tested: string) {
   fail("push rejected 3 times; run git fetch and git status, then rerun bun run land.");
 }
 
-/** Keeps the spec map fresh: remade in the background, from main, when it's old. */
+/** Moves the local target branch up to what landed, and keeps the spec map fresh. */
 function afterLanding() {
+  syncLocalTarget();
   if (!mapIsStale()) return;
   spawn("bun", [join(dir, "scripts", "spec-map.ts")], { cwd: dir, detached: true, stdio: "ignore" }).unref();
+}
+
+/**
+ * Fast-forwards the local target branch to the landed commit: in the checkout
+ * that has it out (its files too, left alone if they'd be overwritten), else
+ * just the ref. Never when the local branch has commits of its own.
+ */
+function syncLocalTarget() {
+  const ref = `refs/heads/${target}`;
+  const local = out("rev-parse", "--verify", "--quiet", ref);
+  if (local && git("merge-base", "--is-ancestor", local, "HEAD").status !== 0) return;
+  const checkout = out("worktree", "list", "--porcelain")
+    .split("\n\n")
+    .find((entry) => entry.includes(`\nbranch ${ref}`))
+    ?.match(/^worktree (.+)$/m)?.[1];
+  if (!checkout) git("update-ref", ref, "HEAD", ...(local ? [local] : []));
+  else if (spawnSync("git", ["merge", "--ff-only", "--quiet", out("rev-parse", "HEAD")], { cwd: checkout }).status !== 0)
+    say(`couldn't fast-forward ${target} in ${checkout}; it has local changes`);
 }
