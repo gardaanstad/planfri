@@ -25,9 +25,7 @@ const hostname = values.hostname ?? "127.0.0.1";
 
 const http = createHttpServer();
 const vite = await createServer({
-  // Vite takes localhost and its subdomains (the preview router's
-  // <branch>.localhost); a phone comes in through Tailscale's name.
-  server: { middlewareMode: true, hmr: { server: http }, allowedHosts: [".ts.net"] },
+  server: { middlewareMode: true, hmr: { server: http } },
   appType: "custom",
 });
 /** Vite's server environment, looked up each time: an edit to vite.config.mts restarts Vite with a new one. */

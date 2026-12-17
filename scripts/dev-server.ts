@@ -19,7 +19,7 @@ import { basename, dirname, join } from "node:path";
 /** The router's port, and plain localhost's: the worktree picked with `bun scripts/preview.ts`. */
 export const previewPort = 3000;
 /** Bumped when the router changes, so an older one running is replaced. */
-export const routerVersion = 2;
+export const routerVersion = 3;
 export const idleMinutes = 30;
 export const cacheDir = join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "planfri");
 /** Tailscale, for the phone (`bun scripts/preview.ts phone`). */

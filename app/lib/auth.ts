@@ -4,7 +4,6 @@ import { headers } from "next/headers";
 import type { createAppAuth } from "./auth-config";
 import { getDb } from "./db/client";
 import { sessionTokenCookie } from "./shared-page";
-import { devOrigin } from "./server/dev-login";
 
 export function googleConfigured() {
   return Boolean(
@@ -45,11 +44,6 @@ export function getAuth() {
     baseURL: siteURL(),
     googleClientId: process.env.GOOGLE_CLIENT_ID,
     googleClientSecret: process.env.GOOGLE_CLIENT_SECRET,
-    // In development, a worktree's page on its own origin (devOrigin) can sign out.
-    trustedOrigins: (request?: Request) => {
-      const origin = request?.headers.get("origin");
-      return devOrigin(origin, request?.headers.get("host")) ? [origin] : [];
-    },
   };
   instance = import("./auth-config").then(({ createAppAuth }) => createAppAuth(getDb(), config));
   instance.catch(() => (instance = undefined));

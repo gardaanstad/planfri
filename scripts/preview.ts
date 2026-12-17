@@ -15,7 +15,10 @@
  *
  * The router starts a worktree's dev server on the first request for it (in
  * about a second) and the server stops itself after half an hour without one;
- * an open tab on it reloads when it's back.
+ * an open tab on it reloads when it's back. A dev server sees every request
+ * as made to http://localhost:3000, its home (Host, and Origin when it's the
+ * page's own), whatever address it came in on: the one address Vite's host
+ * check and the app's sign-in take, in every worktree's code, old or new.
  *
  * The phone: Tailscale, run here without root (userspace networking) from
  * ~/.cache/planfri/tailscale, serves the router over HTTPS to the owner's
@@ -212,6 +215,16 @@ function serve() {
     return start;
   }
 
+  /** The request's headers as the dev server takes them: from http://localhost:3000. */
+  function upstreamHeaders(req: IncomingMessage) {
+    const headers = { ...req.headers, host: `localhost:${previewPort}`, "x-forwarded-host": req.headers.host };
+    // The page's own origin, as it came in (http or https, a name or localhost's subdomain).
+    const origin = req.headers.origin;
+    if (origin && origin !== "null" && URL.canParse(origin) && new URL(origin).host === req.headers.host)
+      headers.origin = `http://localhost:${previewPort}`;
+    return headers;
+  }
+
   function page(res: ServerResponse, status: number, title: string, body: string) {
     res.writeHead(status, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
     res.end(
@@ -274,7 +287,7 @@ function serve() {
     if (!w) return index(req, res, 404, `No worktree "${(req.headers.host ?? "").split(".")[0]}"`);
     port(w).then(
       (p) => {
-        const upstream = http.request({ host: "127.0.0.1", port: p, method: req.method, path: url, headers: req.headers }, (answer) => {
+        const upstream = http.request({ host: "127.0.0.1", port: p, method: req.method, path: url, headers: upstreamHeaders(req) }, (answer) => {
           res.writeHead(answer.statusCode ?? 502, answer.rawHeaders);
           answer.pipe(res);
         });
@@ -296,7 +309,8 @@ function serve() {
       (p) => {
         const upstream = net.connect(p, "127.0.0.1", () => {
           let raw = `${req.method} ${req.url} HTTP/1.1\r\n`;
-          for (let i = 0; i < req.rawHeaders.length; i += 2) raw += `${req.rawHeaders[i]}: ${req.rawHeaders[i + 1]}\r\n`;
+          for (const [name, value] of Object.entries(upstreamHeaders(req)))
+            for (const one of Array.isArray(value) ? value : [value]) if (one !== undefined) raw += `${name}: ${one}\r\n`;
           upstream.write(`${raw}\r\n`);
           if (head.length) upstream.write(head);
           upstream.pipe(socket).pipe(upstream);

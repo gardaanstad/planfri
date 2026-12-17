@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { ZodError } from "zod";
 import { forgetCachedSession, readSession, siteURL } from "../auth";
 import { memberViewOn } from "../member-view";
-import { devOrigin, isDevModerator } from "./dev-login";
+import { devLoginEnabled, isDevModerator } from "./dev-login";
 
 export class HttpError extends Error {
   constructor(
@@ -124,13 +124,15 @@ export async function api(action: () => Promise<Response>) {
 }
 /**
  * All application mutations require the configured origin, including
- * signed-in requests. In development a worktree's dev server also takes the
- * page's own (devOrigin).
+ * signed-in requests. In development a worktree's dev server also takes its
+ * own: it runs on a port of its own, which scripts and agents' browsers open
+ * directly. Through the preview router (scripts/preview.ts) a page's origin
+ * reaches it as http://localhost:3000, whatever address it was opened on.
  */
 export function requireOrigin(request: Request) {
   const origin = request.headers.get("origin");
   if (origin === new URL(siteURL()).origin) return;
-  if (devOrigin(origin, request.headers.get("host"))) return;
+  if (origin && devLoginEnabled() && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) return;
   throw new HttpError(403, "Ugyldig forespørsel. Last siden på nytt.");
 }
 export async function readBody(request: Request) {
