@@ -1633,8 +1633,8 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
   }) => {
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.goto(oslo);
-    // The map's count narrows the sort's trigger: measured once it shows.
-    await expect(page.getByRole("status", { name: /^\d+ på kartet$/ })).toBeVisible();
+    // The list's count narrows the sort's trigger: measured once it shows.
+    await expect(page.getByRole("status", { name: /^\d+ prosjekter?$/ })).toBeVisible();
     // The list moves to what the map shows: measured once its rows are
     // still.
     await expect
@@ -1820,73 +1820,53 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await context.close();
   });
 
-  test("what's on the map is counted for screen readers alone, with no count row", async ({
+  test("the list is counted for screen readers alone, with no count row", async ({
     page,
   }) => {
-    // Zoomed in on central Oslo: fewer in view than in Oslo.
     await page.goto("/?kart=59.9100,10.7500,14");
-    const visible = page.getByRole("status", { name: /^\d+ på kartet$/ });
-    // In words, to a screen reader: so many on the map.
-    await expect(visible).toHaveText(/^\d+ på kartet$/);
+    const count = page.getByRole("status", { name: /^\d+ prosjekter?$/ });
+    // In words, to a screen reader: so many in the place.
+    await expect(count).toHaveText(/^\d+ prosjekter?$/);
     await expect(
-      visible.locator("xpath=ancestor::div[contains(@class, 'sr-only')]"),
+      count.locator("xpath=ancestor::div[contains(@class, 'sr-only')]"),
     ).toHaveCount(1);
-    // No row shows it, nor a way out to the place: the out of view ones
-    // follow under their own heading.
+    // No row shows it, nor a way out to the place.
     await expect(page.locator("[data-list-count]")).toHaveCount(0);
     await expect(page.locator("[data-in-place]")).toHaveCount(0);
-    await expect(
-      listRegion(page).getByRole("list", { name: "Utenfor kartet i Oslo" }),
-    ).toBeVisible();
     await shot(page, "list-count-place");
   });
 
-  test("the place's projects out of view follow those in view, at full strength", async ({
+  test("the list holds the place the map is in, whatever of it is in view, and stays as the map moves", async ({
     page,
   }) => {
+    const ids = () =>
+      listRegion(page)
+        .locator("[data-card-id]")
+        .evaluateAll((cards) => cards.map((card) => card.getAttribute("data-card-id")));
+    const place = page
+      .getByRole("region", { name: "Filtrer prosjekter", exact: true })
+      .getByRole("button", { name: "Sted: Oslo", exact: true });
+    // Zoomed in on central Oslo: all of Oslo's projects, not those in view.
     await page.goto("/?kart=59.9100,10.7500,14");
-    const list = page.getByRole("region", { name: "Prosjektliste" });
-    const cards = list.locator("[data-card-id]");
-    await expect(
-      list.getByRole("list", { name: "Utenfor kartet i Oslo" }),
-    ).toBeVisible();
-    const outOfView = list.locator("[data-off-map]");
-    // Once the map has settled on what it shows.
-    let visible = 0;
-    await expect(async () => {
-      visible = Number(
-        (await page
-          .getByRole("status", {
-            name: /^\d+ på kartet$/,
-          })
-          .getAttribute("aria-label"))!.match(/^\d+/)![0],
-      );
-      expect(visible).toBeGreaterThan(0);
-      const count = await cards.count();
-      expect(count).toBeGreaterThan(visible);
-      expect(await outOfView.count()).toBe(count - visible);
-    }).toPass();
-    // Every card out of view comes after the visible ones.
-    await expect(cards.nth(visible)).toHaveAttribute("data-off-map", "true");
-    await expect(cards.nth(visible - 1)).not.toHaveAttribute("data-off-map");
-    await expect(outOfView.first()).toHaveCSS("opacity", "1");
-  });
-
-  test("zoomed in where no project is, the place around the view still lists its projects", async ({
-    page,
-  }) => {
-    // In Oslo, but with no project in view.
+    await expect(place).toBeVisible();
+    await expect.poll(async () => (await ids()).length).toBeGreaterThan(1);
+    const oslo = await ids();
+    // Panned within Oslo: the same rows, in the same order.
+    const before = mapParam(page);
+    const view = (await page.locator("[data-map-view]").boundingBox())!;
+    const from = { x: view.x + view.width - 200, y: view.y + 300 };
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x - 200, from.y + 150, { steps: 10 });
+    await page.waitForTimeout(250);
+    await page.mouse.up();
+    await expect.poll(() => mapParam(page)).not.toBe(before);
+    await page.waitForTimeout(300);
+    expect(await ids()).toEqual(oslo);
+    // Zoomed in where no project is, still in Oslo: the same again.
     await page.goto("/?kart=59.9900,10.8600,16");
-    const list = page.getByRole("region", { name: "Prosjektliste" });
-    await expect(
-      page.getByRole("status", { name: "0 på kartet" }),
-    ).toBeVisible();
-    const offMap = list.getByRole("list", { name: "Utenfor kartet i Oslo" });
-    await expect(offMap).toBeVisible();
-    await expect(offMap.locator("[data-card-id]").first()).toBeVisible();
-    await expect(list.locator("[data-card-id]:not([data-off-map])")).toHaveCount(
-      0,
-    );
+    await expect(place).toBeVisible();
+    await expect.poll(ids).toEqual(oslo);
   });
 
   test("the end of the list offers a missing project", async ({ page }) => {
@@ -2179,7 +2159,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     // A project with none says so, still a way into its discussion.
     await expect(
       list
-        .locator("[data-card-id]:not([data-off-map])")
+        .locator("[data-card-id]")
         .getByRole("button", { name: "Ingen kommentarer", exact: true })
         .first(),
     ).toContainText("Ingen kommentarer");
@@ -2241,7 +2221,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     page,
   }) => {
     await page.goto(oslo);
-    // Once the map has narrowed the list to its view, the rows stay put
+    // Once the map has narrowed the list to its place, the rows stay put
     // under the pointer.
     await expect(card(page, "Nyhavna")).toHaveCount(0);
     const row = listRegion(page).locator(`[data-card-id="${project.id}"]`);
@@ -2599,7 +2579,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       .toEqual(expected);
   });
 
-  test("the list follows the map, and search can frame matches outside it", async ({
+  test("the list follows the place the map is in, and search can frame matches outside it", async ({
     page,
   }) => {
     // A first visit opens on southern Norway, framed in what the sidebar
@@ -2608,7 +2588,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await expect.poll(() => mapParam(page)).toMatch(/^60\.\d+,\d+\.\d+,[56](\.5)?$/);
     await expect(card(page, "Nyhavna")).toBeVisible();
     await expect(card(page, project.title)).toBeVisible();
-    // A shared view opens where it was shared, and narrows the list.
+    // A shared view opens where it was shared, and narrows the list to its place.
     await page.goto(oslo);
     await expect(card(page, project.title)).toBeVisible();
     await expect(card(page, "Nyhavna")).toHaveCount(0);
@@ -3460,68 +3440,6 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     expect(await mapWidth()).toBe(1280);
   });
 
-  for (const motion of ["reduce", "no-preference"] as const)
-    test(`collapsed, the list waits for the map to settle and takes what the sidebar will leave in sight (${motion})`, async ({
-      page,
-    }) => {
-      await page.emulateMedia({ reducedMotion: motion });
-      await page.goto(oslo);
-      const map = page.locator("[data-map-view]");
-      const panel = page.locator("#project-panel");
-      // The map runs on under the list, which covers it up to its edge.
-      const edge = (await panel.boundingBox())!;
-      const sidebar = edge.x + edge.width;
-      expect(sidebar).toBeGreaterThan(300);
-      await page.getByRole("button", { name: "Skjul prosjektlisten", exact: true }).click();
-      await expect(panel).toHaveAttribute("data-sidebar-mode", "collapsed");
-      const listed = page.locator(`[data-card-id="${project.id}"]`);
-      await expect(listed).not.toHaveAttribute("data-off-map");
-      // Dragged until the shape lies where the sidebar will be when it's
-      // back: still on the map, but not in the list once the map settles.
-      const path = page.locator(`[data-project-id="${project.id}"]`);
-      const shape = (await path.boundingBox())!;
-      const view = (await map.boundingBox())!;
-      const from = { x: view.x + view.width - 60, y: view.y + view.height / 2 };
-      await page.mouse.move(from.x, from.y);
-      await page.mouse.down();
-      await page.mouse.move(from.x - (shape.x + shape.width - (sidebar - 40)), from.y, {
-        steps: 12,
-      });
-      await expect(path).toBeInViewport();
-      // Held, the list hasn't moved.
-      await page.waitForTimeout(300);
-      await expect(listed).not.toHaveAttribute("data-off-map");
-      await page.mouse.up();
-      await expect(listed).toHaveAttribute("data-off-map", "true");
-      // Expanding changes nothing in it, from the first frame on.
-      await page.locator("[data-explorer-layer]").evaluate((layer) => {
-        const changes: string[] = [];
-        Object.assign(window, { changes });
-        new MutationObserver((records) => {
-          for (const record of records)
-            if (record.attributeName === "data-off-map")
-              changes.push((record.target as Element).getAttribute("data-card-id")!);
-        }).observe(layer, { attributes: true, subtree: true });
-      });
-      const rows = () =>
-        page
-          .locator("[data-card-id]")
-          .evaluateAll((items) =>
-            items.map(
-              (item) =>
-                `${item.getAttribute("data-card-id")}:${item.hasAttribute("data-off-map")}`,
-            ),
-          );
-      const before = await rows();
-      await page.getByRole("button", { name: "Vis prosjektlisten", exact: true }).click();
-      await expect(panel).toHaveAttribute("data-sidebar-mode", "normal");
-      await page.waitForTimeout(300);
-      expect(
-        await page.evaluate(() => (window as unknown as { changes: string[] }).changes),
-      ).toEqual([]);
-      expect(await rows()).toEqual(before);
-    });
-
   test("the OpenStreetMap map loads, and the overview again after it", async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem("planfri:basemap", "on"));
     await page.goto(oslo);
@@ -3719,7 +3637,7 @@ test.describe("the place follows the map", () => {
         "/?kart=59.9100,10.8500,9&status=proposed,planned,construction",
       );
       // Zoomed out over Oslo, the view names no place yet.
-      await expect(place(page, "Norge")).toHaveText("Velg sted");
+      await expect(place(page, "Norge")).toHaveText("Norge");
       const zoomIn = page.getByRole("button", { name: "Zoom inn", exact: true });
       await zoomIn.click();
       await expect.poll(() => zoomOf(page)).toBe(10);
@@ -3742,7 +3660,7 @@ test.describe("the place follows the map", () => {
         await zoomOut.click();
         await expect.poll(() => zoomOf(page), { timeout: 1500 }).toBeLessThan(11);
       }).toPass();
-      await expect(place(page, "Norge")).toHaveText("Velg sted");
+      await expect(place(page, "Norge")).toHaveText("Norge");
       // A picked county holds its wide framing until zoomed out of.
       await place(page, "Norge").click();
       await options.getByRole("option", { name: /^Vestland/ }).click();
@@ -4049,101 +3967,8 @@ test.describe("desktop sidebar panels", () => {
   });
 });
 
-test.describe("the list holds what the uncovered map shows", () => {
-  // Listed as in view: the place's projects out of it follow.
-  const listed = (page: Page, title: string) =>
-    page
-      .getByRole("region", { name: "Prosjektliste", exact: true })
-      .locator("[data-card-id]:not([data-off-map])")
-      .getByRole("link", { name: new RegExp(`^${title} · `) });
-  const byId = (id: string) => seedProjects.find((item) => item.id === id)!;
-  const zoom = 14;
-  // Web Mercator pixels at `zoom`, as the map places them (256-pixel tiles).
-  const scale = 256 * 2 ** zoom;
-  const toPixel = ([lat, lng]: [number, number]) => [
-    (scale * (lng + 180)) / 360,
-    scale *
-      (0.5 - Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) / (2 * Math.PI)),
-  ];
-  const toLatLng = ([x, y]: number[]) => [
-    (Math.atan(Math.exp((0.5 - y / scale) * 2 * Math.PI)) * 360) / Math.PI - 90,
-    (x / scale) * 360 - 180,
-  ];
-  /** A view placing `point` at `at` in the map's container. */
-  async function viewWith(
-    page: Page,
-    point: [number, number],
-    at: [number, number],
-  ) {
-    const box = (await page.locator("[data-map-view]").boundingBox())!;
-    const [x, y] = toPixel(point);
-    const [lat, lng] = toLatLng([
-      x - at[0] + box.width / 2,
-      y - at[1] + box.height / 2,
-    ]);
-    return `/?kart=${lat.toFixed(6)},${lng.toFixed(6)},${zoom}`;
-  }
-  async function show(page: Page, url: string) {
-    await page.goto(url);
-    await expect(page.locator("[data-map-stand-ins] [data-project-id]").first()).toBeAttached();
-    // Far away, so this only passes once the map has narrowed the list.
-    await expect(listed(page, "Nyhavna")).toHaveCount(0);
-  }
-  const area = byId("regjeringskvartalet");
-  const east = area.geometry.reduce((a, b) => (b[1] > a[1] ? b : a));
-  const north = area.geometry.reduce((a, b) => (b[0] > a[0] ? b : a));
-  const line = byId("fornebubanen");
-
-  test.describe("desktop", () => {
-    test.use({ viewport: { width: 1280, height: 800 } });
-
-    test("behind the sidebar is out; just past its edge is in", async ({
-      page,
-    }) => {
-      await page.goto("/");
-      const box = (await page.locator("[data-map-view]").boundingBox())!;
-      const aside = (await page.locator("#project-panel").boundingBox())!;
-      // The map runs on under the floating sidebar; the list takes what it
-      // leaves in sight, from its edge on.
-      expect(Math.round(box.x)).toBe(0);
-      const edge = aside.x + aside.width - box.x;
-      await show(page, await viewWith(page, east, [edge - 8, 300]));
-      await expect(listed(page, area.title)).toHaveCount(0);
-      await show(page, await viewWith(page, east, [edge + 8, 300]));
-      await expect(listed(page, area.title)).toBeVisible();
-      // Just past the right and bottom edges is out too.
-      const west = area.geometry.reduce((a, b) => (b[1] < a[1] ? b : a));
-      await show(page, await viewWith(page, west, [box.width + 8, 300]));
-      await expect(listed(page, area.title)).toHaveCount(0);
-      const south = area.geometry.reduce((a, b) => (b[0] < a[0] ? b : a));
-      await show(page, await viewWith(page, south, [edge + 300, -8]));
-      await expect(listed(page, area.title)).toHaveCount(0);
-      await show(page, await viewWith(page, north, [edge + 300, box.height + 8]));
-      await expect(listed(page, area.title)).toHaveCount(0);
-      await show(page, await viewWith(page, north, [edge + 300, box.height - 8]));
-      await expect(listed(page, area.title)).toBeVisible();
-    });
-
-    test("an alignment counts where it runs, not across its bounding box", async ({
-      page,
-    }) => {
-      await page.goto("/");
-      const box = (await page.locator("[data-map-view]").boundingBox())!;
-      const aside = (await page.locator("#project-panel").boundingBox())!;
-      // The middle of what the sidebar leaves in sight.
-      const centre = (aside.x + aside.width + box.width) / 2;
-      // Within the line's extent, but well clear of its bend.
-      const [start, , , end] = line.geometry;
-      const corner: [number, number] = [end[0] + 0.004, start[1] - 0.004];
-      await show(page, await viewWith(page, corner, [centre, box.height / 2]));
-      await expect(listed(page, line.title)).toHaveCount(0);
-      // No corner in view, only the middle of a side passing through.
-      const [a, b] = line.geometry;
-      const middle: [number, number] = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-      await show(page, await viewWith(page, middle, [centre, box.height / 2]));
-      await expect(listed(page, line.title)).toBeVisible();
-    });
-  });
+test.describe("map groups", () => {
+  const area = seedProjects.find((item) => item.id === "regjeringskvartalet")!;
 
   test.describe("mobile", () => {
     test.use({
@@ -4174,47 +3999,6 @@ test.describe("the list holds what the uncovered map shows", () => {
         right: 390,
         bottom: top,
       });
-    });
-
-    test("under the folded drawer is out; just above it is in", async ({
-      page,
-    }) => {
-      await page.goto("/");
-      await expectDrawerHeight(page, 0.58);
-      // The list holds what the folded drawer leaves in sight, at every height.
-      const top = 844 - compactHeight;
-      const south = area.geometry.reduce((a, b) => (b[0] < a[0] ? b : a));
-      await show(page, await viewWith(page, north, [195, top + 8]));
-      await expect(listed(page, area.title)).toHaveCount(0);
-      await show(page, await viewWith(page, south, [195, top - 8]));
-      await expect(listed(page, area.title)).toHaveCount(1);
-    });
-
-    test("the list keeps what the folded drawer leaves in sight as it rises", async ({
-      page,
-    }) => {
-      await page.goto("/");
-      const drawer = page.locator("[data-explorer-drawer]");
-      await expectDrawerHeight(page, 0.58);
-      const middle = await drawer.evaluate(
-        (element) => element.getBoundingClientRect().top,
-      );
-      const expand = page.getByRole("button", {
-        name: "Utvid prosjektlisten",
-        exact: true,
-      });
-      // Under the list at the middle height, but in sight once folded: listed
-      // from the start, and through the fold and back up to the top.
-      await show(page, await viewWith(page, north, [195, middle + 40]));
-      await expect(listed(page, area.title)).toHaveCount(1);
-      await foldList(page);
-      await expect(listed(page, area.title)).toHaveCount(1);
-      await swipeUp(page, expand);
-      await expectDrawerHeight(page, 0.58);
-      await expect(listed(page, area.title)).toBeVisible();
-      await swipeUp(page, expand);
-      await expectDrawerHeight(page, 1);
-      await expect(listed(page, area.title)).toBeVisible();
     });
   });
 });

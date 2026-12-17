@@ -7,8 +7,10 @@
   the account's card), 18px in from the window's
   top, left and bottom as the map's controls are (`sidebarInset`). The
   account's **foot** is a card of its own under it (`mapTile`), 8px below.
-- The map frames, lists and names what the sidebar leaves in sight
+- The map frames and names what the sidebar leaves in sight
   (`leftInset`), collapsed too, so nothing shifts as it comes back. The
+  list holds the place "Sted" names (all of Norway for none), never the
+  map's view: panning and zooming leave it as it is. The
   map's scale, at its bottom left, stands past the sidebar (`--map-start`).
   The page itself never scrolls (`overflow: hidden` on the root while the
   explorer shows), so a menu's scroll lock never reserves a scrollbar's

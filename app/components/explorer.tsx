@@ -93,7 +93,6 @@ import {
   type MapView,
 } from "../lib/explore-state";
 import type { MapApi, MapContextMenuAt, MapViewChange } from "./map-api";
-import OffMapGroup from "./off-map-group";
 import {
   extentPoints,
   findPlace,
@@ -444,31 +443,23 @@ const controlsSlotClasses = cx(
   "[&_[data-map-controls]]:bottom-[15px]!",
 );
 /** Hides the map controls in a slot while its drawer would cover them. */
-/** A row of the list, and whether it is out of the map's view. */
-type ListRow = { project: ListProject; offMap: boolean };
-const rowKey = (row: ListRow) => row.project.id;
+const rowKey = (project: ListProject) => project.id;
 
 /**
- * The list's rows, in view and then out of it, moving from one set to the
- * next (see `useListMotion`). The rows it shows are its own state, so each
- * swap redraws the rows alone, not the whole explorer: in a dense area a pan
- * swaps them many times over.
+ * The list's rows, moving from one set to the next as the filters or the
+ * place change (see `useListMotion`). The rows it shows are its own state,
+ * so each swap redraws the rows alone, not the whole explorer.
  */
 function ListRows({
   items,
   scroller,
   renderCard,
-  offMapLabel,
-  offMapPlace,
   empty,
 }: {
-  items: ListRow[];
+  items: ListProject[];
   scroller: RefObject<HTMLElement | null>;
   /** With the row's place in its list. */
-  renderCard: (row: ListRow, index: number) => ReactNode;
-  offMapLabel: string;
-  /** The place the rows out of view are in, said when none is in it. */
-  offMapPlace: string;
+  renderCard: (project: ListProject, index: number) => ReactNode;
   /** Shown once the last rows are gone. */
   empty: ReactNode;
 }) {
@@ -478,30 +469,13 @@ function ListRows({
   // change (`renderCard` is memoized on that): the explorer renders on
   // every key typed and every panel opened, and the same elements let React
   // pass the whole list by rather than compare each row.
-  const [inView, outOfView] = useMemo(
-    () => [
-      shown.filter((row) => !row.offMap).map(renderCard),
-      shown.filter((row) => row.offMap).map(renderCard),
-    ],
-    [shown, renderCard],
-  );
+  const cards = useMemo(() => shown.map(renderCard), [shown, renderCard]);
   return (
     <>
       {/* Kept when empty, so rows filtered out can fade in it. */}
       <ol className="relative" data-list-motion="">
-        {inView}
+        {cards}
       </ol>
-      {/* With none in the view (a town the search went to), a word that
-          those below aren't there, but elsewhere in its place; with some,
-          the order says where they start. */}
-      {outOfView.length > 0 && inView.length === 0 && (
-        <p className="pt-4 pb-1 text-xs leading-4.5 text-muted" data-off-map-note="">
-          {`Ingen prosjekter i kartutsnittet. Andre i ${offMapPlace}:`}
-        </p>
-      )}
-      {/* A list of their own, so a project coming into view is one row
-          moving across rather than every row before it moving down. */}
-      {outOfView.length > 0 && <OffMapGroup label={offMapLabel}>{outOfView}</OffMapGroup>}
       {rows.length === 0 && empty}
     </>
   );
@@ -1160,12 +1134,6 @@ export default memo(function Explorer({
   // Every view the map settles on lands in this ref. React only hears of
   // one when the projects in it change.
   const mapViewRef = useRef<MapViewChange | null>(null);
-  const [viewBounds, setViewBounds] = useState<Bounds | null>(null);
-  // None before the first view, which may have no projects in it.
-  const inViewKey = useRef<string | null>(null);
-  // Desktop: framing an open project moves the map, but the list behind the
-  // panel keeps the area it was opened from, so it returns unchanged.
-  const [frozenBounds, setFrozenBounds] = useState<Bounds | null>(null);
   const postView = useRef<{
     id: string;
     before: MapViewChange | null;
@@ -1376,9 +1344,6 @@ export default memo(function Explorer({
   }, [postId, openSlug, withSearch]);
 
   function enterPostView(id: string, frame = true) {
-    // Phones keep the view to return to; the list follows the map there.
-    if (!isMobile && !postView.current && mapViewRef.current)
-      setFrozenBounds(listBoundsOf(mapViewRef.current));
     // Phones: what of the map is in sight above the list right now, which its
     // last view may predate if the list has changed height since.
     const view = mapViewRef.current;
@@ -1413,9 +1378,7 @@ export default memo(function Explorer({
     const view = postView.current;
     if (!view) return;
     postView.current = null;
-    // Back to where the project was opened from; the list follows when the
-    // map settles. Opened by link, the list takes the area around it.
-    // Phones: the list may come to rest at another height than it had, so
+    // Back to where the project was opened from. Phones: the list may come to rest at another height than it had, so
     // the middle of what was in sight comes back above where it will rest,
     // at the zoom it had.
     if (view.before && isMobile)
@@ -1425,7 +1388,6 @@ export default memo(function Explorer({
         listMapInset(listPointAfterPost()),
       );
     else if (view.before) mapApi.current?.show(view.before);
-    else setFrozenBounds(null);
     // The folded list shows only its filters, so it stays at its top.
     if (isMobile && snapPoint === compactSnapPoint) return;
     // A section's place is in its programme's card.
@@ -1543,9 +1505,6 @@ export default memo(function Explorer({
     [projects, savedIds],
   );
 
-  // Before the map reports its view (and on the server) the list covers
-  // Norway.
-  const listBounds = frozenBounds ?? viewBounds;
   // A search lists every hit, wherever it is; the map follows them.
   const searching = query.trim() !== "";
   const {
@@ -1556,8 +1515,6 @@ export default memo(function Explorer({
     needle,
     searchHits,
     listed: yearListed,
-    offMap: yearOffMap,
-    outsideHits,
     sectionLists,
   } = useProjectList({
     // In Tidsreise, those there in the year, in their status then.
@@ -1568,10 +1525,9 @@ export default memo(function Explorer({
     category,
     sort,
     selectedId,
-    // In Lesemodus, with no map to follow, "Sted" filters the list.
-    bounds: searching || reading ? null : listBounds,
-    place: reading && !searching ? place : "",
-    nearby: listBounds && !searching && !reading ? place : "",
+    // The place "Sted" names, inferred from the map or picked; never the
+    // map's view itself, so panning and zooming leave the list as it is.
+    place: searching ? "" : place,
   });
   // Tidsreise's "N åpner i 2030" pressed: only what's done that year, a
   // programme while any of its sections is.
@@ -1581,13 +1537,9 @@ export default memo(function Explorer({
       isOpening(row) || (sectionLists.get(row.id)?.some(isOpening) ?? false),
     [sectionLists],
   );
-  const listedProjects = useMemo(
+  const listItems = useMemo(
     () => (openingOnly ? yearListed.filter(rowOpens) : yearListed),
     [openingOnly, rowOpens, yearListed],
-  );
-  const offMapProjects = useMemo(
-    () => (openingOnly ? yearOffMap.filter(rowOpens) : yearOffMap),
-    [openingOnly, rowOpens, yearOffMap],
   );
   // An open programme's sections are selected with it.
   const openSections = useMemo(
@@ -1742,45 +1694,27 @@ export default memo(function Explorer({
   function projectsInView(view: MapViewChange) {
     return projects.filter((project) => projectInBounds(project, view.bounds));
   }
-  /** The map has settled on a view: the list and the place follow it. */
+  /** The map has settled on a view: the place follows it, and the list the place. */
   function onMapView(view: MapViewChange) {
     mapGesture.current = false;
     mapViewRef.current = view;
-    const bounds = listBoundsOf(view);
-    // On desktop the place is named from what the list takes too, so it
-    // stays as it is when a collapsed sidebar comes back.
+    // On desktop the place is named from what the sidebar leaves in sight,
+    // so it stays as it is when a collapsed sidebar comes back.
     const shown = isMobile
       ? projectsInView(view)
-      : projects.filter((project) => projectInBounds(project, bounds));
-    const listed =
-      bounds === view.bounds || !isMobile
-        ? shown
-        : projects.filter((project) => projectInBounds(project, bounds));
-    const key = listed.map((project) => project.id).join();
-    // Desktop: an open project holds the list where it was (frozenBounds);
-    // the view it settles on applies once the project closes.
-    const held = !isMobile && postView.current && frozenBounds;
-    const settle = () => {
-      if (!held && key !== inViewKey.current) {
-        inViewKey.current = key;
-        setViewBounds(bounds);
-      }
-      followPlace(view, shown);
-      if (!postView.current && !backToFullList.current) setFrozenBounds(null);
-    };
+      : projects.filter((project) => projectInBounds(project, listBoundsOf(view)));
     // On phones the list was folded out of sight while the map moved, so
-    // it lands a frame or two later as well: rendered at the gesture's end
-    // with the map's own redraw, it held up that frame.
-    if (isMobile) startTransition(settle);
-    else settle();
+    // a new place lands a frame or two later as well: rendered at the
+    // gesture's end with the map's own redraw, it held up that frame.
+    if (isMobile) startTransition(() => followPlace(view, shown));
+    else followPlace(view, shown);
     syncSoon();
   }
   /**
-   * What the list takes of a view. On phones it holds what the folded list
+   * What of a view the place is named from. On phones what the folded list
    * leaves in sight, at every height, so raising the list over the map
-   * keeps the rows it had rather than swapping out those it comes up over.
-   * On desktop it holds what the sidebar leaves in sight, collapsed too, so
-   * expanding it shuffles nothing.
+   * leaves the place as it is. On desktop what the sidebar leaves in sight,
+   * collapsed too.
    */
   function listBoundsOf(view: MapViewChange) {
     if (!mapApi.current) return view.bounds;
@@ -1812,9 +1746,9 @@ export default memo(function Explorer({
     );
   }
   // The drawer's height changes what of the map is in sight, and so the
-  // place "Velg sted" names; the list holds what the folded drawer leaves in
-  // sight at every height (see `listBoundsOf`). Under the full drawer the map
-  // is out of sight: the place stays as it was.
+  // place "Sted" names, read from what the folded drawer leaves in sight
+  // (see `listBoundsOf`). Under the full drawer the map is out of sight:
+  // the place stays as it was.
   // Folded by a pan, it waits for the pan to settle, which reports the view
   // anyway: named in the frames after the fold, it held up the fold's start.
   const placeUnderDrawer = useEffectEvent(() => {
@@ -2416,8 +2350,6 @@ export default memo(function Explorer({
       meetPost.current = snapPoint === 1;
       if (snapPoint === 1 && !postId) {
         backToFullList.current = true;
-        // The list behind the project keeps what it holds as the map moves.
-        setFrozenBounds(frozenBounds ?? viewBounds);
       }
       raiseBehindPost.current = folded && listUnderFolded.current;
       listStaysFolded.current = folded && (!postId || listStaysFolded.current);
@@ -2592,7 +2524,6 @@ export default memo(function Explorer({
     if (!(postId || entryPath || profileName)) return;
     keepEntryPlace();
     postView.current = null;
-    setFrozenBounds(null);
     setPostId(null);
     setSelectedId(null);
     setProfileName(null);
@@ -2606,7 +2537,6 @@ export default memo(function Explorer({
     resetFilters();
     if (postId || entryPath || profileName) {
       postView.current = null;
-      setFrozenBounds(null);
       setPostId(null);
       setSelectedId(null);
       setProfileName(null);
@@ -3230,15 +3160,6 @@ export default memo(function Explorer({
       ...section("Fylker", listedOf("county")),
     ];
   }, [locating, place, placeZoomedIn, placesOf, projects]);
-  // With every match in sight, the view is as good as all of Norway.
-  const allInView = useMemo(
-    () =>
-      !listBounds ||
-      matching.every((project) => projectInBounds(project, listBounds)),
-    [listBounds, matching],
-  );
-  // A search looks through all of Norway, whatever the view.
-  const placeFallback = allInView || searching ? "Norge" : "Velg sted";
   // Every status shown is no filter; the last one shown can't be hidden.
   const statusValue = status.length ? status : statusOrder;
   // Ticks as boxes do: one ticked off hides its status. (The chips under
@@ -3255,7 +3176,7 @@ export default memo(function Explorer({
         goTo
         current={placeZoomedIn ? herePlaceValue : place}
         value={place}
-        triggerLabel={locating ? "Finner deg …" : place || placeFallback}
+        triggerLabel={locating ? "Finner deg …" : place || "Norge"}
         onChange={choosePlace}
         className={cx(inlineChoiceClasses, "-mr-2")}
         options={placeOptions}
@@ -3356,19 +3277,19 @@ export default memo(function Explorer({
       menuAlign="end"
       value={place}
       onChange={choosePlace}
-      triggerLabel={locating ? "Finner deg …" : place || placeFallback}
+      triggerLabel={locating ? "Finner deg …" : place || "Norge"}
       className={placeTileClasses}
       options={placeOptions}
       sheetColumns
     />
   );
 
-  const shown = listedProjects.length;
+  const shown = listItems.length;
   const projectsWord = (count: number) =>
     count === 1 ? "prosjekt" : "prosjekter";
   // What the list holds, in words, for screen readers (desktop shows no
-  // count: the rows and the map say it): a search's hits, the projects in
-  // a Tidsreise year, or what's on the map.
+  // count: the rows say it): a search's hits, the projects in a Tidsreise
+  // year, or the place's.
   const hitsLabel = shown === 0 ? "Ingen treff" : `${shown} treff`;
   const yearCount = `${yearListed.length} ${projectsWord(yearListed.length)}`;
   const yearLabel = `${yearCount} i ${timeTravel.year}`;
@@ -3379,10 +3300,6 @@ export default memo(function Explorer({
   ) : timeTravel.on ? (
     <span role="status" aria-label={yearLabel} data-year-count="">
       {yearCount}
-    </span>
-  ) : outsideHits > 0 ? (
-    <span role="status" aria-label={`${shown} på kartet`}>
-      {`${shown} på kartet`}
     </span>
   ) : (
     <span role="status" aria-label={`${shown} ${projectsWord(shown)}`}>
@@ -3465,7 +3382,7 @@ export default memo(function Explorer({
   // menu doesn't render again with every key typed in the search.
   const downloadLatest = useRef<Partial<OpenDataFilters>>({});
   useLayoutEffect(() => {
-    downloadLatest.current = { query, status, category, bounds: searching ? null : listBounds };
+    downloadLatest.current = { query, status, category, place: searching ? "" : place };
   });
   const downloadFilters = useCallback(() => downloadLatest.current, []);
   // The open project's, stable so it renders only with what it shows.
@@ -3522,23 +3439,11 @@ export default memo(function Explorer({
     window.addEventListener(highlightProjectEvent, onHighlight);
     return () => window.removeEventListener(highlightProjectEvent, onHighlight);
   }, [hoverCard]);
-  // Below what's in view, the rest of the place it's on, muted. Which side
-  // a row is on travels with it through the list's motion, so it changes
-  // sides in the swap, measured, not a render ahead of it: split by the
-  // live set, rows changed lists before their places were read, jumping
-  // and mounting anew outside the transition.
-  const listItems = useMemo(
-    () => [
-      ...listedProjects.map((project) => ({ project, offMap: false })),
-      ...offMapProjects.map((project) => ({ project, offMap: true })),
-    ],
-    [listedProjects, offMapProjects],
-  );
   // Lesemodus's rows: a programme by its sections, which have timelines.
   const readingList = useMemo(
     () =>
       reading
-        ? listItems.flatMap(({ project }) => {
+        ? listItems.flatMap((project) => {
             const sections = project.programme ? sectionLists.get(project.id) : undefined;
             return sections?.length ? sections : [project];
           })
@@ -3552,14 +3457,13 @@ export default memo(function Explorer({
   // Memoized on what the cards show, so the list's rows are left alone by
   // the explorer's other renders (see `ListRows`).
   const renderCard = useCallback(
-    ({ project, offMap }: ListRow) => (
+    (project: ListProject) => (
       <ProjectCard
         key={project.id}
         project={project}
         commentCount={activity[project.id]?.comments ?? 0}
         density={density}
         saved={savedIds.has(project.id)}
-        offMap={offMap}
         sections={sectionLists.get(project.id)}
         news={news.get(project.id)}
         onOpen={openListCard}
@@ -3890,8 +3794,6 @@ export default memo(function Explorer({
           items={listItems}
           scroller={listRef}
           renderCard={renderCard}
-          offMapLabel={`Utenfor kartet i ${place}`}
-          offMapPlace={place}
           empty={
             // Fades in as the last rows fade out over it.
             <div className="animate-panel-fade-in">

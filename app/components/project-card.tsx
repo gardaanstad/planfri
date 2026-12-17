@@ -261,7 +261,6 @@ export default memo(function ProjectCard({
   commentCount,
   density,
   saved,
-  offMap = false,
   sections,
   news,
   onOpen,
@@ -273,8 +272,6 @@ export default memo(function ProjectCard({
   commentCount: number;
   density: CardDensity;
   saved: boolean;
-  /** In the place the map is on but out of its view. */
-  offMap?: boolean;
   /** A programme's sections, listed in its card: its row stands for them. */
   sections?: ListProject[];
   /** What is new since the user last opened it, for projects they have. */
@@ -450,12 +447,8 @@ export default memo(function ProjectCard({
         expanded
           ? "[contain-intrinsic-size:auto_300px]"
           : "[contain-intrinsic-size:auto_99px]",
-        // Out of sight, these rows skip paint and hit tests: a place can
-        // list many more of them than the map shows.
-        offMap && "[content-visibility:auto]",
       )}
       data-card-id={project.id}
-      data-off-map={offMap || undefined}
       data-density={density}
       data-unread={fresh ? true : undefined}
       onPointerEnter={(event) => {

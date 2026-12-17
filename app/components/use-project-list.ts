@@ -1,12 +1,6 @@
 "use client";
 import { startTransition, useEffect, useMemo, useState } from "react";
-import {
-  matchesCategories,
-  projectAddedAt,
-  projectInBounds,
-  type Bounds,
-  type ListProject,
-} from "../lib/data";
+import { matchesCategories, projectAddedAt, type ListProject } from "../lib/data";
 import type { ProjectActivity } from "../lib/community";
 import { inPlace as placeHas, projectPlaces } from "../lib/places";
 import { searchIds, searchIndex } from "../lib/search";
@@ -18,7 +12,7 @@ import { latestHappening } from "../lib/project-timeline";
 // list's first render on a slow phone.
 const newestFirst = (a: string, b: string) => (a < b ? 1 : a > b ? -1 : 0);
 // Each project's latest happening, read once per record rather than on
-// every move of the map.
+// every sort.
 const happenings = new WeakMap<ListProject, number>();
 function happened(project: ListProject) {
   let latest = happenings.get(project);
@@ -32,8 +26,10 @@ const byTitle = (a: string, b: string) => (titles ??= new Intl.Collator("nb")).c
 
 /**
  * The explorer's projects through its filters: those on the map, and those
- * in the list, sorted, where a programme's row stands for its sections. Each step is memoized on its own inputs, so moving the
- * map re-sorts the list without redrawing the map, and the reverse.
+ * in the list, sorted, where a programme's row stands for its sections.
+ * The list holds the place "Sted" names, never the map's view: moving the
+ * map leaves it as it is. Each step is memoized on its own inputs, so
+ * re-sorting the list never redraws the map, and the reverse.
  */
 export function useProjectList({
   projects,
@@ -43,9 +39,7 @@ export function useProjectList({
   category,
   sort,
   selectedId,
-  bounds,
   place,
-  nearby = "",
 }: {
   projects: ListProject[];
   activity: Record<string, ProjectActivity>;
@@ -55,13 +49,8 @@ export function useProjectList({
   sort: string;
   /** An open project stays on the map even when the filters leave it out. */
   selectedId: string | null;
-  /** The list's area: the map's view, or null for Norway or `place`. */
-  bounds: Bounds | null;
-  /** The list's place filter, when it isn't the map's view. */
+  /** The list's place, "" for all of Norway. */
   place: string;
-  /** Beside the map, the place its view is on: its projects out of view
-   * follow the list's, muted. */
-  nearby?: string;
 }) {
   const placesOf = useMemo(
     () =>
@@ -132,19 +121,17 @@ export function useProjectList({
       rowOf: (project: ListProject) => programmeOf.get(project.id) ?? project,
     };
   }, [projects]);
-  // Whether a project is in the list's area: the map's view, or the place.
-  // A programme is wherever any of its sections is.
+  // Whether a project is in the list's place. A programme is wherever any
+  // of its sections is.
   const inArea = useMemo(() => {
     const inside = (project: ListProject) =>
-      bounds
-        ? projectInBounds(project, bounds)
-        : !place || placeHas(placesOf.get(project.id), place);
+      !place || placeHas(placesOf.get(project.id), place);
     return (project: ListProject): boolean => {
       const sections = sectionLists.get(project.id);
       return sections?.length ? sections.some(inside) : inside(project);
     };
-  }, [bounds, place, placesOf, sectionLists]);
-  const [listed, offMap, outsideHits] = useMemo(() => {
+  }, [place, placesOf, sectionLists]);
+  const listed = useMemo(() => {
     // A programme ranks as its liveliest part, by its sections' figures
     // where it has none of its own: they are what its row stands for.
     const rank = new Map<ListProject, { recent: number; latest: number; budget: number }>();
@@ -180,22 +167,9 @@ export function useProjectList({
     // A section is listed as its programme, once, there when any of its
     // matching parts is.
     const shown = new Set<ListProject>();
-    const rest = new Set<ListProject>();
-    const rows = new Set<ListProject>();
-    for (const project of searchHits) {
-      const row = rowOf(project);
-      rows.add(row);
-      if (inArea(project)) shown.add(row);
-      else if (bounds && nearby && placeHas(placesOf.get(project.id), nearby))
-        rest.add(row);
-    }
-    for (const row of shown) rest.delete(row);
-    return [
-      [...shown].sort(compare),
-      [...rest].sort(compare),
-      bounds ? rows.size - shown.size : 0,
-    ] as const;
-  }, [activity, bounds, inArea, nearby, placesOf, rowOf, searchHits, sectionLists, sort]);
+    for (const project of searchHits) if (inArea(project)) shown.add(rowOf(project));
+    return [...shown].sort(compare);
+  }, [activity, inArea, rowOf, searchHits, sectionLists, sort]);
   return {
     placesOf,
     /** Every project, ready to search (see `lib/search.ts`). */
@@ -205,10 +179,6 @@ export function useProjectList({
     needle,
     searchHits,
     listed,
-    /** Matches in `nearby` that the map's view leaves out, sorted alike. */
-    offMap,
-    /** Rows of matches, or of search hits, the map's view leaves out. */
-    outsideHits,
     /** Each programme's sections, by its id, as its row lists them. */
     sectionLists,
   };
