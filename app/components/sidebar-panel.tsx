@@ -12,31 +12,10 @@ import { iconFrame, iconHover } from "../lib/ui";
  */
 export type SidebarMode = "collapsed" | "normal";
 
-/**
- * Every sidebar change of size shares one transition. Layers are clipped from the visible
- * width before (or from `start`, a clip it was on its way through) to the one
- * after, their shadow kept on the sides still in sight.
- */
+/** The easing the sidebar's panels share as they open and close. */
 export const sidebarTiming = {
-  duration: 320,
   easing: "cubic-bezier(0.22, 1, 0.36, 1)",
 };
-export function animateVisibleWidth(
-  element: HTMLElement,
-  from: number,
-  to: number,
-  start: string | null = null,
-) {
-  const clip = (visible: number) =>
-    visible > 0
-      ? `inset(-80px ${Math.max(0, element.offsetWidth - visible)}px -80px -80px)`
-      : "inset(0 100% 0 0)";
-  // Held at the end until the layout settles, so the clip never lifts early.
-  return element.animate([{ clipPath: start ?? clip(from) }, { clipPath: clip(to) }], {
-    ...sidebarTiming,
-    fill: "forwards",
-  });
-}
 
 /**
  * How a closing panel leaves: back into a blur, smaller and fading, the

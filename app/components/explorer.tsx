@@ -165,7 +165,6 @@ import {
   defaultSidebarWidth,
   panelWidth,
   sidebarInset,
-  useSidebarMode,
 } from "./use-sidebar-mode";
 import { useUrlSync } from "./use-url-sync";
 import type { OpenDataFilters } from "../lib/open-data";
@@ -1017,10 +1016,8 @@ export default memo(function Explorer({
   const sidebarMode: SidebarMode = collapsed ? "collapsed" : "normal";
   const panelRef = useRef<HTMLElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
-  const { modeFrom, animateFrom, explorerHidden } = useSidebarMode({
-    panelRef,
-    sidebarMode,
-  });
+  // Collapsing and expanding are instant: the list simply hides or shows.
+  const explorerHidden = sidebarMode === "collapsed";
   // A resized sidebar only changes what lies over the map, so what stands
   // clear of it (legend, Tidsreise, the drawing map) lays out again once it
   // settles.
@@ -1160,10 +1157,6 @@ export default memo(function Explorer({
     projects,
     // Clear of the bar and card over the top of the map.
     onFrame: (points) => mapApi.current?.fit(points, { maxZoom: 14, top: 230 }),
-    // The list slides aside or back as the mode turns on or off.
-    beforeToggle: () => {
-      if (!isMobile && !collapsedPref) animateFrom();
-    },
   });
 
   // Trains, metros, trams and boats over the map, with live departures. A
@@ -1226,10 +1219,9 @@ export default memo(function Explorer({
         return;
       }
       if (osmFocus || collapsedPref !== open) return;
-      animateFrom();
       storeCollapsed(!open);
     },
-    [isMobile, osmFocus, collapsedPref, animateFrom],
+    [isMobile, osmFocus, collapsedPref],
   );
   const toggleTransit = useCallback(() => {
     if (!transit.on) {
@@ -2442,7 +2434,6 @@ export default memo(function Explorer({
   );
 
   function toggleCollapsed() {
-    animateFrom();
     storeCollapsed(sidebarMode !== "collapsed");
   }
 
@@ -4789,12 +4780,10 @@ export default memo(function Explorer({
             aria-label="Prosjekter"
             data-sidebar-mode={sidebarMode}
           >
-            {(sidebarMode === "collapsed" || modeFrom === "collapsed") && (
+            {sidebarMode === "collapsed" && (
               // Collapsed, the toggle and the logo stand on a card in the
               // corner, bordered and shadowed as the map's controls are, each
-              // exactly where the sheet's header had them. It lies under the
-              // sheet, which uncovers it as it leaves and covers it coming
-              // back, so the map is never bare under the pointer there.
+              // exactly where the sheet's header had them.
               <div
                 className={cx(
                   mapTile,
@@ -4803,8 +4792,6 @@ export default memo(function Explorer({
                   "pointer-events-auto absolute top-0 left-0 flex h-[54px] items-stretch pr-4",
                   // Its logo 6px in from the toggle (4px in, 44px wide).
                   osmFocus ? "pl-2.5" : "pl-[54px]",
-                  // Its edge comes in as the sheet leaves it.
-                  "transition-[box-shadow,border-color] duration-320 ease-out-soft starting:border-transparent starting:shadow-none motion-reduce:transition-none",
                 )}
                 inert={liveLayers.length > 0}
                 aria-hidden={liveLayers.length > 0 || undefined}
@@ -4933,7 +4920,6 @@ export default memo(function Explorer({
                   mapTile,
                   "pointer-events-auto relative mt-2 flex h-13 shrink-0 items-stretch justify-between gap-2 px-2",
                 )}
-                inert={sidebarMode === "collapsed"}
                 data-explorer-pill=""
               >
                 <nav
@@ -4947,8 +4933,7 @@ export default memo(function Explorer({
               </div>
             )}
             {/* The column's right edge, the sheet and its foot alike. */}
-            {!modeFrom &&
-              !reading &&
+            {!reading &&
               (sidebarMode === "normal" || liveLayers.length > 0) && (
                 <PanelResizer
                   className="pointer-events-auto"
