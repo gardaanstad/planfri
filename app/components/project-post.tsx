@@ -69,6 +69,7 @@ import { projectComments } from "../lib/community";
 import { errorMessage } from "../lib/api-client";
 import { cx } from "../lib/cn";
 import { reducedMotion } from "../lib/media";
+import { useMapFlight } from "../lib/map-flight";
 import {
   tabLabel,
   composerField,
@@ -695,9 +696,11 @@ const noSubscription = () => () => {};
 
 /**
  * What the tabs hold, under the fold as a project opens: it follows the
- * panel in, rendered in the background once its top is up. The page's own
- * render has it at once, as does a panel opened at an update, a comment or
- * the tabs.
+ * panel in, rendered in the background once its top is up, and put on the
+ * page once the map has flown to the project: thousands of elements styled
+ * and painted at once would drop the flight's frames. The page's own render
+ * has it at once, as does a panel opened at an update, a comment or the
+ * tabs.
  */
 function BelowTabs({
   now,
@@ -709,7 +712,11 @@ function BelowTabs({
     () => false,
     () => true,
   );
-  const shown = useDeferredValue(true, now || hydrating);
+  const flying = useMapFlight();
+  // Once in, it stays, through the flight back out as the panel closes.
+  const [landed, setLanded] = useState(false);
+  const shown = useDeferredValue(landed || !flying, now || hydrating);
+  if (shown && !landed) setLanded(true);
   return <div {...props}>{shown && children}</div>;
 }
 

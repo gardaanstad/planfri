@@ -20,6 +20,7 @@ import {
 } from "../lib/data";
 import { type MapView, storedMapView, storeMapView } from "../lib/explore-state";
 import { cx } from "../lib/cn";
+import { flightEnded, flightStarted } from "../lib/map-flight";
 import { extentPoints, placeExtent } from "../lib/places";
 import { mobileQuery, reducedMotion } from "../lib/media";
 import { endStill, stillGroupsLive, stillOn, stillView } from "../lib/map-still";
@@ -1199,15 +1200,21 @@ export default function ProjectMap({
     const syncSize = () => syncRef.current();
     // Opening and closing a project fly this long, so the zoom feels snappy.
     const flight = 500;
-    const fly = (center: Point, zoom: number) =>
+    const fly = (center: Point, zoom: number) => {
       map.flyTo({ center: [center[1], center[0]], zoom: glZoom(zoom), duration: flight, curve: 1.42, easing: easeOut });
+      flightStarted(flight);
+    };
     // A change of zoom flies; at the same zoom it pans in step with a
     // drawer sliding.
     const moveTo = (target: Point, zoom: number) => {
       if (reducedMotion()) jump(target, zoom);
       else if (zoom !== zoomOf(map)) fly(target, zoom);
-      else map.easeTo({ center: [target[1], target[0]], duration: 450, easing: panEase });
+      else {
+        map.easeTo({ center: [target[1], target[0]], duration: 450, easing: panEase });
+        flightStarted(450);
+      }
     };
+    map.on("moveend", flightEnded);
     let wantedHighlight = highlightedRef.current;
     // Where the reader is, once "Nær meg" has found it.
     let position: maplibregl.Marker | null = null;
@@ -1325,6 +1332,7 @@ export default function ProjectMap({
       window.clearTimeout(highlightTimer);
       reportRef.current = () => {};
       map.off("moveend", report);
+      map.off("moveend", flightEnded);
     };
   }, [ready, draw, preview]);
 

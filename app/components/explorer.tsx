@@ -2354,7 +2354,10 @@ export default memo(function Explorer({
       raiseBehindPost.current = folded && listUnderFolded.current;
       listStaysFolded.current = folded && (!postId || listStaysFolded.current);
       mapInset.current = middleMapInset();
-      if (project) mapApi.current?.center(framePoints(project, projects));
+      // Once the project's sheet is drawn, as on a desktop: the map steps
+      // its flight on this thread, and rendering the project would hold up
+      // its first frames.
+      if (project) afterPaint(() => mapApi.current?.center(framePoints(project, projects)));
     }
     projectTriggerRef.current =
       document.activeElement instanceof HTMLElement ||

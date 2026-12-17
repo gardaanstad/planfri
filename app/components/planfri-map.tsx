@@ -18,6 +18,7 @@ import { useTheme } from "./theme-toggle";
 import { cities, type ListProject, norwayBounds, type Point, type ViewBounds } from "../lib/data";
 import { extentPoints, placeExtent } from "../lib/places";
 import { cx } from "../lib/cn";
+import { flightEnded, flightStarted } from "../lib/map-flight";
 import { type MapView, parseView, storedMapView, storeMapView } from "../lib/explore-state";
 import { mobileQuery, reducedMotion } from "../lib/media";
 import { endStill, stillFraming, stillGroupsLive, stillOn, stillView } from "../lib/map-still";
@@ -435,13 +436,20 @@ export default function PlanfriMap({
     measure();
 
     // Opening and closing a project fly this long, so the zoom feels snappy.
-    const fly = (center: Point, zoom: number) => map.flyTo({ center, zoom, duration: 500, easing: easeOut });
+    const fly = (center: Point, zoom: number) => {
+      map.flyTo({ center, zoom, duration: 500, easing: easeOut });
+      flightStarted(500);
+    };
     // A change of zoom flies; at the same zoom it pans in step with a drawer sliding.
     const moveTo = (target: Point, zoom: number) => {
       if (reducedMotion()) map.jumpTo({ center: target, zoom });
       else if (zoom !== map.getZoom()) fly(target, zoom);
-      else map.easeTo({ center: target, duration: 450, easing: panEase });
+      else {
+        map.easeTo({ center: target, duration: 450, easing: panEase });
+        flightStarted(450);
+      }
     };
+    map.on("moveend", flightEnded);
     // Where the reader is, once "Nær meg" has found it.
     let position: ReturnType<GlMap["marker"]> | null = null;
     // Highlights as ProjectMap draws them: the last in a frame, and a burst

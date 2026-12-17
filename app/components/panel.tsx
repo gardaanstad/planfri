@@ -12,6 +12,7 @@ import {
 } from "react";
 import { ArrowLeft, X } from "lucide-react";
 import { cx } from "../lib/cn";
+import { mapFlying, useMapFlight } from "../lib/map-flight";
 import { useReading } from "./reading-mode";
 import { iconFrame, iconHover, panelTitle, panelTitleTop } from "../lib/ui";
 import { SheetGrip } from "./action-sheet";
@@ -134,10 +135,11 @@ export function ScrollFade({
 
 /**
  * What panels cover: inert under them. Setting `inert` restyles all it
- * holds, so it waits until a covering panel has drawn its first frame and
- * started to slide; it lifts at once, so focus can return as one closes.
- * `aria-hidden` waits with it: set earlier, it would hide the card that
- * opened the panel while that card still has focus.
+ * holds (the list: thousands of elements), so it waits until a covering
+ * panel has drawn its first frame and started to slide, and until the map
+ * has flown to what the panel shows; it lifts at once, so focus can return
+ * as one closes. `aria-hidden` waits with it: set earlier, it would hide the
+ * card that opened the panel while that card still has focus.
  */
 export function CoveredLayer({
   covered,
@@ -146,17 +148,20 @@ export function CoveredLayer({
 }: ComponentProps<"div"> & { covered: boolean }) {
   const [inert, setInert] = useState(covered);
   if (inert && !covered) setInert(false);
+  const flying = useMapFlight();
   useEffect(() => {
-    if (!covered || inert) return;
+    if (!covered || inert || flying) return;
     let timer = 0;
     const frame = requestAnimationFrame(() => {
-      timer = window.setTimeout(() => setInert(true));
+      // A flight may have begun in the meantime (the explorer frames a
+      // project after the same frame).
+      timer = window.setTimeout(() => mapFlying() || setInert(true));
     });
     return () => {
       cancelAnimationFrame(frame);
       window.clearTimeout(timer);
     };
-  }, [covered, inert]);
+  }, [covered, inert, flying]);
   return (
     <div {...props} inert={inert} aria-hidden={(inert && hidden) || undefined} />
   );
