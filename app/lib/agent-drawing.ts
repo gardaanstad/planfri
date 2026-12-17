@@ -68,8 +68,13 @@ export type DrawingSpec =
     }
   /** Straight between places: a sketch, never more. */
   | { method: "sketch"; via: Via[] }
-  /** The building on an address, or a dot there. */
-  | { method: "building" | "dot"; address: string }
+  /** The building on an address. */
+  | { method: "building"; address: string }
+  /**
+   * A dot: on an address, else at a place by name ("Hernes, Bodø"), or at
+   * `[lat, lng]` from a source. Where no outline can be had yet.
+   */
+  | { method: "dot"; at: Via }
   /** Properties (Kartverket's cadastre) by address or number ("3909-4067/15"), joined. */
   | { method: "plot"; plots: string[] }
   /** Traced on a plan drawing put on the map, or on a map view, in pieces joined in order. */
@@ -372,6 +377,12 @@ export function readDrawingSpec(
       const id = Number(fields.nvdb);
       if (!Number.isInteger(id) || id <= 0) return { error: `"nvdb" is a Veganlegg's id in NVDB, as \`layers\` lists it` };
       return { method, id };
+    }
+    case "dot": {
+      const at = viaOf(fields.dot);
+      if (!at)
+        return { error: `"dot" is an address ("Kirkegata 3, 1530 Moss"), a place's name ("Hernes, Bodø") or [lat, lng] in Norway` };
+      return { method, at };
     }
     default: {
       const address = fields[method];
@@ -1492,7 +1503,7 @@ export function drawingSummary(drawing: Drawing, size = drawingSize(drawing)) {
     case "nvdb":
       return `Fra NVDB (Veganlegg ${drawing.parts[0]?.ids[0] ?? ""}): ${drawing.parts[0]?.names[0] ?? ""}, ${size}`;
     case "dot":
-      return `Punkt på ${drawing.places[0]?.found ?? "adressen"} (Kartverket)`;
+      return `Punkt på ${drawing.places[0]?.found ?? "stedet"}`;
   }
 }
 

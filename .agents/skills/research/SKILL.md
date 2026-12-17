@@ -178,7 +178,7 @@ part of a larger property or spans several.
 | `{ "map": "<png>", "line": [[x, y], …] }` | Traced on a `map` picture (`"area"` for corners). |
 | `{ "building": "<address>" }` | The building on an address (OSM). |
 | `{ "plot": "<address or number>" }` | The property (Kartverket): a site not yet built. By address, or by number from the plan's documents (`"4067/15, Larvik"`, `"3909-4067/15"`); a list joins several. |
-| `{ "dot": "<address>" }` | A dot there, when neither fits. |
+| `{ "dot": "<address>" }` | A dot there, when neither fits. Also a place by name (`"Bodø lufthavn, Bodø"`) or `[lat, lng]` from a source: a district, harbour or site with no outline to be had yet. A dot grades `sure`; put it in the middle of what the sources describe, and check the preview. |
 | `{ "sketch": ["Sandvika", "Hønefoss"] }` | Straight between places: a line not in OSM yet (a proposal). Always a moderator's. |
 
 A place is a station, town or junction by name; add the municipality when

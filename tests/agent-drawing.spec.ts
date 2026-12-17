@@ -117,6 +117,9 @@ test("reads a drawing's spec, and says what's wrong with one", () => {
     method: "building",
     address: "Kirkegata 3, 1530 Moss",
   });
+  // A dot on an address, a place, or a spot.
+  expect(readDrawingSpec({ dot: "Bodø lufthavn, Bodø" })).toEqual({ method: "dot", at: "Bodø lufthavn, Bodø" });
+  expect(readDrawingSpec({ dot: [67.27, 14.37] })).toEqual({ method: "dot", at: [67.27, 14.37] });
   for (const wrong of [
     "r1",
     {},
@@ -130,6 +133,7 @@ test("reads a drawing's spec, and says what's wrong with one", () => {
     { name: "X", status: "planned" },
     { sketch: ["A"] },
     { dot: "" },
+    { dot: [10, 10] },
     { osm: "r1", via: ["A", "B"] },
   ])
     expect(readDrawingSpec(wrong)).toHaveProperty("error");

@@ -807,28 +807,36 @@ export async function resolveDrawing(
         drawing = sketchLine(stops as FoundPlace[]);
         break;
       }
+      case "dot": {
+        // An address if it is one, else a place by name, or [lat, lng].
+        const located = typeof spec.at === "string" ? await locateAddress(spec.at) : undefined;
+        const at: FoundPlace | { error: string } =
+          located && typeof located !== "string"
+            ? { asked: spec.at as string, found: located.name, point: located.point }
+            : await findPlace(spec.at, { kind: "any", city: facts.city });
+        if ("error" in at)
+          return { error: typeof located === "string" ? `${located}; nor a place by that name: ${at.error}` : at.error };
+        drawing = {
+          shape: "dot",
+          points: [at.point],
+          method: "dot",
+          parts: [{ kind: "address", names: [at.found], refs: [], size: 0, ids: [], named: true }],
+          gap: 0,
+          leftOut: 0,
+          places: [at],
+          notes: [],
+        };
+        break;
+      }
       default: {
         const located = await locateAddress(spec.address);
         if (typeof located === "string") return { error: located };
         const at: FoundPlace = { asked: spec.address, found: located.name, point: located.point };
-        if (spec.method === "dot") {
-          drawing = {
-            shape: "dot",
-            points: [located.point],
-            method: "dot",
-            parts: [{ kind: "address", names: [located.name], refs: [], size: 0, ids: [], named: true }],
-            gap: 0,
-            leftOut: 0,
-            places: [at],
-            notes: [],
-          };
-        } else {
-          const building = await buildingAt(located.point);
-          if (!building)
-            return { error: `No building outline at ${located.name} in OpenStreetMap; use "plot" (the property) or "dot"` };
-          drawing = { ...areaFromWays(building.ways, { method: "building", id: building.id, tags: building.tags, named: true, kind: "building" }) } as Drawing;
-          if (!("error" in drawing)) drawing.places = [at];
-        }
+        const building = await buildingAt(located.point);
+        if (!building)
+          return { error: `No building outline at ${located.name} in OpenStreetMap; use "plot" (the property) or "dot"` };
+        drawing = { ...areaFromWays(building.ways, { method: "building", id: building.id, tags: building.tags, named: true, kind: "building" }) } as Drawing;
+        if (!("error" in drawing)) drawing.places = [at];
       }
     }
   } catch (error) {
@@ -1395,7 +1403,8 @@ export async function renderPreview(
   const width = 1000;
   const height = 680;
   const all = [...drawing.points, ...drawing.places.map((place) => place.point)];
-  const frame = frameFor(all, width, height, 17, 0.000012, 38);
+  // A dot with the streets and places around it, to see it's in the right part of town.
+  const frame = frameFor(all, width, height, drawing.shape === "dot" ? 14 : 17, 0.000012, 38);
   const inView = existing
     .filter((other) =>
       other.geometry.some((point) => {
