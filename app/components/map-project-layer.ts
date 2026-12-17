@@ -2,7 +2,7 @@
  * The projects on the map, whichever engine draws it: what's drawn for each
  * and in what state (`ProjectSink`: feature state on MapLibre's layers of
  * map-projects.ts, or the map's own renderer's draw list), the groups'
- * markers (map-groups.ts), their stand-ins for the keyboard, the tooltips,
+ * markers (map-groups.ts), their stand-ins for the keyboard, the projects' tooltips,
  * and what answers the pointer over them. Plain TypeScript: the map
  * component makes one per style and forwards its props to it.
  */
@@ -55,18 +55,6 @@ const clusterLabel = (count: number, city?: string) => {
   const projects = `${count} ${count === 1 ? "prosjekt" : "prosjekter"}`;
   return city ? `${projects} ${inMapGroup(city)}` : projects;
 };
-/** A group's count and what to do about it, over the balloon (desktop). */
-function clusterTooltip(count: number, city?: string) {
-  const tooltip = document.createElement("div");
-  const title = document.createElement("strong");
-  title.className = "block text-ui font-semibold";
-  title.textContent = clusterLabel(count, city);
-  const meta = document.createElement("span");
-  meta.className = "mt-0.5 block text-xs text-muted";
-  meta.textContent = "Zoom inn for å se dem";
-  tooltip.append(title, meta);
-  return tooltip;
-}
 function projectTooltip(project: ListProject) {
   const tooltip = document.createElement("div");
   const title = document.createElement("strong");
@@ -184,7 +172,6 @@ export function createProjectLayer(
   const hoverTip = mapTooltip(map, { className: "project-tooltip", opacity: 0.9 });
   // A hovered card's project, or one focused from the keyboard.
   const hintTip = mapTooltip(map, { className: "project-tooltip", opacity: 0.9 });
-  const groupTip = mapTooltip(map, { className: "project-tooltip", opacity: 0.9 });
   let focusedId: string | null = null;
   let order = 0;
 
@@ -430,7 +417,6 @@ export function createProjectLayer(
     }
     for (const [key, marker] of groupMarkers)
       if (!kept.has(key)) {
-        if (groupTip.key === key) groupTip.hide();
         if (marker.marker.element.contains(document.activeElement)) lostFocus = key.split(" ");
         dropMarker(marker);
         groupMarkers.delete(key);
@@ -555,20 +541,6 @@ export function createProjectLayer(
       event.stopPropagation();
       zoomToGroup(list, city);
     });
-    // A pill is centred on its point; the tooltip clears its top.
-    const showTip = () =>
-      groupTip.show(key, () => clusterTooltip(list.length, city), marker.at(), {
-        offset: city ? -18 : -4,
-      });
-    const hideTip = () => {
-      if (groupTip.key === key) groupTip.hide();
-    };
-    button.addEventListener("mouseenter", showTip);
-    button.addEventListener("mouseleave", hideTip);
-    button.addEventListener("focus", () => {
-      if (button.matches(":focus-visible")) showTip();
-    });
-    button.addEventListener("blur", hideTip);
     // Placed as it's made, so it never shows at the corner.
     marker.setAt(list.length ? list[0].center : [0, 0]);
     const group: GroupMarker = { marker, city, hides: [], size, box: null };
@@ -861,7 +833,6 @@ export function createProjectLayer(
       map.off("moveend", settled);
       hoverTip.remove();
       hintTip.remove();
-      groupTip.remove();
       groupOf.clear();
       for (const { marker } of groupMarkers.values()) marker.remove();
       standIns.remove();
