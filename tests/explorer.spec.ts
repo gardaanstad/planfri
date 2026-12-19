@@ -1033,6 +1033,34 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     await expectDrawerHeight(page, compact);
   });
 
+  test("a tap, then a press held and dragged down, zooms in; dragged up, out", async ({
+    page,
+  }) => {
+    // Out at sea, so the taps land on no project.
+    await page.goto("/?kart=62.0000,3.0000,8");
+    await expect(page.locator("[data-map-view]")).toBeVisible();
+    const zoom = () => Number(new URL(page.url()).searchParams.get("kart")?.split(",")[2]);
+    const session = await page.context().newCDPSession(page);
+    const touch = (type: "touchStart" | "touchMove" | "touchEnd", y = 0) =>
+      session.send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints: type === "touchEnd" ? [] : [{ x: 160, y, id: 0 }],
+      });
+    const tapAndDrag = async (from: number, to: number) => {
+      await touch("touchStart", from);
+      await touch("touchEnd");
+      await touch("touchStart", from);
+      for (let step = 1; step <= 8; step++) await touch("touchMove", from + ((to - from) * step) / 8);
+      await touch("touchEnd");
+    };
+    // A zoom step for every 128 pixels.
+    await tapAndDrag(60, 188);
+    await expect.poll(zoom).toBe(9);
+    await tapAndDrag(200, 8);
+    await expect.poll(zoom).toBe(7.5);
+    await session.detach();
+  });
+
   test("wheel and touch expand the map drawer before scrolling list, project, and account content", async ({
     page,
   }) => {

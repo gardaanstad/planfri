@@ -2,7 +2,7 @@
  * The map's own engine on the page: a canvas drawn by the renderer
  * (renderer.ts), its camera, and the hand: dragging (with a throw), the
  * wheel (half a zoom step a notch, settling on the steps), pinching,
- * double taps and the keyboard. North stays up and the map lies flat. It
+ * double taps, a finger's tap and drag up or down, and the keyboard. North stays up and the map lies flat. It
  * speaks the app's measures (map-view.ts): world pixels at zoom 0, the
  * world 256 wide, the app's zoom.
  */
@@ -275,7 +275,7 @@ export class GlMap {
   }
 
   private settle() {
-    if (!this.moving || this.dragging || this.animation || this.pinch || this.wheelSettle) return;
+    if (!this.moving || this.dragging || this.animation || this.pinch || this.tapDrag || this.wheelSettle) return;
     this.moving = false;
     this.emit("moveend");
     this.engine.setMoving(false);
@@ -695,6 +695,14 @@ export class GlMap {
   /** The last tap's time and place, for a second close after it to make a double tap. */
   private lastTap = 0;
   private lastTapAt = { x: 0, y: 0 };
+  /**
+   * A finger's second press soon after a tap, held: dragged down it zooms
+   * in, up out, a step for every 128 pixels, as MapLibre's tap-drag zoom
+   * does. It zooms around where it went down, not the map's middle (on a
+   * phone often under the list). Where and at what zoom it began, and
+   * whether it has moved yet; unmoved, it's half a double tap.
+   */
+  private tapDrag: { x: number; y: number; zoom: number; moved: boolean } | null = null;
 
   private local(event: { clientX: number; clientY: number }) {
     const box = this.canvas.getBoundingClientRect();
@@ -726,9 +734,20 @@ export class GlMap {
       this.pointers.set(event.pointerId, at);
       this.stop();
       if (this.pointers.size === 1) {
-        this.dragStart = { ...at, time: performance.now(), onMap: event.target === canvas };
+        const now = performance.now();
+        this.dragStart = { ...at, time: now, onMap: event.target === canvas };
         this.trail = [];
-      } else if (this.pointers.size === 2) this.startPinch();
+        // Within MapLibre's half a second and 30 pixels of the tap.
+        const afterTap =
+          event.pointerType === "touch" &&
+          event.target === canvas &&
+          now - this.lastTap < 500 &&
+          Math.hypot(at.x - this.lastTapAt.x, at.y - this.lastTapAt.y) < 30;
+        this.tapDrag = afterTap ? { ...at, zoom: this.camera.zoom, moved: false } : null;
+      } else if (this.pointers.size === 2) {
+        this.tapDrag = null;
+        this.startPinch();
+      }
     });
     listen(window, "pointermove", (event) => {
       const before = this.pointers.get(event.pointerId);
@@ -736,6 +755,7 @@ export class GlMap {
       const at = this.local(event);
       this.pointers.set(event.pointerId, at);
       if (this.pinch) return this.movePinch();
+      if (this.tapDrag) return this.moveTapDrag(at);
       if (!this.dragStart) return;
       if (!this.dragging) {
         if (Math.hypot(at.x - this.dragStart.x, at.y - this.dragStart.y) < 3) return;
@@ -758,6 +778,17 @@ export class GlMap {
       this.pointers.delete(event.pointerId);
       if (this.pinch) {
         if (this.pointers.size < 2) this.endPinch();
+        return;
+      }
+      const tapDrag = this.tapDrag;
+      this.tapDrag = null;
+      if (tapDrag?.moved) {
+        this.dragStart = null;
+        this.lastTap = 0;
+        // It settles on a step, as a pinch does.
+        const snapped = this.snapped(this.camera.zoom);
+        if (Math.abs(snapped - this.camera.zoom) > 1e-6) this.easeTo({ zoom: snapped, around: tapDrag, duration: 150 });
+        else this.settle();
         return;
       }
       if (this.dragging) {
@@ -909,6 +940,22 @@ export class GlMap {
       y: pinch.world.y - (mid.y - this.camera.height / 2) / scale,
       zoom,
     });
+  }
+
+  private moveTapDrag(at: { x: number; y: number }) {
+    const drag = this.tapDrag;
+    if (!drag) return;
+    if (!drag.moved) {
+      if (Math.hypot(at.x - drag.x, at.y - drag.y) < 3) return;
+      drag.moved = true;
+      this.emit("gesturestart");
+      this.emit("usermove");
+    }
+    const zoom = this.clampZoom(drag.zoom + (at.y - drag.y) / 128);
+    // The world point under where it went down stays there.
+    const keep = worldAt(this.camera, drag.x, drag.y);
+    const now = worldAt({ ...this.camera, zoom }, drag.x, drag.y);
+    this.set({ x: this.camera.x + keep.x - now.x, y: this.camera.y + keep.y - now.y, zoom });
   }
 
   private endPinch() {
