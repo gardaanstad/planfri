@@ -13,7 +13,7 @@
  * a few draws a region in view, whatever the network's size.
  */
 import { floatLineStride, LineStrip } from "../../lib/baked-tiles";
-import { ladderAt, oneLineModes, speedModes, type TransitMode, transitStrandSpacing, transitStrandWidths } from "../../lib/transit";
+import { ladderAt, oneLineModes, speedModes, type TransitLadder, type TransitMode, transitStrandSpacing, transitStrandWidths } from "../../lib/transit";
 import {
   buildingCasingOpacity,
   buildingDashes,
@@ -35,6 +35,7 @@ import {
   type TransitTone,
 } from "../../lib/transit-look";
 import type { Camera } from "./camera";
+import type { GroundDashes } from "./dashes";
 
 /** A corridor as the page hands it over (gl-transit.ts). */
 export type TransitEdge = {
@@ -248,7 +249,7 @@ export class TransitLines {
   }
 
   /** Draws the network in view, over the base map's shapes and under its labels. */
-  draw(camera: Camera, px: [number, number], dpr: number) {
+  draw(camera: Camera, px: [number, number], dpr: number, groundDashes: GroundDashes) {
     const { shown, tone, quiet, dimmed } = this.look;
     if (!shown) return;
     const gl = this.gl;
@@ -286,7 +287,9 @@ export class TransitLines {
         gl.drawElements(gl.TRIANGLES, part.count, region.indexType, part.first * (region.indexType === gl.UNSIGNED_INT ? 4 : 2));
       }
     };
-    const set = (options: { width: number; spacing: number; casing: number; shifted: boolean; slot: number; color: number[] | null; keep: number; opacity: number; dashes: [number, number] }) => {
+    // Dashes (in widths) with the ladder of widths they're measured in.
+    type Dashes = { pattern: readonly number[] | undefined; widths: TransitLadder };
+    const set = (options: { width: number; spacing: number; casing: number; shifted: boolean; slot: number; color: number[] | null; keep: number; opacity: number; dashes?: Dashes }) => {
       gl.uniform1f(u.u_width, options.width);
       gl.uniform1f(u.u_spacing, options.spacing);
       gl.uniform1f(u.u_casing, options.casing);
@@ -295,7 +298,8 @@ export class TransitLines {
       gl.uniform4fv(u.u_color, options.color ?? [0, 0, 0, 0]);
       gl.uniform1f(u.u_keep, options.keep);
       gl.uniform1f(u.u_opacity, options.opacity);
-      gl.uniform2fv(u.u_dashes, options.dashes);
+      const dashes = options.dashes;
+      groundDashes.set(gl, u, dashes?.pattern, dashes && ((at) => ladderAt(dashes.widths, at)));
     };
     if (this.kind !== "network") {
       // One line a corridor, mode by mode; those being built dashed, on a fainter casing.
@@ -304,10 +308,10 @@ export class TransitLines {
         if (zoom < speedMinZoom[mode]) continue;
         const width = ladderAt(speedWidths[mode], zoom);
         if (zoom >= Math.max(speedMinZoom[mode], transitMinZoom.rail)) {
-          set({ width, spacing: 0, casing: 2.4, shifted: false, slot: -1, color: unit(hexRgb(palette.casing)), keep: 1, opacity: building ? buildingCasingOpacity : 1, dashes: [0, 0] });
+          set({ width, spacing: 0, casing: 2.4, shifted: false, slot: -1, color: unit(hexRgb(palette.casing)), keep: 1, opacity: building ? buildingCasingOpacity : 1 });
           each((ranges) => ranges.casing, mode);
         }
-        const dashes: [number, number] = building ? [buildingDashes[0] * width, buildingDashes[1] * width] : [0, 0];
+        const dashes = building ? { pattern: buildingDashes, widths: speedWidths[mode] } : undefined;
         set({ width, spacing: 0, casing: -1, shifted: false, slot: -1, color: null, keep: quiet ? speedQuietStrength : 1, opacity: 1, dashes });
         each((ranges) => ranges.strands[0], mode);
       }
@@ -326,7 +330,6 @@ export class TransitLines {
         color: unit(hexRgb(palette.overview)),
         keep,
         opacity: transitOverviewOpacity,
-        dashes: [0, 0],
       });
       each((ranges) => ranges.casing, "rail");
     }
@@ -334,7 +337,6 @@ export class TransitLines {
       if (zoom < transitMinZoom[mode]) continue;
       const width = ladderAt(transitStrandWidths[mode], zoom);
       const spacing = ladderAt(transitStrandSpacing(mode), zoom);
-      const dashes = transitDashes[mode];
       set({
         width,
         spacing,
@@ -344,11 +346,10 @@ export class TransitLines {
         color: unit(hexRgb(palette.casing)),
         keep: 1,
         opacity: transitCasingOpacity(mode),
-        dashes: [0, 0],
       });
       each((ranges) => ranges.casing, mode);
       const one = oneLineModes.has(mode) && palette.one[mode] ? unit(hexRgb(palette.one[mode]!)) : null;
-      const strandDashes: [number, number] = dashes ? [dashes[0] * width, dashes[1] * width] : [0, 0];
+      const strandDashes = transitDashes[mode] && { pattern: transitDashes[mode], widths: transitStrandWidths[mode] };
       for (let slot = 0; slot < transitSlots[mode]; slot++) {
         set({ width, spacing, casing: -1, shifted: true, slot: -1, color: one, keep, opacity: dimmed ? faded : 1, dashes: strandDashes });
         each((ranges) => ranges.strands[slot], mode);

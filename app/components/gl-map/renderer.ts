@@ -23,6 +23,7 @@ import {
 } from "../../lib/baked-tiles";
 import { type Band, bandWidth } from "./band";
 import { type Camera, keyOf, pointOfWorld, type TileKey, tileTransform, tilesFor, worldOfPoint } from "./camera";
+import { GroundDashes } from "./dashes";
 import type { AtlasUpload } from "./glyphs";
 import * as shaders from "./shaders";
 import { type TransitEdge, type TransitKind, type TransitLook, TransitLines } from "./transit";
@@ -114,6 +115,7 @@ export type ProjectStroke = {
   opacity: number;
   /** In CSS pixels; a district band's follows the zoom (`band`). */
   width: number;
+  /** On and off in CSS pixels, held to the ground between whole zooms (dashes.ts). */
   dashes?: [number, number];
   join: "round" | "miter";
   cap: "round" | "butt";
@@ -244,6 +246,8 @@ export class GlRenderer {
   private tone: Tone = "light";
   private camera: Camera = { x: 128, y: 128, zoom: 4, width: 1, height: 1 };
   private dpr = 1;
+  /** Dashed lines' patterns, held to the ground as the map zooms. */
+  private groundDashes = new GroundDashes();
   private dots: { buffer: WebGLBuffer; vao: WebGLVertexArrayObject; count: number } | null = null;
   private dotCount = 0;
   private hiddenNames = new Set<string>();
@@ -376,6 +380,7 @@ export class GlRenderer {
   /** Labels appear at once where motion is reduced. */
   setReducedMotion(reduced: boolean) {
     labelFade = reduced ? 0 : 200;
+    this.groundDashes.fade = reduced ? 0 : 300;
   }
 
   setSize(width: number, height: number, dpr: number) {
@@ -1287,7 +1292,7 @@ export class GlRenderer {
       gl.uniform2fv(program.uniforms.u_offset, offset);
       gl.uniform1f(program.uniforms.u_outset, width / 2 + 0.5 / this.dpr);
       gl.uniform1f(program.uniforms.u_line_offset, stroke.band ? bandWidth(stroke.band, 0.5, glZoom) : 0);
-      gl.uniform2f(program.uniforms.u_dashes, stroke.dashes?.[0] ?? 0, stroke.dashes?.[1] ?? 0);
+      this.groundDashes.set(gl, program.uniforms, stroke.dashes);
       gl.uniform1f(program.uniforms.u_round, stroke.cap === "round" ? 1 : 0);
       gl.uniform4fv(program.uniforms.u_color, premultiply(stroke.color, stroke.opacity));
       gl.drawElements(gl.TRIANGLES, strip.count, strip.indexType, 0);
@@ -1317,8 +1322,8 @@ export class GlRenderer {
   }
   /** The railways being built, under what runs, in either view; then what runs. */
   private drawTransit(camera: Camera, px: [number, number], dpr: number) {
-    this.transitSets.building?.draw(camera, px, dpr);
-    this.transit?.draw(camera, px, dpr);
+    this.transitSets.building?.draw(camera, px, dpr, this.groundDashes);
+    this.transit?.draw(camera, px, dpr, this.groundDashes);
   }
 
   // Images the page places (the transit layer's stations, names and
@@ -1550,7 +1555,7 @@ export class GlRenderer {
 
   /**
    * Draws the view; says whether all it needs is in (`complete`), so the map
-   * can say it's idle, and whether it's still fading labels (`animating`).
+   * can say it's idle, and whether it's still fading labels or dashes (`animating`).
    */
   draw(): { complete: boolean; tiles: number; dots: number; animating: boolean } {
     const gl = this.gl;
@@ -1563,6 +1568,7 @@ export class GlRenderer {
     gl.disable(gl.SCISSOR_TEST);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    this.groundDashes.update(camera, performance.now());
     // OpenStreetMap's own map where chosen; else the vector map, or without
     // one (the specs' builds) the ground in its tone.
     // The transit network over the base map's shapes: under the vector
@@ -1595,7 +1601,7 @@ export class GlRenderer {
       complete: base.complete,
       tiles: base.drawn,
       dots: this.dotCount + this.strokes.length,
-      animating: base.fading,
+      animating: base.fading || this.groundDashes.fading,
     };
   }
 
@@ -1695,9 +1701,9 @@ export class GlRenderer {
           gl.uniform1f(program.uniforms.u_blur, blur + 1 / dpr);
           gl.uniform1f(program.uniforms.u_per_unit, perUnit);
           gl.uniform1f(program.uniforms.u_line_offset, 0);
-          const dashes = batch.dashes;
-          const floor = Math.max(lineWidth, 1);
-          gl.uniform2f(program.uniforms.u_dashes, dashes ? dashes[0] * floor : 0, dashes ? (dashes[1] ?? 0) * floor : 0);
+          // Dashes in widths, a width no less than a pixel.
+          const widths = paint(batch, "line-width");
+          this.groundDashes.set(gl, program.uniforms, batch.dashes, batch.dashes && ((at) => Math.max(sampleAt(widths, at - 1), 1)));
           gl.uniform1f(program.uniforms.u_round, batch.cap === "round" ? 1 : 0);
           gl.uniform4fv(program.uniforms.u_color, premultiply(color(batch, "line-color"), sampleAt(paint(batch, "line-opacity"), glZoom) * stepBack));
           gl.drawElements(gl.TRIANGLES, draw.count, tile.line.indexType, draw.first * (tile.line.indexType === gl.UNSIGNED_INT ? 4 : 2));

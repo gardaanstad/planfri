@@ -43,37 +43,51 @@ void main() {
   v_distance = a_distance * u_per_unit;
 }`;
 
+/**
+ * How much of a dashed line covers a point `along` it (CSS pixels from its
+ * start) and `across` it (from its middle): `u_dashes` is on and off as
+ * dashes.ts lays them, then the pattern fading out, at `u_dash_fade`. Square
+ * ends soften over a pixel; round caps, as a round-capped dashed line's in
+ * MapLibre, reach half the line's width (`half_width`) past each dash's end.
+ */
+const dashGlsl = `
+uniform vec4 u_dashes;
+uniform float u_dash_fade;
+float dashCovers(vec2 dashes, float along, float across, float half_width, float blur, bool round) {
+  float total = dashes.x + dashes.y;
+  float t = mod(along, total);
+  if (round) {
+    float past = t < dashes.x ? 0.0 : min(t - dashes.x, total - t);
+    return clamp((half_width - length(vec2(past, across))) / blur + 0.5, 0.0, 1.0);
+  }
+  float inside = t < dashes.x ? min(t, dashes.x - t) : -min(t - dashes.x, total - t);
+  return clamp(inside + 0.5, 0.0, 1.0);
+}
+float dashCoverage(float along, float across, float half_width, float blur, bool round) {
+  if (u_dashes.y <= 0.0) return 1.0;
+  float covers = dashCovers(u_dashes.xy, along, across, half_width, blur, round);
+  if (u_dash_fade <= 0.0) return covers;
+  return mix(covers, dashCovers(u_dashes.zw, along, across, half_width, blur, round), u_dash_fade);
+}`;
+
 // MapLibre's line edge: opaque to half a device pixel past the half-width,
-// fading over a device pixel and the line's blur. Dashes (on, off, in CSS
-// pixels) soften over a pixel at their ends.
+// fading over a device pixel and the line's blur; dashed as dashCoverage says.
 export const lineFragment = `#version 300 es
 precision highp float;
 uniform vec4 u_color;
 uniform float u_outset;
 uniform float u_blur;
-uniform vec2 u_dashes;
-// Round caps on each dash, as a round-capped dashed line's in MapLibre: a
-// dash reaches half the line's width past each end.
 uniform float u_round;
 in vec2 v_normal;
 in float v_distance;
 out vec4 color;
+${dashGlsl}
 void main() {
   // From the middle of the line, or from its end's point at a round cap.
   float distance = length(v_normal) * u_outset;
   float alpha = clamp((u_outset - distance) / u_blur, 0.0, 1.0);
-  if (u_dashes.y > 0.0) {
-    float total = u_dashes.x + u_dashes.y;
-    float t = mod(v_distance, total);
-    if (u_round > 0.5) {
-      float along = t < u_dashes.x ? 0.0 : min(t - u_dashes.x, total - t);
-      float half_width = u_outset - 0.5 * u_blur;
-      alpha = min(alpha, clamp((half_width - length(vec2(along, distance))) / u_blur + 0.5, 0.0, 1.0));
-    } else {
-      float inside = t < u_dashes.x ? min(t, u_dashes.x - t) : -min(t - u_dashes.x, total - t);
-      alpha *= clamp(inside + 0.5, 0.0, 1.0);
-    }
-  }
+  if (u_round > 0.5) alpha = min(alpha, dashCoverage(v_distance, distance, u_outset - 0.5 * u_blur, u_blur, true));
+  else alpha *= dashCoverage(v_distance, distance, u_outset, u_blur, false);
   color = u_color * alpha;
 }`;
 
@@ -263,21 +277,16 @@ void main() {
 export const transitFragment = `#version 300 es
 precision highp float;
 uniform float u_blur;
-uniform vec2 u_dashes;
 in vec2 v_normal;
 in float v_distance;
 in float v_outset;
 in vec4 v_color;
 out vec4 color;
+${dashGlsl}
 void main() {
   float distance = length(v_normal) * v_outset;
   float alpha = clamp((v_outset - distance) / u_blur, 0.0, 1.0);
-  if (u_dashes.y > 0.0) {
-    float total = u_dashes.x + u_dashes.y;
-    float t = mod(v_distance, total);
-    float inside = t < u_dashes.x ? min(t, u_dashes.x - t) : -min(t - u_dashes.x, total - t);
-    alpha *= clamp(inside + 0.5, 0.0, 1.0);
-  }
+  alpha *= dashCoverage(v_distance, distance, v_outset, u_blur, false);
   color = v_color * alpha;
 }`;
 
