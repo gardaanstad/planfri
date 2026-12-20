@@ -1,11 +1,14 @@
 /**
- * The built site as a Node.js server: for `bun run start` and the specs, and
+ * The built site as a Bun server: for `bun run start` and the specs, and
  * as production's persistent server (docs/hosting.md): the app
  * (server/production.ts) and the client build's files, public/'s among
  * them. Where scripts/release.ts has compressed a file beside it
  * (`x.js.br`, `x.js.gz`), that is sent as it is.
  *
- *   node dist/server/start.mjs   (PORT, HOSTNAME)
+ *   bun dist/server/start.mjs   (PORT, HOSTNAME)
+ *
+ * It runs on Node too, for scripts/spec-map.ts alone, which reads what the
+ * server ran from V8's coverage through Node's inspector.
  *
  * As a persistent server, by its environment:
  *
@@ -27,12 +30,16 @@
  * of it on).
  */
 import { createHash } from "node:crypto";
-import type { Server } from "node:http";
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { serve } from "@hono/node-server";
-import { serveStatic } from "@hono/node-server/serve-static";
+import type { MiddlewareHandler } from "hono";
 import { loadEnv } from "./load-env";
+
+const onBun = typeof Bun !== "undefined";
+// Both take the same options; Bun's sends a file with sendfile().
+const { serveStatic } = (
+  onBun ? await import("hono/bun") : await import("@hono/node-server/serve-static")
+) as { serveStatic: (options: Parameters<typeof import("hono/bun").serveStatic>[0]) => MiddlewareHandler };
 
 // Production mode, and .env files where the environment doesn't say. Set
 // before the app loads: React picks its build on import.
@@ -149,17 +156,27 @@ const fetch: typeof app.fetch = async (request, ...rest) => {
   headers.set("X-Robots-Tag", "noindex");
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 };
-const server = serve({ fetch, port, hostname }, () => console.log(`Planfri on http://${hostname}:${port}`)) as Server;
 // Fly's proxy keeps its connections to the machine open between requests,
-// and closes one idle for 60 s; Node's own default closes them after 5 s,
-// so the proxy would now and then send a request down a connection the
-// server is closing (a 502). Idle connections stay longer than the proxy
-// keeps them, then, and the headers' timeout stays above that, as Node
-// wants it. Long answers aren't timed: `requestTimeout` (Node's 5 minutes)
-// is for receiving a request, and the live streams and held requests send
-// something every 25 and 15 s.
-server.keepAliveTimeout = 75_000;
-server.headersTimeout = 76_000;
+// and closes one idle for 60 s; a server that closes them sooner (Bun's
+// default is 10 s, Node's 5) now and then has the proxy send a request
+// down a connection it is closing (a 502). Idle connections stay longer
+// than the proxy keeps them, then. Long answers send something well
+// within that: the live streams and held requests every 25 and 15 s.
+const idleSeconds = 75;
+const listening = () => console.log(`Planfri on http://${hostname}:${port}`);
+let closeServer: () => Promise<void>;
+if (onBun) {
+  const server = Bun.serve({ fetch, port, hostname, idleTimeout: idleSeconds });
+  listening();
+  // Stops listening, and resolves once the requests under way are answered.
+  closeServer = () => server.stop();
+} else {
+  const { serve } = await import("@hono/node-server");
+  const server = serve({ fetch, port, hostname }, listening) as import("node:http").Server;
+  server.keepAliveTimeout = idleSeconds * 1000;
+  server.headersTimeout = idleSeconds * 1000 + 1000;
+  closeServer = () => new Promise<void>((done) => server.close(() => done()));
+}
 
 // A new build's pages name new files: the CDN's copies of the last one's
 // go, once, as this build first serves (where a CDN is purged at all).
@@ -187,7 +204,7 @@ async function stop(signal: string) {
   }, 10_000);
   deadline.unref();
   live.closeLiveStreams();
-  await new Promise<void>((done) => server.close(() => done()));
+  await closeServer();
   stopPurging();
   stopWarming();
   await cdn.purgesSent();

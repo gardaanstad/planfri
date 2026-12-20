@@ -15,7 +15,7 @@
  * whole build on one core (December 2026), here rather than on the host.
  *
  *   bun run build && bun scripts/release.ts <folder>
- *   cd <folder> && node dist/server/start.mjs
+ *   cd <folder> && bun dist/server/start.mjs
  */
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
@@ -134,6 +134,6 @@ console.log(`Compressed ${texts.length} files: ${(raw / 1e6).toFixed(1)} MB, ${(
 const own = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { name: string; version: string };
 writeFileSync(
   join(target, "package.json"),
-  JSON.stringify({ name: own.name, version: own.version, private: true, scripts: { start: "node dist/server/start.mjs" } }, null, 2),
+  JSON.stringify({ name: own.name, version: own.version, private: true, scripts: { start: "bun dist/server/start.mjs" } }, null, 2),
 );
 console.log(`Wrote ${target}: the build and ${copied.size} packages.`);

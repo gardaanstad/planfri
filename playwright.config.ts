@@ -70,8 +70,9 @@ export default defineConfig({
   webServer: {
     command:
       // A production build: pages respond in milliseconds instead of compiling
-      // on first request.
-      `bun scripts/test-db.ts && ${mapping ? "PLANFRI_SOURCEMAP=1 " : ""}vite build --logLevel error && PORT=${process.env.TEST_PORT} HOSTNAME=127.0.0.1 node ${mapping ? `--inspect=127.0.0.1:${process.env.SPEC_MAP_INSPECT} ` : ""}dist-test/server/start.mjs`,
+      // on first request. On Bun, as production runs it; the spec map's run
+      // on Node, whose inspector gives V8's coverage of what the server ran.
+      `bun scripts/test-db.ts && ${mapping ? "PLANFRI_SOURCEMAP=1 " : ""}vite build --logLevel error && PORT=${process.env.TEST_PORT} HOSTNAME=127.0.0.1 ${mapping ? `node --inspect=127.0.0.1:${process.env.SPEC_MAP_INSPECT}` : "bun"} dist-test/server/start.mjs`,
     url: `${origin}/api/auth/get-session`,
     reuseExistingServer: false,
     timeout: 180_000,

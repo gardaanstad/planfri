@@ -1,6 +1,6 @@
 /**
  * Production's setup on this machine (docs/hosting.md): the built
- * server as it runs on the host (`node dist/server/start.mjs`, SQLite in
+ * server as it runs on the host (`bun dist/server/start.mjs`, SQLite in
  * its own process, its data directory, migrations as it starts, purges
  * and live updates), behind scripts/edge.ts, which stands in for
  * Cloudflare. It works on a copy of this worktree's local.db, with a
@@ -8,7 +8,7 @@
  *
  *   bun scripts/prodlike.ts            serves until stopped, printing the addresses
  *   bun scripts/prodlike.ts bench      measures, then stops
- *     [--runtime node|bun] [--runs 40] [--origin-rtt 20] [--json out.json] [--no-build]
+ *     [--runtime bun|node] [--runs 40] [--origin-rtt 20] [--json out.json] [--no-build]
  *
  * `--origin-rtt` holds the edge's traffic to the server back by that round
  * trip (scripts/latency-proxy.ts): Cloudflare's Oslo location to a server
@@ -39,7 +39,7 @@ const option = (name: string, fallback: string) => {
   return at >= 0 ? args[at + 1] : fallback;
 };
 const bench = args[0] === "bench";
-const runtime = option("runtime", "node");
+const runtime = option("runtime", "bun");
 const runs = Number(option("runs", "40"));
 const originRtt = Number(option("origin-rtt", "0"));
 const jsonOut = option("json", "");

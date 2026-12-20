@@ -740,7 +740,7 @@ async function abServers(ref: string) {
     const port = freePort(4900);
     const log = openSync(join(dir, ".dev", `ab-${label}.log`), "w");
     // From the worktree, for its .env files; on its local.db, as the dev server.
-    const server = spawn("node", [join(out, "server", "start.mjs")], {
+    const server = spawn("bun", [join(out, "server", "start.mjs")], {
       cwd: dir,
       env: {
         ...process.env,

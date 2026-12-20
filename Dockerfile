@@ -1,6 +1,6 @@
-# Planfri's persistent server (docs/hosting.md): built with Bun as the repo
-# builds it, run with Node, the database a SQLite file on the host's volume
-# (/data), Litestream sending its every change on to object storage.
+# Planfri's persistent server (docs/hosting.md): built and run with Bun,
+# the database a SQLite file on the host's volume (/data), Litestream
+# sending its every change on to object storage.
 #
 #   fly deploy            (fly.toml; Fly's builders run this)
 #   docker build -t planfri . && docker run -p 8080:8080 -v planfri:/data planfri
@@ -8,7 +8,7 @@
 # The image holds the build, the migrations, and of node_modules only what
 # the server's bundle leaves out (scripts/release.ts).
 
-FROM oven/bun:1.4.2 AS build
+FROM oven/bun:1.5.0 AS build
 WORKDIR /src
 COPY package.json bun.lock ./
 # Bun's download cache stays on the builder: a changed lockfile fetches
@@ -32,18 +32,16 @@ ADD https://github.com/benbjohnson/litestream/releases/download/v${LITESTREAM_VE
 RUN echo "${LITESTREAM_SHA256}  /tmp/litestream.tar.gz" | sha256sum -c - \
   && tar -xzf /tmp/litestream.tar.gz -C /usr/local/bin litestream
 
-FROM node:24.23.0-bookworm-slim
+FROM oven/bun:1.5.0-slim
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates sqlite3 \
   && rm -rf /var/lib/apt/lists/*
 COPY --from=litestream /usr/local/bin/litestream /usr/local/bin/litestream
 COPY deploy/litestream.yml /etc/litestream.yml
 COPY deploy/entrypoint.sh /entrypoint.sh
-# Memory, on a 1 GB machine (fly.toml): the server's JavaScript used under
-# 100 MB serving every page and image; V8 would cap it at a quarter of the
-# machine, 384 MB leaves room for a spike without risking the machine.
-# sharp's threads each grew a malloc arena of their own: two arenas cut
-# the server's peak from 310 to 264 MB (December 2026).
+# Memory, on a 1 GB machine (fly.toml): sharp's threads each grew a malloc
+# arena of their own: two arenas cut the server's peak from 310 to 264 MB
+# (December 2026, on Node).
 ENV NODE_ENV=production \
     PORT=8080 \
     HOSTNAME=0.0.0.0 \
@@ -51,7 +49,6 @@ ENV NODE_ENV=production \
     DATABASE_PATH=/data/planfri.db \
     DATABASE_URL=file:/data/planfri.db \
     MIGRATE_ON_START=1 \
-    NODE_OPTIONS=--max-old-space-size=384 \
     MALLOC_ARENA_MAX=2
 # What changes with every deploy last.
 COPY --from=build /modules /app/node_modules

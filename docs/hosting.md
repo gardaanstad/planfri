@@ -1,10 +1,10 @@
 # Hosting: Cloudflare in front, one server with its database
 
-Production is one Node.js server on Fly.io in Frankfurt, behind Cloudflare. The database is a SQLite file on the server's own disk. Litestream sends every change to Cloudflare R2 within a second. Cloudflare serves the pages everyone shares from its Oslo location; the server answers the rest.
+Production is one Bun server on Fly.io in Frankfurt, behind Cloudflare. The database is a SQLite file on the server's own disk. Litestream sends every change to Cloudflare R2 within a second. Cloudflare serves the pages everyone shares from its Oslo location; the server answers the rest.
 
 ```
 browser ──3 ms── Cloudflare (Oslo, Free plan) ──20 ms── Fly machine "planfri" (fra, shared-cpu-1x, 1 GB)
-                 shared pages per device type            Litestream ── runs ── node dist/server/start.mjs
+                 shared pages per device type            Litestream ── runs ── bun dist/server/start.mjs
                  built files, baked overview,                │                  │
                  base map tiles, photos, share images        │                  SQLite: /data/planfri.db
                  members' requests pass through              │                  kept files: /data/assets, /data/cache
@@ -101,9 +101,9 @@ Under `DATA_DIR` (`/data`), by `server/origin-cache.ts`:
 
 ### Long requests
 
-`POST /api/osm-candidates` (refresh) asks Overpass for up to four minutes. Its headers go out at once and a space every 15 s (`heldJson`), because Cloudflare ends a request that sends nothing for 100 s. A failure comes as `{error, failed: true}`, which `apiRequest` reads as one. Node's `requestTimeout` (300 s) only covers receiving a request.
+`POST /api/osm-candidates` (refresh) asks Overpass for up to four minutes. Its headers go out at once and a space every 15 s (`heldJson`), because Cloudflare ends a request that sends nothing for 100 s. A failure comes as `{error, failed: true}`, which `apiRequest` reads as one. Each space also resets the server's idle timeout (75 s, below).
 
-`keepAliveTimeout` is 75 s and `headersTimeout` 76 s: Fly's proxy keeps connections to the machine open and closes an idle one at 60 s. With Node's default of 5 s the proxy now and then sent a request down a connection the server was closing, a 502.
+`Bun.serve`'s `idleTimeout` is 75 s: Fly's proxy keeps connections to the machine open and closes an idle one at 60 s. With a shorter one (Node's default was 5 s, Bun's is 10) the proxy now and then sent a request down a connection the server was closing, a 502. Live streams and held requests send something every 25 and 15 s, so they never sit idle that long.
 
 ### Health and stopping
 
@@ -117,7 +117,7 @@ Under `DATA_DIR` (`/data`), by `server/origin-cache.ts`:
 ### Memory and runtime
 
 - The machine has 1 GB and 512 MB of swap.
-- `NODE_OPTIONS=--max-old-space-size=384`: the server's JavaScript stays under 100 MB serving every page and image; this leaves room for a spike.
+- The server runs on Bun, which has no heap cap like Node's `--max-old-space-size` (it had 384 MB). It starts at about 70 MB. Two hundred pages and thirty resized photos asked for at once took it to 427 MB (Node: 350), and it stayed there through three more such bursts; 20 s later it was at 254 MB (Node: 220). `--smol` saved 10 MB, not worth it (December 2026, Bun 1.5).
 - `MALLOC_ARENA_MAX=2`: sharp's threads each grew a malloc arena; two cut the peak from 310 to 264 MB.
 - `server/image.ts` turns sharp's own cache off and keeps resized images in a 24 MB LRU.
 - Fly's proxy limits: soft 800, hard 1500 requests at a time. Each open page holds a live stream.
@@ -194,7 +194,7 @@ To copy a database file, use `sqlite3 src.db ".backup dst.db"`.
 | `DATA_DIR` | `/data` | What outlasts a deploy (see "Kept on the server's disk") |
 | `MIGRATE_ON_START` | `1` | Migrate before listening. `MIGRATIONS_DIR` overrides `./drizzle`. |
 | `PORT`, `HOSTNAME` | `8080`, `0.0.0.0` | Where it listens |
-| `NODE_OPTIONS`, `MALLOC_ARENA_MAX` | `--max-old-space-size=384`, `2` | Memory (above) |
+| `MALLOC_ARENA_MAX` | `2` | Memory (above) |
 | `LITESTREAM_BUCKET`, `LITESTREAM_PATH`, `LITESTREAM_ENDPOINT` | `planfri-db`, `cutover-20261217`, the account's R2 endpoint | Where Litestream replicates. A new path starts a new history. |
 | `FLY_APP_NAME` | set by Fly | Keeps dev sign-in off even under a dev server; turns on the warning about missing purge settings |
 | `LIVE_UPDATES` | unset | `0` turns the live stream off (the specs) |
@@ -240,7 +240,7 @@ A volume snapshot is the fallback if R2 is unavailable: `fly volumes create plan
 - `bun scripts/prodlike.ts` serves a production-like copy: the built server as the host runs it, on a copy of local.db, behind `scripts/edge.ts`, which stands in for Cloudflare's rules, cache and purge API. It prints the addresses and a member's cookie. Each `--port` gets its own folder under `.dev/`.
 - `bun scripts/prodlike.ts bench [--origin-rtt 20] [--runtime bun] [--runs 40] [--json out.json]` measures the server's start, database reads, pages and data through the edge (kept, not kept, and kept by neither edge nor server), signed out and in, and how long a comment takes to reach the CDN and an open page. `--origin-rtt` adds a delay between the edge and the server (`scripts/latency-proxy.ts`).
 - `bun scripts/cloudflare.ts check http://127.0.0.1:4802` runs the post-deploy check against the stand-in.
-- `bun run build && bun scripts/release.ts <dir>` writes the folder the image holds; `cd <dir> && node dist/server/start.mjs` runs it.
+- `bun run build && bun scripts/release.ts <dir>` writes the folder the image holds; `cd <dir> && bun dist/server/start.mjs` runs it.
 - `docker build -t planfri . && docker run -p 8080:8080 -v planfri:/data planfri` runs the image. Without Litestream's settings it warns and runs without backups.
 
 ## Costs
@@ -268,7 +268,7 @@ Why this setup, measured on 16–17 December 2026:
 
 - **A server next to its data.** On Vercel a page the CDN didn't keep took 80–250 ms (over 1 s cold), the community poll 83–250 ms, and reading the projects' version a 30 ms round trip to Ireland. Here a page not kept takes 32–37 ms from Oslo (now about 1 ms at the server when it has its own copy), the poll 22–24 ms, the projects' version 0.04 ms, and a comment reaches open pages in 0.3 s instead of at the next minute's poll.
 - **Frankfurt, not Stockholm.** Fly closes Stockholm (`arn`) and moves its machines to Frankfurt from 2027-02-01. Frankfurt is about 23 ms from Oslo, Stockholm 13; the difference shows only on requests the CDN doesn't keep. Hetzner Helsinki (16 ms) and Lightsail Stockholm (13 ms) were cheaper but meant running a VM by hand. The image is an ordinary container, so moving is a deploy.
-- **SQLite with Litestream, not a Turso embedded replica.** The replica blocked Node's event loop for each round trip to Turso: at 25 ms, one forwarded write stalled every request for 83 ms and a two-statement batch for 315 ms. A local write takes 0.03 ms. The cost is a few seconds' gap per deploy and up to a second of changes lost with the machine. LiteFS is no longer supported by Fly.
-- **Node, not Bun.** Bun rendered a few percent faster and started in 260 ms against 366, but nothing here is limited by throughput, and the native packages (sharp, resvg, libSQL) and React's server build are made for Node.
+- **SQLite with Litestream, not a Turso embedded replica.** The replica blocked the server's event loop for each round trip to Turso: at 25 ms, one forwarded write stalled every request for 83 ms and a two-statement batch for 315 ms. A local write takes 0.03 ms. The cost is a few seconds' gap per deploy and up to a second of changes lost with the machine. LiteFS is no longer supported by Fly.
+- **Bun, since 20 December 2026** (Node until then). With Bun 1.5, in `bun scripts/prodlike.ts bench` against Node 24 on the same build: listening in 117 ms instead of 231, a page neither cache keeps in 6–9 ms instead of 9–11, a member's page in 8 ms instead of 14, the projects' list compressed in 4 ms instead of 10 (Bun 1.5's Brotli), and a SIGTERM with live streams open done in 8 ms where Node waited out its 10 s. The native packages (sharp, resvg, libSQL) load unchanged through N-API, and React's Node build of its server renderer serves as is (its Bun build measured the same). The cost is memory (above). `server/start.ts` still runs on Node for `scripts/spec-map.ts`, which reads the server's coverage through Node's inspector.
 - **Cloudflare Free.** Every purge method is on every plan since 2025; Free's cache rules bypass by cookie and `Accept` and key by device type. Pro adds nothing needed here.
 - **On Fly** the shared CPU renders about half as fast as a fast desktop: `/` in 24 ms, a project's page in 31 ms. From one Norwegian ISP, Fly's shared address went to its Johannesburg edge (213 ms), so the machine is reached through Cloudflare only; `planfri.fly.dev` answers with `X-Robots-Tag: noindex`.

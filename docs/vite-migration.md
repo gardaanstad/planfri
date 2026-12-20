@@ -214,8 +214,9 @@ and the dev server draws the map in about 2 s instead of about 10 s.
   the Vite production build. Lint and typecheck still run Next's config and
   `next typegen` until stage 5 (the page files still need them).
 - [x] **4. Hosting.** The built app ran as one Vercel Function at first;
-  since 17 December 2026 it runs as one Node server on Fly.io behind
-  Cloudflare ([Hosting](hosting.md)).
+  since 17 December 2026 it runs as one server on Fly.io behind
+  Cloudflare, on Node at first and on Bun since 20 December
+  ([Hosting](hosting.md)).
 - [x] **5. Remove Next.** `next`, `@next/env`, `eslint-config-next`,
   `@tailwindcss/postcss` and postcss.config.mjs, next.config.ts, proxy.ts,
   app/layout.tsx and the page files (the not-found, privacy and open-data
@@ -229,7 +230,7 @@ and the dev server draws the map in about 2 s instead of about 10 s.
 ```sh
 bun dev                           # dev server (server/dev.ts), server-rendered, on :3000
 bun run build                     # dist/client + dist/server, about 4 s
-bun run start                     # node dist/server/start.mjs (PORT, HOSTNAME)
+bun run start                     # bun dist/server/start.mjs (PORT, HOSTNAME)
 bun run test …                    # the specs against the Vite build (dist-test/)
 ```
 

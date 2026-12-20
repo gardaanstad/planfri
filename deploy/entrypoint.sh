@@ -14,7 +14,7 @@ set -e
 mkdir -p "$DATA_DIR"
 if [ -n "$LITESTREAM_BUCKET" ] && [ -n "$LITESTREAM_ENDPOINT" ]; then
   litestream restore -if-db-not-exists -if-replica-exists "$DATABASE_PATH"
-  exec litestream replicate -exec "node dist/server/start.mjs"
+  exec litestream replicate -exec "bun dist/server/start.mjs"
 fi
 echo "WARNING: LITESTREAM_BUCKET or LITESTREAM_ENDPOINT isn't set: the database isn't backed up." >&2
-exec node dist/server/start.mjs
+exec bun dist/server/start.mjs
