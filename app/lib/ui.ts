@@ -438,6 +438,20 @@ export const tileButton = cx(tileButtonBase, "w-[42px]");
  * its wash a circle 2px out from the avatar, concentric with the bar's end.
  */
 export const tileAvatarButton = cx(tileButtonFrame, "w-[42px] before:inset-[3px] before:rounded-full");
+/**
+ * On a drawing's map, by the point picked on touch (map-editor.ts): a tile
+ * of one cell that removes it, in danger, its wash `danger-soft` under the
+ * pointer and while pressed. A `tileButton` but for its tone.
+ */
+export const mapPointRemove = cx(
+  mapTile,
+  // Placed by the map, as its markers are: no position of its own.
+  "z-3 flex items-center justify-center",
+  "size-11 text-danger before:absolute before:inset-1 before:rounded-lg before:content-['']",
+  "hover:before:bg-danger-soft pointer-coarse:active:before:bg-danger-soft",
+  "focus-visible:outline-none focus-visible:before:outline-2 focus-visible:before:outline-focus",
+  "[&>svg]:relative",
+);
 
 /**
  * A `ChoiceSelect` washed as the bar's controls are (the list's sort):

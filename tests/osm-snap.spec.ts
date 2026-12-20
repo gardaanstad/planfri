@@ -1,4 +1,4 @@
-import { expect, type Locator } from "@playwright/test";
+import { devices, expect, type Locator } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import type { Point } from "../app/lib/data";
 import type { OsmLine } from "../app/lib/osm-candidates";
@@ -198,4 +198,76 @@ test("drawing snaps to OpenStreetMap's lines, follows them between clicks, and c
   expect(
     await page.evaluate(() => localStorage.getItem("planfri-draw-snap-off")),
   ).toBe("1");
+});
+
+test.describe("drawing on a phone", () => {
+  test.use({
+    viewport: devices["iPhone 13"].viewport,
+    userAgent: devices["iPhone 13"].userAgent,
+    hasTouch: true,
+    isMobile: true,
+  });
+
+  test("a point tapped has a button by it on the map that removes it", async ({
+    page,
+    context,
+    request,
+  }) => {
+    const moderator = await member({
+      username: uniqueName(),
+      email: "phone-drawing-moderator@example.test",
+    });
+    const id = `test-project-${randomUUID()}`;
+    const geometry: Point[] = [
+      [62.05, 9.1],
+      [62.053, 9.11],
+      [62.056, 9.12],
+    ];
+    expect(
+      (
+        await mutation(
+          request,
+          "/api/community",
+          {
+            action: "project",
+            project: apart(seedProjects[0], {
+              id,
+              title: "Test av punkter på telefon",
+              updates: [],
+              geometryType: "line",
+              geometry,
+              center: geometry[1],
+            }),
+            create: true,
+          },
+          moderator,
+        )
+      ).ok(),
+    ).toBe(true);
+    await signIn(context, moderator);
+    await page.goto(`${await addressOf(id)}`);
+    await page.getByRole("button", { name: "Handlinger" }).click();
+    await page
+      .getByRole("dialog", { name: "Handlinger" })
+      .getByRole("button", { name: "Rediger prosjekt", exact: true })
+      .click();
+    const tools = page.locator("[data-draw-tools]");
+    await tools.scrollIntoViewIfNeeded();
+    const vertices = page.locator(".draw-vertex");
+    await expect(vertices).toHaveCount(3);
+    const remove = page.getByRole("button", { name: "Fjern punktet", exact: true });
+    await expect(remove).toHaveCount(0);
+    await vertices.nth(1).tap();
+    await expect(vertices.nth(1)).toHaveClass(/draw-vertex-picked/);
+    await expect(remove).toBeVisible();
+    // Picked, the band has one trash: clearing everything waits.
+    await expect(tools.getByRole("button", { name: "Fjern alle punkter" })).toHaveCount(0);
+    await remove.tap();
+    await expect(vertices).toHaveCount(2);
+    // The point before is picked, so another press goes on removing.
+    await expect(vertices.first()).toHaveClass(/draw-vertex-picked/);
+    await expect(remove).toBeVisible();
+    await tools.getByRole("button", { name: "Angre", exact: true }).tap();
+    await expect(vertices).toHaveCount(3);
+  });
 });

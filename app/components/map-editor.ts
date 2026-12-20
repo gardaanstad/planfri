@@ -19,6 +19,7 @@ import {
   type Spot,
   type XY as WorldXY,
 } from "../lib/osm-snap";
+import { mapPointRemove } from "../lib/ui";
 import type { MapSurface, SurfaceMarker } from "./map-surface";
 import { closestOnSegment, type XY } from "./map-view";
 
@@ -78,6 +79,10 @@ export function followSnapLines(
   };
 }
 
+// Lucide's trash, for the button that removes a picked point.
+const trashIcon =
+  '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 11v6M14 11v6M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>';
+
 /** An SVG path through points on the map's container, closed or not. */
 const pathThrough = (points: XY[], closed: boolean) =>
   points.length
@@ -87,7 +92,7 @@ const pathThrough = (points: XY[], closed: boolean) =>
 export type DrawingEditor = {
   /** A press on the map's canvas, at a point of it, which draws; Alt held draws free of snapping. */
   click: (at: XY, alt: boolean) => void;
-  /** Marks the picked points' handles. */
+  /** Marks the picked points' handles; on touch, one picked gets a button by it that removes it. */
   pick: (picked: readonly number[]) => void;
   destroy: () => void;
 };
@@ -302,6 +307,7 @@ export function drawingEditor(
     editing = true;
     dragged = true;
     element.classList.add("is-handle-dragging");
+    hideRemove();
     showPreview([]);
     // The sides' handles go, but for the one dragged: a marker taken off
     // the map mid-drag stops hearing the drag, and never lets go.
@@ -385,6 +391,51 @@ export function drawingEditor(
     );
     return vertex;
   });
+  /**
+   * Touch: by the one point picked, a button that removes it, above it
+   * (below near the map's top), kept inside the map's sides. The point
+   * before it is picked next, as Delete picks it, so presses go on removing.
+   */
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = mapPointRemove;
+  remove.setAttribute("aria-label", "Fjern punktet");
+  remove.setAttribute("data-draw-remove", "");
+  remove.innerHTML = trashIcon;
+  const removeMarker = surface.marker(remove);
+  let removing: number | null = null;
+  const placeRemove = () => {
+    if (removing === null) return;
+    const [x, y] = screen(points[removing]);
+    const half = 22;
+    const gap = 13 + 6 + half;
+    const width = element.clientWidth;
+    const dx = Math.min(Math.max(x, half + 6), width - half - 6) - x;
+    const dy = y - gap - half < 6 ? gap : -gap;
+    remove.style.translate = `${Math.round(dx)}px ${dy}px`;
+  };
+  const showRemove = (index: number | null) => {
+    if (index === null) {
+      if (removing !== null) removeMarker.remove();
+      removing = null;
+      return;
+    }
+    removing = index;
+    removeMarker.setAt(points[index]);
+    placeRemove();
+  };
+  const hideRemove = () => showRemove(null);
+  for (const type of ["pointerdown", "mousedown", "touchstart"] as const)
+    remove.addEventListener(type, (event) => event.stopPropagation());
+  remove.addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (removing === null) return;
+    const index = removing;
+    const next = points.filter((_, i) => i !== index);
+    commit(next, next.length ? [Math.max(0, index - 1)] : []);
+  });
+  surface.on("move", placeRemove);
+  surface.on("resize", placeRemove);
     const sides = points.length > 1 ? (area && points.length > 2 ? points.length : points.length - 1) : 0;
   const inserted = (side: number, point: Point) => [
     ...points.slice(0, side + 1),
@@ -554,6 +605,7 @@ export function drawingEditor(
     pick(picked) {
       const set = new Set(picked);
       vertices.forEach((marker, index) => marker.element.classList.toggle("draw-vertex-picked", set.has(index)));
+      showRemove(!hover && picked.length === 1 && picked[0] < points.length ? picked[0] : null);
     },
     destroy() {
       disposed = true;
@@ -561,12 +613,15 @@ export function drawingEditor(
       stopEditing();
       surface.off("move", paint);
       surface.off("resize", paint);
+      surface.off("move", placeRemove);
+      surface.off("resize", placeRemove);
       element.removeEventListener("mousemove", track);
       element.removeEventListener("mouseleave", leave);
       window.removeEventListener("keydown", key);
       window.removeEventListener("keyup", key);
       unsubscribe();
       for (const marker of handles) marker.remove();
+      removeMarker.remove();
       svg.remove();
     },
   };

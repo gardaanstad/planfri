@@ -26,7 +26,10 @@
   - On desktop the drawing has no section in the form: its tools and the
     point count (in `danger` when it can't be saved) float over the
     explorer's map. Phones keep the small map as a section. Points are
-    only ever drawn, never typed.
+    only ever drawn, never typed. On touch, one point picked has a remove
+    button by it on the map (`mapPointRemove`, above it, below near the
+    map's top), and while points are picked the band drops "Fjern alle
+    punkter", so it has one trash and fits a phone.
   - **"Nå" on the timeline** stands over the latest event or post that has
     happened in the step it's in or after, else over the step. Put by
     hand on an event, a post or a step (`nowAt`), the line is solid that

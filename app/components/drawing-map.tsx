@@ -63,7 +63,7 @@ const snapNotes: Record<SnapStatus, string> = {
  * route to extend, undo and clear above; the point count below. Clearing asks first
  * and can be undone. Points clicked are picked (Shift adds those between,
  * Ctrl or ⌘ one more), and the tools turn to what can be done with them:
- * remove them (Delete or Backspace too), or smooth the stretch between. It can take the whole screen for detailed drawing,
+ * remove them (Delete or Backspace too; on touch, one point also has a button by it on the map), or smooth the stretch between. It can take the whole screen for detailed drawing,
  * tools and all; Escape or "Ferdig" brings it back. On desktop, in the
  * explorer, the map is the explorer's own map area instead (see
  * `useDrawSurface`), and the tools stay in the sidebar.
@@ -456,8 +456,9 @@ export default function DrawingMap({
             >
               <Undo2 size={18} aria-hidden="true" />
             </button>
-            {/* Over the map, clearing stands apart from the band. */}
-            {!surface && (
+            {/* Over the map, clearing stands apart from the band. Points
+                picked, the band is theirs: one trash, and it fits a phone. */}
+            {!surface && !picking && (
               <>
                 <span className="mx-1 h-5 w-px bg-border pointer-coarse:mx-0 pointer-coarse:bg-transparent" aria-hidden="true" />
                 {clearTool}

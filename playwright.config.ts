@@ -126,6 +126,7 @@ export default defineConfig({
           "first-comment-moderator@example.test",
           "drawing-moderator@example.test",
           "snapping-moderator@example.test",
+          "phone-drawing-moderator@example.test",
           "upload-moderator@example.test",
           "upload-api-moderator@example.test",
           "upload-edit-moderator@example.test",
