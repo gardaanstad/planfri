@@ -92,6 +92,10 @@
  * as `shape` says. The drawing replaces the one the form has.
  * `estimates` lists earlier figures for the budget and the year it's due:
  * each the value then, when it was given and the page that says so.
+ * `photos` lists the project's own photos, the cover first, each by its
+ * address on Planfri (`url`) with its `credit`, `source`, `date` and `alt`;
+ * photos it has that the list leaves out follow, so research only adds
+ * photos and orders them (see `readPhotos`).
  *
  * Every key is optional; what's left out leaves the form as it is. The
  * reading is lenient: text around the object (a code fence, the agent's
@@ -104,7 +108,11 @@ import {
   isCategoryName,
   isPost,
   normalizeCategories,
+  ownPhotos,
   parseBudget,
+  photoCredit,
+  type ProjectImage,
+  withPhotos,
   type ListProject,
   type PhaseStep,
   type Point,
@@ -240,6 +248,7 @@ export type RawInputField =
   | "place"
   | "timeline"
   | "description"
+  | "photos"
   | "developer"
   | "budget"
   | "plans"
@@ -291,6 +300,7 @@ const known = new Set([
   "programme",
   "sections",
   "related",
+  "photos",
 ]);
 
 /**
@@ -309,6 +319,7 @@ export const rawFieldNames: Record<RawInputField, string> = {
   place: "sted",
   timeline: "tidslinje",
   description: "beskrivelse",
+  photos: "bilder",
   developer: "utvikler",
   budget: "budsjett",
   plans: "planer",
@@ -332,6 +343,86 @@ function factOf(key: string): FactKey | undefined {
   if (["developer", "utvikler", "byggherre", "utbygger"].includes(folded)) return "developer";
   if (["plans", "plan", "planer"].includes(folded)) return "plans";
   return undefined;
+}
+
+/** The path of a photo's address on Planfri (`https://www.planfri.no/api/uploads/…` or the path itself). */
+function photoPath(url: string) {
+  if (url.startsWith("/") && !url.startsWith("//")) return url.replace(/[?#].*$/, "");
+  try {
+    return new URL(url).pathname;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Where an image is kept once uploaded to Planfri. */
+export const uploadedPhoto = /^\/api\/uploads\/[a-f0-9]{32}$/;
+/** How a photo not yet copied to Planfri is warned about; the research script uploads it. */
+export const photoNotUploaded = "Bildet er ikke lastet opp til Planfri";
+
+/**
+ * `photos`: the project's own photos in order, the first its cover. A photo
+ * it has is named by its address (`url`); a new one by its address once
+ * uploaded to Planfri (the research script's `suggest` uploads them). Each
+ * may give its `credit`, `source` (the page it's from), `date` and `alt`.
+ * Photos the project has that the list leaves out follow it, as they were:
+ * research adds photos and orders them, never takes one away.
+ */
+function readPhotos(
+  value: unknown,
+  draft: Project,
+  patch: Partial<Project>,
+  filled: Set<RawInputField>,
+  warnings: string[],
+) {
+  if (value === undefined) return;
+  if (!Array.isArray(value)) {
+    warnings.push("Bildene må være en liste");
+    return;
+  }
+  const had = ownPhotos(draft);
+  const photos: ProjectImage[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object") continue;
+    const entry = item as Record<string, unknown>;
+    const url = first(entry, ["url", "src"], 2000);
+    if (!url) {
+      warnings.push("Et bilde mangler adressen sin (url)");
+      continue;
+    }
+    const path = photoPath(url);
+    const known = had.find((photo) => photo.src === url || photo.src === path);
+    const src = known?.src ?? (path && uploadedPhoto.test(path) ? path : undefined);
+    if (!src) {
+      warnings.push(`${photoNotUploaded}: ${url}`);
+      continue;
+    }
+    if (photos.some((photo) => photo.src === src)) continue;
+    const source = text(entry.source, 2000);
+    if (source && !httpsLink(source)) warnings.push(`Kilden må være en https-lenke: ${source}`);
+    const date = text(entry.date, 10);
+    const dated = date && /^\d{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?)?$/.test(date);
+    if (date && !dated) warnings.push(`Forstod ikke datoen «${date}» for bildet`);
+    const alt = text(entry.alt, 300);
+    const credit = text(entry.credit, 300);
+    photos.push({
+      ...known,
+      src,
+      ...(alt && { alt }),
+      ...photoCredit({
+        ...known,
+        ...(credit && { credit }),
+        ...(source && httpsLink(source) && { source }),
+        ...(dated && { date }),
+      }),
+    });
+  }
+  for (const photo of had) if (!photos.some((other) => other.src === photo.src)) photos.push(photo);
+  const next = withPhotos(draft, photos);
+  const before = withPhotos(draft, had);
+  if (JSON.stringify(next) === JSON.stringify(before)) return;
+  Object.assign(patch, next);
+  filled.add("photos");
 }
 
 /** A budget marked as an estimate: `Est. 53,2 mrd.`, `ca. 4 mrd.`. */
@@ -705,6 +796,8 @@ export function readRawInput(
     patch.description = description;
     filled.add("description");
   }
+  readPhotos(raw.photos, draft, patch, filled, warnings);
+
   const developer = text(raw.developer, 100);
   if (developer) {
     patch.developer = developer;
@@ -895,6 +988,7 @@ export function readRawInput(
     "place",
     "timeline",
     "description",
+    "photos",
     "developer",
     "budget",
     "plans",

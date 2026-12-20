@@ -10,6 +10,7 @@
  *   bun scripts/research.ts plan <url|file> [--page N] [--crop x0,y0,x1,y1] [--out <png>] | --find <words> | --text [--page N] | --pages --out <png> [--from N]
  *   bun scripts/research.ts map <place|address|lat,lng>... [--km 1] --out <png>
  *   bun scripts/research.ts inks <url|file> x,y... [--page N]
+ *   bun scripts/research.ts photos <page url> [--out <jpg>]
  *   bun scripts/research.ts check [file] [--project <url|id>] [--local]   (stdin without a file)
  *   bun scripts/research.ts suggest [file] [--project <url|id>] [--note <text>] [--sure] [--replace] [--local]
  *   bun scripts/research.ts feedback [--days <n>] [--local]
@@ -45,12 +46,21 @@
  * Kartverket's map around places with a grid in its pixels, for control
  * points and tracing. `inks` lists the colours at spots on a drawing.
  *
+ * `photos` lists the pictures a page shows (scripts/research-photos.ts):
+ * each picture's address, size, alt text, caption and the credit in it, or
+ * a Wikipedia article's or Commons file's author, licence and date; and a
+ * sheet of them, small and numbered, to look at. Pictures from news,
+ * agencies, stock, social media and map services are refused.
+ *
  * `check` reads the answer as Planfri's editor will (`readRawInput`), and
  * prints what breaks the skill's rules, each with what to do: a quote not
  * word for word in the page it names, a source that isn't a page `read`
  * fetched, a figure without its page, steps out of order, a timeline
  * without one step `now`, an estimated budget (`Est. …`) without its line
- * in the description. It mends in the file what needn't stop anyone (see
+ * in the description, a new photo that isn't one `photos` found on its
+ * `source`, without a credit, not free to use or too small (a new cover
+ * under 1200 pixels across or not landscape); it draws the photos on one
+ * sheet, in order, to look at. It mends in the file what needn't stop anyone (see
  * `mend`). A change to a project (`project` in the file, or `--project`)
  * is checked for what it changes: what Planfri has stands, and a change
  * that changes nothing is refused. An `address` is looked up in
@@ -62,7 +72,8 @@
  *
  * `suggest` sends the answer, checked as `check` does (or as `check` last
  * passed it), to Planfri as "Agent" (`/api/agent`): a new project, or
- * changes to the one it names or has the same title. A drawing goes with
+ * changes to the one it names or has the same title. New photos are
+ * copied to Planfri first (`/api/agent/uploads`) and named there. A drawing goes with
  * its line or area, an address with its spot. Changes to a project are
  * published at once if the site's own checks agree; its drawing too with
  * `--sure` (graded sure by a `check` whose preview the agent looked at)
@@ -105,7 +116,7 @@ import {
   readDrawingSpec,
 } from "../app/lib/agent-drawing";
 import { blankProject, type Point, type Project } from "../app/lib/data";
-import { estimatedBudget, readRawInput } from "../app/lib/raw-input";
+import { estimatedBudget, photoNotUploaded, readRawInput, uploadedPhoto } from "../app/lib/raw-input";
 import { formatResearch } from "../app/lib/research-json";
 import { devServer, worktree } from "./dev-server";
 import {
@@ -117,6 +128,17 @@ import {
   searchLayers,
   searchOsm,
 } from "./research-map";
+import {
+  address,
+  contactSheet,
+  fetchPicture,
+  findPhotos,
+  foundOn,
+  recordedListing,
+  unfree,
+  unfreeLicence,
+  uploadable,
+} from "./research-photos";
 import { inksAt, loadPlan, mapView, planPages, planText, planThumbnails, planView } from "./research-plan";
 
 const pagesDir = join(tmpdir(), "planfri-research");
@@ -447,6 +469,7 @@ const keyOrder = [
   "partOf",
   "sections",
   "related",
+  "photos",
   "shape",
   "address",
   "drawing",
@@ -665,7 +688,8 @@ async function review(
   const was: Raw = { ...current?.raw, ...queued?.raw };
   let result = readRawInput(pasted, blank);
   // A drawing alone, for a project without one, fills nothing until it's built below.
-  if ("error" in result && result.error.startsWith("Tegningen er ikke laget"))
+  // Nor do photos alone, until `suggest` uploads them.
+  if ("error" in result && (result.error.startsWith("Tegningen er ikke laget") || result.error.startsWith(photoNotUploaded)))
     result = { patch: {}, filled: [], warnings: [] };
   if ("error" in result) {
     console.log(`Planfri can't read it: ${result.error}`);
@@ -675,7 +699,7 @@ async function review(
   // the projects on Planfri, which this check doesn't have.
   // The drawing is built below, from "drawing".
   for (const warning of result.warnings)
-    if (!warning.startsWith("Fant ikke") && !warning.startsWith("Tegningen er ikke laget"))
+    if (!warning.startsWith("Fant ikke") && !warning.startsWith("Tegningen er ikke laget") && !warning.startsWith(photoNotUploaded))
       problems.push(`Planfri: ${warning}`);
 
   const keys = Object.keys(raw);
@@ -955,10 +979,132 @@ async function review(
     }
   }
 
+  if (raw.photos !== undefined && !same(raw.photos, was.photos))
+    await reviewPhotos(raw.photos, Array.isArray(was.photos) ? (was.photos as Raw[]) : [], { problems, folder });
+
   if (problems.length) console.log(problems.map((problem) => `- ${problem}`).join("\n"));
   return problems.length
     ? false
     : { point, drawn, project: str(current?.raw.project), suggestion: suggestionId };
+}
+
+const photoKeys = ["url", "source", "credit", "date", "alt"];
+const httpsAddress = /^https:\/\/[^\s/]+\.\S+$/;
+const lowerFold = (text: string) => fold(text).toLocaleLowerCase("nb");
+
+/**
+ * The photos' share of the check: each new one a picture `photos` found on
+ * its `source`, free to use, credited as that page credits it, large enough
+ * (a new cover landscape and 1200 pixels wide). Draws them on one sheet in
+ * the order they'll be in, the project's photos the list leaves out after
+ * it, for the agent to look at.
+ */
+async function reviewPhotos(value: unknown, was: Raw[], { problems, folder }: { problems: string[]; folder: string }) {
+  if (!Array.isArray(value)) {
+    problems.push(`"photos" is a list, the cover first: [{ "url", "source", "credit", "date", "alt" }]`);
+    return;
+  }
+  const items = value as Raw[];
+  const known = (item: Raw) => was.find((other) => other.url === item?.url);
+  const left = was.filter((other) => !items.some((item) => item?.url === other.url));
+  const fresh = items.filter((item) => !known(item));
+  if (fresh.length > 5) problems.push(`${fresh.length} new photos; at most 5 at a time: the best ones`);
+  if (items.length + left.length > 21) problems.push(`${items.length + left.length} photos; a project has at most 21`);
+  const sheet: { bytes: Uint8Array; label: string }[] = [];
+  const seen = new Map<string, number>();
+  for (const [index, item] of items.entries()) {
+    const name = `Photo ${index + 1}${index ? "" : " (the cover)"}`;
+    for (const key of Object.keys(item ?? {}))
+      if (!photoKeys.includes(key)) problems.push(`${name} has an unknown key "${key}"; a photo has ${photoKeys.join(", ")}`);
+    const url = str(item?.url);
+    const onPlanfri = known(item);
+    if (!url || (!onPlanfri && !httpsAddress.test(url))) {
+      problems.push(`${name}: "url" is the picture's https address, as photos lists it`);
+      continue;
+    }
+    const source = str(item.source);
+    const credit = str(item.credit)?.trim();
+    if (source !== undefined && !httpsAddress.test(source)) problems.push(`${name}: "source" is an https page`);
+    if (item.date !== undefined && !/^\d{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?)?$/.test(String(item.date)))
+      problems.push(`${name}: a date is "YYYY", "YYYY-MM" or "YYYY-MM-DD"`);
+    if (typeof item.alt === "string" && item.alt.length > 300) problems.push(`${name}: "alt" is a short phrase`);
+    if (onPlanfri) {
+      // Planfri's own: only its words may change, and its credit stays.
+      if (onPlanfri.credit && !credit) problems.push(`${name}: keep its credit`);
+      const picture = await fetchPicture(url);
+      if (!("error" in picture)) sheet.push({ bytes: picture.bytes, label: `${index + 1}${index ? "" : " · cover"} · on Planfri` });
+      continue;
+    }
+    if (!source) problems.push(`${name} has no "source": the page it's on, as photos lists it`);
+    if (!credit) problems.push(`${name} has no "credit": whom the page credits, else the page's owner (the developer)`);
+    const blocked = unfree(url) ?? (source ? unfree(source) : undefined);
+    if (blocked) problems.push(`${name}: ${blocked}`);
+    const listing = source ? recordedListing(source) : undefined;
+    const found = listing && foundOn(listing, url);
+    if (source && !listing) problems.push(`${name}: run photos ${source} first; a photo is one its source shows`);
+    else if (listing && !found)
+      problems.push(`${name} isn't among the pictures photos found on ${source}; copy its "url" from that list`);
+    if (found && (found.licence !== undefined || /wiki[mp]edia\.org/.test(found.page)) && unfreeLicence(found.licence))
+      problems.push(`${name}: its licence (${found.licence ?? "none given"}) isn't free; take another`);
+    if (found?.credit && credit && !lowerFold(found.credit).includes(lowerFold(credit)) && !lowerFold(credit).includes(lowerFold(found.credit)))
+      problems.push(`${name}: its page credits «${found.credit}»; give that as its credit`);
+    const picture = await fetchPicture(url, source);
+    if ("error" in picture) {
+      problems.push(`${name}: can't fetch it (${picture.error})`);
+      continue;
+    }
+    const hash = createHash("sha1").update(picture.bytes).digest("hex");
+    if (seen.has(hash)) problems.push(`${name} is the same picture as photo ${seen.get(hash)}`);
+    seen.set(hash, index + 1);
+    const { width, height } = picture;
+    if (index === 0) {
+      if (width < 1200)
+        problems.push(`${name} is ${width}×${height}; a cover is at least 1200 pixels wide: a larger size of it, or another photo first`);
+      if (width < height * 1.2)
+        problems.push(`${name} is ${width}×${height}; a cover is landscape (wider than 6:5): another photo first`);
+    } else if (Math.max(width, height) < 800)
+      problems.push(`${name} is ${width}×${height}; a photo is at least 800 pixels on its long edge`);
+    sheet.push({ bytes: picture.bytes, label: `${index + 1}${index ? "" : " · cover"} · ${width}×${height} · ${credit ?? "no credit"}` });
+  }
+  // What the project has that the list leaves out follows it, as it was.
+  for (const [i, other] of left.entries()) {
+    const picture = typeof other.url === "string" ? await fetchPicture(other.url) : undefined;
+    if (picture && !("error" in picture))
+      sheet.push({ bytes: picture.bytes, label: `${items.length + i + 1} · on Planfri, kept` });
+  }
+  if (!sheet.length) return;
+  const file = await contactSheet(sheet, join(folder, "photos.jpg"));
+  console.log(`Photos, in the order they'll be in (look at them: the first is the cover, and each must show the project): ${file}`);
+}
+
+/** Whether a photo's address is one on Planfri (or on a dev server, as `show --local` writes it). */
+function onPlanfri(url: string, site: string) {
+  if (url.startsWith("/")) return true;
+  try {
+    const { host, pathname } = new URL(url);
+    return (
+      (uploadedPhoto.test(pathname) || pathname.startsWith("/images/")) &&
+      (host === new URL(site).host || /(^|\.)planfri\.no$/.test(host) || /(^|\.)localhost(:\d+)?$/.test(host))
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** Copies a photo to Planfri (shrunk, as WebP) and gives its address there. */
+async function uploadPhoto(site: string, url: string, referrer?: string): Promise<{ src: string } | { error: string }> {
+  const picture = await fetchPicture(url, referrer);
+  if ("error" in picture) return picture;
+  const form = new FormData();
+  form.append("file", new Blob([new Uint8Array(await uploadable(picture.bytes))], { type: "image/webp" }), "photo.webp");
+  const response = await fetch(`${site}/api/agent/uploads`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${agentToken(site !== productionSite)}` },
+    body: form,
+  }).catch((error: Error) => ({ error: error.message }) as const);
+  if ("error" in response) return response;
+  const body = (await response.json().catch(() => ({}))) as { src?: string; error?: string };
+  return response.ok && body.src ? { src: `${site}${body.src}` } : { error: body.error ?? `HTTP ${response.status}` };
 }
 
 /** The line an estimated budget adds to the description. */
@@ -1122,6 +1268,64 @@ async function inksCommand(args: string[]) {
   console.log((await inksAt(plan, spots.map((spot) => spot.split(",").map(Number) as [number, number]))).join("\n"));
 }
 
+/**
+ * `photos`: the pictures a page shows, each with what a photo in the
+ * research needs (its address, page and credit), and a sheet of them,
+ * small and numbered, to look at.
+ */
+async function photosCommand(args: string[]) {
+  const out = option(args, "--out");
+  const url = args.find((arg) => !arg.startsWith("--"));
+  if (!url) {
+    console.error("Usage: bun scripts/research.ts photos <page url> [--out <jpg>]");
+    process.exit(1);
+  }
+  const blocked = unfree(url);
+  if (blocked) {
+    console.log(`Not listed: ${blocked}.`);
+    process.exit(1);
+  }
+  const listing = await findPhotos(url);
+  if ("error" in listing) {
+    console.log(`(not read: ${listing.error})`);
+    process.exit(1);
+  }
+  const photos = listing.photos.slice(0, 24);
+  if (!photos.length) {
+    console.log(
+      `No photos on ${url} (pictures under 500 pixels, logos and icons are left out). If the page draws its pictures with JavaScript, try the developer's news or press page, or Wikipedia.`,
+    );
+    return;
+  }
+  console.log(
+    `${listing.title ? `${listing.title}\n` : ""}${listing.photos.length} pictures${listing.photos.length > photos.length ? ` (the first ${photos.length} shown)` : ""}:`,
+  );
+  const sheet: { bytes: Uint8Array; label: string }[] = [];
+  for (const [i, photo] of photos.entries()) {
+    // Measured as fetched: what a page or Wikimedia says of a size may not hold.
+    const picture = await fetchPicture(photo.url, photo.page);
+    const { width, height } = "error" in picture ? photo : picture;
+    const notFree =
+      unfree(photo.url) ?? (photo.licence !== undefined && unfreeLicence(photo.licence) ? "its licence isn't free" : undefined);
+    const lines = [
+      `[${i + 1}] ${width}×${height}${width < height * 1.2 ? " (not landscape)" : ""}${photo.lead ? " · the page's lead picture" : ""}${notFree ? ` · NOT FREE TO USE: ${notFree}` : ""}${"error" in picture ? ` · couldn't fetch it (${picture.error})` : ""}`,
+      `    "url": ${JSON.stringify(photo.url)}`,
+      `    "source": ${JSON.stringify(photo.page)}`,
+      photo.credit ? `    "credit": ${JSON.stringify(photo.credit)}` : "    credit: the page names none; credit the page's owner",
+      ...(photo.date ? [`    "date": ${JSON.stringify(photo.date)}`] : []),
+      ...(photo.licence ? [`    licence: ${photo.licence}`] : []),
+      ...(photo.alt ? [`    alt text: ${photo.alt.slice(0, 200)}`] : []),
+      ...(photo.caption ? [`    caption: ${photo.caption.slice(0, 300)}`] : []),
+    ];
+    console.log(lines.join("\n"));
+    if (!("error" in picture)) sheet.push({ bytes: picture.bytes, label: `${i + 1} · ${width}×${height}` });
+  }
+  if (sheet.length) {
+    const file = out ?? join(pagesDir, `photos-${createHash("sha1").update(url).digest("hex").slice(0, 12)}.jpg`);
+    console.log(`\nThe pictures, numbered (look at them before choosing): ${await contactSheet(sheet, file)}`);
+  }
+}
+
 async function layersCommand(args: string[]) {
   const fields = option(args, "--fields");
   try {
@@ -1220,6 +1424,24 @@ async function suggestCommand(args: string[]) {
         ? { point: drawn.points[0] }
         : { shape: drawn.shape, geometry: drawn.points })),
   };
+  // New photos are copied to Planfri first, and named there.
+  if (Array.isArray(sent.photos)) {
+    const photos: unknown[] = [];
+    for (const item of sent.photos as Raw[]) {
+      const url = str(item?.url);
+      if (!url || onPlanfri(url, site)) {
+        photos.push(item);
+        continue;
+      }
+      const uploaded = await uploadPhoto(site, url, str(item.source));
+      if ("error" in uploaded) {
+        console.log(`Not sent: the photo ${url} couldn't be copied to Planfri (${uploaded.error}).`);
+        process.exit(1);
+      }
+      photos.push({ ...item, url: uploaded.src });
+    }
+    sent.photos = photos;
+  }
   const drawing = drawn && {
     drawing: { grade: drawn.grade, how: drawn.how, issues: drawn.issues, osm: drawn.osm },
     publish: sure,
@@ -1429,16 +1651,6 @@ async function approveCommand(args: string[]) {
   if (failed) process.exit(1);
 }
 
-/** An address as it compares: no fragment, `www.` or closing slash. */
-function address(url: string) {
-  try {
-    const parsed = new URL(url);
-    return `${parsed.host.replace(/^www\./, "")}${parsed.pathname.replace(/\/$/, "")}${parsed.search}`;
-  } catch {
-    return url;
-  }
-}
-
 function existsDir(path: string) {
   try {
     return statSync(path).isDirectory();
@@ -1486,6 +1698,7 @@ else if (command === "layers") await layersCommand(rest);
 else if (command === "plan") await planCommand(rest);
 else if (command === "map") await mapCommand(rest);
 else if (command === "inks") await inksCommand(rest);
+else if (command === "photos") await photosCommand(rest);
 else if (command === "feedback") await feedbackCommand(rest);
 else if (command === "queue") await queueCommand(rest);
 else if (command === "review" || command === "reject") await judgeCommand(command, rest);
@@ -1493,7 +1706,7 @@ else if (command === "approve") await approveCommand(rest);
 else if (command === "finish") finishCommand();
 else {
   console.error(
-    "Usage: bun scripts/research.ts find <words> [--place <place>] | show <id|url|suggestion id> [--out <file>] | queue [--kind <kind>] [--undrawn] | review|reject <suggestion id> <text> | approve <suggestion id>... | read <url>... [--links] [--grep <words>] | osm <name> [--near <place>] | layers <words> | plan <url|file> [--page N] [--crop …] [--find <words>] [--pages] | map <place>… --out <png> | inks <url|file> x,y… | check [file] | suggest [file] [--note <text>] [--sure] [--replace] | feedback | finish",
+    "Usage: bun scripts/research.ts find <words> [--place <place>] | show <id|url|suggestion id> [--out <file>] | queue [--kind <kind>] [--undrawn] | review|reject <suggestion id> <text> | approve <suggestion id>... | read <url>... [--links] [--grep <words>] | osm <name> [--near <place>] | layers <words> | plan <url|file> [--page N] [--crop …] [--find <words>] [--pages] | map <place>… --out <png> | inks <url|file> x,y… | photos <page url> [--out <jpg>] | check [file] | suggest [file] [--note <text>] [--sure] [--replace] | feedback | finish",
   );
   process.exit(1);
 }

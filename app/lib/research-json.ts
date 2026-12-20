@@ -6,15 +6,18 @@
  * (`tests/raw-input.spec.ts`).
  *
  * `project` names the project it is, so the research script sends the file
- * as changes to it. Posts (news told in full) and photos aren't research,
- * and are left out, as are the drawing (`drawing` names a new one) and a
- * programme's timeline, read off its sections.
+ * as changes to it. Its own photos are listed, the cover first, each by
+ * its address on `site` (a path without one), for research to add to and
+ * order. Posts (news told in full) aren't research, and are left out, as
+ * are the drawing (`drawing` names a new one) and a programme's timeline,
+ * read off its sections.
  */
 import { isConsultation } from "./consultations";
 import {
   formatBudget,
   isPost,
   type ListProject,
+  ownPhotos,
   type Project,
   projectEvents,
   unknownDeveloper,
@@ -37,6 +40,8 @@ export function projectResearch(
   project: Project,
   /** The projects on Planfri, for the titles of those it names. */
   projects: Pick<ListProject, "id" | "title">[] = [],
+  /** Planfri's address, so a photo's address opens; none leaves them paths. */
+  site = "",
 ): ResearchJson {
   const title = (id: string) => projects.find((other) => other.id === id)?.title ?? id;
   const events = projectEvents(project).filter((update) => !isPost(update));
@@ -99,6 +104,16 @@ export function projectResearch(
     partOf: project.partOf && title(project.partOf),
     sections: project.sections?.map(title),
     related: project.related?.map(title),
+    photos: ownPhotos(project).map((photo, index) =>
+      defined({
+        url: photo.src.startsWith("/") ? `${site}${photo.src}` : photo.src,
+        source: photo.source,
+        credit: photo.credit,
+        date: photo.date,
+        // The cover's is the project's title.
+        alt: index ? photo.alt : undefined,
+      }),
+    ),
   });
 }
 

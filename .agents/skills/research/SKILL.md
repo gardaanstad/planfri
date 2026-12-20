@@ -29,6 +29,7 @@ session; a key left out costs nothing. Never fill a gap from memory.
 | `plan <url\|file> [--page N] [--crop x0,y0,x1,y1] --out <png>` | A plan drawing (PDF of any size, or image) with a grid in its pixels, to read spots off. `--find <words>`: the pages that hold them; `--text [--page N]`: a page's text (PDFs `read` can't open); `--pages --out <png>`: small pictures of a dozen pages |
 | `map <place>… [--km 1] --out <png>` | Kartverket's map around places with a grid in its pixels, for control points or tracing |
 | `inks <url\|file> x,y… [--page N]` | The colours a plan drawing is drawn in at spots |
+| `photos <url> [--out <jpg>]` | The pictures a page shows, each with its `url`, `source` and `credit` (a Wikipedia article's or Commons file's with author and licence), and a numbered sheet of them to look at |
 | `check <file>` | Checks the file, mends small slips in it, builds the drawing and prints its grade and preview |
 | `suggest <file> [--note "…"] [--sure] [--replace]` | Sends it, if it passes |
 | `feedback` | What moderators turned down lately, and why |
@@ -92,10 +93,11 @@ plain `e39.json` is another's file overwritten.
    quotes from search snippets. When sources disagree, take the
    developer's newest. WebFetch only for what `read` can't (PDF,
    JavaScript pages), checking its quotes yourself.
-4. Write the JSON (below) with a `drawing` (see **Drawing**) and run
-   `check <file>`. It mends small slips in the file itself (order,
+4. Write the JSON (below) with a `drawing` (see **Drawing**) and
+   `photos` (see **Photos**), and run `check <file>`. It mends small slips in the file itself (order,
    punctuation) and lists the rest, each with what to do; fix those and
-   check again. Open the preview it prints (Read the PNG).
+   check again. Open the previews it prints (Read the PNG, and the photos'
+   sheet).
 5. `suggest <file> [--note "…"] [--sure]`. `--sure` only when `check`
    graded the drawing `sure` and the preview shows the right thing.
    Changes to a project on Planfri go up at once without it, so send only
@@ -258,6 +260,65 @@ A project on Planfri without a drawing (`show` says "not drawn"): add
 `drawing` to its file. The other changes in the file are published at
 once; with `--sure` the drawing too, else it waits in Forslag.
 
+## Photos
+
+Give each project photos when there are good ones free to use: a new
+project's with it, a project on Planfri's when it has none or only poor
+ones. `photos` is a list, the cover first. Every photo has its `source`
+(the page it's on) and `credit`; a project with no photo worth showing
+gets none.
+
+1. `photos <url> --out <jpg>` for the developer's project page, its news
+   about the project, the municipality's, and the Norwegian Wikipedia
+   article (in one Bash call, joined by `;`). Read the sheets it prints.
+2. Pick, copying `url`, `source` and `credit` from its list as they stand,
+   and `date` when it gives one.
+3. `check` refuses a photo `photos` didn't find on its `source` today, one
+   without a credit, one not free to use, and one too small; it draws them
+   in order on one sheet. Look at it: the cover first, each showing the
+   project. `suggest` copies them to Planfri.
+
+**Where from**: the developer's or the municipality's own pages, and
+Wikimedia Commons (a free licence, which `photos` shows). Never news
+sites, picture agencies (NTB, Scanpix), stock, social media, Google Maps
+or Street View: they aren't free to use, and `check` refuses them.
+
+**The cover** shows the project finished:
+
+- **Not completed yet** (proposed, planned, under construction): the
+  developer's or architect's illustration of it finished (a
+  visualisering), even when photos of the works exist; those go after it.
+  With no illustration to be had, a photo of the works where they show the
+  project taking shape (the tunnel face, the bridge's towers), else the
+  place it'll be, as the developer shows it.
+- **Completed**: a photo of the finished thing in use, seen whole or from
+  where people meet it (a station's platforms, a bridge across its fjord,
+  the road with traffic); the illustration only when no such photo is to
+  be had.
+- Landscape, at least 1200 pixels wide (`check` holds it to that), sharp,
+  in daylight where there's a choice.
+- Never a map, plan drawing, diagram or chart (the map shows where it
+  is), a logo, a document's page, a portrait or people posing (a ground
+  breaking, a ribbon cut), a picture with text laid over it, or a
+  collage. Not another project's photo, nor a general picture of the
+  town.
+
+**Further photos**, up to four, each showing something the others don't:
+the works under way, another phase (before, done), another part (a
+station, a portal, the interior), another angle. No near copies.
+
+**Credit** as the page names it (`Foto: Trond Isaksen / Bane NOR` →
+`"Trond Isaksen / Bane NOR"`); a Commons file's author and licence, as
+`photos` gives them (`"Ola Nordmann / CC BY-SA 4.0"`); when the page names
+no one, its owner (`"Bane NOR"`). `alt` is a few words in Norwegian on
+what a further photo shows (`"Sørportalen ved Ski"`); the cover's is the
+title.
+
+On a project from `show`, `photos` lists what it has: add yours, and put
+yours first only when the cover is poor by the above (say why in the
+note). Photos left out of the list stay where they were; research never
+takes one away.
+
 **The note** is for the moderator: Norwegian, at most two short lines, no
 links (they belong in the sources), only what they must know: what you
 left out and why, a conflict and your pick, other projects the words could
@@ -291,6 +352,7 @@ All keys are optional but `planfri`.
 | `sections` | Only with `programme`: its sections in order along the route. |
 | `related` | A few projects it hangs together with, named by a source. |
 | `drawing` | What its line or area is made of; see **Drawing**. Not for a programme (its sections are drawn). |
+| `photos` | The project's photos, the cover first: `{ "url", "source", "credit", "date"?, "alt"? }`. `url` the picture, as `photos` lists it; `source` the page it's on; `credit` whom it credits; `date` when it was taken or published (`"YYYY"`, `"YYYY-MM"` or `"YYYY-MM-DD"`); `alt` what it shows. See **Photos**. |
 | `shape` | Only without a `drawing`: `"line"` for routes (roads, rail, tunnels, bridges, power lines), `"area"` for buildings, sites and districts. |
 
 `check` and `suggest` check that every new source is a page you `read`
@@ -377,6 +439,10 @@ planned again from 2019, under construction since 2021, due in 2030.
   "estimates": { "completed": [{ "value": "2028", "date": "2017", "source": "https://www.banenor.no/nyheter/kostnad/" }] },
   "website": "https://www.banenor.no/prosjekter/nordby-sorby/",
   "partOf": "InterCity Nordbanen",
+  "photos": [
+    { "url": "https://www.banenor.no/contentassets/…/nordby-anlegg.jpg", "source": "https://www.banenor.no/prosjekter/nordby-sorby/", "credit": "Trond Isaksen / Bane NOR", "date": "2024-05" },
+    { "url": "https://upload.wikimedia.org/…/Sorby_stasjon.jpg", "source": "https://commons.wikimedia.org/wiki/File:Sorby_stasjon.jpg", "credit": "Ola Nordmann / CC BY-SA 4.0", "alt": "Sørby stasjon" }
+  ],
   "drawing": { "follow": "rail", "via": ["Nordby", "Sørby"], "name": "Nordbybanen" }
 }
 ```
@@ -392,5 +458,7 @@ unchanged; the spec also checks the category and county lists here.
 `app/lib/agent-drawing.ts` (`tests/agent-drawing.spec.ts`), fetched and
 previewed in `scripts/research-map.ts`, plan drawings put on the map in
 `scripts/research-plan.ts` with `app/lib/georef.ts`, and published by
-`app/lib/server/agent-publish.ts` (`tests/suggestions.spec.ts`). Change
-them together.
+`app/lib/server/agent-publish.ts` (`tests/suggestions.spec.ts`). Photos
+are found and measured in `scripts/research-photos.ts`, read by
+`readPhotos` in `raw-input.ts` and uploaded to `app/api/agent/uploads`.
+Change them together.

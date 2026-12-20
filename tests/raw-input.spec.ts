@@ -11,7 +11,7 @@ import {
 import { places } from "../app/lib/places";
 import { asListed } from "../app/lib/agent-project";
 import { changedFields, toDraft } from "../app/lib/project-draft";
-import { readRawInput } from "../app/lib/raw-input";
+import { photoNotUploaded, readRawInput } from "../app/lib/raw-input";
 import { projectResearch } from "../app/lib/research-json";
 import { seedProjects } from "../scripts/seed-data";
 import { standing } from "../app/lib/timeline";
@@ -615,4 +615,56 @@ test("a project written as research reads back as it is, every value with its pa
     expect(read.warnings, project.id).toEqual([]);
     expect(changedFields({ ...draft, ...read.patch }, project), project.id).toEqual([]);
   }
+});
+
+test("research adds photos and orders them, the first the cover, keeping those it leaves out", () => {
+  const project = {
+    ...blank,
+    id: "p",
+    title: "Nordbybanen",
+    image: "/images/bjorvika.jpg",
+    imageCredit: "HAV Eiendom",
+    images: [{ src: "/images/park.jpg", alt: "Parken", credit: "Oslo kommune" }],
+  };
+  const upload = "a".repeat(32);
+  const result = readRawInput(
+    JSON.stringify({
+      planfri: 2,
+      photos: [
+        {
+          url: `https://www.planfri.no/api/uploads/${upload}`,
+          source: "https://www.banenor.no/nordbybanen/",
+          credit: "Trond Isaksen / Bane NOR",
+          date: "2024-05",
+          alt: "Anlegget ved Nordby",
+        },
+        { url: "https://www.planfri.no/images/bjorvika.jpg" },
+        { url: "https://www.banenor.no/bilde.jpg", source: "https://www.banenor.no/", credit: "Bane NOR" },
+      ],
+    }),
+    project,
+  );
+  if ("error" in result) throw new Error(result.error);
+  expect(result.filled).toEqual(["photos"]);
+  // The new photo is the cover; the old cover follows with its credit, and the photo left out after it.
+  expect(result.patch.image).toBe(`/api/uploads/${upload}`);
+  expect(result.patch.imageCredit).toBe("Trond Isaksen / Bane NOR");
+  expect(result.patch.imageSource).toBe("https://www.banenor.no/nordbybanen/");
+  expect(result.patch.imageDate).toBe("2024-05");
+  expect(result.patch.images).toEqual([
+    { src: "/images/bjorvika.jpg", alt: "Nordbybanen", credit: "HAV Eiendom" },
+    { src: "/images/park.jpg", alt: "Parken", credit: "Oslo kommune" },
+  ]);
+  // A photo not on Planfri yet is the research script's to upload.
+  expect(result.warnings).toEqual([`${photoNotUploaded}: https://www.banenor.no/bilde.jpg`]);
+
+  // Named as they are, in the order they are, they change nothing.
+  const research = projectResearch(project, [], "https://www.planfri.no");
+  expect(research.photos).toEqual([
+    { url: "https://www.planfri.no/images/bjorvika.jpg", credit: "HAV Eiendom" },
+    { url: "https://www.planfri.no/images/park.jpg", credit: "Oslo kommune", alt: "Parken" },
+  ]);
+  const again = readRawInput(JSON.stringify({ planfri: 2, title: "Nordbybanen", photos: research.photos }), project);
+  if ("error" in again) throw new Error(again.error);
+  expect(again.filled).not.toContain("photos");
 });

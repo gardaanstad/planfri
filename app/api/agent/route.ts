@@ -5,6 +5,8 @@ import { requireAgent } from "@/app/lib/server/agent-auth";
 import { projectSnapshot } from "@/app/lib/server/project-snapshot";
 import { api, HttpError, json } from "@/app/lib/server/http";
 import { agentFeedback, submitAgentSuggestion } from "@/app/lib/server/suggestions";
+import { requireOwnImages } from "@/app/lib/server/uploads";
+import { agentUserId } from "@/app/lib/suggestions";
 
 /**
  * Agents suggest projects and changes here with the research skill's JSON
@@ -20,6 +22,8 @@ import { agentFeedback, submitAgentSuggestion } from "@/app/lib/server/suggestio
  * waits in Forslag comes back with `held`, saying why. A
  * change that changes nothing is refused, and so is a second suggestion
  * about a project while the first waits, unless it's to `replace` it.
+ *
+ * Photos it names (`photos`) are uploaded first, to `/api/agent/uploads`.
  *
  * GET says how moderators took what agents sent lately (`?days=`, 30 by
  * default): what they turned down and why, for the next research to learn
@@ -68,6 +72,13 @@ export function POST(request: Request) {
     if ("error" in read) throw new HttpError(400, read.error);
     if (!input.project && !read.patch.title)
       throw new HttpError(400, "Et nytt prosjekt trenger en tittel.");
+    // Photos it names are on Planfri already (uploaded by `suggest`).
+    await requireOwnImages(
+      [read.patch.image, ...(read.patch.images ?? []).map((photo) => photo.src)].filter(
+        (src): src is string => !!src,
+      ),
+      agentUserId,
+    );
     const result = await submitAgentSuggestion({
       raw,
       project: input.project,

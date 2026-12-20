@@ -174,6 +174,22 @@ export async function submitSuggestion(userId: string, input: Submission) {
   }
 }
 
+/** The agent account, made on its first use. */
+export async function ensureAgentUser() {
+  const now = serverNow();
+  await getDb()
+    .insert(user)
+    .values({
+      id: agentUserId,
+      name: agentName,
+      email: "agent@planfri.invalid",
+      emailVerified: false,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .onConflictDoNothing();
+}
+
 /**
  * An agent's research (the research skill's JSON), as the agent account's
  * suggestion: a new project, or with `projectId` changes to that one.
@@ -274,17 +290,7 @@ export async function submitAgentSuggestion(input: {
       ),
     );
   const now = serverNow();
-  await db
-    .insert(user)
-    .values({
-      id: agentUserId,
-      name: agentName,
-      email: "agent@planfri.invalid",
-      emailVerified: false,
-      createdAt: now,
-      updatedAt: now,
-    })
-    .onConflictDoNothing();
+  await ensureAgentUser();
   const id = crypto.randomUUID();
   const data = { raw: input.raw, ...(input.drawing && { drawing: input.drawing }) };
   await db.insert(suggestion).values({

@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import { and, eq, inArray, or } from "drizzle-orm";
 import { getDb } from "../db/client";
 import { upload } from "../db/schema";
@@ -16,15 +17,21 @@ const signatures: Record<string, (bytes: Uint8Array) => boolean> = {
     String.fromCharCode(...b.slice(8, 12)) === "WEBP",
 };
 
-/** `visible` is false for members' photos until a moderator approves them. */
-export async function saveUpload(file: File, userId: string, visible = true) {
+/**
+ * `visible` is false for members' photos until a moderator approves them.
+ * With `byContent`, the id is read off the bytes, so the same image sent
+ * again is the upload it was (agents send a photo again when they resend).
+ */
+export async function saveUpload(file: File, userId: string, visible = true, { byContent = false } = {}) {
   if (file.size > maxUploadBytes)
     throw new HttpError(413, "Bildet er for stort.");
   const bytes = new Uint8Array(await file.arrayBuffer());
   // The stored type comes from the bytes, never from the client's label.
   const type = Object.keys(signatures).find((key) => signatures[key](bytes));
   if (!type) throw new HttpError(415, "Bruk et JPEG-, PNG- eller WebP-bilde.");
-  const id = crypto.randomUUID().replaceAll("-", "");
+  const id = byContent
+    ? createHash("sha256").update(bytes).digest("hex").slice(0, 32)
+    : crypto.randomUUID().replaceAll("-", "");
   await getDb()
     .insert(upload)
     .values({
@@ -34,7 +41,8 @@ export async function saveUpload(file: File, userId: string, visible = true) {
       userId,
       createdAt: serverNow(),
       public: visible,
-    });
+    })
+    .onConflictDoNothing();
   return `/api/uploads/${id}`;
 }
 

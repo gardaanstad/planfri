@@ -1475,3 +1475,52 @@ test("Ettersyn lists projects to check for moderators only; Godkjenn silences an
   await expect(page.getByRole("region", { name: "Redigering", exact: true })).toBeVisible();
   await moderatorContext.close();
 });
+
+test("an agent uploads photos, the same picture once, and adds them to a project with their credits", async ({ request }) => {
+  const moderator = await member({ username: uniqueName(), email: "agent-photo-moderator@example.test" });
+  const spot = dovreSpot();
+  const project: Project = {
+    ...apart(seedProjects[0], { city: "Innlandet", geometryType: "area", geometry: [spot], center: spot }),
+    id: `test-project-${randomUUID()}`,
+    title: `Agentbilder ${randomUUID().slice(0, 6)}`,
+    ...phased({ status: "planned", year: "2030" }),
+    image: "",
+    images: undefined,
+    imageCredit: undefined,
+    imageDate: undefined,
+    imageSource: undefined,
+    updates: [],
+  };
+  const created = await mutation(request, "/api/community", { action: "project", project, create: true }, moderator);
+  expect(created.ok(), await created.text()).toBe(true);
+
+  const headers = { Authorization: "Bearer test-agent-token" };
+  const upload = (buffer: Buffer) =>
+    request.post("/api/agent/uploads", { headers, multipart: { file: { name: "a.png", mimeType: "image/png", buffer } } });
+  expect((await request.post("/api/agent/uploads", { multipart: { file: { name: "a.png", mimeType: "image/png", buffer: png() } } })).status()).toBe(401);
+  const first = await upload(png(64, 48));
+  expect(first.status(), await first.text()).toBe(201);
+  const { src } = (await first.json()) as { src: string };
+  // The same bytes are the same upload; it's public at once.
+  expect(((await (await upload(png(64, 48))).json()) as { src: string }).src).toBe(src);
+  expect((await request.get(src)).status()).toBe(200);
+
+  // An upload that isn't there is refused.
+  const missing = await agentPosts(request, {
+    raw: { planfri: 2, photos: [{ url: `/api/uploads/${"0".repeat(32)}`, credit: "Bane NOR" }] },
+    project: project.id,
+  });
+  expect(missing.status()).toBe(400);
+
+  const sent = await agentPosts(request, {
+    raw: {
+      planfri: 2,
+      photos: [{ url: `https://www.planfri.no${src}`, source: "https://www.banenor.no/nordby/", credit: "Bane NOR", date: "2024" }],
+    },
+    project: project.id,
+  });
+  expect(sent.status(), await sent.text()).toBe(201);
+  expect(((await sent.json()) as { published: boolean }).published).toBe(true);
+  const saved = await readProject(request, project.id);
+  expect(saved).toMatchObject({ image: src, imageCredit: "Bane NOR", imageSource: "https://www.banenor.no/nordby/", imageDate: "2024" });
+});

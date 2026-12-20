@@ -84,7 +84,7 @@ export async function readProjectResearch(param: string) {
         : `drawn as ${project.geometryType === "line" ? "a line" : "an area"}`;
   return {
     head: `${project.title}, ${siteURL()}/prosjekt/${project.slug ?? project.id} (${drawn})`,
-    json: formatResearch(projectResearch(project, snapshot.open())),
+    json: formatResearch(projectResearch(project, snapshot.open(), siteURL())),
   };
 }
 
