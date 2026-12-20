@@ -46,7 +46,11 @@ A sheet is a non-modal drawer that holds a page and rests at set heights.
   under it blurs in behind it (see [Edges](edges.md)), right up to the
   sheet's top edge, its blur rounded to the sheet's corners.
 - A project with photos leads with them under the header, edge to edge,
-  the sheet's corners rounding them.
+  the sheet's corners rounding them. Bounced past its top, the photo
+  stretches up from its bottom edge to fill the gap
+  (`useOverscrollStretch`).
+- A bounce past either end of a sheet's scroll shows the sheet itself, never
+  what's under it: its surface, dark behind a leading photo.
 - Below full height, a swipe on the content moves the sheet; at full height
   it scrolls. A blur along the screen's bottom edge says there is more.
 - Swiping below the lowest height closes it. Never a scrim: the map stays

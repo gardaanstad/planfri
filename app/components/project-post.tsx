@@ -130,6 +130,7 @@ import {
 import { lazyPart } from "./lazy-part";
 import EmptyState, { EmptyAction, LoadingState } from "./empty-state";
 import ImageGallery from "./image-gallery";
+import { useOverscrollStretch } from "./overscroll-stretch";
 import ProjectPlate, { missingFigures } from "./project-plate";
 import { usePhotoCredits } from "./photo-credit";
 import styles from "./project-post.module.css";
@@ -2208,6 +2209,8 @@ function ProjectPost({
   };
   // Phones: the photo leads the post, out to the sheet's top edge.
   const leadPhoto = mobile && Boolean(gallery) && !draft;
+  // Bounced past its top, the photo grows to fill the gap over it.
+  useOverscrollStretch(contentRef, "[data-lead-gallery]", leadPhoto);
   const yearHistory = yearDrift(project);
   if (history && !draft)
     return (
@@ -2258,8 +2261,10 @@ function ProjectPost({
             // must not be clipped round (see `EdgeBlur`). The surface starts
             // under the photo's top, scrolling with it, so no light hairline
             // shows over the photo's edge at a dragged sheet's half pixels.
+            // Never sideways, the photo stretching wider as a bounce
+            // pulls it down (`useOverscrollStretch`).
             leadPhoto &&
-              "rounded-t-sheet bg-local bg-[linear-gradient(transparent_24px,var(--color-surface)_24px)]",
+              "rounded-t-sheet overflow-x-hidden bg-local bg-[linear-gradient(transparent_24px,var(--color-surface)_24px)]",
           )}
           data-project-scroll=""
           data-drawer-scroll

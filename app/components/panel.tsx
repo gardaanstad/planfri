@@ -50,8 +50,13 @@ export const drawerSurface = cx(
   "border-t bg-surface",
   // A project led by its photo: no border, and its scroll carries the
   // surface, so the photo runs to the very edge with no rim of the sheet
-  // round its corners.
-  "has-[[data-lead-gallery]]:border-t-0 has-[[data-lead-gallery]]:bg-transparent",
+  // round its corners. Behind the photo the sheet is dark rather than
+  // clear, so a light rim can't show at its edges' half pixels and a bounce
+  // past the scroll's top never opens onto what's under the sheet (the
+  // photo stretches over it; see `useOverscrollStretch`); below the photo
+  // (over 200px tall, 3:2 on the narrowest phone), the surface, past
+  // the scroll's end and in the safe area under it.
+  "has-[[data-lead-gallery]]:border-t-0 has-[[data-lead-gallery]]:bg-[linear-gradient(var(--color-scrim)_200px,var(--color-surface)_200px)]",
 );
 export const mobileDrawerClasses = cx("z-[800]", drawerSurface, drawerSheet);
 /** Holds a drawer's `ScrollFade` to the screen's bottom edge. */
