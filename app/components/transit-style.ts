@@ -40,6 +40,7 @@ import {
   speedWidths,
   type TransitTone,
 } from "../lib/transit-look";
+import { statuses } from "../lib/data";
 import { pillUnit, transitImage, transitImageRatio } from "./transit-images";
 import { transitSourceData } from "./transit-data";
 
@@ -56,7 +57,7 @@ export const transitSource = "transit";
 export const transitMarkSource = "transit-marks";
 /** The speed view's stretches (speeds.json), added only while it's on. */
 export const transitSpeedSource = "transit-speeds";
-/** The railways being built (construction.json), drawn in the speed view. */
+/** The railways being built (construction.json), drawn in either view. */
 export const transitConstructionSource = "transit-construction";
 export const transitSources = [transitSource, transitMarkSource, transitSpeedSource];
 const source = transitSource;
@@ -206,9 +207,11 @@ export const transitSpeedLayers = (): string[] => [
  * The speed view (speeds.json): each corridor one line, coloured by the
  * limit as `speedColor` blends it, grey where none is known; and plates
  * along the longer stretches with the limit on them, in its colour, as
- * the roads carry their numbers.
+ * the roads carry their numbers. The railways being built (construction.json)
+ * draw in either view, dashed: in the speed view in the colour of the limit
+ * they're built for, else in Under bygging's, as their projects are.
  */
-function speedLayers(tone: TransitTone) {
+function speedLayers(tone: TransitTone, speeds: boolean) {
   const colors = palette[tone];
   const speed: Expression = ["number", get("v"), 0];
   const color: Expression = [
@@ -225,6 +228,7 @@ function speedLayers(tone: TransitTone) {
     speedModes.flatMap((mode): Layer[] => {
       const width = speedWidths[mode];
       const filter: Expression = is("m", mode);
+      const line: Expression | string = building && !speeds ? statuses.construction.color : color;
       return [
         {
           id: `${id(mode)}-casing`,
@@ -249,7 +253,7 @@ function speedLayers(tone: TransitTone) {
           paint: {
             // Stepping back behind projects, less than the network does:
             // here the colour is what's read.
-            "line-color": ["case", quiet, towardPaper(color, tone, 0.8), color],
+            "line-color": ["case", quiet, towardPaper(line, tone, 0.8), line],
             "line-width": ramp(width),
             ...(building ? { "line-dasharray": [2.2, 1.3] } : {}),
           },
@@ -258,7 +262,7 @@ function speedLayers(tone: TransitTone) {
     });
   const lines = [
     ...linesOf(transitConstructionSource, (mode) => `transit-building-${mode}`, true),
-    ...linesOf(transitSpeedSource, (mode) => `transit-speed-${mode}`, false),
+    ...(speeds ? linesOf(transitSpeedSource, (mode) => `transit-speed-${mode}`, false) : []),
   ];
   const platesOf = (from: string, id: string, after: number): Layer => ({
     id,
@@ -460,7 +464,7 @@ function transitLayers(tone: TransitTone, speeds = false) {
   }
   // In the speed view, the network's lines give way to one a corridor, and
   // its stations, of what runs on rails, to a pill across it.
-  const view = speedLayers(tone);
+  const view = speedLayers(tone, speeds);
   const onRails: Expression = ["in", get("m"), ["literal", speedModes]];
   const marks = (filter: Expression): Expression =>
     speeds ? (["all", filter, onRails] as Expression) : filter;
@@ -590,7 +594,8 @@ function transitLayers(tone: TransitTone, speeds = false) {
       paint: { "icon-opacity": markOpacity },
     },
   ];
-  return { lines: speeds ? view.lines : lines, symbols };
+  // The railways being built under what runs.
+  return { lines: speeds ? view.lines : [...view.lines, ...lines], symbols };
 }
 
 /**
@@ -641,16 +646,12 @@ function pillLayout(
 export function withTransit(
   style: maplibregl.StyleSpecification,
   tone: TransitTone,
-  /** Whether its lines, stations and names show; hidden, the network stays loaded. */
-  shown = true,
   /** Whether it starts stepped back (`setTransitQuiet`). */
   quiet = false,
   /** The speed view: each corridor one line, coloured by its speed limit. */
   speeds = false,
 ): maplibregl.StyleSpecification {
   const { lines, symbols } = transitLayers(tone, speeds);
-  const hide = (layer: Layer) =>
-    shown ? layer : ({ ...layer, layout: { ...layer.layout, visibility: "none" } } as Layer);
   const lastShape = style.layers.findLastIndex(
     (layer) => layer.type !== "symbol" && !layer.id.startsWith("boundary"),
   );
@@ -658,7 +659,7 @@ export function withTransit(
   // The base map's own railways step back: the layer draws them, and what
   // it leaves out (sidings, freight) stays as a hint.
   const base = style.layers.map((layer) =>
-    shown && layer.type === "line" && /rail/.test(layer.id)
+    layer.type === "line" && /rail/.test(layer.id)
       ? ({ ...layer, paint: { ...layer.paint, "line-opacity": 0.35 } } as Layer)
       : layer,
   );
@@ -681,20 +682,13 @@ export function withTransit(
         tolerance: 0.3,
       },
       [markSource]: { type: "geojson", data: transitSourceData("marks") },
+      [transitConstructionSource]: { type: "geojson", data: transitSourceData("construction"), buffer: 64, tolerance: 0.3 },
       // Read only once the speed view is first shown.
       ...(speeds
-        ? {
-            [transitSpeedSource]: { type: "geojson", data: transitSourceData("speeds"), buffer: 64, tolerance: 0.3 },
-            [transitConstructionSource]: {
-              type: "geojson",
-              data: transitSourceData("construction"),
-              buffer: 64,
-              tolerance: 0.3,
-            },
-          }
+        ? { [transitSpeedSource]: { type: "geojson", data: transitSourceData("speeds"), buffer: 64, tolerance: 0.3 } }
         : {}),
     },
-    layers: [...base.slice(0, at), ...lines.map(hide), ...base.slice(at), ...symbols.map(hide)],
+    layers: [...base.slice(0, at), ...lines, ...base.slice(at), ...symbols],
   };
 }
 

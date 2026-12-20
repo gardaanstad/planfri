@@ -84,6 +84,8 @@ import {
   storedLegend,
   storedProjectsHidden,
   storeLegend,
+  storeBeforeTransit,
+  storedBeforeTransit,
   storeProjectsHidden,
   subscribeCollapsed,
   subscribeDensity,
@@ -1212,7 +1214,6 @@ export default memo(function Explorer({
   // Transit clears the map for itself: turned on, projects go off and the
   // list steps aside (on phones, folds down); its bar's Prosjekter brings
   // both back, and turned off, they return as they were.
-  const beforeTransit = useRef<{ projectsHidden: boolean; collapsed: boolean } | null>(null);
   const setListOpen = useCallback(
     (open: boolean) => {
       if (isMobile) {
@@ -1226,12 +1227,13 @@ export default memo(function Explorer({
   );
   const toggleTransit = useCallback(() => {
     if (!transit.on) {
-      beforeTransit.current = { projectsHidden, collapsed: collapsedPref };
+      // Kept in this browser, for a page loaded afresh to put back.
+      storeBeforeTransit({ projectsHidden, collapsed: collapsedPref });
       storeProjectsHidden(true);
       setListOpen(false);
     } else {
-      const before = beforeTransit.current;
-      beforeTransit.current = null;
+      const before = storedBeforeTransit();
+      storeBeforeTransit(null);
       storeProjectsHidden(before?.projectsHidden ?? false);
       if (!isMobile) setListOpen(!(before?.collapsed ?? false));
     }
@@ -1245,14 +1247,12 @@ export default memo(function Explorer({
 
   const transitBar = (
     <TransitBar
+      speeds={transit.speeds}
+      onSpeeds={transit.setSpeeds}
       projects={!projectsHidden}
       onProjects={toggleProjects}
-      lines={transit.network}
-      onLines={transit.toggleNetwork}
       vehicles={transit.vehicles}
       onVehicles={transit.toggleVehicles}
-      speeds={transit.speeds}
-      onSpeeds={transit.toggleSpeeds}
       onClose={toggleTransit}
       phone={isMobile}
       className="animate-backdrop-in"
@@ -5037,7 +5037,7 @@ export default memo(function Explorer({
               onContextMenu={isMobile ? undefined : openMapMenu}
               legend={legendShown}
               legendUncertain={timeTravel.on}
-              legendSpeeds={Boolean(transit.layer?.network && transit.layer.speeds)}
+              legendTransit={transit.layer ? (transit.layer.speeds ? "speeds" : "lines") : undefined}
               // The sidebar, a panel or the corner card lies over the map's
               // top-left corner.
               legendOffset={

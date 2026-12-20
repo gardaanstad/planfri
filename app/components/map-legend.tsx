@@ -8,19 +8,20 @@ import { proposedDashes, railDashes } from "./map-projects";
 /**
  * What the map's colours and lines mean: a status each, its line as the map
  * draws it (proposed dashed, the rest solid); then the
- * kinds of line, and the forms a project takes, drawn in a neutral grey.
+ * kinds of line, and the forms a project takes, drawn in a neutral grey;
+ * with the transit layer on, last, its lines' look.
  */
 export default function MapLegend({
   offset,
   uncertain,
-  speeds,
+  transit,
   tone,
 }: {
   offset?: { top?: number | string; left?: number | string };
   /** Tidsreise: projects whose status that year can't be told are faint. */
   uncertain?: boolean;
-  /** The transit layer's speed view: its colours, slow to fast. */
-  speeds?: boolean;
+  /** The transit layer's look: the railways being built; in the speed view, its limits' colours, slow to fast, too. */
+  transit?: "lines" | "speeds";
   tone: BaseTone;
 }) {
   // A sample of a line as the map draws it (see `projectLayers`): a road a
@@ -173,8 +174,28 @@ export default function MapLegend({
           </span>
         ))}
       </span>
-      {speeds && <SpeedKey tone={tone} />}
+      {transit === "lines" && <LineKey />}
+      {transit === "speeds" && <SpeedKey tone={tone} />}
     </div>
+  );
+}
+/** A railway being built, dashed, as the transit layer draws it: in the line view in Under bygging's colour, in the speed view its limit's. */
+function BuildingRow({ color = "var(--color-muted)", label = "Under bygging" }: { color?: string; label?: string }) {
+  return (
+    <span className="flex items-center gap-2">
+      <svg width="26" height="10" viewBox="0 0 26 10" aria-hidden="true" className="shrink-0">
+        <line x1="2" y1="5" x2="24" y2="5" stroke={color} strokeWidth="2.5" strokeDasharray="5.5 3.25" />
+      </svg>
+      {label}
+    </span>
+  );
+}
+/** The line view's key: its lines are in their own colours, so only what's being built. */
+function LineKey() {
+  return (
+    <span className="flex flex-col gap-1.5 border-t border-border px-3 py-2.5" data-legend-lines="">
+      <BuildingRow color={statuses.construction.color} label="Bane under bygging" />
+    </span>
   );
 }
 /** The speed view's key, slow to fast as the map blends its colours, and the grey of a limit not known. */
@@ -207,12 +228,7 @@ function SpeedKey({ tone }: { tone: BaseTone }) {
         </svg>
         Ikke registrert
       </span>
-      <span className="flex items-center gap-2">
-        <svg width="26" height="10" viewBox="0 0 26 10" aria-hidden="true" className="shrink-0">
-          <line x1="2" y1="5" x2="24" y2="5" stroke="var(--color-muted)" strokeWidth="2.5" strokeDasharray="5.5 3.25" />
-        </svg>
-        Under bygging
-      </span>
+      <BuildingRow />
     </span>
   );
 }

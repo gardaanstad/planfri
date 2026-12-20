@@ -69,7 +69,7 @@ export default function MapShell(props: Props) {
     legend = false,
     legendOffset,
     legendUncertain = false,
-    legendSpeeds = false,
+    legendTransit,
     compact = false,
     frame = false,
   } = props;
@@ -332,7 +332,7 @@ export default function MapShell(props: Props) {
         />,
       )}
       {legend && !compact && (
-        <MapLegend offset={legendOffset} uncertain={legendUncertain} speeds={legendSpeeds} tone={theme === "dark" && layer === "standard" ? "dark" : "light"} />
+        <MapLegend offset={legendOffset} uncertain={legendUncertain} transit={legendTransit} tone={theme === "dark" && layer === "standard" ? "dark" : "light"} />
       )}
       {controlsContainer === undefined
         ? controls

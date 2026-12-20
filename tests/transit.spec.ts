@@ -957,6 +957,14 @@ async function entur(page: Page) {
 }
 
 /** Where a place is on the map, from the view's centre and zoom in the address. */
+/** Turns the transit layer on from Visninger, as it's on for a visit only. */
+async function transitOn(page: Page) {
+  await page.getByRole("button", { name: "Visninger", exact: true }).click();
+  await page.getByRole("switch", { name: "Kollektivtransport" }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("[data-project-map]")).toHaveAttribute("data-transit", "");
+}
+
 async function onMap(page: Page, latitude: number, longitude: number) {
   const view = (await page.locator("[data-map-view]").boundingBox())!;
   const [lat, lng, zoom] = new URL(page.url()).searchParams.get("kart")!.split(",").map(Number);
@@ -1190,31 +1198,37 @@ test("the transit layer turns on from the layer menu, and a station shows its de
   await board.getByRole("button", { name: "Lukk avganger", exact: true }).click();
   await expect(board).toBeHidden();
 
-  // Kept on in this browser.
-  await page.reload();
-  await expect(map).toHaveAttribute("data-transit", "");
+  // Turned off, the list and the projects come back.
   await page.getByRole("button", { name: "Visninger", exact: true }).click();
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-checked", "false");
+  await page.keyboard.press("Escape");
   await expect(map).not.toHaveAttribute("data-transit", "");
   await expect(page.locator("[data-mode-on]")).toHaveCount(0);
-  // Turned off, the list comes back.
   await expect(sidebar).toHaveAttribute("data-sidebar-mode", "normal");
+
+  // On for this visit only: a page loaded afresh opens without it, the
+  // list and the projects back as they were before it.
+  await transitOn(page);
+  await expect(sidebar).toHaveAttribute("data-sidebar-mode", "collapsed");
+  await page.reload();
+  await expect(map).not.toHaveAttribute("data-transit", "");
+  await expect(page.locator("[data-mode-on]")).toHaveCount(0);
+  await expect(sidebar).toHaveAttribute("data-sidebar-mode", "normal");
+  await page.getByRole("button", { name: "Kartlag", exact: true }).click();
+  await expect(page.getByRole("switch", { name: "Prosjekter" })).toHaveAttribute("aria-checked", "true");
 });
 
-test("vehicles open their cards, and the transit bar hides vehicles and lines apart", async ({
+test("vehicles open their cards, and the transit bar draws the lines by line or by speed and hides the vehicles", async ({
   page,
 }) => {
-  // Drawn by the base map, which specs leave out unless they ask; the layer
-  // on from before, as kept in this browser.
-  await page.addInitScript(() => {
-    localStorage.setItem("planfri:basemap", "on");
-    localStorage.setItem("planfri-map-transit", "1");
-  });
+  // Drawn by the base map, which specs leave out unless they ask.
+  await page.addInitScript(() => localStorage.setItem("planfri:basemap", "on"));
   await entur(page);
   // Centred on Grønland's station.
   await page.goto("/?kart=59.91279,10.76017,15");
   const map = page.locator("[data-project-map]");
+  await transitOn(page);
   await expect(map).toHaveAttribute("data-transit", "");
   await expect(map).toHaveAttribute("data-transit-network", "loaded", { timeout: 20_000 });
   await expect(map).toHaveAttribute("data-basemap", "idle", { timeout: 20_000 });
@@ -1249,23 +1263,27 @@ test("vehicles open their cards, and the transit bar hides vehicles and lines ap
   await page.keyboard.press("Escape");
   await expect(tramCard).toBeHidden();
 
-  // Its bar shows its lines and its vehicles apart. Hidden vehicles go
-  // from the map; hidden lines take their stations with them.
+  // Its bar draws the lines by what runs on them or by their speed limits,
+  // one at a time, and shows the vehicles apart; the lines always show.
+  // Hidden vehicles go from the map.
   const transitBar = page.getByRole("group", { name: "Kollektivtransport" });
   const vehiclesSwitch = transitBar.getByRole("checkbox", { name: "Kjøretøy" });
-  const linesSwitch = transitBar.getByRole("checkbox", { name: "Linjer" });
+  const linesView = transitBar.getByRole("radio", { name: "Linjer" });
+  const speedView = transitBar.getByRole("radio", { name: "Fartsgrenser" });
   await expect(vehiclesSwitch).toHaveAttribute("aria-checked", "true");
-  await expect(linesSwitch).toHaveAttribute("aria-checked", "true");
+  await expect(linesView).toHaveAttribute("aria-checked", "true");
+  await expect(speedView).toHaveAttribute("aria-checked", "false");
   await vehiclesSwitch.click();
   await expect(vehiclesSwitch).toHaveAttribute("aria-checked", "false");
   await expect(map.locator(".transit-vehicles")).toHaveCount(0);
-  await linesSwitch.click();
-  await expect(linesSwitch).toHaveAttribute("aria-checked", "false");
-  await expect(map).toHaveAttribute("data-basemap", "idle", { timeout: 20_000 });
-  await page.mouse.click(view.x + view.width / 2, view.y + view.height / 2);
-  await expect(board).toBeHidden();
+  await speedView.click();
+  await expect(speedView).toHaveAttribute("aria-checked", "true");
+  await expect(linesView).toHaveAttribute("aria-checked", "false");
+  // Arrows step between the two, as in any radio group.
+  await page.keyboard.press("ArrowLeft");
+  await expect(linesView).toHaveAttribute("aria-checked", "true");
+  await expect(linesView).toBeFocused();
   await vehiclesSwitch.click();
-  await linesSwitch.click();
   await expect(map.locator(".transit-vehicles")).toHaveAttribute("data-vehicles", "3");
   await expect(map).toHaveAttribute("data-basemap", "idle", { timeout: 20_000 });
   await page.mouse.click(view.x + view.width / 2, view.y + view.height / 2);
@@ -1279,13 +1297,11 @@ test("vehicles open their cards, and the transit bar hides vehicles and lines ap
 });
 
 test("vehicles still draw after the base map is switched and back", async ({ page }) => {
-  await page.addInitScript(() => {
-    localStorage.setItem("planfri:basemap", "on");
-    localStorage.setItem("planfri-map-transit", "1");
-  });
+  await page.addInitScript(() => localStorage.setItem("planfri:basemap", "on"));
   await entur(page);
   await page.goto("/?kart=59.91279,10.76017,15");
   const map = page.locator("[data-project-map]");
+  await transitOn(page);
   const vehicles = map.locator(".transit-vehicles");
   await expect(map).toHaveAttribute("data-basemap", "idle", { timeout: 20_000 });
   await expect(vehicles).toHaveAttribute("data-vehicles", "3");
@@ -1316,14 +1332,12 @@ test("vehicles still draw after the base map is switched and back", async ({ pag
 });
 
 test("a press on a line shows the lines running that stretch, and how often each way", async ({ page }) => {
-  await page.addInitScript(() => {
-    localStorage.setItem("planfri:basemap", "on");
-    localStorage.setItem("planfri-map-transit", "1");
-  });
+  await page.addInitScript(() => localStorage.setItem("planfri:basemap", "on"));
   await entur(page);
   // On the metro between Grønland and Tøyen.
   await page.goto("/?kart=59.9126,10.76328,16");
   const map = page.locator("[data-project-map]");
+  await transitOn(page);
   await expect(map).toHaveAttribute("data-transit-network", "loaded", { timeout: 20_000 });
   await expect(map).toHaveAttribute("data-basemap", "idle", { timeout: 20_000 });
   const view = (await page.locator("[data-map-view]").boundingBox())!;

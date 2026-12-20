@@ -334,42 +334,65 @@ export function subscribeDrawSnap(callback: () => void) {
   };
 }
 
+/** Where an older version kept the transit layer on, cleared as the page loads. */
 export const transitKey = "planfri-map-transit";
 const transitEvent = "planfri-map-transit";
-let transitFallback = false;
+let transitOn = false;
 
-/** Whether the map's transit layer is on, kept in this browser; off at first. */
+/**
+ * Whether the map's transit layer is on: for this visit only, off again
+ * once the page is loaded afresh, so the site opens on its projects.
+ */
 export function storedTransit() {
-  try {
-    return localStorage.getItem(transitKey) === "1";
-  } catch {
-    return transitFallback;
-  }
+  return transitOn;
 }
 
 export function storeTransit(on: boolean) {
-  transitFallback = on;
-  try {
-    if (on) localStorage.setItem(transitKey, "1");
-    else localStorage.removeItem(transitKey);
-  } catch {
-    /* The fallback above holds it. */
-  }
+  transitOn = on;
   window.dispatchEvent(new Event(transitEvent));
 }
 
+/**
+ * How the map stood before the transit layer cleared it for itself (the
+ * projects shown or not, the list collapsed or not), kept in this browser
+ * while it's on: a page loaded afresh, with the layer off again, puts it
+ * back as turning the layer off would.
+ */
+export type BeforeTransit = { projectsHidden: boolean; collapsed: boolean };
+const beforeTransitKey = "planfri-map-before-transit";
+let beforeTransitFallback: BeforeTransit | null = null;
+
+export function storeBeforeTransit(before: BeforeTransit | null) {
+  beforeTransitFallback = before;
+  try {
+    if (before) localStorage.setItem(beforeTransitKey, JSON.stringify(before));
+    else localStorage.removeItem(beforeTransitKey);
+  } catch {
+    /* The fallback above holds it. */
+  }
+}
+
+export function storedBeforeTransit(): BeforeTransit | null {
+  try {
+    const stored = JSON.parse(localStorage.getItem(beforeTransitKey) ?? "null") as Partial<BeforeTransit> | null;
+    return stored && { projectsHidden: Boolean(stored.projectsHidden), collapsed: Boolean(stored.collapsed) };
+  } catch {
+    return beforeTransitFallback;
+  }
+}
+
 const transitPartKeys = {
-  lines: "planfri-map-transit-lines",
   vehicles: "planfri-map-transit-vehicles",
   speeds: "planfri-map-transit-speeds",
 };
 /**
- * What the transit layer shows: its lines (stations and names with them),
- * its vehicles, and whether its lines are drawn by their speed limits.
+ * What the transit layer shows besides its lines (always, with their
+ * stations and names): its vehicles, and whether its lines are drawn by
+ * their speed limits rather than by what runs on them.
  */
 export type TransitPart = keyof typeof transitPartKeys;
-/** Each part as it is at first: lines and vehicles shown, speeds not. */
-const transitPartDefaults: Record<TransitPart, boolean> = { lines: true, vehicles: true, speeds: false };
+/** Each part as it is at first: vehicles shown, speeds not. */
+const transitPartDefaults: Record<TransitPart, boolean> = { vehicles: true, speeds: false };
 const transitPartFallback = { ...transitPartDefaults };
 
 /** Whether the transit layer shows this part, kept in this browser. */
@@ -478,3 +501,20 @@ export function subscribeDensity(callback: () => void) {
   };
 }
 
+// A page loaded afresh starts with the transit layer off: what it cleared
+// from the map comes back, before anything reads it.
+if (typeof window !== "undefined") {
+  const before = storedBeforeTransit();
+  try {
+    localStorage.removeItem(transitKey);
+    localStorage.removeItem(beforeTransitKey);
+    if (before) {
+      if (before.projectsHidden) localStorage.setItem(projectsHiddenKey, "1");
+      else localStorage.removeItem(projectsHiddenKey);
+      if (before.collapsed) localStorage.setItem(collapsedKey, "1");
+      else localStorage.removeItem(collapsedKey);
+    }
+  } catch {
+    /* Nothing was kept. */
+  }
+}

@@ -211,8 +211,8 @@ type Props = DrawingProps & {
   legendOffset?: { top?: number | string; left?: number | string };
   /** Tidsreise is on: the legend explains faint, uncertain projects. */
   legendUncertain?: boolean;
-  /** The transit layer's speed view is on: the legend gives its colours. */
-  legendSpeeds?: boolean;
+  /** The transit layer is on: the legend gives its lines' look, by what runs on them or by their speed limits. */
+  legendTransit?: "lines" | "speeds";
   /**
    * The base map, where the explorer's map shell chooses it from controls of
    * its own (map-shell.tsx); else the map's own Kartlag does.
@@ -272,7 +272,7 @@ export default function ProjectMap({
   legend = false,
   legendOffset,
   legendUncertain = false,
-  legendSpeeds = false,
+  legendTransit,
   onContextMenu,
   layer: layerProp,
   onIdle,
@@ -355,7 +355,6 @@ export default function ProjectMap({
   const baseLayer = useRef<MapLayer | null>(null);
   // Drawing maps and previews have no transit layer.
   const transitOn = Boolean(transit) && !draw && !compact && !frame;
-  const transitNetwork = transit?.network ?? true;
   const transitSpeeds = transit?.speeds ?? false;
   // Its code, once it's first turned on.
   const kitRef = useRef<TransitKit | null>(null);
@@ -431,19 +430,18 @@ export default function ProjectMap({
     layer,
     tone: baseTone,
     transit: transitOn,
-    network: transitNetwork,
     speeds: transitSpeeds,
     selecting: false,
     osmSelecting: false,
   });
   /** The whole style: the base map, the transit layer, the candidates, the projects. */
   const compose = (): maplibregl.StyleSpecification => {
-    const { layer, tone, transit, network, speeds, selecting, osmSelecting } = styleInputs.current;
+    const { layer, tone, transit, speeds, selecting, osmSelecting } = styleInputs.current;
     const base = baseJson.current;
     let style = !base ? blankStyle : layer === "standard" ? localize(base, tone, namedCities(marksRef.current)) : base;
     const kit = kitRef.current;
     if (transit && kit) {
-      style = kit.withTransit(style, tone, network, transitQuiet.current, speeds);
+      style = kit.withTransit(style, tone, transitQuiet.current, speeds);
       style = kit.withBusRoute(style, mapRef.current);
     }
     // What the map placed itself (the road signs, the marks keeping labels
@@ -1016,19 +1014,18 @@ export default function ProjectMap({
     Object.assign(styleInputs.current, {
       tone: baseTone,
       transit: withTransit,
-      network: transitNetwork,
       speeds: transitSpeeds,
     });
     const map = mapRef.current;
     if (!styled || !map) return;
     if (!transitOn) states.current.set("data-transit-network", null);
     // The theme sets the focus ring's colour.
-    const signature = [baseTone, theme, withTransit, transitNetwork, transitSpeeds].join();
+    const signature = [baseTone, theme, withTransit, transitSpeeds].join();
     const first = !composed.current;
     if (signature === composed.current) return;
     composed.current = signature;
     if (!first) restyle.current();
-  }, [styled, baseTone, theme, transitOn, transitNetwork, transitSpeeds, kit]);
+  }, [styled, baseTone, theme, transitOn, transitSpeeds, kit]);
   useEffect(() => {
     transitQuiet.current = quietTransit;
     const map = mapRef.current;
@@ -1546,7 +1543,7 @@ export default function ProjectMap({
         </div>
       )}
       {legend && !compact && !draw && !bare && (
-        <MapLegend offset={legendOffset} uncertain={legendUncertain} speeds={legendSpeeds} tone={baseTone} />
+        <MapLegend offset={legendOffset} uncertain={legendUncertain} transit={legendTransit} tone={baseTone} />
       )}
       {bare
         ? null

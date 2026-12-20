@@ -48,12 +48,14 @@ export type TransitEdge = {
   points: number[];
   /** Its lines' badges (`code~hex,…`), where it carries them. */
   badges?: string;
-  /** In the speed view, a railway being built (dashed, under those running). */
-  building?: boolean;
 };
 
-/** What a set of corridors is: the network's, or the speed view's (one line a corridor, coloured by its limit). */
-export type TransitKind = "network" | "speeds";
+/**
+ * What a set of corridors is: the network's; the speed view's (one line a
+ * corridor, coloured by its limit); or the railways being built, one line
+ * each, dashed, drawn under either.
+ */
+export type TransitKind = "network" | "speeds" | "building";
 
 /** How the network shows: the tone, stepped back or not, lines brought out (by corridor, a bit a slot), or hidden. */
 export type TransitLook = {
@@ -76,7 +78,7 @@ type Region = {
   vao: WebGLVertexArrayObject;
   buffers: WebGLBuffer[];
   indexType: number;
-  /** By group (a mode; in the speed view, a mode's running lines or those being built): its casings, and its strands slot by slot. */
+  /** By group (a mode): its casings, and its strands slot by slot. */
   ranges: Map<string, { casing: Range; strands: Range[] }>;
 };
 
@@ -93,17 +95,15 @@ const hexRgb = (hex: string): [number, number, number] => {
 };
 const unit = ([r, g, b]: number[]): [number, number, number, number] => [r / 255, g / 255, b / 255, 1];
 
-/** How a set's corridors are grouped and drawn, bottom up: the network's by mode, with its slots; the speed view's, those being built under those running, by mode. */
+/** How a set's corridors are grouped and drawn, bottom up: the network's by mode, with its slots; the speed view's and the railways being built, one line a corridor, by mode. */
 function groupsOf(kind: TransitKind, edges: TransitEdge[]) {
-  if (kind === "speeds")
-    return [true, false].flatMap((building) =>
-      speedModes.map((mode) => ({
-        key: building ? `${mode}|building` : mode,
-        edges: edges.filter((edge) => edge.mode === mode && Boolean(edge.building) === building),
-        slots: 1,
-        cap: building ? ("butt" as const) : ("round" as const),
-      })),
-    );
+  if (kind !== "network")
+    return speedModes.map((mode) => ({
+      key: mode as string,
+      edges: edges.filter((edge) => edge.mode === mode),
+      slots: 1,
+      cap: kind === "building" ? ("butt" as const) : ("round" as const),
+    }));
   return modes.map((mode) => ({
     key: mode as string,
     edges: edges.filter((edge) => edge.mode === mode),
@@ -297,21 +297,20 @@ export class TransitLines {
       gl.uniform1f(u.u_opacity, options.opacity);
       gl.uniform2fv(u.u_dashes, options.dashes);
     };
-    if (this.kind === "speeds") {
-      // Those being built under those running, mode by mode.
-      for (const building of [true, false])
-        for (const mode of speedModes) {
-          if (zoom < speedMinZoom[mode]) continue;
-          const group = building ? `${mode}|building` : mode;
-          const width = ladderAt(speedWidths[mode], zoom);
-          if (zoom >= Math.max(speedMinZoom[mode], transitMinZoom.rail)) {
-            set({ width, spacing: 0, casing: 2.4, shifted: false, slot: -1, color: unit(hexRgb(palette.casing)), keep: 1, opacity: building ? buildingCasingOpacity : 1, dashes: [0, 0] });
-            each((ranges) => ranges.casing, group);
-          }
-          const dashes: [number, number] = building ? [buildingDashes[0] * width, buildingDashes[1] * width] : [0, 0];
-          set({ width, spacing: 0, casing: -1, shifted: false, slot: -1, color: null, keep: quiet ? speedQuietStrength : 1, opacity: 1, dashes });
-          each((ranges) => ranges.strands[0], group);
+    if (this.kind !== "network") {
+      // One line a corridor, mode by mode; those being built dashed, on a fainter casing.
+      const building = this.kind === "building";
+      for (const mode of speedModes) {
+        if (zoom < speedMinZoom[mode]) continue;
+        const width = ladderAt(speedWidths[mode], zoom);
+        if (zoom >= Math.max(speedMinZoom[mode], transitMinZoom.rail)) {
+          set({ width, spacing: 0, casing: 2.4, shifted: false, slot: -1, color: unit(hexRgb(palette.casing)), keep: 1, opacity: building ? buildingCasingOpacity : 1, dashes: [0, 0] });
+          each((ranges) => ranges.casing, mode);
         }
+        const dashes: [number, number] = building ? [buildingDashes[0] * width, buildingDashes[1] * width] : [0, 0];
+        set({ width, spacing: 0, casing: -1, shifted: false, slot: -1, color: null, keep: quiet ? speedQuietStrength : 1, opacity: 1, dashes });
+        each((ranges) => ranges.strands[0], mode);
+      }
       gl.bindVertexArray(null);
       return;
     }

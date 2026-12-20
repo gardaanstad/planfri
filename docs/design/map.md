@@ -55,18 +55,35 @@ arrows from 14; line codes show only close in (zoom 15, buses 16), and a
 code that would overlap another is left out. Vehicles of lines not brought
 out fade to a quarter and lose their codes. Turned on, the layer clears
 the map for itself: projects go off and the sidebar collapses (on phones,
-the list's sheet folds down); turned off, both come back as they were.
+the list's sheet folds down); turned off, both come back as they were. It's on for the visit only: a
+page loaded afresh opens with it off, the projects and the list back as
+they were before it.
 While it's on, a bar stands over the map's top, centred in the map in
 sight: on desktop a `mapTile` 54px tall in line with the corner card, on
-phones a tile as the map's bar is, 44px and 8px under it. It holds three
-checkbox cells (`tileCell` with `cellWashLabel`, a `CheckBox` and the label
-in `text-ui`, muted, in ink while checked): "Prosjekter" (off as the layer
-turns on; checked, it brings the sidebar or sheet back too, and unchecked
-sends it away), "Linjer" (its lines, stations and names with them) and
-"Kjøretøy", then a hairline and ✕, which turns the layer off. Their washes
-stand 8px in from the tile's edges on desktop (4px on phones), the
-hairline 8px after the last checkbox's wash and 6px before the ✕'s (4px and
-2px on phones), so the ✕'s wash reads as far from it as from the tile's edge. With the
+phones a tile as the map's bar is, 44px and 8px under it. Its lines, stations
+and names always show; the bar first says how the lines are drawn, a
+segmented control 36px tall as the washes are (`tileSegmentedFrame`,
+`tileSegmentedOption`, a radio group the arrows step through): "Linjer" (by
+what runs on them, as above) or "Fartsgrenser" ("Fart" on phones; the speed
+view: what runs on rails, each corridor one line in its limit's colour, blue
+for slow to red past 200, grey where none is known, plates with the limit
+along the longer stretches). Then two checkbox cells (`tileCell` with `cellWashLabel`, a
+`CheckBox` and the label in `text-ui`, muted, in ink while checked):
+"Prosjekter" (off as the layer turns on; checked, it brings the sidebar or
+sheet back too, and unchecked sends it away) and "Kjøretøy", then a hairline
+and ✕, which turns the layer off. The track and washes stand 8px in from the
+tile's edges on desktop (4px on phones), the hairline 8px after the last
+checkbox's wash and 6px before the ✕'s (4px and 2px on phones), so the ✕'s
+wash reads as far from it as from the tile's edge.
+
+Railways being built draw in either view, under what runs: one dashed line
+each on a fainter casing, in the line view in Under bygging's colour (as
+their projects are), in the speed view in the colour of the limit they're
+built for. Hovered, one is named as a project is (its project's title, then
+its mode or limit and when it opens), and a press opens its project, even
+while projects are off. The legend's last section follows the view: "Bane
+under bygging" in the line view, the speed scale and its greys in the speed
+view. With the
 sidebar collapsed, Tidsreise's floating slider stands under it. A
 vehicle's card opens on it with a press,
 with the card's border and `shadow-popover`, over the projects while open.

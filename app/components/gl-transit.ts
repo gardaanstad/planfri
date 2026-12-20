@@ -6,6 +6,7 @@
  * lines brought out, as the network's index lists the corridors showing
  * each, a bit a slot).
  */
+import { statuses } from "../lib/data";
 import { speedColor, transitFiles, type TransitMode } from "../lib/transit";
 import type { TransitTone } from "../lib/transit-look";
 import { readPacked } from "../lib/transit-pack";
@@ -105,11 +106,12 @@ export const drawnEdge = ({ id, mode, shift, strands, points, badges }: TransitC
 
 /** A stretch of the speed view (speeds.json), or a railway being built (construction.json), as the page keeps it. */
 export type SpeedCorridor = TransitEdge & {
-  /** Its limit (km/t; 0 unknown). */
+  /** Its limit (km/t; 0 unknown): on a railway being built, the one it's built for. */
   speed: number;
   /** Its corridor's entry in sections.json, where it runs. */
   section: number | null;
   /** A railway being built: its place in construction.json, and its name. */
+  building?: boolean;
   line: number | null;
   name?: string;
   /** Long enough for a plate with its limit. */
@@ -120,53 +122,60 @@ export type SpeedCorridor = TransitEdge & {
 
 type SpeedFeature = { properties: Record<string, string | number>; geometry: { type: string; coordinates: [number, number][] } };
 
-let speedsRead: Promise<{ speeds: SpeedFeature[]; construction: SpeedFeature[] }> | null = null;
-/** The speed view's stretches and the railways being built, read once; again after a failure. */
-function speedFeatures() {
-  speedsRead ??= Promise.all([
-    readPacked<{ features: SpeedFeature[] }>(transitFiles.speeds),
-    readPacked<{ features: SpeedFeature[] }>(transitFiles.construction),
-  ])
-    .then(([speeds, construction]) => ({ speeds: speeds.features, construction: construction.features }))
-    .catch((error: unknown) => {
-      speedsRead = null;
-      throw error;
-    });
-  return speedsRead;
-}
+const readFeatures = (file: string) => {
+  let read: Promise<SpeedFeature[]> | null = null;
+  return () =>
+    (read ??= readPacked<{ features: SpeedFeature[] }>(file)
+      .then(({ features }) => features)
+      .catch((error: unknown) => {
+        read = null;
+        throw error;
+      }));
+};
+/** The speed view's stretches, and the railways being built, each read once; again after a failure. */
+const speedFeatures = readFeatures(transitFiles.speeds);
+const constructionFeatures = readFeatures(transitFiles.construction);
 
-/** The speed view's corridors in a tone: each one line, in its limit's colour; those being built first. */
-export async function speedCorridors(tone: TransitTone): Promise<SpeedCorridor[]> {
-  const { speeds, construction } = await speedFeatures();
-  let id = 0;
-  const corridor = (feature: SpeedFeature, building: boolean): SpeedCorridor | null => {
-    const { properties: p, geometry } = feature;
-    if (geometry.type !== "LineString" || geometry.coordinates.length < 2) return null;
-    const speed = Number(p.v) || 0;
-    return {
-      id: id++,
-      mode: p.m as TransitMode,
-      shift: 0,
-      strands: [{ at: 0, color: speedColor(speed, tone) }],
-      points: geometry.coordinates.flatMap(([lng, lat]) => worldOf([lat, lng])),
-      ...(building && { building: true }),
-      speed,
-      section: typeof p.h === "number" ? p.h : null,
-      line: building && typeof p.c === "number" ? p.c : null,
-      ...(typeof p.n === "string" && { name: p.n }),
-      plate: "t" in p,
-      ...(building && { feature: feature as unknown as SpeedCorridor["feature"] }),
-    };
+function corridorOf(feature: SpeedFeature, id: number, color: string, building: boolean): SpeedCorridor | null {
+  const { properties: p, geometry } = feature;
+  if (geometry.type !== "LineString" || geometry.coordinates.length < 2) return null;
+  return {
+    id,
+    mode: p.m as TransitMode,
+    shift: 0,
+    strands: [{ at: 0, color }],
+    points: geometry.coordinates.flatMap(([lng, lat]) => worldOf([lat, lng])),
+    ...(building && { building: true }),
+    speed: Number(p.v) || 0,
+    section: typeof p.h === "number" ? p.h : null,
+    line: building && typeof p.c === "number" ? p.c : null,
+    ...(typeof p.n === "string" && { name: p.n }),
+    plate: "t" in p,
+    ...(building && { feature: feature as unknown as SpeedCorridor["feature"] }),
   };
-  return [...construction.flatMap((feature) => corridor(feature, true) ?? []), ...speeds.flatMap((feature) => corridor(feature, false) ?? [])];
 }
 
-/** A speed corridor as the renderer draws it. */
+/** The speed view's corridors in a tone: each one line, in its limit's colour. */
+export async function speedCorridors(tone: TransitTone): Promise<SpeedCorridor[]> {
+  return (await speedFeatures()).flatMap((feature, id) => corridorOf(feature, id, speedColor(Number(feature.properties.v) || 0, tone), false) ?? []);
+}
+
+/**
+ * The railways being built, in a tone: in the speed view in the colour of
+ * the limit they're built for, else in Under bygging's, as their projects
+ * are on the map.
+ */
+export async function buildingCorridors(tone: TransitTone, speeds: boolean): Promise<SpeedCorridor[]> {
+  const color = (feature: SpeedFeature) =>
+    speeds ? speedColor(Number(feature.properties.v) || 0, tone) : statuses.construction.color;
+  return (await constructionFeatures()).flatMap((feature, id) => corridorOf(feature, id, color(feature), true) ?? []);
+}
+
+/** A corridor of the speed view, or a railway being built, as the renderer draws it. */
 export const drawnSpeedEdge = (corridor: SpeedCorridor): TransitEdge => ({
   id: corridor.id,
   mode: corridor.mode,
   shift: 0,
   strands: corridor.strands,
   points: corridor.points,
-  ...(corridor.building && { building: true }),
 });

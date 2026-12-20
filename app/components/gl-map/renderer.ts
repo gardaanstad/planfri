@@ -1315,6 +1315,11 @@ export class GlRenderer {
   private get transit() {
     return (this.transitLook?.speeds ? this.transitSets.speeds : this.transitSets.network) ?? null;
   }
+  /** The railways being built, under what runs, in either view; then what runs. */
+  private drawTransit(camera: Camera, px: [number, number], dpr: number) {
+    this.transitSets.building?.draw(camera, px, dpr);
+    this.transit?.draw(camera, px, dpr);
+  }
 
   // Images the page places (the transit layer's stations, names and
   // badges): over the base map and its labels, under the projects.
@@ -1567,7 +1572,7 @@ export class GlRenderer {
       : this.manifest
         ? this.drawBase(this.manifest, px)
         : (this.clear(plainGround[this.tone]), { complete: true, drawn: 0, fading: false });
-    if (this.raster || !this.manifest) this.transit?.draw(camera, px, dpr);
+    if (this.raster || !this.manifest) this.drawTransit(camera, px, dpr);
     this.images?.draw(camera, px);
     // The projects' shapes, then their dots, over the base map.
     if (this.strokes.length) this.drawProjects(px);
@@ -1711,7 +1716,7 @@ export class GlRenderer {
     // The roads' plates once the map is still and all its tiles are in;
     // then labels, each tile's at its step, over every tile's shapes.
     if (!this.moving && complete && this.loading.size === 0 && this.signsStale) this.updateSigns(drawn);
-    this.transit?.draw(camera, px, dpr);
+    this.drawTransit(camera, px, dpr);
     this.updateLabels(drawn);
     const text = this.programs.text;
     gl.useProgram(text.program);

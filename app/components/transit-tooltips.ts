@@ -9,6 +9,7 @@ import {
   speedColor,
   textOn,
   type TransitLine,
+  type TransitMode,
   transitModeLabels,
 } from "../lib/transit";
 import { finishYear, type ListProject } from "../lib/data";
@@ -101,12 +102,13 @@ function standing(project: Pick<ListProject, "status" | "year">) {
 }
 
 /**
- * A railway being built, in the speed view, as a project's name is shown:
- * the project Planfri has for it (or the line's name), then the limit it's
- * built for and when it opens.
+ * A railway being built, as a project's name is shown: the project Planfri
+ * has for it (or the line's name), then in the speed view the limit it's
+ * built for, else what will run on it, and when it opens.
  */
 export function constructionTooltip(
-  kmh: number,
+  kmh: number | null,
+  mode: TransitMode,
   name: string | undefined,
   project: Pick<ListProject, "title" | "status" | "year"> | null,
   tone: "light" | "dark",
@@ -117,7 +119,7 @@ export function constructionTooltip(
   title.textContent = project?.title ?? name ?? "Bane under bygging";
   const meta = document.createElement("span");
   meta.className = "mt-0.5 flex items-center gap-1 whitespace-nowrap text-xs text-muted tabular-nums";
-  meta.append(limitOf(kmh, tone), ` · ${project ? standing(project) : "Under bygging"}`);
+  meta.append(kmh == null ? transitModeLabels[mode] : limitOf(kmh, tone), ` · ${project ? standing(project) : "Under bygging"}`);
   tooltip.append(title, meta);
   return tooltip;
 }

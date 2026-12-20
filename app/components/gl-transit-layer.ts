@@ -20,7 +20,7 @@ import { loadSections, sectionAt } from "../lib/transit-sections";
 import { transitStrandSpacing, transitStrandWidths } from "../lib/transit";
 import type { GlMap } from "./gl-map/gl-map";
 import { factorAt } from "./gl-map/images";
-import { drawnEdge, drawnSpeedEdge, type SpeedCorridor, speedCorridors, type TransitCorridor, transitCorridors, transitLook } from "./gl-transit";
+import { buildingCorridors, drawnEdge, drawnSpeedEdge, type SpeedCorridor, speedCorridors, type TransitCorridor, transitCorridors, transitLook } from "./gl-transit";
 import { TransitMarks, transitMarkPoints } from "./gl-transit-marks";
 import type { TransitLayer, TransitStation } from "./map-transit";
 import { mapTooltip, type MapTooltip } from "./map-tooltip";
@@ -65,7 +65,6 @@ export function useGlTransit(
     onSelect: transit?.onSelect,
     cover: transit?.cover,
     lines: transit?.lines ?? null,
-    shown: transit?.network ?? true,
     selected: transit?.selectedId ?? null,
     projects: transit?.projects ?? null,
     onProject: transit?.onProject,
@@ -76,15 +75,43 @@ export function useGlTransit(
       onSelect: transit?.onSelect,
       cover: transit?.cover,
       lines: transit?.lines ?? null,
-      shown: transit?.network ?? true,
       selected: transit?.selectedId ?? null,
       projects: transit?.projects ?? null,
       onProject: transit?.onProject,
       tone,
     };
   });
-  // The speed view's corridors while it's on, in the tone's colours.
+  // The railways being built, in either view: in the speed view in their
+  // limits' colours, else in their modes'.
   const speedView = on && Boolean(transit?.speeds);
+  const [building, setBuilding] = useState<SpeedCorridor[] | null>(null);
+  const buildingRef = useRef(building);
+  useEffect(() => {
+    buildingRef.current = building;
+  });
+  useEffect(() => {
+    if (!map || !on) return;
+    let gone = false;
+    buildingCorridors(tone, speedView).then(
+      (corridors) => {
+        if (gone) return;
+        map.setTransit(corridors.map(drawnSpeedEdge), "building");
+        setBuilding(corridors);
+      },
+      () => {},
+    );
+    return () => {
+      gone = true;
+    };
+  }, [map, on, tone, speedView]);
+  useEffect(() => {
+    if (!map || !on) return;
+    return () => {
+      map.setTransit(null, "building");
+      setBuilding(null);
+    };
+  }, [map, on]);
+  // The speed view's corridors while it's on, in the tone's colours.
   const [speeds, setSpeeds] = useState<SpeedCorridor[] | null>(null);
   const speedsRef = useRef(speeds);
   useEffect(() => {
@@ -153,7 +180,6 @@ export function useGlTransit(
   }, [map, on]);
 
   // Marks as the layer stands: lines brought out by the panel, else a picked stretch's; the picked and hovered stations.
-  const shown = transit?.network ?? true;
   const highlight = transit?.highlight ?? (vehicleLine ? [vehicleLine] : null) ?? transit?.kept ?? null;
   const highlightKey = highlight?.join() ?? "";
   const pickedStops = transit?.picked ?? noIds;
@@ -161,12 +187,12 @@ export function useGlTransit(
   useEffect(() => {
     if (!map || !network) return;
     const lines = highlightKey ? highlightKey.split(",") : null;
-    const look = { ...transitLook({ tone, shown, quiet, highlight: lines, lines: network.index?.lines ?? null }), speeds: Boolean(speeds) };
+    const look = { ...transitLook({ tone, shown: true, quiet, highlight: lines, lines: network.index?.lines ?? null }), speeds: Boolean(speeds) };
     map.setTransitLook(look);
     const stations = (stops: string[]) => new Set(stops.flatMap((stop) => network.index?.stations.get(stop) ?? []));
     network.marks.setState({
       tone,
-      shown,
+      shown: true,
       quiet,
       lit: look.dimmed ? new Set(look.lit.map(([id]) => id)) : null,
       picked: stations(pickedKey ? pickedKey.split(",") : []),
@@ -174,7 +200,7 @@ export function useGlTransit(
       speeds,
     });
     vehicles.current?.fade(lines);
-  }, [map, network, tone, shown, quiet, highlightKey, pickedKey, hovered, speeds]);
+  }, [map, network, tone, quiet, highlightKey, pickedKey, hovered, speeds]);
 
   // Live vehicles, once the lines that colour them are in, unless hidden.
   const highlightKeyRef = useRef(highlightKey);
@@ -212,7 +238,6 @@ export function useGlTransit(
     const coarse = window.matchMedia("(pointer: coarse)").matches;
     const element = map.container;
     const stationOf = (at: XY): TransitStation | null => {
-      if (!handlers.current.shown) return null;
       const found = marks.stationAt(at, coarse ? 18 : 10);
       return found && { kind: "station", id: found.stop, name: found.name, mode: found.mode, point: pointOf(found.world) };
     };
@@ -220,17 +245,18 @@ export function useGlTransit(
     let matched: { projects: ListProject[]; lines: Map<number, string> } | null = null;
     const projectOf = (corridor: SpeedCorridor) => {
       const projects = handlers.current.projects;
-      const all = speedsRef.current;
+      const all = buildingRef.current;
       if (corridor.line == null || !projects || !all) return null;
       if (matched?.projects !== projects)
         matched = { projects, lines: matchConstruction(all.flatMap((each) => each.feature ?? []), projects) };
       const id = matched.lines.get(corridor.line);
       return (id && projects.find((project) => project.id === id)) || null;
     };
-    // The speed view's stretch under a point: its limit, or a railway being built.
+    // The stretch under a point of one line a corridor: in the speed view
+    // its limit, or a railway being built (in the line view, only those).
     const speedAt = (at: XY) => {
-      const all = speedsRef.current;
-      if (!handlers.current.shown || !all) return null;
+      const all = [...(buildingRef.current ?? []), ...(speedsRef.current ?? [])];
+      if (!all.length) return null;
       const view = map.surface.view();
       const world: XY = [(at[0] + view.left) / view.scale, (at[1] + view.top) / view.scale];
       const reach = coarse ? 10 : 4;
@@ -249,7 +275,6 @@ export function useGlTransit(
     };
     // The corridor under a point: the nearest whose strands it's within reach of.
     const corridorAt = (at: XY) => {
-      if (!handlers.current.shown) return null;
       const view = map.surface.view();
       const world: XY = [(at[0] + view.left) / view.scale, (at[1] + view.top) / view.scale];
       const reach = coarse ? 10 : 4;
@@ -341,12 +366,24 @@ export function useGlTransit(
             return hoverOn({
               key: `building:${stretch.speed}:${project?.id ?? stretch.name ?? ""}`,
               at: here,
-              content: () => constructionTooltip(stretch.speed, stretch.name, project, tone),
+              content: () => constructionTooltip(stretch.speed, stretch.mode, stretch.name, project, tone),
               plain: true,
             });
           return hoverOn(stretch ? { key: `speed:${stretch.speed}`, at: here, content: () => speedTooltip(stretch.speed, tone), plain: true } : null);
         }
         const corridor = station ? null : corridorAt(point);
+        // Under what runs, a railway being built, and the project it is.
+        const coming = station || corridor ? null : speedAt(point);
+        if (coming) {
+          const project = projectOf(coming);
+          element.classList.toggle("is-over-transit", Boolean(project));
+          return hoverOn({
+            key: `coming:${project?.id ?? coming.name ?? ""}`,
+            at: here,
+            content: () => constructionTooltip(null, coming.mode, coming.name, project, tone),
+            plain: true,
+          });
+        }
         element.classList.toggle("is-over-transit", Boolean(station || corridor?.section != null));
         if (station)
           return hoverOn({
@@ -365,11 +402,13 @@ export function useGlTransit(
         const station = stationOf(at);
         picked.current = station?.point ?? null;
         if (station) return handlers.current.onSelect?.(station);
-        const stretch = speedsRef.current ? speedAt(at) : null;
+        // In the line view, what runs over what's being built.
+        const running = speedsRef.current ? null : corridorAt(at);
+        const stretch = running ? null : speedAt(at);
         // A railway being built opens its project.
         const project = stretch?.building ? projectOf(stretch) : null;
         if (project && handlers.current.onProject) return handlers.current.onProject(project.id);
-        const corridor = speedsRef.current ? stretch : corridorAt(at);
+        const corridor = running ?? stretch;
         if (corridor?.section != null) {
           const { section, mode } = corridor;
           const point = map.surface.unproject(at);

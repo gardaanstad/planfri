@@ -1,7 +1,16 @@
 "use client";
 import { X } from "lucide-react";
+import { type KeyboardEvent, useRef } from "react";
 import { cx } from "../lib/cn";
-import { cellWash, cellWashLabel, cellWashLabelTight, mapTile, tileCell } from "../lib/ui";
+import {
+  cellWash,
+  cellWashLabel,
+  cellWashLabelTight,
+  mapTile,
+  tileCell,
+  tileSegmentedFrame,
+  tileSegmentedOption,
+} from "../lib/ui";
 import { CheckBox } from "./check-box";
 
 // Each cell fills the tile's height, its wash 36px tall: on desktop 8px in
@@ -10,43 +19,54 @@ import { CheckBox } from "./check-box";
 const cell = cx(tileCell, "h-full aria-checked:text-ink");
 
 /**
- * The transit layer's bar over the top of the map, while it's on: what the
- * map shows with it (projects, off as it turns on, its lines, their speed
- * limits, and its vehicles), and a way to turn it off.
+ * The transit layer's bar over the top of the map, while it's on. Its lines
+ * always show; first, how they're drawn: by what runs on them (Linjer) or
+ * by their speed limits (Fartsgrenser), the railways being built dashed in
+ * either. Then what else the map shows with them (the projects, off as the
+ * layer turns on, and the live vehicles), and a way to turn it off.
  */
 export function TransitBar({
-  projects,
-  onProjects,
-  lines,
-  onLines,
-  vehicles,
-  onVehicles,
   speeds,
   onSpeeds,
+  projects,
+  onProjects,
+  vehicles,
+  onVehicles,
   onClose,
   phone = false,
   className,
 }: {
-  projects: boolean;
-  onProjects: () => void;
-  lines: boolean;
-  onLines: () => void;
-  vehicles: boolean;
-  onVehicles: () => void;
   /** The speed view: the lines coloured by their speed limits. */
   speeds: boolean;
-  onSpeeds: () => void;
+  onSpeeds: (speeds: boolean) => void;
+  projects: boolean;
+  onProjects: () => void;
+  vehicles: boolean;
+  onVehicles: () => void;
   onClose: () => void;
   phone?: boolean;
   className?: string;
 }) {
-  const chips: { label: string; short?: string; on: boolean; toggle: () => void }[] = [
-    { label: "Prosjekter", on: projects, toggle: onProjects },
-    { label: "Linjer", on: lines, toggle: onLines },
+  const views: { label: string; short?: string; speeds: boolean }[] = [
+    { label: "Linjer", speeds: false },
     // On phones, short, for the row to fit.
-    { label: "Fartsgrenser", short: "Fart", on: speeds, toggle: onSpeeds },
+    { label: "Fartsgrenser", short: "Fart", speeds: true },
+  ];
+  const chips: { label: string; on: boolean; toggle: () => void }[] = [
+    { label: "Prosjekter", on: projects, toggle: onProjects },
     { label: "Kjøretøy", on: vehicles, toggle: onVehicles },
   ];
+  // A radio group: one stop for Tab, arrows between its options.
+  const viewRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const step = (event: KeyboardEvent) => {
+    const keys: Record<string, number> = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 };
+    const by = keys[event.key];
+    if (!by) return;
+    event.preventDefault();
+    const next = (views.findIndex((view) => view.speeds === speeds) + by + views.length) % views.length;
+    onSpeeds(views[next].speeds);
+    viewRefs.current[next]?.focus();
+  };
   return (
     <div
       role="group"
@@ -60,21 +80,45 @@ export function TransitBar({
         className,
       )}
     >
-      {/* On the narrowest phones, the switches scroll; the ✕ stays. */}
+      {/* On the narrowest phones, the choices scroll; the ✕ stays. */}
       <div className="flex min-w-0 items-stretch overflow-x-auto [scrollbar-width:none]">
+        <div
+          role="radiogroup"
+          aria-label="Linjenes farger"
+          className={cx(tileSegmentedFrame, phone ? "mx-0.5" : "mr-1.5 ml-0.5")}
+          onKeyDown={step}
+          data-transit-view={speeds ? "speeds" : "lines"}
+        >
+          {views.map((view, i) => (
+            <button
+              key={view.label}
+              ref={(element) => {
+                viewRefs.current[i] = element;
+              }}
+              type="button"
+              role="radio"
+              aria-checked={view.speeds === speeds}
+              aria-label={phone && view.short ? view.label : undefined}
+              tabIndex={view.speeds === speeds ? 0 : -1}
+              className={tileSegmentedOption}
+              onClick={() => onSpeeds(view.speeds)}
+            >
+              {(phone && view.short) || view.label}
+            </button>
+          ))}
+        </div>
         {chips.map((chip) => (
           <button
             key={chip.label}
             type="button"
             role="checkbox"
             aria-checked={chip.on}
-            aria-label={phone && chip.short ? chip.label : undefined}
             className={cell}
             onClick={chip.toggle}
           >
             <span className={phone ? cellWashLabelTight : cellWashLabel}>
               <CheckBox checked={chip.on} />
-              {(phone && chip.short) || chip.label}
+              {chip.label}
             </span>
           </button>
         ))}

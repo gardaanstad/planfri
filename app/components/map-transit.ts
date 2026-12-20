@@ -49,13 +49,11 @@ export type TransitCover = { left: number; top: number; right: number; bottom: n
 export type TransitLayer = {
   /** Lines by id, for vehicles' colours, once loaded. */
   lines: Map<string, TransitLine> | null;
-  /** Whether its lines, stations and names show. */
-  network: boolean;
   /** Whether its live vehicles show; hidden, they aren't followed at all. */
   vehicles: boolean;
   /** The speed view: each corridor one line, coloured by its speed limit. */
   speeds?: boolean;
-  /** Every project, for the speed view's railways being built to name theirs. */
+  /** Every project, for the railways being built to name theirs. */
   projects?: ListProject[];
   /** Opens a project, as a railway being built that's its is pressed. */
   onProject?: (id: string) => void;
@@ -175,7 +173,7 @@ export function useTransitLayer(
   const transitHovered = useRef<string | null>(null);
   const transitKept = useRef<string[] | null>(transit?.kept ?? null);
   const transitLinesRef = useRef(transit?.lines ?? null);
-  const transitNetworkRef = useRef(transit?.network ?? true);
+  const transitSpeedsRef = useRef(transitSpeeds);
   const transitProjectsRef = useRef(transit?.projects ?? null);
   const transitOnProject = useRef(transit?.onProject);
   const vehicleOpen = useRef(false);
@@ -190,12 +188,12 @@ export function useTransitLayer(
       transitKept.current,
   });
   // In the speed view, vehicles ride its one line a corridor rather than
-  // their strands, and the railways being built are read, to name their
-  // projects.
+  // their strands. The railways being built, drawn in either view, are
+  // read, to name their projects.
   useEffect(() => {
     if (!kit) return;
     kit.collapseVehicleStrands(transitOn && transitSpeeds);
-    if (transitOn && transitSpeeds)
+    if (transitOn)
       kit.loadConstruction().catch(() => {
         /* Unnamed: they still draw. */
       });
@@ -260,7 +258,7 @@ export function useTransitLayer(
     transitSelect.current = transit?.onSelect;
     transitCover.current = transit?.cover;
     transitLinesRef.current = transit?.lines ?? null;
-    transitNetworkRef.current = transit?.network ?? true;
+    transitSpeedsRef.current = transitSpeeds;
     transitProjectsRef.current = transit?.projects ?? null;
     transitOnProject.current = transit?.onProject;
   });
@@ -294,8 +292,7 @@ export function useTransitLayer(
       [x + reach, y + reach],
     ];
     const pick = (at: XY): TransitStation | null => {
-      // Hidden lines take their stations with them, drawn yet or not.
-      if (!transitNetworkRef.current || !map.getLayer(transitStationLayer)) return null;
+      if (!map.getLayer(transitStationLayer)) return null;
       const found = map.queryRenderedFeatures(box(at, coarse ? 18 : 10), {
         layers: [transitStationLayer, transitLabelLayer],
       });
@@ -320,7 +317,6 @@ export function useTransitLayer(
     // strand: a bundle is named whole, whichever of its strands the
     // pointer is on.
     const corridorAt = (at: XY) => {
-      if (!transitNetworkRef.current) return null;
       const layers = corridorLayers.filter((id) => map.getLayer(id));
       if (!layers.length) return null;
       for (const feature of map.queryRenderedFeatures(box(at, coarse ? 10 : 4), { layers })) {
@@ -487,7 +483,7 @@ export function useTransitLayer(
         Boolean(station || corridor?.h != null || corridor?.building?.project),
       );
       const tone = styleNow.current.tone();
-      if (station && corridor?.speed != null) {
+      if (station && corridor?.speed != null && !corridor.building && transitSpeedsRef.current) {
         const { speed } = corridor;
         const unnamed = !named(station);
         return hoverOn({
@@ -519,11 +515,12 @@ export function useTransitLayer(
         });
       }
       if (corridor?.building) {
-        const { speed, building } = corridor;
+        const { speed, building, mode } = corridor;
+        const limit = transitSpeedsRef.current ? (speed ?? 0) : null;
         return hoverOn({
-          key: `building:${speed}:${building.project?.id ?? building.name ?? ""}`,
+          key: `building:${limit}:${building.project?.id ?? building.name ?? ""}`,
           at: here,
-          content: () => constructionTooltip(speed ?? 0, building.name, building.project, tone),
+          content: () => constructionTooltip(limit, mode, building.name, building.project, tone),
           lines: null,
           plain: true,
         });

@@ -85,12 +85,26 @@ export const noteFrame = "flex items-stretch rounded-xl bg-accent-soft/60";
  * in ink and medium (`aria-pressed` or `aria-checked`).
  */
 export const segmentedFrame = "inline-flex items-stretch gap-0.5 rounded-lg bg-surface-muted p-0.5";
-export const segmentedCell = cx(
+const segmentedCellTone = cx(
   "relative inline-flex items-center justify-center gap-1.5 rounded-md text-muted",
   "hover:text-ink",
   "aria-pressed:font-medium aria-pressed:bg-surface aria-pressed:text-ink aria-pressed:shadow-xs",
   "aria-checked:bg-surface aria-checked:font-medium aria-checked:text-ink aria-checked:shadow-xs",
-  "pointer-coarse:min-h-10",
+);
+export const segmentedCell = cx(segmentedCellTone, "pointer-coarse:min-h-10");
+/**
+ * A segmented control in a tile, beside its `cellWashLabel` cells (the
+ * transit bar's Linjer / Fartsgrenser): its track 36px tall as their washes
+ * are, on phones too, its options in the bar's `text-ui`. Pressed on touch,
+ * an option not chosen washes as a cell does; focused from the keyboard,
+ * the ring stays inside the track.
+ */
+export const tileSegmentedFrame = cx(segmentedFrame, "h-9 shrink-0 self-center");
+export const tileSegmentedOption = cx(
+  segmentedCellTone,
+  "h-8 px-2.5 text-ui whitespace-nowrap",
+  "pointer-coarse:active:not-aria-checked:bg-ink/[0.05]",
+  "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus",
 );
 /** `segmentedCell` at its usual height and padding. */
 export const segmentedOption = cx(segmentedCell, "min-h-8 px-3");
