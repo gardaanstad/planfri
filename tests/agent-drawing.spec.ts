@@ -288,6 +288,23 @@ test("routes along the network, keeping to ways of the name asked for and the pr
   expect((far as { error: string }).error).toContain("«Fjell»");
 });
 
+test("a route starts on the line in use, not a stub of removed track beside the station", () => {
+  const ways = [
+    // The line in use, 300 m from the stations.
+    way(1, [[62.4, 9.3], [62.41, 9.3], [62.42, 9.3]], { railway: "rail", name: "Banen" }, [1, 2, 3]),
+    // Stubs of removed track, closer, joined to nothing.
+    way(2, [[62.4, 9.3055], [62.4005, 9.3055]], { railway: "abandoned" }, [11, 12]),
+    way(3, [[62.42, 9.3055], [62.4195, 9.3055]], { railway: "razed" }, [21, 22]),
+  ];
+  const stops: FoundPlace[] = [
+    { asked: "Sør", found: "Sør stasjon", point: [62.4, 9.306] },
+    { asked: "Nord", found: "Nord stasjon", point: [62.42, 9.306] },
+  ];
+  const drawing = routeAlong(ways, stops, { kind: "rail", prefer: ["built"], named: () => false });
+  if ("error" in drawing) throw new Error(drawing.error);
+  expect(drawing.parts.map((part) => part.names[0])).toEqual(["Banen"]);
+});
+
 test("trims a line to the stretch between two places, from the first to the second", () => {
   const line: Point[] = [
     [62.5, 9.3],
@@ -359,6 +376,10 @@ test("knows a route between the ends its title names", () => {
   expect(titleEnds("Sandbukta – Moss – Såstad", [place("Såstad"), place("Moss"), place("Sandbukta")])).toBe(true);
   expect(titleEnds("E18 Lysaker – Ramstadsletta", [place("Lysaker"), place("Sandvika")])).toBe(false);
   expect(titleEnds("Follobanen", [place("Oslo S"), place("Ski")])).toBe(false);
+  // Unspaced dash, and a place spelt a letter apart from the title.
+  expect(titleEnds("Langset–Kleverud", [place("Langset"), place("Kleiverud")])).toBe(true);
+  expect(titleEnds("Langset – Kleverud", [place("Langset"), place("Kleppe")])).toBe(false);
+  expect(titleEnds("Nord-Norgebanen", [place("Nord"), place("Norgebanen")])).toBe(false);
 });
 
 test("the server's own check of a drawing: valid, in its place, over no project", () => {
@@ -501,6 +522,7 @@ test("knows the developers' own map layers and when they name the project", () =
   expect(layerNamed(["Ringeriksbanen"], "Ringeriksbanen")).toBe(true);
   expect(layerNamed(["E6 GSV Enebakkveien, delstrekning 1 fra Ryen til Sandstuveien"], "E6 Enebakkveien Ryen - Sandstuveien")).toBe(true);
   expect(layerNamed(["E39 Mandal-Lyngdal"], "E16 Skaret – Hønefoss")).toBe(false);
+  expect(layerNamed(["Rv.80 Sykkelvei med fortau, Thallekrysset-Snippen (Politihuset)"], "Rv. 80 Thallekrysset–Snippen")).toBe(true);
 });
 
 // ---------------------------------------------------- putting it on the map

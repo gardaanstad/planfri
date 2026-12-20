@@ -915,6 +915,9 @@ async function plotsDrawing(plots: string[]): Promise<Drawing | { error: string 
     if (!at) return { error: `Kartverket has no property at ${located.name}; use "building" or "dot"` };
     found.push({ ...at, place: { asked: plot, found: `${at.id} (${located.name})`, point: located.point } });
   }
+  // Two addresses on one property count it once.
+  for (let i = found.length - 1; i > 0; i--)
+    if (found.findIndex((plot) => plot.id === found[i].id) < i) found.splice(i, 1);
   const sizes = found.map((plot) => ringArea(plot.ring));
   let outline = found[0].ring;
   let kept = sizes[0];

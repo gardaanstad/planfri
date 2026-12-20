@@ -187,8 +187,9 @@ const decode = (text: string) =>
       : (entities[name] ?? whole),
   );
 
+// ASP.NET Web Forms pages (agderfk.no) wrap the whole page in one form.
 const skipped =
-  "script, style, noscript, svg, template, iframe, nav, header, footer, form, aside, button, select, dialog, [aria-hidden=true], [hidden], .visually-hidden, .sr-only, [role=navigation], [role=banner], [role=contentinfo]";
+  "script, style, noscript, svg, template, iframe, nav, header, footer, form:not([id=aspnetForm]), aside, button, select, dialog, [aria-hidden=true], [hidden], .visually-hidden, .sr-only, [role=navigation], [role=banner], [role=contentinfo]";
 const blocks = new Set(
   "p div section article main li ul ol h1 h2 h3 h4 h5 h6 br tr table blockquote figure figcaption dd dt dl hr pre".split(
     " ",
@@ -691,7 +692,12 @@ async function review(
     const changed = keys.filter(
       (key) => !["planfri", "project", "suggestion"].includes(key) && !same(raw[key], was[key]),
     );
-    if (!changed.length) {
+    // A new project waiting in Forslag may be right as it stands: checked
+    // unchanged, `suggest --sure` publishes it (the site takes it unchanged
+    // when it's to be published).
+    if (!changed.length && queued && !projectId)
+      console.log(`Nothing here differs from what it has; with a sure drawing, suggest --sure publishes it as it stands.`);
+    else if (!changed.length) {
       console.log(`Nothing here differs from what it has (${standing.head.split("\n")[0]}); there's nothing to send.`);
       return false;
     }
@@ -942,7 +948,8 @@ async function review(
           grade: assessment.grade,
           how,
           issues: assessment.issues.map((issue) => issue.text),
-          osm: [...new Set(drawing.parts.flatMap((part) => part.ids))].slice(0, 40),
+          // OpenStreetMap's ids only: a layer's URL or an NVDB id isn't one.
+          osm: [...new Set(drawing.parts.flatMap((part) => part.ids))].filter((id) => /^[nwr]\d{1,12}$/.test(id)).slice(0, 40),
         };
       }
     }

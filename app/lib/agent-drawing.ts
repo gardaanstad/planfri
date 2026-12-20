@@ -570,12 +570,25 @@ export function namedIn(tags: OsmTags, text: string) {
 
 // ------------------------------------------------------------ map layers
 
+/** Between a title's ends: a dash, spaced or not ("Thallekrysset–Snippen"); a hyphen only spaced, as names hold it ("Nord-Norge"). */
+const titleDash = /\s*[–—]\s*|\s+-\s+/;
+
+/** Whether two names are one, but for a letter added, dropped or changed ("Kleverud", "Kleiverud"). */
+function nearlySame(a: string, b: string) {
+  if (a === b) return true;
+  if (Math.min(a.length, b.length) < 5 || Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  while (i < a.length && a[i] === b[i]) i++;
+  const [x, y] = [a.slice(i), b.slice(i)];
+  return x.slice(1) === y.slice(1) || x === y.slice(1) || x.slice(1) === y;
+}
+
 /** Whether a layer's names bear the project out: one of them in its title, or the title's two ends among them. */
 export function layerNamed(values: string[], title: string) {
   const names = values.map(foldName).filter((value) => value.length >= 3);
   const words = ` ${foldName(title)} `;
   if (names.some((name) => words.includes(` ${name} `) || name.includes(foldName(title)))) return true;
-  const ends = title.split(/\s+[–—-]\s+/).map(foldName).filter(Boolean);
+  const ends = title.split(titleDash).map(foldName).filter(Boolean);
   if (ends.length < 2) return false;
   const last = (end: string) => end.split(" ").at(-1)!;
   return names.some((name) => name.includes(last(ends[0]))) && names.some((name) => name.includes(last(ends.at(-1)!)));
@@ -943,8 +956,9 @@ function wayCost(
   if (way.kind === "road") cost *= [4, 2, 1.25, 1][way.rank] * (kind === "cycle" ? 2 : 1);
   else if (way.kind === "cycle") cost *= way.rank >= 2 ? 1 : 1.3;
   else cost *= way.rank >= 3 ? 1 : way.rank === 2 ? 1.5 : 4;
+  // Removed track is gone, so a route takes it only where nothing else runs.
   if (!prefer.includes(way.lifecycle))
-    cost *= way.lifecycle === "abandoned" || way.lifecycle === "disused" ? 6 : 1.6;
+    cost *= way.lifecycle === "abandoned" ? 20 : way.lifecycle === "disused" ? 6 : 1.6;
   if ((name || ref) && wayMatches(tags, { name, ref })) cost *= 0.3;
   return cost;
 }
@@ -994,11 +1008,16 @@ export function routeAlong(
 ): Drawing | { error: string } {
   const at = new Map<number, Point>();
   const edges = new Map<number, { to: number; cost: number; length: number; way: number }[]>();
+  // Nodes on ways as far along as the project, which stops snap to first.
+  const current = new Set<number>();
   ways.forEach((way, index) => {
     const cost = wayCost(way.tags, kind, { name, ref, prefer });
     if (!Number.isFinite(cost) || way.nodes.length !== way.points.length) return;
+    const lifecycle = classifyWay(way.tags)?.lifecycle;
+    const isCurrent = lifecycle !== undefined && prefer.includes(lifecycle);
     for (let i = 0; i < way.nodes.length; i++) {
       at.set(way.nodes[i], way.points[i]);
+      if (isCurrent) current.add(way.nodes[i]);
       if (!i) continue;
       const length = distance(way.points[i - 1], way.points[i]);
       const a = way.nodes[i - 1];
@@ -1008,20 +1027,27 @@ export function routeAlong(
     }
   });
   if (!edges.size) return { error: `No ${kind === "any" ? "" : `${kind} `}ways there in OSM` };
-  // Each stop at the network's nearest node, of a way that fits.
+  // Each stop at the network's nearest node, of a way that fits: one as far
+  // along as the project when in reach, so a station beside an old stub of
+  // removed track starts on the line in use.
   const reach = snapReach[kind];
   const snapped: number[] = [];
   const notes: string[] = [];
-  for (const stop of stops) {
-    let best = -1;
-    let bestDistance = Infinity;
-    for (const node of edges.keys()) {
-      const d = distance(stop.point, at.get(node)!);
-      if (d < bestDistance) {
-        best = node;
-        bestDistance = d;
+  const nearest = (point: Point, nodes: Iterable<number>) => {
+    let node = -1;
+    let away = Infinity;
+    for (const candidate of nodes) {
+      const d = distance(point, at.get(candidate)!);
+      if (d < away) {
+        node = candidate;
+        away = d;
       }
     }
+    return { node, away };
+  };
+  for (const stop of stops) {
+    const inUse = nearest(stop.point, current);
+    const { node: best, away: bestDistance } = inUse.away <= reach ? inUse : nearest(stop.point, edges.keys());
     if (best < 0 || bestDistance > reach)
       return {
         error: `«${stop.asked}» (${stop.found}) is ${formatLength(bestDistance)} from the nearest ${kind} way; name a place on the line`,
@@ -1454,13 +1480,17 @@ export function assessDrawing(
 /** Whether the first and last places are the ends the title names ("Lysaker – Ramstadsletta"). */
 export function titleEnds(title: string, places: FoundPlace[]) {
   if (places.length < 2) return false;
-  const ends = title.split(/\s+[–—-]\s+/).map(foldName).filter(Boolean);
+  const ends = title.split(titleDash).map(foldName).filter(Boolean);
   if (ends.length < 2) return false;
   const [first, last] = [ends[0], ends.at(-1)!];
   const names = (place: FoundPlace) =>
     [place.asked, place.found].map((name) => foldName(name.split(",")[0]));
   const fits = (place: FoundPlace, end: string) =>
-    names(place).some((name) => name && (end.endsWith(name) || name.startsWith(end.split(" ").at(-1)!)));
+    names(place).some((name) => {
+      if (!name) return false;
+      const word = end.split(" ").at(-1)!;
+      return end.endsWith(name) || name.startsWith(word) || nearlySame(name.split(" ")[0], word);
+    });
   const a = places[0];
   const b = places.at(-1)!;
   return (fits(a, first) && fits(b, last)) || (fits(a, last) && fits(b, first));
