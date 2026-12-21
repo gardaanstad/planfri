@@ -170,6 +170,154 @@ function useDrawerMotion(
 }
 
 /**
+ * Keeps `edge`, a blur along the screen's bottom edge over a drawer, clear
+ * of the drawer's head (the first element `head` finds in it), frame for
+ * frame as the head comes down onto it, gone once the head is on the edge.
+ * Sliding, it is squeezed into what shows between the head and the
+ * drawer's bottom edge, its whole depth, strongest at the edge still, by an
+ * animation of its transform run with the drawer's own slide (its length,
+ * curve and start, a spring's too), which the compositor runs as it runs
+ * the drawer's. Under a drag it is moved down instead, as far: squeezed
+ * anew on each move of the finger, it was drawn anew at each size, which
+ * held up the frames (and the drag's release a frame after them).
+ */
+function useClearOfHead(
+  edge: React.RefObject<HTMLElement | null>,
+  head: string | undefined,
+) {
+  React.useEffect(() => {
+    const element = edge.current;
+    const popup =
+      element?.closest<HTMLElement>("[data-slot=drawer-popup]") ??
+      element?.parentElement?.querySelector<HTMLElement>(":scope > [data-slot=drawer-popup]");
+    const viewport = popup?.parentElement;
+    if (!head || !element || !popup || !viewport) return;
+    const style = element.style;
+    let height = popup.offsetHeight;
+    let reach = element.offsetHeight;
+    let animation: Animation | null = null;
+    /**
+     * How far down the drawer goes (from its full height) before its head
+     * meets its bottom edge: the viewport's, above the screen's as it
+     * floats. Read as laid out, once, and again as any of them resizes
+     * (the viewport, as it floats or not): read on each move of a drag, it
+     * laid the page out on each.
+     */
+    let meet: number | null = null;
+    let measuredHead: Element | null = null;
+    const meeting = () => {
+      if (meet !== null) return meet;
+      const top = popup.querySelector(head);
+      if (top && top !== measuredHead) {
+        if (measuredHead) resize.unobserve(measuredHead);
+        resize.observe(top);
+        measuredHead = top;
+      }
+      const below = top ? top.getBoundingClientRect().bottom - popup.getBoundingClientRect().top : 0;
+      const lifted = Math.max(0, Number.parseFloat(getComputedStyle(viewport).bottom) || 0);
+      const value = height - below - lifted;
+      // Its head not there yet (its content still loading): asked again.
+      if (top) meet = value;
+      return value;
+    };
+    /** What of its depth it fills, the drawer `y` px down, `meet` where the head meets the edge. */
+    const fill = (y: number, meet: number) => Math.min(reach, Math.max(0, meet - y));
+    // Whole, as it stands at rest: a slide that leaves it whole (to and from
+    // the full height) runs no animation of it, which held its blur back
+    // till the slide's end as it came in.
+    const shape = (filled: number) =>
+      filled >= reach ? "none" : `scaleY(${+(filled / reach).toFixed(4)})`;
+    // Squeezed or moved out of sight, it isn't drawn: no layers made and
+    // dropped as a drag takes it in and out, as hiding it did.
+    /** Moved down by a drag, as it stands: where a slide let go from starts. */
+    let dragged: string | null = null;
+    const place = (filled: number, dragging: boolean) => {
+      const transform =
+        filled >= reach ? "none" : dragging ? `translateY(${reach - filled}px)` : shape(filled);
+      dragged = dragging ? transform : null;
+      if (transform === "none") style.removeProperty("transform");
+      else style.setProperty("transform", transform);
+    };
+    // Where the drawer was last followed to; other writes to its style
+    // leave it be.
+    let followed = "";
+    const follow = (again = false) => {
+      // Hydrating, it isn't placed yet; see `data-unmeasured`.
+      if (popup.hasAttribute("data-unmeasured") || reach <= 0) return;
+      const { offset, movement } = drawerMotion(popup);
+      const swiping = popup.hasAttribute("data-swiping");
+      const at = `${offset} ${movement} ${swiping}`;
+      if (at === followed && !again) return;
+      followed = at;
+      animation?.cancel();
+      animation = null;
+      const released = dragged;
+      const meet = meeting();
+      const end = fill(offset + movement, meet);
+      place(end, swiping);
+      const slide = swiping ? undefined : slideOf(popup);
+      // Coming in from below the screen, or going out, a slide runs from or
+      // to `--closed-transform` (a share of its height, unread here): the
+      // drawer comes and goes whole, nothing to follow.
+      const [from, to] =
+        (slide?.effect as KeyframeEffect | null | undefined)?.getKeyframes().map((frame) => {
+          const transform = String(frame.transform);
+          return transform.includes("%") ? undefined : new DOMMatrixReadOnly(transform).m42;
+        }) ?? [];
+      if (!slide || from === undefined || to === undefined || from === to) return;
+      // Even in the drawer's travel but where it bends, at either end of
+      // its depth: keyframes there, as shares of the slide, whose curve
+      // the animation takes as a whole.
+      const shares = [0, 1, (meet - reach - from) / (to - from), (meet - from) / (to - from)]
+        .filter((share) => share >= 0 && share <= 1)
+        .sort((a, b) => a - b);
+      const frames = shares.map((share) => ({
+        offset: share,
+        transform:
+          share === 0 && released ? released : shape(fill(from + (to - from) * share, meet)),
+      }));
+      if (frames.every((frame) => frame.transform === frames[0].transform)) return;
+      const timing = slide.effect?.getTiming();
+      const own = element.animate(frames, {
+        duration: Number(timing?.duration) || 0,
+        easing: timing?.easing,
+      });
+      if (slide.startTime !== null) own.startTime = slide.startTime;
+      animation = own;
+      own.finished.then(
+        () => {
+          if (animation === own) place(end, false);
+        },
+        () => {},
+      );
+    };
+    // After the drawer's own hooks have heard of the write: let go, they
+    // set its slide back to the release (`takeRelease`).
+    const mutations = new MutationObserver(() => queueMicrotask(follow));
+    mutations.observe(popup, {
+      attributes: true,
+      attributeFilter: ["style", "data-swiping", "data-unmeasured"],
+    });
+    const resize = new ResizeObserver(() => {
+      height = popup.offsetHeight;
+      reach = element.offsetHeight;
+      meet = null;
+      follow(true);
+    });
+    resize.observe(popup);
+    resize.observe(viewport);
+    resize.observe(element);
+    follow(true);
+    return () => {
+      mutations.disconnect();
+      resize.disconnect();
+      animation?.cancel();
+      style.removeProperty("transform");
+    };
+  }, [edge, head]);
+}
+
+/**
  * How far a floating drawer stands clear of the screen's sides and bottom,
  * at its middle height: it floats as a card, its corners rounded all round.
  * The same as `--sheet-gap` in globals.css.
@@ -1006,6 +1154,7 @@ export {
   DrawerDescription,
   DrawerVirtualKeyboardProvider,
   SheetLayer,
+  useClearOfHead,
   useHydrating,
 };
 

@@ -141,6 +141,7 @@ import {
   drawerPart,
   drawersAtOnce,
   PanelDrawer,
+  ScrollFade,
   type DrawerMotion,
   type DrawerSnapPoint,
 } from "./drawer-part";
@@ -151,7 +152,6 @@ import {
   gripTarget,
   mobileDrawerClasses,
   Panel,
-  ScrollFade,
 } from "./panel";
 import { takeLoginIntent } from "../lib/login-intent";
 import { categorySummary } from "../lib/project-filters";
@@ -5290,8 +5290,8 @@ export default memo(function Explorer({
                   // For the list's own rows, fixed to the screen's bottom
                   // edge as the sheet moves under it. It stays while a panel
                   // is over it, so it is already there as a closing panel
-                  // leaves.
-                  <ScrollFade held shown={snapPoint === middleSnapPoint} />
+                  // leaves. Folding, it slides away under the head.
+                  <ScrollFade held shown={snapPoint !== 1} head="[data-list-header]" />
                 }
                 data-explorer-drawer=""
                 data-panel-open={liveLayers.length > 0 || undefined}

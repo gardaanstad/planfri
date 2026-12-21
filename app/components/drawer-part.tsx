@@ -23,3 +23,4 @@ export const DrawerDescription = drawerPart.component((m) => m.DrawerDescription
 export const DrawerVirtualKeyboardProvider = drawerPart.component((m) => m.DrawerVirtualKeyboardProvider);
 export const SheetLayer = drawerPart.component((m) => m.SheetLayer);
 export const PanelDrawer = drawerPart.component((m) => m.PanelDrawer);
+export const ScrollFade = drawerPart.component((m) => m.ScrollFade);

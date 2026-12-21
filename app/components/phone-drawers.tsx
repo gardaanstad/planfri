@@ -12,10 +12,12 @@ import {
   DrawerContent,
   DrawerTitle,
   DrawerVirtualKeyboardProvider,
+  useClearOfHead,
   useHydrating,
   type DrawerMotion,
   type DrawerSnapPoint,
 } from "./drawer";
+import { EdgeBlur } from "./edge-blur";
 import {
   DrawerGrip,
   drawerSheet,
@@ -23,7 +25,6 @@ import {
   gripStrip,
   gripTarget,
   PanelExpandContext,
-  ScrollFade,
   visibleBottomClasses,
 } from "./panel";
 
@@ -35,6 +36,75 @@ export {
   DrawerVirtualKeyboardProvider,
   SheetLayer,
 } from "./drawer";
+
+/**
+ * Below its full height, a drawer runs past the screen's bottom edge; a
+ * blur along that edge says there is more of it.
+ *
+ * `held`: it stands in the drawer's viewport, fixed to the screen, and the
+ * popup moves under it (`screenEdge` on DrawerContent). Only for a drawer
+ * that never slides in or out, such as the list's, as it would stay behind
+ * over the map.
+ *
+ * Otherwise it sits on the popup, held to the screen edge against the
+ * drawer's offset and drag. The drawer's variables don't inherit, so the popup
+ * copies them into one this takes by `inherit`: passed down to all the popup
+ * holds, each frame of a drag restyled it all. The offset changes at once
+ * while the popup eases to it, so the blur eases back by it in the popup's
+ * own time and curve; should the two ever fall out of step, the blur shows
+ * up the sheet, well clear of the edge.
+ *
+ * It comes and goes by its strength (`--edge-in`), not its opacity, under
+ * which it would blur nothing: in as the drawer leaves its full height, out
+ * as it reaches it. Folding, it is squeezed under the drawer's head (`head`),
+ * in step with the drawer (`useClearOfHead`), so the head is never blurred;
+ * the list's keeps its strength meanwhile, so the rows crossing the edge on
+ * the way are blurred all the way. Faded on the way, it let them pass the
+ * edge sharp, and lagging the drawer's slide (a phone's main thread, busy
+ * as the map moves) it blurred the head as the drawer came to rest.
+ */
+export function ScrollFade({
+  shown,
+  held = false,
+  head,
+}: {
+  shown: boolean;
+  /** Fixed to the screen in the drawer's viewport (see above). */
+  held?: boolean;
+  /** A selector for the drawer's head, which it stays clear of. */
+  head?: string;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useClearOfHead(ref, head);
+  return (
+    <EdgeBlur
+      ref={ref}
+      edge="bottom"
+      shown
+      data-scroll-fade={shown ? "" : undefined}
+      className={cx(
+        // Held, over its popup (`mobileDrawerClasses`), its sibling, its
+        // bottom on the sheet's visible edge: the screen's, edge to edge,
+        // where the viewport runs past it (`--sheet-bottom` below 0); the
+        // card's, floating, where the viewport clips the popup short of the
+        // screen and would cut off the blur's deepest band.
+        held
+          ? "[--sheet-bottom:inherit] bottom-[max(0px,calc(-1*var(--sheet-bottom,0px)))] z-[801] h-16"
+          : "bottom-0 z-10 h-16",
+        // Squeezed from the edge up (`useClearOfHead`).
+        "origin-bottom",
+        "ease-[cubic-bezier(0.22,1,0.36,1)] duration-450 motion-reduce:transition-none",
+        held
+          ? "transition-[--edge-in]"
+          : [
+              "[--drawer-visible-bottom:inherit] translate-y-[calc(-1*var(--drawer-visible-bottom))]",
+              "transition-[--edge-in,translate] group-data-swiping/drawer-popup:transition-[--edge-in]",
+            ],
+        shown ? "[--edge-in:1]" : "[--edge-in:0]",
+      )}
+    />
+  );
+}
 
 // Panels sit a little lower than the explorer, so it shows behind them.
 const panelDrawerHeight =
@@ -229,7 +299,14 @@ export function PanelDrawer({
           edge={
             <>
               {edge}
-              {snap && <ScrollFade shown={snap.point !== 1 && !snap.folded} />}
+              {snap && (
+                // Folded, what shows under the header (a project's photo) is
+                // left clear: the blur goes out there too.
+                <ScrollFade
+                  shown={snap.point !== 1 && !snap.folded}
+                  head="[data-project-header], [data-panel-header]"
+                />
+              )}
             </>
           }
           onMotion={onMotion}
