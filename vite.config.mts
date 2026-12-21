@@ -314,8 +314,15 @@ export default defineConfig(({ command }) => ({
           : { noExternal: ["server-only"] },
       // A production build is production's, as Next.js inlined it: React's
       // development builds drop out of the bundle (a megabyte the cold start
-      // read), and the dev sign-in can't be reached (dev-login.ts).
-      define: command === "build" ? { "process.env.NODE_ENV": JSON.stringify("production") } : {},
+      // read), and the dev sign-in can't be reached (dev-login.ts), but in
+      // a worktree's preview build (app/lib/server/preview-build.ts).
+      define:
+        command === "build"
+          ? {
+              "process.env.NODE_ENV": JSON.stringify("production"),
+              "process.env.PLANFRI_PREVIEW_BUILD": JSON.stringify(process.env.PLANFRI_PREVIEW_BUILD === "1" ? "1" : ""),
+            }
+          : {},
       build: {
         outDir: `${out}/server`,
         copyPublicDir: false,

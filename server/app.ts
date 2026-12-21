@@ -41,6 +41,13 @@ export type AppOptions = {
   compress?: boolean;
   /** Whether to send production's headers (the frame-ancestors policy). */
   production: boolean;
+  /**
+   * Whether a built server keeps the pages everyone shares as last rendered
+   * (server/shared-cache.ts). A worktree's preview build doesn't: its dev
+   * server writes the same database, and a write there doesn't reach this
+   * process's count of them.
+   */
+  keepShared?: boolean;
 };
 
 /**
@@ -80,7 +87,7 @@ function navigation(error: unknown): PageResult | Response {
   return new Response(null, { status: error.status, headers: { Location: error.location! } });
 }
 
-export function createApp({ assets, serveStatic, originCache, compress: compressed, production }: AppOptions) {
+export function createApp({ assets, serveStatic, originCache, compress: compressed, production, keepShared = true }: AppOptions) {
   const app = new Hono();
 
   // For the host's health checks (fly.toml): the database answers. First,
@@ -244,6 +251,7 @@ export function createApp({ assets, serveStatic, originCache, compress: compress
     const shared = production && sharedRequest(c.req.raw);
     const render = () => page(() => explorerPage(c, shared), { shared });
     if (!shared) return early(c, earlyExplorer(c, false), render);
+    if (!keepShared) return early(c, earlyExplorer(c, true), render);
     const key = sharedPageKey(new URL(c.req.url), pageIsPhone(c.req.raw.headers));
     const kept = await keptPage(c.req.raw, key);
     if (kept) {

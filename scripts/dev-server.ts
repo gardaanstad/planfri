@@ -5,6 +5,8 @@
  * A dev server writes `.dev/lock` ({ pid, port }) while it runs. One started
  * here runs on its worktree's own port, detached, and stops itself after
  * `idleMinutes` without a request, so it stays warm for the next look.
+ * Remote devices get the worktree's preview build instead, where its code
+ * has scripts/remote-preview.ts (`.dev/remote/lock`), started the same way.
  *
  * The router runs as a systemd user service (`bun scripts/preview.ts
  * install`), apart from any agent's thread, whose processes end with it; so
@@ -19,7 +21,7 @@ import { basename, dirname, join } from "node:path";
 /** The router's port, and plain localhost's: the worktree picked with `bun scripts/preview.ts`. */
 export const previewPort = 3000;
 /** Bumped when the router changes, so an older one running is replaced. */
-export const routerVersion = 3;
+export const routerVersion = 4;
 export const idleMinutes = 30;
 export const cacheDir = join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "planfri");
 /** Tailscale, for remote devices: a phone or laptop (`bun scripts/preview.ts phone`). */
@@ -70,39 +72,51 @@ export function refreshDevData(dir: string) {
   spawnSync("bun", [join(dir, "scripts", "sample.ts"), "--if-stale"], { cwd: dir, stdio: "inherit" });
 }
 
-/** This worktree's running dev server, from its lock. */
-export function runningDevServer(dir: string) {
+/** A server's lock: `{ pid, port }` while it runs. */
+function runningFrom(lock: string) {
   try {
-    const lock = JSON.parse(readFileSync(join(dir, ".dev", "lock"), "utf8")) as { pid: number; port: number };
-    return alive(lock.pid) ? lock : null;
+    const held = JSON.parse(readFileSync(lock, "utf8")) as { pid: number; port: number };
+    return alive(held.pid) ? held : null;
   } catch {
     return null;
   }
+}
+
+/** This worktree's running dev server, from its lock. */
+export function runningDevServer(dir: string) {
+  return runningFrom(join(dir, ".dev", "lock"));
+}
+
+/**
+ * A worktree's preview for remote devices (scripts/remote-preview.ts in its
+ * own code): its production build, built when its code has changed, where
+ * the dev server is too slow over a phone's link. Worktrees from before it
+ * have no such script; remote devices get their dev server.
+ */
+export const hasRemotePreview = (dir: string) => existsSync(join(dir, "scripts", "remote-preview.ts"));
+export function runningRemotePreview(dir: string) {
+  return runningFrom(join(dir, ".dev", "remote", "lock"));
 }
 
 const run = (dir: string, args: string[], out: number) =>
   new Promise<void>((resolve) => spawn("bun", args, { cwd: dir, stdio: ["ignore", out, out] }).on("close", () => resolve()));
 
 /**
- * This worktree's dev server: the one running, or one started on its own
- * port (detached; it stops itself when idle). Resolves with its port once it
- * serves.
+ * Starts one of a worktree's servers on its own port (detached; it stops
+ * itself when idle), with its data refreshed first. Resolves with the port
+ * once `ready` answers there.
  */
-export async function startDevServer(dir: string): Promise<number> {
-  const running = runningDevServer(dir);
-  if (running) return running.port;
+async function startServer(dir: string, { script, log, base, ready }: { script: string; log: string; base: number; ready: string }) {
   if (!existsSync(join(dir, "node_modules", ".bin", "vite"))) throw new Error(`Install dependencies first: bun install, in ${dir}.`);
-
-  mkdirSync(join(dir, ".dev"), { recursive: true });
-  const log = join(dir, ".dev", "server.log");
+  mkdirSync(dirname(log), { recursive: true });
   const out = openSync(log, "w");
   // As refreshDevData, without holding up the router's other requests.
   await run(dir, [join(dir, "scripts", "pull-prod.ts"), "--background"], out);
   await run(dir, [join(dir, "scripts", "sample.ts"), "--if-stale"], out);
-  const port = freePort(4100 + (createHash("sha1").update(dir).digest().readUInt16BE(0) % 900));
+  const port = freePort(base + (createHash("sha1").update(dir).digest().readUInt16BE(0) % 900));
   const env: NodeJS.ProcessEnv = { ...process.env, PLANFRI_DEV_IDLE_MINUTES: String(idleMinutes) };
   delete env.PORT;
-  const child = spawn("bun", [join(dir, "server", "dev.ts"), "--port", String(port), "--hostname", "127.0.0.1"], {
+  const child = spawn("bun", [join(dir, script), "--port", String(port), "--hostname", "127.0.0.1"], {
     cwd: dir,
     env,
     detached: true,
@@ -112,15 +126,38 @@ export async function startDevServer(dir: string): Promise<number> {
 
   const until = Date.now() + 60_000;
   while (Date.now() < until && child.exitCode === null) {
-    // A static file, so the check never renders a page.
-    const up = await fetch(`http://127.0.0.1:${port}/favicon.ico`, { signal: AbortSignal.timeout(5000) })
+    const up = await fetch(`http://127.0.0.1:${port}${ready}`, { signal: AbortSignal.timeout(5000) })
       .then(() => true)
       .catch(() => false);
     if (up) return port;
     await Bun.sleep(50);
   }
   if (child.exitCode === null) child.kill("SIGTERM");
-  throw new Error(`The dev server didn't come up; see ${log}.`);
+  throw new Error(`${script} didn't come up; see ${log}.`);
+}
+
+/**
+ * This worktree's dev server: the one running, or one started on its own
+ * port (detached; it stops itself when idle). Resolves with its port once it
+ * serves.
+ */
+export async function startDevServer(dir: string): Promise<number> {
+  const running = runningDevServer(dir);
+  if (running) return running.port;
+  // A static file, so the check never renders a page.
+  return startServer(dir, { script: "server/dev.ts", log: join(dir, ".dev", "server.log"), base: 4100, ready: "/favicon.ico" });
+}
+
+/** This worktree's remote preview: the one running, or one started. It builds on the first page asked of it. */
+export async function startRemotePreview(dir: string): Promise<number> {
+  const running = runningRemotePreview(dir);
+  if (running) return running.port;
+  return startServer(dir, {
+    script: "scripts/remote-preview.ts",
+    log: join(dir, ".dev", "remote", "preview.log"),
+    base: 5100,
+    ready: "/__remote-preview",
+  });
 }
 
 /**

@@ -12,6 +12,8 @@ The site runs on Vite, React 19 and a small Hono server; it moved off Next.js.
 
 Each worktree has its own address, `http://<branch>.localhost:3000` (its branch without `t3/`), whose dev server starts on the first request and stops itself after half an hour idle. Plain `localhost:3000` shows the worktree picked with `bun scripts/preview.ts` (T3's Preview), and `localhost:3000/__worktrees` lists them all. Don't start dev servers yourself: scripts that need one start this one. Sign-in and changes made from the page work on these addresses.
 
+The `Remote` address shows a production build of the worktree instead (`scripts/remote-preview.ts`), because the dev server is too slow over a phone's link. The first page asked for after the code changes waits for a build (about 3 s), and a failed build shows its output there. The dev sign-in works in it, and it uses the same `local.db`. Its `/__worktrees` page switches a device to the dev server and back.
+
 # Specs
 
 `bun run test` runs the Playwright specs against a production build, in one of the machine's two slots for heavy jobs (a run waits its turn and says so). `bun run test --affected` runs the tests your changes reach, from a map of which tests run which source files (`scripts/spec-map.ts`, remade from main every few days); a change to the test setup, the build, dependencies, the schema or CSS reaches them all. For one test: `bun run test tests/<file>.spec.ts -g "<name>"`; `--last-failed` reruns failures.

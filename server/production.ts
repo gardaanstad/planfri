@@ -5,6 +5,7 @@
 import chunks from "virtual:client-manifest";
 import { bakedBase, basemapBuilt, tileIndexUrl } from "../app/lib/basemap";
 import { maplibreBuild } from "../app/lib/renderer-choice";
+import { previewBuild } from "../app/lib/server/preview-build";
 import type { PageName } from "../web/pages";
 import { createApp, type AppOptions } from "./app";
 import type { Assets, PageContext } from "./render";
@@ -103,5 +104,5 @@ export const assets: Assets = {
 };
 
 export function createProductionApp(options: Omit<AppOptions, "assets" | "production"> = {}) {
-  return createApp({ assets, production: true, ...options });
+  return createApp({ assets, production: true, keepShared: !previewBuild, ...options });
 }

@@ -25,6 +25,14 @@
  * own devices only. Any host but localhost's sees the worktree chosen at
  * /__worktrees (kept in a cookie; until one is, its home page is that list),
  * or a link's: /__worktree/<branch>/<path>, as `bun run check` prints.
+ *
+ * Remote devices see the worktree's production build (scripts/remote-preview.ts
+ * in its code, built on the first page asked for once its code has changed,
+ * some 3 s): over a phone's link the dev server's few hundred modules took
+ * tens of seconds. /__worktrees switches a device to the dev server (hot
+ * reloading; /__remote/dev, and back with /__remote/build), which is also what
+ * worktrees from before the build get; its answers to remote devices are
+ * compressed and its modules' inline source maps left out.
  */
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -32,18 +40,23 @@ import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import net from "node:net";
 import { basename, dirname, join } from "node:path";
 import type { Duplex } from "node:stream";
+import { promisify } from "node:util";
+import { brotliCompress, constants, gzip } from "node:zlib";
 import {
   cacheDir,
   commonDir,
   ensureRouter,
+  hasRemotePreview,
   hostLabel,
   listeners,
   previewPort,
   routerUnit,
   routerVersion,
   runningDevServer,
+  runningRemotePreview,
   servicePath,
   startDevServer,
+  startRemotePreview,
   tailscaleDir,
   tailscaleHost,
   unitDir,
@@ -65,10 +78,16 @@ async function pick() {
 }
 
 function stop() {
-  const server = runningDevServer(worktree());
-  if (!server) return console.log("No dev server is running for this worktree.");
-  process.kill(server.pid, "SIGTERM");
-  console.log(`Stopped the dev server on port ${server.port}.`);
+  const servers = [
+    ["dev server", runningDevServer(worktree())],
+    ["remote preview", runningRemotePreview(worktree())],
+  ] as const;
+  if (!servers.some(([, server]) => server)) return console.log("No dev server is running for this worktree.");
+  for (const [name, server] of servers) {
+    if (!server) continue;
+    process.kill(server.pid, "SIGTERM");
+    console.log(`Stopped the ${name} on port ${server.port}.`);
+  }
 }
 
 // The phone's way in: Tailscale.
@@ -165,6 +184,7 @@ Then run this again.` : "Tailscale didn't start; see ~/.cache/planfri/tailscale/
 // The router.
 
 type Worktree = { dir: string; label: string; branch: string };
+type Kind = "dev" | "build";
 
 function serve() {
   // The service runs a copy of these scripts outside the repository.
@@ -172,6 +192,8 @@ function serve() {
   const main = dirname(common);
   let listed: { at: number; list: Worktree[] } | undefined;
   const starting = new Map<string, Promise<number>>();
+  /** The router's own port: 3000, or another to try a router beside the service's. */
+  const listenPort = Number(process.env.PLANFRI_ROUTER_PORT) || previewPort;
 
   function worktrees() {
     if (listed && Date.now() - listed.at < 3000) return listed.list;
@@ -204,15 +226,84 @@ function serve() {
     return (chosen && byLabel(chosen)) || picked();
   }
 
-  function port(w: Worktree) {
-    const running = runningDevServer(w.dir);
+  /** A device reached from afar: the phone, over Tailscale. */
+  function remote(req: IncomingMessage) {
+    const host = (req.headers.host ?? "").replace(/:\d+$/, "").toLowerCase();
+    return !local(host) && !host.endsWith(".localhost");
+  }
+  /** Which of a worktree's servers answers: the build for remote devices, unless switched to the dev server or there's none. */
+  function kind(req: IncomingMessage, w: Worktree): Kind {
+    if (!remote(req) || !hasRemotePreview(w.dir)) return "dev";
+    return /(?:^|;\s*)planfri-remote=dev/.test(req.headers.cookie ?? "") ? "dev" : "build";
+  }
+
+  function port(w: Worktree, kind: Kind) {
+    const running = kind === "build" ? runningRemotePreview(w.dir) : runningDevServer(w.dir);
     if (running) return Promise.resolve(running.port);
-    let start = starting.get(w.dir);
+    const key = `${kind} ${w.dir}`;
+    let start = starting.get(key);
     if (!start) {
-      start = startDevServer(w.dir).finally(() => starting.delete(w.dir));
-      starting.set(w.dir, start);
+      start = (kind === "build" ? startRemotePreview(w.dir) : startDevServer(w.dir)).finally(() => starting.delete(key));
+      starting.set(key, start);
     }
     return start;
+  }
+
+  /**
+   * A dev server's answer to a remote device, made lighter for its link:
+   * text compressed (none of it is: Vite's dev server sends it as it is,
+   * and Tailscale passes it on), and modules without their inline source
+   * maps, two thirds of their bytes. Kept by address and ETag, as
+   * pre-bundled dependencies are megabytes. Over 150 ms and 5 Mbit/s this
+   * took a project's page from 24 s to hydrate to 5.4 s. False for an answer
+   * it leaves as it is.
+   */
+  const lightened = new Map<string, Buffer>();
+  let lightenedBytes = 0;
+  const compress = { br: promisify(brotliCompress), gzip: promisify(gzip) };
+  function lighten(req: IncomingMessage, answer: IncomingMessage, res: ServerResponse, w: Worktree) {
+    const type = answer.headers["content-type"] ?? "";
+    if (req.method !== "GET" || answer.statusCode !== 200 || answer.headers["content-encoding"]) return false;
+    if (!/^(text\/|application\/(javascript|json)|image\/svg)/.test(type) || type.includes("event-stream")) return false;
+    const accepted = req.headers["accept-encoding"] ?? "";
+    const encoding = /\bbr\b/.test(accepted) ? "br" : /\bgzip\b/.test(accepted) ? "gzip" : null;
+    if (!encoding) return false;
+    const chunks: Buffer[] = [];
+    answer.on("data", (chunk: Buffer) => chunks.push(chunk));
+    answer.on("error", () => res.destroy());
+    answer.on("end", async () => {
+      const etag = answer.headers.etag;
+      const key = etag && `${w.dir} ${req.url} ${encoding} ${etag}`;
+      let body = key ? lightened.get(key) : undefined;
+      if (!body) {
+        let raw = Buffer.concat(chunks);
+        if (type.includes("javascript"))
+          raw = Buffer.from(raw.toString("utf8").replace(/\n\/\/# sourceMappingURL=data:application\/json[^\n]*\s*$/, "\n"));
+        body =
+          encoding === "br"
+            ? await compress.br(raw, { params: { [constants.BROTLI_PARAM_QUALITY]: 4, [constants.BROTLI_PARAM_SIZE_HINT]: raw.length } })
+            : await compress.gzip(raw);
+        if (key) {
+          lightened.set(key, body);
+          lightenedBytes += body.length;
+          // The oldest go past 64 MB.
+          for (const [old, kept] of lightened) {
+            if (lightenedBytes <= 64 * 1024 * 1024) break;
+            lightened.delete(old);
+            lightenedBytes -= kept.length;
+          }
+        }
+      }
+      const headers = { ...answer.headers };
+      delete headers["content-length"];
+      delete headers["transfer-encoding"];
+      headers["content-encoding"] = encoding;
+      headers.vary = headers.vary ? `${headers.vary}, Accept-Encoding` : "Accept-Encoding";
+      headers["content-length"] = String(body.length);
+      res.writeHead(200, headers);
+      res.end(body);
+    });
+    return true;
   }
 
   /** The request's headers as the dev server takes them: from http://localhost:3000. */
@@ -236,17 +327,25 @@ function serve() {
   function index(req: IncomingMessage, res: ServerResponse, status = 200, title = "Worktrees") {
     const host = (req.headers.host ?? "").replace(/:\d+$/, "");
     const current = target(req);
+    const dev = /(?:^|;\s*)planfri-remote=dev/.test(req.headers.cookie ?? "");
+    const modes = remote(req)
+      ? `<p>This device sees ${
+          dev
+            ? `the dev server (hot reloading, slow over mobile data). <a href="/__remote/build">See builds</a>`
+            : `a build of the worktree, made when its code has changed (a few seconds). <a href="/__remote/dev">See the dev server</a>`
+        }</p>`
+      : "";
     const rows = worktrees()
       .map((w) => ({ ...w, used: lastUsed(w.dir) }))
       .sort((a, b) => b.used - a.used)
       .map((w) => {
         const href = local(host) || host.endsWith(".localhost") ? `http://${w.label}.localhost:${previewPort}/` : `/__worktree/${w.label}/`;
-        const on = runningDevServer(w.dir) ? " ●" : "";
+        const on = runningDevServer(w.dir) || runningRemotePreview(w.dir) ? " ●" : "";
         const here = w.dir === current?.dir ? " · showing" : "";
         return `<li style="margin:10px 0"><a href="${href}" style="font-size:17px">${w.label}</a>${on}<br><small style="opacity:.6">${ago(w.used)}${here}</small></li>`;
       })
       .join("");
-    page(res, status, title, `<ul style="padding-left:20px;list-style:none;padding:0">${rows}</ul><p style="opacity:.6">● running; a stopped one starts in a few seconds.</p>`);
+    page(res, status, title, `${modes}<ul style="padding-left:20px;list-style:none;padding:0">${rows}</ul><p style="opacity:.6">● running; a stopped one starts in a few seconds.</p>`);
   }
 
   /** When a worktree was last worked in: its dev server's last start or its last commit. */
@@ -277,6 +376,12 @@ function serve() {
     // From afar (the phone), before a worktree is chosen: the list is the home page.
     const host = (req.headers.host ?? "").replace(/:\d+$/, "").toLowerCase();
     if (url === "/" && !local(host) && !host.endsWith(".localhost") && !/(?:^|;\s*)planfri-worktree=/.test(req.headers.cookie ?? "")) return index(req, res);
+    const mode = /^\/__remote\/(dev|build)$/.exec(url);
+    if (mode) {
+      const cookie = mode[1] === "dev" ? "planfri-remote=dev; Path=/; SameSite=Lax; Max-Age=2592000" : "planfri-remote=; Path=/; Max-Age=0";
+      res.writeHead(302, { location: "/", "set-cookie": cookie });
+      return res.end();
+    }
     const choose = /^\/__worktree\/([a-z0-9-]+)(\/.*)?$/.exec(url);
     if (choose) {
       if (!byLabel(choose[1])) return index(req, res, 404, `No worktree "${choose[1]}"`);
@@ -285,9 +390,12 @@ function serve() {
     }
     const w = target(req);
     if (!w) return index(req, res, 404, `No worktree "${(req.headers.host ?? "").split(".")[0]}"`);
-    port(w).then(
+    const serving = kind(req, w);
+    const lighter = serving === "dev" && remote(req);
+    port(w, serving).then(
       (p) => {
         const upstream = http.request({ host: "127.0.0.1", port: p, method: req.method, path: url, headers: upstreamHeaders(req) }, (answer) => {
+          if (lighter && lighten(req, answer, res, w)) return;
           res.writeHead(answer.statusCode ?? 502, answer.rawHeaders);
           answer.pipe(res);
         });
@@ -304,8 +412,9 @@ function serve() {
   /** Vite's hot reloading: the socket, passed through as it is. */
   function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
     const w = target(req);
-    if (!w) return socket.destroy();
-    port(w).then(
+    // A build has none (a dev page's client left open then finds the build and loads it).
+    if (!w || kind(req, w) === "build") return socket.destroy();
+    port(w, "dev").then(
       (p) => {
         const upstream = net.connect(p, "127.0.0.1", () => {
           let raw = `${req.method} ${req.url} HTTP/1.1\r\n`;
@@ -329,7 +438,7 @@ function serve() {
     if (error.code === "EADDRINUSE") process.exit(0);
     throw error;
   });
-  server.listen(previewPort, "127.0.0.1", () => console.log(`Router v${routerVersion} on :${previewPort} (pid ${process.pid})`));
+  server.listen(listenPort, "127.0.0.1", () => console.log(`Router v${routerVersion} on :${listenPort} (pid ${process.pid})`));
 }
 
 const mode = process.argv[2] ?? "pick";
