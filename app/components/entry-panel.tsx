@@ -26,6 +26,7 @@ import {
   placesPath,
   planKindLabel,
   plansPath,
+  listedProjects,
   projectsSummary,
 } from "../lib/entries";
 import { type EntrySectionKind, entrySections } from "../lib/entry-sections";
@@ -39,7 +40,7 @@ import {
   fieldControl,
   panelScroll,
   rowWash,
-  sortChoiceFlush,
+  sortChoice,
   textLink,
   underHeaderGap,
 } from "../lib/ui";
@@ -81,11 +82,11 @@ function driftFigures(projects: ListProject[]): PlateFigure[] {
       figures.push({
         label,
         value: text(summary.median),
-        note: `median av ${summary.moved} endrede, av ${summary.of}`,
+        note: `median, ${summary.moved} av ${summary.of} endret`,
       });
     else if (summary.moved && summary.median !== undefined)
       few.push({ text: `${short} ${text(summary.median)}`, of: `for ${summary.moved} av ${summary.of}` });
-    else few.push({ text: `${short}: ingen endret`, of: `av ${summary.of}` });
+    else few.push({ text: `${short} uendret`, of: `for ${summary.of} av ${summary.of}` });
   }
   const unmoved = kinds.every(({ summary }) => !summary.moved) && kinds.some(({ summary }) => summary.of);
   if (unmoved)
@@ -279,14 +280,10 @@ export default memo(function EntryPanel({
       window.history.replaceState({ ...window.history.state, entrySort: value }, "");
   }
 
-  // Its projects, a programme's sections on their own rows, each with its
-  // own timeline, the programme left out once any of them is there;
-  // undated last in a sort by date.
+  // Its projects, each with its own timeline; undated last in a sort by date.
   const rows = useMemo(() => {
     if (!own) return [];
-    const listed = projects.filter(
-      (project) => !(project.programme && projects.some((other) => other.partOf === project.id)),
-    );
+    const listed = listedProjects(projects);
     const finish = (project: ListProject) => Number(finishYear(project)) || Infinity;
     const start = (project: ListProject) =>
       Number(firstDate(project.timeline, "construction")?.slice(0, 4)) || Infinity;
@@ -561,7 +558,7 @@ export default memo(function EntryPanel({
                     <ChoiceSelect
                       label="Sorter prosjektene"
                       value={sort}
-                      className={cx(sortChoiceFlush, "mr-0")}
+                      className={sortChoice}
                       icon={<ArrowDownUp size={14} />}
                       onChange={(value) => keepSort(setSort, value as Sort)}
                       options={sortOptions}
@@ -592,7 +589,7 @@ export default memo(function EntryPanel({
                   <ChoiceSelect
                     label={`Sorter ${listName}`}
                     value={listSort}
-                    className={cx(sortChoiceFlush, "mr-0 ml-auto")}
+                    className={cx(sortChoice, "ml-auto")}
                     icon={<ArrowDownUp size={14} />}
                     onChange={(value) => keepSort(setListSort, value as ListSort)}
                     options={listSortOptions}
@@ -676,12 +673,12 @@ function Figures({ all, now }: { all: ListProject[]; now: number }) {
         {
           label: "Budsjettendring",
           value: budget.median === undefined ? undefined : percentText(budget.median),
-          note: `median av ${budget.moved} endrede, av ${budget.of}`,
+          note: `median, ${budget.moved} av ${budget.of} endret`,
         },
         {
           label: "Forsinkelse",
           value: year.median === undefined ? undefined : yearsText(year.median),
-          note: `median av ${year.moved} endrede, av ${year.of}`,
+          note: `median, ${year.moved} av ${year.of} endret`,
         },
       ] satisfies PlateFigure[],
       years: buildingByYear(all, now),

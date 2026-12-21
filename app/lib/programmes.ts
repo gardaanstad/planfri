@@ -11,7 +11,7 @@ import {
   statusOrder,
 } from "./data";
 import { projectPoints } from "./project-filters";
-import { nowIndex, standing } from "./timeline";
+import { finishIndex, nowIndex, standing } from "./timeline";
 
 /*
  * Programmes and their sections. A programme (InterCity on Vestfoldbanen,
@@ -95,12 +95,13 @@ function withSections<P extends ListProject>(programme: P, ordered: P[]): P {
   if (!ordered.length) return base;
   const status = programmeStatus(ordered);
   // Its way, the usual one: each phase from the first section to go into
-  // it, Ferdig when the last is done, "Nå" where its sections put it.
+  // it (a section set aside is no proposal made), Ferdig when the last is
+  // done, "Nå" where its sections put it.
   const first = (phase: Status) =>
     ordered
       .flatMap((section) =>
         section.timeline.flatMap((step) =>
-          step.phase === phase && step.date ? [step.date] : [],
+          step.phase === phase && !step.shelved && step.date ? [step.date] : [],
         ),
       )
       .sort((a, b) => datePeriod(a)[0] - datePeriod(b)[0])[0];
@@ -208,51 +209,69 @@ export type PhaseSpan = {
   shelved?: boolean;
   from: number;
   to: number;
+  /** Whether each end is a date of the timeline's, not worked out. */
+  dated: { from: boolean; to: boolean };
+  /** The one it's in, with no end known. */
+  running?: boolean;
 };
 
 /**
- * A section's steps as stretches of time: each from its start to the next
- * dated step's (a building to when it's done), the step it's in up to now.
- * A step with no start, or none to end it, has no stretch; a finished
- * section's end is `done`.
+ * A section's steps as stretches of time, as they stand at `now`: each from
+ * its start to the next step's (a building to when it's done).
+ *
+ * What it has been through happened: a step it has come to with no date is
+ * placed evenly between those around it that have one (now, after the last),
+ * the one it's in runs up to now, and one still ahead starts no sooner than
+ * now, however long ago it was due. A step before any date, one ahead with
+ * none, and one with nothing to end it have no stretch. When it was done is
+ * `done`, when it's due `due`, neither on the wrong side of now.
  */
 export function phaseSpans(
   project: ListProject,
   now: number,
-): { spans: PhaseSpan[]; done?: number } {
-  const finish = finishYear(project);
-  const done = finish ? dateTime(finish) : undefined;
-  const current = nowIndex(project.timeline);
-  // Where each dated step falls: a start at its beginning, Ferdig midway.
-  const dated = project.timeline.flatMap((step, index) =>
-    step.date
-      ? [
-          {
-            step,
-            index,
-            at:
-              step.phase === "completed"
-                ? dateTime(step.date)
-                : datePeriod(step.date)[0],
-          },
-        ]
-      : [],
+): { spans: PhaseSpan[]; done?: number; due?: number } {
+  const steps = project.timeline;
+  const current = nowIndex(steps);
+  // Where each step falls: a start at its beginning, Ferdig midway.
+  const written = steps.map(({ phase, date }) =>
+    date ? (phase === "completed" ? dateTime(date) : datePeriod(date)[0]) : undefined,
   );
-  const spans: PhaseSpan[] = [];
-  dated.forEach(({ step, index, at }, order) => {
-    if (step.phase === "completed") return;
-    const to =
-      dated[order + 1]?.at ?? (index === current ? Math.max(now, at) : undefined);
-    if (to !== undefined && to > at)
-      spans.push({
-        phase: step.phase,
-        index,
-        ...(step.shelved && { shelved: true }),
-        from: at,
-        to,
-      });
+  const reached = written.slice(0, current + 1);
+  const at = written.map((time, index) => {
+    if (time !== undefined)
+      return index <= current ? Math.min(time, now) : Math.max(time, now);
+    // Ahead with no date, or done and no one says when.
+    if (index > current || steps[index].phase === "completed") return undefined;
+    const before = reached.findLastIndex((other, i) => i < index && other !== undefined);
+    if (before < 0) return undefined;
+    const next = reached.findIndex((other, i) => i > index && other !== undefined);
+    const after = next < 0 ? current + 1 : next;
+    const start = Math.min(reached[before]!, now);
+    const end = next < 0 ? now : Math.min(reached[next]!, now);
+    return start + ((end - start) * (index - before)) / (after - before);
   });
-  return { spans, done: project.status === "completed" ? done : undefined };
+  const dated = (index: number) => written[index] !== undefined && at[index] === written[index];
+  const spans: PhaseSpan[] = [];
+  steps.forEach((step, index) => {
+    const from = at[index];
+    if (from === undefined || step.phase === "completed") return;
+    const next = at.findIndex((time, i) => i > index && time !== undefined);
+    const running = index === current && (next < 0 || !dated(next));
+    const to = next < 0 ? (running ? now : undefined) : at[next];
+    if (to === undefined || to <= from) return;
+    spans.push({
+      phase: step.phase,
+      index,
+      ...(step.shelved && { shelved: true }),
+      from,
+      to,
+      dated: { from: dated(index), to: next >= 0 && dated(next) },
+      ...(running && { running }),
+    });
+  });
+  const finish = finishIndex(steps);
+  const end = finish < 0 ? undefined : at[finish];
+  return project.status === "completed" ? { spans, done: end } : { spans, due: end };
 }
 
 /**

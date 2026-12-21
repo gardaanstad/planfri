@@ -30,7 +30,7 @@ A shared page is the same for everyone who asks for the same address on the same
 
 - `Cache-Control: public, max-age=0`: browsers check again each time.
 - `Cloudflare-CDN-Cache-Control: max-age=3600, stale-while-revalidate=604800`: Cloudflare keeps it an hour, then serves it stale for up to a week while one request fetches it again. Cloudflare ignores stale-while-revalidate next to `s-maxage`, so the header has none.
-- `Cache-Tag: html`, plus `prosjekt-<id>` on a project's page. Cloudflare strips it before the browser.
+- `Cache-Tag: html`, plus `prosjekt-<id>` on a project's page and `profil` on a profile's. Cloudflare strips it before the browser.
 
 The device comes from Cloudflare's `CF-Device-Type` header (`pageIsPhone`), else the user agent. Phones get their own layout in the first HTML, so Cloudflare keys pages by device type. There is no `Vary: User-Agent`.
 
@@ -53,7 +53,7 @@ Comment counts on a shared page can be up to an hour old; the page's first read 
 - A comment drops only its project's page.
 - A new build drops every shared page once, as it first serves, since its pages name new files. The log says `Purged the shared pages for build …`.
 
-Purges go out a second after the write, and at most every 12 s, tags gathered meanwhile. Free allows 5 purges by tag a minute, with bursts of 25. Past 30 tags a purge drops all shared pages instead.
+Purges go out a second after the write, and at most every 12 s, tags gathered meanwhile. Free allows 5 purges by tag a minute, with bursts of 25. Past 30 tags a purge drops all shared pages instead. One that fails is sent again with the next, or after 15 s, then twice as long each time up to ten minutes. A comment purges its project's page and the profiles; a profile edited, the profiles; an account deleted, every shared page.
 
 ### Cloudflare's rules
 

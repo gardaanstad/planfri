@@ -1,6 +1,6 @@
 /** Åpne data, with the site's origin as a prop. */
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import AuthShell from "../../app/components/auth-shell";
 import { categoryTree, statusOrder, statuses } from "../../app/lib/data";
 import { openDataFields, openDataFormats, openDataLicence } from "../../app/lib/open-data";
@@ -19,15 +19,29 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 function Code({ children }: { children: ReactNode }) {
   return (
-    <code className="rounded-sm bg-surface-muted px-1 py-0.5 font-mono text-xs break-all text-ink">
+    <code className="rounded-sm bg-surface-muted box-decoration-clone px-1 py-0.5 font-mono text-xs wrap-anywhere text-ink">
       {children}
     </code>
   );
 }
 
+/** An address, breaking after its slashes where it doesn't fit a line. */
+function Address({ children }: { children: string }) {
+  return (
+    <Code>
+      {children.split(/(?<=[^/]\/)(?=[^/])/).map((part, index) => (
+        <Fragment key={index}>
+          {index > 0 && <wbr />}
+          {part}
+        </Fragment>
+      ))}
+    </Code>
+  );
+}
+
 function Example({ children }: { children: string }) {
   return (
-    <pre className="rounded-lg bg-surface-muted px-3 py-2 font-mono text-xs leading-5 whitespace-pre-wrap break-all text-ink">
+    <pre className="rounded-lg bg-surface-muted px-3 py-2 font-mono text-xs leading-5 whitespace-pre-wrap wrap-anywhere text-ink">
       {children}
     </pre>
   );
@@ -62,14 +76,14 @@ export default function OpenDataPage({ site }: { site: string }) {
         </p>
         <ul className="space-y-1.5">
           <li>
-            <Code>{geojson}</Code>
+            <Address>{geojson}</Address>
             <br />
             En FeatureCollection. Hvert prosjekt er tegnet som et Polygon
             (område) eller en LineString (strekning), med koordinatene i
             rekkefølgen lengdegrad, breddegrad (WGS 84).
           </li>
           <li>
-            <Code>{csv}</Code>
+            <Address>{csv}</Address>
             <br />
             Én rad per prosjekt, med midtpunktet som <Code>lat</Code> og{" "}
             <Code>lng</Code>. UTF-8, komma mellom feltene.
@@ -139,19 +153,19 @@ export default function OpenDataPage({ site }: { site: string }) {
         </p>
         <ul className="space-y-1.5">
           <li>
-            <Code>{new URL("/llms.txt", site).href}</Code>
+            <Address>{new URL("/llms.txt", site).href}</Address>
             <br />
             Hva Planfri er, hvordan adressene virker, og alle prosjektene, stedene
             og kategoriene. <Code>/llms-full.txt</Code> har alle prosjektene som
             Markdown i én fil.
           </li>
           <li>
-            <Code>{new URL("/api/data/openapi.json", site).href}</Code>
+            <Address>{new URL("/api/data/openapi.json", site).href}</Address>
             <br />
             Adressene og feltene over, beskrevet med OpenAPI.
           </li>
           <li>
-            <Code>{new URL("/api/mcp", site).href}</Code>
+            <Address>{new URL("/api/mcp", site).href}</Address>
             <br />
             En MCP-server, uten innlogging, med verktøyene{" "}
             <Code>search_projects</Code> og <Code>get_project</Code>.
@@ -167,7 +181,7 @@ export default function OpenDataPage({ site }: { site: string }) {
         <Example>{`<iframe src="${new URL("/embed/prosjekt/<id>", site).href}" width="100%" height="420" style="border:0" loading="lazy"></iframe>`}</Example>
         <p>
           Et kart over flere prosjekter tar de samme filtrene som over:{" "}
-          <Code>{new URL("/embed?sted=Bergen&status=construction", site).href}</Code>.
+          <Address>{new URL("/embed?sted=Bergen&status=construction", site).href}</Address>.
           Legg til <Code>tema=lys</Code> eller <Code>tema=mork</Code> for å
           velge lyst eller mørkt; ellers følger det leserens innstilling.
         </p>

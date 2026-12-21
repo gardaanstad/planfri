@@ -35,6 +35,9 @@ const refreshEvery = 30_000;
 const tickEvery = 15_000;
 const shown = 12;
 
+/** In place of "sanntid" while the last read failed: what shows may be old. */
+const notUpdated = "ikke oppdatert, prøver igjen";
+
 /** What the panel lists: the next departures, or every line and how often it runs. */
 export type TransitView = "departures" | "lines";
 const views: { id: TransitView; label: string }[] = [
@@ -52,7 +55,8 @@ const modeNames: Record<DepartureMode, string> = {
 // Lines listed by mode, then code.
 const modeOrder: DepartureMode[] = ["rail", "metro", "tram", "ferry", "cable", "bus", "coach", "air", "other"];
 const natural = new Intl.Collator("nb", { numeric: true });
-const clock = new Intl.DateTimeFormat("nb-NO", { hour: "2-digit", minute: "2-digit" });
+/** Norway's time, wherever it's read. */
+const clock = new Intl.DateTimeFormat("nb-NO", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Oslo" });
 
 /** "Nå", "4 min", or the time of day further out. */
 function when(at: Date, now: number) {
@@ -373,24 +377,19 @@ function TripView({
           const next = await readTrip(ref, signal);
           setTrip({ ...next, key: departure.key });
           setFailed(false);
+          // The line's others going its way from here (the stop it calls at
+          // next), their delays read as often as its own.
+          readLineDepartures(station.id, departure.line.id, next.stops[ref.position + 1]?.id ?? null, signal)
+            .then((list) => setOthers({ key: departure.key, departures: list }))
+            .catch(() => {});
         },
         () => setFailed(true),
       ),
-    [ref, departure.key, attempt],
+    [ref, departure.key, departure.line.id, station.id, attempt],
   );
 
   const current = trip?.key === departure.key ? trip : null;
   const here = current?.stops[ref.position];
-  // The way it goes from here: the stop it calls at next.
-  const next = current ? (current.stops[ref.position + 1]?.id ?? null) : undefined;
-  useEffect(() => {
-    if (next === undefined) return;
-    const controller = new AbortController();
-    readLineDepartures(station.id, departure.line.id, next, controller.signal)
-      .then((list) => setOthers({ key: departure.key, departures: list }))
-      .catch(() => {});
-    return () => controller.abort();
-  }, [station.id, departure.line.id, departure.key, next]);
 
   const stops = current?.stops ?? [];
   const last = stops.at(-1);
@@ -411,6 +410,7 @@ function TripView({
     modeNames[departure.line.mode],
     current && lineName({ name: current.line.name, code: current.line.code }),
     current?.operator,
+    current && failed && notUpdated,
   ].filter(Boolean);
 
   // `top`: the first row shown, with no rail running into it.
@@ -645,7 +645,7 @@ const byLine = (a: LineService, b: LineService) =>
  * read again every half minute (the minutes counting down between), or
  * every line leaving it and how often, on an ordinary weekday. Hovering a
  * line brings it out on the map; in the lines, a press keeps it out.
- * Self-contained inside a titled `Panel`.
+ * Self-contained inside a `Panel`.
  */
 export function TransitPanel({
   station,
@@ -677,8 +677,10 @@ export function TransitPanel({
   const highlight = hovered ?? trip?.line.id ?? (view === "lines" ? kept : null);
   useHighlight(highlight, onHighlight);
 
+  // Not while a trip covers it: read again on coming back to it.
+  const boardShown = view === "departures" && !trip;
   useEffect(() => {
-    if (view !== "departures") return;
+    if (!boardShown) return;
     return poll(
       async (signal) => {
         const next = await readDepartures(station.id, signal);
@@ -688,7 +690,7 @@ export function TransitPanel({
       },
       () => setBoardFailed(true),
     );
-  }, [station.id, view, attempt]);
+  }, [station.id, boardShown, attempt]);
   // The day's lines change with the timetable, not by the minute: read once.
   const loaded = services?.id === station.id;
   useEffect(() => {
@@ -723,7 +725,9 @@ export function TransitPanel({
   const minutes = listed ? (listed.to - listed.from) * 60 : 720;
   const note =
     view === "departures"
-      ? "sanntid fra Entur"
+      ? boardFailed && current
+        ? notUpdated
+        : "sanntid fra Entur"
       : `hverdager kl. ${listed?.from ?? 7}–${listed?.to ?? 19}`;
   const id = `transit-${station.id.replace(/\W/g, "")}`;
   const retry = () => setAttempt((n) => n + 1);
@@ -806,8 +810,9 @@ export function TransitPanel({
           {view === "departures" ? (
             <>
               {!upcoming && !boardFailed && <LoadingState className="min-h-48">Henter avganger …</LoadingState>}
-              {boardFailed && !upcoming && <Failed retry={retry} />}
-              {upcoming && !upcoming.length && (
+              {/* Nothing left of what was read, and nothing new: not an empty board. */}
+              {boardFailed && !upcoming?.length && <Failed retry={retry} />}
+              {upcoming && !upcoming.length && !boardFailed && (
                 <EmptyState
                   level={2}
                   icon={<TrainFront size={24} />}

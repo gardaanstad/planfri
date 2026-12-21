@@ -751,9 +751,5 @@ async function photoBytes(src: string) {
   }
   if (/^\/images\/[\w.-]+$/.test(src))
     return readFile(join(process.cwd(), "public", src));
-  if (/^https:\/\//.test(src)) {
-    const response = await fetch(src, { signal: AbortSignal.timeout(4000) });
-    return response.ok ? new Uint8Array(await response.arrayBuffer()) : undefined;
-  }
   return undefined;
 }

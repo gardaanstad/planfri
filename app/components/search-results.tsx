@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { ChartColumn, CornerDownLeft, FolderTree, List, LocateFixed, MapPin, Plus, ScrollText, Users } from "lucide-react";
 import { type Category, categoryLabels, type ListProject, type Point, projectPlace } from "../lib/data";
 import { standingLabel } from "../lib/timeline";
@@ -107,7 +108,7 @@ export function SearchCard({
       window.removeEventListener("resize", fit);
     };
   }, []);
-  return (
+  const card = (
     <div
       ref={ref}
       className={cx(
@@ -122,6 +123,8 @@ export function SearchCard({
       {children}
     </div>
   );
+  // Over the sheets, which lie beside the page (`SheetLayer`), so must it.
+  return over ? createPortal(card, document.body) : card;
 }
 
 /** `text` with the query's words in it set in bold. */
@@ -167,7 +170,6 @@ export default function SearchResults({
   onScrollStart,
   onSuggest,
   suggestLabel = "Foreslå prosjekt",
-  menu = false,
 }: {
   id: string;
   options: SearchOption[];
@@ -185,11 +187,6 @@ export default function SearchResults({
   /** Nothing found: the way to suggest the project that's missing. */
   onSuggest?: () => void;
   suggestLabel?: string;
-  /**
-   * In a dropdown under a field (the pages' search): its rows inset 6px from
-   * its edges, their washes inside it, as a menu's are.
-   */
-  menu?: boolean;
 }) {
   const listRef = useRef<HTMLDivElement>(null);
   // The project under the pointer, let go of as the results close under it.
@@ -215,14 +212,11 @@ export default function SearchResults({
   const found = options.length > 0;
   const row = cx(
     "relative flex w-full cursor-pointer items-center text-left",
-    menu
-      ? // Concentric with the menu's corner, 6px in.
-        cx("gap-3 rounded-lg px-2.5", mobile ? "min-h-12" : "min-h-11")
-      : mobile
-        ? // Concentric with the card's corner, 6px in.
-          "min-h-12 gap-3 rounded-2xl px-3"
-        : // The cards' wash, out 12px past the text on either side.
-          "-mx-3 min-h-11 w-[calc(100%+24px)] gap-3 rounded-xl px-3",
+    mobile
+      ? // Concentric with the card's corner, 6px in.
+        "min-h-12 gap-3 rounded-2xl px-3"
+      : // The cards' wash, out 12px past the text on either side.
+        "-mx-3 min-h-11 w-[calc(100%+24px)] gap-3 rounded-xl px-3",
     // The pointer's wash is CSS's, at once, as the list's cards'; the
     // arrows' is the row `active`.
     "hover:bg-ink/[0.05] dark:hover:bg-surface-muted/65",
@@ -239,7 +233,7 @@ export default function SearchResults({
   const secondLine = "text-xs leading-4.5 text-muted";
   const heading = cx(
     "flex items-end text-xs text-muted",
-    menu ? "h-8 px-2.5 pb-1.5" : mobile ? "h-8 px-3 pb-1.5" : "h-9 pb-2",
+    mobile ? "h-8 px-3 pb-1.5" : "h-9 pb-2",
   );
 
   return (
@@ -249,7 +243,7 @@ export default function SearchResults({
       role="listbox"
       aria-label="Søkeforslag"
       data-search-results=""
-      className={cx("flex flex-col", menu || mobile ? "p-1.5" : "pt-1 pb-6")}
+      className={cx("flex flex-col", mobile ? "p-1.5" : "pt-1 pb-6")}
       // Choosing keeps the field focused (and a phone's keyboard up).
       onPointerDown={(event) => {
         if (event.pointerType === "mouse") event.preventDefault();
@@ -391,7 +385,7 @@ export default function SearchResults({
               <span className={cx(firstLine, "flex-1 py-3")}>
                 Vis alle {option.count} treff
               </span>
-              {!mobile && !menu && (
+              {!mobile && (
                 <CornerDownLeft size={14} className="shrink-0 text-muted" aria-hidden="true" />
               )}
             </div>
@@ -440,7 +434,7 @@ export default function SearchResults({
           {onSuggest && (
             <button
               type="button"
-              className={cx(quietAction, "mt-3", mobile ? "-ml-1" : "-ml-3")}
+              className={cx(quietAction, "mt-3 -ml-3")}
               onClick={onSuggest}
             >
               <Plus size={16} aria-hidden="true" />

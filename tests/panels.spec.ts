@@ -1348,7 +1348,8 @@ test.describe("programmes", () => {
   /** A programme, three sections at different phases and a related project. */
   async function createProgramme(request: APIRequestContext, email: string) {
     const moderator = await member({ username: uniqueName(), email });
-    const tag = randomUUID().slice(0, 6);
+    // Begins with a letter: a digit would match the number in a search for a section.
+    const tag = `p${randomUUID().slice(0, 5)}`;
     const id = (name: string) => `test-${name}-${tag}`;
     // Its timeline the usual four phases, from its status and dates.
     const section = (

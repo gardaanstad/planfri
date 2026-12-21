@@ -21,6 +21,8 @@ export type Layer =
   | "project"
   | "profile"
   | "editor";
+/** A header page over the list, one at a time: under any other panel. */
+export type SectionLayer = Extract<Layer, "saved" | "alerts" | "suggestions" | "users" | "account">;
 /**
  * The panels' order; an entry (see `lib/entries.ts`) lies under the project
  * opened from it, or over the one it was opened from.
@@ -132,7 +134,7 @@ export function usePanelLayers({
   }
   useEffect(() => {
     const gone = shownLayers.current.filter(
-      (layer) => layer !== "project" && layer !== "entry" && !live.includes(layer),
+      (layer) => layer !== "project" && !live.includes(layer),
     );
     shownLayers.current = live;
     for (const layer of gone) {

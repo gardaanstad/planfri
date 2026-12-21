@@ -118,7 +118,8 @@ export default function TooltipLayer() {
     };
     const focus = (event: FocusEvent) => {
       const element = tooltipped(event.target);
-      if (element && keyboardFocused(element)) show(element);
+      // Not a heading: it's focused as its page opens, not reached for.
+      if (element && !element.matches("h1, h2") && keyboardFocused(element)) show(element);
     };
     const key = (event: KeyboardEvent) => {
       if (event.key === "Escape") hide();

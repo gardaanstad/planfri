@@ -69,7 +69,6 @@ export default function PanelResizer({
   root,
   controls,
   onResizeStart,
-  onResize,
   onResizeEnd,
   className,
 }: {
@@ -80,8 +79,6 @@ export default function PanelResizer({
   /** The panel's id. */
   controls: string;
   onResizeStart?: () => void;
-  /** Once per frame while the width changes. */
-  onResize?: () => void;
   onResizeEnd?: () => void;
   className?: string;
 }) {
@@ -195,7 +192,6 @@ export default function PanelResizer({
           frame.current = 0;
           if (!drag.current) return;
           apply(drag.current.to);
-          onResize?.();
         });
       }}
       onPointerUp={end}

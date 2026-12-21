@@ -53,8 +53,9 @@ export function glVehicleHost(map: GlMap): VehicleHost {
 
 /** The vehicles' canvas over the map's, drawn with the map's frames and as often between as asked. */
 function vehicleCanvas(map: GlMap): VehicleLayerHost {
-  const ratio = Math.min(window.devicePixelRatio || 1, 2);
   const view = () => {
+    // As the screen is now: the page zoomed, or on another one.
+    const ratio = Math.min(window.devicePixelRatio || 1, 2);
     const camera = map.drawnCamera ?? map.getCamera();
     return { zoom: camera.zoom, center: pointOfWorld(camera.x, camera.y), width: camera.width, height: camera.height, ratio };
   };
@@ -75,10 +76,19 @@ function vehicleCanvas(map: GlMap): VehicleLayerHost {
         return () => {};
       }
       layer.onAdd(gl);
+      // Its context taken by the browser: made anew once there's one again.
+      canvas.addEventListener("webglcontextlost", (event) => {
+        event.preventDefault();
+        layer.onRemove();
+      });
+      canvas.addEventListener("webglcontextrestored", () => {
+        layer.onAdd(gl);
+        request();
+      });
       let frame = 0;
       const draw = () => {
         frame = 0;
-        const { width, height } = view();
+        const { width, height, ratio } = view();
         const w = Math.round(width * ratio);
         const h = Math.round(height * ratio);
         if (canvas.width !== w) canvas.width = w;

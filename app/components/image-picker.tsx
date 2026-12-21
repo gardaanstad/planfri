@@ -59,24 +59,40 @@ export default function ImagePicker({
   const room = max - value.length - pending;
   const busy = pending > 0;
   useEffect(() => onBusy?.(busy), [busy, onBusy]);
+  // Taken away while photos are on their way (the update given up): they
+  // aren't added to whatever is written next, nor hold it up.
+  const here = useRef(false);
+  const busyLatest = useRef(onBusy);
+  useLayoutEffect(() => {
+    busyLatest.current = onBusy;
+  });
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+      busyLatest.current?.(false);
+    };
+  }, []);
 
   async function add(files: File[]) {
     const picked = files.slice(0, Math.max(0, room));
     if (!picked.length) return;
     setError("");
     setPending((count) => count + picked.length);
-    await Promise.all(
-      picked.map(async (file) => {
-        try {
-          const src = await uploadImage(file);
-          onChange((current) => [...current, src]);
-        } catch (failure) {
-          setError(errorMessage(failure, "Kunne ikke laste opp bildet."));
-        } finally {
-          setPending((count) => count - 1);
-        }
+    // Sent side by side, added in the order they were picked: the first is
+    // the cover, whichever arrives first.
+    const uploads = picked.map((file) =>
+      uploadImage(file).catch((failure: unknown) => {
+        setError(errorMessage(failure, "Kunne ikke laste opp bildet."));
+        return undefined;
       }),
     );
+    for (const upload of uploads) {
+      const src = await upload;
+      if (!here.current) return;
+      setPending((count) => count - 1);
+      if (src) onChange((current) => [...current, src]);
+    }
   }
 
   const addRef = useRef(add);
@@ -176,7 +192,7 @@ export default function ImagePicker({
           >
             <LoaderCircle
               size={18}
-              className="animate-spin motion-reduce:animate-none"
+              className="animate-spin"
               aria-hidden="true"
             />
             <span className="sr-only">Laster opp …</span>

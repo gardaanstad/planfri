@@ -76,10 +76,10 @@ export const figuresPath = "/tall";
 export function entryOf([first, second, ...rest]: string[]): EntryRef | undefined {
   if (first === undefined || rest.length) return undefined;
   if (second === undefined) {
-    const kind = lists[first];
+    const kind = Object.hasOwn(lists, first) ? lists[first] : undefined;
     return kind ? { kind, slug: "", path: `/${first}` } : undefined;
   }
-  const kind = named[first];
+  const kind = Object.hasOwn(named, first) ? named[first] : undefined;
   if (!kind) return undefined;
   let slug = second;
   try {
@@ -330,6 +330,15 @@ export const gathers = (entry: Entry) =>
   entry.kind === "place" ||
   entry.kind === "category";
 
+/**
+ * An entry's projects as it lists and counts them: a programme's sections
+ * each on their own, the programme left out once any of them is there.
+ */
+export function listedProjects<P extends ListProject>(projects: P[]) {
+  const owners = new Set(projects.map((project) => project.partOf));
+  return projects.filter((project) => !(project.programme && owners.has(project.id)));
+}
+
 /** What an entry's projects are called, said in one line: "12 prosjekter: 3 under bygging og 9 planlagt." */
 export function projectsSummary(projects: Pick<ListProject, "status">[]) {
   const counts = statusSections
@@ -359,7 +368,7 @@ export function entryHeadline(entry: Entry) {
 
 /** What an entry is about, for search engines and link previews. */
 export function entryDescription(entry: Entry) {
-  const summary = entry.projects.length ? projectsSummary(entry.projects) : "";
+  const summary = entry.projects.length ? projectsSummary(listedProjects(entry.projects)) : "";
   switch (entry.kind) {
     case "developer":
       return `Prosjektene ${entry.title} er utvikler for. ${summary} Se status, budsjett, forsinkelser og kart.`;

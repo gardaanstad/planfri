@@ -16,7 +16,7 @@ const time = (date?: string) => (date ? Date.parse(date) || 0 : 0);
 
 /**
  * The projects a user has saved, as cards like the project list's, with what
- * is new on each. Self-contained inside a titled `Panel`: it lays out its own
+ * is new on each. Self-contained inside a `Panel`: it lays out its own
  * header, sorting and scrolling list.
  */
 export default function SavedProjects({
@@ -67,7 +67,7 @@ export default function SavedProjects({
             <ChoiceSelect
               label="Sorter lagrede prosjekter"
               value={sort}
-              className={cx(sortChoiceFlush, "mr-0")}
+              className={cx(sortChoiceFlush, "mr-1")}
               icon={<ArrowDownUp size={14} />}
               onChange={(value) => setSort(value as typeof sort)}
               options={[

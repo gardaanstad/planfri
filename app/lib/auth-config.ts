@@ -11,6 +11,8 @@ export function createAppAuth(
     baseURL: string;
     googleClientId?: string;
     googleClientSecret?: string;
+    /** An account has been deleted, its comments, votes and saves with it. */
+    onDeleted?: () => void;
   },
 ) {
   return betterAuth({
@@ -62,7 +64,7 @@ export function createAppAuth(
           input: false,
         },
       },
-      deleteUser: { enabled: true },
+      deleteUser: { enabled: true, afterDelete: async () => config.onDeleted?.() },
     },
     account: { accountLinking: { enabled: false }, encryptOAuthTokens: true },
     rateLimit: {
@@ -81,6 +83,11 @@ export function createAppAuth(
       // The session and its user in one query, through the schema's
       // relations, instead of one after the other.
       database: { joins: true },
+      // Whose the limits above are: through Cloudflare, the reader's address
+      // stands alone in its own header, where `X-Forwarded-For` lists every
+      // proxy too, and Better Auth, which won't pick from a list, would
+      // count everyone as one.
+      ipAddress: { ipAddressHeaders: ["cf-connecting-ip", "x-forwarded-for"] },
     },
     disabledPaths: ["/update-user", "/link-social", "/unlink-account"],
   });

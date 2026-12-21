@@ -1,5 +1,5 @@
 "use client";
-import { dateTime, finishYear, type ListProject, type Status } from "../lib/data";
+import { finishYear, type ListProject } from "../lib/data";
 import { type PhaseSpan, phaseSpans } from "../lib/programmes";
 import { stepNames } from "../lib/timeline";
 import { cx } from "../lib/cn";
@@ -29,10 +29,13 @@ function yearTicks(from: number, to: number) {
 /**
  * A stretch of a timeline as its bar's tooltip names it: the one it's in
  * up to now "Planlegges siden 2018", one before it as over ("Planlagt
- * 2014–2020", "Lå på is 2023–2026"), others "Under bygging 2020–2030".
+ * 2014–2020", "Lå på is 2023–2026"), others "Under bygging 2020–2030". An
+ * end no date gives isn't named: "Bygget til 2010", or the name alone.
  */
-function spanLabel(name: string, { from, to }: PhaseSpan, running: boolean) {
-  if (running) return `${name} siden ${year(from)}`;
+function spanLabel(name: string, { from, to, dated, running }: PhaseSpan) {
+  if (running) return dated.from ? `${name} siden ${year(from)}` : name;
+  if (!dated.from) return dated.to ? `${name} til ${year(to)}` : name;
+  if (!dated.to) return `${name} fra ${year(from)}`;
   const years = year(from) === year(to) ? `${year(from)}` : `${year(from)}–${year(to)}`;
   return `${name} ${years}`;
 }
@@ -49,7 +52,6 @@ export function doneWhen(project: ListProject) {
 
 /** A project's timeline as its bar draws it. */
 export type BarTimeline = {
-  status: Status;
   spans: PhaseSpan[];
   /** When it was done, if it is. */
   done?: number;
@@ -60,13 +62,8 @@ export type BarTimeline = {
 };
 
 export function barTimeline(project: ListProject, now: number): BarTimeline {
-  const { spans, done } = phaseSpans(project, now);
-  const finish = finishYear(project);
   return {
-    status: project.status,
-    spans,
-    done,
-    due: project.status !== "completed" && finish ? dateTime(finish) : undefined,
+    ...phaseSpans(project, now),
     names: stepNames(project.timeline, { past: true }),
   };
 }
@@ -117,24 +114,19 @@ export function timeScale(
   };
 }
 
-/**
- * A timeline's bar along the scale. With `today`, a hairline across it
- * where today falls, for a list too long for one line down all its bars.
- */
+/** A timeline's bar along the scale, a hairline across it where today falls. */
 export function PhaseBar({
   timeline,
   scale,
   now,
-  today = false,
   className,
 }: {
   timeline: BarTimeline;
   scale: TimeScale;
   now: number;
-  today?: boolean;
   className?: string;
 }) {
-  const { spans, done, due, names, status } = timeline;
+  const { spans, done, due, names } = timeline;
   const { at, from: first, to: last } = scale;
   const inside = (time: number) => time >= first && time <= last;
   return (
@@ -145,7 +137,7 @@ export function PhaseBar({
     >
       {spans.flatMap((span) => {
         const { phase, from: start, to: end } = span;
-        const label = spanLabel(names[span.index], span, phase === status && end === Math.max(now, start));
+        const label = spanLabel(names[span.index], span);
         // What lies ahead is lighter than what has been.
         const parts =
           start < now && end > now
@@ -177,7 +169,7 @@ export function PhaseBar({
           ];
         });
       })}
-      {today && inside(now) && (
+      {inside(now) && (
         <span
           className="pointer-events-none absolute -inset-y-1 w-px -translate-x-1/2 bg-ink/35"
           style={{ left: at(now) }}
@@ -224,12 +216,14 @@ export function TimeAxis({
 } & Omit<React.ComponentProps<"div">, "children">) {
   const { from, latest, at, share } = scale;
   const todayAt = share(now);
-  const showToday = todayAt > 0.1 && todayAt < 0.88;
+  // Clear of the years at the ends, on a phone's width too: a year is a
+  // twelfth of it or so.
+  const showToday = todayAt > 0.13 && todayAt < 0.88;
   const ticks = yearTicks(from, latest).filter((tick) => {
     const place = share(Date.UTC(tick, 0, 1));
     return (
-      place > 0.1 &&
-      place < 0.88 &&
+      place > 0.15 &&
+      place < 0.85 &&
       tick !== year(latest) &&
       (!showToday || Math.abs(place - todayAt) > 0.12)
     );

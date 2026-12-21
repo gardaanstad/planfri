@@ -1,6 +1,7 @@
 import {
   categoryLabels,
   finishYear,
+  isCategoryName,
   type ListStep,
   matchesCategories,
   type Point,
@@ -8,12 +9,15 @@ import {
   projectHref,
   projectInBounds,
   projectPlace,
+  slugify,
   statuses,
+  statusOrder,
   unknownDeveloper,
   type Bounds,
 } from "./data";
-import { exploreSearch, parseExploreState } from "./explore-state";
-import { inPlace, placeExtent, placesAt } from "./places";
+import { anyStatus, exploreSearch, parseExploreState } from "./explore-state";
+import { categoryBySlug, placeBySlug } from "./landing";
+import { inPlace, placesAt } from "./places";
 import { searchIds, searchIndex } from "./search";
 import { firstDate } from "./timeline";
 
@@ -69,7 +73,13 @@ export type OpenDataFilters = {
   bounds: Bounds | null;
   /** Only these projects, by id (`id=a,b`). */
   ids: string[];
+  /**
+   * What was asked for that nothing goes by: a misspelt place, a status
+   * there isn't. Nothing matches then, rather than everything.
+   */
+  unknown?: UnknownFilter[];
 };
+export type UnknownFilter = { name: "status" | "kategori" | "sted" | "bbox"; value: string };
 
 /** `west,south,east,north` in degrees, the usual order for a bounding box. */
 export function parseBbox(value: string | null): Bounds | null {
@@ -92,19 +102,78 @@ const degrees = (value: number) => Math.round(value * 1e5) / 1e5;
 export const formatBbox = ({ west, south, east, north }: Bounds) =>
   [west, south, east, north].map(degrees).join(",");
 
-/** The explorer's filters (`q`, `status`, `kategori`, `sted`), `bbox` and `id`. */
+const listed = (value: string | null) =>
+  (value ?? "").split(",").map((part) => part.trim()).filter(Boolean);
+
+/**
+ * The explorer's filters (`q`, `status`, `kategori`, `sted`), `bbox` and
+ * `id`, typed by hand as often as not: names are read whatever their case
+ * and accents (`trøndelag`, `sykkel-og-gange`), and those there aren't are
+ * told apart from none given (`unknown`).
+ */
 export function parseOpenDataFilters(
   params: Pick<URLSearchParams, "get">,
 ): OpenDataFilters {
-  const state = parseExploreState(params);
+  const unknown: UnknownFilter[] = [];
+  const known = <T,>(name: UnknownFilter["name"], value: string, found: T | undefined): T[] => {
+    if (found !== undefined) return [found];
+    unknown.push({ name, value });
+    return [];
+  };
+  // As the explorer writes them.
+  const status = params.get("status");
+  const any = status?.trim().toLowerCase() === anyStatus;
+  const place = params.get("sted")?.trim() ?? "";
+  const bbox = params.get("bbox")?.trim() ?? "";
+  const state = parseExploreState({
+    get: (name) => {
+      if (name === "status")
+        return status === null || any
+          ? null
+          : listed(status)
+              .flatMap((value) =>
+                known("status", value, statusOrder.find((other) => other === value.toLowerCase())),
+              )
+              .join(",");
+      if (name === "kategori")
+        return listed(params.get("kategori"))
+          .flatMap((value) =>
+            known("kategori", value, isCategoryName(value) ? value : categoryBySlug(slugify(value))),
+          )
+          .join(",");
+      return params.get(name);
+    },
+  });
+  const bounds = parseBbox(bbox);
+  if (bbox && !bounds) unknown.push({ name: "bbox", value: bbox });
   return {
     query: state.query.trim(),
     status: state.status,
     category: state.category,
-    place: placeExtent(state.place ?? "") ? state.place! : "",
-    bounds: parseBbox(params.get("bbox")),
-    ids: (params.get("id") ?? "").split(",").filter(Boolean),
+    place: place ? (known("sted", place, placeBySlug(slugify(place)))[0]?.name ?? "") : "",
+    bounds,
+    ids: listed(params.get("id")),
+    ...(unknown.length > 0 && { unknown }),
   };
+}
+
+const filterNames: Record<UnknownFilter["name"], string> = {
+  status: "Ukjent status",
+  kategori: "Ukjent kategori",
+  sted: "Ukjent sted",
+  bbox: "Ugyldig utsnitt",
+};
+const filterHelp: Record<UnknownFilter["name"], string> = {
+  status: `Bruk ${statusOrder.join(", ")}.`,
+  kategori: "Kategoriene står på /kategorier.",
+  sted: "Fylkene og byene står på /steder.",
+  bbox: "bbox må være vest,sør,øst,nord i grader.",
+};
+/** What was asked for that there isn't, and what there is, as a sentence or two. */
+export function unknownFilterText(unknown: UnknownFilter[]) {
+  return unknown
+    .map(({ name, value }) => `${filterNames[name]}: «${value}». ${filterHelp[name]}`)
+    .join(" ");
 }
 
 /** The query string ("?…", or "") an export or embed takes for filters. */
@@ -127,6 +196,7 @@ export function openDataSearch(filters: Partial<OpenDataFilters>) {
 
 /** The projects meeting the filters, by title. */
 export function filterOpenData(projects: Project[], filters: OpenDataFilters) {
+  if (filters.unknown?.length) return [];
   // Searched as the explorer's list is, so a download holds what it shows.
   const found = filters.query.trim() ? searchIds(searchIndex(projects), filters.query) : null;
   return projects

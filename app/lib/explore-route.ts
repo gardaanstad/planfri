@@ -5,19 +5,6 @@ import { entryOf } from "./entries";
 export const mapPath = "/";
 
 /**
- * The map with a filter or a view in its address: `/?sted=Bergen`.
- * Commas stay as they are, as the explorer writes them.
- */
-export function mapHref(params: Record<string, string | undefined> = {}) {
-  const search = new URLSearchParams(
-    Object.entries(params).filter((entry): entry is [string, string] => !!entry[1]),
-  )
-    .toString()
-    .replaceAll("%2C", ",");
-  return search ? `${mapPath}?${search}` : mapPath;
-}
-
-/**
  * Whether path segments name an explorer view: the list (no segments),
  * `/forslag`, `/prosjekt/<id>`, `/profil/<username>`, or an entry beside
  * the map (`/utvikler/<navn>`, `/sted/<navn>`, `/tall` …; see

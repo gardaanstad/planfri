@@ -26,7 +26,6 @@ const ChoiceMenu = choiceMenuPart.component((menu) => menu.default);
 export type Option = {
   value: string;
   label: string;
-  count?: number;
   /** Classes for a leading mark, such as a status's (`statusTone.mark`). */
   mark?: string;
   icon?: ReactNode;
@@ -35,10 +34,6 @@ export type Option = {
    * option again clears them along with it.
    */
   children?: Option[];
-  /** Kept under "Vis flere" until asked for, or while it's chosen. */
-  more?: boolean;
-  /** A line above it, setting it and those after apart from those before. */
-  divider?: boolean;
   /**
    * Starts a section under this heading: it and the options after it, up
    * to the next that starts one.
@@ -64,12 +59,8 @@ type ChoiceSelectBase = {
    */
   triggerClassName?: string;
   triggerLabel?: string;
-  /** A tooltip on the trigger, for pointers. */
-  triggerTooltip?: string;
   /** A dot on the trigger's icon: a choice other than the usual one. */
   triggerDot?: boolean;
-  /** Names the anchored menu above its options, as the phone sheet does. */
-  menuTitle?: boolean;
   /**
    * Which of the trigger's edges the anchored menu lines up with: its
    * start, or its end, for a trigger at the end of a row.
@@ -152,7 +143,6 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
     className = "",
     triggerClassName,
     triggerLabel,
-    triggerTooltip,
     triggerDot = false,
     smoothWidth = false,
     inline = false,
@@ -163,8 +153,6 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
   const selectedValues = new Set(
     props.multiple === true ? props.value : [props.value],
   );
-  // What the menu marks as chosen: nothing, for places to go.
-  const marked = goTo ? new Set<string>() : selectedValues;
   const chosenOptions = flatten(options).filter((option) =>
     selectedValues.has(option.value),
   );
@@ -197,11 +185,6 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
   const arm = () => {
     if (!armed) setArmed(true);
   };
-  const extraChosen = options.some(
-    (option) => option.more && marked.has(option.value),
-  );
-  // Opens expanded when something under it is chosen.
-  const [expanded, setExpanded] = useState(inline && extraChosen);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   // The menu's close, which slides a phone's sheet away.
@@ -224,8 +207,6 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
       props={props}
       open={open}
       setOpen={setOpen}
-      expanded={expanded}
-      setExpanded={setExpanded}
       root={root}
       trigger={trigger}
       id={id}
@@ -337,19 +318,16 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
         }
         aria-haspopup="listbox"
         data-press=""
-        data-tooltip={triggerTooltip}
         // Set (its dot showing): styled as `tileCell`'s set controls are.
         data-active={triggerDot || undefined}
         aria-expanded={open}
         aria-controls={open ? id : undefined}
         onClick={() => {
-          if (!open) setExpanded(extraChosen);
           setOpen(!open);
         }}
         onKeyDown={(event) => {
           if (["ArrowDown", "ArrowUp"].includes(event.key)) {
             event.preventDefault();
-            if (!open) setExpanded(extraChosen);
             setOpen(true);
           }
         }}

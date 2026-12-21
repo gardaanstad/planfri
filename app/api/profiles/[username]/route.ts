@@ -6,7 +6,13 @@ export function GET(
   { params }: { params: Promise<{ username: string }> },
 ) {
   return api(async () => {
-    const { username } = await params;
+    // Percent-encoded, as it came: names may hold æ, ø and å.
+    let username = (await params).username;
+    try {
+      username = decodeURIComponent(username);
+    } catch {
+      // Malformed: names no one.
+    }
     const profile = getSeedProfile(username) || (await findProfile(username));
     return json({ profile }, profile ? 200 : 404);
   });

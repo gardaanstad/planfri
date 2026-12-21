@@ -13,6 +13,7 @@ import {
   legacyCheckFingerprint,
   projectChecks,
 } from "../app/lib/project-checks";
+import { phaseSpans } from "../app/lib/programmes";
 import {
   addPhase,
   keepIds,
@@ -136,6 +137,49 @@ test("a status changed as a select changes it keeps the project's history", () =
     expect(new Set(moved.map((step) => step.id)).size).toBe(moved.length);
     expect(moved.filter((step) => step.now)).toHaveLength(1);
   }
+});
+
+test("a step come to sooner than planned loses the plan's date, not one that has passed", () => {
+  const usual = steps("proposed:2010 planned:2015* construction:2027 completed:2031");
+  expect(line(moveTo(usual, "construction", "2026-12"))).toBe(
+    "proposed:2010 planned:2015 construction* completed:2031",
+  );
+  expect(line(moveTo(usual, "completed", "2026-12"))).toBe(
+    "proposed:2010 planned:2015 construction completed*",
+  );
+  // The year it's moved in may well be when it began.
+  expect(line(moveTo(usual, "construction", "2027-03"))).toBe(
+    "proposed:2010 planned:2015 construction:2027* completed:2031",
+  );
+});
+
+test("a section's bar never says other than its status does", () => {
+  const now = Date.UTC(2026, 11, 21);
+  const year = (time?: number) => (time === undefined ? undefined : new Date(time).getUTCFullYear());
+  const spans = (timeline: string, status: Project["status"]) => {
+    const read = phaseSpans({ ...blankProject, id: "p", status, timeline: steps(timeline) } as Project, now);
+    return {
+      ...read,
+      spans: read.spans.map(({ phase, from, to, running }) => `${phase} ${year(from)}–${year(to)}${running ? " →" : ""}`),
+    };
+  };
+  // Under construction, its start not known: placed after what is, up to now.
+  expect(spans("planned:2018 construction*", "construction").spans).toEqual([
+    "planned 2018–2022",
+    "construction 2022–2026 →",
+  ]);
+  // Planned, though building was due to begin: it hasn't.
+  expect(spans("planned:2015* construction:2020 completed:2030", "planned").spans).toEqual([
+    "planned 2015–2026 →",
+    "construction 2026–2030",
+  ]);
+  // Due, not done; done, not due.
+  const ahead = spans("construction:2020* completed:2024", "construction");
+  expect(ahead.done).toBeUndefined();
+  expect(ahead.due).toBe(now);
+  const past = spans("construction:2014 completed:2018*", "completed");
+  expect(year(past.done)).toBe(2018);
+  expect(past.due).toBeUndefined();
 });
 
 test("the editor puts back what the last stretch lacks, where it belongs", () => {

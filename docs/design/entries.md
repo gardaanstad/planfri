@@ -92,12 +92,16 @@ no rounded top. Logging in,
   small Gantt chart, each row a link washing as list rows do, its bar
   (`PhaseBar`) along one axis the rows share (`TimeAxis`): each stretch in
   its phase's colour, what lies ahead at 40%, a dot where it was done and
-  a ring where it's due, each stretch naming itself on hover. An entry's
+  a ring where it's due, today a hairline across it, each stretch naming
+  itself on hover. A bar never says other than the status does: a step
+  passed with no date is placed between those that have one (its tooltip
+  leaves the year out), and one still ahead starts no sooner than now. An
+  entry's
   project is a compact card (`rowWash`): the title (`text-item`) with its
   budget at the end, a muted line of its status's dot, when it's done and
   where, then its bar across the card; the axis over the list (under it
-  too past eight), twenty years back and fifteen ahead at most, today a
-  hairline across each bar. Cards off screen skip layout and paint
+  too past eight), twenty years back and fifteen ahead at most. Cards off
+  screen skip layout and paint
   (`content-visibility`); each card's row reaches as far as its wash, so
   the containment doesn't cut it, its hairline the card's own. The
   heading, sort and axis stick under the panel's header (`-top-1`: sticky

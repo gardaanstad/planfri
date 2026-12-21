@@ -1,7 +1,7 @@
 import "server-only";
 import { siteURL } from "../auth";
 import { projectPlace, statusOrder } from "../data";
-import { filterOpenData, parseOpenDataFilters } from "../open-data";
+import { filterOpenData, parseOpenDataFilters, unknownFilterText } from "../open-data";
 import { markdownHref } from "../project-markdown";
 import { shareFacts } from "../share";
 import { readOpenProjects } from "./open-data";
@@ -79,7 +79,9 @@ async function searchProjects(args: Record<string, unknown>) {
   if (string(args.place)) params.set("sted", string(args.place));
   if (string(args.bbox)) params.set("bbox", string(args.bbox));
   const limit = Math.min(Math.max(Number(args.limit) || 25, 1), 200);
-  const found = filterOpenData(await readOpenProjects(), parseOpenDataFilters(params));
+  const filters = parseOpenDataFilters(params);
+  if (filters.unknown) return text(unknownFilterText(filters.unknown), true);
+  const found = filterOpenData(await readOpenProjects(), filters);
   const site = siteURL();
   if (!found.length) return text("Ingen prosjekter passer.");
   const lines = found.slice(0, limit).map(
@@ -92,9 +94,13 @@ async function searchProjects(args: Record<string, unknown>) {
 
 async function getProject(args: Record<string, unknown>) {
   // An address works as well as an id: the last part of its path.
-  const key = decodeURIComponent(
-    string(args.id).trim().replace(/\.md$/, "").split("/").filter(Boolean).at(-1) ?? "",
-  );
+  const last = string(args.id).trim().replace(/\.md$/, "").split("/").filter(Boolean).at(-1) ?? "";
+  let key = last;
+  try {
+    key = decodeURIComponent(last);
+  } catch {
+    // A stray `%`: no project's, as it's written.
+  }
   if (args.format === "research") {
     const research = key ? await readProjectResearch(key) : null;
     return research

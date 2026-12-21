@@ -33,7 +33,7 @@ export const devAccounts = {
     name: "Dev Bruker",
   },
 } as const;
-export type DevRole = keyof typeof devAccounts;
+
 /** The dev moderator moderates without being listed in MODERATOR_EMAILS. */
 export function isDevModerator(email: string) {
   return devLoginEnabled() && email === devAccounts.moderator.email;

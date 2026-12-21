@@ -213,9 +213,10 @@ export default function Lightbox({
           close();
         } else if (event.key === "Tab") {
           const items = Array.from(
-            event.currentTarget.querySelectorAll<HTMLButtonElement>("button"),
-          ).filter((item) => item.tabIndex >= 0 && !item.disabled);
-          const at = items.indexOf(document.activeElement as HTMLButtonElement);
+            // The photo's source too: of the captions, the one that shows.
+            event.currentTarget.querySelectorAll<HTMLElement>("button:enabled, a[href]"),
+          ).filter((item) => item.tabIndex >= 0 && !item.closest(".invisible"));
+          const at = items.indexOf(document.activeElement as HTMLElement);
           const to = event.shiftKey
             ? at <= 0
               ? items.length - 1

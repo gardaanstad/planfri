@@ -311,7 +311,7 @@ export function PanelDrawer({
           }
           onMotion={onMotion}
         >
-          <DrawerTitle className="sr-only">{title}</DrawerTitle>
+          <DrawerTitle>{title}</DrawerTitle>
           <div className="contents" inert={!active}>
             <PanelExpandContext
               value={snap && snap.point !== 1 ? () => snap.onChange(1) : null}

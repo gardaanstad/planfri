@@ -37,6 +37,11 @@ export default function ProfileOverlay({
   const editHeading = useRef<HTMLHeadingElement>(null);
   // Phones: a form needs the drawer's full height, not the middle one.
   const expand = usePanelExpand();
+  const title = useRef<HTMLHeadingElement>(null);
+  // Opened from the page, it takes focus, as an entry and a project do.
+  useEffect(() => {
+    if (window.history.state?.profileOverlay) title.current?.focus({ preventScroll: true });
+  }, []);
   // Focus follows a switch once the view it lands on is shown.
   const switched = useRef(false);
   function switchView(edit: boolean) {
@@ -106,6 +111,7 @@ export default function ProfileOverlay({
       <PanelHeader
         id="profile-title"
         title="Profil"
+        headingRef={title}
         actions={
           own && (
             <PanelHeaderButton

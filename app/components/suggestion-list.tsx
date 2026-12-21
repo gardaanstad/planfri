@@ -12,7 +12,7 @@ import {
 } from "react";
 import dynamic from "next/dynamic";
 import Image from "next/image";
-import EmptyState, { EmptyAction, LoadingState } from "./empty-state";
+import EmptyState, { LoadingState } from "./empty-state";
 import {
   ArrowRight,
   ArrowUpRight,
@@ -94,7 +94,6 @@ import {
 } from "../lib/ui";
 import { Menu } from "./menu";
 import { PanelHeader } from "./panel";
-import BackLink from "./back-link";
 import ProfileAvatar from "./profile-avatar";
 import {
   fields,
@@ -150,14 +149,23 @@ const OpenResearch = createContext<OpenResearchFn | null>(null);
  * Which group a row is in: what waits, what the agent published without
  * review, what has been handled, one's own.
  */
-type Section = "queue" | "published" | "handled" | "mine";
+type Section = "queue" | "published" | "handled";
 /** Reviews a suggestion; `before` runs first (an agent's change, saved). */
 type Review = (
   mutation: SuggestionMutation,
+  /** What the row holds, for it to come back with should the review fail. */
+  held: RowEdits,
   before?: () => Promise<void>,
 ) => Promise<void>;
 /** Edit-then-approve values a moderator can change before approving. */
 type Overrides = { title?: string; description?: string; text?: string };
+/** What a moderator has done to a row before reviewing it. */
+type RowEdits = {
+  editing: boolean;
+  overrides: Overrides;
+  excluded: FieldId[];
+  reason: string;
+};
 
 const fieldOrder = Object.keys(fields) as FieldId[];
 const inputSize = "rounded-lg px-2.5 text-ui max-md:text-base";
@@ -1671,12 +1679,15 @@ function SuggestionRow({
   suggestion,
   section,
   expanded,
+  held,
   onToggle,
   onReview,
 }: {
   suggestion: Suggestion;
   section: Section;
   expanded: boolean;
+  /** Come back from a review that failed: as it was left. */
+  held?: RowEdits;
   onToggle: () => void;
   onReview: Review;
 }) {
@@ -1684,18 +1695,19 @@ function SuggestionRow({
   const openProject = use(OpenProject);
   const openResearch = use(OpenResearch);
   const agent = suggestion.kind === "agent";
-  const { projects, mutate } = useCommunity();
+  const { projects, mutate, editProject } = useCommunity();
   const queue = section === "queue";
   // Published by the agent: looked over, or taken back.
   const published = section === "published";
   // The body mounts on first open and stays, so closing can animate.
   const [mounted, setMounted] = useState(expanded);
   if (expanded && !mounted) setMounted(true);
-  const [editing, setEditing] = useState(false);
-  const [overrides, setOverrides] = useState<Overrides>({});
-  const [excluded, setExcluded] = useState<FieldId[]>([]);
-  const [rejecting, setRejecting] = useState(false);
-  const [reason, setReason] = useState("");
+  const [editing, setEditing] = useState(held?.editing ?? false);
+  const [overrides, setOverrides] = useState<Overrides>(held?.overrides ?? {});
+  const [excluded, setExcluded] = useState<FieldId[]>(held?.excluded ?? []);
+  const [reason, setReason] = useState(held?.reason ?? "");
+  const [rejecting, setRejecting] = useState(Boolean(held?.reason));
+  const edits: RowEdits = { editing, overrides, excluded, reason };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const reasonRef = useRef<HTMLInputElement>(null);
@@ -1758,6 +1770,7 @@ function SuggestionRow({
       return void run(() =>
         onReview(
           { action: "approve", id: suggestion.id, projectId: project.id },
+          edits,
           () =>
             mutate({
               action: "project",
@@ -1773,7 +1786,19 @@ function SuggestionRow({
       return void run(() =>
         onReview(
           { action: "approve", id: suggestion.id, projectId: project.id },
-          () => mutate({ action: "project", project, create: false, membership }),
+          edits,
+          () =>
+            // Read into the project as it is now, which may have moved on
+            // since the list was: only what the agent found changes.
+            editProject(
+              project.id,
+              (current) => {
+                const change = readAgentChange(raw, current, projects);
+                if ("error" in change) throw new Error(change.error);
+                return appliedAgentChange(change, included).project;
+              },
+              membership,
+            ),
         ),
       );
     }
@@ -1791,14 +1816,14 @@ function SuggestionRow({
         ...(suggestion.kind === "correction" && {
           keys: included.flatMap((id) => fields[id].keys) as CorrectionKey[],
         }),
-      }),
+      }, edits),
     );
   }
   const reject = () =>
     void run(() =>
-      onReview({ action: published ? "unpublish" : "reject", id: suggestion.id, reason }),
+      onReview({ action: published ? "unpublish" : "reject", id: suggestion.id, reason }, edits),
     );
-  const confirm = () => void run(() => onReview({ action: "confirm", id: suggestion.id }));
+  const confirm = () => void run(() => onReview({ action: "confirm", id: suggestion.id }, edits));
   // Approved here, or (a new project from an agent) drawn in the editor.
   const inEditor = agent && !record && !placed;
   const canEdit = queue && (suggestion.kind === "project" || suggestion.kind === "update");
@@ -1821,11 +1846,6 @@ function SuggestionRow({
         <KindIcon kind={suggestion.kind} />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex min-w-0 items-center gap-2">
-            {suggestion.fresh && section === "mine" && (
-              <span className="size-2 shrink-0 rounded-full bg-accent">
-                <span className="sr-only">Ny</span>
-              </span>
-            )}
             <span
               id={`${bodyId}-title`}
               className="min-w-0 truncate text-item text-ink"
@@ -1842,7 +1862,7 @@ function SuggestionRow({
           </span>
           {suggestion.status === "rejected" && suggestion.reason && (
             <span className="truncate text-xs text-danger">
-              {suggestion.byAgent && section !== "mine" ? `Agent: ${suggestion.reason}` : suggestion.reason}
+              {suggestion.byAgent ? `Agent: ${suggestion.reason}` : suggestion.reason}
             </span>
           )}
         </span>
@@ -1871,14 +1891,12 @@ function SuggestionRow({
         <div className="min-h-0 overflow-hidden">
           {mounted && (
             <div className="space-y-4 pt-1 pb-3 pl-11 max-md:pl-0">
-              {section !== "mine" && (
-                <Byline
-                  author={suggestion.author}
-                  note={suggestion.note}
-                  agent={agent}
-                />
-              )}
-              {section !== "mine" && <AgentMarksNote suggestion={suggestion} />}
+              <Byline
+                author={suggestion.author}
+                note={suggestion.note}
+                agent={agent}
+              />
+              <AgentMarksNote suggestion={suggestion} />
               {suggestion.kind === "project" && (
                 <ProjectBody
                   project={suggestion.data.project}
@@ -1917,9 +1935,6 @@ function SuggestionRow({
                   onChange={setOverrides}
                 />
               )}
-              {section === "mine" && suggestion.note && (
-                <Byline author={suggestion.author} note={suggestion.note} />
-              )}
               {error && (
                 <p role="alert" className="text-ui text-danger">
                   {error}
@@ -1937,7 +1952,12 @@ function SuggestionRow({
                     onChange={(event) => setReason(event.target.value)}
                     onKeyDown={(event) => {
                       if (event.key === "Enter") reject();
-                      if (event.key === "Escape") setRejecting(false);
+                      // Out of the reason, not of the whole panel.
+                      if (event.key === "Escape") {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        setRejecting(false);
+                      }
                     }}
                   />
                   <div className="ml-auto flex gap-2">
@@ -2105,34 +2125,28 @@ function moveFocus(event: KeyboardEvent<HTMLElement>) {
   next.focus();
 }
 
+/**
+ * Forslag, the moderators' panel in the explorer's sidebar: what waits, what
+ * agents published, Ettersyn's projects, then what's been handled. It loads
+ * itself.
+ */
 export default function SuggestionList({
-  initial,
-  moderator,
-  embedded = false,
   onOpenProject,
   onEditProject,
   onOpenResearch,
-  onClose,
   onChange,
 }: {
-  /** Without it, the list loads itself (and marks reviews as seen). */
-  initial?: SuggestionLists;
-  moderator: boolean;
-  /** A panel in the explorer's sidebar rather than a page of its own. */
-  embedded?: boolean;
   onOpenProject?: (projectId: string) => void;
   /** Opens a project in edit mode, from Ettersyn. */
   onEditProject?: (projectId: string) => void;
   /** Opens an agent's research in the editor (see `OpenResearch`). */
   onOpenResearch?: OpenResearchFn;
-  onClose?: () => void;
   /** After a review, which changes what the explorer shows. */
   onChange?: () => void;
 }) {
-  const [lists, setLists] = useState<SuggestionLists | null>(initial ?? null);
+  const [lists, setLists] = useState<SuggestionLists | null>(null);
   const [loadError, setLoadError] = useState("");
   useEffect(() => {
-    if (initial) return;
     let current = true;
     loadSuggestions()
       .then((next) => {
@@ -2154,7 +2168,6 @@ export default function SuggestionList({
   const [checks, setChecks] = useState<CheckQueueRow[] | null>(null);
   const [checksError, setChecksError] = useState("");
   useEffect(() => {
-    if (!moderator) return;
     let current = true;
     apiRequest<CheckQueueRow[]>("/api/checks")
       .then((next) => {
@@ -2167,7 +2180,7 @@ export default function SuggestionList({
     return () => {
       current = false;
     };
-  }, [moderator]);
+  }, []);
   // One row open at a time, across the list's groups.
   const [openId, setOpenId] = useState<string | null>(null);
   const toggle = (id: string) => setOpenId(openId === id ? null : id);
@@ -2175,14 +2188,17 @@ export default function SuggestionList({
   const queue = lists?.queue ?? [];
   const published = lists?.published ?? [];
   const handled = lists?.handled ?? [];
-  const mine = lists?.mine ?? [];
 
   // Reviews still on their way: the row has left the queue, and a list
   // the server sends back meanwhile doesn't bring it back.
   const reviewing = useRef(new Set<string>());
 
+  // What rows held that a failed review brought back, by suggestion.
+  const [held, setHeld] = useState<Record<string, RowEdits>>({});
+
   async function review(
     mutation: SuggestionMutation,
+    edits: RowEdits,
     before?: () => Promise<void>,
   ) {
     const toggles = Array.from(
@@ -2239,7 +2255,6 @@ export default function SuggestionList({
       },
     );
     setOpenId((open) => (open === id ? (following?.id ?? null) : open));
-    notify(done);
     refocus();
     try {
       const next = await send();
@@ -2250,8 +2265,11 @@ export default function SuggestionList({
         published: next.published?.filter((item) => !reviewing.current.has(item.id)),
       });
       onChange?.();
+      // Said once it is: a row that comes back wasn't.
+      notify(done);
     } catch (failure) {
       reviewing.current.delete(id);
+      setHeld((current) => ({ ...current, [id]: edits }));
       setLists((current) => {
         const items = current?.[group];
         if (!current || !items || items.some((item) => item.id === id))
@@ -2275,6 +2293,7 @@ export default function SuggestionList({
             suggestion={suggestion}
             section={section}
             expanded={openId === suggestion.id}
+            held={held[suggestion.id]}
             onToggle={() => toggle(suggestion.id)}
             onReview={review}
           />
@@ -2283,9 +2302,7 @@ export default function SuggestionList({
     </ul>
   );
 
-  const Root = embedded ? "div" : "main";
-  const title = moderator ? "Forslag" : "Mine forslag";
-  // Moderators: one list, what waits first: the queue, then Ettersyn's
+  // One list, what waits first: the queue, then Ettersyn's
   // projects, then (folded) what's been handled. Empty groups leave out.
   const settled = checks !== null || Boolean(checksError);
   const clear = !queue.length && !published.length && checks?.length === 0;
@@ -2293,7 +2310,7 @@ export default function SuggestionList({
     <LoadingState className="min-h-40" error={loadError}>
       Henter forslag …
     </LoadingState>
-  ) : moderator ? (
+  ) : (
     <div ref={listRef} onKeyDown={moveFocus}>
       {queue.length > 0 && (
         <ReviewSection
@@ -2316,6 +2333,11 @@ export default function SuggestionList({
         >
           {rows(published, "published")}
         </ReviewSection>
+      )}
+      {settled && !queue.length && !published.length && !clear && (
+        <p className="pt-1 pb-3 text-ui text-muted" data-queue-empty="">
+          Ingen forslag venter.
+        </p>
       )}
       {checks ? (
         <CheckQueue
@@ -2353,49 +2375,15 @@ export default function SuggestionList({
         </ReviewSection>
       )}
     </div>
-  ) : mine.length ? (
-    <div ref={listRef} onKeyDown={moveFocus}>
-      {rows(mine, "mine")}
-    </div>
-  ) : (
-    <EmptyState
-      level={2}
-      className="py-14"
-      icon={<Inbox size={24} />}
-      title="Ingen forslag"
-      description="Endringer og tips du foreslår, vises her."
-    >
-      {onClose ? (
-        <EmptyAction onClick={onClose}>Til prosjektene</EmptyAction>
-      ) : (
-        <EmptyAction href="/">Til prosjektene</EmptyAction>
-      )}
-    </EmptyState>
   );
   return (
     <OpenProject value={onOpenProject ?? null}>
-    <OpenResearch value={onOpenResearch ?? null}>
-    {embedded && <PanelHeader title={title} />}
-    <Root
-      className={
-        embedded
-          ? cx(panelScroll, underHeaderGap)
-          : "min-h-dvh bg-canvas px-5 py-5 sm:px-10 sm:py-8 max-sm:px-3"
-      }
-      data-suggestion-list=""
-      data-drawer-scroll={embedded || undefined}
-    >
-      <div className="mx-auto w-full max-w-200">
-        {!embedded && (
-          <>
-            <BackLink href="/" />
-            <h1 className="mt-3 mb-4 px-1 text-display">{title}</h1>
-          </>
-        )}
-        {body}
-      </div>
-    </Root>
-    </OpenResearch>
+      <OpenResearch value={onOpenResearch ?? null}>
+        <PanelHeader title="Forslag" />
+        <div className={cx(panelScroll, underHeaderGap)} data-suggestion-list="" data-drawer-scroll="">
+          <div className="mx-auto w-full max-w-200">{body}</div>
+        </div>
+      </OpenResearch>
     </OpenProject>
   );
 }

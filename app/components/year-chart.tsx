@@ -12,8 +12,8 @@ function niceTop(value: number) {
 /**
  * What's being built each year, as columns in the colour of Under bygging:
  * years gone by solid, years ahead (read off plans) faint, this year's
- * named. Hairlines at half and full, labelled at the left; every other
- * year named under its column. Each column names its year, sum and count
+ * named. Hairlines at half and full, labelled at the left; this year and
+ * every third either way of it named, centred under its column. Each column names its year, sum and count
  * on hover, and a table holds the same for screen readers.
  */
 export default function YearChart({ bars, now }: { bars: YearBar[]; now: number }) {
@@ -59,12 +59,13 @@ export default function YearChart({ bars, now }: { bars: YearBar[]; now: number 
             </div>
           </div>
           <div className="mt-1.5 flex gap-0.5 text-2xs leading-4 text-muted tabular-nums" aria-hidden="true">
-            {bars.map((bar, index) => (
+            {bars.map((bar) => (
+              // Wider than its column: centred on it all the same.
               <span
                 key={bar.year}
-                className={cx("min-w-0 flex-1 text-center", bar.year === now && "font-medium text-ink")}
+                className={cx("flex min-w-0 flex-1 justify-center whitespace-nowrap", bar.year === now && "font-medium text-ink")}
               >
-                {bar.year === now || (index % 3 === 0 && Math.abs(bar.year - now) > 1) ? bar.year : ""}
+                {(bar.year - now) % 3 === 0 ? bar.year : ""}
               </span>
             ))}
           </div>

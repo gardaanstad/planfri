@@ -17,7 +17,7 @@ const scroll = cx(panelScroll, underHeaderGap);
 
 /**
  * One's own profile, which edits in place, or one's settings: a
- * panel like any other, its header naming the view. Render it in a titled
+ * panel like any other, its header naming the view. Render it in a
  * `Panel`.
  */
 export default function AccountPanel({

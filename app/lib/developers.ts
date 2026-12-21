@@ -20,6 +20,7 @@ const aliases: Record<string, string> = {
   "sporveien-oslo": "Sporveien",
   "ruter-as": "Ruter",
   "avinor-as": "Avinor",
+  oslobygg: "Oslobygg KF",
 };
 
 /** How a developer's name is written, where its projects disagree. */
@@ -33,6 +34,7 @@ const spelled = [
   "Ruter",
   "Avinor",
   "Kystverket",
+  "Oslobygg KF",
 ];
 const spelledBySlug = new Map(spelled.map((name) => [slugify(name), name]));
 
@@ -51,10 +53,6 @@ const named = (developer: string | undefined) =>
   !!developer?.trim() && developer.trim() !== unknownDeveloper;
 
 export const developerHref = (name: string) => `/utvikler/${developerSlug(name)}`;
-
-/** The project's developer's page, if it names one. */
-export const projectDeveloperHref = (project: Pick<Project, "developer">) =>
-  named(project.developer) ? developerHref(project.developer) : undefined;
 
 export type Developer = {
   slug: string;

@@ -137,7 +137,8 @@ export function createApp({ assets, serveStatic, originCache, compress: compress
   app.use(async (c, next) => {
     const url = new URL(c.req.url);
     if (url.pathname.length > 1 && url.pathname.endsWith("/"))
-      return c.redirect(url.pathname.replace(/\/+$/, "") + url.search, 308);
+      // One slash at its start: `//example.org` would name another site.
+      return c.redirect(`/${url.pathname.replace(/^\/+|\/+$/g, "")}${url.search}`, 308);
     return next();
   });
 
@@ -300,7 +301,7 @@ function earlyExplorer(c: Context, shared: boolean): EarlyPage | undefined {
   const projectId = kind === "prosjekt" ? heldSnapshot()?.rows.find((row) => row.slug === decode(value))?.data.id : undefined;
   return {
     page: "explore",
-    ...(shared && sharedHeaders(projectId)),
+    ...(shared && sharedHeaders({ projectId, profile: kind === "profil" })),
     context: {
       project: kind === "prosjekt",
       entries: !!entry || readingAsked(getCookie(c, readingCookie)),

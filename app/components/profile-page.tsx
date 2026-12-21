@@ -13,18 +13,15 @@ import { useAuth } from "./auth-provider";
 import ProfileAvatar from "./profile-avatar";
 import EmptyState from "./empty-state";
 
+/**
+ * A member's profile: who they are (the account card's tinted cover, the
+ * avatar standing on its edge, name, place and bio), then their comments.
+ */
 export function ProfileContent({
   profile: initialProfile,
-  header = true,
   onOpenComment,
 }: {
   profile: Profile;
-  /**
-   * The who-block at the top of the body: the account card's tinted
-   * cover, the avatar standing on its edge, name, place and bio. False
-   * when the panel's header already shows the avatar and name.
-   */
-  header?: boolean;
   /** Opens a comment in its project in place instead of navigating. */
   onOpenComment?: (projectId: string, commentId: string) => void;
 }) {
@@ -67,40 +64,31 @@ export function ProfileContent({
 
   return (
     <div data-public-profile>
-      {header ? (
-        <header data-profile-who="">
-          {/* A soft band of the accent as a cover, on the content's width,
-              the avatar standing on its edge, ringed in the surface: as the
-              account's card. */}
-          <div aria-hidden="true" className="h-16 rounded-xl bg-accent-soft" />
-          <span className="relative -mt-9 ml-3 inline-flex rounded-full bg-surface p-[3px]">
-            <ProfileAvatar
-              name={profile.username}
-              tone={profile.tone}
-              className="size-16 text-2xl"
-            />
-          </span>
-          {/* In line with the avatar's face, as on the account's card. */}
-          <div className="px-[15px]">
-            <h2 className="mt-1.5 text-heading wrap-anywhere text-ink">
-              {profile.username}
-            </h2>
-            {meta}
-            {profile.bio && (
-              <p className="mt-3 text-body leading-[1.65] whitespace-pre-wrap wrap-anywhere text-ink-soft">
-                {profile.bio}
-              </p>
-            )}
-          </div>
-        </header>
-      ) : (
-        meta
-      )}
-      {!header && profile.bio && (
-        <p className="mt-3 text-body leading-[1.65] whitespace-pre-wrap wrap-anywhere text-ink-soft">
-          {profile.bio}
-        </p>
-      )}
+      <header data-profile-who="">
+        {/* A soft band of the accent as a cover, on the content's width,
+            the avatar standing on its edge, ringed in the surface: as the
+            account's card. */}
+        <div aria-hidden="true" className="h-16 rounded-xl bg-accent-soft" />
+        <span className="relative -mt-9 ml-3 inline-flex rounded-full bg-surface p-[3px]">
+          <ProfileAvatar
+            name={profile.username}
+            tone={profile.tone}
+            className="size-16 text-2xl"
+          />
+        </span>
+        {/* In line with the avatar's face, as on the account's card. */}
+        <div className="px-[15px]">
+          <h2 className="mt-1.5 text-heading wrap-anywhere text-ink">
+            {profile.username}
+          </h2>
+          {meta}
+          {profile.bio && (
+            <p className="mt-3 text-body leading-[1.65] whitespace-pre-wrap wrap-anywhere text-ink-soft">
+              {profile.bio}
+            </p>
+          )}
+        </div>
+      </header>
 
       <section className="mt-6" aria-labelledby={`${id}-contributions`}>
         <h2

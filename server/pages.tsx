@@ -146,11 +146,12 @@ const privacyMetadata = pageMetadata({
   path: "/personvern",
 });
 
-const openDataMetadata: Metadata = {
+const openDataMetadata = pageMetadata({
   title: "Åpne data · Planfri",
   description:
     "Last ned prosjektene på Planfri som GeoJSON eller CSV, hent dem fra et API, eller bygg inn et kart.",
-};
+  path: "/apne-data",
+});
 
 export const notFoundMetadata404: Metadata = { ...notFoundMetadata, robots: { index: false } };
 
@@ -192,7 +193,9 @@ export const explorerPage = async (c: Context, shared = false): Promise<PageResu
   const known = isExplorerPath(segments);
   const entryRef = known ? entryOf(segments) : undefined;
   // A project's or a profile's name: a project's slug, now or before a rename.
-  const name = known && !entryRef && value !== undefined ? decode(value) : "";
+  // Usernames are kept in lower case, however an address writes one.
+  const decoded = known && !entryRef && value !== undefined ? decode(value) : "";
+  const name = kind === "profil" ? decoded.toLowerCase() : decoded;
   // One round trip after the session, the member's own in one batch:
   // what's everyone's (the projects, the page's project and comments) is
   // asked for while it's read.
@@ -260,7 +263,7 @@ export const explorerPage = async (c: Context, shared = false): Promise<PageResu
     // until one changes: a page seen again brings only what's the viewer's.
     external: { projects: listUrl(read.list) },
     // The page everyone shares, kept by the CDN; not a page that isn't there.
-    ...(shared && !more.notFound && sharedHeaders(project?.id)),
+    ...(shared && !more.notFound && sharedHeaders({ projectId: project?.id, profile: kind === "profil" })),
   });
 
   if (!known || (kind === "prosjekt" && !project) || (entryRef && !entry))

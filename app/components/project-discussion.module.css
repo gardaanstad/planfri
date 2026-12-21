@@ -101,6 +101,8 @@
    */
   .fold {
     display: grid;
+    /* No wider than its column, however deep the thread. */
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: 1fr;
     transition:
       grid-template-rows 260ms var(--ease-out-soft, ease-out),

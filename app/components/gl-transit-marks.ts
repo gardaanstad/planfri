@@ -10,7 +10,7 @@
  * the names on a canvas) and placed by the renderer (gl-map/images.ts),
  * sized by zoom in between.
  */
-import { transitFiles, type TransitMode, transitStrandSpacing, transitStrandWidths } from "../lib/transit";
+import { speedModes, transitFiles, type TransitMode, transitStrandSpacing, transitStrandWidths } from "../lib/transit";
 import { faded, quietMarks, speedMinZoom, speedWidths, transitCasingMargin, transitMinZoom, transitPalette, type TransitTone } from "../lib/transit-look";
 import type { SpeedCorridor } from "./gl-transit";
 import { readPacked } from "../lib/transit-pack";
@@ -256,7 +256,8 @@ export class TransitMarks {
     if (state.shown) {
       // The pills, whatever they overlap, each taking its room.
       for (const station of this.points.stations) {
-        if (zoom < station.from) continue;
+        // The speed view has the railways' limits: a pier has no line there.
+        if (zoom < station.from || (state.speeds && !speedModes.includes(station.mode))) continue;
         const at = screen(station.world);
         if (!inView(at, 64)) continue;
         const n = state.speeds ? 1 : Math.min(station.strands, 8);
@@ -289,7 +290,7 @@ export class TransitMarks {
       }
 
       // The names, most important first, each beside its station where there's room.
-      const names = this.points.names.filter((name) => zoom >= name.from).sort((a, b) => b.rank - a.rank);
+      const names = this.points.names.filter((name) => zoom >= name.from && (!state.speeds || speedModes.includes(name.mode))).sort((a, b) => b.rank - a.rank);
       for (const name of names) {
         const at = screen(name.world);
         if (!inView(at, 200)) continue;

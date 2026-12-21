@@ -3,8 +3,8 @@ import "server-only";
 /**
  * What changed in what everyone reads, said by the code that changed it:
  * the projects (a save, a deletion, an approved suggestion, or a read that
- * found them changed by someone else), or one project's discussion. The
- * server tells Cloudflare which shared pages to drop (lib/server/cdn.ts)
+ * found them changed by someone else), one project's discussion, or a
+ * member. The server tells Cloudflare which shared pages to drop (lib/server/cdn.ts)
  * and the open pages to read again (`/api/community/live`).
  *
  * Every change, and every other write that may change what a shared page
@@ -16,7 +16,9 @@ export type Change =
   /** `ids`: those added or changed, as far as the read that found it can tell. */
   | { kind: "projects"; ids?: string[] }
   | { kind: "discussion"; projectId: string }
-  | { kind: "votes" };
+  | { kind: "votes" }
+  /** A member's profile edited; `everywhere`, an account gone, its comments with it. */
+  | { kind: "member"; everywhere?: boolean };
 
 type Listener = (change: Change) => void;
 

@@ -36,7 +36,7 @@ export default function EmptyState({
       {icon}
       <Heading className="text-body font-medium text-ink">{title}</Heading>
       {description && (
-        <div className="max-w-xs text-ui leading-normal text-muted max-md:text-xs">
+        <div className="max-w-xs text-ui leading-normal text-balance text-muted max-md:text-xs">
           {description}
         </div>
       )}
@@ -74,7 +74,7 @@ export function LoadingState({
         <>
           <LoaderCircle
             size={18}
-            className="animate-spin motion-reduce:animate-none"
+            className="animate-spin"
             aria-hidden="true"
           />
           {children}

@@ -22,7 +22,6 @@
  * revisions, a page loaded before the change); see `upgradeProject`.
  */
 import {
-  datePeriod,
   type ListStep,
   type PhaseStep,
   type Project,
@@ -52,12 +51,6 @@ export function nowIndex(steps: readonly Pick<ListStep, "now">[]) {
     0,
   );
 }
-
-export type StepState = "passed" | "current" | "ahead";
-
-/** A step behind the one it's in, that one, or one still ahead. */
-export const stepState = (index: number, current: number): StepState =>
-  index < current ? "passed" : index === current ? "current" : "ahead";
 
 /** The step it's in now. */
 export const currentStep = <S extends ListStep>(steps: readonly S[]) =>
@@ -322,8 +315,33 @@ export function moveStep<S extends ListStep>(steps: readonly S[], id: string, by
  *   there, undated. What lay ahead was the old plan, and goes.
  * - Lagt på is: a shelved proposal after the one it's in, with nothing
  *   ahead of it.
+ *
+ * With `month` (`2026-12`), the month it's moved in, a step it has come to
+ * sooner than its date said loses that date and its source: they were the
+ * plan's, and it can't have begun in a year still ahead.
  */
-export function moveTo(steps: readonly PhaseStep[], to: Standing): PhaseStep[] {
+export function moveTo(
+  steps: readonly PhaseStep[],
+  to: Standing,
+  month?: string,
+): PhaseStep[] {
+  const moved = movedSteps(steps, to);
+  if (!month) return moved;
+  const current = nowIndex(moved);
+  return moved.map((step, index) => {
+    if (index > current || !step.date || !isAhead(step.date, month)) return step;
+    const undated = { ...step };
+    delete undated.date;
+    delete undated.source;
+    return undated;
+  });
+}
+
+/** Whether a date's year or month is still ahead at `month`: `2027` in `2026-12`. */
+const isAhead = (date: string, month: string) =>
+  stepDate.test(date) && date > month.slice(0, date.length);
+
+function movedSteps(steps: readonly PhaseStep[], to: Standing): PhaseStep[] {
   const index = nowIndex(steps);
   const current = steps[index];
   const phase: Status = to === "shelved" ? "proposed" : to;
@@ -364,11 +382,12 @@ export function moveTo(steps: readonly PhaseStep[], to: Standing): PhaseStep[] {
 }
 
 /**
- * The first step of `phase` and its date, as exports name them
- * (`planned_from`): when it first went into that phase.
+ * When a project first went into `phase`, as exports name it
+ * (`planned_from`): its first dated step there. Being set aside (Lagt på
+ * is) is no proposal made.
  */
 export const firstDate = (steps: readonly ListStep[], phase: Status) =>
-  steps.find((step) => step.phase === phase && step.date)?.date ?? "";
+  steps.find((step) => step.phase === phase && !step.shelved && step.date)?.date ?? "";
 
 /**
  * A timeline as stored: steps with a known phase, each id kept or, missing
@@ -697,11 +716,3 @@ export function upgradeKeys<K extends string>(keys: readonly string[]): K[] {
     ),
   ] as K[];
 }
-
-/** Whether a date has wholly gone by at `month` (`2026-03`): `2025` once 2026 began. */
-export const passedBy = (date: string, month: string) =>
-  stepDate.test(date) && month.slice(0, date.length) > date;
-
-/** A step's span in ms, from its date: unknown when undated. */
-export const stepPeriod = (step: Pick<ListStep, "date">) =>
-  step.date ? datePeriod(step.date) : undefined;

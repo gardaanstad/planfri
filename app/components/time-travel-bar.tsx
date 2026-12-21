@@ -33,7 +33,7 @@ export function TimeTravelBar({
     >
       <div className="flex min-w-0 flex-1 items-center">
         <div className="min-w-0 flex-1">
-          <YearSlider floating {...slider} />
+          <YearSlider {...slider} />
         </div>
       </div>
       <span

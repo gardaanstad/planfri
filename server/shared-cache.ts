@@ -108,6 +108,3 @@ export async function keepPage(request: Request, key: string, render: () => Prom
     .catch((error) => console.error("Keeping a shared page failed:", error));
   return new Response(body, { status: response.status, headers: response.headers });
 }
-
-/** How many pages are kept, and their bytes: for measuring. */
-export const keptPages = () => ({ pages: kept.entries.size, bytes: kept.bytes });

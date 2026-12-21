@@ -12,6 +12,7 @@ import {
 import ReviewSection from "./review-section";
 import { apiRequest, errorMessage } from "../lib/api-client";
 import { cx } from "../lib/cn";
+import { osloDay } from "../lib/consultations";
 import {
   formatDateYear,
   formatPhaseDate,
@@ -107,9 +108,8 @@ function StatusLabel({ row }: { row: CheckQueueRow }) {
 }
 
 /**
- * What each check's fix edits in place, as the editor's draft holds them;
- * saving an issue saves only these. A drawing, a photo and staleness have
- * none: they're drawn, added or looked into in the editor.
+ * What each check's fix edits in place, as the editor's draft holds them.
+ * Drawings, photos and staleness have none: they're drawn, added or looked into in the editor.
  */
 const issueKeys: Partial<Record<CheckId, (keyof Project)[]>> = {
   // Where it stands, its dates and their sources are all its timeline's.
@@ -125,18 +125,33 @@ const issueKeys: Partial<Record<CheckId, (keyof Project)[]>> = {
   website: ["website"],
 };
 
-const pick = (edits: Partial<Project>, keys: (keyof Project)[]) =>
-  Object.fromEntries(
-    Object.entries(edits).filter(([key]) =>
-      keys.includes(key as keyof Project),
-    ),
-  ) as Partial<Project>;
-const omit = (edits: Partial<Project>, keys: (keyof Project)[]) =>
-  Object.fromEntries(
-    Object.entries(edits).filter(
-      ([key]) => !keys.includes(key as keyof Project),
-    ),
-  ) as Partial<Project>;
+/**
+ * What's been changed in an issue's own fields, as what to do rather than
+ * what comes of it: each issue saves alone, and several may be about the
+ * same timeline, which then takes the others' as they're saved.
+ */
+type IssueEdit = {
+  /** Where the project stands, chosen anew. */
+  standing?: Standing;
+  /** Its steps' dates and sources, by the step's id. */
+  steps?: Record<string, Partial<PhaseStep>>;
+  fields?: Partial<Project>;
+};
+
+/** The draft with one issue's edit made to it. */
+function edited(start: Project, edit: IssueEdit | undefined): Project {
+  if (!edit) return start;
+  const timeline = edit.standing
+    ? moveTo(start.timeline, edit.standing, osloDay(Date.now()).slice(0, 7))
+    : start.timeline;
+  return {
+    ...start,
+    ...edit.fields,
+    timeline: edit.steps
+      ? timeline.map((step) => ({ ...step, ...edit.steps![step.id] }))
+      : timeline,
+  };
+}
 
 /** A small field with its name inside, before the value. */
 const inlineFrame = cx(
@@ -318,7 +333,7 @@ function RowBody({
   onOpenProject?: (projectId: string) => void;
   onEditProject?: (projectId: string) => void;
 }) {
-  const { mutate } = useCommunity();
+  const { editProject } = useCommunity();
   const record = useProjectRecord(listed);
   // Until the record arrives, the fields show the list's form, unchangeable.
   const base = useMemo(
@@ -332,22 +347,36 @@ function RowBody({
     [record, listed],
   );
   const start = useMemo(() => toDraft(base), [base]);
-  const [edits, setEdits] = useState<Partial<Project>>({});
-  const draft = { ...start, ...edits };
+  const [edits, setEdits] = useState<Partial<Record<CheckId, IssueEdit>>>({});
   const [busy, setBusy] = useState<CheckId>();
   const [errors, setErrors] = useState<Partial<Record<CheckId, string>>>({});
   const ready = Boolean(record);
 
-  const edit = (patch: Partial<Project>, check: CheckId) => {
-    setEdits((current) => ({ ...current, ...patch }));
+  const draftOf = (check: CheckId) => edited(start, edits[check]);
+  const edit = (check: CheckId, patch: IssueEdit) => {
+    setEdits((current) => {
+      const before = current[check];
+      return {
+        ...current,
+        [check]: {
+          ...before,
+          ...patch,
+          ...(patch.fields && { fields: { ...before?.fields, ...patch.fields } }),
+          ...(patch.steps && { steps: { ...before?.steps, ...patch.steps } }),
+        },
+      };
+    });
     setErrors((current) => ({ ...current, [check]: undefined }));
   };
-  const changed = (check: CheckId) =>
-    (issueKeys[check] ?? []).some(
-      (key) =>
-        key in edits &&
-        JSON.stringify(edits[key] ?? "") !== JSON.stringify(start[key] ?? ""),
+  const takeBack = (check: CheckId) =>
+    setEdits((current) => ({ ...current, [check]: undefined }));
+  const changed = (check: CheckId) => {
+    if (!edits[check]) return false;
+    const draft = draftOf(check);
+    return (issueKeys[check] ?? []).some(
+      (key) => JSON.stringify(draft[key] ?? "") !== JSON.stringify(start[key] ?? ""),
     );
+  };
 
   async function run(check: CheckId, task: () => Promise<void>) {
     if (busy) return;
@@ -365,13 +394,9 @@ function RowBody({
   }
 
   function save(check: CheckId) {
-    const keys = issueKeys[check] ?? [];
-    const issueDraft = { ...start, ...pick(edits, keys) };
+    const issueDraft = draftOf(check);
     const ids = changedFields(issueDraft, base);
-    if (!ids.length) {
-      setEdits((current) => omit(current, keys));
-      return;
-    }
+    if (!ids.length) return takeBack(check);
     const problem = ids
       .map((id) => fields[id].error?.(finalize(issueDraft)))
       .find(Boolean);
@@ -380,16 +405,9 @@ function RowBody({
       return;
     }
     void run(check, async () => {
-      const project = applyChanges(base, changesToSave(issueDraft, ids), {
-        trusted: true,
-      });
-      await mutate({
-        action: "project",
-        project,
-        create: false,
-        membership: false,
-      });
-      setEdits((current) => omit(current, keys));
+      const changes = changesToSave(issueDraft, ids);
+      await editProject(base.id, (current) => applyChanges(current, changes, { trusted: true }));
+      takeBack(check);
       await onSaved();
       notify("Lagret");
     });
@@ -403,24 +421,15 @@ function RowBody({
       ),
     );
 
-  // The draft's steps, dates as typed, each named as the timeline names it.
-  const steps = draft.timeline;
-  const labels = stepLabels(steps);
-  const stepAt = (id: string) => steps.findIndex((step) => step.id === id);
   const changeStep = (id: string, patch: Partial<PhaseStep>, check: CheckId) =>
-    edit(
-      {
-        timeline: steps.map((step) =>
-          step.id === id ? { ...step, ...patch } : step,
-        ),
-      },
-      check,
-    );
-  /** A step's date as the draft has it, by its id. */
+    edit(check, { steps: { [id]: { ...edits[check]?.steps?.[id], ...patch } } });
+  /** A step's date as its issue's draft has it, as typed, by its id. */
   const dateField = (id: string | undefined, check: CheckId, named = true) => {
-    const index = id === undefined ? -1 : stepAt(id);
+    const steps = draftOf(check).timeline;
+    const index = steps.findIndex((step) => step.id === id);
     if (index < 0) return null;
     const step = steps[index];
+    const labels = stepLabels(steps);
     return (
       <InlineField
         key={step.id}
@@ -440,9 +449,9 @@ function RowBody({
   const statusField = (check: CheckId) => (
     <StatusField
       key="status"
-      value={standingOf(standing(steps))}
+      value={standingOf(standing(draftOf(check).timeline))}
       disabled={!ready}
-      onChange={(choice) => edit({ timeline: moveTo(steps, choice) }, check)}
+      onChange={(choice) => edit(check, { standing: choice })}
     />
   );
   const textField = (
@@ -460,12 +469,12 @@ function RowBody({
             ? "Utvikler"
             : "Nettside"
       }
-      value={draft[key] ?? ""}
+      value={draftOf(check)[key] ?? ""}
       placeholder={placeholder}
       inputMode={key === "developer" ? "text" : "url"}
       className="w-full"
       disabled={!ready}
-      onChange={(value) => edit({ [key]: value }, check)}
+      onChange={(value) => edit(check, { fields: { [key]: value } })}
     />
   );
   const editorButton = (label: string) =>
@@ -536,7 +545,7 @@ function RowBody({
             <InlineField
               key={step.id}
               name={`${label} ${formatPhaseDate(date)}`}
-              value={steps[stepAt(step.id)]?.source ?? ""}
+              value={draftOf(check).timeline.find((other) => other.id === step.id)?.source ?? ""}
               placeholder="https://…"
               inputMode="url"
               className="w-full"
@@ -609,7 +618,7 @@ function RowBody({
                 } else if (event.key === "Escape" && dirty) {
                   // Takes the change back, rather than closing the panel.
                   event.stopPropagation();
-                  setEdits((current) => omit(current, issueKeys[check] ?? []));
+                  takeBack(check);
                 }
               }}
             >

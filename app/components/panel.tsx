@@ -23,15 +23,12 @@ import {
   sheetEdgeCorners,
   useFloatingHeader,
 } from "./edge-blur";
-import {
-  SidebarPanel,
-  usePanelEscape,
-} from "./sidebar-panel";
+import { usePanelEscape } from "./sidebar-panel";
 
 /**
  * Panels are pages over the explorer: a project, a profile, Lagret, Forslag.
  * Their content is written once. On desktop each is a layer in the sidebar
- * stack (`SidebarPanel`); on phones each is a drawer of its own, stacked
+ * stack; on phones each is a drawer of its own, stacked
  * over the explorer's drawer, which stays where it was (`PanelDrawer`, in
  * phone-drawers.tsx, which only phones load).
  */
@@ -133,7 +130,6 @@ const mobileTone = cx(
   iconHover,
   "rounded-lg pointer-coarse:active:bg-ink/[0.05] dark:pointer-coarse:active:bg-surface-muted/65",
 );
-const mobileControl = cx(mobileTone, "size-11");
 /**
  * A phone header's buttons: drawn at 40px, which the title's line is set
  * by, and reaching 44px.
@@ -151,7 +147,6 @@ export const headerControl = (mobile: boolean) =>
 export type PanelFrame = {
   mobile: boolean;
   onClose: () => void;
-  onBack?: () => void;
   closeLabel: string;
   /** Leaves the close button without a tooltip, as a project's has none. */
   closeUntipped?: boolean;
@@ -170,7 +165,7 @@ export function PanelHeader({
   id,
   icon,
   actions,
-  onBack: back,
+  onBack,
   headingRef,
 }: {
   title: ReactNode;
@@ -180,7 +175,7 @@ export function PanelHeader({
   id?: string;
   /** Before the panel's own controls, such as a sort menu. */
   actions?: ReactNode;
-  /** Back within the panel, such as from editing; else the panel's own. */
+  /** Back within the panel, such as from editing. */
   onBack?: () => void;
   /** The heading, focusable, for focus to land on when a view opens. */
   headingRef?: Ref<HTMLHeadingElement>;
@@ -188,7 +183,6 @@ export function PanelHeader({
   const frame = use(PanelFrameContext);
   if (!frame) throw new Error("PanelHeader must be used within a Panel.");
   const { mobile, onClose, closeLabel, closeUntipped } = frame;
-  const onBack = back ?? frame.onBack;
   // Lesemodus: a page, not a sheet over the map: closing it is going back,
   // an arrow before the title in place of the ✕ (a panel with a back of its
   // own keeps both).
@@ -254,7 +248,7 @@ export function PanelHeader({
         )}
       >
         {actions && (
-          <div className={cx("flex items-center", mobile ? "mr-1" : "mr-1.5")}>
+          <div className={cx("flex items-center", !mobile && "gap-0.5")}>
             {actions}
           </div>
         )}
@@ -294,17 +288,17 @@ export function PanelHeaderButton({
 }
 
 /**
- * A panel's frame: back and close over its scrolling content. Escape
- * closes the panel on top.
+ * A panel's frame, on desktop a layer of the sidebar and on phones a
+ * drawer's content. What's in it carries the controls in its header
+ * (`PanelHeader`, or a project's own), over content that scrolls under it.
+ * Escape closes the panel on top.
  */
 export function Panel({
   mobile,
   name,
   active,
   onClose,
-  onBack,
   closeLabel = "Lukk",
-  titled = false,
   children,
 }: {
   mobile: boolean;
@@ -313,91 +307,20 @@ export function Panel({
   /** The top of the stack: the one Escape acts on. */
   active: boolean;
   onClose: () => void;
-  /** Back to the panel this one was opened from. */
-  onBack?: () => void;
   closeLabel?: string;
-  /**
-   * The content renders a `PanelHeader`, which carries the controls beside
-   * its title, instead of a bar of controls above it.
-   */
-  titled?: boolean;
   children: ReactNode;
 }) {
   usePanelEscape(active, onClose);
-  const frame: PanelFrame = {
-    mobile,
-    onClose,
-    onBack,
-    closeLabel,
-  };
-  if (titled) {
-    const content = (
-      <PanelFrameContext value={frame}>
-        <div
-          className="flex min-h-0 flex-1 flex-col"
-          data-panel-body=""
-        >
+  return (
+    <div
+      className={cx("flex h-full min-h-0 flex-col", mobile ? "flex-1" : "bg-surface")}
+      data-sidebar-panel={name}
+    >
+      <PanelFrameContext value={{ mobile, onClose, closeLabel }}>
+        <div className="flex min-h-0 flex-1 flex-col" data-panel-body="">
           {children}
         </div>
       </PanelFrameContext>
-    );
-    if (!mobile)
-      return (
-        <SidebarPanel
-          name={name}
-          onClose={onClose}
-          bar={false}
-        >
-          {content}
-        </SidebarPanel>
-      );
-    return (
-      <div
-        className="flex h-full min-h-0 flex-1 flex-col"
-        data-sidebar-panel={name}
-      >
-        {content}
-      </div>
-    );
-  }
-  if (!mobile)
-    return (
-      <SidebarPanel
-        name={name}
-        onClose={onClose}
-        onBack={onBack}
-        closeLabel={closeLabel}
-      >
-        {children}
-      </SidebarPanel>
-    );
-  return (
-    <div
-      className="flex h-full min-h-0 flex-1 flex-col"
-      data-sidebar-panel={name}
-    >
-      <div className="mt-1 flex h-11 shrink-0 items-center px-1.5">
-        {onBack && (
-          <button
-            type="button"
-            className={mobileControl}
-            onClick={onBack}
-            aria-label="Tilbake"
-          >
-            <ArrowLeft size={20} />
-          </button>
-        )}
-        <button
-          type="button"
-          className={cx(mobileControl, "ml-auto")}
-          onClick={onClose}
-          aria-label={closeLabel}
-          data-sidebar-close=""
-        >
-          <X size={20} />
-        </button>
-      </div>
-      <div className="flex min-h-0 flex-1 flex-col">{children}</div>
     </div>
   );
 }

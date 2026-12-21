@@ -44,6 +44,8 @@ const MapShell = dynamic(() => import("./map-shell"), { ssr: false });
 type Shape = "area" | "line";
 
 const segment = cx(segmentedOption, "text-xs");
+/** Told by its icon alone where a phone is too narrow for the band with its name. */
+const shapeName = "max-[389px]:sr-only";
 const toolSize = "size-9 rounded-lg pointer-coarse:size-11";
 const toolButton = cx(iconFrame, iconHover, toolSize);
 const smallButton = (tone: string) =>
@@ -74,8 +76,6 @@ export default function DrawingMap({
   shape,
   onPointsChange,
   onShapeChange,
-  compact = false,
-  frameClassName,
   view,
   error,
   field,
@@ -85,9 +85,6 @@ export default function DrawingMap({
   shape: Shape;
   onPointsChange: (points: Point[]) => void;
   onShapeChange: (shape: Shape) => void;
-  /** No layer menu, for the small map in edit mode. */
-  compact?: boolean;
-  frameClassName?: string;
   /** Where to open, such as the spot the explorer's map was right-clicked. */
   view?: MapView;
   /** What's wrong with the drawing, said in the tools over the map. */
@@ -254,8 +251,6 @@ export default function DrawingMap({
       city={city}
       initialView={view}
       draw
-      // On the explorer's map area there's room for the layer menu.
-      compact={compact && !surface}
       points={points}
       geometryType={shape}
       onPointsChange={change}
@@ -395,7 +390,7 @@ export default function DrawingMap({
               aria-pressed={shape === "area"}
               onClick={() => onShapeChange("area")}
             >
-              <Pentagon size={16} aria-hidden="true" /> Område
+              <Pentagon size={16} aria-hidden="true" /> <span className={shapeName}>Område</span>
             </button>
             <button
               type="button"
@@ -403,7 +398,7 @@ export default function DrawingMap({
               aria-pressed={shape === "line"}
               onClick={() => onShapeChange("line")}
             >
-              <Route size={16} aria-hidden="true" /> Trasé
+              <Route size={16} aria-hidden="true" /> <span className={shapeName}>Trasé</span>
             </button>
           </div>
           )}
@@ -573,7 +568,6 @@ export default function DrawingMap({
         className={cx(
           "relative overflow-hidden rounded-xl border border-border",
           maximized ? "min-h-0 flex-1" : "h-80 max-md:h-72",
-          frameClassName,
         )}
         data-base-ui-swipe-ignore
       >

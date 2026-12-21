@@ -990,7 +990,8 @@ function DrawerContent({
   React.useEffect(() => {
     if (!open) return;
     const keyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.isComposing) return;
+      // One a menu or a field in it has taken is spent.
+      if (event.key !== "Escape" || event.isComposing || event.defaultPrevented) return;
       latest.current.onOpenChange?.(false, changeDetails("escape-key", event));
     };
     document.addEventListener("keydown", keyDown);
@@ -1115,16 +1116,10 @@ function DrawerContent({
   );
 }
 
-function DrawerTitle({ className, ...props }: React.ComponentProps<"h2">) {
+/** Names the drawer, out of sight: no heading, as what's in it heads itself. */
+function DrawerTitle(props: Omit<React.ComponentProps<"div">, "className">) {
   const { titleId } = useDrawer();
-  return (
-    <h2
-      id={titleId}
-      data-slot="drawer-title"
-      className={cx("text-base font-medium text-ink", className)}
-      {...props}
-    />
-  );
+  return <div id={titleId} data-slot="drawer-title" className="sr-only" {...props} />;
 }
 
 /** Describes the drawer it is in (`aria-describedby` on its popup). */

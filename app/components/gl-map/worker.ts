@@ -127,6 +127,11 @@ scope.onmessage = (event: MessageEvent<ToWorker>) => {
       renderer.onChange = request;
       renderer.onPlates = (ids) => post({ type: "plates", ids });
       renderer.onImagesLost = () => post({ type: "imagesLost" });
+      renderer.onLost = () => {
+        // Nothing more to draw with.
+        renderer = null;
+        post({ type: "error", message: "WebGL context lost" });
+      };
       void renderer.init(message.manifest && message.atlas ? { manifest: message.manifest, atlas: message.atlas } : null).then(
         () => {
           post({ type: "ready" });

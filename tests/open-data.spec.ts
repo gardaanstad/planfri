@@ -108,6 +108,48 @@ test("the export takes the explorer's filters and a bounding box", async () => {
   expect(parseBbox("10.9,59.7,10.8,59.74")).toBeNull();
 });
 
+test("filters read whatever their case and accents, and one there isn't is refused, not ignored", async ({ page }) => {
+  const ids = async (query: string) => (await features(query)).map((feature) => feature.id);
+  expect(await ids("?status=Construction&sted=oslo")).toEqual(await ids("?status=construction&sted=Oslo"));
+  expect(await ids("?kategori=jernbane")).toEqual(await ids("?kategori=Jernbane"));
+  for (const query of ["status=bygges", "kategori=Romfart", "sted=Atlantis"]) {
+    const [name, value] = query.split("=");
+    for (const address of [geojson, csv]) {
+      const response = await fetch(`${address}?${query}`);
+      expect(response.status, `${address}?${query}`).toBe(400);
+      expect((await response.json()).error, name).toContain(`«${value}»`);
+    }
+  }
+  // A misspelt place frames an empty map, never every project.
+  await page.goto(`${origin}/embed?sted=Atlantis`);
+  await expect(page.getByText("0 prosjekter")).toBeVisible();
+});
+
+test("a framed map leaves the page its scroll, and says how it zooms", async ({ page }) => {
+  await page.route("**/vert.html", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: `<!doctype html><body style="margin:0;height:3000px"><iframe src="${origin}/embed?status=construction" style="width:700px;height:420px;border:0"></iframe>`,
+    }),
+  );
+  await page.goto(`${origin}/vert.html`);
+  const frame = page.frameLocator("iframe");
+  await expect(frame.locator("[data-project-id], [data-project-dot], [data-cluster]").first()).toBeAttached();
+  const hint = frame.locator("[data-zoom-hint]");
+  await expect(hint).toHaveAttribute("data-zoom-hint", "false");
+  await page.mouse.move(350, 210);
+  await page.mouse.wheel(0, 100);
+  await expect(hint).toHaveAttribute("data-zoom-hint", "true");
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(100);
+  await expect(hint).toHaveAttribute("data-zoom-hint", "false");
+  // With Ctrl it's the map's: the page stays.
+  await page.keyboard.down("Control");
+  await page.mouse.wheel(0, -100);
+  await page.keyboard.up("Control");
+  await expect(hint).toHaveAttribute("data-zoom-hint", "false");
+  expect(await page.evaluate(() => window.scrollY)).toBe(100);
+});
+
 test("the CSV export is one row per project, with its centre", async () => {
   const response = await fetch(`${csv}?q=follo`);
   expect(response.headers.get("content-type")).toContain("text/csv");

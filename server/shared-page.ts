@@ -5,7 +5,7 @@
  */
 import { carriesSession } from "../app/lib/auth";
 import { hasOwnCookie } from "../app/lib/shared-page";
-import { pagesTag, projectTag } from "../app/lib/server/cdn";
+import { pagesTag, profilesTag, projectTag } from "../app/lib/server/cdn";
 import { isMobile } from "./user-agent";
 
 /**
@@ -23,14 +23,19 @@ export const sharedEdgeCacheControl = "max-age=3600, stale-while-revalidate=6048
  * cache sits between them and Cloudflare). Cloudflare reads its own header,
  * keeps the page per device type (its cache key, not `Vary`, which it
  * doesn't key pages on), and keeps `Cache-Tag` from the browser: every
- * shared page carries `html`, a project's page also its project's tag.
+ * shared page carries `html`, a project's page also its project's tag, a
+ * profile's `profil`.
  */
-export function sharedHeaders(projectId?: string) {
+export function sharedHeaders(shown: { projectId?: string; profile?: boolean } = {}) {
   return {
     cacheControl: "public, max-age=0",
     edgeHeaders: {
       "Cloudflare-CDN-Cache-Control": sharedEdgeCacheControl,
-      "Cache-Tag": [pagesTag, ...(projectId ? [projectTag(projectId)] : [])].join(","),
+      "Cache-Tag": [
+        pagesTag,
+        ...(shown.projectId ? [projectTag(shown.projectId)] : []),
+        ...(shown.profile ? [profilesTag] : []),
+      ].join(","),
     },
   };
 }

@@ -899,9 +899,10 @@ const stored = ([lat, lng]: [number, number]): [number, number] => [
 
 /** A spot of a spec's own around Dovre, in Innlandet, where no other project lies. */
 function dovreSpot(): [number, number] {
-  // To four decimals, so its sums keep within the six the server stores.
+  // To four decimals, so its sums keep within the six the server stores;
+  // south of 62.3°, past which it's Trøndelag, and an agent's drawing held.
   const round = (value: number) => Math.round(value * 1e4) / 1e4;
-  return [round(62.05 + Math.random() * 0.5), round(9.1 + Math.random() * 0.6)];
+  return [round(61.8 + Math.random() * 0.4), round(9.1 + Math.random() * 0.6)];
 }
 
 test("an agent's sure drawing is published at once, else held with why; moderators look it over or take it back", async ({
@@ -1054,7 +1055,7 @@ test("an agent's sure drawing is published at once, else held with why; moderato
     drawing: sure,
     publish: true,
   });
-  expect(another.published).toBe(true);
+  expect(another).toMatchObject({ published: true });
   const taken = await mutation(
     request,
     "/api/suggestions",

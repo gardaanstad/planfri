@@ -5,7 +5,7 @@ Pick the overlay by **what it holds**, not by where it's opened from.
 | Holds                                     | Phone                       | Desktop                          |
 | ----------------------------------------- | --------------------------- | -------------------------------- |
 | A page of arbitrary length (list, project, profile, a transit station, Lagret, Forslag, editor) | **Sheet** with heights | Sidebar panel                    |
-| A fixed set of actions (⋯, account, comment) | **Drawer** (`ActionSheet`), untitled | Dropdown menu (`menuPopup`) |
+| A fixed set of actions (⋯, account, comment) | **Drawer** (`ActionSheet`), untitled | Dropdown menu (`DropdownPopup`) |
 | One or more choices (sort, category, layers) | **Drawer** (`ChoiceSelect` sheet), titled | Anchored menu (`ChoiceSelect`) |
 | Several filter sections                   | **Drawer** (`FilterSheet`), titled | Popover (`FilterPopover`) |
 | A yes/no question before a destructive or account action | **Drawer** (`ActionSheet`) titled with the question | `Dialog` |
@@ -135,7 +135,7 @@ gets a spec calling it. The map's Kartlag menu alone stays open while
 layers are chosen, so they can be compared; otherwise it follows every
 rule here.
 
-- **Popup** (`menuPopup`): `rounded-xl border bg-surface p-1.5 text-ui
+- **Popup** (`DropdownPopup`, on `menuPopupFrame`): `rounded-xl border bg-surface p-1.5 text-ui
   shadow-popover`. 208px wide at least; `min-w-60` for menus with long rows
   or switches.
 - **Rows** (`menuItem`, `menuItemDanger`): 36px (44px on a coarse

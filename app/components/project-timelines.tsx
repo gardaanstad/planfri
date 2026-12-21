@@ -133,7 +133,7 @@ export default memo(function ProjectTimelines({
                   <span className="truncate">{facts}</span>
                 </span>
                 {scale.charted && (
-                  <PhaseBar timeline={timelines[index]} scale={scale} now={now} today className="mt-2.5" />
+                  <PhaseBar timeline={timelines[index]} scale={scale} now={now} className="mt-2.5" />
                 )}
               </ProjectLink>
             </li>

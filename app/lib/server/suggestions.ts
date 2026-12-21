@@ -90,7 +90,8 @@ export async function submitSuggestion(userId: string, input: Submission) {
       const data: Project = {
         ...input.project,
         id: `prosjekt-${crypto.randomUUID().slice(0, 8)}`,
-        updates: [],
+        // Its timeline's events; posts are moderators' to write.
+        updates: input.project.updates.filter((update) => !isPost(update)),
         comments: 0,
         updated: now,
         created: undefined,
@@ -494,6 +495,7 @@ async function apply(
           },
         }),
       ],
+      current.updated,
     );
     await publishUploads(projectImages(next));
     return;
@@ -521,6 +523,7 @@ async function apply(
       by,
       false,
       [record(row, { data: { ...data, updateId } })],
+      current.updated,
     );
     if (data.image) await publishUploads([data.image]);
     return;

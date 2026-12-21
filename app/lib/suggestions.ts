@@ -1,3 +1,4 @@
+import { sentencesOf } from "./sentences";
 import {
   centroid,
   isPost,
@@ -196,7 +197,7 @@ export const statusLabels: Record<SuggestionStatus, string> = {
 
 /** A tip's update headline: its first sentence or line, shortened. */
 export function tipTitle(text: string) {
-  const first = text.trim().split(/(?<=[.!?])\s|\n/)[0].trim();
+  const first = sentencesOf(text.trim().split("\n")[0])[0] ?? "";
   return first.length > 80 ? `${first.slice(0, 79).trimEnd()}…` : first;
 }
 

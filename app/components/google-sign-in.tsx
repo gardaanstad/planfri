@@ -90,7 +90,7 @@ export default function GoogleSignIn({
         {pending ? (
           <LoaderCircle
             size={18}
-            className="animate-spin text-muted motion-reduce:animate-none"
+            className="animate-spin text-muted"
             aria-hidden="true"
           />
         ) : (

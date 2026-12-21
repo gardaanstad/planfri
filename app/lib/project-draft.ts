@@ -185,6 +185,8 @@ export const fields: Record<
       !p.timeline.every((step) => validDate(step.date ?? "0000")) ||
       !timelineEvents(p).every(validEventDate)
         ? "Bruk år, eller måned.år"
+        : timelineEvents(p).some((event) => !event.title)
+          ? "Gi hendelsen et navn"
         : ![
               ...p.timeline.map((step) => step.source),
               ...timelineEvents(p).map((event) => event.sourceUrl),
@@ -386,7 +388,7 @@ function finalEstimates<T>(
   return kept.length ? kept : undefined;
 }
 
-/** The posts as they are, then the named events, oldest first. */
+/** The posts as they are, then the events with anything written in them, oldest first. */
 function finalUpdates(project: Project) {
   const named = timelineEvents(project)
     .map((event) => ({
@@ -402,7 +404,16 @@ function finalUpdates(project: Project) {
         },
       }),
     }))
-    .filter((event) => event.title)
+    // One added and left as it came is no event; one with something in it
+    // but no name says what it lacks.
+    .filter(
+      (event) =>
+        event.title ||
+        event.body ||
+        event.sourceUrl ||
+        event.consultation?.deadline ||
+        event.consultation?.by,
+    )
     // Unclear dates sort last; the field says what's wrong with them.
     .sort((a, b) =>
       validEventDate(a) && validEventDate(b)

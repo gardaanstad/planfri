@@ -76,7 +76,10 @@ export function mountRoutes(app: Hono) {
       }
       const pathname = new URL(c.req.url).pathname;
       const response = await handler(c.req.raw, { params: Promise.resolve(paramsOf(route, pathname)) });
-      return method === "HEAD" && !handlers.HEAD ? new Response(null, response) : response;
+      if (method !== "HEAD" || handlers.HEAD) return response;
+      // Its body goes unread: let go of, as a stream would else stay open.
+      void response.body?.cancel().catch(() => {});
+      return new Response(null, response);
     });
   }
 }

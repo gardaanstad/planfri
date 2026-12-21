@@ -44,6 +44,7 @@ import {
   underHeaderGap,
   panelScroll,
 } from "../lib/ui";
+import { radioKeys, radioTab } from "./radio-keys";
 import { cx } from "../lib/cn";
 import { mobileQuery, useMediaQuery } from "../lib/media";
 import { chooseTheme, useThemeChoice, type ThemeChoice } from "./theme-toggle";
@@ -189,6 +190,7 @@ function Segmented<T extends string>({
     <div
       role="radiogroup"
       aria-labelledby={labelledBy}
+      onKeyDown={radioKeys}
       className={cx(segmentedFrame, "shrink-0")}
     >
       {options.map(({ value: option, label, icon: Icon, tooltip }) => (
@@ -197,6 +199,7 @@ function Segmented<T extends string>({
           type="button"
           role="radio"
           aria-checked={option === value}
+          tabIndex={radioTab(option === value)}
           data-tooltip={tooltip}
           className={cx(segmentedOption, "px-2.5 text-ui")}
           onClick={() => onChange(option)}

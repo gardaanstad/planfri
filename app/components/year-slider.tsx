@@ -31,15 +31,12 @@ export default function YearSlider({
   max,
   nowYear,
   onChange,
-  floating = false,
 }: {
   year: number;
   min: number;
   max: number;
   nowYear: number;
   onChange: (year: number) => void;
-  /** In its bar over the map: no rule under it. */
-  floating?: boolean;
 }) {
   const [playing, setPlaying] = useState(false);
   const latest = useRef({ year, max, onChange });
@@ -94,10 +91,7 @@ export default function YearSlider({
   const away = year !== nowYear;
   return (
     <div
-      className={cx(
-        "flex min-h-12 items-center gap-1 text-ink",
-        !floating && "border-b border-border",
-      )}
+      className="flex min-h-12 items-center gap-1 text-ink"
       role="group"
       aria-label="Tidsreise"
       data-year-slider=""

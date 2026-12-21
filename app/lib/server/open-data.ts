@@ -8,6 +8,7 @@ import {
   toCsv,
   toGeoJson,
   type OpenDataFormat,
+  unknownFilterText,
 } from "../open-data";
 import { projectSnapshot } from "./project-snapshot";
 
@@ -38,9 +39,10 @@ export const openDataCors = {
 export async function openDataResponse(request: Request, format: OpenDataFormat) {
   const params = new URL(request.url).searchParams;
   const filters = parseOpenDataFilters(params);
-  if (params.has("bbox") && !filters.bounds)
+  // Rather than every project, or none without a word as to why.
+  if (filters.unknown)
     return Response.json(
-      { error: "bbox må være vest,sør,øst,nord i grader." },
+      { error: unknownFilterText(filters.unknown) },
       { status: 400, headers: openDataCors },
     );
   const projects = filterOpenData(await readOpenProjects(), filters);

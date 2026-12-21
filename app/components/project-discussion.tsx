@@ -115,9 +115,17 @@ export default function ProjectDiscussion({
     box.style.height = `${Math.min(box.scrollHeight, 260)}px`;
   }, [drafted]);
   const [replyTo, setReplyTo] = useState<string | null>(null);
-  const [replyText, setReplyText] = useState("");
-  // Whose reply the draft is: a reply closed by a click elsewhere keeps it.
-  const replyDraftFor = useRef<string | null>(null);
+  // Replies begun, by what they answer: one closed by a click elsewhere, or
+  // left for another, keeps its own.
+  const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+  const replyText = (replyTo && replyDrafts[replyTo]) || "";
+  const setReplyText = (id: string, text: string) =>
+    setReplyDrafts((drafts) => ({ ...drafts, [id]: text }));
+  // What's written now, for a send that began a while ago.
+  const written = useRef({ draft, replyDrafts });
+  useLayoutEffect(() => {
+    written.current = { draft, replyDrafts };
+  });
   const [sending, setSending] = useState(false);
   const sendingRef = useRef(false);
   const replyButtons = useRef(new Map<string, HTMLButtonElement>());
@@ -263,8 +271,11 @@ export default function ProjectDiscussion({
       })
     )
       return;
-    const text = (parentId ? replyText : draft).trim();
+    const sent = parentId ? (replyDrafts[parentId] ?? "") : draft;
+    const text = sent.trim();
     if (!text) return;
+    // Written on while it was sent: that stays, for the next one.
+    const rest = (now: string) => (now.startsWith(sent) ? now.slice(sent.length).trimStart() : now);
     sendingRef.current = true;
     setSending(true);
     try {
@@ -282,11 +293,17 @@ export default function ProjectDiscussion({
           next.delete(parentId);
           return next;
         });
-        setReplyText("");
-        setReplyTo(null);
+        const left = rest(written.current.replyDrafts[parentId] ?? "");
+        setReplyText(parentId, left);
+        if (!left) {
+          setReplyTo((open) => (open === parentId ? null : open));
+          focusSoon(() => replyButtons.current.get(parentId));
+        }
       } else {
-        setDraft("");
+        setDraft(rest(written.current.draft));
         if (composerRef.current) composerRef.current.style.height = "";
+        // Not on touch, whose keyboard would come up again.
+        if (window.matchMedia("(pointer: fine)").matches) focusSoon(() => composerRef.current);
       }
       setSort("newest");
       onNotify(
@@ -308,10 +325,33 @@ export default function ProjectDiscussion({
       onNotify(errorMessage(error, "Kunne ikke lagre stemmen."), { error: true });
     }
   }
+  /** Focus on what's there once the change shows, where what had it is gone. */
+  function focusSoon(next: () => HTMLElement | null | undefined) {
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        if (document.activeElement === document.body || !document.activeElement)
+          next()?.focus({ preventScroll: true });
+      }),
+    );
+  }
   async function removeComment(commentId: string) {
+    // The comments as they stand, for the one after it to take its focus.
+    const order = [...replyButtons.current]
+      .filter(([, button]) => button.isConnected)
+      .sort(([, a], [, b]) =>
+        a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
+      )
+      .map(([id]) => id);
+    const at = order.indexOf(commentId);
     try {
       await mutate({ action: "delete-comment", commentId });
       if (replyTo === commentId) setReplyTo(null);
+      focusSoon(
+        () =>
+          replyButtons.current.get(order[at + 1]) ??
+          replyButtons.current.get(order[at - 1]) ??
+          composerRef.current,
+      );
       onNotify("Kommentaren er slettet");
     } catch (error) {
       onNotify(errorMessage(error, "Kunne ikke slette kommentaren."), { error: true });
@@ -430,7 +470,7 @@ export default function ProjectDiscussion({
                         aria-live="polite"
                         aria-atomic="true"
                       >
-                        {comment.votes}
+                        {comment.votes < 0 ? `−${-comment.votes}` : comment.votes}
                       </span>
                       <button
                         type="button"
@@ -477,9 +517,6 @@ export default function ProjectDiscussion({
                         )
                           return;
                         setReplyTo(replyTo === comment.id ? null : comment.id);
-                        if (replyDraftFor.current !== comment.id)
-                          setReplyText("");
-                        replyDraftFor.current = comment.id;
                       }}
                     >
                       <MessageCircle size={14} />
@@ -510,7 +547,7 @@ export default function ProjectDiscussion({
                         value={replyText}
                         rows={1}
                         onChange={(e) => {
-                          setReplyText(e.target.value);
+                          setReplyText(comment.id, e.target.value);
                           resizeComposer(e.target);
                         }}
                         onKeyDown={(e) => {
@@ -549,7 +586,7 @@ export default function ProjectDiscussion({
                         aria-label="Avbryt"
                         onClick={() => {
                           setReplyTo(null);
-                          setReplyText("");
+                          setReplyText(comment.id, "");
                           replyButtons.current.get(comment.id)?.focus();
                         }}
                       >

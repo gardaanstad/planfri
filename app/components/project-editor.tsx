@@ -1,5 +1,6 @@
 "use client";
 import {
+  useEffect,
   useId,
   useLayoutEffect,
   useRef,
@@ -17,6 +18,7 @@ import {
 import { extentPoints, placeExtent, placesAt } from "../lib/places";
 import type { MapView } from "../lib/explore-state";
 import { errorMessage } from "../lib/api-client";
+import { radioKeys, radioTab } from "./radio-keys";
 import { cx } from "../lib/cn";
 import { panelTitle, segmentedOption, underHeader } from "../lib/ui";
 import { PanelHeader } from "./panel";
@@ -133,6 +135,14 @@ export default function ProjectEditor({
     closeRef.current = close;
     if (dirtyRef) dirtyRef.current = written;
   });
+  // The tab closed or reloaded: the browser asks.
+  useEffect(() => {
+    const warn = (event: BeforeUnloadEvent) => {
+      if (dirtyRef?.current?.()) event.preventDefault();
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirtyRef]);
 
   const edit = {
     draft,
@@ -169,11 +179,13 @@ export default function ProjectEditor({
             void save();
           }}
           onKeyDown={(event) => {
-            // ⌘/Ctrl+Enter from anywhere in it, as in the composers.
-            if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey))
-              return;
-            event.preventDefault();
-            void save();
+            // ⌘/Ctrl+Enter from anywhere in it, as in the composers. Enter
+            // alone in a field ends that field, not the whole project.
+            if (event.key !== "Enter") return;
+            if (event.metaKey || event.ctrlKey) {
+              event.preventDefault();
+              void save();
+            } else if (event.target instanceof HTMLInputElement) event.preventDefault();
           }}
         >
           <div className="flex flex-1 flex-col gap-6 px-4.5 pt-2 pb-4 md:px-gutter-scroll">
@@ -246,12 +258,14 @@ function KindChoice({
       className="-mb-2 flex max-w-72 gap-0.5 rounded-lg bg-surface-muted p-0.5"
       role="radiogroup"
       aria-label="Type"
+      onKeyDown={radioKeys}
       data-kind-choice=""
     >
       <button
         type="button"
         role="radio"
         aria-checked={!programme}
+        tabIndex={radioTab(!programme)}
         className={cx(segmentedOption, "flex-1 text-ui")}
         onClick={() => onChange(false)}
       >
@@ -261,6 +275,7 @@ function KindChoice({
         type="button"
         role="radio"
         aria-checked={programme}
+        tabIndex={radioTab(programme)}
         className={cx(segmentedOption, "flex-1 text-ui")}
         onClick={() => onChange(true)}
       >

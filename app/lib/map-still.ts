@@ -60,17 +60,12 @@ export type StillConfig = {
 };
 
 /**
- * Phones: the list's sheet rests at this share of the window's height as
- * the map opens (explorer.tsx's middle snap point), and the map frames
- * Norway above it.
- */
-export const stillSheet = 0.58;
-
-/**
  * Where the map opens on Norway in a window, as the explorer frames it
  * (`showNorway` in project-map.tsx, `framing` in map-view.ts, the insets
  * from explorer.tsx): its zoom, on the half steps, and where Norway's
- * centre lies on screen. Self-contained, as it runs in the head script too.
+ * centre lies on screen. On phones the list's sheet covers the lowest 0.58
+ * of the window as the map opens (explorer.tsx's `middleSnapPoint`).
+ * Self-contained, as it runs in the head script too.
  */
 export function stillFraming(
   box: readonly number[],

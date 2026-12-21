@@ -225,6 +225,11 @@ export const mutationSchema = z.discriminatedUnion("action", [
     create: z.boolean(),
     /** Its `partOf`, or a programme's `sections`, are to be saved too. */
     membership: z.boolean().optional(),
+    /**
+     * The `updated` of the record the change was made to: refused (409) once
+     * someone has saved it since, rather than undoing what they did.
+     */
+    base: z.string().max(40).optional(),
   }),
   z.object({
     action: z.literal("delete-project"),

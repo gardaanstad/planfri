@@ -273,9 +273,9 @@ export function createProjectLayer(
         ? (active.getAttribute("data-project-id") ?? active.getAttribute("data-project-dot"))
         : null;
     const next =
-      owner && !document.documentElement.hasAttribute("data-pointer") && active!.matches(":focus-visible")
-        ? owner
-        : null;
+      // The page's own word for it (web/head.ts), not `:focus-visible`: focus
+      // a press left here (`quietFocus`) never becomes that by a key alone.
+      owner && !document.documentElement.hasAttribute("data-pointer") ? owner : null;
     if (next === focusedId) return;
     const previous = focusedId;
     focusedId = next;

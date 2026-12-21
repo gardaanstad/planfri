@@ -12,7 +12,7 @@ export type PlateFigure = {
    * the two, never inside either.
    */
   detail?: { text: string; of?: string }[];
-  /** A line under it: what it's of ("median av 5"). */
+  /** A line under it: what it's of ("median, 5 av 20 endret"). */
   note?: string;
   /** Where the whole cell leads. */
   href?: string;

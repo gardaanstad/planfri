@@ -52,8 +52,6 @@ export function useTimeTravel({
   return {
     on,
     year,
-    nowYear,
-    range,
     setYear,
     toggle,
     openingOnly: on && openingOnly,

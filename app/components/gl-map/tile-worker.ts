@@ -110,17 +110,27 @@ function loadRange(stack: string, start: number) {
   let loading = ranges.get(key);
   if (!loading) {
     const url = `https://tiles.openfreemap.org/fonts/${encodeURIComponent(fontOf(stack))}/${start}-${start + 255}.pbf`;
-    loading = fetch(url)
-      .then((response) => (response.ok ? response.arrayBuffer() : Promise.reject(new Error(`${url}: ${response.status}`))))
+    const read = () =>
+      fetch(url).then((response) => {
+        if (response.ok) return response.arrayBuffer();
+        // Not there: asked for no more.
+        if (response.status >= 400 && response.status < 500) return null;
+        throw new Error(`${url}: ${response.status}`);
+      });
+    loading = read()
+      // Once more in a moment: the tile waits for its names.
+      .catch(() => new Promise((resolve) => setTimeout(resolve, 1000)).then(read))
       .then((bytes) => {
+        if (!bytes) return;
         const own = glyphs.get(stack) ?? new Map<number, Glyph>();
         glyphs.set(stack, own);
         const parsed = parseGlyphPbf(bytes);
         for (const glyph of parsed) own.set(glyph.id, glyph);
         uploads.push(...atlas.add(stack, parsed).added);
       })
-      // A range that won't come leaves its letters out, as MapLibre does.
-      .catch(() => {});
+      // A range that won't come leaves its letters out, as MapLibre does,
+      // until another tile asks for it.
+      .catch(() => void ranges.delete(key));
     ranges.set(key, loading);
   }
   return loading;

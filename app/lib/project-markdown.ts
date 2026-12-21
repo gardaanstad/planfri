@@ -22,7 +22,7 @@ import {
   yearDrift,
   yearDriftText,
 } from "./drift";
-import { formatDay } from "./consultations";
+import { consultationState, formatDay } from "./consultations";
 import { categoryHref, placeHref, placesOf } from "./landing";
 import { type Developer, developerHref } from "./developers";
 import { type Plan, planHref, projectPlans } from "./plans";
@@ -232,7 +232,9 @@ export function projectMarkdown(project: Project, context: MarkdownContext) {
       "",
       ...consultations.flatMap((event) => {
         const { deadline, by } = event.consultation!;
-        const open = today <= deadline ? "åpen" : "avsluttet";
+        const open = { upcoming: "ikke åpnet ennå", open: "åpen", closed: "avsluttet" }[
+          consultationState(event, today)
+        ];
         return [
           `### ${event.title}`,
           "",

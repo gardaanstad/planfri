@@ -68,6 +68,10 @@ export function safeReturnPath(value: unknown): string {
         /^\/prosjekt\/[^/]+$/.test(url.pathname) ||
         /^\/kart(\/prosjekt\/[^/]+)?$/.test(url.pathname) ||
         /^\/profil\/[^/]+$/.test(url.pathname) ||
+        // Entries beside the map and Forslag (`isExplorerPath`, whose module
+        // the pages that log in needn't load).
+        /^\/(sted|kategori|utvikler|plan)\/[^/]+$/.test(url.pathname) ||
+        /^\/(steder|kategorier|utviklere|planer|tall|forslag)$/.test(url.pathname) ||
         url.pathname === "/konto"
       )
     )

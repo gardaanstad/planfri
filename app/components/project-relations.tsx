@@ -1,12 +1,11 @@
 "use client";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { ChevronRight } from "lucide-react";
 import {
   finishYear,
   projectHref,
   projectPlace,
   type ListProject,
-  statuses,
 } from "../lib/data";
 import { standingLabel } from "../lib/timeline";
 import { programmeOf, relatedOf, sectionsOf } from "../lib/programmes";
@@ -54,7 +53,8 @@ export function ProjectLink({
       href={projectHref(project.id, project.slug)}
       className={className}
       onClick={(event) => openInPlace(event, () => openProject(project.id))}
-      onPointerEnter={(event) => {
+      // Over, as a card's (project-card.tsx).
+      onPointerOver={(event) => {
         if (event.pointerType === "mouse") hover(true);
       }}
       onPointerLeave={(event) => {
@@ -146,40 +146,13 @@ export function ProgrammeSections({
   // are: one section proposed in the 1800s doesn't squeeze the rest into a
   // sliver at the end.
   const scale = timeScale(timelines, now, { before: 20, after: 15 });
-  const { charted, at } = scale;
-  // Today, one line from the first bar down to the axis's "Nå".
-  const chart = useRef<HTMLDivElement>(null);
-  const [todayTop, setTodayTop] = useState<number>();
-  useLayoutEffect(() => {
-    const box = chart.current;
-    if (!box || !charted) return;
-    const measure = () => {
-      const bar = box.querySelector("[data-section-bar]");
-      if (bar)
-        setTodayTop(
-          bar.getBoundingClientRect().top - box.getBoundingClientRect().top,
-        );
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(box);
-    return () => observer.disconnect();
-  }, [charted]);
+  const { charted } = scale;
   return (
     <div
-      ref={chart}
-      className={cx("relative isolate", className)}
+      className={className}
       data-programme-sections=""
       data-phase-strip=""
     >
-      {charted && todayTop !== undefined && (
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute bottom-5 z-1 w-px -translate-x-1/2 bg-ink/35"
-          style={{ left: at(now), top: todayTop - 4 }}
-          data-programme-today=""
-        />
-      )}
       <ol className="isolate -my-2" aria-label="Delstrekninger">
         {sections.map((section, index) => {
           const when = doneWhen(section);
@@ -189,7 +162,7 @@ export function ProgrammeSections({
                 project={section}
                 className={rowLink}
                 data-project-link={section.id}
-                aria-label={[section.title, statuses[section.status].label, when]
+                aria-label={[section.title, standingLabel(section), when]
                   .filter(Boolean)
                   .join(", ")}
               >
@@ -202,7 +175,7 @@ export function ProgrammeSections({
                       className={statusTone[section.status].mark}
                       aria-hidden="true"
                     />
-                    {[statuses[section.status].label, when].filter(Boolean).join(" · ")}
+                    {[standingLabel(section), when].filter(Boolean).join(" · ")}
                   </span>
                 </span>
                 {charted && (

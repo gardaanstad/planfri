@@ -74,9 +74,6 @@ type CategoryNode = (typeof categoryTree)[number];
 export type MainCategory = CategoryNode["name"];
 export type Subcategory = CategoryNode["subcategories"][number];
 export type Category = MainCategory | Subcategory;
-export const mainCategories: MainCategory[] = categoryTree.map(
-  (node) => node.name,
-);
 /** Every category in display order: each main followed by its subcategories. */
 export const categories: Category[] = categoryTree.flatMap((node) => [
   node.name,

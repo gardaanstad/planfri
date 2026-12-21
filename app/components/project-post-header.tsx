@@ -277,18 +277,25 @@ function MobileActions({
 }
 
 /**
- * Marks a line-clamped title `data-clamped` while it runs past its clamp.
- * Its room below (`clampRoom`'s, for a g's or a j's tail) would show the
+ * Fits a title that runs past its clamp: `data-long` sets it a size down,
+ * with a line more, which holds the longest there are; past that too, it is
+ * `data-clamped`, its whole name on hover. Its room below (`clampRoom`'s, for a g's or a j's tail) would show the
  * top of the line after the clamp, an Å's ring, so it gives that room up.
  */
 function useClamped(title: RefObject<HTMLElement | null>, text: string) {
   useLayoutEffect(() => {
     const element = title.current;
     if (!element) return;
+    const cut = () => element.scrollHeight > element.clientHeight;
     const measure = () => {
       element.removeAttribute("data-clamped");
-      if (element.scrollHeight > element.clientHeight)
-        element.setAttribute("data-clamped", "");
+      element.removeAttribute("data-long");
+      element.removeAttribute("data-tooltip");
+      if (!cut()) return;
+      element.setAttribute("data-long", "");
+      if (!cut()) return;
+      element.setAttribute("data-clamped", "");
+      element.setAttribute("data-tooltip", text);
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -530,6 +537,7 @@ export default function ProjectPostHeader({
                 clampRoom,
                 // Room for the last line's tails, given back outside the clip.
                 "-mb-1 pb-1 data-clamped:mb-0 data-clamped:pb-0",
+                "data-long:line-clamp-4 data-long:text-title!",
                 wrapTitle,
                 panelTitle,
               )}

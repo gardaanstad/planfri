@@ -73,21 +73,36 @@ export function matchesTag(request: Request, etag: string) {
  */
 export function heldJson(answer: Promise<Response>) {
   const encoder = new TextEncoder();
+  let timer: ReturnType<typeof setInterval> | undefined;
+  // Whoever asked may leave before it comes: a send to them then throws,
+  // which from the timer would stop the server.
+  let gone = false;
   const body = new ReadableStream<Uint8Array>({
     async start(controller) {
-      const timer = setInterval(() => controller.enqueue(encoder.encode(" ")), 15_000);
+      const send = (text: string) => {
+        if (gone) return;
+        try {
+          controller.enqueue(encoder.encode(text));
+        } catch {
+          gone = true;
+          clearInterval(timer);
+        }
+      };
+      timer = setInterval(() => send(" "), 15_000);
       try {
         const response = await answer;
         const text = await response.text();
-        controller.enqueue(
-          encoder.encode(response.ok ? text : JSON.stringify({ ...JSON.parse(text || "{}"), failed: true })),
-        );
+        send(response.ok ? text : JSON.stringify({ ...JSON.parse(text || "{}"), failed: true }));
       } catch {
-        controller.enqueue(encoder.encode(JSON.stringify({ error: "Noe gikk galt. Prøv igjen.", failed: true })));
+        send(JSON.stringify({ error: "Noe gikk galt. Prøv igjen.", failed: true }));
       } finally {
         clearInterval(timer);
-        controller.close();
+        if (!gone) controller.close();
       }
+    },
+    cancel() {
+      gone = true;
+      clearInterval(timer);
     },
   });
   return new Response(body, {

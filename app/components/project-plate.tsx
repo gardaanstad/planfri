@@ -32,10 +32,6 @@ export default function ProjectPlate({
   className?: string;
 }) {
   const year = finishYear(project);
-  // Done, or due in a year gone by: it's finished; else when it's due.
-  const done =
-    project.status === "completed" ||
-    (year !== "" && Number(year) < new Date().getFullYear());
   const shelved = project.status === "proposed" && project.shelved;
   const since = programmeSince(project);
   return (
@@ -68,7 +64,11 @@ export default function ProjectPlate({
       </div>
       {year && (
         <div className="inline-flex items-baseline gap-1.5" data-figure="year">
-          <dt className="text-muted">{done ? "Ferdig" : "Planlagt ferdig"}</dt>
+          <dt className="text-muted">
+            {/* What was planned stays a plan: its year going by doesn't
+                finish a project still being built. */}
+            {project.status === "completed" ? "Ferdig" : "Planlagt ferdig"}
+          </dt>
           <dd className="tabular-nums">{year}</dd>
         </div>
       )}

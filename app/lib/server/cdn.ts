@@ -10,19 +10,23 @@ import { onChange, type Change } from "./changes";
  * is purged, and nothing needs to be.
  *
  * Every shared page carries `html`; a project's own page also its
- * project's tag, so a comment there drops that page alone. Cloudflare reads
+ * project's tag, so a comment there drops that page alone, and profiles',
+ * which list their member's comments, `profil`. Cloudflare reads
  * `Cache-Tag` and keeps it from the browser.
  *
  * Purges go out a second after the write (a page rendered from what was
  * there before has gone out by then), and for a burst of writes once
  * every twelve seconds at most, tags gathered meanwhile: Cloudflare's free
- * plan takes five purges by tag a minute (a burst of 25).
+ * plan takes five purges by tag a minute (a burst of 25). One that fails is
+ * sent again with the next, or by itself after a while, longer each time.
  */
 
 /** The tag every shared page carries. */
 export const pagesTag = "html";
 /** A project's own page's tag, by its id. */
 export const projectTag = (id: string) => `prosjekt-${id}`;
+/** Every profile's page's tag. */
+export const profilesTag = "profil";
 
 const delay = 1000;
 const gap = 12_000;
@@ -31,9 +35,11 @@ const tagLimit = 30;
 
 type Pending = { tags: Set<string>; timer?: ReturnType<typeof setTimeout> };
 const state = globalThis as typeof globalThis & {
-  planfriPurge?: { pending: Pending; last: number; sent: Promise<void> };
+  planfriPurge?: { pending: Pending; last: number; sent: Promise<void>; failures: number };
 };
-const purge = (state.planfriPurge ??= { pending: { tags: new Set() }, last: 0, sent: Promise.resolve() });
+const purge = (state.planfriPurge ??= { pending: { tags: new Set() }, last: 0, sent: Promise.resolve(), failures: 0 });
+/** How long after a purge failed it's sent again, doubling to ten minutes. */
+const retry = () => Math.min(600_000, 15_000 * 2 ** (purge.failures - 1));
 
 function config() {
   const zone = process.env.CLOUDFLARE_ZONE_ID;
@@ -48,8 +54,8 @@ export const cdn = config() ? "cloudflare" : undefined;
 if (!cdn && process.env.FLY_APP_NAME)
   console.warn("No CLOUDFLARE_ZONE_ID and CLOUDFLARE_API_TOKEN: Cloudflare keeps shared pages for an hour after they change.");
 
-/** Sends one purge by tag; tries again later, once, if Cloudflare says to wait. */
-async function send(tags: string[], attempt = 0): Promise<void> {
+/** Sends one purge by tag. */
+async function send(tags: string[]): Promise<void> {
   const settings = config();
   if (!settings) return;
   const response = await fetch(`${settings.api}/zones/${settings.zone}/purge_cache`, {
@@ -60,11 +66,6 @@ async function send(tags: string[], attempt = 0): Promise<void> {
   });
   if (response.ok) return;
   const text = await response.text().catch(() => "");
-  if (response.status === 429 && attempt === 0) {
-    const wait = Number(response.headers.get("retry-after")) * 1000 || 30_000;
-    await new Promise((resolve) => setTimeout(resolve, wait));
-    return send(tags, 1);
-  }
   throw new Error(`Purge of ${tags.join(", ")} failed: ${response.status} ${text.slice(0, 200)}`);
 }
 
@@ -74,7 +75,23 @@ function flush() {
     : [...purge.pending.tags];
   purge.pending = { tags: new Set() };
   purge.last = Date.now();
-  purge.sent = send(tags).catch((error) => console.error(error));
+  purge.sent = send(tags).then(
+    () => void (purge.failures = 0),
+    (error) => {
+      console.error(error);
+      // Else what changed would stay as it was for an hour or more.
+      purge.failures++;
+      gather(tags, retry());
+    },
+  );
+}
+
+/** Adds tags to the purge waiting to go out, or to one of their own in `wait` ms. */
+function gather(tags: string[], wait: number) {
+  for (const tag of tags) purge.pending.tags.add(tag);
+  if (purge.pending.timer) return;
+  purge.pending.timer = setTimeout(flush, wait);
+  purge.pending.timer.unref?.();
 }
 
 /**
@@ -82,18 +99,14 @@ function flush() {
  * the given tags. A moment later, gathered with others asked for meanwhile.
  */
 export function purgeShared(tags: string[]) {
-  if (!config()) return;
-  for (const tag of tags) purge.pending.tags.add(tag);
-  if (purge.pending.timer) return;
-  const wait = Math.max(delay, purge.last + gap - Date.now());
-  purge.pending.timer = setTimeout(flush, wait);
-  purge.pending.timer.unref?.();
+  if (config()) gather(tags, Math.max(delay, purge.last + gap - Date.now()));
 }
 
-/** What a change drops: the projects are on every page; a discussion on its project's. */
+/** What a change drops: the projects are on every page; a discussion on its project's and its members'. */
 function tagsOf(change: Change): string[] {
   if (change.kind === "projects") return [pagesTag];
-  if (change.kind === "discussion") return [projectTag(change.projectId)];
+  if (change.kind === "discussion") return [projectTag(change.projectId), profilesTag];
+  if (change.kind === "member") return [change.everywhere ? pagesTag : profilesTag];
   return [];
 }
 

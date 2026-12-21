@@ -58,6 +58,16 @@ type Animation = {
 
 const easeOut = (t: number) => 1 - (1 - t) ** 3;
 
+/** Takes the click the browser sends right after a press ends, if it sends one. */
+function swallowClick() {
+  const swallow = (event: Event) => {
+    event.stopPropagation();
+    event.preventDefault();
+  };
+  window.addEventListener("click", swallow, { capture: true, once: true });
+  setTimeout(() => window.removeEventListener("click", swallow, { capture: true }), 50);
+}
+
 /** MapLibre's inertia's easing, bezier(0, 0, 0.3, 1). */
 function inertiaEase(t: number) {
   // The curve's x for a parameter u, solved for t by Newton's method.
@@ -95,7 +105,16 @@ export type GlMapOptions = {
   trackResize?: boolean;
   /** A double click or tap zooms in (out with Shift); off, it's two clicks (a drawing map's points). */
   doubleClickZoom?: boolean;
+  /**
+   * In a frame on another page, which scrolls under the hand as it passes
+   * over the map: the wheel zooms only with Ctrl or ⌘, and a finger moved
+   * up or down is the page's.
+   */
+  cooperative?: boolean;
 };
+
+/** How far a press may wander and still be a press, not a drag: a finger's more than a mouse's. */
+const slopOf = (event: PointerEvent) => (event.pointerType === "touch" ? 10 : 3);
 
 
 export class GlMap {
@@ -120,7 +139,6 @@ export class GlMap {
   readonly minZoom: number;
   readonly maxZoom: number;
   readonly zoomSnap: number;
-  private dpr: number;
   private cleanups: (() => void)[] = [];
 
   constructor(private options: GlMapOptions) {
@@ -151,7 +169,7 @@ export class GlMap {
           });
     if (warmed && warmed !== this.engine) warmed.remove();
     this.canvas = this.engine.canvas;
-    this.dpr = this.engine.dpr;
+    if (options.cooperative) this.canvas.style.touchAction = "pan-y";
     this.canvasContainer = document.createElement("div");
     this.canvasContainer.className = "map-canvas-container";
     this.canvasContainer.append(this.canvas);
@@ -180,6 +198,22 @@ export class GlMap {
       this.resizeObserver.observe(this.container);
     }
     this.listenToHand();
+    this.watchRatio();
+  }
+
+  /** Drawn anew as the screen's pixel ratio changes: the page zoomed, the window on another screen. */
+  private watchRatio() {
+    let query: MediaQueryList | null = null;
+    const watch = () => {
+      query = matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+      query.addEventListener("change", changed, { once: true });
+    };
+    const changed = () => {
+      this.resize();
+      watch();
+    };
+    watch();
+    this.cleanups.push(() => query?.removeEventListener("change", changed));
   }
 
   // -------------------------------------------------------------------------
@@ -438,9 +472,23 @@ export class GlMap {
 
   /** Stops what's moving the map: an animation or a throw. */
   stop() {
-    if (this.animation) {
-      this.animation = null;
-    }
+    this.animation = null;
+    // A wheel's turn not yet settled on a step gives way too.
+    window.clearTimeout(this.wheelSettle);
+    this.wheelSettle = 0;
+    this.wheelTarget = null;
+  }
+
+  /** A press stopped it as the wheel left it, between two zoom steps. */
+  private betweenSteps = false;
+
+  /** Comes to rest where it stands, on a zoom step if the wheel left it between two. */
+  private rest(around: { x: number; y: number }) {
+    const snapped = this.snapped(this.camera.zoom);
+    if (this.betweenSteps && !this.animation && Math.abs(snapped - this.camera.zoom) > 1e-6)
+      this.easeTo({ zoom: snapped, around, duration: 150 });
+    else this.settle();
+    this.betweenSteps = false;
   }
 
   private step(now: number) {
@@ -489,6 +537,7 @@ export class GlMap {
   private render(now: number) {
     this.frame = 0;
     if (this.removed) return;
+    if (this.engine.ratioMoved) this.resize();
     this.applyHand();
     this.step(now);
     this.sendCamera();
@@ -595,7 +644,8 @@ export class GlMap {
   resize() {
     const { width, height } = this.container.getBoundingClientRect();
     if (!width || !height) return;
-    if (width === this.camera.width && height === this.camera.height) return;
+    if (!this.engine.ratioMoved && width === this.camera.width && height === this.camera.height) return;
+    this.engine.fitRatio();
     // The middle of the map stays where it was on the world, the view kept on it.
     this.camera = { ...this.camera, width, height, ...this.constrained(this.camera, height) };
     this.cameraUnsent = false;
@@ -793,6 +843,7 @@ export class GlMap {
       this.box = canvas.getBoundingClientRect();
       const at = this.local(event);
       this.pointers.set(event.pointerId, at);
+      if (this.wheelSettle) this.betweenSteps = true;
       this.stop();
       if (this.pointers.size === 1) {
         const now = performance.now();
@@ -818,7 +869,7 @@ export class GlMap {
       if (this.pinch || this.tapDrag) return this.handLater();
       if (!this.dragStart) return;
       if (!this.dragging) {
-        if (Math.hypot(at.x - this.dragStart.x, at.y - this.dragStart.y) < 3) return;
+        if (Math.hypot(at.x - this.dragStart.x, at.y - this.dragStart.y) < slopOf(event)) return;
         this.dragging = true;
         this.dragAt = before;
         this.emit("gesturestart");
@@ -854,8 +905,11 @@ export class GlMap {
         this.dragging = false;
         this.dragAt = null;
         this.emit("dragend");
+        // Let go over the marker it began on, which came along under the
+        // pointer: the browser counts that a click on it, which it wasn't.
+        if (this.dragStart && !this.dragStart.onMap) swallowClick();
         this.dragStart = null;
-        if (!this.throwOn()) this.settle();
+        if (!this.throwOn()) this.rest(at);
         return;
       }
       // A press on a marker (a vehicle's card, a group's pill) is its own:
@@ -884,7 +938,7 @@ export class GlMap {
       this.dragStart = null;
       // A press that caught a throw or a flight leaves the map where it
       // stopped: still, so it says so.
-      this.settle();
+      this.rest(at);
     };
     listen(window, "pointerup", end);
     listen(window, "pointercancel", end);
@@ -892,6 +946,7 @@ export class GlMap {
       surface,
       "wheel",
       (event) => {
+        if (this.options.cooperative && !event.ctrlKey && !event.metaKey) return;
         event.preventDefault();
         const at = this.local(event);
         this.emit("usermove");
@@ -901,14 +956,14 @@ export class GlMap {
         const delta = event.ctrlKey ? -pixels / 100 : -pixels / 200;
         const from = this.wheelTarget ?? this.camera.zoom;
         const target = this.clampZoom(from + delta);
-        this.wheelTarget = target;
         this.easeTo({
           zoom: target,
           around: at,
           duration: 120,
           easing: (t) => t,
         });
-        window.clearTimeout(this.wheelSettle);
+        // After the ease, which stops what the last turn began.
+        this.wheelTarget = target;
         this.wheelSettle = window.setTimeout(() => {
           this.wheelSettle = 0;
           const snapped = this.snapped(this.wheelTarget ?? this.camera.zoom);
@@ -919,7 +974,8 @@ export class GlMap {
       },
       { passive: false },
     );
-    listen(canvas, "keydown", (event) => {
+    // On a marker (a group's pill) as on the map itself.
+    listen(surface, "keydown", (event) => {
       const pan = 100;
       const keys: Record<string, () => void> = {
         ArrowLeft: () => this.panBy(-pan, 0),

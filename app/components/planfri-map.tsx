@@ -266,11 +266,13 @@ export default function PlanfriMap({
     const norway = (view: { width: number; height: number }) =>
       framing(view, norwayBox, { topLeft: [16 + leftOf(), norwayTop()], bottomRight: [16, 16 + inset()] }, limits);
     const bounds = drawing ? drawLimits : limits;
-    const opening = drawing
-      ? (handlers.current.openAt?.() ?? drawingView(size, initialPoints.current, startView.current, openedCity.current))
-      : framed.current?.length
-        ? framing(size, boxOf(framed.current), { topLeft: [32, 32], bottomRight: [32, 32], maxZoom: 15 }, limits)
-        : (handlers.current.openAt?.() ?? startView.current ?? (framed.current ? null : storedMapView()) ?? norway(size));
+    const openingOn = (size: { width: number; height: number }) =>
+      drawing
+        ? (handlers.current.openAt?.() ?? drawingView(size, initialPoints.current, startView.current, openedCity.current))
+        : framed.current?.length
+          ? framing(size, boxOf(framed.current), { topLeft: [32, 32], bottomRight: [32, 32], maxZoom: 15 }, limits)
+          : (handlers.current.openAt?.() ?? startView.current ?? (framed.current ? null : storedMapView()) ?? norway(size));
+    const opening = openingOn(size);
     const label = "Flytt kartet med piltastene, zoom med + og −";
     const map = new GlMap({
       container: element,
@@ -286,6 +288,7 @@ export default function PlanfriMap({
       trackResize: false,
       // A drawing map's clicks are its points, however quick.
       doubleClickZoom: !drawing,
+      cooperative: framed.current !== null && window.parent !== window,
     });
     const canvas = map.canvas;
     // What each frame drew, for scripts/perf.ts; only in a browser run by automation.
@@ -374,6 +377,13 @@ export default function PlanfriMap({
       const before = edge;
       edge = rect;
       if (!resized && !dx && !dy) return;
+      // Made with no size (an embed in a closed tab of the page around it):
+      // now it can be framed.
+      if (!before.width || !before.height) {
+        map.resize();
+        map.jumpTo(openingOn(rect));
+        return;
+      }
       // Mid-flight, the flight goes on to where it was going, in the new size.
       if (map.isAnimating()) {
         map.resize();

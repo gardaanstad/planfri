@@ -19,8 +19,6 @@ export type CommunityData = {
   votes: Record<string, number>;
   /** Pending suggestions: the queue for moderators, one's own otherwise. */
   suggestions: number;
-  /** A member's suggestions reviewed since they last looked. */
-  reviewed: number;
   /** The member's alerts not yet seen in "Varsler": the avatar's badge. */
   alerts: number;
   /** Moderators: projects with a serious issue in Ettersyn. */

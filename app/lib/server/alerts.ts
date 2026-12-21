@@ -78,7 +78,8 @@ const cursor = (row: { createdAt: Date; id: string }) =>
 function parseCursor(value: string) {
   const at = value.indexOf(".");
   const time = Number(value.slice(0, at));
-  if (at < 1 || !Number.isSafeInteger(time))
+  // Past what a date can hold (8.64e15 ms), it is none.
+  if (at < 1 || !Number.isInteger(time) || Number.isNaN(new Date(time).getTime()))
     throw new HttpError(400, "Ugyldig side.");
   return { createdAt: new Date(time), id: value.slice(at + 1) };
 }

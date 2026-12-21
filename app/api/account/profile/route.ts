@@ -10,6 +10,7 @@ import {
   readBody,
   requireUser,
 } from "@/app/lib/server/http";
+import { changed } from "@/app/lib/server/changes";
 import { serverNow } from "@/app/lib/server/clock";
 export function PATCH(request: Request) {
   return api(async () => {
@@ -20,6 +21,7 @@ export function PATCH(request: Request) {
       .set({ ...data, updatedAt: serverNow() })
       .where(eq(user.id, member.id))
       .returning();
+    changed({ kind: "member" });
     return accountChanged(request, json({ profile: publicProfile(updated) }));
   });
 }

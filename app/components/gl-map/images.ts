@@ -104,11 +104,6 @@ export class ImageLayer {
     if (lost) this.onLost();
   }
 
-  /** Whether the atlas has an image. */
-  has(id: string) {
-    return this.placed.has(id);
-  }
-
   place(placement: ImagePlacement) {
     this.placement = placement;
     this.stale = true;
@@ -193,14 +188,5 @@ export class ImageLayer {
     gl.bindVertexArray(this.mesh.vao);
     gl.drawArrays(gl.TRIANGLES, 0, this.mesh.count);
     gl.bindVertexArray(null);
-  }
-
-  destroy() {
-    const gl = this.gl;
-    gl.deleteTexture(this.atlas);
-    if (this.mesh) {
-      gl.deleteVertexArray(this.mesh.vao);
-      gl.deleteBuffer(this.mesh.buffer);
-    }
   }
 }

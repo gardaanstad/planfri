@@ -9,7 +9,7 @@ import {
 } from "../lib/explore-state";
 import { cx } from "../lib/cn";
 import { developersPath, figuresPath } from "../lib/entries";
-import { textLink } from "../lib/ui";
+import { keyboardFocused, textLink } from "../lib/ui";
 import { foldAway, useFoldAway } from "../lib/use-fold-away";
 
 /**
@@ -99,7 +99,12 @@ export default function WelcomeRow() {
             aria-label="Lukk velkomsten"
             data-tooltip="Lukk"
             data-press=""
-            onClick={close}
+            onClick={() => {
+              // Its button goes with it: from the keyboard, on to the list.
+              if (keyboardFocused(document.activeElement))
+                document.querySelector<HTMLElement>("[data-card-id] :is(a, button)")?.focus({ preventScroll: true });
+              close();
+            }}
           >
             <X size={16} aria-hidden="true" />
           </button>

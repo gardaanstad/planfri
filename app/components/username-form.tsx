@@ -139,7 +139,7 @@ export default function UsernameForm() {
           <LoaderCircle
             size={16}
             aria-hidden="true"
-            className="animate-spin motion-reduce:animate-none"
+            className="animate-spin"
           />
         )}
         Fortsett

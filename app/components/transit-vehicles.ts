@@ -64,7 +64,10 @@ const forgetEstimated = 30_000;
 const leap = 2000;
 /** Moved this far, in metres, a vehicle that says no heading is taken to face the way it went. */
 const going = 25;
-const clock = new Intl.DateTimeFormat("nb-NO", { hour: "2-digit", minute: "2-digit" });
+/** Norway's time, wherever it's read. */
+const clock = new Intl.DateTimeFormat("nb-NO", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Oslo" });
+/** How often those not heard from are looked for, should nothing more come. */
+const pruneEvery = 10_000;
 
 const modeLabels: Record<VehicleMode, string> = { ...transitModeLabels, bus: "Buss" };
 /** Buses whose line has no colour of its own: Ruter's red, which most of them wear. */
@@ -490,6 +493,9 @@ export function showVehicles(
     feed.follow(bounds, scope);
     flush();
   };
+  const pruning = setInterval(() => {
+    if (area && shown.size) flush();
+  }, pruneEvery);
   const visibility = () => follow();
   surface.on("moveend", follow);
   document.addEventListener("visibilitychange", visibility);
@@ -523,6 +529,7 @@ export function showVehicles(
     stop() {
       stopped = true;
       clearTimeout(flushing);
+      clearInterval(pruning);
       feed.stop();
       surface.off("moveend", follow);
       document.removeEventListener("visibilitychange", visibility);

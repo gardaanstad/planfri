@@ -294,7 +294,7 @@ export function OsmPanel({
               <>
                 <LoaderCircle
                   size={16}
-                  className="shrink-0 animate-spin motion-reduce:animate-none"
+                  className="shrink-0 animate-spin"
                   aria-hidden="true"
                 />
                 {review.refreshing ? "Henter fra OpenStreetMap …" : "Laster …"}

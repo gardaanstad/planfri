@@ -1,9 +1,6 @@
 "use client";
 
-import { useEffectEvent, useLayoutEffect, type ReactNode } from "react";
-import { ArrowLeft, X } from "lucide-react";
-import { cx } from "../lib/cn";
-import { iconFrame, iconHover } from "../lib/ui";
+import { useEffectEvent, useLayoutEffect } from "react";
 
 /**
  * Desktop: how the sidebar floats over the map. The explorer list is its
@@ -43,7 +40,9 @@ export function animatePanelBack(element: HTMLElement, exit: Animation) {
   );
 }
 
-export const controlButton = cx(iconFrame, iconHover, "size-11 rounded-lg");
+/** Menus, popovers and dialogs open over the panels: Escape and the page's keys are theirs. */
+export const overlaysOpen =
+  "dialog[open], [data-slot=choice-menu][data-open=true], [role=menu], [popover=auto]:popover-open";
 
 /**
  * Escape on the panel on top of the stack. Menus and dialogs over it take
@@ -56,7 +55,7 @@ export function usePanelEscape(active: boolean, onEscape: () => void) {
     if (
       event.key !== "Escape" ||
       event.defaultPrevented ||
-      document.querySelector("dialog[open], [data-slot=choice-menu][data-open=true]")
+      document.querySelector(overlaysOpen)
     )
       return;
     event.preventDefault();
@@ -67,68 +66,4 @@ export function usePanelEscape(active: boolean, onEscape: () => void) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [active]);
-}
-
-/**
- * Desktop: a panel in the sidebar stack, a bar with the close control over
- * scrolling content. See `Panel`, which also handles Escape.
- */
-export function SidebarPanel({
-  name,
-  onClose,
-  onBack,
-  closeLabel = "Lukk",
-  bar = true,
-  children,
-}: {
-  /** Names the panel for tests and styling (`data-sidebar-panel`). */
-  name: string;
-  onClose: () => void;
-  /** Back to the panel this one was opened from. */
-  onBack?: () => void;
-  closeLabel?: string;
-  /** False when the content brings its own header (see `PanelHeader`). */
-  bar?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <div
-      className="flex h-full min-h-0 flex-col bg-surface"
-      data-sidebar-panel={name}
-    >
-      {bar && (
-        <div
-          // The list's header height, so controls stay put as panels open.
-          className="flex h-16 shrink-0 items-center gap-0.5 px-3"
-        >
-          {onBack && (
-            <button
-              type="button"
-              className={cx(controlButton, "text-muted")}
-              onClick={onBack}
-              aria-label="Tilbake"
-              data-tooltip="Tilbake"
-            >
-              <ArrowLeft size={20} />
-            </button>
-          )}
-          <div className="ml-auto flex items-center gap-0.5">
-            <button
-              type="button"
-              className={controlButton}
-              onClick={onClose}
-              aria-label={closeLabel}
-              data-tooltip={closeLabel}
-              data-sidebar-close=""
-            >
-              <X size={20} />
-            </button>
-          </div>
-        </div>
-      )}
-      <div className="flex min-h-0 flex-1 flex-col">
-        {children}
-      </div>
-    </div>
-  );
 }

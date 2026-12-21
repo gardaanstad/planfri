@@ -13,7 +13,6 @@ import type { ImagePlacement, MapImage } from "./images";
 import { type Geometry, GlRenderer, type Mark, type PlateImage, type ProjectDot, type ProjectStroke, readBase } from "./renderer";
 import type { FromWorker, ToWorker } from "./worker";
 
-/** What each frame drew. */
 /**
  * What each frame drew: `covered`, the share of the view the base map's
  * tiles covered, as themselves or stood in for by those above or under them
@@ -32,7 +31,9 @@ export type EngineOptions = {
 
 export class Engine {
   readonly canvas: HTMLCanvasElement;
-  readonly dpr: number;
+  /** Device pixels to a CSS pixel, as drawn (`fitRatio`). */
+  dpr = 1;
+  private maxPixelRatio: number;
   renderer: GlRenderer | null = null;
   private worker: Worker | null = null;
   /** Messages for the worker held until it has its canvas. */
@@ -56,7 +57,8 @@ export class Engine {
     // Its focus ring is the stylesheet's (project-map.css), for the keyboard only.
     this.canvas.style.cssText = "position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none";
     this.canvas.tabIndex = 0;
-    this.dpr = Math.min(window.devicePixelRatio || 1, options.maxPixelRatio ?? 2);
+    this.maxPixelRatio = options.maxPixelRatio ?? 2;
+    this.fitRatio();
     const { camera } = options;
     if (options.worker && "transferControlToOffscreen" in this.canvas) {
       const offscreen = this.canvas.transferControlToOffscreen();
@@ -110,6 +112,7 @@ export class Engine {
       renderer.onChange = () => this.onChange();
       renderer.onPlates = (ids) => void drawPlates(ids).then((images) => renderer.addPlates(images));
       renderer.onImagesLost = () => this.onImagesLost();
+      renderer.onLost = () => this.fail("WebGL context lost");
       void renderer.init().then(
         () => {
           if (this.removed) return;
@@ -163,6 +166,18 @@ export class Engine {
   setCamera(camera: Camera) {
     this.renderer?.setCamera(camera);
     this.post({ type: "camera", camera });
+  }
+
+  /** Whether the screen's pixel ratio is another than it's drawn at (the page zoomed, or on another screen). */
+  get ratioMoved() {
+    return this.screenRatio() !== this.dpr;
+  }
+  private screenRatio() {
+    return Math.min(window.devicePixelRatio || 1, this.maxPixelRatio);
+  }
+  /** Takes the screen's pixel ratio as it is now. */
+  fitRatio() {
+    this.dpr = this.screenRatio();
   }
 
   setSize(camera: Camera) {

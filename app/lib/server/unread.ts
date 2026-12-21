@@ -121,20 +121,6 @@ function unreadItems(
   return items.sort((a, b) => time(a.date) - time(b.date));
 }
 
-/**
- * Everything on the projects the user has opened since each was last seen:
- * new updates, and comments by others (replies to the user's own comments
- * marked as such). Oldest first. A notification digest can reuse this.
- */
-export async function unreadActivity(userId: string) {
-  const [views, comments, snapshot] = await Promise.all([
-    viewsQuery(userId),
-    commentsQuery(userId),
-    projectSnapshot(),
-  ]);
-  return unreadItems(userId, views, comments, snapshot.rows);
-}
-
 /** Unread marks from the rows `viewsQuery`, `commentsQuery` and `latestQuery` read. */
 export function summarizeUnread(
   userId: string,

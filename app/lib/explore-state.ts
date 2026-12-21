@@ -25,7 +25,7 @@ export const sortOptions = [
 ];
 export const defaultSort = "current";
 /** Every status, as older links write it. */
-const anyStatus = "alle";
+export const anyStatus = "alle";
 
 const list = (value: string | null) =>
   value ? value.split(",").filter(Boolean) : [];
@@ -152,52 +152,6 @@ export function subscribeWelcome(callback: () => void) {
   window.addEventListener("storage", callback);
   return () => {
     window.removeEventListener(welcomeEvent, callback);
-    window.removeEventListener("storage", callback);
-  };
-}
-
-const suggestHintKey = "planfri-suggest-hint-dismissed";
-const suggestHintEvent = "planfri-suggest-hint-dismissed";
-const noProjectIds: string[] = [];
-let suggestHintFallback = noProjectIds;
-let suggestHintCache: { raw: string | null; ids: string[] } = {
-  raw: null,
-  ids: noProjectIds,
-};
-
-/** Projects whose "Foreslå endring" hint has been closed in this browser. */
-export function storedSuggestHintDismissed(): string[] {
-  try {
-    const raw = localStorage.getItem(suggestHintKey);
-    if (raw !== suggestHintCache.raw) {
-      const parsed = JSON.parse(raw || "[]");
-      suggestHintCache = {
-        raw,
-        ids: Array.isArray(parsed) ? parsed.filter((id) => typeof id === "string") : [],
-      };
-    }
-    return suggestHintCache.ids;
-  } catch {
-    return suggestHintFallback;
-  }
-}
-
-export function dismissSuggestHint(projectId: string) {
-  const ids = [...storedSuggestHintDismissed().filter((id) => id !== projectId), projectId];
-  suggestHintFallback = ids;
-  try {
-    localStorage.setItem(suggestHintKey, JSON.stringify(ids.slice(-500)));
-  } catch {
-    /* The fallback above holds it for this visit. */
-  }
-  window.dispatchEvent(new Event(suggestHintEvent));
-}
-
-export function subscribeSuggestHint(callback: () => void) {
-  window.addEventListener(suggestHintEvent, callback);
-  window.addEventListener("storage", callback);
-  return () => {
-    window.removeEventListener(suggestHintEvent, callback);
     window.removeEventListener("storage", callback);
   };
 }

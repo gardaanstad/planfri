@@ -92,7 +92,10 @@ const property = (name: string, value: string | number, unitCode?: string) => ({
  */
 export function projectGraph(project: Project, site: string) {
   const url = absolute(site, projectHref(project.id, project.slug));
-  const [city, county] = placesOf(project);
+  // Its city, if it's in one, then its county.
+  const places = placesOf(project);
+  const county = places.at(-1);
+  const city = places.length > 1 ? places[0] : undefined;
   const year = finishYear(project);
   const developer =
     project.developer && project.developer !== unknownDeveloper

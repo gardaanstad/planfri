@@ -14,6 +14,7 @@ import {
   storeTransitPart,
   subscribeTransit,
 } from "../lib/explore-state";
+import { retrying } from "../lib/retrying";
 import { type TransitIndex, type TransitLine, transitFiles } from "../lib/transit";
 import type { TransitCover, TransitLayer, TransitPick } from "./project-map";
 import type { TransitView } from "./transit-panel";
@@ -64,12 +65,12 @@ export function useTransit({
   useEffect(() => {
     if (!on || lines) return;
     const controller = new AbortController();
-    fetch(transitFiles.lines, { signal: controller.signal })
-      .then((response) => response.json() as Promise<TransitIndex>)
-      .then((index) => setLines(new Map(index.lines.map((line) => [line.id, line]))))
-      .catch(() => {
-        /* Vehicles and departures fall back on Entur's colours. */
-      });
+    // Departures go by Entur's own colours until they come; vehicles wait.
+    void retrying(async () => {
+      const response = await fetch(transitFiles.lines, { signal: controller.signal });
+      if (!response.ok) throw new Error(`${response.status}`);
+      return (await response.json()) as TransitIndex;
+    }, controller.signal).then((index) => setLines(new Map(index.lines.map((line) => [line.id, line]))));
     return () => controller.abort();
   }, [on, lines]);
   const toggle = useCallback(() => {
@@ -141,6 +142,8 @@ export function useTransit({
     close,
     lines,
     layer,
+    /** Opens a pick's panel again, as it was picked on the map. */
+    reopen: setPick,
     view,
     setView,
     setHighlight: setHighlighted,

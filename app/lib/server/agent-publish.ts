@@ -64,14 +64,15 @@ function drawingHeld(drawing: AgentDrawingInfo | undefined, publish: boolean) {
 /**
  * What a published change replaced of the stored project (`record`), key by
  * key: `null` where it had none. The keys are those the change made differ
- * from the project as it read it (`before`).
+ * from the project as it read it (`before`), which alone knows what programme
+ * it's a section of: that's stored in the programme's list.
  */
 function replaced(record: Project, before: Project, after: Project): PublishedBase {
   const base: Record<string, unknown> = {};
   for (const key of new Set([...Object.keys(before), ...Object.keys(after)]) as Set<keyof Project>) {
     if (key === "updated") continue;
     if (JSON.stringify(before[key] ?? null) !== JSON.stringify(after[key] ?? null))
-      base[key] = record[key] ?? null;
+      base[key] = (key === "partOf" ? before : record)[key] ?? null;
   }
   return base as PublishedBase;
 }
@@ -198,6 +199,7 @@ async function publishChange(input: {
     { userId: agentUserId, suggestionId: input.id },
     membership,
     [record],
+    current.updated,
   );
   return {
     published: true,
@@ -242,7 +244,8 @@ export async function unpublish(moderatorId: string, id: string, reason: string)
     const current = await findProject(row.projectId);
     const by = { userId: moderatorId };
     if (data.published?.base) {
-      await saveProject(unpublished(current, data.published.base), false, by);
+      const { base } = data.published;
+      await saveProject(unpublished(current, base), false, by, "partOf" in base || "sections" in base, [], current.updated);
       return;
     }
     // Kept, rejected, without the project it made; deleting the project

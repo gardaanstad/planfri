@@ -19,8 +19,6 @@ import {
 export {
   ProjectEditContext,
   useProjectEdit,
-  type EditStage,
-  type ProjectEdit,
 } from "./project-edit-context";
 // The draft's logic is the lib's, shared with the server; the editors
 // import it from here as they always have.
@@ -28,10 +26,8 @@ export {
   changedFields,
   changesToSave,
   type FieldId,
-  fieldOrder,
   fields,
   finalize,
-  finalSteps,
   httpsLink,
   invalidFields,
   storedDate,
@@ -109,7 +105,11 @@ function RevertButton({ id, className }: { id: FieldId; className?: string }) {
       aria-label={`Tilbakestill ${fields[id].label.toLowerCase()}`}
       data-tooltip="Tilbakestill"
       data-revert=""
-      onClick={() => edit?.revert(id)}
+      onClick={() => {
+        edit?.revert(id);
+        // It goes with the change: focus to the field it was for.
+        requestAnimationFrame(() => focusField(id));
+      }}
     >
       <RotateCcw size={16} aria-hidden="true" />
     </button>

@@ -2,6 +2,7 @@ export type Status = "proposed" | "planned" | "construction" | "completed";
 // Categories live in their own module; see there for adding or changing one.
 export * from "./categories";
 import type { Category } from "./categories";
+import { osloDay } from "./consultations";
 import { insidePolygon } from "./geometry";
 export type Point = [number, number];
 export type ProjectImage = {
@@ -513,9 +514,13 @@ export function parseBudget(text: string): number | undefined {
       typed,
     );
   if (!match) return NaN;
-  const amount = Number(match[1].replace(/\s/g, "").replace(",", "."));
   const unit = match[2] ?? "";
-  const scale = /^(mrd|milliard)/.test(unit) ? 1e9 : unit ? 1e6 : 1;
+  const billions = /^(mrd|milliard)/.test(unit);
+  // "1.200 mill." is a thousand and two hundred: a dot before three digits
+  // parts thousands, but for billions, which are given to the million.
+  const digits = match[1].replace(/\s/g, "").replace(billions ? "" : /\.(?=\d{3}$)/, "");
+  const amount = Number(digits.replace(",", "."));
+  const scale = billions ? 1e9 : unit ? 1e6 : 1;
   const kroner = Math.round(amount * scale);
   return kroner >= smallestBudget ? kroner : NaN;
 }
@@ -750,9 +755,12 @@ const nbMonthsShort = [
   "nov.",
   "des.",
 ];
+/** A date's parts: a day as written, a moment as the day it was in Norway. */
 function dateParts(date: string) {
-  const [year, month, day] = date.slice(0, 10).split("-").map(Number);
-  return { year, month, day };
+  const time = date.length > 10 ? Date.parse(date) : NaN;
+  const day = Number.isNaN(time) ? date.slice(0, 10) : osloDay(time);
+  const [year, month, dayOfMonth] = day.split("-").map(Number);
+  return { year, month, day: dayOfMonth };
 }
 export function formatDate(date: string) {
   const { month, day } = dateParts(date);
@@ -812,7 +820,9 @@ export function formatRelative(date: string, now: number) {
   for (const unit of relativeUnits) {
     const count = Math.floor(elapsed / unit.seconds);
     if (count < 1) continue;
-    if (unit.one === "dag" && count === 1) return "i går";
+    // By the calendar: the evening before last is no longer yesterday.
+    if (unit.one === "dag" && count === 1)
+      return osloDay(Date.parse(date)) === osloDay(now - 86_400_000) ? "i går" : "for 2 dager siden";
     return `for ${count} ${count === 1 ? unit.one : unit.many} siden`;
   }
   return "nå nettopp";

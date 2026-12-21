@@ -47,13 +47,19 @@ export async function optimizeImage(request: Request, fetchLocal: (path: string)
   } else {
     const upstream = await fetchLocal(src);
     const type = upstream.headers.get("content-type") ?? "";
-    if (!upstream.ok || !type.startsWith("image/")) return new Response("Not found", { status: 404 });
+    if (!upstream.ok || !type.startsWith("image/")) {
+      void upstream.body?.cancel().catch(() => {});
+      return new Response("Not found", { status: 404 });
+    }
     const original = new Uint8Array(await upstream.arrayBuffer());
     if (type === "image/svg+xml" || type === "image/gif") image = { body: original, type };
     else {
       const sharp = await loadSharp();
       const resized = sharp(original).rotate().resize({ width, withoutEnlargement: true });
-      image = { body: new Uint8Array(await resized.webp({ quality }).toBuffer()), type: "image/webp" };
+      const body = await resized.webp({ quality }).toBuffer().catch(() => undefined);
+      // A picture sharp doesn't read (an .ico).
+      if (!body) return new Response("Unsupported image", { status: 415 });
+      image = { body: new Uint8Array(body), type: "image/webp" };
     }
     // Made twice at once: counted once.
     cached += image.body.byteLength - (cache.get(key)?.body.byteLength ?? 0);

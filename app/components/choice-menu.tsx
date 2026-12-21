@@ -16,7 +16,6 @@ import {
   type RefObject,
 } from "react";
 import { flushSync } from "react-dom";
-import { ChevronDown } from "lucide-react";
 import { cx } from "../lib/cn";
 import { mobileQuery, reducedMotion, sheetLeave, sheetMotion } from "../lib/media";
 import { useBackgroundPush } from "../lib/background-push";
@@ -32,8 +31,6 @@ export type ChoiceMenuProps = {
   props: ChoiceSelectProps;
   open: boolean;
   setOpen: (open: boolean) => void;
-  expanded: boolean;
-  setExpanded: (expanded: boolean) => void;
   /** The select's root and trigger; null inline. */
   root: RefObject<HTMLDivElement | null>;
   trigger: RefObject<HTMLButtonElement | null>;
@@ -61,8 +58,6 @@ export default function ChoiceMenu({
   props,
   open,
   setOpen,
-  expanded,
-  setExpanded,
   root,
   trigger,
   id,
@@ -72,7 +67,6 @@ export default function ChoiceMenu({
     label,
     options,
     className = "",
-    menuTitle = false,
     menuAlign = "start",
     inline = false,
     compact = false,
@@ -86,9 +80,7 @@ export default function ChoiceMenu({
   );
   // What the menu marks as chosen: nothing, for places to go.
   const marked = goTo ? new Set<string>() : selectedValues;
-  const primary = options.filter((option) => !option.more);
-  const sectioned = primary.some((option) => option.section);
-  const extra = options.filter((option) => option.more);
+  const sectioned = options.some((option) => option.section);
   // Grouped menus get room for their subcategories to sit side by side.
   const grouped = options.some((option) => option.children?.length);
   const [sheet, setSheet] = useState(inline && !compact);
@@ -107,8 +99,7 @@ export default function ChoiceMenu({
   const focusSelectedOption = useEffectEvent(() => {
     const focusIndex = Math.max(
       0,
-      // In the order they're shown, the extras last.
-      [...primary, ...extra].findIndex((option) => marked.has(option.value)),
+      options.findIndex((option) => marked.has(option.value)),
     );
     list.current
       ?.querySelectorAll<HTMLButtonElement>('[data-slot="choice-option"]')
@@ -294,13 +285,13 @@ export default function ChoiceMenu({
     );
   }
 
-  const radio = (chosen: boolean, alone: boolean) => (
-    <Radio chosen={chosen} large={sheet} className={cx(alone && "ml-auto")} />
+  const radio = (chosen: boolean) => (
+    <Radio chosen={chosen} large={sheet} className="ml-auto" />
   );
 
   /** A box on every row where several can be chosen, checked once chosen. */
-  const check = (chosen: boolean, alone: boolean) => (
-    <Checkbox chosen={chosen} large={sheet} className={cx(alone && "ml-auto")} />
+  const check = (chosen: boolean) => (
+    <Checkbox chosen={chosen} large={sheet} className="ml-auto" />
   );
 
   function renderOption(option: Option) {
@@ -321,7 +312,7 @@ export default function ChoiceMenu({
         aria-description={option.hint}
         data-tooltip={sheet ? undefined : option.hint}
         // Inline, the first option is where Tab lands; arrows do the rest.
-        tabIndex={inline && option.value === primary[0]?.value ? 0 : -1}
+        tabIndex={inline && option.value === options[0]?.value ? 0 : -1}
         className={cx(
           "flex w-full shrink-0 items-center rounded-lg border border-transparent text-left -outline-offset-2",
           // Hover and focus tint at once; only colour changes ease.
@@ -361,22 +352,15 @@ export default function ChoiceMenu({
           </span>
         )}
         <span className={cx(columns && "min-w-0 truncate")}>{option.label}</span>
-        {option.count !== undefined && (
-          <span className="ml-auto text-xs text-muted tabular-nums">
-            {option.count}
-          </span>
-        )}
         {!goTo &&
-          (grouped || multiple
-            ? check(chosen, option.count === undefined)
-            : radio(chosen, option.count === undefined))}
+          (grouped || multiple ? check(chosen) : radio(chosen))}
       </button>
     );
   }
 
   /**
    * A child: a row indented under its parent, right of a guide line, its
-   * label in line with the parent's and its count and check too.
+   * label in line with the parent's and its check too.
    */
   function renderSuboption(option: Option) {
     const chosen = marked.has(option.value);
@@ -406,35 +390,13 @@ export default function ChoiceMenu({
         onClick={() => toggle(option.value)}
       >
         <span>{option.label}</span>
-        {option.count !== undefined && (
-          <span className="ml-auto text-xs font-normal text-muted tabular-nums">
-            {option.count}
-          </span>
-        )}
-        {check(chosen, option.count === undefined)}
+        {check(chosen)}
       </button>
     );
   }
 
   /** An option, or a group holding its children underneath it. */
   function renderEntry(option: Option) {
-    // Always a keyed fragment, a line or not first, so a row that moves
-    // past the line keeps its elements.
-    return (
-      <Fragment key={option.value}>
-        {option.divider && (
-          <div
-            role="separator"
-            data-slot="choice-divider"
-            className={cx("mx-2.5 shrink-0 border-t border-border", sheet ? "my-1.5" : "my-1")}
-          />
-        )}
-        {renderEntryBody(option)}
-      </Fragment>
-    );
-  }
-
-  function renderEntryBody(option: Option) {
     const open = marked.has(option.value);
     if (!option.children?.length) return renderOption(option);
     return (
@@ -521,7 +483,7 @@ export default function ChoiceMenu({
     // Options under a closed group are out of reach.
     const items = [
       ...event.currentTarget.querySelectorAll<HTMLButtonElement>(
-        '[role="option"], [data-slot="choice-more"]',
+        '[role="option"]',
       ),
     ].filter((item) => !item.closest("[inert]"));
     const active = document.activeElement as HTMLElement | null;
@@ -560,63 +522,7 @@ export default function ChoiceMenu({
       ref={content}
       className={cx("flex flex-col", sheet ? "gap-0.5" : "gap-1")}
     >
-      {sectioned ? sections(primary).map(renderSection) : primary.map(renderEntry)}
-      {extra.length > 0 && (
-        <>
-          <button
-            type="button"
-            data-slot="choice-more"
-            tabIndex={-1}
-            aria-expanded={expanded}
-            className={cx(
-              "flex w-full shrink-0 items-center rounded-lg border border-transparent text-left text-muted -outline-offset-2",
-              "hover:text-ink focus-visible:bg-surface-muted focus-visible:text-ink",
-              sheet
-                ? "min-h-12 gap-3 px-3 text-body active:bg-ink/[0.05] dark:active:bg-surface-muted/65"
-                : [
-                    "min-h-9 gap-2 px-2.5 py-1.5 text-ui hover:bg-surface-muted",
-                    // Open, across the whole gap: the extra rows are clipped.
-                    reachBordered,
-                    reachPastGroup,
-                    "aria-expanded:before:-bottom-[5px]",
-                  ],
-            )}
-            onClick={() => setExpanded(!expanded)}
-          >
-            <ChevronDown
-              size={16}
-              aria-hidden="true"
-              className={cx(
-                "shrink-0 transition-transform duration-250 ease-out-soft motion-reduce:transition-none",
-                expanded && "rotate-180",
-              )}
-            />
-            <span>{expanded ? "Vis færre" : "Vis flere"}</span>
-          </button>
-          {/* Eases open like a group's subcategories. */}
-          <div
-            data-slot="choice-extra"
-            className={cx(
-              "grid transition-[grid-template-rows,opacity,visibility] duration-250 ease-out-soft motion-reduce:transition-none",
-              expanded
-                ? "grid-rows-[1fr] opacity-100"
-                : "invisible grid-rows-[0fr] opacity-0",
-            )}
-            inert={!expanded}
-          >
-            <div className="min-h-0 overflow-hidden">
-              <div
-                className={cx(
-                  "flex flex-col",
-                  sheet ? "gap-0.5" : "gap-1",
-                )}
-              >
-                {extra.map(renderEntry)}
-              </div>
-            </div>
-          </div>
-        </>
-      )}
+      {sectioned ? sections(options).map(renderSection) : options.map(renderEntry)}
     </div>
   );
 
@@ -735,15 +641,6 @@ export default function ChoiceMenu({
                   </span>
                 </div>
               </div>
-            )}
-            {!sheet && menuTitle && (
-              <span
-                aria-hidden="true"
-                data-slot="choice-title"
-                className="px-2.5 pt-1.5 pb-0.5 text-body leading-5 font-semibold text-ink"
-              >
-                {label}
-              </span>
             )}
             {optionList}
           </div>

@@ -43,8 +43,6 @@ export type SheetAction = {
   trailing?: ReactNode;
   /** Starts a new group, divided from the actions above. */
   divided?: boolean;
-  /** A square icon button beside the row, for a related action. */
-  aside?: { id: string; label: string; icon: ReactNode; onSelect: () => void };
 };
 
 /**
@@ -233,6 +231,8 @@ export function BottomSheet({
         ref={sheet}
         className={cx(
           "flex flex-col rounded-t-sheet border-t border-border bg-surface px-2 pb-[calc(10px+env(safe-area-inset-bottom))] shadow-bar motion-safe:animate-sheet-in",
+          // Taller than a phone held sideways: what it holds scrolls.
+          "max-h-[calc(100dvh-24px)]",
           className,
         )}
       >
@@ -300,14 +300,11 @@ function SheetActions({
 }) {
   const close = useSheetClose();
   return (
-    <ul ref={list} className="flex flex-col gap-0.5">
+    <ul ref={list} className="flex min-h-0 flex-col gap-0.5 overflow-y-auto overscroll-contain [&>li]:shrink-0">
       {actions.map((action) => (
         <li
           key={action.id}
-          className={cx(
-            action.aside && "flex items-center gap-1",
-            action.divided && "mt-1.5 border-t border-border pt-1.5",
-          )}
+          className={cx(action.divided && "mt-1.5 border-t border-border pt-1.5")}
         >
           <button
             type="button"
@@ -358,21 +355,6 @@ function SheetActions({
               <Radio chosen={action.selected} large />
             )}
           </button>
-          {action.aside && (
-            <button
-              type="button"
-              data-sheet-action={action.aside.id}
-              aria-label={action.aside.label}
-              className={cx(
-                "flex size-12 shrink-0 items-center justify-center rounded-lg text-muted -outline-offset-2",
-                "transition-colors duration-150 motion-reduce:transition-none",
-                rowPress,
-              )}
-              onClick={() => close(action.aside!.onSelect)}
-            >
-              {action.aside.icon}
-            </button>
-          )}
         </li>
       ))}
     </ul>

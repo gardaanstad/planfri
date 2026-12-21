@@ -359,6 +359,21 @@ export type LineServices = {
 
 /** Days most lines run a holiday timetable, as MM-DD. */
 const holidays = new Set(["01-01", "05-01", "05-17", "12-24", "12-25", "12-26", "12-27", "12-28", "12-29", "12-30", "12-31"]);
+/** Easter Sunday's day of a year, in ms (the anonymous Gregorian computus). */
+function easter(year: number) {
+  const a = year % 19;
+  const b = Math.floor(year / 100);
+  const c = year % 100;
+  const d = (19 * a + b - Math.floor(b / 4) - Math.floor((b - Math.floor((b + 8) / 25) + 1) / 3) + 15) % 30;
+  const e = (32 + 2 * (b % 4) + 2 * Math.floor(c / 4) - d - (c % 4)) % 7;
+  const f = d + e - 7 * Math.floor((a + 11 * d + 22 * e) / 451) + 114;
+  return Date.UTC(year, Math.floor(f / 31) - 1, (f % 31) + 1);
+}
+/** Weekdays off that move with Easter: Maundy Thursday, Good Friday, Easter Monday, Ascension Day, Whit Monday. */
+const afterEaster = new Set([-3, -2, 1, 39, 50]);
+const isHoliday = (day: string) =>
+  holidays.has(day.slice(5)) ||
+  afterEaster.has(Math.round((Date.parse(day) - easter(Number(day.slice(0, 4)))) / 86_400_000));
 /** Oslo's offset from UTC on a day, such as +01:00. */
 function osloOffset(day: string) {
   const name = new Intl.DateTimeFormat("en-US", { timeZone: "Europe/Oslo", timeZoneName: "longOffset" })
@@ -379,7 +394,7 @@ export function ordinaryWeekday(now = new Date(), until = 24) {
   for (;;) {
     const iso = day.toISOString().slice(0, 10);
     const weekday = day.getUTCDay();
-    if (weekday >= 1 && weekday <= 5 && !holidays.has(iso.slice(5))) return iso;
+    if (weekday >= 1 && weekday <= 5 && !isHoliday(iso)) return iso;
     day.setUTCDate(day.getUTCDate() + 1);
   }
 }

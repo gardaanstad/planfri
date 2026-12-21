@@ -11,8 +11,6 @@ import { transitHashes } from "./transit-version";
 
 export type TransitMode = "rail" | "metro" | "tram" | "ferry" | "cable";
 
-export const transitModes: TransitMode[] = ["rail", "metro", "tram", "ferry", "cable"];
-
 export const transitModeLabels: Record<TransitMode, string> = {
   rail: "Tog",
   metro: "T-bane",
@@ -100,7 +98,7 @@ export type TransitIndex = {
   lines: TransitLine[];
 };
 
-/**
+/*
  * Properties of the network's features (public/transit/edges.json and
  * marks.json), short-keyed to keep
  * the file small. `k` tells them apart.
@@ -126,7 +124,6 @@ export type TransitIndex = {
  * junction left its bundle off centre, and `d{i}` strand `i`'s own, where
  * it swaps places with another as it comes into a node.
  */
-export type TransitFeatureKind = "e" | "s" | "t";
 
 /**
  * The layer's files in public/transit, as the build writes them. The

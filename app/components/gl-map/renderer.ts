@@ -300,6 +300,8 @@ export class GlRenderer {
   private frameCount = 0;
   /** Called when something new can be drawn (a tile in). */
   onChange: () => void = () => {};
+  /** Its context is lost: it draws no more. */
+  onLost: () => void = () => {};
 
   /** `base` is where the baked base map is served; null draws none (the specs' builds). */
   constructor(
@@ -317,6 +319,13 @@ export class GlRenderer {
     }) as WebGL2RenderingContext | null;
     if (!gl) throw new Error("No WebGL2");
     this.gl = gl;
+    // The browser took the context (a driver reset, a phone short of
+    // memory), and all that was drawn with: whoever made this puts another
+    // map in its place.
+    canvas.addEventListener("webglcontextlost", (event) => {
+      event.preventDefault();
+      this.onLost();
+    });
   }
 
   /**
@@ -1503,7 +1512,8 @@ export class GlRenderer {
   private raster: string | null = null;
   private rasterTiles = new Map<string, { texture: WebGLTexture; used: number }>();
   private rasterLoading = new Set<string>();
-  private rasterMissing = new Set<string>();
+  /** Those that failed, and when to ask for them again. */
+  private rasterRetryAt = new Map<string, number>();
   private rasterQuad: WebGLVertexArrayObject | null = null;
 
   // -------------------------------------------------------------------------
@@ -1587,12 +1597,13 @@ export class GlRenderer {
         gl.deleteTexture(tile.texture);
         this.rasterTiles.delete(name);
       }
-    this.rasterMissing.clear();
+    this.rasterRetryAt.clear();
   }
 
   private loadRaster(template: string, key: TileKey) {
     const name = `${template}|${keyOf(key)}`;
-    if (this.rasterTiles.has(name) || this.rasterLoading.has(name) || this.rasterMissing.has(name) || this.rasterLoading.size >= 8) return;
+    if (this.rasterTiles.has(name) || this.rasterLoading.has(name) || this.rasterLoading.size >= 8) return;
+    if ((this.rasterRetryAt.get(name) ?? 0) > performance.now()) return;
     this.rasterLoading.add(name);
     const url = template.replace("{z}", `${key.z}`).replace("{x}", `${key.x}`).replace("{y}", `${key.y}`);
     void fetch(url)
@@ -1612,9 +1623,13 @@ export class GlRenderer {
           gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
           bitmap.close();
           this.rasterTiles.set(name, { texture, used: this.frameCount });
+          this.rasterRetryAt.delete(name);
         },
         () => {
-          if (template === this.raster) this.rasterMissing.add(name);
+          if (template !== this.raster) return;
+          // Asked for again in a while, the map drawn again then.
+          this.rasterRetryAt.set(name, performance.now() + 5000);
+          setTimeout(() => this.onChange(), 5100);
         },
       )
       .finally(() => {
@@ -1670,7 +1685,7 @@ export class GlRenderer {
       let found = this.rasterTiles.get(`${template}|${keyOf(key)}`);
       let uv = [0, 0, 1, 1];
       if (!found) {
-        if (!this.rasterMissing.has(`${template}|${keyOf(key)}`)) complete = false;
+        if (!this.rasterRetryAt.has(`${template}|${keyOf(key)}`)) complete = false;
         this.loadRaster(template, key);
         for (let up = 1; up <= key.z && !found; up++) {
           found = this.rasterTiles.get(`${template}|${key.z - up}/${key.x >> up}/${key.y >> up}`);

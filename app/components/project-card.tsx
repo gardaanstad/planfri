@@ -118,13 +118,11 @@ function SectionStops({
   sections,
   expanded,
   onOpen,
-  onHover,
 }: {
   programme: ListProject;
   sections: ListProject[];
   expanded: boolean;
   onOpen: (id: string) => void;
-  onHover?: (id: string, hovering: boolean) => void;
 }) {
   return (
     // Above the card link, as its own links.
@@ -172,13 +170,6 @@ function SectionStops({
               data-tooltip={section.title}
               data-tooltip-delay="long"
               onClick={(event) => openInPlace(event, () => onOpen(section.id))}
-              // Back to the card's own as the pointer leaves for the rest of it.
-              onPointerEnter={(event) => {
-                if (event.pointerType === "mouse") onHover?.(section.id, true);
-              }}
-              onPointerLeave={(event) => {
-                if (event.pointerType === "mouse") onHover?.(programme.id, true);
-              }}
             >
               <i
                 className={cx(
@@ -402,7 +393,6 @@ export default memo(function ProjectCard({
       sections={sections}
       expanded={expanded}
       onOpen={onOpen}
-      onHover={onHover}
     />
   ) : null;
   // A programme's mark, at the place line's end, set as the place is: how
@@ -450,11 +440,18 @@ export default memo(function ProjectCard({
       data-card-id={project.id}
       data-density={density}
       data-unread={fresh ? true : undefined}
-      onPointerEnter={(event) => {
-        if (event.pointerType === "mouse") onHover?.(project.id, true);
+      // Over rather than enter: where what was under the pointer has gone (a
+      // panel closed, the still map as the live one comes), the browser says
+      // the pointer came from what's around it, and React, waiting for it
+      // to leave that, would miss the card. A programme's section is its own.
+      onPointerOver={(event) => {
+        if (event.pointerType === "mouse")
+          onHover?.(hoveredIn(event.target, project), true);
       }}
       onPointerLeave={(event) => {
-        if (event.pointerType === "mouse") onHover?.(project.id, false);
+        if (event.pointerType === "mouse")
+          // What of it was left: React's own target is always the card.
+          onHover?.(hoveredIn(event.nativeEvent.target, project), false);
       }}
       // A touch has no hover to read ahead on: what it opens is read from
       // the moment it lands, a tap's tenth of a second or so before it opens

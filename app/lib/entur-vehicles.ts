@@ -81,8 +81,9 @@ const modesIn = (scope: VehicleScope) => (scope === "all" ? [null] : scope === "
 const maxAge = "PT5M";
 /** How long Entur gathers reports before sending them on. */
 const bufferTime = 3000;
-/** How often the area is read again where no socket connects. */
+/** How often the area is read again where no socket connects, and how long before one is tried for again. */
 const every = 8000;
+const socketAgain = 2 * 60_000;
 /** An area that has sent nothing by now is taken as empty: Entur sends nothing for one. */
 const settle = bufferTime + 7000;
 /** How often the estimated vehicles are read again; sooner after a read that failed. */
@@ -181,6 +182,7 @@ export function followVehicles(
   // HTTP instead.
   let failures = 0;
   let polling = false;
+  let pollingSince = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let controller: AbortController | null = null;
   let estimating: ReturnType<typeof setTimeout> | undefined;
@@ -224,6 +226,13 @@ export function followVehicles(
     clearTimeout(timer);
     controller?.abort();
     if (stopped || !want) return;
+    if (performance.now() - pollingSince > socketAgain) {
+      // The network may be back: one try, then this again.
+      polling = false;
+      failures = 2;
+      connect();
+      return;
+    }
     controller = new AbortController();
     try {
       heard(await readVehicles(want.area, want.scope, controller.signal));
@@ -300,6 +309,7 @@ export function followVehicles(
     clearTimeout(timer);
     if (stopped || !want || socket) return;
     if (polling || failures >= 3) {
+      if (!polling) pollingSince = performance.now();
       polling = true;
       void read();
       return;

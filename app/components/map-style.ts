@@ -11,7 +11,7 @@ import darkStyle from "./basemap/dark.json";
 import ownTiles from "./basemap/tiles.json";
 import { imageContext } from "./map-image";
 import { type MapLayer, markImageSize, ownFontPrefix, ownFonts, projectMarks } from "./base-style";
-export { type BaseTone, cityLabelFilters, localize, type MapLayer, norwegianName, projectMarks, type ProjectMarks, withoutCities } from "./base-style";
+export { type BaseTone, cityLabelFilters, localize, type MapLayer, projectMarks, type ProjectMarks, withoutCities } from "./base-style";
 
 // Vector maps from OpenFreeMap: free, without keys or limits, and drawn
 // by the browser, so labels and lines are sharp at any pixel density and at

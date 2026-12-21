@@ -136,6 +136,8 @@ type Layout = {
   bottom: number;
   /** Placed by its milestone's dot, so it stays under it whatever the zoom. */
   leaders: { id: string; top: number; bottom: number }[];
+  /** How wide the line is, in em of its labels: what they have to share. */
+  room: number;
 };
 
 /**
@@ -332,6 +334,7 @@ function measure(list: HTMLElement, limit: boolean): Layout {
       ...boxes.map((other) => top(other) + other.height),
     ),
     leaders: [],
+    room: Math.round((box.width / parseFloat(getComputedStyle(list).fontSize)) * 10) / 10,
   };
   for (const { id, x, shift, box: own } of named) {
     layout.labels[id] = { row: own.row, shift };
@@ -394,6 +397,8 @@ function labelLines(label: HTMLElement): Line[] {
     ? lines
     : [{ left: 0, right: rect.width, top: 0, bottom: rect.height }];
 }
+
+const sum = (numbers: number[]) => numbers.reduce((total, number) => total + number, 0);
 
 const sameLayout = (a: Layout, b: Layout) =>
   JSON.stringify(a) === JSON.stringify(b);
@@ -459,6 +464,7 @@ export default function PhaseTimeline({
   edit?: TimelineEditing;
 }) {
   const now = useNow();
+  const [layout, setLayout] = useState<Layout | null>(null);
   const steps = project.timeline;
   const labels = stepLabels(steps);
   const names = stepNames(steps);
@@ -501,18 +507,22 @@ export default function PhaseTimeline({
     const date = editor ? editor.placedBy(milestone) : milestone.date;
     return date ? dateTime(date) : (now ?? undefined);
   });
-  const track = phaseTrack(
-    project,
-    // Ferdig's room takes its note too.
-    yearNote
-      ? texts.map((text, index) =>
-          index === finish
-            ? { ...text, date: `${text.date} (${yearNote})` }
-            : text,
-        )
-      : texts,
-    times.filter((time) => time !== undefined),
-  );
+  const placedTimes = times.filter((time) => time !== undefined);
+  const plainTrack = phaseTrack(project, texts, placedTimes);
+  // Ferdig's room takes its note too, where the line has room for it: else
+  // the year shows alone, the note on hover (and read out as ever).
+  const notedTrack =
+    yearNote &&
+    phaseTrack(
+      project,
+      texts.map((text, index) =>
+        index === finish ? { ...text, date: `${text.date} (${yearNote})` } : text,
+      ),
+      placedTimes,
+    );
+  const noted = notedTrack && !(layout && sum(notedTrack.minimums) > layout.room);
+  const track = noted ? notedTrack : plainTrack;
+  const minimum = sum(track.minimums);
   const stretches = track.open ? steps : steps.slice(0, last);
   // "Nå" set by hand: on an event or post, or the phase's own start.
   const pinIndex =
@@ -545,7 +555,6 @@ export default function PhaseTimeline({
   const listRef = useRef<HTMLOListElement>(null);
   // The stretches on the line, so each is observed as it comes and goes.
   const stepIds = steps.map((step) => step.id).join();
-  const [layout, setLayout] = useState<Layout | null>(null);
   // Labels can only be fitted once they're laid out; until then they wait
   // unseen. Fitted as the line is first laid out and on resize, from the
   // observer, which reads layout the frame has done anyway; then again
@@ -568,7 +577,7 @@ export default function PhaseTimeline({
   }, [stepIds]);
   const shape = JSON.stringify([
     texts,
-    yearNote,
+    noted && yearNote,
     milestones.map(({ id, title, date }) => [id, title, date]),
     places,
     track.weights,
@@ -697,7 +706,12 @@ export default function PhaseTimeline({
     state: "current" | "passed" | "ahead",
     style: CSSProperties,
     action?:
-      | { label: string; tooltip: string; onClick: () => void; remove?: boolean }
+      | {
+          label: string;
+          tooltip: string;
+          onClick: (event: React.MouseEvent<HTMLElement>) => void;
+          remove?: boolean;
+        }
       | { opensLabel: true; onClick: () => void },
     data?: Record<string, string>,
     layer = "z-1",
@@ -780,7 +794,21 @@ export default function PhaseTimeline({
   const removing = (label: string, onClick: () => void) => ({
     label: `Fjern ${label} fra tidslinjen`,
     tooltip: "Fjern fra tidslinjen",
-    onClick,
+    onClick: (event: React.MouseEvent<HTMLElement>) => {
+      // Its dot goes: focus to the one that takes its place on the line.
+      const line = event.currentTarget.closest("ol");
+      const dots = () => [
+        ...(line?.querySelectorAll<HTMLElement>(
+          "button:is([data-phase-dot], [data-milestone-dot])",
+        ) ?? []),
+      ];
+      const at = dots().indexOf(event.currentTarget);
+      onClick();
+      requestAnimationFrame(() => {
+        const left = dots();
+        left[Math.min(Math.max(at, 0), left.length - 1)]?.focus({ preventScroll: true });
+      });
+    },
     remove: true,
   });
 
@@ -934,17 +962,22 @@ export default function PhaseTimeline({
               : texts[index].date && (
                   <span className="block text-muted tabular-nums">
                     <span className="sr-only">, </span>
-                    {texts[index].date}
-                    {index === finish && yearNote && (
+                    {index === finish && yearNote ? (
                       // When it was first due, the rest named on hover and
                       // told in full under Ferdig in Oppdateringer.
-                      <span
-                        data-year-drift=""
-                        data-tooltip={yearSummary}
-                        data-tooltip-delay="long"
-                      >
-                        {" "}({yearNote})
-                      </span>
+                      <>
+                        {noted && texts[index].date}
+                        <span
+                          data-year-drift=""
+                          data-tooltip={yearSummary}
+                          data-tooltip-delay="long"
+                        >
+                          {noted ? ` (${yearNote})` : texts[index].date}
+                        </span>
+                        {!noted && <span className="sr-only"> ({yearNote})</span>}
+                      </>
+                    ) : (
+                      texts[index].date
                     )}
                   </span>
                 )}
@@ -1170,7 +1203,8 @@ export default function PhaseTimeline({
                       editor.milestoneInvalid(milestone) || undefined
                     }
                     inputMode="decimal"
-                    maxLength={7}
+                    // A consultation opens on a day: `15.1.2027`.
+                    maxLength={milestone.consultation ? 10 : 7}
                     size={Math.max(milestone.date.length, 4)}
                     placeholder="dato"
                     autoComplete="off"
@@ -1241,7 +1275,9 @@ export default function PhaseTimeline({
           className="group/stretch relative"
           style={{
             flex: `${track.weights[index]} 1 0`,
-            minWidth: `min(${track.minimums[index].toFixed(2)}em, ${100 / track.weights.length}%)`,
+            // Room for its labels; where the line hasn't room for all of
+            // them, each its share of what there is.
+            minWidth: `min(${track.minimums[index].toFixed(2)}em, ${((track.minimums[index] / minimum) * 100).toFixed(2)}%)`,
           }}
           aria-current={index === current ? "step" : undefined}
           data-phase={item.phase}

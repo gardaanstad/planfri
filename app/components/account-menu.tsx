@@ -85,7 +85,6 @@ export default function AccountMenu({
   mobile,
   trigger,
   triggerLabel,
-  triggerTooltip,
   triggerClassName,
   onProfile,
   onSaved,
@@ -101,7 +100,6 @@ export default function AccountMenu({
   mobile: boolean;
   trigger: ReactNode;
   triggerLabel: string;
-  triggerTooltip?: string;
   triggerClassName: string;
   onProfile: () => void;
   onSaved: () => void;
@@ -233,7 +231,6 @@ export default function AccountMenu({
         ref={button}
         className={triggerClassName}
         aria-label={triggerLabel}
-        data-tooltip={triggerTooltip}
         // It opens on press already; no data-press here.
         data-account-menu=""
       >

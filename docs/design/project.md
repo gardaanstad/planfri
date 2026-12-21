@@ -10,9 +10,8 @@
   with a way to fill it in ("Mangler budsjett og ferdigår. Foreslå
   endring"). Then the phase timeline, or for a programme what its sections
   add up to and its sections over one time axis. A section of a programme
-  names it in one row between hairlines ("Del 3 av 3 i Ferjefri E39");
-  pressed, it unfolds the programme, then every section in order, this one
-  marked.
+  names it in one row between hairlines ("Dette prosjektet er en del av
+  Ferjefri E39"), which opens the programme.
 - **Phase timeline** (`PhaseTimeline`): the project's steps on a line,
   those passed solid, the one it's in in its status colour as far as time
   has come, those ahead hollow; steps named with their dates, events dots

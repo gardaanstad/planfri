@@ -46,20 +46,31 @@ export function embedded(project: Project): Project {
 /** An embed's map's projects, as JSON too, and that JSON's hash. */
 export type EmbedList = { projects: Project[]; json: string; hash: string };
 
-/** The filters an embed's address asks for, in one order: what names its list. */
+/** The filters a list is narrowed by (`parseOpenDataFilters`), in one order. */
+const filterNames = ["bbox", "id", "kategori", "q", "sted", "status"];
+/** Those an embed's address asks for: what names its list, whatever else is in it. */
 function filterKey(search: URLSearchParams) {
-  const kept = [...search].filter(([key]) => key !== "tema" && key !== "v");
-  return new URLSearchParams(kept.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+  return new URLSearchParams(
+    filterNames.flatMap((name) => {
+      const value = search.get(name);
+      return value ? [[name, value]] : [];
+    }),
+  );
 }
 
-/** Each filter's list once per snapshot; a few hundred filters at most. */
+/** Each filter's list once per snapshot, the last asked for: this many bytes of them. */
 const lists = perList<Project[], Map<string, EmbedList>>(() => new Map());
+const keptBytes = 12 * 1024 * 1024;
 
 function listOf(open: Project[], search: URLSearchParams): EmbedList {
   const key = filterKey(search);
   const held = lists(open);
   let list = held.get(key.toString());
-  if (!list) {
+  if (list) {
+    // Used: to the end, last out.
+    held.delete(key.toString());
+    held.set(key.toString(), list);
+  } else {
     // What the map draws: no posts either, and no programmes, as in the
     // explorer: their sections are drawn instead.
     const projects = filterOpenData(open, parseOpenDataFilters(key))
@@ -67,8 +78,14 @@ function listOf(open: Project[], search: URLSearchParams): EmbedList {
       .map((project) => ({ ...embedded(project), updates: [] }));
     const json = JSON.stringify(projects);
     list = { projects, json, hash: createHash("sha1").update(json).digest("base64url").slice(0, 16) };
-    if (held.size > 300) held.clear();
     held.set(key.toString(), list);
+    let bytes = 0;
+    for (const { json } of held.values()) bytes += json.length;
+    for (const [oldest, { json }] of held) {
+      if (bytes <= keptBytes || held.size === 1) break;
+      held.delete(oldest);
+      bytes -= json.length;
+    }
   }
   return list;
 }

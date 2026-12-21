@@ -362,23 +362,16 @@ export function Pending({ className }: { className?: string }) {
     >
       <LoaderCircle
         size={22}
-        className="animate-spin motion-reduce:animate-none"
+        className="animate-spin"
       />
     </span>
   );
 }
 
-/**
- * What a gallery in the panel is fetched for: a phone's width, or the
- * panel's default width at most. A panel widened by hand still takes the
- * same file, a little soft at 2x, rather than every gallery asking for the
- * next width up (1920 at 2x) for room it doesn't have.
- */
 /** Inline gallery: one image at a time, opening the lightbox on press. */
 export default function ImageGallery({
   images,
   label,
-  sizes = panelImageSizes,
   className,
   decoding,
   cover = false,
@@ -387,8 +380,6 @@ export default function ImageGallery({
 }: {
   images: ProjectImage[];
   label: string;
-  /** The `sizes` its images are fetched by; the panel's by default. */
-  sizes?: string;
   /** "sync" paints a loaded photo in the frame it appears in. */
   decoding?: "sync" | "async";
   /** Sizes the frame, e.g. its aspect ratio. */
@@ -472,7 +463,7 @@ export default function ImageGallery({
                   src={image.src}
                   alt={image.alt || ""}
                   fill
-                  sizes={sizes}
+                  sizes={panelImageSizes}
                   decoding={decoding}
                   loading={cover && i === 0 && !copy ? "eager" : undefined}
                   // React's preload of it in the head takes this too.

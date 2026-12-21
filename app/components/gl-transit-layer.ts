@@ -12,6 +12,7 @@
 import { type RefObject, useEffect, useRef, useState } from "react";
 import type { Point } from "../lib/data";
 import { reducedMotion } from "../lib/media";
+import { retrying } from "../lib/retrying";
 import { loadNetworkIndex, type TransitNetworkIndex } from "../lib/transit-index";
 import { speedMinZoom, speedWidths, transitMinZoom, type TransitTone } from "../lib/transit-look";
 import { matchConstruction } from "../lib/transit-construction";
@@ -150,28 +151,26 @@ export function useGlTransit(
   useEffect(() => {
     if (!map || !on) return;
     let gone = false;
+    const ended = new AbortController();
     let made: TransitMarks | null = null;
     onNetwork.current?.("loading");
-    Promise.all([transitCorridors(), transitMarkPoints()]).then(
+    void retrying(() => Promise.all([transitCorridors(), transitMarkPoints()]), ended.signal).then(
       ([corridors, points]) => {
         if (gone) return;
         map.setTransit(corridors.map(drawnEdge));
         onNetwork.current?.("loaded");
         made = new TransitMarks(map, corridors, points);
         setNetwork({ corridors, marks: made, index: null });
-        loadNetworkIndex().then(
-          (index) => {
-            if (!gone) setNetwork((now) => now && { ...now, index });
-          },
-          () => {},
-        );
+        void retrying(loadNetworkIndex, ended.signal).then((index) => {
+          if (!gone) setNetwork((now) => now && { ...now, index });
+        });
         // Read ahead, so a press on a line opens its stretch at once.
         loadSections().catch(() => {});
       },
-      () => {},
     );
     return () => {
       gone = true;
+      ended.abort();
       made?.destroy();
       setNetwork(null);
       map.setTransit(null);
@@ -435,10 +434,14 @@ export function useGlTransit(
       vehicles.current?.hover(null);
       settle();
     };
+    // A vehicle's card first, and it alone, before the panel under it hears.
     const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && vehicleOpen.current) vehicles.current?.close();
+      if (event.key !== "Escape" || !vehicleOpen.current || document.querySelector("dialog[open]")) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      vehicles.current?.close();
     };
-    window.addEventListener("keydown", escape);
+    window.addEventListener("keydown", escape, true);
     const moveEnd = () => {
       moving = false;
       settle();
@@ -449,7 +452,7 @@ export function useGlTransit(
       pointerRef.current = null;
       linesTip.remove();
       plainTip.remove();
-      window.removeEventListener("keydown", escape);
+      window.removeEventListener("keydown", escape, true);
       element.classList.remove("is-over-transit", "is-over-vehicle");
       map.off("movestart", moveStart);
       map.off("moveend", moveEnd);

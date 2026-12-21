@@ -11,6 +11,7 @@ import {
   useSyncExternalStore,
   type ComponentProps,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { flushSync } from "react-dom";
 import {
@@ -44,7 +45,10 @@ import {
   ownPhotos,
   unknownDeveloper,
 } from "../lib/data";
+import { osloDay } from "../lib/consultations";
 import { projectLede } from "../lib/list-project";
+import { type KeptEdit, keepEdit, takeEdit } from "../lib/kept-edits";
+import { openProject } from "../lib/project-overlay";
 import { applyChanges } from "../lib/suggestions";
 import {
   budgetDrift,
@@ -91,6 +95,7 @@ import {
   commentHome,
   type DiscussionSort,
 } from "../lib/discussion";
+import { joined } from "./prose";
 import RelativeTime, { useNow } from "./relative-time";
 import PhaseTimeline from "./phase-timeline";
 import { ConsultationLine, ConsultationNotice } from "./consultation";
@@ -129,9 +134,12 @@ import {
 } from "./project-edit-context";
 import { lazyPart } from "./lazy-part";
 import EmptyState, { EmptyAction, LoadingState } from "./empty-state";
+import { notify } from "./toast";
+import { useSessionDraft } from "./use-session-draft";
 import ImageGallery from "./image-gallery";
 import { useOverscrollStretch } from "./overscroll-stretch";
 import ProjectPlate, { missingFigures } from "./project-plate";
+import { overlaysOpen } from "./sidebar-panel";
 import { usePhotoCredits } from "./photo-credit";
 import styles from "./project-post.module.css";
 import { takeLoginIntent } from "../lib/login-intent";
@@ -229,6 +237,8 @@ type Props = {
   initialResearch?: { raw: string; read: typeof readRawInput; onSaved: () => void };
   /** Desktop panel: Escape closes it (the mobile drawer handles its own). */
   closeOnEscape?: boolean;
+  /** What closes it while it holds unsaved edits: it asks first. Empty otherwise. */
+  closeRef?: RefObject<(() => void) | null>;
   onClose: () => void;
   feedback?: ReactNode;
   saved: boolean;
@@ -751,7 +761,7 @@ function DescriptionText({
   return (
     <>
       {(credit ? parts.slice(0, -1) : parts).map((paragraph, index) => (
-        <p key={index}>{paragraph}</p>
+        <p key={index}>{joined(paragraph)}</p>
       ))}
       {credit ? (
         <p>
@@ -1104,7 +1114,7 @@ function UpdateComposer({
   empty: noUpdates = false,
 }: {
   project: Project;
-  onUpdate: (project: Project) => Promise<void>;
+  onUpdate: (change: (current: Project) => Project) => Promise<void>;
   onTip?: (tip: Tip) => Promise<void>;
   onNotify: (message: string, options?: { error?: boolean }) => void;
   onPublished: (id: string) => void;
@@ -1113,16 +1123,21 @@ function UpdateComposer({
 }) {
   const { requireLogin, user } = useAuth();
   const tip = Boolean(onTip);
-  const [open, setOpen] = useState(false);
+  const [asked, setAsked] = useState(false);
   // The pill's width, so the form can grow out of it.
   const [pillWidth, setPillWidth] = useState(0);
   const [publishing, setPublishing] = useState(false);
-  const [title, setTitle] = useState("");
-  const [body, setBody] = useState("");
-  const [source, setSource] = useState("");
-  // Where it stands as the update's published: on along its way, or a step
-  // back of its own (see `moveTo`).
-  const [status, setStatus] = useState<Standing>(standingOf(project));
+  // Kept as they're written, as a comment is: closed and opened again in
+  // the same tab, the project still has them, its composer open.
+  const draftKey = `${tip ? "tip" : "update"}:${project.id}`;
+  const [title, setTitle] = useSessionDraft(`${draftKey}:title`);
+  const [body, setBody] = useSessionDraft(draftKey);
+  const [source, setSource] = useSessionDraft(`${draftKey}:source`);
+  // Where the update moves it: on along its way, or a step back of its own
+  // (see `moveTo`). Until one is chosen it stays where it is, whatever that
+  // has become since this was opened.
+  const [moved, setMoved] = useState<Standing>();
+  const status = moved ?? standingOf(project);
   const [images, setImages] = useState<string[]>([]);
   const credits = usePhotoCredits();
   const [picking, setPicking] = useState(false);
@@ -1134,23 +1149,25 @@ function UpdateComposer({
   const refocusPill = useRef(false);
   const empty =
     !title.trim() && !body.trim() && !source.trim() && !images.length;
+  const open = asked || !empty;
   function reset() {
-    setOpen(false);
+    setAsked(false);
     setPicking(false);
     setTitle("");
     setBody("");
     setSource("");
     setImages([]);
     credits.clear();
-    setStatus(standingOf(project));
+    setMoved(undefined);
   }
   useEffect(() => {
-    if (open)
+    if (asked)
       (titleRef.current ?? bodyRef.current)?.focus({ preventScroll: true });
     else if (refocusPill.current) pillRef.current?.focus({ preventScroll: true });
     refocusPill.current = false;
-  }, [open]);
-  function cancel() {
+  }, [asked]);
+  /** Sent, or given up: emptied and closed, back on the pill. */
+  function finish() {
     refocusPill.current = true;
     reset();
   }
@@ -1159,7 +1176,7 @@ function UpdateComposer({
   useEffect(() => {
     if (!tip || !member || !takeLoginIntent("tip", project.id)) return;
     setPillWidth(pillRef.current?.offsetWidth ?? 0);
-    setOpen(true);
+    setAsked(true);
   }, [tip, member, project.id]);
   const ready = tip
     ? Boolean(body.trim() && source.trim())
@@ -1175,29 +1192,28 @@ function UpdateComposer({
           sourceUrl: withHttps(source),
           image: images[0],
         });
-        reset();
+        finish();
         onNotify("Tipset er sendt");
         return;
       }
       const date = new Date().toISOString();
       const id = crypto.randomUUID();
-      await onUpdate({
-        ...project,
-        timeline: moveTo(project.timeline, status),
-        updated: date,
-        updates: [
-          {
-            id,
-            title: title.trim(),
-            body: body.trim(),
-            date,
-            sourceUrl: withHttps(source) || undefined,
-            images: credits.photos(images),
-          },
-          ...project.updates,
-        ],
-      });
-      reset();
+      const update: ProjectUpdate = {
+        id,
+        title: title.trim(),
+        body: body.trim(),
+        date,
+        sourceUrl: withHttps(source) || undefined,
+        images: credits.photos(images),
+      };
+      await onUpdate((current) => ({
+        ...current,
+        ...(moved && {
+          timeline: moveTo(current.timeline, moved, osloDay(Date.now()).slice(0, 7)),
+        }),
+        updates: [update, ...current.updates],
+      }));
+      finish();
       onPublished(id);
       onNotify("Oppdateringen er publisert");
     } catch (error) {
@@ -1234,7 +1250,7 @@ function UpdateComposer({
     )
       return;
     setPillWidth(event.currentTarget.offsetWidth);
-    setOpen(true);
+    setAsked(true);
   }
   const label = tip ? "Send tips" : "Skriv en oppdatering";
   if (!open && noUpdates)
@@ -1289,7 +1305,7 @@ function UpdateComposer({
         if (event.key === "Escape") {
           event.preventDefault();
           event.stopPropagation();
-          cancel();
+          finish();
         }
       }}
     >
@@ -1335,10 +1351,12 @@ function UpdateComposer({
             // with http://, takes the https:// a source needs.
             onBlur={() => setSource(withHttps(source))}
           />
-          {picking && (
+          {(picking || uploading || images.length > 0) && (
+            // Folded away, it stays while it holds photos, or some are on
+            // their way.
             <ImagePicker
               id="update-composer-images"
-              className="px-2 pt-1 pb-2"
+              className={cx("px-2 pt-1 pb-2", !picking && "hidden")}
               value={images}
               onChange={setImages}
               onBusy={setUploading}
@@ -1370,7 +1388,7 @@ function UpdateComposer({
               <select
                 className="cursor-pointer appearance-none bg-transparent outline-none"
                 value={status}
-                onChange={(event) => setStatus(event.target.value as Standing)}
+                onChange={(event) => setMoved(event.target.value as Standing)}
               >
                 {standingChoices.map((choice) => (
                   <option key={choice.value} value={choice.value}>
@@ -1382,7 +1400,7 @@ function UpdateComposer({
             <button
               type="button"
               className={cx(composerTool, "ml-auto")}
-              onClick={cancel}
+              onClick={finish}
             >
               Avbryt
             </button>
@@ -1541,10 +1559,10 @@ function UpdateEditor({
         value={source}
         onChange={(event) => setSource(event.target.value)}
       />
-      {picking && (
+      {(picking || uploading || images.length > 0) && (
         <ImagePicker
           id={pickerId}
-          className="px-2 pt-1 pb-2"
+          className={cx("px-2 pt-1 pb-2", !picking && "hidden")}
           value={images}
           onChange={setImages}
           onBusy={setUploading}
@@ -1586,6 +1604,34 @@ function UpdateEditor({
   );
 }
 
+/** What a value taken away travels as, by key: JSON leaves out what's undefined. */
+const emptied = {
+  website: "",
+  budget: 0,
+  budgetSource: "",
+  developerSource: "",
+  plansSource: "",
+  descriptionSource: "",
+  nowAt: "",
+  partOf: "",
+  plans: [],
+  related: [],
+  images: [],
+  budgetEstimates: [],
+  yearEstimates: [],
+} satisfies Partial<Project>;
+
+/** What a member's changes take away from the project as it was. */
+function removals(changes: Partial<Project>, original: Project) {
+  return Object.fromEntries(
+    (Object.keys(emptied) as (keyof typeof emptied)[]).flatMap((key) =>
+      key in changes && changes[key] === undefined && original[key] !== undefined
+        ? [[key, emptied[key]]]
+        : [],
+    ),
+  );
+}
+
 function ProjectPost({
   project: listed,
   initialUpdateId,
@@ -1594,6 +1640,7 @@ function ProjectPost({
   initialEdit = false,
   initialResearch,
   closeOnEscape = false,
+  closeRef,
   onClose,
   mobile = false,
   feedback,
@@ -1610,13 +1657,13 @@ function ProjectPost({
   const contentRef = useRef<HTMLDivElement>(null);
   const tabScroll = useRef<Record<string, number>>({});
   const { user, canModerate, requireLogin } = useAuth();
-  const { mutate, suggest, projects } = useCommunity();
+  const { editProject, mutate, suggest, projects } = useCommunity();
   // The research edit mode first opens with, then what saving resolves.
   const research = useRef(initialResearch);
   const researched = useRef<(() => void) | null>(null);
-  // `membership`: which programme it's in, or a programme's sections, too.
-  const onUpdate = (next: Project, membership = false) =>
-    mutate({ action: "project", project: next, create: false, membership });
+  /** Saves a change to the project as it stands (see `editProject`). */
+  const onUpdate = (change: (current: Project) => Project, membership?: boolean) =>
+    editProject(project.id, change, membership);
   const [discussionSort, setDiscussionSort] =
     useState<DiscussionSort>("relevant");
   // Each update's comments keep an order of their own.
@@ -1665,15 +1712,13 @@ function ProjectPost({
     );
   }
   async function saveUpdate(next: ProjectUpdate) {
-    // Its updates are edited from the record, there once they show.
-    if (!record) return;
     try {
-      await onUpdate({
-        ...record,
-        updates: record.updates.map((update) =>
+      await onUpdate((current) => ({
+        ...current,
+        updates: current.updates.map((update) =>
           update.id === next.id ? next : update,
         ),
-      });
+      }));
       stopEditingUpdate(next.id);
       onNotify("Oppdateringen er lagret");
     } catch (error) {
@@ -1681,8 +1726,11 @@ function ProjectPost({
     }
   }
   const [copied, setCopied] = useState(false);
-  // Edit mode works on a draft; only the changed fields are saved.
+  // Edit mode works on a draft; only the changed fields are saved: changed
+  // from the record editing began from, not from what others make of it
+  // meanwhile, which would read as undoing their work.
   const [draft, setDraft] = useState<Project | null>(null);
+  const [original, setOriginal] = useState<Project | null>(null);
   const [stage, setStage] = useState<EditStage>("edit");
   const [savingEdit, setSavingEdit] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -1705,11 +1753,11 @@ function ProjectPost({
       live = false;
     };
   }, [signedIn, editCode]);
-  const changed = draft && record && editCode ? editCode.changedFields(draft, record) : [];
+  const changed = draft && original && editCode ? editCode.changedFields(draft, original) : [];
   const dirty = changed.length > 0;
-  const edit = draft && record && editCode ? {
+  const edit = draft && original && editCode ? {
     draft,
-    original: record,
+    original,
     changed,
     change: (patch: Partial<Project> | ((draft: Project) => Partial<Project>)) =>
       setDraft(
@@ -1723,7 +1771,7 @@ function ProjectPost({
     onUploading: setUploading,
     showErrors: true,
     revert: (id: FieldId) => {
-      const saved = editCode.toDraft(record);
+      const saved = editCode.toDraft(original);
       setDraft(
         (current) =>
           current && {
@@ -1741,6 +1789,28 @@ function ProjectPost({
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty]);
+  // With unsaved edits, a sheet swiped down asks first, as ✕ does; left in
+  // any other way (Back, another project, Lagret), they're kept, and a
+  // toast says so with the way back to them.
+  const unsaved = useRef<KeptEdit | null>(null);
+  useLayoutEffect(() => {
+    unsaved.current = dirty && !savingEdit && draft && original ? { draft, original } : null;
+    if (closeRef) closeRef.current = dirty ? close : null;
+  });
+  const { id: editedId, title: editedTitle } = project;
+  useEffect(
+    () => () => {
+      if (closeRef) closeRef.current = null;
+      if (!unsaved.current) return;
+      keepEdit(editedId, unsaved.current);
+      notify(`Endringene i «${editedTitle}» er ikke lagret`, {
+        info: true,
+        action: { label: "Fortsett", run: () => openProject(editedId, { edit: true }) },
+      });
+    },
+    // As it was when it closed.
+    [closeRef, editedId, editedTitle],
+  );
   function startEditing() {
     if (
       !canModerate &&
@@ -1759,11 +1829,14 @@ function ProjectPost({
         onNotify("Kunne ikke åpne redigeringen.", { error: true }),
       );
     if (!record || !code) return;
-    const start = code.toDraft(record);
+    // Where it was left, unless an agent's research is what's opened.
+    const left = research.current ? undefined : takeEdit(project.id);
+    const start = left?.draft ?? code.toDraft(record);
     const raw = canModerate ? research.current?.raw : undefined;
     const read = raw ? research.current!.read(raw, start, projects) : undefined;
     researched.current = read && !("error" in read) ? research.current!.onSaved : null;
     research.current = undefined;
+    setOriginal(left?.original ?? record);
     setDraft(read && !("error" in read) ? { ...start, ...read.patch } : start);
     setUploading(false);
     setNote("");
@@ -1772,8 +1845,13 @@ function ProjectPost({
   }
   function stopEditing() {
     setDraft(null);
+    setOriginal(null);
     setUploading(false);
     setStage("edit");
+    focusActions();
+  }
+  /** Back on the project from a view of its own: to the way that led there. */
+  function focusActions() {
     requestAnimationFrame(() =>
       document
         .querySelector<HTMLElement>(
@@ -1783,9 +1861,21 @@ function ProjectPost({
         ?.focus({ preventScroll: true }),
     );
   }
+  // The project stays under its history, hidden: a half-written update is
+  // still there, and it opens where it was scrolled to.
+  const scrolledTo = useRef(0);
+  function openHistory() {
+    scrolledTo.current = contentRef.current?.scrollTop ?? 0;
+    setHistory(true);
+  }
+  function closeHistory() {
+    flushSync(() => setHistory(false));
+    contentRef.current?.scrollTo({ top: scrolledTo.current, behavior: "instant" });
+    focusActions();
+  }
   /** Closing (✕, Esc) steps out of a review, then out of edit mode, first. */
   function close() {
-    if (history) return setHistory(false);
+    if (history) return closeHistory();
     if (!draft) return onClose();
     if (stage !== "edit") return setStage("edit");
     if (dirty) setStage("discard");
@@ -1807,13 +1897,14 @@ function ProjectPost({
     if (editPending && recordIn) requestAnimationFrame(resumeEdit);
   }, [editPending, recordIn]);
   async function saveEdits() {
-    if (!draft || !record || !editCode || !dirty || savingEdit || uploading) return;
+    if (!draft || !original || !editCode || !dirty || savingEdit || uploading) return;
     setSavingEdit(true);
     try {
       const changes = editCode.changesToSave(draft, changed);
       if (canModerate) {
         await onUpdate(
-          applyChanges(record, changes, { trusted: true }),
+          // Over the project as it is now: what others saved meanwhile stays.
+          (current) => applyChanges(current, changes, { trusted: true }),
           "partOf" in changes || "sections" in changes,
         );
         stopEditing();
@@ -1828,30 +1919,7 @@ function ProjectPost({
         await suggest({
           kind: "correction",
           projectId: project.id,
-          // A removed link travels as an empty one, a removed budget as 0,
-          // and no further photos as an empty list.
-          changes: {
-            ...changes,
-            ...("website" in changes && { website: changes.website ?? "" }),
-            ...("budget" in changes && { budget: changes.budget ?? 0 }),
-            ...("descriptionSource" in changes && {
-              descriptionSource: changes.descriptionSource ?? "",
-            }),
-            ...("nowAt" in changes && { nowAt: changes.nowAt ?? "" }),
-            // Out of a programme travels as empty, no related as none.
-            ...("partOf" in changes && { partOf: changes.partOf ?? "" }),
-            ...("related" in changes && { related: changes.related ?? [] }),
-            ...("images" in changes && { images: changes.images ?? [] }),
-            // No earlier estimates left travel as an empty list.
-            ...("budgetEstimates" in changes &&
-              project.budgetEstimates && {
-                budgetEstimates: changes.budgetEstimates ?? [],
-              }),
-            ...("yearEstimates" in changes &&
-              project.yearEstimates && {
-                yearEstimates: changes.yearEstimates ?? [],
-              }),
-          },
+          changes: { ...changes, ...removals(changes, original) },
           note,
         });
         stopEditing();
@@ -1938,7 +2006,7 @@ function ProjectPost({
     if (
       event.key !== "Escape" ||
       event.defaultPrevented ||
-      document.querySelector("dialog[open]")
+      document.querySelector(overlaysOpen)
     )
       return;
     event.preventDefault();
@@ -2040,7 +2108,7 @@ function ProjectPost({
             <div className="space-y-2.5 text-body leading-[1.6] wrap-anywhere text-ink-soft">
               {(parts.length ? parts : [""]).map((paragraph, index, all) => (
                 <p key={index} className="whitespace-pre-wrap">
-                  {paragraph}
+                  {joined(paragraph)}
                   {index === all.length - 1 && update.sourceUrl && (
                     <>
                       {paragraph && " "}
@@ -2204,7 +2272,7 @@ function ProjectPost({
     onSave,
     onShare: share,
     onSend: canSend ? send : undefined,
-    onHistory: () => setHistory(true),
+    onHistory: openHistory,
     guest: !user,
   };
   // Phones: the photo leads the post, out to the sheet's top edge.
@@ -2212,28 +2280,27 @@ function ProjectPost({
   // Bounced past its top, the photo grows to fill the gap over it.
   useOverscrollStretch(contentRef, "[data-lead-gallery]", leadPhoto);
   const yearHistory = yearDrift(project);
-  if (history && !draft)
-    return (
-      <PanelFrameContext
-        value={{
-          mobile,
-          onClose,
-          onBack: () => setHistory(false),
-          closeLabel: "Lukk prosjekt",
-          closeUntipped: true,
-        }}
-      >
-        <div className="relative flex min-h-0 flex-1 flex-col" data-project-sheet="">
-          <ProjectHistory project={project} />
-        </div>
-        {feedback}
-      </PanelFrameContext>
-    );
+  const told = history && !draft;
   const content = (
     <ProjectEditContext value={edit}>
+      {told && (
+        <PanelFrameContext
+          value={{
+            mobile,
+            onClose,
+            closeLabel: "Lukk prosjekt",
+            closeUntipped: true,
+          }}
+        >
+          <div className="relative flex min-h-0 flex-1 flex-col" data-project-sheet="">
+            <ProjectHistory project={project} onBack={closeHistory} />
+          </div>
+        </PanelFrameContext>
+      )}
       <article
         // The header floats over the scroll below (`underHeader`).
         className="relative flex h-full min-h-0 flex-col"
+        hidden={told}
         data-project-post=""
       >
         <ProjectPostHeader

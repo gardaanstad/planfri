@@ -21,6 +21,11 @@ a boundary: a thin line in its status colour with a soft band inside it,
 no fill and no dashes, beneath every other project so those inside it
 still take the click. Anywhere inside the boundary hovers and opens it.
 
+**In a frame on another page** (`/embed`) the map leaves the page its
+scroll: the wheel zooms with Ctrl or ⌘ held (a note in the map's middle says so
+while it turns without, `ZoomHint`), and one finger moved up or down
+scrolls the page, two moving the map. On its own the map takes both.
+
 The base map's main roads (`road-style.ts`) stand out from its streets in
 warm greys, never a hue, which would read as a status: motorways and trunk
 roads furthest from the land's tone, primary roads halfway, tunnels an

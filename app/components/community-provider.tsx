@@ -12,7 +12,7 @@ import {
   type SetStateAction,
 } from "react";
 import { useAuth } from "./auth-provider";
-import { apiRequest } from "../lib/api-client";
+import { ApiError, apiRequest } from "../lib/api-client";
 import {
   commentListUrl,
   projectComments,
@@ -30,6 +30,16 @@ import type { SuggestionInput, SuggestionMutation } from "../lib/suggestions";
 type CommentLists = Partial<Record<CommentList, Comment[]>>;
 type CommunityContext = Omit<CommunityData, "votes"> & {
   mutate: (mutation: CommunityMutation) => Promise<void>;
+  /**
+   * Saves a change to a project, made to it as it stands: `change` is given
+   * its record, and again if someone saves it before this does, so nobody's
+   * work is undone. `membership` as in the mutation.
+   */
+  editProject: (
+    id: string,
+    change: (current: Project) => Project,
+    membership?: boolean,
+  ) => Promise<void>;
   refresh: () => Promise<void>;
   /** Sends a member's suggestion to the moderation queue. */
   suggest: (suggestion: SuggestionInput) => Promise<void>;
@@ -99,7 +109,6 @@ function merge(current: Held, next: Held): Held {
     activity: reuse(current.activity, next.activity),
     saved: reuse(current.saved, next.saved),
     suggestions: next.suggestions,
-    reviewed: next.reviewed,
     alerts: next.alerts,
     checks: next.checks,
   };
@@ -207,6 +216,18 @@ export function CommunityProvider({
       ]),
     );
   });
+  // Programmes read where they stand off their sections.
+  const projects = useMemo(
+    () => withProgrammes(state.data.projects),
+    [state.data.projects],
+  );
+  // Both as last shown, for what reads them without rendering for them.
+  const recordsHeld = useRef(records);
+  const projectsHeld = useRef(projects);
+  useEffect(() => {
+    recordsHeld.current = records;
+    projectsHeld.current = projects;
+  }, [records, projects]);
   // Records being read, by the list's `rev` they're read for.
   const loadingRecords = useRef(new Map<string, string | undefined>());
   // Saves and votes shown before the server confirms them, by project and
@@ -573,6 +594,34 @@ export function CommunityProvider({
     },
     [send, sendInOrder, userId],
   );
+  const editProject = useCallback(
+    async (id: string, change: (current: Project) => Project, membership = false) => {
+      const listed = projectsHeld.current.find((project) => project.id === id);
+      const held = recordsHeld.current[id]?.project;
+      // The record held, while the list has heard of none newer.
+      let current =
+        listed && held?.updated === listed.updated ? withRecord(listed, held) : undefined;
+      for (let attempt = 0; ; attempt++) {
+        current ??= {
+          ...(await apiRequest<Project>(recordUrl(id))),
+          partOf: listed?.partOf,
+        };
+        try {
+          return await mutate({
+            action: "project",
+            project: change(current),
+            create: false,
+            membership,
+            base: current.updated,
+          });
+        } catch (error) {
+          if (!(error instanceof ApiError && error.status === 409) || attempt >= 3) throw error;
+          current = undefined;
+        }
+      }
+    },
+    [mutate],
+  );
   const suggest = useCallback(
     async (suggestion: SuggestionInput) => {
       await apiRequest("/api/suggestions", {
@@ -621,11 +670,6 @@ export function CommunityProvider({
         : items;
     return next;
   }, [comments, pendingVotes, personal, confirmedVotes]);
-  // Programmes read where they stand off their sections.
-  const projects = useMemo(
-    () => withProgrammes(state.data.projects),
-    [state.data.projects],
-  );
   const loadRecord = useCallback((project: ListProject) => {
     const loading = loadingRecords.current;
     if (loading.has(project.id) && loading.get(project.id) === project.rev)
@@ -654,10 +698,6 @@ export function CommunityProvider({
     () => ({ records, load: loadRecord }),
     [records, loadRecord],
   );
-  const recordsHeld = useRef(records);
-  useEffect(() => {
-    recordsHeld.current = records;
-  }, [records]);
   const prefetch = useCallback(
     (project: ListProject) => {
       if (recordsHeld.current[project.id]?.rev !== project.rev) loadRecord(project);
@@ -686,14 +726,14 @@ export function CommunityProvider({
       projects,
       saved: personal ? saved : [],
       suggestions: personal ? state.data.suggestions : 0,
-      reviewed: personal ? state.data.reviewed : 0,
       alerts: personal ? state.data.alerts : 0,
       checks: personal ? state.data.checks : 0,
       mutate,
+      editProject,
       refresh,
       suggest,
     }),
-    [state.data, projects, personal, saved, mutate, refresh, suggest],
+    [state.data, projects, personal, saved, mutate, editProject, refresh, suggest],
   );
   const discussion = useMemo(
     () => ({

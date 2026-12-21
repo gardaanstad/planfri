@@ -1,4 +1,5 @@
 "use client";
+import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { ArrowUpRight } from "lucide-react";
 import {
@@ -46,6 +47,50 @@ function PlanfriLink({ href, label = "Se på Planfri" }: { href: string; label?:
 }
 
 /**
+ * Says how the map zooms as the wheel turns over it and the map leaves the
+ * turn to the page it's framed in (gl-map.ts, `cooperative`): in the map's
+ * middle, gone shortly after the last turn.
+ */
+function ZoomHint() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [key, setKey] = useState("Ctrl");
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    const map = ref.current?.parentElement;
+    if (!map || window.parent === window) return;
+    let timer = 0;
+    const turned = (event: WheelEvent) => {
+      window.clearTimeout(timer);
+      // Taken by the map: it zooms.
+      if (event.defaultPrevented) return setShown(false);
+      if (/Mac|iP/.test(navigator.platform)) setKey("⌘");
+      setShown(true);
+      timer = window.setTimeout(() => setShown(false), 1200);
+    };
+    map.addEventListener("wheel", turned, { passive: true });
+    return () => {
+      window.clearTimeout(timer);
+      map.removeEventListener("wheel", turned);
+    };
+  }, []);
+  return (
+    <div
+      ref={ref}
+      aria-hidden="true"
+      className={cx(
+        "pointer-events-none absolute inset-0 z-700 grid place-items-center p-4 transition-opacity duration-150 motion-reduce:transition-none",
+        !shown && "opacity-0",
+      )}
+      data-zoom-hint={shown}
+    >
+      <span className="rounded-xl bg-surface/95 px-3 py-1.5 text-ui text-ink shadow-control">
+        Hold {key} og rull for å zoome
+      </span>
+    </div>
+  );
+}
+
+/**
  * `/embed/prosjekt/<id>`: the map framed on the project, drawn in its
  * status's colour, over its place, title, status, year and budget, and
  * phase timeline.
@@ -62,6 +107,7 @@ export function EmbedProject({ project, site }: { project: Project; site: string
           frame
           onSelect={(id) => openOnPlanfri(site, [project], id)}
         />
+        <ZoomHint />
       </div>
       <div className="shrink-0 border-t border-border px-4 pt-3 pb-3">
         <p className="text-xs text-muted">{projectPlace(project)}</p>
@@ -114,6 +160,7 @@ export function EmbedMap({
         framePoints={framePoints}
         onSelect={(id) => openOnPlanfri(site, projects, id)}
       />
+      <ZoomHint />
       <div className="absolute top-2 left-2 z-700 flex max-w-[calc(100%-16px)] items-center gap-2 rounded-xl bg-surface/95 py-1.5 pr-3 pl-2 shadow-control">
         <BrandMark className="size-5" />
         <span className="truncate text-ui text-muted tabular-nums">

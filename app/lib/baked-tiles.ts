@@ -16,7 +16,6 @@
 export const samplesPerZoom = 4;
 /** The deepest zoom values are sampled to (MapLibre's zooms): the map's deepest, past where roads and their names still grow. */
 export const maxSampledZoom = 19;
-export const sampleCount = maxSampledZoom * samplesPerZoom + 1;
 
 export type Tone = "light" | "dark";
 

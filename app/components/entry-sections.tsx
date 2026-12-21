@@ -22,9 +22,9 @@ const folded = 5;
 export function SectionHead({ id, title, children }: { id: string; title: string; children?: ReactNode }) {
   return (
     <div className="flex min-h-11 items-center gap-3 border-b border-border">
-      <h3 id={id} className="min-w-0 flex-1 text-heading text-ink">
+      <h2 id={id} className="min-w-0 flex-1 text-heading text-ink">
         {title}
-      </h3>
+      </h2>
       {children}
     </div>
   );
@@ -68,9 +68,9 @@ function Share({ section }: { section: EntrySection }) {
   const id = `entry-${section.kind}-title`;
   return (
     <section className="min-w-0" aria-labelledby={id} data-entry-section={section.kind}>
-      <h3 id={id} className="text-xs leading-5 font-medium text-muted">
+      <h2 id={id} className="text-xs leading-5 font-medium text-muted">
         {titles[section.kind]}
-      </h3>
+      </h2>
       <ul className="mt-1" data-entry-groups="">
         {shown.map((row) => {
           const cells = (

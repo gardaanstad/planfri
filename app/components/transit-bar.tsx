@@ -1,6 +1,5 @@
 "use client";
 import { X } from "lucide-react";
-import { type KeyboardEvent, useRef } from "react";
 import { cx } from "../lib/cn";
 import {
   cellWash,
@@ -12,6 +11,7 @@ import {
   tileSegmentedOption,
 } from "../lib/ui";
 import { CheckBox } from "./check-box";
+import { radioKeys, radioTab } from "./radio-keys";
 
 // Each cell fills the tile's height, its wash 36px tall: on desktop 8px in
 // from the tile's edges, as tall as the corner card (54px); on phones 4px
@@ -56,17 +56,6 @@ export function TransitBar({
     { label: "Prosjekter", on: projects, toggle: onProjects },
     { label: "Kjøretøy", on: vehicles, toggle: onVehicles },
   ];
-  // A radio group: one stop for Tab, arrows between its options.
-  const viewRefs = useRef<(HTMLButtonElement | null)[]>([]);
-  const step = (event: KeyboardEvent) => {
-    const keys: Record<string, number> = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 };
-    const by = keys[event.key];
-    if (!by) return;
-    event.preventDefault();
-    const next = (views.findIndex((view) => view.speeds === speeds) + by + views.length) % views.length;
-    onSpeeds(views[next].speeds);
-    viewRefs.current[next]?.focus();
-  };
   return (
     <div
       role="group"
@@ -86,20 +75,17 @@ export function TransitBar({
           role="radiogroup"
           aria-label="Linjenes farger"
           className={cx(tileSegmentedFrame, phone ? "mx-0.5" : "mr-1.5 ml-0.5")}
-          onKeyDown={step}
+          onKeyDown={radioKeys}
           data-transit-view={speeds ? "speeds" : "lines"}
         >
-          {views.map((view, i) => (
+          {views.map((view) => (
             <button
               key={view.label}
-              ref={(element) => {
-                viewRefs.current[i] = element;
-              }}
               type="button"
               role="radio"
               aria-checked={view.speeds === speeds}
               aria-label={phone && view.short ? view.label : undefined}
-              tabIndex={view.speeds === speeds ? 0 : -1}
+              tabIndex={radioTab(view.speeds === speeds)}
               className={tileSegmentedOption}
               onClick={() => onSpeeds(view.speeds)}
             >

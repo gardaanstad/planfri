@@ -10,7 +10,6 @@ import {
 import { phaseTimes } from "./phase-track";
 import { nowIndex, stepLabels } from "./timeline";
 
-export { phaseLabels } from "./timeline";
 
 /**
  * One point of a project's timeline as Oppdateringer tells it: a step it

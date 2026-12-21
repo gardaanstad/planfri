@@ -111,13 +111,17 @@
   `panel-pop` keyframes); closing, back into it in 110ms
   (`animatePanelOut`). The list stays
   mounted underneath, scroll position kept.
-- Escape, Back and ✕ close the panel on top.
+- Escape, Back and ✕ close the panel on top. Every panel is a step in the
+  history, the pages from the foot (Lagret, Varsler, Forslag, Brukere,
+  Innstillinger) too: Back returns to what lay under it, forward opens it
+  again, and one of those pages opened from another takes its place.
 - A panel's own actions (save, suggest a change, share) sit in its ⋯ menu,
   beside ✕, so the title has the bar to itself. A panel whose only action
   is editing (a profile) shows a pencil button beside ✕ instead.
 - **A project's header** is a panel's (`PanelHeader`'s build, in
   `project-post-header.tsx`): floating over its scroll, the title wrapping
-  to three lines at most, then save (a bookmark; on phones, in the ⋯
+  to three lines (a longer one is set a size down, `text-title`, on four
+  at most: `data-long`), then save (a bookmark; on phones, in the ⋯
   sheet instead), ⋯ and ✕,
   staying at the top as the title wraps.
 - One's own profile edits in place in its panel: a "Rediger profil" view

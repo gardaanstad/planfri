@@ -199,8 +199,11 @@ function Entry({
  */
 export default function ProjectHistory({
   project,
+  onBack,
 }: {
   project: Pick<Project, "id" | "title" | "updated">;
+  /** Back to the project. */
+  onBack: () => void;
 }) {
   const [history, setHistory] = useState<History_ | null>();
   const [opened, setOpened] = useState<Set<string>>(new Set());
@@ -236,7 +239,7 @@ export default function ProjectHistory({
       aria-labelledby="project-history-title"
       data-project-history=""
     >
-      <PanelHeader id="project-history-title" title="Endringer" headingRef={heading} />
+      <PanelHeader id="project-history-title" title="Endringer" headingRef={heading} onBack={onBack} />
       <div
         className={cx(panelScroll, underHeaderGap)}
         data-drawer-scroll

@@ -2,7 +2,7 @@ import { categories, type Category, finishYear, formatBudget, isMainCategory, ty
 import { driftSummary, percentText, totalBudget, yearsText } from "./drift";
 import { builtBy, developerHref, developersOf } from "./developers";
 import { categoryHref, inCategoryPage } from "./landing";
-import { firstDate } from "./timeline";
+import { firstDate, nowIndex } from "./timeline";
 
 /*
  * Tall (`/tall`, an entry in the sidebar): what's being built year by year,
@@ -22,17 +22,23 @@ export type YearBar = {
 /**
  * When a project is being built, as years: from its first Byggestart to its
  * Ferdig, the year it's done left out (but for one done the year it
- * began). A project being built with no Ferdig year is counted through
- * `now`. None without a Byggestart, or with one and no end.
+ * began). One being built now is counted through `now`, whenever it's due,
+ * so this year's column is what's under construction; one that isn't yet,
+ * from next year at the soonest. None without a Byggestart, or with one and
+ * no end.
  */
 export function buildYears(project: ListProject, now: number): [number, number] | undefined {
-  const start = Number(firstDate(project.timeline, "construction")?.slice(0, 4));
+  const start = Number(firstDate(project.timeline, "construction").slice(0, 4));
   if (!start) return undefined;
-  const done = Number(finishYear(project)) || Number(firstDate(project.timeline, "completed")?.slice(0, 4));
-  const end = done ? done - 1 : project.status === "construction" ? now : undefined;
-  if (end === undefined) return undefined;
+  const done = Number(finishYear(project) || firstDate(project.timeline, "completed").slice(0, 4));
+  if (project.status === "construction") return [start, Math.max(start, now, done - 1)];
+  if (!done) return undefined;
+  const begun =
+    project.status === "completed" ||
+    project.timeline.slice(0, nowIndex(project.timeline)).some((step) => step.phase === "construction");
+  const from = begun ? start : Math.max(start, now + 1);
   // Done the year it began: that year.
-  return [start, Math.max(start, end)];
+  return [from, Math.max(from, done - 1)];
 }
 
 /**

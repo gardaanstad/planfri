@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { and, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
+import { and, eq, inArray, ne, or, sql } from "drizzle-orm";
 import type { BatchItem, BatchResponse } from "drizzle-orm/batch";
 import { alias } from "drizzle-orm/sqlite-core";
 import { getDb } from "../db/client";
@@ -118,7 +118,6 @@ export type MemberRead = {
   views: ProjectViewRow[];
   votes: { commentId: string; value: number }[];
   pending: number;
-  reviewed: number;
   alerts: number;
   silences?: Silences;
   unread?: { comments: CommentRow[]; latest: { projectId: string; latest: string }[] };
@@ -147,10 +146,6 @@ export async function readMember(
             or(eq(suggestion.status, "pending"), selfPublished)
           : and(eq(suggestion.status, "pending"), eq(suggestion.userId, userId)),
       ),
-    db
-      .select({ count })
-      .from(suggestion)
-      .where(and(eq(suggestion.userId, userId), isNotNull(suggestion.reviewedAt), isNull(suggestion.seenAt))),
     unseenAlertsQuery(userId),
   ] as const;
   const more: BatchItem<"sqlite">[] = [
@@ -158,7 +153,7 @@ export async function readMember(
     ...(moderator ? [silencesQuery()] : []),
   ];
   const results = (await db.batch([...core, ...more])) as unknown[];
-  const [views, votes, [pending], [reviewed], [alerts]] = results as unknown as BatchResponse<typeof core>;
+  const [views, votes, [pending], [alerts]] = results as unknown as BatchResponse<typeof core>;
   let rest = results.slice(core.length);
   let unreadRows: MemberRead["unread"];
   if (unread) {
@@ -174,8 +169,6 @@ export async function readMember(
     views,
     votes,
     pending: pending?.count ?? 0,
-    // A moderator's own reviewed suggestions aren't counted for them.
-    reviewed: moderator ? 0 : (reviewed?.count ?? 0),
     alerts: alerts?.count ?? 0,
     silences: moderator ? silencesFrom(rest[0] as Awaited<ReturnType<typeof silencesQuery>>) : undefined,
     unread: unreadRows,
@@ -217,7 +210,6 @@ export async function readCommunity(
     saved: read ? read.views.filter((row) => row.saved).map((row) => row.projectId) : [],
     votes: Object.fromEntries((read?.votes ?? []).map((row) => [row.commentId, row.value])),
     suggestions: read?.pending ?? 0,
-    reviewed: read?.reviewed ?? 0,
     alerts: read?.alerts ?? 0,
     checks: read?.silences
       ? seriousProjects(
@@ -318,7 +310,10 @@ export async function readComments(
 
 /**
  * Atomic per-key throttling that works across server instances: at most
- * `limit` requests per `window` milliseconds.
+ * `limit` requests per `window` milliseconds. Its rows share a table with
+ * Better Auth's limits, which clears away those last asked for more than a
+ * minute ago, so `lastRequest` holds when the window ends: an hour's count
+ * lasts the hour.
  */
 export async function throttle(
   userId: string,
@@ -330,15 +325,16 @@ export async function throttle(
   } = {},
 ) {
   const now = serverNow().getTime();
-  const expired = sql`${rateLimit.lastRequest} < ${now - window}`;
+  const ends = now + window;
+  const expired = sql`${rateLimit.lastRequest} <= ${now}`;
   const [row] = await getDb()
     .insert(rateLimit)
-    .values({ id: key, key, count: 1, lastRequest: now })
+    .values({ id: key, key, count: 1, lastRequest: ends })
     .onConflictDoUpdate({
       target: rateLimit.key,
       set: {
         count: sql`case when ${expired} then 1 else ${rateLimit.count} + 1 end`,
-        lastRequest: sql`case when ${expired} then ${now} else ${rateLimit.lastRequest} end`,
+        lastRequest: sql`case when ${expired} then ${ends} else ${rateLimit.lastRequest} end`,
       },
     })
     .returning();
@@ -367,19 +363,34 @@ export async function findProject(id: string) {
  * which credits its member, lands with the revision that tells readers of
  * the projects to read them again (see `projectSnapshot`).
  *
- * Edit and creation times always come from the server.
+ * `base` is the `updated` of the record the change was made to: with one, a
+ * project someone has saved since is refused (409), and the change is made
+ * again to what it is now (`editProject` in community-provider.tsx).
+ *
+ * One at a time, so what a save reads is what it writes over. Edit and
+ * creation times always come from the server.
  */
-export async function saveProject(
+export function saveProject(...save: Parameters<typeof writeProject>) {
+  const saved = saving.then(() => writeProject(...save));
+  saving = saved.catch(() => {});
+  return saved;
+}
+let saving: Promise<unknown> = Promise.resolve();
+
+async function writeProject(
   data: Project,
   create: boolean,
   by: Actor,
   membership = false,
   also: BatchItem<"sqlite">[] = [],
+  base?: string,
 ): Promise<Project[]> {
   const db = getDb();
   const at = serverNow();
   const now = at.toISOString();
   const existing = create ? undefined : await findProject(data.id);
+  if (existing && base !== undefined && existing.updated !== base)
+    throw new HttpError(409, "Noen andre har endret prosjektet i mellomtiden. Prøv igjen.");
   if (create) {
     const [taken] = await db
       .select({ id: project.id })
@@ -476,14 +487,6 @@ export async function saveProject(
       slugs.find((row) => row.id === item.id)?.slug,
     ),
   );
-}
-
-/** A project as reading lays it out: credits and recorded figures over it. */
-export async function readBack(
-  data: Project,
-  recorded: Project["recorded"] | null = data.recorded ?? null,
-) {
-  return withRecorded(credit(data, await readCredits()), recorded);
 }
 
 /**

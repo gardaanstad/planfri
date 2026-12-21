@@ -1,4 +1,15 @@
 "use client";
+
+/** A request the server refused, with its status: 409 when it came too late. */
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    public status: number,
+  ) {
+    super(message);
+  }
+}
+
 export async function apiRequest<T>(
   url: string,
   options?: RequestInit,
@@ -11,8 +22,9 @@ export async function apiRequest<T>(
   const data = await response.json().catch(() => null);
   // A long answer's failure comes with the 200 sent before it (`heldJson`).
   if (!response.ok || data?.failed)
-    throw new Error(
+    throw new ApiError(
       data?.error || data?.message || "Noe gikk galt. Prøv igjen.",
+      response.status,
     );
   return data as T;
 }

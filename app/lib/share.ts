@@ -7,6 +7,7 @@ import {
   statuses,
   type Project,
 } from "./data";
+import { sentencesOf } from "./sentences";
 
 /** What a link to the site reads as where it's shared. */
 export const siteName = "Planfri";
@@ -48,7 +49,7 @@ export function shareFacts(project: Project) {
 /** Whole sentences up to `limit`, or the first cut at a word with "…". */
 function sentences(text: string, limit: number) {
   let kept = "";
-  for (const part of text.split(/(?<=[.!?])\s+/)) {
+  for (const part of sentencesOf(text)) {
     const next = kept ? `${kept} ${part}` : part;
     if (next.length > limit) break;
     kept = next;

@@ -55,6 +55,8 @@ export function POST(request: Request) {
             body.create,
             { userId: member.id },
             body.membership,
+            [],
+            body.base,
           );
           result = { action: "project", project, also };
         }

@@ -19,7 +19,7 @@
  */
 import { promisify } from "node:util";
 import { brotliCompress, constants, createBrotliCompress, createGzip, gzip } from "node:zlib";
-import { Readable } from "node:stream";
+import { pipeline, Readable } from "node:stream";
 import type { MiddlewareHandler } from "hono";
 import { COMPRESSIBLE_CONTENT_TYPE_REGEX as compressible } from "hono/utils/compress";
 
@@ -61,7 +61,11 @@ function compressStream(body: ReadableStream<Uint8Array>, encoding: Encoding) {
     encoding === "br"
       ? createBrotliCompress({ params: { [constants.BROTLI_PARAM_QUALITY]: 4 } })
       : createGzip({ level: 6 });
-  return Readable.toWeb(Readable.fromWeb(body as never).pipe(transform)) as unknown as ReadableStream<Uint8Array>;
+  // A page that fails after its headers went out cuts its own answer short:
+  // `pipeline` passes the error on to it, where after a `pipe` no one
+  // listens for one and it stops the server. The renderer has logged it.
+  pipeline(Readable.fromWeb(body as never), transform, () => {});
+  return Readable.toWeb(transform) as unknown as ReadableStream<Uint8Array>;
 }
 
 export function compression(): MiddlewareHandler {

@@ -43,4 +43,11 @@
     nothing ahead. Under "Kilder og detaljer" each step has its phase (a
     quiet select), earlier and later arrows and its source, and "Legg til
     fase" puts one at the end: any way a project took can be drawn.
-  - ⌘/Ctrl+Enter saves a new project from anywhere in it.
+  - ⌘/Ctrl+Enter saves a new project from anywhere in it; Enter alone, in a
+    field of one line, never does.
+  - **Leaving with edits unsaved** (Back, another project pressed on the
+    map) keeps them for the visit: a toast says they aren't saved, with
+    "Fortsett", and editing the project again goes on from them. Closing
+    or reloading the page asks first.
+  - **Someone else saving meanwhile**: only the fields changed here are
+    saved, over the project as it now stands, so theirs stay.

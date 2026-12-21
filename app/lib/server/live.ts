@@ -42,9 +42,6 @@ function listen() {
   });
 }
 
-/** How many streams are open: for the server's health check. */
-export const openStreams = () => live.streams.size;
-
 /** A stream of the community's changes, for one page. */
 export function liveStream(signal: AbortSignal) {
   listen();

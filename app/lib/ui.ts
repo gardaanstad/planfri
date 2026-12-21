@@ -2,14 +2,12 @@ import { cx } from "./cn";
 
 /**
  * A button with a label: its shape and type without its size, which
- * `controlSize` gives (`controlBase` holds both). A button at a size of its
- * own takes `button(tone, size)` rather than overriding these.
+ * `controlSize` gives. A button at a size of its own takes `button(tone, size)` rather than overriding these.
  */
 const controlShape = "inline-flex items-center justify-center gap-2 font-medium disabled:pointer-events-none";
 const controlFrame = cx(controlShape, "disabled:opacity-45");
 /** A button's usual size: 44px tall. A size names its height, radius, padding and type. */
 export const controlSize = "min-h-11 rounded-xl px-4 text-sm";
-export const controlBase = cx(controlFrame, controlSize);
 /** A smaller button's size, 36px tall: one at a row's end (Logg ut in Innstillinger). */
 export const smallControlSize = "min-h-9 rounded-lg px-3 text-ui pointer-coarse:min-h-10";
 
@@ -74,12 +72,6 @@ export const sortChoice = cx(
 );
 
 /**
- * A note on the sheet (the list's welcome, an open consultation): a quiet
- * inset box on the accent's tint (`noteFrame`), no rule or flag.
- */
-export const noteFrame = "flex items-stretch rounded-xl bg-accent-soft/60";
-
-/**
  * Two or three options side by side (Prosjekt / Program, Område / Trasé):
  * a segmented control, the chosen one a raised pill in a quiet track, set
  * in ink and medium (`aria-pressed` or `aria-checked`).
@@ -128,14 +120,13 @@ export const unselectable =
  * A desktop dropdown (`Menu.Popup` in menu.tsx, through `DropdownPopup`):
  * actions or settings. Menus with long rows or switches widen it with
  * `min-w-60` (`wide` on `DropdownPopup`). No motion: it's there as the mouse
- * goes down. `menuPopupFrame` is it but for its width and padding.
+ * goes down. This is it but for its width and padding.
  */
 export const menuPopupFrame =
   "rounded-xl border border-border bg-surface text-ui shadow-popover outline-none";
-export const menuPopup = cx(menuPopupFrame, "min-w-52 p-1.5");
 
 /**
- * A row in `menuPopup`: the same wash for hover and the keyboard. Beside a
+ * A row in a `menuPopupFrame`: the same wash for hover and the keyboard. Beside a
  * `menuSeparator` it reaches over half the separator's space (6px margins
  * and its 1px line), so a press there lands on a row.
  */
@@ -163,7 +154,7 @@ export const menuItemLocked = cx(
 export const lockedCursor = "data-locked:cursor-not-allowed";
 
 /**
- * A hairline between groups in `menuPopup`, out to its edges. A border
+ * A hairline between groups in a `menuPopupFrame`, out to its edges. A border
  * rather than a 1px fill, since browsers snap a border to whole device
  * pixels: a fill on a fractional scale (125%) smears over two.
  */
@@ -220,7 +211,6 @@ export const dangerButton = button(dangerTone, controlSize);
 /** A destructive action that asks before it acts: outlined, not filled. */
 export const dangerOutlineTone =
   "border border-danger/35 bg-transparent text-danger hover:border-danger/60 hover:bg-danger-soft hover:text-danger-strong";
-export const dangerOutlineButton = button(dangerOutlineTone, controlSize);
 
 /** A link-like button: its words in accent (`textTone`), its size `textSize`. */
 export const textHover = "border border-transparent hover:text-accent-strong hover:underline hover:underline-offset-4";
@@ -458,26 +448,17 @@ export const mapPointRemove = cx(
  * `cellWash`'s 36px `rounded-lg` wash under the pointer and while open,
  * muted, in ink when hovered, open or set (`triggerDot` marks it
  * `data-active`), as Filtre. Its menu from its end (pass
- * `menuAlign="end"`). `washChoice` shows its icon, value and chevron in the
- * bar's type; `iconChoice` its icon alone, named by its `triggerTooltip`.
+ * `menuAlign="end"`). Its icon, value and chevron are in the bar's type.
  */
-const washChoiceFrame = cx(
+export const washChoice = cx(
   bareChoice,
   "flex shrink-0 items-center justify-center",
   "[&_[data-slot=choice-trigger]]:h-9 [&_[data-slot=choice-trigger]]:min-h-0 [&_[data-slot=choice-trigger]]:rounded-lg",
   "[&_[data-slot=choice-trigger]]:text-muted [&_[data-slot=choice-trigger][data-active]]:text-ink",
   "[&_[data-slot=choice-trigger][aria-expanded=true]]:bg-ink/[0.05]! [&_[data-slot=choice-trigger][aria-expanded=true]]:text-ink",
   "pointer-coarse:[&_[data-slot=choice-trigger]]:active:bg-ink/[0.05]!",
-);
-export const washChoice = cx(
-  washChoiceFrame,
   "[&_[data-slot=choice-trigger]]:px-2.5 [&_[data-slot=choice-trigger]]:text-ui [&_[data-slot=choice-trigger]]:font-normal",
   "[&_[data-slot=choice-trigger]>span]:whitespace-nowrap",
-);
-export const iconChoice = cx(
-  washChoiceFrame,
-  "[&_[data-slot=choice-trigger]]:w-9 [&_[data-slot=choice-trigger]]:justify-center [&_[data-slot=choice-trigger]]:px-0",
-  "[&_[data-slot=choice-trigger]>span]:hidden [&_[data-slot=choice-trigger]>svg:last-child]:hidden",
 );
 
 /**

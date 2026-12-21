@@ -3,6 +3,7 @@ import { cache } from "react";
 import { headers } from "next/headers";
 import type { createAppAuth } from "./auth-config";
 import { getDb } from "./db/client";
+import { changed } from "./server/changes";
 import { sessionTokenCookie } from "./shared-page";
 
 export function googleConfigured() {
@@ -42,6 +43,7 @@ export function getAuth() {
     baseURL: siteURL(),
     googleClientId: process.env.GOOGLE_CLIENT_ID,
     googleClientSecret: process.env.GOOGLE_CLIENT_SECRET,
+    onDeleted: () => changed({ kind: "member", everywhere: true }),
   };
   instance = import("./auth-config").then(({ createAppAuth }) => createAppAuth(getDb(), config));
   instance.catch(() => (instance = undefined));

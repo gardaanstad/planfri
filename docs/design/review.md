@@ -4,8 +4,9 @@
   that name and count them and fold (`ReviewSection`): "Til behandling"
   (suggestions waiting), "Bør sjekkes" (facts likely wrong, such as phases
   dated out of order), then, folded, "Mangler opplysninger" and
-  "Behandlet". An empty group leaves out; with nothing waiting, "Alt er
-  gjennomgått". Rows have no frame of their own, hairlines between, the
+  "Behandlet". An empty group leaves out; with no
+  suggestion waiting it says so ("Ingen forslag venter."), and with
+  nothing to check either, "Alt er gjennomgått". Rows have no frame of their own, hairlines between, the
   wash bleeding past the text as the list's does, one open at a time
   across the groups; j / k move through them all. An Ettersyn row reads
   its title and first issue closed; open, its status and place under the

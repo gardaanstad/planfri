@@ -60,12 +60,6 @@ export function notify(
   return id;
 }
 
-/** Closes a toast `notify` showed, if it is still up. */
-export function dismiss(id: string) {
-  if (manager) manager.close(id);
-  else waiting = waiting.filter((toast) => toast.id !== id);
-}
-
 /**
  * Puts the toasts back over a popover opened after them (a menu's phone
  * sheet), since the top layer stacks by order of opening.

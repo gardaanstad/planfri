@@ -115,6 +115,9 @@ export async function member(
   const id = randomUUID();
   const token = randomUUID();
   const now = new Date();
+  // A moderator's address is one of a few set ones: a retry's takes the
+  // place of the first try's, which would else fail here and hide why.
+  if (options.email) await db.delete(user).where(eq(user.email, options.email));
   await db.insert(user).values({
     id,
     name: "Private Google Name",

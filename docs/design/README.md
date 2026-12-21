@@ -204,7 +204,7 @@ pressing anywhere in the run is on one of them.
 | `primaryButton`       | Filled accent, 44px, `rounded-xl`, `text-sm` medium. One per view. |
 | `secondaryButton`     | Outlined `border-strong`, transparent                   |
 | `dangerButton`        | Filled danger: the confirming step of a destructive action |
-| `dangerOutlineButton` | Outlined danger: the first step, which asks before it acts |
+| `dangerOutlineTone`   | Outlined danger (`button(dangerOutlineTone, size)`): the first step, which asks before it acts |
 | `textButton`          | Accent text, 44px, underlines on hover                  |
 | `textLink`            | Inline link in text: faint underline that darkens       |
 | `pillButton`          | Outlined pill, 36px, `text-ui`: a project's actions, beside filter pills |
@@ -272,7 +272,7 @@ variant); never use `@media (hover)` by hand.
   filter buttons, a tile's cells): wash to `bg-ink/[0.05]` (translucent, so
   it works on any surface), text or icon from `muted` to `ink`. The place
   and sort tint at once. An icon alone washes in a 36px `rounded-lg`
-  square (`cellWash`, `tileButton`, `iconChoice`), never a circle: round
+  square (`cellWash`, `tileButton`, `iconChoiceCell`), never a circle: round
   is for pills, chips and avatars.
 - **Text controls** (tabs, stats): `muted` → `ink`, no wash.
 - **Links**: underline darkens (`textLink`) or appears (`textButton`).
@@ -330,8 +330,8 @@ variant); never use `@media (hover)` by hand.
 - **The quick filters** (`StatusKey`, "Hurtigfiltre"): Alle, picked while
   nothing is filtered (every status shown, no category, from a chip or
   Filtre), a press on it undoing both;
-  Planlegges and Under bygging ("Bygges" on the chip, read out in full),
-  the key to those status dots too, then Samferdsel and Byutvikling. A chip each, its mark
+  Under bygging ("Bygges" on the chip, read out in full), the key to that
+  status's dot too, then Samferdsel and Byutvikling. A chip each, its mark
   (a status's dot, a category's 12px icon) and name, 28px tall, round,
   outlined in `border-strong`. A status's press follows the status
   filter's rule: with all shown, a press shows that one alone; with one
@@ -341,7 +341,7 @@ variant); never use `@media (hover)` by hand.
   chip is set as a chosen chip is (`ink` border, `ink/[0.08]`,
   `font-medium`), its width kept as it was (`SteadyLabel` reserves the
   medium weight's), so nothing beside it moves; a status left out goes
-  muted with its dot faded. Foreslått and Ferdigstilt, and every other
+  muted with its dot faded. The other statuses, and every other
   category, are in Filtre. One row, 4px apart, which scrolls sideways out
   to the sheet's edges where they don't fit, the wheel's turn too, fading
   out on a side with more past it and not at an end it has reached. On
@@ -373,7 +373,7 @@ variant); never use `@media (hover)` by hand.
 - **A set control**: an icon button whose filter, sort, search or map
   overlay is set (not at its default) carries an 8px accent dot at its
   corner, cut out of the surface by a ring, and its icon goes from `muted`
-  to `ink` (`data-active`: `tileCell`, `washChoice`, `iconChoice`); so does the bell
+  to `ink` (`data-active`: `tileCell`, `washChoice`, `iconChoiceCell`); so does the bell
   while alerts are new. The dot and the ink come together.
 - **Unread**: a 6px accent dot, with a count in accent ("• 2 nye").
 
@@ -408,8 +408,8 @@ variant); never use `@media (hover)` by hand.
 
 ## Components
 
-- **Notes** (`noteFrame`: the list's welcome, an open consultation): a
-  quiet `rounded-xl` box on `accent-soft`, its ✕ at the top right.
+- **Notes** (the list's welcome, `WelcomeRow`): a quiet `rounded-xl` box on
+  `accent-soft`, as wide as a row's wash, its ✕ at the top right.
 - **Empty states** (`EmptyState`): centred, a `text-body font-medium`
   title, a `text-ui muted` line, then text-link actions.
 - **Badges**: count badges are 18px accent pills, `text-2xs` semibold,

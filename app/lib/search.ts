@@ -11,7 +11,9 @@ import type { ListProject } from "./data";
  * word in a title, a place, a category or the developer, or (three letters
  * or more) anywhere in one. A word that matches nothing at all is tried
  * again with a typo allowed (two in a long word), so "fornbubanen" still
- * finds Fornebubanen.
+ * finds Fornebubanen. Small words between the others ("jernbane i
+ * vestfold") needn't match, and a road and its number are one word however
+ * they're written: "E 6", "rv70" and "Riksvei 70" find E6 and Rv. 70.
  */
 
 type Searchable = Pick<
@@ -20,7 +22,7 @@ type Searchable = Pick<
 >;
 
 type Field = {
-  /** Folded, whole. */
+  /** Its words, folded, with a space between. */
   text: string;
   /** Lowercased, unfolded: a match as typed ranks above a folded one. */
   plain: string;
@@ -48,7 +50,8 @@ function foldOne(char: string) {
   const lower = char.toLocaleLowerCase("nb");
   if (lower === "ø") return "o";
   if (lower === "æ") return "ae";
-  return lower.normalize("NFD").replace(marks, "");
+  // Compatible forms too: CO₂ is found by "co2".
+  return lower.normalize("NFKD").replace(marks, "");
 }
 
 /** Text folded for comparing, as the search reads it. */
@@ -73,19 +76,46 @@ function foldMapped(text: string) {
   return { text: out, at };
 }
 
-const wordsOf = (folded: string) => folded.split(nonWord).filter(Boolean);
+/** What a road is called before its number, and the short of it. */
+const roads: Record<string, string> = {
+  e: "e",
+  europavei: "e",
+  rv: "rv",
+  riksvei: "rv",
+  fv: "fv",
+  fylkesvei: "fv",
+};
+
+/** A folded text's words, a road and its number as one ("rv. 70" → `rv70`). */
+function wordsOf(folded: string) {
+  const words: string[] = [];
+  let road: string | undefined;
+  for (const word of folded.split(nonWord)) {
+    if (!word) continue;
+    if (road && digits.test(word)) words[words.length - 1] = road + word;
+    else words.push(word);
+    road = Object.hasOwn(roads, word) ? roads[word] : undefined;
+  }
+  return words;
+}
+
+/** Words a query is put together with, folded: they say nothing alone. */
+const smallWords = new Set(["av", "for", "fra", "i", "med", "mellom", "og", "pa", "ved", "til"]);
 
 /** The words of a query, folded; none for one of only marks and spaces. */
-export function queryWords(query: string) {
-  return wordsOf(fold(query.trim()));
+function queryWords(query: string) {
+  const words = wordsOf(fold(query.trim()));
+  // Those that have to match: all of them, when they're all small.
+  const telling = words.filter((word) => !smallWords.has(word));
+  return { words, tokens: telling.length ? telling : words };
 }
 
 function field(text: string, weight: number): Field {
-  const folded = fold(text);
+  const words = wordsOf(fold(text));
   return {
-    text: folded,
+    text: words.join(" "),
     plain: text.toLocaleLowerCase("nb"),
-    words: wordsOf(folded),
+    words,
     weight,
   };
 }
@@ -180,10 +210,10 @@ export function searchProjects<T extends Searchable>(
   index: SearchIndex<T>,
   query: string,
 ): SearchHit<T>[] | null {
-  const tokens = queryWords(query);
+  const { words, tokens } = queryWords(query);
   if (!tokens.length) return null;
   const typed = query.trim().toLocaleLowerCase("nb");
-  const phrase = tokens.join(" ");
+  const phrase = words.join(" ");
   // Each token's best match in each entry, without typos first.
   const strict = index.map((entry) =>
     tokens.map((token) =>
@@ -209,10 +239,9 @@ export function searchProjects<T extends Searchable>(
     }
     // The words together, as written, in the title.
     const title = entry.fields[0];
-    const joined = wordsOf(title.text).join(" ");
-    if (joined === phrase) score += 12;
-    else if (joined.startsWith(phrase)) score += 6;
-    else if (tokens.length > 1 && joined.includes(phrase)) score += 3;
+    if (title.text === phrase) score += 12;
+    else if (title.text.startsWith(phrase)) score += 6;
+    else if (words.length > 1 && title.text.includes(phrase)) score += 3;
     if (title.plain.includes(typed)) score += 1;
     hits.push({ item: entry.item, score });
   });
@@ -233,7 +262,7 @@ export function searchIds(index: SearchIndex, query: string) {
  * typo when nothing matches as typed.
  */
 export function searchNames(names: string[], query: string): string[] {
-  const tokens = queryWords(query);
+  const { tokens } = queryWords(query);
   if (!tokens.length) return [];
   const typed = query.trim().toLocaleLowerCase("nb");
   const fields = names.map((name) => field(name, 1));
@@ -264,11 +293,24 @@ export function searchNames(names: string[], query: string): string[] {
  * `text`, in order and merged. A word matched only by a typo isn't marked.
  */
 export function matchRanges(text: string, query: string): [number, number][] {
-  const tokens = queryWords(query);
+  const { tokens } = queryWords(query);
   if (!tokens.length) return [];
   const { text: folded, at } = foldMapped(text);
   const ranges: [number, number][] = [];
   for (const token of tokens) {
+    // A road, as `text` writes it: "Rv. 70" for "rv70".
+    const [, road, number] = /^(e|rv|fv)(\p{N}+)$/u.exec(token) ?? [];
+    if (road) {
+      const names = Object.keys(roads).filter((name) => roads[name] === road);
+      const written = new RegExp(
+        `(?<![\\p{L}\\p{N}])(?:${names.join("|")})[^\\p{L}\\p{N}]*${number}`,
+        "u",
+      ).exec(folded);
+      if (written) {
+        ranges.push([at[written.index], at[written.index + written[0].length]]);
+        continue;
+      }
+    }
     let found = -1;
     for (
       let index = folded.indexOf(token);
