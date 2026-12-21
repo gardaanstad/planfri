@@ -1033,13 +1033,14 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     await expectDrawerHeight(page, compact);
   });
 
-  test("a tap, then a press held and dragged down, zooms in; dragged up, out", async ({
+  test("a tap, then a press held and dragged down, zooms in; dragged up, out, around the map's middle", async ({
     page,
   }) => {
     // Out at sea, so the taps land on no project.
     await page.goto("/?kart=62.0000,3.0000,8");
     await expect(page.locator("[data-map-view]")).toBeVisible();
-    const zoom = () => Number(new URL(page.url()).searchParams.get("kart")?.split(",")[2]);
+    const kart = () => new URL(page.url()).searchParams.get("kart")?.split(",") ?? [];
+    const zoom = () => Number(kart()[2]);
     const session = await page.context().newCDPSession(page);
     const touch = (type: "touchStart" | "touchMove" | "touchEnd", y = 0) =>
       session.send("Input.dispatchTouchEvent", {
@@ -1058,6 +1059,8 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     await expect.poll(zoom).toBe(9);
     await tapAndDrag(200, 8);
     await expect.poll(zoom).toBe(7.5);
+    // Pressed above the middle, it zoomed around the middle: the centre stayed put.
+    expect(kart().slice(0, 2).map(Number)).toEqual([62, 3]);
     await session.detach();
   });
 

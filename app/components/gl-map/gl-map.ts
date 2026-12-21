@@ -698,9 +698,10 @@ export class GlMap {
   /**
    * A finger's second press soon after a tap, held: dragged down it zooms
    * in, up out, a step for every 128 pixels, as MapLibre's tap-drag zoom
-   * does. It zooms around where it went down, not the map's middle (on a
-   * phone often under the list). Where and at what zoom it began, and
-   * whether it has moved yet; unmoved, it's half a double tap.
+   * does. It zooms around the map's middle, as MapLibre's does, so what's
+   * in view stays in view whichever way the finger goes. Where and at what
+   * zoom it began, and whether it has moved yet; unmoved, it's half a
+   * double tap.
    */
   private tapDrag: { x: number; y: number; zoom: number; moved: boolean } | null = null;
 
@@ -787,7 +788,7 @@ export class GlMap {
         this.lastTap = 0;
         // It settles on a step, as a pinch does.
         const snapped = this.snapped(this.camera.zoom);
-        if (Math.abs(snapped - this.camera.zoom) > 1e-6) this.easeTo({ zoom: snapped, around: tapDrag, duration: 150 });
+        if (Math.abs(snapped - this.camera.zoom) > 1e-6) this.easeTo({ zoom: snapped, duration: 150 });
         else this.settle();
         return;
       }
@@ -951,11 +952,8 @@ export class GlMap {
       this.emit("gesturestart");
       this.emit("usermove");
     }
-    const zoom = this.clampZoom(drag.zoom + (at.y - drag.y) / 128);
-    // The world point under where it went down stays there.
-    const keep = worldAt(this.camera, drag.x, drag.y);
-    const now = worldAt({ ...this.camera, zoom }, drag.x, drag.y);
-    this.set({ x: this.camera.x + keep.x - now.x, y: this.camera.y + keep.y - now.y, zoom });
+    // The map's middle stays where it is.
+    this.set({ x: this.camera.x, y: this.camera.y, zoom: this.clampZoom(drag.zoom + (at.y - drag.y) / 128) });
   }
 
   private endPinch() {
