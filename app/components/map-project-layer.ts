@@ -41,7 +41,7 @@ import {
   type XY,
 } from "./map-view";
 import { mapTooltip } from "./map-tooltip";
-import { placeOverBox, placeStandIn, standInLayer } from "./map-stand-ins";
+import { placeOverBox, placeStandIn, standInLayer, standInPane } from "./map-stand-ins";
 import type { MapSurface, SurfaceMarker } from "./map-surface";
 
 /** Focus as a press gives it: no ring shown, nothing scrolled. */
@@ -126,6 +126,8 @@ export type ProjectLayer = {
   standInOf: (hit: Hit) => HTMLButtonElement | null;
   /** The projects to draw, in the order they group in. */
   setProjects: (projects: ListProject[]) => void;
+  /** The map came to rest and the groups and stand-ins haven't followed yet (for tests). */
+  settling: () => boolean;
   /** The open project. */
   select: (id: string | null) => void;
   /** Drawn selected along with the open project: an open programme's sections. */
@@ -165,7 +167,9 @@ export function createProjectLayer(
   // The alignment or dot under the pointer, drawn as its card's hover draws it.
   let pointedId: string | null = null;
 
-  const standIns = standInLayer(map.container, { hook: true });
+  const standInsLayer = standInLayer(map.container, { hook: true });
+  const pane = standInPane(standInsLayer);
+  const standIns = pane.element;
   // Lines and districts take the pointer within this of their line: a
   // finger lands within 24px of the line either side.
   const reach = window.matchMedia("(pointer: coarse)").matches ? 24 : 9;
@@ -304,7 +308,7 @@ export function createProjectLayer(
 
   /** Where each shown shape and dot lies, for its stand-in. */
   const layout = () => {
-    const view = map.view();
+    const view = pane.viewFor(map.view());
     for (const entry of drawn.values()) {
       if (entry.shapeButton && !entry.shapeButton.hidden && entry.box) placeOverBox(view, entry.shapeButton, entry.box);
       if (entry.dotButton) {
@@ -753,7 +757,18 @@ export function createProjectLayer(
     else layout();
     placeHint();
   };
-  map.on("moveend", settled);
+  // In a task of its own once the map comes to rest, not in the frame it
+  // does: there, on a phone, it held that frame back by 40–90 ms, the
+  // groups and markers left where they were a frame before.
+  let settling = 0;
+  const settleSoon = () => {
+    window.clearTimeout(settling);
+    settling = window.setTimeout(() => {
+      settling = 0;
+      if (map.alive()) settled();
+    });
+  };
+  map.on("moveend", settleSoon);
 
   return {
     pointer: {
@@ -765,6 +780,7 @@ export function createProjectLayer(
         else select(entry, hit.part);
       },
     },
+    settling: () => settling !== 0,
     standInOf: (hit) => {
       const entry = hit.drawn as Entry;
       return hit.part === "dot" ? entry.dotButton : entry.shapeButton;
@@ -831,12 +847,13 @@ export function createProjectLayer(
       window.clearTimeout(firstGrouping);
       modality.disconnect();
       pillSizes.disconnect();
-      map.off("moveend", settled);
+      map.off("moveend", settleSoon);
       hoverTip.remove();
       hintTip.remove();
       groupOf.clear();
       for (const { marker } of groupMarkers.values()) marker.remove();
-      standIns.remove();
+      window.clearTimeout(settling);
+      standInsLayer.remove();
       if (sink.alive()) {
         for (const entry of drawn.values()) remove(entry);
         sink.setDrawn([]);

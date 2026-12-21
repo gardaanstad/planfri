@@ -17,6 +17,34 @@ export function standInLayer(container: HTMLElement, { hook = false }: { hook?: 
   return layer;
 }
 
+/** How far the map pans before a pane's stand-ins are placed afresh, in pixels: they stay within the page's reach. */
+const paneReach = 4096;
+
+/**
+ * A pane in a layer of stand-ins, its stand-ins placed for one view (`viewFor`):
+ * as the map pans the pane moves, they staying where they are in it; a
+ * zoom, or a pan farther than `paneReach`, places them afresh. Moving each
+ * as the map panned wrote hundreds of styles a move, and the page worked
+ * them all out again.
+ */
+export function standInPane(layer: HTMLElement) {
+  const element = document.createElement("div");
+  element.className = "map-stand-ins-pane";
+  layer.append(element);
+  let base: { left: number; top: number; scale: number } | null = null;
+  return {
+    element,
+    /** The view the stand-ins are placed in for this one, the pane moved to match it. */
+    viewFor(view: View): View {
+      if (!base || base.scale !== view.scale || Math.abs(base.left - view.left) > paneReach || Math.abs(base.top - view.top) > paneReach)
+        base = { left: view.left, top: view.top, scale: view.scale };
+      const transform = `translate(${base.left - view.left}px, ${base.top - view.top}px)`;
+      if (element.style.transform !== transform) element.style.transform = transform;
+      return { ...view, left: base.left, top: base.top };
+    },
+  };
+}
+
 /** Places a stand-in, touching its style only where it changed. */
 export function placeStandIn(button: HTMLElement, x: number, y: number, width: number, height: number) {
   const transform = `translate(${x}px, ${y}px)`;

@@ -438,9 +438,8 @@ export default memo(function ProjectCard({
         "hover:before:bg-ink/[0.05] dark:hover:before:bg-surface-muted/65",
         "pointer-coarse:active:before:bg-ink/[0.05] dark:pointer-coarse:active:before:bg-surface-muted/65",
         // Its height remembered as laid out (until then the mean of its
-        // kind, with photos and without), for whenever it skips its layout:
-        // out of the map's view, or out of sight while the sidebar changes
-        // width (`data-resizing`, see globals.css).
+        // kind, with photos and without), for whenever it skips its layout,
+        // out of sight (see globals.css).
         // The margin keeps the hover wash, which bleeds past the row, and
         // focus rings from being clipped then.
         "[overflow-clip-margin:12px]",

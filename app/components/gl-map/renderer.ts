@@ -29,6 +29,7 @@ import * as shaders from "./shaders";
 import { type TransitEdge, type TransitKind, type TransitLook, TransitLines } from "./transit";
 import { ImageLayer, type ImagePlacement, type MapImage } from "./images";
 import type { FromTiles, ToTiles } from "./tile-worker";
+import type { FromDecoder, ToDecoder } from "./decode-worker";
 import { type NumberedRoad, type PlacedSign, placeSigns, roadSignId } from "../road-style";
 
 /** OpenFreeMap's deepest tiles (MapLibre's zoom), drawn larger beyond. */
@@ -74,6 +75,8 @@ type GpuTile = {
   /** Draws merged in the style's order. */
   draws: { kind: "fill" | "line"; batch: number; first: number; count: number }[];
   used: number;
+  /** Not drawn yet: its first draw uploads its buffers on the GPU. */
+  fresh: boolean;
   /** The step whose labels show, the one fading out, and since when (labels fade as MapLibre's do). */
   labelStep: { current: number; previous: number | null; since: number } | null;
 };
@@ -83,7 +86,8 @@ type TileSource = "baked" | "streets";
 /** The tile worker: the tiles waited for from it, and the batches and letters (in an atlas of its own) it has sent. */
 type Maker = {
   worker: Worker;
-  waiting: Map<string, (tile: DecodedTile | null, retry: boolean) => void>;
+  /** By the number each tile was asked for under: one asked for again after it was let go is a new ask. */
+  waiting: Map<number, (tile: DecodedTile | null, retry: boolean) => void>;
   batches: BatchDef[];
   atlas: WebGLTexture | null;
 };
@@ -208,6 +212,36 @@ export function readBase(base: string) {
 /** A tile there's none of: not baked, or none in the source there (the open sea). */
 class NoTile extends Error {}
 
+/**
+ * Uniforms set only as their values change, for a stretch of drawing in
+ * which nothing else sets them: the base map's tiles set the same few
+ * hundreds of times a frame.
+ */
+class Uniforms {
+  private last = new Map<WebGLUniformLocation, number[]>();
+  constructor(private gl: WebGL2RenderingContext) {}
+  private same(at: WebGLUniformLocation, a: number, b: number, c: number, d: number) {
+    const values = this.last.get(at);
+    if (values && values[0] === a && values[1] === b && values[2] === c && values[3] === d) return true;
+    if (values) {
+      values[0] = a;
+      values[1] = b;
+      values[2] = c;
+      values[3] = d;
+    } else this.last.set(at, [a, b, c, d]);
+    return false;
+  }
+  f1(at: WebGLUniformLocation | null, a: number) {
+    if (at && !this.same(at, a, 0, 0, 0)) this.gl.uniform1f(at, a);
+  }
+  f2(at: WebGLUniformLocation | null, a: number, b: number) {
+    if (at && !this.same(at, a, b, 0, 0)) this.gl.uniform2f(at, a, b);
+  }
+  f4(at: WebGLUniformLocation | null, a: number, b: number, c: number, d: number) {
+    if (at && !this.same(at, a, b, c, d)) this.gl.uniform4f(at, a, b, c, d);
+  }
+}
+
 /** Boxes placed, found by the grid cells they cover. */
 class BoxGrid {
   private cells = new Map<number, Box[]>();
@@ -239,10 +273,16 @@ export class GlRenderer {
   private manifest: Manifest | null = null;
   private atlas: WebGLTexture | null = null;
   private tiles = new Map<string, GpuTile>();
-  private loading = new Map<string, Promise<void>>();
+  /** Tiles being fetched or made, each with what stops it once the view no longer needs it. */
+  private loading = new Map<string, { source: TileSource; cancel: () => void }>();
   private missing = new Set<string>();
   private queue: TileKey[] = [];
-  private inFlight = 0;
+  /**
+   * Loads under way from each source: the street map's tiles, slow to
+   * fetch and make, don't hold up the baked overview's, which the map
+   * falls back on as it zooms out.
+   */
+  private inFlight: Record<TileSource, number> = { baked: 0, streets: 0 };
   private tone: Tone = "light";
   private camera: Camera = { x: 128, y: 128, zoom: 4, width: 1, height: 1 };
   private dpr = 1;
@@ -313,6 +353,7 @@ export class GlRenderer {
   private useBase(manifest: Manifest, atlas: ImageBitmap) {
     const gl = this.gl;
     this.manifest = manifest;
+    this.startDecoder(manifest);
     this.atlas = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, this.atlas);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
@@ -367,6 +408,8 @@ export class GlRenderer {
   destroy() {
     this.streetMaker?.worker.terminate();
     this.streetMaker = null;
+    this.decoder?.worker.terminate();
+    this.decoder = null;
   }
 
   setTone(tone: Tone) {
@@ -431,22 +474,83 @@ export class GlRenderer {
     this.pump();
   }
 
-  /** The tiles the view drew last needed: those queued for an earlier view and no longer are aren't fetched. */
+  /**
+   * The tiles the view needs, and the coarse ones kept under it to fall
+   * back on: those queued or loading for an earlier view and no longer
+   * needed are let go.
+   */
   private needed = new Set<string>();
   /** Tiles that failed for a while (not for want of one), and when to ask for them again. */
   private retryAt = new Map<string, number>();
 
+  /**
+   * The view's tiles, and the coarse tiles under them, made ready first
+   * and kept, so a zoom out or a pan past what's loaded shows a blurred
+   * map rather than none: the baked overview's deepest under the street
+   * map, else three zooms up. MapLibre keeps parents and children likewise.
+   */
+  private wanted() {
+    const manifest = this.manifest!;
+    const z = this.tileZoom();
+    const ideal = tilesFor(this.camera, z, 32);
+    const coarseZoom = z > manifest.maxZoom ? manifest.maxZoom : Math.max(manifest.minZoom, z - 3);
+    const coarse = coarseZoom < z ? tilesFor(this.camera, coarseZoom, 32) : [];
+    this.needed = new Set([...ideal, ...coarse].map(keyOf));
+    // Loads for an earlier view stop, making room for this one's.
+    let cancelled = false;
+    for (const [name, load] of this.loading)
+      if (!this.needed.has(name)) {
+        load.cancel();
+        cancelled = true;
+      }
+    if (cancelled) this.pump();
+    return { ideal, coarse };
+  }
+
   private pump() {
-    while (this.inFlight < 6 && this.queue.length) {
-      const key = this.queue.shift()!;
+    for (let i = 0; i < this.queue.length; ) {
+      const key = this.queue[i];
       const name = keyOf(key);
-      if (!this.needed.has(name)) continue;
-      this.inFlight++;
-      const done = this.load(key)
-        .then(() => {
+      if (!this.needed.has(name) || this.tiles.has(name) || this.loading.has(name)) {
+        this.queue.splice(i, 1);
+        continue;
+      }
+      const source: TileSource = key.z > this.manifest!.maxZoom ? "streets" : "baked";
+      if (this.inFlight[source] >= 6) {
+        i++;
+        continue;
+      }
+      this.queue.splice(i, 1);
+      this.start(key, source);
+    }
+  }
+
+  private start(key: TileKey, source: TileSource) {
+    const name = keyOf(key);
+    const controller = new AbortController();
+    let settled = false;
+    const release = () => {
+      if (settled) return false;
+      settled = true;
+      this.inFlight[source]--;
+      this.loading.delete(name);
+      return true;
+    };
+    this.inFlight[source]++;
+    this.loading.set(name, {
+      source,
+      cancel: () => {
+        release();
+        controller.abort();
+      },
+    });
+    void this.load(key, controller.signal)
+      .then(
+        () => {
           this.retryAt.delete(name);
-        })
-        .catch((error: unknown) => {
+        },
+        (error: unknown) => {
+          if (controller.signal.aborted) return;
           if (error instanceof NoTile) {
             this.missing.add(name);
             return;
@@ -454,26 +558,83 @@ export class GlRenderer {
           // Asked for again in a while, the map drawn again then.
           this.retryAt.set(name, performance.now() + 2000);
           setTimeout(() => this.onChange(), 2100);
-        })
-        .finally(() => {
-          this.inFlight--;
-          this.loading.delete(name);
-          this.pump();
-          this.onChange();
-        });
-      this.loading.set(name, done);
-    }
+        },
+      )
+      .finally(() => {
+        if (!release()) return;
+        this.pump();
+        this.onChange();
+      });
   }
 
-  private async load(key: TileKey) {
+  private async load(key: TileKey, signal: AbortSignal) {
     const name = keyOf(key);
-    if (key.z > this.manifest!.maxZoom) return this.make(key);
+    if (key.z > this.manifest!.maxZoom) return this.make(key, signal);
     if (!this.manifest!.tiles.includes(name)) throw new NoTile();
-    const response = await fetch(`${this.base}tiles/${name}.pft`);
+    if (this.decoder?.ready) return this.decodeApart(key, this.decoder, signal);
+    const response = await fetch(`${this.base}tiles/${name}.pft`, { signal });
     if (response.status >= 400 && response.status < 500) throw new NoTile();
     if (!response.ok || !response.body) throw new Error(`${name}: ${response.status}`);
     const data = await new Response(response.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+    signal.throwIfAborted();
     this.upload(key, decodeTile(data, this.manifest!.batches), this.manifest!.batches, "baked");
+  }
+
+  // -------------------------------------------------------------------------
+  // The baked overview's tiles decoded in a worker of their own, once it's
+  // up (decode-worker.ts): before then, here.
+
+  private decoder: { worker: Worker; ready: boolean; waiting: Map<number, (message: Extract<FromDecoder, { type: "tile" }>) => void> } | null = null;
+  private decodeId = 0;
+
+  private startDecoder(manifest: Manifest) {
+    let worker: Worker;
+    try {
+      worker = new Worker(new URL("./decode-worker.ts", import.meta.url), { type: "module" });
+    } catch {
+      return;
+    }
+    const decoder = { worker, ready: false, waiting: new Map<number, (message: Extract<FromDecoder, { type: "tile" }>) => void>() };
+    worker.onmessage = (event: MessageEvent<FromDecoder>) => {
+      const message = event.data;
+      if (message.type === "ready") decoder.ready = true;
+      else {
+        decoder.waiting.get(message.id)?.(message);
+        decoder.waiting.delete(message.id);
+      }
+    };
+    // Its code failing to load or run: the tiles waited for are asked for
+    // again later, decoded here.
+    worker.onerror = () => {
+      worker.terminate();
+      if (this.decoder === decoder) this.decoder = null;
+      for (const done of decoder.waiting.values()) done({ type: "tile", id: 0, tile: null });
+      decoder.waiting.clear();
+    };
+    worker.postMessage({ type: "init", batches: manifest.batches } satisfies ToDecoder);
+    this.decoder = decoder;
+  }
+
+  private decodeApart(key: TileKey, decoder: NonNullable<GlRenderer["decoder"]>, signal: AbortSignal) {
+    const id = ++this.decodeId;
+    const url = new URL(`${this.base}tiles/${keyOf(key)}.pft`, location.href).href;
+    return new Promise<void>((resolve, reject) => {
+      decoder.waiting.set(id, ({ tile, none }) => {
+        if (!tile) return reject(none ? new NoTile() : new Error(`${keyOf(key)}: failed`));
+        this.upload(key, tile, this.manifest!.batches, "baked");
+        resolve();
+      });
+      signal.addEventListener(
+        "abort",
+        () => {
+          if (!decoder.waiting.delete(id)) return;
+          decoder.worker.postMessage({ type: "cancel", id } satisfies ToDecoder);
+          reject(signal.reason);
+        },
+        { once: true },
+      );
+      decoder.worker.postMessage({ type: "tile", id, url } satisfies ToDecoder);
+    });
   }
 
   // -------------------------------------------------------------------------
@@ -492,8 +653,8 @@ export class GlRenderer {
       // Its batches and letters first: the tile's draws name them.
       maker.batches.push(...message.batches);
       if (message.glyphs.length) this.uploadGlyphs(maker, message.glyphs);
-      maker.waiting.get(message.key)?.(message.tile, message.retry ?? false);
-      maker.waiting.delete(message.key);
+      maker.waiting.get(message.id)?.(message.tile, message.retry ?? false);
+      maker.waiting.delete(message.id);
     };
     // Its code failing to load or run: the tiles waited for are asked for
     // again later, from a worker started afresh.
@@ -509,15 +670,28 @@ export class GlRenderer {
     return maker;
   }
 
-  private make(key: TileKey) {
+  private makeId = 0;
+
+  private make(key: TileKey, signal: AbortSignal) {
     const maker = this.maker();
+    const id = ++this.makeId;
     return new Promise<void>((resolve, reject) => {
-      maker.waiting.set(keyOf(key), (tile, retry) => {
+      maker.waiting.set(id, (tile, retry) => {
         if (!tile) return reject(retry ? new Error(`${keyOf(key)}: failed`) : new NoTile());
         this.upload(key, tile, maker.batches, "streets");
         resolve();
       });
-      maker.worker.postMessage({ type: "make", ...key } satisfies ToTiles);
+      // No longer needed: the worker stops on it (its fetch), and its answer, if one still comes, is let be.
+      signal.addEventListener(
+        "abort",
+        () => {
+          if (!maker.waiting.delete(id)) return;
+          maker.worker.postMessage({ type: "cancel", id } satisfies ToTiles);
+          reject(signal.reason);
+        },
+        { once: true },
+      );
+      maker.worker.postMessage({ type: "make", id, ...key } satisfies ToTiles);
     });
   }
 
@@ -624,8 +798,10 @@ export class GlRenderer {
       }),
       draws,
       used: this.frameCount,
+      fresh: true,
       labelStep: null,
     });
+    this.cameIn.add(keyOf(key));
     this.labelsStale = true;
   }
 
@@ -649,9 +825,8 @@ export class GlRenderer {
   /** Asks for the view's tiles now, without drawing. */
   prefetch() {
     if (!this.manifest) return;
-    const keys = tilesFor(this.camera, this.tileZoom(), 32);
-    this.needed = new Set(keys.map(keyOf));
-    for (const key of keys) this.want(key);
+    const { ideal, coarse } = this.wanted();
+    for (const key of [...ideal, ...coarse]) this.want(key);
   }
 
   /** The nearest loaded tile above one, to draw while it loads. */
@@ -662,6 +837,28 @@ export class GlRenderer {
       if (tile) return tile;
     }
     return null;
+  }
+
+  /** How many zooms down loaded tiles stand in for one loading, as MapLibre's do. */
+  private static coverDepth = 3;
+  /**
+   * The tiles the last frame drew, and those come in since: the only ones
+   * that stand in for tiles above them, as MapLibre's do. Others kept from
+   * further back would be dozens of a street map's tiles drawn small, at
+   * the cost of drawing them all.
+   */
+  private lastDrawn = new Set<string>();
+  private cameIn = new Set<string>();
+  private standsIn = (name: string) => this.lastDrawn.has(name) || this.cameIn.has(name);
+
+  /** The tiles with tiles that may stand in for them under them, within `coverDepth` zooms. */
+  private aboveLoaded() {
+    const above = new Set<string>();
+    for (const [name, { key }] of this.tiles) {
+      if (!this.standsIn(name)) continue;
+      for (let d = 1; d <= GlRenderer.coverDepth && d <= key.z; d++) above.add(`${key.z - d}/${key.x >> d}/${key.y >> d}`);
+    }
+    return above;
   }
 
   // -------------------------------------------------------------------------
@@ -1499,7 +1696,7 @@ export class GlRenderer {
         gl.deleteTexture(tile.texture);
         this.rasterTiles.delete(name);
       }
-    return { complete: complete && this.rasterLoading.size === 0, drawn, fading: false };
+    return { complete: complete && this.rasterLoading.size === 0, drawn, covered: 1, fading: false };
   }
 
   // -------------------------------------------------------------------------
@@ -1557,10 +1754,10 @@ export class GlRenderer {
    * Draws the view; says whether all it needs is in (`complete`), so the map
    * can say it's idle, and whether it's still fading labels or dashes (`animating`).
    */
-  draw(): { complete: boolean; tiles: number; dots: number; animating: boolean } {
+  draw(): { complete: boolean; tiles: number; covered: number; dots: number; animating: boolean } {
     const gl = this.gl;
     this.frameCount++;
-    if (!this.started) return { complete: false, tiles: 0, dots: 0, animating: false };
+    if (!this.started) return { complete: false, tiles: 0, covered: 0, dots: 0, animating: false };
     const camera = this.camera;
     const dpr = this.dpr;
     const px: [number, number] = [2 / camera.width, -2 / camera.height];
@@ -1577,7 +1774,7 @@ export class GlRenderer {
       ? this.drawRaster(this.raster)
       : this.manifest
         ? this.drawBase(this.manifest, px)
-        : (this.clear(plainGround[this.tone]), { complete: true, drawn: 0, fading: false });
+        : (this.clear(plainGround[this.tone]), { complete: true, drawn: 0, covered: 1, fading: false });
     if (this.raster || !this.manifest) this.drawTransit(camera, px, dpr);
     this.images?.draw(camera, px);
     // The projects' shapes, then their dots, over the base map.
@@ -1600,6 +1797,7 @@ export class GlRenderer {
     return {
       complete: base.complete,
       tiles: base.drawn,
+      covered: base.covered,
       dots: this.dotCount + this.strokes.length,
       animating: base.fading || this.groundDashes.fading,
     };
@@ -1629,86 +1827,140 @@ export class GlRenderer {
     this.clear(background ? premultiply(color(background, "background-color"), sampleAt(paint(background, "background-opacity"), glZoom)) : [1, 1, 1, 1]);
 
     // The tiles the view needs, each drawn as itself or, while it loads, as
-    // the nearest tile above it, clipped to it.
-    const z = this.tileZoom();
-    const needed = tilesFor(camera, z, 32);
-    this.needed = new Set(needed.map(keyOf));
+    // the loaded tiles under it (the view zoomed out from) and the nearest
+    // above it, each clipped to where it stands in.
+    const { ideal: needed, coarse } = this.wanted();
     let complete = true;
     const drawn: GpuTile[] = [];
     const clip = (t: ReturnType<typeof tileTransform>) => ({
       scale: [t.perUnit * px[0], t.perUnit * px[1]] as [number, number],
       offset: [t.x * px[0] - 1, 1 + t.y * px[1]] as [number, number],
     });
-    // Each tile drawn as itself, or as the ancestor standing in, clipped to
-    // where it stands.
     const visits: { tile: GpuTile; scissor: [number, number, number, number]; scale: [number, number]; offset: [number, number]; perUnit: number }[] = [];
-    for (const key of needed) {
-      let tile = this.tiles.get(keyOf(key));
-      if (!tile) {
-        // A tile that failed for now counts as in, as MapLibre counts an
-        // errored tile, until it's asked for again.
-        if (!this.missing.has(keyOf(key)) && !this.retryAt.has(keyOf(key))) complete = false;
-        if (!this.missing.has(keyOf(key))) this.want(key);
-        tile = this.ancestor(key) ?? undefined;
-        if (!tile) continue;
-      } else drawn.push(tile);
+    /** Draws a tile clipped to where another (`at`, itself or one it stands in for) lies. */
+    const visit = (tile: GpuTile, at: TileKey) => {
       tile.used = this.frameCount;
-      // Clipped to the tile it stands for, in device pixels.
-      const own = tileTransform(camera, key, 1);
+      // In device pixels.
+      const own = tileTransform(camera, at, 1);
       const sx = Math.max(0, Math.floor(own.x * dpr));
       const sy = Math.max(0, Math.floor((camera.height - own.y - own.size) * dpr));
       const ex = Math.min(width, Math.ceil((own.x + own.size) * dpr));
       const ey = Math.min(height, Math.ceil((camera.height - own.y) * dpr));
-      if (ex <= sx || ey <= sy) continue;
+      if (ex <= sx || ey <= sy) return;
       const t = tileTransform(camera, tile.key, tile.decoded.header.extent);
       visits.push({ tile, scissor: [sx, sy, ex - sx, ey - sy], ...clip(t), perUnit: t.perUnit });
+    };
+    let above: Set<string> | null = null;
+    /** A tile loading: its quarters drawn from what's loaded under them, the rest from the tile above. */
+    const cover = (key: TileKey, depth: number, fallback: GpuTile | null) => {
+      const tile = depth > 0 && this.standsIn(keyOf(key)) ? this.tiles.get(keyOf(key)) : undefined;
+      if (tile) return visit(tile, key);
+      above ??= this.aboveLoaded();
+      if (depth < GlRenderer.coverDepth && above.has(keyOf(key))) {
+        for (let dy = 0; dy < 2; dy++)
+          for (let dx = 0; dx < 2; dx++) cover({ z: key.z + 1, x: key.x * 2 + dx, y: key.y * 2 + dy }, depth + 1, fallback);
+        return;
+      }
+      if (fallback) visit(fallback, key);
+    };
+    for (const key of needed) {
+      const tile = this.tiles.get(keyOf(key));
+      if (tile) {
+        drawn.push(tile);
+        visit(tile, key);
+        continue;
+      }
+      // A tile that failed for now counts as in, as MapLibre counts an
+      // errored tile, until it's asked for again.
+      if (!this.missing.has(keyOf(key)) && !this.retryAt.has(keyOf(key))) complete = false;
+      if (!this.missing.has(keyOf(key))) this.want(key);
+      cover(key, 0, this.ancestor(key));
     }
-    // The tiles' shapes in the style's order.
+    // The coarse tiles after: kept, and asked for if they aren't in.
+    for (const key of coarse) {
+      const tile = this.tiles.get(keyOf(key));
+      if (tile) tile.used = this.frameCount;
+      else if (!this.missing.has(keyOf(key))) this.want(key);
+    }
+    // The tiles' shapes in the style's order. Each batch's look is worked
+    // out once a frame, not once a tile; programs and vertex arrays are
+    // switched, and uniforms set, only where they change.
     const railsBack = Boolean(this.transit && this.transitLook?.shown);
+    type Look = { color: Rgba; outset: number; blur: number; dashes: [number, number, number, number, number]; round: number };
+    const looks = new Map<BatchDef, Look>();
+    const lookOf = (batch: BatchDef, kind: "fill" | "line") => {
+      let look = looks.get(batch);
+      if (look) return look;
+      if (kind === "fill") look = { color: premultiply(color(batch, "fill-color"), sampleAt(paint(batch, "fill-opacity"), glZoom)), outset: 0, blur: 0, dashes: [0, 0, 0, 0, 0], round: 0 };
+      else {
+        const widths = paint(batch, "line-width");
+        // The base map's own railways step back while the transit layer draws them.
+        const stepBack = railsBack && /rail/.test(batch.layer) ? 0.35 : 1;
+        look = {
+          color: premultiply(color(batch, "line-color"), sampleAt(paint(batch, "line-opacity"), glZoom) * stepBack),
+          outset: sampleAt(widths, glZoom) / 2 + 0.5 / dpr,
+          blur: sampleAt(paint(batch, "line-blur"), glZoom) + 1 / dpr,
+          // Dashes in widths, a width no less than a pixel.
+          dashes: this.groundDashes.values(batch.dashes, batch.dashes && ((at) => Math.max(sampleAt(widths, at - 1), 1))),
+          round: batch.cap === "round" ? 1 : 0,
+        };
+      }
+      looks.set(batch, look);
+      return look;
+    };
+    const { fill, line } = this.programs;
+    const uniforms = new Uniforms(gl);
+    let program: Program | null = null;
+    let vao: WebGLVertexArrayObject | null = null;
+    const bind = (next: Program, array: WebGLVertexArrayObject) => {
+      if (program !== next) gl.useProgram((program = next).program);
+      if (vao !== array) gl.bindVertexArray((vao = array));
+    };
     gl.enable(gl.SCISSOR_TEST);
     for (const { tile, scissor, scale, offset, perUnit } of visits) {
-      // Drawn on the page's thread, each tile's draws go to the GPU as
-      // they're made: in one stretch at the frame's end they held the
-      // page's own frames back, for up to half a second as a pan began.
-      // From a worker they don't, and flushing costs a little.
-      if (onPage) gl.flush();
-      gl.scissor(...scissor);
+      // Drawn on the page's thread, a tile's first draws go to the GPU on
+      // their own: in one stretch with the rest at the frame's end they
+      // held the page's own frames back, for up to half a second as a pan
+      // began. Flushing after every tile doubled the GPU's time a frame;
+      // from a worker they don't hold it back at all.
+      const flush = onPage && tile.fresh;
+      tile.fresh = false;
+      if (flush) gl.flush();
+      gl.scissor(scissor[0], scissor[1], scissor[2], scissor[3]);
       for (const draw of tile.draws) {
         const batch = tile.batches[draw.batch];
         if (!visibleAt(batch)) continue;
         if (draw.kind === "fill") {
           if (!tile.fill) continue;
-          const program = this.programs.fill;
-          gl.useProgram(program.program);
-          gl.bindVertexArray(tile.fill.vao);
-          gl.uniform2fv(program.uniforms.u_scale, scale);
-          gl.uniform2fv(program.uniforms.u_offset, offset);
-          gl.uniform4fv(program.uniforms.u_color, premultiply(color(batch, "fill-color"), sampleAt(paint(batch, "fill-opacity"), glZoom)));
+          bind(fill, tile.fill.vao);
+          const u = fill.uniforms;
+          uniforms.f2(u.u_scale, scale[0], scale[1]);
+          uniforms.f2(u.u_offset, offset[0], offset[1]);
+          const c = lookOf(batch, "fill").color;
+          uniforms.f4(u.u_color, c[0], c[1], c[2], c[3]);
           gl.drawElements(gl.TRIANGLES, draw.count, tile.fill.indexType, draw.first * (tile.fill.indexType === gl.UNSIGNED_INT ? 4 : 2));
         } else {
           if (!tile.line) continue;
-          const program = this.programs.line;
-          gl.useProgram(program.program);
-          gl.bindVertexArray(tile.line.vao);
-          const lineWidth = sampleAt(paint(batch, "line-width"), glZoom);
-          const blur = sampleAt(paint(batch, "line-blur"), glZoom);
-          // The base map's own railways step back while the transit layer draws them.
-          const stepBack = railsBack && /rail/.test(batch.layer) ? 0.35 : 1;
-          gl.uniform2fv(program.uniforms.u_scale, scale);
-          gl.uniform2fv(program.uniforms.u_offset, offset);
-          gl.uniform2fv(program.uniforms.u_px, px);
-          gl.uniform1f(program.uniforms.u_outset, lineWidth / 2 + 0.5 / dpr);
-          gl.uniform1f(program.uniforms.u_blur, blur + 1 / dpr);
-          gl.uniform1f(program.uniforms.u_per_unit, perUnit);
-          gl.uniform1f(program.uniforms.u_line_offset, 0);
-          // Dashes in widths, a width no less than a pixel.
-          const widths = paint(batch, "line-width");
-          this.groundDashes.set(gl, program.uniforms, batch.dashes, batch.dashes && ((at) => Math.max(sampleAt(widths, at - 1), 1)));
-          gl.uniform1f(program.uniforms.u_round, batch.cap === "round" ? 1 : 0);
-          gl.uniform4fv(program.uniforms.u_color, premultiply(color(batch, "line-color"), sampleAt(paint(batch, "line-opacity"), glZoom) * stepBack));
+          bind(line, tile.line.vao);
+          const u = line.uniforms;
+          const look = lookOf(batch, "line");
+          uniforms.f2(u.u_scale, scale[0], scale[1]);
+          uniforms.f2(u.u_offset, offset[0], offset[1]);
+          uniforms.f2(u.u_px, px[0], px[1]);
+          uniforms.f1(u.u_per_unit, perUnit);
+          uniforms.f1(u.u_line_offset, 0);
+          uniforms.f1(u.u_outset, look.outset);
+          uniforms.f1(u.u_blur, look.blur);
+          const d = look.dashes;
+          uniforms.f4(u.u_dashes, d[0], d[1], d[2], d[3]);
+          uniforms.f1(u.u_dash_fade, d[4]);
+          uniforms.f1(u.u_round, look.round);
+          const c = look.color;
+          uniforms.f4(u.u_color, c[0], c[1], c[2], c[3]);
           gl.drawElements(gl.TRIANGLES, draw.count, tile.line.indexType, draw.first * (tile.line.indexType === gl.UNSIGNED_INT ? 4 : 2));
         }
       }
+      if (flush) gl.flush();
     }
     gl.disable(gl.SCISSOR_TEST);
     // Labels are placed again as tiles come into the view or leave it, as
@@ -1721,7 +1973,7 @@ export class GlRenderer {
 
     // The roads' plates once the map is still and all its tiles are in;
     // then labels, each tile's at its step, over every tile's shapes.
-    if (!this.moving && complete && this.loading.size === 0 && this.signsStale) this.updateSigns(drawn);
+    if (!this.moving && complete && this.signsStale) this.updateSigns(drawn);
     this.drawTransit(camera, px, dpr);
     this.updateLabels(drawn);
     const text = this.programs.text;
@@ -1761,8 +2013,12 @@ export class GlRenderer {
       for (const [s, fade] of showing) this.drawLabels(tile, s, fade, glZoom, clip, color, paint, visibleAt, edgeGamma);
     }
     this.drawPlates(px);
-    if (complete && this.loading.size === 0) this.shownOnce = true;
-    return { complete: complete && this.loading.size === 0 && !fading, drawn: drawn.length, fading };
+    if (complete) this.shownOnce = true;
+    this.lastDrawn = new Set(visits.map((visit) => keyOf(visit.tile.key)));
+    this.cameIn.clear();
+    let area = 0;
+    for (const { scissor } of visits) area += scissor[2] * scissor[3];
+    return { complete: complete && !fading, drawn: drawn.length, covered: Math.min(1, area / (width * height)), fading };
   }
 }
 

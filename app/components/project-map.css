@@ -159,7 +159,15 @@
   pointer-events: none;
 }
 
-[data-project-map] .map-stand-ins > button {
+/* The projects' stand-ins lie in a pane that moves as the map pans (map-stand-ins.ts). */
+[data-project-map] .map-stand-ins-pane {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+[data-project-map] .map-stand-ins > button,
+[data-project-map] .map-stand-ins-pane > button {
   position: absolute;
   top: 0;
   left: 0;
@@ -170,7 +178,8 @@
   pointer-events: none;
 }
 
-[data-project-map] .map-stand-ins > button:focus {
+[data-project-map] .map-stand-ins > button:focus,
+[data-project-map] .map-stand-ins-pane > button:focus {
   outline: none;
 }
 

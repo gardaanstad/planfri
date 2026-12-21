@@ -13,7 +13,7 @@
 import { VectorTile } from "@mapbox/vector-tile";
 import Pbf from "pbf";
 import type { BatchDef, DecodedTile } from "../../lib/baked-tiles";
-import { decodeTile } from "../../lib/baked-tiles";
+import { decodeTile, tileBuffers } from "../../lib/baked-tiles";
 import { type AtlasUpload, type Glyph, GlyphAtlas, parseGlyphPbf } from "./glyphs";
 import { BatchTable } from "./vector/batches";
 import { type Candidate, shape, shapingFont, stepLabels } from "./vector/labels";
@@ -24,11 +24,13 @@ import type { LayerSpecification } from "@maplibre/maplibre-gl-style-spec";
 /** The street map's style as the bake writes it for the worker: the layers it draws, in each tone. */
 export type StreetStyle = { light: LayerSpecification[]; dark: LayerSpecification[] };
 
-export type ToTiles = { type: "init"; style: string } | { type: "make"; z: number; x: number; y: number };
+/** A tile asked for under a number of the map's, or let go of (no longer needed) by it. */
+export type ToTiles = { type: "init"; style: string } | { type: "make"; id: number; z: number; x: number; y: number } | { type: "cancel"; id: number };
 
 export type FromTiles = {
   type: "tile";
-  key: string;
+  /** The number it was asked for under. */
+  id: number;
   /** Null where the source has no tile (the open sea far out, say), or it failed (`retry`). */
   tile: DecodedTile | null;
   /** It failed, not for want of a tile: worth asking for again later. */
@@ -129,9 +131,9 @@ const orderOf = (candidate: Candidate) =>
   (1000 - candidate.layer.index) * 1e7 + (Math.max(-999, Math.min(999, candidate.sortKey)) + 1000) * 1e3 + Math.min(999, candidate.rank);
 
 /** A source tile's bytes, OpenFreeMap's. */
-async function sourceTile(z: number, x: number, y: number) {
+async function sourceTile(z: number, x: number, y: number, signal: AbortSignal) {
   const url = (await templateOf()).replace("{z}", `${z}`).replace("{x}", `${x}`).replace("{y}", `${y}`);
-  const response = await fetch(url);
+  const response = await fetch(url, { signal });
   if (response.status === 204 || (response.status >= 400 && response.status < 500)) throw new NoTile();
   if (!response.ok) throw new Error(`${url}: ${response.status}`);
   return new Uint8Array(await response.arrayBuffer());
@@ -150,10 +152,11 @@ function stepsOf(z: number) {
   return steps;
 }
 
-async function make(z: number, x: number, y: number): Promise<DecodedTile> {
+async function make(z: number, x: number, y: number, signal: AbortSignal): Promise<DecodedTile> {
   await readStyle();
-  const bytes = await sourceTile(z, x, y);
+  const bytes = await sourceTile(z, x, y, signal);
   if (!bytes.length) throw new NoTile();
+  signal.throwIfAborted();
   const table = batches!;
   const candidates: Candidate[] = [];
   // The deepest tiles are drawn on past their zoom: their layers that only
@@ -167,23 +170,15 @@ async function make(z: number, x: number, y: number): Promise<DecodedTile> {
     const at = key.lastIndexOf("|");
     return loadRange(key.slice(0, at), Number(key.slice(at + 1)));
   }));
+  signal.throwIfAborted();
   const shaped = candidates.filter((candidate) => shape(candidate, shapingFont(glyphs.get(candidate.stack), atlas.font(candidate.stack))));
   const steps = stepsOf(z).map((zoom) => ({ zoom, placed: stepLabels(shaped, zoom) }));
   const file = writeTile(geometry, steps, table, orderOf);
   return decodeTile(file.buffer as ArrayBuffer, table.batches);
 }
 
-/** The buffers a decoded tile is made of, to hand over rather than copy. */
-function buffersOf(tile: DecodedTile): Transferable[] {
-  const buffers = new Set<ArrayBufferLike>([
-    tile.fill.vertices.buffer,
-    tile.fill.indices.buffer,
-    tile.line.vertices,
-    tile.line.indices.buffer,
-    ...tile.steps.flatMap((step) => [step.vertices, step.indices.buffer]),
-  ]);
-  return [...buffers] as Transferable[];
-}
+/** The tiles being made, by the number each was asked for under, to stop those let go of. */
+const making = new Map<number, AbortController>();
 
 scope.onmessage = (event) => {
   const message = event.data;
@@ -192,21 +187,28 @@ scope.onmessage = (event) => {
     void readStyle().catch(() => {});
     return;
   }
-  const { z, x, y } = message;
-  const key = `${z}/${x}/${y}`;
+  if (message.type === "cancel") {
+    making.get(message.id)?.abort();
+    return;
+  }
+  const { id, z, x, y } = message;
+  const controller = new AbortController();
+  making.set(id, controller);
   let retry = false;
-  void make(z, x, y)
+  // Answered even when let go of: the answer carries the batches and letters made meanwhile.
+  void make(z, x, y, controller.signal)
     .catch((error: unknown) => {
       retry = !(error instanceof NoTile);
       return null;
     })
     .then((tile) => {
+      making.delete(id);
       const fresh = batches?.batches.slice(sent) ?? [];
       sent += fresh.length;
       const glyphUploads = uploads;
       uploads = [];
       // The letters' bitmaps are copied: they're small, and may share the
       // buffer their range was read into.
-      scope.postMessage({ type: "tile", key, tile, batches: fresh, glyphs: glyphUploads, ...(retry && { retry }) }, tile ? buffersOf(tile) : []);
+      scope.postMessage({ type: "tile", id, tile, batches: fresh, glyphs: glyphUploads, ...(retry && { retry }) }, tile ? tileBuffers(tile) : []);
     });
 };

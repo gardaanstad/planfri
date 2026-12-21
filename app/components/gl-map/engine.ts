@@ -14,7 +14,12 @@ import { type Geometry, GlRenderer, type Mark, type PlateImage, type ProjectDot,
 import type { FromWorker, ToWorker } from "./worker";
 
 /** What each frame drew. */
-export type DrawnInfo = { complete: boolean; tiles: number; dots: number; animating?: boolean };
+/**
+ * What each frame drew: `covered`, the share of the view the base map's
+ * tiles covered, as themselves or stood in for by those above or under them
+ * (1 with none to draw); less is ground showing bare.
+ */
+export type DrawnInfo = { complete: boolean; tiles: number; covered: number; dots: number; animating?: boolean };
 
 export type EngineOptions = {
   /** Where the baked base map is served; null draws none (the specs' builds). */

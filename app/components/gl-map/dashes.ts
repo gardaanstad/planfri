@@ -61,19 +61,21 @@ export class GroundDashes {
    * (constant if left out); none, a solid line.
    */
   set(gl: WebGL2RenderingContext, uniforms: DashUniforms, dashes: readonly number[] | undefined, widthAt: (zoom: number) => number = () => 1) {
+    const [a, b, c, d, fade] = this.values(dashes, widthAt);
+    gl.uniform4f(uniforms.u_dashes, a, b, c, d);
+    gl.uniform1f(uniforms.u_dash_fade, fade);
+  }
+
+  /** What `set` sets, `u_dashes`' four and `u_dash_fade`, for whoever sets them themselves; a line drawn with them. */
+  values(dashes: readonly number[] | undefined, widthAt: (zoom: number) => number = () => 1): [number, number, number, number, number] {
     const on = dashes?.[0] ?? 0;
     const off = dashes?.[1] ?? 0;
-    if (!(off > 0)) {
-      gl.uniform4f(uniforms.u_dashes, 0, 0, 0, 0);
-      gl.uniform1f(uniforms.u_dash_fade, 0);
-      return;
-    }
+    if (!(off > 0)) return [0, 0, 0, 0, 0];
     // Pixels at the anchor, then grown with the map to this frame's zoom.
     const at = (anchor: number) => widthAt(anchor) * 2 ** (this.zoom - anchor);
     const now = at(this.anchor);
     const before = this.weight > 0 ? at(this.previous) : 0;
-    gl.uniform4f(uniforms.u_dashes, on * now, off * now, on * before, off * before);
-    gl.uniform1f(uniforms.u_dash_fade, this.weight);
     if (this.weight > 0) this.drewFading = true;
+    return [on * now, off * now, on * before, off * before, this.weight];
   }
 }

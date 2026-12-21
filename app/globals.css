@@ -495,13 +495,14 @@
   inherits: false;
 }
 /*
- * While the sidebar is dragged wider or narrower (`data-resizing`), the
- * list's rows out of sight skip their layout, so each frame lays out only
- * those in sight; each keeps the height it last had
- * (`contain-intrinsic-size: auto`), so nothing moves as a drag starts. Only
- * then: a row swapped in as the map moves would come back at a guess.
+ * The list's rows out of sight skip their layout: a new place's list,
+ * coming in as the map is zoomed out, laid out every row of it at once,
+ * 100–200 ms on a phone; and while the sidebar is dragged wider or narrower
+ * each frame lays out only those in sight. Each keeps the height it last
+ * had (`contain-intrinsic-size: auto`, on the card), so nothing moves as a
+ * row leaves sight; one not yet in sight stands at its kind's mean.
  */
-[data-resizing] [data-card-id] {
+[data-card-id] {
   content-visibility: auto;
 }
 /* What of a drawer shows, for its `ScrollFade`, which inherits it. */

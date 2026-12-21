@@ -31,7 +31,7 @@ export type ToWorker =
 
 export type FromWorker =
   | { type: "ready" }
-  | { type: "drawn"; complete: boolean; tiles: number; dots: number; camera: Camera }
+  | { type: "drawn"; complete: boolean; tiles: number; covered: number; dots: number; camera: Camera }
   /** Road plates' images to draw: the page has the fonts. */
   | { type: "plates"; ids: string[] }
   /** The page's images were let go: it sends them again. */
@@ -46,20 +46,68 @@ type WorkerScope = {
 };
 const scope = self as unknown as WorkerScope;
 let renderer: GlRenderer | null = null;
-let frame = 0;
 let camera: Camera | null = null;
 const post = (message: FromWorker) => scope.postMessage(message);
 
+/**
+ * When frames are drawn. A move of the camera is drawn as it comes, as the
+ * page sends it once in each of its frames (gl-map.ts), so the map shows
+ * the view the page moved its markers for, in the same frame: drawn on the
+ * worker's next frame instead, it lagged them a frame, and two moves fell
+ * in one frame and none in the next as the page's frames and the worker's
+ * drifted apart. Anything else is drawn on the next frame, as is a second
+ * move within one.
+ */
+let frame = 0;
+/** Something to draw. */
+let dirty = false;
+/** Drawn since the last frame began. */
+let drewThisFrame = false;
+/** The page is moving the map, and when its last move came. */
+let moving = false;
+let movedAt = -Infinity;
+/** A move came that this frame couldn't draw: drawn as the next begins. */
+let moveWaiting = false;
+
+const tick = () => {
+  frame = 0;
+  drewThisFrame = false;
+  if (!dirty) return;
+  // While the page sends a move every frame, what else changed (labels
+  // fading, a tile in) is drawn with the move about to come; drawn now,
+  // the move would wait for the next frame. Not if none has come for
+  // longer than a frame and a half.
+  if (!moveWaiting && moving && performance.now() - movedAt < 24) return schedule();
+  draw();
+};
+const schedule = () => {
+  if (!frame) frame = scope.requestAnimationFrame(tick);
+};
+const draw = () => {
+  if (!renderer?.ready || !camera) return;
+  dirty = false;
+  drewThisFrame = true;
+  moveWaiting = false;
+  const drawn = renderer.draw();
+  post({ type: "drawn", ...drawn, camera });
+  // Labels fading: another frame.
+  if (drawn.animating) dirty = true;
+  // The next frame's start, to draw what came meanwhile, or the next move at once.
+  schedule();
+};
+/** Drawn on the next frame. */
 const request = () => {
-  if (frame || !renderer?.ready) return;
-  frame = scope.requestAnimationFrame(() => {
-    frame = 0;
-    if (!renderer || !camera) return;
-    const drawn = renderer.draw();
-    post({ type: "drawn", ...drawn, camera });
-    // Labels fading: another frame.
-    if (drawn.animating) request();
-  });
+  dirty = true;
+  if (renderer?.ready) schedule();
+};
+/** The camera moved: drawn now, unless this frame has been. */
+const moved = () => {
+  dirty = true;
+  movedAt = performance.now();
+  if (!renderer?.ready) return;
+  if (!drewThisFrame) return draw();
+  moveWaiting = true;
+  schedule();
 };
 
 scope.onmessage = (event: MessageEvent<ToWorker>) => {
@@ -91,12 +139,12 @@ scope.onmessage = (event: MessageEvent<ToWorker>) => {
     case "camera":
       camera = message.camera;
       renderer?.setCamera(message.camera);
-      break;
+      return moved();
     case "size":
       camera = message.camera;
       renderer?.setSize(message.camera.width, message.camera.height, message.dpr);
       renderer?.setCamera(message.camera);
-      break;
+      return moved();
     case "tone":
       renderer?.setTone(message.tone);
       break;
@@ -113,6 +161,7 @@ scope.onmessage = (event: MessageEvent<ToWorker>) => {
       renderer?.setReducedMotion(message.reduced);
       break;
     case "moving":
+      moving = message.moving;
       renderer?.setMoving(message.moving);
       break;
     case "raster":

@@ -19,7 +19,41 @@ export type Property = {
   at: (zoom: number, feature?: EvalFeature) => unknown;
   zoomDependent: boolean;
   featureDependent: boolean;
+  /**
+   * What of a feature it reads: its properties by name, `$type` its kind,
+   * `$id` its id; null where that can't be told (a name worked out, all its
+   * properties at once, its state).
+   */
+  reads: string[] | null;
 };
+
+/** What of a feature a property's value (an expression, or a legacy function) reads; null where that can't be told. */
+function readsOf(value: unknown): string[] | null {
+  const reads = new Set<string>();
+  let known = true;
+  const walk = (node: unknown) => {
+    if (!known || node === null || typeof node !== "object") return;
+    if (!Array.isArray(node)) {
+      // A legacy function, by a property's value; its stops.
+      const fn = node as { property?: unknown; stops?: unknown };
+      if (typeof fn.property === "string") reads.add(fn.property);
+      if (fn.stops) walk(fn.stops);
+      return;
+    }
+    const [op, ...args] = node;
+    if (op === "get" || op === "has") {
+      if (args.length === 1 && typeof args[0] === "string") reads.add(args[0]);
+      else known = false;
+      return;
+    }
+    if (op === "geometry-type") reads.add("$type");
+    else if (op === "id") reads.add("$id");
+    else if (op === "properties" || op === "feature-state") known = false;
+    for (const arg of args) walk(arg);
+  };
+  walk(value);
+  return known ? [...reads] : null;
+}
 
 export type CompiledLayer = {
   id: string;
@@ -46,6 +80,7 @@ function compileProperty(value: unknown, spec: StylePropertySpecification): Prop
     at: (zoom, feature) => expression.evaluate({ zoom }, feature),
     zoomDependent: expression.kind === "camera" || expression.kind === "composite",
     featureDependent: expression.kind === "source" || expression.kind === "composite",
+    reads: readsOf(value),
   };
 }
 

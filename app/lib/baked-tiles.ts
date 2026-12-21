@@ -184,6 +184,18 @@ export type DecodedTile = {
   steps: { vertices: ArrayBuffer; indices: Uint16Array | Uint32Array; draws: DrawRange[] }[];
 };
 
+/** The buffers a decoded tile is made of, to hand over to another thread rather than copy. */
+export function tileBuffers(tile: DecodedTile): Transferable[] {
+  const buffers = new Set<ArrayBufferLike>([
+    tile.fill.vertices.buffer,
+    tile.fill.indices.buffer,
+    tile.line.vertices,
+    tile.line.indices.buffer,
+    ...tile.steps.flatMap((step) => [step.vertices, step.indices.buffer]),
+  ]);
+  return [...buffers] as Transferable[];
+}
+
 /** A growing typed array. */
 class Growing<T extends Int16Array | Uint32Array | Uint8Array> {
   length = 0;

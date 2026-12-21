@@ -711,7 +711,7 @@ export default function PlanfriMap({
           candidatePointsOf: (id: string) => toView(candidatesRef.current?.drawn.pointsOf(id) ?? []),
           candidateAt: (x: number, y: number) =>
             layerRef.current?.pointer.at([x, y]) ? null : (candidatesRef.current?.layer.pointer.at([x, y]) ?? null),
-          moving: () => map.isMoving(),
+          moving: () => map.isMoving() || Boolean(layerRef.current?.settling()),
           canvas,
         },
       });

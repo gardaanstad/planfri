@@ -267,17 +267,33 @@ export class GlMap {
       this.emit("movestart");
       this.engine.setMoving(true);
     }
-    this.engine.setCamera(this.camera);
+    // Sent on the frame (`render`), once however many moves came before it.
+    this.cameraUnsent = true;
     this.placeMarkers();
     this.emit("move");
     if (zoomed) this.emit("zoom");
     this.request();
   }
 
+  /** The camera set since the engine last had it. */
+  private cameraUnsent = false;
+
+  /**
+   * The camera to the engine, once a frame: a worker draws as it comes, in
+   * the frame the page moves its markers in (worker.ts).
+   */
+  private sendCamera() {
+    if (!this.cameraUnsent) return;
+    this.cameraUnsent = false;
+    this.engine.setCamera(this.camera);
+  }
+
   private settle() {
     if (!this.moving || this.dragging || this.animation || this.pinch || this.tapDrag || this.wheelSettle) return;
     this.moving = false;
     this.emit("moveend");
+    // Where it came to rest first: the plates are placed for that view.
+    this.sendCamera();
     this.engine.setMoving(false);
     // A worker draws again, so the map hears it's at rest.
     this.engine.redraw();
@@ -473,7 +489,9 @@ export class GlMap {
   private render(now: number) {
     this.frame = 0;
     if (this.removed) return;
+    this.applyHand();
     this.step(now);
+    this.sendCamera();
     if (this.animation) this.request();
     // A worker draws on its own frames, as the camera reaches it.
     if (this.engine.local) this.engine.draw(this.camera);
@@ -580,6 +598,7 @@ export class GlMap {
     if (width === this.camera.width && height === this.camera.height) return;
     // The middle of the map stays where it was on the world, the view kept on it.
     this.camera = { ...this.camera, width, height, ...this.constrained(this.camera, height) };
+    this.cameraUnsent = false;
     this.engine.setSize(this.camera);
     this.placeMarkers();
     this.emit("move");
@@ -705,9 +724,47 @@ export class GlMap {
    */
   private tapDrag: { x: number; y: number; zoom: number; moved: boolean } | null = null;
 
+  /**
+   * Where the canvas lies on the page, read as a hand goes down and kept
+   * while it's down: read at each move, after the frame before had moved
+   * the markers, it made the browser work out the page's styles again.
+   */
+  private box: DOMRect | null = null;
+
   private local(event: { clientX: number; clientY: number }) {
-    const box = this.canvas.getBoundingClientRect();
+    const box = this.box ?? this.canvas.getBoundingClientRect();
     return { x: event.clientX - box.left, y: event.clientY - box.top };
+  }
+
+  /**
+   * The hand moved: the map follows it on the frame, once however many
+   * moves came before it (a pinch's two fingers move apart), as MapLibre's
+   * hand does. Where a drag was last followed to.
+   */
+  private handMoved = false;
+  private dragAt: { x: number; y: number } | null = null;
+
+  private handLater() {
+    this.handMoved = true;
+    this.request();
+  }
+
+  /** The map brought to where the hand has gone since the last frame. */
+  private applyHand() {
+    if (!this.handMoved) return;
+    this.handMoved = false;
+    if (this.pinch) return this.movePinch();
+    const [at] = this.pointers.values();
+    if (!at) return;
+    if (this.tapDrag) return this.moveTapDrag(at);
+    if (!this.dragging || !this.dragAt) return;
+    const scale = 2 ** this.camera.zoom;
+    this.set({
+      x: this.camera.x - (at.x - this.dragAt.x) / scale,
+      y: this.camera.y - (at.y - this.dragAt.y) / scale,
+      zoom: this.camera.zoom,
+    });
+    this.dragAt = at;
   }
 
   /**
@@ -731,6 +788,9 @@ export class GlMap {
       if (event.button !== 0) return;
       // The canvas keeps the pointer; a marker's own press stays its own.
       if (event.target === canvas) canvas.setPointerCapture(event.pointerId);
+      // A first finger's move not yet followed, before a second's pinch starts.
+      this.applyHand();
+      this.box = canvas.getBoundingClientRect();
       const at = this.local(event);
       this.pointers.set(event.pointerId, at);
       this.stop();
@@ -755,28 +815,26 @@ export class GlMap {
       if (!before) return;
       const at = this.local(event);
       this.pointers.set(event.pointerId, at);
-      if (this.pinch) return this.movePinch();
-      if (this.tapDrag) return this.moveTapDrag(at);
+      if (this.pinch || this.tapDrag) return this.handLater();
       if (!this.dragStart) return;
       if (!this.dragging) {
         if (Math.hypot(at.x - this.dragStart.x, at.y - this.dragStart.y) < 3) return;
         this.dragging = true;
+        this.dragAt = before;
         this.emit("gesturestart");
         this.emit("usermove");
         this.emit("dragstart");
       }
-      const scale = 2 ** this.camera.zoom;
-      this.set({
-        x: this.camera.x - (at.x - before.x) / scale,
-        y: this.camera.y - (at.y - before.y) / scale,
-        zoom: this.camera.zoom,
-      });
       this.trail.push({ dx: at.x - before.x, dy: at.y - before.y, t: performance.now() });
+      this.handLater();
     });
     const end = (event: PointerEvent) => {
       if (!this.pointers.has(event.pointerId)) return;
+      // Where the hand had gone, followed before it lets go.
+      this.applyHand();
       const at = this.local(event);
       this.pointers.delete(event.pointerId);
+      if (!this.pointers.size) this.box = null;
       if (this.pinch) {
         if (this.pointers.size < 2) this.endPinch();
         return;
@@ -794,6 +852,7 @@ export class GlMap {
       }
       if (this.dragging) {
         this.dragging = false;
+        this.dragAt = null;
         this.emit("dragend");
         this.dragStart = null;
         if (!this.throwOn()) this.settle();
@@ -918,6 +977,7 @@ export class GlMap {
     const [a, b] = [...this.pointers.values()];
     const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
     this.dragging = false;
+    this.dragAt = null;
     this.dragStart = null;
     this.pinch = {
       distance: Math.hypot(a.x - b.x, a.y - b.y),
