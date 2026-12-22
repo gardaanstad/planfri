@@ -14,6 +14,8 @@
  * - Each failure says how the test fared elsewhere this week (other
  *   branches, main), from the results every run records (scripts/results.ts):
  *   one that's flaky or broken there is listed apart, not this branch's doing.
+ * - Errors the pages met and reported to the server are summed up, passing
+ *   tests' too.
  * - The summary ends with how to rerun what failed.
  */
 import { relative } from "node:path";
@@ -43,6 +45,8 @@ export default class AgentReporter implements Reporter {
   private run: Run | undefined;
   private results: Result[] = [];
   private knownFailures = new Set<TestCase>();
+  private serverOutput = "";
+  private pageErrors = new Map<string, { count: number; path: string }>();
 
   printsToStdio() {
     return true;
@@ -88,8 +92,31 @@ export default class AgentReporter implements Reporter {
     }
   }
 
+  /**
+   * What the build and the server print: kept for when they fail. And the
+   * errors pages met and told the server (app/lib/page-errors.ts), which no
+   * test may have noticed: a hydration that didn't match, say.
+   */
+  onStdErr(chunk: string | Buffer, test?: TestCase) {
+    if (test) return;
+    const text = plain(String(chunk));
+    this.serverOutput = (this.serverOutput + text).slice(-4000);
+    for (const [, json] of text.matchAll(/Client error (\{.*\})/g)) {
+      try {
+        const { kind, message, path } = JSON.parse(json) as { kind: string; message: string; path: string };
+        const what = `${kind}: ${message.split("\n")[0].replace(/; visit .*/, "").slice(0, 160)}`;
+        const seen = this.pageErrors.get(what) ?? { count: 0, path };
+        this.pageErrors.set(what, { ...seen, count: seen.count + 1 });
+      } catch {
+        // Cut short.
+      }
+    }
+  }
+
   onError(error: TestError) {
     console.log(`\nError outside a test:\n${indent(plain(error.stack ?? error.message ?? String(error.value)))}`);
+    // The specs' server (or its build) that wouldn't start says why itself.
+    if (/webServer/.test(error.message ?? "") && this.serverOutput.trim()) console.log(indent(this.serverOutput.trim()));
   }
 
   onEnd(result: FullResult) {
@@ -115,6 +142,10 @@ export default class AgentReporter implements Reporter {
     if (own.length) {
       console.log(`Failed:`);
       for (const test of own) console.log(`  ${this.title(test)}`);
+    }
+    if (this.pageErrors.size) {
+      console.log("Pages met errors, whether or not a test failed for them:");
+      for (const [what, { count, path }] of this.pageErrors) console.log(`  ${count}× ${what} (first at ${path})`);
     }
     const counts = [
       this.failed.length && `${this.failed.length} failed`,

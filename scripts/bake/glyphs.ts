@@ -7,13 +7,15 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Glyph, packGlyphs, parseGlyphPbf, writeGlyphPbf } from "../../app/components/gl-map/glyphs";
-import { bakeRoot } from "./source";
+import { bakeRoot, keptLetters } from "./source";
 
 /** Our own copies of the fonts carry the same letters as OpenFreeMap's. */
 export const fontOf = (stack: string) => stack.replace(/^Planfri /, "");
 
 async function range(font: string, start: number) {
   const name = `${start}-${start + 255}`;
+  const own = keptLetters(font, name);
+  if (own) return own;
   const file = join(bakeRoot, "glyphs", font, `${name}.pbf`);
   if (existsSync(file)) return readFileSync(file);
   const url = `https://tiles.openfreemap.org/fonts/${encodeURIComponent(font)}/${name}.pbf`;

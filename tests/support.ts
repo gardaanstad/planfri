@@ -1,11 +1,11 @@
 import { createHmac, randomUUID } from "node:crypto";
-import { deflateSync } from "node:zlib";
+import { readdirSync, readFileSync } from "node:fs";
+import { deflateSync, gunzipSync } from "node:zlib";
 import { createClient } from "@libsql/client";
 import { drizzle } from "drizzle-orm/libsql";
 import { project, user, session } from "../app/lib/db/schema";
 import { eq } from "drizzle-orm";
-import { type Project, projectHref, slugify, type Status } from "../app/lib/data";
-import { finishIndex, type LegacyTimeline, upgradeProject } from "../app/lib/timeline";
+import { type Project, projectHref } from "../app/lib/data";
 import type {
   APIRequestContext,
   Browser,
@@ -14,8 +14,12 @@ import type {
   Page,
   TestInfo,
 } from "@playwright/test";
-import { expect, test as base } from "@playwright/test";
+import { expect as assert, test as base } from "@playwright/test";
 import { beginTest, cover, coverContext, endTest, mapping } from "./coverage";
+import { moderatorEmail, moderatorsPerWorker } from "./moderators";
+
+export { apart, dueIn, phased, seedPath } from "./fixtures";
+
 /**
  * Waits for the page to be live: the server renders it whole, so without
  * this a click or keystroke right after a navigation can land before React
@@ -28,6 +32,49 @@ export async function hydrated(page: Page) {
       !document.getElementById("page-data") ||
       document.documentElement.hasAttribute("data-hydrated"),
   );
+}
+
+/**
+ * Waits for the explorer to have come to rest: the map there, drawn and
+ * still, the address naming its view, and the list cut to the place it
+ * shows, unchanged for a few frames. The page hydrates before its map has
+ * come, some tenths of a second before the list's rows are the ones that
+ * stay: a card found, hovered or measured in between may have gone or moved
+ * by the next line. And the address follows the map once it has rested a
+ * moment (use-url-sync.ts).
+ */
+export async function settled(page: Page) {
+  await page.waitForFunction(() => {
+    type Shown = Element & {
+      ownMapForTests?: { moving: () => boolean };
+      glMapForTests?: { getCamera: () => { x: number; y: number; zoom: number } };
+    };
+    const seen = window as unknown as { settling?: { now: string; frames: number } };
+    const map = document.querySelector<Shown>("[data-map-view]");
+    const [lat, lng, zoom] = (new URLSearchParams(location.search).get("kart") ?? "").split(",").map(Number);
+    /** How far the map is from the view the address names, in pixels. */
+    const off = () => {
+      const camera = map!.glMapForTests!.getCamera();
+      if (Math.abs(camera.zoom - zoom) > 0.01) return Infinity;
+      const x = ((lng + 180) / 360) * 256;
+      const y = 128 - (Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) / Math.PI) * 128;
+      return Math.hypot(camera.x - x, camera.y - y) * 2 ** zoom;
+    };
+    const rested =
+      map?.ownMapForTests &&
+      !map.ownMapForTests.moving() &&
+      document.querySelector("[data-basemap]")?.getAttribute("data-basemap") === "idle" &&
+      off() < 2;
+    const now = [
+      ...[...document.querySelectorAll("[data-card-id]")].map((card) => card.getAttribute("data-card-id")),
+      ...[...document.querySelectorAll('button[aria-label^="Sted: "]')].map((place) => place.getAttribute("aria-label")),
+    ].join();
+    if (!rested || seen.settling?.now !== now) {
+      seen.settling = { now, frames: 0 };
+      return false;
+    }
+    return ++seen.settling.frames >= 6;
+  });
 }
 
 const navigations = ["goto", "reload", "goBack", "goForward"] as const;
@@ -52,33 +99,97 @@ function waitsForHydration(page: Page) {
   }
 }
 function contextWaitsForHydration(context: BrowserContext) {
-  for (const page of context.pages()) waitsForHydration(page);
-  context.on("page", waitsForHydration);
+  for (const page of context.pages()) opened(page);
+  context.on("page", opened);
   coverContext(context);
   for (const page of context.pages()) cover(page);
   context.on("page", cover);
   return context;
 }
 
+/** Whether the test under way is of the site's first visit. */
+let firstVisit = false;
+/**
+ * Readies a context's pages to come: the first visit's welcome, which would
+ * push the list down, is put away, and with TEST_LATER their clock is ahead
+ * (tests/later.js). By scripts, not `storageState`, for which Playwright
+ * opens a page of its own and closes it again, a tenth of a second for
+ * every context.
+ */
+async function ready(context: BrowserContext) {
+  if (process.env.TEST_LATER)
+    await context.addInitScript(`globalThis.testLater = ${Number(process.env.TEST_LATER)};\n${readFileSync("tests/later.js", "utf8")}`);
+  if (firstVisit) return;
+  await context.addInitScript(() => {
+    try {
+      localStorage.setItem("planfri-welcome-dismissed", "1");
+    } catch {
+      // A page with no storage of its own (about:blank).
+    }
+  });
+}
+
+/** The pages open now, to picture them if their test fails. */
+const open = new Set<Page>();
+function opened(page: Page) {
+  waitsForHydration(page);
+  if (open.has(page)) return;
+  open.add(page);
+  page.on("close", () => open.delete(page));
+}
+/**
+ * A screenshot of each page still open, once a test has failed. Playwright's
+ * own (`only-on-failure`) takes one of every page of every test as it
+ * closes, in case the test should fail yet: a tenth of a second each.
+ */
+async function picture(info: TestInfo) {
+  if (info.status === info.expectedStatus || info.status === "skipped") return;
+  for (const page of open) {
+    open.delete(page);
+    const path = info.outputPath(`test-failed-${info.attachments.length + 1}.png`);
+    await page.screenshot({ path, timeout: 5000, caret: "initial" }).then(
+      () => info.attachments.push({ name: "screenshot", path, contentType: "image/png" }),
+      () => {},
+    );
+  }
+}
+
 /**
  * Playwright's `test`, with every page's `goto`, `reload`, `goBack` and
  * `goForward` returning once the page has hydrated (`hydrated`): the
  * fixture's page, others in its context, and pages and contexts a spec opens
- * itself from `browser`. Specs import `test` from here.
+ * itself from `browser`. Specs import `test` and `expect` from here.
  */
-export const test = base.extend({
-  context: async ({ context }, provide) => {
+export const test = base.extend<{ firstVisit: boolean; visit: void }>({
+  /** Whether the site's first visit's welcome shows; its own specs ask for it. */
+  firstVisit: [false, { option: true }],
+  // Set before the test's context is made, which is by `browser.newContext` below.
+  visit: [
+    async ({ firstVisit: first }, provide, info) => {
+      firstVisit = first;
+      await provide();
+      // Its own page's picture is taken before it closes, under `context`.
+      await picture(info);
+    },
+    { auto: true },
+  ],
+  context: async ({ context }, provide, info) => {
     await provide(contextWaitsForHydration(context));
+    await picture(info);
   },
   browser: [
     async ({ browser }, provide) => {
       const newContext = browser.newContext.bind(browser);
       const newPage = browser.newPage.bind(browser);
-      browser.newContext = async (...args: Parameters<Browser["newContext"]>) =>
-        contextWaitsForHydration(await newContext(...args));
+      browser.newContext = async (...args: Parameters<Browser["newContext"]>) => {
+        const context = await newContext(...args);
+        await ready(context);
+        return contextWaitsForHydration(context);
+      };
       browser.newPage = async (...args: Parameters<Browser["newPage"]>) => {
         const page = await newPage(...args);
-        waitsForHydration(page);
+        await ready(page.context());
+        opened(page);
         return page;
       };
       await provide(browser);
@@ -96,6 +207,22 @@ export const test = base.extend({
       { auto: true },
     ],
   }),
+});
+
+/**
+ * Playwright's `expect`, whose `poll` asks again after 20, 50 and then every
+ * 100 ms, as often as it does itself for a locator; its own `poll` waits
+ * 100, 250, 500, then a second between.
+ */
+export const expect = new Proxy(assert, {
+  get: (target, key) =>
+    key === "poll"
+      ? ((actual, options) =>
+          target.poll(actual, {
+            intervals: [20, 50, 100],
+            ...(typeof options === "string" ? { message: options } : options),
+          })) satisfies typeof assert.poll
+      : Reflect.get(target, key),
 });
 
 export const origin = `http://127.0.0.1:${process.env.TEST_PORT}`;
@@ -149,6 +276,17 @@ export async function member(
   };
   return { id, token, cookie, username: options.username };
 }
+let moderatorsMade = 0;
+/**
+ * A moderator of a test's own. Who moderates goes by e-mail, so each takes
+ * one of the addresses the server was started with, its worker's in turn
+ * (playwright.config.ts): the test that had it before is done.
+ */
+export function newModerator() {
+  const { parallelIndex } = base.info();
+  const email = moderatorEmail(parallelIndex, moderatorsMade++ % moderatorsPerWorker);
+  return member({ username: uniqueName(), email });
+}
 export async function signIn(
   context: BrowserContext | APIRequestContext,
   account: Awaited<ReturnType<typeof member>>,
@@ -171,6 +309,21 @@ export function mutation(
         : {}),
     },
   });
+}
+/** Publishes a project of a spec's own (`apart` keeps it out of the others' way). */
+export async function createProject(
+  request: APIRequestContext,
+  project: Project,
+  moderator: Awaited<ReturnType<typeof member>>,
+) {
+  const response = await mutation(
+    request,
+    "/api/community",
+    // The programme it's in, or its sections, as given too.
+    { action: "project", project, create: true, membership: true },
+    moderator,
+  );
+  expect(response.ok(), await response.text()).toBe(true);
 }
 export function cookieHeaders(account: Awaited<ReturnType<typeof member>>) {
   return { Cookie: `${account.cookie.name}=${account.cookie.value}` };
@@ -329,7 +482,7 @@ export async function touchMove(
   from: Point,
   to: Point,
   {
-    steps = 20,
+    steps = 12,
     stepMs = 16,
     before,
   }: { steps?: number; stepMs?: number; before?: () => Promise<void> } = {},
@@ -356,6 +509,18 @@ export async function touchMove(
   } finally {
     await session.detach();
   }
+}
+/**
+ * Drags the map with the mouse and lets go once it's held still: the map
+ * stays where it was let go, rather than glide on as after a throw.
+ */
+export async function dragMap(page: Page, from: Point, by: Point) {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + by.x, from.y + by.y, { steps: 10 });
+  // Past the moves a throw is measured by (gl-map.ts's `throwOn`).
+  await page.waitForTimeout(180);
+  await page.mouse.up();
 }
 /** Drags a finger from the middle of `target` to near the screen's bottom. */
 export async function swipeDown(page: Page, target: Locator) {
@@ -399,14 +564,6 @@ export async function expectDropdown(
       [x, y] as const,
     );
   await expect(behind).toBeVisible();
-  // The server renders the trigger; React takes it over as it hydrates.
-  await expect
-    .poll(() =>
-      trigger.evaluate((element) =>
-        Object.keys(element).some((key) => key.startsWith("__reactProps")),
-      ),
-    )
-    .toBe(true);
   const [tx, ty] = await centre(trigger);
   const back = await centre(behind);
   await page.mouse.move(tx, ty);
@@ -452,61 +609,30 @@ export async function addressOf(id: string) {
 }
 
 /**
- * A seed project's page, without asking the database: seeds come first,
- * so each has its title's slug as it is.
+ * Turns on the base map, which the specs' builds leave out, for a page to
+ * come: the overview baked for them (scripts/test-build.ts), and the street
+ * map's and OpenStreetMap's tiles, which are elsewhere, answered here with
+ * one of our own each. Says how many of each were asked for.
  */
-export const seedPath = (seed: Pick<Project, "title">) => `/prosjekt/${slugify(seed.title)}`;
-
-/**
- * A timeline in a line: the usual four phases with "Nå" on `status`,
- * Ferdig dated by `year`, the rest by `phaseDates`, those in
- * `skippedPhases` left out, `shelved` a proposal set aside after it was
- * made. With where it stands read off it, to spread over a project.
- */
-export function phased(
-  fields: { status: Status; year?: string; shelved?: boolean; updated?: string } & Pick<
-    LegacyTimeline,
-    "phaseDates" | "skippedPhases" | "phaseSources"
-  >,
-): Pick<Project, "timeline" | "status" | "shelved" | "year"> {
-  const { timeline, status, shelved, year } = upgradeProject({ year: "", ...fields });
-  return { timeline, status, shelved, year };
-}
-
-/** The project with the Ferdig ahead of it (or the one it's in) due in `year`. */
-export function dueIn<P extends Project>(project: P, year: string): P {
-  const index = finishIndex(project.timeline);
-  if (index < 0) throw new Error(`${project.id} has no Ferdig to date`);
-  return upgradeProject({
-    ...project,
-    timeline: project.timeline.map((step, other) =>
-      other === index ? { ...step, date: year } : step,
-    ),
+export async function baseMapOn(page: Page) {
+  const asked = { streets: 0, osm: 0 };
+  await page.addInitScript(() => localStorage.setItem("planfri:basemap", "on"));
+  await page.route("https://tiles.openfreemap.org/**", (route) => {
+    if (!/\/planet\/.*\.pbf$/.test(route.request().url())) return route.fulfill({ status: 404 });
+    asked.streets++;
+    return route.fulfill({ body: streetTile(), contentType: "application/x-protobuf" });
   });
+  await page.route("https://tile.openstreetmap.org/**", (route) => {
+    asked.osm++;
+    return route.fulfill({ body: png(256, 256), contentType: "image/png" });
+  });
+  return asked;
 }
-
-/**
- * A spec's own project, made from a seed (or another such project) and
- * moved out of the way of the specs that look at the map: to Dovre, where
- * no seed lies and no spec looks, so it neither sits on a seed's shape nor
- * counts in Oslo. `overrides` win, a spec's own geometry included.
- */
-export function apart<T extends Project>(seed: T, overrides: Partial<Project> = {}): T {
-  const [lat, lng] = [62.0, 9.0];
-  return {
-    ...seed,
-    district: "",
-    city: "Dovre",
-    center: [lat, lng],
-    geometryType: "area",
-    geometry: [
-      [lat - 0.001, lng - 0.002],
-      [lat + 0.001, lng - 0.002],
-      [lat + 0.001, lng + 0.002],
-      [lat - 0.001, lng + 0.002],
-    ],
-    ...overrides,
-  };
+let tile: Buffer | undefined;
+/** A vector tile as OpenFreeMap serves them: Southern Norway's, which the repository keeps. */
+function streetTile() {
+  const kept = "public/basemap";
+  return (tile ??= gunzipSync(readFileSync(`${kept}/${readdirSync(kept).sort().at(-1)}/5/16/9.pbf.gz`)));
 }
 
 /** A project's paint as the map draws it in one layer, evaluated for it. */
@@ -587,10 +713,16 @@ type OnMap = {
 };
 export async function pressOnMap(page: Page, id: string, options: OnMap = {}) {
   const at = await pointOnMap(page, id, options);
+  // A second press where the last one was, sooner than a hand could close
+  // what that opened, would be a double click, which zooms.
+  const since = Date.now() - (pressed.get(page) ?? 0);
+  if (since < 350) await page.waitForTimeout(350 - since);
+  pressed.set(page, Date.now());
   const touch = await page.evaluate(() => matchMedia("(pointer: coarse)").matches);
   if (touch) await page.touchscreen.tap(at.x, at.y);
   else await page.mouse.click(at.x, at.y);
 }
+const pressed = new WeakMap<Page, number>();
 /** Moves the mouse onto a project on the map, as `pressOnMap` finds it. */
 export async function hoverOnMap(page: Page, id: string, options: OnMap = {}) {
   const at = await pointOnMap(page, id, options);

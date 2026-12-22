@@ -403,13 +403,13 @@ planned again from 2019, under construction since 2021, due in 2030.
 
 ## Keeping it in step
 
-`readRawInput` (`app/lib/raw-input.ts`, `tests/raw-input.spec.ts`) reads
+`readRawInput` (`app/lib/raw-input.ts`, `tests/logic/raw-input.test.ts`) reads
 this format (and still the first version's, one date per phase with
 `status` and `skip`, for research sent before); `projectResearch`
 (`app/lib/research-json.ts`) writes a project in it for `show`, read back
 unchanged; the spec also checks the category and county lists here.
 `scripts/research.ts` checks the rules. Drawings are read and graded in
-`app/lib/agent-drawing.ts` (`tests/agent-drawing.spec.ts`), fetched and
+`app/lib/agent-drawing.ts` (`tests/logic/agent-drawing.test.ts`), fetched and
 previewed in `scripts/research-map.ts`, plan drawings put on the map in
 `scripts/research-plan.ts` with `app/lib/georef.ts`, and published by
 `app/lib/server/agent-publish.ts` (`tests/suggestions.spec.ts`). Photos

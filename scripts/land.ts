@@ -23,8 +23,9 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { worktree } from "./dev-server";
+import { logicCommand } from "./logic";
 import { describeRun, failures, landBranch, tally } from "./results";
-import { affected, mapIsStale } from "./spec-map";
+import { affected, mapIsStale, remakeMap } from "./spec-map";
 
 const dir = worktree();
 const args = process.argv.slice(2);
@@ -68,19 +69,19 @@ Resolve them, git add them, run GIT_EDITOR=true git rebase --continue, then reru
   }
 }
 
-/** Lint and typecheck side by side, and the given tests; a failure ends the landing with its output. */
+/** Lint, typecheck and the logic tests side by side, then the given specs; a failure ends the landing with its output. */
 async function verify(tests: "affected" | "all" | string[], what: string) {
   const testRun = { ...describeRun(dir), run: `land-${Date.now().toString(36)}-${process.pid}` };
-  const checks = [run(["bun", "run", "lint"]), run(["bun", "run", "typecheck"])];
-  const [lint, types] = await Promise.all(checks);
-  for (const [name, result] of [["lint", lint], ["typecheck", types]] as const)
+  const checks = [run(["bun", "run", "lint"]), run(["bun", "run", "typecheck"]), run(logicCommand())];
+  const [lint, types, logic] = await Promise.all(checks);
+  for (const [name, result] of [["lint", lint], ["typecheck", types], ["a logic test (tests/logic/)", logic]] as const)
     if (!result.ok) fail(`${name} failed${what}:\n${result.output}\nFix it, commit, then rerun bun run land.`);
-  if (Array.isArray(tests) && !tests.length) return say(`lint and typecheck pass${what}; no test to run`);
+  if (Array.isArray(tests) && !tests.length) return say(`lint, typecheck and the logic tests pass${what}; no spec to run`);
 
   const args = tests === "affected" ? ["--affected"] : tests === "all" ? [] : ["--test-list", writeList(tests)];
   const specs = await run(["bun", join(dir, "scripts", "test.ts"), ...args], { ...process.env, PLANFRI_RUN_ID: testRun.run });
-  const summary = specs.output.split("\n").filter((line) => /^\d+ (passed|failed|flaky)|^Running|^The changes reach|^No test reaches/.test(line));
-  if (specs.ok && specs.output.includes("No test reaches")) return say(`lint and typecheck pass${what}; no test reaches the change`);
+  const summary = specs.output.split("\n").filter((line) => /^\d+ (passed|failed|flaky)|^Running|^The changes reach|^No spec reaches/.test(line));
+  if (specs.ok && specs.output.includes("No spec reaches")) return say(`lint, typecheck and the logic tests pass${what}; no spec reaches the change`);
   if (specs.ok) return say(`lint, typecheck and specs pass${what}: ${summary.join("; ")}`);
   const failed = failures(testRun);
   const own = failed.filter((f) => !f.known);
@@ -221,8 +222,7 @@ async function underLock(tested: string) {
 /** Moves the local target branch up to what landed, and keeps the spec map fresh. */
 function afterLanding() {
   syncLocalTarget();
-  if (!mapIsStale()) return;
-  spawn("bun", [join(dir, "scripts", "spec-map.ts")], { cwd: dir, detached: true, stdio: "ignore" }).unref();
+  if (mapIsStale(dir)) remakeMap(dir);
 }
 
 /**

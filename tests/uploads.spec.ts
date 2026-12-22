@@ -1,8 +1,26 @@
-import { expect } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { seedProjects } from "../scripts/seed-data";
-import { apart, cookieHeaders, member, mutation, origin, png, projectAction, shot, signIn, uniqueName, offset, addressOf, test } from "./support";
+import {
+  addressOf,
+  apart,
+  cookieHeaders,
+  createProject,
+  expect,
+  member,
+  mutation,
+  newModerator,
+  offset,
+  origin,
+  png,
+  projectAction,
+  shot,
+  signIn,
+  test,
+  uniqueName,
+} from "./support";
 
+/** The map where specs' own projects lie (`apart`): what's drawn here is out of the others' way. */
+const dovre = "/?kart=62.0000,9.0000,13";
 
 test("only real images are stored; members' photos stay private", async ({
   request,
@@ -26,10 +44,7 @@ test("only real images are stored; members' photos stay private", async ({
   expect(
     (await request.get(pending, { headers: cookieHeaders(stranger) })).status(),
   ).toBe(404);
-  const moderator = await member({
-    username: uniqueName(),
-    email: "upload-api-moderator@example.test",
-  });
+  const moderator = await newModerator();
   expect(
     (await upload(moderator, Buffer.from("<svg onload=alert(1)>"))).status(),
   ).toBe(415);
@@ -69,13 +84,10 @@ test("moderators add photos while creating a project; without one it shows no im
   page,
   context,
 }) => {
-  const moderator = await member({
-    username: uniqueName(),
-    email: "upload-moderator@example.test",
-  });
+  const moderator = await newModerator();
   await signIn(context, moderator);
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto("/");
+  await page.goto(dovre);
 
   async function create(title: string, photo: boolean) {
     await page.getByRole("button", { name: "Legg til prosjekt" }).click();
@@ -124,7 +136,7 @@ test("moderators add photos while creating a project; without one it shows no im
     /api%2Fuploads%2F[a-f0-9]{32}/,
   );
 
-  await page.goto("/");
+  await page.goto(dovre);
   await create(`Uten bilde ${randomUUID().slice(0, 6)}`, false);
   await expect(about).toBeVisible();
   await expect(about.locator("img")).toHaveCount(0);
@@ -136,10 +148,7 @@ test("moderators add photos while editing a project and choose the cover", async
   context,
   request,
 }) => {
-  const moderator = await member({
-    username: uniqueName(),
-    email: "upload-edit-moderator@example.test",
-  });
+  const moderator = await newModerator();
   const project = {
     ...apart(seedProjects[0]),
     id: `test-${randomUUID()}`,
@@ -149,16 +158,7 @@ test("moderators add photos while editing a project and choose the cover", async
     images: undefined,
     updates: [],
   };
-  expect(
-    (
-      await mutation(
-        request,
-        "/api/community",
-        { action: "project", create: true, project },
-        moderator,
-      )
-    ).ok(),
-  ).toBe(true);
+  await createProject(request, project, moderator);
   await signIn(context, moderator);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(`${await addressOf(project.id)}`);

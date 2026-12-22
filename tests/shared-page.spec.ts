@@ -1,6 +1,6 @@
-import { expect } from "@playwright/test";
+import { randomUUID } from "node:crypto";
 import { seedProjects } from "../scripts/seed-data";
-import { member, mutation, seedPath, test, uniqueName } from "./support";
+import { apart, createProject, expect, member, mutation, newModerator, seedPath, test, uniqueName } from "./support";
 
 const project = seedProjects[1];
 const path = seedPath(project);
@@ -59,4 +59,23 @@ test("the community's poll says nothing of who's signed in", async ({ request })
     headers: { cookie: `${person.cookie.name}=${person.cookie.value}` },
   });
   expect(await own.json()).not.toHaveProperty("signedIn");
+});
+
+test("the list a page was rendered with is there for it after a project is saved, so it hydrates as it was rendered", async ({
+  request,
+}) => {
+  const listOf = async () => (await (await request.get("/")).text()).match(/\/api\/projects\?v=[\w.-]+/)![0];
+  const url = await listOf();
+  const before = await (await request.get(url)).text();
+  const added = apart(seedProjects[0], { id: `test-${randomUUID()}` });
+  await createProject(request, added, await newModerator());
+  expect(await listOf()).not.toBe(url);
+  const again = await request.get(url);
+  expect(again.headers()["cache-control"]).toContain("immutable");
+  expect(await again.text()).toBe(before);
+  expect(before).not.toContain(added.title);
+  // One it never had is the list now, kept by no one.
+  const unknown = await request.get("/api/projects?v=ukjent");
+  expect(unknown.headers()["cache-control"]).toBe("no-store");
+  expect(await unknown.text()).toContain(added.title);
 });

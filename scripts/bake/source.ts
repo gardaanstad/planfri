@@ -3,17 +3,33 @@
  * same the map draws from today) for the overview's zooms over the region
  * the map shows, downloaded once into .dev/bake/source/<version>/ and kept.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 
-export const bakeRoot = join(import.meta.dir, "..", "..", ".dev", "bake");
+/**
+ * The specs' bake (`BAKE_FOR_SPECS=1`, scripts/test-build.ts): from the
+ * tiles and letters the repository keeps for MapLibre (public/basemap/), a
+ * few zooms, so it takes a second and nothing is fetched.
+ */
+const forSpecs = process.env.BAKE_FOR_SPECS === "1";
+const root = join(import.meta.dir, "..", "..");
+export const bakeRoot = join(root, ".dev", forSpecs ? "bake-specs" : "bake");
+const kept = join(root, "public", "basemap");
+/** The version of the tiles the repository keeps. */
+const keptVersion = () => readdirSync(kept).sort().at(-1)!;
+const readKept = (...path: string[]) => {
+  const file = `${join(kept, keptVersion(), ...path)}.gz`;
+  return existsSync(file) ? new Uint8Array(gunzipSync(readFileSync(file))) : null;
+};
+/** A font's letters as the repository keeps them, for the specs' bake. */
+export const keptLetters = (font: string, range: string) => (forSpecs ? readKept("fonts", font.toLowerCase().replaceAll(" ", "-"), `${range}.pbf`) : null);
 
 /** The region baked, in degrees: Norway and all the overview shows around it. */
 export const region = { west: -12, south: 53, east: 42, north: 72 };
 /** MapLibre's zooms baked; deeper, the tiles of the last are drawn larger. */
-export const minZoom = 0;
-export const maxZoom = 7;
+export const minZoom = forSpecs ? 2 : 0;
+export const maxZoom = forSpecs ? 5 : 7;
 
 export type TileId = { z: number; x: number; y: number };
 
@@ -36,6 +52,7 @@ export function regionTiles(): TileId[] {
 
 /** OpenFreeMap's current tiles: their address and version. */
 export async function sourceIndex() {
+  if (forSpecs) return { template: "", version: keptVersion() };
   const response = await fetch("https://tiles.openfreemap.org/planet");
   if (!response.ok) throw new Error(`OpenFreeMap's tile index answered ${response.status}`);
   const template = ((await response.json()) as { tiles: string[] }).tiles[0];
@@ -48,6 +65,7 @@ const sourceFile = (version: string, { z, x, y }: TileId) => join(bakeRoot, "sou
 
 /** A source tile's bytes, downloaded if they aren't here yet. */
 export async function sourceTile(template: string, version: string, tile: TileId): Promise<Uint8Array> {
+  if (forSpecs) return readKept(`${tile.z}`, `${tile.x}`, `${tile.y}.pbf`) ?? new Uint8Array(0);
   const file = sourceFile(version, tile);
   if (existsSync(file)) return readFileSync(file);
   const url = template.replace("{z}", `${tile.z}`).replace("{x}", `${tile.x}`).replace("{y}", `${tile.y}`);

@@ -1,8 +1,7 @@
-import { expect } from "@playwright/test";
 import sharp from "sharp";
 import { seedProjects } from "../scripts/seed-data";
 import { shareDescription } from "../app/lib/share";
-import { addressOf, origin, test } from "./support";
+import { addressOf, expect, origin, test } from "./support";
 
 // Link previewers don't run scripts, so they get every tag in the head.
 const previewer = { "User-Agent": "facebookexternalhit/1.1" };

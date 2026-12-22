@@ -1,6 +1,6 @@
-import { expect, test } from "@playwright/test";
-import { blankProject } from "../app/lib/data";
-import { matchRanges, searchIndex, searchNames, searchProjects } from "../app/lib/search";
+import { expect, test } from "bun:test";
+import { blankProject } from "../../app/lib/data";
+import { matchRanges, searchIndex, searchNames, searchProjects } from "../../app/lib/search";
 
 const projects = [
   { title: "E6 Kvænangsfjellet", city: "Nordreisa", categories: ["Vei"], developer: "Statens vegvesen" },

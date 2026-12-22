@@ -1,8 +1,7 @@
-import { expect } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { project } from "../app/lib/db/schema";
 import { openDataFields, parseBbox } from "../app/lib/open-data";
-import { db, member, mutation, origin, uniqueName, test } from "./support";
+import { db, expect, member, mutation, origin, test, uniqueName } from "./support";
 
 const geojson = `${origin}/api/data/prosjekter.geojson`;
 const csv = `${origin}/api/data/prosjekter.csv`;

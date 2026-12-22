@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "bun:test";
 import {
   areaFromWays,
   assessDrawing,
@@ -23,8 +23,8 @@ import {
   titleEnds,
   trimLine,
   wayMatches,
-} from "../app/lib/agent-drawing";
-import type { Point } from "../app/lib/data";
+} from "../../app/lib/agent-drawing";
+import type { Point } from "../../app/lib/data";
 import {
   applyTransform,
   closeMask,
@@ -45,9 +45,9 @@ import {
   transformScale,
   unproject,
   type XY,
-} from "../app/lib/georef";
-import { distance, pathLength } from "../app/lib/osm-candidates";
-import { placesNear } from "../app/lib/places";
+} from "../../app/lib/georef";
+import { distance, pathLength } from "../../app/lib/osm-candidates";
+import { placesNear } from "../../app/lib/places";
 
 // Fixtures in Innlandet, around Dovre, where no project lies.
 const metresEast = (metres: number, lat: number) =>

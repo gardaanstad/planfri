@@ -1,34 +1,32 @@
-import {
-  devices,
-  expect,
-  type Locator,
-  type Page,
-} from "@playwright/test";
+import { devices, type Locator, type Page } from "@playwright/test";
 import { seedProjects } from "../scripts/seed-data";
-import { districtCategory } from "../app/lib/categories";
-import { drawnOf, hitAt, Tier } from "../app/components/map-projects";
-import { worldOf } from "../app/components/map-view";
-import { findPlace, mainCities, placeInView, placesAt } from "../app/lib/places";
+import { findPlace, mainCities } from "../app/lib/places";
 import {
+  addressOf,
+  apart,
+  baseMapOn,
+  createProject,
+  dragMap,
+  drawnLayers,
+  expect,
   expectDropdown,
+  hoverOnMap,
   member,
+  middleOf,
   mutation,
+  newModerator,
+  onScreen,
   openOwnProfile,
   openSaved,
-  middleOf,
-  onScreen,
+  pressOnMap,
+  seedPath,
+  settled,
   shot,
   signIn,
   swipeDown,
+  test,
   touchMove,
   uniqueName,
-  addressOf,
-  apart,
-  seedPath,
-  test,
-  drawnLayers,
-  hoverOnMap,
-  pressOnMap,
 } from "./support";
 
 const project = seedProjects[0];
@@ -404,7 +402,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     await expect(projectDrawer).toBeHidden();
     await expectDrawerHeight(page, compact);
     // Folded, it stays at its top rather than scrolling to the project.
-    await page.waitForTimeout(100);
+    await settled(page);
     expect(
       await page
         .locator("[data-explorer-drawer] [data-drawer-scroll]")
@@ -834,14 +832,14 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     const opened = await at();
     await touchMove(page, { x: 160, y: 60 }, { x: 60, y: 160 }, { steps: 10 });
     await expect.poll(at).not.toEqual(opened);
-    await page.waitForTimeout(600);
+    await settled(page);
     const moved = await at();
     await page
       .getByRole("button", { name: "Lukk prosjekt", exact: true })
       .click();
     await expect(page).toHaveURL(atList);
     await expectDrawerHeight(page, compact);
-    await page.waitForTimeout(500);
+    await settled(page);
     expect(await at()).toEqual(moved);
   });
 
@@ -884,7 +882,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
       .click();
     await expect(page).toHaveURL(atList);
     await expectDrawerHeight(page, 1);
-    await page.waitForTimeout(600);
+    await settled(page);
     expect(await order()).toEqual(before.order);
     expect(await scroller.evaluate((element) => element.scrollTop)).toBe(
       before.scroll,
@@ -970,29 +968,22 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     await expectDrawerHeight(page, compact);
   });
 
-  test("panning the map folds the list down from the middle height", async ({
+  test("panning the map folds the list down from the middle height, and the credits back behind their button", async ({
     page,
   }) => {
     await page.goto("/");
     await expectDrawerHeight(page, 0.58);
     // The page hydrates before the map's code has come.
     await expect(page.locator("[data-map-view]")).toBeVisible();
-    // A finger across the map above the list, not on the list itself.
-    await touchMove(page, { x: 160, y: 100 }, { x: 100, y: 140 }, { steps: 10 });
-    await expectDrawerHeight(page, compact);
-  });
-
-  test("the map credits start folded behind a button and fold again once the map is moved", async ({
-    page,
-  }) => {
-    await page.goto("/");
     const credits = page.locator("#map-credits");
     const toggle = page.getByRole("button", { name: "Kartkilder" });
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await expect(credits).toBeHidden();
     await toggle.click();
     await expect(credits).toContainText("OpenStreetMap");
+    // A finger across the map above the list, not on the list itself.
     await touchMove(page, { x: 160, y: 100 }, { x: 100, y: 140 }, { steps: 10 });
+    await expectDrawerHeight(page, compact);
     await expect(credits).toBeHidden();
   });
 
@@ -1045,13 +1036,15 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
         type,
         touchPoints: type === "touchEnd" ? [] : [{ x: 160, y, id: 0 }],
       });
-    const tapAndDrag = async (from: number, to: number) => {
-      await touch("touchStart", from);
-      await touch("touchEnd");
-      await touch("touchStart", from);
-      for (let step = 1; step <= 8; step++) await touch("touchMove", from + ((to - from) * step) / 8);
-      await touch("touchEnd");
-    };
+    // Not waiting for each: a second press late is no double tap.
+    const tapAndDrag = (from: number, to: number) =>
+      Promise.all([
+        touch("touchStart", from),
+        touch("touchEnd"),
+        touch("touchStart", from),
+        ...Array.from({ length: 8 }, (_, step) => touch("touchMove", from + ((to - from) * (step + 1)) / 8)),
+        touch("touchEnd"),
+      ]);
     // A zoom step for every 128 pixels.
     await tapAndDrag(60, 188);
     await expect.poll(zoom).toBe(9);
@@ -1641,10 +1634,8 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
   }) => {
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.goto(oslo);
-    // The list's count narrows the sort's trigger: measured once it shows.
-    await expect(page.getByRole("status", { name: /^\d+ prosjekter?$/ })).toBeVisible();
-    // The list moves to what the map shows: measured once its rows are
-    // still.
+    await settled(page);
+    // Its rows still, too, as they move to what the map shows.
     await expect
       .poll(() =>
         listRegion(page).evaluate(
@@ -1825,22 +1816,6 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await context.close();
   });
 
-  test("the list is counted for screen readers alone, with no count row", async ({
-    page,
-  }) => {
-    await page.goto("/?kart=59.9100,10.7500,14");
-    const count = page.getByRole("status", { name: /^\d+ prosjekter?$/ });
-    // In words, to a screen reader: so many in the place.
-    await expect(count).toHaveText(/^\d+ prosjekter?$/);
-    await expect(
-      count.locator("xpath=ancestor::div[contains(@class, 'sr-only')]"),
-    ).toHaveCount(1);
-    // No row shows it, nor a way out to the place.
-    await expect(page.locator("[data-list-count]")).toHaveCount(0);
-    await expect(page.locator("[data-in-place]")).toHaveCount(0);
-    await shot(page, "list-count-place");
-  });
-
   test("the list holds the place the map is in, whatever of it is in view, and stays as the map moves", async ({
     page,
   }) => {
@@ -1855,18 +1830,23 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await page.goto("/?kart=59.9100,10.7500,14");
     await expect(place).toBeVisible();
     await expect.poll(async () => (await ids()).length).toBeGreaterThan(1);
+    await settled(page);
     const oslo = await ids();
+    // In words, to a screen reader alone: so many in the place. No row shows
+    // it, nor a way out to the place.
+    const count = page.getByRole("status", { name: /^\d+ prosjekter?$/ });
+    await expect(count).toHaveText(/^\d+ prosjekter?$/);
+    await expect(
+      count.locator("xpath=ancestor::div[contains(@class, 'sr-only')]"),
+    ).toHaveCount(1);
+    await expect(page.locator("[data-list-count]")).toHaveCount(0);
+    await expect(page.locator("[data-in-place]")).toHaveCount(0);
     // Panned within Oslo: the same rows, in the same order.
     const before = mapParam(page);
     const view = (await page.locator("[data-map-view]").boundingBox())!;
-    const from = { x: view.x + view.width - 200, y: view.y + 300 };
-    await page.mouse.move(from.x, from.y);
-    await page.mouse.down();
-    await page.mouse.move(from.x - 200, from.y + 150, { steps: 10 });
-    await page.waitForTimeout(250);
-    await page.mouse.up();
+    await dragMap(page, { x: view.x + view.width - 200, y: view.y + 300 }, { x: -200, y: 150 });
     await expect.poll(() => mapParam(page)).not.toBe(before);
-    await page.waitForTimeout(300);
+    await settled(page);
     expect(await ids()).toEqual(oslo);
     // Zoomed in where no project is, still in Oslo: the same again.
     await page.goto("/?kart=59.9900,10.8600,16");
@@ -1968,24 +1948,6 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     expect(await layout()).toEqual(before);
   });
 
-  test("signed out, the account's bar has the settings menu: dark mode and the views", async ({
-    page,
-  }) => {
-    await page.goto("/");
-    const pill = page.locator("[data-explorer-pill]");
-    await expect(pill.locator("[data-theme-toggle]")).toHaveCount(0);
-    const settings = pill.getByRole("button", { name: "Innstillinger", exact: true });
-    await expect(settings).toBeVisible();
-    const views = await openSettings(page);
-    await expect(views.getByRole("menuitemradio")).toHaveText(["Kompakt", "Utvidet"]);
-    // Signed out, nothing but dark mode and the views.
-    await expect(page.getByRole("menuitem")).toHaveCount(0);
-    const dark = page.getByRole("menuitemcheckbox", { name: "Mørk modus" });
-    await expect(dark).not.toBeChecked();
-    await dark.click();
-    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  });
-
   test("the search is a box of its own in the sidebar's bar", async ({ page }) => {
     await page.goto("/");
     const filters = page.getByRole("region", {
@@ -2085,42 +2047,6 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await page.keyboard.press("Escape");
     await expect(results).toBeHidden();
     await expect(search).toHaveValue("");
-  });
-
-  test("no strip between neighbouring tabs is dead to the pointer", async ({
-    page,
-  }) => {
-    // Every point across the gap between two neighbours hits one of them.
-    async function noDeadGap(first: Locator, second: Locator) {
-      const [a, b] = await Promise.all([first.boundingBox(), second.boundingBox()]);
-      const y = Math.round(a!.y + a!.height / 2);
-      const hits = await page.evaluate(
-        ({ from, to, y }) => {
-          const tags: string[] = [];
-          for (let x = from; x <= to; x++) {
-            const hit = document.elementFromPoint(x, y)?.closest("button");
-            tags.push(hit?.dataset.gapProbe ?? `none at ${x}`);
-          }
-          return tags;
-        },
-        { from: Math.ceil(a!.x + a!.width), to: Math.floor(b!.x), y },
-      );
-      // Neighbours that meet leave no gap at all.
-      if (b!.x - (a!.x + a!.width) < 1) return;
-      expect(hits.length).toBeGreaterThan(1);
-      expect(hits.filter((hit) => hit.startsWith("none"))).toEqual([]);
-    }
-    async function probe(first: Locator, second: Locator) {
-      await first.evaluate((element) => (element.dataset.gapProbe = "first"));
-      await second.evaluate((element) => (element.dataset.gapProbe = "second"));
-      await noDeadGap(first, second);
-    }
-    await page.goto(`${await addressOf(seedProjects[0].id)}`);
-    const tabs = page.locator("#project-sections").getByRole("button");
-    await expect(tabs.first()).toBeVisible();
-    // Below the project's head: brought into view, where the pointer can be.
-    await tabs.first().scrollIntoViewIfNeeded();
-    await probe(tabs.nth(0), tabs.nth(1));
   });
 
   test("the list switches between expanded cards and compact rows", async ({
@@ -2226,9 +2152,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     page,
   }) => {
     await page.goto(oslo);
-    // Once the map has narrowed the list to its place, the rows stay put
-    // under the pointer.
-    await expect(card(page, "Nyhavna")).toHaveCount(0);
+    await settled(page);
     const row = listRegion(page).locator(`[data-card-id="${project.id}"]`);
     const box = (await row.boundingBox())!;
     // Above the card link's reach, just under the border of the card before.
@@ -2497,10 +2421,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     page,
     request,
   }) => {
-    const moderator = await member({
-      username: uniqueName("budget"),
-      email: "budget-moderator@example.test",
-    });
+    const moderator = await newModerator();
     const tag = uniqueName("budsjett");
     const made = [
       ["middle", 2_400_000_000],
@@ -2517,13 +2438,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
         budget,
       });
       ids[name] = project.id;
-      const response = await mutation(
-        request,
-        "/api/community",
-        { action: "project", project, create: true },
-        moderator,
-      );
-      expect(response.ok(), await response.text()).toBe(true);
+      await createProject(request, project, moderator);
     }
     const expected = ["largest", "middle", "smallest", "none"].map((name) => ids[name]);
     const own = (found: (string | null)[]) =>
@@ -2593,62 +2508,26 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await expect(card(page, "Bybanen til Åsane")).toBeVisible();
     // Without a view in the URL, the explorer reopens on the last one.
     await page.goto(oslo);
-    await expect(card(page, "Nyhavna")).toHaveCount(0);
+    await settled(page);
     await page.goto("/");
     await expect
       .poll(() => mapParam(page))
       .toMatch(/^59\.9\d+,10\.7[45]\d+,13$/);
   });
 
-  test("hovering a card highlights its shape, not the other way round", async ({
+  test("hovering a card highlights its shape, with its tooltip over its middle while most of it is in sight; hovering a shape leaves the list be", async ({
     page,
   }) => {
     await page.goto(oslo);
+    await settled(page);
+    const tooltip = page.locator(".project-tooltip");
+    const path = page.locator(`[data-project-id="${project.id}"]`);
     await card(page, project.title).hover();
     // An area fills deeper and its thin outline firms up, as a district's does.
     await expectLitUp(page, project.id);
-    // The list stays put when a shape is hovered.
-    const list = listRegion(page);
-    const top = await list.evaluate((element) => element.scrollTop);
-    await hoverOnMap(page, "regjeringskvartalet");
-    await page.waitForTimeout(300);
-    expect(await list.evaluate((element) => element.scrollTop)).toBe(top);
-  });
-
-  test("a project opened from the map closes back to the list scrolled as it was", async ({
-    page,
-  }) => {
-    await page.goto(oslo);
-    const list = listRegion(page);
-    // Once the list has narrowed to the place the map shows, and its rows
-    // are still.
-    await expect(page.getByRole("button", { name: "Sted: Oslo", exact: true })).toBeVisible();
-    await expect
-      .poll(() => list.evaluate((element) => element.getAnimations({ subtree: true }).length))
-      .toBe(0);
-    await list.evaluate((element) => (element.scrollTop = element.scrollHeight));
-    const top = await list.evaluate((element) => element.scrollTop);
-    // Its card is out of sight above.
-    await expect(card(page, project.title)).not.toBeInViewport();
-    await pressOnMap(page, project.id);
-    await expect(page).toHaveURL(atProject);
-    await page.getByRole("button", { name: "Lukk prosjekt", exact: true }).click();
-    await expect(page).toHaveURL(atList);
-    await page.waitForTimeout(300);
-    expect(await list.evaluate((element) => element.scrollTop)).toBe(top);
-  });
-
-  test("hovering a card shows its tooltip over the middle of its shape", async ({
-    page,
-  }) => {
-    await page.goto(oslo);
-    const tooltip = page.locator(".project-tooltip");
-    await card(page, project.title).hover();
     await expect(tooltip).toHaveCount(1);
     await expect(tooltip).toContainText(project.title);
-    const shape = (await page
-      .locator(`[data-project-id="${project.id}"]`)
-      .boundingBox())!;
+    const shape = (await path.boundingBox())!;
     const box = (await tooltip.boundingBox())!;
     // Centred just above the shape, pointing down at it.
     expect(
@@ -2659,9 +2538,47 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await shot(page, "card-hover-tooltip");
     await page.mouse.move(1000, 790);
     await expect(tooltip).toHaveCount(0);
+
+    // The list stays put when a shape is hovered.
+    const list = listRegion(page);
+    const top = await list.evaluate((element) => element.scrollTop);
+    await hoverOnMap(page, "regjeringskvartalet");
+    await expect(page.locator(".project-tooltip", { hasText: "Nytt regjeringskvartal" })).toBeVisible();
+    expect(await list.evaluate((element) => element.scrollTop)).toBe(top);
+
+    // Dragged until only a sliver of the shape is left by the sidebar, its
+    // card lights it up without a tooltip.
+    const view = (await page.locator("[data-map-view]").boundingBox())!;
+    await dragMap(
+      page,
+      { x: view.x + view.width - 60, y: view.y + view.height / 2 },
+      { x: -(shape.x - view.x) - shape.width * 0.8, y: 0 },
+    );
+    await expect(tooltip).toHaveCount(0);
+    await card(page, project.title).hover();
+    await expectLitUp(page, project.id);
+    await expect(tooltip).toHaveCount(0);
   });
 
-  test("a shape's tooltip goes away while the map is dragged", async ({
+  test("a project opened from the map closes back to the list scrolled as it was", async ({
+    page,
+  }) => {
+    await page.goto(oslo);
+    const list = listRegion(page);
+    await settled(page);
+    await list.evaluate((element) => (element.scrollTop = element.scrollHeight));
+    const top = await list.evaluate((element) => element.scrollTop);
+    // Its card is out of sight above.
+    await expect(card(page, project.title)).not.toBeInViewport();
+    await pressOnMap(page, project.id);
+    await expect(page).toHaveURL(atProject);
+    await page.getByRole("button", { name: "Lukk prosjekt", exact: true }).click();
+    await expect(page).toHaveURL(atList);
+    await settled(page);
+    expect(await list.evaluate((element) => element.scrollTop)).toBe(top);
+  });
+
+  test("a shape's tooltip goes away while the map is dragged, and stays at the pointer as it's pressed", async ({
     page,
   }) => {
     await page.goto(oslo);
@@ -2682,26 +2599,15 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await expect(tooltip).toHaveCount(0);
     // Held still, so the map doesn't glide on, and released over the shape,
     // which rode along with the pointer: it's back.
-    await page.waitForTimeout(250);
+    await page.waitForTimeout(180);
     await page.mouse.up();
     await page.mouse.move(x - 58, y - 38);
     await expect(tooltip).toContainText(project.title);
-  });
 
-  test("pressing a shape keeps its tooltip at the pointer", async ({ page }) => {
-    await page.goto(oslo);
-    // The pointer starts at the window's corner, over the map now that it
-    // runs on under the sidebar, and may hover what lies there: off it, on
-    // the account's pill, nothing shows.
-    await page.mouse.move(250, 770);
-    await expect(page.locator(".project-tooltip")).toHaveCount(0);
-    const tooltip = page.locator(".project-tooltip");
-    const shape = page.locator(`[data-project-id="${project.id}"]`);
-    const box = (await shape.boundingBox())!;
-    // Off its middle, where a tooltip opened by focus would sit.
-    const x = box.x + box.width * 0.3;
-    const y = box.y + box.height * 0.6;
-    await page.mouse.move(x, y);
+    // Off the shape's middle, where a tooltip opened by focus would sit.
+    await settled(page);
+    const moved = (await shape.boundingBox())!;
+    await page.mouse.move(moved.x + moved.width * 0.3, moved.y + moved.height * 0.6, { steps: 2 });
     await expect(tooltip).toContainText(project.title);
     const at = (await tooltip.boundingBox())!;
     await page.mouse.down();
@@ -2709,34 +2615,6 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     expect(await tooltip.boundingBox()).toEqual(at);
     await page.mouse.up();
     await expect(page).toHaveURL(atProject);
-  });
-
-  test("hovering a card shows no tooltip while most of its shape is out of sight", async ({
-    page,
-  }) => {
-    await page.goto(oslo);
-    const tooltip = page.locator(".project-tooltip");
-    const path = page.locator(`[data-project-id="${project.id}"]`);
-    await card(page, project.title).hover();
-    await expect(tooltip).toHaveCount(1);
-    await page.mouse.move(1000, 790);
-    await expect(tooltip).toHaveCount(0);
-    // Dragged until only a sliver of the shape is left by the sidebar.
-    const view = (await page.locator("[data-map-view]").boundingBox())!;
-    const shape = (await path.boundingBox())!;
-    const from = { x: view.x + view.width - 60, y: view.y + view.height / 2 };
-    await page.mouse.move(from.x, from.y);
-    await page.mouse.down();
-    await page.mouse.move(
-      from.x - (shape.x - view.x) - shape.width * 0.8,
-      from.y,
-      { steps: 12 },
-    );
-    await page.mouse.up();
-    await card(page, project.title).hover();
-    await expectLitUp(page, project.id);
-    await page.waitForTimeout(300);
-    await expect(tooltip).toHaveCount(0);
   });
 
   test("filtering draws only the shapes that come and go", async ({ page }) => {
@@ -2761,6 +2639,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     page,
   }) => {
     await page.goto("/?kart=59.9100,10.7500,10");
+    await settled(page);
     const group = page.locator(`.project-cluster[data-cluster~="${project.id}"]`);
     await expect(group).toBeVisible();
     // Hovering touches the existing markers; nothing is redrawn. (What
@@ -2918,14 +2797,8 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     const shape = page.locator(`[data-project-id="${project.id}"]`);
     const before = (await shape.boundingBox())!;
     const view = (await page.locator("[data-map-view]").boundingBox())!;
-    const from = { x: view.x + view.width - 200, y: view.y + 200 };
     const by = { x: -120, y: 80 };
-    await page.mouse.move(from.x, from.y);
-    await page.mouse.down();
-    await page.mouse.move(from.x + by.x, from.y + by.y, { steps: 10 });
-    // Held still, so the map doesn't glide on after.
-    await page.waitForTimeout(250);
-    await page.mouse.up();
+    await dragMap(page, { x: view.x + view.width - 200, y: view.y + 200 }, by);
     await expect
       .poll(async () => {
         const box = (await shape.boundingBox())!;
@@ -2937,13 +2810,6 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await expect(page).toHaveURL(atProject);
   });
 
-  test("a view in a link opens at the scale it always did", async ({ page }) => {
-    // The map's zoom is 256-pixel tiles' (as when it was Leaflet), not MapLibre's.
-    await page.goto("/?kart=59.9100,10.7500,13");
-    await expect(page.locator("[data-map-scale]")).toHaveText("500 m");
-    expect(mapParam(page)).toMatch(/,13$/);
-  });
-
   test("a project closed after the map was moved leaves the map there", async ({
     page,
   }) => {
@@ -2952,7 +2818,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await expect(page).toHaveURL(atProject);
     const map = page.locator("[data-map-view]");
     // Framed on the project, then dragged by hand.
-    await page.waitForTimeout(400);
+    await settled(page);
     const framed = mapParam(page);
     const box = (await map.boundingBox())!;
     await page.mouse.move(box.x + box.width - 120, box.y + 120);
@@ -2960,13 +2826,13 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await page.mouse.move(box.x + box.width - 320, box.y + 260, { steps: 10 });
     await page.mouse.up();
     await expect.poll(() => mapParam(page)).not.toBe(framed);
-    await page.waitForTimeout(600);
+    await settled(page);
     const moved = mapParam(page);
     await page.getByRole("button", { name: "Lukk prosjekt", exact: true }).click();
     await expect(page).toHaveURL(atList);
     // The URL takes the view back from the history entry once the step lands.
     await expect.poll(() => mapParam(page)).toBe(moved);
-    await page.waitForTimeout(500);
+    await settled(page);
     expect(mapParam(page)).toBe(moved);
   });
 
@@ -3073,33 +2939,23 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await expect(page).toHaveURL(/\/prosjekt\/e39-rogfast\?/);
   });
 
-  test("zoomed out, an area shows as its dot alone", async ({ page }) => {
-    const area = page.locator('[data-project-id="bispevika-sor"]');
-    const dot = page.locator('[data-project-dot="bispevika-sor"]');
-    await page.goto("/?kart=59.9035,10.7608,12.5");
-    await expect(area).toBeVisible();
-    await expect(dot).toHaveCount(0);
-    await page.goto("/?kart=59.9035,10.7608,11.5");
-    await expect(dot).toBeVisible();
-    await expect(area).toBeHidden();
-    await dot.focus();
-    await page.keyboard.press("Enter");
-    await expect(page).toHaveURL(/\/prosjekt\/bispevika-sor\?/);
-  });
-
-  test("zoomed out, a smaller project becomes its dot sooner", async ({
+  test("zoomed out, an area shows as its dot alone, a smaller project sooner than a larger", async ({
     page,
   }) => {
-    const small = page.locator('[data-project-dot="oslo-horisont"]');
-    const large = page.locator('[data-project-id="bispevika-sor"]');
+    const shape = (id: string) => page.locator(`[data-project-id="${id}"]`);
+    const dot = (id: string) => page.locator(`[data-project-dot="${id}"]`);
     await page.goto("/?kart=59.9100,10.7500,12.5");
-    await expect(small).toBeVisible();
-    await expect(large).toBeVisible();
-    const short = page.locator('[data-project-dot="akerselva"]');
-    const long = page.locator('[data-project-id="fornebubanen"]');
+    await expect(shape("bispevika-sor")).toBeVisible();
+    await expect(dot("bispevika-sor")).toHaveCount(0);
+    await expect(dot("oslo-horisont")).toBeVisible();
     await page.goto("/?kart=59.9100,10.7500,11");
-    await expect(short).toBeVisible();
-    await expect(long).toBeVisible();
+    await expect(dot("bispevika-sor")).toBeVisible();
+    await expect(shape("bispevika-sor")).toBeHidden();
+    await expect(dot("akerselva")).toBeVisible();
+    await expect(shape("fornebubanen")).toBeVisible();
+    await dot("bispevika-sor").focus();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/\/prosjekt\/bispevika-sor\?/);
   });
 
   test("the list panel resizes by pointer and keyboard, and remembers it", async ({
@@ -3246,7 +3102,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
   test("a narrow sidebar keeps titles to two lines, whole in a tooltip", async ({
     page,
   }) => {
-    await page.goto("/");
+    await page.goto(oslo);
     const handle = page.getByRole("separator", {
       name: "Bredde på prosjektlisten",
     });
@@ -3268,9 +3124,8 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     }
     // The expanded view's photos come in a part of their own: once they're
     // in, the cards stay put under the pointer.
-    await expect(
-      page.locator("[data-card-id]").nth(1).getByRole("group", { name: /^Bilder av / }),
-    ).toBeVisible();
+    await expect(listRegion(page).getByRole("group", { name: /^Bilder av / }).first()).toBeVisible();
+    await settled(page);
     // A title shown whole needs no tooltip.
     const tooltip = page.locator("[role=tooltip][popover]");
     const [first, second] = [titles.nth(0), titles.nth(1)];
@@ -3302,10 +3157,10 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
   }) => {
     await page.goto(oslo);
     const list = listRegion(page);
-    // Wait for the map to narrow the list to its view.
+    await settled(page);
     await expect(card(page, "Nyhavna")).toHaveCount(0);
-    const target = list.locator("[data-card-id]").last();
-    const id = await target.getAttribute("data-card-id");
+    const id = await list.locator("[data-card-id]").last().getAttribute("data-card-id");
+    const target = list.locator(`[data-card-id="${id}"]`);
     await target.scrollIntoViewIfNeeded();
     const scrolled = await list.evaluate((element) => element.scrollTop);
     expect(scrolled).toBeGreaterThan(0);
@@ -3354,9 +3209,12 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     // As it was, give or take the URL's last decimal: flying back from a
     // project framed further out can land a few metres off.
     await expect.poll(() => nearView(mapParam(page) ?? "", listView ?? "")).toBe(true);
+    // Scrolled as it was: within a row, as a comment made meanwhile can add
+    // a line to one, or take it off.
     await expect
-      .poll(() => list.evaluate((element) => element.scrollTop))
-      .toBe(scrolled);
+      .poll(async () => Math.abs((await list.evaluate((element) => element.scrollTop)) - scrolled))
+      .toBeLessThan(60);
+    await expect(target).toBeInViewport();
     await expect(target.getByRole("link").first()).toBeFocused();
     // Browser history and reloads keep working on project URLs.
     await target.getByRole("link").first().click();
@@ -3451,19 +3309,30 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     expect(await mapWidth()).toBe(1280);
   });
 
-  test("the OpenStreetMap map loads, and the overview again after it", async ({ page }) => {
-    await page.addInitScript(() => localStorage.setItem("planfri:basemap", "on"));
+  test("the map draws its own overview and streets, OpenStreetMap's map, and its own again", async ({ page }) => {
+    const asked = await baseMapOn(page);
     await page.goto(oslo);
     const basemap = page.locator("[data-basemap]");
-    await expect(basemap).toHaveAttribute("data-basemap", "idle", { timeout: 20_000 });
+    await expect(basemap).toHaveAttribute("data-basemap", "idle");
+    // A view in a link opens at the scale it always did: the address's zoom
+    // is 256-pixel tiles' (as when the map was Leaflet), not MapLibre's.
+    await expect(page.locator("[data-map-scale]")).toHaveText("500 m");
+    expect(mapParam(page)).toMatch(/,13$/);
+    // By its own renderer, not MapLibre, which stands in for it where it can't draw.
+    expect(
+      await page.locator("[data-map-view]").evaluate((element) => "ownMapForTests" in element),
+    ).toBe(true);
+    expect(asked.streets).toBeGreaterThan(0);
+    expect(asked.osm).toBe(0);
     await page.getByRole("button", { name: "Kartlag", exact: true }).click();
     await page.getByRole("button", { name: "OpenStreetMap", exact: true }).click();
     await expect(basemap).toHaveAttribute("data-map-style", "osm");
-    await expect(basemap).toHaveAttribute("data-basemap", "idle", { timeout: 20_000 });
+    await expect(basemap).toHaveAttribute("data-basemap", "idle");
+    expect(asked.osm).toBeGreaterThan(0);
     // The menu stays open while layers are compared.
     await page.getByRole("button", { name: "Oversiktskart", exact: true }).click();
     await expect(basemap).toHaveAttribute("data-map-style", "standard");
-    await expect(basemap).toHaveAttribute("data-basemap", "idle", { timeout: 20_000 });
+    await expect(basemap).toHaveAttribute("data-basemap", "idle");
     await expect(page.getByText("Kartet kunne ikke lastes")).toHaveCount(0);
   });
 
@@ -3507,44 +3376,16 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await expect(panel).toHaveAttribute("data-sidebar-mode", "collapsed");
     await page.getByRole("button", { name: "Vis prosjektlisten", exact: true }).click();
     await expect(panel).toHaveAttribute("data-sidebar-mode", "normal");
-    await page.waitForTimeout(500);
+    // Its slide over.
+    await expect
+      .poll(() => panel.evaluate((element) => element.getAnimations({ subtree: true }).length))
+      .toBe(0);
+    await settled(page);
     // The first entry is from before.
     expect(
       await page.evaluate(() => (window as unknown as { sizes: number[] }).sizes),
     ).toEqual([1280]);
   });
-});
-
-test("a view is named for the place most of its projects are in; each city is its own place", () => {
-  const oslo = placesAt([59.91, 10.75]);
-  const baerum = placesAt([59.9, 10.53]);
-  const bergen = placesAt([60.39, 5.32]);
-  const vestland = placesAt([61.2, 6.0]);
-  expect(placeInView([oslo, oslo, baerum], 12)).toBe("Oslo");
-  expect(placeInView([baerum, baerum, oslo], 12)).toBe("Bærum");
-  // None holding most of them: the one holding the most, a main city first.
-  expect(placeInView([oslo, baerum], 12)).toBe("Oslo");
-  expect(placeInView([oslo, baerum, baerum, bergen, bergen], 12)).toBe("Bergen");
-  expect(placeInView([oslo, oslo], 12)).toBe("Oslo");
-  // A city and its county is the city's, not both.
-  expect(placeInView([bergen, bergen, vestland], 12)).toBe("Bergen");
-  // Zoomed out, only the place named already stays named.
-  expect(placeInView([oslo, baerum], 10, "", 11)).toBe("");
-  expect(placeInView([oslo, baerum], 10, "Oslo", 10)).toBe("Oslo");
-  // A view with no projects in it is in the place around it that has some.
-  const withProjects = new Set(["Oslo", "Bergen", "Vestland"]);
-  const around = (center: [number, number]) => ({ center, withProjects });
-  expect(placeInView([], 16, "", 16, around([59.99, 10.86]))).toBe("Oslo");
-  expect(placeInView([], 16, "", 16, around([60.37, 5.33]))).toBe("Bergen");
-  expect(placeInView([], 16, "", 16, around([61.5, 6.5]))).toBe("Vestland");
-  expect(placeInView([], 16, "", 16, around([63.41, 10.4]))).toBe("");
-  expect(placeInView([], 10, "", 11, around([59.99, 10.86]))).toBe("");
-  expect(placeInView([], 10, "Oslo", 10, around([59.99, 10.86]))).toBe("Oslo");
-  expect(placesAt([58.85, 5.74])).toEqual([
-    "Sandnes",
-    "Rogaland",
-  ]);
-  expect(placesAt([58.97, 5.73])[0]).toBe("Stavanger");
 });
 
 test.describe("the place menu", () => {
@@ -3723,12 +3564,14 @@ test.describe("the place follows the map", () => {
         const frames: Frame[] = [];
         (window as unknown as { frames_: Frame[] }).frames_ = frames;
         const sample = () => {
-          frames.push({
-            text: label.textContent,
-            fits: label.scrollWidth <= label.clientWidth,
-            overflow: getComputedStyle(label).textOverflow,
-            fading: label.getAnimations().length > 0,
-          });
+          const text = label.textContent;
+          if (text === "Vestland")
+            frames.push({
+              text,
+              fits: label.scrollWidth <= label.clientWidth,
+              overflow: getComputedStyle(label).textOverflow,
+              fading: label.getAnimations().length > 0,
+            });
           if (frames.length < 40) requestAnimationFrame(sample);
         };
         requestAnimationFrame(sample);
@@ -3743,9 +3586,7 @@ test.describe("the place follows the map", () => {
           () => (window as unknown as { frames_: Frame[] }).frames_,
         );
       await expect.poll(async () => (await read()).length).toBe(40);
-      const after = (await read()).filter(
-        (frame) => frame.text === "Vestland",
-      );
+      const after = await read();
       // The new words show at once, without fading in. While the pill is
       // too narrow for them they're clipped at its edge, not ended in "…".
       expect(after.some((frame) => !frame.fits)).toBe(true);
@@ -3756,11 +3597,12 @@ test.describe("the place follows the map", () => {
       expect(after.at(-1)).toMatchObject({ fits: true, overflow: "ellipsis" });
     });
 
-    test("a place named late in a slow frame resizes its pill at once", async ({
+    test("a linked place frames the map; another named late in a slow frame resizes its pill at once", async ({
       page,
     }) => {
       await page.goto("/?sted=Vestland");
       await expect.poll(() => latOf(page)).toBeCloseTo(60.9, 0);
+      await expect(listed(page, "Bybanen til Åsane")).toBeVisible();
       await place(page, "Vestland").click();
       const option = page
         .getByRole("listbox", { name: "Sted", exact: true })
@@ -3789,12 +3631,6 @@ test.describe("the place follows the map", () => {
       await expect(place(page, "Oslo")).toHaveText("Oslo");
     });
 
-    test("a linked place frames the map", async ({ page }) => {
-      await page.goto("/?sted=Trondheim");
-      await expect(place(page, "Trondheim")).toBeVisible();
-      await expect.poll(() => latOf(page)).toBeCloseTo(63.41, 1);
-      await expect(listed(page, "Nyhavna")).toBeVisible();
-    });
   });
 
   test.describe("mobile", () => {
@@ -3859,6 +3695,32 @@ test.describe("the place follows the map", () => {
       await framedAbove();
     });
 
+    test("a map that comes while a sheet is open is as large as the screen, not as the page pushed back behind it", async ({
+      page,
+    }) => {
+      let come = () => {};
+      const opened = new Promise<void>((resolve) => (come = resolve));
+      await page.route("**/assets/map-shell-*.js", async (route) => {
+        await opened;
+        await route.continue();
+      });
+      await page.goto("/");
+      await page
+        .locator("[data-explorer-drawer]")
+        .getByRole("button", { name: "Sted: Norge", exact: true })
+        .click();
+      await expect(page.getByRole("listbox", { name: "Sted", exact: true })).toBeVisible();
+      await expect(page.locator("html")).toHaveAttribute("data-pushed");
+      come();
+      const map = page.locator("[data-map-canvas]");
+      await expect(map).toBeAttached();
+      await page.keyboard.press("Escape");
+      await expect(page.locator("html")).not.toHaveAttribute("data-pushed");
+      await expect
+        .poll(() => map.evaluate((canvas) => [canvas.getBoundingClientRect().width, canvas.getBoundingClientRect().height].map(Math.round)))
+        .toEqual([390, 844]);
+    });
+
     test("the compact drawer names the place the map shows above it", async ({
       page,
     }) => {
@@ -3905,10 +3767,7 @@ test.describe("desktop sidebar panels", () => {
     page,
     context,
   }) => {
-    const moderator = await member({
-      username: uniqueName("panel"),
-      email: "panel-moderator@example.test",
-    });
+    const moderator = await newModerator();
     await signIn(context, moderator);
     await page.goto("/?kart=59.9100,10.7500,13");
     const list = page.getByRole("region", { name: "Prosjektliste", exact: true });
@@ -4101,7 +3960,11 @@ test("search, filters, saving and menus act as the mouse goes down", async ({
 
   // A card's save, in the expanded view, then the project's.
   await chooseView(page, "Utvidet");
-  const card = page.locator("[data-card-id]").first();
+  const card = page.locator(`[data-card-id="${project.id}"]`);
+  // Its photos come in a part of their own, and push what's under them down.
+  await expect(card.getByRole("group", { name: /^Bilder av / })).toBeVisible();
+  await card.locator("[data-save]").scrollIntoViewIfNeeded();
+  await settled(page);
   const cardSave = card.locator("[data-save]");
   await press(cardSave);
   await expect(cardSave).toHaveAttribute("aria-pressed", "true");
@@ -4125,7 +3988,7 @@ test("search, filters, saving and menus act as the mouse goes down", async ({
 test.describe("the first visit", () => {
   test.use({
     viewport: { width: 1280, height: 800 },
-    storageState: { cookies: [], origins: [] },
+    firstVisit: true,
   });
 
   test("welcomes at the top of the list until closed", async ({ page }) => {
@@ -4175,60 +4038,4 @@ test.describe("the first visit", () => {
       await expect.poll(measure).toBe(true);
       await shot(page, `welcome-${width}`);
     });
-});
-
-test("a press on the map finds what's drawn on top", () => {
-  const seed = seedProjects[0];
-  const at: [number, number] = [62, 9];
-  const cross = (id: string, status: "planned" | "proposed", overrides: Partial<typeof seed> = {}) =>
-    drawnOf({
-      ...apart(seed, { id, status, geometryType: "line", categories: [], ...overrides }),
-      geometry: [
-        [at[0] - 0.01, at[1]],
-        [at[0] + 0.01, at[1]],
-      ],
-    });
-  const decided = cross("decided", "planned");
-  const proposed = cross("proposed", "proposed");
-  const other = cross("other", "proposed");
-  const area = drawnOf(apart(seed, { id: "area", status: "planned", categories: [] }));
-  const district = drawnOf(apart(seed, { id: "district", status: "planned", categories: [districtCategory] }));
-  const point = worldOf(at);
-  const zoom = 15;
-  const entry = (drawn: ReturnType<typeof drawnOf>, shape: Tier, dot: Tier = Tier.Hidden, order = 0) => ({
-    drawn,
-    shape,
-    dot,
-    grown: false,
-    order,
-  });
-  const hit = (...candidates: ReturnType<typeof entry>[]) => hitAt(point, zoom, candidates, 9);
-  // A decided alignment over a proposal; a hovered proposal over the other
-  // proposals, still under what's decided; an open one over all.
-  expect(hit(entry(proposed, Tier.Base), entry(decided, Tier.Base))?.drawn.project.id).toBe("decided");
-  expect(hit(entry(proposed, Tier.Raised), entry(other, Tier.Base, Tier.Hidden, 1))?.drawn.project.id).toBe(
-    "proposed",
-  );
-  expect(hit(entry(decided, Tier.Base), entry(proposed, Tier.Raised))?.drawn.project.id).toBe("decided");
-  expect(hit(entry(decided, Tier.Base), entry(proposed, Tier.Top))?.drawn.project.id).toBe("proposed");
-  // An alignment over an area, an area over a district's inside.
-  expect(hit(entry(area, Tier.Base), entry(decided, Tier.Base))?.drawn.project.id).toBe("decided");
-  expect(hit(entry(district, Tier.Base), entry(area, Tier.Base))).toMatchObject({ part: "shape" });
-  expect(hit(entry(district, Tier.Base))).toMatchObject({ part: "inside" });
-  // A dot over every shape.
-  const dotted = { ...decided, anchor: point };
-  expect(hit(entry(area, Tier.Top), entry(dotted, Tier.Hidden, Tier.Base))).toMatchObject({ part: "dot" });
-  // A pointer's reach: 9 pixels misses a line 12 away, a finger's 24 doesn't.
-  const off: [number, number] = [point[0] + 12 / 2 ** zoom, point[1]];
-  expect(hitAt(off, zoom, [entry(decided, Tier.Base)], 9)).toBeNull();
-  expect(hitAt(off, zoom, [entry(decided, Tier.Base)], 24)?.drawn.project.id).toBe("decided");
-  // Of two lines within a finger's reach, the nearer, though the other lies
-  // on top where they meet; a dot too, a little to its side.
-  const beside = { ...decided, world: decided.world.map(([x, y]): [number, number] => [x + 20 / 2 ** zoom, y]), box: decided.box && ([decided.box[0], decided.box[1], decided.box[2] + 20 / 2 ** zoom, decided.box[3]] as typeof decided.box) };
-  expect(hitAt(point, zoom, [entry(beside, Tier.Base), entry(proposed, Tier.Base)], 24)?.drawn.project.id).toBe("proposed");
-  const near = { ...decided, anchor: [point[0] + 16 / 2 ** zoom, point[1]] as [number, number] };
-  expect(hitAt(point, zoom, [entry(near, Tier.Hidden, Tier.Base)], 24)).toMatchObject({ part: "dot" });
-  expect(hitAt(point, zoom, [entry(near, Tier.Hidden, Tier.Base)], 9)).toBeNull();
-  // A line a little off over the district it runs through, a mouse's or a finger's.
-  expect(hitAt([point[0] + 8 / 2 ** zoom, point[1]], zoom, [entry(district, Tier.Base), entry(decided, Tier.Base)], 9)?.drawn.project.id).toBe("decided");
 });

@@ -1,21 +1,22 @@
-import { expect, type APIRequestContext, type Page } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { seedProjects } from "../scripts/seed-data";
 import type { Unread } from "../app/lib/unread";
 import type { AlertPage } from "../app/lib/alerts";
 import { alert } from "../app/lib/db/schema";
 import {
+  addressOf,
   cookieHeaders,
   db,
+  expect,
   member,
   mutation,
   openAccountPlace,
   openSaved,
   shot,
   signIn,
-  uniqueName,
-  addressOf,
   test,
+  uniqueName,
 } from "./support";
 
 // Projects no other spec comments on, one set per test, so each test's

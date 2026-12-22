@@ -1,12 +1,12 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "bun:test";
 import {
   categories,
   categoryTree,
   normalizeCategories,
   retiredCategories,
-} from "../app/lib/categories";
-import { projectFields } from "../app/lib/community-rules";
-import { parseExploreState } from "../app/lib/explore-state";
+} from "../../app/lib/categories";
+import { projectFields } from "../../app/lib/community-rules";
+import { parseExploreState } from "../../app/lib/explore-state";
 
 test("names are unique across the tree", () => {
   expect(new Set(categories).size).toBe(categories.length);

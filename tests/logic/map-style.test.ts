@@ -1,6 +1,6 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "bun:test";
 import { featureFilter, latest, normalizePropertyExpression } from "@maplibre/maplibre-gl-style-spec";
-import { compileStyle, type EvalFeature, overviewStyle, readProperties, rgba, writtenStyle } from "../scripts/bake/style";
+import { compileStyle, type EvalFeature, overviewStyle, readProperties, rgba, writtenStyle } from "../../scripts/bake/style";
 
 // The renderer evaluates the base map's style with code of its own
 // (gl-map/vector/style.ts), a tenth of the style-spec's bytes: it has to

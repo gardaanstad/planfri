@@ -1,30 +1,25 @@
-import { expect, type APIRequestContext } from "@playwright/test";
+import type { APIRequestContext } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import type { ProjectHistory } from "../app/lib/history";
 import type { Project } from "../app/lib/data";
-import {
-  budgetDrift,
-  budgetDriftText,
-  figureHistory,
-  yearDrift,
-  yearDriftText,
-} from "../app/lib/drift";
 import { seedProjects } from "../scripts/seed-data";
 import { eq } from "drizzle-orm";
 import { project as projectTable, projectRevision } from "../app/lib/db/schema";
 import {
+  addressOf,
+  apart,
   cookieHeaders,
   db,
-  apart,
   dueIn,
+  expect,
   member,
-  phased,
   mutation,
+  newModerator,
+  phased,
   projectAction,
   signIn,
-  uniqueName,
-  addressOf,
   test,
+  uniqueName,
 } from "./support";
 
 type Account = Awaited<ReturnType<typeof member>>;
@@ -73,67 +68,10 @@ async function readProject(request: APIRequestContext, id: string) {
   return (data.projects as Project[]).find((project) => project.id === id);
 }
 
-test("drift reads from estimates and recorded changes as one history", () => {
-  const space = /\s/g;
-  const project = {
-    budget: 7_800_000_000,
-    budgetEstimates: [
-      { value: 4_200_000_000, date: "2022", source: "https://example.no/a" },
-    ],
-    recorded: {
-      budget: [
-        { value: 4_200_000_000, at: "2026-02-01T00:00:00.000Z" },
-        { value: 7_800_000_000, at: "2026-06-01T00:00:00.000Z", via: "kari" },
-      ],
-      year: [],
-    },
-    status: "construction" as const,
-    year: "2029",
-    yearEstimates: [
-      { value: "2025", date: "2019", source: "https://example.no/b" },
-      { value: "2027", date: "2023-04", source: "https://example.no/c" },
-    ],
-  };
-  const budget = budgetDrift(project)!;
-  // The same figure recorded later joins the hand-entered one.
-  expect(budget.figures.map((figure) => figure.value)).toEqual([
-    4_200_000_000, 7_800_000_000,
-  ]);
-  expect(budget.figures[1].via).toBe("kari");
-  expect(budgetDriftText(budget)?.replace(space, " ")).toBe("+86 % siden 2022");
-  expect(yearDriftText(yearDrift(project)!)).toBe("først 2025");
-  // Back where it began, or never changed: nothing to say.
-  expect(
-    budgetDriftText(
-      figureHistory(5e8, [{ value: 5e8, date: "2020", source: "https://x.no" }], [
-        { value: 6e8, at: "2026-01-01T00:00:00.000Z" },
-        { value: 5e8, at: "2026-02-01T00:00:00.000Z" },
-      ])!,
-    ),
-  ).toBeUndefined();
-  expect(budgetDrift({ budget: 5e8 })).toBeUndefined();
-  // A smaller budget says so.
-  expect(
-    budgetDriftText(
-      budgetDrift({
-        budget: 180_000_000,
-        budgetEstimates: [
-          { value: 240_000_000, date: "2023", source: "https://x.no" },
-        ],
-      })!,
-    )?.replace(space, " "),
-  ).toBe("−25 % siden 2023");
-  // A proposal has no year to drift.
-  expect(yearDrift({ ...project, status: "proposed" })).toBeUndefined();
-});
-
 test("every change records a revision, kept as a trail once deleted", async ({
   request,
 }) => {
-  const moderator = await member({
-    username: uniqueName(),
-    email: "history-moderator@example.test",
-  });
+  const moderator = await newModerator();
   const person = await member({ username: uniqueName() });
   const created = await save(request, moderator, freshProject(), true);
   const id = created.id;
@@ -254,10 +192,7 @@ test("every change records a revision, kept as a trail once deleted", async ({
 test("the drift summary is stored with the project as each revision is written", async ({
   request,
 }) => {
-  const moderator = await member({
-    username: uniqueName(),
-    email: "history-summary-moderator@example.test",
-  });
+  const moderator = await newModerator();
   const stored = async (id: string) =>
     (
       await db
@@ -320,10 +255,7 @@ test("a project shows how its budget and year drifted, and its changes", async (
   context,
   request,
 }) => {
-  const moderator = await member({
-    username: uniqueName(),
-    email: "history-ui-moderator@example.test",
-  });
+  const moderator = await newModerator();
   const created = await save(
     request,
     moderator,
@@ -358,15 +290,7 @@ test("a project shows how its budget and year drifted, and its changes", async (
   await expect(
     meta.locator("[data-phase='completed'] [data-year-drift]"),
   ).toHaveText("(først 2025)");
-  // Pressed, it lists every figure, newest first, with where it's from. The
-  // server renders the button; React takes it over as it hydrates.
-  await expect
-    .poll(() =>
-      drift.evaluate((element) =>
-        Object.keys(element).some((key) => key.startsWith("__reactProps")),
-      ),
-    )
-    .toBe(true);
+  // Pressed, it lists every figure, newest first, with where it's from.
   await drift.click();
   const popover = page.getByRole("dialog", { name: "Budsjett" });
   await expect(popover).toBeVisible();
@@ -405,10 +329,7 @@ test("the figure line shows the budget whole, its drift after it, at any width",
   page,
   request,
 }) => {
-  const moderator = await member({
-    username: uniqueName(),
-    email: "history-meta-moderator@example.test",
-  });
+  const moderator = await newModerator();
   const created = await save(
     request,
     moderator,

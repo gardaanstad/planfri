@@ -1,12 +1,5 @@
-import { expect, type Page } from "@playwright/test";
-import manifest from "../app/components/map-still.json";
-import { stillInputs } from "../scripts/map-still-inputs";
-import { test } from "./support";
-
-test("the map's still is drawn from the map as it is", () => {
-  // Otherwise the map's first view jumps as it takes over from its still.
-  expect(manifest.inputs, "the still is stale: draw it again with `bun scripts/map-still.ts`").toBe(stillInputs());
-});
+import type { Page } from "@playwright/test";
+import { baseMapOn, expect, test } from "./support";
 
 type Seen = {
   /** As the page's body came in: the still's zoom, its picture and how many of its marks show. */
@@ -18,8 +11,8 @@ type Seen = {
 
 /** Watches the still from the first byte: what showed, and where its groups stood against the map's. */
 async function watchStill(page: Page) {
+  await baseMapOn(page);
   await page.addInitScript(() => {
-    localStorage.setItem("planfri:basemap", "on");
     const seen: Seen = { first: null, still: {}, live: {} };
     Object.assign(window, { seen });
     const centres = (selector: string, name: (element: Element) => string | null) =>
@@ -62,7 +55,7 @@ test("the map opens over its still, which gives way once the map has drawn the v
   expect(first?.zoom).toMatch(/^\d+(\.5)?$/);
   expect(first?.image).toContain("/map-still/");
   expect((first?.groups ?? 0) + (first?.dots ?? 0)).toBeGreaterThan(0);
-  await expect(page.locator("[data-basemap]")).toHaveAttribute("data-basemap", "idle", { timeout: 20_000 });
+  await expect(page.locator("[data-basemap]")).toHaveAttribute("data-basemap", "idle");
   await expect(page.locator("html")).not.toHaveAttribute("data-still");
   await expect(page.locator("[data-map-still]")).toHaveCount(0);
   // Its named groups stood where the map's own stand, whole pixels alike.

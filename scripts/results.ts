@@ -20,7 +20,7 @@ const week = 7 * 24 * 3600_000;
 const path = join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "planfri", "spec-results.db");
 
 let opened: DatabaseSync | undefined;
-function db() {
+export function db() {
   if (opened) return opened;
   mkdirSync(join(path, ".."), { recursive: true });
   opened = new DatabaseSync(path);
@@ -61,8 +61,8 @@ export function describeRun(dir: string): Run {
   }
   const git = (...args: string[]) => spawnSync("git", args, { cwd: dir, encoding: "utf8" }).stdout.trim();
   const commit = git("rev-parse", "HEAD");
-  // Not a git checkout (spec-map.ts's copy, which runs one test at a time): nothing to compare with.
-  if (!commit || process.env.SPEC_MAP) throw new Error("Not a run to record.");
+  // Not a git checkout (spec-map.ts's copy, which runs one test at a time), or another day: nothing to compare with.
+  if (!commit || process.env.SPEC_MAP || process.env.TEST_LATER) throw new Error("Not a run to record.");
   const base = git("merge-base", "HEAD", `origin/${landBranch(dir)}`) || commit;
   const clean = git("status", "--porcelain", "--untracked-files=no") === "";
   return {

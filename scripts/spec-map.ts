@@ -2,25 +2,28 @@
  * Which tests reach which source files, so a change runs only the tests
  * that reach it (`bun run test --affected`, scripts/land.ts).
  *
- *   bun scripts/spec-map.ts [--here | --ref <rev>]
+ *   bun scripts/spec-map.ts [--here | --ref <rev>] [spec files…]
  *
  * runs every spec once with one worker (tests/coverage.ts) on the latest
  * main (a copy under ~/.cache/planfri; `--here`: this checkout as it is),
  * maps the functions each test ran, in the browser and on the server, back
  * to their sources through the build's source maps, and writes the map to
  * ~/.cache/planfri/spec-map.json. Landing starts it in the background when
- * the map is over three days old.
+ * the map no longer says enough (`mapIsStale`). Given spec files, to try it
+ * out, it maps those alone and leaves the shared map as it is.
  *
  * A change then reaches: the tests that ran its file's code; for a file no
  * test ran (new, or only constants), the tests that ran a file importing
  * it; a spec file changed, or one whose own imports changed (specs without
- * a browser; in one with, its tests that ran no app code), whole; and everything, for what coverage can't see (the test
- * setup, the build, dependencies, the schema and migrations, CSS).
+ * a browser; in one with, its tests that ran no app code), whole; a spec
+ * file the map doesn't know, whole; and everything, for what coverage can't
+ * see (the test setup, the build, dependencies, the schema and migrations,
+ * CSS).
  */
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
-import { alive, cacheDir, freePort, worktree } from "./dev-server";
+import { cacheDir, freePort, servicePath, worktree } from "./dev-server";
 import { landBranch } from "./results";
 import { inSlot } from "./slot";
 
@@ -31,16 +34,16 @@ type SpecMap = { commit: string; at: number; tests: string[]; sources: Record<st
 
 /** Changes coverage can't see: they reach every test. */
 const everything = [
-  /^tests\/(support|coverage)\.ts$/,
+  /^tests\/(support|fixtures|moderators|coverage|later)\.[jt]s$/,
   /^playwright\.config\.ts$/,
-  /^scripts\/(test-db|seed|seed-data|migrate)\.ts$/,
+  /^scripts\/(test-db|test-build|seed|seed-data|migrate)\.ts$/,
   /^(package\.json|bun\.lock|tsconfig\.json|vite\.config\.mts)$/,
   /^drizzle\//,
   /^app\/lib\/db\/schema\.ts$/,
   /\.css$/,
 ];
 /** Changes that reach no test. */
-const nothing = [/\.md$/, /^docs\//, /^local-samples\//, /^\.claude\//, /^\.github\//, /^tests\/agent-reporter\.ts$/, /^public\//, /^AGENTS\.md$/];
+const nothing = [/\.md$/, /^docs\//, /^local-samples\//, /^\.claude\//, /^\.github\//, /^tests\/agent-reporter\.ts$/, /^tests\/logic\//, /^public\//, /^AGENTS\.md$/];
 
 // The static import graph, for what coverage can't attribute.
 
@@ -102,9 +105,36 @@ export function readMap(): SpecMap | null {
   }
 }
 
-export function mapIsStale() {
+const specFiles = (dir: string) => readdirSync(join(dir, "tests")).filter((file) => file.endsWith(".spec.ts")).map((file) => `tests/${file}`);
+
+/**
+ * The spec files that should be in the map (their tests come from
+ * tests/support.ts, whose runs it's made of) and aren't: which of their
+ * tests a change reaches isn't known.
+ */
+function unmapped(dir: string, map: SpecMap) {
+  const mapped = new Set(map.tests.map((line) => line.split(" › ")[0]));
+  return specFiles(dir).filter((file) => !mapped.has(file) && /import\s*\{[^}]*\btest\b[^}]*\}\s*from\s*"\.\/support"/.test(readFileSync(join(dir, file), "utf8")));
+}
+
+/**
+ * Whether the map is due to be made again: over three days old, or a
+ * quarter of the spec files run whole on every change, as it doesn't know
+ * them or they've changed since.
+ */
+export function mapIsStale(dir: string) {
   const map = readMap();
-  return !map || Date.now() - map.at > staleAfter;
+  if (!map || Date.now() - map.at > staleAfter) return true;
+  const whole = new Set([...unmapped(dir, map), ...changedSince(dir, map)]);
+  return whole.size > specFiles(dir).length / 4;
+}
+
+/** The spec files changed since the map was made. */
+function changedSince(dir: string, map: SpecMap) {
+  const specs = new Set(specFiles(dir));
+  return spawnSync("git", ["diff", "--name-only", map.commit, "--", "tests/"], { cwd: dir, encoding: "utf8" })
+    .stdout.split("\n")
+    .filter((file) => specs.has(file));
 }
 
 /** The files changed on this branch: committed since it left its target, staged, unstaged and new. */
@@ -127,12 +157,12 @@ export function affected(dir: string, changed = changedFiles(dir)): Affected {
 
   const tests = new Set<number>();
   const wholeSpecs = new Set<string>();
-  const specs = readdirSync(join(dir, "tests")).filter((file) => file.endsWith(".spec.ts")).map((file) => `tests/${file}`);
-  // Spec files changed since the map was made (added tests, renamed ones) run whole.
-  const sinceMap = spawnSync("git", ["diff", "--name-only", map.commit, "--", "tests/"], { cwd: dir, encoding: "utf8" }).stdout.split("\n");
-  for (const file of [...changed, ...sinceMap]) if (specs.includes(file)) wholeSpecs.add(file);
+  const specs = specFiles(dir);
+  // Spec files changed since the map was made (added tests, renamed ones)
+  // run whole, as do those it doesn't know.
+  for (const file of [...changed, ...changedSince(dir, map), ...unmapped(dir, map)]) if (specs.includes(file)) wholeSpecs.add(file);
   // Specs that import a changed file themselves (without a browser), past the shared support.
-  const ownImports = new Map(specs.map((spec) => [spec, closure(graph, spec, (file) => file === "tests/support.ts")]));
+  const ownImports = new Map(specs.map((spec) => [spec, closure(graph, spec, (file) => file === "tests/support.ts" || file === "tests/fixtures.ts")]));
 
   // A spec with tests in the map uses a browser: a change its own imports
   // reach (helpers) runs only its tests that ran no app code; one without runs whole.
@@ -256,17 +286,48 @@ function checkout(own: string, commit: string) {
   return dir;
 }
 
-async function build(here: boolean, ref: string | undefined, only: string[]) {
-  const running = join(cacheDir, "spec-map.pid");
-  if (!here && existsSync(running) && alive(Number(readFileSync(running, "utf8")))) return console.log("The spec map is being made already.");
-  writeFileSync(running, String(process.pid));
-  const own = worktree();
-  const target = landBranch(own);
-  spawnSync("git", ["fetch", "--quiet", "origin", target], { cwd: own });
-  const commit = here
-    ? spawnSync("git", ["rev-parse", "HEAD"], { cwd: own, encoding: "utf8" }).stdout.trim()
-    : spawnSync("git", ["rev-parse", ref ?? `origin/${target}`], { cwd: own, encoding: "utf8" }).stdout.trim();
-  const dir = here ? own : checkout(own, commit);
+const running = join(cacheDir, "spec-map.pid");
+/** Whether a map is being made: by the process that said so, not another that has its number since. */
+function beingMade() {
+  try {
+    return readFileSync(`/proc/${readFileSync(running, "utf8").trim()}/cmdline`, "utf8").includes("spec-map");
+  } catch {
+    return false;
+  }
+}
+
+/** The commit to map from `dir`: `ref`, or the latest of the branch it lands on. */
+function commitToMap(dir: string, ref?: string) {
+  const target = landBranch(dir);
+  spawnSync("git", ["fetch", "--quiet", "origin", target], { cwd: dir });
+  return spawnSync("git", ["rev-parse", ref ?? `origin/${target}`], { cwd: dir, encoding: "utf8" }).stdout.trim();
+}
+
+/**
+ * Makes the map again without waiting for it, on the latest of the branch
+ * `dir` lands on: in the copy's own folder and as a service of the
+ * machine's (`systemctl --user status planfri-spec-map`), as T3 stops what a
+ * thread started, detached too, once the thread settles, and removes its
+ * worktree.
+ */
+export function remakeMap(dir: string) {
+  if (beingMade()) return;
+  const commit = commitToMap(dir);
+  const copy = checkout(dir, commit);
+  const command = ["bun", join(copy, "scripts", "spec-map.ts"), "--copy", commit];
+  const service = spawnSync("systemd-run", ["--user", "--collect", "--quiet", "--unit=planfri-spec-map", `--working-directory=${copy}`, `--setenv=PATH=${servicePath()}`, ...command]);
+  if (service.status !== 0) spawn(command[0], command.slice(1), { cwd: copy, detached: true, stdio: "ignore" }).unref();
+}
+
+/** `copy`: the commit this checkout is a copy of, made by `remakeMap`. */
+async function build({ here, ref, copy, only }: { here: boolean; ref?: string; copy?: string; only: string[] }) {
+  const own = copy ? process.cwd() : worktree();
+  if (!here && !only.length) {
+    if (beingMade()) return console.log("The spec map is being made already.");
+    writeFileSync(running, String(process.pid));
+  }
+  const commit = copy ?? (here ? spawnSync("git", ["rev-parse", "HEAD"], { cwd: own, encoding: "utf8" }).stdout.trim() : commitToMap(own, ref));
+  const dir = here || copy ? own : checkout(own, commit);
   const out = join(cacheDir, `spec-map-${process.pid}`);
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
@@ -308,16 +369,19 @@ async function build(here: boolean, ref: string | undefined, only: string[]) {
     process.exit(1);
   }
   const map: SpecMap = { commit, at: Date.now(), tests, sources: Object.fromEntries(Object.entries(sources).map(([source, set]) => [source, [...set]])) };
-  writeFileSync(`${mapFile}.tmp`, JSON.stringify(map));
-  renameSync(`${mapFile}.tmp`, mapFile);
+  // A map of some specs alone would have every change reach no other.
+  const file = only.length ? join(own, ".dev", "spec-map.json") : mapFile;
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(`${file}.tmp`, JSON.stringify(map));
+  renameSync(`${file}.tmp`, file);
+  if (only.length) console.log(`Written to ${file}; the shared map is as it was.`);
   const minutes = ((Date.now() - started) / 60_000).toFixed(1);
   console.log(`Mapped ${tests.length} tests to ${Object.keys(map.sources).length} source files in ${minutes} min${code ? ` (some tests failed: exit ${code})` : ""}.`);
 }
 
 if (import.meta.main) {
   const args = process.argv.slice(2);
-  const at = args.indexOf("--ref");
-  const ref = at >= 0 ? args.splice(at, 2)[1] : undefined;
-  // Spec files or Playwright's filters after the flags try it on a few tests (the map is theirs alone then).
-  await build(args.includes("--here"), ref, args.filter((arg) => arg !== "--here"));
+  const option = (name: string) => (args.includes(name) ? args.splice(args.indexOf(name), 2)[1] : undefined);
+  // Spec files or Playwright's filters after the flags try it on a few tests.
+  await build({ ref: option("--ref"), copy: option("--copy"), here: args.includes("--here"), only: args.filter((arg) => arg !== "--here") });
 }

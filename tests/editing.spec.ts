@@ -1,8 +1,21 @@
 import { randomUUID } from "node:crypto";
-import { type APIRequestContext, expect, type Page } from "@playwright/test";
+import type { APIRequestContext, Page } from "@playwright/test";
 import type { Project } from "../app/lib/data";
 import { seedProjects } from "../scripts/seed-data";
-import { addressOf, apart, member, mutation, phased, projectAction, signIn, test, uniqueName } from "./support";
+import {
+  addressOf,
+  apart,
+  createProject,
+  expect,
+  member,
+  mutation,
+  newModerator,
+  phased,
+  projectAction,
+  signIn,
+  test,
+  uniqueName,
+} from "./support";
 
 type Account = Awaited<ReturnType<typeof member>>;
 
@@ -17,8 +30,7 @@ async function created(request: APIRequestContext, moderator: Account): Promise<
     website: undefined,
     updates: [],
   };
-  const response = await mutation(request, "/api/community", { action: "project", project, create: true }, moderator);
-  expect(response.ok(), await response.text()).toBe(true);
+  await createProject(request, project, moderator);
   return read(request, project.id);
 }
 const read = async (request: APIRequestContext, id: string) =>
@@ -26,10 +38,8 @@ const read = async (request: APIRequestContext, id: string) =>
 const website = (page: Page) => page.locator('[data-field="website"] input');
 const dock = (page: Page) => page.getByRole("region", { name: "Redigering", exact: true });
 
-const email = (name: string) => `editing-${name}-moderator@example.test`;
-
 test("an edit saves over what someone else saved meanwhile, theirs kept", async ({ page, context, request }) => {
-  const moderator = await member({ username: uniqueName(), email: email("both") });
+  const moderator = await newModerator();
   const project = await created(request, moderator);
   await signIn(context, moderator);
   await page.goto(await addressOf(project.id));
@@ -64,7 +74,7 @@ test("an edit saves over what someone else saved meanwhile, theirs kept", async 
 });
 
 test("edits left unsaved are kept for the visit, and gone on with", async ({ page, context, request }) => {
-  const moderator = await member({ username: uniqueName(), email: email("kept") });
+  const moderator = await newModerator();
   const project = await created(request, moderator);
   await signIn(context, moderator);
   await page.goto("/");

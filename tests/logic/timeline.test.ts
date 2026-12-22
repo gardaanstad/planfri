@@ -1,19 +1,19 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, test } from "@playwright/test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { createClient } from "@libsql/client";
 import { drizzle } from "drizzle-orm/libsql";
 import { migrate } from "drizzle-orm/libsql/migrator";
-import { blankProject, type PhaseStep, type Project, statusOrder } from "../app/lib/data";
-import { project as projectTable } from "../app/lib/db/schema";
-import { legacyGrace, migrateTimelines } from "../app/lib/db/timelines";
+import { blankProject, type PhaseStep, type Project, statusOrder } from "../../app/lib/data";
+import { project as projectTable } from "../../app/lib/db/schema";
+import { legacyGrace, migrateTimelines } from "../../app/lib/db/timelines";
 import {
   checkFingerprint,
   legacyCheckFingerprint,
   projectChecks,
-} from "../app/lib/project-checks";
-import { phaseSpans } from "../app/lib/programmes";
+} from "../../app/lib/project-checks";
+import { phaseSpans } from "../../app/lib/programmes";
 import {
   addPhase,
   keepIds,
@@ -29,7 +29,7 @@ import {
   upgradeCorrection,
   upgradeKeys,
   upgradeProject,
-} from "../app/lib/timeline";
+} from "../../app/lib/timeline";
 
 /** Steps from a line: `planned:2010`, `shelved:2015`, a `*` after where it is now. */
 function steps(line: string): PhaseStep[] {
@@ -382,7 +382,7 @@ test("a correction in the old form reads as one to the timeline, over its projec
   expect(changed.timeline.map((step) => step.id)).toEqual(["s1", "s2", "s3", "s4"]);
   expect(Object.keys(read.base!)).toEqual(["website", "timeline"]);
   // One in the new form stays as it is, but for the old keys.
-  expect(
+  expect<unknown>(
     upgradeCorrection({ timeline: current.timeline, year: "2030" }, undefined, current).changes,
   ).toEqual({ timeline: current.timeline });
   expect(upgradeKeys(["status", "year", "website", "phaseDates", "timeline"])).toEqual([
@@ -395,9 +395,9 @@ test("a correction in the old form reads as one to the timeline, over its projec
   expect(new Set(kept.map((step) => step.id)).size).toBe(4);
 });
 
-test.describe("the migration", () => {
+describe("the migration", () => {
   const dir = mkdtempSync(join(tmpdir(), "planfri-timelines-"));
-  test.afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
   /** A project as the old form stored it. */
   const legacy = (fields: Record<string, unknown>): Record<string, unknown> => ({

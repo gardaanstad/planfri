@@ -7,6 +7,7 @@
  * (map-view.ts): world pixels at zoom 0, the world 256 wide, the app's zoom.
  */
 import type { Tone } from "../../lib/baked-tiles";
+import { laidOut } from "../../lib/laid-out";
 import type { MapSurface, SurfaceEvent, SurfaceMarker } from "../map-surface";
 import { type Covered, sightOf } from "../map-view";
 import { type Camera, cornerOf, pointOfWorld as pointOf, screenOf, worldAt, worldOfPoint } from "./camera";
@@ -173,7 +174,7 @@ export class GlMap {
     this.minZoom = options.minZoom;
     this.maxZoom = options.maxZoom;
     this.zoomSnap = options.zoomSnap;
-    const { width, height } = this.container.getBoundingClientRect();
+    const { width, height } = laidOut(this.container);
     const at = worldOf(options.center[0], options.center[1]);
     this.camera = {
       x: at.x,
@@ -694,7 +695,7 @@ export class GlMap {
   }
 
   resize() {
-    const { width, height } = this.container.getBoundingClientRect();
+    const { width, height } = laidOut(this.container);
     if (!width || !height) return;
     if (!this.engine.ratioMoved && width === this.camera.width && height === this.camera.height) return;
     this.engine.fitRatio();

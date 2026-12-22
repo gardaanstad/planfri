@@ -1,13 +1,13 @@
-import { expect, test } from "@playwright/test";
-import { unknownDeveloper, type Project } from "../app/lib/data";
-import { type LegacyTimeline, upgradeProject } from "../app/lib/timeline";
+import { expect, test } from "bun:test";
+import { unknownDeveloper, type Project } from "../../app/lib/data";
+import { type LegacyTimeline, upgradeProject } from "../../app/lib/timeline";
 import {
   checkQueue,
   periodPassed,
   projectChecks,
   seriousProjects,
   silenceFor,
-} from "../app/lib/project-checks";
+} from "../../app/lib/project-checks";
 
 // Noon in Oslo on 1 December 2026.
 const now = Date.parse("2026-12-01T11:00:00Z");

@@ -1,6 +1,6 @@
-import { expect, test } from "@playwright/test";
-import type { Project } from "../app/lib/data";
-import { type LegacyTimeline, upgradeProject } from "../app/lib/timeline";
+import { expect, test } from "bun:test";
+import type { Project } from "../../app/lib/data";
+import { type LegacyTimeline, upgradeProject } from "../../app/lib/timeline";
 import {
   isOpening,
   isUncertain,
@@ -9,7 +9,7 @@ import {
   undatedReach,
   yearRange,
   yearsBack,
-} from "../app/lib/time-travel";
+} from "../../app/lib/time-travel";
 
 const now = 2026;
 

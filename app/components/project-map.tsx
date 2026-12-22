@@ -21,6 +21,7 @@ import {
 } from "../lib/data";
 import { type MapView, storedMapView, storeMapView } from "../lib/explore-state";
 import { cx } from "../lib/cn";
+import { laidOut } from "../lib/laid-out";
 import { flightEnded, flightStarted } from "../lib/map-flight";
 import { extentPoints, placeExtent } from "../lib/places";
 import { mobileQuery, reducedMotion } from "../lib/media";
@@ -728,9 +729,9 @@ export default function ProjectMap({
     // resize. The geography on screen stays where it is: the edge that moves
     // uncovers or covers map, it doesn't drag it along. Run before paint, so
     // there's no frame where the map has jumped or stands blank.
-    let edge = element.getBoundingClientRect();
+    let edge = laidOut(element);
     const fit = () => {
-      const rect = element.getBoundingClientRect();
+      const rect = laidOut(element);
       if (!rect.width || !rect.height) return;
       const dx = rect.left - edge.left;
       const dy = rect.top - edge.top;

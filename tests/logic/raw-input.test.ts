@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "bun:test";
 import {
   blankProject,
   categoryTree,
@@ -7,14 +7,14 @@ import {
   formatBudget,
   parseBudget,
   type Project,
-} from "../app/lib/data";
-import { places } from "../app/lib/places";
-import { asListed } from "../app/lib/agent-project";
-import { changedFields, toDraft } from "../app/lib/project-draft";
-import { photoNotUploaded, readRawInput } from "../app/lib/raw-input";
-import { projectResearch } from "../app/lib/research-json";
-import { seedProjects } from "../scripts/seed-data";
-import { standing } from "../app/lib/timeline";
+} from "../../app/lib/data";
+import { places } from "../../app/lib/places";
+import { asListed } from "../../app/lib/agent-project";
+import { changedFields, toDraft } from "../../app/lib/project-draft";
+import { photoNotUploaded, readRawInput } from "../../app/lib/raw-input";
+import { projectResearch } from "../../app/lib/research-json";
+import { seedProjects } from "../../scripts/seed-data";
+import { standing } from "../../app/lib/timeline";
 
 /** A new project's form: the usual four phases, "Nå" on Planlegges. */
 const blank: Project = { ...blankProject, geometryType: "line" };
@@ -243,7 +243,7 @@ test("a drawing the research script built fills the map; one not built yet only 
     geometry: [[59, 10], [59.1, 10.1]],
   });
   if ("error" in over) throw new Error(over.error);
-  expect(over.patch.geometry).toEqual(line);
+  expect<unknown>(over.patch.geometry).toEqual(line);
   expect(over.warnings).toEqual(["Erstatter tegningen prosjektet har"]);
   const dot = readRawInput(JSON.stringify({ shape: "area", geometry: [...line, [62.2, 9.31]] }), {
     ...blank,

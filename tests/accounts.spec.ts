@@ -1,8 +1,5 @@
-import { expect } from "@playwright/test";
 import { eq } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
-import { checkUsername, safeReturnPath } from "../app/lib/account-rules";
-import { usernameSchema } from "../app/lib/account-schemas";
 import { seedProjects } from "../scripts/seed-data";
 import {
   account,
@@ -13,74 +10,27 @@ import {
   vote,
 } from "../app/lib/db/schema";
 import {
+  addressOf,
+  apart,
   cookieHeaders,
   db,
-  openAccountPlace,
+  expect,
   expectDropdown,
-  apart,
   member,
   mutation,
+  newModerator,
+  openAccountPlace,
   openDiscussion,
   openOwnProfile,
-  projectAction,
   origin,
+  projectAction,
   shot,
   signIn,
-  uniqueName,
-  addressOf,
   test,
+  uniqueName,
 } from "./support";
 const project = seedProjects[0];
 const updateId = project.updates[0].id;
-
-test("username rules normalize Norwegian names and reject reserved or malformed names", () => {
-  expect(usernameSchema.parse("  Østbyen_42 ")).toBe("østbyen_42");
-  for (const name of [
-    "Admin",
-    "byvandrer",
-    "ab",
-    "_nabo",
-    "a b c",
-    "x".repeat(25),
-    "<script>",
-  ])
-    expect(usernameSchema.safeParse(name).success).toBe(false);
-  // The browser's zod-free check says the same, message included.
-  for (const name of [
-    "  Østbyen_42 ",
-    "Admin",
-    "byvandrer",
-    "ab",
-    "a",
-    "_",
-    "_nabo",
-    "a b c",
-    "x".repeat(25),
-    "_".repeat(25),
-    "<script>",
-    "oslo_på_sykkel",
-  ]) {
-    const server = usernameSchema.safeParse(name);
-    const browser = checkUsername(name);
-    expect(browser.success).toBe(server.success);
-    if (server.success && browser.success) expect(browser.data).toBe(server.data);
-    else if (!server.success && !browser.success)
-      expect(browser.message).toBe(server.error.issues[0].message);
-  }
-  for (const next of [
-    "https://evil.test",
-    "//evil.test",
-    "/\\evil.test",
-    "/api/auth/sign-out",
-    "/velkommen",
-    "/logg-inn",
-    "/\nevil.test",
-  ])
-    expect(safeReturnPath(next)).toBe("/");
-  expect(safeReturnPath(`/prosjekt/${project.id}?from=saved#comments`)).toBe(
-    `/prosjekt/${project.id}?from=saved#comments`,
-  );
-});
 
 test("anonymous and forged sessions cannot perform account or community mutations", async ({
   request,
@@ -334,10 +284,7 @@ test("only configured moderators can publish projects", async ({ request }) => {
   expect(
     (await mutation(request, "/api/community", data, person)).status(),
   ).toBe(403);
-  const moderator = await member({
-    username: uniqueName(),
-    email: "moderator@example.test",
-  });
+  const moderator = await newModerator();
   const created = {
     ...apart(project),
     id: `test-${randomUUID()}`,
@@ -381,6 +328,7 @@ test("production offers no dev sign-in and the dev moderator has no rights", asy
   await expect(page.getByRole("button", { name: /Google/ })).toBeVisible();
   await expect(page.locator("[data-dev-login]")).toHaveCount(0);
 });
+
 test("sign-out revokes the actual session and deletion removes account-owned records", async ({
   request,
 }) => {
@@ -507,7 +455,10 @@ test("new users choose a username over their project, which can't be skipped", a
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await expect(prompt).toBeVisible();
+  // Over the project, in place.
+  await expect(page.locator("[data-project-post]")).toBeVisible();
   const field = prompt.getByLabel("Brukernavn", { exact: true });
+  await expect(field).toBeFocused();
   const proceed = prompt.getByRole("button", { name: "Fortsett" });
   await expect(proceed).toBeDisabled();
   await field.fill("ab");

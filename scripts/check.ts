@@ -3,8 +3,9 @@
  *
  *   bun run check
  *
- * 1. Lints the files changed on this branch (cached), and typechecks the
- *    project (incremental), side by side.
+ * 1. Lints the files changed on this branch (cached), typechecks the
+ *    project (incremental) and runs the logic tests (tests/logic/), side by
+ *    side.
  * 2. Lists the spec lines that mention text this branch removed or changed:
  *    labels, roles' names, `data-*` attributes. Those specs may need updating;
  *    they are not run here.
@@ -13,13 +14,14 @@
  *    server started and the map's page compiled meanwhile, so the first look
  *    is quick.
  *
- * Exits 1 if lint or typecheck fails. The full lint, typecheck and the specs
+ * Exits 1 if lint, typecheck or a logic test fails. The full lint, typecheck and the specs
  * a change reaches run when it lands (`bun run land`).
  */
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ensureRouter, remoteUrl, warm, worktreeUrl } from "./dev-server";
+import { logicCommand } from "./logic";
 import { landBranch } from "./results";
 
 const dir = spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).stdout.trim() || process.cwd();
@@ -72,6 +74,7 @@ const results = await Promise.all([
   // about 1 s incremental where tsc 5 took 6–9 s. typescript-eslint still
   // runs on `typescript` (5), which has the JS API it needs.
   run("typecheck", [join(dir, "node_modules", "typescript-7", "bin", "tsc"), "--noEmit"]),
+  run("logic tests", logicCommand()),
 ]);
 
 for (const { name, ok, output } of results) {

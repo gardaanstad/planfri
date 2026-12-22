@@ -3,7 +3,7 @@
  * `raw-input.ts`), the other way round: what Planfri has, every value with
  * its page, for an agent to correct in place rather than retype. Read back
  * with `readRawInput` over the project, it changes nothing
- * (`tests/raw-input.spec.ts`).
+ * (`tests/logic/raw-input.test.ts`).
  *
  * `project` names the project it is, so the research script sends the file
  * as changes to it. Its own photos are listed, the cover first, each by

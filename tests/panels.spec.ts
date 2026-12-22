@@ -1,9 +1,4 @@
-import {
-  devices,
-  expect,
-  type Locator,
-  type Page,
-} from "@playwright/test";
+import { devices, type Locator, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import type { APIRequestContext } from "@playwright/test";
 import { seedProjects } from "../scripts/seed-data";
@@ -11,24 +6,27 @@ import { projectPhotos, type Project } from "../app/lib/data";
 import { type LegacyTimeline, upgradeProject } from "../app/lib/timeline";
 import {
   accountMenuItem,
-  openAccountPlace,
+  addressOf,
+  apart,
+  createProject,
+  drawnLayers,
+  expect,
   expectDropdown,
   member,
+  middleOf,
   mutation,
+  newModerator,
+  openAccountPlace,
   openDiscussion,
-  apart,
   openSaved,
   origin,
   projectAction,
+  seedPath,
   shot,
   signIn,
-  middleOf,
+  test,
   touchMove,
   uniqueName,
-  addressOf,
-  drawnLayers,
-  seedPath,
-  test,
 } from "./support";
 
 const project = seedProjects[0];
@@ -158,6 +156,19 @@ test("a project shows its phase and its facts, and opens on its updates", async 
   const tabs = post.locator("#project-sections").getByRole("button");
   await expect(tabs.first()).toHaveText(/^Oppdateringer/);
   await expect(tabs.first()).toHaveAttribute("aria-pressed", "true");
+  // Every point across the gap between two tabs presses one of them.
+  await tabs.first().scrollIntoViewIfNeeded();
+  const [left, right] = [(await tabs.nth(0).boundingBox())!, (await tabs.nth(1).boundingBox())!];
+  const dead = await page.evaluate(
+    ({ from, to, y }) => {
+      const missed: number[] = [];
+      for (let x = from; x <= to; x++)
+        if (!document.elementFromPoint(x, y)?.closest("#project-sections button")) missed.push(x);
+      return missed;
+    },
+    { from: Math.ceil(left.x + left.width), to: Math.floor(right.x), y: Math.round(left.y + left.height / 2) },
+  );
+  expect(dead).toEqual([]);
   // Guests get a quiet line between the tabs and the comments, and the
   // comments' order sits on the tabs' line, with no count.
   await openDiscussion(page);
@@ -231,6 +242,12 @@ test.describe("login prompt", () => {
       .getByRole("menu", { name: "Innstillinger" })
       .getByRole("menuitemcheckbox", { name: "Mørk modus" });
     await settings.click();
+    // Nothing but the views and dark mode.
+    const menu = page.getByRole("menu", { name: "Innstillinger" });
+    await expect(
+      menu.locator('[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]'),
+    ).toHaveText(["Kompakt", "Utvidet", "Tegnforklaring", "Mørk modus", "Lesemodus"]);
+    await expect(menu.getByRole("menuitem")).toHaveCount(0);
     await expect(dark).toHaveAttribute("aria-checked", "false");
     await dark.click();
     await expect(root).toHaveAttribute("data-theme", "dark");
@@ -286,7 +303,7 @@ test.describe("desktop panels", () => {
   }) => {
     await signIn(
       context,
-      await member({ username: uniqueName(), email: "raw-input-moderator@example.test" }),
+      await newModerator(),
     );
     await page.goto("/");
     await page
@@ -433,10 +450,7 @@ test.describe("map menu", () => {
   test("right-clicking the map starts a project there, zoomed in", async ({
     browser,
   }) => {
-    const moderator = await member({
-      username: uniqueName("map_menu_mod"),
-      email: "map-menu-moderator@example.test",
-    });
+    const moderator = await newModerator();
     const person = await member({ username: uniqueName("map_menu") });
     const open = async (account: typeof person) => {
       const context = await browser.newContext({
@@ -583,6 +597,14 @@ test.describe("desktop headers", () => {
     expect(Math.abs(title.top + 16 - close.middle)).toBeLessThanOrEqual(3);
     await shot(page, "desktop-project-header");
 
+    // The menu's button has no tooltip: straight from one that has, which
+    // is when the next shows at once.
+    const tooltip = page.locator('[role="tooltip"]:popover-open');
+    await actions.getByRole("button", { name: "Lagre", exact: true }).hover();
+    await expect(tooltip).toHaveText("Lagre");
+    await menu.hover();
+    await expect(tooltip).toHaveCount(0);
+
     await menu.click();
     const items = page.getByRole("menu").locator("[data-overflow-action]");
     // Saving has its own cell beside it, so the menu holds the rest.
@@ -597,16 +619,6 @@ test.describe("desktop headers", () => {
     // Signed out, saving asks to log in.
     await actions.getByRole("button", { name: "Lagre", exact: true }).click();
     await expect(page.locator(".toast")).toContainText("lagre prosjekter");
-  });
-
-  test("a project's menu button shows no tooltip", async ({ page }) => {
-    await page.goto(photolessPath);
-    const menu = page
-      .locator("[data-project-actions]")
-      .getByRole("button", { name: "Flere valg" });
-    await menu.hover();
-    await page.waitForTimeout(400);
-    await expect(page.locator('[role="tooltip"]:popover-open')).toHaveCount(0);
   });
 
   test("a project's menu keeps the panel from hovering, its button aside", async ({
@@ -688,6 +700,12 @@ test.describe("desktop headers", () => {
     expect(await top(gallery)).toBeGreaterThan(
       await top(post.locator("[data-phase-strip]")),
     );
+    // Asked for what the project lacks, a guest is asked to log in.
+    await post
+      .locator("[data-suggest-change]")
+      .getByRole("button", { name: "Foreslå budsjett" })
+      .click();
+    await expect(page.locator(".toast")).toContainText("foreslå endringer");
   });
 
   test("members suggest the figures a project lacks from under the intro", async ({
@@ -707,15 +725,6 @@ test.describe("desktop headers", () => {
     await line.getByRole("button", { name: "Foreslå budsjett" }).click();
     await expect(post.getByRole("textbox", { name: "Prosjektnavn" })).toBeVisible();
     await expect(post.getByRole("textbox", { name: "Budsjett", exact: true })).toBeFocused();
-  });
-
-  test("guests asked to suggest what's missing are asked to log in", async ({
-    page,
-  }) => {
-    await page.goto(projectPath);
-    const line = page.locator("[data-project-post] [data-suggest-change]");
-    await line.getByRole("button", { name: "Foreslå budsjett" }).click();
-    await expect(page.locator(".toast")).toContainText("foreslå endringer");
   });
 
   test("a project loaded on its own page stands out on the map", async ({
@@ -756,10 +765,7 @@ test.describe("desktop headers", () => {
     context,
     request,
   }) => {
-    const moderator = await member({
-      username: uniqueName("delete_mod"),
-      email: "delete-moderator@example.test",
-    });
+    const moderator = await newModerator();
     const someone = await member({ username: uniqueName("delete_member") });
     const id = `test-project-${randomUUID()}`;
     const title = `Slettes ${id.slice(-6)}`;
@@ -827,10 +833,7 @@ test.describe("desktop headers", () => {
     // Forslag is the moderators'.
     await signIn(
       context,
-      await member({
-        username: uniqueName("titled"),
-        email: "titled-moderator@example.test",
-      }),
+      await newModerator(),
     );
     let reference: Awaited<ReturnType<typeof capitals>> | undefined;
     let closeReference: number | undefined;
@@ -872,18 +875,6 @@ test.describe("flows stay in the explorer", () => {
     await expect(
       page.getByRole("region", { name: "Prosjektliste", exact: true }),
     ).toBeVisible();
-  });
-
-  test("without a username, it is chosen over the page, in place", async ({
-    page,
-    context,
-  }) => {
-    await signIn(context, await member());
-    await page.goto(projectPath);
-    const prompt = page.getByRole("dialog", { name: "Hva skal vi kalle deg?" });
-    await expect(prompt.getByLabel("Brukernavn", { exact: true })).toBeFocused();
-    await expect(page.locator("[data-project-post]")).toBeVisible();
-    await expect(page).toHaveURL(new RegExp(projectPath));
   });
 
   test("signing out and own settings stay where they are", async ({
@@ -1022,10 +1013,7 @@ test.describe("account menu", () => {
     page,
     context,
   }) => {
-    const moderator = await member({
-      username: uniqueName("menu_mod"),
-      email: "menu-moderator@example.test",
-    });
+    const moderator = await newModerator();
     await signIn(context, moderator);
     // Wide enough that every header action fits beside the others.
     await page.setViewportSize({ width: 1680, height: 900 });
@@ -1348,8 +1336,8 @@ test.describe("programmes", () => {
     [70.05 + index * 0.05, 24.05],
   ];
   /** A programme, three sections at different phases and a related project. */
-  async function createProgramme(request: APIRequestContext, email: string) {
-    const moderator = await member({ username: uniqueName(), email });
+  async function createProgramme(request: APIRequestContext) {
+    const moderator = await newModerator();
     // Begins with a letter: a digit would match the number in a search for a section.
     const tag = `p${randomUUID().slice(0, 5)}`;
     const id = (name: string) => `test-${name}-${tag}`;
@@ -1420,16 +1408,7 @@ test.describe("programmes", () => {
       },
     ];
     for (const item of projects)
-      expect(
-        (
-          await mutation(
-            request,
-            "/api/community",
-            { action: "project", project: item, create: true, membership: true },
-            moderator,
-          )
-        ).ok(),
-      ).toBe(true);
+      await createProject(request, item, moderator);
     return { moderator, tag, id };
   }
 
@@ -1437,10 +1416,7 @@ test.describe("programmes", () => {
     page,
     request,
   }) => {
-    const { tag, id } = await createProgramme(
-      request,
-      "programme-moderator@example.test",
-    );
+    const { tag, id } = await createProgramme(request);
     await page.goto(`${await addressOf(id("programme"))}`);
     const post = page.locator("[data-project-post]");
     const sections = post.locator("[data-programme-sections]");
@@ -1497,10 +1473,7 @@ test.describe("programmes", () => {
     page,
     request,
   }) => {
-    const { tag, id } = await createProgramme(
-      request,
-      "programme-editor-moderator@example.test",
-    );
+    const { tag, id } = await createProgramme(request);
     await page.goto(`${await addressOf(id("section-1"))}`);
     const post = page.locator("[data-project-post]");
     await expect(post.locator("[data-part-of]").getByRole("link")).toHaveText(
@@ -1527,10 +1500,7 @@ test.describe("programmes", () => {
     context,
     request,
   }) => {
-    const { moderator, tag, id } = await createProgramme(
-      request,
-      "programme-sections-moderator@example.test",
-    );
+    const { moderator, tag, id } = await createProgramme(request);
     await signIn(context, moderator);
     await page.goto(`${await addressOf(id("programme"))}`);
     await projectAction(page, "Rediger prosjekt");
@@ -1608,10 +1578,7 @@ test.describe("programmes", () => {
     context,
     request,
   }) => {
-    const { moderator, tag, id } = await createProgramme(
-      request,
-      "programme-form-moderator@example.test",
-    );
+    const { moderator, tag, id } = await createProgramme(request);
     // The station joins the programme, and hangs together with section 3.
     await signIn(context, moderator);
     await page.goto(`${await addressOf(id("station"))}`);

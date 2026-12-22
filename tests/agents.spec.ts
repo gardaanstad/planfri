@@ -1,10 +1,10 @@
-import { expect, type APIRequestContext } from "@playwright/test";
+import type { APIRequestContext } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import type { Project } from "../app/lib/data";
 import { slugify } from "../app/lib/data";
 import { pickSlug, slugBase } from "../app/lib/db/slugs";
 import { seedProjects } from "../scripts/seed-data";
-import { member, mutation, origin, uniqueName, test } from "./support";
+import { apart, expect, mutation, newModerator, origin, test } from "./support";
 
 const follo = seedProjects.find((project) => project.id === "follobanen")!;
 
@@ -38,10 +38,7 @@ test("addresses name projects by title, namesakes and renames included", async (
   expect(pickSlug("E6 Roterud - Storhove", "c", owners)).toBe("e6-roterud-storhove-3");
   expect(pickSlug("E6 Roterud - Storhove", "b", owners)).toBe("e6-roterud-storhove-2");
 
-  const moderator = await member({
-    username: uniqueName(),
-    email: "agents-moderator@example.test",
-  });
+  const moderator = await newModerator();
   const tag = randomUUID().slice(0, 8);
   const save = async (project: Project, create: boolean) => {
     const response = await mutation(
@@ -53,13 +50,13 @@ test("addresses name projects by title, namesakes and renames included", async (
     expect(response.ok()).toBe(true);
     return (await response.json()).project as Project;
   };
-  const fresh = (): Project => ({
-    ...follo,
-    id: `test-agents-${randomUUID()}`,
-    title: `Søndre Ålgård bru ${tag}`,
-    updates: [],
-    related: [],
-  });
+  const fresh = () =>
+    apart(follo, {
+      id: `test-agents-${randomUUID()}`,
+      title: `Søndre Ålgård bru ${tag}`,
+      updates: [],
+      related: [],
+    });
   const first = await save(fresh(), true);
   const second = await save(fresh(), true);
   const slug = `sondre-algard-bru-${tag}`;

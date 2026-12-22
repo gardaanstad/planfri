@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "bun:test";
 import {
   diffLists,
   diffOrder,
@@ -7,7 +7,7 @@ import {
   diffWords,
   type DiffPart,
   timelineChanges,
-} from "../app/lib/diff";
+} from "../../app/lib/diff";
 
 /** Both sides of a diff, rebuilt from its parts. */
 function sides(parts: DiffPart[]) {
@@ -107,7 +107,7 @@ test("large unrelated texts fall back to a wholesale replacement", () => {
 
 test("geometry: summary and a shared overlay frame", async () => {
   const { formatDistance, geometryChange, overlayPaths } = await import(
-    "../app/lib/diff"
+    "../../app/lib/diff"
   );
   const before = {
     geometryType: "line" as const,

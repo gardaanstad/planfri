@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
-import { GroundDashes } from "../app/components/gl-map/dashes";
+import { expect, test } from "bun:test";
+import { GroundDashes } from "../../app/components/gl-map/dashes";
 
 /** What `set` hands the line programs: the pattern laid now, the one fading out, and its weight. */
 function laid(dashes: GroundDashes, pattern: readonly number[] | undefined, widthAt?: (zoom: number) => number) {

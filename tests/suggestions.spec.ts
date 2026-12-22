@@ -1,4 +1,4 @@
-import { expect, type APIRequestContext } from "@playwright/test";
+import type { APIRequestContext } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { type Project, slugify } from "../app/lib/data";
 import { seedProjects } from "../scripts/seed-data";
@@ -6,7 +6,27 @@ import type { SuggestionLists } from "../app/lib/suggestions";
 import { eq } from "drizzle-orm";
 import { project as projectTable, suggestion as suggestionTable, user as userTable } from "../app/lib/db/schema";
 import { agentName, agentUserId } from "../app/lib/suggestions";
-import { accountMenuItem, apart, cookieHeaders, db, member, mutation, origin, phased, png, projectAction, shot, signIn, uniqueName, offset, addressOf, test } from "./support";
+import {
+  accountMenuItem,
+  addressOf,
+  apart,
+  cookieHeaders,
+  createProject,
+  db,
+  expect,
+  member,
+  mutation,
+  newModerator,
+  offset,
+  origin,
+  phased,
+  png,
+  projectAction,
+  shot,
+  signIn,
+  test,
+  uniqueName,
+} from "./support";
 import { moveTo } from "../app/lib/timeline";
 
 type Account = Awaited<ReturnType<typeof member>>;
@@ -26,13 +46,7 @@ async function freshProject(
     updates: [],
     website: "https://example.org/project",
   };
-  const response = await mutation(
-    request,
-    "/api/community",
-    { action: "project", project, create: true },
-    moderator,
-  );
-  expect(response.ok()).toBe(true);
+  await createProject(request, project, moderator);
   return project;
 }
 
@@ -54,10 +68,7 @@ async function lists(request: APIRequestContext, account: Account) {
 test("suggestions are authorized, validated and applied on the server", async ({
   request,
 }) => {
-  const moderator = await member({
-    username: uniqueName(),
-    email: "suggestion-api-moderator@example.test",
-  });
+  const moderator = await newModerator();
   const person = await member({ username: uniqueName() });
   const project = await freshProject(request, moderator);
   const submit = (suggestion: unknown, account?: Account) =>
@@ -225,10 +236,7 @@ test("suggestions are authorized, validated and applied on the server", async ({
 test("a page loaded before timelines were steps still saves, suggests and approves", async ({
   request,
 }) => {
-  const moderator = await member({
-    username: uniqueName(),
-    email: "legacy-timeline-moderator@example.test",
-  });
+  const moderator = await newModerator();
   const person = await member({ username: uniqueName() });
   const project = await freshProject(request, moderator);
   const save = async (sent: Record<string, unknown>) =>
@@ -348,10 +356,7 @@ test("a page loaded before timelines were steps still saves, suggests and approv
 test("members suggest photos; approval credits and publishes them", async ({
   request,
 }) => {
-  const moderator = await member({
-    username: uniqueName(),
-    email: "suggestion-photo-moderator@example.test",
-  });
+  const moderator = await newModerator();
   const person = await member({ username: uniqueName() });
   const project = await freshProject(request, moderator);
   const upload = async (account: Account) =>
@@ -459,10 +464,7 @@ test("members suggest corrections and tips; moderators review a diff, approve, a
   browser,
   request,
 }) => {
-  const moderator = await member({
-    username: uniqueName(),
-    email: "suggestion-moderator@example.test",
-  });
+  const moderator = await newModerator();
   const person = await member({ username: uniqueName() });
   const project = await freshProject(request, moderator);
 
@@ -673,10 +675,7 @@ test("members suggest new projects; moderators edit and publish them", async ({
   browser,
   request,
 }) => {
-  const moderator = await member({
-    username: uniqueName(),
-    email: "suggestion-project-moderator@example.test",
-  });
+  const moderator = await newModerator();
   const person = await member({ username: uniqueName() });
   const title = `Foreslått bru ${randomUUID().slice(0, 6)}`;
   const memberContext = await browser.newContext({ baseURL: origin });
@@ -711,11 +710,13 @@ test("members suggest new projects; moderators edit and publish them", async ({
   await place.press("Enter");
   await expect(place).toHaveValue("Narvik");
   await expect(places).toBeHidden();
-  await place.fill("Lysak");
+  // A place no project is in: once published, this one's is known.
+  const town = `Ly${randomUUID().replace(/[^a-f]/g, "").slice(0, 6)}by`;
+  await place.fill(town.slice(0, -2));
   await expect(places.getByRole("option")).toHaveCount(1);
-  await place.pressSequentially("er");
-  await places.getByRole("option", { name: "Legg til Lysaker" }).click();
-  await expect(place).toHaveValue("Lysaker");
+  await place.pressSequentially("by");
+  await places.getByRole("option", { name: `Legg til ${town}` }).click();
+  await expect(place).toHaveValue(town);
   await expect(places).toBeHidden();
   await dialog
     .getByLabel("Legg til bilde")
@@ -777,7 +778,7 @@ test("members suggest new projects; moderators edit and publish them", async ({
     )!.id,
   );
   expect(published).toMatchObject({
-    city: "Lysaker",
+    city: town,
     description: "En ny bru over fjorden.",
     imageCredit: `@${person.username}`,
     updates: [],
@@ -797,16 +798,15 @@ test("members suggest new projects; moderators edit and publish them", async ({
     visitor.getByRole("button", { name: "Les mer", exact: true }),
   ).toHaveCount(0);
   await visitor.close();
+  // Drawn over all of Norway, it would lie under what others press.
+  await mutation(request, "/api/community", { action: "delete-project", projectId: published.id }, moderator);
 });
 
 test("moderators approve an agent's change in place, leaving fields out", async ({
   browser,
   request,
 }) => {
-  const moderator = await member({
-    username: uniqueName(),
-    email: "agent-review-moderator@example.test",
-  });
+  const moderator = await newModerator();
   const project = await freshProject(
     request,
     moderator,
@@ -909,10 +909,7 @@ test("an agent's sure drawing is published at once, else held with why; moderato
   browser,
   request,
 }) => {
-  const moderator = await member({
-    username: uniqueName(),
-    email: "agent-publish-moderator@example.test",
-  });
+  const moderator = await newModerator();
   const title = `Agentbanen ${randomUUID().slice(0, 6)}`;
   const [lat, lng] = dovreSpot();
   const line = (
@@ -1010,9 +1007,7 @@ test("an agent's sure drawing is published at once, else held with why; moderato
     ...phased({ status: "planned", year: "2030" }),
     updates: [],
   };
-  expect(
-    (await mutation(request, "/api/community", { action: "project", project: dotted, create: true }, moderator)).ok(),
-  ).toBe(true);
+  await createProject(request, dotted, moderator);
   const ring = (
     [
       spot,
@@ -1074,10 +1069,7 @@ test("an agent's sure drawing is published at once, else held with why; moderato
 test("an agent's change must change something and goes up at once, its drawing only when sure, one waits per project, and feedback tells what was turned down", async ({
   request,
 }) => {
-  const moderator = await member({
-    username: uniqueName(),
-    email: "agent-flow-moderator@example.test",
-  });
+  const moderator = await newModerator();
   const spot = dovreSpot();
   const project: Project = {
     ...apart(seedProjects[0], {
@@ -1092,8 +1084,7 @@ test("an agent's change must change something and goes up at once, its drawing o
     website: "https://example.org/a",
     updates: [],
   };
-  const created = await mutation(request, "/api/community", { action: "project", project, create: true }, moderator);
-  expect(created.ok(), await created.text()).toBe(true);
+  await createProject(request, project, moderator);
   const change = (raw: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
     agentPosts(request, { raw: { planfri: 2, ...raw }, project: project.id, ...extra });
 
@@ -1190,10 +1181,7 @@ test("an agent's change must change something and goes up at once, its drawing o
 test("agents read what waits in Forslag and work on it, publishing only their own sure drawings", async ({
   request,
 }) => {
-  const moderator = await member({
-    username: uniqueName(),
-    email: "agent-queue-moderator@example.test",
-  });
+  const moderator = await newModerator();
   const person = await member({ username: uniqueName() });
   const headers = { Authorization: "Bearer test-agent-token" };
   const read = async (id = "") => {
@@ -1301,10 +1289,7 @@ test("Ettersyn lists projects to check for moderators only; Godkjenn silences an
   browser,
   request,
 }) => {
-  const moderator = await member({
-    username: uniqueName(),
-    email: "check-moderator@example.test",
-  });
+  const moderator = await newModerator();
   const person = await member({ username: uniqueName() });
   // Still Planlegges, though building began in 2020; no photo.
   const project = await freshProject(
@@ -1478,7 +1463,7 @@ test("Ettersyn lists projects to check for moderators only; Godkjenn silences an
 });
 
 test("an agent gives a developer a logo, which marks it at once, and takes it away", async ({ page, request }) => {
-  const moderator = await member({ username: uniqueName(), email: "agent-logo-moderator@example.test" });
+  const moderator = await newModerator();
   const name = `Logobygg ${randomUUID().slice(0, 6)}`;
   const slug = slugify(name);
   const spot = dovreSpot();
@@ -1491,8 +1476,7 @@ test("an agent gives a developer a logo, which marks it at once, and takes it aw
     website: "https://www.logobygg.example/prosjekter/logo/",
     updates: [],
   };
-  const created = await mutation(request, "/api/community", { action: "project", project, create: true }, moderator);
-  expect(created.ok(), await created.text()).toBe(true);
+  await createProject(request, project, moderator);
 
   const headers = { Authorization: "Bearer test-agent-token" };
   expect((await request.get("/api/agent/logos")).status()).toBe(401);
@@ -1533,7 +1517,7 @@ test("an agent gives a developer a logo, which marks it at once, and takes it aw
 });
 
 test("an agent uploads photos, the same picture once, and adds them to a project with their credits", async ({ request }) => {
-  const moderator = await member({ username: uniqueName(), email: "agent-photo-moderator@example.test" });
+  const moderator = await newModerator();
   const spot = dovreSpot();
   const project: Project = {
     ...apart(seedProjects[0], { city: "Innlandet", geometryType: "area", geometry: [spot], center: spot }),
@@ -1547,8 +1531,7 @@ test("an agent uploads photos, the same picture once, and adds them to a project
     imageSource: undefined,
     updates: [],
   };
-  const created = await mutation(request, "/api/community", { action: "project", project, create: true }, moderator);
-  expect(created.ok(), await created.text()).toBe(true);
+  await createProject(request, project, moderator);
 
   const headers = { Authorization: "Bearer test-agent-token" };
   const upload = (buffer: Buffer) =>

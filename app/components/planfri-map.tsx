@@ -17,6 +17,7 @@ import { useTheme } from "./theme-toggle";
 import { cities, type ListProject, norwayBounds, type Point, type ViewBounds } from "../lib/data";
 import { extentPoints, placeExtent } from "../lib/places";
 import { cx } from "../lib/cn";
+import { laidOut } from "../lib/laid-out";
 import { flightEnded, flightStarted } from "../lib/map-flight";
 import { type MapView, storedMapView, storeMapView } from "../lib/explore-state";
 import { mobileQuery, reducedMotion } from "../lib/media";
@@ -414,9 +415,9 @@ export default function PlanfriMap({
     // The container grows and shrinks as panels beside it open, close and
     // resize. The geography on screen stays where it is: the edge that moves
     // uncovers or covers map, it doesn't drag it along (as ProjectMap does).
-    let edge = element.getBoundingClientRect();
+    let edge = laidOut(element);
     const fit = () => {
-      const rect = element.getBoundingClientRect();
+      const rect = laidOut(element);
       if (!rect.width || !rect.height) return;
       const dx = rect.left - edge.left;
       const dy = rect.top - edge.top;

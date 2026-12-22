@@ -71,6 +71,8 @@ export type ProjectSnapshot = {
 };
 
 const maxAge = 5 * 60_000;
+/** How many lists from before are kept: some hundred kilobytes each. */
+const earlierKept = 8;
 
 /** Degrees to six decimals, about 10 cm: past what the map can show. */
 const degrees = (value: number) => Math.round(value * 1e6) / 1e6;
@@ -99,6 +101,8 @@ const store = globalThis as typeof globalThis & {
     reading?: { since: number; snapshot: Promise<Held> };
     /** When this server last wrote projects. */
     writtenAt?: number;
+    /** The lists held before (`wireJson`), by hash, the latest last. */
+    earlier?: Map<string, string>;
   };
 };
 const state = (store.planfriProjects ??= {});
@@ -184,11 +188,16 @@ function readFrom(since: number) {
       const before = state.held;
       state.held = next;
       // What's shown changed: by this process or another, or credits renamed.
-      if (before && before.hash !== next.hash)
+      if (before && before.hash !== next.hash) {
+        const earlier = (state.earlier ??= new Map());
+        earlier.delete(before.hash);
+        earlier.set(before.hash, before.wireJson);
+        if (earlier.size > earlierKept) earlier.delete(earlier.keys().next().value!);
         changed({
           kind: "projects",
           ids: next.projects.map((item) => item.id).filter((id) => before.record(id)?.rev !== next.record(id)?.rev),
         });
+      }
     }
     return next;
   });
@@ -209,6 +218,16 @@ function readFrom(since: number) {
  */
 export function heldSnapshot(): ProjectSnapshot | undefined {
   return state.held;
+}
+
+/**
+ * The list a hash names (`wireJson`), if it was the one held a little while
+ * ago. A page rendered just before a project was saved asks for the list it
+ * was rendered with: hydrated with a newer one, its text wouldn't match, and
+ * React would throw away the server's HTML and render the page anew.
+ */
+export function earlierList(hash: string): string | undefined {
+  return state.earlier?.get(hash);
 }
 
 /**

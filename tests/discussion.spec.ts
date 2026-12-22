@@ -1,26 +1,24 @@
-import { expect, type Locator, type Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import type { Comment } from "../app/lib/data";
 import { seedProjects } from "../scripts/seed-data";
 import {
-  commentCounts,
-  commentHome,
-  discussionThreads,
-} from "../app/lib/discussion";
-import {
-  expectDropdown,
+  addressOf,
   apart,
+  createProject,
+  expect,
+  expectDropdown,
   member,
   mutation,
+  newModerator,
   openDiscussion,
   phased,
   projectAction,
+  seedPath,
   shot,
   signIn,
-  uniqueName,
-  addressOf,
-  seedPath,
   test,
+  uniqueName,
 } from "./support";
 
 const project = seedProjects[0];
@@ -37,88 +35,6 @@ async function namedTimeline(page: Page, id: string) {
   return embed.getByRole("list", { name: "Fase" });
 }
 const path = seedPath(project);
-
-test("recent activity includes old parent conversations with new nested replies", () => {
-  const base = {
-    projectId: project.id,
-    author: "neighbor",
-    text: "Comment",
-    votes: 0,
-  };
-  const comments: Comment[] = [
-    { ...base, id: "old", date: "2026-01-01T00:00:00Z", votes: 40 },
-    { ...base, id: "reply", parentId: "old", date: "2026-01-02T00:00:00Z" },
-    { ...base, id: "nested", parentId: "reply", date: "2026-09-28T00:00:00Z" },
-    { ...base, id: "new", date: "2026-09-27T00:00:00Z" },
-    { ...base, id: "quiet", date: "2026-02-01T00:00:00Z" },
-  ];
-  expect(
-    discussionThreads(comments, "newest", { since: "2026-09-01" }).map(
-      (c) => c.id,
-    ),
-  ).toEqual(["new", "old"]);
-  expect(discussionThreads(comments, "newest").map((c) => c.id)).toEqual([
-    "new",
-    "quiet",
-    "old",
-  ]);
-  expect(discussionThreads(comments, "top")[0].id).toBe("old");
-});
-
-test("relevant sort puts threads active since the latest update first, each group by votes", () => {
-  const base = { projectId: project.id, author: "neighbor", text: "Comment" };
-  const comments: Comment[] = [
-    { ...base, id: "old-top", date: "2026-01-01T00:00:00Z", votes: 40 },
-    { ...base, id: "old-low", date: "2026-01-02T00:00:00Z", votes: 2 },
-    { ...base, id: "new-low", date: "2026-09-10T00:00:00Z", votes: 1 },
-    { ...base, id: "new-top", date: "2026-09-12T00:00:00Z", votes: 5 },
-    {
-      ...base,
-      id: "revived",
-      parentId: "old-low",
-      date: "2026-09-11T00:00:00Z",
-      votes: 0,
-    },
-  ];
-  expect(
-    discussionThreads(comments, "relevant", { latest: "2026-09-01" }).map(
-      (c) => c.id,
-    ),
-  ).toEqual(["new-top", "old-low", "new-low", "old-top"]);
-});
-
-test("a thread lives where its first comment was written, its replies with it", () => {
-  const base = {
-    projectId: project.id,
-    author: "neighbor",
-    text: "Comment",
-    votes: 0,
-    date: "2026-09-01T00:00:00Z",
-  };
-  const comments: Comment[] = [
-    { ...base, id: "general" },
-    { ...base, id: "under", updateId: "u1" },
-    // A reply's own reference never moves it out of its thread.
-    { ...base, id: "reply", parentId: "under", updateId: "u2" },
-    { ...base, id: "nested", parentId: "reply" },
-    { ...base, id: "gone", parentId: "under", deleted: true },
-    { ...base, id: "elsewhere", updateId: "u2" },
-  ];
-  expect(discussionThreads(comments, "newest").map((c) => c.id)).toEqual([
-    "general",
-  ]);
-  expect(
-    discussionThreads(comments, "newest", { updateId: "u1" }).map((c) => c.id),
-  ).toEqual(["under"]);
-  expect(commentHome(comments, "nested")).toBe("u1");
-  expect(commentHome(comments, "general")).toBe("");
-  expect(commentHome(comments, "missing")).toBeUndefined();
-  expect(Object.fromEntries(commentCounts(comments))).toEqual({
-    "": 1,
-    u1: 3,
-    u2: 1,
-  });
-});
 
 test("comments load per project or per author; an unchanged read comes back empty", async ({
   request,
@@ -285,10 +201,7 @@ test("moderators set a project's phase, dates and milestones on its timeline, wi
   context,
   request,
 }) => {
-  const moderator = await member({
-    username: uniqueName(),
-    email: "timeline-moderator@example.test",
-  });
+  const moderator = await newModerator();
   const id = `test-project-${randomUUID()}`;
   const fresh = {
     ...apart(project),
@@ -297,16 +210,7 @@ test("moderators set a project's phase, dates and milestones on its timeline, wi
     ...phased({ status: "planned", year: "", phaseDates: { proposed: "2018", planned: "2020" } }),
     updates: [],
   };
-  expect(
-    (
-      await mutation(
-        request,
-        "/api/community",
-        { action: "project", project: fresh, create: true },
-        moderator,
-      )
-    ).ok(),
-  ).toBe(true);
+  await createProject(request, fresh, moderator);
   await signIn(context, moderator);
   await page.goto(`${await addressOf(id)}`);
   await projectAction(page, "Rediger prosjekt");
@@ -465,10 +369,7 @@ test("a project planned, set aside and taken up again: its timeline steps back a
   context,
   request,
 }) => {
-  const moderator = await member({
-    username: uniqueName(),
-    email: "timeline-shelf-moderator@example.test",
-  });
+  const moderator = await newModerator();
   const id = `test-project-${randomUUID()}`;
   const fresh = {
     ...apart(project),
@@ -481,13 +382,7 @@ test("a project planned, set aside and taken up again: its timeline steps back a
     }),
     updates: [],
   };
-  const created = await mutation(
-    request,
-    "/api/community",
-    { action: "project", project: fresh, create: true },
-    moderator,
-  );
-  expect(created.ok(), await created.text()).toBe(true);
+  await createProject(request, fresh, moderator);
   await signIn(context, moderator);
   await page.goto(`${await addressOf(id)}`);
   const phases = page
@@ -580,10 +475,7 @@ test("Nå stands at the latest event that has happened, or where a moderator put
   context,
   request,
 }) => {
-  const moderator = await member({
-    username: uniqueName(),
-    email: "timeline-now-moderator@example.test",
-  });
+  const moderator = await newModerator();
   const id = `test-project-${randomUUID()}`;
   const fresh = {
     ...apart(project),
@@ -595,16 +487,7 @@ test("Nå stands at the latest event that has happened, or where a moderator put
       { id: "now-tunnel", title: "Gjennomslag", date: "2025-01" },
     ],
   };
-  expect(
-    (
-      await mutation(
-        request,
-        "/api/community",
-        { action: "project", project: fresh, create: true },
-        moderator,
-      )
-    ).ok(),
-  ).toBe(true);
+  await createProject(request, fresh, moderator);
   await signIn(context, moderator);
   await page.goto(`${await addressOf(id)}`);
   const strip = page
@@ -651,10 +534,7 @@ test("the timeline's line is passed as far as the latest event that has happened
   page,
   request,
 }) => {
-  const moderator = await member({
-    username: uniqueName(),
-    email: "timeline-line-moderator@example.test",
-  });
+  const moderator = await newModerator();
   const id = `test-project-${randomUUID()}`;
   const fresh = {
     ...apart(project),
@@ -669,16 +549,7 @@ test("the timeline's line is passed as far as the latest event that has happened
       { id: "senere", title: "Senere", date: "2099" },
     ],
   };
-  expect(
-    (
-      await mutation(
-        request,
-        "/api/community",
-        { action: "project", project: fresh, create: true },
-        moderator,
-      )
-    ).ok(),
-  ).toBe(true);
+  await createProject(request, fresh, moderator);
   // Its events named, as the embed draws them.
   const phases = await namedTimeline(page, id);
   // Passed up to Kontrakt, partway along the stretch from Planstart.
@@ -741,10 +612,7 @@ test("a leader hides behind only the line of a label it would cross, a name, and
   page,
   request,
 }) => {
-  const moderator = await member({
-    username: uniqueName(),
-    email: "timeline-leader-moderator@example.test",
-  });
+  const moderator = await newModerator();
   const id = `test-project-${randomUUID()}`;
   const fresh = {
     ...apart(project),
@@ -759,16 +627,7 @@ test("a leader hides behind only the line of a label it would cross, a name, and
       },
     ],
   };
-  expect(
-    (
-      await mutation(
-        request,
-        "/api/community",
-        { action: "project", project: fresh, create: true },
-        moderator,
-      )
-    ).ok(),
-  ).toBe(true);
+  await createProject(request, fresh, moderator);
   // Its events named, as the embed draws them.
   const phases = await namedTimeline(page, id);
   // Too wide to sit beside Byggestart, it hangs below, its leader passing
@@ -797,10 +656,7 @@ test("on a crowded timeline, what has happened stays before a phase not yet reac
   page,
   request,
 }) => {
-  const moderator = await member({
-    username: uniqueName(),
-    email: "timeline-crowded-moderator@example.test",
-  });
+  const moderator = await newModerator();
   const id = `test-project-${randomUUID()}`;
   const months = ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10"];
   const fresh = {
@@ -819,16 +675,7 @@ test("on a crowded timeline, what has happened stays before a phase not yet reac
       { id: "siste", title: "Siste nytt", date: "2014-06" },
     ],
   };
-  expect(
-    (
-      await mutation(
-        request,
-        "/api/community",
-        { action: "project", project: fresh, create: true },
-        moderator,
-      )
-    ).ok(),
-  ).toBe(true);
+  await createProject(request, fresh, moderator);
   // Its events named, as the embed draws them.
   const phases = await namedTimeline(page, id);
   await expect(
@@ -859,10 +706,7 @@ test("Oppdateringer tells the timeline's events and the phases reached, the next
   page,
   request,
 }) => {
-  const moderator = await member({
-    username: uniqueName(),
-    email: "timeline-entries-moderator@example.test",
-  });
+  const moderator = await newModerator();
   const id = `test-project-${randomUUID()}`;
   const fresh = {
     ...apart(project),
@@ -893,16 +737,7 @@ test("Oppdateringer tells the timeline's events and the phases reached, the next
       { id: "senere", title: "Siste del åpner", date: "2098-09" },
     ],
   };
-  expect(
-    (
-      await mutation(
-        request,
-        "/api/community",
-        { action: "project", project: fresh, create: true },
-        moderator,
-      )
-    ).ok(),
-  ).toBe(true);
+  await createProject(request, fresh, moderator);
   await page.goto(`${await addressOf(id)}`);
   const panel = page.locator("#project-panel-updates");
   const entries = panel.locator("article");
@@ -992,10 +827,7 @@ test("on desktop the drawing takes the map area, its tools over it", async ({
   page,
   context,
 }) => {
-  const moderator = await member({
-    username: uniqueName(),
-    email: "drawing-moderator@example.test",
-  });
+  const moderator = await newModerator();
   await signIn(context, moderator);
   await page.goto(path);
   await projectAction(page, "Rediger prosjekt");
@@ -1029,10 +861,7 @@ test("moderators edit the reference page and publish sourced updates without new
   context,
   request,
 }) => {
-  const moderator = await member({
-    username: uniqueName(),
-    email: "discussion-moderator@example.test",
-  });
+  const moderator = await newModerator();
   const id = `test-project-${randomUUID()}`;
   const fresh = {
     ...apart(project),
@@ -1041,16 +870,7 @@ test("moderators edit the reference page and publish sourced updates without new
     updates: [],
     website: "https://example.org/project",
   };
-  expect(
-    (
-      await mutation(
-        request,
-        "/api/community",
-        { action: "project", project: fresh, create: true },
-        moderator,
-      )
-    ).ok(),
-  ).toBe(true);
+  await createProject(request, fresh, moderator);
   await signIn(context, moderator);
   await page.goto(`${await addressOf(id)}`);
   await expect(
@@ -1228,10 +1048,7 @@ test("an update nobody has commented on offers a quiet Kommenter that opens its 
   context,
   request,
 }) => {
-  const moderator = await member({
-    username: uniqueName(),
-    email: "first-comment-moderator@example.test",
-  });
+  const moderator = await newModerator();
   const id = `test-project-${randomUUID()}`;
   const fresh = {
     ...apart(project),
@@ -1246,16 +1063,7 @@ test("an update nobody has commented on offers a quiet Kommenter that opens its 
       },
     ],
   };
-  expect(
-    (
-      await mutation(
-        request,
-        "/api/community",
-        { action: "project", project: fresh, create: true },
-        moderator,
-      )
-    ).ok(),
-  ).toBe(true);
+  await createProject(request, fresh, moderator);
   await signIn(context, await member({ username: uniqueName() }));
   await page.goto(`${await addressOf(id)}`);
   await page.getByRole("button", { name: /^Oppdateringer/ }).click();
