@@ -11,8 +11,8 @@
 - **Innstillinger** is one page, no tabs: Visning (Tema: Auto / Lys /
   Mørk; Prosjektlisten: Kompakt / Utvidet; Tegnforklaring) and Konto (the
   Google account with Logg ut at its end, then Slett konto, whose "Slett"
-  asks in place, in a `danger-soft` box folding open under it, for the
-  username to be typed before "Slett konto permanent" acts), then one line
+  asks in place, in a `danger-soft` box folding open under it, saying what
+  goes, for the username to be typed before "Slett konto permanent" acts), then one line
   on the e-mail and Personvern. On desktop it's a `Dialog` over the map
   (`SettingsDialog`, standing from a fixed top so the box folds open
   downwards), on phones a full-height sheet, and `/konto` a card of its

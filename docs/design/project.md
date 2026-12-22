@@ -6,9 +6,10 @@
   ferdig") and its budget, names muted and figures in ink, a budget that
   has moved saying by how much beside it, pressed for every earlier
   figure. A figure it lacks is left out, never a dash; a shelved proposal
-  says "Lagt på is" after its status. What it lacks is named under them
-  with a way to fill it in ("Mangler budsjett og ferdigår. Foreslå
-  endring"). Then the phase timeline, or for a programme what its sections
+  is "Lagt på is", as in the lists. What it lacks is a dashed chip each
+  under the relations ("+ Budsjett", "+ Ferdigår"), for members, which
+  opens the editor with the cursor in that field. Then the phase timeline
+  (left out while nothing on it is dated, saying no more than the status), or for a programme what its sections
   add up to and its sections over one time axis. A section of a programme
   names it in one row between hairlines ("Dette prosjektet er en del av
   Ferjefri E39"), which opens the programme.

@@ -379,11 +379,11 @@ test("a project shows how its budget and year drifted, and its changes", async (
   await expect(popover).toBeHidden();
   await expect(drift).toBeFocused();
 
-  // "Endringer" opens the history as a view, back to the project.
-  await projectAction(page, "Endringer");
+  // "Historikk" opens the history as a view, back to the project.
+  await projectAction(page, "Historikk");
   const view = page.locator("[data-project-history]");
   await expect(
-    view.getByRole("heading", { name: "Endringer" }),
+    view.getByRole("heading", { name: "Historikk" }),
   ).toBeVisible();
   const entries = view.locator("[data-revision]");
   await expect(entries).toHaveCount(2);

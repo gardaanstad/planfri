@@ -27,8 +27,11 @@ on a place one leaves for the list. Its panel, its projects first in
 weight: the title (`panelTitle`) after its mark (a developer's logo, else
 its initials on a tone, `DeveloperMark`: the logo on a square tile of its
 own, white or its own ground, the same in both themes; a category's
-icon); one muted paragraph of what it is and what holds it (a city's county, a subcategory's main), dots between, and how
-many projects stand where (`projectsSummary`); its figures
+icon); one muted line of what it is and what holds it (a city's county, a
+subcategory's main), dots between, none for a list or Tall, whose title
+says it; how its projects stand (`StatusShare`: a bar shared out in the
+statuses' colours, from proposed to done, and under it each one's dot, how
+many and its name, two by two where narrow); its figures
 (`FigurePlate`: two side by side, of three the first across both): what
 they cost, a median change only where three or more have moved, fewer
 said in words in a cell of their own ("Endringer: Budsjett +50 % for 1
@@ -64,7 +67,7 @@ entry has its trail over its lead ("Oversikt › Steder › Akershus"). The list
 top) under an index (`WikiIndex`): the places,
 categories, developers and plans with most projects, a column each of
 names with their counts at the end (three on a narrow page), the list of
-them all under each, Tall on a line below; "Sted" filters the list. Rows
+them all under each, Tall below; "Sted" filters the list. Rows
 fold onto one line and figures sit three across where the column has
 room (container queries, `@2xl`). The choice holds in the browser (a
 cookie), so the server renders it so and the map isn't loaded until
@@ -86,7 +89,8 @@ no rounded top. Logging in,
   many projects, what they cost; a county's cities and a main category's
   subcategories indented under it; past twenty, a field to filter them,
   and Utviklere and Planer a sort (Flest prosjekter, Størst budsjett,
-  Alfabetisk). Rows that are links take `rowWash` (`rowWashTight` with no
+  Alfabetisk). In the sidebar's width, Tall's tables leave
+  out a row with nothing moved, main categories aside. Rows that are links take `rowWash` (`rowWashTight` with no
   hairlines between, as the index's).
 - **Projects' timelines** (`phase-bars.tsx`): a programme's sections
   (`ProgrammeSections`) and an entry's projects (`ProjectTimelines`) as a

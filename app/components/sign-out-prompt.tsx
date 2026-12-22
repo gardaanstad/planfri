@@ -68,7 +68,6 @@ export default function SignOutPrompt({
           {
             id: "sign-out-everywhere",
             label: "Logg ut på alle enheter",
-            detail: "Også i andre nettlesere og på andre enheter",
             icon: <MonitorSmartphone size={20} />,
             onSelect: () => void run(true),
           },
@@ -94,12 +93,9 @@ export default function SignOutPrompt({
         }}
       >
         <h2 className="text-title">Logg ut?</h2>
-        <p className="mt-1.5 text-ui text-muted">
-          Du kan logge inn igjen med Google når som helst.
-        </p>
         <label
           htmlFor={`${id}-everywhere`}
-          className="mt-4 flex cursor-pointer items-start gap-3 text-ui"
+          className="mt-4 flex cursor-pointer items-center gap-3 text-ui"
         >
           <input
             id={`${id}-everywhere`}
@@ -107,14 +103,9 @@ export default function SignOutPrompt({
             checked={everywhere}
             disabled={busy}
             onChange={(event) => setEverywhere(event.target.checked)}
-            className="mt-0.5 size-4.5 shrink-0 cursor-pointer accent-accent"
+            className="size-4.5 shrink-0 cursor-pointer accent-accent"
           />
-          <span>
-            Logg ut på alle enheter
-            <span className="block text-xs text-muted">
-              Også i andre nettlesere og på andre enheter
-            </span>
-          </span>
+          Logg ut på alle enheter
         </label>
         <div className="mt-5 flex justify-end gap-2">
           <button

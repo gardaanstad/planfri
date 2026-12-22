@@ -23,7 +23,7 @@ const labelRoom = 44;
  * from the earliest year to the last Ferdig year (arrows, Page Up/Down,
  * Home and End through the native range), with quiet ticks at decades,
  * labelled as room allows, and a firmer one at this year. Nothing eases: each year replaces the last, so
- * reduced motion changes nothing. Turned off by its bar's ✕, or in Visninger.
+ * reduced motion changes nothing. Turned off by its bar's ✕, or its button over the map.
  */
 export default function YearSlider({
   year,

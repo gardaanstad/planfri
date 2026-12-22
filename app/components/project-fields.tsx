@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { Banknote, Building2, Layers, Link2, MapPin, ScrollText, Shapes, Waypoints } from "lucide-react";
 import { useDrawSurface } from "./draw-surface";
 import type { Point, Project } from "../lib/data";
@@ -13,6 +13,7 @@ import ImagePicker from "./image-picker";
 import type { PhotoCredits } from "./photo-credit";
 import PlacePicker from "./place-picker";
 import PlansInput from "./plans-input";
+import type { MissingFigure } from "./project-plate";
 import ProjectPicker from "./project-picker";
 import SectionsInput from "./sections-input";
 import RawInput from "./raw-input";
@@ -23,6 +24,8 @@ import {
   EditField,
   factInput,
   FactRow,
+  focusField,
+  Follows,
   useFieldError,
   useInvalidProps,
   useProjectEdit,
@@ -131,36 +134,41 @@ export function BudgetInput({
 }
 
 /**
- * Where a fact is from, under its field: a quiet line with a link's mark,
- * as the description's source is.
+ * Where a fact is from, under its field once it's written: a quiet line
+ * with a link's mark, as the description's source is.
  */
 function SourceInput({
   field,
   label,
+  stated,
   value,
   onChange,
 }: {
   field: "developer" | "budget" | "plans";
   label: string;
+  /** Whether there is a fact to be from somewhere. */
+  stated: boolean;
   value: string | undefined;
   onChange: (url: string) => void;
 }) {
   const invalid = useInvalidProps(field);
   return (
-    <label className="flex items-center gap-2 border-t border-border text-muted" data-fact-source={field}>
-      <Link2 size={14} aria-hidden="true" className="shrink-0" />
-      <input
-        {...invalid}
-        className={cx(bareField, "min-h-9 text-ui max-md:text-base")}
-        aria-label={label}
-        type="url"
-        inputMode="url"
-        maxLength={2000}
-        placeholder="Kilde (valgfritt): https://…"
-        value={value || ""}
-        onChange={(event) => onChange(event.target.value)}
-      />
-    </label>
+    <Follows shown={stated || Boolean(value)}>
+      <label className="flex items-center gap-2 border-t border-border text-muted" data-fact-source={field}>
+        <Link2 size={14} aria-hidden="true" className="shrink-0" />
+        <input
+          {...invalid}
+          className={cx(bareField, "min-h-9 text-ui max-md:text-base")}
+          aria-label={label}
+          type="url"
+          inputMode="url"
+          maxLength={2000}
+          placeholder="Kilde: https://…"
+          value={value || ""}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      </label>
+    </Follows>
   );
 }
 
@@ -178,6 +186,7 @@ export default function ProjectFields({
   view,
   rawInput = false,
   autoFocusDescription = false,
+  startAt,
 }: {
   idPrefix: string;
   photos: {
@@ -197,8 +206,16 @@ export default function ProjectFields({
   /** Moderators can fill it in from the research skill's output. */
   rawInput?: boolean;
   autoFocusDescription?: boolean;
+  /** The figure it was opened to fill in: in view, the cursor in it. */
+  startAt?: MissingFigure;
 }) {
   const edit = useProjectEdit();
+  const start = useEffectEvent(() => {
+    if (startAt === "budget") focusField("budget");
+    // The year is when its timeline's Ferdig is due.
+    if (startAt === "year") focusField("timeline", document, 'input[data-step-date="completed"]');
+  });
+  useEffect(() => start(), []);
   const placeInvalid = useInvalidProps("place");
   const websiteInvalid = useInvalidProps("website");
   const descriptionInvalid = useInvalidProps("description");
@@ -277,6 +294,7 @@ export default function ProjectFields({
           <SourceInput
             field="developer"
             label="Kilde for utvikler"
+            stated={Boolean(draft.developer.trim())}
             value={draft.developerSource}
             onChange={(developerSource) => set({ developerSource })}
           />
@@ -289,21 +307,25 @@ export default function ProjectFields({
           <SourceInput
             field="budget"
             label="Kilde for budsjett"
+            stated={draft.budget !== undefined}
             value={draft.budgetSource}
             onChange={(budgetSource) => set({ budgetSource })}
           />
-          <EstimateInput
-            kind="budget"
-            estimates={draft.budgetEstimates}
-            showErrors={edit.showErrors}
-            onChange={(budgetEstimates) => set({ budgetEstimates })}
-          />
+          <Follows shown={draft.budget !== undefined || Boolean(draft.budgetEstimates?.length)}>
+            <EstimateInput
+              kind="budget"
+              estimates={draft.budgetEstimates}
+              showErrors={edit.showErrors}
+              onChange={(budgetEstimates) => set({ budgetEstimates })}
+            />
+          </Follows>
         </FactRow>
         <FactRow id="plans" label="Planer" icon={<ScrollText size={16} />}>
           <PlansInput value={draft.plans ?? []} onChange={(plans) => set({ plans })} />
           <SourceInput
             field="plans"
             label="Kilde for planer"
+            stated={Boolean(draft.plans?.length)}
             value={draft.plansSource}
             onChange={(plansSource) => set({ plansSource })}
           />
@@ -356,8 +378,7 @@ export default function ProjectFields({
       {draft.programme ? (
         <EditField id="sections" label="Delstrekninger">
           <p className="mb-2 text-ui leading-5 text-muted" data-programme-note="">
-            Et program tegnes ikke selv: det får sted på kartet, status og
-            årstall fra delstrekningene, i rekkefølgen her.
+            Sted, status og årstall kommer fra delstrekningene.
           </p>
           <SectionsInput
             programmeId={draft.id || `${idPrefix}-new`}
@@ -404,7 +425,7 @@ export default function ProjectFields({
           />
         </EditField>
       )}
-      <EditField id="description" label="Beskrivelse" optional>
+      <EditField id="description" label="Beskrivelse">
         <textarea
           className={cx(
             bareText,
@@ -417,24 +438,26 @@ export default function ProjectFields({
           value={draft.description}
           onChange={(event) => set({ description: event.target.value })}
         />
-        <label className="mt-2 flex items-center gap-2 border-t border-border text-muted">
-          <Link2 size={14} aria-hidden="true" className="shrink-0" />
-          <input
-            {...descriptionInvalid}
-            className={cx(bareField, "min-h-11 text-ui max-md:text-base")}
-            aria-label="Tekstens kilde"
-            type="url"
-            inputMode="url"
-            maxLength={2000}
-            placeholder="Kilde (valgfritt): https://…"
-            value={draft.descriptionSource || ""}
-            onChange={(event) =>
-              set({ descriptionSource: event.target.value })
-            }
-          />
-        </label>
+        <Follows shown={Boolean(draft.description.trim() || draft.descriptionSource)}>
+          <label className="mt-2 flex items-center gap-2 border-t border-border text-muted">
+            <Link2 size={14} aria-hidden="true" className="shrink-0" />
+            <input
+              {...descriptionInvalid}
+              className={cx(bareField, "min-h-11 text-ui max-md:text-base")}
+              aria-label="Tekstens kilde"
+              type="url"
+              inputMode="url"
+              maxLength={2000}
+              placeholder="Kilde: https://…"
+              value={draft.descriptionSource || ""}
+              onChange={(event) =>
+                set({ descriptionSource: event.target.value })
+              }
+            />
+          </label>
+        </Follows>
       </EditField>
-      <EditField id="images" label="Bilder" optional>
+      <EditField id="images" label="Bilder">
         <ImagePicker
           cover
           max={photos.max}

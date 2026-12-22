@@ -51,9 +51,11 @@
   any town, village, district or municipality Kartverket's place names
   know (`api/steder`, `lib/far-places.ts`: "Jessheim", "By i
   Ullensaker"), which frame the map round it with no place filter; then
-  "Prosjekter", best first, two lines each (the title, the query's words
-  in it set bold; the place, then the status's dot and name), which open
-  the project, and past eight, "Vis alle N treff". Nothing found offers
+  "Prosjekter", best first, which open the project, and past eight, "Vis alle N treff". A place or an entry is one line, as the lists of them are:
+  its name, the query's words in it set bold, a quiet note where the name
+  leaves something unsaid (a place's county, a plan's kind), and how many
+  projects at the end. A project is two: its title; its place, then its
+  status's dot and name. Nothing found says "Ingen treff" and offers
   "Foreslå prosjekt". Rows are the cards' wash, the arrows moving it and the map
   highlighting the project it's on; Enter takes the row it's on, or, on
   none (as at first), a place when it names one and no project, else

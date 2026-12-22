@@ -43,6 +43,8 @@ export type SheetAction = {
   trailing?: ReactNode;
   /** Starts a new group, divided from the actions above. */
   divided?: boolean;
+  /** Names the choices from here on, where they don't say of what. */
+  heading?: string;
 };
 
 /**
@@ -306,6 +308,11 @@ function SheetActions({
           key={action.id}
           className={cx(action.divided && "mt-1.5 border-t border-border pt-1.5")}
         >
+          {action.heading && (
+            <p className="px-3 pt-1 pb-1 text-xs leading-4 text-muted" aria-hidden="true">
+              {action.heading}
+            </p>
+          )}
           <button
             type="button"
             data-sheet-action={action.id}

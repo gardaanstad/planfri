@@ -103,8 +103,7 @@ export default function GoogleSignIn({
           role="status"
           className="mt-3 text-center text-xs leading-6 text-muted"
         >
-          Google-innlogging blir tilgjengelig snart. Du kan fortsatt utforske
-          alle prosjektene.
+          Google-innlogging kommer snart.
         </p>
       )}
       {error && (

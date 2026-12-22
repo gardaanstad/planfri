@@ -65,7 +65,6 @@ import {
   type Project,
   norwayBounds,
   projectInBounds,
-  statuses,
   statusOrder,
   projectHref,
 } from "../lib/data";
@@ -116,10 +115,11 @@ import ChoiceSelect, { choiceMenuPart } from "./choice-select";
 import { popupPart as menuPopupPart } from "./menu";
 import {
   CategoryFilter,
+  FilterGroup,
   FilterPopover,
   FilterSheet,
   filterPart,
-  type FilterSection,
+  StatusFilter,
 } from "./filter-part";
 import { useOsmModeStored, useOsmReview } from "./osm-review";
 import { useTransit } from "./use-transit";
@@ -154,7 +154,6 @@ import {
   Panel,
 } from "./panel";
 import { takeLoginIntent } from "../lib/login-intent";
-import { categorySummary } from "../lib/project-filters";
 import { fold, searchNames, searchOptionId, searchProjects } from "../lib/search";
 import { reloadForCode } from "../lib/page-errors";
 import { farPlaceNote, type FarPlace } from "../lib/far-places";
@@ -240,7 +239,6 @@ import {
   primaryTone,
   iconChoiceCell,
   underHeader,
-  statusTone,
   unselectable,
   textLink,
   quietAction,
@@ -254,18 +252,14 @@ const densityOptions = [
 
 // Phones: the views as rows of the settings' drawer, the one shown marked.
 const densityRows = (density: ListDensity): SheetAction[] =>
-  densityOptions.map(({ value, label, Icon }) => ({
+  densityOptions.map(({ value, label, Icon }, index) => ({
     id: `view-${value}`,
+    heading: index === 0 ? "Prosjektlisten" : undefined,
     label,
     icon: <Icon size={20} aria-hidden="true" />,
     selected: density === value,
     onSelect: () => storeDensity(value),
   }));
-const statusOptions = statusOrder.map((value) => ({
-  value,
-  label: statuses[value].label,
-  mark: statusTone[value].mark,
-}));
 
 /** Where in a project to open: an update, a comment, or a section. */
 type PostTarget = {
@@ -1322,14 +1316,14 @@ export default memo(function Explorer({
     ],
     [projectsHidden, toggleProjects],
   );
-  // Visninger: the map's modes, one at a time. Turning one on turns off
-  // the one that was.
+  // The map's modes, one at a time, each a button over the map. Turning one
+  // on turns off the one that was.
   const mapModes = useMemo(() => {
     const modes = [
-      { label: "Tidsreise", icon: <CalendarClock size={18} />, on: timeTravel.on, toggle: timeTravel.toggle },
-      { label: "Kollektivtransport", icon: <TramFront size={18} />, on: transit.on, toggle: toggleTransit },
+      { label: "Tidsreise", icon: <CalendarClock size={20} aria-hidden="true" />, on: timeTravel.on, toggle: timeTravel.toggle },
+      { label: "Kollektivtransport", icon: <TramFront size={20} aria-hidden="true" />, on: transit.on, toggle: toggleTransit },
       ...(osm.allowed
-        ? [{ label: "Nye veier og baner", icon: <Construction size={18} />, on: osm.on, toggle: osm.toggle }]
+        ? [{ label: "Nye veier og baner", icon: <Construction size={20} aria-hidden="true" />, on: osm.on, toggle: osm.toggle }]
         : []),
     ];
     return modes.map((mode) => ({
@@ -2729,13 +2723,13 @@ export default memo(function Explorer({
   const entryLists = useMemo(() => {
     const plansNamed = projects.some((project) => project.plans?.length);
     return [
-      { label: "Alle steder", path: placesPath, note: "Fylker og byer", words: "Alle steder fylker byer kommuner" },
-      { label: "Alle kategorier", path: categoriesPath, note: "Vei, bane, bolig …", words: "Alle kategorier typer vei bane bolig" },
-      { label: "Alle utviklere", path: developersPath, note: "Hvem som bygger", words: "Alle utviklere utbyggere byggherrer" },
+      { label: "Alle steder", path: placesPath, words: "Alle steder fylker byer kommuner" },
+      { label: "Alle kategorier", path: categoriesPath, words: "Alle kategorier typer vei bane bolig" },
+      { label: "Alle utviklere", path: developersPath, words: "Alle utviklere utbyggere byggherrer" },
       ...(plansNamed
-        ? [{ label: "Alle planer", path: plansPath, note: "NTP, KVU og regionale planer", words: "Alle planer NTP nasjonal transportplan KVU" }]
+        ? [{ label: "Alle planer", path: plansPath, words: "Alle planer NTP nasjonal transportplan KVU" }]
         : []),
-      { label: "Tall", path: figuresPath, note: "Budsjetter og forsinkelser", words: "Tall statistikk budsjetter forsinkelser overskridelser" },
+      { label: "Tall", path: figuresPath, words: "Tall statistikk budsjetter forsinkelser overskridelser" },
     ];
   }, [projects]);
   // The entries opened last in this tab, newest first, for the search to
@@ -2784,7 +2778,6 @@ export default memo(function Explorer({
       key: "place:near",
       value: nearMeValue,
       label: "Nær meg",
-      note: "Din posisjon",
       near: true,
     };
     const listOption = (list: (typeof entryLists)[number], group?: string): SearchOption => ({
@@ -2793,7 +2786,6 @@ export default memo(function Explorer({
       entry: "list",
       path: list.path,
       label: list.label,
-      note: list.note,
       group,
     });
     // Nothing typed: the entries opened last (not the one open), then on
@@ -3311,12 +3303,6 @@ export default memo(function Explorer({
   }, [locating, place, placeZoomedIn, placesOf, projects]);
   // Every status shown is no filter; the last one shown can't be hidden.
   const statusValue = status.length ? status : statusOrder;
-  // Ticks as boxes do: one ticked off hides its status. (The chips under
-  // the count press otherwise, see `pressStatus`.)
-  const pickStatus = useCallback((next: string[]) => {
-    if (next.length === 0) return;
-    setStatus(next);
-  }, []);
   // Phones: the place the list shows, ending the sheet's head across from
   // the logo, its chevron on the gutter.
   const mobilePlace = (
@@ -3332,44 +3318,17 @@ export default memo(function Explorer({
         sheetColumns
       />
   );
-  const shownStatuses = statusOrder.filter((value) =>
-    statusValue.includes(value),
+  // Statuses first: their chips stay put as a category opens under them.
+  const filterGroups = (
+    <>
+      <FilterGroup label="Status" compact={!isMobile}>
+        <StatusFilter compact={!isMobile} value={statusValue} onChange={setStatus} />
+      </FilterGroup>
+      <FilterGroup label="Kategori" compact={!isMobile}>
+        <CategoryFilter compact={!isMobile} value={category} onChange={setCategory} />
+      </FilterGroup>
+    </>
   );
-  const filterSections: FilterSection[] = [
-    {
-      id: "category",
-      label: "Kategori",
-      summary: category.length ? categorySummary(category) : "Alle",
-      content: (
-        <CategoryFilter
-          compact={!isMobile}
-          value={category}
-          onChange={setCategory}
-        />
-      ),
-    },
-    {
-      id: "status",
-      label: "Status",
-      summary:
-        shownStatuses.length === statusOrder.length
-          ? "Alle"
-          : shownStatuses.length === 1
-            ? statuses[shownStatuses[0]].label
-            : `${shownStatuses.length} av ${statusOrder.length}`,
-      content: (
-        <ChoiceSelect
-          inline
-          compact={!isMobile}
-          label="Prosjektstatus"
-          multiple
-          value={statusValue}
-          onChange={pickStatus}
-          options={statusOptions}
-        />
-      ),
-    },
-  ];
   const filterSheet = filterSheetOpen && (
     <FilterSheet
       label="Filtre"
@@ -3377,8 +3336,9 @@ export default memo(function Explorer({
       onClose={() => setFilterSheetOpen(false)}
       // Undoes the filters, not the search, which has its own ✕.
       onReset={filtersSet ? resetStatusAndCategory : undefined}
-      sections={filterSections}
-    />
+    >
+      {filterGroups}
+    </FilterSheet>
   );
   const filterPopover = (
     <FilterPopover
@@ -3388,8 +3348,9 @@ export default memo(function Explorer({
       onOpenChange={setFilterSheetOpen}
       // The search has its own field here, and stays.
       onReset={filtersSet ? resetStatusAndCategory : undefined}
-      sections={filterSections}
-    />
+    >
+      {filterGroups}
+    </FilterPopover>
   );
 
   const sortFilter = isMobile ? (

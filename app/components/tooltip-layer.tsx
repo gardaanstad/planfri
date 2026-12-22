@@ -10,6 +10,8 @@ const longDelay = 600;
 // Moving between tooltipped controls skips the delay for this long.
 const warmWindow = 500;
 const gap = 6;
+// From a control in a column: the box's padding and border, and the gap.
+const columnGap = 14;
 const edge = 8;
 
 /**
@@ -34,6 +36,15 @@ export default function TooltipLayer() {
     function place(element: HTMLElement) {
       const anchor = element.getBoundingClientRect();
       const box = tip!.getBoundingClientRect();
+      // Beside a control in a column, clear of the column's box, so it
+      // never lies over the one above.
+      if (element.dataset.tooltipSide === "left") {
+        const beside = Math.max(anchor.left - box.width - columnGap, edge);
+        const middle = anchor.top + (anchor.height - box.height) / 2;
+        tip!.style.translate = `${Math.round(beside)}px ${Math.round(middle)}px`;
+        tip!.dataset.side = "left";
+        return;
+      }
       const below =
         element.dataset.tooltipSide === "bottom" ||
         anchor.top - box.height - gap < edge;

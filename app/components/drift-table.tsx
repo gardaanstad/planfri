@@ -16,9 +16,12 @@ const fewMoved = 3;
  * How projects have done, a row each for a category or a developer: how
  * many, what they cost, the median change in budget (a bar beside it, as
  * far as +200 %) and in years, among those whose figure has moved; muted
- * where only one or two have.
+ * where only one or two have. In the sidebar's width, where how many and
+ * what they cost give way, a row with nothing moved says nothing: it's
+ * left out, a main category aside, which its own stand under.
  */
 export default function DriftTable({ rows, label }: { rows: DriftRow[]; label: string }) {
+  const nested = rows.some((row) => row.sub);
   return (
     <div className="-mx-1 mt-2 overflow-x-auto px-1" data-drift-table={label}>
       <table className={figureTable}>
@@ -46,7 +49,11 @@ export default function DriftTable({ rows, label }: { rows: DriftRow[]; label: s
             const budget = changeText.budget(row);
             const year = changeText.year(row);
             return (
-              <tr key={row.href} data-drift-row={row.name}>
+              <tr
+                key={row.href}
+                className={cx(!budget && !year && (row.sub || !nested) && "@max-lg:hidden")}
+                data-drift-row={row.name}
+              >
                 <th scope="row" className={cx(nameCell, "font-normal", row.sub && "pl-4 text-ink-soft")}>
                   <Link href={row.href} className={cx(row.sub ? "text-ink-soft" : "text-ink", textLink)}>
                     {row.name}

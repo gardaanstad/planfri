@@ -75,6 +75,7 @@ import { cx } from "../lib/cn";
 import { reducedMotion } from "../lib/media";
 import { useMapFlight } from "../lib/map-flight";
 import {
+  addChip,
   tabLabel,
   composerField,
   composerFrame,
@@ -138,7 +139,7 @@ import { notify } from "./toast";
 import { useSessionDraft } from "./use-session-draft";
 import ImageGallery from "./image-gallery";
 import { useOverscrollStretch } from "./overscroll-stretch";
-import ProjectPlate, { missingFigures } from "./project-plate";
+import ProjectPlate, { figureNames, type MissingFigure, missingFigures } from "./project-plate";
 import { overlaysOpen } from "./sidebar-panel";
 import { usePhotoCredits } from "./photo-credit";
 import styles from "./project-post.module.css";
@@ -354,7 +355,7 @@ function Credit({ username }: { username: string }) {
 }
 
 /** Edit mode: every part but the title, which is edited in the header. */
-function EditFields() {
+function EditFields({ startAt }: { startAt?: MissingFigure }) {
   const edit = useProjectEdit();
   const { canModerate } = useAuth();
   if (!edit) return null;
@@ -364,6 +365,7 @@ function EditFields() {
     <ProjectFields
       idPrefix={`edit-${draft.id}`}
       rawInput={canModerate}
+      startAt={startAt}
       photos={{
         value: photos.map((photo) => photo.src),
         onChange: (update) =>
@@ -657,12 +659,16 @@ function ProjectMeta({
           className="mt-5 max-md:mt-4"
         />
       ) : (
-        <PhaseTimeline
-          project={project}
-          open={timeline}
-          eventTicks
-          className="mt-5 text-2xs max-md:mt-4"
-        />
+        // With nothing dated on it, the line would say no more than the
+        // status over it does.
+        (project.timeline.some((step) => step.date) || projectEvents(project).length > 0) && (
+          <PhaseTimeline
+            project={project}
+            open={timeline}
+            eventTicks
+            className="mt-5 text-2xs max-md:mt-4"
+          />
+        )
       )}
       {children}
     </div>
@@ -670,36 +676,37 @@ function ProjectMeta({
 }
 
 /**
- * The figures a project lacks, named under its head with a way to suggest
- * them: "Mangler budsjett og ferdigår. Foreslå endring". None when it has
- * them all.
+ * The figures a project lacks, a dashed chip each ("+ Budsjett", "+
+ * Ferdigår"), as the editor's timeline offers the steps it lacks: pressed,
+ * the editor opens on that field. None when it has them all.
  */
 function MissingFigures({
   project,
   onSuggest,
 }: {
   project: ListProject;
-  onSuggest: () => void;
+  onSuggest: (figure: MissingFigure) => void;
 }) {
   const { projects } = useCommunity();
   const sections = project.programme ? sectionsOf(project, projects) : [];
   const budget = programmeBudget(project, sections);
   const missing = missingFigures(project, budget);
-  if (!missing) return null;
+  if (!missing.length) return null;
   return (
-    <p
-      className="pt-3 pb-1 text-xs leading-4.5 text-muted"
-      data-suggest-change=""
-    >
-      Mangler {missing}.{" "}
-      <button
-        type="button"
-        className="relative font-medium text-ink underline decoration-border-strong decoration-1 underline-offset-3 transition-[text-decoration-color] duration-150 hover:decoration-current after:absolute after:-inset-x-1 after:-inset-y-2.5"
-        onClick={onSuggest}
-      >
-        Foreslå endring
-      </button>
-    </p>
+    <div className="flex flex-wrap gap-1.5 pt-3 pb-1" data-suggest-change="">
+      {missing.map((figure) => (
+        <button
+          key={figure}
+          type="button"
+          className={addChip}
+          aria-label={`Foreslå ${figureNames[figure].toLocaleLowerCase("nb")}`}
+          onClick={() => onSuggest(figure)}
+        >
+          <Plus size={12} aria-hidden="true" />
+          {figureNames[figure]}
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -1737,7 +1744,7 @@ function ProjectPost({
   // Members' edits become a suggestion, with an optional note.
   const [note, setNote] = useState("");
   const [deleting, setDeleting] = useState<"confirm" | "busy" | null>(null);
-  // "Endringer": the project's history, a view in its panel with back.
+  // "Historikk": the project's changes, a view in its panel with back.
   const [history, setHistory] = useState(false);
   // Asked to edit before the record was in: editing starts as it arrives.
   const [editPending, setEditPending] = useState(false);
@@ -1795,7 +1802,6 @@ function ProjectPost({
   const unsaved = useRef<KeptEdit | null>(null);
   useLayoutEffect(() => {
     unsaved.current = dirty && !savingEdit && draft && original ? { draft, original } : null;
-    if (closeRef) closeRef.current = dirty ? close : null;
   });
   const { id: editedId, title: editedTitle } = project;
   useEffect(
@@ -1811,6 +1817,12 @@ function ProjectPost({
     // As it was when it closed.
     [closeRef, editedId, editedTitle],
   );
+  // The figure the editor was opened to fill in, where it starts.
+  const [toFill, setToFill] = useState<MissingFigure>();
+  function fillIn(figure?: MissingFigure) {
+    setToFill(figure);
+    startEditing();
+  }
   function startEditing() {
     if (
       !canModerate &&
@@ -1848,6 +1860,7 @@ function ProjectPost({
     setOriginal(null);
     setUploading(false);
     setStage("edit");
+    setToFill(undefined);
     focusActions();
   }
   /** Back on the project from a view of its own: to the way that led there. */
@@ -1881,6 +1894,9 @@ function ProjectPost({
     if (dirty) setStage("discard");
     else stopEditing();
   }
+  useLayoutEffect(() => {
+    if (closeRef) closeRef.current = dirty ? close : null;
+  });
   // Back from logging in to suggest a change: edit mode again.
   const member = Boolean(user?.username);
   const resumeEdit = useEffectEvent(() => startEditing());
@@ -2264,7 +2280,7 @@ function ProjectPost({
     />
   );
   const actions = {
-    onEdit: startEditing,
+    onEdit: () => fillIn(),
     onDelete: canModerate ? () => setDeleting("confirm") : undefined,
     suggest: !canModerate,
     copied,
@@ -2344,7 +2360,7 @@ function ProjectPost({
               {draft ? (
                 // Fields follow the description, where the map has room.
                 <div className="pt-3 pb-2" data-project-header-hero="">
-                  <EditFields />
+                  <EditFields startAt={toFill} />
                 </div>
               ) : (
                 <>
@@ -2384,7 +2400,7 @@ function ProjectPost({
                   {/* Members fill in what's missing from here; moderators
                       edit from the menu. */}
                   {!canModerate && (
-                    <MissingFigures project={project} onSuggest={startEditing} />
+                    <MissingFigures project={project} onSuggest={fillIn} />
                   )}
                 </>
               )}

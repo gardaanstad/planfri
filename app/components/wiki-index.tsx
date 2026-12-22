@@ -92,10 +92,7 @@ export default memo(function WikiIndex({ projects }: { projects: ListProject[] }
       </div>
       <Link href={figuresPath} className={cx(indexRow, "mt-4 w-fit max-w-full")} data-wiki-row="Tall">
         <ChartColumn size={16} className="shrink-0 translate-y-0.5 self-start text-muted" aria-hidden="true" />
-        <span className="min-w-0 text-sm leading-5 text-pretty">
-          <span className="text-ink">Tall</span>
-          <span className="text-muted"> · hva som bygges, og hvordan budsjetter og ferdigår har endret seg</span>
-        </span>
+        <span className="min-w-0 text-sm leading-5 text-ink">Tall</span>
       </Link>
     </nav>
   );

@@ -221,7 +221,7 @@ export default function AlertList({
             icon={<Bell size={24} />}
             title="Ingen varsler ennå"
             // Replies are the only kind there is (`alertKinds`).
-            description="Når noen svarer på kommentarene dine, ser du det her."
+            description="Svar på kommentarene dine vises her."
           />
         ) : (
           <>

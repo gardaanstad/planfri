@@ -10,12 +10,12 @@
 import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { lazyPart } from "./lazy-part";
 
-export type { FilterSection } from "./filter-sheet";
-
 export const filterPart = lazyPart(() => import("./filter-sheet"));
 export const FilterSheet = filterPart.component((filters) => filters.default);
-/** Only ever in a filter section, drawn once the filters' code is in. */
+// Only ever among the filters, drawn once their code is in.
+export const FilterGroup = filterPart.component((filters) => filters.FilterGroup);
 export const CategoryFilter = filterPart.component((filters) => filters.CategoryFilter);
+export const StatusFilter = filterPart.component((filters) => filters.StatusFilter);
 const Popover = filterPart.component((filters) => filters.FilterPopover);
 
 export function FilterPopover(props: ComponentProps<Popover>) {

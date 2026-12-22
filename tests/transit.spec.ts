@@ -957,11 +957,9 @@ async function entur(page: Page) {
 }
 
 /** Where a place is on the map, from the view's centre and zoom in the address. */
-/** Turns the transit layer on from Visninger, as it's on for a visit only. */
+/** Turns the transit layer on, as it's on for a visit only. */
 async function transitOn(page: Page) {
-  await page.getByRole("button", { name: "Visninger", exact: true }).click();
-  await page.getByRole("switch", { name: "Kollektivtransport" }).click();
-  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Kollektivtransport", exact: true }).click();
   await expect(page.locator("[data-project-map]")).toHaveAttribute("data-transit", "");
 }
 
@@ -1101,12 +1099,10 @@ test("the transit layer turns on from the layer menu, and a station shows its de
   await page.goto("/?kart=59.91279,10.76017,15");
   const map = page.locator("[data-project-map]");
   await expect(map).toHaveAttribute("data-basemap", "idle", { timeout: 20_000 });
-  await page.getByRole("button", { name: "Visninger", exact: true }).click();
-  const toggle = page.getByRole("switch", { name: "Kollektivtransport" });
-  await expect(toggle).toHaveAttribute("aria-checked", "false");
+  const toggle = page.getByRole("button", { name: "Kollektivtransport", exact: true });
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
   await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-checked", "true");
-  await page.keyboard.press("Escape");
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
   await expect(map).toHaveAttribute("data-transit", "");
   await expect(page.locator("[data-mode-on]")).toBeVisible();
   // It clears the map for itself: the list steps aside and projects go off,
@@ -1199,10 +1195,8 @@ test("the transit layer turns on from the layer menu, and a station shows its de
   await expect(board).toBeHidden();
 
   // Turned off, the list and the projects come back.
-  await page.getByRole("button", { name: "Visninger", exact: true }).click();
   await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-checked", "false");
-  await page.keyboard.press("Escape");
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
   await expect(map).not.toHaveAttribute("data-transit", "");
   await expect(page.locator("[data-mode-on]")).toHaveCount(0);
   await expect(sidebar).toHaveAttribute("data-sidebar-mode", "normal");

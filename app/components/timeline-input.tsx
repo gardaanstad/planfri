@@ -19,6 +19,7 @@ import {
   withEvents,
 } from "../lib/data";
 import { cx } from "../lib/cn";
+import { addChip } from "../lib/ui";
 import {
   addPhase,
   appendStep,
@@ -85,14 +86,6 @@ function thisMonth() {
   const now = new Date();
   return `${now.getMonth() + 1}.${now.getFullYear()}`;
 }
-
-const chip = cx(
-  "inline-flex min-h-7 items-center gap-1 rounded-full border border-dashed border-border-strong px-2.5 text-2xs font-medium text-muted",
-  "hover:border-ink-soft hover:text-ink",
-  // 36px drawn to touch, reaching 44px above and below.
-  "relative pointer-coarse:min-h-9",
-  "pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-1",
-);
 
 /** A step's control in the details: a small icon button. */
 const stepTool = cx(
@@ -317,7 +310,7 @@ export default function TimelineInput({
           <button
             key={phase}
             type="button"
-            className={chip}
+            className={addChip}
             aria-label={`Legg til ${phaseNames[phase]}`}
             onClick={() => putBack(phase)}
           >
@@ -328,7 +321,7 @@ export default function TimelineInput({
         {shelvable && (
           <button
             type="button"
-            className={chip}
+            className={addChip}
             data-tooltip="Lagt bort: et forslag igjen, uten noe foran seg. Vises svakere på kartet"
             onClick={shelve}
           >
@@ -338,7 +331,7 @@ export default function TimelineInput({
         )}
         <button
           type="button"
-          className={chip}
+          className={addChip}
           aria-label="Legg til hendelse"
           onClick={() => addMilestone()}
         >
@@ -347,7 +340,7 @@ export default function TimelineInput({
         </button>
         <button
           type="button"
-          className={chip}
+          className={addChip}
           aria-label="Legg til høring"
           data-tooltip="En offentlig høring, med frist og lenke"
           onClick={addConsultation}

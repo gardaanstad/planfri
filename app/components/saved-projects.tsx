@@ -88,7 +88,7 @@ export default function SavedProjects({
             level={2}
             icon={<Bookmark size={24} />}
             title="Ingen lagrede prosjekter"
-            description="Lagre et prosjekt med bokmerket for å finne det igjen her."
+            description="Trykk på bokmerket ved et prosjekt."
           />
         ) : (
           <ol aria-label="Lagrede prosjekter">

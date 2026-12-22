@@ -227,6 +227,18 @@ export const quietAction = cx(
   "disabled:pointer-events-none disabled:opacity-45",
 );
 
+/**
+ * A dashed chip that puts on what's lacking, a plus before its name: a step
+ * on the timeline ("+ Ferdig"), a figure on a project's page ("+ Budsjett").
+ */
+export const addChip = cx(
+  "inline-flex min-h-7 items-center gap-1 rounded-full border border-dashed border-border-strong px-2.5 text-2xs font-medium text-muted",
+  "hover:border-ink-soft hover:text-ink",
+  // 36px drawn to touch, reaching 44px above and below.
+  "relative pointer-coarse:min-h-9",
+  "pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-1",
+);
+
 /** Inline link text: a faint underline that darkens on hover. */
 export const textLink =
   "underline decoration-ink/35 underline-offset-3 transition-[text-decoration-color] duration-150 hover:decoration-current motion-reduce:transition-none";
@@ -243,6 +255,9 @@ export const accountView =
 export const mapControls =
   "flex w-13 shrink-0 flex-col items-center gap-1.5 rounded-[14px] border border-border bg-surface p-[7px] shadow-control";
 
+/** `mapControls` laid along the sheet's top, on a phone too short for its column. */
+export const mapControlsRow = "short-phone:h-13 short-phone:w-auto short-phone:flex-row";
+
 /**
  * A square button in `mapControls`. Its reach takes in half the gap to the
  * next and, at the ends, the box's padding and border, so the box has no
@@ -256,7 +271,8 @@ export const mapControlButton = [
 ].join(" ");
 
 /** The hairline between groups in `mapControls`, the box's gap either side. */
-export const mapControlDivider = "w-6 shrink-0 border-border";
+export const mapControlDivider =
+  "w-6 shrink-0 border-border short-phone:h-6 short-phone:w-0 short-phone:border-t-0 short-phone:border-l";
 
 /**
  * A square button holding an icon: `iconFrame` and a size (`iconSize`),

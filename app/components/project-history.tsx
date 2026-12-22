@@ -106,7 +106,7 @@ function Entry({
   const count = changes.fields.length + changes.posts.length;
   const summary =
     revision.kind === "baseline"
-      ? "Slik prosjektet sto da Planfri begynte å føre endringer"
+      ? ""
       : revision.kind === "create"
         ? "Lagt til på Planfri"
         : count
@@ -239,7 +239,7 @@ export default function ProjectHistory({
       aria-labelledby="project-history-title"
       data-project-history=""
     >
-      <PanelHeader id="project-history-title" title="Endringer" headingRef={heading} onBack={onBack} />
+      <PanelHeader id="project-history-title" title="Historikk" headingRef={heading} onBack={onBack} />
       <div
         className={cx(panelScroll, underHeaderGap)}
         data-drawer-scroll
@@ -257,7 +257,6 @@ export default function ProjectHistory({
           <EmptyState
             icon={<History size={24} />}
             title="Ingen endringer ennå"
-            description="Endringer i prosjektet vises her fra de blir gjort."
           />
         ) : (
           <ol className="mt-2 divide-y divide-border" aria-label="Endringer">

@@ -1,21 +1,22 @@
 "use client";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { X } from "lucide-react";
-import Link from "next/link";
 import {
   dismissWelcome,
   storedWelcomeDismissed,
   subscribeWelcome,
 } from "../lib/explore-state";
 import { cx } from "../lib/cn";
-import { developersPath, figuresPath } from "../lib/entries";
-import { keyboardFocused, textLink } from "../lib/ui";
+import { statuses, statusOrder } from "../lib/data";
+import { keyboardFocused, statusTone } from "../lib/ui";
 import { foldAway, useFoldAway } from "../lib/use-fold-away";
 
 /**
  * The first visit's welcome, at the top of the list, laid out like a
- * project's row: a title and a few words on a row's hover wash in the
- * accent's soft tint, its ✕ at the top right. It stays until closed. The
+ * project's row: what Planfri shows, as a title, and the key to its
+ * colours, each status by its dot as the map and the list draw it, on a
+ * row's hover wash in the accent's soft tint, its ✕ at the top right. It
+ * stays until closed. The
  * server renders it for everyone, so a first visit has it in place from the
  * first paint; where it has been closed, a head script marks <html> and
  * globals.css hides it until hydration drops it (web/head.ts). Only when it
@@ -73,22 +74,21 @@ export default function WelcomeRow() {
         >
           <h2
             id="welcome-title"
-            className="pr-8 text-item leading-5.5 text-pretty text-ink"
+            className="pr-8 text-item leading-5.5 text-pretty text-ink max-md:pr-6"
           >
-            Velkommen til Planfri
+            Hva som planlegges og bygges i Norge
           </h2>
-          <p className="mt-1 text-sm leading-5 text-pretty text-ink-soft">
-            Kart over bygge- og samferdselsprosjekter i Norge: når de blir
-            ferdige, hva de koster og hva som skjer nå. Se{" "}
-            <Link href={developersPath} className={cx("text-ink", textLink)}>
-              hvem som bygger
-            </Link>
-            , eller{" "}
-            <Link href={figuresPath} className={cx("text-ink", textLink)}>
-              tall for hele landet
-            </Link>
-            .
-          </p>
+          <ul
+            className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-xs leading-4.5 text-ink-soft max-md:gap-x-2.5 max-xs:gap-x-2 max-xs:text-2xs"
+            aria-label="Fargene på kartet"
+          >
+            {statusOrder.map((status) => (
+              <li key={status} className="inline-flex items-center gap-1.5 max-md:gap-1">
+                <i className={statusTone[status].mark} aria-hidden="true" />
+                {statuses[status].label}
+              </li>
+            ))}
+          </ul>
           <button
             type="button"
             className={cx(

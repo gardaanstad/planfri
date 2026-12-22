@@ -202,8 +202,8 @@ type Props = DrawingProps & {
   /** Switchable layers in the layer menu; the button shows when one is on. */
   overlays?: MapOverlay[];
   /**
-   * The map's modes (Tidsreise, Kollektivtransport …), each a switch in
-   * Visninger, beside Kartlag; its button shows when one is on.
+   * The map's modes (Tidsreise, Kollektivtransport …), each a button over
+   * Kartlag, pressed while it's on.
    */
   modes?: MapOverlay[];
   /** What the statuses' colours and lines mean, in the top-left corner. */

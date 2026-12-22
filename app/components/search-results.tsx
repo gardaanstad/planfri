@@ -6,6 +6,7 @@ import { ChartColumn, CornerDownLeft, FolderTree, List, LocateFixed, MapPin, Plu
 import { type Category, categoryLabels, type ListProject, type Point, projectPlace } from "../lib/data";
 import { standingLabel } from "../lib/timeline";
 import { cx } from "../lib/cn";
+import { parentCategory } from "../lib/landing";
 import { matchRanges, searchOptionId } from "../lib/search";
 import { quietAction, statusTone } from "../lib/ui";
 import CategoryIcon from "./category-icon";
@@ -20,7 +21,7 @@ export type SearchOption =
       value: string;
       label: string;
       /** Its county, or what kind of place it is. */
-      note: string;
+      note?: string;
       count?: number;
       near?: boolean;
       /**
@@ -42,8 +43,8 @@ export type SearchOption =
       entry: "developer" | "plan" | "category" | "place" | "list";
       path: string;
       label: string;
-      /** What it is: "Utvikler", "Nasjonal transportplan". */
-      note: string;
+      /** What it is: "Utvikler", "Nasjonal transportplan"; none for a list, named by its label. */
+      note?: string;
       count?: number;
       /** A category's, for its icon. */
       category?: Category;
@@ -150,12 +151,37 @@ function Marked({ text, query }: { text: string; query: string }) {
 
 const projectsWord = (count: number) => (count === 1 ? "prosjekt" : "prosjekter");
 
+type NamedOption = Extract<SearchOption, { kind: "place" | "entry" }>;
+
+/** A place's or an entry's row, read out: its name, what it is, how many projects. */
+const rowName = ({ label, note, count }: NamedOption) =>
+  [label, note, count !== undefined && `${count} ${projectsWord(count)}`].filter(Boolean).join(", ");
+
+/** What an entry's name and mark leave unsaid: a plan's kind, a subcategory's main. */
+const entryNote = (option: Extract<SearchOption, { kind: "entry" }>) =>
+  option.entry === "plan" ? option.note : option.category && parentCategory(option.category);
+
+/** A place's or an entry's row, on one line as the lists of them are: its name, a quiet note, how many projects at the end. */
+function OneLine({ option, query, note }: { option: NamedOption; query: string; note?: string }) {
+  return (
+    <>
+      <span className="min-w-0 flex-1 truncate text-sm leading-5 text-ink">
+        <Marked text={option.label} query={query} />
+        {note && <span className="ml-2 text-xs text-muted">{note}</span>}
+      </span>
+      {option.count !== undefined && (
+        <span className="shrink-0 text-xs text-muted tabular-nums">{option.count || "Ingen prosjekter"}</span>
+      )}
+    </>
+  );
+}
+
 /**
  * What a search finds as it's typed, to choose from: the places "Sted"
  * offers, then developers, plans, categories and the lists of them, then
  * the projects (with nothing typed: the entries opened last, those most
- * projects name, and the lists), two lines each (the name or title; what it is, or where it
- * is and its status). Enter in the field, on none of them, lists every hit.
+ * projects name, and the lists): a place or an entry on one line, its count
+ * at the end, a project on two (its title; where it is and its status). Enter in the field, on none of them, lists every hit.
  * On desktop it takes the list's place in the sidebar, on phones a card
  * under the search's bar. The field keeps focus: the arrows move `active`,
  * and a press on a row chooses it.
@@ -213,12 +239,12 @@ export default function SearchResults({
 
   const found = options.length > 0;
   const row = cx(
-    "relative flex w-full cursor-pointer items-center text-left",
+    "relative flex cursor-pointer items-center text-left",
     mobile
       ? // Concentric with the card's corner, 6px in.
-        "min-h-12 gap-3 rounded-2xl px-3"
+        "min-h-12 w-full gap-3 rounded-2xl px-3"
       : // The cards' wash, out 12px past the text on either side.
-        "-mx-3 min-h-11 w-[calc(100%+24px)] gap-3 rounded-xl px-3",
+        "-mx-3 min-h-9 w-[calc(100%+24px)] gap-3 rounded-xl px-3 pointer-coarse:min-h-11",
     // The pointer's wash is CSS's, at once, as the list's cards'; the
     // arrows' is the row `active`.
     "hover:bg-ink/[0.05] dark:hover:bg-surface-muted/65",
@@ -291,7 +317,7 @@ export default function SearchResults({
               )}
               <div
                 {...shared}
-                aria-label={`${option.label}, ${option.note}${option.count === undefined ? "" : `, ${option.count} ${projectsWord(option.count)}`}`}
+                aria-label={rowName(option)}
                 data-search-entry={option.path}
               >
                 <span className={icon}>
@@ -313,24 +339,7 @@ export default function SearchResults({
                     <ScrollText size={16} aria-hidden="true" />
                   )}
                 </span>
-                <span className={lines}>
-                  <span className={firstLine}>
-                    <Marked text={option.label} query={query} />
-                  </span>
-                  <span className={cx(secondLine, "truncate")}>
-                    {option.note}
-                    {option.count !== undefined && (
-                      <>
-                        <span aria-hidden="true" className="px-1.5">
-                          ·
-                        </span>
-                        <span className="tabular-nums">
-                          {option.count} {projectsWord(option.count)}
-                        </span>
-                      </>
-                    )}
-                  </span>
-                </span>
+                <OneLine option={option} query={query} note={entryNote(option)} />
               </div>
             </Fragment>
           );
@@ -342,7 +351,7 @@ export default function SearchResults({
                   {headingOf(option)}
                 </div>
               )}
-              <div {...shared} aria-label={`${option.label}, ${option.note}${option.count === undefined ? "" : `, ${option.count} ${projectsWord(option.count)}`}`}>
+              <div {...shared} aria-label={rowName(option)}>
                 <span className={icon}>
                   {option.near ? (
                     <LocateFixed size={16} aria-hidden="true" />
@@ -350,26 +359,7 @@ export default function SearchResults({
                     <MapPin size={16} aria-hidden="true" />
                   )}
                 </span>
-                <span className={lines}>
-                  <span className={firstLine}>
-                    <Marked text={option.label} query={query} />
-                  </span>
-                  <span className={cx(secondLine, "truncate")}>
-                    {option.note}
-                    {option.count !== undefined && (
-                      <>
-                        <span aria-hidden="true" className="px-1.5">
-                          ·
-                        </span>
-                        <span className="tabular-nums">
-                          {option.count === 0
-                            ? "Ingen prosjekter"
-                            : `${option.count} ${projectsWord(option.count)}`}
-                        </span>
-                      </>
-                    )}
-                  </span>
-                </span>
+                <OneLine option={option} query={query} note={option.note} />
               </div>
             </Fragment>
           );
@@ -384,7 +374,7 @@ export default function SearchResults({
               <span className={icon}>
                 <List size={16} aria-hidden="true" />
               </span>
-              <span className={cx(firstLine, "flex-1 py-3")}>
+              <span className={cx(firstLine, "flex-1")}>
                 Vis alle {option.count} treff
               </span>
               {!mobile && (
@@ -430,7 +420,7 @@ export default function SearchResults({
       })}
       {query && !found && (
         <div className={cx("text-ui text-muted", mobile ? "px-3 py-3" : "py-3")}>
-          <p>Ingen prosjekter, steder eller utviklere passer søket.</p>
+          <p>Ingen treff</p>
           {/* Planfri is what its readers add: a project it lacks is one
               to suggest, where the map is. */}
           {onSuggest && (

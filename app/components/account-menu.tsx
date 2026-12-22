@@ -341,6 +341,9 @@ export function SettingsMenu<V extends string>({
               value={views.value}
               onValueChange={(value) => views.onChange(value as V)}
             >
+              <div aria-hidden="true" className="px-2.5 pt-1 pb-1 text-xs leading-4 text-muted">
+                Prosjektlisten
+              </div>
               {views.options.map(({ value, label, Icon }) => (
                 <Menu.RadioItem
                   key={value}

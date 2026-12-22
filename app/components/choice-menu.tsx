@@ -1,8 +1,8 @@
 "use client";
 
 /**
- * ChoiceSelect's options: the anchored menu, a phone's sheet, or the list
- * in place (`inline`). Loaded apart (choice-select.tsx), once one may be
+ * ChoiceSelect's options: the anchored menu or a phone's sheet.
+ * Loaded apart (choice-select.tsx), once one may be
  * wanted: a pointer over the trigger or focus on it, or ahead while the
  * page is idle.
  */
@@ -31,7 +31,7 @@ export type ChoiceMenuProps = {
   props: ChoiceSelectProps;
   open: boolean;
   setOpen: (open: boolean) => void;
-  /** The select's root and trigger; null inline. */
+  /** The select's root and trigger. */
   root: RefObject<HTMLDivElement | null>;
   trigger: RefObject<HTMLButtonElement | null>;
   id: string;
@@ -66,10 +66,7 @@ export default function ChoiceMenu({
   const {
     label,
     options,
-    className = "",
     menuAlign = "start",
-    inline = false,
-    compact = false,
     goTo = false,
     current,
     sheetColumns = false,
@@ -83,7 +80,7 @@ export default function ChoiceMenu({
   const sectioned = options.some((option) => option.section);
   // Grouped menus get room for their subcategories to sit side by side.
   const grouped = options.some((option) => option.children?.length);
-  const [sheet, setSheet] = useState(inline && !compact);
+  const [sheet, setSheet] = useState(false);
   const columns = sheet && sheetColumns;
   const {
     shield,
@@ -215,7 +212,7 @@ export default function ChoiceMenu({
   }, [open, sheet]);
 
   const leaving = useRef<Animation[] | null>(null);
-  const releasePush = useBackgroundPush(open && sheet && !inline);
+  const releasePush = useBackgroundPush(open && sheet);
   function close(animate = true) {
     trigger.current?.focus({ preventScroll: true });
     releasePush();
@@ -311,8 +308,7 @@ export default function ChoiceMenu({
         aria-current={here || undefined}
         aria-description={option.hint}
         data-tooltip={sheet ? undefined : option.hint}
-        // Inline, the first option is where Tab lands; arrows do the rest.
-        tabIndex={inline && option.value === options[0]?.value ? 0 : -1}
+        tabIndex={-1}
         className={cx(
           "flex w-full shrink-0 items-center rounded-lg border border-transparent text-left -outline-offset-2",
           // Hover and focus tint at once; only colour changes ease.
@@ -345,7 +341,6 @@ export default function ChoiceMenu({
           close();
         }}
       >
-        {option.mark && <i className={option.mark} />}
         {option.icon && (
           <span data-slot="choice-icon" className="flex shrink-0 text-muted">
             {option.icon}
@@ -533,22 +528,6 @@ export default function ChoiceMenu({
       closeRef.current = null;
     };
   });
-
-  if (inline)
-    return (
-      <div
-        ref={list}
-        id={id}
-        role="listbox"
-        aria-multiselectable={multiple || undefined}
-        aria-label={label}
-        data-slot="choice-list"
-        className={cx("flex flex-col", sheet ? "px-2" : "px-1.5", className)}
-        onKeyDown={navigate}
-      >
-        {optionList}
-      </div>
-    );
 
   return (
     <>

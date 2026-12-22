@@ -136,15 +136,13 @@ async function expectMembersIn(
     .toEqual([]);
 }
 
-// Desktop: the filter popover, open on one of its sections.
+// Desktop: the filter popover, open, and one of its groups.
 async function openFilter(page: Page, section: "Kategori" | "Status") {
   await page
     .getByRole("button", { name: "Filtre", exact: true })
     .click();
   const popover = page.locator("[data-filter-popover]");
   await expect(popover).toBeVisible();
-  const row = popover.getByRole("button", { name: new RegExp(`^${section}`) });
-  if ((await row.getAttribute("aria-expanded")) !== "true") await row.click();
   return popover.getByRole("listbox", {
     name: section === "Status" ? "Prosjektstatus" : "Kategori",
     exact: true,
@@ -1189,7 +1187,6 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     // A tap still chooses.
     await filtersButton(page).click();
     const sheet = page.getByRole("dialog", { name: "Filtre", exact: true });
-    await sheet.getByRole("button", { name: /^Status/ }).click();
     const status = sheet.getByRole("listbox", {
       name: "Prosjektstatus",
       exact: true,
@@ -1200,8 +1197,9 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
         (element) => element.firstElementChild!.getBoundingClientRect().top,
       );
     const rest = await sheetTop();
-    await status.getByRole("option", { name: /^Ferdigstilt/ }).tap();
-    await expect(status.getByRole("option", { selected: true })).toHaveCount(3);
+    const completed = status.getByRole("option", { name: "Ferdigstilt", exact: true });
+    await completed.tap();
+    await expect(completed).toHaveAttribute("aria-selected", "true");
     // A short, slow drag follows the finger, then springs back.
     let dragged = 0;
     await drag(page, status.getByRole("option").first(), 60, {
@@ -1387,61 +1385,40 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     await filterButton.click();
     const sheet = page.getByRole("dialog", { name: "Filtre", exact: true });
     await expectMenuFits(sheet.locator(":scope > div"));
-    const categoryRow = sheet.getByRole("button", { name: /^Kategori/ });
-    const statusRow = sheet.getByRole("button", { name: /^Status/ });
-    // Titled as the sort sheet is, it opens with its sections closed, the
-    // categories reading as nothing while none is chosen.
+    // Titled as the sort sheet is, it opens on every choice: a chip for
+    // each status, a row for each main category.
     await expect(sheet.locator("[data-slot=filter-title]")).toHaveText(
       "Filtrer prosjekter",
     );
     // The filters' sheet holds no search: that's the bar's, over the map.
     await expect(sheet.getByRole("textbox")).toHaveCount(0);
-    await expect(categoryRow).toHaveAttribute("aria-expanded", "false");
-    await expect(
-      sheet.getByRole("listbox", { name: "Kategori", exact: true }),
-    ).toBeHidden();
-    await expect(categoryRow).toHaveText("KategoriAlle");
-    await expect(statusRow).toHaveAttribute("aria-expanded", "false");
-    // A row opens its options; the other row stays.
-    await statusRow.click();
     const status = sheet.getByRole("listbox", {
       name: "Prosjektstatus",
       exact: true,
     });
+    const categories = sheet.getByRole("listbox", { name: "Kategori", exact: true });
     await expectMenuFits(status);
-    await expect(statusRow).toHaveAttribute("aria-expanded", "true");
-    await expect(categoryRow).toBeVisible();
-    await expect(status.getByRole("option", { selected: true })).toHaveCount(
-      4,
-    );
+    await expectMenuFits(categories);
+    await expect(status.getByRole("option")).toHaveText([
+      "Alle",
+      "Foreslått",
+      "Planlegges",
+      "Under bygging",
+      "Ferdigstilt",
+    ].map((label) => new RegExp(`^${label}`)));
+    await expect(status.getByRole("option", { selected: true })).toHaveAccessibleName("Alle");
     await shot(page, "mobile-status-sheet");
-    await status
-      .getByRole("option", { name: "Ferdigstilt", exact: true })
-      .click();
-    await expect(status.getByRole("option", { selected: true })).toHaveCount(
-      3,
-    );
-    // Another row opens in its place, below the first.
-    await categoryRow.click();
-    await expect(status).toBeHidden();
-    await expect(statusRow).toHaveAttribute("aria-expanded", "false");
-    await expect(
-      sheet.getByRole("listbox", { name: "Kategori", exact: true }),
-    ).toBeVisible();
-    const categoryBox = await categoryRow.boundingBox();
-    const statusBox = await statusRow.boundingBox();
-    expect(statusBox!.y).toBeGreaterThan(categoryBox!.y);
-    await expect(statusRow).toBeInViewport();
-    // Chosen again, it folds back to both rows.
-    await categoryRow.click();
-    await expect(
-      sheet.getByRole("listbox", { name: "Kategori", exact: true }),
-    ).toBeHidden();
-    await categoryRow.click();
+    // As the quick filters: pressed, a status shows alone.
+    const completed = status.getByRole("option", { name: "Ferdigstilt", exact: true });
+    await completed.click();
+    await expect(status.getByRole("option", { selected: true })).toHaveCount(1);
+    await expect(completed).toHaveAttribute("aria-selected", "true");
     await sheet
       .getByRole("option", { name: project.categories[0], exact: true })
       .click();
-    await expect(categoryRow).toContainText(project.categories[0]);
+    await expect(
+      sheet.getByRole("option", { name: project.categories[0], exact: true }),
+    ).toHaveAttribute("aria-selected", "true");
     await page.keyboard.press("Escape");
     await expect(sheet).toBeHidden();
     await expect(filterButton).toBeFocused();
@@ -1457,7 +1434,8 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     });
     await reset.click();
     await expect(reset).toHaveCount(0);
-    await expect(categoryRow).toHaveText("KategoriAlle");
+    await expect(categories.getByRole("option", { selected: true })).toHaveCount(0);
+    await expect(status.getByRole("option", { selected: true })).toHaveAccessibleName("Alle");
     await expect(sheet).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(sheet).toBeHidden();
@@ -1480,7 +1458,7 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     await shot(page, "mobile-search-open");
     await search.fill("Ingen slike prosjekter");
     await expect(results.getByRole("option")).toHaveCount(0);
-    await expect(results).toContainText("Ingen prosjekter, steder eller utviklere passer søket.");
+    await expect(results).toContainText("Ingen treff");
     // Enter shows every hit in the list, raised to the middle height.
     await search.press("Enter");
     await expect(results).toBeHidden();
@@ -1724,16 +1702,15 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     const now = new Date().getFullYear();
     const year = () => new URL(page.url()).searchParams.get("ar");
     await page.goto(oslo);
-    // A mode, in Visninger: not among Kartlag's layers.
+    // A mode, with a button of its own: not among Kartlag's layers.
     await page.getByRole("button", { name: "Kartlag", exact: true }).click();
     await expect(page.getByRole("switch", { name: "Tidsreise" })).toHaveCount(0);
     await page.keyboard.press("Escape");
-    await page.getByRole("button", { name: "Visninger", exact: true }).click();
-    const toggle = page.getByRole("switch", { name: "Tidsreise" });
-    await expect(toggle).not.toBeChecked();
+    const toggle = page.getByRole("button", { name: "Tidsreise", exact: true });
+    const transit = page.getByRole("button", { name: "Kollektivtransport", exact: true });
+    await expect(toggle).toHaveAttribute("aria-pressed", "false");
     await toggle.click();
-    await expect(toggle).toBeChecked();
-    await page.keyboard.press("Escape");
+    await expect(toggle).toHaveAttribute("aria-pressed", "true");
     await expect(page.locator("[data-mode-on]")).toBeVisible();
     // Its bar stands over the map, not in the list.
     await expect(page.locator("[data-time-travel-bar]")).toBeVisible();
@@ -1793,12 +1770,10 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await expect.poll(year).toBe(String(now));
 
     // Kollektivtransport turned on turns it off: one mode at a time.
-    await page.getByRole("button", { name: "Visninger", exact: true }).click();
-    await page.getByRole("switch", { name: "Kollektivtransport" }).click();
-    await expect(page.getByRole("switch", { name: "Tidsreise" })).not.toBeChecked();
-    await page.getByRole("switch", { name: "Tidsreise" }).click();
-    await expect(page.getByRole("switch", { name: "Kollektivtransport" })).not.toBeChecked();
-    await page.keyboard.press("Escape");
+    await transit.click();
+    await expect(toggle).toHaveAttribute("aria-pressed", "false");
+    await toggle.click();
+    await expect(transit).toHaveAttribute("aria-pressed", "false");
 
     // Off by its bar's ✕, the bar is gone, the year leaves the URL and
     // each project is as it stands.
@@ -2331,32 +2306,21 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await expect(sort).toHaveText(/Aktuelt/);
     await expect(sort).not.toHaveAttribute("data-tooltip");
     await expect(page.locator("[data-list-count]")).toHaveCount(0);
-    // Every status shows by default.
+    // Every status shows by default: "Alle", then a chip for each, led by
+    // its dot, all there as the popover opens.
     const menu = await openFilter(page, "Status");
-    // Rows as in the other menus, sized for a pointer, tinting at once.
-    expect((await menu.getByRole("option").first().boundingBox())!.height).toBe(
-      36,
-    );
-    await expect(
-      page.locator("[data-filter-popover]").getByRole("button", { name: /^Status/ }),
-    ).toHaveCSS("transition-duration", "0s");
-    // Several can be chosen: every row shows its box, each chosen one
-    // checked.
+    const chip = (name: string) => menu.getByRole("option", { name, exact: true });
     await expect(menu).toHaveAttribute("aria-multiselectable", "true");
-    await expect(menu.getByRole("option", { selected: true })).toHaveCount(4);
-    await expect(
-      menu.getByRole("option").locator("[data-slot=choice-checkbox]"),
-    ).toHaveCount(await menu.getByRole("option").count());
-    await expect(
-      menu.getByRole("option", { selected: true }).locator("svg.lucide-check"),
-    ).toHaveCount(4);
+    await expect(menu.getByRole("option")).toHaveCount(5);
+    await expect(menu.getByRole("option", { selected: true })).toHaveAccessibleName("Alle");
     await shot(page, "desktop-status-menu");
-    await menu.getByRole("option", { name: /^Foreslått/ }).click();
-    await menu.getByRole("option", { name: /^Planlegges/ }).click();
-    await menu.getByRole("option", { name: /^Ferdigstilt/ }).click();
-    // The last status shown stays shown.
-    await menu.getByRole("option", { name: /^Under bygging/ }).click();
-    await expect(menu.getByRole("option", { selected: true })).toHaveCount(1);
+    // As the quick filters: pressed, a status shows alone; more add to it.
+    await chip("Planlegges").click();
+    await expect(page).toHaveURL(/status=planned/);
+    await chip("Under bygging").click();
+    await expect(menu.getByRole("option", { selected: true })).toHaveCount(2);
+    await chip("Planlegges").click();
+    await expect(menu.getByRole("option", { selected: true })).toHaveAccessibleName("Under bygging");
     await expect(page).toHaveURL(/status=construction/);
     // The reset is in the popover's first line, and only there: the list
     // names no filters.
@@ -2371,22 +2335,29 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
       page.getByRole("button", { name: "Nullstill filtre", exact: true }),
     ).toHaveCount(1);
     await shot(page, "desktop-filter-reset");
-    // All of them is no filter, and the default.
-    await menu.getByRole("option", { name: /^Foreslått/ }).click();
-    await menu.getByRole("option", { name: /^Planlegges/ }).click();
-    await menu.getByRole("option", { name: /^Ferdigstilt/ }).click();
-    await expect(menu.getByRole("option", { selected: true })).toHaveCount(4);
+    // The last one shown, pressed, shows all again: no filter, the default.
+    await chip("Under bygging").click();
+    await expect(menu.getByRole("option", { selected: true })).toHaveAccessibleName("Alle");
     await expect(page).not.toHaveURL(/status=/);
     await expect(popoverReset).toHaveCount(0);
-    // Pressed, it undoes the filters and leaves the popover open where it was.
-    await menu.getByRole("option", { name: /^Planlegges/ }).click();
+    // So does "Alle", and so does each of them pressed.
+    await chip("Planlegges").click();
+    await expect(page).toHaveURL(/status=/);
+    await chip("Alle").click();
+    await expect(page).not.toHaveURL(/status=/);
+    for (const name of ["Foreslått", "Planlegges", "Under bygging", "Ferdigstilt"])
+      await chip(name).click();
+    await expect(menu.getByRole("option", { selected: true })).toHaveAccessibleName("Alle");
+    await expect(page).not.toHaveURL(/status=/);
+    // The reset undoes the filters and leaves the popover open.
+    await chip("Planlegges").click();
     await expect(page).toHaveURL(/status=/);
     await popoverReset.click();
-    await expect(menu.getByRole("option", { selected: true })).toHaveCount(4);
+    await expect(menu.getByRole("option", { selected: true })).toHaveAccessibleName("Alle");
     await expect(page).not.toHaveURL(/status=/);
     await expect(popover).toBeVisible();
     await expect(popoverReset).toHaveCount(0);
-    await expect(popover.getByRole("button", { name: /^Kategori/ })).toBeFocused();
+    await expect(chip("Alle")).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(
       page.getByRole("button", { name: "Nullstill filtre", exact: true }),
@@ -2404,16 +2375,13 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     });
     await expect(filterButton).not.toHaveAttribute("data-active");
     const status = await openFilter(page, "Status");
-    await status.getByRole("option", { name: /^Foreslått/ }).click();
-    await status.getByRole("option", { name: /^Planlegges/ }).click();
-    await status.getByRole("option", { name: /^Ferdigstilt/ }).click();
+    await status.getByRole("option", { name: "Under bygging", exact: true }).click();
     await page.keyboard.press("Escape");
     // One filter set reads as set on the filter button.
     await expect(filterButton).toHaveAttribute("data-active", "true");
     // Main categories first; a chosen one opens its subcategories.
     const [main, sub] = project.categories;
-    // Opened again, it opens with its sections closed, not where it was
-    // left, and offers the reset.
+    // Opened again, it offers the reset.
     await filterButton.click();
     await expect(
       page.locator("[data-filter-popover]").getByRole("button", {
@@ -2421,11 +2389,6 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
         exact: true,
       }),
     ).toBeVisible();
-    await expect(
-      page
-        .locator("[data-filter-popover]")
-        .getByRole("button", { name: /^Status/ }),
-    ).toHaveAttribute("aria-expanded", "false");
     await page.keyboard.press("Escape");
     // The whole name: Byutvikling, not Byutviklingsområde.
     const optionName = (name: string) => new RegExp(`^${name}(?![\\p{L}])`, "u");
@@ -2455,11 +2418,6 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     expect(await subOption.boundingBox()).toEqual(before);
     await expect(all).toHaveAttribute("aria-selected", "false");
     await expect(mainOption).toHaveAttribute("aria-selected", "true");
-    await expect(
-      page
-        .locator("[data-filter-popover]")
-        .getByRole("button", { name: /^Kategori/ }),
-    ).toContainText(sub);
     // "Alle" widens it back to all of the main, still open.
     await all.click();
     await expect(all).toHaveAttribute("aria-selected", "true");
@@ -2789,7 +2747,7 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     const shapes = page.locator("[data-map-stand-ins] [data-project-id]");
     const before = await shapes.count();
     await (await openFilter(page, "Status"))
-      .getByRole("option", { name: /^Ferdigstilt/ })
+      .getByRole("option", { name: /^Under bygging/ })
       .click();
     await page.keyboard.press("Escape");
     await expect
@@ -3271,12 +3229,11 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await filterButton.click();
     const popover = page.getByRole("dialog", { name: "Filtre", exact: true });
     await expect(popover).toBeVisible();
-    await popover.getByRole("button", { name: /^Status/ }).click();
     await popover
       .getByRole("listbox", { name: "Prosjektstatus" })
-      .getByRole("option", { name: /^Ferdigstilt/ })
+      .getByRole("option", { name: "Ferdigstilt", exact: true })
       .click();
-    await expect(page).toHaveURL(/status=proposed,planned,construction/);
+    await expect(page).toHaveURL(/status=completed(&|$)/);
     await shot(page, "sidebar-narrow-filters");
     await page.keyboard.press("Escape");
     await expect(popover).toBeHidden();
@@ -4127,7 +4084,7 @@ test("search, filters, saving and menus act as the mouse goes down", async ({
   await page.keyboard.press("Escape");
   await expect(field).not.toBeFocused();
 
-  // The filter button opens its popover, and its rows open.
+  // The filter button opens its popover.
   const filterButton = page.getByRole("button", {
     name: "Filtre",
     exact: true,
@@ -4137,11 +4094,6 @@ test("search, filters, saving and menus act as the mouse goes down", async ({
   await expect(popover).toBeVisible();
   await page.mouse.up();
   await expect(popover).toBeVisible();
-  const statusRow = popover.getByRole("button", { name: /^Status/ });
-  await press(statusRow);
-  await expect(statusRow).toHaveAttribute("aria-expanded", "true");
-  await page.mouse.up();
-  await expect(statusRow).toHaveAttribute("aria-expanded", "true");
   await press(filterButton);
   await expect(popover).toBeHidden();
   await page.mouse.up();
@@ -4180,8 +4132,15 @@ test.describe("the first visit", () => {
     await page.goto("/");
     const welcome = page.locator("[data-welcome]");
     await expect(
-      welcome.getByRole("heading", { name: "Velkommen til Planfri" }),
+      welcome.getByRole("heading", { name: "Hva som planlegges og bygges i Norge" }),
     ).toBeVisible();
+    // It's the key to the map's colours.
+    await expect(welcome.getByRole("listitem")).toHaveText([
+      "Foreslått",
+      "Planlegges",
+      "Under bygging",
+      "Ferdigstilt",
+    ]);
     // Above the first project.
     const first = page.getByRole("region", { name: "Prosjektliste", exact: true }).locator("[data-card-id]").first();
     expect((await welcome.boundingBox())!.y).toBeLessThan(

@@ -590,7 +590,7 @@ test.describe("desktop headers", () => {
       "Foreslå endring",
       "Kopier lenke",
       "Bygg inn",
-      "Endringer",
+      "Historikk",
     ]);
     await shot(page, "desktop-project-header-menu");
     await page.keyboard.press("Escape");
@@ -699,12 +699,14 @@ test.describe("desktop headers", () => {
     const post = page.locator("[data-project-post]");
     // The seed's projects have no budget.
     const line = post.locator("[data-suggest-change]");
-    await expect(line).toHaveText("Mangler budsjett. Foreslå endring");
+    await expect(line.getByRole("button")).toHaveText(["Budsjett"]);
     // Nothing missing is left out of the figures, not shown as a dash.
     await expect(post.locator("[data-project-plate]")).not.toContainText("–");
     await expect(post.locator('[data-figure="budget"]')).toHaveCount(0);
-    await line.getByRole("button", { name: "Foreslå endring" }).click();
+    // Pressed, the editor opens on it.
+    await line.getByRole("button", { name: "Foreslå budsjett" }).click();
     await expect(post.getByRole("textbox", { name: "Prosjektnavn" })).toBeVisible();
+    await expect(post.getByRole("textbox", { name: "Budsjett", exact: true })).toBeFocused();
   });
 
   test("guests asked to suggest what's missing are asked to log in", async ({
@@ -712,7 +714,7 @@ test.describe("desktop headers", () => {
   }) => {
     await page.goto(projectPath);
     const line = page.locator("[data-project-post] [data-suggest-change]");
-    await line.getByRole("button", { name: "Foreslå endring" }).click();
+    await line.getByRole("button", { name: "Foreslå budsjett" }).click();
     await expect(page.locator(".toast")).toContainText("foreslå endringer");
   });
 

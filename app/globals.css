@@ -239,6 +239,8 @@
  * was last tapped, and some phones report `hover: hover`, so `hover:` (and
  * `group-hover:` and the like) also asks for a fine pointer.
  */
+/* A phone too short for a column of controls between its bar and its sheet. */
+@custom-variant short-phone (@media (width < 48rem) and (height < 40rem));
 @custom-variant hover {
   @media (hover: hover) and (pointer: fine) {
     &:hover {

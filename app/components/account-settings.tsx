@@ -128,26 +128,19 @@ function SettingGroup({
 /** A row's height: 48px, as a drawer's rows are. */
 const rowShape = "flex min-h-12 items-center gap-3 py-2 text-left";
 
-/** A setting's name and, under it, a line on what it does. */
+/** A setting's name. */
 function RowLabel({
   id,
   label,
-  detail,
   className,
 }: {
   id?: string;
   label: ReactNode;
-  detail?: ReactNode;
   className?: string;
 }) {
   return (
-    <span className="flex min-w-0 flex-1 flex-col">
-      <span id={id} className={cx("text-body text-ink", className)}>
-        {label}
-      </span>
-      {detail && (
-        <span className="text-xs leading-5 text-muted">{detail}</span>
-      )}
+    <span id={id} className={cx("min-w-0 flex-1 text-body text-ink", className)}>
+      {label}
     </span>
   );
 }
@@ -155,17 +148,15 @@ function RowLabel({
 /** One setting: its name at the start, its control at the end. */
 function SettingRow({
   label,
-  detail,
   children,
 }: {
   label: string;
-  detail?: ReactNode;
   children: (labelId: string) => ReactNode;
 }) {
   const id = useId();
   return (
     <div className={rowShape}>
-      <RowLabel id={id} label={label} detail={detail} />
+      <RowLabel id={id} label={label} />
       {children(id)}
     </div>
   );
@@ -218,12 +209,10 @@ function Segmented<T extends string>({
  */
 function SwitchRow({
   label,
-  detail,
   on,
   onChange,
 }: {
   label: string;
-  detail?: string;
   on: boolean;
   onChange: (on: boolean) => void;
 }) {
@@ -242,7 +231,7 @@ function SwitchRow({
       )}
       onClick={() => onChange(!on)}
     >
-      <RowLabel label={label} detail={detail} />
+      <RowLabel label={label} />
       <SwitchTrack on={on} />
     </button>
   );
@@ -305,7 +294,6 @@ function DisplaySettings() {
       </SettingRow>
       <SwitchRow
         label="Tegnforklaring"
-        detail="Vis hva fargene på kartet betyr"
         on={legend}
         onChange={storeLegend}
       />
@@ -382,11 +370,8 @@ function AccountSection({
       >
         <div className={rowShape}>
           <GoogleMark className="size-5" />
-          <RowLabel
-            label={user.email}
-            className="wrap-anywhere"
-            detail="Logget inn med Google"
-          />
+          <span className="sr-only">Logget inn med Google</span>
+          <RowLabel label={user.email} className="wrap-anywhere" />
           <button
             type="button"
             className={rowButton}
@@ -396,10 +381,7 @@ function AccountSection({
           </button>
         </div>
         <div className={rowShape} data-settings-group="delete">
-          <RowLabel
-            label="Slett konto"
-            detail="Profil, kommentarer og stemmer slettes for godt"
-          />
+          <RowLabel label="Slett konto" />
           {!deleting && (
             <button
               ref={deleteTrigger}
@@ -426,7 +408,8 @@ function AccountSection({
               htmlFor={`${id}-confirmation`}
               className="block text-ui leading-5"
             >
-              Svar andre har skrevet til deg blir stående. Skriv{" "}
+              Profil, kommentarer og stemmer slettes for godt. Svar fra andre
+              blir stående. Skriv{" "}
               <span className="font-semibold wrap-anywhere">
                 {user.username}
               </span>{" "}

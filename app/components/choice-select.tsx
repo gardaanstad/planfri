@@ -1,8 +1,8 @@
 "use client";
 
 /**
- * A select: its trigger, and its options in a menu anchored to it, a sheet
- * on phones, or a list in place (`inline`). The options are their own
+ * A select: its trigger, and its options in a menu anchored to it, or a
+ * sheet on phones. The options are their own
  * module (choice-menu.tsx), loaded as one may be wanted: a pointer over
  * the trigger or focus on it (or ahead, as the explorer preloads its
  * panels), so the first load carries the triggers alone.
@@ -26,8 +26,6 @@ const ChoiceMenu = choiceMenuPart.component((menu) => menu.default);
 export type Option = {
   value: string;
   label: string;
-  /** Classes for a leading mark, such as a status's (`statusTone.mark`). */
-  mark?: string;
   icon?: ReactNode;
   /**
    * Narrower choices, shown under the option once it's chosen. Choosing the
@@ -71,16 +69,6 @@ type ChoiceSelectBase = {
    * row follows along rather than jumping.
    */
   smoothWidth?: boolean;
-  /**
-   * Just the options, in place and always shown, styled as on a phone's
-   * sheet: for a sheet of filters holding several of them.
-   */
-  inline?: boolean;
-  /**
-   * Inline, with the anchored menu's rows, sized for a pointer: for a
-   * desktop popover of filters.
-   */
-  compact?: boolean;
   /**
    * Options are places to go rather than a state to keep: none shows as
    * chosen, and the menu opens on its first.
@@ -145,7 +133,6 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
     triggerLabel,
     triggerDot = false,
     smoothWidth = false,
-    inline = false,
     goTo = false,
     current,
   } = props;
@@ -268,7 +255,6 @@ export default memo(function ChoiceSelect(props: ChoiceSelectProps) {
     motion.finished.then(done, done);
     return stop;
   }, [smoothWidth, shownLabel]);
-  if (inline) return menu;
 
   return (
     <div

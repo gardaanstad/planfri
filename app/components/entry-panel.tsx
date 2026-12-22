@@ -27,7 +27,6 @@ import {
   planKindLabel,
   plansPath,
   listedProjects,
-  projectsSummary,
 } from "../lib/entries";
 import { type EntrySectionKind, entrySections } from "../lib/entry-sections";
 import { mapPath } from "../lib/explore-route";
@@ -53,6 +52,7 @@ import FigurePlate, { type PlateFigure } from "./figure-plate";
 import { PanelHeader, PanelHeaderButton } from "./panel";
 import { readingLabel, useReading } from "./reading-mode";
 import ProjectTimelines from "./project-timelines";
+import StatusShare from "./status-share";
 import YearChart from "./year-chart";
 
 /**
@@ -434,16 +434,9 @@ export default memo(function EntryPanel({
             <span key="kind">Kategori</span>
           ),
         ];
-      case "places":
-        return [<span key="kind">Fylkene og byene, med prosjektene sine</span>];
-      case "categories":
-        return [<span key="kind">Hva som bygges, kategori for kategori</span>];
-      case "developers":
-        return [<span key="kind">Hvem som bygger, med prosjektene sine</span>];
-      case "plans":
-        return [<span key="kind">Hva som finansierer og setter i gang prosjektene</span>];
-      case "figures":
-        return [<span key="kind">Hva som bygges, og hvordan budsjetter og ferdigår har endret seg</span>];
+      // A list, or Tall: its title says it.
+      default:
+        return [];
     }
   })();
 
@@ -531,19 +524,14 @@ export default memo(function EntryPanel({
             ))}
           </nav>
         )}
-        {/* What it is and what holds it, then how many projects stand
-            where: one quiet paragraph under the title. */}
-        <p className="text-sm leading-5 text-pretty text-muted">
-          <span data-entry-lead="">
+        {/* What it is and what holds it, one quiet line under the title;
+            then how its projects stand. */}
+        {lead.length > 0 && (
+          <p className="text-sm leading-5 text-pretty text-muted" data-entry-lead="">
             <Dotted items={lead} />
-          </span>
-          {own && rows.length > 0 && (
-            <>
-              <span aria-hidden="true"> · </span>
-              <span data-entry-summary="">{projectsSummary(rows)}</span>
-            </>
-          )}
-        </p>
+          </p>
+        )}
+        {own && rows.length > 0 && <StatusShare projects={rows} className="mt-4" />}
 
         {drift && drift.length > 0 && <FigurePlate figures={drift} className="mt-5" />}
         {sections.length > 0 && <EntrySections sections={sections} />}
@@ -572,7 +560,7 @@ export default memo(function EntryPanel({
         )}
 
         {isList && listTotal > 0 && (
-          <div className="mt-5" data-entry-list={entry.kind}>
+          <div className="mt-2" data-entry-list={entry.kind}>
             {(filterable || sortable) && (
               <div className="mb-2 flex items-center gap-3">
                 {filterable && (
@@ -634,19 +622,8 @@ export default memo(function EntryPanel({
         )}
 
         {isList && listTotal === 0 && (
-          <p className="mt-6 text-sm text-pretty text-muted" data-entry-empty="">
-            {entry.kind === "plans" ? (
-              <>
-                Ingen prosjekter nevner en plan ennå. Planene leses fra prosjektenes fakta, og du kan foreslå en på et
-                prosjekt. Se{" "}
-                <Link href={developersPath} className={cx("text-ink-soft", textLink)}>
-                  utviklerne
-                </Link>{" "}
-                i mellomtiden.
-              </>
-            ) : (
-              `Ingen prosjekter nevner ${entry.kind === "developers" ? "en utvikler" : "et sted"} ennå.`
-            )}
+          <p className="text-sm text-muted" data-entry-empty="">
+            Ingen {listName} ennå.
           </p>
         )}
 
@@ -689,7 +666,7 @@ function Figures({ all, now }: { all: ListProject[]; now: number }) {
   }, [all, now]);
   return (
     <>
-      <FigurePlate figures={figures} className="mt-5" />
+      <FigurePlate figures={figures} className="mt-2" />
       <section className="mt-8" aria-labelledby="per-ar-title" data-figures-section="years">
         <SectionHead id="per-ar-title" title="Under bygging per år" />
         <YearChart bars={years} now={now} />

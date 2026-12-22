@@ -405,16 +405,14 @@ async function seedFeed() {
       set: { data: fixture, fetchedAt },
     });
 }
-/** Turns the mode on from Visninger. */
+/** Turns the mode on from its button over the map. */
 async function turnOn(page: Page) {
-  await page.getByRole("button", { name: "Visninger", exact: true }).click();
-  const toggle = page.getByRole("switch", { name: "Nye veier og baner" });
-  await expect(toggle).toHaveAttribute("aria-checked", "false");
+  const toggle = page.getByRole("button", { name: "Nye veier og baner", exact: true });
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
   await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-checked", "true");
-  await page.keyboard.press("Escape");
-  // Visninger's button says a mode is on, and the list steps aside, with
-  // nothing to bring it back while the mode is on.
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  // Its button says it's on, and the list steps aside, with nothing to
+  // bring it back while the mode is on.
   await expect(page.locator("[data-mode-on]")).toBeVisible();
   await expect(page.getByRole("region", { name: "Prosjektliste", exact: true })).toBeHidden();
   await expect(page.locator("[data-sidebar-toggle]")).toBeHidden();
@@ -471,9 +469,8 @@ test.describe("on the map", () => {
 
   test("members and visitors have no OSM mode", async ({ page, context }) => {
     const check = async () => {
-      await page.getByRole("button", { name: "Visninger", exact: true }).click();
-      await expect(page.getByRole("switch", { name: "Tidsreise" })).toBeVisible();
-      await expect(page.getByRole("switch", { name: "Nye veier og baner" })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Tidsreise", exact: true })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Nye veier og baner", exact: true })).toHaveCount(0);
     };
     await page.goto("/");
     await check();

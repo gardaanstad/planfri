@@ -946,6 +946,7 @@ export default function PhaseTimeline({
                           : "mx-auto text-center",
                     )}
                     aria-label={fieldNames[index]}
+                    data-step-date={item.phase}
                     aria-invalid={edit.invalid(item.id) || undefined}
                     inputMode="decimal"
                     maxLength={7}

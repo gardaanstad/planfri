@@ -46,6 +46,11 @@ wording. Then read the file for the part you work on:
 - **Quiet by default, firm when it matters.** Metadata is muted, reading text
   soft, titles full ink. Chosen, set or unread things get weight or the
   accent; nothing else does.
+- **Shown before told.** What a colour, a count or an order can show takes
+  no sentence: how projects stand is a bar in the statuses' colours, what's
+  missing is a chip that puts it on, a choice is there without a drawer to
+  open first. A title that says it has no line under it; a field that isn't
+  required doesn't say so; what goes with a value (its source) comes with it.
 - **One way per job.** A kind of overlay, row, button or state looks and
   moves the same wherever it appears. Reach for the shared component
   (`BottomSheet`, `ActionSheet`, `Dialog`, `ChoiceSelect`, `PanelHeader`,
@@ -309,10 +314,13 @@ variant); never use `@media (hover)` by hand.
   goes somewhere (the place) has no radios: where one is shows in `ink`
   and `font-medium`, nothing at the row's end (`ChoiceSelect`'s
   `current`).
-- **Multiple choice** (status): a checkbox (`Checkbox`, beside `Radio` in
+- **Multiple choice** (a project's categories): a checkbox (`Checkbox`, beside `Radio` in
   `choice-mark.tsx`) at the row's end, always shown: an empty `rounded-sm`
   box in `border-strong` unchosen, filled accent with a check chosen;
   chosen rows in `font-medium`.
+- **The status filter** (`StatusFilter`): a chip each, "Alle" first, a
+  status's led by its dot, so the filter is the map's key too; chosen as a
+  category's chips are (`FilterChip`), pressed by the quick filters' rule.
 - **The category filter** (`CategoryFilter`): each main is a row,
   muted (its icon faded) while another main is chosen and ink again under
   the pointer,
@@ -354,14 +362,13 @@ variant); never use `@media (hover)` by hand.
   card, the save toggle may name its state ("Lagret", accent, icon filled),
   its tooltip saying what pressing does.
 - **Settings rows** (Innstillinger): one setting per row, 48px, its name
-  in `text-body` with an optional `text-xs muted` line under it, its
-  control at the end: a segmented control (`segmentedFrame`,
+  in `text-body`, its control at the end: a segmented control (`segmentedFrame`,
   `segmentedOption`, an icon in each) for two or three choices, a switch
   for on/off (the whole row the switch, a list row's wash and bleed), or a
   small button (`smallControlSize`) for an action. No leading icons. Groups
   are named quietly in `text-ui font-medium muted`.
 - **The view switch** (list view): on desktop in Innstillinger's menu, a
-  group of its own ("Visning") under Mørk modus, Kompakt and Utvidet as
+  group of its own first in it, named "Prosjektlisten", Kompakt and Utvidet as
   rows with their icons and a radio at the end, the chosen one in
   `font-medium`; the menu stays open as one is chosen, so the two can be
   compared. On phones, in the drawer from the bar's ⚙.
@@ -375,6 +382,9 @@ variant); never use `@media (hover)` by hand.
   corner, cut out of the surface by a ring, and its icon goes from `muted`
   to `ink` (`data-active`: `tileCell`, `washChoice`, `iconChoiceCell`); so does the bell
   while alerts are new. The dot and the ink come together.
+- **The map's modes** (Tidsreise, Kollektivtransport, a moderator's Nye
+  veier og baner): a button each at the top of the map's controls, one at a
+  time, washed with its dot while on.
 - **Unread**: a 6px accent dot, with a count in accent ("• 2 nye").
 
 ### Focus
@@ -411,9 +421,14 @@ variant); never use `@media (hover)` by hand.
 ## Components
 
 - **Notes** (the list's welcome, `WelcomeRow`): a quiet `rounded-xl` box on
-  `accent-soft`, as wide as a row's wash, its ✕ at the top right.
+  `accent-soft`, as wide as a row's wash, its ✕ at the top right. The
+  welcome is one line and the key to the map's colours, a dot and a name
+  for each status.
+- **Adding what's missing** (`addChip`): a dashed chip, a plus and its name
+  ("+ Budsjett", "+ Ferdig"), that opens or puts on just that.
 - **Empty states** (`EmptyState`): centred, a `text-body font-medium`
-  title, a `text-ui muted` line, then text-link actions.
+  title, then text-link actions; a `text-ui muted` line between only where
+  it says what to do.
 - **Badges**: count badges are 18px accent pills, `text-2xs` semibold,
   "99+" past 99. Status badges use `statusTone.badge`.
 - **Avatars**: initials on an `avatar-*` tone, `rounded-full`.

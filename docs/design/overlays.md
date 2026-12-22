@@ -191,6 +191,8 @@ rule here.
   `animate-tooltip-in` (90ms). They show after 200ms; explanatory ones
   (`data-tooltip-delay="long"`: a clipped card title, a stat) after 600ms;
   moving to another tooltipped control within 500ms skips the delay.
+- The map's controls stand in a column, so their tooltips stand beside them
+  (`data-tooltip-side="left"`), never over the one above.
 - Every icon-only control's tooltip is the same text as its `aria-label`,
   ✕ included, but for a project's ✕, which stands beside its title.
 - A control whose name shows beside its icon (a card's comments) has no
@@ -203,11 +205,10 @@ rule here.
 
 ## Components
 
-- **Filter sheet** (`FilterSheet`, and `FilterPopover` on desktop): its
-  sections fold, each a row with its name and a summary of what's set at
-  the end, all closed as it opens. Options open by growing from nothing and
-  close by shrinking away, inside the sheet or popover, which follows; a
-  line under the open options fades with them, its room always kept. On
-  phones the sheet rides above the on-screen keyboard (`trackKeyboard`).
+- **Filter sheet** (`FilterSheet`, and `FilterPopover` on desktop): every
+  choice there as it opens, nothing folded away: "Status", its chips, then
+  "Kategori", its main categories' rows, each group under a `text-xs muted`
+  name (`FilterGroup`). Status stands first, so its chips stay put as a
+  category opens under them. The sheet scrolls past its height as one.
   On desktop the category rows sit snug as a menu's, a chosen card a
   little apart from the next.

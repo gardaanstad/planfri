@@ -7,7 +7,10 @@
     type; the description reads as body text; facts are **rows** (a 16px
     muted icon and name in a fixed column, the value written in place,
     hairlines between). Map, timeline, description and photos are sections
-    under a `text-item` heading, "Valgfritt" beside the optional ones.
+    under a `text-item` heading. Nothing is marked optional: the dock says
+    what's required and left. A fact's source ("Kilde: https://…"), and a
+    budget's "Tidligere anslag", unfold under it once it's written
+    (`Follows`), so an empty form is its facts alone.
   - **The rail** (`rail`) is the one mark of editing: a 2px line in the
     gutter beside a part: `ink/40` while focused, `accent` once changed, `danger` when it can't be saved. A
     changed part also ends in a revert (↺, "Tilbakestill …"); a section

@@ -1,16 +1,16 @@
 "use client";
 /**
- * The map's controls, whichever engine draws it: Visninger (the modes) and
- * Kartlag (the base map and the overlays), each a dropdown on desktop and a
- * sheet on phones, the zoom buttons, and on a drawer the credits folded
+ * The map's controls, whichever engine draws it: a button for each of the
+ * map's modes (Tidsreise, Kollektivtransport), Kartlag (the base map and the
+ * overlays), a dropdown on desktop and a sheet on phones, the zoom buttons, and on a drawer the credits folded
  * behind a button. The map shell (map-shell.tsx) shows one
  * set over either engine, so they stay put as one takes over from the other.
  */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Info, Layers, Minus, Plus, Telescope } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Info, Layers, Minus, Plus } from "lucide-react";
 import { cx } from "../lib/cn";
 import { mobileQuery, useMediaQuery } from "../lib/media";
-import { mapControlButton, mapControlDivider, mapControls } from "../lib/ui";
+import { mapControlButton, mapControlDivider, mapControls, mapControlsRow } from "../lib/ui";
 import ActionSheet, { SwitchTrack, type SheetAction } from "./action-sheet";
 import { Radio } from "./choice-mark";
 import { useDropdownShield } from "./dropdown-shield";
@@ -53,6 +53,7 @@ type ControlsProps = {
   layer: MapLayer;
   onLayer: (layer: MapLayer) => void;
   overlays: MapOverlay[];
+  /** One at a time, each a button of its own, pressed while it's on. */
   modes: MapOverlay[];
   /** A preview's: tighter in the corner, zoom only. */
   compact?: boolean;
@@ -63,13 +64,9 @@ type ControlsProps = {
 };
 
 export function MapControls({ layer, onLayer, overlays, modes, compact = false, draw = false, onZoomIn, onZoomOut }: ControlsProps) {
-  // Which of the controls' menus is open: Kartlag, or Visninger (the modes).
-  const [openMenu, setOpenMenu] = useState<"layers" | "modes" | null>(null);
-  const layersOpen = openMenu !== null;
-  const setLayersOpen = useCallback((open: boolean) => setOpenMenu(open ? "layers" : null), []);
+  const [layersOpen, setLayersOpen] = useState(false);
   const layerMenu = useRef<HTMLDivElement>(null);
   const layerButton = useRef<HTMLButtonElement>(null);
-  const modeButton = useRef<HTMLButtonElement>(null);
   // Phones choose a layer from a sheet; the sheet minds its own focus.
   const mobile = useMediaQuery(mobileQuery);
   // Desktop: a dropdown as the others are (see dropdown.tsx). A clear layer
@@ -79,7 +76,7 @@ export function MapControls({ layer, onLayer, overlays, modes, compact = false, 
     shield: layerShield,
     show: showLayerShield,
     hide: hideLayerShield,
-  } = useDropdownShield(openMenu === "modes" ? modeButton : layerButton, () => setLayersOpen(false));
+  } = useDropdownShield(layerButton, () => setLayersOpen(false));
   useLayoutEffect(() => {
     const popup = layerMenu.current;
     if (!layersOpen || mobile || !popup) return;
@@ -105,20 +102,20 @@ export function MapControls({ layer, onLayer, overlays, modes, compact = false, 
       if (popup.matches(":popover-open")) popup.hidePopover();
       hideLayerShield();
     };
-  }, [layersOpen, openMenu, mobile, showLayerShield, hideLayerShield]);
+  }, [layersOpen, mobile, showLayerShield, hideLayerShield]);
   useEffect(() => {
     if (!layersOpen || mobile) return;
     const escape = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopImmediatePropagation();
-        (openMenu === "modes" ? modeButton : layerButton).current?.focus();
+        layerButton.current?.focus();
         setLayersOpen(false);
       }
     };
     window.addEventListener("keydown", escape, true);
     return () => window.removeEventListener("keydown", escape, true);
-  }, [layersOpen, mobile, openMenu, setLayersOpen]);
+  }, [layersOpen, mobile]);
 
   const layerActions: SheetAction[] = [
     ...layerOptions.map(({ value, label, swatch }) => ({
@@ -144,14 +141,7 @@ export function MapControls({ layer, onLayer, overlays, modes, compact = false, 
       divided: index === 0,
     })),
   ];
-  const modeActions: SheetAction[] = modes.map((mode, index) => ({
-    id: `mode-${index}`,
-    label: mode.label,
-    icon: <span className={cx(layerThumb, "bg-surface-muted")}>{mode.icon}</span>,
-    checked: mode.on,
-    onSelect: mode.onToggle,
-  }));
-  /** A menu's switch, as Kartlag's overlays and Visninger's modes list them. */
+  /** An overlay's switch in the menu. */
   const switchRow = (overlay: MapOverlay) => (
     <button
       type="button"
@@ -196,15 +186,14 @@ export function MapControls({ layer, onLayer, overlays, modes, compact = false, 
           ref={layerMenu}
           id="map-layer-options"
           role="group"
-          aria-label={openMenu === "modes" ? "Visninger" : "Kartlag"}
+          aria-label="Kartlag"
           onBlur={(event) => {
             // Safari moves focus nowhere on a press, not to the pressed
             // option; presses outside land on the shield.
             if (
               event.relatedTarget &&
               !event.currentTarget.contains(event.relatedTarget) &&
-              event.relatedTarget !== layerButton.current &&
-              event.relatedTarget !== modeButton.current
+              event.relatedTarget !== layerButton.current
             )
               setLayersOpen(false);
           }}
@@ -213,10 +202,9 @@ export function MapControls({ layer, onLayer, overlays, modes, compact = false, 
             aria-hidden="true"
             className="px-2.5 pt-1.5 pb-1 text-body leading-5 font-semibold text-ink"
           >
-            {openMenu === "modes" ? "Visninger" : "Kartlag"}
+            Kartlag
           </span>
-          {openMenu === "modes" && modes.map(switchRow)}
-          {openMenu === "layers" && layerOptions.map(({ value, label, swatch }) => (
+          {layerOptions.map(({ value, label, swatch }) => (
             <button
               type="button"
               key={value}
@@ -230,7 +218,7 @@ export function MapControls({ layer, onLayer, overlays, modes, compact = false, 
               <Radio chosen={layer === value} className="mr-1 ml-auto" />
             </button>
           ))}
-          {openMenu === "layers" && overlays.length > 0 && (
+          {overlays.length > 0 && (
             <>
               <hr className="-mx-1.5 my-1.5 border-border" />
               {overlays.map(switchRow)}
@@ -240,42 +228,38 @@ export function MapControls({ layer, onLayer, overlays, modes, compact = false, 
       )}
       {layersOpen && !compact && mobile && (
         <ActionSheet
-          label={openMenu === "modes" ? "Visninger" : "Kartlag"}
-          title={openMenu === "modes" ? "Visninger" : "Kartlag"}
-          actions={openMenu === "modes" ? modeActions : layerActions}
+          label="Kartlag"
+          title="Kartlag"
+          actions={layerActions}
           onClose={() => setLayersOpen(false)}
         />
       )}
-      <div className={mapControls} data-map-control-box="">
+      <div className={cx(mapControls, mapControlsRow)} data-map-control-box="">
         {modes.length > 0 && !compact && (
           <>
-            <button
-              ref={modeButton}
-              type="button"
-              // As Kartlag: the menu opening is the response; the reach
-              // takes in the hairline below.
-              className={cx(
-                mapControlButton,
-                "after:-bottom-[7px]",
-                !mobile && "aria-expanded:bg-surface-muted",
-              )}
-              aria-label="Visninger"
-              aria-haspopup={mobile ? "dialog" : undefined}
-              aria-expanded={openMenu === "modes"}
-              aria-controls={openMenu === "modes" && !mobile ? "map-layer-options" : undefined}
-              data-tooltip="Visninger"
-              data-press=""
-              onClick={() => setOpenMenu(openMenu === "modes" ? null : "modes")}
-            >
-              <Telescope size={20} aria-hidden="true" />
-              {modes.some((mode) => mode.on) && (
-                <span
-                  className="absolute top-1 right-1 size-2.5 rounded-full border-2 border-surface bg-accent"
-                  data-mode-on=""
-                  aria-hidden="true"
-                />
-              )}
-            </button>
+            {modes.map((mode, index) => (
+              <button
+                key={mode.label}
+                type="button"
+                // The last one's reach takes in the hairline below.
+                className={cx(mapControlButton, index === modes.length - 1 && "after:-bottom-[7px]")}
+                aria-label={mode.label}
+                aria-pressed={mode.on}
+                data-tooltip={mode.label}
+                data-tooltip-side="left"
+                data-map-mode={mode.label}
+                onClick={mode.onToggle}
+              >
+                {mode.icon}
+                {mode.on && (
+                  <span
+                    className="absolute top-1 right-1 size-2.5 rounded-full border-2 border-surface bg-accent"
+                    data-mode-on=""
+                    aria-hidden="true"
+                  />
+                )}
+              </button>
+            ))}
             <hr className={mapControlDivider} />
           </>
         )}
@@ -293,12 +277,13 @@ export function MapControls({ layer, onLayer, overlays, modes, compact = false, 
           )}
           aria-label="Kartlag"
           aria-haspopup={mobile ? "dialog" : undefined}
-          aria-expanded={openMenu === "layers"}
-          aria-controls={openMenu === "layers" && !mobile ? "map-layer-options" : undefined}
+          aria-expanded={layersOpen}
+          aria-controls={layersOpen && !mobile ? "map-layer-options" : undefined}
           data-tooltip="Kartlag"
+          data-tooltip-side="left"
           // Opens and closes as the mouse goes down, as the other dropdowns.
           data-press=""
-          onClick={() => setOpenMenu(openMenu === "layers" ? null : "layers")}
+          onClick={() => setLayersOpen(!layersOpen)}
         >
           <Layers size={20} aria-hidden="true" />
           {overlays.some((overlay) => overlay.on && !overlay.quiet) && (
@@ -309,7 +294,7 @@ export function MapControls({ layer, onLayer, overlays, modes, compact = false, 
             />
           )}
         </button>
-        {/* Touch zooms with two fingers: there, only Kartlag shows. */}
+        {/* Touch zooms with two fingers: there, no zoom buttons show. */}
         {!compact && <hr className={cx(mapControlDivider, "pointer-coarse:hidden")} />}
         <button
           type="button"
@@ -317,6 +302,7 @@ export function MapControls({ layer, onLayer, overlays, modes, compact = false, 
           className={cx(mapControlButton, !compact && "after:-top-1.5 pointer-coarse:hidden")}
           aria-label="Zoom inn"
           data-tooltip="Zoom inn"
+          data-tooltip-side="left"
           onClick={onZoomIn}
         >
           <Plus size={20} aria-hidden="true" />
@@ -326,6 +312,7 @@ export function MapControls({ layer, onLayer, overlays, modes, compact = false, 
           className={cx(mapControlButton, !compact && "pointer-coarse:hidden")}
           aria-label="Zoom ut"
           data-tooltip="Zoom ut"
+          data-tooltip-side="left"
           onClick={onZoomOut}
         >
           <Minus size={20} aria-hidden="true" />

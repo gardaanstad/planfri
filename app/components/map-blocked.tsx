@@ -11,7 +11,7 @@ export default function MapBlocked({ docked = false }: { docked?: boolean }) {
         level={2}
         icon={<MapIcon size={24} />}
         title="Kartet kan ikke vises her"
-        description="Nettleseren får ikke startet WebGL, som kartet tegnes med. Prøv å laste siden på nytt, eller åpne den i en annen nettleser."
+        description="Last siden på nytt, eller prøv en annen nettleser."
       />
     </div>
   );

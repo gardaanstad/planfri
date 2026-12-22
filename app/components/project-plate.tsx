@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { cx } from "../lib/cn";
-import { finishYear, formatBudget, type ListProject, statuses } from "../lib/data";
-import { finishIndex } from "../lib/timeline";
+import { finishYear, formatBudget, type ListProject } from "../lib/data";
+import { finishIndex, standingLabel } from "../lib/timeline";
 import { statusTone } from "../lib/ui";
 import { programmeSince } from "../lib/programmes";
 
@@ -9,7 +9,7 @@ import { programmeSince } from "../lib/programmes";
  * A project's figures on one line under its metadata: its status by its
  * dot and name, then when it's done and its budget, names muted and
  * figures in ink, tabular. A figure the project lacks is left out, so the line
- * never shows a dash. A shelved proposal says so after its status. A
+ * never shows a dash. A shelved proposal is "Lagt på is", as in the lists. A
  * programme's figures are read off its sections; with no year it's done
  * (a section says none), it says since when it's been where it is.
  */
@@ -32,7 +32,6 @@ export default function ProjectPlate({
   className?: string;
 }) {
   const year = finishYear(project);
-  const shelved = project.status === "proposed" && project.shelved;
   const since = programmeSince(project);
   return (
     <dl
@@ -45,19 +44,14 @@ export default function ProjectPlate({
       <div className="inline-flex min-w-0 items-baseline gap-1.5" data-figure="status">
         <dt className="sr-only">Status</dt>
         {/* The dot centred on the name's first line (20px), as an icon
-            is beside its words, and stays there if the shelved note wraps. */}
+            is beside its words, and stays there if it wraps. */}
         <dd className="inline-flex items-baseline gap-1.5 font-medium [&>i]:mt-1.5 [&>i]:shrink-0 [&>i]:self-start">
           <i className={statusTone[project.status].mark} aria-hidden="true" />
-          {statuses[project.status].label}
+          {standingLabel(project)}
           {since && (
             <span className="font-normal" data-since="">
               <span className="text-muted">siden</span>{" "}
               <span className="tabular-nums">{since}</span>
-            </span>
-          )}
-          {shelved && (
-            <span className="font-normal text-muted" data-shelved="">
-              · Lagt på is
             </span>
           )}
         </dd>
@@ -86,21 +80,18 @@ export default function ProjectPlate({
   );
 }
 
+/** A figure a project can lack, by its name on the page. */
+export const figureNames = { budget: "Budsjett", year: "Ferdigår" } as const;
+export type MissingFigure = keyof typeof figureNames;
+
 /**
- * The figures a project lacks, as the line under its head names them:
- * "budsjett og ferdigår". Empty when it has them all. A year only while
- * its timeline has a Ferdig ahead to date (a proposal has none).
+ * The figures a project lacks. A year only while its timeline has a Ferdig
+ * ahead to date (a proposal has none).
  */
-export function missingFigures(project: ListProject, budget = project.budget) {
-  const missing = [
-    !budget && "budsjett",
+export function missingFigures(project: ListProject, budget = project.budget): MissingFigure[] {
+  return [
+    ...(budget ? [] : ["budget" as const]),
     // A programme's year is its sections': it's theirs that's missing.
-    finishIndex(project.timeline) >= 0 &&
-      !project.programme &&
-      !project.year &&
-      "ferdigår",
-  ].filter((name): name is string => Boolean(name));
-  return missing.length > 1
-    ? `${missing.slice(0, -1).join(", ")} og ${missing.at(-1)}`
-    : (missing[0] ?? "");
+    ...(finishIndex(project.timeline) >= 0 && !project.programme && !project.year ? ["year" as const] : []),
+  ];
 }

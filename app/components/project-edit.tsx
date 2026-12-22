@@ -1,5 +1,5 @@
 "use client";
-import { useId, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { useProjectEdit, type EditStage } from "./project-edit-context";
 import { AlertCircle, ArrowRight, Check, ChevronUp, RotateCcw } from "lucide-react";
 import { cx } from "../lib/cn";
@@ -37,8 +37,8 @@ export {
   validEventDate,
 } from "../lib/project-draft";
 
-/** Scrolls a field into view and puts the cursor in it. */
-export function focusField(id: FieldId, root: ParentNode = document) {
+/** Scrolls a field into view and puts the cursor in it, or in a `part` of it. */
+export function focusField(id: FieldId, root: ParentNode = document, part?: string) {
   // The drawing's tools stand over the explorer's map, outside the form.
   const field =
     root.querySelector(`[data-field="${id}"]`) ??
@@ -50,7 +50,8 @@ export function focusField(id: FieldId, root: ParentNode = document) {
   });
   // The part that's wrong, in a field of several.
   (
-    field.querySelector<HTMLElement>("[aria-invalid=true]") ??
+    (part && field.querySelector<HTMLElement>(part)) ||
+    field.querySelector<HTMLElement>("[aria-invalid=true]") ||
     field.querySelector<HTMLElement>(
       "input, textarea, select, button:not([data-revert])",
     )
@@ -145,14 +146,12 @@ function FieldError({ id, error }: { id: FieldId; error?: string }) {
 export function EditField({
   id,
   label,
-  optional = false,
   className,
   children,
 }: {
   id: FieldId;
   /** A section heading over it; none for the title. */
   label?: string;
-  optional?: boolean;
   className?: string;
   children: ReactNode;
 }) {
@@ -170,11 +169,7 @@ export function EditField({
         <>
           <div className="mb-2 flex min-h-8 items-center gap-2">
             <h3 className="text-item">{label}</h3>
-            {changed ? (
-              <span className="text-xs font-medium text-accent">Endret</span>
-            ) : (
-              optional && <span className="text-xs text-muted">Valgfritt</span>
-            )}
+            {changed && <span className="text-xs font-medium text-accent">Endret</span>}
             {changed && <RevertButton id={id} className="-mr-1.5 ml-auto" />}
           </div>
           {children}
@@ -186,6 +181,27 @@ export function EditField({
         </div>
       )}
       <FieldError id={id} error={error} />
+    </div>
+  );
+}
+
+/**
+ * What goes with a fact once there is one, such as where it's from: none
+ * of it stands empty under an empty field. It folds open as the fact is
+ * first written; there already as the editor opens, it's simply there.
+ */
+export function Follows({ shown, children }: { shown: boolean; children: ReactNode }) {
+  const [atFirst] = useState(shown);
+  if (!shown) return null;
+  return (
+    <div
+      className={cx(
+        "grid grid-rows-[1fr]",
+        !atFirst &&
+          "transition-[grid-template-rows,opacity] duration-200 ease-out-soft starting:grid-rows-[0fr] starting:opacity-0 motion-reduce:transition-none",
+      )}
+    >
+      <div className="min-h-0 overflow-hidden">{children}</div>
     </div>
   );
 }

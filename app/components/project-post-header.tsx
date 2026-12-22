@@ -51,7 +51,7 @@ export type ProjectActionsProps = {
    * WhatsApp …); copying it stays beside it.
    */
   onSend?: () => void;
-  /** Opens "Endringer", the project's history. */
+  /** Opens "Historikk", the project's changes. */
   onHistory?: () => void;
   /** Signed out: saving and suggesting ask to log in first. */
   guest?: boolean;
@@ -200,7 +200,7 @@ function projectActions(
     },
     onHistory && {
       id: "history",
-      label: "Endringer",
+      label: "Historikk",
       icon: <History size={size} />,
       onSelect: onHistory,
     },

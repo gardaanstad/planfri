@@ -56,9 +56,7 @@ function ArticlePreview({ src, size, title }: { src: string; size: Size; title: 
   }, []);
   return (
     <figure className="mt-5" data-embed-preview="">
-      <figcaption className="mb-1.5 text-xs font-medium text-muted">
-        Slik ser det ut i en artikkel
-      </figcaption>
+      <figcaption className="sr-only">Slik ser det ut i en artikkel</figcaption>
       <div
         ref={frame}
         className="relative overflow-hidden rounded-xl border border-border bg-surface"
@@ -178,7 +176,7 @@ function Body({ project }: { project: ListProject }) {
 }
 
 const intro =
-  "Lim inn koden på en nettside for å vise prosjektet med kart, status og tidslinje. Kortet oppdateres når prosjektet gjør det.";
+  "Kortet oppdateres når prosjektet gjør det.";
 
 /**
  * "Bygg inn": the iframe code for a project's card, with a size and a

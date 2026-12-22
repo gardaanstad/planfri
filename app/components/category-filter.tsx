@@ -6,11 +6,11 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  type KeyboardEvent,
 } from "react";
 import { categoryTree, type MainCategory } from "../lib/data";
 import { cx } from "../lib/cn";
 import CategoryIcon from "./category-icon";
+import FilterChip, { navigateOptions } from "./filter-chip";
 
 type Node = (typeof categoryTree)[number];
 
@@ -21,15 +21,6 @@ const ease =
 /** Under the pointer, as menu rows are; pressed by touch, as list rows. */
 const rowWash =
   "hover:bg-surface-muted focus-visible:bg-surface-muted pointer-coarse:active:bg-ink/[0.05] dark:pointer-coarse:active:bg-surface-muted/65";
-
-// A chip's press washes only for a fine pointer: a tap lets go before its
-// choice paints, so the wash would blink off for a frame first.
-const chipWash =
-  "hover:bg-surface-muted focus-visible:bg-surface-muted pointer-fine:active:bg-surface-muted";
-
-/** Chosen: a set filter pill's ink border, over a pressed view's wash. */
-const chipChosen =
-  "bg-ink/[0.08] hover:bg-ink/[0.12] focus-visible:bg-ink/[0.12] pointer-fine:active:bg-ink/[0.12]";
 
 /**
  * The categories chosen, shown at once, and told to `onChange` once what
@@ -124,62 +115,6 @@ export default memo(function CategoryFilter({
     else choose([...shown, ...(chosen.has(main) ? [] : [main]), sub]);
   }
 
-  function chip(label: string, on: boolean, onClick: () => void) {
-    return (
-      <button
-        key={label}
-        type="button"
-        role="option"
-        aria-selected={on}
-        data-label={label}
-        tabIndex={-1}
-        className={cx(
-          // Outlined, as the app's pills; hover is at once.
-          "relative inline-flex items-center rounded-full border whitespace-nowrap text-ink -outline-offset-2",
-          compact ? "h-7.5 px-2.5 text-ui" : "h-9 px-3 text-sm",
-          // Reaches 44px on a coarse pointer.
-          "pointer-coarse:after:absolute pointer-coarse:after:-inset-y-1 pointer-coarse:after:inset-x-0",
-          on
-            ? cx("border-ink font-medium", chipChosen)
-            : cx("border-border-strong", chipWash),
-        )}
-        onClick={onClick}
-      >
-        {/* Sized for its label in medium weight, so a chip keeps its
-            width, and the chips their places, as it's chosen. */}
-        <span className="grid text-center">
-          <span className="col-start-1 row-start-1">{label}</span>
-          <span
-            aria-hidden="true"
-            className="invisible col-start-1 row-start-1 font-medium"
-          >
-            {label}
-          </span>
-        </span>
-      </button>
-    );
-  }
-
-  /** Arrows, Home and End move between the options shown. */
-  function navigate(event: KeyboardEvent<HTMLDivElement>) {
-    const items = [
-      ...event.currentTarget.querySelectorAll<HTMLButtonElement>(
-        '[role="option"]',
-      ),
-    ].filter((item) => !item.closest("[inert]"));
-    const current = items.indexOf(document.activeElement as HTMLButtonElement);
-    let next: number;
-    if (event.key === "ArrowDown" || event.key === "ArrowRight")
-      next = (current + 1) % items.length;
-    else if (event.key === "ArrowUp" || event.key === "ArrowLeft")
-      next = (current - 1 + items.length) % items.length;
-    else if (event.key === "Home") next = 0;
-    else if (event.key === "End") next = items.length - 1;
-    else return;
-    event.preventDefault();
-    items[next]?.focus();
-  }
-
   return (
     <div
       ref={root}
@@ -188,7 +123,7 @@ export default memo(function CategoryFilter({
       aria-multiselectable
       data-category-filter=""
       className={cx("flex flex-col", compact ? "px-1.5" : "gap-1 px-2 pb-1")}
-      onKeyDown={navigate}
+      onKeyDown={navigateOptions}
     >
       {categoryTree.map((node, index) => {
         const open = chosen.has(node.name);
@@ -230,7 +165,7 @@ export default memo(function CategoryFilter({
                 // Reaching halfway to the rows beside it, past the card's
                 // border and padding, so no strip between rows is dead;
                 // further above an open card, across its margin, and at
-                // the ends to the section rows above and below.
+                // the ends to the heading above and the edge below.
                 "relative before:absolute before:-inset-x-px",
                 compact
                   ? cx(
@@ -301,10 +236,21 @@ export default memo(function CategoryFilter({
                     compact ? "px-2 pt-1.5 pb-1.75" : "p-2",
                   )}
                 >
-                  {chip("Alle", open && !narrowed(node), () => all(node))}
-                  {node.subcategories.map((sub) =>
-                    chip(sub, chosen.has(sub), () => toggleSub(node.name, sub)),
-                  )}
+                  <FilterChip
+                    label="Alle"
+                    chosen={open && !narrowed(node)}
+                    compact={compact}
+                    onClick={() => all(node)}
+                  />
+                  {node.subcategories.map((sub) => (
+                    <FilterChip
+                      key={sub}
+                      label={sub}
+                      chosen={chosen.has(sub)}
+                      compact={compact}
+                      onClick={() => toggleSub(node.name, sub)}
+                    />
+                  ))}
                 </div>
               </div>
             </div>
