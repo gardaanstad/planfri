@@ -26,6 +26,6 @@ export {
   transitMarker,
 } from "./transit-state";
 export { showVehicles } from "./transit-vehicles";
-export { VehiclesLoading } from "./vehicles-loading";
+export { Vehicles } from "./gl-map/transit/vehicles";
 export { maplibreRoute, withBusRoute } from "./transit-route";
 export { collapseVehicleStrands } from "./transit-vehicle-glide";

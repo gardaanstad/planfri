@@ -114,72 +114,136 @@ onto whole pixels as it stops.
 ## The transit layer
 
 The transit layer is context, so it stays under the projects and takes no
-accent. While projects share the map the network steps back: its strands'
+accent. While it's on, the base map steps back for it: main roads and the
+names of neighbourhoods and villages at 60%, its own railways and ferries at
+a third, no road plates and none of its stations' signs. While projects share the map (the layer's own then:
+what runs on rails, and Kollektiv) the network steps back in turn: its
 colours mixed toward the paper (not faded, which shows dots where strands
-overlap), badges, stations and names a little lighter; lines brought out
-and a station picked or hovered keep their full strength. Lines in their
-operators' colours over the base map's roads and under its labels (trains
-in one deep navy and trams in one blue, so lines sharing a way merge; the
-metro keeps its lines apart), a white pill (dark in the dark theme) across
-a station's strands, names in `ink` with a halo. A picked station is
-marked with an `accent` halo in its pill's shape (both ends of a picked
-stretch), one under the pointer with a thin ring in `ink`, and a line
-brought out (a picked stretch's, or from a panel) leaves the rest at a
-sixth of their strength. A corridor under the pointer is named in a
-tooltip as a project's is: a badge and its route for every line on it, by
-code; a station whose name the map leaves out, by its name and mode.
-Stations and lines take a press's hand, and no tooltip shows while the map
-moves. Live vehicles stay quieter than the lines they run on: a train,
-metro or tram a capsule turned the way it runs (a train in its line's
-colour, a metro in the metro's orange, a tram in the tram's blue), a
-chevron in it pointing ahead (a rounded square when its heading isn't
-known), put on its own strand of its line and gliding along the track
-between reports; a bus a smaller dot with an arrow, where it says it is.
-Trains show from zoom 9, metros and trams from 12, buses from 13 and their
-arrows from 14; line codes show only close in (zoom 15, buses 16), and a
-code that would overlap another is left out. Vehicles of lines not brought
-out fade to a quarter and lose their codes. Turned on, the layer clears
-the map for itself: projects go off and the sidebar collapses (on phones,
-the list's sheet folds down); turned off, both come back as they were. It's on for the visit only: a
-page loaded afresh opens with it off, the projects and the list back as
-they were before it.
+overlap), badges, stations and names a little lighter; what's brought out,
+picked or under the pointer keeps its full strength.
+
+Its lines are drawn over the base map's roads and under its labels, each
+on an edge in the map's tone, in what the view colours them by:
+
+- **Linjer**, what runs on them: trains in one deep navy and trams in one
+  blue, so lines sharing a way merge; the metro's lines side by side, each
+  in its own; boats dashed in one blue, whoever runs them.
+- **Hyppighet**, how often: a corridor is one line, wider and deeper in one
+  violet the more trips an hour run it each way (on the dark map, lighter),
+  with the number on plates along it ("22/t").
+- **Fartsgrenser**, how fast it may: blue for slow to red past 200, grey
+  where none is known, plates with the limit along the longer stretches.
+  This view and the last are of what runs on rails alone.
+
+At a junction each line carries on from its own place in the bundle, in one
+curve with no corner at the node: where bundles meet in another order the
+strands weave over to their places before the next station, one line's always
+over another's, a thin gap in the map's tone between them. Lines of one colour
+(trains, trams) merge where they meet.
+
+Each mode fades in on the way to the zoom it's read at: trains from the
+whole country, boats from 8, the metro from 10, trams from 11. Far out, tags
+name the railways (Dovrebanen, Follobanen) in the trains' navy on the map's
+ground, until the trains' own codes take over at 11.5 (the plates at 8, in
+the other views).
+
+A station is a disc on its line, or a pill with round ends across its
+strands, in the map's ground with an edge in ink, growing in as the map
+comes to its zoom. Its name, in ink with a halo, stands clear of the lines:
+off the pill's end, past the strands, else to a side; one that could only
+lie across lines waits for the map to come closer, unless it's a hub's. The
+most important are placed first, by rank and then by how many lines call.
+A name has one place at each half step of the zoom, whatever the view, so
+names stand still as the map pans, and those of stations coming into view
+are there already; as steps change they fade one by one. The base map's
+labels keep off the lines, stations and names, and leave out a town whose
+station's name is up. Line codes go on badges with round corners, evenly
+along longer corridors.
+
+A picked station is marked with an `accent` halo in its pill's shape (both
+ends of a picked stretch), one under the pointer with a thin ring in `ink`.
+A line brought out (picked, hovered in a panel, or an open vehicle's) is
+drawn once more over the rest, which fade back to a sixth, badges and
+stations to a fifth, over 200ms; its stations are named two steps sooner,
+and no others, and its badges are down to its own code. A corridor under
+the pointer is named in a tooltip as a project's is: a badge and its route
+for every line on it, by code, then how often they run together; a station
+whose name the map leaves out, by its name and mode. Stations and lines take
+a press's hand, and no tooltip shows while the map moves.
+
+Live vehicles are drawn as what they are, seen from above, in their line's
+colour with a rim in the map's tone. A train, metro or tram is a plain slim
+body lying along its track, bent as the track is: its nose drawn out, which
+says which way it goes, its tail square, and close in (from about zoom 14) gaps
+between its cars, four of a train's, three of a metro's and two of a tram's. No
+windows, roofs or arrows: at this size they're specks. A train is the longest
+and a tram the shortest; one that doesn't say which way it faces is as round at
+both ends, and only one off any track that doesn't is a disc. A boat is a hull
+with its bow ahead, a deckhouse aft and, while it's under way, a wake; a bus a
+small square-nosed body with a windscreen, where it says it is. Those on rails
+are put on their own strand and glide along the track between reports, both
+ends on it through its bends. A train too far off to be where it says, its GPS
+lost in a long tunnel, is put on the nearest of its own line's track, facing as
+it did, and its card says "omtrentlig posisjon". They grow with the zoom, not
+to scale: up to zoom 13 what runs on rails is a short straight dash, round at
+both ends (a body that short, bent, is a bean), and comes to its length, its
+nose and its bend by 14; a bus further out is a dot. Trains show from zoom 6,
+metros and trams from 12, buses from 13. Line codes, with round corners as the
+badges along the lines have, show only close in (zoom 15, buses 16), clear of
+the vehicle however it's turned; one that would overlap another is left out
+while it does. One hovered or open is a seventh larger with a glow in its
+colour. Vehicles of lines not brought out fade to a quarter and lose their
+codes.
+
+Turned on, the layer clears the map for itself: projects go off and the
+sidebar collapses (on phones, the list's sheet folds down); turned off, both
+come back as they were. It's on for the visit only: a page loaded afresh
+opens with it off, the projects and the list back as they were before it.
 While it's on, a bar stands over the map's top, centred in the map in
-sight: on desktop a `mapTile` 54px tall in line with the corner card, on
-phones a tile as the map's bar is, 44px and 8px under it. Its lines, stations
-and names always show; the bar first says how the lines are drawn, a
-segmented control 36px tall as the washes are (`tileSegmentedFrame`,
-`tileSegmentedOption`, a radio group the arrows step through): "Linjer" (by
-what runs on them, as above) or "Fartsgrenser" ("Fart" on phones; the speed
-view: what runs on rails, each corridor one line in its limit's colour, blue
-for slow to red past 200, grey where none is known, plates with the limit
-along the longer stretches). Then two checkbox cells (`tileCell` with `cellWashLabel`, a
-`CheckBox` and the label in `text-ui`, muted, in ink while checked):
-"Prosjekter" (off as the layer turns on; on desktop, checked, it brings the
-sidebar back too, and unchecked sends it away; a phone's sheet stays as it
-is, since it would cover the map they show on) and "Kjøretøy", then a
-hairline and ✕, which turns the layer off. The track and washes stand 8px in
-from the tile's edges on desktop, the hairline 8px after the last checkbox's
-wash and 6px before the ✕'s, so the ✕'s wash reads as far from it as from
-the tile's edge. On phones the tile's ends are round (`phoneBar`), so the
-track, its options and the washes are too (`phoneSegmentedFrame`,
-`phoneSegmentedOption`, `phoneCellWash`), 4px in all round, the hairline 4px
-and 2px from its neighbours.
+sight, in two rows with a hairline between: on desktop a `mapTile`, 54px in
+line with the corner card and 40px under it, on phones a tile the width of
+the phone's bar and as round (`phoneBar`), 44px each, 8px under it: what's
+in it, 36px tall and 4px in, is round at its ends (the segments and their
+track, the ✕'s and the switches' washes), concentric with its corners.
 
-The base map's own railways and ferries step back to a third while the layer
-is on.
+The first row says what's drawn: the view, a segmented control 36px tall as
+the washes are (`tileSegmentedFrame`, `tileSegmentedOption`, a radio group
+the arrows step through; "Fart" for short on phones), two checkbox cells
+(`tileCell` with `cellWashLabel`, a `CheckBox` and the label in `text-ui`,
+muted, in ink while checked): "Kjøretøy", its box a spinner while vehicles
+are still to come, and "Prosjekter" (off as the layer turns on; checked, the
+transit projects are on the map), then a hairline and ✕, which turns the
+layer off. On phones the bar goes while a sheet stands at full height, where only
+its upper edge would show. The second is the view's key. In Linjer each mode is drawn as the
+map draws it (`tileKeyChip`), and a press leaves it out of the map or brings
+it back: left out, it's struck through and its sample fades. In the other
+two, a scale with the values it's read by. On phones the switches lead the
+second row, which scrolls on to the key. Nothing else explains the layer: the
+legend is the projects'.
 
-Railways being built draw in either view, under what runs: one dashed line
-each on a fainter casing, in the line view in Under bygging's colour (as
-their projects are), in the speed view in the colour of the limit they're
-built for. Hovered, one is named as a project is (its project's title, then
-its mode or limit and when it opens), and a press opens its project, even
-while projects are off. The legend's last section follows the view: "Bane
-under bygging" in the line view, the speed scale and its greys in the speed
-view. With the
-sidebar collapsed, Tidsreise's floating slider stands under it. A
-vehicle's card opens on it with a press,
-with the card's border and `shadow-popover`, over the projects while open.
-Projects take the pointer before vehicles, and vehicles before lines.
+Railways being built draw in any view, under what runs: one dashed line
+each, in Under bygging's colour (as their projects are), in the speed view in
+the colour of the limit they're built for. Hovered, one is named as a
+project is (its project's title, then its mode or limit and when it opens),
+and a press opens its project, even while projects are off.
+
+**Track a finished project made** knows its project (`lib/transit-projects.ts`
+follows each project's drawing along the network), in every view and with
+projects off. Under the pointer its title and year lead the tooltip, over a
+hairline and what the view says of the line, and all of the track it made is
+marked: a band under its lines in Ferdigstilt's colour, a third of it mixed
+into the paper, with an edge in the whole of it, wider than the lines by 6 to
+18px as the map comes closer. It stays marked while the stretch is open, and a
+project's row in any of the panels marks its own while pointed at. Of several
+on a stretch, the shortest made it: a tunnel's own project before the whole
+line's electrification. With the sidebar collapsed, Tidsreise's floating slider
+stands under the bar. A vehicle's card opens on it with a press, with the
+card's border and `shadow-popover`, over the projects while open. On phones it
+opens as a small sheet instead (`VehiclePanel`): its line's badge and where
+it's going as the header, then its line, and how it's running. It holds no more
+than that, folds to its header as the map is moved or it's swiped down, and
+takes the next vehicle pressed in place. Projects take the pointer before
+vehicles, and vehicles before lines.
 
 A picked station opens as a **panel**, in a project's place (picking one
 closes an open project, and opening a project closes it): a sidebar layer
@@ -193,16 +257,41 @@ hairlines between: a line badge, the destination in `text-body` with its
 platform (or "også …" for other ends) under it, and the time or frequency
 at the end in `font-medium` (late: the timetable's time struck through
 under it; cancelled: "Innstilt" in `danger`). A line row washes as list
-rows do, bleeding past the text, and stays washed (`ink/[0.08]`) while
-kept out. Loading, failure and nothing to list use the shared loading line
-and `EmptyState`.
+rows do, bleeding past the text, and opens the line, a chevron at its end;
+one the map doesn't draw (a bus) has neither. Under them, "Prosjekter ved
+stasjonen": the transit projects within a kilometre, those being built
+first, five and then "Vis alle". Loading, failure and nothing to list use
+the shared loading line and `EmptyState`.
+
+A **line** has a panel too, from a row of the others or a press on a
+corridor it has to itself: its badge and mode in the `PanelHeader`, the way
+it goes in `text-item` under it, then three figures side by side (how often,
+end to end, how many stations), and its stations down a rail in its colour,
+from the end its name begins with: each a row that opens the station, with
+the minutes to it at the end and up to four of the lines to change to beside
+its name, its own mode's first. Under them, "Prosjekter langs linja". The map
+frames the line beside the panel as it opens from another, and a station
+opened from it; opened from the map, only what was pressed moves clear. A
+panel opened from another has a back arrow to it.
 
 A press on a line picks its stretch between the stations either side and
 opens it as a station's panel does: the `PanelHeader` holds "Vest – Øst",
 the `text-xs muted` line its modes and window, then a group for each
 way, named "Mot Øst" in `text-item`, of the station panel's line rows (a
 line's frequency on that stretch). Lines that don't run in the window
-are named in a last `text-xs muted` line.
+are named in a last `text-xs muted` line. The railway's name (Østfoldbanen)
+stands beside the modes.
+
+Where a finished project made the track that was pressed, the stretch opens
+even if one line has it to itself, and the panel is the project's, set as its
+page is: its title in the `PanelHeader`, wrapping (`wrap`) rather than cut
+short; one line under it, "Ferdigstilt des. 2022" in ink after its status's
+dot, who built it muted; its photo; seven lines of its description with "Les
+mer"; its cost, length and years built side by side as a line's figures are;
+and "Åpne prosjektet". The trains follow under a heading of their own,
+"Avganger" in `text-heading`, with "Oslo S – Ski · hverdager kl. 7–19" in
+`text-xs muted` under it, and last the other projects on the stretch, planned
+ones too.
 
 **Gatebilde** (its button beside Kollektivtransport's, over Kartlag; one mode at a time):
 OpenStreetMap's streets drawn to scale, lane by lane, from zoom 15.5

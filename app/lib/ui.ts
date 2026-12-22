@@ -464,6 +464,26 @@ export const cellWashLabel = cx(cellWashTone, "h-9 gap-2 rounded-lg px-2.5 text-
 export const phoneBar = "rounded-sheet border border-border bg-surface shadow-control";
 export const phoneCellWash = cx(cellWashTone, "size-9 rounded-full");
 export const phoneCellWashLabel = cx(cellWashTone, "h-9 gap-1.5 rounded-full px-2.5 text-ui");
+/** A `tileCell`'s keyboard ring drawn on its wash, inside it and as round, not about the whole cell. */
+export const cellRing =
+  "focus-visible:outline-none [&:focus-visible>span]:outline-2 [&:focus-visible>span]:-outline-offset-2 [&:focus-visible>span]:outline-focus";
+/**
+ * One of a tile's key: what it's drawn as and its name, 32px tall, which a
+ * press leaves out or brings back (`aria-checked`; the transit bar's
+ * modes). Left out, it's struck through and its sample fades. In a phone's
+ * bar, round as its cells are (`phoneKeyChip`).
+ */
+const keyChipTone = cx(
+  "relative inline-flex h-8 shrink-0 items-center gap-2 px-2 text-ui whitespace-nowrap text-ink",
+  "hover:bg-ink/[0.05] pointer-coarse:active:bg-ink/[0.05]",
+  "[&:not([aria-checked=true])]:text-muted [&:not([aria-checked=true])]:line-through [&:not([aria-checked=true])>svg]:opacity-35 [&:not([aria-checked=true])>span]:opacity-35",
+  "disabled:pointer-events-none disabled:opacity-60",
+  // A finger's reach takes in the row's height.
+  "after:absolute after:inset-x-0",
+  "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus",
+);
+export const tileKeyChip = cx(keyChipTone, "rounded-lg after:-inset-y-1");
+export const phoneKeyChip = cx(keyChipTone, "rounded-full after:-inset-y-1.5");
 /**
  * A tile's control filling its inner height, its wash drawn under what it
  * holds; focused from the keyboard, the ring goes round the wash, inside

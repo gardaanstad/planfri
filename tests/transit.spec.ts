@@ -1,5 +1,10 @@
-import type { Page } from "@playwright/test";
-import { baseMapOn, expect, test } from "./support";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { devices, type Page } from "@playwright/test";
+import { transitFiles, type TransitRoutes } from "../app/lib/transit";
+import { seedProjects } from "../scripts/seed-data";
+import { apart, phased } from "./fixtures";
+import { baseMapOn, createProject, expect, newModerator, test, touchMove } from "./support";
 
 // The live layer, with Entur answered from fixtures.
 const now = Date.now();
@@ -147,6 +152,12 @@ const trip = {
     },
   },
 };
+/** Line 5's stations from Vestli to Sognsvann, as the build has them. */
+const lineFive = (() => {
+  const { stations, lines } = JSON.parse(readFileSync(join(process.cwd(), "public", transitFiles.routes), "utf8")) as TransitRoutes;
+  const [, ...stops] = lines["RUT:Line:5"];
+  return stops.map((stop) => stations[stop][0]);
+})();
 /** Entur's answers, and the base map, which draws the transit layer. */
 async function entur(page: Page) {
   await baseMapOn(page);
@@ -175,6 +186,20 @@ async function entur(page: Page) {
                   },
                 })),
               ),
+            },
+          },
+        },
+      });
+    // A trip of line 5's from end to end: two minutes between its stations.
+    if (query.includes("passingTimes"))
+      return route.fulfill({
+        json: {
+          data: {
+            serviceJourney: {
+              passingTimes: lineFive.map((id, k) => {
+                const time = { time: `${String(8 + Math.floor(k / 30)).padStart(2, "0")}:${String((k * 2) % 60).padStart(2, "0")}:00`, dayOffset: 0 };
+                return { departure: time, arrival: time, quay: { stopPlace: { id, parent: null } } };
+              }),
             },
           },
         },
@@ -262,16 +287,15 @@ async function transitOn(page: Page) {
   await expect(page.locator("[data-project-map]")).toHaveAttribute("data-transit", "");
 }
 
-/** Where a place is on the map, from the view's centre and zoom in the address. */
+/** Where a place is on the map now, as the map itself has it: the address follows it a little later. */
 async function onMap(page: Page, latitude: number, longitude: number) {
-  const view = (await page.locator("[data-map-view]").boundingBox())!;
-  const [lat, lng, zoom] = new URL(page.url()).searchParams.get("kart")!.split(",").map(Number);
-  const world = 256 * 2 ** zoom;
-  const y = (at: number) => Math.log(Math.tan(Math.PI / 4 + (at * Math.PI) / 360)) / (2 * Math.PI);
-  return {
-    x: view.x + view.width / 2 + ((longitude - lng) / 360) * world,
-    y: view.y + view.height / 2 - (y(latitude) - y(lat)) * world,
-  };
+  const [x, y] = await page.locator("[data-map-view]").evaluate((element, place) => {
+    const { glMapForTests: map } = element as unknown as { glMapForTests: { surface: { project: (place: number[]) => [number, number] } } };
+    const { left, top } = element.getBoundingClientRect();
+    const [x, y] = map.surface.project(place);
+    return [x + left, y + top];
+  }, [latitude, longitude]);
+  return { x, y };
 }
 
 test("the transit layer turns on from the layer menu, and a station shows its departures", async ({
@@ -289,7 +313,8 @@ test("the transit layer turns on from the layer menu, and a station shows its de
   await expect(map).toHaveAttribute("data-transit", "");
   await expect(page.locator("[data-mode-on]")).toBeVisible();
   // It clears the map for itself: the list steps aside and projects go off,
-  // and its bar brings them back together.
+  // and its bar brings the transit projects back on the map, the list still
+  // aside.
   const sidebar = page.locator("[data-sidebar-mode]");
   const transitBar = page.getByRole("group", { name: "Kollektivtransport" });
   const projectsBox = transitBar.getByRole("checkbox", { name: "Prosjekter" });
@@ -297,9 +322,9 @@ test("the transit layer turns on from the layer menu, and a station shows its de
   await expect(projectsBox).toHaveAttribute("aria-checked", "false");
   await projectsBox.click();
   await expect(projectsBox).toHaveAttribute("aria-checked", "true");
-  await expect(sidebar).toHaveAttribute("data-sidebar-mode", "normal");
-  await projectsBox.click();
   await expect(sidebar).toHaveAttribute("data-sidebar-mode", "collapsed");
+  await projectsBox.click();
+  await expect(projectsBox).toHaveAttribute("aria-checked", "false");
   await expect(map).toHaveAttribute("data-transit-network", "loaded");
   await expect(map).toHaveAttribute("data-basemap", "idle");
   // Entur is credited.
@@ -361,18 +386,38 @@ test("the transit layer turns on from the layer menu, and a station shows its de
   await expect(services.nth(2)).toContainText("hvert 15. min");
   await expect(services.nth(3)).toContainText("Vestli");
   await expect(board).toContainText("hverdager kl. 7–19");
-  // A press keeps the line out on the map, a second lets it go.
-  const line = services.nth(2).getByRole("button");
-  await line.click();
-  await expect(line).toHaveAttribute("aria-pressed", "true");
-  await line.click();
-  await expect(line).toHaveAttribute("aria-pressed", "false");
+  // A press opens the line whole: how often it runs, how long it takes, and
+  // its stations from the end its name begins with, each with the minutes to
+  // it and the lines to change to.
+  await services.nth(2).getByRole("button").click();
+  const linePanel = page.locator('[data-transit-line="RUT:Line:5"]');
+  await expect(linePanel.getByRole("heading", { name: "T-bane" })).toBeVisible();
+  await expect(linePanel).toContainText("Sognsvann – Vestli");
+  await expect(linePanel).toContainText("hvert 15. min");
+  const lineStops = linePanel.locator("[data-line-stop]");
+  await expect(lineStops.first()).toContainText("Sognsvann");
+  await expect(lineStops.last()).toContainText("Vestli");
+  // Round the ring, it's there twice: 14 stations on from Sognsvann, first.
+  const tøyenStop = lineStops.filter({ hasText: "Tøyen" }).first();
+  await expect(tøyenStop).toContainText("28");
+  await expect(tøyenStop.getByLabel("Bytte til 1, 2, 3, 4", { exact: false })).toBeVisible();
+  // A station there opens in turn, and each steps back to where it was
+  // opened from.
+  await tøyenStop.getByRole("button").click();
+  await expect(page.getByRole("region", { name: "Avganger fra Tøyen" })).toBeVisible();
+  await page.getByRole("button", { name: "Tilbake" }).click();
+  await expect(linePanel).toBeVisible();
+  await page.getByRole("button", { name: "Tilbake" }).click();
+  await expect(board).toBeVisible();
   await board.getByRole("tab", { name: "Avganger" }).click();
   await expect(rows).toHaveCount(3);
   // Escape closes it, as does ✕.
   await page.keyboard.press("Escape");
   await expect(board).toBeHidden();
-  await page.mouse.click(view.x + view.width / 2, view.y + view.height / 2);
+  // Stepping back to it brought the station into sight beside its panel.
+  await expect(map).toHaveAttribute("data-basemap", "idle");
+  const again = await onMap(page, 59.91279, 10.76017);
+  await page.mouse.click(again.x, again.y);
   await expect(board).toBeVisible();
   await board.getByRole("button", { name: "Lukk avganger", exact: true }).click();
   await expect(board).toBeHidden();
@@ -396,7 +441,7 @@ test("the transit layer turns on from the layer menu, and a station shows its de
   await expect(page.getByRole("switch", { name: "Prosjekter" })).toHaveAttribute("aria-checked", "true");
 });
 
-test("vehicles open their cards, and the transit bar draws the lines by line or by speed and hides the vehicles", async ({
+test("vehicles open their cards, and the transit bar colours the lines by line, frequency or speed, and leaves out modes and vehicles", async ({
   page,
 }) => {
   await entur(page);
@@ -418,7 +463,9 @@ test("vehicles open their cards, and the transit bar draws the lines by line or 
   const vehicle = page.getByRole("group", { name: "T-bane 5 mot Vestli" });
   await expect(vehicle).toBeVisible();
   await expect(vehicle).toContainText("mot Vestli");
-  await expect(vehicle).toContainText("fra Sognsvann");
+  // Where it comes from, unless its line's name says it.
+  await expect(vehicle).toContainText("Sognsvann – Vestli");
+  await expect(vehicle).not.toContainText("fra Sognsvann");
   await expect(vehicle).toContainText("2 min forsinket");
   await expect(vehicle).toContainText("God plass");
   await vehicle.getByRole("button", { name: "Lukk", exact: true }).click();
@@ -438,8 +485,9 @@ test("vehicles open their cards, and the transit bar draws the lines by line or 
   await page.keyboard.press("Escape");
   await expect(tramCard).toBeHidden();
 
-  // Its bar draws the lines by what runs on them or by their speed limits,
-  // one at a time, and shows the vehicles apart; the lines always show.
+  // Its bar draws the lines by what runs on them, how often, or by their
+  // speed limits, one at a time, and shows the vehicles apart; the lines
+  // always show. Under it, the view's key.
   // Hidden vehicles go from the map.
   const transitBar = page.getByRole("group", { name: "Kollektivtransport" });
   const vehiclesSwitch = transitBar.getByRole("checkbox", { name: "Kjøretøy" });
@@ -454,11 +502,26 @@ test("vehicles open their cards, and the transit bar draws the lines by line or 
   await speedView.click();
   await expect(speedView).toHaveAttribute("aria-checked", "true");
   await expect(linesView).toHaveAttribute("aria-checked", "false");
-  // Arrows step between the two, as in any radio group.
+  await expect(transitBar.locator("[data-transit-scale]")).toContainText("km/t");
+  // Arrows step between them, as in any radio group.
+  await page.keyboard.press("ArrowLeft");
+  await expect(transitBar.getByRole("radio", { name: "Hyppighet" })).toHaveAttribute("aria-checked", "true");
+  await expect(transitBar.locator("[data-transit-scale]")).toContainText("i timen, hver vei");
   await page.keyboard.press("ArrowLeft");
   await expect(linesView).toHaveAttribute("aria-checked", "true");
   await expect(linesView).toBeFocused();
   await vehiclesSwitch.click();
+  await expect(map.locator(".transit-vehicles")).toHaveAttribute("data-vehicles", "3");
+  // In the view by line, the key leaves a mode out: its stations take no
+  // press, and its vehicles go.
+  const metro = transitBar.getByRole("checkbox", { name: "T-bane" });
+  await expect(metro).toHaveAttribute("aria-checked", "true");
+  await metro.click();
+  await expect(metro).toHaveAttribute("aria-checked", "false");
+  await expect(map.locator(".transit-vehicles")).toHaveAttribute("data-vehicles", "2");
+  await page.mouse.click(view.x + view.width / 2, view.y + view.height / 2);
+  await expect(board).toBeHidden();
+  await metro.click();
   await expect(map.locator(".transit-vehicles")).toHaveAttribute("data-vehicles", "3");
   await expect(map).toHaveAttribute("data-basemap", "idle");
   await page.mouse.click(view.x + view.width / 2, view.y + view.height / 2);
@@ -534,4 +597,97 @@ test("a press on a line shows the lines running that stretch, and how often each
   await expect(panel).toContainText("Kjører ikke hverdager kl. 7–19: 1, 2");
   await panel.getByRole("button", { name: "Lukk strekning", exact: true }).click();
   await expect(panel).toBeHidden();
+});
+
+test("track a finished project made names it under the pointer, and a press tells of it", async ({ page, request }) => {
+  await entur(page);
+  // Along Dovrebanen past Dovre, where one line has the track to itself.
+  const project = apart(seedProjects[0], {
+    id: `dovre-${test.info().parallelIndex}-${Date.now()}`,
+    categories: ["Samferdsel", "Jernbane"],
+    ...phased({ status: "completed", year: "2019", phaseDates: { construction: "2015" } }),
+    description: "Nytt dobbeltspor forbi Dovre, bygd for denne prøven.",
+    budget: 2_400_000_000,
+    geometryType: "line",
+    geometry: [[61.9472, 9.2957], [61.9594, 9.2636], [61.9749, 9.2541], [61.9893, 9.2553], [62.0012, 9.2349]],
+    center: [61.9749, 9.2541],
+    image: "",
+    updates: [],
+  });
+  await createProject(request, project, await newModerator());
+  await page.goto("/?kart=61.967,9.2537,13");
+  const map = page.locator("[data-project-map]");
+  await transitOn(page);
+  await expect(map).toHaveAttribute("data-transit-network", "loaded");
+  await expect(map).toHaveAttribute("data-basemap", "idle");
+  const at = await onMap(page, 61.967, 9.2537);
+  // Its name is there once its track is found, which waits for the page to have nothing else to do.
+  const tooltip = page.locator(".transit-tip");
+  await expect(async () => {
+    await page.mouse.move(at.x + 80, at.y + 80);
+    await page.mouse.move(at.x, at.y);
+    // Its own, or another run's on the same track.
+    await expect(tooltip).toContainText(/^Prosjekt p\w{6}/, { timeout: 500 });
+  }).toPass();
+  await expect(tooltip).toContainText("Ferdigstilt 2019");
+
+  // Told of first, over the trains, though one line has the track to itself.
+  await page.mouse.click(at.x, at.y);
+  const made = page.getByRole("region", { name: /^Bygd av prosjektet Prosjekt p/ });
+  await expect(made).toBeVisible();
+  await expect(made).toContainText("Ferdigstilt 2019");
+  await expect(made).toContainText("Nytt dobbeltspor forbi Dovre");
+  await expect(made).toContainText("2,4 mrd. kr");
+  await expect(made).toContainText("2015–2019");
+  await expect(made).toContainText(/7,\d km/);
+  // The panel is the project's, and the stretch its trains' heading.
+  const panel = page.locator("[data-transit-section]");
+  await expect(panel.getByRole("heading", { level: 1 })).toHaveText(/^Prosjekt p\w{6}$/);
+  await expect(panel.getByRole("heading", { name: "Avganger", exact: true })).toBeVisible();
+  await expect(panel).toContainText(/Dovre.* · Dovrebanen · hverdager kl. 7–19/);
+  // And on to its page.
+  await made.getByRole("link", { name: "Åpne prosjektet" }).click();
+  await expect(page.locator("[data-project-plate]")).toContainText("Ferdigstilt");
+});
+
+test.describe("on phones", () => {
+  test.use({ viewport: devices["iPhone 13"].viewport, isMobile: true, hasTouch: true });
+
+  test("a vehicle opens a small sheet, which folds as the map is moved, and takes the next one pressed", async ({ page }) => {
+    await entur(page);
+    await page.goto("/?kart=59.91279,10.76317,15");
+    const map = page.locator("[data-project-map]");
+    await transitOn(page);
+    await expect(map).toHaveAttribute("data-transit-network", "loaded");
+    await expect(map.locator(".transit-vehicles")).toHaveAttribute("data-vehicles", "3");
+    const press = async (latitude: number, longitude: number) => {
+      const at = await onMap(page, latitude, longitude);
+      await page.touchscreen.tap(at.x, at.y);
+    };
+    await press(59.9128, 10.7672);
+    const drawer = page.locator("[data-panel-drawer=transit]");
+    const metro = page.getByRole("region", { name: "T-bane 5" });
+    await expect(metro.getByRole("heading", { name: "Vestli" })).toBeVisible();
+    await expect(metro).toContainText("2 min forsinket · God plass");
+    // No card on the map, and the bars over it stay.
+    await expect(map.locator(".transit-vehicle-card")).toHaveCount(0);
+    await expect(page.locator("[data-map-bar]")).toBeVisible();
+    await expect(drawer).toHaveAttribute("data-settled", "true");
+    await expect(drawer).toHaveAttribute("data-snap", "partial");
+    // The map moved, it's down to its header; a tap brings it back.
+    await touchMove(page, { x: 120, y: 420 }, { x: 180, y: 460 });
+    await expect(drawer).toHaveAttribute("data-snap", "folded");
+    await metro.getByRole("heading", { name: "Vestli" }).tap();
+    await expect(drawer).toHaveAttribute("data-snap", "partial");
+    // Another one takes its place; one placed by its timetable says so.
+    await press(59.9115, 10.7565);
+    const tram = page.getByRole("region", { name: "Trikk 17" });
+    await expect(tram).toContainText("beregnet fra rutetiden");
+    await expect(metro).toHaveCount(0);
+    // Closed, it's let go of on the map too: pressed again, it opens.
+    await tram.getByRole("button", { name: "Lukk" }).tap();
+    await expect(drawer).toHaveCount(0);
+    await press(59.9115, 10.7565);
+    await expect(tram).toBeVisible();
+  });
 });

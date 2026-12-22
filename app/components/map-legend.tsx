@@ -1,31 +1,24 @@
 import type { ReactNode } from "react";
 import { cx } from "../lib/cn";
 import { statuses, statusOrder } from "../lib/data";
-import { speedScale, speedUnknown } from "../lib/transit";
-import type { BaseTone } from "./base-style";
 import { proposedDashes, railDashes } from "./map-projects";
 
 /**
  * What the map's colours and lines mean: a status each, its line as the map
  * draws it (proposed dashed, the rest solid); then the
- * kinds of line, and the forms a project takes, drawn in a neutral grey;
- * with the transit layer on, last, its lines' look.
+ * kinds of line, and the forms a project takes, drawn in a neutral grey.
+ * The transit layer's key is in its own bar (transit-bar.tsx).
  */
 export default function MapLegend({
   offset,
   uncertain,
-  transit,
   streets = false,
-  tone,
 }: {
   offset?: { top?: number | string; left?: number | string };
   /** Tidsreise: projects whose status that year can't be told are faint. */
   uncertain?: boolean;
-  /** The transit layer's look: the railways being built; in the speed view, its limits' colours, slow to fast, too. */
-  transit?: "lines" | "speeds";
   /** Gatebilde is on: last, what the streets' ground is. */
   streets?: boolean;
-  tone: BaseTone;
 }) {
   // A sample of a line as the map draws it (see `projectLayers`): a road a
   // double line, a railway a band with dashes down its middle, in the
@@ -177,63 +170,8 @@ export default function MapLegend({
           </span>
         ))}
       </span>
-      {transit === "lines" && <LineKey />}
-      {transit === "speeds" && <SpeedKey tone={tone} />}
       {streets && <StreetKey />}
     </div>
-  );
-}
-/** A railway being built, dashed, as the transit layer draws it: in the line view in Under bygging's colour, in the speed view its limit's. */
-function BuildingRow({ color = "var(--color-muted)", label = "Under bygging" }: { color?: string; label?: string }) {
-  return (
-    <span className="flex items-center gap-2">
-      <svg width="26" height="10" viewBox="0 0 26 10" aria-hidden="true" className="shrink-0">
-        <line x1="2" y1="5" x2="24" y2="5" stroke={color} strokeWidth="2.5" strokeDasharray="5.5 3.25" />
-      </svg>
-      {label}
-    </span>
-  );
-}
-/** The line view's key: its lines are in their own colours, so only what's being built. */
-function LineKey() {
-  return (
-    <span className="flex flex-col gap-1.5 border-t border-border px-3 py-2.5" data-legend-lines="">
-      <BuildingRow color={statuses.construction.color} label="Bane under bygging" />
-    </span>
-  );
-}
-/** The speed view's key, slow to fast as the map blends its colours, and the grey of a limit not known. */
-const speedKeyRange: [number, number] = [20, 220];
-const speedKeyTicks = [40, 80, 120, 160, 200];
-function SpeedKey({ tone }: { tone: BaseTone }) {
-  const [low, high] = speedKeyRange;
-  const at = (kmh: number) => ((kmh - low) / (high - low)) * 100;
-  const gradient = `linear-gradient(to right, ${speedScale[tone]
-    .filter(([kmh]) => kmh <= high)
-    .map(([kmh, color]) => `${color} ${at(kmh)}%`)
-    .join(", ")})`;
-  return (
-    <span className="flex flex-col gap-1.5 border-t border-border px-3 py-2.5" data-legend-speeds="">
-      <span>Fartsgrense, km/t</span>
-      <span className="flex flex-col gap-1">
-        <span className="h-1.5 w-36 rounded-full" style={{ background: gradient }} aria-hidden="true" />
-        <span className="relative h-3 w-36 text-2xs text-muted tabular-nums" aria-hidden="true">
-          {speedKeyTicks.map((kmh) => (
-            <span key={kmh} className="absolute top-0 -translate-x-1/2" style={{ left: `${at(kmh)}%` }}>
-              {kmh}
-            </span>
-          ))}
-        </span>
-        <span className="sr-only">Fra blått for sakte til rødt for over 200 km/t</span>
-      </span>
-      <span className="flex items-center gap-2">
-        <svg width="26" height="10" viewBox="0 0 26 10" aria-hidden="true" className="shrink-0">
-          <line x1="3" y1="5" x2="23" y2="5" stroke={speedUnknown[tone]} strokeWidth="2.5" strokeLinecap="round" />
-        </svg>
-        Ikke registrert
-      </span>
-      <BuildingRow />
-    </span>
   );
 }
 

@@ -20,7 +20,6 @@
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import dynamic from "next/dynamic";
-import { useTheme } from "./theme-toggle";
 import type { Point } from "../lib/data";
 import { type MapView, storedMapView } from "../lib/explore-state";
 import { enturCredit, mapAttribution, osmAttribution } from "../lib/basemap";
@@ -59,8 +58,6 @@ type Props = Omit<EngineProps, "layer" | "docked" | "openAt" | "onIdle" | "onFai
   legendOffset?: { top?: number | string; left?: number | string };
   /** Tidsreise is on: the legend explains faint, uncertain projects. */
   legendUncertain?: boolean;
-  /** The transit layer is on: the legend gives its lines' look, by what runs on them or by their speed limits. */
-  legendTransit?: "lines" | "speeds";
 };
 
 /** MapLibre's map, its code loaded only once it's needed. */
@@ -91,12 +88,10 @@ export default function MapShell({
   legend = false,
   legendOffset,
   legendUncertain = false,
-  legendTransit,
   compact = false,
   ...props
 }: Props) {
   const { initialView = null, onViewChange, onReady, onUserMove, onGestureStart } = props;
-  const theme = useTheme();
   // A drawing map draws on OpenStreetMap's own map, which shows what's being built.
   const [layer, setLayer] = useState<MapLayer>(props.draw ? "osm" : "standard");
   // The zoom the map last settled at, for whether the own renderer draws it.
@@ -328,7 +323,7 @@ export default function MapShell({
       )}
       {blocked && <MapBlocked docked={docked} />}
       {legend && !compact && !blocked && (
-        <MapLegend offset={legendOffset} uncertain={legendUncertain} transit={legendTransit} streets={Boolean(props.streets?.onPress)} tone={theme === "dark" && layer === "standard" ? "dark" : "light"} />
+        <MapLegend offset={legendOffset} uncertain={legendUncertain} streets={Boolean(props.streets?.onPress)} />
       )}
       {controlsContainer === undefined
         ? controls

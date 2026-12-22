@@ -3,24 +3,6 @@
  * The map makes these elements outside React, so they're global, scoped to
  * [data-project-map], as in project-map.css.
  */
-/*
- * The transit layer's live vehicles' codes (transit-vehicle-layer.ts): a
- * canvas covering the view, which the pointer passes through; the map asks
- * the layer what's under it.
- */
-[data-project-map] .transit-vehicles {
-  position: absolute;
-  left: 0;
-  top: 0;
-  pointer-events: none;
-}
-
-[data-project-map] .transit-vehicles canvas {
-  position: absolute;
-  left: 0;
-  top: 0;
-}
-
 /* Over a transit station or line, which a press opens, or a vehicle. */
 [data-project-map] .is-over-transit .maplibregl-canvas-container,
 [data-project-map] .is-over-vehicle .maplibregl-canvas-container {

@@ -115,8 +115,11 @@ type RawVehicle = {
   occupancyStatus: string | null;
 };
 
+/** SJ's buses in place of trains, which report as the train they replace: Nobina runs no trains. */
+const busForTrain = /^nobina-/i;
+
 function parse(raw: RawVehicle): Vehicle[] {
-  const mode = modes[raw.mode ?? ""];
+  const mode = busForTrain.test(raw.vehicleId) ? "bus" : modes[raw.mode ?? ""];
   const line = raw.line?.lineRef;
   if (!mode || !raw.location || !line) return [];
   const color = raw.line?.presentation?.colour?.match(/^[0-9a-f]{6}$/i)?.[0];

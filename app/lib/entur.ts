@@ -442,6 +442,9 @@ type WindowDeparture = {
   /** The stop place it leaves from, and the one it calls at next, if any. */
   here: string | null;
   next: string | null;
+  /** A trip of its pattern, and the stops that calls at. */
+  trip: string;
+  calls: string[];
 };
 type Window = { day: string; from: number; to: number };
 
@@ -507,6 +510,8 @@ async function readWindow(
       time: new Date(call.aimedDepartureTime).getTime(),
       here,
       next: at >= 0 && at + 1 < stops.length ? stops[at + 1] : null,
+      trip: trips.get(call.serviceJourney.journeyPattern?.id ?? "") ?? call.serviceJourney.id,
+      calls: stops,
     };
   });
   return { day, from, to, departures };
@@ -550,6 +555,63 @@ export async function readLineServices(
   const { departures, ...window } = await readWindow(id, { from, to }, signal);
   // The next stop names the direction; without one, the destination does.
   return { ...window, services: servicesOf(departures, (d) => `${d.line.id}>${d.next ?? d.destination}`) };
+}
+
+/** A line on an ordinary weekday: how often it runs each way, and the minutes to each of its stops, those a trip was found to call at. */
+export type LineDay = LineServices & { minutes: (number | null)[] };
+
+/**
+ * A line between `from` and `to` o'clock on an ordinary weekday, read at one
+ * of its stations: how often it leaves, by direction, and how long the way
+ * takes, stop by stop, as the trip calling at the most of `stops` runs it:
+ * counted from the first of them, whichever way that trip goes. A place
+ * passed twice (line 5, round the ring) has both its times.
+ */
+export async function readLineDay(
+  line: string,
+  station: string,
+  stops: string[],
+  signal?: AbortSignal,
+  { from = 7, to = 19 } = {},
+): Promise<LineDay> {
+  const { departures: all, ...window } = await readWindow(station, { from, to }, signal, [line]);
+  const departures = all.filter((d) => d.line.id === line);
+  const services = servicesOf(departures, (d) => (d.next ? `${line}>${d.next}` : null));
+  // A trip of each pattern was read for its stops: one of the fullest, for its times.
+  const best = departures.reduce<WindowDeparture | null>((fullest, d) => (d.calls.length > (fullest?.calls.length ?? 0) ? d : fullest), null);
+  const minutes: (number | null)[] = stops.map(() => null);
+  if (best) {
+    type Time = { time: string; dayOffset: number } | null;
+    const data = await graphql<{ serviceJourney: { passingTimes: { departure: Time; arrival: Time; quay: { stopPlace: { id: string; parent: { id: string } | null } | null } | null }[] } | null }>(
+      journeyPlanner,
+      `query ($id: String!) { serviceJourney(id: $id) { passingTimes {
+        departure { time dayOffset } arrival { time dayOffset } quay { stopPlace { id parent { id } } }
+      } } }`,
+      { id: best.trip },
+      signal,
+    );
+    const passed = (data.serviceJourney?.passingTimes ?? []).flatMap(({ departure, arrival, quay }) => {
+      const time = departure ?? arrival;
+      if (!time || !quay?.stopPlace) return [];
+      const [hours, mins] = time.time.split(":").map(Number);
+      return { at: time.dayOffset * 1440 + hours * 60 + mins, ids: [quay.stopPlace.id, quay.stopPlace.parent?.id] };
+    });
+    // The other way, if that's how it goes.
+    const last = stops[stops.length - 1];
+    const starts = passed.findIndex(({ ids }) => ids.includes(stops[0]));
+    const ends = passed.findLastIndex(({ ids }) => ids.includes(last));
+    if (starts > ends || (starts < 0 && ends < passed.length / 2)) passed.reverse();
+    let start: number | null = null;
+    let next = 0;
+    stops.forEach((stop, k) => {
+      const found = passed.findIndex(({ ids }, i) => i >= next && ids.includes(stop));
+      if (found < 0) return;
+      start ??= passed[found].at;
+      minutes[k] = Math.abs(passed[found].at - start);
+      next = found + 1;
+    });
+  }
+  return { ...window, services, minutes };
 }
 
 /**

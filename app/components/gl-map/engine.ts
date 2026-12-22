@@ -14,6 +14,7 @@ import type { Camera } from "./camera";
 import type { Command } from "./commands";
 import type { Drawn } from "./renderer";
 import type { Heard, Started } from "./start";
+import type { TransitHeard } from "./transit/layer";
 import type { FromWorker, ToWorker } from "./worker";
 
 export type EngineOptions = {
@@ -47,8 +48,8 @@ export class Engine {
   onDrawn: (drawn: Drawn, camera: Camera) => void = () => {};
   /** On this thread: something new can be drawn (a tile in). */
   onChange: () => void = () => {};
-  /** The page's images were let go (their atlas filled): it sends them again. */
-  onImagesLost: () => void = () => {};
+  /** The transit layer's drawn, or its names are placed anew. */
+  onTransit: (message: TransitHeard) => void = () => {};
 
   constructor(options: EngineOptions) {
     this.canvas = document.createElement("canvas");
@@ -73,7 +74,7 @@ export class Engine {
       const message = event.data;
       if (message.type === "ready") this.heard.onReady(message.streets);
       else if (message.type === "drawn") this.onDrawn(message, message.camera);
-      else if (message.type === "imagesLost") this.heard.onImagesLost();
+      else if (message.type === "transit") this.heard.onTransit(message.heard);
       else if (message.type === "plates") this.heard.onPlates(message.ids);
       else this.heard.onError(message.message);
     };
@@ -117,7 +118,7 @@ export class Engine {
       void drawPlates(ids, this.dpr).then((images) => {
         if (!this.removed) this.tell({ type: "plates", images }, images.map((image) => image.bitmap));
       }),
-    onImagesLost: () => this.onImagesLost(),
+    onTransit: (message) => this.onTransit(message),
   };
 
   private fail(error: unknown) {
@@ -135,9 +136,13 @@ export class Engine {
     const drawn = this.here?.draw();
     if (!drawn) return;
     this.onDrawn(drawn, camera);
-    // Labels fading: another frame.
+    // Labels fading: another frame. Vehicles gliding: one in a while.
     if (drawn.animating) this.onChange();
+    clearTimeout(this.gliding);
+    if (drawn.glide !== null && drawn.glide < Infinity) this.gliding = setTimeout(() => this.onChange(), drawn.glide - 12);
   }
+
+  private gliding: ReturnType<typeof setTimeout> | undefined;
 
   /** Whether the screen's pixel ratio is another than it's drawn at (the page zoomed, or on another screen). */
   get ratioMoved() {
@@ -153,6 +158,7 @@ export class Engine {
 
   remove() {
     this.removed = true;
+    clearTimeout(this.gliding);
     this.here?.destroy();
     this.worker?.terminate();
     this.canvas.remove();

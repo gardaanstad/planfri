@@ -14,7 +14,7 @@ import { ArrowLeft, X } from "lucide-react";
 import { cx } from "../lib/cn";
 import { mapFlying, useMapFlight } from "../lib/map-flight";
 import { useReading } from "./reading-mode";
-import { iconFrame, iconHover, panelTitle, panelTitleTop } from "../lib/ui";
+import { clampRoom, iconFrame, iconHover, panelTitle, panelTitleBottom, panelTitleTop, wrapTitle } from "../lib/ui";
 import { SheetGrip } from "./action-sheet";
 import {
   EdgeBlur,
@@ -167,8 +167,11 @@ export function PanelHeader({
   actions,
   onBack,
   headingRef,
+  wrap = false,
 }: {
   title: ReactNode;
+  /** A title of any length, such as a project's: on up to three lines, as its own page has it, rather than cut short on one. */
+  wrap?: boolean;
   /** Before the title, such as a profile's avatar. */
   icon?: ReactNode;
   /** The heading's id, for `aria-labelledby`. */
@@ -213,6 +216,8 @@ export function PanelHeader({
         className={cx(
           "flex min-w-0 flex-1 items-center gap-2.5",
           mobile ? panelTitleTop.mobile : panelTitleTop.desktop,
+          // The room the buttons leave under one line, kept as it wraps.
+          wrap && (mobile ? panelTitleBottom.mobile : panelTitleBottom.desktop),
         )}
       >
         {(onBack || backCloses) && (
@@ -235,7 +240,7 @@ export function PanelHeader({
           id={id}
           ref={headingRef}
           tabIndex={headingRef ? -1 : undefined}
-          className={cx("m-0 min-w-0 truncate text-ink outline-none", panelTitle)}
+          className={cx("m-0 min-w-0 text-ink outline-none", panelTitle, wrap ? cx("line-clamp-3 text-balance", wrapTitle, clampRoom) : "truncate")}
         >
           {title}
         </h1>

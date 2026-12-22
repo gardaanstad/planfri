@@ -2,8 +2,9 @@
  * The transit layer under the pointer, whichever engine draws it: a station
  * hovered is marked, and a press picks it; hovering a line names its lines
  * (in the speed view, its limit), and a press picks its stretch between the
- * stations either side; a railway being built is named as its project is,
- * and a press opens that. Vehicles, drawn over it all, come first. Each
+ * stations either side; over track a project made, that's named first and all
+ * of it marked; a railway being built is named as its project is, and a
+ * press opens that. Vehicles, drawn over it all, come first. Each
  * engine says what it draws where (`TransitLookup`).
  */
 import type { ListProject, Point } from "../lib/data";
@@ -11,11 +12,11 @@ import { reducedMotion } from "../lib/media";
 import type { TransitMode } from "../lib/transit";
 import { matchConstruction } from "../lib/transit-construction";
 import { loadSections, sectionAt } from "../lib/transit-sections";
-import type { TransitCover, TransitLayer, TransitStation } from "./map-api";
+import type { TransitCover, TransitLayer, TransitStation, TransitView } from "./map-api";
 import type { MapSurface } from "./map-surface";
 import { mapTooltip } from "./map-tooltip";
 import type { XY } from "./map-view";
-import { constructionTooltip, linesTooltip, speedTooltip, stationTooltip } from "./transit-tooltips";
+import { constructionTooltip, linesTooltip, madeTooltip, speedTooltip, stationTooltip } from "./transit-tooltips";
 import type { showVehicles } from "./transit-vehicles";
 
 /** What the transit layer answers the pointer with, under the projects and candidates. */
@@ -32,6 +33,8 @@ export type TransitLineAt = {
   mode: TransitMode;
   /** Every line on it, whichever of its strands the pointer is on; none in the speed view, nor on a railway being built. */
   lines: string[];
+  /** Trips a weekday on it, both ways; 0 where they aren't counted. */
+  trips: number;
   /** Its limit (km/t; 0 unknown), where the map gives one: in the speed view, and on a railway being built. */
   speed: number | null;
   /** Its entry in sections.json, where it runs. */
@@ -41,8 +44,8 @@ export type TransitLineAt = {
 };
 
 export type TransitLookup = {
-  /** Whether it draws the speed view. */
-  speeds: () => boolean;
+  /** What it colours the lines by. */
+  view: () => TransitView;
   /** The station, and the line, within so many pixels of a point. */
   stationAt: (point: XY, reach: number) => TransitStation | null;
   lineAt: (point: XY, reach: number) => TransitLineAt | null;
@@ -59,6 +62,7 @@ export function transitPointer(
     now,
     vehicles,
     onStation,
+    onMade,
     onPicked,
   }: {
     /** The layer as it stands, and the base map's tone. */
@@ -66,6 +70,8 @@ export function transitPointer(
     vehicles: () => ReturnType<typeof showVehicles> | null;
     /** The station under the pointer, to mark, or none. */
     onStation: (id: string | null) => void;
+    /** The project that made the track under the pointer, to mark all of it, or none. */
+    onMade: (id: string | null) => void;
     /** Where what's pressed lies, to keep clear of what shows it (`moveClear`). */
     onPicked: (point: Point | null) => void;
   },
@@ -92,9 +98,10 @@ export function transitPointer(
   // What a tooltip names; none shows while the map moves. Lines are named
   // in the transit tip; a limit or a railway being built as a project is
   // (`plain`).
-  type Named = { key: string; at: Point; content: (() => HTMLElement) | null; station?: string; plain?: boolean };
+  type Named = { key: string; at: Point; content: (() => HTMLElement) | null; station?: string; made?: string; plain?: boolean };
   let current: Named | null = null;
   let station: string | null = null;
+  let made: string | null = null;
   let moving = false;
   const linesTip = mapTooltip(surface, { className: "transit-tip", offset: -12 });
   const plainTip = mapTooltip(surface, { className: "project-tooltip", offset: -10 });
@@ -111,6 +118,8 @@ export function transitPointer(
     } else tip.hide();
     const under = current?.station ?? null;
     if (under !== station) onStation((station = under));
+    const project = current?.made ?? null;
+    if (project !== made) onMade((made = project));
   };
   const hoverOn = (next: Named | null) => {
     const same = next && next.key === current?.key;
@@ -136,7 +145,7 @@ export function transitPointer(
       return hoverOn(null);
     }
     const { transit, tone } = now();
-    const speeds = lookup.speeds();
+    const speeds = lookup.view() === "speeds";
     const station = stationAt(point);
     // In the speed view, a station's limit too: on its line under the
     // pointer, or where the station sits on it.
@@ -178,9 +187,17 @@ export function transitPointer(
         plain: true,
       });
     }
-    const { speed, lines } = line;
-    if (speed != null) return hoverOn({ key: `speed:${speed}`, at, content: () => speedTooltip(speed, tone), plain: true });
-    hoverOn(lines.length ? { key: `lines:${lines.join()}`, at, content: () => linesTooltip(lines, transit.lines) } : null);
+    const { speed, lines, trips } = line;
+    const maker = line.section == null ? null : (transit.tracks?.madeBy(line.section, at) ?? null);
+    const told = (key: string, content: () => HTMLElement, plain = false): Named => ({
+      key: `${key}:${maker?.id ?? ""}`,
+      at,
+      content: () => (maker ? madeTooltip(maker, content()) : content()),
+      made: maker?.id,
+      plain,
+    });
+    if (speed != null) return hoverOn(told(`speed:${speed}`, () => speedTooltip(speed, tone), true));
+    hoverOn(lines.length ? told(`lines:${lines.join()}`, () => linesTooltip(lines, transit.lines, trips)) : null);
   };
 
   // Presses, counted: a stretch picked once its sections are in is dropped
@@ -197,6 +214,13 @@ export function transitPointer(
     // A railway being built opens its project.
     const project = projectOf(line?.building);
     if (project && transit.onProject) return transit.onProject(project.id);
+    // A line that has the track to itself opens whole, others as the stretch
+    // they share; so does track a project made, which its stretch tells of.
+    const maker = line?.section != null && transit.tracks?.madeBy(line.section, surface.unproject(at));
+    if (line?.lines.length === 1 && !maker) {
+      onPicked(surface.unproject(at));
+      return transit.onSelect({ kind: "line", id: line.lines[0] });
+    }
     if (line?.section != null) {
       const { section, mode } = line;
       const point = surface.unproject(at);
@@ -247,6 +271,7 @@ export function transitPointer(
       plainTip.remove();
       over(null);
       if (station) onStation(null);
+      if (made) onMade(null);
     },
   };
 }

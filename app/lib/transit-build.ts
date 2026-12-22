@@ -46,6 +46,7 @@ import {
   type TransitLine,
   type TransitMode,
   transitModeColors,
+  type TransitRoutes,
   type TransitSections,
 } from "./transit";
 import { countCrossings, orderStrands, swapTargets } from "./transit-order";
@@ -55,6 +56,8 @@ export type EnturStopPlace = {
   name: string;
   latitude: number;
   longitude: number;
+  /** What calls there: a railway station's bus stop is a place of its own. */
+  transportMode?: string[] | null;
   parent?: { id: string; name: string } | null;
 };
 export type EnturPattern = {
@@ -157,6 +160,7 @@ export type TransitBuild = {
   network: Network;
   index: TransitIndex;
   sections: TransitSections;
+  routes: TransitRoutes;
   /** What happened, for the script to print. */
   report: string[];
 };
@@ -282,7 +286,7 @@ function densify(path: XY[], step: number): XY[] {
 // both ends abroad are left out (Swedish and Danish trains Entur lists).
 
 const norway: [number, number][] = [
-  [57.6, 3.5], [58.86, 10.9], [59.03, 11.42], [59.1, 11.6], [59.48, 11.82],
+  [57.6, 3.5], [57.7, 9.3], [58.4, 10.7], [58.86, 10.9], [59.03, 11.42], [59.1, 11.6], [59.48, 11.82],
   [59.9, 12.4], [60.5, 12.62], [61.0, 12.75], [61.35, 12.9], [61.75, 12.3],
   [62.25, 12.3], [62.7, 12.1], [63.3, 12.12], [63.95, 13.95], [64.6, 14.15],
   [65.1, 14.45], [65.8, 14.6], [66.15, 15.1], [66.65, 15.65], [67.1, 16.2],
@@ -351,7 +355,15 @@ type Line = {
   /** Hops between neighbouring stops, by `a|b` with a < b. */
   hops: Map<string, Hop>;
 };
-type Hop = { a: string; b: string; weight: number; path: XY[]; pathWeight: number };
+type Hop = {
+  a: string;
+  b: string;
+  weight: number;
+  /** Departures on the weekday alone, both ways. */
+  trips: number;
+  path: XY[];
+  pathWeight: number;
+};
 type Stop = {
   id: string;
   name: string;
@@ -430,11 +442,27 @@ function locate(path: XY[], stops: XY[]) {
   return found;
 }
 
+/** Whether a train's trips are run by bus: from a bus stop, under the train's line. */
+const byBus = ({ transportMode }: EnturLine, { quays }: EnturPattern) =>
+  quays.some(({ stopPlace }) => stopPlace?.transportMode?.length && stopPlace.transportMode[0] === "bus" && transportMode !== "bus" && transportMode !== "water");
+
+/**
+ * A line's ways, each with its trips on the weekday and on both days read.
+ * Buses in place of trains go by road, so they're left out; a line they run
+ * all of those days (`closed`) has its trains' ways, as they go when they do.
+ */
+function patternsOf(line: EnturLine) {
+  const counted = line.journeyPatterns.map((pattern) => ({ pattern, trips: pattern.weekday?.length ?? 0, weight: (pattern.weekday?.length ?? 0) + (pattern.saturday?.length ?? 0) }));
+  const own = counted.filter(({ pattern }) => !byBus(line, pattern));
+  const closed = own.length > 0 && own.every(({ weight }) => !weight) && counted.some(({ weight }) => weight);
+  return { closed, patterns: closed ? own.map((one) => ({ ...one, weight: 1 })) : own.filter(({ weight }) => weight) };
+}
+
 function readHops(line: EnturLine, stops: Map<string, Stop>, report: string[]) {
   const hops = new Map<string, Hop>();
-  for (const pattern of line.journeyPatterns) {
-    const weight = (pattern.weekday?.length ?? 0) + (pattern.saturday?.length ?? 0);
-    if (!weight) continue;
+  const { patterns, closed } = patternsOf(line);
+  if (closed) report.push(`${line.id} (${line.publicCode ?? ""}) runs by bus these days: drawn as its trains go`);
+  for (const { pattern, trips, weight } of patterns) {
     const places = pattern.quays.flatMap((quay) => {
       const place = quay.stopPlace;
       if (!place) return [];
@@ -459,9 +487,10 @@ function readHops(line: EnturLine, stops: Map<string, Stop>, report: string[]) {
       // Stored from a to b, whichever way this pattern ran.
       if (a !== from.place.id) piece.reverse();
       const hop = hops.get(key);
-      if (!hop) hops.set(key, { a, b, weight, path: piece, pathWeight: weight });
+      if (!hop) hops.set(key, { a, b, weight, trips, path: piece, pathWeight: weight });
       else {
         hop.weight += weight;
+        hop.trips += trips;
         // The most travelled drawing; the longer of equals has more detail.
         if (weight > hop.pathWeight || (weight === hop.pathWeight && piece.length > hop.path.length)) {
           hop.path = piece;
@@ -1362,11 +1391,11 @@ const rampLength: Record<TransitMode, number> = {
   ferry: 600,
   cable: 60,
 };
-/** Over how far strands crossing on through a node swap places as they come in. */
+/** Over how far strands that lay apart at a junction, or in another order, come in to their slots: short of the first station, if one's nearer. */
 const swapLength: Record<TransitMode, number> = {
-  rail: 150,
-  metro: 80,
-  tram: 30,
+  rail: 220,
+  metro: 170,
+  tram: 45,
   ferry: 200,
   cable: 20,
 };
@@ -1984,15 +2013,18 @@ function sharedMinors(chains: Chain[], minor: (index: number) => boolean) {
   );
 }
 
+/** Where a corridor's end leaves its strands: the bundle's shift from its middle, and how far each lies from its slot in it besides, both in strands. */
+type Joint = { shift: number; moved: number[] | null };
 /**
- * Where a junction leaves each corridor's bundle, in strands from its
- * middle, at its start and end. At a junction the widest corridor keeps
- * its bundle in the middle, and each narrower one sets its strands just
- * where they ran in the wider, so lines that split off carry on from their
- * place rather than jump to a new one; the bundle then eases back to its
- * middle along the corridor (`shiftAt`).
+ * Where a junction leaves each corridor's strands, at its start and end. At
+ * a junction the widest corridor keeps its bundle, and each narrower one's
+ * strands lie just where they ran in the wider, so each line carries on from
+ * its place. Where they lay side by side there, the narrower bundle is only
+ * shifted, and eases back to its middle along the corridor (`shiftAt`);
+ * where they lay apart, or in another order, each comes in from its own
+ * place besides (`moved`).
  */
-function endShifts(chains: Chain[], arranged: (chain: number, start: boolean) => Strand[]): [number, number][] {
+function jointsOf(chains: Chain[], arranged: (chain: number, start: boolean) => Strand[]): [Joint, Joint][] {
   const at = new Map<string, { chain: number; start: boolean }[]>();
   chains.forEach((chain, index) => {
     for (const start of [true, false]) {
@@ -2001,7 +2033,13 @@ function endShifts(chains: Chain[], arranged: (chain: number, start: boolean) =>
     }
   });
   const lengths = chains.map((chain) => pathMetres(chain.path));
-  const shifts = chains.map((): [number, number] => [0, 0]);
+  // Swapped over as they come in, if at all: from the slot each has at the end.
+  const joints = chains.map(({ strands }, chain) =>
+    [true, false].map((start): Joint => {
+      const slots = arranged(chain, start);
+      return { shift: 0, moved: strands.map((strand, i) => slots.indexOf(strand) - i) };
+    }) as [Joint, Joint],
+  );
   for (const list of at.values()) {
     if (list.length < 2) continue;
     const parent = list.reduce((best, item) => {
@@ -2015,27 +2053,34 @@ function endShifts(chains: Chain[], arranged: (chain: number, start: boolean) =>
     // Leaving the node along the chain, its left is its low slots; along
     // a chain that ends here, its high ones.
     const sideOfParent = parent.start ? 1 : -1;
+    const leaving = ({ chain, start }: { chain: number; start: boolean }) => heading(chains[chain].path, !start, 60);
+    const on = leaving(parent);
     for (const item of list) {
-      if (item === parent) continue;
-      const narrow = arranged(item.chain, item.start);
-      if (narrow.length >= wide.length) continue;
+      const { strands } = chains[item.chain];
+      if (item === parent || strands.length >= wide.length) continue;
+      const slots = arranged(item.chain, item.start);
       const side = item.start ? 1 : -1;
-      let sum = 0;
-      let count = 0;
-      narrow.forEach((strand, i) => {
+      const middle = (strands.length - 1) / 2;
+      // Running through the node, a strand keeps its side of the way: the
+      // other one as seen leaving it, but where both leave it the same way.
+      const own = leaving(item);
+      const across = own[0] * on[0] + own[1] * on[1] > 0 ? 1 : -1;
+      const places = strands.map((strand) => {
         const j = wide.findIndex((other) => other.color === strand.color);
-        if (j < 0) return;
-        // Running through the node, a strand keeps its side of the way.
-        const across = sideOfParent * (j - (wide.length - 1) / 2);
-        sum += -across * side - (i - (narrow.length - 1) / 2);
-        count++;
+        return j < 0 ? null : across * side * sideOfParent * (j - (wide.length - 1) / 2);
       });
-      if (!count) continue;
-      const limit = (wide.length - narrow.length) / 2;
-      shifts[item.chain][item.start ? 0 : 1] = Math.max(-limit, Math.min(limit, sum / count));
+      const off = strands.flatMap((strand, i) => (places[i] === null ? [] : [places[i] - (slots.indexOf(strand) - middle)]));
+      if (!off.length) continue;
+      const limit = (wide.length - strands.length) / 2;
+      const shift = Math.max(-limit, Math.min(limit, off.reduce((sum, d) => sum + d, 0) / off.length));
+      joints[item.chain][item.start ? 0 : 1] = {
+        shift,
+        moved: strands.map((strand, i) => (places[i] ?? slots.indexOf(strand) - middle + shift) - (i - middle) - shift),
+      };
     }
   }
-  return shifts;
+  for (const ends of joints) for (const joint of ends) if (joint.moved!.every((d) => Math.abs(d) < 1e-6)) joint.moved = null;
+  return joints;
 }
 
 const smooth = (t: number) => t * t * (3 - 2 * t);
@@ -2103,6 +2148,83 @@ function badgeFor(chain: Chain, length: number, lines: Line[], minor: (index: nu
   return chips.join(",");
 }
 
+/**
+ * How many trips a corridor's lines make on it on the weekday, both ways:
+ * each line's between the two stations it runs the most between, whether
+ * its trips stop at both or pass one by.
+ */
+function tripsOn(chain: Chain, lines: Line[]) {
+  let total = 0;
+  for (const [index, keys] of chain.sections) {
+    const between = new Map<string, Set<string>>();
+    for (const key of keys) {
+      const [x, y, a, b] = key.split("|");
+      const pair = [x, y].sort().join("|");
+      const hops = between.get(pair) ?? new Set();
+      hops.add([a, b].sort().join("|"));
+      between.set(pair, hops);
+    }
+    total += Math.max(
+      0,
+      ...[...between.values()].map((hops) => [...hops].reduce((sum, key) => sum + (lines[index].hops.get(key)?.trips ?? 0), 0)),
+    );
+  }
+  return total;
+}
+
+/** A pattern counts among a line's own once this share of its trips run it. */
+const ownPattern = 0.12;
+
+/**
+ * Each line's stops from one end to the other, as its longest ordinary
+ * pattern calls at them, and its trips on the weekday, both ways, where it
+ * runs the most. The stations are those the map draws, by the id
+ * departures are read for.
+ */
+function routesOf(sources: EnturLine[], lines: Line[], placed: Placed[]): TransitRoutes {
+  const at = new Map<string, Placed>();
+  for (const p of placed) at.set(p.stop.id, p);
+  const routes: TransitRoutes = { stations: [], lines: {} };
+  const places = new Map<string, number>();
+  const placeOf = (p: Placed) => {
+    const id = p.stop.parent ?? p.stop.id;
+    // A place's quays for one mode apart from another's: each where its own lines call.
+    const key = `${id} ${p.mode}`;
+    let place = places.get(key);
+    if (place === undefined) {
+      const [lon, lat] = lonLat(p.at);
+      place = routes.stations.push([id, stationLabel(p.stop.parentName ?? p.stop.name), lon, lat]) - 1;
+      places.set(key, place);
+    }
+    return place;
+  };
+  const byId = new Map(sources.map((source) => [source.id, source]));
+  for (const line of lines) {
+    const patterns = patternsOf(byId.get(line.id)!).patterns.map(({ pattern, trips, weight }) => ({
+      trips,
+      weight,
+      stops: pattern.quays.flatMap((quay) => (quay.stopPlace ? [quay.stopPlace.id] : [])),
+    }));
+    const total = patterns.reduce((sum, pattern) => sum + pattern.weight, 0);
+    const [main] = patterns
+      .filter((pattern) => pattern.weight && pattern.weight >= total * ownPattern)
+      .concat(patterns.filter((pattern) => pattern.weight))
+      .map((pattern, order) => ({ ...pattern, order: pattern.weight >= total * ownPattern ? 0 : 1 + order }))
+      .sort((a, b) => a.order - b.order || new Set(b.stops).size - new Set(a.stops).size || b.weight - a.weight);
+    if (!main) continue;
+    const stops: number[] = [];
+    for (const id of main.stops) {
+      const p = at.get(id);
+      if (!p) continue;
+      const place = placeOf(p);
+      if (stops.at(-1) !== place) stops.push(place);
+    }
+    const trips = Math.max(0, ...[...line.hops.values()].map((hop) => hop.trips));
+    if (stops.length > 1) routes.lines[line.id] = [trips, ...stops];
+  }
+  return routes;
+}
+
 /** Ferry routes' ends this close to another route join it (true metres). */
 const ferryJoin = 400;
 /** A quay finds a ferry route this far out at most. */
@@ -2129,7 +2251,8 @@ export function buildTransit(input: {
     if (!hops.size) continue;
     const weight = [...hops.values()].reduce((sum, hop) => sum + hop.weight, 0);
     const area = toBox([...hops.values()].flatMap((hop) => [hop.path[0], hop.path[hop.path.length - 1]]));
-    const color = oneLineModes.has(mode)
+    // Boats are one colour too, whoever runs them: a few operators give theirs one, a metro line's among them.
+    const color = oneLineModes.has(mode) || mode === "ferry"
       ? transitModeColors[mode]
       : (osmColor(source, mode, area, input.routes) ?? hex(source.presentation?.colour) ?? transitModeColors[mode]);
     lines.push({
@@ -2259,7 +2382,7 @@ export function buildTransit(input: {
     targets.forEach((slot, i) => (out[slot] = strands[i]));
     return out;
   };
-  const shifts = endShifts(chains, arranged);
+  const joints = jointsOf(chains, arranged);
 
   const features: Feature[] = [];
   // What sections.json refers to by place.
@@ -2290,6 +2413,9 @@ export function buildTransit(input: {
       distances.push(distances[i - 1] + metres(chain.path[i - 1], chain.path[i]));
     return distances;
   });
+  // How far along its corridor each station lies.
+  const stationsOn = chains.map((): number[] => []);
+  for (const { chain, vertex } of placed) stationsOn[chain].push(along[chain][vertex]);
   chains.forEach((chain, c) => {
     const length = along[c][along[c].length - 1];
     // Two nodes on one spot: nothing to draw.
@@ -2316,28 +2442,45 @@ export function buildTransit(input: {
       entry.push(...between.values());
     }
     if (entry.length) properties.h = sections.corridors.push(entry) - 1;
+    const trips = tripsOn(chain, lines);
+    if (trips) properties.f = trips;
     const badge = badgeFor(chain, length, lines, minor);
     const reach = rampLength[chain.mode];
-    const swapReach = Math.min(swapLength[chain.mode], length / 2);
-    const [atStart, atEnd] = swaps[c];
+    const [start, end] = joints[c];
+    // Each strand's way to its slot from where the junction at an end has it.
+    const [startReach, endReach] = [stationsOn[c], stationsOn[c].map((d) => length - d)].map((stations) =>
+      Math.min(swapLength[chain.mode], length / 2, Math.max(25, 0.85 * Math.min(...stations.filter((d) => d > 5), Infinity))),
+    );
     const parts = ramp(chain.path, (d) => [
-      shiftAt(d, length, shifts[c], reach),
-      // Each strand's way from its slot to where it lies at an end it swaps at.
+      shiftAt(d, length, [start.shift, end.shift], reach),
       ...chain.strands.map((_, i) => {
         let moved = 0;
-        if (atStart && d < swapReach) moved += (atStart[i] - i) * (1 - smooth(d / swapReach));
-        if (atEnd && length - d < swapReach) moved += (atEnd[i] - i) * (1 - smooth((length - d) / swapReach));
+        if (start.moved && d < startReach) moved += start.moved[i] * (1 - smooth(d / startReach));
+        if (end.moved && length - d < endReach) moved += end.moved[i] * (1 - smooth((length - d) / endReach));
         return moved;
       }),
     ]);
+    // The same as it is, not in steps, for the map's own renderer to draw
+    // each strand whole (transit-network.ts's `Joints`).
+    if (start.shift || end.shift || start.moved || end.moved) {
+      const round = (value: number) => Math.round(value * 1000) / 1000;
+      properties.j = [
+        [reach, round(start.shift), round(end.shift)],
+        start.moved ? [Math.round(startReach), ...start.moved.map(round)] : [],
+        end.moved ? [Math.round(endReach), ...end.moved.map(round)] : [],
+      ].map((list) => list.join(",")).join("|");
+    }
     // The badge goes on the longest part, where the bundle sits still.
     const longest = parts.reduce((best, part, i) => (part.length > parts[best].length ? i : best), 0);
+    const { j, ...each } = properties;
     parts.forEach((part, i) => {
       const [o, ...moved] = part.shift;
       features.push({
         type: "Feature",
         properties: {
-          ...properties,
+          ...each,
+          // Told once, on the first of its parts.
+          ...(j && !i ? { j } : {}),
           ...(o ? { o } : {}),
           ...Object.fromEntries(moved.flatMap((d, slot) => (d ? [[`d${slot}`, d]] : []))),
           ...(badge && i === longest ? { b: badge } : {}),
@@ -2351,7 +2494,7 @@ export function buildTransit(input: {
   for (const p of placed) {
     const chain = chains[p.chain];
     const distances = along[p.chain];
-    const o = quantize(shiftAt(distances[p.vertex], distances[distances.length - 1], shifts[p.chain], rampLength[chain.mode]));
+    const o = quantize(shiftAt(distances[p.vertex], distances[distances.length - 1], [joints[p.chain][0].shift, joints[p.chain][1].shift], rampLength[chain.mode]));
     features.push({
       type: "Feature",
       properties: {
@@ -2433,5 +2576,7 @@ export function buildTransit(input: {
       .sort((a, b) => a.id.localeCompare(b.id)),
   };
   report.push(`${sections.corridors.length} corridors' sections, between ${sections.stations.length} stations`);
-  return { network: { type: "FeatureCollection", features }, index, sections, report };
+  const routes = routesOf(input.lines, lines, placed);
+  report.push(`${Object.keys(routes.lines).length} lines' stops, at ${routes.stations.length} stations`);
+  return { network: { type: "FeatureCollection", features }, index, sections, routes, report };
 }

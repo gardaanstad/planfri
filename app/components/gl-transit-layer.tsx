@@ -1,30 +1,26 @@
 /**
- * The transit layer on the map's own renderer, as map-transit.ts wires it
- * on MapLibre's: its network drawn (gl-transit.ts) and its stations, names
- * and badges placed (gl-transit-marks.ts), marked as the layer stands (lines
- * brought out by the panel, a picked stretch or an open vehicle; the picked
- * and hovered stations; stepped back while projects share the map); its
- * live vehicles; and what it draws where, for the pointer
- * (transit-pointer.ts).
+ * The transit layer on the map's own renderer, which reads and draws it all
+ * (gl-map/transit/layer.ts) and is told here how it stands: the view, the
+ * modes left out, the lines brought out by the panel, a picked line or
+ * stretch or an open vehicle, the picked and hovered stations, and whether
+ * projects share the map. What's left for the page: its live vehicles, and
+ * what lies where for the pointer (transit-pointer.ts), which it reads for
+ * itself once the network is drawn.
  */
-import { type RefObject, useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
+import { statuses } from "../lib/data";
 import type { Point } from "../lib/data";
-import { retrying } from "../lib/retrying";
-import { loadNetworkIndex, type TransitNetworkIndex } from "../lib/transit-index";
-import { speedMinZoom, speedWidths, transitMinZoom, type TransitTone } from "../lib/transit-look";
+import type { TransitTone } from "../lib/transit-look";
 import { loadSections } from "../lib/transit-sections";
-import { transitStrandSpacing, transitStrandWidths } from "../lib/transit";
 import type { GlMap } from "./gl-map/gl-map";
-import { factorAt } from "./gl-map/images";
-import { buildingCorridors, corridorUnder, drawnEdge, drawnSpeedEdge, type SpeedCorridor, speedCorridors, type TransitCorridor, transitCorridors, transitLook } from "./gl-transit";
-import { TransitMarks, transitMarkPoints } from "./gl-transit-marks";
+import type { TransitHeard } from "./gl-map/transit/layer";
+import { constructionFeature, type Corridor, lineUnder, type NamesShown, namesShown, type StationPoint, stationUnder, type Stretch, transitConstruction, transitCorridors, transitSpeeds, transitStations } from "./gl-transit";
 import type { TransitLayer } from "./map-api";
-import { pointOf, type XY } from "./map-view";
+import { pointOf } from "./map-view";
 import { moveClear, type TransitPointer, transitPointer } from "./transit-pointer";
 import { collapseVehicleStrands } from "./transit-vehicle-glide";
 import { showVehicles } from "./transit-vehicles";
 import { glVehicleHost } from "./gl-transit-vehicles";
-import { VehiclesLoading } from "./vehicles-loading";
 
 type Props = {
   /** The map it's drawn on, once made. */
@@ -39,139 +35,128 @@ type Props = {
   onNetwork: (state: "loading" | "loaded" | null) => void;
 };
 
+/** What the pointer finds things in. */
+type Network = { corridors: Corridor[]; stations: StationPoint[]; names: StationPoint[]; building: Stretch[] };
+
 const listOf = (key: string) => (key ? key.split(",") : null);
 
-/** The layer, on the map while this is rendered; over the map, whether its vehicles are on their way. */
+/** A project's track, for the renderer to mark. */
+const trackOf = (tracks: TransitLayer["tracks"], id: string | null) => {
+  const pieces = id && tracks ? tracks.pieces(id) : null;
+  return id && tracks && pieces ? { id, pieces, color: statuses[tracks.statusOf(id)].color } : null;
+};
+
+/** The layer, on the map while this is rendered. */
 export function GlTransit({ map, pointerRef, transit, tone, quiet, onNetwork }: Props) {
-  const [network, setNetwork] = useState<{ corridors: TransitCorridor[]; marks: TransitMarks; index: TransitNetworkIndex | null } | null>(null);
-  // The speed view's corridors while it's on, and the railways being built,
-  // in either view.
-  const speedView = Boolean(transit.speeds);
-  const [speeds, setSpeeds] = useState<SpeedCorridor[] | null>(null);
-  const [building, setBuilding] = useState<SpeedCorridor[] | null>(null);
+  const { view } = transit;
+  // What only the pointer needs: read once the network's drawn, and the
+  // speed view's stretches as that's first shown.
+  const [drawn, setDrawn] = useState(false);
+  const [network, setNetwork] = useState<Network | null>(null);
+  const speeds = useRef<Stretch[] | null>(null);
+  const names = useRef<NamesShown>(new Map());
   // The station under the pointer, and where a station or stretch was just
   // picked, to keep clear of what shows it.
   const [hovered, setHovered] = useState<string | null>(null);
+  // The project whose track is under the pointer; else the one the panel tells of.
+  const [made, setMade] = useState<string | null>(null);
+  const marked = made ?? transit.project ?? null;
+  const { tracks } = transit;
   const picked = useRef<Point | null>(null);
   // The live vehicles, and the line of the one open.
   const vehicles = useRef<ReturnType<typeof showVehicles> | null>(null);
   const [vehicleLine, setVehicleLine] = useState<string | null>(null);
-  const [vehiclesLoading, setVehiclesLoading] = useState(false);
-  // Lines brought out: by the panel, else an open vehicle's, else a picked stretch's.
+  // Lines brought out: by the panel, else an open vehicle's, else a picked line's or stretch's.
   const highlight = (transit.highlight ?? (vehicleLine ? [vehicleLine] : transit.kept))?.join() ?? "";
-  // All of it as it stands, for what's asked later.
-  const latest = useRef({ transit, tone, speeds, building, highlight, onNetwork });
+  const codes = listOf(highlight)?.map((id) => transit.lines?.get(id)?.code ?? "").join() ?? "";
+  const pickedKey = transit.picked?.join() ?? "";
+  const hiddenKey = transit.hidden.join();
+  const latest = useRef({ transit, tone, highlight, onNetwork });
   useEffect(() => {
-    latest.current = { transit, tone, speeds, building, highlight, onNetwork };
+    latest.current = { transit, tone, highlight, onNetwork };
   });
 
-  // In the speed view, the railways being built are in their limits'
-  // colours, else in their modes'.
+  // Told as anything of it changes; off as this goes.
+  const show = useMemo(
+    () => ({
+      tone,
+      view,
+      hidden: transit.hidden.filter((mode) => mode !== "bus"),
+      quiet,
+      lines: listOf(highlight),
+      codes: listOf(codes),
+      picked: listOf(pickedKey) ?? [],
+      hovered,
+      building: statuses.construction.color,
+      track: trackOf(tracks, marked),
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- by what's in it
+    [tone, view, hiddenKey, quiet, highlight, codes, pickedKey, hovered, tracks, marked],
+  );
+  useEffect(() => map?.setTransit(show), [map, show]);
+  useEffect(() => vehicles.current?.fade(listOf(highlight)), [highlight]);
   useEffect(() => {
     if (!map) return;
-    let gone = false;
-    buildingCorridors(tone, speedView).then(
-      (corridors) => {
-        if (gone) return;
-        map.setTransit(corridors.map(drawnSpeedEdge), "building");
-        setBuilding(corridors);
-      },
-      () => {},
-    );
-    return () => {
-      gone = true;
-    };
-  }, [map, tone, speedView]);
-  useEffect(() => {
-    if (!map) return;
-    return () => {
-      map.setTransit(null, "building");
-      setBuilding(null);
-    };
-  }, [map]);
-  useEffect(() => {
-    if (!map || !speedView) return;
-    let gone = false;
-    speedCorridors(tone).then(
-      (corridors) => {
-        if (gone) return;
-        map.setTransit(corridors.map(drawnSpeedEdge), "speeds");
-        setSpeeds(corridors);
-      },
-      () => {},
-    );
-    // Vehicles ride its one line a corridor rather than their strands.
-    collapseVehicleStrands(true);
-    return () => {
-      gone = true;
-      collapseVehicleStrands(false);
-      map.setTransit(null, "speeds");
-      setSpeeds(null);
-    };
-  }, [map, speedView, tone]);
-
-  // The network, read (once a visit) and drawn.
-  useEffect(() => {
-    if (!map) return;
-    let gone = false;
-    const ended = new AbortController();
-    let made: TransitMarks | null = null;
     latest.current.onNetwork("loading");
-    void retrying(() => Promise.all([transitCorridors(), transitMarkPoints()]), ended.signal).then(
-      ([corridors, points]) => {
-        if (gone) return;
-        map.setTransit(corridors.map(drawnEdge));
+    const heard = (event?: unknown) => {
+      const message = event as TransitHeard;
+      if (message.type === "names") names.current = namesShown(message.names);
+      else {
         latest.current.onNetwork("loaded");
-        made = new TransitMarks(map, corridors, points);
-        setNetwork({ corridors, marks: made, index: null });
-        void retrying(loadNetworkIndex, ended.signal).then((index) => {
-          if (!gone) setNetwork((now) => now && { ...now, index });
-        });
-        // Read ahead, so a press on a line opens its stretch at once.
-        loadSections().catch(() => {});
-      },
-    );
+        setDrawn(true);
+      }
+    };
+    map.on("transit", heard);
     return () => {
-      gone = true;
-      ended.abort();
-      made?.destroy();
-      setNetwork(null);
+      map.off("transit", heard);
       map.setTransit(null);
+      setDrawn(false);
       latest.current.onNetwork(null);
     };
   }, [map]);
-
-  // Marks as the layer stands: the lines brought out, the picked and hovered stations.
-  const pickedKey = transit.picked?.join() ?? "";
   useEffect(() => {
-    if (!map || !network) return;
-    const lines = listOf(highlight);
-    const look = transitLook({ tone, quiet, speeds: Boolean(speeds), highlight: lines, lines: network.index?.lines });
-    map.setTransitLook(look);
-    const stations = (stops: string[] | null) => new Set(stops?.flatMap((stop) => network.index?.stations.get(stop) ?? []));
-    network.marks.setState({
-      tone,
-      quiet,
-      lit: look.dimmed ? new Set(look.lit.map(([id]) => id)) : null,
-      picked: stations(listOf(pickedKey)),
-      hovered: stations(hovered ? [hovered] : null),
-      speeds,
+    if (!drawn) return;
+    let gone = false;
+    // Sections too, so a press on a line opens its stretch at once.
+    loadSections().catch(() => {});
+    void Promise.all([transitCorridors(), transitStations(), transitConstruction()]).then(([corridors, { stations, names }, building]) => {
+      if (!gone) setNetwork({ corridors, stations, names, building });
     });
-    vehicles.current?.fade(lines);
-  }, [map, network, tone, quiet, highlight, pickedKey, hovered, speeds]);
+    return () => {
+      gone = true;
+    };
+  }, [drawn]);
+  // A corridor is one line but in the view by line: vehicles ride that
+  // rather than their strands.
+  useEffect(() => {
+    if (view === "lines") return;
+    if (view === "speeds") void transitSpeeds().then((read) => (speeds.current = read));
+    collapseVehicleStrands(true);
+    return () => collapseVehicleStrands(false);
+  }, [view]);
 
   // Live vehicles, once the lines that colour them are in, unless hidden.
-  const { lines, vehicles: vehiclesOn, selectedId } = transit;
+  const { lines, vehicles: vehiclesOn, selectedId, vehicle: openVehicle } = transit;
+  const sheets = Boolean(transit.onVehicle);
   useEffect(() => {
     if (!map || !vehiclesOn || !lines) return;
+    const loading = (is: boolean) => latest.current.transit.onVehiclesLoading?.(is);
     // In a task after the network's: their canvas and its programs take a while to make.
     const soon = window.setTimeout(() => {
       const made = showVehicles(glVehicleHost(map), lines, {
         // An open vehicle brings its line out, if the layer draws it: a bus's has nothing to show.
         onPick: (vehicle) => setVehicleLine(vehicle && lines.has(vehicle.line) ? vehicle.line : null),
-        onLoading: setVehiclesLoading,
+        onSheet: sheets
+          ? (vehicle) => {
+              // Clear of its sheet, as a station is.
+              picked.current = vehicle?.point ?? null;
+              latest.current.transit.onVehicle?.(vehicle);
+            }
+          : undefined,
+        onLoading: loading,
       });
       vehicles.current = made;
+      made.hide(latest.current.transit.hidden);
       made.fade(listOf(latest.current.highlight));
     });
     return () => {
@@ -179,47 +164,54 @@ export function GlTransit({ map, pointerRef, transit, tone, quiet, onNetwork }: 
       vehicles.current?.stop();
       vehicles.current = null;
       setVehicleLine(null);
-      setVehiclesLoading(false);
+      loading(false);
     };
-  }, [map, vehiclesOn, lines]);
+  }, [map, vehiclesOn, lines, sheets]);
+  // Its sheet closed, the vehicle is let go of; stepped back to, it's found again.
+  useEffect(() => {
+    if (!sheets) return;
+    if (openVehicle) vehicles.current?.open(openVehicle);
+    else vehicles.current?.close();
+  }, [sheets, openVehicle]);
+  useEffect(() => vehicles.current?.hide(latest.current.transit.hidden), [hiddenKey]);
 
   // The pointer over the layer.
   useEffect(() => {
     if (!map || !network) return;
-    const { corridors, marks } = network;
+    const { corridors, building } = network;
     const { surface } = map;
-    const speedAt = (at: XY, reach: number) => {
-      const view = surface.view();
-      const under = (from: SpeedCorridor[] | null) => corridorUnder(from ?? [], at, view, reach, speedMinZoom, ({ mode }) => factorAt(speedWidths[mode], view.zoom));
-      // The running line over one being built.
-      return under(latest.current.speeds) ?? under(latest.current.building);
-    };
+    const showing = () => ({ view: latest.current.transit.view, hidden: latest.current.transit.hidden.filter((mode) => mode !== "bus") });
     const pointer = transitPointer(
       surface,
       {
-        speeds: () => Boolean(latest.current.speeds),
+        view: () => latest.current.transit.view,
         stationAt(at, reach) {
-          const found = marks.stationAt(at, reach);
-          return found && { kind: "station", id: found.stop, name: found.name, mode: found.mode, point: pointOf(found.world) };
+          const found = stationUnder(network, names.current, at, surface.view(), reach, showing());
+          return found && { kind: "station", id: found.stop, name: found.name, mode: found.mode, point: pointOf([found.x, found.y]) };
         },
         lineAt(at, reach) {
           const view = surface.view();
-          const running =
-            !latest.current.speeds &&
-            corridorUnder(corridors, at, view, reach, transitMinZoom, ({ mode, strands }) =>
-              (strands.length - 1) * factorAt(transitStrandSpacing(mode), view.zoom) + factorAt(transitStrandWidths[mode], view.zoom),
-            );
-          if (running) return { mode: running.mode, lines: running.lines, speed: null, section: running.section, building: null };
-          const stretch = speedAt(at, reach);
-          return stretch && { mode: stretch.mode, lines: [], speed: stretch.speed, section: stretch.section, building: stretch.building ? stretch : null };
+          const now = showing();
+          if (now.view === "speeds") {
+            const stretch = lineUnder(speeds.current ?? [], at, view, reach, now);
+            if (stretch) return { mode: stretch.mode, lines: [], trips: 0, speed: stretch.speed, section: stretch.section, building: null };
+          } else {
+            const corridor = lineUnder(corridors, at, view, reach, now);
+            if (corridor)
+              return { mode: corridor.mode, lines: [...new Set(corridor.strands.flatMap((strand) => strand.lines))], trips: corridor.trips, speed: null, section: corridor.section, building: null };
+          }
+          // What runs over what's being built.
+          const coming = lineUnder(building, at, view, reach, { view: "speeds", hidden: [] });
+          return coming && { mode: coming.mode, lines: [], trips: 0, speed: coming.speed, section: null, building: { line: coming.line, name: coming.name ?? undefined } };
         },
-        named: ({ id }) => marks.named.has(id),
-        construction: () => latest.current.building?.flatMap((corridor) => corridor.feature ?? []) ?? null,
+        named: ({ id }) => network.names.some((name) => name.stop === id && names.current.has(name.id)),
+        construction: () => building.map(constructionFeature),
       },
       {
         now: () => latest.current,
         vehicles: () => vehicles.current,
         onStation: setHovered,
+        onMade: setMade,
         onPicked: (point) => {
           picked.current = point;
         },
@@ -244,5 +236,5 @@ export function GlTransit({ map, pointerRef, transit, tone, quiet, onNetwork }: 
     return () => cancelAnimationFrame(frame);
   }, [map, selectedId]);
 
-  return vehiclesLoading && <VehiclesLoading />;
+  return null;
 }

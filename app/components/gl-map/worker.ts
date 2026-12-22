@@ -9,6 +9,7 @@ import type { Camera } from "./camera";
 import type { Command } from "./commands";
 import type { Drawn } from "./renderer";
 import { type Opening, Started } from "./start";
+import type { TransitHeard } from "./transit/layer";
 
 /** The page's canvas, first of all, and what's drawn on it as it opens; then what the page tells it. */
 export type ToWorker = ({ type: "init" } & Opening & { canvas: OffscreenCanvas }) | Command;
@@ -18,8 +19,7 @@ export type FromWorker =
   | ({ type: "drawn"; camera: Camera } & Drawn)
   /** Road plates' images to draw: the page has the fonts. */
   | { type: "plates"; ids: string[] }
-  /** The page's images were let go: it sends them again. */
-  | { type: "imagesLost" }
+  | { type: "transit"; heard: TransitHeard }
   | { type: "error"; message: string };
 
 /** A worker's own scope, as far as this uses it (the project's types are the page's). */
@@ -52,17 +52,39 @@ let moving = false;
 let movedAt = -Infinity;
 /** A move came that this frame couldn't draw: drawn as the next begins. */
 let moveWaiting = false;
+/** The transit layer's vehicles are to be drawn a little further on their way; and what waits for when they next are. */
+let gliding = false;
+let glideIn: ReturnType<typeof setTimeout> | undefined;
 
 const tick = () => {
   frame = 0;
   drewThisFrame = false;
-  if (!dirty) return;
+  if (!dirty && !gliding) return;
   // While the page sends a move every frame, what else changed (labels
   // fading, a tile in) is drawn with the move about to come; drawn now,
   // the move would wait for the next frame. Not if none has come for
   // longer than a frame and a half.
   if (!moveWaiting && moving && performance.now() - movedAt < 24) return schedule();
-  draw();
+  if (dirty) return draw();
+  // The map stands still: the vehicles alone, if they can be.
+  const wait = started?.glide() ?? null;
+  if (wait === null) return draw();
+  drewThisFrame = true;
+  glideAfter(wait);
+  schedule();
+};
+/** Has the vehicles drawn again in so long, on a frame: one about to come, if that's soon. */
+const glideAfter = (wait: number | null) => {
+  clearTimeout(glideIn);
+  gliding = false;
+  if (wait === null || wait === Infinity) return;
+  const next = () => {
+    gliding = true;
+    schedule();
+  };
+  // A frame early: what's asked for is drawn on the next.
+  if (wait > 30) glideIn = setTimeout(next, wait - 12);
+  else next();
 };
 const schedule = () => {
   if (!frame) frame = scope.requestAnimationFrame(tick);
@@ -77,6 +99,7 @@ const draw = () => {
   post({ type: "drawn", ...drawn, camera });
   // Labels fading: another frame.
   if (drawn.animating) dirty = true;
+  glideAfter(drawn.glide);
   // The next frame's start, to draw what came meanwhile, or the next move at once.
   schedule();
 };
@@ -106,11 +129,13 @@ scope.onmessage = ({ data: message }: MessageEvent<ToWorker>) => {
       onError: (error) => post({ type: "error", message: String(error) }),
       onChange: request,
       onPlates: (ids) => post({ type: "plates", ids }),
-      onImagesLost: () => post({ type: "imagesLost" }),
+      onTransit: (heard) => post({ type: "transit", heard }),
     });
     return;
   }
   started?.tell(message);
+  // The map's as it was: they're drawn over it, on the next frame.
+  if (message.type === "vehicles" && message.show) return glideAfter(0);
   if (message.type === "camera" || message.type === "size") {
     camera = message.camera;
     return moved();

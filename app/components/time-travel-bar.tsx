@@ -2,7 +2,7 @@
 import type { ComponentProps } from "react";
 import { X } from "lucide-react";
 import { cx } from "../lib/cn";
-import { cellWash, mapTile, phoneBar, phoneCellWash, tileCell } from "../lib/ui";
+import { cellRing, cellWash, mapTile, phoneBar, phoneCellWash, tileCell } from "../lib/ui";
 import YearSlider from "./year-slider";
 
 /**
@@ -42,7 +42,7 @@ export function TimeTravelBar({
       />
       <button
         type="button"
-        className={cx(tileCell, "h-auto w-9")}
+        className={cx(tileCell, cellRing, "h-auto w-9")}
         aria-label="Slå av tidsreise"
         data-tooltip="Slå av tidsreise"
         onClick={onClose}

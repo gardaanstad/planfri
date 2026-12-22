@@ -1,225 +1,141 @@
 /**
- * The transit layer's network as the map's own renderer draws it
- * (gl-map/transit.ts): its corridors read once a visit from edges.json
- * (as transit-pack.ts packs them), each corridor's strands in their places
- * and colours; and how it shows, from what the transit layer marks (the
- * lines brought out, as the network's index lists the corridors showing
- * each, a bit a slot).
+ * The transit network as the page keeps it beside the renderer's own copy
+ * (gl-map/transit/layer.ts draws it): for the pointer, to find what's drawn
+ * under it, and for the live vehicles, to put them on their lines. Read
+ * once a visit, when the page has a moment, from files the browser already
+ * has.
  */
-import { statuses } from "../lib/data";
-import { speedColor, transitFiles, type TransitMode } from "../lib/transit";
-import type { TransitTone } from "../lib/transit-look";
-import { readPacked } from "../lib/transit-pack";
-import { type SnapNetwork, snapNetwork } from "../lib/transit-snap";
-import type { TransitEdge, TransitLook } from "./gl-map/transit";
-import { distanceToPath, type View, worldAt, worldOf, type XY } from "./map-view";
+import type { TransitMode } from "../lib/transit";
+import { type Corridor, readConstruction, readCorridors, readSpeeds, readStations, type StationPoint, type Stretch } from "../lib/transit-network";
+import { type SnapNetwork, snapCorridors } from "../lib/transit-snap";
+import { modesIn, pillScale, pillThicknessAt, showsFrom, strandSpacing, strandWidth, type TransitView } from "./gl-map/transit/look";
+import { pointOf, type View, worldAt, type XY } from "./map-view";
 
-type EdgeFeature = {
-  id?: number;
-  properties: Record<string, string | number>;
-  geometry: { type: string; coordinates: unknown };
+/** What a read gives, kept for the visit. */
+const once = <T>(read: () => Promise<T>) => {
+  let kept: Promise<T> | null = null;
+  return () => (kept ??= read());
 };
+export const transitCorridors = once(readCorridors);
+export const transitStations = once(readStations);
+export const transitSpeeds = once(readSpeeds);
+export const transitConstruction = once(readConstruction);
 
-/** A corridor as the page keeps it: as the renderer draws it, and the lines on it and its entry in sections.json, for the pointer. */
-export type TransitCorridor = TransitEdge & { lines: string[]; section: number | null };
-
-/** A corridor's strands: each one's slot from the middle, the bundle's shift and its own, and its lines' colour. */
-function edgeOf(feature: EdgeFeature): TransitCorridor | null {
-  const { properties: p, geometry } = feature;
-  if (p.k !== "e" || geometry.type !== "LineString" || feature.id === undefined) return null;
-  const count = Number(p.n) || 1;
-  const shift = Number(p.o ?? 0) || 0;
-  const strands = Array.from({ length: count }, (_, slot) => ({
-    at: slot - (count - 1) / 2 + shift + (Number(p[`d${slot}`] ?? 0) || 0),
-    color: String(p[`c${slot}`] ?? "#888888"),
-  }));
-  const points = (geometry.coordinates as [number, number][]).flatMap(([lng, lat]) => worldOf([lat, lng]));
-  const lines = [
-    ...new Set(Array.from({ length: count }, (_, slot) => String(p[`l${slot}`] ?? "").split("|").filter(Boolean)).flat()),
-  ];
-  const section = typeof p.h === "number" ? p.h : null;
-  return { id: feature.id, mode: p.m as TransitMode, shift, strands, points, ...(p.b ? { badges: String(p.b) } : {}), lines, section };
-}
-
-let edgesRead: Promise<EdgeFeature[]> | null = null;
-/** edges.json's features, read once; again after a failure. */
-const edgeFeatures = () =>
-  (edgesRead ??= readPacked<{ features: EdgeFeature[] }>(transitFiles.edges)
-    .then(({ features }) => features)
-    .catch((error: unknown) => {
-      edgesRead = null;
-      throw error;
-    }));
-
-let corridors: Promise<TransitCorridor[]> | null = null;
-/** The network's corridors, read once; again after a failure. */
-export function transitCorridors() {
-  corridors ??= edgeFeatures()
-    .then((features) => features.flatMap((feature) => edgeOf(feature) ?? []))
-    .catch((error: unknown) => {
-      corridors = null;
-      throw error;
-    });
-  return corridors;
-}
-
-let snapping: Promise<SnapNetwork> | null = null;
 /** The corridors as vehicles are put on their lines (lib/transit-snap.ts), made once. */
-export function transitSnapNetwork() {
-  snapping ??= edgeFeatures()
-    // In a task of its own: the network is being drawn in this one.
-    .then((features) => new Promise<EdgeFeature[]>((resolve) => setTimeout(resolve, 0, features)))
-    .then((features) => snapNetwork(features as Parameters<typeof snapNetwork>[0]))
-    .catch((error: unknown) => {
-      snapping = null;
-      throw error;
-    });
-  return snapping;
-}
+export const transitSnapNetwork: () => Promise<SnapNetwork> = once(async () => {
+  const corridors = await transitCorridors();
+  // In a task of its own.
+  await new Promise((resolve) => setTimeout(resolve));
+  return snapCorridors(corridors);
+});
 
-/** How the network shows, the lines to bring out (`highlight`) lit in the corridors that show them, as the network's index lists them (`lines`: for each line, the corridors and their slots as bits). */
-export function transitLook({
-  highlight,
-  lines,
-  ...look
-}: Pick<TransitLook, "tone" | "quiet" | "speeds"> & { highlight: readonly string[] | null; lines: Map<string, Map<number, number>> | undefined }): TransitLook {
-  const lit = new Map<number, number>();
-  for (const line of highlight ?? []) for (const [id, bits] of lines?.get(line) ?? []) lit.set(id, (lit.get(id) ?? 0) | bits);
-  return { ...look, dimmed: lit.size > 0, lit: [...lit] };
-}
-
-/** Each corridor's extent on the world (zoom 0's pixels), by its points, worked out once. */
-const extents = new WeakMap<readonly number[], [x0: number, y0: number, x1: number, y1: number]>();
-/**
- * Whether any of a corridor may lie in a box on the world: asked before its
- * points are walked, as the network is all of Norway's and the view, or
- * what's under the pointer, a corner of it.
- */
-export function mayLieIn({ points }: { points: readonly number[] }, x0: number, y0: number, x1: number, y1: number) {
-  let extent = extents.get(points);
-  if (!extent) {
-    extent = [Infinity, Infinity, -Infinity, -Infinity];
-    for (let i = 0; i < points.length; i += 2) {
-      extent[0] = Math.min(extent[0], points[i]);
-      extent[1] = Math.min(extent[1], points[i + 1]);
-      extent[2] = Math.max(extent[2], points[i]);
-      extent[3] = Math.max(extent[3], points[i + 1]);
-    }
-    extents.set(points, extent);
+/** How far a line passes from a place, on the world, if it's nearer than `within`; else `within`. */
+function passes(points: readonly number[], x: number, y: number, within: number) {
+  let nearest = within * within;
+  for (let i = 2; i < points.length; i += 2) {
+    const [ax, ay] = [points[i - 2] - x, points[i - 1] - y];
+    const [bx, by] = [points[i] - x, points[i + 1] - y];
+    if ((ax > within && bx > within) || (ax < -within && bx < -within) || (ay > within && by > within) || (ay < -within && by < -within)) continue;
+    const [dx, dy] = [bx - ax, by - ay];
+    const length = dx * dx + dy * dy;
+    const t = length ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / length)) : 0;
+    nearest = Math.min(nearest, (ax + t * dx) ** 2 + (ay + t * dy) ** 2);
   }
-  return extent[0] <= x1 && extent[2] >= x0 && extent[1] <= y1 && extent[3] >= y0;
+  return Math.sqrt(nearest);
 }
 
-/**
- * The corridor under a point of the view: of those showing (from their
- * mode's zoom, `from`), the nearest within `reach` pixels of what's drawn
- * of it, `widthOf` wide.
- */
-export function corridorUnder<Corridor extends { mode: TransitMode; points: readonly number[] }>(
-  corridors: readonly Corridor[],
+/** What shows of the layer, for what's under the pointer. */
+export type Showing = { view: TransitView; hidden: readonly TransitMode[] };
+/** Each mode as it's drawn at a zoom, worked out once for all there is to look through; null for one that isn't. */
+function modesAt(zoom: number, { view, hidden }: Showing) {
+  const at = (mode: TransitMode) =>
+    zoom < showsFrom[mode] || !modesIn(view).includes(mode) || hidden.includes(mode)
+      ? null
+      : { width: strandWidth(view, mode, zoom), spacing: strandSpacing(view, mode, zoom), thick: pillThicknessAt(mode, zoom) };
+  return { rail: at("rail"), metro: at("metro"), tram: at("tram"), ferry: at("ferry"), cable: at("cable") };
+}
+
+/** The line under a point of the view: of those drawn, the nearest within `reach` pixels of its strands. */
+export function lineUnder<Line extends { mode: TransitMode; points: readonly number[]; box: readonly number[]; strands?: unknown[] }>(
+  lines: readonly Line[],
   at: XY,
   view: View,
   reach: number,
-  from: Record<string, number>,
-  widthOf: (corridor: Corridor) => number,
-) {
+  showing: Showing,
+): Line | null {
   const [x, y] = worldAt(view, at);
-  let best: { corridor: Corridor; distance: number } | null = null;
-  for (const corridor of corridors) {
-    if (view.zoom < from[corridor.mode]) continue;
-    const half = widthOf(corridor) / 2 + reach;
-    const near = half / view.scale;
-    if (!mayLieIn(corridor, x - near, y - near, x + near, y + near)) continue;
-    const { points } = corridor;
-    const line = Array.from({ length: points.length / 2 }, (_, i): XY => [points[i * 2], points[i * 2 + 1]]);
-    const distance = distanceToPath([x, y], line, false) * view.scale;
-    if (distance <= half && (!best || distance < best.distance)) best = { corridor, distance };
+  const modes = modesAt(view.zoom, showing);
+  let best: Line | null = null;
+  let nearest = Infinity;
+  for (const line of lines) {
+    const mode = modes[line.mode];
+    if (!mode) continue;
+    // The network is all of Norway's, and what's under the pointer a corner of it.
+    const { box } = line;
+    const near = ((mode.width + ((line.strands?.length ?? 1) - 1) * mode.spacing) / 2 + reach) / view.scale;
+    if (x < box[0] - near || y < box[1] - near || x > box[2] + near || y > box[3] + near) continue;
+    const away = passes(line.points, x, y, near);
+    if (away >= near || away >= nearest) continue;
+    best = line;
+    nearest = away;
   }
-  return best?.corridor ?? null;
+  return best;
 }
 
-/** A corridor as the renderer draws it, without what only the page reads. */
-export const drawnEdge = ({ id, mode, shift, strands, points, badges }: TransitCorridor): TransitEdge => ({
-  id,
-  mode,
-  shift,
-  strands,
-  points,
-  ...(badges && { badges }),
-});
+/** The names on the map, by their stations' ids: how far from the station each lies, and half its size (the renderer says, "transit"). */
+export type NamesShown = Map<number, [x: number, y: number, w: number, h: number]>;
+export function namesShown(names: Float32Array): NamesShown {
+  const shown: NamesShown = new Map();
+  for (let i = 0; i < names.length; i += 5) shown.set(names[i], [names[i + 1], names[i + 2], names[i + 3], names[i + 4]]);
+  return shown;
+}
 
-/** A stretch of the speed view (speeds.json), or a railway being built (construction.json), as the page keeps it. */
-export type SpeedCorridor = TransitEdge & {
-  /** Its limit (km/t; 0 unknown): on a railway being built, the one it's built for. */
-  speed: number;
-  /** Its corridor's entry in sections.json, where it runs. */
-  section: number | null;
-  /** A railway being built: its place in construction.json, and its name. */
-  building?: boolean;
-  line: number | null;
-  name?: string;
-  /** Long enough for a plate with its limit. */
-  plate: boolean;
-  /** construction.json's feature, for matching its project (lib/transit-construction.ts). */
-  feature?: { properties: { c: number }; geometry: { coordinates: [number, number][] } };
-};
-
-type SpeedFeature = { properties: Record<string, string | number>; geometry: { type: string; coordinates: [number, number][] } };
-
-const readFeatures = (file: string) => {
-  let read: Promise<SpeedFeature[]> | null = null;
-  return () =>
-    (read ??= readPacked<{ features: SpeedFeature[] }>(file)
-      .then(({ features }) => features)
-      .catch((error: unknown) => {
-        read = null;
-        throw error;
-      }));
-};
-/** The speed view's stretches, and the railways being built, each read once; again after a failure. */
-const speedFeatures = readFeatures(transitFiles.speeds);
-const constructionFeatures = readFeatures(transitFiles.construction);
-
-function corridorOf(feature: SpeedFeature, id: number, color: string, building: boolean): SpeedCorridor | null {
-  const { properties: p, geometry } = feature;
-  if (geometry.type !== "LineString" || geometry.coordinates.length < 2) return null;
-  return {
-    id,
-    mode: p.m as TransitMode,
-    shift: 0,
-    strands: [{ at: 0, color }],
-    points: geometry.coordinates.flatMap(([lng, lat]) => worldOf([lat, lng])),
-    ...(building && { building: true }),
-    speed: Number(p.v) || 0,
-    section: typeof p.h === "number" ? p.h : null,
-    line: building && typeof p.c === "number" ? p.c : null,
-    ...(typeof p.n === "string" && { name: p.n }),
-    plate: "t" in p,
-    ...(building && { feature: feature as unknown as SpeedCorridor["feature"] }),
+/** The station whose pill or name is under a point of the view, the nearest within `reach` pixels. */
+export function stationUnder({ stations, names }: { stations: StationPoint[]; names: StationPoint[] }, shown: NamesShown, [x, y]: XY, view: View, reach: number, showing: Showing): StationPoint | null {
+  let best: StationPoint | null = null;
+  let nearest = Infinity;
+  const nearer = (station: StationPoint, distance: number) => {
+    if (distance > reach || distance >= nearest) return;
+    best = station;
+    nearest = distance;
   };
+  const modes = modesAt(view.zoom, showing);
+  for (const station of stations) {
+    const mode = modes[station.mode];
+    if (!mode || view.zoom < station.from) continue;
+    const dx = x - (station.x * view.scale - view.left);
+    const dy = y - (station.y * view.scale - view.top);
+    // Farther than the longest pill reaches.
+    if (Math.abs(dx) > 160 || Math.abs(dy) > 160) continue;
+    const { spacing } = mode;
+    const thick = (mode.thick * pillScale(station.rank)) / 2;
+    const long = ((showing.view === "lines" ? station.strands - 1 : 0) * spacing) / 2 + thick;
+    // Turned to lie along the pill.
+    const turn = (station.bearing * Math.PI) / 180;
+    const along = dx * Math.cos(turn) + dy * Math.sin(turn) - (showing.view === "lines" ? station.shift * spacing : 0);
+    const off = dy * Math.cos(turn) - dx * Math.sin(turn);
+    nearer(station, Math.hypot(Math.max(0, Math.abs(along) - long), Math.max(0, Math.abs(off) - thick)));
+  }
+  for (const name of names) {
+    const box = shown.get(name.id);
+    if (!box) continue;
+    const dx = Math.abs(x - (name.x * view.scale - view.left) - box[0]) - box[2];
+    const dy = Math.abs(y - (name.y * view.scale - view.top) - box[1]) - box[3];
+    // On the name itself: beside it, what's there goes first.
+    if (dx <= 0 && dy <= 0) nearer(name, 0);
+  }
+  return best;
 }
 
-/** The speed view's corridors in a tone: each one line, in its limit's colour. */
-export async function speedCorridors(tone: TransitTone): Promise<SpeedCorridor[]> {
-  return (await speedFeatures()).flatMap((feature, id) => corridorOf(feature, id, speedColor(Number(feature.properties.v) || 0, tone), false) ?? []);
-}
-
-/**
- * The railways being built, in a tone: in the speed view in the colour of
- * the limit they're built for, else in Under bygging's, as their projects
- * are on the map.
- */
-export async function buildingCorridors(tone: TransitTone, speeds: boolean): Promise<SpeedCorridor[]> {
-  const color = (feature: SpeedFeature) =>
-    speeds ? speedColor(Number(feature.properties.v) || 0, tone) : statuses.construction.color;
-  return (await constructionFeatures()).flatMap((feature, id) => corridorOf(feature, id, color(feature), true) ?? []);
-}
-
-/** A corridor of the speed view, or a railway being built, as the renderer draws it. */
-export const drawnSpeedEdge = (corridor: SpeedCorridor): TransitEdge => ({
-  id: corridor.id,
-  mode: corridor.mode,
-  shift: 0,
-  strands: corridor.strands,
-  points: corridor.points,
+/** A railway being built, as `matchConstruction` compares it with the projects. */
+export const constructionFeature = ({ line, points }: Stretch) => ({
+  properties: { c: line ?? -1 },
+  geometry: {
+    coordinates: Array.from({ length: points.length / 2 }, (_, i): [number, number] => {
+      const [lat, lng] = pointOf([points[i * 2], points[i * 2 + 1]]);
+      return [lng, lat];
+    }),
+  },
 });
+
+export type { Corridor, StationPoint, Stretch };

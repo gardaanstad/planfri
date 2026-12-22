@@ -337,42 +337,52 @@ export function storedBeforeTransit(): BeforeTransit | null {
   }
 }
 
-const transitPartKeys = {
-  vehicles: "planfri-map-transit-vehicles",
-  speeds: "planfri-map-transit-speeds",
-};
-/**
- * What the transit layer shows besides its lines (always, with their
- * stations and names): its vehicles, and whether its lines are drawn by
- * their speed limits rather than by what runs on them.
- */
-export type TransitPart = keyof typeof transitPartKeys;
-/** Each part as it is at first: vehicles shown, speeds not. */
-const transitPartDefaults: Record<TransitPart, boolean> = { vehicles: true, speeds: false };
-const transitPartFallback = { ...transitPartDefaults };
+/** What the transit layer's lines are coloured by: what runs on them, how often, or how fast it may. */
+export type TransitView = "lines" | "frequency" | "speeds";
+const transitViews: TransitView[] = ["lines", "frequency", "speeds"];
+const transitViewKey = "planfri-map-transit-view";
+const transitVehiclesKey = "planfri-map-transit-vehicles";
+const transitFallback = { view: "lines" as TransitView, vehicles: true };
 
-/** Whether the transit layer shows this part, kept in this browser. */
-export function storedTransitPart(part: TransitPart) {
+/** The transit layer's view, kept in this browser. */
+export function storedTransitView(): TransitView {
   try {
-    const stored = localStorage.getItem(transitPartKeys[part]);
-    return stored === null ? transitPartDefaults[part] : stored !== "0";
+    const stored = localStorage.getItem(transitViewKey) as TransitView | null;
+    return stored && transitViews.includes(stored) ? stored : "lines";
   } catch {
-    return transitPartFallback[part];
+    return transitFallback.view;
   }
 }
 
-export function storeTransitPart(part: TransitPart, shown: boolean) {
-  transitPartFallback[part] = shown;
+/** Whether it shows its live vehicles, kept in this browser. */
+export function storedTransitVehicles() {
   try {
-    if (shown === transitPartDefaults[part]) localStorage.removeItem(transitPartKeys[part]);
-    else localStorage.setItem(transitPartKeys[part], shown ? "1" : "0");
+    return localStorage.getItem(transitVehiclesKey) !== "0";
   } catch {
-    /* The fallback above holds it. */
+    return transitFallback.vehicles;
+  }
+}
+
+/** Keeps a setting that isn't its first; the first needs no keeping. */
+function storeTransitSetting(key: string, value: string | null) {
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+  } catch {
+    /* The fallback holds it. */
   }
   window.dispatchEvent(new Event(transitEvent));
 }
+export function storeTransitView(view: TransitView) {
+  transitFallback.view = view;
+  storeTransitSetting(transitViewKey, view === "lines" ? null : view);
+}
+export function storeTransitVehicles(shown: boolean) {
+  transitFallback.vehicles = shown;
+  storeTransitSetting(transitVehiclesKey, shown ? null : "0");
+}
 
-/** Hears the layer turned on or off, and its parts shown or hidden. */
+/** Hears the layer turned on or off, its view changed, and its vehicles shown or hidden. */
 export function subscribeTransit(callback: () => void) {
   window.addEventListener(transitEvent, callback);
   window.addEventListener("storage", callback);

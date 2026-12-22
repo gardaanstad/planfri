@@ -257,7 +257,7 @@ only when the row is destructive (`danger`).
 | `rounded-[18px]`       | The sidebar's sheet and its panels, floating over the map |
 | `rounded-[20px]`       | The composer, concentric with its 32px round send |
 | `rounded-dialog` 18px  | Dialogs, and the cards standing in for them on desktop |
-| `rounded-sheet` 22px   | Every sheet and drawer from a phone's bottom edge; the phones' bar over the map |
+| `rounded-sheet` 22px   | Every sheet and drawer from a phone's bottom edge; the phones' bar over the map and the tiles under it (`phoneBar`), whose contents are `rounded-full` |
 | `rounded-panel` 24px   | Standalone pages' card                     |
 | `rounded-full`         | Pills, chips, avatars, dots, badges, the composer's send |
 

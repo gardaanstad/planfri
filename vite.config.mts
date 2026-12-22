@@ -299,8 +299,8 @@ export default defineConfig(({ command }) => ({
     dedupe: ["react", "react-dom"],
   },
   define: publicEnv,
-  // Workers are modules, so what one draws only once asked (the map's
-  // streets) is a file of its own there too.
+  // Workers are modules, so what one draws only once asked (the map's streets
+  // and its transit layer) is a file of its own there too.
   worker: { format: "es", plugins: () => [workerParts()] },
   // Dev: find the browser's dependencies from its entry up front, rather
   // than on the first visit, which would then reload.

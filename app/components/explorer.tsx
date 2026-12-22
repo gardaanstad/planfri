@@ -96,7 +96,7 @@ import {
 } from "../lib/explore-state";
 import { dataIn } from "../lib/page-data";
 import { askAhead } from "./gl-map/ahead";
-import type { MapApi, MapContextMenuAt, MapViewChange, TransitPick } from "./map-api";
+import type { MapApi, MapContextMenuAt, MapViewChange } from "./map-api";
 import {
   extentPoints,
   findPlace,
@@ -126,7 +126,9 @@ import {
   StatusFilter,
 } from "./filter-part";
 import { useOsmModeStored, useOsmReview } from "./osm-review";
+import { isTransitProject } from "../lib/transit-routes";
 import { useTransit } from "./use-transit";
+import { useProjectTracks } from "./use-project-tracks";
 import { TransitBar } from "./transit-bar";
 import { useStreets } from "./use-streets";
 import { metresApart } from "../lib/mercator";
@@ -382,6 +384,15 @@ const meetTime = 340;
 // height closes the project in one go. But while its street is drawn on the
 // map, which is then what's looked at, that swipe folds it too.
 const projectSnapPoints: DrawerSnapPoint[] = [middleSnapPoint, 1];
+/**
+ * A vehicle's sheet, which holds a header and two lines: all of it, or, out of
+ * the map's way as the map is moved or it's swiped down, its header, over
+ * the folded list.
+ */
+const vehicleSnapPoint = "123px";
+const vehicleSnapPoints: DrawerSnapPoint[] = [compactSnapPoint, vehicleSnapPoint];
+/** The map it covers. */
+const vehicleMapInset = Number.parseInt(vehicleSnapPoint) + 8;
 /** Lesemodus on phones: the list at full height alone. */
 const readingSnapPoints: DrawerSnapPoint[] = [1];
 /** Folded, a project's snap point is its height in pixels. */
@@ -651,9 +662,6 @@ const OsmPanel = dynamic(() => import("./osm-panel").then((m) => m.OsmPanel));
 // A transit station's departures, or a stretch of line's frequencies, once
 // the layer is on.
 const TransitPanel = dynamic(() => import("./transit-panel").then((m) => m.TransitPanel));
-const TransitSectionPanel = dynamic(() =>
-  import("./transit-panel").then((m) => m.TransitSectionPanel),
-);
 // Gatebilde's bar and hints, and the cross-section of a street picked in
 // it, once the mode is on.
 const StreetPanel = dynamic(() => import("./street-panel"));
@@ -1218,11 +1226,15 @@ export default memo(function Explorer({
   // closes it, as it does a project opened from the map.
   const [transitSnap, setTransitSnap] =
     useState<DrawerSnapPoint>(middleSnapPoint);
-  const lastPick = useRef<TransitPick | null>(null);
+  // A vehicle's sheet is a small one, all of it over the map; or folded.
+  const [vehicleSnap, setVehicleSnap] = useState<DrawerSnapPoint>(vehicleSnapPoint);
   const transit = useTransit({
     onPick: (pick) => {
-      lastPick.current = pick;
-      if (!transit.pick) setTransitSnap(middleSnapPoint);
+      if (pick.kind === "vehicle") {
+        setVehicleSnap(vehicleSnapPoint);
+        // The list lies no higher under it than it does folded.
+        setSnapPoint(compactSnapPoint);
+      } else if (!transit.pick || transit.pick.kind === "vehicle") setTransitSnap(middleSnapPoint);
       // It shows over what's open, which stays a step back; another picked
       // from it takes its place.
       const again = Boolean(window.history.state?.station);
@@ -1240,14 +1252,20 @@ export default memo(function Explorer({
           left: 0,
           right: window.innerWidth,
           // The map's credits ride the sheet's top edge.
-          top: height - middleMapInset() - 32,
+          top: height - (transit.pick?.kind === "vehicle" ? vehicleMapInset : middleMapInset()) - 32,
           bottom: height,
         };
       }
       // Its panel lies in the sidebar, over the map's left edge.
       return { left: 0, right: sidebarCover(), top: 0, bottom: window.innerHeight };
     },
+    // Beside its panel (above its sheet, on phones), under the bar.
+    onFrame: (points) =>
+      afterPaint(() =>
+        mapApi.current?.fit(points, { maxZoom: 14, top: 116, ...(isMobile ? { bottom: middleMapInset() } : { left: sidebarCover() }) }),
+      ),
     closeOnMapTap: isMobile,
+    sheets: isMobile,
   });
   // Closed otherwise than by a step back (the layer turned off, a tap on
   // the map away from it): its step goes with it.
@@ -1313,14 +1331,21 @@ export default memo(function Explorer({
   useEffect(() => {
     openFromTransit.current = (id: string) => openPost(id, {}, true);
   });
+  const tracks = useProjectTracks(transit.on, projects);
+  // Marked on the map: the project pointed at in the panel, else the one
+  // that made the stretch it tells of.
+  const { pick: transitPick, pointed } = transit;
+  const markedProject = pointed ?? (transitPick?.kind === "section" ? (tracks?.madeBy(transitPick.corridor, transitPick.point)?.id ?? null) : null);
   const transitLayer = useMemo(
     () =>
       transit.layer && {
         ...transit.layer,
         projects,
+        tracks,
+        project: markedProject,
         onProject: (id: string) => openFromTransit.current(id),
       },
-    [transit.layer, projects],
+    [transit.layer, projects, tracks, markedProject],
   );
 
   // Gatebilde's streets, with the projects shown over them: a line along a
@@ -1329,7 +1354,7 @@ export default memo(function Explorer({
 
   // Transit clears the map for itself: turned on, projects go off and the
   // list steps aside (on phones, folds down); its bar's Prosjekter brings
-  // them back (the sidebar with them), and turned off, they return as they were.
+  // the transit projects back on the map, and turned off, all is as it was.
   const setListOpen = useCallback(
     (open: boolean) => {
       if (isMobile) {
@@ -1368,15 +1393,18 @@ export default memo(function Explorer({
   }, [streets, clearMap]);
   const toggleProjects = useCallback(() => {
     storeProjectsHidden(!projectsHidden);
-    // In transit's mode and Gatebilde, the sidebar comes and goes with
-    // them. A phone's sheet stays as it is: it would cover the map they're on.
-    if (!isMobile && (transit.on || streets.on)) setListOpen(projectsHidden);
-  }, [projectsHidden, isMobile, transit.on, streets.on, setListOpen]);
+    // In Gatebilde, the sidebar comes and goes with them; transit's are
+    // those of its own on the map. A phone's sheet stays as it is: it would
+    // cover the map they're on.
+    if (!isMobile && streets.on) setListOpen(projectsHidden);
+  }, [projectsHidden, isMobile, streets.on, setListOpen]);
 
   const transitBar = (
     <TransitBar
-      speeds={transit.speeds}
-      onSpeeds={transit.setSpeeds}
+      view={transit.view}
+      onView={transit.setView}
+      hidden={transit.hidden}
+      onMode={transit.toggleMode}
       projects={!projectsHidden}
       onProjects={toggleProjects}
       vehicles={transit.vehicles}
@@ -1621,7 +1649,7 @@ export default memo(function Explorer({
     showSection(path === "/forslag" ? "suggestions" : (state.section ?? state.sectionBelow ?? null));
     // As does a station, whose panel its step brings back.
     if (!state.station) transit.close();
-    else if (transit.on && !transit.pick && lastPick.current) transit.reopen(lastPick.current);
+    else if (transit.on && !transit.pick) transit.reopen();
     const profile = routeParam(path, "/profil/");
     if (profile) {
       // Moving forward into a profile keeps whatever it was opened over,
@@ -1775,7 +1803,8 @@ export default memo(function Explorer({
   // programme's sections) stays on the map, so it still shows where it lies,
   // in Tidsreise even in a year it isn't there.
   const shownMapProjects = useMemo(() => {
-    const base = entryShown ?? mapProjects;
+    // With the transit layer on, those that are its own.
+    const base = entryShown ?? (transit.on ? mapProjects.filter(isTransitProject) : mapProjects);
     const shown =
       projectsHidden || openingOnly
         ? base.filter(
@@ -1796,7 +1825,7 @@ export default memo(function Explorer({
       (project) => !shown.some((other) => other.id === project.id),
     );
     return missing.length ? [...shown, ...missing] : shown;
-  }, [projectsHidden, openingOnly, mapProjects, entryShown, projects, selectedId, openSections]);
+  }, [projectsHidden, openingOnly, mapProjects, entryShown, projects, selectedId, openSections, transit.on]);
 
   // The map takes what it shows at low priority: what opens (an entry, its
   // list) paints first, the map's marks after.
@@ -2168,6 +2197,7 @@ export default memo(function Explorer({
   function onMapGesture() {
     mapGesture.current = true;
     if (isMobile) foldPost();
+    if (isMobile && topLayer === "transit" && transit.pick?.kind === "vehicle") setVehicleSnap(compactSnapPoint);
     if (isMobile && !topLayer && snapPoint === middleSnapPoint)
       setSnapPoint(compactSnapPoint);
   }
@@ -2476,6 +2506,10 @@ export default memo(function Explorer({
   // Phones: a station's departures resting at the middle height.
   const stationOverMap =
     isMobile && ((topLayer === "transit" && transitSnap !== 1) || (topLayer === "street" && streetSnap !== 1));
+  // Its own small sheet, where it's a vehicle's.
+  const vehicleOverMap = stationOverMap && topLayer === "transit" && transit.pick?.kind === "vehicle";
+  // Phones: the bar over the map's top, which other panels take the place of.
+  const barShown = liveLayers.length === 0 || vehicleOverMap;
   // Phones: an entry resting at the middle height, its projects above it,
   // unless it lies over a project standing at full height.
   const entryOverMap =
@@ -2499,10 +2533,12 @@ export default memo(function Explorer({
   useLayoutEffect(() => {
     mapInset.current = postFolded
       ? postFolded
-      : postOverMap || stationOverMap || entryOverMap || listAtMiddle
-        ? middleMapInset()
-        : compactMapInset;
-  }, [postOverMap, stationOverMap, entryOverMap, postFolded, listAtMiddle]);
+      : vehicleOverMap
+        ? vehicleMapInset
+        : postOverMap || stationOverMap || entryOverMap || listAtMiddle
+          ? middleMapInset()
+          : compactMapInset;
+  }, [postOverMap, stationOverMap, vehicleOverMap, entryOverMap, postFolded, listAtMiddle]);
   const mobileMapInset = useCallback(() => mapInset.current, []);
   // A project closed before the list reached it, or while folded over it,
   // leaves the list at the middle height all the same.
@@ -3116,6 +3152,7 @@ export default memo(function Explorer({
   function openSearchResults() {
     void searchPart.load().catch(() => {});
     if (searchOpen) return;
+    if (vehicleOverMap) transit.close();
     setSearchOpen(true);
     setSearchActive(-1);
     // Phones: the list folds down out of the results' way.
@@ -4636,7 +4673,11 @@ export default memo(function Explorer({
     transit:
       panelPick?.kind === "section"
         ? `Strekningen ${panelPick.ends.map((end) => end.name).join(" – ")}`
-        : `Avganger fra ${panelPick?.name ?? ""}`,
+        : panelPick?.kind === "line"
+          ? `Linje ${transit.lines?.get(panelPick.id)?.code ?? ""}`
+          : panelPick?.kind === "vehicle"
+            ? panelPick.name
+            : `Avganger fra ${panelPick?.name ?? ""}`,
     street: panelStreet?.name ?? "Gata",
     suggestions: "Forslag",
     users: "Brukere",
@@ -4733,27 +4774,22 @@ export default memo(function Explorer({
           panelPick && (
             <Panel
               {...frame}
-              closeLabel={panelPick.kind === "section" ? "Lukk strekning" : "Lukk avganger"}
+              closeLabel={panelPick.kind === "section" ? "Lukk strekning" : panelPick.kind === "line" ? "Lukk linje" : panelPick.kind === "vehicle" ? "Lukk" : "Lukk avganger"}
             >
-              {panelPick.kind === "section" ? (
-                <TransitSectionPanel
-                  // A new stretch reads afresh.
-                  key={panelPick.id}
-                  section={panelPick}
-                  lines={transit.lines}
-                  onHighlight={transit.setHighlight}
-                />
-              ) : (
-                <TransitPanel
-                  // A new station starts a new board.
-                  key={panelPick.id}
-                  station={panelPick}
-                  lines={transit.lines}
-                  view={transit.view}
-                  onView={transit.setView}
-                  onHighlight={transit.setHighlight}
-                />
-              )}
+              <TransitPanel
+                pick={panelPick}
+                lines={transit.lines}
+                routes={transit.routes}
+                tab={transit.tab}
+                onTab={transit.setTab}
+                projects={projects}
+                tracks={tracks}
+                onProject={(id) => openPost(id, {}, true)}
+                onPointProject={transit.setPointed}
+                onHighlight={transit.setHighlight}
+                onOpen={transit.open}
+                onBack={transit.back}
+              />
             </Panel>
           )
         );
@@ -4857,6 +4893,14 @@ export default memo(function Explorer({
   function layerSnap(layer: Layer) {
     // Lesemodus: every panel at full height, as a page.
     if (reading) return undefined;
+    if (layer === "transit" && panelPick?.kind === "vehicle")
+      return {
+        points: vehicleSnapPoints,
+        point: vehicleSnap,
+        onChange: setVehicleSnap,
+        folded: vehicleSnap === compactSnapPoint,
+        whole: true,
+      };
     if (layer === "transit")
       return {
         points: projectSnapPoints,
@@ -5301,7 +5345,6 @@ export default memo(function Explorer({
               onContextMenu={isMobile ? undefined : openMapMenu}
               legend={legendShown}
               legendUncertain={timeTravel.on}
-              legendTransit={transit.layer ? (transit.layer.speeds ? "speeds" : "lines") : undefined}
               // The sidebar, a panel or the corner card lies over the map's
               // top-left corner.
               legendOffset={
@@ -5324,7 +5367,7 @@ export default memo(function Explorer({
                 place, as it does on desktop. */}
             {/* Lesemodus keeps it over what's open, its panels a page
                 under it. */}
-            {isMobile && (liveLayers.length === 0 || reading) && (
+            {isMobile && (barShown || reading) && (
               <div
                 // One tile: the search, a hairline, the account. Rounded as
                 // the sheets are (`rounded-sheet`, half its 44px), so the
@@ -5422,8 +5465,11 @@ export default memo(function Explorer({
               <div
                 className={cx(
                   "pointer-events-none absolute inset-x-2 z-[640] flex flex-col items-center gap-2 *:pointer-events-auto",
+                  "transition-[opacity,visibility] duration-150 motion-reduce:transition-none",
+                  // A sheet at full height leaves only its upper edge in sight.
+                  liveLayers.length > 0 && !postOverMap && !stationOverMap && !entryOverMap && "invisible opacity-0",
                   // Under the bar, or in its place under a panel.
-                  liveLayers.length === 0
+                  barShown
                     ? "top-[calc(60px+env(safe-area-inset-top))]"
                     : "top-[calc(8px+env(safe-area-inset-top))]",
                 )}

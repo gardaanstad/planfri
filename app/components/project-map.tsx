@@ -108,7 +108,7 @@ export default function ProjectMap(props: EngineProps) {
   const drawing = opened.drawing !== null;
   // Drawing maps and previews have no transit layer.
   const transit = drawing || frame ? null : (props.transit ?? null);
-  const speeds = transit?.speeds ?? false;
+  const speeds = transit?.view === "speeds";
   const latest = useLatest(props);
   const theme = useTheme();
   const baseTone: BaseTone = theme === "dark" && layer === "standard" ? "dark" : "light";
@@ -533,7 +533,7 @@ export default function ProjectMap(props: EngineProps) {
     transitQuiet.current = quietTransit;
     if (map && styled && withTransit) kit?.setTransitQuiet(map, quietTransit);
   }, [map, styled, withTransit, styleCount, kit, quietTransit]);
-  const vehiclesLoading = useTransitLayer(styled ? map : null, transitPointer, {
+  useTransitLayer(styled ? map : null, transitPointer, {
     styleCount,
     kit,
     transit,
@@ -641,7 +641,6 @@ export default function ProjectMap(props: EngineProps) {
           </button>
         </div>
       )}
-      {vehiclesLoading && !mapMessage && kit && <kit.VehiclesLoading />}
       {!styled && !blocked && (
         <div
           // The map moves under it already: a drag isn't lost on it.

@@ -12,10 +12,10 @@ import type { BaseTone } from "./base-style";
 import type { TransitLayer, TransitStation } from "./map-api";
 import { maplibreSurface } from "./maplibre-surface";
 import { beneathCandidates } from "./map-osm";
-import { mapAlive, type XY, zoomOf } from "./map-view";
+import { mapAlive, worldOf, type XY, zoomOf } from "./map-view";
 import type { TransitLookup, TransitPointer } from "./transit-pointer";
+import type { VehiclesShow } from "./gl-map/transit/vehicles";
 import type { VehicleHost } from "./transit-vehicles";
-import type { VehicleLayerHost } from "./transit-vehicle-layer";
 
 /**
  * The transit layer's map code (its style, marks, vehicles and tooltips),
@@ -63,7 +63,7 @@ export function useTransitKit(on: boolean, kitRef: RefObject<TransitKit | null>)
   return kit;
 }
 
-/** The layer on MapLibre's map, once its style is in; whether its live vehicles are on their way. */
+/** The layer on MapLibre's map, once its style is in. */
 export function useTransitLayer(
   map: maplibregl.Map | null,
   /** Filled with what answers the pointer over the layer, while it's on. */
@@ -81,9 +81,7 @@ export function useTransitLayer(
 ) {
   const { styleCount, kit, transit } = options;
   const on = transit !== null;
-  const speeds = transit?.speeds ?? false;
-  // Whether the live vehicles of the area in view are still on their way.
-  const [vehiclesLoading, setVehiclesLoading] = useState(false);
+  const speeds = transit?.view === "speeds";
   const vehicles = useRef<ReturnType<TransitKit["showVehicles"]> | null>(null);
   // The line of an open vehicle, the station under the pointer, and where a
   // station or stretch was just picked, to keep clear of what shows it.
@@ -168,13 +166,15 @@ export function useTransitLayer(
   // found there.
   useEffect(() => {
     if (!map || !on || !kit) return;
-    const pointer = kit.transitPointer(maplibreSurface(map), transitLookup(map, kit, () => Boolean(latest.current.transit?.speeds)), {
+    const pointer = kit.transitPointer(maplibreSurface(map), transitLookup(map, kit, () => latest.current.transit?.view ?? "lines"), {
       now: () => ({ transit: latest.current.transit!, tone: latest.current.tone() }),
       vehicles: () => vehicles.current,
       onStation(id) {
         hovered.current = id;
         remark.current();
       },
+      // MapLibre's style doesn't mark it; its name shows all the same.
+      onMade() {},
       onPicked(point) {
         picked.current = point;
       },
@@ -200,6 +200,7 @@ export function useTransitLayer(
   }, [map, selectedId, kit]);
   // Live vehicles, once the lines that colour them are in, unless hidden.
   const lines = transit?.vehicles ? transit.lines : null;
+  const sheets = Boolean(transit?.onVehicle);
   useEffect(() => {
     if (!map || !lines || !kit) return;
     const host: VehicleHost = {
@@ -211,7 +212,7 @@ export function useTransitLayer(
       network: () => kit.loadSnapNetwork(map),
       route: kit.maplibreRoute(map),
       // Under the candidates and projects.
-      layer: maplibreVehicleLayer(map, () => beneathCandidates(map)),
+      ...maplibreVehicles(map, kit, () => beneathCandidates(map)),
     };
     const shown = kit.showVehicles(host, lines, {
       // An open vehicle brings its line out, if the layer draws it: a
@@ -220,24 +221,35 @@ export function useTransitLayer(
         vehicleLine.current = vehicle && lines.has(vehicle.line) ? vehicle.line : null;
         remark.current();
       },
-      onLoading: setVehiclesLoading,
+      onSheet: sheets
+        ? (vehicle) => {
+            picked.current = vehicle?.point ?? null;
+            latest.current.transit?.onVehicle?.(vehicle);
+          }
+        : undefined,
+      onLoading: (loading) => latest.current.transit?.onVehiclesLoading?.(loading),
     });
     vehicles.current = shown;
     remark.current();
     return () => {
       shown.stop();
-      setVehiclesLoading(false);
+      latest.current.transit?.onVehiclesLoading?.(false);
       vehicles.current = null;
       vehicleLine.current = null;
       remark.current();
     };
-  }, [map, lines, kit]);
-
-  return vehiclesLoading;
+  }, [map, lines, kit, sheets]);
+  // Its sheet closed, the vehicle is let go of; stepped back to, it's found again.
+  const openVehicle = transit?.vehicle ?? null;
+  useEffect(() => {
+    if (!sheets) return;
+    if (openVehicle) vehicles.current?.open(openVehicle);
+    else vehicles.current?.close();
+  }, [sheets, openVehicle]);
 }
 
 /** What the layer draws where, as MapLibre's rendered features say. */
-function transitLookup(map: maplibregl.Map, kit: TransitKit, speeds: () => boolean): TransitLookup {
+function transitLookup(map: maplibregl.Map, kit: TransitKit, view: TransitLookup["view"]): TransitLookup {
   const { transitLabelLayer, transitStationLayer } = kit;
   const corridorLayers = [...kit.transitSpeedLayers(), ...kit.transitCorridorLayers()];
   const around = ([x, y]: XY, width: number, height = width): [XY, XY] => [
@@ -249,7 +261,7 @@ function transitLookup(map: maplibregl.Map, kit: TransitKit, speeds: () => boole
     return layers.length ? map.queryRenderedFeatures(box, { layers }) : [];
   };
   return {
-    speeds,
+    view,
     stationAt(at, reach) {
       let best: TransitStation | null = null;
       let nearest = Infinity;
@@ -266,7 +278,7 @@ function transitLookup(map: maplibregl.Map, kit: TransitKit, speeds: () => boole
     },
     lineAt(at, reach) {
       for (const { properties: p } of rendered(around(at, reach), corridorLayers)) {
-        const own = { mode: p.m as TransitMode, section: typeof p.h === "number" ? p.h : null };
+        const own = { mode: p.m as TransitMode, trips: Number(p.f) || 0, section: typeof p.h === "number" ? p.h : null };
         // The speed view's line, or a railway being built.
         if (typeof p.v === "number")
           return { ...own, lines: [], speed: p.v, building: typeof p.c === "number" ? { name: typeof p.n === "string" ? p.n : undefined, line: p.c } : null };
@@ -286,64 +298,84 @@ function transitLookup(map: maplibregl.Map, kit: TransitKit, speeds: () => boole
 }
 
 /**
- * The vehicles' layer on MapLibre's map: drawn in its context as a custom
+ * The vehicles on MapLibre's map: drawn in its context as a custom
  * layer under the layer `before` names (added again after each style set
  * afresh). Once the map's at rest, its labels show and hide at once until
  * it moves again: at rest, every frame a vehicle asks for would otherwise
  * start a placement that fades over a dozen frames more.
  */
-function maplibreVehicleLayer(map: maplibregl.Map, before: () => string): VehicleLayerHost {
-  return {
-    container: map.getContainer(),
-    canvas: map.getCanvas(),
-    view: () => {
-      const center = map.getCenter();
-      const container = map.getContainer();
-      // As the map draws: at most twice the CSS pixels.
-      return { zoom: zoomOf(map), center: [center.lat, center.lng], width: container.clientWidth, height: container.clientHeight, ratio: map.getPixelRatio() };
+function maplibreVehicles(map: maplibregl.Map, kit: TransitKit, before: () => string): Pick<VehicleHost, "show" | "onDrawn"> {
+  const { Vehicles } = kit;
+  let vehicles: InstanceType<typeof Vehicles> | null = null;
+  let shown: VehiclesShow | null = null;
+  let again: ReturnType<typeof setTimeout> | undefined;
+  let onDrawn = () => {};
+  const layer: maplibregl.CustomLayerInterface = {
+    id: "transit-vehicles",
+    type: "custom",
+    renderingMode: "2d",
+    onAdd: (_, gl) => {
+      // Drawing them needs WebGL 2; without it, they don't show.
+      if (!("drawArraysInstanced" in gl)) return;
+      vehicles = Vehicles.alone(gl as WebGL2RenderingContext, () => map.triggerRepaint());
+      if (shown) vehicles.show(shown);
     },
-    attach(drawn) {
-      const layer: maplibregl.CustomLayerInterface = {
-        id: "transit-vehicles",
-        type: "custom",
-        renderingMode: "2d",
-        onAdd: (_, context) => drawn.onAdd(context),
-        render: (context) => drawn.render(context),
-        onRemove: () => drawn.onRemove(),
-      };
-      const add = () => {
-        if (map.getLayer(layer.id)) return;
-        const under = before();
-        map.addLayer(layer, under && map.getLayer(under) ? under : undefined);
-      };
-      add();
-      // A style set afresh leaves custom layers out.
-      map.on("style.load", add);
-      const faded = map as unknown as { _fadeDuration: number };
-      const fade = faded._fadeDuration;
-      const rest = () => {
-        faded._fadeDuration = 0;
-      };
-      const move = () => {
-        faded._fadeDuration = fade;
-      };
-      map.on("idle", rest);
-      map.on("movestart", move);
-      return () => {
-        map.off("style.load", add);
-        map.off("idle", rest);
-        map.off("movestart", move);
+    render: (context) => {
+      if (!vehicles) return;
+      const gl = context as WebGL2RenderingContext;
+      const { lat, lng } = map.getCenter();
+      const [x, y] = worldOf([lat, lng]);
+      const { clientWidth: width, clientHeight: height } = map.getContainer();
+      gl.disable(gl.DEPTH_TEST);
+      gl.disable(gl.STENCIL_TEST);
+      gl.disable(gl.CULL_FACE);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      const tone = map.getContainer().closest<HTMLElement>("[data-project-map]")?.dataset.baseTone === "dark" ? "dark" : "light";
+      // A frame draws the whole map, base map and all: a pixel at a time.
+      const wait = vehicles.draw({ x, y, zoom: zoomOf(map), width, height }, [2 / width, -2 / height], map.getPixelRatio(), tone, 1);
+      clearTimeout(again);
+      if (wait < Infinity) again = setTimeout(() => map.triggerRepaint(), Math.max(0, wait - 12));
+      if (vehicles.drawn) onDrawn();
+    },
+    onRemove: () => {
+      vehicles?.destroy();
+      vehicles = null;
+    },
+  };
+  const add = () => {
+    if (map.getLayer(layer.id)) return;
+    const under = before();
+    map.addLayer(layer, under && map.getLayer(under) ? under : undefined);
+  };
+  const faded = map as unknown as { _fadeDuration: number };
+  const fade = faded._fadeDuration;
+  const rest = () => {
+    faded._fadeDuration = 0;
+  };
+  const move = () => {
+    faded._fadeDuration = fade;
+  };
+  // A style set afresh leaves custom layers out.
+  const heard = [["style.load", add], ["idle", rest], ["movestart", move]] as const;
+  return {
+    show(next) {
+      if (next && !shown) {
+        add();
+        for (const [event, listener] of heard) map.on(event, listener);
+      }
+      if (!next && shown) {
+        for (const [event, listener] of heard) map.off(event, listener);
+        clearTimeout(again);
         move();
         // Gone with the map, if it went first.
         if (mapAlive(map) && map.getLayer(layer.id)) map.removeLayer(layer.id);
-      };
+      }
+      shown = next;
+      if (!next) return;
+      vehicles?.show(next);
+      map.triggerRepaint();
     },
-    redraw: () => map.triggerRepaint(),
-    // A frame draws the whole map, base map and all.
-    step: 1,
-    onResize(listener) {
-      map.on("resize", listener);
-      return () => map.off("resize", listener);
-    },
+    onDrawn: (listener) => void (onDrawn = listener),
   };
 }

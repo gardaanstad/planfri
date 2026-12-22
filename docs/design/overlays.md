@@ -27,7 +27,10 @@ A sheet is a non-modal drawer that holds a page and rests at set heights.
   unfolds it a step. A project whose street is drawn on the map has that
   height as a stop of its own: a swipe down from the middle, or a tap on
   the map, folds it, where else it would close; a swipe down from there
-  closes it.
+  closes it. A live vehicle's holds a header and two lines, so it
+  is only as high as that (`whole`: no blur along its edge), the search and
+  the transit bar staying over the map; moving the map or a swipe down folds
+  it, a swipe more closes it.
 - Below full height, a wheel or trackpad scroll on a sheet unfolds it a
   step, as a tap on a folded one does.
 - **Full height only** for pages that stand on their own: Lagret, Forslag,

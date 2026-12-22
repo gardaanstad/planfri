@@ -13,6 +13,7 @@ import {
   transitModeLabels,
 } from "../lib/transit";
 import { cx } from "../lib/cn";
+import { tripsInWords } from "../lib/transit-routes";
 import { finishYear, type ListProject } from "../lib/data";
 import type { TransitStation } from "./map-api";
 import { element, nameAnd } from "./map-dom";
@@ -29,8 +30,8 @@ export function lineChip(className: string, code: string, color: string) {
 }
 
 const lineOrder = new Intl.Collator("nb", { numeric: true });
-/** The lines under the pointer: each one's code and name, by code. */
-export function linesTooltip(ids: string[], lines: Map<string, TransitLine> | null) {
+/** The lines under the pointer: each one's code and name, by code; and how often they run, together. */
+export function linesTooltip(ids: string[], lines: Map<string, TransitLine> | null, trips = 0) {
   const known = ids.flatMap((id) => lines?.get(id) ?? []).sort((a, b) => lineOrder.compare(a.code, b.code));
   const rows = known.slice(0, 6).map((line) =>
     element(
@@ -40,8 +41,9 @@ export function linesTooltip(ids: string[], lines: Map<string, TransitLine> | nu
       element("span", "min-w-0 truncate text-xs text-ink", lineName(line) || transitModeLabels[line.mode]),
     ),
   );
-  const more = known.length > 6 ? [element("span", "text-xs text-muted", `og ${known.length - 6} til`)] : [];
-  return element("div", "flex max-w-72 flex-col gap-1", ...rows, ...more);
+  const often = tripsInWords(trips);
+  const notes = [known.length > 6 && `og ${known.length - 6} til`, often && often[0].toUpperCase() + often.slice(1)];
+  return element("div", "flex max-w-72 flex-col gap-1", ...rows, ...notes.flatMap((note) => (note ? element("span", "text-xs text-muted", note) : [])));
 }
 
 /** A limit after a dot of its colour, or that none is known. */
@@ -54,6 +56,13 @@ function limit<Tag extends "strong" | "span">(tag: Tag, className: string, dotSi
 /** The speed limit under the pointer, in the speed view, as a project's name is shown. */
 export const speedTooltip = (kmh: number, tone: "light" | "dark") =>
   limit("strong", "flex items-center gap-2 whitespace-nowrap text-ui font-semibold tabular-nums", "size-2.5", kmh, tone);
+
+/** The project that made the track under the pointer, and when it opened, over what else is said of it. */
+export function madeTooltip(project: Pick<ListProject, "title" | "status" | "year">, rest: HTMLElement) {
+  const head = nameAnd(project.title, ["Ferdigstilt", finishYear(project)].filter(Boolean).join(" "));
+  head.classList.add("mb-1.5", "border-b", "border-border", "pb-1.5");
+  return element("div", "max-w-72", head, rest);
+}
 
 /** Where a project being built stands, in a few words: when it opens, if it's known. */
 function standing(project: Pick<ListProject, "status" | "year">) {

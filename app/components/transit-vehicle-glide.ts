@@ -2,9 +2,22 @@
  * How a live vehicle glides: along a way of one or more legs (the track
  * round a curve, see transit-snap.ts) at an even speed, on its own strand
  * of its line, shifted sideways as far as the strands are spaced at the
- * map's zoom.
+ * map's zoom, and lies along its track, bent as that is.
  */
 import { ladderAt, type TransitMode, transitStrandSpacing } from "../lib/transit";
+import { bearingOf } from "../lib/transit-snap";
+
+/** The track under a vehicle and on from it, both ways. */
+export type Track = {
+  /** World pixels at zoom 0, x, y pairs. */
+  points: number[];
+  /** How far along it the vehicle ends up, in world pixels. */
+  to: number;
+  /** Whether it glides there along it, or from off it. */
+  along: boolean;
+  /** 1 facing the way the points go, -1 the other way, 0 not known. */
+  way: 1 | -1 | 0;
+};
 
 /** One vehicle as drawn. */
 export type Drawn = {
@@ -20,10 +33,12 @@ export type Drawn = {
   /** When it set off, by `performance.now()`, and how long it takes to get there. */
   start: number;
   glide: number;
-  /** Degrees clockwise from north, if known: where it stands, or all the way unless it turns. */
+  /** Degrees clockwise from north, if known: which way it faces, where it has no track to lie along. */
   bearing: number | null;
-  /** Turning with its way as it glides: 1 facing along it, -1 facing back (backing up), 0 not. */
-  turns: 1 | -1 | 0;
+  /** The track it's on, which it lies along; null for a bus, or one off any. */
+  track: Track | null;
+  /** What it is, which it's drawn as; buses lie under the rest and show closer in. */
+  kind: TransitMode | "bus";
   bus: boolean;
   /** `#rrggbb`, and the ink its code is written in on it. */
   color: string;
@@ -31,7 +46,101 @@ export type Drawn = {
   code: string;
   faded: boolean;
   open: boolean;
+  /** The pointer is on it. */
+  pointed: boolean;
 };
+
+/**
+ * A way with places added near each end of its longer legs, at each of
+ * `rooms` (world pixels) from it: between two places a vehicle turns evenly,
+ * and on a long straight it's to turn only as it comes to the bend.
+ */
+export function eased(path: number[], shifts: number[] | null, rooms: number[]): { path: number[]; shifts: number[] | null } {
+  const last = path.length / 2 - 1;
+  if (last < 1) return { path, shifts };
+  const points = path.slice(0, 2);
+  const sides = shifts && shifts.slice(0, 2);
+  for (let leg = 0; leg < last; leg++) {
+    const put = (t: number) => {
+      const at = (list: number[], k: number) => list[leg * 2 + k] + (list[leg * 2 + 2 + k] - list[leg * 2 + k]) * t;
+      points.push(at(path, 0), at(path, 1));
+      if (shifts) sides!.push(at(shifts, 0), at(shifts, 1));
+    };
+    const length = Math.hypot(path[leg * 2 + 2] - path[leg * 2], path[leg * 2 + 3] - path[leg * 2 + 1]);
+    const near = rooms.filter((room) => room < length * 0.45).map((room) => room / length);
+    for (const t of near) put(t);
+    for (const t of near.toReversed()) put(1 - t);
+    put(1);
+  }
+  return { path: points, shifts: sides };
+}
+
+/** From one heading to another the short way, in degrees: -180 to 180. */
+const shortTurn = (from: number, to: number) => ((((to - from) % 360) + 540) % 360) - 180;
+
+/** How a vehicle lies: which way it faces, in degrees, and how far to its right its track has turned by its ends, in world pixels. */
+export type Stance = { facing: number; bow: number };
+
+/** The place `at` along a line of points, straight on past its ends. */
+function pointAlong(points: number[], at: number): [number, number] {
+  const along = lengthsOf(points);
+  let low = 0;
+  let high = along.length - 1;
+  while (high - low > 1) {
+    const mid = (low + high) >> 1;
+    if (along[mid] <= at) low = mid;
+    else high = mid;
+  }
+  const t = (at - along[low]) / (along[high] - along[low] || 1);
+  return [points[low * 2] + (points[high * 2] - points[low * 2]) * t, points[low * 2 + 1] + (points[high * 2 + 1] - points[low * 2 + 1]) * t];
+}
+/** A bend is drawn no deeper than this much of half a vehicle's length. */
+const deepest = 0.4;
+/** How far back it looks for the way its track comes to a place, as much of half its length. */
+const hair = 0.04;
+/** How one `half` as long lies with its middle `at` along its track, its ends on the track too. */
+function lying({ points, way }: Track, at: number, half: number): Stance {
+  const place = pointAlong(points, at);
+  const facing = (dx: number, dy: number) => (way < 0 ? bearingOf(-dx, -dy) : bearingOf(dx, dy));
+  // Where the track doubles back under it (a line drawn in to a stop and out
+  // again), the way between its ends is across it: taken shorter, it isn't.
+  for (const reach of [half, half / 2]) {
+    const [a, b] = [pointAlong(points, at - reach), pointAlong(points, at + reach)];
+    const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+    const length = Math.hypot(dx, dy);
+    if (length < reach * 1.2) continue;
+    // From its middle to halfway between its ends, across; drawn straight where that's not at its own.
+    const aside = reach < half ? 0 : (((a[0] + b[0]) / 2 - place[0]) * -dy + ((a[1] + b[1]) / 2 - place[1]) * dx) / length;
+    const bow = Math.max(-deepest * half, Math.min(deepest * half, aside));
+    return { facing: facing(dx, dy), bow: way < 0 ? -bow : bow };
+  }
+  // At the very turn: as the track comes to it.
+  const before = pointAlong(points, at - half * hair);
+  return { facing: facing(place[0] - before[0], place[1] - before[1]), bow: 0 };
+}
+
+/** How a vehicle `half` as long as it's drawn, in world pixels, lies as it sets off on a leg and as it comes to its end; null where that isn't known. */
+export function stance(item: Drawn, leg: number, half: number): [Stance, Stance] | null {
+  const { track, bearing, path } = item;
+  if (!track) return bearing === null ? null : [{ facing: bearing, bow: 0 }, { facing: bearing, bow: 0 }];
+  const along = lengthsOf(path);
+  const last = along.length - 1;
+  const at = (i: number) => (track.along ? track.to - along[last] + along[Math.min(i, last)] : track.to);
+  // A hair in from the leg's ends, where the track may turn sharply.
+  const inside = Math.min((at(leg + 1) - at(leg)) / 2, half * hair * 1.5);
+  const from = lying(track, at(leg) + inside, half);
+  const to = lying(track, at(leg + 1) - inside, half);
+  return [from, { ...to, facing: from.facing + shortTurn(from.facing, to.facing) }];
+}
+/** How it lies at `now`. */
+export function stanceAt(item: Drawn, now: number, half: number): Stance | null {
+  const { leg, begin, end } = legAt(item, now);
+  const way = stance(item, leg, half);
+  if (!way) return null;
+  const t = end > begin ? Math.min(1, Math.max(0, (now - begin) / (end - begin))) : 1;
+  const mix = (key: keyof Stance) => way[0][key] + (way[1][key] - way[0][key]) * t;
+  return { facing: mix("facing"), bow: mix("bow") };
+}
 
 const lengths = new WeakMap<number[], Float64Array>();
 /** How far along its path each point is. */

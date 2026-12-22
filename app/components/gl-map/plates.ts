@@ -38,6 +38,13 @@ export class PlateLayer {
   private restedAt = -Infinity;
   /** Counts up as what could show changes. */
   version = 0;
+  /** Whether none show: the transit layer is on, whose lines are what's read. */
+  set off(off: boolean) {
+    if (off === this.none) return;
+    this.none = off;
+    this.version++;
+  }
+  private none = false;
   /** Asks the page for plates' images (`add` brings them). */
   onWanted: (ids: string[]) => void = () => {};
 
@@ -87,6 +94,7 @@ export class PlateLayer {
   /** The plates placed that have their images; those that don't are asked for, together, once this placing is done. */
   ready(tone: Tone): Plate[] {
     const plates: Plate[] = [];
+    if (this.none) return plates;
     for (const { ref, abroad, rank, world } of this.placed) {
       const id = roadSignId(tone, abroad, ref);
       const image = this.atlas.get(id);

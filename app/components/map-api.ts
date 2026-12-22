@@ -10,10 +10,11 @@ import type { SectionLine } from "../lib/entur";
 import type { Junction } from "../lib/junction";
 import type { CrossSection } from "../lib/street";
 import type { OpenStreet } from "../lib/street-view";
-import type { MapView } from "../lib/explore-state";
+import type { MapView, TransitView } from "../lib/explore-state";
 import type { SnapStatus } from "../lib/osm-snap-source";
 import type { MapLayer } from "./base-style";
 import type { TransitLine, TransitMode } from "../lib/transit";
+import type { ProjectTracks } from "../lib/transit-projects";
 import type { DrawTool, FoundShapes } from "./map-draw-tools";
 import type { PointPick } from "./map-editor";
 import type { OsmLine } from "./map-osm";
@@ -42,15 +43,24 @@ export type TransitSection = {
   kind: "section";
   /** The corridor and its stations: another reads afresh. */
   id: string;
+  /** The corridor's entry in sections.json. */
+  corridor: number;
   /** The stations it runs between, as station features' `p` name them. */
-  ends: [{ id: string; name: string }, { id: string; name: string }];
+  ends: [{ id: string; name: string; point: Point }, { id: string; name: string; point: Point }];
   /** Its lines, each with the hops it runs the stretch on, from the first station's side. */
   lines: SectionLine[];
   mode: TransitMode;
   /** Where it was pressed. */
   point: Point;
 };
-export type TransitPick = TransitStation | TransitSection;
+/** One line, whole: by Entur's id. */
+export type TransitLinePick = { kind: "line"; id: string };
+/** A live vehicle, by its id, with where it was as it was pressed: on phones, where a sheet tells of it (open-vehicle.ts). */
+export type TransitVehicle = { kind: "vehicle"; id: string; name: string; point: Point };
+export type TransitPick = TransitStation | TransitSection | TransitLinePick | TransitVehicle;
+export type { TransitView };
+/** A mode the layer can leave out: the lines', and buses, which are only vehicles. */
+export type TransitFilter = TransitMode | "bus";
 /** A box over the map, in client pixels. */
 export type TransitCover = { left: number; top: number; right: number; bottom: number };
 /** The transit layer: Entur's trains, metros, trams and boats over the map. */
@@ -59,14 +69,25 @@ export type TransitLayer = {
   lines: Map<string, TransitLine> | null;
   /** Whether its live vehicles show; hidden, they aren't followed at all. */
   vehicles: boolean;
-  /** The speed view: each corridor one line, coloured by its speed limit. */
-  speeds?: boolean;
+  /** Hears whether vehicles are still to come for where the map has moved. */
+  onVehiclesLoading?: (loading: boolean) => void;
+  /** Hears of a vehicle pressed, or closed or gone, where a sheet tells of it (phones); else a card on the map does. */
+  onVehicle?: (vehicle: TransitVehicle | null) => void;
+  view: TransitView;
+  /** Modes left out, of the lines and stations, and of the vehicles. */
+  hidden: TransitFilter[];
   /** Every project, for the railways being built to name theirs. */
   projects?: ListProject[];
   /** Opens a project, as a railway being built that's its is pressed. */
   onProject?: (id: string) => void;
-  /** The pick open: a station, or a stretch of line. */
+  /** Which project made each stretch of track, once found. */
+  tracks?: ProjectTracks | null;
+  /** The project whose track is marked: the picked stretch's, or one pointed at in a panel. */
+  project?: string | null;
+  /** The pick open: a station, a line, or a stretch of one. */
   selectedId: string | null;
+  /** The vehicle open in a sheet, if that's what is. */
+  vehicle?: string | null;
   /** Stations marked as picked: the station, or the stretch's ends. */
   picked?: string[];
   onSelect: (pick: TransitPick | null) => void;
@@ -78,7 +99,7 @@ export type TransitLayer = {
   cover?: () => TransitCover | null;
   /** Lines to bring out, the others fading back. */
   highlight?: string[] | null;
-  /** Lines brought out while nothing else brings any out: a picked stretch's. */
+  /** Lines brought out while nothing else brings any out: the picked one, or a picked stretch's. */
   kept?: string[] | null;
 };
 

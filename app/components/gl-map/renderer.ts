@@ -1,14 +1,14 @@
 /**
  * The map's own renderer: the baked overview (app/lib/baked-tiles.ts) and
  * the street map past it, and over them streets drawn to scale (streets.ts),
- * the transit layer, the images the page places and the projects, drawn with WebGL2 by a handful of small
+ * the transit layer and the projects, drawn with WebGL2 by a handful of small
  * programs and no style to read. Works on a page's canvas or in a worker's
  * OffscreenCanvas alike.
  *
  * Each kind of thing has a layer of its own: tiles.ts (which tiles, and
  * their loading), looks.ts (what their batches look like at the zoom),
- * label-layer.ts and plates.ts, raster.ts, transit.ts, images.ts and
- * shapes.ts. This puts them together, frame by frame.
+ * label-layer.ts and plates.ts, raster.ts, transit/layer.ts (its code read
+ * once it's asked for) and shapes.ts. This puts them together, frame by frame.
  */
 import { colorAt, type Manifest, sampleAt, type Tone } from "../../lib/baked-tiles";
 import { streetStrength } from "../../lib/street-look";
@@ -18,8 +18,7 @@ import { GroundDashes } from "./dashes";
 import { Fades } from "./fades";
 import { compile, drawRange, newTexture, premultiply, type Program, type Px } from "./gl";
 import type { Command } from "./commands";
-import { ImageLayer } from "./images";
-import { LabelLayer } from "./label-layer";
+import { LabelLayer, type Mark } from "./label-layer";
 import { BatchLooks } from "./looks";
 import { PlateLayer } from "./plates";
 import { RasterLayer } from "./raster";
@@ -29,7 +28,9 @@ import { streetAtlasSize } from "./sources";
 import type { BaseFiles, Heard } from "./start";
 import type { StreetFrame, StreetLook, StreetPainter } from "./streets";
 import { type GpuTile, type TileSource, TileStore, type TileView } from "./tiles";
-import { type TransitKind, TransitLines, type TransitLook } from "./transit";
+import { Still } from "./still";
+import type { TransitLayer, TransitShow } from "./transit/layer";
+import type { VehiclesShow } from "./transit/vehicles";
 import { repeatedFrom } from "./vector/labels";
 
 /**
@@ -37,9 +38,11 @@ import { repeatedFrom } from "./vector/labels";
  * share of the view the base map's tiles covered, as themselves or stood in
  * for by those above or under them (`covered`: 1 with none to draw, less is
  * ground showing bare); whether labels or dashes are still fading
- * (`animating`), for another frame to follow.
+ * (`animating`), for another frame to follow; and how long until the live
+ * vehicles alone are to be drawn again (`glide`, in milliseconds; Infinity
+ * with none on their way, null with none at all), and how many it drew.
  */
-export type Drawn = { complete: boolean; tiles: number; covered: number; dots: number; animating: boolean };
+export type Drawn = { complete: boolean; tiles: number; covered: number; dots: number; animating: boolean; glide: number | null; vehicles: number };
 
 /** The ground with no base map (the specs' builds), in each tone: near the overview's land. */
 const plainGround: Record<Tone, number[]> = { light: [0.949, 0.949, 0.937, 1], dark: [0.067, 0.071, 0.071, 1] };
@@ -56,16 +59,17 @@ const sources = {
   dot: [shaders.dotVertex, shaders.dotFragment],
   icon: [shaders.iconVertex, shaders.imageFragment],
   raster: [shaders.rasterVertex, shaders.rasterFragment],
-  transit: [shaders.transitVertex, shaders.transitFragment],
-  image: [shaders.imageVertex, shaders.imageFragment],
+  still: [shaders.stillVertex, shaders.stillFragment],
 } as const;
 type Programs = Record<keyof typeof sources, Program>;
 
 /** The base map drawn from tiles: the overview and the street map past it, each source's batches as looks, and their labels. */
 type Base = { manifest: Manifest; tiles: TileStore; looks: Record<TileSource, BatchLooks>; atlas: WebGLTexture; labels: LabelLayer; plates: PlateLayer };
 /** What's drawn, once the programs are made. */
-type Layers = { programs: Programs; base: Base | null; raster: RasterLayer; images: ImageLayer; shapes: ShapeLayer };
+type Layers = { programs: Programs; base: Base | null; raster: RasterLayer; shapes: ShapeLayer; still: Still };
 
+/** How much shows of the base map's roads, and its neighbourhoods' names, under the transit layer. */
+const quietRoads = 0.6;
 /** The base map's roads and paths, but not their names. */
 const isRoad = (layer: string) => /^(road_(lines|core)|bridge_|tunnel_|highway_path)/.test(layer);
 
@@ -92,7 +96,7 @@ export class GlRenderer {
   constructor(
     private canvas: HTMLCanvasElement | OffscreenCanvas,
     private base: string | null,
-    private heard: Pick<Heard, "onChange" | "onPlates" | "onImagesLost">,
+    private heard: Pick<Heard, "onChange" | "onPlates" | "onTransit">,
     /** Its context is lost: it draws no more. */
     onLost: () => void,
   ) {
@@ -129,11 +133,10 @@ export class GlRenderer {
       programs,
       base: files && atlas && this.base ? this.makeBase(programs, this.base, files, atlas) : null,
       raster: new RasterLayer(gl, programs.raster),
-      images: new ImageLayer(gl, programs.image),
       shapes: new ShapeLayer(gl, programs),
+      still: new Still(gl, programs.still),
     };
     layers.raster.onChange = this.heard.onChange;
-    layers.images.onLost = this.heard.onImagesLost;
     this.layers = layers;
     for (const give of this.waiting.splice(0)) give(layers);
   }
@@ -180,6 +183,8 @@ export class GlRenderer {
   destroy() {
     this.layers?.base?.tiles.destroy();
     this.layers = null;
+    this.transit?.destroy();
+    this.transit = null;
     this.gl.getExtension("WEBGL_lose_context")?.loseContext();
   }
 
@@ -214,7 +219,8 @@ export class GlRenderer {
         if (!command.moving) this.platesStale = true;
         return;
       case "hidden":
-        return this.give(({ base }) => base?.labels.setHidden(command.names, command.marks));
+        this.hidden = { names: command.names, marks: command.marks };
+        return this.give(() => this.hideLabels());
       case "plates":
         this.layers?.base?.plates.add(command.images);
         return this.heard.onChange();
@@ -228,21 +234,8 @@ export class GlRenderer {
           shapes.setDraws(command.strokes, command.dots);
           base?.labels.setLines(shapes.linesUp());
         });
-      case "images":
-        return this.give(({ images }) => images.addImages(command.images));
-      case "placeImages":
-        return this.give(({ images }) => images.place(command.placement));
       case "raster":
         return this.give(({ raster }) => raster.set(command.template));
-      case "transit":
-        return this.give(({ programs }) => {
-          const { edges, kind } = command;
-          this.transitSets[kind]?.destroy();
-          delete this.transitSets[kind];
-          if (!edges) return;
-          const made = (this.transitSets[kind] = new TransitLines(this.gl, programs.transit, edges, kind));
-          if (this.transitLook) made.setLook(this.transitLook);
-        });
       case "streets":
         return this.giveStreets(command);
       case "streetLook":
@@ -251,28 +244,73 @@ export class GlRenderer {
         // The page follows the streets: some are on their way.
         void this.paintStreets();
         return;
-      case "transitLook":
-        this.transitLook = command.look;
-        for (const set of Object.values(this.transitSets)) set.setLook(command.look);
-        return;
+      case "transit":
+        return this.showTransit(command.show);
+      case "vehicles":
+        this.vehicles = command.show;
+        if (!command.show) this.layers?.still.drop();
+        return this.transit?.showVehicles(command.show);
     }
   }
 
   // -------------------------------------------------------------------------
-  // The transit layer's network (transit.ts): its corridors, made into
-  // meshes once, and how it shows.
+  // The transit layer (transit/layer.ts), while it's on.
 
-  private transitSets: Partial<Record<TransitKind, TransitLines>> = {};
-  private transitLook: TransitLook | null = null;
-  /** What's drawn of the transit layer now: the speed view's corridors while it's on, else the network's. */
-  private get transit() {
-    return (this.transitLook?.speeds ? this.transitSets.speeds : this.transitSets.network) ?? null;
+  private transit: TransitLayer | null = null;
+  private transitShow: TransitShow | null = null;
+  /** Its live vehicles, kept for it while its code comes. */
+  private vehicles: VehiclesShow | null = null;
+  /** The last of its versions the base map's labels were told of. */
+  private transitVersion = -1;
+  /** What the page has the base map's labels leave out and keep clear of: its projects' groups and dots. */
+  private hidden: { names: Set<string>; marks: Mark[] } = { names: new Set(), marks: [] };
+
+  /** Turned off, it's let go of; its code is read as it's first turned on. */
+  private showTransit(show: TransitShow | null) {
+    this.transitShow = show;
+    if (this.transit) {
+      if (show) return this.transit.show(show);
+      this.transit.destroy();
+      this.transit = null;
+      this.hideLabels();
+      return;
+    }
+    if (!show) return;
+    this.give(() => {
+      import("./transit/layer").then(
+        ({ TransitLayer }) => {
+          if (this.transit || !this.transitShow || !this.layers) return;
+          this.transit = new TransitLayer(
+            this.gl,
+            this.fades,
+            this.heard.onTransit,
+            this.heard.onChange,
+          );
+          this.transit.show(this.transitShow);
+          if (this.vehicles) this.transit.showVehicles(this.vehicles);
+          this.heard.onChange();
+        },
+        // Its code didn't come (a deploy since the page was read): the map goes on without.
+        (error) => console.error("The transit layer", error),
+      );
+    });
   }
 
-  /** The railways being built, under what runs, in either view; then what runs. */
-  private drawTransit(px: Px) {
-    this.transitSets.building?.draw(this.camera, px, this.dpr, this.dashes);
-    this.transit?.draw(this.camera, px, this.dpr, this.dashes);
+  /** The base map's labels keep off the page's groups and dots, and the transit layer, whose names they leave to it. */
+  private hideLabels() {
+    const { transit, hidden } = this;
+    this.transitVersion = transit?.version ?? -1;
+    this.layers?.base?.labels.setHidden(
+      transit?.named.size ? new Set([...hidden.names, ...transit.named]) : hidden.names,
+      transit?.keepClear.length ? [...hidden.marks, ...transit.keepClear] : hidden.marks,
+    );
+  }
+
+  /** Its stations and names placed for the view, before the labels under them are. */
+  private readyTransit() {
+    if (!this.transit) return;
+    this.transit.update(this.camera);
+    if (this.transit.version !== this.transitVersion) this.hideLabels();
   }
 
   // -------------------------------------------------------------------------
@@ -336,14 +374,15 @@ export class GlRenderer {
   /** Draws the view. */
   draw(): Drawn {
     const { gl, layers, camera } = this;
-    if (!layers) return { complete: false, tiles: 0, covered: 0, dots: 0, animating: false };
-    const { base, raster, images, shapes } = layers;
+    if (!layers) return { complete: false, tiles: 0, covered: 0, dots: 0, animating: false, glide: null, vehicles: 0 };
+    const { base, raster, shapes, still } = layers;
     const px: Px = [2 / camera.width, -2 / camera.height];
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     this.dashes.update(camera, performance.now());
-    let drawn: Omit<Drawn, "dots" | "animating"> = { complete: true, tiles: 0, covered: 1 };
+    this.readyTransit();
+    let drawn: Omit<Drawn, "dots" | "animating" | "glide" | "vehicles"> = { complete: true, tiles: 0, covered: 1 };
     let fading = false;
     if (base && !raster.on) ({ fading, ...drawn } = this.drawBase(base, px));
     else {
@@ -353,11 +392,29 @@ export class GlRenderer {
       const { complete, drawn: tiles } = raster.draw(camera);
       drawn = { complete, tiles, covered: 1 };
       this.drawStreets(false);
-      this.drawTransit(px);
+      this.transit?.drawLines(camera, px, this.dpr, this.dashes);
     }
-    images.draw(camera, px);
+    const turning = this.transit?.drawMarks(camera, px, this.dpr) ?? false;
     shapes.draw(camera, px, this.dpr, this.dashes);
-    return { ...drawn, dots: shapes.size, animating: fading || this.dashes.fading };
+    const animating = fading || turning || this.dashes.fading;
+    // Standing still, it's kept as it is for the vehicles to glide over.
+    if (this.transit?.vehiclesGlide && !this.moving && !animating) still.take(this.canvas);
+    else still.stale();
+    return { ...drawn, dots: shapes.size, animating, glide: this.vehicles && (this.transit?.drawVehicles(camera, px, this.dpr) ?? Infinity), vehicles: this.transit?.vehiclesDrawn ?? 0 };
+  }
+
+  /**
+   * Draws the vehicles alone, over the map as it was last drawn: a frame of
+   * theirs costs next to nothing while they glide and the map stands still.
+   * How long until the next (`Drawn.glide`), or null where the map is to be
+   * drawn with them.
+   */
+  glide(): number | null {
+    const { gl, layers, camera, transit } = this;
+    if (!layers || !transit || !layers.still.taken) return null;
+    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    layers.still.draw();
+    return transit.drawVehicles(camera, [2 / camera.width, -2 / camera.height], this.dpr);
   }
 
   private clear([r, g, b]: readonly number[]) {
@@ -381,18 +438,22 @@ export class GlRenderer {
     this.clearBeyond(manifest, px);
     const view = tiles.view(camera, this.heading);
     // The base map's own railways and ferries step back while the transit layer draws them, and its stations go.
-    const transit = Boolean(this.transit && this.transitLook);
+    // Its roads too, a little, and the names of neighbourhoods: it's the
+    // lines and stations that are read.
+    const { transit } = this;
     // Its roads step back as streets drawn to scale fade in over them, so
     // they don't peek out round narrower ones.
     const onStreets = streetLook.roadsBack && streets ? streetStrength(camera.zoom) : 0;
-    const roadsBack = 1 - (streetLook.gone ? 1 : 0.75) * onStreets;
-    const strength = (layer: string) => (transit && goesAway(layer) ? 0 : transit && stepsBack(layer) ? 0.35 : isRoad(layer) ? roadsBack : 1);
+    const roadsBack = (1 - (streetLook.gone ? 1 : 0.75) * onStreets) * (transit ? quietRoads : 1);
+    const strength = (layer: string) =>
+      transit && goesAway(layer) ? 0 : transit && stepsBack(layer) ? 0.35 : isRoad(layer) ? roadsBack : transit && /^place_(suburb|village|other)/.test(layer) ? quietRoads : 1;
     for (const source of ["baked", "streets"] as const) looks[source].update(tiles.batches[source], { tone, zoom, dpr, dashes: this.dashes, strength, onStreets });
     const covered = this.drawTiles(view, looks, px);
     this.drawStreets(grounded);
-    this.drawTransit(px);
+    transit?.drawLines(camera, px, dpr, this.dashes);
     if (zoom >= repeatedFrom) tiles.relabel(view.drawn);
     // The roads' plates once the map is still and all its tiles are in.
+    plates.off = Boolean(transit);
     if (!this.moving && view.complete && this.platesStale) {
       this.platesStale = false;
       plates.place(view.drawn, camera, streetStrength(camera.zoom) > 0 ? streetLook.gone : undefined);

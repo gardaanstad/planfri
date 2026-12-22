@@ -14,8 +14,8 @@ export const premultiply = ([r, g, b, a]: readonly number[], opacity = 1): Rgba 
   return [r * alpha, g * alpha, b * alpha, alpha];
 };
 
-/** Starts compiling a program; the returned function links it once needed, so the driver works on all of them at once. */
-export function compile(gl: WebGL2RenderingContext, vertex: string, fragment: string): () => Program {
+/** Starts compiling a program; the returned function links it once needed, so the driver works on all of them at once. Its `done` says whether that would wait, by KHR_parallel_shader_compile's status. */
+export function compile(gl: WebGL2RenderingContext, vertex: string, fragment: string): (() => Program) & { done: (status: number) => boolean } {
   const program = gl.createProgram()!;
   for (const [type, source] of [
     [gl.VERTEX_SHADER, vertex],
@@ -27,7 +27,7 @@ export function compile(gl: WebGL2RenderingContext, vertex: string, fragment: st
     gl.attachShader(program, shader);
   }
   gl.linkProgram(program);
-  return () => {
+  const link = () => {
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program) ?? "Link failed");
     const uniforms: Program["uniforms"] = {};
     const attributes: Program["attributes"] = {};
@@ -42,6 +42,7 @@ export function compile(gl: WebGL2RenderingContext, vertex: string, fragment: st
     }
     return { program, uniforms, attributes };
   };
+  return Object.assign(link, { done: (status: number) => Boolean(gl.getProgramParameter(program, status)) });
 }
 
 /** How a program's attributes lie in a vertex: each one's numbers, their type and where they start, in bytes. */

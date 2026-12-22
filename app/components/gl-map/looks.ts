@@ -82,7 +82,7 @@ export type BaseLook = {
   zoom: number;
   dpr: number;
   dashes: GroundDashes;
-  /** How strong a layer's lines are, where others lie over them (1, its own strength); a layer at 0 doesn't show. */
+  /** How strong a layer's lines or names are, where others lie over them (1, its own strength); a layer at 0 doesn't show. */
   strength: (layer: string) => number;
   /** How far streets drawn to scale cover the base map's roads (0–1): their names lie on those then. */
   onStreets: number;
@@ -129,7 +129,7 @@ export class BatchLooks {
         const size = (number("text-size") / 24) * (1 + 0.2 * over * Math.max(0, Math.min(1, (zoom - 16) / 2)));
         const halo = number("text-halo-width") * (1 + over);
         const edge = 0.105 / dpr;
-        const opacity = number("text-opacity");
+        const opacity = number("text-opacity") * strength(batch.layer);
         this.looks.set(row, [
           ...color("text-color", opacity, names.ink),
           ...color("text-halo-color", halo > 0 ? opacity : 0, names.halo),

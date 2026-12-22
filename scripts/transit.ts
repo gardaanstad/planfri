@@ -15,7 +15,10 @@
  *                                      OpenStreetMap's tracks)
  *
  * Run it after a timetable change (mid-December, mid-August) and commit
- * what it writes. Downloads are kept in the system's temp folder.
+ * what it writes. Downloads are kept in the system's temp folder. A line
+ * closed for works on the day read, its trains replaced by buses, comes out
+ * without its stations: what's gone since the last build is said, and
+ * `--date` reads another day.
  */
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -29,9 +32,10 @@ import {
   splitNetwork,
   type TransitBuild,
 } from "../app/lib/transit-build";
-import { type TransitFile, transitFileAddress, transitFileNames, transitFiles, type TransitNetworkIndexFile } from "../app/lib/transit";
+import { type TransitFile, transitFileAddress, transitFileNames, transitFiles, type TransitNetworkIndexFile, type TransitRailways } from "../app/lib/transit";
 import { packFeatures, type TransitPacked, unpackFeatures } from "../app/lib/transit-pack";
 import { buildConstruction } from "../app/lib/transit-construction";
+import { nameRailways } from "../app/lib/transit-railways";
 import { buildSpeeds } from "../app/lib/transit-speeds";
 
 const args = process.argv.slice(2);
@@ -100,7 +104,7 @@ const lineFields = `id publicCode name transportMode transportSubmode
     weekday: serviceJourneysForDate(date: "${weekday}") { id }
     saturday: serviceJourneysForDate(date: "${saturday}") { id }
     pointsOnLink { points }
-    quays { latitude longitude stopPlace { id name latitude longitude parent { id name } } }
+    quays { latitude longitude stopPlace { id name latitude longitude transportMode parent { id name } } }
   }`;
 
 async function readLines(): Promise<EnturLine[]> {
@@ -213,7 +217,7 @@ function written(): Omit<TransitBuild, "report"> {
       features: [...served<Network>("edges").features, ...marks].sort((a, b) => (a.id ?? 0) - (b.id ?? 0)),
     };
   }
-  return { network, index: served("lines"), sections: served("sections") };
+  return { network, index: served("lines"), sections: served("sections"), routes: served("routes") };
 }
 
 async function downloaded() {
@@ -236,23 +240,37 @@ async function osmTracks() {
 }
 
 const build = split || speedsOnly ? { ...written(), tracks: null } : await downloaded();
-const { network, index, sections } = build;
+const { network, index, sections, routes } = build;
 const servedNetwork = splitNetwork(network);
 // The speed limits, read onto the corridors as served, and the railways
 // being built; kept as they were where nothing is downloaded.
 type Features = Parameters<typeof packFeatures>[0];
 let speeds: Features;
 let construction: Features;
+let railways: TransitRailways;
 if (split) {
   speeds = served("speeds");
   construction = served("construction");
+  railways = served("railways");
 } else {
-  const read = buildSpeeds(servedNetwork.edges.features, build.tracks ?? (await osmTracks()));
+  const tracks = build.tracks ?? (await osmTracks());
+  const read = buildSpeeds(servedNetwork.edges.features, tracks);
   console.log(read.report);
+  railways = nameRailways(servedNetwork.edges.features, tracks);
+  console.log(`railways: ${[...new Set(railways.map(([name]) => name))].sort().join(", ")}`);
   speeds = read.speeds as Features;
   const built = buildConstruction(await cached("osm-construction.json", () => overpass<OsmTrack>(constructionQuery)));
   console.log(built.report);
   construction = built.construction as Features;
+}
+/** The stations of what runs on rails, by mode and name. */
+const railStations = (marks: Features) =>
+  new Set(marks.features.flatMap(({ properties: p }) => (p.k === "s" && p.m !== "ferry" ? [`${p.name} (${p.m})`] : [])));
+if (!split && existsSync(join(out, transitFiles.marks))) {
+  const [before, now] = [railStations(served<Features>("marks")), railStations(servedNetwork.marks)];
+  const [gone, added] = [[...before].filter((station) => !now.has(station)), [...now].filter((station) => !before.has(station))];
+  console.log(`Since the last build, gone: ${gone.join(", ") || "none"}; new: ${added.join(", ") || "none"}.`);
+  if (gone.length > 3) console.warn(`That's many: is a line closed on ${weekday}? Try another --date.`);
 }
 mkdirSync(join(out, "transit"), { recursive: true });
 const files: Record<TransitFile, string> = {
@@ -261,6 +279,8 @@ const files: Record<TransitFile, string> = {
   networkIndex: JSON.stringify(servedNetwork.index),
   lines: JSON.stringify(index),
   sections: JSON.stringify(sections),
+  routes: JSON.stringify(routes),
+  railways: JSON.stringify(railways),
   speeds: JSON.stringify(packFeatures(speeds)),
   construction: JSON.stringify(packFeatures(construction)),
 };

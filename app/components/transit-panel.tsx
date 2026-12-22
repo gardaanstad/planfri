@@ -1,6 +1,6 @@
 "use client";
-import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
-import { ChevronDown, CloudOff, RefreshCw, TrainFront, TriangleAlert } from "lucide-react";
+import { type ReactNode, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { ChevronDown, ChevronRight, CloudOff, RefreshCw, TrainFront, TriangleAlert } from "lucide-react";
 import { cx } from "../lib/cn";
 import {
   type Departure,
@@ -9,6 +9,8 @@ import {
   type LineService,
   type LineServices,
   readDepartures,
+  type LineDay,
+  readLineDay,
   readLineDepartures,
   readLineServices,
   readSectionServices,
@@ -25,10 +27,17 @@ import {
   transitModeColors,
   transitModeLabels,
 } from "../lib/transit";
-import { tabLabel, underHeader, panelScroll } from "../lib/ui";
+import { finishYear, type ListProject, projectHref } from "../lib/data";
+import { standingLabel } from "../lib/timeline";
+import type { ProjectTracks } from "../lib/transit-projects";
+import { projectsAlong, type Routes, tripsInWords } from "../lib/transit-routes";
+import { keyboardFocused, panelScroll, statusTone, tabLabel, underHeader } from "../lib/ui";
 import EmptyState, { EmptyAction, LoadingState } from "./empty-state";
 import { PanelHeader } from "./panel";
-import type { TransitSection, TransitStation } from "./map-api";
+import { openInPlace } from "./project-card";
+import { useOpenVehicle } from "./open-vehicle";
+import { MadeBy } from "./transit-made-by";
+import type { TransitPick, TransitSection, TransitStation } from "./map-api";
 
 // Read again this often while open, and the minutes counted down between.
 const refreshEvery = 30_000;
@@ -39,8 +48,8 @@ const shown = 12;
 const notUpdated = "ikke oppdatert, prøver igjen";
 
 /** What the panel lists: the next departures, or every line and how often it runs. */
-export type TransitView = "departures" | "lines";
-const views: { id: TransitView; label: string }[] = [
+export type StationTab = "departures" | "lines";
+const tabs: { id: StationTab; label: string }[] = [
   { id: "departures", label: "Avganger" },
   { id: "lines", label: "Linjer" },
 ];
@@ -139,6 +148,9 @@ function poll(read: (signal: AbortSignal) => Promise<void>, onFail: () => void) 
   };
 }
 
+/** A mouse over a row, not the one browsers make up where a finger just tapped, as the sheet slides in under it. */
+const hovers = (event: { pointerType: string }) => event.pointerType === "mouse" && matchMedia("(hover: hover)").matches;
+
 /** Brings `line` out on the map as it changes, and none once closed. */
 function useHighlight(line: string | null, onHighlight: (line: string | null) => void) {
   const report = useEffectEvent(onHighlight);
@@ -186,49 +198,100 @@ const rowWash = cx(
 
 /**
  * A line and how often it runs, as a row that brings the line out on the
- * map while hovered and keeps it out once pressed.
+ * map while hovered, and opens it whole; one the map doesn't draw (a bus)
+ * only says so.
  */
 function ServiceRow({
   service,
   lines,
   minutes,
-  kept,
   onHover,
-  onKeep,
+  onOpen,
 }: {
   service: LineService;
   lines: Map<string, TransitLine> | null;
   /** The window's length, for its frequency. */
   minutes: number;
-  kept: boolean;
   onHover: (line: string | null) => void;
-  onKeep: (kept: boolean) => void;
+  onOpen?: () => void;
 }) {
+  const content = (
+    <>
+      <Badge line={service.line} lines={lines} />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-body text-ink">{service.destination}</span>
+        {service.also.length > 0 && (
+          <span className="block truncate text-xs text-muted">
+            også {service.also.join(", ")}
+          </span>
+        )}
+      </span>
+      <span className={rowEnd}>{frequency(service, minutes)}</span>
+    </>
+  );
   return (
     <li className="border-b border-border" data-line-service="">
-      <button
-        type="button"
-        aria-pressed={kept}
-        className={cx(rowBody, rowWash)}
-        onPointerEnter={(event) => {
-          if (event.pointerType === "mouse") onHover(service.line.id);
-        }}
-        onFocus={() => onHover(service.line.id)}
-        onBlur={() => onHover(null)}
-        onClick={() => onKeep(!kept)}
-      >
-        <Badge line={service.line} lines={lines} />
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-body text-ink">{service.destination}</span>
-          {service.also.length > 0 && (
-            <span className="block truncate text-xs text-muted">
-              også {service.also.join(", ")}
-            </span>
-          )}
-        </span>
-        <span className={rowEnd}>{frequency(service, minutes)}</span>
-      </button>
+      {onOpen ? (
+        <button
+          type="button"
+          className={cx(rowBody, rowWash)}
+          onPointerEnter={(event) => {
+            if (hovers(event)) onHover(service.line.id);
+          }}
+          onFocus={(event) => keyboardFocused(event.currentTarget) && onHover(service.line.id)}
+          onBlur={() => onHover(null)}
+          onClick={onOpen}
+        >
+          {content}
+          <ChevronRight size={16} className="-ml-1.5 shrink-0 text-muted" aria-hidden="true" />
+        </button>
+      ) : (
+        <div className={cx(rowBody, "pr-5.5")}>{content}</div>
+      )}
     </li>
+  );
+}
+
+/** Projects at hand on the map, each a row that opens it, and marks the track it made while pointed at: a line's, a station's or a stretch's. */
+function NearbyProjects({ title, projects, onProject, onPointProject }: { title: string; projects: ListProject[] } & Pick<PanelProps, "onProject" | "onPointProject">) {
+  const [all, setAll] = useState(false);
+  if (!projects.length) return null;
+  const shown = all ? projects : projects.slice(0, 5);
+  return (
+    <section className="mt-7" data-transit-projects="">
+      <h3 className="text-item">{title}</h3>
+      <ul className="mt-1">
+        {shown.map((project) => {
+          const year = finishYear(project);
+          return (
+            <li key={project.id} className="border-b border-border">
+              <a
+                href={projectHref(project.id, project.slug)}
+                className={cx(rowBody, rowWash, "no-underline")}
+                onClick={(event) => openInPlace(event, () => onProject(project.id))}
+                onPointerEnter={(event) => {
+                  if (hovers(event)) onPointProject(project.id);
+                }}
+                onPointerLeave={() => onPointProject(null)}
+                onFocus={(event) => keyboardFocused(event.currentTarget) && onPointProject(project.id)}
+                onBlur={() => onPointProject(null)}
+              >
+                <span className={cx(statusTone[project.status].mark, "mx-1")} aria-hidden="true" />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-body text-ink">{project.title}</span>
+                  <span className="block truncate text-xs text-muted">{project.status === "completed" ? [standingLabel(project), year].filter(Boolean).join(" ") : [standingLabel(project), year && `ferdig ${year}`].filter(Boolean).join(" · ")}</span>
+                </span>
+              </a>
+            </li>
+          );
+        })}
+      </ul>
+      {projects.length > shown.length && (
+        <button type="button" className="mt-2 flex min-h-9 items-center text-ui text-muted hover:text-ink" onClick={() => setAll(true)} data-press="">
+          Vis alle {projects.length}
+        </button>
+      )}
+    </section>
   );
 }
 
@@ -270,9 +333,9 @@ function DepartureRow({
         className={cx(rowBody, rowWash)}
         data-trip={departure.key}
         onPointerEnter={(event) => {
-          if (event.pointerType === "mouse") onHover(departure.line.id);
+          if (hovers(event)) onHover(departure.line.id);
         }}
-        onFocus={() => onHover(departure.line.id)}
+        onFocus={(event) => keyboardFocused(event.currentTarget) && onHover(departure.line.id)}
         onBlur={() => onHover(null)}
         onClick={onOpen}
       >
@@ -644,38 +707,39 @@ const byLine = (a: LineService, b: LineService) =>
  * on desktop, a sheet on phones): its next departures, live from Entur and
  * read again every half minute (the minutes counting down between), or
  * every line leaving it and how often, on an ordinary weekday. Hovering a
- * line brings it out on the map; in the lines, a press keeps it out.
- * Self-contained inside a `Panel`.
+ * line brings it out on the map; in the lines, a press opens it. Under
+ * them, the transit projects by the station.
  */
-export function TransitPanel({
+function StationPanel({
   station,
   lines,
   view,
   onView,
+  projects,
+  tracks,
+  onProject,
+  onPointProject,
   onHighlight,
-}: {
+  onOpen,
+  onBack,
+}: PanelProps & {
   station: TransitStation;
-  lines: Map<string, TransitLine> | null;
-  view: TransitView;
-  onView: (view: TransitView) => void;
-  /** The line to bring out on the map, or none. */
-  onHighlight: (line: string | null) => void;
+  view: StationTab;
+  onView: (view: StationTab) => void;
 }) {
+  const near = useMemo(() => tracks?.atStation(station.point) ?? projectsAlong([station.point], projects), [station.point, projects, tracks]);
   const [board, setBoard] = useState<{ id: string; departures: Departure[] } | null>(null);
   const [boardFailed, setBoardFailed] = useState(false);
   const [services, setServices] = useState<(LineServices & { id: string }) | null>(null);
   const [servicesFailed, setServicesFailed] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [attempt, setAttempt] = useState(0);
-  // A line pressed in the list stays out on the map; one hovered shows
-  // over it while hovered.
-  const [kept, setKept] = useState<string | null>(null);
+  // The line hovered in the list is out on the map.
   const [hovered, setHovered] = useState<string | null>(null);
   // A departure opened to its whole trip; its line stays out on the map.
   const [trip, setTrip] = useState<Departure | null>(null);
   const opened = useRef<string | null>(null);
-  const highlight = hovered ?? trip?.line.id ?? (view === "lines" ? kept : null);
-  useHighlight(highlight, onHighlight);
+  useHighlight(hovered ?? trip?.line.id ?? null, onHighlight);
 
   // Not while a trip covers it: read again on coming back to it.
   const boardShown = view === "departures" && !trip;
@@ -764,7 +828,7 @@ export function TransitPanel({
       className="flex min-h-0 flex-1 flex-col"
       data-transit-panel=""
     >
-      <PanelHeader id={`${id}-title`} title={station.name} />
+      <PanelHeader id={`${id}-title`} title={station.name} onBack={onBack} />
       <HoverScroll rows="[data-departure], [data-line-service]" onLeave={() => setHovered(null)}>
         <p className="text-xs text-muted">
           {[...modes.map((mode) => modeNames[mode]), note].join(" · ")}
@@ -782,7 +846,7 @@ export function TransitPanel({
             document.getElementById(`${id}-${next}-tab`)?.focus();
           }}
         >
-          {views.map(({ id: tab, label }, index) => (
+          {tabs.map(({ id: tab, label }, index) => (
             <button
               key={tab}
               type="button"
@@ -854,9 +918,8 @@ export function TransitPanel({
                       service={row}
                       lines={lines}
                       minutes={minutes}
-                      kept={kept === row.line.id}
                       onHover={setHovered}
-                      onKeep={(on) => setKept(on ? row.line.id : null)}
+                      onOpen={lines?.has(row.line.id) ? () => onOpen({ kind: "line", id: row.line.id }) : undefined}
                     />
                   ))}
                 </ul>
@@ -864,6 +927,7 @@ export function TransitPanel({
             </>
           )}
         </div>
+        {(upcoming || listed) && <NearbyProjects title="Prosjekter ved stasjonen" projects={near} onProject={onProject} onPointProject={onPointProject} />}
       </HoverScroll>
     </section>
   );
@@ -876,25 +940,22 @@ export function TransitPanel({
  * the stop on one side with the other next, so trains passing the
  * stations by count where they run, and lines that run there at other
  * times are named under the rest. Its lines are out on the map while
- * it's open; hovering one brings it out alone, a press keeps it out.
+ * it's open; hovering one brings it out alone, a press opens it. Where a
+ * project made the track that was pressed, the panel is its: its title, its
+ * story, its whole length marked on the map; the stretch's trains come
+ * under it, and others' projects on the stretch last.
  */
-export function TransitSectionPanel({
-  section,
-  lines,
-  onHighlight,
-}: {
-  section: TransitSection;
-  lines: Map<string, TransitLine> | null;
-  /** The line to bring out on the map, or none. */
-  onHighlight: (line: string | null) => void;
-}) {
+function SectionPanel({ section, lines, tracks, onProject, onPointProject, onHighlight, onOpen, onBack }: PanelProps & { section: TransitSection }) {
+  const { maker, others, railway } = useMemo(() => {
+    const { here, along } = tracks?.on(section) ?? { here: [], along: [] };
+    const maker = here[0]?.status === "completed" ? here[0] : null;
+    return { maker, others: [...here, ...along].filter((project) => project !== maker), railway: tracks?.railwayAt(section.corridor, section.point) ?? null };
+  }, [tracks, section]);
   const [services, setServices] = useState<SectionServices | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const [kept, setKept] = useState<string | null>(null);
   const [hovered, setHovered] = useState<string | null>(null);
-  const highlight = hovered ?? kept;
-  useHighlight(highlight, onHighlight);
+  useHighlight(hovered, onHighlight);
   // A new stretch is a new panel (keyed), so this reads once, and again
   // to retry.
   useEffect(() => {
@@ -927,6 +988,7 @@ export function TransitSectionPanel({
     .sort((a, b) => natural.compare(a.code, b.code));
   const modes = [...new Set(section.lines.map((line) => lines?.get(line.id)?.mode ?? section.mode))];
   const id = `transit-${section.id.replace(/\W/g, "")}`;
+  const hours = `hverdager kl. ${services?.from ?? 7}–${services?.to ?? 19}`;
 
   return (
     <section
@@ -935,13 +997,16 @@ export function TransitSectionPanel({
       className="flex min-h-0 flex-1 flex-col"
       data-transit-section=""
     >
-      <PanelHeader id={`${id}-title`} title={title} />
+      <PanelHeader id={`${id}-title`} title={maker?.title ?? title} wrap={Boolean(maker)} onBack={onBack} />
       <HoverScroll rows="[data-line-service]" onLeave={() => setHovered(null)}>
-        <p className="text-xs text-muted">
-          {[
-            ...modes.map((mode) => modeNames[mode]),
-            `hverdager kl. ${services?.from ?? 7}–${services?.to ?? 19}`,
-          ].join(" · ")}
+        {maker && (
+          <>
+            <MadeBy key={maker.id} project={maker} length={tracks?.lengthOf(maker.id) ?? null} onProject={onProject} />
+            <h2 className="mt-9 text-heading text-ink">Avganger</h2>
+          </>
+        )}
+        <p className={cx("text-xs text-muted", maker && "mt-0.5")}>
+          {[...(maker ? [title] : modes.map((mode) => modeNames[mode])), railway !== maker?.title && railway, hours].filter(Boolean).join(" · ")}
         </p>
         {!services && !failed && <LoadingState className="min-h-48">Henter linjene …</LoadingState>}
         {failed && !services && <Failed retry={() => setAttempt((n) => n + 1)} />}
@@ -965,9 +1030,8 @@ export function TransitSectionPanel({
                   service={row}
                   lines={lines}
                   minutes={minutes}
-                  kept={kept === row.line.id}
                   onHover={setHovered}
-                  onKeep={(on) => setKept(on ? row.line.id : null)}
+                  onOpen={lines?.has(row.line.id) ? () => onOpen({ kind: "line", id: row.line.id }) : undefined}
                 />
               ))}
             </ul>
@@ -979,7 +1043,169 @@ export function TransitSectionPanel({
             {idle.map((line) => line.code || modeNames[line.mode]).join(", ")}
           </p>
         )}
+        <NearbyProjects title={maker ? "Flere prosjekter på strekningen" : "Prosjekter på strekningen"} projects={others} onProject={onProject} onPointProject={onPointProject} />
       </HoverScroll>
     </section>
   );
+}
+
+/** What a panel of the layer's is given, whatever it's of. */
+type PanelProps = {
+  lines: Map<string, TransitLine> | null;
+  projects: readonly ListProject[];
+  /** Which project made each stretch of track, once found. */
+  tracks: ProjectTracks | null;
+  onProject: (id: string) => void;
+  /** A project pointed at, to mark its track on the map, or none. */
+  onPointProject: (id: string | null) => void;
+  /** The line to bring out on the map, or none. */
+  onHighlight: (line: string | null) => void;
+  /** Opens another from here. */
+  onOpen: (pick: TransitPick) => void;
+  /** Steps back to what this was opened from, if it was. */
+  onBack?: () => void;
+};
+
+/** How many of a stop's other lines are named beside it. */
+const changesShown = 4;
+
+/**
+ * A line, whole: how often it runs and how long it takes, on an ordinary
+ * weekday; its stations from one end to the other, down a rail in its
+ * colour, each with the minutes to it and the other lines to change to,
+ * and opened by a press; and the transit projects along it. It's out on the
+ * map while this is open, its stations named there; one hovered here is
+ * another line's.
+ */
+function LinePanel({ id, lines, routes, projects, tracks, onProject, onPointProject, onHighlight, onOpen, onBack }: PanelProps & { id: string; routes: Routes | null }) {
+  const line = lines?.get(id);
+  const route = useMemo(() => routes?.of(id) ?? null, [routes, id]);
+  // From the end its name begins with.
+  const stops = useMemo(() => {
+    const own = route?.stops;
+    const end = own?.at(-1)?.name.split(" ")[0];
+    return own && line && end && line.name.startsWith(end) ? own.toReversed() : own;
+  }, [route, line]);
+  const [day, setDay] = useState<LineDay | null>(null);
+  useHighlight(null, onHighlight);
+  // Read at its middle, where it runs the most and both ways go on.
+  useEffect(() => {
+    if (!stops?.length) return;
+    const controller = new AbortController();
+    readLineDay(id, stops[Math.floor(stops.length / 2)].id, stops.map((stop) => stop.id), controller.signal)
+      .then(setDay)
+      .catch(() => {
+        // What the map's own files say of it stands.
+      });
+    return () => controller.abort();
+  }, [id, stops]);
+  const along = useMemo(() => {
+    const points = stops?.map((stop) => stop.point) ?? [];
+    return tracks?.alongLine(id, points) ?? projectsAlong(points, projects);
+  }, [id, stops, projects, tracks]);
+  if (!line) return null;
+  const [first, last] = [stops?.[0], stops?.at(-1)];
+  const way = lineName(line) || (first && last ? `${first.name} – ${last.name}` : "");
+  const busiest = day?.services.slice().sort((a, b) => b.count - a.count)[0];
+  const takes = day?.minutes.at(-1);
+  const facts = [
+    { label: `hverdager kl. ${day?.from ?? 7}–${day?.to ?? 19}`, value: busiest && day ? frequency(busiest, (day.to - day.from) * 60) : route ? tripsInWords(route.trips) : "" },
+    ...(takes ? [{ label: "ende til ende", value: duration(takes) }] : []),
+    ...(stops ? [{ label: line.mode === "ferry" ? "anløp" : line.mode === "tram" ? "holdeplasser" : "stasjoner", value: String(new Set(stops.map((stop) => stop.id)).size) }] : []),
+  ].filter(({ value }) => value);
+  const heading = `transit-line-${id.replace(/\W/g, "")}`;
+  return (
+    <section aria-labelledby={heading} className="flex min-h-0 flex-1 flex-col" data-transit-line={id}>
+      <PanelHeader id={heading} title={modeNames[line.mode]} icon={line.code ? <Badge line={{ ...line, color: line.color }} lines={lines} /> : undefined} onBack={onBack} />
+      <div className={cx(panelScroll, underHeader)} data-drawer-scroll>
+        <p className="text-item text-ink">{way}</p>
+        {facts.length > 0 && (
+          <dl className="mt-3 flex rounded-xl bg-surface-muted py-3 text-ui">
+            {facts.map(({ label, value }, index) => (
+              <div key={label} className={cx("flex min-w-0 flex-col px-3", index === 0 && "flex-1", index > 0 && "border-l border-border-strong/70")}>
+                <dt className="truncate text-xs text-muted">{label}</dt>
+                <dd className="order-first text-item leading-tight whitespace-nowrap text-ink tabular-nums">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+        {!stops && <LoadingState className="min-h-48">Henter linja …</LoadingState>}
+        {stops && (
+          <ol className="mt-4" aria-label="Stoppene på linja">
+            {stops.map((stop, index) => {
+              const ends = index === 0 || index === stops.length - 1;
+              const minutes = day?.minutes[index] ?? null;
+              const changes = (routes?.at(stop.id) ?? [])
+                .flatMap((other) => (other === id ? [] : (lines?.get(other) ?? [])))
+                .filter((other) => other.code)
+                // Its own mode's first: across the platform.
+                .sort((a, b) => Number(b.mode === line.mode) - Number(a.mode === line.mode) || modeOrder.indexOf(a.mode) - modeOrder.indexOf(b.mode) || natural.compare(a.code, b.code));
+              return (
+                <li key={`${stop.id}-${index}`} data-line-stop="">
+                  <button
+                    type="button"
+                    className={cx(rowWash, "grid min-h-10 w-full grid-cols-[1.25rem_1fr_auto] items-center gap-x-3 text-left before:inset-y-0.5")}
+                    onClick={() => onOpen({ kind: "station", id: stop.id, name: stop.name, mode: line.mode, point: stop.point })}
+                  >
+                    <span className="relative flex h-full items-center justify-center self-stretch" aria-hidden="true">
+                      <span className={cx("absolute w-1.5", index === 0 ? "top-1/2 bottom-0" : index === stops.length - 1 ? "top-0 bottom-1/2" : "inset-y-0")} style={{ background: line.color }} />
+                      <span className={cx("relative rounded-full border-[2.5px] bg-surface", ends ? "size-4" : "size-3")} style={{ borderColor: ends ? "var(--color-ink)" : "color-mix(in srgb, var(--color-ink) 78%, transparent)" }} />
+                    </span>
+                    <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 py-1.5">
+                      <span className={cx("min-w-0 truncate text-body text-ink", ends && "font-semibold")}>{stop.name}</span>
+                      {changes.length > 0 && (
+                        <span className="flex items-center gap-1" aria-label={`Bytte til ${changes.map((other) => other.code).join(", ")}`}>
+                          {changes.slice(0, changesShown).map((other) => (
+                            <span key={other.id} className="inline-flex h-4 min-w-4 items-center justify-center rounded-sm px-1 text-2xs leading-none font-semibold tabular-nums" style={{ background: other.color, color: textOn(other.color) }}>
+                              {other.code}
+                            </span>
+                          ))}
+                          {changes.length > changesShown && <span className="text-2xs text-muted">+{changes.length - changesShown}</span>}
+                        </span>
+                      )}
+                    </span>
+                    <span className="text-xs text-muted tabular-nums">{minutes === null ? "" : index === 0 ? "0 min" : minutes}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+        )}
+        <NearbyProjects title="Prosjekter langs linja" projects={along} onProject={onProject} onPointProject={onPointProject} />
+      </div>
+    </section>
+  );
+}
+
+/** What's picked on the transit layer, inside a `Panel`: a station, a stretch of line, or a line. */
+/**
+ * A live vehicle, on phones, in a small sheet of its own: where it's going,
+ * its line, and how it's running. All of it shows at once; folded, its
+ * header alone.
+ */
+function VehiclePanel() {
+  const facts = useOpenVehicle();
+  if (!facts) return null;
+  const { mode, code, color, destination, line, origin, status, late, occupancy, about } = facts;
+  return (
+    <section aria-label={`${modeNames[mode]} ${code}`} className="flex min-h-0 flex-1 flex-col" data-transit-vehicle="">
+      <PanelHeader title={destination ?? modeNames[mode]} icon={<Badge line={{ id: "", mode, code, color }} lines={null} />} />
+      <div className={cx(panelScroll, underHeader)} data-drawer-scroll>
+        {/* Below the sheet's edge while it's folded. */}
+        <p className="mt-1.5 truncate text-sm leading-5 text-ink-soft">{[line, origin && `fra ${origin}`].filter(Boolean).join(" · ") || modeNames[mode]}</p>
+        <p className="truncate text-sm leading-5 text-muted tabular-nums">
+          <span className={cx("font-medium", late ? "text-warning" : "text-accent")}>{status}</span>
+          {[occupancy, about].filter(Boolean).map((fact) => ` · ${fact}`)}
+        </p>
+      </div>
+    </section>
+  );
+}
+
+export function TransitPanel({ pick, routes, tab, onTab, ...props }: PanelProps & { pick: TransitPick; routes: Routes | null; tab: StationTab; onTab: (tab: StationTab) => void }) {
+  // Another of its kind reads afresh.
+  if (pick.kind === "section") return <SectionPanel key={pick.id} section={pick} {...props} />;
+  if (pick.kind === "vehicle") return <VehiclePanel />;
+  if (pick.kind === "line") return <LinePanel key={pick.id} id={pick.id} routes={routes} {...props} />;
+  return <StationPanel key={pick.id} station={pick} view={tab} onView={onTab} {...props} />;
 }

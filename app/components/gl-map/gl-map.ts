@@ -9,18 +9,17 @@ import type { Tone } from "../../lib/baked-tiles";
 import { laidOut } from "../../lib/laid-out";
 import type { MapSurface, SurfaceMarker } from "../map-surface";
 import { type Covered, pointOf, sightOf, worldOf } from "../map-view";
-import type { PageImage } from "./atlas";
 import { type Camera, cornerOf, screenOf, worldAt } from "./camera";
 import type { Command } from "./commands";
 import { Engine, takeWarmed } from "./engine";
 import { easeOut, flightPath, type Place, type Spot } from "./flight";
 import { Hand } from "./hand";
-import type { ImagePlacement } from "./images";
 import type { Mark } from "./label-layer";
 import type { Drawn } from "./renderer";
 import type { Geometry, ProjectDot, ProjectStroke } from "./shapes";
 import type { StreetGroup, StreetLook } from "./streets";
-import type { TransitEdge, TransitKind, TransitLook } from "./transit";
+import type { TransitHeard, TransitShow } from "./transit/layer";
+import type { VehiclesShow } from "./transit/vehicles";
 import type { StreetMesh } from "../../lib/street-draw";
 
 export type GlMapEvent =
@@ -37,7 +36,7 @@ export type GlMapEvent =
   | "click"
   | "gesturestart"
   | "usermove"
-  | "imageslost"
+  | "transit"
   | "error";
 
 export type PointEvent = Spot & { original: Event };
@@ -164,7 +163,7 @@ export class GlMap {
     engine.tell({ type: "size", camera: this.camera, dpr: engine.dpr });
     engine.onChange = () => this.request();
     engine.onDrawn = (drawn, camera) => this.drawn(drawn, camera);
-    engine.onImagesLost = () => this.emit("imageslost");
+    engine.onTransit = (message: TransitHeard) => this.emit("transit", message);
     engine.onLoad = () => {
       if (this.removed) return;
       this.emit("load");
@@ -493,12 +492,8 @@ export class GlMap {
     this.engine.tell({ type: "camera", camera: this.camera, heading: this.heading() });
   }
 
-  /** The view the last frame drew, as the frame shows it (a worker's frame may lag the hand). */
-  drawnCamera: Camera | null = null;
-
   /** A frame drawn, here or in the worker: the map is idle once all it needs is in and it's still. */
   private drawn(drawn: Drawn, camera: Camera) {
-    this.drawnCamera = camera;
     this.emit("render", drawn);
     const latest = (["x", "y", "zoom", "width", "height"] as const).every((key) => camera[key] === this.camera[key]);
     const resting = drawn.complete && latest && !this.isMoving();
@@ -526,21 +521,15 @@ export class GlMap {
   setRaster(template: string | null) {
     this.show({ type: "raster", template });
   }
-  /** Images the page drew for it to place (images.ts), handed over. */
-  addImages(images: PageImage[]) {
-    this.engine.tell({ type: "images", images }, images.map((image) => image.bitmap));
+  /** How the transit layer stands, or null while it's off ("transit" says as it's drawn, and which names it shows). */
+  setTransit(show: TransitShow | null) {
+    this.show({ type: "transit", show });
   }
-  /** Where the page's images go: a ladder of sizes by zoom, and each placed. */
-  placeImages(placement: ImagePlacement) {
-    this.show({ type: "placeImages", placement });
-  }
-  /** The transit network's corridors (gl-transit.ts), or the speed view's (`kind`), or null for none. */
-  setTransit(edges: TransitEdge[] | null, kind: TransitKind = "network") {
-    this.show({ type: "transit", edges, kind });
-  }
-  /** How the transit network shows: its tone, stepped back, lines brought out. */
-  setTransitLook(look: TransitLook) {
-    this.show({ type: "transitLook", look });
+
+  /** The transit layer's live vehicles, where each is and goes, or null while they're hidden. The map stays as it is, idle if it was. */
+  setVehicles(show: VehiclesShow | null) {
+    this.engine.tell({ type: "vehicles", show });
+    if (this.engine.local || !show) this.request();
   }
 
   /** A group's streets as last given, by key. */
@@ -578,14 +567,9 @@ export class GlMap {
     this.show({ type: "draws", strokes: all.flatMap((overlay) => overlay.strokes), dots: all.flatMap((overlay) => overlay.dots) });
   }
 
-  /** What the base map's labels keep clear of, by what asks: the projects' groups and dots, the transit layer's marks. */
-  private hidden = new Map<"projects" | "transit", { names: Set<string>; marks: Mark[] }>();
-
-  /** City labels to leave out, and boxes the base map's labels keep clear of, from the projects or the transit layer. */
-  setHidden(names: Set<string>, marks: Mark[], from: "projects" | "transit" = "projects") {
-    this.hidden.set(from, { names, marks });
-    const all = [...this.hidden.values()];
-    this.show({ type: "hidden", names: new Set(all.flatMap((each) => [...each.names])), marks: all.flatMap((each) => each.marks) });
+  /** City labels to leave out, and boxes the base map's labels keep clear of: the projects' groups and dots. */
+  setHidden(names: Set<string>, marks: Mark[]) {
+    this.show({ type: "hidden", names, marks });
   }
 
   resize() {

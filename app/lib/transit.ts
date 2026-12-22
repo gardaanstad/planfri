@@ -107,7 +107,8 @@ export type TransitIndex = {
  *   side by side as strands, `n` of them. Strand `i` (0 is leftmost along
  *   the line's direction) has colour `c{i}` and its lines' ids in `l{i}`,
  *   each between bars (`|RUT:Line:1|RUT:Line:2|`), so a filter can find a
- *   line with `in`. `b` names the corridor's line badge image.
+ *   line with `in`. `b` names the corridor's line badge image, and `f` is
+ *   how many trips run it on an ordinary weekday, both ways.
  * - `s`, a station: where it sits on its corridor, turned across it (`a`,
  *   degrees clockwise from north, the corridor's own bearing) and as wide as
  *   the strands there (`n`). `p` is the stop place departures are read for,
@@ -139,6 +140,8 @@ export const transitFileNames = {
   networkIndex: "network-index",
   lines: "lines",
   sections: "sections",
+  routes: "routes",
+  railways: "railways",
   speeds: "speeds",
   construction: "construction",
 };
@@ -189,6 +192,25 @@ export type TransitSections = {
    */
   corridors: number[][][];
 };
+
+/**
+ * public/transit/routes.json: where each line goes. Its stations from one
+ * end to the other, by their places in `stations`, after how many trips it
+ * makes on an ordinary weekday, both ways, where it runs the most.
+ */
+export type TransitRoutes = {
+  /** A station's stop place (as a station feature's `p`), name, longitude and latitude. */
+  stations: [id: string, name: string, lon: number, lat: number][];
+  /** By Entur's line id. */
+  lines: Record<string, [trips: number, ...stations: number[]]>;
+};
+
+/**
+ * public/transit/railways.json: the railways' own names (transit-railways.ts):
+ * each stretch of one on a corridor, by the corridor's `id` and the points
+ * of it the stretch runs from and to.
+ */
+export type TransitRailways = [name: string, edge: number, from: number, to: number][];
 
 /**
  * public/transit/speeds.json: the railways' speed limits, read off
@@ -249,22 +271,59 @@ export const speedScale: Record<"light" | "dark", [kmh: number, color: string][]
  */
 export const speedUnknown = { light: "#6e7b85", dark: "#8d99a3" };
 
-/** A speed limit's colour, between the scale's steps as the map blends them. */
-export function speedColor(kmh: number, tone: "light" | "dark" = "light") {
-  const scale = speedScale[tone];
-  if (!kmh) return speedUnknown[tone];
-  if (kmh <= scale[0][0]) return scale[0][1];
+/** A scale's colour at a value, blended between its steps. */
+function blended(scale: [value: number, color: string][], value: number) {
+  if (value <= scale[0][0]) return scale[0][1];
   for (let i = 1; i < scale.length; i++) {
     const [v2, c2] = scale[i];
-    if (kmh > v2) continue;
+    if (value > v2) continue;
     const [v1, c1] = scale[i - 1];
-    const t = (kmh - v1) / (v2 - v1);
+    const t = (value - v1) / (v2 - v1);
     const channel = (color: string, k: number) => parseInt(color.slice(1 + k * 2, 3 + k * 2), 16);
     return `#${[0, 1, 2]
       .map((k) => Math.round(channel(c1, k) + (channel(c2, k) - channel(c1, k)) * t).toString(16).padStart(2, "0"))
       .join("")}`;
   }
   return scale[scale.length - 1][1];
+}
+
+/** A speed limit's colour, between the scale's steps as the map blends them. */
+export const speedColor = (kmh: number, tone: "light" | "dark" = "light") => (kmh ? blended(speedScale[tone], kmh) : speedUnknown[tone]);
+
+/**
+ * How often a line runs, from now and then to every other minute, by trips
+ * an hour each way: one hue, lighter to deeper (on the dark map, deeper to
+ * lighter), apart from the speed limits' many.
+ */
+export const frequencyScale: Record<"light" | "dark", [perHour: number, color: string][]> = {
+  light: [
+    [0.25, "#b9a9d6"],
+    [1, "#9d84cc"],
+    [2, "#8461c0"],
+    [4, "#6d41b0"],
+    [8, "#552795"],
+    [16, "#3b1272"],
+    [30, "#26074d"],
+  ],
+  dark: [
+    [0.25, "#54417a"],
+    [1, "#6d53a3"],
+    [2, "#876bc6"],
+    [4, "#a287e0"],
+    [8, "#bda6f0"],
+    [16, "#d8c8fa"],
+    [30, "#f3ecff"],
+  ],
+};
+
+/** A frequency's colour, by trips an hour each way; the unknown's where none are counted. */
+export function frequencyColor(perHour: number, tone: "light" | "dark" = "light") {
+  if (!perHour) return speedUnknown[tone];
+  // Between steps by how many times as often, as they're set out.
+  return blended(
+    frequencyScale[tone].map(([value, color]) => [Math.log2(value), color]),
+    Math.log2(perHour),
+  );
 }
 
 /** Most strands one corridor draws; more lines share the last. */

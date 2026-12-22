@@ -76,10 +76,14 @@ export function sectionAt(
     }
     return { id: sections.lines[line], hops: ways };
   });
-  const end = (station: number) => ({ id: sections.stations[station][0], name: sections.stations[station][1] });
+  const end = (station: number) => {
+    const [id, name, lon, la] = sections.stations[station];
+    return { id, name, point: [la, lon] as [number, number] };
+  };
   const ends: TransitSection["ends"] = [end(main.x), end(main.y)];
   return {
     kind: "section",
+    corridor: h,
     id: `${h}:${ends[0].id}|${ends[1].id}`,
     ends,
     lines,

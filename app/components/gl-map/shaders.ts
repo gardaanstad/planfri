@@ -19,7 +19,7 @@ vec4 look(int row, int texel) {
  * default), each place's parts together first, and what's drawn then goes in
  * steps as the map glides, 2 pixels at zoom 17 and 8 at 19.
  */
-const placeGlsl = `
+export const placeGlsl = `
 uniform vec4 u_middle;
 uniform vec2 u_scale;
 vec2 placed(vec4 at) {
@@ -27,7 +27,7 @@ vec2 placed(vec4 at) {
 }`;
 
 /** How much shows now of what began to show at a time, or will be gone by it (fades.ts): `shown`, 1 or 0, says which. */
-const fadeGlsl = `
+export const fadeGlsl = `
 // The time, and how much of a fade passes in one of its units.
 uniform vec2 u_clock;
 float shows(float shown, float at) {
@@ -97,7 +97,7 @@ void main() {
  * soften over a pixel; round caps, as a round-capped dashed line's in
  * MapLibre, reach half the line's width (`half_width`) past each dash's end.
  */
-const dashGlsl = `
+export const dashGlsl = `
 float dashCovers(vec2 dashes, float along, float across, float half_width, float blur, bool round) {
   float total = dashes.x + dashes.y;
   float t = mod(along, total);
@@ -274,114 +274,7 @@ void main() {
   color = texture(u_image, v_uv);
 }`;
 
-/**
- * The transit layer's lines (transit.ts), as transit-style.ts has MapLibre
- * draw them: a strand at its place across its corridor (its slot from the
- * middle, in strands, times the spacing at the zoom), in its colour, or a
- * corridor's casing as wide as its strands with a margin; a brought-out
- * line's twin only where its corridor's bits (`u_lit`, by corridor) have
- * the slot, with no width elsewhere.
- */
-export const transitVertex = `#version 300 es
-in vec2 a_pos;
-in vec4 a_extrude;
-in float a_distance;
-// The strand's place from its corridor's middle (strands), the corridor's strands, its id.
-in vec3 a_strand;
-in vec4 a_color;
-uniform vec2 u_scale;
-uniform vec2 u_offset;
-uniform vec2 u_px;
-uniform float u_per_unit;
-uniform float u_half_pixel;
-uniform float u_width;
-// How far apart strands are; 0 for one line down the middle.
-uniform float u_spacing;
-// A casing's margin past its strands, or below zero for a strand.
-uniform float u_casing;
-// A brought-out line's slot, its twin drawn only where the corridor has it; or below zero.
-uniform float u_slot;
-uniform highp sampler2D u_lit;
-// Every strand in one colour (a mode drawn as one line, a casing); its alpha 0 for each its own.
-uniform vec4 u_color;
-// How much of a strand's colour is kept, mixed toward the paper.
-uniform float u_keep;
-uniform vec3 u_paper;
-uniform float u_opacity;
-out vec2 v_normal;
-out float v_distance;
-out float v_outset;
-out vec4 v_color;
-void main() {
-  float width = u_casing >= 0.0 ? (a_strand.y - 1.0) * u_spacing + u_width + u_casing : u_width;
-  if (u_slot >= 0.0) {
-    int id = int(a_strand.z);
-    float bits = texelFetch(u_lit, ivec2(id % 2048, id / 2048), 0).r;
-    if (mod(floor(bits / exp2(u_slot)), 2.0) < 0.5) width = 0.0;
-  }
-  float outset = width > 0.0 ? width / 2.0 + u_half_pixel : 0.0;
-  float offset = a_strand.x * u_spacing;
-  vec2 extrude = a_extrude.xy / 63.0;
-  float side = a_extrude.z;
-  gl_Position = vec4(a_pos * u_scale + u_offset + extrude * (outset - side * offset) * u_px, 0.0, 1.0);
-  v_normal = a_extrude.zw;
-  v_distance = a_distance * u_per_unit;
-  v_outset = outset;
-  vec3 rgb = u_color.a > 0.0 ? u_color.rgb : a_color.rgb;
-  rgb = mix(u_paper, rgb, u_keep);
-  v_color = vec4(rgb * u_opacity, u_opacity);
-}`;
-
-export const transitFragment = `#version 300 es
-precision highp float;
-uniform float u_blur;
-uniform vec4 u_dashes;
-uniform float u_dash_fade;
-in vec2 v_normal;
-in float v_distance;
-in float v_outset;
-in vec4 v_color;
-out vec4 color;
-${dashGlsl}
-void main() {
-  float distance = length(v_normal) * v_outset;
-  float alpha = clamp((v_outset - distance) / u_blur, 0.0, 1.0);
-  alpha *= dashCoverage(u_dashes, u_dash_fade, v_distance, distance, v_outset, u_blur, false);
-  color = v_color * alpha;
-}`;
-
-/**
- * An image placed on the map (images.ts: the transit layer's stations,
- * names and badges): a quad about its place, sized by its ladder's factor
- * at the view's zoom, moved from it and turned with the map.
- */
-export const imageVertex = `#version 300 es
-in vec4 a_world;
-// The corner from the image's middle, in pixels at a factor of one; where it lies on the atlas.
-in vec2 a_corner;
-in vec2 a_tex;
-// Its turn (radians, clockwise), its ladder, its opacity.
-in vec3 a_params;
-// Its middle moved from its place, turned with it (pixels at a factor of one).
-in vec2 a_shift;
-uniform vec2 u_px;
-uniform vec2 u_atlas_size;
-uniform float u_factors[16];
-${placeGlsl}
-out vec2 v_tex;
-out float v_opacity;
-void main() {
-  float factor = u_factors[int(a_params.y)];
-  vec2 corner = (a_corner + a_shift) * factor;
-  float c = cos(a_params.x);
-  float s = sin(a_params.x);
-  vec2 turned = vec2(corner.x * c - corner.y * s, corner.x * s + corner.y * c);
-  gl_Position = vec4(placed(a_world) + turned * u_px, 0.0, 1.0);
-  v_tex = a_tex / u_atlas_size;
-  v_opacity = a_params.z;
-}`;
-
-/** An image's, and a road plate's. */
+/** An image from an atlas. */
 export const imageFragment = `#version 300 es
 precision mediump float;
 uniform sampler2D u_atlas;
@@ -390,4 +283,18 @@ in float v_opacity;
 out vec4 color;
 void main() {
   color = texture(u_atlas, v_tex) * v_opacity;
+}`;
+
+/** The map as it was last drawn (still.ts), over all of the canvas. */
+export const stillVertex = `#version 300 es
+void main() {
+  // One triangle, past the canvas's corners.
+  gl_Position = vec4(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0, 0.0, 1.0);
+}`;
+export const stillFragment = `#version 300 es
+precision mediump float;
+uniform sampler2D u_image;
+out vec4 color;
+void main() {
+  color = vec4(texelFetch(u_image, ivec2(gl_FragCoord.xy), 0).rgb, 1.0);
 }`;

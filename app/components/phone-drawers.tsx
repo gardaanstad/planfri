@@ -186,6 +186,8 @@ export function PanelDrawer({
      * bottom, and a tap on it (not on a control) unfolds it a step.
      */
     folded?: boolean;
+    /** All it holds shows at its highest: nothing runs past the edge to fade. */
+    whole?: boolean;
   };
   /** Rides the drawer's top edge; see `DrawerContent`. */
   edge?: ReactNode;
@@ -303,7 +305,7 @@ export function PanelDrawer({
                 // Folded, what shows under the header (a project's photo) is
                 // left clear: the blur goes out there too.
                 <ScrollFade
-                  shown={snap.point !== 1 && !snap.folded}
+                  shown={snap.point !== 1 && !snap.folded && !snap.whole}
                   head="[data-project-header], [data-panel-header]"
                 />
               )}

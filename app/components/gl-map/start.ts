@@ -10,6 +10,7 @@ import type { Command } from "./commands";
 import { type Drawn, GlRenderer } from "./renderer";
 import { fetchBakedTile } from "./sources";
 import { tilesOf } from "./tiles";
+import type { TransitHeard } from "./transit/layer";
 
 /**
  * A file of the baked map's, read whole, asked for again after a failure
@@ -66,8 +67,8 @@ export type Heard = {
   onChange: () => void;
   /** Road plates' images are needed ("plates" brings them). */
   onPlates: (ids: string[]) => void;
-  /** The page's images were let go: they're to be sent again. */
-  onImagesLost: () => void;
+  /** The transit layer's drawn, or its names are placed anew. */
+  onTransit: (message: TransitHeard) => void;
 };
 
 export class Started {
@@ -112,6 +113,10 @@ export class Started {
   /** Draws a frame, if it can yet. */
   draw(): Drawn | null {
     return this.renderer?.ready ? this.renderer.draw() : null;
+  }
+  /** Draws the vehicles alone, over the map as it stands (`GlRenderer.glide`). */
+  glide(): number | null {
+    return this.renderer?.glide() ?? null;
   }
   get ready() {
     return Boolean(this.renderer?.ready);

@@ -4,18 +4,24 @@ import {
   buildTransit,
   type EnturLine,
   type EnturStopPlace,
+  inNorway,
   type OsmRoute,
   type OsmTrack,
   splitNetwork,
 } from "../../app/lib/transit-build";
 import { packFeatures, unpackFeatures } from "../../app/lib/transit-pack";
 import { sectionAt } from "../../app/lib/transit-sections";
-import { transitModeColors } from "../../app/lib/transit";
+import { frequencyColor, frequencyScale, transitModeColors } from "../../app/lib/transit";
+import { nameRailways } from "../../app/lib/transit-railways";
+import { projectsAlong, tripsInWords } from "../../app/lib/transit-routes";
+import type { StationPoint } from "../../app/lib/transit-network";
+import { plainer } from "../../app/components/gl-map/transit/whole";
+import { LineGrid, place as placeNames } from "../../app/components/gl-map/transit/places";
 import { countCrossings, orderStrands, type OrderChain, swapTargets } from "../../app/lib/transit-order";
 import { decodePolyline, parseEstimatedTimetable, placeJourney, shapeOf } from "../../app/lib/transit-estimate";
 import { buildSpeeds, tidyRuns, trackSpeed } from "../../app/lib/transit-speeds";
 import { buildConstruction, matchConstruction } from "../../app/lib/transit-construction";
-import { metresPerPixel, shiftAt, snapNetwork, snapVehicle, wayBetween, worldPoint } from "../../app/lib/transit-snap";
+import { metresPerPixel, onward, shiftAt, snapNetwork, snapVehicle, strayedOff, wayBetween, worldPoint } from "../../app/lib/transit-snap";
 
 type LatLon = [number, number];
 
@@ -368,6 +374,112 @@ test("frequencies read as a timetable would put them", () => {
   // Only now and then, or only in the rush hours: counted.
   expect(frequency({ count: 2, span: 400 }, day)).toBe("2 avganger");
   expect(frequency({ count: 8, span: 180 }, day)).toBe("8 avganger");
+});
+
+test("a corridor says how many trips run it, and a line where it goes and how often", () => {
+  const { network, routes } = buildTransit({
+    lines: [
+      line("TST:Line:A", "A", "rail", null, stations, route(west, middle, east), undefined, 40),
+      // Past the middle without a stop, on the same track.
+      line("TST:Line:B", "B", "rail", null, [stations[0], stations[2]], route(west, middle, east), undefined, 10),
+    ],
+    routes: [],
+  });
+  // Both ways, both lines: the one passing a station by counts between the two as well.
+  for (const corridor of strands(network)) expect(corridor.properties.f).toBe(100);
+  const names = (id: string) => routes.lines[id].slice(1).map((stop) => routes.stations[stop][1]);
+  expect(routes.lines["TST:Line:A"][0]).toBe(80);
+  expect(names("TST:Line:A")).toEqual(["Vest", "Midt", "Øst"]);
+  expect(names("TST:Line:B")).toEqual(["Vest", "Øst"]);
+  expect(tripsInWords(432)).toBe("ca. 12 i timen hver vei");
+  expect(tripsInWords(8)).toBe("4 om dagen hver vei");
+  expect(tripsInWords(0)).toBe("");
+});
+
+test("a frequency's colour goes from now and then to every other minute", () => {
+  const scale = frequencyScale.light;
+  expect(frequencyColor(0.1)).toBe(scale[0][1]);
+  expect(frequencyColor(4)).toBe(scale[3][1]);
+  expect(frequencyColor(60)).toBe(scale[scale.length - 1][1]);
+  // None counted: the grey of what isn't known.
+  expect(scale.map(([, color]) => color)).not.toContain(frequencyColor(0));
+});
+
+test("a railway is named where its track runs, a tunnel's name passed over", () => {
+  const track = (id: number, name: string, from: LatLon, to: LatLon): OsmTrack => ({
+    id,
+    nodes: [id, id + 1],
+    geometry: [from, to].map(([lat, lon]) => ({ lat, lon })),
+    tags: { railway: "rail", name },
+  });
+  const points: [number, number][] = Array.from({ length: 41 }, (_, i) => [10.7 + i * 0.002, 59.92]);
+  const railways = nameRailways(
+    [{ id: 7, properties: { k: "e", m: "rail" }, geometry: { type: "LineString", coordinates: points } }],
+    [track(1, "Prøvebanen", [59.92, 10.7], [59.92, 10.728]), track(3, "Prøvetunnelen", [59.92, 10.728], [59.92, 10.74]), track(5, "Andrebanen", [59.92, 10.74], [59.92, 10.78])],
+  );
+  expect(railways.map(([name, edge]) => [name, edge])).toEqual([
+    ["Prøvebanen", 7],
+    ["Andrebanen", 7],
+  ]);
+  // The first goes on through the tunnel, to where the second begins.
+  expect(railways[0][3]).toBe(railways[1][2]);
+});
+
+test("a station's name stands clear of the lines, and the same from step to step", () => {
+  // A line of five strands from west to east, its station's pill standing across it.
+  const at = (x: number, y: number) => [100.5 + x / 4096, 100.5 + y / 4096];
+  const strandsOf = (n: number) => Array.from({ length: n }, (_, i) => ({ at: i - (n - 1) / 2 }));
+  const line = { mode: "metro" as const, strands: strandsOf(5), points: [...at(-400, 0), ...at(400, 0)] };
+  const station = (id: number, x: number, rank = 3): StationPoint => {
+    const [wx, wy] = at(x, 0);
+    return { id, stop: String(id), name: "Grønland", mode: "metro", rank, from: 0, strands: 5, shift: 0, bearing: 90, x: wx, y: wy };
+  };
+  const placed = (stations: StationPoint[], lines = [line]) =>
+    placeNames({
+      zoom: 12,
+      cell: [100, 100],
+      stations,
+      pill: () => ({ spacing: 4, thickness: 6 }),
+      names: stations.map((each) => ({ station: each, width: 60, height: 14, first: false, calls: 1 })),
+      badges: [{ points: line.points, box: [99, 99, 101, 101], spacing: 520, width: 40, height: 15 }],
+      lines: new LineGrid(lines),
+      halfWidth: () => 10,
+    });
+  const { names, badges } = placed([station(1, 0)]);
+  expect(names).toHaveLength(1);
+  // Over it or under it, past the strands.
+  expect(Math.abs(names[0].y) - 7).toBeGreaterThanOrEqual(10);
+  // The line's badge beside the station, not on it.
+  expect(badges).toHaveLength(1);
+  expect(Math.abs(badges[0].x - 100.5) * 4096).toBeGreaterThan(20);
+  // Two close by: the more important is named first, the other where there's room.
+  const [first] = placed([station(1, 0), station(2, 20, 4)]).names;
+  expect(first.name.station.id).toBe(2);
+  // Hemmed in by lines on every side, it waits.
+  const crowded = Array.from({ length: 13 }, (_, i) => ({ ...line, points: [...at(-400, (i - 6) * 14), ...at(400, (i - 6) * 14)] }));
+  expect(placed([station(1, 0)], crowded).names).toHaveLength(0);
+});
+
+test("a line drawn plainer keeps its ends and its bends", () => {
+  const wavy = Array.from({ length: 101 }, (_, i) => [i, i === 50 ? 10 : (i % 2) * 0.01]).flat();
+  const plain = plainer(wavy, 0.1);
+  expect(plain.slice(0, 2)).toEqual([0, 0]);
+  expect(plain.slice(-2)).toEqual([100, 0]);
+  expect(plain.length).toBeLessThan(wavy.length / 10);
+  expect(plain.join()).toContain("50,10");
+});
+
+test("the transit projects along a line and by a station, those being built first", () => {
+  const project = (id: string, categories: string[], status: "planned" | "construction", geometry: LatLon[]) =>
+    ({ id, title: id, categories, status, geometry, geometryType: "line", year: "2030" }) as unknown as Parameters<typeof projectsAlong>[1][number];
+  const projects = [
+    project("langs", ["Jernbane"], "planned", [[59.9201, 10.705], [59.9201, 10.73]]),
+    project("bygges", ["T-bane"], "construction", [[59.921, 10.718]]),
+    project("vei", ["Vei"], "construction", [[59.92, 10.718]]),
+    project("borte", ["Jernbane"], "planned", [[59.99, 10.718]]),
+  ];
+  expect(projectsAlong([west, middle, east], projects).map(({ id }) => id)).toEqual(["bygges", "langs"]);
+  expect(projectsAlong([[59.9212, 10.718]], projects).map(({ id }) => id)).toEqual(["bygges", "langs"]);
 });
 
 test("a line passing a station without stopping still runs through it", () => {
@@ -800,4 +912,51 @@ test("a live vehicle near its line is put on its strand, and glides along the tr
   expect(way.shifts[way.shifts.length - 1]).toBeCloseTo(0, 5);
   // Nothing short enough: no way.
   expect(wayBetween(network, from, to, "M:2", straight)).toBeNull();
+
+  // The track on from it, for it to lie along: round the corner for the line
+  // that goes there, to where the track ends, and back the way it came.
+  const on = (heading: number, line: string, far: number) => onward(network, from, heading, line, far / metres);
+  const [endX, endY] = at([60.009, 10.018]);
+  const round = on(90, "M:2", 5000);
+  expect(round.slice(0, 2)).toEqual([from.x, from.y]);
+  expect(Math.hypot(round.at(-2)! - endX, round.at(-1)! - endY) * metres).toBeLessThan(1);
+  expect(on(90, "M:1", 5000).at(-2)).toBeCloseTo(cx, 9);
+  expect(on(270, "M:2", 5000).at(-2)).toBeCloseTo(at([60, 10])[0], 9);
+});
+
+test("a train its GPS has lost is put on its own line's track, unless it stands by another's", () => {
+  const corridor = (path: LatLon[], line: string) => ({
+    properties: { k: "e", m: "rail", n: 1, l0: `|${line}|` },
+    geometry: { type: "LineString", coordinates: path.map(([lat, lon]) => [lon, lat]) },
+  });
+  // Two railways east, 3 km apart, the northern one 20 km long.
+  const network = snapNetwork([
+    corridor(route([60, 10], [60, 10.36]), "R:1"),
+    corridor(route([59.973, 10], [59.973, 10.1]), "R:2"),
+  ]);
+  const put = (point: LatLon, line: string) => strayedOff(network, worldPoint(...point), point[0], line);
+  // 2 km south of its tunnel, nearer the other railway: on its own, straight across.
+  const lost = put([59.982, 10.09], "R:1")!;
+  expect(lost.corridor).toBe(0);
+  expect(lost.off).toBeCloseTo(2004, -2);
+  expect(lost.x).toBeCloseTo(worldPoint(60, 10.09)[0], 4);
+  expect(put([59.982, 10.09], "R:2")?.corridor).toBe(1);
+  // In the yard by the other's station, 3 km from its own: there.
+  expect(put([59.9715, 10.1], "R:1")?.corridor).toBe(1);
+  // In Sweden, or on no railway's business here: left where it says it is.
+  expect(put([59.9, 10.1], "R:1")).toBeNull();
+  expect(put([59.9, 10.1], "R:3")).toBeNull();
+});
+
+test("the outline of Norway takes in its southern tip, not Denmark's or Sweden's coast", () => {
+  const places: [string, number, number, boolean][] = [
+    ["Kristiansand", 58.146, 7.988, true],
+    ["Lindesnes", 57.98, 7.05, true],
+    ["Arendal", 58.465, 8.77, true],
+    ["Halden", 59.12, 11.38, true],
+    ["Kirkenes", 69.72, 30.05, true],
+    ["Hirtshals", 57.59, 9.96, false],
+    ["Strömstad", 58.94, 11.17, false],
+  ];
+  for (const [name, lat, lon, inside] of places) expect([name, inNorway(lat, lon)]).toEqual([name, inside]);
 });
