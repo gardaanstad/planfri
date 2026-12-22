@@ -104,8 +104,9 @@ export type ListedEntry = {
   href: string;
   count: number;
   budget: number;
-  /** A developer's slug, for its mark. */
+  /** A developer's slug and logo, for its mark. */
   slug?: string;
+  logo?: string;
   children?: ListedEntry[];
 };
 
@@ -117,6 +118,7 @@ export type Entry =
       slug: string;
       title: string;
       profile: DeveloperProfile;
+      logo?: string;
       projects: ListProject[];
     }
   | {
@@ -193,6 +195,7 @@ function entryOnce(ref: EntryRef, all: ListProject[]): Entry | undefined {
         slug,
         title: found.name,
         profile: developerProfile(slug),
+        ...(found.logo && { logo: found.logo }),
         projects: byTitle(all.filter((project) => builtBy(project, slug))),
       };
     }
@@ -399,6 +402,8 @@ export type EntryName = {
   count: number;
   /** What kind of plan, or a subcategory's main. */
   note: string;
+  /** A developer's, where it has one. */
+  logo?: string;
 };
 
 /** Once per list (`perList`): the search's names over every project. */
@@ -410,6 +415,7 @@ export const entryNames = perList((all: ListProject[]): EntryName[] => {
       path: `/utvikler/${item.slug}`,
       count: item.count,
       note: "Utvikler",
+      ...(item.logo && { logo: item.logo }),
     }),
   );
   const plans = plansOf(all).map(

@@ -315,6 +315,7 @@ export default memo(function EntryPanel({
             name: item.name,
             href: `/utvikler/${item.slug}`,
             slug: item.slug,
+            logo: item.logo,
             count: item.count,
             budget: item.budget,
           }))
@@ -353,7 +354,7 @@ export default memo(function EntryPanel({
 
   const icon =
     entry.kind === "developer" ? (
-      <DeveloperMark slug={entry.slug} name={entry.title} size="sm" />
+      <DeveloperMark slug={entry.slug} name={entry.title} logo={entry.logo} size="sm" />
     ) : entry.kind === "category" ? (
       <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-surface-muted text-ink-soft">
         <CategoryIcon category={entry.category} size={18} />
@@ -616,7 +617,7 @@ export default memo(function EntryPanel({
                   label={entry.title}
                   mark={
                     entry.kind === "developers"
-                      ? (row) => <DeveloperMark slug={row.slug ?? ""} name={row.name} size="xs" />
+                      ? (row) => <DeveloperMark slug={row.slug ?? ""} name={row.name} logo={row.logo} size="xs" />
                       : entry.kind === "categories"
                         ? (row) => <CategoryIcon category={row.name as Category} size={16} className="shrink-0 text-muted" />
                         : undefined

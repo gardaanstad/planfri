@@ -30,6 +30,8 @@ session; a key left out costs nothing. Never fill a gap from memory.
 | `map <place>… [--km 1] --out <png>` | Kartverket's map around places with a grid in its pixels, for control points or tracing |
 | `inks <url\|file> x,y… [--page N]` | The colours a plan drawing is drawn in at spots |
 | `photos <url> [--out <jpg>]` | The pictures a page shows, each with its `url`, `source` and `credit` (a Wikipedia article's or Commons file's with author and licence), and a numbered sheet of them to look at |
+| `logos [<developer>…] [--missing] [--site <url>] [--out <png>]` | The developers Planfri's projects name and which have a logo; for those named, finds their logos and draws them numbered on a sheet; see **Logos** |
+| `logo <developer>=<number> …` | Puts the logos picked on Planfri, at once |
 | `check <file>` | Checks the file, mends small slips in it, builds the drawing and prints its grade and preview |
 | `suggest <file> [--note "…"] [--sure] [--replace]` | Sends it, if it passes |
 | `feedback` | What moderators turned down lately, and why |
@@ -62,7 +64,9 @@ When the request names a kind of project rather than one:
    change, one clause worth knowing, such as why it wasn't published) and
    **Ikke sendt** (title — why: already on Planfri, too little sourced,
    not a project, …). Include the candidates dropped in step 3.
-6. Run `finish` last, after the reply is written.
+6. If projects went up, give their developers without one a logo (see
+   **Logos**), all in one go. Then run `finish` last, after the reply is
+   written.
 
 An archive (projects done long ago: "railways opened 1980–2010") is the
 same, in batches of at most 12 subagents at a time. Their timeline ends
@@ -107,7 +111,9 @@ plain `e39.json` is another's file overwritten.
    ny|endring <id>[, <what to know>]` or `Ikke sendt: <title> — <why>`.
    Alone with the user, add an open consultation's deadline if any. Never
    repeat the JSON or sources.
-7. Alone with the user, run `finish` last. A subagent never does.
+7. Alone with the user, give a published project's developer a logo if it
+   has none (see **Logos**), then run `finish` last. A subagent does
+   neither.
 
 `suggest` refuses a change that changes nothing, and one about a project
 the agent already has a suggestion waiting for; `--replace` sends yours in
@@ -324,6 +330,36 @@ links (they belong in the sources), only what they must know: what you
 left out and why, a conflict and your pick, other projects the words could
 mean, a cancellation. Usually none.
 
+## Logos
+
+Planfri marks each developer with its logo, else its initials, on a square
+of 20 to 36 pixels: in the search, the list of developers and its own page.
+Agents add them; they show at once, with no moderator.
+
+1. `logos --missing` lists the developers without one. `logos <developer>…`
+   (a dozen at a time) looks on each one's site and on Wikimedia Commons (by
+   Wikidata) and draws what it finds as Planfri would show it. Read the
+   sheet.
+2. Pick for each what still says who it is at the small sizes: the symbol
+   (the site's app icon, the mark before the letters, a municipality's or
+   county's coat of arms), not a line of letters. A short name in letters
+   will do when it has no symbol. Skip what isn't the developer's: check
+   what `Wikidata took it for`, and leave out a site's standard icon
+   (WordPress, Umbraco), a partner's or a project's logo, an old one, and
+   any that's blurred when another isn't.
+3. `logo <developer>=<number> …`, all in one call.
+
+Nothing good among the finds: `logos <developer> --site <its own site>`, or
+name the picture yourself: `logo <developer> <url> --source <page>`, with
+`--crop left,top,right,bottom` in percent to take the symbol alone, and
+`--ground <#hex>` for a pale logo made for a dark ground (the colour its own
+site has under it). Add `--out <png>` to look before sending. Take them only
+from the developer's own pages or Wikimedia Commons, never a logo
+collection, and never draw, recolour or put one together. With none to be
+had, the initials stand: a company set up for one project often has no logo
+of its own, and its owner's isn't its. `logo <developer> --remove` takes
+one away.
+
 ## Fields
 
 All keys are optional but `planfri`.
@@ -461,4 +497,6 @@ previewed in `scripts/research-map.ts`, plan drawings put on the map in
 `app/lib/server/agent-publish.ts` (`tests/suggestions.spec.ts`). Photos
 are found and measured in `scripts/research-photos.ts`, read by
 `readPhotos` in `raw-input.ts` and uploaded to `app/api/agent/uploads`.
+Logos are found and drawn in `scripts/research-logos.ts` and set through
+`app/api/agent/logos` (`app/lib/server/developer-logos.ts`).
 Change them together.

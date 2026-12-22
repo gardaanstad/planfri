@@ -47,6 +47,8 @@ export type SearchOption =
       count?: number;
       /** A category's, for its icon. */
       category?: Category;
+      /** A developer's, for its mark. */
+      logo?: string;
       /** A heading of its own, in place of its kind's ("Sist åpnet"). */
       group?: string;
     }
@@ -294,7 +296,7 @@ export default function SearchResults({
               >
                 <span className={icon}>
                   {option.entry === "developer" ? (
-                    <DeveloperMark slug={option.path.split("/").pop() ?? ""} name={option.label} size="xs" className="size-5 rounded-[5px] text-[9px]" />
+                    <DeveloperMark slug={option.path.split("/").pop() ?? ""} name={option.label} logo={option.logo} size="2xs" />
                   ) : option.entry === "category" && option.category ? (
                     <CategoryIcon category={option.category} size={16} />
                   ) : option.entry === "plan" ? (

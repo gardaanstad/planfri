@@ -2816,7 +2816,7 @@ export default memo(function Explorer({
             label: item.label,
             note: recentNotes[item.kind] ?? "Oversikt",
             ...(item.kind === "category" && { category: item.label as Category }),
-            ...(named && { count: named.count }),
+            ...(named && { count: named.count, logo: named.logo }),
             group: "Sist åpnet",
           };
         });
@@ -2847,6 +2847,7 @@ export default memo(function Explorer({
             label: item.name,
             note: item.note,
             count: item.count,
+            logo: item.logo,
             group: "Flest prosjekter",
           }),
         );
@@ -2911,6 +2912,7 @@ export default memo(function Explorer({
           label: item.name,
           note: item.note,
           count: item.count,
+          logo: item.logo,
           ...(item.kind === "category" && { category: item.name as Category }),
         };
       });

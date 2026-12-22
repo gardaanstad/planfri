@@ -11,6 +11,8 @@
  *   bun scripts/research.ts map <place|address|lat,lng>... [--km 1] --out <png>
  *   bun scripts/research.ts inks <url|file> x,y... [--page N]
  *   bun scripts/research.ts photos <page url> [--out <jpg>]
+ *   bun scripts/research.ts logos [<developer>...] [--missing] [--site <url>] [--out <png>] [--local]
+ *   bun scripts/research.ts logo <developer>=<number>... | <developer> <url|file> --source <page> [--crop l,t,r,b] [--ground <#hex>] [--out <png>] | <developer> --remove [--local]
  *   bun scripts/research.ts check [file] [--project <url|id>] [--local]   (stdin without a file)
  *   bun scripts/research.ts suggest [file] [--project <url|id>] [--note <text>] [--sure] [--replace] [--local]
  *   bun scripts/research.ts feedback [--days <n>] [--local]
@@ -51,6 +53,17 @@
  * a Wikipedia article's or Commons file's author, licence and date; and a
  * sheet of them, small and numbered, to look at. Pictures from news,
  * agencies, stock, social media and map services are refused.
+ *
+ * `logos` lists the developers Planfri's projects name, each with its site
+ * and whether it has a logo (`--missing`: those without); given some, it
+ * finds their logos (scripts/research-logos.ts), on their own sites and
+ * Wikimedia Commons, and draws the finds as Planfri would show them,
+ * numbered, on one sheet (`--site`: one developer's site, where Planfri
+ * knows none or another's). `logo` puts the ones picked on Planfri at once
+ * (`/api/agent/logos`): by number, several developers in one call, or by a
+ * picture's address or file with the page it's from, cropped (`--crop`, in
+ * percent) or on a ground of its own (`--ground`), which `--out` only
+ * draws, to look at first. `--remove` takes a developer's logo away.
  *
  * `check` reads the answer as Planfri's editor will (`readRawInput`), and
  * prints what breaks the skill's rules, each with what to do: a quote not
@@ -118,6 +131,7 @@ import {
 import { blankProject, type Point, type Project } from "../app/lib/data";
 import { estimatedBudget, photoNotUploaded, readRawInput, uploadedPhoto } from "../app/lib/raw-input";
 import { formatResearch } from "../app/lib/research-json";
+import { developerSlug } from "../app/lib/developers";
 import { devServer, worktree } from "./dev-server";
 import {
   findPlace,
@@ -128,6 +142,7 @@ import {
   searchLayers,
   searchOsm,
 } from "./research-map";
+import { findLogos, type LogoPick, logoSheet, logoTile, recordedLogos, uploadableLogo } from "./research-logos";
 import {
   address,
   contactSheet,
@@ -1095,8 +1110,14 @@ function onPlanfri(url: string, site: string) {
 async function uploadPhoto(site: string, url: string, referrer?: string): Promise<{ src: string } | { error: string }> {
   const picture = await fetchPicture(url, referrer);
   if ("error" in picture) return picture;
+  const sent = await uploadWebp(site, await uploadable(picture.bytes));
+  return "error" in sent ? sent : { src: `${site}${sent.src}` };
+}
+
+/** Uploads a WebP picture as "Agent"; `src` is its address on the site. */
+async function uploadWebp(site: string, bytes: Uint8Array): Promise<{ src: string } | { error: string }> {
   const form = new FormData();
-  form.append("file", new Blob([new Uint8Array(await uploadable(picture.bytes))], { type: "image/webp" }), "photo.webp");
+  form.append("file", new Blob([new Uint8Array(bytes)], { type: "image/webp" }), "picture.webp");
   const response = await fetch(`${site}/api/agent/uploads`, {
     method: "POST",
     headers: { Authorization: `Bearer ${agentToken(site !== productionSite)}` },
@@ -1104,7 +1125,7 @@ async function uploadPhoto(site: string, url: string, referrer?: string): Promis
   }).catch((error: Error) => ({ error: error.message }) as const);
   if ("error" in response) return response;
   const body = (await response.json().catch(() => ({}))) as { src?: string; error?: string };
-  return response.ok && body.src ? { src: `${site}${body.src}` } : { error: body.error ?? `HTTP ${response.status}` };
+  return response.ok && body.src ? { src: body.src } : { error: body.error ?? `HTTP ${response.status}` };
 }
 
 /** The line an estimated budget adds to the description. */
@@ -1324,6 +1345,164 @@ async function photosCommand(args: string[]) {
     const file = out ?? join(pagesDir, `photos-${createHash("sha1").update(url).digest("hex").slice(0, 12)}.jpg`);
     console.log(`\nThe pictures, numbered (look at them before choosing): ${await contactSheet(sheet, file)}`);
   }
+}
+
+type LogoDeveloper = { slug: string; name: string; count: number; website?: string; logo?: string; source?: string };
+
+/** The developers Planfri's projects name, most projects first, each with its logo. */
+async function logoDevelopers(site: string) {
+  const response = await agentFetch(site, "/api/agent/logos");
+  const body = (await response.json().catch(() => ({}))) as { error?: string; developers?: LogoDeveloper[] };
+  if (!response.ok || !body.developers) {
+    console.log(`Planfri refused (${response.status}): ${body.error ?? response.statusText}`);
+    process.exit(1);
+  }
+  return body.developers;
+}
+
+/** What the arguments name, without options and their values. */
+function named(args: string[], options: string[]) {
+  return args.filter((arg, i) => !arg.startsWith("--") && !options.includes(args[i - 1]));
+}
+
+function knownDeveloper(developers: LogoDeveloper[], name: string) {
+  const found = developers.find(({ slug }) => slug === developerSlug(name));
+  if (found) return found;
+  console.log(`No project on Planfri names «${name}» as its developer (see: logos).`);
+  process.exit(1);
+}
+
+/** Lists developers, or finds the logos of those named and draws them on a sheet. */
+async function logosCommand(args: string[]) {
+  const developers = await logoDevelopers(await siteFor(args.includes("--local")));
+  const names = named(args, ["--out", "--site"]);
+  const given = option(args, "--site");
+  if (given && (names.length !== 1 || !URL.canParse(given))) {
+    console.error("Usage: logos <developer> --site <https://…>: one developer's own site");
+    process.exit(1);
+  }
+  if (!names.length) {
+    const missing = args.includes("--missing");
+    const shown = developers.filter(({ logo }) => !missing || !logo);
+    console.log(
+      `${developers.length} developers, ${developers.filter(({ logo }) => logo).length} with a logo${missing ? `; the ${shown.length} without` : ""}:`,
+    );
+    for (const { slug, name, count, website, logo, source } of shown)
+      console.log(
+        `- ${slug} «${name}», ${count} project${count === 1 ? "" : "s"}${website ? `, ${website}` : ""}${logo && !missing ? `, logo from ${source}` : ""}`,
+      );
+    return;
+  }
+  const asked = names.map((name) => knownDeveloper(developers, name));
+  const results: Awaited<ReturnType<typeof findLogos>>[] = new Array(asked.length);
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(5, asked.length) }, async () => {
+      while (next < asked.length) {
+        const at = next++;
+        results[at] = await findLogos(asked[at], given);
+      }
+    }),
+  );
+  for (const { listing } of results) {
+    console.log(`\n${listing.slug} «${listing.name}»${listing.website ? `, ${listing.website}` : ", no site known"}`);
+    if (listing.entity) console.log(`  Wikidata took it for: ${listing.entity}`);
+    for (const [i, found] of listing.found.entries())
+      console.log(
+        `  [${i + 1}] ${found.what}: ${found.url}${found.crop ? ` --crop ${found.crop.join(",")}` : ""}${found.issues.length ? ` (${found.issues.join("; ")})` : ""}`,
+      );
+    if (!listing.found.length) console.log("  Nothing found: look on its site, then logo <developer> <url> --source <page>.");
+    for (const why of listing.failed) console.log(`  not read: ${why}`);
+  }
+  const file =
+    option(args, "--out") ??
+    join(pagesDir, `logos-${createHash("sha1").update(asked.map(({ slug }) => slug).join()).digest("hex").slice(0, 12)}.png`);
+  await logoSheet(
+    results.map(({ listing, tiles }) => ({ title: `${listing.name}  ·  ${listing.slug}`, tiles })),
+    file,
+  );
+  console.log(
+    `\nEach drawn as Planfri would show it, large, and at its sizes on light and dark (look before choosing): ${file}\nPut them up with: logo <developer>=<number> …`,
+  );
+}
+
+/** Puts developers' logos on Planfri, or takes one away. */
+async function logoCommand(args: string[]) {
+  const usage = () => {
+    console.error(
+      "Usage: logo <developer>=<number>... | logo <developer> <url|file> --source <page> [--crop l,t,r,b] [--ground <#hex>] [--out <png>] | logo <developer> --remove",
+    );
+    process.exit(1);
+  };
+  const site = await siteFor(args.includes("--local"));
+  const developers = await logoDevelopers(site);
+  const names = named(args, ["--source", "--crop", "--ground", "--out"]);
+  if (!names.length) usage();
+  const picks: { developer: LogoDeveloper; pick: LogoPick | null }[] = [];
+  if (args.includes("--remove"))
+    for (const name of names) picks.push({ developer: knownDeveloper(developers, name), pick: null });
+  else if (names.every((name) => /^[^/]+=\d+$/.test(name)))
+    for (const name of names) {
+      const [who, number] = name.split("=");
+      const developer = knownDeveloper(developers, who);
+      const pick = recordedLogos(developer.slug)?.found[Number(number) - 1];
+      if (!pick) {
+        console.log(`${developer.slug} has no find ${number} from today: run logos ${developer.slug} first.`);
+        process.exit(1);
+      }
+      picks.push({ developer, pick });
+    }
+  else {
+    const [who, url, ...more] = names;
+    const source = option(args, "--source");
+    const crop = option(args, "--crop")?.split(",").map(Number);
+    const ground = option(args, "--ground");
+    if (!url || more.length || !source || (crop && (crop.length !== 4 || crop.some(Number.isNaN)))) return usage();
+    const blocked = unfree(url) ?? unfree(source);
+    if (blocked) {
+      console.log(`Not used: ${blocked}.`);
+      process.exit(1);
+    }
+    picks.push({
+      developer: knownDeveloper(developers, who),
+      pick: { url, source, ...(crop && { crop: crop as LogoPick["crop"] }), ...(ground && { ground }) },
+    });
+  }
+  const out = option(args, "--out");
+  const logos: { developer: string; logo: string | null; source?: string }[] = [];
+  let failed = false;
+  for (const { developer, pick } of picks) {
+    if (!pick) {
+      logos.push({ developer: developer.slug, logo: null });
+      continue;
+    }
+    try {
+      const tile = await logoTile(pick);
+      if (tile.issues.length) console.log(`${developer.slug}: ${tile.issues.join("; ")}`);
+      if (out) {
+        await logoSheet([{ title: `${developer.name}  ·  ${developer.slug}`, tiles: [tile] }], out);
+        console.log(`Drawn, not sent: ${out}\nThe same without --out puts it on Planfri.`);
+        return;
+      }
+      const sent = await uploadWebp(site, await uploadableLogo(tile));
+      if ("error" in sent) throw new Error(sent.error);
+      logos.push({ developer: developer.slug, logo: sent.src, source: pick.source });
+    } catch (error) {
+      failed = true;
+      console.log(`${developer.slug}: not sent (${(error as Error).message})`);
+    }
+  }
+  if (logos.length) {
+    const response = await agentFetch(site, "/api/agent/logos", { method: "POST", body: JSON.stringify({ logos }) });
+    const body = (await response.json().catch(() => ({}))) as { error?: string; developers?: { slug: string; name: string }[] };
+    if (!response.ok) {
+      console.log(`Planfri refused (${response.status}): ${body.error ?? response.statusText}`);
+      process.exit(1);
+    }
+    for (const { slug, name } of body.developers ?? [])
+      console.log(`${name}: ${logos.find(({ developer }) => developer === slug)?.logo ? "logo up" : "logo taken away"}, ${site}/utvikler/${slug}`);
+  }
+  if (failed) process.exit(1);
 }
 
 async function layersCommand(args: string[]) {
@@ -1699,6 +1878,8 @@ else if (command === "plan") await planCommand(rest);
 else if (command === "map") await mapCommand(rest);
 else if (command === "inks") await inksCommand(rest);
 else if (command === "photos") await photosCommand(rest);
+else if (command === "logos") await logosCommand(rest);
+else if (command === "logo") await logoCommand(rest);
 else if (command === "feedback") await feedbackCommand(rest);
 else if (command === "queue") await queueCommand(rest);
 else if (command === "review" || command === "reject") await judgeCommand(command, rest);
@@ -1706,7 +1887,7 @@ else if (command === "approve") await approveCommand(rest);
 else if (command === "finish") finishCommand();
 else {
   console.error(
-    "Usage: bun scripts/research.ts find <words> [--place <place>] | show <id|url|suggestion id> [--out <file>] | queue [--kind <kind>] [--undrawn] | review|reject <suggestion id> <text> | approve <suggestion id>... | read <url>... [--links] [--grep <words>] | osm <name> [--near <place>] | layers <words> | plan <url|file> [--page N] [--crop …] [--find <words>] [--pages] | map <place>… --out <png> | inks <url|file> x,y… | photos <page url> [--out <jpg>] | check [file] | suggest [file] [--note <text>] [--sure] [--replace] | feedback | finish",
+    "Usage: bun scripts/research.ts find <words> [--place <place>] | show <id|url|suggestion id> [--out <file>] | queue [--kind <kind>] [--undrawn] | review|reject <suggestion id> <text> | approve <suggestion id>... | read <url>... [--links] [--grep <words>] | osm <name> [--near <place>] | layers <words> | plan <url|file> [--page N] [--crop …] [--find <words>] [--pages] | map <place>… --out <png> | inks <url|file> x,y… | photos <page url> [--out <jpg>] | logos [<developer>…] [--missing] [--site <url>] | logo <developer>=<number>… | check [file] | suggest [file] [--note <text>] [--sure] [--replace] | feedback | finish",
   );
   process.exit(1);
 }

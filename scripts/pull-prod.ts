@@ -15,8 +15,8 @@ import { fileURLToPath } from "node:url";
 
 /**
  * Downloads what `db:sample` reads from production into ~/planfri-prod.db:
- * the full schema, but rows only from `project`, the public photos in
- * `upload`, and `__drizzle_migrations`. Users, sessions, votes, comments
+ * the full schema, but rows only from `project`, `developer_logo`, the
+ * public photos in `upload`, and `__drizzle_migrations`. Users, sessions, votes, comments
  * and suggestions never leave production: the server makes the copy
  * itself (app/lib/server/export.ts), and this downloads it. The file is
  * written beside the old one and renamed over it, so a failed pull keeps

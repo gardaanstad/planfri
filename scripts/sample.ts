@@ -20,6 +20,7 @@ import { migrate } from "drizzle-orm/libsql/migrator";
 import type { Project, ProjectUpdate } from "../app/lib/data";
 import {
   comment,
+  developerLogo,
   externalCache,
   project,
   projectRevision,
@@ -35,7 +36,7 @@ import { summarizeRecorded } from "../app/lib/drift";
 
 /**
  * Fills local SQLite databases for development: migrates them, copies the
- * projects and their public photos from a downloaded production database
+ * projects, their public photos and developers' logos from a downloaded production database
  * (migrated first, on a temporary copy, so an older export still matches
  * the schema), lays the fictional updates and comments in sample-data.ts over
  * them, and adds the worktree's own local-samples/*.ts (see local-samples.ts).
@@ -54,6 +55,7 @@ import { summarizeRecorded } from "../app/lib/drift";
 type Production = {
   projects: Project[];
   uploads: (typeof upload.$inferSelect)[];
+  logos: (typeof developerLogo.$inferSelect)[];
 };
 
 const here = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -90,8 +92,9 @@ async function readProduction(path: string): Promise<Production> {
       );
     await migrate(db, { migrationsFolder: join(here, "drizzle") });
     const projects = (await db.select().from(project)).map((row) => row.data);
+    const logos = await db.select().from(developerLogo);
     const used = new Set(
-      projects.flatMap((item) =>
+      [...projects, ...logos].flatMap((item) =>
         [...JSON.stringify(item).matchAll(/\/api\/uploads\/([0-9a-f]+)/g)].map(
           (match) => match[1],
         ),
@@ -103,7 +106,7 @@ async function readProduction(path: string): Promise<Production> {
           .from(upload)
           .where(and(inArray(upload.id, [...used]), eq(upload.public, true)))
       : [];
-    return { projects, uploads };
+    return { projects, uploads, logos };
   } finally {
     client.close();
     rmSync(dir, { recursive: true, force: true });
@@ -234,6 +237,8 @@ async function writeSamples(
           .values(row)
           .onConflictDoUpdate({ target: upload.id, set: row });
       }
+      if (production) await tx.delete(developerLogo);
+      if (production?.logos.length) await tx.insert(developerLogo).values(production.logos);
       // Without a production file, overlay what an earlier run copied.
       const stale = Object.keys(overlays).filter((id) => !freshIds.includes(id));
       const earlier = stale.length
@@ -363,7 +368,7 @@ for (const { dir, url } of targets) {
       if (existsSync(source)) {
         production = await readProduction(source);
         console.log(
-          `Read ${production.projects.length} projects and ${production.uploads.length} photos from ${source}`,
+          `Read ${production.projects.length} projects and ${production.uploads.length} pictures from ${source}`,
         );
       } else {
         console.log(

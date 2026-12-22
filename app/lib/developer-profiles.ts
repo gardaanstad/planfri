@@ -2,13 +2,14 @@
  * What a developer's page says of the developer itself, beyond its
  * projects: written by hand, by its slug (see `developers.ts`), each part
  * optional. A developer without a profile gets the default page: its mark
- * (initials), its figures, `defaultSections` and its projects.
+ * (its logo, else its initials), its figures, `defaultSections` and its
+ * projects.
  *
- * To give a developer more: add its entry here. A logo goes in
- * `public/utviklere/<slug>.svg` (or .png) and is named in `logo`; a
- * section is one of `DeveloperSectionKind`, each drawn by
- * `entry-sections.tsx` from the developer's projects. Every entry lists its
- * projects with their timelines under them (`ProjectTimelines`).
+ * To give a developer more: add its entry here. A section is one of
+ * `DeveloperSectionKind`, each drawn by `entry-sections.tsx` from the
+ * developer's projects. Every entry lists its projects with their timelines
+ * under them (`ProjectTimelines`). Its logo isn't here: agents add it on
+ * the live site (`research.ts logo`, `/api/agent/logos`).
  */
 
 export type DeveloperSectionKind =
@@ -26,8 +27,6 @@ export type DeveloperProfile = {
   kind?: string;
   /** Its own site, https. */
   website?: string;
-  /** Its logo, from `public/`: `/utviklere/bane-nor.svg`. */
-  logo?: string;
   /** Its mark's tone, without a logo; one of `avatarTone`'s. */
   tone?: "sage" | "clay" | "blue";
   /** Short facts under its name: who owns it, since when. */

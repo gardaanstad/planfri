@@ -10,10 +10,10 @@ const run = promisify(execFile);
 /**
  * What `bun run db:pull` copies from production (scripts/pull-prod.ts), as a
  * SQLite file: the whole schema, and rows only from these tables, the
- * photos only those everyone sees. Users, sessions, votes, comments and
+ * photos (and developers' logos) only those everyone sees. Users, sessions, votes, comments and
  * suggestions never leave the server.
  */
-export const exportedTables = ["__drizzle_migrations", "project", "upload"];
+export const exportedTables = ["__drizzle_migrations", "project", "developer_logo", "upload"];
 
 /**
  * The export, made by the sqlite3 program in a process of its own, so the

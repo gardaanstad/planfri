@@ -264,6 +264,8 @@ export type ListProject = Omit<
   lede?: string;
   /** Names the record it was cut from; see `lib/list-project.ts`. */
   rev?: string;
+  /** Its developer's logo, where Planfri has one: an upload's address. */
+  developerLogo?: string;
   updates: ListUpdate[];
 };
 export type Comment = {

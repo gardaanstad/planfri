@@ -2,9 +2,10 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { getDb } from "../db/client";
-import { project } from "../db/schema";
+import { developerLogo, project } from "../db/schema";
 import { withSlug } from "../db/slugs";
 import type { ListProject, Point, Project, Recorded } from "../data";
+import { projectDeveloperSlug } from "../developers";
 import { listProject } from "../list-project";
 import { encodeList, type WireList } from "../project-wire";
 import { withProgrammes } from "../programmes";
@@ -44,7 +45,8 @@ export type ProjectSnapshot = {
   projects: Project[];
   /**
    * As the explorer's list, map and filters read them: `projects` without
-   * what only a project's own page reads (see `lib/list-project.ts`).
+   * what only a project's own page reads (see `lib/list-project.ts`), each
+   * with its developer's logo.
    */
   list: ListProject[];
   /** `list` as JSON, as `/api/community` answers readers other than the explorer. */
@@ -102,9 +104,10 @@ const store = globalThis as typeof globalThis & {
 const state = (store.planfriProjects ??= {});
 
 /**
- * After this server has written projects (and their revisions): the next
- * read reads them anew. Where something listens for changes (the CDN's
- * purges, open pages), that read is now: it tells them, if they changed.
+ * After this server has written projects (and their revisions), or
+ * developers' logos: the next read reads them anew. Where something listens
+ * for changes (the CDN's purges, open pages), that read is now: it tells
+ * them, if they changed.
  */
 export function projectsWritten() {
   state.writtenAt = performance.now();
@@ -116,13 +119,15 @@ async function read(): Promise<Held> {
   const db = getDb();
   const readAt = performance.now();
   // One transaction: the version names what the rows hold.
-  const [{ data_version: version }, rows, credited] = await db.batch([
+  const [{ data_version: version }, rows, credited, logoRows] = await db.batch([
     db.get<{ data_version: number }>(dataVersion()),
     db
       .select({ data: project.data, recorded: project.recorded, slug: project.slug })
       .from(project),
     creditRows(),
+    db.select({ slug: developerLogo.slug, logo: developerLogo.logo }).from(developerLogo),
   ]);
+  const logos = new Map(logoRows.map((row) => [row.slug, row.logo]));
   const credits = creditsFrom(credited);
   const projects = rows.map((row) =>
     // Drift as stored with the project: never a scan of its revisions.
@@ -139,7 +144,9 @@ async function read(): Promise<Held> {
       return [item.id, { project: item, json, rev }];
     }),
   );
-  const list = projects.map((item) => listProject(item, records.get(item.id)!.rev));
+  const list = projects.map((item) =>
+    listProject(item, records.get(item.id)!.rev, logos.get(projectDeveloperSlug(item) ?? "")),
+  );
   const wire = encodeList(list);
   const wireJson = JSON.stringify(wire);
   let projectsJson: string | undefined;

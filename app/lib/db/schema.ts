@@ -271,6 +271,19 @@ export const upload = sqliteTable("upload", {
   // Members' photos stay private until a moderator approves their suggestion.
   public: integer("public", { mode: "boolean" }).notNull().default(true),
 });
+/**
+ * Developers' logos, by the slug their pages have (`lib/developers.ts`):
+ * nothing else is stored of a developer, which is read off its projects.
+ * Agents add them (`/api/agent/logos`).
+ */
+export const developerLogo = sqliteTable("developer_logo", {
+  slug: text("slug").primaryKey(),
+  /** The logo drawn on its square tile: an upload's address. */
+  logo: text("logo").notNull(),
+  /** The page it's from. */
+  source: text("source").notNull(),
+  updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+});
 /** Members' suggested projects, corrections and tips, and agents' research, awaiting moderation. */
 export const suggestion = sqliteTable(
   "suggestion",

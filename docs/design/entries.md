@@ -24,9 +24,10 @@ comes back to the entry. While a developer's, plan's, place's or
 category's entry is open, the map shows its projects alone, framed (a
 place: the place), and goes back to where it was as it closes, but stays
 on a place one leaves for the list. Its panel, its projects first in
-weight: the title (`panelTitle`) after its mark (a developer's initials
-or logo, a category's icon); one muted paragraph of what it is and what
-holds it (a city's county, a subcategory's main), dots between, and how
+weight: the title (`panelTitle`) after its mark (a developer's logo, else
+its initials on a tone, `DeveloperMark`: the logo on a square tile of its
+own, white or its own ground, the same in both themes; a category's
+icon); one muted paragraph of what it is and what holds it (a city's county, a subcategory's main), dots between, and how
 many projects stand where (`projectsSummary`); its figures
 (`FigurePlate`: two side by side, of three the first across both): what
 they cost, a median change only where three or more have moved, fewer

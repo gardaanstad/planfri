@@ -1,6 +1,6 @@
 import { expect, type APIRequestContext } from "@playwright/test";
 import { randomUUID } from "node:crypto";
-import type { Project } from "../app/lib/data";
+import { type Project, slugify } from "../app/lib/data";
 import { seedProjects } from "../scripts/seed-data";
 import type { SuggestionLists } from "../app/lib/suggestions";
 import { eq } from "drizzle-orm";
@@ -1475,6 +1475,61 @@ test("Ettersyn lists projects to check for moderators only; Godkjenn silences an
   await row.getByRole("button", { name: "Rediger", exact: true }).click();
   await expect(page.getByRole("region", { name: "Redigering", exact: true })).toBeVisible();
   await moderatorContext.close();
+});
+
+test("an agent gives a developer a logo, which marks it at once, and takes it away", async ({ page, request }) => {
+  const moderator = await member({ username: uniqueName(), email: "agent-logo-moderator@example.test" });
+  const name = `Logobygg ${randomUUID().slice(0, 6)}`;
+  const slug = slugify(name);
+  const spot = dovreSpot();
+  const project: Project = {
+    ...apart(seedProjects[0], { city: "Innlandet", geometryType: "area", geometry: [spot], center: spot }),
+    id: `test-project-${randomUUID()}`,
+    title: `Agentlogo ${randomUUID().slice(0, 6)}`,
+    ...phased({ status: "planned", year: "2030" }),
+    developer: name,
+    website: "https://www.logobygg.example/prosjekter/logo/",
+    updates: [],
+  };
+  const created = await mutation(request, "/api/community", { action: "project", project, create: true }, moderator);
+  expect(created.ok(), await created.text()).toBe(true);
+
+  const headers = { Authorization: "Bearer test-agent-token" };
+  expect((await request.get("/api/agent/logos")).status()).toBe(401);
+  const developer = async () => {
+    const { developers } = (await (await request.get("/api/agent/logos", { headers })).json()) as {
+      developers: { slug: string }[];
+    };
+    return developers.find((item) => item.slug === slug);
+  };
+  // Its site is read off its projects' pages.
+  expect(await developer()).toEqual({ slug, name, count: 1, website: "https://www.logobygg.example" });
+
+  const uploaded = await request.post("/api/agent/uploads", {
+    headers,
+    multipart: { file: { name: "a.png", mimeType: "image/png", buffer: png(96, 96) } },
+  });
+  const { src } = (await uploaded.json()) as { src: string };
+  const source = "https://www.logobygg.example/";
+  const set = (logos: unknown[]) => request.post("/api/agent/logos", { headers, data: { logos } });
+  // A developer no project names, an upload that isn't there and one without its page are refused.
+  expect((await set([{ developer: "Ingen Slik Utbygger", logo: src, source }])).status()).toBe(400);
+  expect((await set([{ developer: slug, logo: `/api/uploads/${"0".repeat(32)}`, source }])).status()).toBe(400);
+  expect((await set([{ developer: slug, logo: src }])).status()).toBe(400);
+  expect(await developer()).not.toHaveProperty("logo");
+
+  // By its name as by its slug.
+  const sent = await set([{ developer: name, logo: src, source }]);
+  expect(sent.status(), await sent.text()).toBe(200);
+  expect(await sent.json()).toEqual({ developers: [{ slug, name }] });
+  expect(await developer()).toMatchObject({ logo: src, source });
+  await page.goto(`/utvikler/${slug}`);
+  const mark = page.locator("[data-developer-mark]");
+  await expect(mark.first()).toHaveAttribute("src", src);
+
+  expect((await set([{ developer: slug, logo: null }])).status()).toBe(200);
+  await page.reload();
+  await expect(mark.first()).toHaveText("LO");
 });
 
 test("an agent uploads photos, the same picture once, and adds them to a project with their credits", async ({ request }) => {

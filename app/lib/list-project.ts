@@ -35,11 +35,12 @@ export function ledeOf(description: string) {
   return `${cut.slice(0, cut.lastIndexOf(" ") + 1 || ledeLength).trimEnd()} …`;
 }
 
-/** A project as the list carries it; `rev` names its record. */
-export function listProject(project: Project, rev?: string): ListProject {
+/** A project as the list carries it; `rev` names its record, `developerLogo` is its developer's. */
+export function listProject(project: Project, rev?: string, developerLogo?: string): ListProject {
   const list: ListProject & Partial<Pick<Project, (typeof recordOnly)[number]>> = {
     ...project,
     ...(rev && { rev }),
+    ...(developerLogo && { developerLogo }),
     timeline: project.timeline.map((step) => {
       const listed: ListStep & Partial<PhaseStep> = { ...step };
       delete listed.source;
@@ -85,6 +86,7 @@ export function withRecord(list: ListProject, record: Project): Project {
   };
   delete full.lede;
   delete full.rev;
+  delete full.developerLogo;
   return full;
 }
 

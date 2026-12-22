@@ -197,6 +197,24 @@ test("a developer's profile names its pieces; each is drawn from its projects, n
   expect(sections[0]).toMatchObject({ kind: "plans", rows: [{ name: "NTP 2025–2036", count: 1 }] });
 });
 
+test("a developer's logo comes with any of its projects, to its entry, the list and the search", () => {
+  const logo = `/api/uploads/${"a".repeat(32)}`;
+  const projects = [
+    fresh({ developer: "Bane NOR" }),
+    { ...fresh({ developer: "Bane NOR SF" }), developerLogo: logo },
+    fresh({ developer: "Statsbygg" }),
+  ];
+  expect(readEntry(entryOfPath("/utvikler/bane-nor")!, projects)).toMatchObject({ title: "Bane NOR", logo });
+  expect(readEntry(entryOfPath("/utviklere")!, projects)).toMatchObject({
+    developers: [
+      { slug: "bane-nor", count: 2, logo },
+      { slug: "statsbygg", count: 1 },
+    ],
+  });
+  expect(entryNames(projects).find((item) => item.name === "Bane NOR")).toMatchObject({ logo });
+  expect(entryNames(projects).find((item) => item.name === "Statsbygg")).not.toHaveProperty("logo");
+});
+
 test("an address names an entry; one nothing carries isn't there", () => {
   expect(entryOfPath("/utvikler/bane-nor")).toEqual({ kind: "developer", slug: "bane-nor", path: "/utvikler/bane-nor" });
   expect(entryOfPath("/tall")).toEqual({ kind: "figures", slug: "", path: "/tall" });
