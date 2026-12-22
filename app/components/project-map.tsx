@@ -37,7 +37,7 @@ import {
   transformBasemapRequest,
   withoutCities,
 } from "./map-style";
-import { emptyCollection, emptyProjectData, maplibreProjectSink, projectLayers, projectSources, selectingState } from "./map-projects";
+import { emptyCollection, emptyProjectData, maplibreProjectSink, projectLayers, projectSources, selectingState } from "./maplibre-projects";
 import { maplibreSurface } from "./maplibre-surface";
 import type { EngineProps } from "./map-api";
 import * as mapEditor from "./map-editor";

@@ -10,7 +10,7 @@ import { categoryLabels, finishYear, type ListProject, type Point, statuses } fr
 import { standingLabel } from "../lib/timeline";
 import { projectPoints } from "../lib/project-filters";
 import { isUncertain } from "../lib/time-travel";
-import { extentContains, extentPoints, inMapGroup, mapGroupFraming } from "../lib/places";
+import { extentContains, extentPoints, mapGroupFraming } from "../lib/places";
 import { reducedMotion } from "../lib/media";
 import type { ProjectMarks } from "./base-style";
 import {
@@ -19,13 +19,17 @@ import {
   dotRadius,
   type Drawn,
   drawnOf,
+  hiddenDot,
+  hiddenShape,
   hitAt,
   type Hit,
   type ShapeState,
   statusStack,
   Tier,
 } from "./map-projects";
-import { circleSize, clusterZoom, type Group, groupsAt, pillHeight } from "./map-groups";
+import { element, nameAnd } from "./map-dom";
+import { type GroupMarker, groupMarkers, markAt } from "./map-group-markers";
+import { clusterZoom, type Group, groupsAt, pillHeight } from "./map-groups";
 import {
   areaInSight,
   boundsZoom,
@@ -41,7 +45,7 @@ import {
 } from "./map-view";
 import { mapTooltip } from "./map-tooltip";
 import { placeOverBox, placeStandIn, standInLayer, standInPane } from "./map-stand-ins";
-import type { MapSurface, SurfaceMarker } from "./map-surface";
+import type { MapSurface } from "./map-surface";
 
 /** Focus as a press gives it: no ring shown, nothing scrolled. */
 export const quietFocus = (element: HTMLElement | null | undefined) =>
@@ -50,27 +54,13 @@ export const quietFocus = (element: HTMLElement | null | undefined) =>
 /** MapLibre's flyTo's own easing, gentler, for a group's zoom. */
 const groupEase = (t: number) => 1 - (1 - t) ** 1.5;
 
-const clusterLabel = (count: number, city?: string) => {
-  const projects = `${count} ${count === 1 ? "prosjekt" : "prosjekter"}`;
-  return city ? `${projects} ${inMapGroup(city)}` : projects;
-};
-function projectTooltip(project: ListProject) {
-  const tooltip = document.createElement("div");
-  const title = document.createElement("strong");
-  title.className = "block text-ui font-semibold";
-  title.textContent = project.title;
-  const meta = document.createElement("span");
-  meta.className = "mt-0.5 block text-xs text-muted";
-  meta.textContent = [
-    categoryLabels(project.categories).join(", "),
-    standingLabel(project) + (isUncertain(project) ? " (usikkert)" : ""),
-    finishYear(project),
-  ]
-    .filter(Boolean)
-    .join(" · ");
-  tooltip.append(title, meta);
-  return tooltip;
-}
+const projectTooltip = (project: ListProject) =>
+  nameAnd(
+    project.title,
+    [categoryLabels(project.categories).join(", "), standingLabel(project) + (isUncertain(project) ? " (usikkert)" : ""), finishYear(project)]
+      .filter(Boolean)
+      .join(" · "),
+  );
 
 /** A project as drawn, with what's on screen for it and the state it's drawn in. */
 type Entry = Drawn & {
@@ -87,18 +77,7 @@ type Entry = Drawn & {
   dotState: DotState;
 };
 
-/** A group's marker, and what it was made for. */
-type GroupMarker = {
-  marker: SurfaceMarker;
-  /** The place it's named after, if a pill. */
-  city: string | undefined;
-  /** The places' names the pill stands for, kept off the base map. */
-  hides: string[];
-  /** A circle's width and height; a pill's is read off the page. */
-  size: number | null;
-  /** A pill's box as the page last laid it out, once it has. */
-  box: { width: number; height: number } | null;
-};
+const same = <State extends object>(a: State, b: State) => (Object.keys(a) as (keyof State)[]).every((key) => a[key] === b[key]);
 
 /**
  * What draws the projects: the projects drawn, stacked in the order they
@@ -175,17 +154,8 @@ export function createProjectLayer(
   let focusedId: string | null = null;
   let order = 0;
 
-  const sameShape = (a: ShapeState, b: ShapeState) =>
-    a.tier === b.tier &&
-    a.selected === b.selected &&
-    a.lit === b.lit &&
-    a.emphasized === b.emphasized &&
-    a.hovered === b.hovered &&
-    a.focused === b.focused;
-  const sameDot = (a: DotState, b: DotState) =>
-    a.tier === b.tier && a.selected === b.selected && a.lit === b.lit && a.grown === b.grown && a.focused === b.focused;
   const setShape = (entry: Entry, next: ShapeState, force = false) => {
-    if ((!force && sameShape(entry.shape, next)) || !sink.alive()) return;
+    if ((!force && same(entry.shape, next)) || !sink.alive()) return;
     entry.shape = next;
     if (entry.kind) sink.shape(entry.project.id, next);
   };
@@ -208,7 +178,7 @@ export function createProjectLayer(
   // the map comes up, show at once rather than fading in.
   let placed = false;
   const setDot = (entry: Entry, next: DotState, force = false) => {
-    if ((!force && sameDot(entry.dotState, next)) || !sink.alive()) return;
+    if ((!force && same(entry.dotState, next)) || !sink.alive()) return;
     const appears = entry.dotState.tier === Tier.Hidden && next.tier !== Tier.Hidden;
     entry.dotState = next;
     sink.dot(entry.project.id, next);
@@ -233,26 +203,20 @@ export function createProjectLayer(
     pointedId = null;
     restyle(id);
   };
-  const select = (entry: Entry, part: Hit["part"]) => {
-    // Focus comes back here when the project closes; a pointer shows no ring.
-    const button = part === "dot" ? entry.dotButton : entry.shapeButton;
+  // Focus comes back to a project's stand-in once it closes; a pointer shows no ring.
+  const open = ({ project }: Entry, button: HTMLButtonElement | null) => {
     quietFocus(button);
-    options.onSelect(entry.project.id);
+    options.onSelect(project.id);
   };
-  const label = (project: ListProject) => `${project.title}, ${statuses[project.status].label}`;
   const standIn = (entry: Entry, part: "dot" | "shape", before: Element | null = null) => {
-    const button = document.createElement("button");
+    const { id, title, status } = entry.project;
+    const button = element("button", status === "proposed" ? "is-proposed" : "");
     button.type = "button";
     button.hidden = part === "shape";
-    button.setAttribute("aria-label", label(entry.project));
-    button.setAttribute(part === "dot" ? "data-project-dot" : "data-project-id", entry.project.id);
-    if (entry.project.status === "proposed") button.classList.add("is-proposed");
-    // Pressed as a button, it takes focus as the shape would, so focus
-    // comes back to it once the project closes.
-    button.addEventListener("click", () => {
-      quietFocus(button);
-      options.onSelect(entry.project.id);
-    });
+    button.setAttribute("aria-label", `${title}, ${statuses[status].label}`);
+    button.setAttribute(part === "dot" ? "data-project-dot" : "data-project-id", id);
+    // Pressed as a button, it takes focus as the shape would.
+    button.addEventListener("click", () => open(entry, button));
     // The keyboard's focus rings the shape or dot and names it, as a
     // pointer over it would; a press's focus shows neither.
     button.addEventListener("focus", ringFocus);
@@ -310,8 +274,8 @@ export function createProjectLayer(
       order: order++,
       shapeButton: null,
       dotButton: null,
-      shape: { tier: Tier.Hidden, selected: false, lit: false, emphasized: false, hovered: false, focused: false },
-      dotState: { tier: Tier.Hidden, selected: false, lit: false, grown: false, focused: false },
+      shape: hiddenShape,
+      dotState: hiddenDot,
     };
     if (entry.kind && placed) entry.shapeButton = standIn(entry, "shape");
     return entry;
@@ -373,8 +337,7 @@ export function createProjectLayer(
     else hoverTip.show(entry.project.id, () => projectTooltip(entry.project), map.unproject(at));
   };
 
-  // Group markers by their members; an unchanged group keeps its marker.
-  const groupMarkers = new Map<string, GroupMarker>();
+  const markers = groupMarkers(map, { onPress: (list, city) => zoomToGroup(list, city), onSized: () => options.onMarks(marks()) });
   // The group each grouped project is drawn in, as of the last grouping.
   const groupOf = new Map<string, GroupMarker>();
   // The zoom step last grouped at.
@@ -428,40 +391,27 @@ export function createProjectLayer(
     const kept = new Set<string>();
     // The projects of a group that had focus and went (split, or drawn
     // afresh), for focus to stay with them.
-    let lostFocus: string[] | null = null;
+    let lostFocus: string[] = [];
+    const hadFocus = ({ marker }: GroupMarker, ids: string[]) => {
+      if (marker.element.contains(document.activeElement)) lostFocus = ids;
+    };
     for (const { members, at, city, hides } of groupsOn(zoom)) {
       const list = members.map((entry) => entry.project);
-      const key = list
-        .map((project) => project.id)
-        .sort()
-        .join(" ");
+      const ids = list.map((project) => project.id);
+      const key = [...ids].sort().join(" ");
       kept.add(key);
-      for (const project of list) grouped.add(project.id);
-      let marker = groupMarkers.get(key);
-      // A group gaining or losing its city's name is drawn afresh.
-      if (marker && marker.city !== city) {
-        if (marker.marker.element.contains(document.activeElement)) lostFocus = list.map((project) => project.id);
-        dropMarker(marker);
-        marker = undefined;
+      const group = markers.place(key, list, city, at, (lost) => hadFocus(lost, ids));
+      group.hides = hides ?? [];
+      group.marker.element.classList.toggle("is-highlighted", ids.includes(highlightedId ?? ""));
+      for (const id of ids) {
+        grouped.add(id);
+        groupOf.set(id, group);
       }
-      const where = pointOf(at);
-      if (!marker) {
-        marker = groupMarker(list, city, key);
-        groupMarkers.set(key, marker);
-      }
-      for (const project of list) groupOf.set(project.id, marker);
-      marker.marker.setAt(where);
-      marker.hides = hides ?? [];
-      marker.marker.element.classList.toggle(
-          "is-highlighted",
-          list.some((project) => project.id === highlightedId),
-        );
     }
-    for (const [key, marker] of groupMarkers)
+    for (const [key, group] of [...markers.entries()])
       if (!kept.has(key)) {
-        if (marker.marker.element.contains(document.activeElement)) lostFocus = key.split(" ");
-        dropMarker(marker);
-        groupMarkers.delete(key);
+        hadFocus(group, key.split(" "));
+        markers.drop(key);
       }
     for (const entry of drawn.values()) {
       const ungrouped = !grouped.has(entry.project.id);
@@ -482,118 +432,30 @@ export function createProjectLayer(
     }
     // Focus on a group that went moves to the first of its projects (its
     // own group now, its dot or its shape), rather than out of the map.
-    if (lostFocus) {
-      const shown = (button: HTMLButtonElement | null | undefined) => (button && !button.hidden ? button : null);
-      const next =
-        lostFocus
-          .map(
-            (id) =>
-              groupOf.get(id)?.marker.element ?? shown(drawn.get(id)?.dotButton) ?? shown(drawn.get(id)?.shapeButton),
-          )
-          .find(Boolean) ?? map.canvas;
-      next.focus({ preventScroll: true });
+    if (lostFocus.length) {
+      const standing = (id: string) => {
+        const { dotButton, shapeButton } = drawn.get(id) ?? {};
+        return groupOf.get(id)?.marker.element ?? [dotButton, shapeButton].find((button) => button && !button.hidden);
+      };
+      (lostFocus.map(standing).find(Boolean) ?? map.canvas).focus({ preventScroll: true });
     }
     if (!placed) laterStandIns();
     placed = true;
-    // New pills' marks wait for the page to lay them out (see pillSizes).
-    if (![...groupMarkers.values()].some((group) => group.city && !group.box)) options.onMarks(marks());
+    // New pills' marks wait for the page to lay them out.
+    if (markers.sized()) options.onMarks(marks());
     layout();
   };
   /** The dots and groups as placed, for the base map's labels to keep clear of. */
-  const marks = (): ProjectMarks => {
-    const mark = ([lat, lng]: Point, size: number): ProjectMarks["features"][number] => ({
-      type: "Feature",
-      geometry: { type: "Point", coordinates: [lng, lat] },
-      properties: { size },
-    });
-    // A pill, wider than tall, is marked by a row of squares its height.
-    const pillMarks = ({ marker, box }: GroupMarker) => {
-      if (!box?.height) return [];
-      const [x, y] = map.project(marker.at());
-      const steps = Math.max(1, Math.ceil(box.width / box.height));
-      const span = box.width - box.height;
-      return Array.from({ length: steps }, (_, index) =>
-        mark(map.unproject([x + (steps > 1 ? -span / 2 + (span * index) / (steps - 1) : 0), y]), box.height),
-      );
-    };
-    const cities: string[] = [];
-    return {
-      type: "FeatureCollection",
-      cities,
-      features: [
-        ...[...groupMarkers.values()].flatMap((group) => {
-          const { marker, city, hides, size } = group;
-          if (!city) return [mark(marker.at(), size ?? 0)];
-          cities.push(...hides);
-          return pillMarks(group);
-        }),
-        ...[...drawn.values()]
-          .filter((entry) => entry.dotState.tier !== Tier.Hidden)
-          .map((entry) => mark(entry.dot, dotRadius(entry.dotState.grown) * 2 + 2)),
-      ],
-    };
-  };
-  // Pills' sizes, as the page lays them out: measuring them as they're
-  // made would have the page laid out there and then, in the middle of
-  // the map's work, and again once it's done. Their marks follow.
-  const pillOf = new WeakMap<Element, GroupMarker>();
-  const pillSizes = new ResizeObserver((records) => {
-    let changed = false;
-    for (const { target, borderBoxSize } of records) {
-      const group = pillOf.get(target);
-      const size = borderBoxSize[0];
-      if (!group || !size) continue;
-      const box = { width: size.inlineSize, height: size.blockSize };
-      if (group.box && group.box.width === box.width && group.box.height === box.height) continue;
-      group.box = box;
-      changed = true;
-    }
-    if (changed && map.alive()) options.onMarks(marks());
+  const marks = (): ProjectMarks => ({
+    type: "FeatureCollection",
+    cities: [...markers.values()].flatMap((group) => (group.city ? group.hides : [])),
+    features: [
+      ...markers.marks(),
+      ...[...drawn.values()]
+        .filter((entry) => entry.dotState.tier !== Tier.Hidden)
+        .map((entry) => markAt(entry.dot, dotRadius(entry.dotState.grown) * 2 + 2)),
+    ],
   });
-  const dropMarker = ({ marker }: GroupMarker) => {
-    const inner = marker.element.firstElementChild;
-    if (inner) pillSizes.unobserve(inner);
-    marker.remove();
-  };
-  /** A group's marker: a count in a circle, or a place's name and count in a pill. */
-  const groupMarker = (list: ListProject[], city: string | undefined, key: string): GroupMarker => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = city ? "project-cluster is-named" : "project-cluster";
-    const inner = document.createElement("span");
-    let size: number | null = null;
-    if (city) {
-      const name = document.createElement("b");
-      name.textContent = city;
-      const badge = document.createElement("i");
-      badge.textContent = String(list.length);
-      inner.append(name, badge);
-    } else {
-      size = circleSize(list.length);
-      button.style.width = button.style.height = `${size}px`;
-      inner.textContent = String(list.length);
-    }
-    button.append(inner);
-    button.setAttribute("aria-label", clusterLabel(list.length, city));
-    button.setAttribute("data-cluster", key);
-    if (city) button.setAttribute("data-city", city);
-    const marker = map.marker(button);
-    // Over the groups north of it, as markers stack.
-    const lat = list.reduce((sum, project) => sum + project.center[0], 0) / list.length;
-    button.style.zIndex = String(Math.round((90 - lat) * 100));
-    button.addEventListener("click", (event) => {
-      event.stopPropagation();
-      zoomToGroup(list, city);
-    });
-    // Placed as it's made, so it never shows at the corner.
-    marker.setAt(list.length ? list[0].center : [0, 0]);
-    const group: GroupMarker = { marker, city, hides: [], size, box: null };
-    if (city) {
-      pillOf.set(inner, group);
-      pillSizes.observe(inner);
-    }
-    return group;
-  };
   /** Whether a project is drawn over the rest: open, or hovered unless a proposal. */
   const isUp = (id: string, project: ListProject) =>
     isSelected(id) || (project.status !== "proposed" && (id === highlightedId || id === pointedId));
@@ -746,7 +608,7 @@ export function createProjectLayer(
       if (entry.shapeButton && !entry.shapeButton.hidden) take(entry.shapeButton, shows(entry));
       take(entry.dotButton, within(entry.anchor));
     }
-    for (const { marker } of groupMarkers.values()) take(marker.element, within(worldOf(marker.at())));
+    for (const { marker } of markers.values()) take(marker.element, within(worldOf(marker.at())));
   };
   window.addEventListener("keydown", tabStops, true);
   const placeHint = () => {
@@ -837,10 +699,10 @@ export function createProjectLayer(
     pointer: {
       at: (at) => hitAt(worldAt(map.view(), at), map.zoom(), candidates(), reach),
       hover: hoverOn,
-      press: (hit) => {
-        const entry = hit.drawn as Entry;
-        if (hit.part === "dot") options.onSelect(entry.project.id);
-        else select(entry, hit.part);
+      press: ({ drawn, part }) => {
+        const entry = drawn as Entry;
+        if (part === "dot") options.onSelect(entry.project.id);
+        else open(entry, entry.shapeButton);
       },
     },
     settling: () => settling !== 0,
@@ -915,12 +777,11 @@ export function createProjectLayer(
       else window.clearTimeout(standInsLater);
       modality.disconnect();
       window.removeEventListener("keydown", tabStops, true);
-      pillSizes.disconnect();
       map.off("moveend", settleSoon);
       hoverTip.remove();
       hintTip.remove();
       groupOf.clear();
-      for (const { marker } of groupMarkers.values()) marker.remove();
+      markers.destroy();
       window.clearTimeout(settling);
       standInsLayer.remove();
       if (sink.alive()) {

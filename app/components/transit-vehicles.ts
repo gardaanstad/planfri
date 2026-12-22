@@ -34,9 +34,11 @@ import {
   transitModeLabels,
 } from "../lib/transit";
 import { busRoute } from "./transit-route";
+import { lineChip } from "./transit-tooltips";
 import { busZoom, type Drawn, placeOf, positionOf, vehicleLayer, type VehicleLayerHost } from "./transit-vehicle-layer";
 import type { MapSurface } from "./map-surface";
 import type { Point } from "../lib/data";
+import { element, nameAnd } from "./map-dom";
 import { mapTooltip } from "./map-tooltip";
 import { pointOf } from "./map-view";
 
@@ -101,71 +103,45 @@ function punctuality(vehicle: Vehicle) {
   return late >= 1 ? `${late} min forsinket` : late <= -1 ? `${-late} min før rutetiden` : "I rute";
 }
 
-function describe(vehicle: Vehicle, line: TransitLine | undefined) {
-  const tooltip = document.createElement("div");
-  const heading = document.createElement("strong");
-  heading.className = "block text-ui font-semibold";
-  heading.textContent = title(vehicle, line);
-  const meta = document.createElement("span");
-  meta.className = "mt-0.5 block text-xs text-muted";
-  meta.textContent = punctuality(vehicle);
-  tooltip.append(heading, meta);
-  return tooltip;
-}
-
 // Lucide's X, for the card the map holds outside React.
 const closeIcon =
   '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>';
 
+/** What's said, dots between, what isn't known left out. */
+const said = (...parts: (string | null | undefined | false)[]) => parts.filter(Boolean).join(" · ");
+
 /** The card a press opens: the line, where it's going, how late and how full. */
 function fillCard(card: HTMLElement, vehicle: Vehicle, line: TransitLine | undefined) {
-  const color = colorOf(vehicle, line);
-  card.setAttribute("aria-label", title(vehicle, line));
-  card.replaceChildren();
-  const head = document.createElement("div");
-  head.className = "flex items-start gap-2";
-  const chip = document.createElement("span");
-  chip.className =
-    "mt-px inline-flex h-5 min-w-8 shrink-0 items-center justify-center rounded-sm px-1.5 text-2xs font-semibold tabular-nums";
-  chip.style.background = color;
-  chip.style.color = textOn(color);
-  chip.textContent = vehicle.code || line?.code || modeLabels[vehicle.mode];
-  const text = document.createElement("div");
-  text.className = "min-w-0 flex-1";
-  const heading = document.createElement("strong");
-  heading.className = "block text-ui font-semibold text-ink";
-  heading.textContent = vehicle.destination ? `mot ${vehicle.destination}` : modeLabels[vehicle.mode];
-  const name = document.createElement("span");
-  name.className = "block text-xs text-muted";
-  name.textContent = [
-    line ? lineName(line) : "",
-    vehicle.origin && vehicle.origin !== vehicle.destination ? `fra ${vehicle.origin}` : "",
-  ]
-    .filter(Boolean)
-    .join(" · ");
-  text.append(heading, name);
-  const close = document.createElement("button");
+  const mode = modeLabels[vehicle.mode];
+  const close = element("button", "-mt-1 -mr-1.5 grid size-7 shrink-0 place-items-center rounded-md text-muted hover:bg-ink/[0.05] hover:text-ink");
   close.type = "button";
-  close.className =
-    "-mt-1 -mr-1.5 grid size-7 shrink-0 place-items-center rounded-md text-muted hover:bg-ink/[0.05] hover:text-ink";
   close.setAttribute("aria-label", "Lukk");
   close.setAttribute("data-close", "");
   close.innerHTML = closeIcon;
-  head.append(chip, text, close);
-  const status = document.createElement("p");
-  status.className = "mt-1.5 text-xs text-ink-soft";
-  status.textContent = [
-    punctuality(vehicle),
-    vehicle.occupancy,
-    vehicle.estimated
-      ? "posisjon beregnet fra rutetiden"
-      : vehicle.updated
-        ? `posisjon kl. ${clockTime(vehicle.updated)}`
-        : "",
-  ]
-    .filter(Boolean)
-    .join(" · ");
-  card.append(head, status);
+  card.setAttribute("aria-label", title(vehicle, line));
+  card.replaceChildren(
+    element(
+      "div",
+      "flex items-start gap-2",
+      lineChip("mt-px", vehicle.code || line?.code || mode, colorOf(vehicle, line)),
+      element(
+        "div",
+        "min-w-0 flex-1",
+        element("strong", "block text-ui font-semibold text-ink", vehicle.destination ? `mot ${vehicle.destination}` : mode),
+        element("span", "block text-xs text-muted", said(line && lineName(line), vehicle.origin && vehicle.origin !== vehicle.destination && `fra ${vehicle.origin}`)),
+      ),
+      close,
+    ),
+    element(
+      "p",
+      "mt-1.5 text-xs text-ink-soft",
+      said(
+        punctuality(vehicle),
+        vehicle.occupancy,
+        vehicle.estimated ? "posisjon beregnet fra rutetiden" : Boolean(vehicle.updated) && `posisjon kl. ${clockTime(vehicle.updated)}`,
+      ),
+    ),
+  );
 }
 
 type Shown = Drawn & { vehicle: Vehicle; heard: number; snap: Snap | null };
@@ -323,12 +299,9 @@ export function showVehicles(
   // Hovering names a vehicle; the tooltip rides along as it glides.
   const tip = mapTooltip(surface, { className: "project-tooltip", offset: -10 });
   // An open vehicle's card, over the projects, above the vehicle.
-  const card = document.createElement("div");
-  card.className = "transit-vehicle-card";
+  const card = element("div", "transit-vehicle-card");
   card.setAttribute("role", "group");
-  const cardIcon = document.createElement("div");
-  cardIcon.className = "transit-vehicle-card-icon";
-  cardIcon.append(card);
+  const cardIcon = element("div", "transit-vehicle-card-icon", card);
   const cardMarker = surface.marker(cardIcon);
   cardIcon.removeAttribute("role");
   cardIcon.addEventListener("click", (event) => {
@@ -366,7 +339,7 @@ export function showVehicles(
       return;
     }
     const item = hovered;
-    tip.show(item.vehicle.id, () => describe(item.vehicle, lines.get(item.vehicle.line)), pointAt(item, performance.now()));
+    tip.show(item.vehicle.id, () => nameAnd(title(item.vehicle, lines.get(item.vehicle.line)), punctuality(item.vehicle)), pointAt(item, performance.now()));
   };
 
   /** Opens a vehicle's card, closing any other; null closes it. */

@@ -1,16 +1,18 @@
 /**
  * The projects as the map's own renderer draws them: the layers MapLibre
- * draws from map-projects.ts (`projectLayers`), the same ids in the same
+ * draws from maplibre-projects.ts (`projectLayers`), the same ids in the same
  * order with the same filters and paint, evaluated here for each project's
  * state rather than read from style expressions. What each layer draws of
  * a project is also what the specs read off the map (`drawnLayers` in
  * tests/support.ts), so the two engines answer alike.
  */
 import { statuses } from "../lib/data";
-import type { Band } from "./gl-map/band";
+import type { Rgba } from "./gl-map/gl";
+import type { ProjectDot, ProjectStroke } from "./gl-map/shapes";
 import {
   areaDots,
   areaWeight,
+  bandWeight,
   brighter,
   districtBand,
   type DotState,
@@ -22,47 +24,14 @@ import {
   proposedDashes,
   railDashes,
   railInlay,
-  railWeight,
   roadCore,
-  roadWeight,
   type ShapeState,
   Tier,
 } from "./map-projects";
 
-/** A colour, each part from 0 to 1, alpha not multiplied in. */
-export type Rgba = [number, number, number, number];
-
-/** A stroke or fill of one project's shape, as one of MapLibre's layers draws it. */
-export type StrokeDraw = {
-  /** The MapLibre layer's id. */
-  layer: string;
-  id: string;
-  fill: boolean;
-  color: Rgba;
-  opacity: number;
-  /** A line's width, in CSS pixels; a district band's follows the zoom (`band`). */
-  width: number;
-  dashes?: [number, number];
-  join: "round" | "miter";
-  cap: "round" | "butt";
-  /** A district's band, its width and offset inward following the zoom. */
-  band?: Band;
-};
-
-/** A project's dot, as MapLibre's circle layers draw it: a disc ringed by its stroke. */
-export type DotDraw = {
-  layer: string;
-  id: string;
-  /** Its place in world pixels at zoom 0. */
-  x: number;
-  y: number;
-  color: Rgba;
-  opacity: number;
-  radius: number;
-  strokeColor: Rgba;
-  strokeOpacity: number;
-  strokeWidth: number;
-};
+/** What a layer draws of a project: the MapLibre layer's id, the project's, and its stroke or fill, or its dot. */
+type Draw<What> = { layer: string; id: string; draw: What };
+type Stroke = Omit<ProjectStroke, "key">;
 
 /** The base map's tone that halos, casings and inlays are drawn in, and the keyboard's ring. */
 export type Ink = { halo: Rgba; accent: Rgba };
@@ -113,202 +82,122 @@ const dashesOf = (pattern: string, scale = 1): [number, number] => {
  * projects in the order given (stacked by status).
  */
 export function projectDraws(entries: readonly PaintEntry[], selecting: boolean, ink: Ink) {
-  const strokes: StrokeDraw[] = [];
-  const dots: DotDraw[] = [];
+  const strokes: Draw<Stroke>[] = [];
+  const dots: Draw<ProjectDot>[] = [];
   const shapes = entries.filter((entry) => entry.drawn.kind && entry.shape.tier !== Tier.Hidden);
-  for (const layer of shapeLayers) for (const entry of shapes) layer(entry, selecting, ink, strokes);
-  const shown = entries.filter((entry) => entry.dot.tier !== Tier.Hidden);
-  for (const tier of [Tier.Base, Tier.Top] as const)
-    for (const entry of shown) if (entry.dot.tier === tier) dots.push(dotDraw(entry, selecting, ink, tier === Tier.Top ? "p-dot-up" : "p-dot"));
+  for (const { id: layer, holds, look } of shapeLayers)
+    for (const entry of shapes) {
+      if (!holds(entry)) continue;
+      const { drawn, shape } = entry;
+      const draw: Stroke = { fill: false, join: "round", cap: "round", ...look(entry, fadeOf(drawn, shape.selected, selecting), ink) };
+      // Nothing at no width or opacity, as MapLibre draws nothing there.
+      if (draw.opacity > 0 && (draw.fill || draw.width > 0 || draw.band)) strokes.push({ layer, id: drawn.project.id, draw });
+    }
+  for (const [layer, tier] of [["p-dot", Tier.Base], ["p-dot-up", Tier.Top]] as const)
+    for (const entry of entries) if (entry.dot.tier === tier) dots.push({ layer, id: entry.drawn.project.id, draw: dotOf(entry, selecting, ink) });
   return { strokes, dots };
 }
 
 /** Open, at full strength; else stepped back for another open one, or by its own. */
-const fadeOf = ({ drawn, shape }: PaintEntry, selecting: boolean) =>
-  shape.selected ? 1 : selecting ? 0.4 : drawn.fade;
+const fadeOf = (drawn: Drawn, selected: boolean, selecting: boolean) => (selected ? 1 : selecting ? 0.4 : drawn.fade);
 
-type Layer = (entry: PaintEntry, selecting: boolean, ink: Ink, out: StrokeDraw[]) => void;
-
-const colorOf = (entry: PaintEntry, lit: boolean) => {
-  const css = statuses[entry.drawn.project.status].color;
+const colorOf = ({ drawn }: PaintEntry, lit: boolean) => {
+  const css = statuses[drawn.project.status].color;
   return rgbaOf(lit ? brighter(css) : css);
 };
 
-/** The layers' strokes and fills, lowest first (map-projects.ts's `projectLayers`). */
-const shapeLayers: Layer[] = (() => {
-  const layers: Layer[] = [];
-  const push = (out: StrokeDraw[], draw: StrokeDraw) => {
-    // Nothing at no width or opacity, as MapLibre draws nothing there.
-    if (draw.opacity <= 0 || (!draw.fill && draw.width <= 0 && !draw.band)) return;
-    out.push(draw);
-  };
-  // Districts, under every other project: a soft band inside its edge.
-  layers.push((entry, selecting, _ink, out) => {
-    const { drawn, shape } = entry;
-    if (drawn.kind !== "district") return;
-    const cap = districtBand(shape.emphasized).weight / 2;
-    push(out, {
-      layer: "p-district-band",
-      id: drawn.project.id,
-      fill: false,
-      color: colorOf(entry, false),
-      opacity: fadeOf(entry, selecting) * (shape.emphasized || shape.hovered ? 0.3 : 0.2),
-      width: 0,
-      join: "miter",
-      cap: "butt",
-      band: { cap, inner: innerWidthOf(drawn.world) },
-    });
-  });
-  layers.push((entry, selecting, ink, out) => {
-    const { drawn, shape } = entry;
-    if (drawn.kind !== "district") return;
-    push(out, {
-      layer: "p-district-edge",
-      id: drawn.project.id,
-      fill: false,
-      color: shape.focused ? ink.accent : colorOf(entry, false),
-      opacity: fadeOf(entry, selecting),
-      width: shape.focused ? 5 : areaWeight(shape.emphasized),
-      join: "round",
-      cap: "round",
-    });
-  });
-  // A tier of projects (map-projects.ts's `tier`).
-  const tier = (prefix: string, tierOf: Tier, holds: "proposed" | "decided" | "both", emphasized: boolean, lit: boolean | "state") => {
-    const holdsIt = (entry: PaintEntry) => {
-      if (entry.drawn.kind === "district" || entry.shape.tier !== tierOf) return false;
-      const proposed = entry.drawn.project.status === "proposed";
-      return holds === "both" || (holds === "proposed") === proposed;
-    };
-    const litOf = (entry: PaintEntry) => (lit === "state" ? entry.shape.lit : lit);
-    const has = (proposal: boolean) => holds === "both" || (holds === "proposed") === proposal;
-    layers.push((entry, selecting, _ink, out) => {
-      if (!holdsIt(entry) || entry.drawn.kind !== "area") return;
-      const { shape } = entry;
-      const fade = fadeOf(entry, selecting);
-      push(out, {
-        layer: `${prefix}-fill`,
-        id: entry.drawn.project.id,
-        fill: true,
+/** One of MapLibre's layers for the projects' shapes (maplibre-projects.ts's `projectLayers`): those it draws, and how. */
+type Layer = {
+  id: string;
+  holds: (entry: PaintEntry) => boolean;
+  /** `fade`: how far the project is stepped back. Joins and caps are round unless it says. */
+  look: (entry: PaintEntry, fade: number, ink: Ink) => Pick<Stroke, "color" | "opacity" | "width"> & Partial<Stroke>;
+};
+
+/** The keyboard's ring: what has focus draws its own line in the accent, 5px wide, its dashes as much longer. */
+const ringed = ({ shape }: PaintEntry, ink: Ink, color: Rgba, width: number, dashes?: string) => ({
+  color: shape.focused ? ink.accent : color,
+  width: shape.focused ? 5 : width,
+  ...(dashes && { dashes: dashesOf(dashes, shape.focused ? 5 / width : 1) }),
+});
+
+/** Districts, under every other project: a soft band inside its edge. */
+const districtLayers: Layer[] = [
+  {
+    id: "p-district-band",
+    holds: ({ drawn }) => drawn.kind === "district",
+    look: (entry, fade) => {
+      const { emphasized, hovered } = entry.shape;
+      return {
         color: colorOf(entry, false),
-        opacity: shape.focused ? 0.4 : shape.hovered ? 0.3 * fade : (emphasized ? 0.34 : 0.2) * fade,
+        opacity: fade * districtBand(emphasized || hovered).opacity,
         width: 0,
-        join: "round",
-        cap: "round",
-      });
-    });
-    for (const dotted of [false, true].filter(has))
-      layers.push((entry, selecting, ink, out) => {
-        if (!holdsIt(entry) || entry.drawn.kind !== "area" || (entry.drawn.project.status === "proposed") !== dotted) return;
-        push(out, {
-          layer: `${prefix}-edge${dotted ? "-dotted" : ""}`,
-          id: entry.drawn.project.id,
-          fill: false,
-          color: entry.shape.focused ? ink.accent : colorOf(entry, false),
-          opacity: fadeOf(entry, selecting),
-          width: entry.shape.focused ? 5 : areaWeight(emphasized),
-          ...(dotted && { dashes: dashesOf(areaDots, entry.shape.focused ? 5 / areaWeight(emphasized) : 1) }),
-          join: "round",
-          cap: "round",
-        });
-      });
-    const mode = (entry: PaintEntry) => lineMode(entry.drawn.project) ?? "plain";
-    const byMode = (entry: PaintEntry, road: number, rail: number, plain: number) => {
-      const of = mode(entry);
-      return of === "road" ? road : of === "rail" ? rail : plain;
-    };
-    layers.push((entry, selecting, ink, out) => {
-      if (!holdsIt(entry) || entry.drawn.kind !== "line") return;
-      push(out, {
-        layer: `${prefix}-casing`,
-        id: entry.drawn.project.id,
-        fill: false,
-        color: ink.halo,
-        opacity: 0.95 * fadeOf(entry, selecting),
-        width: byMode(entry, roadWeight(emphasized) + 4, railWeight(emphasized) + 4, lineWeight(emphasized) + 4),
-        join: "round",
-        cap: "round",
-      });
-    });
-    if (has(true))
-      layers.push((entry, selecting, ink, out) => {
-        if (!holdsIt(entry) || entry.drawn.kind !== "line" || entry.drawn.project.status !== "proposed") return;
-        push(out, {
-          layer: `${prefix}-line-dashed`,
-          id: entry.drawn.project.id,
-          fill: false,
-          color: entry.shape.focused ? ink.accent : colorOf(entry, litOf(entry)),
-          opacity: fadeOf(entry, selecting),
-          width: entry.shape.focused ? 5 : lineWeight(emphasized),
-          dashes: dashesOf(proposedDashes, entry.shape.focused ? 5 / lineWeight(emphasized) : 1),
-          join: "round",
-          cap: "butt",
-        });
-      });
-    if (!has(false)) return;
-    layers.push((entry, selecting, ink, out) => {
-      if (!holdsIt(entry) || entry.drawn.kind !== "line" || entry.drawn.project.status === "proposed") return;
-      push(out, {
-        layer: `${prefix}-line`,
-        id: entry.drawn.project.id,
-        fill: false,
-        color: entry.shape.focused ? ink.accent : colorOf(entry, litOf(entry)),
-        opacity: fadeOf(entry, selecting),
-        width: entry.shape.focused ? 5 : byMode(entry, roadWeight(emphasized), railWeight(emphasized), lineWeight(emphasized)),
-        join: "round",
-        cap: "round",
-      });
-    });
-    layers.push((entry, selecting, ink, out) => {
-      if (!holdsIt(entry) || mode(entry) !== "road") return;
-      push(out, {
-        layer: `${prefix}-road`,
-        id: entry.drawn.project.id,
-        fill: false,
-        color: ink.halo,
-        opacity: fadeOf(entry, selecting),
-        width: roadCore(emphasized),
-        join: "round",
+        join: "miter",
         cap: "butt",
-      });
-    });
-    layers.push((entry, selecting, ink, out) => {
-      if (!holdsIt(entry) || mode(entry) !== "rail") return;
-      push(out, {
-        layer: `${prefix}-rail`,
-        id: entry.drawn.project.id,
-        fill: false,
-        color: ink.halo,
-        opacity: fadeOf(entry, selecting),
-        width: railInlay(emphasized),
-        dashes: dashesOf(railDashes),
-        join: "round",
-        cap: "butt",
-      });
-    });
-  };
+        band: { cap: districtBand(emphasized).weight / 2, inner: innerWidthOf(entry.drawn.world) },
+      };
+    },
+  },
+  {
+    id: "p-district-edge",
+    holds: ({ drawn }) => drawn.kind === "district",
+    look: (entry, opacity, ink) => ({ ...ringed(entry, ink, colorOf(entry, false), areaWeight(entry.shape.emphasized)), opacity }),
+  },
+];
+
+/** A tier's layers (maplibre-projects.ts's `tier`), for the proposals in it, those decided on, or both. */
+function tierLayers(prefix: string, tier: Tier, { proposals, decided, emphasized, lit }: { proposals: boolean; decided: boolean; emphasized: boolean; lit: boolean | "state" }): Layer[] {
+  const isProposal = ({ drawn }: PaintEntry) => drawn.project.status === "proposed";
+  const layer = (name: string, kind: "area" | "line", only: (entry: PaintEntry) => boolean, look: Layer["look"]): Layer => ({
+    id: `${prefix}-${name}`,
+    holds: (entry) => entry.shape.tier === tier && entry.drawn.kind === kind && (isProposal(entry) ? proposals : decided) && only(entry),
+    look,
+  });
+  const any = () => true;
+  const isDecided = (entry: PaintEntry) => !isProposal(entry);
+  const mode = ({ drawn }: PaintEntry) => lineMode(drawn.project);
+  const edge = (entry: PaintEntry, ink: Ink, dashes?: string) => ringed(entry, ink, colorOf(entry, false), areaWeight(emphasized), dashes);
+  const lineColor = (entry: PaintEntry) => colorOf(entry, lit === "state" ? entry.shape.lit : lit);
+  const band = (entry: PaintEntry) => bandWeight(entry.drawn.project, emphasized);
+  return [
+    layer("fill", "area", any, (entry, fade) => ({
+      fill: true,
+      color: colorOf(entry, false),
+      opacity: entry.shape.focused ? 0.4 : (entry.shape.hovered ? 0.3 : emphasized ? 0.34 : 0.2) * fade,
+      width: 0,
+    })),
+    layer("edge", "area", isDecided, (entry, opacity, ink) => ({ ...edge(entry, ink), opacity })),
+    layer("edge-dotted", "area", isProposal, (entry, opacity, ink) => ({ ...edge(entry, ink, areaDots), opacity })),
+    layer("casing", "line", any, (entry, fade, ink) => ({ color: ink.halo, opacity: 0.95 * fade, width: band(entry) + 4 })),
+    layer("line-dashed", "line", isProposal, (entry, opacity, ink) => ({ ...ringed(entry, ink, lineColor(entry), lineWeight(emphasized), proposedDashes), opacity, cap: "butt" })),
+    layer("line", "line", isDecided, (entry, opacity, ink) => ({ ...ringed(entry, ink, lineColor(entry), band(entry)), opacity })),
+    layer("road", "line", (entry) => mode(entry) === "road", (_, opacity, ink) => ({ color: ink.halo, opacity, width: roadCore(emphasized), cap: "butt" })),
+    layer("rail", "line", (entry) => mode(entry) === "rail", (_, opacity, ink) => ({ color: ink.halo, opacity, width: railInlay(emphasized), dashes: dashesOf(railDashes), cap: "butt" })),
+  ];
+}
+
+/** Lowest first. */
+const shapeLayers: Layer[] = [
+  ...districtLayers,
   // Proposals beneath everything decided on, a hovered one just over them.
-  tier("p-proposed", Tier.Base, "proposed", false, false);
-  tier("p-proposed-up", Tier.Raised, "proposed", true, true);
-  tier("p-decided", Tier.Base, "decided", false, false);
+  ...tierLayers("p-proposed", Tier.Base, { proposals: true, decided: false, emphasized: false, lit: false }),
+  ...tierLayers("p-proposed-up", Tier.Raised, { proposals: true, decided: false, emphasized: true, lit: true }),
+  ...tierLayers("p-decided", Tier.Base, { proposals: false, decided: true, emphasized: false, lit: false }),
   // Open or hovered, over all the rest; hovered, an alignment brightens.
-  tier("p-up", Tier.Top, "both", true, "state");
-  return layers;
-})();
+  ...tierLayers("p-up", Tier.Top, { proposals: true, decided: true, emphasized: true, lit: "state" }),
+];
 
 /** A dot as its tier's circle layer draws it. */
-function dotDraw(entry: PaintEntry, selecting: boolean, ink: Ink, layer: string): DotDraw {
+function dotOf(entry: PaintEntry, selecting: boolean, ink: Ink): ProjectDot {
   const { drawn, dot, appear } = entry;
-  const fade = dot.selected ? 1 : selecting ? 0.4 : drawn.fade;
+  const fade = fadeOf(drawn, dot.selected, selecting);
   return {
-    layer,
-    id: drawn.project.id,
     x: drawn.anchor[0],
     y: drawn.anchor[1],
     color: colorOf(entry, dot.lit),
     opacity: (dot.focused ? 0.4 : fade) * appear,
     // The 2px halo straddles the edge, as an outline does; focused, 5px in the accent.
-    radius: dot.focused ? dotRadius(dot.grown) - 2.5 : dotRadius(dot.grown) - 1,
+    radius: dotRadius(dot.grown) - (dot.focused ? 2.5 : 1),
     strokeColor: dot.focused ? ink.accent : ink.halo,
     strokeOpacity: fade * appear,
     strokeWidth: dot.focused ? 5 : 2,

@@ -8,16 +8,13 @@
  */
 import type { GlMap } from "./gl-map/gl-map";
 import { bandWidth } from "./gl-map/band";
-import type { ProjectStroke } from "./gl-map/shapes";
+import type { Rgba } from "./gl-map/gl";
 import type { ProjectSink } from "./map-project-layer";
-import { type DotState, type Drawn, type ShapeState, Tier } from "./map-projects";
-import { type Ink, type PaintEntry, projectDraws, type Rgba } from "./project-paint";
+import { type Drawn, hiddenDot, hiddenShape, Tier } from "./map-projects";
+import { type Ink, type PaintEntry, projectDraws } from "./project-paint";
 
 /** A layer's paint for a project, as the specs read it (tests/support.ts's `DrawnPaint`). */
 export type DrawnPaint = { width?: number; opacity: number; color: string };
-
-const hidden: ShapeState = { tier: Tier.Hidden, selected: false, lit: false, emphasized: false, hovered: false, focused: false };
-const hiddenDot: DotState = { tier: Tier.Hidden, selected: false, lit: false, grown: false, focused: false };
 
 const hex = ([r, g, b]: Rgba) => `#${[r, g, b].map((part) => Math.round(part * 255).toString(16).padStart(2, "0")).join("")}`;
 
@@ -52,7 +49,7 @@ export function glProjectSink(map: GlMap, initialInk: Ink): GlProjectSink {
     const id = drawn.project.id;
     let entry = entries.get(id);
     if (!entry || entry.drawn !== drawn) {
-      entry = { drawn, shape: entry?.shape ?? hidden, dot: entry?.dot ?? hiddenDot, appear: entry?.appear ?? 1 };
+      entry = { drawn, shape: entry?.shape ?? hiddenShape, dot: entry?.dot ?? hiddenDot, appear: entry?.appear ?? 1 };
       entries.set(id, entry);
     }
     return entry;
@@ -64,40 +61,25 @@ export function glProjectSink(map: GlMap, initialInk: Ink): GlProjectSink {
   const draw = () => {
     queued = false;
     if (!map.surface.alive()) return;
-    const list = order.map(entryOf);
-    const { strokes, dots } = projectDraws(list, selecting, ink);
+    const { strokes, dots } = projectDraws(order.map(entryOf), selecting, ink);
     map.setDraws(
       "projects",
-      strokes.map((stroke): ProjectStroke => {
-        const entry = entries.get(stroke.id)!;
-        return {
-          key: keyOf(entry.drawn),
-          fill: stroke.fill,
-          color: stroke.color,
-          opacity: stroke.opacity,
-          width: stroke.width,
-          ...(stroke.dashes && { dashes: stroke.dashes }),
-          join: stroke.join,
-          cap: stroke.cap,
-          ...(stroke.band && { band: stroke.band }),
-        };
-      }),
-      dots.map(({ x, y, color, opacity, radius, strokeColor, strokeOpacity, strokeWidth }) => ({
-        x,
-        y,
-        color,
-        opacity,
-        radius,
-        strokeColor,
-        strokeOpacity,
-        strokeWidth,
-      })),
+      strokes.map(({ id, draw }) => ({ key: keyOf(entries.get(id)!.drawn), ...draw })),
+      dots.map(({ draw }) => draw),
     );
   };
   const redraw = () => {
     if (queued || frozen) return;
     queued = true;
     queueMicrotask(draw);
+  };
+
+  /** A project's entry changed, if it's among those drawn. */
+  const change = (id: string, to: Partial<PaintEntry>) => {
+    const entry = entries.get(id);
+    if (!entry) return;
+    Object.assign(entry, to);
+    redraw();
   };
 
   return {
@@ -121,24 +103,9 @@ export function glProjectSink(map: GlMap, initialInk: Ink): GlProjectSink {
       );
       redraw();
     },
-    shape(id, state) {
-      const entry = entries.get(id);
-      if (!entry) return;
-      entry.shape = state;
-      redraw();
-    },
-    dot(id, state) {
-      const entry = entries.get(id);
-      if (!entry) return;
-      entry.dot = state;
-      redraw();
-    },
-    appear(id, progress) {
-      const entry = entries.get(id);
-      if (!entry) return;
-      entry.appear = progress;
-      redraw();
-    },
+    shape: (id, shape) => change(id, { shape }),
+    dot: (id, dot) => change(id, { dot }),
+    appear: (id, appear) => change(id, { appear }),
     forget(id) {
       entries.delete(id);
       redraw();
@@ -186,14 +153,14 @@ export function glProjectSink(map: GlMap, initialInk: Ink): GlProjectSink {
       const out: Record<string, DrawnPaint> = {};
       const box = entry.drawn.box;
       if (box && inSight(...box))
-        for (const stroke of strokes) {
-          const width = stroke.band ? bandWidth(stroke.band, 1, view.zoom - 1) : stroke.width;
-          if (stroke.opacity === 0 || (!stroke.fill && width === 0)) continue;
-          out[stroke.layer] = { ...(!stroke.fill && { width }), opacity: stroke.opacity, color: hex(stroke.color) };
+        for (const { layer, draw } of strokes) {
+          const width = draw.band ? bandWidth(draw.band, 1, view.zoom - 1) : draw.width;
+          if (!draw.fill && width === 0) continue;
+          out[layer] = { ...(!draw.fill && { width }), opacity: draw.opacity, color: hex(draw.color) };
         }
-      for (const dot of dots) {
-        if (!inSight(dot.x, dot.y, dot.x, dot.y) || dot.radius === 0 || dot.opacity === 0) continue;
-        out[dot.layer] = { width: dot.radius, opacity: dot.opacity, color: hex(dot.color) };
+      for (const { layer, draw } of dots) {
+        if (!inSight(draw.x, draw.y, draw.x, draw.y) || draw.opacity === 0) continue;
+        out[layer] = { width: draw.radius, opacity: draw.opacity, color: hex(draw.color) };
       }
       return out;
     },

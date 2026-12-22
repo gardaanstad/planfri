@@ -16,7 +16,7 @@ import {
   osmStatusLabels,
 } from "../lib/osm-candidates";
 import { boxOf, distanceToPath, type Pointer, worldAt, worldOf, type XY } from "./map-view";
-import { lowestProjectLayer } from "./map-projects";
+import { lowestProjectLayer } from "./maplibre-projects";
 import type { MapSurface } from "./map-surface";
 import { mapTooltip } from "./map-tooltip";
 import { placeOverBox, standInLayer } from "./map-stand-ins";

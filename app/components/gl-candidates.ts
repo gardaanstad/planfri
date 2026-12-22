@@ -20,7 +20,8 @@ import {
   osmStepBack,
 } from "./map-osm";
 import { worldOf } from "./map-view";
-import { type Rgba, rgbaOf } from "./project-paint";
+import type { Rgba } from "./gl-map/gl";
+import { rgbaOf } from "./project-paint";
 
 export type GlCandidates = {
   /** A candidate's state, as the candidates' pointer tells it (map-osm.ts). */
