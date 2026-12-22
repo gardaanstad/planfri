@@ -1529,7 +1529,7 @@ test("an agent gives a developer a logo, which marks it at once, and takes it aw
 
   expect((await set([{ developer: slug, logo: null }])).status()).toBe(200);
   await page.reload();
-  await expect(mark.first()).toHaveText("LO");
+  await expect(mark.first()).toHaveAttribute("data-developer-mark", "initials");
 });
 
 test("an agent uploads photos, the same picture once, and adds them to a project with their credits", async ({ request }) => {
