@@ -231,13 +231,22 @@ const tags = (html: string) =>
     .replace(/\s+/g, " ")
     .trim();
 
-/** Who a caption or alt text credits: «Foto: Trond Isaksen / Bane NOR», «Illustrasjon: Snøhetta». */
+/**
+ * Who a caption or alt text credits: «Foto: Trond Isaksen / Bane NOR»,
+ * «Illustrasjon: Snøhetta», «Foto Trond Isaksen». Without a colon only a
+ * name counts, since a caption says what it shows the same way:
+ * «Illustrasjon av nye Ski torg», «Bildet viser …».
+ */
 export function creditIn(words: string | undefined) {
-  const match = words?.match(
-    /(?:^|[\s(|–-])(?:foto(?:graf)?|fotografi|illustrasjon(?:er)?|ill\.|bilde|photo(?:graph)?|kilde|copyright|©)\s*(?::|©)?\s*([^|\n()]{2,100})/i,
-  );
+  const match =
+    words?.match(
+      /(?:^|[\s(|.,–-])(?:foto(?:graf)?|fotografi|illustrasjon(?:er)?|ill\.|bilde|photo(?:graph)?|kilde|kreditering|copyright)\s*[:©]\s*([^|\n()]{2,100})/i,
+    ) ??
+    words?.match(/©\s*([^|\n()]{2,100})/) ??
+    words?.match(/(?:^|[\s(|.,–-])(?:[Ff]oto(?:graf)?|[Ii]llustrasjon|[Ii]ll\.|[Pp]hoto|[Cc]opyright)\s+(\p{Lu}[^|\n()]{1,99})/u);
   return match?.[1]
-    .replace(/\s+[–-]\s*$/, "")
+    .replace(/^(?:foto|illustrasjon)\s*:\s*/i, "")
+    .replace(/\s+[–-]\s*(?:Klikk for .*)?$/, "")
     .replace(/[.,;:\s]+$/, "")
     .trim();
 }
