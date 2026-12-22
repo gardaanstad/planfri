@@ -51,7 +51,6 @@ import { glZoom, watchRemoval, type XY, zoomOf } from "./map-view";
 import { ScaleBar } from "./scale-bar";
 import type { TransitPointer } from "./transit-pointer";
 import { underStill } from "./under-still";
-import { VehiclesLoading } from "./vehicles-loading";
 
 /** The cities named on groups, in order, whose own labels the overview leaves out. */
 const namedCities = (marks: ProjectMarks) => [...(marks.cities ?? [])].sort();
@@ -632,7 +631,7 @@ export default function ProjectMap(props: EngineProps) {
           </button>
         </div>
       )}
-      {vehiclesLoading && !mapMessage && <VehiclesLoading />}
+      {vehiclesLoading && !mapMessage && kit && <kit.VehiclesLoading />}
       {!styled && !blocked && (
         <div
           // The map moves under it already: a drag isn't lost on it.

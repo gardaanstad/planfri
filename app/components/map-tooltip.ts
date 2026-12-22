@@ -7,6 +7,7 @@
  * arrow still on it, and under the point where there's no room over it.
  */
 import type { Point } from "../lib/data";
+import { element as make } from "./map-dom";
 import type { MapSurface } from "./map-surface";
 
 /** How far the arrow reaches below the box, and how near the box's sides it may stand, clear of their rounded corners. */
@@ -22,8 +23,7 @@ export function mapTooltip(
   map: MapSurface,
   { className, offset = -10, opacity = 1 }: { className: string; offset?: number; opacity?: number },
 ) {
-  const element = document.createElement("div");
-  element.className = `map-tooltip ${className}`;
+  const element = make("div", `map-tooltip ${className}`);
   // What it names can point at it (aria-describedby), as Leaflet's tooltips could be.
   element.id = `map-tooltip-${++made}`;
   element.setAttribute("role", "tooltip");
