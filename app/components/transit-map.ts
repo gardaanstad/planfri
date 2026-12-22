@@ -27,4 +27,4 @@ export {
 } from "./transit-state";
 export { showVehicles } from "./transit-vehicles";
 export { maplibreRoute, withBusRoute } from "./transit-route";
-export { collapseVehicleStrands } from "./transit-vehicle-layer";
+export { collapseVehicleStrands } from "./transit-vehicle-glide";

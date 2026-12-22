@@ -21,7 +21,7 @@ import { TransitMarks, transitMarkPoints } from "./gl-transit-marks";
 import type { TransitLayer } from "./map-api";
 import { pointOf, type XY } from "./map-view";
 import { moveClear, type TransitPointer, transitPointer } from "./transit-pointer";
-import { collapseVehicleStrands } from "./transit-vehicle-layer";
+import { collapseVehicleStrands } from "./transit-vehicle-glide";
 import { showVehicles } from "./transit-vehicles";
 import { glVehicleHost } from "./gl-transit-vehicles";
 import { VehiclesLoading } from "./vehicles-loading";

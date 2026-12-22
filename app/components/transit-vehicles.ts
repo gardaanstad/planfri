@@ -35,7 +35,8 @@ import {
 } from "../lib/transit";
 import { busRoute } from "./transit-route";
 import { lineChip } from "./transit-tooltips";
-import { busZoom, type Drawn, placeOf, positionOf, vehicleLayer, type VehicleLayerHost } from "./transit-vehicle-layer";
+import { type Drawn, placeOf, positionOf } from "./transit-vehicle-glide";
+import { busZoom, vehicleLayer, type VehicleLayerHost } from "./transit-vehicle-layer";
 import type { MapSurface } from "./map-surface";
 import type { Point } from "../lib/data";
 import { element, nameAnd } from "./map-dom";

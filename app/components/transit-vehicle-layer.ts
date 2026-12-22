@@ -6,25 +6,16 @@
  * each one's glide to where it last reported from where it set off, where
  * it's going and when: while vehicles move, a frame changes nothing but
  * the clock. While the map stands still, it's drawn again only as often as
- * the fastest vehicle moves half a device pixel. Line codes, shown only
- * close in where few vehicles fit, go on a 2D canvas over the map, leaving
- * out any that would overlap another.
- *
- * A vehicle glides along a way of one or more legs (the track round a
- * curve, see transit-snap.ts) at an even speed: the GPU is handed the leg
- * it's on, and the next as it comes to it. One on a bundle of strands sits
- * on its own, shifted sideways as far as the strands are spaced at the
- * map's zoom.
+ * the fastest vehicle moves half a device pixel. The GPU is handed the leg
+ * of its way a vehicle is on (transit-vehicle-glide.ts), and the next as it
+ * comes to it. Line codes go beside them (transit-vehicle-codes.ts).
  */
-import {
-  ladderAt,
-  textOn,
-  type TransitMode,
-  transitModeColors,
-  transitModeColorsDark,
-  transitStrandSpacing,
-} from "../lib/transit";
+import { textOn, transitModeColors, transitModeColorsDark } from "../lib/transit";
 import { bearingOf, worldPoint } from "../lib/transit-snap";
+import { compile, type Program } from "./gl-map/gl";
+import { vehicleCodes, type VehicleView } from "./transit-vehicle-codes";
+import { type Drawn, legAt, lengthsOf, positionOf, spacingAt } from "./transit-vehicle-glide";
+
 /**
  * What the vehicles' layer needs of the map it's drawn on: its container
  * and canvas (the line codes' box goes beside it), the view as last drawn,
@@ -46,112 +37,6 @@ export type VehicleLayerHost = {
 /** Buses show from this zoom, their arrows from the next. */
 export const busZoom = 13;
 const busArrowZoom = 14;
-/** Line codes show beside vehicles from this zoom, beside buses from the next. */
-const codeZoom = 15;
-const busCodeZoom = 16;
-
-/** One vehicle as drawn. */
-export type Drawn = {
-  /**
-   * The way it glides, in world pixels at zoom 0 (the world 256 wide): x, y pairs from
-   * where it set off to where it's going, at an even speed; one pair where
-   * it stands.
-   */
-  path: number[];
-  /** Each point's shift sideways, in strands of `strands`' spacing, as x, y pairs; null for none. */
-  shifts: number[] | null;
-  strands: TransitMode | null;
-  /** When it set off, by `performance.now()`, and how long it takes to get there. */
-  start: number;
-  glide: number;
-  /** Degrees clockwise from north, if known: where it stands, or all the way unless it turns. */
-  bearing: number | null;
-  /** Turning with its way as it glides: 1 facing along it, -1 facing back (backing up), 0 not. */
-  turns: 1 | -1 | 0;
-  bus: boolean;
-  /** `#rrggbb`, and the ink its code is written in on it. */
-  color: string;
-  ink: string;
-  code: string;
-  faded: boolean;
-  open: boolean;
-};
-
-const lengths = new WeakMap<number[], Float64Array>();
-/** How far along its path each point is. */
-function lengthsOf(path: number[]) {
-  let known = lengths.get(path);
-  if (!known) {
-    known = new Float64Array(path.length / 2);
-    for (let i = 1; i < known.length; i++)
-      known[i] = known[i - 1] + Math.hypot(path[i * 2] - path[i * 2 - 2], path[i * 2 + 1] - path[i * 2 - 1]);
-    lengths.set(path, known);
-  }
-  return known;
-}
-
-/** The leg a vehicle is on at `now`, and when it set off on it and comes to its end. */
-function legAt(item: Drawn, now: number) {
-  const along = lengthsOf(item.path);
-  const last = along.length - 1;
-  const total = along[last];
-  const f = item.glide > 0 ? Math.min(1, Math.max(0, (now - item.start) / item.glide)) : 1;
-  // There: at the end of the last leg.
-  if (!last || total <= 0 || f >= 1) {
-    const end = item.start + Math.max(0, item.glide);
-    return { leg: Math.max(0, last - 1), begin: end, end };
-  }
-  const at = f * total;
-  // Past legs without length, too, where only the shift steps.
-  let leg = 0;
-  while (leg < last - 1 && along[leg + 1] <= at) leg++;
-  const time = (distance: number) => item.start + (item.glide * distance) / total;
-  return { leg, begin: time(along[leg]), end: time(along[leg + 1]) };
-}
-
-/**
- * Where a vehicle is at `now`: on its path, in world pixels at zoom 0, and
- * its shift sideways, in strands.
- */
-export function placeOf(item: Drawn, now: number): [x: number, y: number, sx: number, sy: number] {
-  const { path, shifts } = item;
-  const { leg, begin, end } = legAt(item, now);
-  const b = Math.min(leg + 1, path.length / 2 - 1);
-  const t = end > begin ? Math.min(1, Math.max(0, (now - begin) / (end - begin))) : now >= end ? 1 : 0;
-  const mix = (list: number[], k: number) => list[leg * 2 + k] + (list[b * 2 + k] - list[leg * 2 + k]) * t;
-  return [mix(path, 0), mix(path, 1), shifts ? mix(shifts, 0) : 0, shifts ? mix(shifts, 1) : 0];
-}
-
-/**
- * Whether vehicles ride their corridor's middle rather than their own
- * strands: the speed view draws each corridor as one line.
- */
-let collapsed = false;
-export function collapseVehicleStrands(on: boolean) {
-  collapsed = on;
-}
-
-/** How far apart a vehicle's strands are at a zoom, in CSS pixels. */
-const spacingAt = (item: Drawn, zoom: number) =>
-  item.strands && !collapsed ? ladderAt(transitStrandSpacing(item.strands), zoom) : 0;
-
-/**
- * Where a vehicle is drawn at `now`, in world pixels at zoom 0: shifted
- * onto its strand as the map spaces them at `zoom`.
- */
-export function positionOf(item: Drawn, now: number, zoom: number): [number, number] {
-  const [x, y, sx, sy] = placeOf(item, now);
-  const k = spacingAt(item, zoom) / 2 ** zoom;
-  return [x + sx * k, y + sy * k];
-}
-
-/** Where a vehicle ends up, as `positionOf`. */
-function endOf(item: Drawn, zoom: number): [number, number] {
-  const { path, shifts } = item;
-  const i = path.length - 2;
-  const k = shifts ? spacingAt(item, zoom) / 2 ** zoom : 0;
-  return [path[i] + (shifts ? shifts[i] * k : 0), path[i + 1] + (shifts ? shifts[i + 1] * k : 0)];
-}
 
 // In CSS pixels. A dot: its colour's radius (half its width), its halo's,
 // and how far out its quad reaches, arrow and all. An arrow: how far ahead
@@ -167,10 +52,6 @@ const shapes = {
   bus: { dot: [3, 4.5, 12], far: [2.25, 3.5, 12], arrow: [6.5, 1.2, 2.4] },
   other: { dot: [4.5, 6, 16], capsule: 10 },
 };
-/** How far right of a vehicle its code starts. */
-const codeGap = { bus: 7, other: 14 };
-/** Room round a code's sprite for its halo, in CSS pixels. */
-const labelPad = 2;
 /** How near a press must come to a vehicle, past its halo. */
 const reach = { bus: 6, other: 10 };
 
@@ -313,37 +194,16 @@ void main() {
   paint = p * v_color.a;
 }`;
 
-const uniformNames = [
-  "u_offset",
-  "u_scale",
-  "u_canvas",
-  "u_ratio",
-  "u_now",
-  "u_busDot",
-  "u_busArrow",
-  "u_otherDot",
-  "u_otherArrow",
-  "u_halo",
-] as const;
-type Uniforms = Record<(typeof uniformNames)[number], WebGLUniformLocation | null>;
 /** Floats per vehicle: path, motion, colour and shift. */
 const stride = 16;
 
+/** What they're drawn with; null where it can't be made, and vehicles don't show. */
 function build(gl: WebGL2RenderingContext) {
-  const program = gl.createProgram();
-  for (const [type, source] of [
-    [gl.VERTEX_SHADER, vertexSource],
-    [gl.FRAGMENT_SHADER, fragmentSource],
-  ] as const) {
-    const shader = gl.createShader(type);
-    if (!shader) return null;
-    gl.shaderSource(shader, source);
-    gl.compileShader(shader);
-    gl.attachShader(program, shader);
-  }
-  gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-    if (process.env.NODE_ENV !== "production") console.error(gl.getProgramInfoLog(program));
+  let made: Program;
+  try {
+    made = compile(gl, vertexSource, fragmentSource)();
+  } catch (error) {
+    if (process.env.NODE_ENV !== "production") console.error(error);
     return null;
   }
   const vao = gl.createVertexArray();
@@ -360,10 +220,7 @@ function build(gl: WebGL2RenderingContext) {
     gl.vertexAttribDivisor(location, 1);
   }
   gl.bindVertexArray(null);
-  const uniforms = Object.fromEntries(
-    uniformNames.map((name) => [name, gl.getUniformLocation(program, name)]),
-  ) as Uniforms;
-  return { program, vao, instances, uniforms };
+  return { program: made.program, uniforms: made.uniforms, vao, instances };
 }
 
 const rgbOf = new Map<string, [number, number, number]>();
@@ -375,9 +232,6 @@ function rgb(color: string): [number, number, number] {
   }
   return known;
 }
-
-/** The view drawn: its zoom (the world 256 wide at 0), and the world pixels at its top-left corner. */
-type View = { zoom: number; x: number; y: number; width: number; height: number; ratio: number };
 
 /**
  * Draws vehicles on the map its host gives (`VehicleLayerHost`), until removed:
@@ -396,17 +250,16 @@ export function vehicleLayer(host: VehicleLayerHost, { onFrame }: { onFrame?: (n
   // specs to see the layer still draws (the count above is the overlay's).
   const counting = navigator.webdriver;
   let framesDrawn = 0;
-  let labels: HTMLCanvasElement | null = null;
+  const codes = vehicleCodes(box, getComputedStyle(host.container).fontFamily);
   let gl: WebGL2RenderingContext | null = null;
   let kit: ReturnType<typeof build> = null;
 
   let items: Drawn[] = [];
   let count = 0;
-  let labeled: { item: Drawn; width: number }[] = [];
   let anchor = { x: 0, y: 0 };
   let uploadedZoom = NaN;
   const epoch = performance.now();
-  const readView = (): View => {
+  const readView = (): VehicleView => {
     const { zoom, center, width, height, ratio } = host.view();
     const scale = 2 ** zoom;
     const [cx, cy] = worldPoint(center[0], center[1]);
@@ -440,125 +293,22 @@ export function vehicleLayer(host: VehicleLayerHost, { onFrame }: { onFrame?: (n
   const tone = new MutationObserver(() => {
     readHalo();
     upload();
-    placeLabels();
+    codes.place(items, view);
     redraw();
   });
   tone.observe(root, { attributes: true, attributeFilter: ["data-base-tone"] });
 
-  const family = getComputedStyle(host.container).fontFamily;
-  const font = `600 10.5px ${family}`;
-  const widths = new Map<string, number>();
-  const sprites = new Map<string, HTMLCanvasElement>();
-
   const visible = (item: Drawn) => !item.bus || view.zoom >= busZoom;
 
-  /** Sizes a canvas to the view, in device pixels. */
-  const fit = (target: HTMLCanvasElement) => {
-    const width = Math.round(view.width * view.ratio);
-    const height = Math.round(view.height * view.ratio);
-    if (target.width === width && target.height === height) return;
-    target.width = width;
-    target.height = height;
-    target.style.width = `${view.width}px`;
-    target.style.height = `${view.height}px`;
-  };
-
-  /** Lays out the codes to show: the topmost vehicles first, none overlapping. */
-  const placeLabels = () => {
-    labeled = [];
-    if (view.zoom < codeZoom) {
-      if (labels?.width) labels.width = labels.height = 0;
-      return;
-    }
-    if (!labels) {
-      labels = document.createElement("canvas");
-      box.append(labels);
-    }
-    fit(labels);
-    const context = labels.getContext("2d");
-    if (!context) return;
-    context.font = font;
-    const scale = 2 ** view.zoom;
-    const taken: number[][] = [];
-    for (let i = items.length - 1; i >= 0; i--) {
-      const item = items[i];
-      if (!item.code || item.faded || (item.bus && view.zoom < busCodeZoom)) continue;
-      const [toX, toY] = endOf(item, view.zoom);
-      const x = toX * scale - view.x;
-      const y = toY * scale - view.y;
-      if (x < -80 || y < -20 || x > view.width + 20 || y > view.height + 20) continue;
-      let width = widths.get(item.code);
-      if (width === undefined) {
-        width = context.measureText(item.code).width + 10;
-        widths.set(item.code, width);
-      }
-      const left = x + (item.bus ? codeGap.bus : codeGap.other) - 2;
-      const rect = [left, y - 10, left + width + 4, y + 10];
-      if (taken.some((r) => r[0] < rect[2] && rect[0] < r[2] && r[1] < rect[3] && rect[1] < r[3])) continue;
-      taken.push(rect);
-      labeled.push({ item, width });
-    }
-    labeled.reverse();
-  };
   void document.fonts?.ready.then(() => {
-    widths.clear();
-    sprites.clear();
-    placeLabels();
+    codes.fontsIn();
+    codes.place(items, view);
     redraw();
   });
-
-  // Each code is drawn once, halo and all, onto a sprite of its own, and the
-  // sprite set where it goes: an image lands smoothly between pixels, which
-  // type doesn't (it steps a pixel at a time, one way and then the other).
-  const spriteOf = (code: string, width: number, fill: string, ink: string, ratio: number) => {
-    const key = `${code} ${fill} ${ink} ${haloColor} ${ratio}`;
-    let sprite = sprites.get(key);
-    if (sprite) return sprite;
-    if (sprites.size > 400) sprites.clear();
-    sprite = document.createElement("canvas");
-    sprite.width = Math.ceil((width + 2 * labelPad) * ratio);
-    sprite.height = Math.ceil((16 + 2 * labelPad) * ratio);
-    const context = sprite.getContext("2d");
-    if (context) {
-      context.setTransform(ratio, 0, 0, ratio, 0, 0);
-      context.translate(labelPad, labelPad + 8);
-      context.font = font;
-      context.textBaseline = "middle";
-      context.fillStyle = haloColor;
-      context.fillRect(-1.5, -9.5, width + 3, 19);
-      context.fillStyle = fill;
-      context.fillRect(0, -8, width, 16);
-      context.fillStyle = ink;
-      context.fillText(code, 5, 0.5);
-    }
-    sprites.set(key, sprite);
-    return sprite;
-  };
-
-  const drawLabels = (now: number) => {
-    if (!labels?.width) return;
-    const context = labels.getContext("2d");
-    if (!context) return;
-    const { ratio } = view;
-    context.setTransform(1, 0, 0, 1, 0, 0);
-    context.clearRect(0, 0, labels.width, labels.height);
-    if (!labeled.length) return;
-    context.imageSmoothingEnabled = true;
-    const scale = 2 ** view.zoom;
-    for (const { item, width } of labeled) {
-      const [wx, wy] = positionOf(item, now, view.zoom);
-      const color = shown(item.color);
-      const sprite = spriteOf(item.code, width, color, color === item.color ? item.ink : textOn(color), ratio);
-      // In device pixels: between them while it glides, on whole ones once
-      // it stands, for crisp type.
-      let x = (wx * scale - view.x + (item.bus ? codeGap.bus : codeGap.other) - labelPad) * ratio;
-      let y = (wy * scale - view.y - 8 - labelPad) * ratio;
-      if (now >= item.start + item.glide) {
-        x = Math.round(x);
-        y = Math.round(y);
-      }
-      context.drawImage(sprite, x, y);
-    }
+  /** A vehicle's code, on its colour as it's shown. */
+  const codeLook = (item: Drawn) => {
+    const fill = shown(item.color);
+    return { fill, ink: fill === item.color ? item.ink : textOn(fill) };
   };
 
   const counted = () => {
@@ -622,7 +372,7 @@ export function vehicleLayer(host: VehicleLayerHost, { onFrame }: { onFrame?: (n
     const rezoomed = next.zoom !== view.zoom;
     view = next;
     if (rezoomed) counted();
-    placeLabels();
+    codes.place(items, view);
   };
 
   const draw = (context: WebGL2RenderingContext) => {
@@ -660,7 +410,7 @@ export function vehicleLayer(host: VehicleLayerHost, { onFrame }: { onFrame?: (n
       context.bindVertexArray(null);
       if (counting) box.dataset.framesDrawn = String(++framesDrawn);
     }
-    drawLabels(now);
+    codes.draw(now, view, haloColor, codeLook);
     onFrame?.(now);
   };
 
@@ -735,7 +485,7 @@ export function vehicleLayer(host: VehicleLayerHost, { onFrame }: { onFrame?: (n
       items = next;
       upload();
       counted();
-      placeLabels();
+      codes.place(items, view);
       until = 0;
       for (const item of items) until = Math.max(until, item.start + item.glide);
       redraw();
@@ -757,15 +507,8 @@ export function vehicleLayer(host: VehicleLayerHost, { onFrame }: { onFrame?: (n
           best = item;
         }
       }
-      if (best) return best;
       // A code beside a vehicle stands for it.
-      for (const { item, width } of labeled) {
-        const [wx, wy] = positionOf(item, now, at.zoom);
-        const left = wx * scale - at.x + (item.bus ? codeGap.bus : codeGap.other);
-        const y = wy * scale - at.y;
-        if (px >= left && px <= left + width && Math.abs(py - y) <= 8) return item;
-      }
-      return null;
+      return best ?? codes.at([px, py], now, at);
     },
     remove() {
       cancelAnimationFrame(frame);
