@@ -5,9 +5,12 @@
  * menus list. Types only, so importing them loads no map.
  */
 import type { ReactNode } from "react";
-import type { Point, ViewBounds } from "../lib/data";
+import type { ListProject, Point, ViewBounds } from "../lib/data";
+import type { SectionLine } from "../lib/entur";
 import type { MapView } from "../lib/explore-state";
 import type { SnapStatus } from "../lib/osm-snap-source";
+import type { MapLayer } from "./base-style";
+import type { TransitLine, TransitMode } from "../lib/transit";
 import type { PointPick } from "./map-editor";
 import type { OsmLine } from "./map-osm";
 
@@ -19,6 +22,60 @@ export type OsmLayer = {
   lines: OsmLine[];
   selectedId: string | null;
   onSelect: (id: string | null) => void;
+};
+
+/** A station on the transit layer, as a press on the map picks it. */
+export type TransitStation = {
+  kind: "station";
+  /** The stop place departures are read for: a station's multimodal parent. */
+  id: string;
+  name: string;
+  mode: TransitMode;
+  point: Point;
+};
+/** A stretch of a transit corridor between two stations, as a press on a line picks it. */
+export type TransitSection = {
+  kind: "section";
+  /** The corridor and its stations: another reads afresh. */
+  id: string;
+  /** The stations it runs between, as station features' `p` name them. */
+  ends: [{ id: string; name: string }, { id: string; name: string }];
+  /** Its lines, each with the hops it runs the stretch on, from the first station's side. */
+  lines: SectionLine[];
+  mode: TransitMode;
+  /** Where it was pressed. */
+  point: Point;
+};
+export type TransitPick = TransitStation | TransitSection;
+/** A box over the map, in client pixels. */
+export type TransitCover = { left: number; top: number; right: number; bottom: number };
+/** The transit layer: Entur's trains, metros, trams and boats over the map. */
+export type TransitLayer = {
+  /** Lines by id, for vehicles' colours, once loaded. */
+  lines: Map<string, TransitLine> | null;
+  /** Whether its live vehicles show; hidden, they aren't followed at all. */
+  vehicles: boolean;
+  /** The speed view: each corridor one line, coloured by its speed limit. */
+  speeds?: boolean;
+  /** Every project, for the railways being built to name theirs. */
+  projects?: ListProject[];
+  /** Opens a project, as a railway being built that's its is pressed. */
+  onProject?: (id: string) => void;
+  /** The pick open: a station, or a stretch of line. */
+  selectedId: string | null;
+  /** Stations marked as picked: the station, or the stretch's ends. */
+  picked?: string[];
+  onSelect: (pick: TransitPick | null) => void;
+  /**
+   * The part of the window that what shows the picked station covers, in
+   * client pixels, where it lies over the map (a sheet, a panel over its
+   * left edge): the map moves the station clear of it.
+   */
+  cover?: () => TransitCover | null;
+  /** Lines to bring out, the others fading back. */
+  highlight?: string[] | null;
+  /** Lines brought out while nothing else brings any out: a picked stretch's. */
+  kept?: string[] | null;
 };
 
 /** A switchable layer in the layer menu, such as the OSM mode. */
@@ -141,4 +198,66 @@ export type DrawingProps = {
   snap?: boolean;
   /** Whether what snapping needs for the view is there yet. */
   onSnapStatus?: (status: SnapStatus) => void;
+};
+
+/** What the map shell (map-shell.tsx) gives an engine: the explorer's map, a preview's or a drawing map's. */
+export type EngineProps = DrawingProps & {
+  projects?: ListProject[];
+  /**
+   * Explorer: where to open; otherwise the last view here, or all of Norway.
+   * Drawing maps: where to open in place of the place's preset view.
+   */
+  initialView?: MapView | null;
+  /** Where it opens, asked as it's made: the view of the engine it takes over from; null for `initialView`. */
+  openAt?: () => MapView | null;
+  onViewChange?: (view: MapViewChange) => void;
+  onReady?: (api: MapEngine) => void;
+  /** The user starts panning or zooming the map by hand: a drag, a pinch or a double tap. */
+  onGestureStart?: () => void;
+  /**
+   * The user moves the map by hand in any way: a drag, a pinch, the wheel,
+   * a double tap or the keyboard.
+   */
+  onUserMove?: () => void;
+  /**
+   * Pixels along the bottom that a sheet covers, such as the mobile drawer.
+   * Reported bounds leave them out, and framing keeps clear of them.
+   */
+  bottomInset?: () => number;
+  /**
+   * Pixels along the left that something lying over the map covers, such
+   * as the desktop sidebar. Framing keeps clear of them.
+   */
+  leftInset?: () => number;
+  selectedId?: string | null;
+  /**
+   * Drawn selected along with the open project, standing out as it does:
+   * an open programme's sections.
+   */
+  selectedGroup?: string[];
+  onSelect?: (id: string | null) => void;
+  /** A right click on the map: the point under it, and where on screen. */
+  onContextMenu?: (at: MapContextMenuAt) => void;
+  /** A preview (an embed's, a suggestion's), framed on its projects as it opens; the explorer's view is left alone. */
+  frame?: boolean;
+  /** A preview framed on these points (a place, say) instead of its projects. */
+  framePoints?: Point[];
+  /** The credits ride with the controls on a drawer (the shell shows them there), else they're in the map's corner. */
+  docked?: boolean;
+  /** The base map: the overview (vector) or OpenStreetMap's own (raster). */
+  layer?: MapLayer;
+  /** Moderators' OpenStreetMap mode; on a drawing map, a click picks a line to be the drawing. */
+  osm?: OsmLayer;
+  /** The transit layer, while it's on. */
+  transit?: TransitLayer;
+  /** The base map has drawn all the view needs and the map is still. */
+  onIdle?: () => void;
+  /** The map can't draw here: no WebGL to give, or no base map served. */
+  onFail?: () => void;
+  /**
+   * Coming up under the other engine to take over from it, or going once
+   * that has: its root isn't the explorer's map (`data-project-map`) for
+   * what finds it.
+   */
+  standby?: boolean;
 };

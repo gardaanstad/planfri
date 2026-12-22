@@ -60,15 +60,14 @@ export type TransitEdge = {
  */
 export type TransitKind = "network" | "speeds" | "building";
 
-/** How the network shows: the tone, stepped back or not, lines brought out (by corridor, a bit a slot), or hidden. */
+/** How the network shows: the tone, stepped back or not, and lines brought out (by corridor, a bit a slot). */
 export type TransitLook = {
   tone: TransitTone;
-  shown: boolean;
   quiet: boolean;
   dimmed: boolean;
   lit: [edge: number, slots: number][];
   /** The speed view: its corridors drawn in place of the network's. */
-  speeds?: boolean;
+  speeds: boolean;
 };
 
 type Range = { first: number; count: number };
@@ -124,7 +123,7 @@ export class TransitLines {
   private regions: Region[] = [];
   private lit: WebGLTexture;
   private litRows = 1;
-  private look: TransitLook = { tone: "light", shown: true, quiet: false, dimmed: false, lit: [] };
+  private look: TransitLook = { tone: "light", quiet: false, dimmed: false, lit: [], speeds: false };
 
   constructor(
     private gl: WebGL2RenderingContext,
@@ -238,8 +237,7 @@ export class TransitLines {
 
   /** Draws the network in view, over the base map's shapes and under its labels. */
   draw(camera: Camera, px: Px, dpr: number, groundDashes: GroundDashes) {
-    const { shown, tone, quiet, dimmed } = this.look;
-    if (!shown) return;
+    const { tone, quiet, dimmed } = this.look;
     const gl = this.gl;
     const { program, uniforms: u } = this.program;
     const zoom = camera.zoom;

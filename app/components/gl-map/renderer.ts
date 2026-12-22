@@ -305,7 +305,7 @@ export class GlRenderer {
     this.clearBeyond(manifest, px);
     const view = tiles.view(camera, this.heading);
     // The base map's own railways step back while the transit layer draws them.
-    const railsBack = Boolean(this.transit && this.transitLook?.shown);
+    const railsBack = Boolean(this.transit && this.transitLook);
     const strength = (layer: string) => (railsBack && layer.includes("rail") ? 0.35 : 1);
     for (const source of ["baked", "streets"] as const) looks[source].update(tiles.batches[source], { tone, zoom, dpr, dashes: this.dashes, strength });
     const covered = this.drawTiles(view, looks, px);

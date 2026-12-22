@@ -21,16 +21,10 @@ function closure(key: string, seen = new Set<string>()) {
   return seen;
 }
 
-/**
- * Code a page loads once it runs, worth fetching alongside its own: the
- * map, MapLibre and all.
- */
-const later: Partial<Record<PageName, string[]>> = {
-  // The map's own renderer, unless the build chose MapLibre alone
-  // (lib/renderer-choice.ts); MapLibre's code comes once a view needs it.
-  explore: [maplibreBuild ? "app/components/project-map.tsx" : "app/components/map-shell.tsx"],
-  embed: [maplibreBuild ? "app/components/project-map.tsx" : "app/components/map-shell.tsx"],
-};
+/** The map, and MapLibre where the build chose it alone (lib/renderer-choice.ts); else its code comes once a view needs it. */
+const map = ["app/components/map-shell.tsx", ...(maplibreBuild ? ["app/components/project-map.tsx"] : [])];
+/** Code a page loads once it runs, worth fetching alongside its own. */
+const later: Partial<Record<PageName, string[]>> = { explore: map, embed: map };
 /**
  * What the map asks for first, fetched as the page loads: the baked
  * overview's manifest and letters (app/lib/early.ts), after what the page

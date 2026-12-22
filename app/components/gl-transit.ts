@@ -12,7 +12,7 @@ import type { TransitTone } from "../lib/transit-look";
 import { readPacked } from "../lib/transit-pack";
 import { type SnapNetwork, snapNetwork } from "../lib/transit-snap";
 import type { TransitEdge, TransitLook } from "./gl-map/transit";
-import { worldOf } from "./map-view";
+import { distanceToPath, type View, worldAt, worldOf, type XY } from "./map-view";
 
 type EdgeFeature = {
   id?: number;
@@ -77,23 +77,15 @@ export function transitSnapNetwork() {
   return snapping;
 }
 
-/**
- * How the network shows: in the base map's tone, stepped back while
- * projects share the map, the lines to bring out lit in the corridors that
- * show them (by the network's index), the rest faded; or hidden.
- */
-export function transitLook(options: {
-  tone: TransitTone;
-  shown: boolean;
-  quiet: boolean;
-  highlight: readonly string[] | null | undefined;
-  /** For each line, the corridors showing it and their slots as bits (transit-state.ts's index). */
-  lines: Map<string, Map<number, number>> | null;
-}): TransitLook {
+/** How the network shows, the lines to bring out (`highlight`) lit in the corridors that show them, as the network's index lists them (`lines`: for each line, the corridors and their slots as bits). */
+export function transitLook({
+  highlight,
+  lines,
+  ...look
+}: Pick<TransitLook, "tone" | "quiet" | "speeds"> & { highlight: readonly string[] | null; lines: Map<string, Map<number, number>> | undefined }): TransitLook {
   const lit = new Map<number, number>();
-  for (const line of options.highlight ?? [])
-    for (const [id, bits] of options.lines?.get(line) ?? []) lit.set(id, (lit.get(id) ?? 0) | bits);
-  return { tone: options.tone, shown: options.shown, quiet: options.quiet, dimmed: lit.size > 0, lit: [...lit] };
+  for (const line of highlight ?? []) for (const [id, bits] of lines?.get(line) ?? []) lit.set(id, (lit.get(id) ?? 0) | bits);
+  return { ...look, dimmed: lit.size > 0, lit: [...lit] };
 }
 
 /** Each corridor's extent on the world (zoom 0's pixels), by its points, worked out once. */
@@ -116,6 +108,34 @@ export function mayLieIn({ points }: { points: readonly number[] }, x0: number, 
     extents.set(points, extent);
   }
   return extent[0] <= x1 && extent[2] >= x0 && extent[1] <= y1 && extent[3] >= y0;
+}
+
+/**
+ * The corridor under a point of the view: of those showing (from their
+ * mode's zoom, `from`), the nearest within `reach` pixels of what's drawn
+ * of it, `widthOf` wide.
+ */
+export function corridorUnder<Corridor extends { mode: TransitMode; points: readonly number[] }>(
+  corridors: readonly Corridor[],
+  at: XY,
+  view: View,
+  reach: number,
+  from: Record<string, number>,
+  widthOf: (corridor: Corridor) => number,
+) {
+  const [x, y] = worldAt(view, at);
+  let best: { corridor: Corridor; distance: number } | null = null;
+  for (const corridor of corridors) {
+    if (view.zoom < from[corridor.mode]) continue;
+    const half = widthOf(corridor) / 2 + reach;
+    const near = half / view.scale;
+    if (!mayLieIn(corridor, x - near, y - near, x + near, y + near)) continue;
+    const { points } = corridor;
+    const line = Array.from({ length: points.length / 2 }, (_, i): XY => [points[i * 2], points[i * 2 + 1]]);
+    const distance = distanceToPath([x, y], line, false) * view.scale;
+    if (distance <= half && (!best || distance < best.distance)) best = { corridor, distance };
+  }
+  return best?.corridor ?? null;
 }
 
 /** A corridor as the renderer draws it, without what only the page reads. */

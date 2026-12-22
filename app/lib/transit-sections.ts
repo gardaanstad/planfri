@@ -4,7 +4,7 @@
  */
 import type { SectionLine } from "./entur";
 import { type TransitMode, type TransitSections, transitFiles } from "./transit";
-import type { TransitSection } from "../components/map-transit";
+import type { TransitSection } from "../components/map-api";
 
 let sectionsLoading: Promise<TransitSections> | null = null;
 /** Which stations each corridor's lines run between, read once; again after a failure. */

@@ -95,7 +95,7 @@ import {
 } from "../lib/explore-state";
 import { dataIn } from "../lib/page-data";
 import { askAhead } from "./gl-map/ahead";
-import type { MapApi, MapContextMenuAt, MapViewChange } from "./map-api";
+import type { MapApi, MapContextMenuAt, MapViewChange, TransitPick } from "./map-api";
 import {
   extentPoints,
   findPlace,
@@ -210,11 +210,9 @@ import { cx } from "../lib/cn";
 import { mobileQuery, setInstantMotion, useMediaQuery } from "../lib/media";
 import { openProfileEvent } from "../lib/profile-overlay";
 import { overlaysOpen, type SidebarMode } from "./sidebar-panel";
-import type { TransitPick } from "./map-transit";
 import { DrawSurface, DrawSurfaceProvider } from "./draw-surface";
 import WelcomeRow from "./welcome-row";
 import MapStill from "./map-still";
-import { maplibreChosen } from "../lib/renderer-choice";
 import {
   EdgeBlur,
   edgeReach,
@@ -810,12 +808,7 @@ function usePreloadPanels() {
 // The map only renders once the page has hydrated; its code is fetched
 // meanwhile, as soon as this module runs in the browser, so it's ready then.
 let mapCode: Promise<typeof import("./map-shell")> | null = null;
-const loadMap = () =>
-  (mapCode ??= maplibreChosen()
-    ? // MapLibre alone, where chosen (lib/renderer-choice.ts): it takes the
-      // same props.
-      (import("./project-map") as Promise<typeof import("./map-shell")>)
-    : import("./map-shell"));
+const loadMap = () => (mapCode ??= import("./map-shell"));
 // Not in Lesemodus, which doesn't show it: it loads once the map is asked
 // for. Lesemodus is instant from its first render (see `setInstantMotion`).
 if (typeof window !== "undefined") {

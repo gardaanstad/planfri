@@ -526,8 +526,12 @@ export function showVehicles(
       highlight = next;
       sync();
     },
-    /** Closes the open card, if any. */
-    close: () => pick(null),
+    /** Closes the open card; whether there was one. */
+    close() {
+      const had = open !== null;
+      pick(null);
+      return had;
+    },
     stop() {
       stopped = true;
       clearTimeout(flushing);

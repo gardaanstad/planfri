@@ -17,7 +17,7 @@
 import type maplibregl from "maplibre-gl";
 import type { TransitConstructionProperties } from "../lib/transit";
 import { readPacked } from "./transit-data";
-export { loadSections, sectionAt } from "../lib/transit-sections";
+export { loadSections } from "../lib/transit-sections";
 export { loadNetworkIndex, type TransitNetworkIndex } from "../lib/transit-index";
 import type { TransitNetworkIndex } from "../lib/transit-index";
 import { type SnapNetwork, snapNetwork } from "../lib/transit-snap";

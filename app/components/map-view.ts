@@ -111,7 +111,8 @@ export function padBox([x0, y0, x1, y1]: Box, ratio: number): Box {
 
 export const boxContains = ([x0, y0, x1, y1]: Box, [x, y]: XY) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
 
-type Limits = { min: number; max: number; snap: number };
+/** How far out and in a map zooms, and the steps it rests on, in the app's zoom. */
+export type Limits = { min: number; max: number; snap: number };
 
 export const limitsOf = (map: maplibregl.Map): Limits => ({
   min: map.getMinZoom() + 1,
@@ -194,7 +195,6 @@ export function distanceToPath(at: XY, points: XY[], closed: boolean) {
   return nearest;
 }
 
-/** Whether a point lies inside a ring (even-odd). */
 /**
  * About how wide a ring is inside, in its units: twice the radius of the
  * largest circle that fits in it, found on a grid over it and refined
@@ -249,6 +249,7 @@ function nearSide(at: XY, ring: XY[], radius: number, from: number) {
   return -1;
 }
 
+/** Whether a point lies inside a ring (even-odd). */
 export function insideRing(at: XY, ring: XY[]) {
   const x = at[0];
   const y = at[1];

@@ -9,7 +9,7 @@ import {
   splitNetwork,
 } from "../../app/lib/transit-build";
 import { packFeatures, unpackFeatures } from "../../app/lib/transit-pack";
-import { sectionAt } from "../../app/components/transit-state";
+import { sectionAt } from "../../app/lib/transit-sections";
 import { transitModeColors } from "../../app/lib/transit";
 import { countCrossings, orderStrands, type OrderChain, swapTargets } from "../../app/lib/transit-order";
 import { decodePolyline, parseEstimatedTimetable, placeJourney, shapeOf } from "../../app/lib/transit-estimate";

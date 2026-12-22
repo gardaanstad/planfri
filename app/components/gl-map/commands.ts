@@ -29,7 +29,7 @@ export type Command =
   | { type: "raster"; template: string | null }
   /** The transit network's corridors, the speed view's or the railways being built (`kind`), or null for none. */
   | { type: "transit"; edges: TransitEdge[] | null; kind: TransitKind }
-  /** How the transit network shows: its tone, stepped back, lines brought out, hidden. */
+  /** How the transit network shows: its tone, stepped back, lines brought out. */
   | { type: "transitLook"; look: TransitLook }
   /** Images the page drew for it to place (the transit layer's stations, names and badges), handed over. */
   | { type: "images"; images: PageImage[] }

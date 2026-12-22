@@ -14,12 +14,14 @@ import { speedModes, transitFiles, type TransitMode, transitStrandSpacing, trans
 import { faded, quietMarks, speedMinZoom, speedWidths, transitCasingMargin, transitMinZoom, transitPalette, type TransitTone } from "../lib/transit-look";
 import { mayLieIn, type SpeedCorridor } from "./gl-transit";
 import { readPacked } from "../lib/transit-pack";
+import { type Box, BoxGrid } from "./gl-map/boxes";
+import { type Camera, cornerOf } from "./gl-map/camera";
 import type { GlMap } from "./gl-map/gl-map";
 import { factorAt, type ImageInstance, type ImageLadder } from "./gl-map/images";
 import type { Mark } from "./gl-map/label-layer";
 import type { TransitEdge } from "./gl-map/transit";
 import { imageContext, pageFontIn } from "./map-image";
-import { worldOf } from "./map-view";
+import { worldOf, type XY } from "./map-view";
 import { pillUnit, transitImage, transitImageRatio } from "./transit-images";
 
 type MarkFeature = { id?: number; properties: Record<string, string | number>; geometry: { coordinates: [number, number] } };
@@ -39,7 +41,7 @@ export type TransitMarkPoint = {
   shift: number;
   /** Its corridor's bearing, degrees (a pill's). */
   bearing: number;
-  world: [number, number];
+  world: XY;
 };
 
 let marksRead: Promise<{ stations: TransitMarkPoint[]; names: TransitMarkPoint[] }> | null = null;
@@ -79,7 +81,6 @@ export function transitMarkPoints() {
 /** What the marks show: the tone, stepped back or not, what's lit while lines are brought out (null while none are), and the picked and hovered stations' marks. */
 export type TransitMarkState = {
   tone: TransitTone;
-  shown: boolean;
   quiet: boolean;
   lit: Set<number> | null;
   picked: Set<number>;
@@ -88,31 +89,6 @@ export type TransitMarkState = {
   speeds: SpeedCorridor[] | null;
 };
 
-type Box = [number, number, number, number];
-class Grid {
-  private cells = new Map<number, Box[]>();
-  private keys(box: Box) {
-    const keys: number[] = [];
-    for (let x = Math.floor(box[0] / 64); x <= Math.floor(box[2] / 64); x++)
-      for (let y = Math.floor(box[1] / 64); y <= Math.floor(box[3] / 64); y++) keys.push(x * 100_003 + y);
-    return keys;
-  }
-  free(box: Box) {
-    for (const key of this.keys(box))
-      for (const other of this.cells.get(key) ?? []) if (box[0] < other[2] && box[2] > other[0] && box[1] < other[3] && box[3] > other[1]) return false;
-    return true;
-  }
-  add(box: Box) {
-    for (const key of this.keys(box)) {
-      const list = this.cells.get(key);
-      if (list) list.push(box);
-      else this.cells.set(key, [box]);
-    }
-  }
-}
-
-/** A mode's strand spacing, straight between its steps (the pills' size follows it, as MapLibre's `byMode`). */
-const spacingLadder = (mode: TransitMode): ImageLadder => transitStrandSpacing(mode).map(([zoom, px]) => [zoom, px]);
 /** Names' sizes by rank, from zoom 9 to 15. */
 const nameSize = (rank: number): ImageLadder => (rank >= 4 ? [[9, 12.5], [15, 14]] : rank === 3 ? [[9, 11.5], [15, 13]] : [[9, 10.5], [15, 12]]);
 const nameRef = (rank: number) => nameSize(rank)[1][1];
@@ -123,10 +99,13 @@ const badgeLadder: ImageLadder = [
 /** Where badges start, by mode. */
 const badgeFrom = (mode: TransitMode) => (mode === "rail" || mode === "metro" ? 12 : 14);
 const badgeSpacing = 520;
-/** Where a line's first symbol goes: about half a badge or plate, and two ems more, in (MapLibre's `getAnchors`). */
-const symbolStart = 30 + 48;
 const plateSpacing = 420;
+/** Where a line's first badge or plate goes: about half of one, and two ems more, in (MapLibre's `getAnchors`). */
+const symbolStart = 30 + 48;
+/** The base map's labels are kept off a line by a square this often along it. */
 const keepClearSpacing = 12;
+/** Strands a pill is drawn across, at most. */
+const widestPill = 8;
 /** How far out of the view marks along a line are still placed, in pixels. */
 const outOfView = 32;
 
@@ -170,6 +149,89 @@ function nameImage(text: string, rank: number, tone: TransitTone): ImageData | n
     context.fillText(line, width / 2, y);
   });
   return context.getImageData(0, 0, context.canvas.width, context.canvas.height);
+}
+
+/** One placing of the marks: the view it's for, and what's placed so far. */
+class Placing {
+  readonly zoom: number;
+  private corner: { left: number; top: number; scale: number };
+  private taken = new BoxGrid();
+  /** What the base map's labels keep clear of. */
+  readonly marks: Mark[] = [];
+  /** The first leaves an image as it is. */
+  readonly ladders: ImageLadder[] = [[[0, 1]]];
+  private ladderOf = new Map<string, number>();
+  readonly rings: ImageInstance[] = [];
+  readonly badges: ImageInstance[] = [];
+  readonly names: ImageInstance[] = [];
+  readonly pills: ImageInstance[] = [];
+
+  constructor(
+    readonly camera: Readonly<Camera>,
+    readonly state: TransitMarkState,
+  ) {
+    this.zoom = camera.zoom;
+    this.corner = cornerOf(camera);
+  }
+
+  screen = ([x, y]: XY): XY => [x * this.corner.scale - this.corner.left, y * this.corner.scale - this.corner.top];
+  private world([x, y]: XY): XY {
+    return [(x + this.corner.left) / this.corner.scale, (y + this.corner.top) / this.corner.scale];
+  }
+  inView([x, y]: XY, margin: number) {
+    return x > -margin && y > -margin && x < this.camera.width + margin && y < this.camera.height + margin;
+  }
+  /** The lines with any of them in view, as far out of it as their marks are placed (`along`). */
+  near<Line extends { points: number[] }>(lines: Line[]) {
+    const { width, height } = this.camera;
+    const [x0, y0] = this.world([-outOfView, -outOfView]);
+    const [x1, y1] = this.world([width + outOfView, height + outOfView]);
+    return lines.filter((line) => mayLieIn(line, x0, y0, x1, y1));
+  }
+
+  /** How strongly a station and its name show. */
+  opacity(id: number) {
+    const { lit, hovered, picked, quiet } = this.state;
+    return lit ? (lit.has(id) ? 1 : faded * 2) : hovered.has(id) || picked.has(id) ? 1 : quiet ? quietMarks : 1;
+  }
+  /** A ladder's place among them, and its factor now. */
+  ladder(key: string, make: () => ImageLadder) {
+    let index = this.ladderOf.get(key);
+    if (index === undefined) {
+      this.ladderOf.set(key, (index = this.ladders.length));
+      this.ladders.push(make());
+    }
+    return { index, factor: factorAt(this.ladders[index], this.zoom) };
+  }
+
+  /** Takes a box's room on the screen; whether there was any. */
+  take(box: Box) {
+    const free = this.taken.free(box);
+    if (free) this.taken.add(box);
+    return free;
+  }
+  /** Takes a box's room whatever it overlaps. */
+  claim(box: Box) {
+    this.taken.add(box);
+  }
+
+  /** Where a line's badges or plates go, every `spacing` pixels. */
+  anchors(points: number[], spacing: number) {
+    return along(points, this.screen, spacing, this.camera, symbolStart);
+  }
+  /** An image at each of those, where there's room for `room` round its middle; the base map's labels keep off `clear`. */
+  badge(anchors: XY[], image: { id: string; ladder: number; opacity: number }, room: XY, clear: XY) {
+    for (const [x, y] of anchors) {
+      if (!this.take([x - room[0], y - room[1], x + room[0], y + room[1]])) continue;
+      const world = this.world([x, y]);
+      this.marks.push([...world, -clear[0], -clear[1], clear[0], clear[1]]);
+      this.badges.push({ image: image.id, x: world[0], y: world[1], rotate: 0, offset: [0, 0], ladder: image.ladder, opacity: image.opacity });
+    }
+  }
+  /** The base map's labels kept off a line, `half` its width either side. */
+  keepOff(points: number[], half: number) {
+    for (const at of along(points, this.screen, keepClearSpacing, this.camera, 0)) this.marks.push([...this.world(at), -half, -half, half, half]);
+  }
 }
 
 export class TransitMarks {
@@ -252,176 +314,146 @@ export class TransitMarks {
   };
 
   private place() {
-    const state = this.state;
+    const { state, map } = this;
     if (this.removed || !state) return;
     this.undrawn.clear();
-    const map = this.map;
-    const camera = map.getCamera();
-    const zoom = camera.zoom;
-    this.placedZoom = zoom;
-    const scale = 2 ** zoom;
-    const left = camera.x * scale - camera.width / 2;
-    const top = camera.y * scale - camera.height / 2;
-    const screen = ([x, y]: [number, number]): [number, number] => [x * scale - left, y * scale - top];
-    const inView = ([x, y]: [number, number], margin: number) => x > -margin && y > -margin && x < camera.width + margin && y < camera.height + margin;
-    // The lines with any of them in view, as far out of it as their marks are placed (`along`).
-    const near = <Line extends { points: number[] }>(lines: Line[]) =>
-      lines.filter((line) => mayLieIn(line, (left - outOfView) / scale, (top - outOfView) / scale, (left + camera.width + outOfView) / scale, (top + camera.height + outOfView) / scale));
-    const edges = state.shown ? near(this.edges) : [];
-    const speeds = state.shown && state.speeds ? near(state.speeds) : null;
-    const ladders: ImageLadder[] = [[[0, 1]]];
-    const ladderOf = new Map<string, number>();
-    const ladder = (key: string, make: () => ImageLadder) => {
-      let index = ladderOf.get(key);
-      if (index === undefined) {
-        index = ladders.length;
-        ladders.push(make());
-        ladderOf.set(key, index);
-      }
-      return index;
-    };
-    const instances: { rings: ImageInstance[]; badges: ImageInstance[]; names: ImageInstance[]; pills: ImageInstance[] } = { rings: [], badges: [], names: [], pills: [] };
-    const marks: Mark[] = [];
-    const grid = new Grid();
-    const placed: TransitMarks["placed"] = [];
-    const named = new Set<string>();
-    const { tone, quiet, lit, picked, hovered } = state;
-    const opacityOf = (id: number) => (lit ? (lit.has(id) ? 1 : faded * 2) : hovered.has(id) || picked.has(id) ? 1 : quiet ? quietMarks : 1);
-    const mark = (world: [number, number], box: Box) => marks.push([world[0], world[1], box[0], box[1], box[2], box[3]]);
-
-    if (state.shown) {
-      // The pills, whatever they overlap, each taking its room.
-      for (const station of this.points.stations) {
-        // The speed view has the railways' limits: a pier has no line there.
-        if (zoom < station.from || (state.speeds && !speedModes.includes(station.mode))) continue;
-        const at = screen(station.world);
-        if (!inView(at, 64)) continue;
-        const n = state.speeds ? 1 : Math.min(station.strands, 8);
-        const id = `transit-pill:${tone}:${n}`;
-        const size = this.image(id, () => transitImage(id));
-        if (!size) continue;
-        const ladderIndex = ladder(`pill:${station.mode}`, () => spacingLadder(station.mode).map(([z, s]) => [z, s / pillUnit]));
-        const factor = factorAt(ladders[ladderIndex], zoom);
-        const offset: [number, number] = [state.speeds ? 0 : Math.max(-8, Math.min(8, station.shift)) * pillUnit, 0];
-        const instance: ImageInstance = { image: id, x: station.world[0], y: station.world[1], rotate: station.bearing, offset, ladder: ladderIndex, opacity: opacityOf(station.id) };
-        // Its box squared to the screen, as far out as its turned corners.
-        const turn = (station.bearing * Math.PI) / 180;
-        const [w, h] = [(size[0] / 2) * factor, (size[1] / 2) * factor];
-        const [cx, cy] = [offset[0] * factor * Math.cos(turn), offset[0] * factor * Math.sin(turn)];
-        const reachX = Math.abs(w * Math.cos(turn)) + Math.abs(h * Math.sin(turn));
-        const reachY = Math.abs(w * Math.sin(turn)) + Math.abs(h * Math.cos(turn));
-        const box: Box = [cx - reachX, cy - reachY, cx + reachX, cy + reachY];
-        grid.add([at[0] + box[0], at[1] + box[1], at[0] + box[2], at[1] + box[3]]);
-        mark(station.world, box);
-        placed.push({ station, box: [at[0] + box[0], at[1] + box[1], at[0] + box[2], at[1] + box[3]] });
-        instances.pills.push(instance);
-        for (const [set, kind] of [
-          [hovered, "transit-ring"],
-          [picked, "transit-halo"],
-        ] as const) {
-          if (!set.has(station.id)) continue;
-          const ringId = `${kind}:${tone}:${n}`;
-          if (this.image(ringId, () => transitImage(ringId))) instances.rings.push({ ...instance, image: ringId, opacity: 1 });
-        }
-      }
-
-      // The names, most important first, each beside its station where there's room.
-      const names = this.points.names.filter((name) => zoom >= name.from && (!state.speeds || speedModes.includes(name.mode))).sort((a, b) => b.rank - a.rank);
-      for (const name of names) {
-        const at = screen(name.world);
-        if (!inView(at, 200)) continue;
-        const id = `transit-name:${tone}:${name.rank}:${name.name}`;
-        const size = this.image(id, () => nameImage(name.name, name.rank, tone));
-        if (!size) continue;
-        const sizeLadder = nameSize(name.rank);
-        const ladderIndex = ladder(`name:${name.rank}`, () => sizeLadder.map(([z, px]) => [z, px / nameRef(name.rank)]));
-        const factor = factorAt(ladders[ladderIndex], zoom);
-        const em = factorAt(sizeLadder, zoom);
-        // Clear of the station's pill, however long and however turned.
-        const n = state.speeds ? 1 : Math.min(name.strands, 8);
-        const spacing = factorAt(spacingLadder(name.mode), zoom);
-        const radial = (Math.sqrt((n - 1 + 1.5) ** 2 + 1.5 ** 2) * spacing) / (2 * 12) + 0.35;
-        const r = radial * em;
-        const [w, h] = [size[0] * factor, size[1] * factor];
-        const padding = 3;
-        const sides: [number, number][] = [
-          [r + w / 2, 0],
-          [-r - w / 2, 0],
-          [0, r + h / 2],
-          [0, -r - h / 2],
-        ];
-        for (const [dx, dy] of sides) {
-          const box: Box = [at[0] + dx - w / 2 - padding, at[1] + dy - h / 2 - padding, at[0] + dx + w / 2 + padding, at[1] + dy + h / 2 + padding];
-          if (!grid.free(box)) continue;
-          grid.add(box);
-          named.add(name.stop);
-          placed.push({ station: name, box });
-          mark(name.world, [dx - w / 2, dy - h / 2, dx + w / 2, dy + h / 2]);
-          instances.names.push({ image: id, x: name.world[0], y: name.world[1], rotate: 0, offset: [dx / factor, dy / factor], ladder: ladderIndex, opacity: opacityOf(name.id) });
-          break;
-        }
-      }
-
-      // The speed view's plates along its longer stretches, the fastest first, well apart.
-      for (const corridor of (speeds ?? []).filter((each) => each.plate).sort((a, b) => Number(Boolean(a.building)) - Number(Boolean(b.building)) || b.speed - a.speed)) {
-        if (zoom < (corridor.mode === "rail" ? 8 : 13) || zoom < speedMinZoom[corridor.mode]) continue;
-        // From about half the plate and a little in, as MapLibre starts a line's symbols, then every spacing.
-        const anchors = along(corridor.points, screen, plateSpacing, camera, symbolStart);
-        if (!anchors.length) continue;
-        const id = `transit-speed:${tone}:${corridor.speed}`;
-        const size = this.image(id, () => transitImage(id));
-        if (!size) continue;
-        for (const at of anchors) {
-          const [w, h] = [size[0] / 2 + 24, size[1] / 2 + 24];
-          const box: Box = [at[0] - w, at[1] - h, at[0] + w, at[1] + h];
-          if (!grid.free(box)) continue;
-          grid.add(box);
-          const world: [number, number] = [(at[0] + left) / scale, (at[1] + top) / scale];
-          mark(world, [-size[0] / 2, -size[1] / 2, size[0] / 2, size[1] / 2]);
-          instances.badges.push({ image: id, x: world[0], y: world[1], rotate: 0, offset: [0, 0], ladder: 0, opacity: quiet ? quietMarks : 1 });
-        }
-      }
-
-      // The badges along the lines, where there's room.
-      const badgeIndex = ladder("badge", () => badgeLadder);
-      const badgeFactor = factorAt(badgeLadder, zoom);
-      for (const edge of speeds ? [] : edges) {
-        if (!edge.badges || zoom < badgeFrom(edge.mode)) continue;
-        const anchors = along(edge.points, screen, badgeSpacing, camera, symbolStart);
-        if (!anchors.length) continue;
-        const id = `transit-badge:${tone}:${edge.badges}`;
-        const size = this.image(id, () => transitImage(id));
-        if (!size) continue;
-        for (const at of anchors) {
-          const [w, h] = [(size[0] * badgeFactor) / 2 + 8, (size[1] * badgeFactor) / 2 + 8];
-          const box: Box = [at[0] - w, at[1] - h, at[0] + w, at[1] + h];
-          if (!grid.free(box)) continue;
-          grid.add(box);
-          const world: [number, number] = [(at[0] + left) / scale, (at[1] + top) / scale];
-          mark(world, [-w, -h, w, h]);
-          instances.badges.push({ image: id, x: world[0], y: world[1], rotate: 0, offset: [0, 0], ladder: badgeIndex, opacity: lit ? faded : quiet ? quietMarks : 1 });
-        }
-      }
-
-      // The lines themselves, which the base map's labels keep off.
-      for (const edge of speeds ?? edges) {
-        const speedView = Boolean(speeds);
-        if (zoom < (speedView ? speedMinZoom[edge.mode] : transitMinZoom[edge.mode])) continue;
-        const width = factorAt(speedView ? speedWidths[edge.mode] : transitStrandWidths[edge.mode], zoom);
-        const spacing = speedView ? 0 : factorAt(spacingLadder(edge.mode), zoom);
-        const half = ((edge.strands.length - 1) * spacing + width + (speedView ? 2.4 : transitCasingMargin(edge.mode))) / 2;
-        for (const at of along(edge.points, screen, keepClearSpacing, camera, 0)) mark([(at[0] + left) / scale, (at[1] + top) / scale], [-half, -half, half, half]);
-      }
-    }
-    this.placed = placed;
-    this.named = named;
-    map.placeImages({ ladders, instances: [...instances.rings, ...instances.badges, ...instances.names, ...instances.pills] });
+    this.placed = [];
+    this.named.clear();
+    const placing = new Placing(map.getCamera(), state);
+    this.placedZoom = placing.zoom;
+    this.placePills(placing);
+    this.placeNames(placing);
+    if (state.speeds) this.placeSpeeds(placing, placing.near(state.speeds));
+    else this.placeLines(placing, placing.near(this.edges));
+    const { ladders, marks, rings, badges, names, pills } = placing;
+    map.placeImages({ ladders, instances: [...rings, ...badges, ...names, ...pills] });
     map.setHidden(new Set(), marks, "transit");
     if (this.undrawn.size) this.drawing ||= window.setTimeout(this.drawSome);
   }
 
+  /** Those showing at the zoom: the speed view has the railways' limits, and a pier has no line there. */
+  private showing(points: TransitMarkPoint[], { zoom, state }: Placing) {
+    return points.filter((point) => zoom >= point.from && (!state.speeds || speedModes.includes(point.mode)));
+  }
+
+  /** The stations' pills, whatever they overlap, each taking its room. */
+  private placePills(placing: Placing) {
+    const { tone, speeds, hovered, picked } = placing.state;
+    for (const station of this.showing(this.points.stations, placing)) {
+      const [x, y] = placing.screen(station.world);
+      if (!placing.inView([x, y], 64)) continue;
+      const strands = speeds ? 1 : Math.min(station.strands, widestPill);
+      const id = `transit-pill:${tone}:${strands}`;
+      const size = this.image(id, () => transitImage(id));
+      if (!size) continue;
+      const { index, factor } = placing.ladder(`pill:${station.mode}`, () => transitStrandSpacing(station.mode).map(([z, s]) => [z, s / pillUnit]));
+      const shift = speeds ? 0 : Math.max(-widestPill, Math.min(widestPill, station.shift)) * pillUnit;
+      const pill: ImageInstance = {
+        image: id,
+        x: station.world[0],
+        y: station.world[1],
+        rotate: station.bearing,
+        offset: [shift, 0],
+        ladder: index,
+        opacity: placing.opacity(station.id),
+      };
+      placing.pills.push(pill);
+      // Its box squared to the screen, as far out as its turned corners.
+      const turn = (station.bearing * Math.PI) / 180;
+      const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
+      const [w, h] = [(size[0] / 2) * factor, (size[1] / 2) * factor];
+      const [cx, cy] = [shift * factor * cos, shift * factor * sin];
+      const reachX = Math.abs(w * cos) + Math.abs(h * sin);
+      const reachY = Math.abs(w * sin) + Math.abs(h * cos);
+      const box: Box = [x + cx - reachX, y + cy - reachY, x + cx + reachX, y + cy + reachY];
+      placing.claim(box);
+      placing.marks.push([...station.world, cx - reachX, cy - reachY, cx + reachX, cy + reachY]);
+      this.placed.push({ station, box });
+      for (const [marked, kind] of [
+        [hovered, "transit-ring"],
+        [picked, "transit-halo"],
+      ] as const) {
+        const ring = `${kind}:${tone}:${strands}`;
+        if (marked.has(station.id) && this.image(ring, () => transitImage(ring))) placing.rings.push({ ...pill, image: ring, opacity: 1 });
+      }
+    }
+  }
+
+  /** The names, most important first, each beside its station where there's room. */
+  private placeNames(placing: Placing) {
+    const { tone, speeds } = placing.state;
+    for (const name of this.showing(this.points.names, placing).sort((a, b) => b.rank - a.rank)) {
+      const [x, y] = placing.screen(name.world);
+      if (!placing.inView([x, y], 200)) continue;
+      const id = `transit-name:${tone}:${name.rank}:${name.name}`;
+      const size = this.image(id, () => nameImage(name.name, name.rank, tone));
+      if (!size) continue;
+      const sizes = nameSize(name.rank);
+      const { index, factor } = placing.ladder(`name:${name.rank}`, () => sizes.map(([z, px]) => [z, px / nameRef(name.rank)]));
+      // Clear of the station's pill, however long and however turned.
+      const strands = speeds ? 1 : Math.min(name.strands, widestPill);
+      const spacing = factorAt(transitStrandSpacing(name.mode), placing.zoom);
+      const r = ((Math.sqrt((strands + 0.5) ** 2 + 1.5 ** 2) * spacing) / (2 * 12) + 0.35) * factorAt(sizes, placing.zoom);
+      const [w, h] = [(size[0] * factor) / 2, (size[1] * factor) / 2];
+      const padding = 3;
+      const sides: XY[] = [
+        [r + w, 0],
+        [-r - w, 0],
+        [0, r + h],
+        [0, -r - h],
+      ];
+      for (const [dx, dy] of sides) {
+        const box: Box = [x + dx - w - padding, y + dy - h - padding, x + dx + w + padding, y + dy + h + padding];
+        if (!placing.take(box)) continue;
+        this.named.add(name.stop);
+        this.placed.push({ station: name, box });
+        placing.marks.push([...name.world, dx - w, dy - h, dx + w, dy + h]);
+        placing.names.push({ image: id, x: name.world[0], y: name.world[1], rotate: 0, offset: [dx / factor, dy / factor], ladder: index, opacity: placing.opacity(name.id) });
+        break;
+      }
+    }
+  }
+
+  /** The speed view's plates along its longer stretches, the fastest first, well apart; and its lines, which the base map's labels keep off. */
+  private placeSpeeds(placing: Placing, corridors: SpeedCorridor[]) {
+    const { zoom } = placing;
+    const { tone, quiet } = placing.state;
+    const shown = corridors.filter(({ mode }) => zoom >= speedMinZoom[mode]);
+    const plated = shown.filter(({ plate, mode }) => plate && zoom >= (mode === "rail" ? 8 : 13));
+    for (const { points, speed } of plated.sort((a, b) => Number(Boolean(a.building)) - Number(Boolean(b.building)) || b.speed - a.speed)) {
+      const anchors = placing.anchors(points, plateSpacing);
+      const id = `transit-speed:${tone}:${speed}`;
+      const size = anchors.length && this.image(id, () => transitImage(id));
+      if (!size) continue;
+      const [w, h] = [size[0] / 2, size[1] / 2];
+      placing.badge(anchors, { id, ladder: 0, opacity: quiet ? quietMarks : 1 }, [w + 24, h + 24], [w, h]);
+    }
+    for (const { points, mode } of shown) placing.keepOff(points, (factorAt(speedWidths[mode], zoom) + 2.4) / 2);
+  }
+
+  /** The badges along the lines, where there's room; and the lines, which the base map's labels keep off. */
+  private placeLines(placing: Placing, edges: TransitEdge[]) {
+    const { zoom } = placing;
+    const { tone, lit, quiet } = placing.state;
+    const { index, factor } = placing.ladder("badge", () => badgeLadder);
+    for (const { badges, mode, points } of edges) {
+      if (!badges || zoom < badgeFrom(mode)) continue;
+      const anchors = placing.anchors(points, badgeSpacing);
+      const id = `transit-badge:${tone}:${badges}`;
+      const size = anchors.length && this.image(id, () => transitImage(id));
+      if (!size) continue;
+      const room: XY = [(size[0] * factor) / 2 + 8, (size[1] * factor) / 2 + 8];
+      placing.badge(anchors, { id, ladder: index, opacity: lit ? faded : quiet ? quietMarks : 1 }, room, room);
+    }
+    for (const { points, mode, strands } of edges) {
+      if (zoom < transitMinZoom[mode]) continue;
+      const width = (strands.length - 1) * factorAt(transitStrandSpacing(mode), zoom) + factorAt(transitStrandWidths[mode], zoom);
+      placing.keepOff(points, (width + transitCasingMargin(mode)) / 2);
+    }
+  }
+
   /** The station whose pill is under a point of the map, the nearest within `reach` pixels. */
-  stationAt([x, y]: [number, number], reach: number): TransitMarkPoint | null {
+  stationAt([x, y]: XY, reach: number): TransitMarkPoint | null {
     let best: { station: TransitMarkPoint; distance: number } | null = null;
     for (const { station, box } of this.placed) {
       const dx = Math.max(box[0] - x, 0, x - box[2]);
@@ -443,15 +475,15 @@ export class TransitMarks {
   }
 }
 
-/** Points along a line on the screen every `spacing` pixels, from half that (or `start`) on, those in view. */
+/** Points along a line on the screen every `spacing` pixels, from `start` on, those in view. */
 function along(
   points: number[],
-  screen: (world: [number, number]) => [number, number],
+  screen: (world: XY) => XY,
   spacing: number,
   view: { width: number; height: number },
-  start = spacing / 2,
-): [number, number][] {
-  const out: [number, number][] = [];
+  start: number,
+): XY[] {
+  const out: XY[] = [];
   let next = start;
   let travelled = 0;
   let previous = screen([points[0], points[1]]);
@@ -469,7 +501,7 @@ function along(
     }
     while (length && next <= travelled + length) {
       const t = (next - travelled) / length;
-      const at: [number, number] = [previous[0] + (current[0] - previous[0]) * t, previous[1] + (current[1] - previous[1]) * t];
+      const at: XY = [previous[0] + (current[0] - previous[0]) * t, previous[1] + (current[1] - previous[1]) * t];
       if (at[0] > -outOfView && at[1] > -outOfView && at[0] < view.width + outOfView && at[1] < view.height + outOfView) out.push(at);
       next += spacing;
     }

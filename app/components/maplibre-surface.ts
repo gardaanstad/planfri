@@ -17,9 +17,15 @@ export function maplibreSurface(map: maplibregl.Map, covered: () => Covered = ()
     canvas: map.getCanvas(),
     view: () => viewOf(map),
     sight: () => sightOf(viewOf(map), covered()),
+    center: () => {
+      const { lat, lng } = map.getCenter();
+      return [lat, lng];
+    },
     zoom: () => zoomOf(map),
     limits: () => limitsOf(map),
     alive: () => mapAlive(map),
+    moving: () => map.isMoving(),
+    animating: () => map.isEasing(),
     project: ([lat, lng]) => {
       const at = map.project([lng, lat]);
       return [at.x, at.y];
@@ -32,8 +38,12 @@ export function maplibreSurface(map: maplibregl.Map, covered: () => Covered = ()
     off: (type, listener) => map.off(type, listener),
     flyTo: (center, zoom, { duration, easing }) =>
       map.flyTo({ center: [center[1], center[0]], zoom: glZoom(zoom), duration, curve: 1.42, easing }),
+    easeTo: (center, zoom, options) => map.easeTo({ center: [center[1], center[0]], zoom: glZoom(zoom), ...options }),
     jumpTo: (center, zoom) => map.jumpTo({ center: [center[1], center[0]], zoom: glZoom(zoom) }),
+    zoomBy: (steps) => (steps > 0 ? map.zoomIn({ duration: 250 }) : map.zoomOut({ duration: 250 })),
     panBy: (dx, dy) => map.panBy([dx, dy], { duration: 0 }),
+    resize: () => map.resize(),
+    redraw: () => map.redraw(),
     marker(element) {
       const marker = new maplibregl.Marker({ element, anchor: "center" });
       let added = false;

@@ -13,7 +13,7 @@ import {
   transitModeLabels,
 } from "../lib/transit";
 import { finishYear, type ListProject } from "../lib/data";
-import type { TransitStation } from "./map-transit";
+import type { TransitStation } from "./map-api";
 
 /** A station whose name the map leaves out: its name and what calls there. */
 export function stationTooltip(station: TransitStation) {

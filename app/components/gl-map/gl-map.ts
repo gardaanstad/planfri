@@ -536,7 +536,7 @@ export class GlMap {
   setTransit(edges: TransitEdge[] | null, kind: TransitKind = "network") {
     this.show({ type: "transit", edges, kind });
   }
-  /** How the transit network shows: its tone, stepped back, lines brought out, hidden. */
+  /** How the transit network shows: its tone, stepped back, lines brought out. */
   setTransitLook(look: TransitLook) {
     this.show({ type: "transitLook", look });
   }
@@ -660,9 +660,12 @@ export class GlMap {
         return { ...cornerOf(this.camera), width, height, zoom };
       },
       sight: () => sightOf(this.camera, this.options.covered?.() ?? { left: 0, bottom: 0 }),
+      center: () => this.getCenter(),
       zoom: () => this.camera.zoom,
       limits: () => ({ min: this.minZoom, max: this.maxZoom, snap: this.zoomSnap }),
       alive: () => !this.removed,
+      moving: () => this.isMoving(),
+      animating: () => this.isAnimating(),
       project: ([lat, lng]) => {
         const at = this.project(lat, lng);
         return [at.x, at.y];
@@ -671,8 +674,13 @@ export class GlMap {
       on: (type, listener) => void this.on(type, listener),
       off: (type, listener) => void this.off(type, listener),
       flyTo: (center, zoom, options) => this.flyTo({ center, zoom, ...options }),
+      easeTo: (center, zoom, options) => this.easeTo({ center, zoom, ...options }),
       jumpTo: (center, zoom) => this.jumpTo({ center, zoom }),
+      zoomBy: (steps) => this.zoomBy(steps),
       panBy: (dx, dy) => this.panBy(dx, dy, 0),
+      resize: () => this.resize(),
+      // Drawn as it's resized.
+      redraw: () => {},
       marker: (element) => this.marker(element),
     };
   }

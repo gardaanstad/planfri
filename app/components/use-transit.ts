@@ -16,7 +16,7 @@ import {
 } from "../lib/explore-state";
 import { retrying } from "../lib/retrying";
 import { type TransitIndex, type TransitLine, transitFiles } from "../lib/transit";
-import type { TransitCover, TransitLayer, TransitPick } from "./project-map";
+import type { TransitCover, TransitLayer, TransitPick } from "./map-api";
 import type { TransitView } from "./transit-panel";
 
 const vehiclesShown = () => storedTransitPart("vehicles");

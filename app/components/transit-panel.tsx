@@ -28,7 +28,7 @@ import {
 import { tabLabel, underHeader, panelScroll } from "../lib/ui";
 import EmptyState, { EmptyAction, LoadingState } from "./empty-state";
 import { PanelHeader } from "./panel";
-import type { TransitSection, TransitStation } from "./project-map";
+import type { TransitSection, TransitStation } from "./map-api";
 
 // Read again this often while open, and the minutes counted down between.
 const refreshEvery = 30_000;

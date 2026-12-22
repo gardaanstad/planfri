@@ -17,7 +17,7 @@
  * The controls, the docked credits and the legend are the shell's, over
  * either, so they stay put through it; the MapApi goes to the one in use.
  */
-import { type ComponentProps, type CSSProperties, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import dynamic from "next/dynamic";
 import { useTheme } from "./theme-toggle";
@@ -28,15 +28,40 @@ import { cx } from "../lib/cn";
 import { MapControls, MapCredits } from "./map-controls";
 import MapBlocked from "./map-blocked";
 import MapLegend from "./map-legend";
-import type { MapEngine, MapViewChange } from "./map-api";
+import type { EngineProps, MapEngine, MapOverlay, MapViewChange } from "./map-api";
 import { worldOf } from "./map-view";
 import { takeWarmed } from "./gl-map/engine";
-import { hasWebGL, maplibreBuild } from "../lib/renderer-choice";
+import { hasWebGL, maplibreChosen } from "../lib/renderer-choice";
 import type { MapLayer } from "./base-style";
-import type ProjectMap from "./project-map";
 import PlanfriMap from "./planfri-map";
 
-type Props = ComponentProps<typeof ProjectMap>;
+type Props = Omit<EngineProps, "layer" | "docked" | "openAt" | "onIdle" | "onFail" | "standby"> & {
+  /**
+   * Where the zoom and layer controls go instead of over the map, such as a
+   * slot on the mobile drawer so they move with it. `null` holds them back
+   * until that slot exists.
+   */
+  controlsContainer?: HTMLElement | null;
+  /** Something else sits above the drawer for now: the credits fold away. */
+  foldCredits?: boolean;
+  /** Small inline map: no layer menu. */
+  compact?: boolean;
+  /** Switchable layers in the layer menu; the button shows when one is on. */
+  overlays?: MapOverlay[];
+  /**
+   * The map's modes (Tidsreise, Kollektivtransport …), each a button over
+   * Kartlag, pressed while it's on.
+   */
+  modes?: MapOverlay[];
+  /** What the statuses' colours and lines mean, in the top-left corner. */
+  legend?: boolean;
+  /** How far the legend steps in, past what lies over the map's corner. */
+  legendOffset?: { top?: number | string; left?: number | string };
+  /** Tidsreise is on: the legend explains faint, uncertain projects. */
+  legendUncertain?: boolean;
+  /** The transit layer is on: the legend gives its lines' look, by what runs on them or by their speed limits. */
+  legendTransit?: "lines" | "speeds";
+};
 
 /** MapLibre's map, its code loaded only once it's needed. */
 const MapLibreMap = dynamic(() => import("./project-map"), { ssr: false });
@@ -56,38 +81,32 @@ function sameView(a: MapView, b: MapView) {
   return Math.hypot(ax - bx, ay - by) * 2 ** a.zoom < 0.5;
 }
 
-export default function MapShell(props: Props) {
-  const {
-    initialView = null,
-    onViewChange,
-    onReady,
-    onUserMove,
-    onGestureStart,
-    controlsContainer,
-    foldCredits = false,
-    osm,
-    transit,
-    overlays,
-    modes,
-    legend = false,
-    legendOffset,
-    legendUncertain = false,
-    legendTransit,
-    compact = false,
-    frame = false,
-  } = props;
+const noOverlays: MapOverlay[] = [];
+
+export default function MapShell({
+  controlsContainer,
+  foldCredits = false,
+  overlays = noOverlays,
+  modes = noOverlays,
+  legend = false,
+  legendOffset,
+  legendUncertain = false,
+  legendTransit,
+  compact = false,
+  ...props
+}: Props) {
+  const { initialView = null, onViewChange, onReady, onUserMove, onGestureStart } = props;
   const theme = useTheme();
   // A drawing map draws on OpenStreetMap's own map, which shows what's being built.
   const [layer, setLayer] = useState<MapLayer>(props.draw ? "osm" : "standard");
-  const transitOn = Boolean(transit);
   // The zoom the map last settled at, for whether the own renderer draws it.
   const [zoom, setZoom] = useState(() => (initialView ?? storedMapView())?.zoom ?? 0);
   // What the own renderer draws: the deepest zoom of the overview, the baked
   // overview's deepest tiles drawn up to twice their size, and where it has
   // the street map's style, all the way in (planfri-map.tsx says once it knows).
   const [ownReach, setOwnReach] = useState(19);
-  // The own renderer couldn't start here, or isn't used in this build (lib/renderer-choice.ts): MapLibre from then on.
-  const [ownFailed, setOwnFailed] = useState(maplibreBuild);
+  // The own renderer couldn't start here, or isn't used (lib/renderer-choice.ts): MapLibre from then on.
+  const [ownFailed, setOwnFailed] = useState(maplibreChosen);
   // Nor can MapLibre: there's no WebGL.
   const [blocked, setBlocked] = useState(false);
   const ownCan = blocked || (!ownFailed && (layer === "osm" || zoom <= ownReach));
@@ -259,13 +278,15 @@ export default function MapShell(props: Props) {
       </div>
     );
   };
-  const attribution = (layer === "osm" ? osmAttribution : mapAttribution) + (transitOn ? ` · ${enturCredit}` : "");
+  /** What either engine is given alike. */
+  const alike = { ...props, layer, docked, onGestureStart: gesture, onUserMove: userMove };
+  const attribution = (layer === "osm" ? osmAttribution : mapAttribution) + (props.transit ? ` · ${enturCredit}` : "");
   const controls = (
     <MapControls
       layer={layer}
       onLayer={setLayer}
-      overlays={overlays ?? []}
-      modes={modes ?? []}
+      overlays={overlays}
+      modes={modes}
       compact={compact}
       draw={props.draw}
       onZoomIn={() => {
@@ -283,36 +304,10 @@ export default function MapShell(props: Props) {
       {holder(
         "own",
         <PlanfriMap
-          projects={props.projects}
-          initialView={initialView}
+          {...alike}
           openAt={() => openAt("own")}
           onViewChange={(view) => reported("own", view)}
           onReady={(made) => ready("own", made)}
-          onGestureStart={gesture}
-          onUserMove={userMove}
-          bottomInset={props.bottomInset}
-          leftInset={props.leftInset}
-          selectedId={props.selectedId}
-          selectedGroup={props.selectedGroup}
-          onSelect={props.onSelect}
-          onContextMenu={props.onContextMenu}
-          docked={docked}
-          layer={layer}
-          transit={transitOn}
-          transitLayer={transit}
-          osm={osm}
-          frame={frame}
-          framePoints={props.framePoints}
-          draw={props.draw}
-          city={props.city}
-          points={props.points}
-          geometryType={props.geometryType}
-          onPointsChange={props.onPointsChange}
-          extendFrom={props.extendFrom}
-          pickedPoints={props.pickedPoints}
-          onPointPick={props.onPointPick}
-          snap={props.snap}
-          onSnapStatus={props.onSnapStatus}
           onIdle={() => idle("own")}
           onReach={setOwnReach}
           onFail={() => (hasWebGL() ? setOwnFailed(true) : setBlocked(true))}
@@ -322,19 +317,13 @@ export default function MapShell(props: Props) {
       {holder(
         "maplibre",
         <MapLibreMap
-          {...props}
-          initialView={initialView}
+          {...alike}
           openAt={() => openAt("maplibre")}
-          onViewChange={(view: MapViewChange) => reported("maplibre", view)}
-          onReady={(made: MapEngine) => ready("maplibre", made)}
-          onGestureStart={gesture}
-          onUserMove={userMove}
-          layer={layer}
+          onViewChange={(view) => reported("maplibre", view)}
+          onReady={(made) => ready("maplibre", made)}
           onIdle={() => idle("maplibre")}
-          onBlocked={() => setBlocked(true)}
-          bare
+          onFail={() => setBlocked(true)}
           standby={roleOf("maplibre") !== "active"}
-          legend={false}
         />,
       )}
       {blocked && <MapBlocked docked={docked} />}

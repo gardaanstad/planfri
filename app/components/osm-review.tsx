@@ -18,7 +18,8 @@ import type {
   OsmMatch,
   OsmStatus,
 } from "../lib/osm-candidates";
-import type { MapOverlay, OsmLayer, OsmLine } from "./project-map";
+import type { MapOverlay, OsmLayer } from "./map-api";
+import type { OsmLine } from "./map-osm";
 import { notify } from "./toast";
 
 // The candidates' code (matching them to projects, naming them), which
