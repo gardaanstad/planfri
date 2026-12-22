@@ -1,4 +1,5 @@
 import type { GlMap } from "../app/components/gl-map/gl-map";
+import { scaleBar } from "../app/components/map-view";
 import type { Page } from "@playwright/test";
 import { baseMapOn, drawnLayers, expect, pressOnMap, settled, test } from "./support";
 
@@ -233,6 +234,16 @@ test("a tooltip keeps to the map in sight: under its point at the top, aside of 
     expect(box.x, name).toBeLessThan(at[0]);
     expect(box.x + box.width, name).toBeGreaterThan(at[0]);
   }
+});
+
+test("the scale bar is the view's on a page opened on a project", async ({ page }) => {
+  await page.goto("/prosjekt/follobanen");
+  await expect(page.locator("[data-map-view]")).toBeVisible();
+  const viewNow = () =>
+    page.evaluate(() => (document.querySelector("[data-map-view]") as Element & { glMapForTests?: GlMap }).glMapForTests!.surface.view());
+  // Framed on it, from the whole of Norway the map was made on.
+  await expect.poll(async () => (await viewNow()).zoom).toBeGreaterThan(8);
+  await expect(page.locator("[data-map-scale]")).toHaveText(scaleBar(await viewNow(), 80).label);
 });
 
 test("where the browser has no WebGL, the map says so and the list still works", async ({ page }) => {
