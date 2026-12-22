@@ -190,56 +190,44 @@ type Shelf = { y: number; h: number; x: number };
  * tallest first, each glyph on the shelf (a row as tall as the glyph that
  * opened it) that fits it most closely, or on a new one below. Glyphs in
  * it never move, so quads made earlier stay right, and each batch says
- * which bitmaps are new and where, for the texture to take just those.
+ * which bitmaps are new and where, for the texture, which alone holds them,
+ * to take just those.
  */
 export class GlyphAtlas {
-  readonly image: Bitmap;
-  readonly positions: GlyphPositions = new Map();
+  private positions: GlyphPositions = new Map();
   private shelves: Shelf[] = [];
   /** Where the next shelf would open. */
   private bottom = 0;
 
-  constructor(width: number, height: number) {
-    this.image = { width, height, data: new Uint8Array(width * height) };
-  }
+  constructor(private size: { width: number; height: number }) {}
 
   /** A font's glyphs packed so far, by code point: what shaping reads. */
   font(name: string): ReadonlyMap<number, GlyphPosition> {
     return this.positions.get(name) ?? new Map();
   }
 
-  /**
-   * Packs those of a font's glyphs it hasn't yet. Returns the bitmaps added
-   * and where, and the code points of any it had no room for.
-   */
+  /** Packs those of a font's glyphs it hasn't yet and has room for; returns the bitmaps added, and where. */
   add(font: string, glyphs: Iterable<Glyph>) {
     let own = this.positions.get(font);
     if (!own) this.positions.set(font, (own = new Map()));
     const added: AtlasUpload[] = [];
-    const full: number[] = [];
     const fresh = new Map<number, Glyph>();
     for (const glyph of glyphs) if (!own.has(glyph.id)) fresh.set(glyph.id, glyph);
     for (const glyph of [...fresh.values()].sort((a, b) => b.bitmap.height - a.bitmap.height)) {
       const rect = this.place(boxOf(glyph));
-      if (!rect) {
-        full.push(glyph.id);
-        continue;
-      }
+      if (!rect) continue;
       own.set(glyph.id, { rect, metrics: glyph.metrics });
-      const x = rect.x + atlasPadding;
-      const y = rect.y + atlasPadding;
-      copyInto(this.image, glyph.bitmap, x, y);
-      added.push({ x, y, bitmap: glyph.bitmap });
+      added.push({ x: rect.x + atlasPadding, y: rect.y + atlasPadding, bitmap: glyph.bitmap });
     }
-    return { added, full };
+    return added;
   }
 
   private place(box: Rect): Rect | null {
     let best: Shelf | null = null;
     for (const shelf of this.shelves)
-      if (shelf.h >= box.h && shelf.x + box.w <= this.image.width && (!best || shelf.h < best.h)) best = shelf;
+      if (shelf.h >= box.h && shelf.x + box.w <= this.size.width && (!best || shelf.h < best.h)) best = shelf;
     if (!best) {
-      if (this.bottom + box.h > this.image.height || box.w > this.image.width) return null;
+      if (this.bottom + box.h > this.size.height || box.w > this.size.width) return null;
       best = { y: this.bottom, h: box.h, x: 0 };
       this.shelves.push(best);
       this.bottom += box.h;

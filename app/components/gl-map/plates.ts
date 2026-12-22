@@ -1,37 +1,32 @@
 /**
  * Road plates: placed on the roads in view once the map is still (as
- * road-style.ts places them for MapLibre), their images drawn by the page,
- * which has the fonts, and packed into an atlas of their own. The labels
- * have their say on which show (label-layer.ts).
+ * road-style.ts places them for MapLibre), their images drawn by the page
+ * as they're asked for. The labels have their say on which show
+ * (label-layer.ts).
  */
 import type { Tone } from "../../lib/baked-tiles";
 import { type NumberedRoad, type PlacedSign, placeSigns, roadSignId } from "../road-style";
-import { type Camera, pointOfWorld, worldOfPoint } from "./camera";
+import { pointOf, worldOf } from "../map-view";
+import { ImageAtlas, type PageImage, pushQuad } from "./atlas";
+import type { Camera } from "./camera";
 import type { Fades } from "./fades";
-import { newAtlas, type Program, type Px, quadCorners, Quads, setPlaces, bindTexture, worldParts } from "./gl";
+import { type Program, type Px, Quads, setPlaces, worldParts } from "./gl";
 import type { GpuTile } from "./tiles";
-
-/** A road plate's image, drawn by the page (which has the fonts): at `ratio` pixels a CSS pixel. */
-export type PlateImage = { id: string; bitmap: ImageBitmap; ratio: number };
 
 /** A plate that could show: which one it is, whatever the tone; its image and size in CSS pixels, its place on the world (zoom 0's pixels), its rank (main roads first). */
 export type Plate = { key: string; id: string; w: number; h: number; x: number; y: number; rank: number };
 
 /** Room kept round a plate, as MapLibre's `icon-padding`. */
 export const platePadding = 4;
-const atlasSize = { width: 1024, height: 512 };
-/** A plate's image in the atlas: its corner and size there, and its size in CSS pixels. */
-type Packed = { x: number; y: number; w: number; h: number; pw: number; ph: number };
 
 export class PlateLayer {
   private placed: (PlacedSign & { world: [number, number] })[] = [];
   /** Where each number's plates are, for the next placing to keep them there. */
   private before = new Map<string, GeoJSON.Position[]>();
-  private images = new Map<string, Packed>();
+  /** Images asked for, and those to ask for now. */
   private wanted = new Set<string>();
   private asking: string[] = [];
-  private atlas: WebGLTexture;
-  private shelf = { x: 0, y: 0, h: 0 };
+  private atlas: ImageAtlas;
   private quads: Quads;
   /** Those to be seen: each showing from a time, or gone by one (fades.ts). */
   private seen = new Map<string, { plate: Plate; shown: boolean; at: number }>();
@@ -47,7 +42,7 @@ export class PlateLayer {
     private program: Program,
     private fades: Fades,
   ) {
-    this.atlas = newAtlas(gl, "colors", atlasSize);
+    this.atlas = new ImageAtlas(gl, { width: 1024, height: 512 });
     this.quads = new Quads(gl, program, { stride: 40, attributes: { a_world: [4, "FLOAT", 0], a_corner: [2, "FLOAT", 16], a_tex: [2, "FLOAT", 24], a_fade: [2, "FLOAT", 32] } });
   }
 
@@ -65,14 +60,14 @@ export class PlateLayer {
           lines: road.lines.map((line) => {
             const out: GeoJSON.Position[] = [];
             for (let i = 0; i < line.length; i += 2) {
-              const [lat, lng] = pointOfWorld(key.x * tileWorld + line[i] * unit, key.y * tileWorld + line[i + 1] * unit);
+              const [lat, lng] = pointOf([key.x * tileWorld + line[i] * unit, key.y * tileWorld + line[i + 1] * unit]);
               out.push([lng, lat]);
             }
             return out;
           }),
         });
     }
-    this.placed = placeSigns(roads, camera.zoom - 1, this.before).map((sign) => ({ ...sign, world: worldOfPoint(sign.at[1], sign.at[0]) }));
+    this.placed = placeSigns(roads, camera.zoom - 1, this.before).map((sign) => ({ ...sign, world: worldOf([sign.at[1], sign.at[0]]) }));
     this.before = new Map();
     for (const { ref, at } of this.placed) this.before.set(ref, [...(this.before.get(ref) ?? []), at]);
     this.version++;
@@ -83,7 +78,7 @@ export class PlateLayer {
     const plates: Plate[] = [];
     for (const { ref, abroad, rank, world } of this.placed) {
       const id = roadSignId(tone, abroad, ref);
-      const image = this.images.get(id);
+      const image = this.atlas.get(id);
       if (image) plates.push({ key: `${abroad}|${ref}|${world[0]},${world[1]}`, id, w: image.w, h: image.h, x: world[0], y: world[1], rank });
       else if (!this.wanted.has(id)) {
         this.wanted.add(id);
@@ -94,29 +89,9 @@ export class PlateLayer {
     return plates;
   }
 
-  /** Images the page drew, packed on shelves as tall as their first; a full atlas starts again, its plates asked for anew. */
-  add(images: PlateImage[]) {
-    const { gl, shelf } = this;
-    gl.bindTexture(gl.TEXTURE_2D, this.atlas);
-    for (const { id, bitmap, ratio } of images) {
-      const { width, height } = bitmap;
-      if (shelf.x + width + 1 > atlasSize.width) {
-        shelf.x = 0;
-        shelf.y += shelf.h + 1;
-        shelf.h = 0;
-      }
-      if (shelf.y + height > atlasSize.height) {
-        this.images.clear();
-        this.wanted.clear();
-        Object.assign(shelf, { x: 0, y: 0, h: 0 });
-      } else {
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, shelf.x, shelf.y, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
-        this.images.set(id, { x: shelf.x, y: shelf.y, w: width / ratio, h: height / ratio, pw: width, ph: height });
-        shelf.x += width + 1;
-        shelf.h = Math.max(shelf.h, height);
-      }
-      bitmap.close();
-    }
+  /** Images the page drew; those let go of to make room are asked for again. */
+  add(images: PageImage[]) {
+    if (this.atlas.add(images)) this.wanted.clear();
     this.version++;
   }
 
@@ -143,19 +118,11 @@ export class PlateLayer {
     if (changed) this.build();
   }
 
-  /** Six vertices a plate: its place on the world; the corner from there (CSS pixels); where that lies in the atlas; its fade. */
   private build() {
     const data: number[] = [];
-    for (const { plate, shown, at: time } of this.seen.values()) {
-      const { id, x, y } = plate;
-      const image = this.images.get(id);
-      if (!image) continue;
-      const at = worldParts(x, y);
-      for (let c = 0; c < 12; c += 2) {
-        const cx = quadCorners[c];
-        const cy = quadCorners[c + 1];
-        data.push(...at, (cx * image.w) / 2, (cy * image.h) / 2, image.x + (cx > 0 ? image.pw : 0), image.y + (cy > 0 ? image.ph : 0), shown ? 1 : 0, time);
-      }
+    for (const { plate, shown, at } of this.seen.values()) {
+      const image = this.atlas.get(plate.id);
+      if (image) pushQuad(data, worldParts(plate.x, plate.y), image, [shown ? 1 : 0, at]);
     }
     this.quads.set(new Float32Array(data));
   }
@@ -168,8 +135,7 @@ export class PlateLayer {
     const { program, uniforms } = this.program;
     gl.useProgram(program);
     setPlaces(gl, this.program, camera, px);
-    bindTexture(gl, 0, this.atlas, uniforms.u_icons);
-    gl.uniform2f(uniforms.u_atlas_size, atlasSize.width, atlasSize.height);
+    this.atlas.use(this.program);
     gl.uniform2f(uniforms.u_snap, resting ? gl.drawingBufferWidth : 0, gl.drawingBufferHeight);
     this.fades.set(gl, uniforms.u_clock, now);
     this.quads.draw();

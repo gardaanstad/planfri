@@ -15,19 +15,26 @@ import { type Camera, cornerOf, tileTransform } from "./camera";
 import { GroundDashes } from "./dashes";
 import { Fades } from "./fades";
 import { compile, drawRange, newTexture, premultiply, type Program, type Px } from "./gl";
-import { ImageLayer, type ImagePlacement, type MapImage } from "./images";
-import { LabelLayer, type Mark } from "./label-layer";
+import type { Command } from "./commands";
+import { ImageLayer } from "./images";
+import { LabelLayer } from "./label-layer";
 import { BatchLooks } from "./looks";
-import { type PlateImage, PlateLayer } from "./plates";
+import { PlateLayer } from "./plates";
 import { RasterLayer } from "./raster";
 import * as shaders from "./shaders";
-import { type Geometry, type ProjectDot, type ProjectStroke, ShapeLayer } from "./shapes";
+import { ShapeLayer } from "./shapes";
 import { streetAtlasSize } from "./sources";
 import type { BaseFiles } from "./start";
 import { type GpuTile, type TileSource, TileStore, type TileView } from "./tiles";
-import { type TransitEdge, type TransitKind, TransitLines, type TransitLook } from "./transit";
+import { type TransitKind, TransitLines, type TransitLook } from "./transit";
 
-/** What a frame drew: see engine.ts's `DrawnInfo`. */
+/**
+ * What a frame drew: whether all the view needs is in (`complete`); the
+ * share of the view the base map's tiles covered, as themselves or stood in
+ * for by those above or under them (`covered`: 1 with none to draw, less is
+ * ground showing bare); whether labels or dashes are still fading
+ * (`animating`), for another frame to follow.
+ */
 export type Drawn = { complete: boolean; tiles: number; covered: number; dots: number; animating: boolean };
 
 /** The ground with no base map (the specs' builds), in each tone: the overview's land. */
@@ -43,7 +50,7 @@ const sources = {
   line: [shaders.lineVertex, shaders.lineFragment],
   text: [shaders.textVertex, shaders.textFragment],
   dot: [shaders.dotVertex, shaders.dotFragment],
-  icon: [shaders.iconVertex, shaders.iconFragment],
+  icon: [shaders.iconVertex, shaders.imageFragment],
   raster: [shaders.rasterVertex, shaders.rasterFragment],
   transit: [shaders.transitVertex, shaders.transitFragment],
   image: [shaders.imageVertex, shaders.imageFragment],
@@ -62,7 +69,7 @@ export class GlRenderer {
   private waiting: ((layers: Layers) => void)[] = [];
   private tone: Tone = "light";
   private camera: Camera = { x: 128, y: 128, zoom: 4, width: 1, height: 1 };
-  /** The view the map is on its way to, if it knows: a flight's end, or where the wheel or a throw leaves it. */
+  /** The view the map is on its way to, if it knows. */
   private heading: Camera | null = null;
   private dpr = 1;
   /** Dashed lines' patterns, held to the ground as the map zooms. */
@@ -75,7 +82,7 @@ export class GlRenderer {
   private platesStale = true;
   /** Called when something new can be drawn (a tile in). */
   onChange: () => void = () => {};
-  /** Asks the page for plates' images (`addPlates` brings them). */
+  /** Asks the page for plates' images ("plates" brings them). */
   onPlates: (ids: string[]) => void = () => {};
   /** The page's images were let go (the atlas filled): it sends them again. */
   onImagesLost: () => void = () => {};
@@ -173,67 +180,64 @@ export class GlRenderer {
     this.gl.getExtension("WEBGL_lose_context")?.loseContext();
   }
 
-  setTone(tone: Tone) {
-    this.tone = tone;
-  }
-
-  setReducedMotion(reduced: boolean) {
-    this.dashes.fade = reduced ? 0 : 300;
-    this.fades.setReducedMotion(reduced);
-  }
-
-  setSize(width: number, height: number, dpr: number) {
-    this.dpr = dpr;
-    const w = Math.max(1, Math.round(width * dpr));
-    const h = Math.max(1, Math.round(height * dpr));
-    if (this.canvas.width !== w) this.canvas.width = w;
-    if (this.canvas.height !== h) this.canvas.height = h;
-  }
-
-  setCamera(camera: Camera, heading: Camera | null = null) {
-    this.camera = camera;
-    this.heading = heading;
-  }
-
-  /** The hand, a flight or a throw is moving the map: plates are placed again once it's still. */
-  setMoving(moving: boolean) {
-    this.moving = moving;
-    if (!moving) this.platesStale = true;
-  }
-
-  /** City labels the map's groups name, and boxes its groups and dots take: labels under them hide. */
-  setHidden(names: Set<string>, marks: Mark[]) {
-    this.give(({ base }) => base?.labels.setHidden(names, marks));
-  }
-
-  /** Plates' images the page drew. */
-  addPlates(images: PlateImage[]) {
-    this.layers?.base?.plates.add(images);
-    this.onChange();
-  }
-
-  /** The shapes there are, each kept on the GPU by its key. */
-  setGeometries(geometries: Geometry[]) {
-    this.give(({ shapes }) => shapes.setGeometries(geometries));
-  }
-
-  /** What's drawn of them, lowest first: their strokes and fills, then their dots. */
-  setProjectDraws(strokes: ProjectStroke[], dots: ProjectDot[]) {
-    this.give(({ shapes }) => shapes.setDraws(strokes, dots));
-  }
-
-  /** Images the page places (the transit layer's stations, names and badges): over the base map and its labels, under the projects. */
-  addImages(images: MapImage[]) {
-    this.give((layers) => layers.images.addImages(images));
-  }
-
-  placeImages(placement: ImagePlacement) {
-    this.give((layers) => layers.images.place(placement));
-  }
-
-  /** The raster tiles' address (`{z}/{x}/{y}`), or null for the vector map. */
-  setRaster(template: string | null) {
-    this.give(({ raster }) => raster.set(template));
+  /** Takes in what the page tells it. */
+  tell(command: Command) {
+    switch (command.type) {
+      case "camera":
+        this.camera = command.camera;
+        this.heading = command.heading;
+        return;
+      case "size": {
+        const { camera, dpr } = command;
+        this.dpr = dpr;
+        const width = Math.max(1, Math.round(camera.width * dpr));
+        const height = Math.max(1, Math.round(camera.height * dpr));
+        if (this.canvas.width !== width) this.canvas.width = width;
+        if (this.canvas.height !== height) this.canvas.height = height;
+        this.camera = camera;
+        this.heading = null;
+        return;
+      }
+      case "tone":
+        this.tone = command.tone;
+        return;
+      case "motion":
+        this.dashes.fade = command.reduced ? 0 : 300;
+        this.fades.setReducedMotion(command.reduced);
+        return;
+      case "moving":
+        this.moving = command.moving;
+        if (!command.moving) this.platesStale = true;
+        return;
+      case "hidden":
+        return this.give(({ base }) => base?.labels.setHidden(command.names, command.marks));
+      case "plates":
+        this.layers?.base?.plates.add(command.images);
+        return this.onChange();
+      case "geometries":
+        return this.give(({ shapes }) => shapes.setGeometries(command.geometries));
+      case "draws":
+        return this.give(({ shapes }) => shapes.setDraws(command.strokes, command.dots));
+      case "images":
+        return this.give(({ images }) => images.addImages(command.images));
+      case "placeImages":
+        return this.give(({ images }) => images.place(command.placement));
+      case "raster":
+        return this.give(({ raster }) => raster.set(command.template));
+      case "transit":
+        return this.give(({ programs }) => {
+          const { edges, kind } = command;
+          this.transitSets[kind]?.destroy();
+          delete this.transitSets[kind];
+          if (!edges) return;
+          const made = (this.transitSets[kind] = new TransitLines(this.gl, programs.transit, edges, kind));
+          if (this.transitLook) made.setLook(this.transitLook);
+        });
+      case "transitLook":
+        this.transitLook = command.look;
+        for (const set of Object.values(this.transitSets)) set.setLook(command.look);
+        return;
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -245,22 +249,6 @@ export class GlRenderer {
   /** What's drawn of the transit layer now: the speed view's corridors while it's on, else the network's. */
   private get transit() {
     return (this.transitLook?.speeds ? this.transitSets.speeds : this.transitSets.network) ?? null;
-  }
-
-  /** The transit network's corridors (or the speed view's, `kind`), or null to draw none. */
-  setTransit(edges: TransitEdge[] | null, kind: TransitKind = "network") {
-    this.give(({ programs }) => {
-      this.transitSets[kind]?.destroy();
-      delete this.transitSets[kind];
-      if (!edges) return;
-      const made = (this.transitSets[kind] = new TransitLines(this.gl, programs.transit, edges, kind));
-      if (this.transitLook) made.setLook(this.transitLook);
-    });
-  }
-
-  setTransitLook(look: TransitLook) {
-    this.transitLook = look;
-    for (const set of Object.values(this.transitSets)) set.setLook(look);
   }
 
   /** The railways being built, under what runs, in either view; then what runs. */
@@ -277,10 +265,7 @@ export class GlRenderer {
     this.layers?.base?.tiles.prefetch(this.camera);
   }
 
-  /**
-   * Draws the view; says whether all it needs is in (`complete`), so the map
-   * can say it's idle, and whether it's still fading labels or dashes (`animating`).
-   */
+  /** Draws the view. */
   draw(): Drawn {
     const { gl, layers, camera } = this;
     if (!layers) return { complete: false, tiles: 0, covered: 0, dots: 0, animating: false };

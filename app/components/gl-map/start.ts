@@ -6,7 +6,7 @@
 import { atlasFile, bakeVersion, type Manifest, type Tone } from "../../lib/baked-tiles";
 import { early } from "../../lib/early";
 import { type Camera, keyOf } from "./camera";
-import { carryOut, type Command } from "./commands";
+import type { Command } from "./commands";
 import { type Drawn, GlRenderer } from "./renderer";
 import { fetchBakedTile } from "./sources";
 import { tilesOf } from "./tiles";
@@ -93,7 +93,7 @@ export class Started {
     renderer.onImagesLost = this.heard.onImagesLost;
     renderer.onLost = () => this.end("WebGL context lost");
     this.renderer = renderer;
-    for (const command of [{ type: "tone", tone }, { type: "size", camera, dpr }, ...this.held.splice(0)] satisfies Command[]) carryOut(renderer, command);
+    for (const command of [{ type: "tone", tone }, { type: "size", camera, dpr }, ...this.held.splice(0)] satisfies Command[]) renderer.tell(command);
     await renderer.init(files);
     if (this.gone) return;
     // The view's other tiles asked for at once, before any frame is drawn.
@@ -109,7 +109,7 @@ export class Started {
   }
 
   tell(command: Command) {
-    if (this.renderer) carryOut(this.renderer, command);
+    if (this.renderer) this.renderer.tell(command);
     else if (!this.gone) this.held.push(command);
   }
 

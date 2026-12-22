@@ -9,22 +9,12 @@ import type { Tone } from "../../lib/baked-tiles";
 import { pageFontIn } from "../map-image";
 import { roadSignImage } from "../road-style";
 import { askFiles, takeWorker } from "./ahead";
+import type { PageImage } from "./atlas";
 import type { Camera } from "./camera";
 import type { Command } from "./commands";
-import type { ImagePlacement, MapImage } from "./images";
-import type { Mark } from "./label-layer";
-import type { PlateImage } from "./plates";
-import type { Geometry, ProjectDot, ProjectStroke } from "./shapes";
+import type { Drawn } from "./renderer";
 import type { Heard, Started } from "./start";
-import type { TransitEdge, TransitKind, TransitLook } from "./transit";
 import type { FromWorker, ToWorker } from "./worker";
-
-/**
- * What each frame drew: `covered`, the share of the view the base map's
- * tiles covered, as themselves or stood in for by those above or under them
- * (1 with none to draw); less is ground showing bare.
- */
-export type DrawnInfo = { complete: boolean; tiles: number; covered: number; dots: number; animating?: boolean };
 
 export type EngineOptions = {
   /** Where the baked base map is served; null draws none (the specs' builds). */
@@ -43,8 +33,8 @@ export class Engine {
   private worker: Worker | null = null;
   /** The renderer, where it draws on this thread: its code comes only then. */
   private here: Started | null = null;
-  /** How the renderer is told things; until its code is in, they're held. */
-  private tell: (command: Command, transfer: Transferable[]) => void;
+  /** Tells the renderer something, `transfer` handed over to it; until its code is in, it's held. */
+  readonly tell: (command: Command, transfer?: Transferable[]) => void;
   loaded = false;
   removed = false;
   onLoad: () => void = () => {};
@@ -54,9 +44,11 @@ export class Engine {
   failure: unknown = null;
   /** Whether it draws the street map past the baked overview, once loaded. */
   streets = false;
-  onDrawn: (info: DrawnInfo, camera: Camera) => void = () => {};
+  onDrawn: (drawn: Drawn, camera: Camera) => void = () => {};
   /** On this thread: something new can be drawn (a tile in). */
   onChange: () => void = () => {};
+  /** The page's images were let go (their atlas filled): it sends them again. */
+  onImagesLost: () => void = () => {};
 
   constructor(options: EngineOptions) {
     this.canvas = document.createElement("canvas");
@@ -147,20 +139,6 @@ export class Engine {
     if (drawn.animating) this.onChange();
   }
 
-  /** The map is moving, or still again: plates are placed once it's still. */
-  setMoving(moving: boolean) {
-    this.tell({ type: "moving", moving }, []);
-  }
-
-  setReducedMotion(reduced: boolean) {
-    this.tell({ type: "motion", reduced }, []);
-  }
-
-  /** `heading`: the view the map is on its way to, if it knows. */
-  setCamera(camera: Camera, heading: Camera | null) {
-    this.tell({ type: "camera", camera, heading }, []);
-  }
-
   /** Whether the screen's pixel ratio is another than it's drawn at (the page zoomed, or on another screen). */
   get ratioMoved() {
     return this.screenRatio() !== this.dpr;
@@ -171,56 +149,6 @@ export class Engine {
   /** Takes the screen's pixel ratio as it is now. */
   fitRatio() {
     this.dpr = this.screenRatio();
-  }
-
-  setSize(camera: Camera) {
-    this.tell({ type: "size", camera, dpr: this.dpr }, []);
-  }
-
-  /** OpenStreetMap's own raster map at this address (`{z}/{x}/{y}`), or null for the vector map. */
-  setRaster(template: string | null) {
-    this.tell({ type: "raster", template }, []);
-  }
-
-  /** The page's images were let go (their atlas filled): it sends them again. */
-  onImagesLost: () => void = () => {};
-
-  /** Images the page drew, handed over. */
-  addImages(images: MapImage[]) {
-    this.tell({ type: "images", images }, images.map((image) => image.bitmap));
-  }
-
-  placeImages(placement: ImagePlacement) {
-    this.tell({ type: "placeImages", placement }, []);
-  }
-
-  /** The transit network's corridors (or the speed view's), or null for none. */
-  setTransit(edges: TransitEdge[] | null, kind: TransitKind = "network") {
-    this.tell({ type: "transit", edges, kind }, []);
-  }
-
-  setTransitLook(look: TransitLook) {
-    this.tell({ type: "transitLook", look }, []);
-  }
-
-  setTone(tone: Tone) {
-    this.tell({ type: "tone", tone }, []);
-  }
-
-  setGeometries(geometries: Geometry[]) {
-    this.tell({ type: "geometries", geometries }, []);
-  }
-
-  setProjectDraws(strokes: ProjectStroke[], dots: ProjectDot[]) {
-    this.tell({ type: "draws", strokes, dots }, []);
-  }
-
-  setHidden(names: Set<string>, marks: Mark[]) {
-    this.tell({ type: "hidden", names, marks }, []);
-  }
-
-  redraw() {
-    this.tell({ type: "redraw" }, []);
   }
 
   remove() {
@@ -237,7 +165,7 @@ export class Engine {
  * a view's dozens at once were a long task. Each comes once all those asked
  * for at once are drawn.
  */
-async function drawPlates(ids: string[]): Promise<PlateImage[]> {
+async function drawPlates(ids: string[]): Promise<PageImage[]> {
   await pageFontIn();
   return new Promise((resolve) => {
     const queue = [...ids];

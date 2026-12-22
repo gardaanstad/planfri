@@ -1,16 +1,10 @@
 import { expect, test } from "bun:test";
 import { GroundDashes } from "../../app/components/gl-map/dashes";
 
-/** What `set` hands the line programs: the pattern laid now, the one fading out, and its weight. */
+/** What the line programs are given: the pattern laid now, the one fading out, and its weight. */
 function laid(dashes: GroundDashes, pattern: readonly number[] | undefined, widthAt?: (zoom: number) => number) {
-  const values: Record<string, number[]> = {};
-  const gl = {
-    uniform4f: (at: string, ...v: number[]) => (values[at] = v),
-    uniform1f: (at: string, v: number) => (values[at] = [v]),
-  } as unknown as WebGL2RenderingContext;
-  dashes.set(gl, { u_dashes: "u_dashes", u_dash_fade: "u_dash_fade" } as never, pattern, widthAt);
-  const [on, off, fromOn, fromOff] = values.u_dashes;
-  return { on, off, from: [fromOn, fromOff], fade: values.u_dash_fade[0] };
+  const [on, off, fromOn, fromOff, fade] = dashes.values(pattern, widthAt);
+  return { on, off, from: [fromOn, fromOff], fade };
 }
 
 const at = (zoom: number) => ({ x: 0, y: 0, zoom, width: 1, height: 1 });

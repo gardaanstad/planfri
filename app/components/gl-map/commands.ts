@@ -1,65 +1,41 @@
 /**
- * What the page tells the renderer (engine.ts), alike whether it draws in a
- * worker, which each is sent to (worker.ts), or on the page's own thread.
+ * What the page tells the renderer (`GlRenderer.tell`), alike whether it
+ * draws in a worker, which each is sent to (worker.ts), or on the page's
+ * own thread (engine.ts).
  */
 import type { Tone } from "../../lib/baked-tiles";
+import type { PageImage } from "./atlas";
 import type { Camera } from "./camera";
-import type { ImagePlacement, MapImage } from "./images";
+import type { ImagePlacement } from "./images";
 import type { Mark } from "./label-layer";
-import type { PlateImage } from "./plates";
-import type { GlRenderer } from "./renderer";
 import type { Geometry, ProjectDot, ProjectStroke } from "./shapes";
 import type { TransitEdge, TransitKind, TransitLook } from "./transit";
 
 export type Command =
-  /** `heading`: the view the map is on its way to, if it knows. */
+  /** `heading`: the view the map is on its way to, if it knows: a flight's end, or where the wheel or a throw leaves it. */
   | { type: "camera"; camera: Camera; heading: Camera | null }
   | { type: "size"; camera: Camera; dpr: number }
   | { type: "tone"; tone: Tone }
+  /** The projects' shapes and those drawn as they are (an open bus's route, the candidates), each kept on the GPU by its key: one no longer given goes. */
   | { type: "geometries"; geometries: Geometry[] }
+  /** What's drawn of them, lowest first: their strokes and fills, then dots. */
   | { type: "draws"; strokes: ProjectStroke[]; dots: ProjectDot[] }
+  /** City labels the map's groups name, and boxes its groups and dots take: labels under them hide. */
   | { type: "hidden"; names: Set<string>; marks: Mark[] }
   | { type: "motion"; reduced: boolean }
+  /** The hand, a flight or a throw is moving the map, or it's still again: plates are placed once it is. */
   | { type: "moving"; moving: boolean }
+  /** OpenStreetMap's own raster map at this address (`{z}/{x}/{y}`), or null for the vector map. */
   | { type: "raster"; template: string | null }
+  /** The transit network's corridors, the speed view's or the railways being built (`kind`), or null for none. */
   | { type: "transit"; edges: TransitEdge[] | null; kind: TransitKind }
+  /** How the transit network shows: its tone, stepped back, lines brought out, hidden. */
   | { type: "transitLook"; look: TransitLook }
-  | { type: "images"; images: MapImage[] }
+  /** Images the page drew for it to place (the transit layer's stations, names and badges), handed over. */
+  | { type: "images"; images: PageImage[] }
+  /** Where they go: over the base map and its labels, under the projects. */
   | { type: "placeImages"; placement: ImagePlacement }
-  | { type: "plates"; images: PlateImage[] }
+  /** Road plates' images, drawn by the page as the renderer asked for them. */
+  | { type: "plates"; images: PageImage[] }
   /** Nothing new, but drawn again. */
   | { type: "redraw" };
-
-export function carryOut(renderer: GlRenderer, command: Command) {
-  switch (command.type) {
-    case "camera":
-      return renderer.setCamera(command.camera, command.heading);
-    case "size":
-      renderer.setSize(command.camera.width, command.camera.height, command.dpr);
-      return renderer.setCamera(command.camera);
-    case "tone":
-      return renderer.setTone(command.tone);
-    case "geometries":
-      return renderer.setGeometries(command.geometries);
-    case "draws":
-      return renderer.setProjectDraws(command.strokes, command.dots);
-    case "hidden":
-      return renderer.setHidden(command.names, command.marks);
-    case "motion":
-      return renderer.setReducedMotion(command.reduced);
-    case "moving":
-      return renderer.setMoving(command.moving);
-    case "raster":
-      return renderer.setRaster(command.template);
-    case "transit":
-      return renderer.setTransit(command.edges, command.kind);
-    case "transitLook":
-      return renderer.setTransitLook(command.look);
-    case "images":
-      return renderer.addImages(command.images);
-    case "placeImages":
-      return renderer.placeImages(command.placement);
-    case "plates":
-      return renderer.addPlates(command.images);
-  }
-}

@@ -1,5 +1,5 @@
 /** The renderer's WebGL2 in small: programs, meshes and textures made the few ways it makes them. */
-import type { MeshData } from "../../lib/baked-tiles";
+import type { MeshData } from "../../lib/line-strip";
 
 export type Program = { program: WebGLProgram; uniforms: Record<string, WebGLUniformLocation | null>; attributes: Record<string, number> };
 

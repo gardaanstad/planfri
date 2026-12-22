@@ -4,7 +4,7 @@
  * strokes given, and their dots over them.
  */
 import earcut from "earcut";
-import { floatLineStride, LineStrip } from "../../lib/baked-tiles";
+import { floatLineStride, LineStrip } from "../../lib/line-strip";
 import { type Band, bandWidth } from "./band";
 import { type Camera, cornerOf } from "./camera";
 import type { GroundDashes } from "./dashes";

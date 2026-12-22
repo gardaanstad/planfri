@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import earcut from "earcut";
-import { extrusionScale, floatLineStride, LineStrip, type MeshData, type TileHeader } from "../../app/lib/baked-tiles";
+import type { TileHeader } from "../../app/lib/baked-tiles";
+import { extrusionScale, floatLineStride, LineStrip, type MeshData } from "../../app/lib/line-strip";
 import { Fades } from "../../app/components/gl-map/fades";
 import { LabelLayer } from "../../app/components/gl-map/label-layer";
 import type { GpuTile, TileView } from "../../app/components/gl-map/tiles";

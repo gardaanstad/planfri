@@ -6,11 +6,10 @@
  * frame shows) and as often between as they glide; an open bus's route
  * is drawn by the map, under the candidates and projects.
  */
-import { pointOfWorld } from "./gl-map/camera";
 import type { GlMap } from "./gl-map/gl-map";
 import type { ProjectStroke } from "./gl-map/shapes";
 import { transitSnapNetwork } from "./gl-transit";
-import { worldOf } from "./map-view";
+import { pointOf, worldOf } from "./map-view";
 import { rgbaOf } from "./project-paint";
 import type { VehicleLayerHost } from "./transit-vehicle-layer";
 import type { VehicleHost } from "./transit-vehicles";
@@ -57,7 +56,7 @@ function vehicleCanvas(map: GlMap): VehicleLayerHost {
     // As the screen is now: the page zoomed, or on another one.
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
     const camera = map.drawnCamera ?? map.getCamera();
-    return { zoom: camera.zoom, center: pointOfWorld(camera.x, camera.y), width: camera.width, height: camera.height, ratio };
+    return { zoom: camera.zoom, center: pointOf([camera.x, camera.y]), width: camera.width, height: camera.height, ratio };
   };
   // A frame of the vehicles alone, while they glide and the map stands still.
   let request = () => {};

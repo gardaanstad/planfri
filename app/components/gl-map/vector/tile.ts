@@ -174,12 +174,16 @@ export function tileGeometry(
           tileZoom: id.z,
           tileX: id.x,
           tileY: id.y,
+          extent,
           layer,
           sortKey: Number(layer.layout["symbol-sort-key"].at(id.z, feature) ?? 0) || 0,
           rank: Number(feature.properties.rank ?? 0) || 0,
           text,
           stack: fontStackOf(layer, id.z, feature),
           feature,
+        };
+        const add = (at: XY, placed: Pick<Candidate, "anchor" | "line">) => {
+          if (at.x >= 0 && at.y >= 0 && at.x < extent && at.y < extent) candidates.push({ ...base, sequence: sequenceBase + sequence++, ...placed });
         };
         const placement = layer.layout["symbol-placement"].at(id.z, feature);
         for (const part of source.points(index)) {
@@ -188,15 +192,8 @@ export function tileGeometry(
             // point label on a line (an area's would be at its middle: none
             // of the styles have one).
             if (feature.type === 3) continue;
-            for (const point of feature.type === 1 ? part : part.slice(0, 1)) {
-              if (point.x < 0 || point.y < 0 || point.x >= extent || point.y >= extent) continue;
-              candidates.push({ ...base, extent, sequence: sequenceBase + sequence++, anchor: point });
-            }
-          } else if (part.length > 1) {
-            const mid = part[Math.floor(part.length / 2)];
-            if (mid.x < 0 || mid.y < 0 || mid.x >= extent || mid.y >= extent) continue;
-            candidates.push({ ...base, extent, sequence: sequenceBase + sequence++, line: part });
-          }
+            for (const point of feature.type === 1 ? part : part.slice(0, 1)) add(point, { anchor: point });
+          } else if (part.length > 1) add(part[Math.floor(part.length / 2)], { line: part });
         }
       }
     }
@@ -315,20 +312,25 @@ export function writeTile(geometry: TileGeometry, steps: TileStep[], batches: Ba
     write();
     return { at, length: out.bytes.length - at };
   };
+  /** Writes points, each as how far it is from the one before. */
+  const pointWriter = () => {
+    let lastX = 0;
+    let lastY = 0;
+    return (x: number, y: number) => {
+      out.int(x - lastX);
+      out.int(y - lastY);
+      lastX = x;
+      lastY = y;
+    };
+  };
   const fills: TileHeader["fills"] = byOrder(geometry.fills.keys(), defs).map((batch) => {
     const { vertices, indices } = geometry.fills.get(batch)!;
     return {
       batch,
       ...stream(() => {
         out.uint(vertices.length / 2);
-        let x = 0;
-        let y = 0;
-        for (let i = 0; i < vertices.length; i += 2) {
-          out.int(vertices[i] - x);
-          out.int(vertices[i + 1] - y);
-          x = vertices[i];
-          y = vertices[i + 1];
-        }
+        const point = pointWriter();
+        for (let i = 0; i < vertices.length; i += 2) point(vertices[i], vertices[i + 1]);
         writeTriangles(indices, (value) => out.uint(value));
       }),
     };
@@ -339,16 +341,10 @@ export function writeTile(geometry: TileGeometry, steps: TileStep[], batches: Ba
       batch,
       ...stream(() => {
         out.uint(points.length);
-        let x = 0;
-        let y = 0;
+        const point = pointWriter();
         for (const [p, line] of points.entries()) {
           out.uint((line.length / 2) * 2 + (closed[p] ? 1 : 0));
-          for (let i = 0; i < line.length; i += 2) {
-            out.int(line[i] - x);
-            out.int(line[i + 1] - y);
-            x = line[i];
-            y = line[i + 1];
-          }
+          for (let i = 0; i < line.length; i += 2) point(line[i], line[i + 1]);
         }
       }),
     };
@@ -360,14 +356,7 @@ export function writeTile(geometry: TileGeometry, steps: TileStep[], batches: Ba
       batch,
       ...stream(() => {
         out.uint(list.length);
-        let lastX = 0;
-        let lastY = 0;
-        const anchor = (ax: number, ay: number) => {
-          out.int(ax - lastX);
-          out.int(ay - lastY);
-          lastX = ax;
-          lastY = ay;
-        };
+        const anchor = pointWriter();
         for (const label of list) {
           type Written = { ax: number; ay: number; corners: number[]; tex: Parameters<typeof letterKey>[0] };
           const own: Written[] = [];
@@ -379,19 +368,12 @@ export function writeTile(geometry: TileGeometry, steps: TileStep[], batches: Ba
           });
           out.uint(labelIndex.get(label.candidate)!);
           out.uint(own.length * 2 + (upright ? 1 : 0));
-          let x = 0;
-          let y = 0;
+          const corner = pointWriter();
           for (const [i, { ax, ay, corners, tex }] of own.entries()) {
             if (!upright || !i) anchor(ax, ay);
             out.uint(letters.get(letterKey(tex))!);
-            if (!upright) {
-              for (const value of corners) out.int(value);
-              continue;
-            }
-            out.int(corners[0] - x);
-            out.int(corners[1] - y);
-            x = corners[0];
-            y = corners[1];
+            if (upright) corner(corners[0], corners[1]);
+            else for (const value of corners) out.int(value);
           }
         }
       }),

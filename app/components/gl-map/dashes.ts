@@ -18,9 +18,6 @@ import type { Camera } from "./camera";
 /** How far the zoom goes from the anchor before the pattern is laid again. */
 const reach = 0.6;
 
-/** The line programs' uniforms for dashes (shaders.ts' `dashCoverage`). */
-type DashUniforms = Record<string, WebGLUniformLocation | null>;
-
 export class GroundDashes {
   private zoom = 0;
   private anchor = Number.NaN;
@@ -56,20 +53,14 @@ export class GroundDashes {
   }
 
   /**
-   * Sets a line's dashes for this frame: `dashes` is on and off in widths
-   * of the line, `widthAt(zoom)` its width in CSS pixels at a camera zoom
-   * (constant if left out); none, a solid line.
+   * A line's dashes for this frame, for the line about to be drawn with them
+   * (shaders.ts's `dashCoverage`): on and off in pixels as laid now, then as
+   * laid before, and how much of those still shows. `dashes` is on and off
+   * in widths of the line, `widthAt(zoom)` its width in CSS pixels at a
+   * camera zoom (constant if left out); none, a solid line.
    */
-  set(gl: WebGL2RenderingContext, uniforms: DashUniforms, dashes: readonly number[] | undefined, widthAt: (zoom: number) => number = () => 1) {
-    const [a, b, c, d, fade] = this.values(dashes, widthAt);
-    gl.uniform4f(uniforms.u_dashes, a, b, c, d);
-    gl.uniform1f(uniforms.u_dash_fade, fade);
-  }
-
-  /** What `set` sets, `u_dashes`' four and `u_dash_fade`, for whoever sets them themselves; a line drawn with them. */
   values(dashes: readonly number[] | undefined, widthAt: (zoom: number) => number = () => 1): [number, number, number, number, number] {
-    const on = dashes?.[0] ?? 0;
-    const off = dashes?.[1] ?? 0;
+    const [on = 0, off = 0] = dashes ?? [];
     if (!(off > 0)) return [0, 0, 0, 0, 0];
     // Pixels at the anchor, then grown with the map to this frame's zoom.
     const at = (anchor: number) => widthAt(anchor) * 2 ** (this.zoom - anchor);

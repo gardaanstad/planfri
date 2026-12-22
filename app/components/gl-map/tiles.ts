@@ -5,7 +5,8 @@
  * (decode-worker.ts); the street map's past its deepest are made as they're
  * needed by another (tile-worker.ts), with its own batches and letters.
  */
-import { type BatchDef, type DecodedTile, decodeTile, type DrawRange, fillStride, lineStride, type Manifest, type MeshData, type TileHeader } from "../../lib/baked-tiles";
+import { type BatchDef, type DecodedTile, decodeTile, type DrawRange, fillStride, type Manifest, type TileHeader } from "../../lib/baked-tiles";
+import { lineStride, type MeshData } from "../../lib/line-strip";
 import { type Camera, keyOf, type TileKey, tilesFor } from "./camera";
 import type { FromDecoder, ToDecoder } from "./decode-worker";
 import { dropMesh, type Layout, makeMesh, type Mesh, newAtlas, type Program } from "./gl";

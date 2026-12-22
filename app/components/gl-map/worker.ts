@@ -7,6 +7,7 @@
  */
 import type { Camera } from "./camera";
 import type { Command } from "./commands";
+import type { Drawn } from "./renderer";
 import { type Opening, Started } from "./start";
 
 /** The page's canvas, first of all, and what's drawn on it as it opens; then what the page tells it. */
@@ -14,7 +15,7 @@ export type ToWorker = ({ type: "init" } & Opening & { canvas: OffscreenCanvas }
 
 export type FromWorker =
   | { type: "ready"; streets: boolean }
-  | { type: "drawn"; complete: boolean; tiles: number; covered: number; dots: number; camera: Camera }
+  | ({ type: "drawn"; camera: Camera } & Drawn)
   /** Road plates' images to draw: the page has the fonts. */
   | { type: "plates"; ids: string[] }
   /** The page's images were let go: it sends them again. */

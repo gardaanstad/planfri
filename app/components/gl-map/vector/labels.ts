@@ -172,9 +172,6 @@ export function worldOf(candidate: Candidate, point: XY, zoom: number) {
   return { x: (candidate.tileX * candidate.extent + point.x) * scale, y: (candidate.tileY * candidate.extent + point.y) * scale };
 }
 
-/** The shaping's box, in 24px units. */
-const boundsOf = (shaping: Shaping) => ({ left: shaping.left, right: shaping.right, top: shaping.top, bottom: shaping.bottom });
-
 /**
  * Places a step's labels, most important first: each layer from the top of
  * the style down, within one by sort key, rank and the order they came.
@@ -189,13 +186,10 @@ export function placeStep(candidates: Candidate[], zoom: number, previous: Map<C
     const { layer, feature, shaping, quads } = candidate;
     if (!shaping || !quads) continue;
     if (zoom < layer.minzoom || zoom >= layer.maxzoom) continue;
-    const size = layer.layout["text-size"].at(zoom, feature) as number;
-    const scale = size / oneEm;
-    const padding = layer.layout["text-padding"].at(zoom, feature) as number;
+    const scale = (layer.layout["text-size"].at(zoom, feature) as number) / oneEm;
     if (candidate.anchor) {
       const at = worldOf(candidate, candidate.anchor, zoom);
-      const before = previous.get(candidate);
-      const shapes = pointOptions(candidate, zoom, before);
+      const shapes = pointOptions(candidate, zoom, previous.get(candidate));
       for (const option of shapes) {
         const { box } = option;
         const onWorld: Box = [at.x + box[0], at.y + box[1], at.x + box[2], at.y + box[3]];
@@ -206,9 +200,8 @@ export function placeStep(candidates: Candidate[], zoom: number, previous: Map<C
         break;
       }
     } else if (candidate.line) {
-      const along = placeAlongLine(candidate, zoom, scale, padding);
-      if (!along) continue;
-      if (!along.boxes.every((box) => grid.free(box))) continue;
+      const along = placeAlongLine(candidate, zoom, scale);
+      if (!along?.boxes.every((box) => grid.free(box))) continue;
       for (const box of along.boxes) grid.add(box);
       placed.push({ candidate, anchor: along.anchor, box: along.box, letters: along.letters });
     }
@@ -224,10 +217,11 @@ type PointOption = { name: SymbolAnchor | ""; shiftX: number; shiftY: number; bo
  * first: each one's shift and box.
  */
 function pointOptions(candidate: Candidate, zoom: number, before?: string): PointOption[] {
-  const { layer, feature, shaping } = candidate;
+  const { layer, feature } = candidate;
+  /** Its box, in 24px units. */
+  const bounds = candidate.shaping!;
   const scale = (layer.layout["text-size"].at(zoom, feature) as number) / oneEm;
   const padding = layer.layout["text-padding"].at(zoom, feature) as number;
-  const bounds = boundsOf(shaping!);
   // MapLibre shifts a label to its anchor by its size as laid out (the
   // tile's zoom plus one), whatever size it's drawn at.
   const boxScale = (layer.layout["text-size"].at(candidate.tileZoom + 1, feature) as number) / oneEm;
@@ -289,8 +283,7 @@ export function stepLabels(candidates: Candidate[], zoom: number): Placed[] {
       const options = pointOptions(candidate, zoom);
       out.push(pointPlaced(candidate, options[0], options, scale));
     } else if (candidate.line) {
-      const padding = layer.layout["text-padding"].at(zoom, feature) as number;
-      const along = placeAlongLine(candidate, zoom, scale, padding);
+      const along = placeAlongLine(candidate, zoom, scale);
       if (!along) continue;
       // Tile units per pixel at this step, and each glyph's place from the
       // middle in the glyphs' own units (24px, scaled by the text's size).
@@ -319,10 +312,11 @@ const ordered = (candidates: Candidate[]) =>
  * anchored (the middle of the line, where its text fits), each turned to
  * the line under it, upright; none if it doesn't fit or bends too sharply.
  */
-function placeAlongLine(candidate: Candidate, zoom: number, scale: number, padding: number) {
+function placeAlongLine(candidate: Candidate, zoom: number, scale: number) {
   const { shaping, quads, layer, feature } = candidate;
   let line = candidate.line!;
   if (!shaping || !quads || line.length < 2) return null;
+  const padding = layer.layout["text-padding"].at(zoom, feature) as number;
   // Tile units per screen pixel at this step.
   const units = candidate.extent / (tileSize * 2 ** (zoom - candidate.tileZoom));
   const lengths: number[] = [0];
@@ -352,11 +346,9 @@ function placeAlongLine(candidate: Candidate, zoom: number, scale: number, paddi
   const letters: NonNullable<Placed["letters"]> = [];
   const boxes: Box[] = [];
   let previousAngle: number | null = null;
-  const anchorWorld = worldOf(candidate, pointAt(middle), zoom);
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
+  const mid = pointAt(middle);
+  const anchorWorld = worldOf(candidate, mid, zoom);
+  const whole: Box = [Infinity, Infinity, -Infinity, -Infinity];
   for (const quad of quads) {
     const along = middle + quad.glyphOffset[0] * scale * units;
     const at = pointAt(along);
@@ -384,12 +376,11 @@ function placeAlongLine(candidate: Candidate, zoom: number, scale: number, paddi
       world.y + Math.max(y0, y1, y2, y3) * scale + padding,
     ];
     boxes.push(box);
-    minX = Math.min(minX, box[0] - anchorWorld.x);
-    minY = Math.min(minY, box[1] - anchorWorld.y);
-    maxX = Math.max(maxX, box[2] - anchorWorld.x);
-    maxY = Math.max(maxY, box[3] - anchorWorld.y);
+    whole[0] = Math.min(whole[0], box[0] - anchorWorld.x);
+    whole[1] = Math.min(whole[1], box[1] - anchorWorld.y);
+    whole[2] = Math.max(whole[2], box[2] - anchorWorld.x);
+    whole[3] = Math.max(whole[3], box[3] - anchorWorld.y);
   }
-  const mid = pointAt(middle);
-  return { letters, boxes, box: [minX, minY, maxX, maxY] as Box, anchor: { x: Math.round(mid.x), y: Math.round(mid.y) } };
+  return { letters, boxes, box: whole, anchor: { x: Math.round(mid.x), y: Math.round(mid.y) } };
 }
 

@@ -12,7 +12,7 @@
  * region's corner, so they hold at every zoom), and drawn layer by layer:
  * a few draws a region in view, whatever the network's size.
  */
-import { LineStrip } from "../../lib/baked-tiles";
+import { LineStrip } from "../../lib/line-strip";
 import { ladderAt, oneLineModes, speedModes, type TransitLadder, type TransitMode, transitStrandSpacing, transitStrandWidths } from "../../lib/transit";
 import {
   buildingCasingOpacity,
@@ -78,8 +78,8 @@ type Region = {
   /** Its corridors' extent on the world. */
   box: [number, number, number, number];
   mesh: Mesh | null;
-  /** By group (a mode): its casings, and its strands slot by slot. */
-  ranges: Map<string, { casing: Range; strands: Range[] }>;
+  /** By mode: its casings, and its strands slot by slot. */
+  ranges: Map<TransitMode, { casing: Range; strands: Range[] }>;
 };
 
 /** A region is a pixel of the world at zoom 0 (a tile at zoom 8): about 150 km across. */
@@ -95,22 +95,30 @@ const hexRgb = (hex: string): [number, number, number] => {
 };
 const unit = ([r, g, b]: number[]): [number, number, number, number] => [r / 255, g / 255, b / 255, 1];
 
-/** How a set's corridors are grouped and drawn, bottom up: the network's by mode, with its slots; the speed view's and the railways being built, one line a corridor, by mode. */
-function groupsOf(kind: TransitKind, edges: TransitEdge[]) {
-  if (kind !== "network")
-    return speedModes.map((mode) => ({
-      key: mode as string,
-      edges: edges.filter((edge) => edge.mode === mode),
-      slots: 1,
-      cap: kind === "building" ? ("butt" as const) : ("round" as const),
-    }));
-  return modes.map((mode) => ({
-    key: mode as string,
+/** How a set's corridors are grouped and drawn, by mode, bottom up: the network's with its slots; the speed view's and the railways being built, one line a corridor. */
+const groupsOf = (kind: TransitKind, edges: TransitEdge[]) =>
+  (kind === "network" ? modes : speedModes).map((mode) => ({
+    mode,
     edges: edges.filter((edge) => edge.mode === mode),
-    slots: transitSlots[mode],
-    cap: transitDashes[mode] ? ("butt" as const) : ("round" as const),
+    slots: kind === "network" ? transitSlots[mode] : 1,
+    cap: kind === "building" || (kind === "network" && transitDashes[mode]) ? ("butt" as const) : ("round" as const),
   }));
-}
+
+/** How a part of the network is drawn: a casing as wide as its corridor's strands and `casing` more, or strands, `spacing` apart. */
+type PartLook = {
+  width: number;
+  spacing?: number;
+  casing?: number;
+  /** Only the brought-out lines', in this slot. */
+  slot?: number;
+  /** All in one colour, rather than each in its own. */
+  color?: number[];
+  /** How much of the colour is kept, mixed toward the paper. */
+  keep?: number;
+  opacity?: number;
+  /** In widths, with the ladder of widths they're measured in. */
+  dashes?: { pattern: readonly number[]; widths: TransitLadder };
+};
 
 export class TransitLines {
   private regions: Region[] = [];
@@ -146,7 +154,8 @@ export class TransitLines {
   private build(origin: [number, number], edges: TransitEdge[]): Region {
     const gl = this.gl;
     const strip = new LineStrip(true);
-    const strands: number[] = [];
+    /** Each vertex's strand and colour. */
+    const placed: number[] = [];
     const colors: number[] = [];
     const box: Region["box"] = [Infinity, Infinity, -Infinity, -Infinity];
     const shapes = new Map<TransitEdge, Float64Array>();
@@ -170,30 +179,33 @@ export class TransitLines {
       strip.add(points, points.length, "round", cap, 2, false);
       const rgb = hexRgb(color);
       for (let v = before; v < strip.vertexCount; v++) {
-        strands.push(at, edge.strands.length, edge.id);
+        placed.push(at, edge.strands.length, edge.id);
         colors.push(rgb[0], rgb[1], rgb[2], 255);
       }
     };
     const ranges: Region["ranges"] = new Map();
-    for (const group of groupsOf(this.kind, edges)) {
-      if (!group.edges.length) continue;
-      const start = strip.indices.length;
-      for (const edge of group.edges) add(edge, edge.shift, "#000000", "round");
-      const casing = { first: start, count: strip.indices.length - start };
-      const slots: Range[] = [];
-      for (let slot = 0; slot < group.slots; slot++) {
-        const first = strip.indices.length;
-        for (const edge of group.edges) {
-          const strand = edge.strands[slot];
-          if (strand) add(edge, strand.at, strand.color, group.cap);
-        }
-        slots.push({ first, count: strip.indices.length - first });
-      }
-      ranges.set(group.key, { casing, strands: slots });
+    /** The range of what `adds` adds. */
+    const range = (adds: () => void): Range => {
+      const first = strip.indices.length;
+      adds();
+      return { first, count: strip.indices.length - first };
+    };
+    for (const { mode, edges: own, slots, cap } of groupsOf(this.kind, edges)) {
+      if (!own.length) continue;
+      const casing = range(() => own.forEach((edge) => add(edge, edge.shift, "#000000", "round")));
+      const strands = Array.from({ length: slots }, (_, slot) =>
+        range(() => {
+          for (const edge of own) {
+            const strand = edge.strands[slot];
+            if (strand) add(edge, strand.at, strand.color, cap);
+          }
+        }),
+      );
+      ranges.set(mode, { casing, strands });
     }
     const mesh = makeMesh(gl, this.program, floatLineLayout, strip.done());
     if (mesh) {
-      // Each vertex's strand and colour, in buffers of their own beside it.
+      // In buffers of their own beside it.
       gl.bindVertexArray(mesh.vao);
       const beside = (data: Float32Array | Uint8Array, stride: number, attributes: Parameters<typeof describe>[2]["attributes"]) => {
         const buffer = gl.createBuffer()!;
@@ -202,7 +214,7 @@ export class TransitLines {
         gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
         describe(gl, this.program, { stride, attributes });
       };
-      beside(new Float32Array(strands), 12, { a_strand: [3, "FLOAT", 0] });
+      beside(new Float32Array(placed), 12, { a_strand: [3, "FLOAT", 0] });
       beside(new Uint8Array(colors), 4, { a_color: [4, "UNSIGNED_BYTE", 0, true] });
       gl.bindVertexArray(null);
     }
@@ -248,86 +260,55 @@ export class TransitLines {
     gl.uniform1f(u.u_blur, 1 / dpr);
     gl.uniform3fv(u.u_paper, paper);
     bindTexture(gl, 3, this.lit, u.u_lit);
-    const each = (pick: (ranges: { casing: Range; strands: Range[] }) => Range | undefined, group: string) => {
-      for (const region of regions) {
-        const range = region.ranges.get(group);
-        const part = range && pick(range);
-        if (!part?.count || !region.mesh) continue;
-        gl.bindVertexArray(region.mesh.vao);
-        gl.uniform2f(u.u_offset, (region.origin[0] * scale - left) * px[0] - 1, 1 + (region.origin[1] * scale - top) * px[1]);
-        drawRange(gl, region.mesh, part.first, part.count);
+    /** Draws a mode's casings, or its strands in a slot, in the regions in view. */
+    const drawPart = (mode: TransitMode, part: "casing" | number, { width, spacing = 0, casing = -1, slot = -1, color = [0, 0, 0, 0], keep = 1, opacity = 1, dashes }: PartLook) => {
+      gl.uniform1f(u.u_width, width);
+      gl.uniform1f(u.u_spacing, spacing);
+      gl.uniform1f(u.u_casing, casing);
+      gl.uniform1f(u.u_slot, slot);
+      gl.uniform4fv(u.u_color, color);
+      gl.uniform1f(u.u_keep, keep);
+      gl.uniform1f(u.u_opacity, opacity);
+      const [on, off, onBefore, offBefore, fade] = groundDashes.values(dashes?.pattern, dashes && ((at) => ladderAt(dashes.widths, at)));
+      gl.uniform4f(u.u_dashes, on, off, onBefore, offBefore);
+      gl.uniform1f(u.u_dash_fade, fade);
+      for (const { mesh, origin, ranges } of regions) {
+        const own = ranges.get(mode);
+        const range = part === "casing" ? own?.casing : own?.strands[part];
+        if (!range?.count || !mesh) continue;
+        gl.bindVertexArray(mesh.vao);
+        gl.uniform2f(u.u_offset, (origin[0] * scale - left) * px[0] - 1, 1 + (origin[1] * scale - top) * px[1]);
+        drawRange(gl, mesh, range.first, range.count);
       }
     };
-    // Dashes (in widths) with the ladder of widths they're measured in.
-    type Dashes = { pattern: readonly number[] | undefined; widths: TransitLadder };
-    const set = (options: { width: number; spacing: number; casing: number; shifted: boolean; slot: number; color: number[] | null; keep: number; opacity: number; dashes?: Dashes }) => {
-      gl.uniform1f(u.u_width, options.width);
-      gl.uniform1f(u.u_spacing, options.spacing);
-      gl.uniform1f(u.u_casing, options.casing);
-      gl.uniform1f(u.u_shifted, options.shifted ? 1 : 0);
-      gl.uniform1f(u.u_slot, options.slot);
-      gl.uniform4fv(u.u_color, options.color ?? [0, 0, 0, 0]);
-      gl.uniform1f(u.u_keep, options.keep);
-      gl.uniform1f(u.u_opacity, options.opacity);
-      const dashes = options.dashes;
-      groundDashes.set(gl, u, dashes?.pattern, dashes && ((at) => ladderAt(dashes.widths, at)));
-    };
+    const casingColor = unit(hexRgb(palette.casing));
     if (this.kind !== "network") {
       // One line a corridor, mode by mode; those being built dashed, on a fainter casing.
       const building = this.kind === "building";
       for (const mode of speedModes) {
         if (zoom < speedMinZoom[mode]) continue;
         const width = ladderAt(speedWidths[mode], zoom);
-        if (zoom >= Math.max(speedMinZoom[mode], transitMinZoom.rail)) {
-          set({ width, spacing: 0, casing: 2.4, shifted: false, slot: -1, color: unit(hexRgb(palette.casing)), keep: 1, opacity: building ? buildingCasingOpacity : 1 });
-          each((ranges) => ranges.casing, mode);
-        }
-        const dashes = building ? { pattern: buildingDashes, widths: speedWidths[mode] } : undefined;
-        set({ width, spacing: 0, casing: -1, shifted: false, slot: -1, color: null, keep: quiet ? speedQuietStrength : 1, opacity: 1, dashes });
-        each((ranges) => ranges.strands[0], mode);
+        if (zoom >= transitMinZoom.rail) drawPart(mode, "casing", { width, casing: 2.4, color: casingColor, opacity: building ? buildingCasingOpacity : 1 });
+        drawPart(mode, 0, { width, keep: quiet ? speedQuietStrength : 1, dashes: building ? { pattern: buildingDashes, widths: speedWidths[mode] } : undefined });
       }
-      gl.bindVertexArray(null);
-      return;
-    }
-    const keep = quiet ? quietStrength : 1;
-    // Zoomed out, railways as one quiet line each.
-    if (zoom < transitMinZoom.rail) {
-      set({
-        width: ladderAt(transitOverviewWidth, zoom),
-        spacing: 0,
-        casing: -1,
-        shifted: false,
-        slot: -1,
-        color: unit(hexRgb(palette.overview)),
-        keep,
-        opacity: transitOverviewOpacity,
-      });
-      each((ranges) => ranges.casing, "rail");
-    }
-    for (const mode of modes) {
-      if (zoom < transitMinZoom[mode]) continue;
-      const width = ladderAt(transitStrandWidths[mode], zoom);
-      const spacing = ladderAt(transitStrandSpacing(mode), zoom);
-      set({
-        width,
-        spacing,
-        casing: transitCasingMargin(mode),
-        shifted: true,
-        slot: -1,
-        color: unit(hexRgb(palette.casing)),
-        keep: 1,
-        opacity: transitCasingOpacity(mode),
-      });
-      each((ranges) => ranges.casing, mode);
-      const one = oneLineModes.has(mode) && palette.one[mode] ? unit(hexRgb(palette.one[mode]!)) : null;
-      const strandDashes = transitDashes[mode] && { pattern: transitDashes[mode], widths: transitStrandWidths[mode] };
-      for (let slot = 0; slot < transitSlots[mode]; slot++) {
-        set({ width, spacing, casing: -1, shifted: true, slot: -1, color: one, keep, opacity: dimmed ? faded : 1, dashes: strandDashes });
-        each((ranges) => ranges.strands[slot], mode);
-        // Its twin, only the brought-out lines', at full strength.
-        if (!dimmed) continue;
-        set({ width, spacing, casing: -1, shifted: true, slot, color: one, keep: 1, opacity: 1, dashes: strandDashes });
-        each((ranges) => ranges.strands[slot], mode);
+    } else {
+      const keep = quiet ? quietStrength : 1;
+      // Zoomed out, railways as one quiet line each.
+      if (zoom < transitMinZoom.rail)
+        drawPart("rail", "casing", { width: ladderAt(transitOverviewWidth, zoom), color: unit(hexRgb(palette.overview)), keep, opacity: transitOverviewOpacity });
+      for (const mode of modes) {
+        if (zoom < transitMinZoom[mode]) continue;
+        const width = ladderAt(transitStrandWidths[mode], zoom);
+        const spacing = ladderAt(transitStrandSpacing(mode), zoom);
+        drawPart(mode, "casing", { width, spacing, casing: transitCasingMargin(mode), color: casingColor, opacity: transitCasingOpacity(mode) });
+        const one = oneLineModes.has(mode) ? palette.one[mode] : undefined;
+        const pattern = transitDashes[mode];
+        const strand: PartLook = { width, spacing, color: one ? unit(hexRgb(one)) : undefined, dashes: pattern && { pattern, widths: transitStrandWidths[mode] } };
+        for (let slot = 0; slot < transitSlots[mode]; slot++) {
+          drawPart(mode, slot, { ...strand, keep, opacity: dimmed ? faded : 1 });
+          // Its twin, only the brought-out lines', at full strength.
+          if (dimmed) drawPart(mode, slot, { ...strand, slot });
+        }
       }
     }
     gl.bindVertexArray(null);

@@ -246,16 +246,6 @@ void main() {
   v_opacity = shows(a_fade.x, a_fade.y);
 }`;
 
-export const iconFragment = `#version 300 es
-precision mediump float;
-uniform sampler2D u_icons;
-in highp vec2 v_tex;
-in float v_opacity;
-out vec4 color;
-void main() {
-  color = texture(u_icons, v_tex) * v_opacity;
-}`;
-
 /** A raster tile (OpenStreetMap's own map): a quad over its place, its image or the part of an ancestor's standing in for it. */
 export const rasterVertex = `#version 300 es
 in vec2 a_unit;
@@ -297,11 +287,10 @@ uniform vec2 u_px;
 uniform float u_per_unit;
 uniform float u_half_pixel;
 uniform float u_width;
+// How far apart strands are; 0 for one line down the middle.
 uniform float u_spacing;
 // A casing's margin past its strands, or below zero for a strand.
 uniform float u_casing;
-// 1 where strands stand in their places; 0 for one line down the middle (zoomed out).
-uniform float u_shifted;
 // A brought-out line's slot, its twin drawn only where the corridor has it; or below zero.
 uniform float u_slot;
 uniform highp sampler2D u_lit;
@@ -323,7 +312,7 @@ void main() {
     if (mod(floor(bits / exp2(u_slot)), 2.0) < 0.5) width = 0.0;
   }
   float outset = width > 0.0 ? width / 2.0 + u_half_pixel : 0.0;
-  float offset = u_shifted * a_strand.x * u_spacing;
+  float offset = a_strand.x * u_spacing;
   vec2 extrude = a_extrude.xy / 63.0;
   float side = a_extrude.z;
   gl_Position = vec4(a_pos * u_scale + u_offset + extrude * (outset - side * offset) * u_px, 0.0, 1.0);
@@ -384,6 +373,7 @@ void main() {
   v_opacity = a_params.z;
 }`;
 
+/** An image's, and a road plate's. */
 export const imageFragment = `#version 300 es
 precision mediump float;
 uniform sampler2D u_atlas;

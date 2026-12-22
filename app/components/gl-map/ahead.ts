@@ -14,8 +14,9 @@ import { early } from "../../lib/early";
 import { parseView, storedMapView } from "../../lib/explore-state";
 import { stillFraming } from "../../lib/map-still";
 import { mobileQuery } from "../../lib/media";
+import { worldOf } from "../../lib/mercator";
 import { glWorkerChosen, maplibreChosen } from "../../lib/renderer-choice";
-import { type Camera, keyOf, tilesFor, worldOfPoint } from "./camera";
+import { type Camera, keyOf, tilesFor } from "./camera";
 import tileWorkerUrl from "./tile-worker.ts?worker&url";
 import workerUrl from "./worker.ts?worker&url";
 
@@ -28,12 +29,12 @@ export function likelyCamera(): Camera {
   const height = innerHeight;
   const view = parseView(new URLSearchParams(location.search).get("kart")) ?? storedMapView();
   if (view) {
-    const [x, y] = worldOfPoint(...view.center);
+    const [x, y] = worldOf(view.center);
     return { x, y, zoom: view.zoom, width, height };
   }
   const phone = matchMedia(mobileQuery).matches;
   const panel = Math.round(Math.min(Math.max(width * 0.32, 452), 480));
-  const [a, b] = norwayBounds.map((point) => worldOfPoint(...point));
+  const [a, b] = norwayBounds.map(worldOf);
   const box = [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])];
   const { zoom, x, y } = stillFraming(box, width, height, phone, panel);
   const scale = 2 ** zoom;

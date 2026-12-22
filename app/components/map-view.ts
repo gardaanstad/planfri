@@ -8,6 +8,9 @@
  */
 import type maplibregl from "maplibre-gl";
 import type { Point } from "../lib/data";
+import { pointOf, worldOf } from "../lib/mercator";
+
+export { pointOf, worldOf };
 
 export type XY = [number, number];
 export type Box = [minX: number, minY: number, maxX: number, maxY: number];
@@ -31,20 +34,6 @@ export const mapMaxZoom = 19;
 export const glZoom = (zoom: number) => zoom - 1;
 /** Our zoom, as the map stands. */
 export const zoomOf = (map: maplibregl.Map) => map.getZoom() + 1;
-
-const maxLatitude = 85.0511287798;
-
-/** A point in world pixels at zoom 0, the world 256 wide (spherical Mercator). */
-export function worldOf(point: Point): XY {
-  const s = Math.sin((Math.max(-maxLatitude, Math.min(maxLatitude, point[0])) * Math.PI) / 180);
-  return [((point[1] + 180) / 360) * 256, (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * 256];
-}
-
-/** The point at a place in world pixels at zoom 0. */
-export function pointOf([x, y]: XY): Point {
-  const n = Math.PI - (2 * Math.PI * y) / 256;
-  return [(180 / Math.PI) * Math.atan(Math.sinh(n)), (x / 256) * 360 - 180];
-}
 
 /** The view as the map stands: its size, zoom, and its top-left corner in world pixels at that zoom. */
 export type View = {

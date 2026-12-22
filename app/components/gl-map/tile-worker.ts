@@ -73,7 +73,7 @@ const readStyle = () =>
     }));
 
 let sent = 0;
-const atlas = new GlyphAtlas(streetAtlasSize.width, streetAtlasSize.height);
+const atlas = new GlyphAtlas(streetAtlasSize);
 let uploads: AtlasUpload[] = [];
 
 /** A failure for want of a tile: none to make there. */
@@ -229,7 +229,7 @@ async function make(z: number, x: number, y: number, signal: AbortSignal): Promi
   signal.throwIfAborted();
   for (const [font, codes] of written) {
     const own = lettersOf(font);
-    uploads.push(...atlas.add(font, [...codes].flatMap((code) => own.get(code) ?? [])).added);
+    uploads.push(...atlas.add(font, [...codes].flatMap((code) => own.get(code) ?? [])));
   }
   const shaped = candidates.filter((candidate) => shape(candidate, shapingFont(glyphs.get(candidate.stack), atlas.font(candidate.stack))));
   const steps = stepsOf(z).map((zoom) => ({ zoom, placed: stepLabels(shaped, zoom) }));

@@ -65,17 +65,3 @@ export function tileTransform(camera: Camera, tile: TileKey, extent: number) {
   const perUnit = (tileWorld * scale) / extent;
   return { perUnit, x: tile.x * tileWorld * scale - left, y: tile.y * tileWorld * scale - top, size: tileWorld * scale };
 }
-
-const maxLatitude = 85.0511287798;
-
-/** A place in world pixels at zoom 0 (the world 256 wide), spherical Mercator. */
-export function worldOfPoint(lat: number, lng: number): [x: number, y: number] {
-  const s = Math.sin((Math.max(-maxLatitude, Math.min(maxLatitude, lat)) * Math.PI) / 180);
-  return [((lng + 180) / 360) * 256, (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * 256];
-}
-
-/** The place at a point in world pixels at zoom 0. */
-export function pointOfWorld(x: number, y: number): [lat: number, lng: number] {
-  const n = Math.PI - (2 * Math.PI * y) / 256;
-  return [(180 / Math.PI) * Math.atan(Math.sinh(n)), (x / 256) * 360 - 180];
-}
