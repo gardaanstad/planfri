@@ -33,7 +33,6 @@ export type PointPick = "one" | "range" | "toggle";
 export type SnapKit = typeof import("../lib/osm-snap-source");
 let snapCode: Promise<SnapKit> | null = null;
 let snapLoaded: SnapKit | null = null;
-export const loadedSnapKit = () => snapLoaded;
 export const loadSnapKit = () =>
   (snapCode ??= import("../lib/osm-snap-source").then(
     (kit) => (snapLoaded = kit),

@@ -24,7 +24,7 @@ import { RasterLayer } from "./raster";
 import * as shaders from "./shaders";
 import { ShapeLayer } from "./shapes";
 import { streetAtlasSize } from "./sources";
-import type { BaseFiles } from "./start";
+import type { BaseFiles, Heard } from "./start";
 import { type GpuTile, type TileSource, TileStore, type TileView } from "./tiles";
 import { type TransitKind, TransitLines, type TransitLook } from "./transit";
 
@@ -80,19 +80,14 @@ export class GlRenderer {
   private moving = false;
   /** The roads' plates are to be placed again, once the map is still and its tiles are in. */
   private platesStale = true;
-  /** Called when something new can be drawn (a tile in). */
-  onChange: () => void = () => {};
-  /** Asks the page for plates' images ("plates" brings them). */
-  onPlates: (ids: string[]) => void = () => {};
-  /** The page's images were let go (the atlas filled): it sends them again. */
-  onImagesLost: () => void = () => {};
-  /** Its context is lost: it draws no more. */
-  onLost: () => void = () => {};
 
   /** `base` is where the baked base map is served; null draws none (the specs' builds). */
   constructor(
     private canvas: HTMLCanvasElement | OffscreenCanvas,
     private base: string | null,
+    private heard: Pick<Heard, "onChange" | "onPlates" | "onImagesLost">,
+    /** Its context is lost: it draws no more. */
+    onLost: () => void,
   ) {
     const gl = canvas.getContext("webgl2", {
       antialias: true,
@@ -113,7 +108,7 @@ export class GlRenderer {
     // map in its place.
     canvas.addEventListener("webglcontextlost", (event) => {
       event.preventDefault();
-      this.onLost();
+      onLost();
     });
   }
 
@@ -130,8 +125,8 @@ export class GlRenderer {
       images: new ImageLayer(gl, programs.image),
       shapes: new ShapeLayer(gl, programs),
     };
-    layers.raster.onChange = () => this.onChange();
-    layers.images.onLost = () => this.onImagesLost();
+    layers.raster.onChange = this.heard.onChange;
+    layers.images.onLost = this.heard.onImagesLost;
     this.layers = layers;
     for (const give of this.waiting.splice(0)) give(layers);
   }
@@ -147,10 +142,10 @@ export class GlRenderer {
     const labels = new LabelLayer(gl, programs.text, plates, this.fades);
     tiles.onChange = () => {
       this.platesStale = true;
-      this.onChange();
+      this.heard.onChange();
     };
     tiles.onDrop = (tile) => labels.drop(tile);
-    plates.onWanted = (ids) => this.onPlates(ids);
+    plates.onWanted = this.heard.onPlates;
     return { manifest, tiles, looks: { baked: new BatchLooks(gl), streets: new BatchLooks(gl) }, atlas, labels, plates };
   }
 
@@ -213,7 +208,7 @@ export class GlRenderer {
         return this.give(({ base }) => base?.labels.setHidden(command.names, command.marks));
       case "plates":
         this.layers?.base?.plates.add(command.images);
-        return this.onChange();
+        return this.heard.onChange();
       case "geometries":
         return this.give(({ shapes }) => shapes.setGeometries(command.geometries));
       case "draws":

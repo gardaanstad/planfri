@@ -87,11 +87,7 @@ export class Started {
     const files = base ? await openBase(base, camera) : null;
     if (this.gone) return;
     // Throws where there's no WebGL2.
-    const renderer = new GlRenderer(canvas, base);
-    renderer.onChange = this.heard.onChange;
-    renderer.onPlates = this.heard.onPlates;
-    renderer.onImagesLost = this.heard.onImagesLost;
-    renderer.onLost = () => this.end("WebGL context lost");
+    const renderer = new GlRenderer(canvas, base, this.heard, () => this.end("WebGL context lost"));
     this.renderer = renderer;
     for (const command of [{ type: "tone", tone }, { type: "size", camera, dpr }, ...this.held.splice(0)] satisfies Command[]) renderer.tell(command);
     await renderer.init(files);

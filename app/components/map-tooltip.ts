@@ -16,8 +16,6 @@ const arrowClear = 14;
 const margin = 8;
 const marginBy = (fromEdge: number) => Math.min(Math.max(fromEdge - arrowClear, 0), margin);
 
-export type MapTooltip = ReturnType<typeof mapTooltip>;
-
 let made = 0;
 
 export function mapTooltip(

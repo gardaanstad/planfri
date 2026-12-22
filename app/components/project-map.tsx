@@ -92,7 +92,6 @@ export default function ProjectMap(props: EngineProps) {
   const container = useRef<HTMLDivElement>(null);
   // The map is made, and takes moves and input.
   const [map, setMap] = useState<maplibregl.Map | null>(null);
-  const mapRef = useRef<maplibregl.Map | null>(null);
   // Its style is in: what's added to it can be.
   const [styled, setStyled] = useState(false);
   // Counts styles set afresh, so what's added to the map follows each.
@@ -139,13 +138,12 @@ export default function ProjectMap(props: EngineProps) {
   const quietTransit = Boolean(projects?.length);
   const transitQuiet = useRef(quietTransit);
   const styleInputs = useRef({ layer, tone: baseTone, transit: false, speeds, selecting: false, osmSelecting: false });
-  /** The whole style: the base map, the transit layer, the candidates, the projects. */
-  const compose = (): maplibregl.StyleSpecification => {
+  /** The whole style, for the map once there is one (`live`): the base map, the transit layer, the candidates, the projects. */
+  const compose = (live: maplibregl.Map | null): maplibregl.StyleSpecification => {
     const { layer, tone, transit, speeds, selecting, osmSelecting } = styleInputs.current;
     const base = baseJson.current;
     let style = !base ? blankStyle : layer === "standard" ? localize(base, tone, namedCities(marksRef.current)) : base;
     const kit = kitRef.current;
-    const live = mapRef.current;
     if (transit && kit) {
       style = kit.withTransit(style, tone, transitQuiet.current, speeds);
       style = kit.withBusRoute(style, live);
@@ -211,7 +209,7 @@ export default function ProjectMap(props: EngineProps) {
     const { center, zoom } = opening();
     const map = startMap({
       container: element,
-      style: compose(),
+      style: compose(null),
       // The style is ours, made by code: checked while developing, not on
       // every visit, where checking all of it held up the map's first frame.
       validateStyle: import.meta.env.DEV,
@@ -255,7 +253,6 @@ export default function ProjectMap(props: EngineProps) {
     const canvas = map.getCanvas();
     // What the map's still waits on (map-still.css).
     canvas.setAttribute("data-map-canvas", "");
-    mapRef.current = map;
     watchRemoval(map);
     // The programs the map will draw with, compiled while the page is idle
     // rather than in the frame a zoom or a project first needs them.
@@ -265,7 +262,7 @@ export default function ProjectMap(props: EngineProps) {
     if (navigator.webdriver) Object.assign(element, { mapForTests: map });
     // Before the style is in, MapLibre throws: set once it loads.
     restyle.current = () => {
-      if (map.style) map.setStyle(compose(), { diff: true, validate: import.meta.env.DEV });
+      if (map.style) map.setStyle(compose(map), { diff: true, validate: import.meta.env.DEV });
     };
     // Its sources are there once the style is read, before anything has
     // drawn: the projects go in then, so the first frame draws them.
@@ -376,7 +373,6 @@ export default function ProjectMap(props: EngineProps) {
       element.removeEventListener("keydown", key);
       restyle.current = () => {};
       endStill(false, true);
-      mapRef.current = null;
       setMap(null);
       setStyled(false);
       stopWarming?.();
@@ -529,8 +525,7 @@ export default function ProjectMap(props: EngineProps) {
     transitQuiet.current = quietTransit;
     if (map && styled && withTransit) kit?.setTransitQuiet(map, quietTransit);
   }, [map, styled, withTransit, styleCount, kit, quietTransit]);
-  const vehiclesLoading = useTransitLayer(mapRef, transitPointer, {
-    styled,
+  const vehiclesLoading = useTransitLayer(styled ? map : null, transitPointer, {
     styleCount,
     kit,
     transit,

@@ -63,14 +63,12 @@ export function useTransitKit(on: boolean, kitRef: RefObject<TransitKit | null>)
   return kit;
 }
 
-/** The layer on MapLibre's map, while it's on; whether its live vehicles are on their way. */
+/** The layer on MapLibre's map, once its style is in; whether its live vehicles are on their way. */
 export function useTransitLayer(
-  mapRef: RefObject<maplibregl.Map | null>,
+  map: maplibregl.Map | null,
   /** Filled with what answers the pointer over the layer, while it's on. */
   pointerRef: RefObject<TransitPointer | null>,
   options: {
-    /** The map's style is in. */
-    styled: boolean;
     /** Counts styles built afresh. */
     styleCount: number;
     kit: TransitKit | null;
@@ -81,7 +79,7 @@ export function useTransitLayer(
     quiet: () => boolean;
   },
 ) {
-  const { styled, styleCount, kit, transit } = options;
+  const { styleCount, kit, transit } = options;
   const on = transit !== null;
   const speeds = transit?.speeds ?? false;
   // Whether the live vehicles of the area in view are still on their way.
@@ -114,8 +112,7 @@ export function useTransitLayer(
   // state: it repaints without re-reading the network. A network read
   // afresh, as the base map's style is rebuilt, starts unmarked.
   useEffect(() => {
-    const map = mapRef.current;
-    if (!styled || !map || !on || !kit) return;
+    if (!map || !on || !kit) return;
     let marker: ReturnType<TransitKit["transitMarker"]> | null = null;
     let cancelled = false;
     remark.current = () => {
@@ -161,7 +158,7 @@ export function useTransitLayer(
       map.off("styledata", restyled);
       remark.current = () => {};
     };
-  }, [styled, on, styleCount, kit, mapRef]);
+  }, [map, on, styleCount, kit]);
   // The lines brought out and the stations picked changed.
   const marksKey = [transit?.picked, transit?.highlight, transit?.kept].map((ids) => ids?.join() ?? "").join("|");
   useEffect(() => {
@@ -170,8 +167,7 @@ export function useTransitLayer(
   // The layer under the pointer: it's all drawn by the base map, so it's
   // found there.
   useEffect(() => {
-    const map = mapRef.current;
-    if (!styled || !map || !on || !kit) return;
+    if (!map || !on || !kit) return;
     const pointer = kit.transitPointer(maplibreSurface(map), transitLookup(map, kit, () => Boolean(latest.current.transit?.speeds)), {
       now: () => ({ transit: latest.current.transit!, tone: latest.current.tone() }),
       vehicles: () => vehicles.current,
@@ -188,12 +184,11 @@ export function useTransitLayer(
       pointerRef.current = null;
       pointer.remove();
     };
-  }, [styled, on, kit, mapRef, pointerRef]);
+  }, [map, on, kit, pointerRef]);
   // What's picked moves clear of what shows it, as the panel comes in:
   // where that comes to rest is known at once.
   const selectedId = transit?.selectedId ?? null;
   useEffect(() => {
-    const map = mapRef.current;
     const point = picked.current;
     picked.current = null;
     if (!map || !kit || !point || !selectedId) return;
@@ -202,12 +197,11 @@ export function useTransitLayer(
       if (cover) kit.moveClear(maplibreSurface(map), point, cover);
     });
     return () => cancelAnimationFrame(frame);
-  }, [selectedId, kit, mapRef]);
+  }, [map, selectedId, kit]);
   // Live vehicles, once the lines that colour them are in, unless hidden.
   const lines = transit?.vehicles ? transit.lines : null;
   useEffect(() => {
-    const map = mapRef.current;
-    if (!styled || !map || !lines || !kit) return;
+    if (!map || !lines || !kit) return;
     const host: VehicleHost = {
       surface: maplibreSurface(map),
       bounds: () => {
@@ -237,7 +231,7 @@ export function useTransitLayer(
       vehicleLine.current = null;
       remark.current();
     };
-  }, [styled, lines, kit, mapRef]);
+  }, [map, lines, kit]);
 
   return vehiclesLoading;
 }

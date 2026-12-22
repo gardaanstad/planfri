@@ -4,11 +4,11 @@
  * coming and going.
  *
  * A tile carries its labels laid out at each half zoom step (a `LabelSet`
- * each here), and every label comes and goes in its own time (fades.ts). So whatever changes which show, a step, a tile in,
- * a group over a name, fades just those that change. A name that a tile or
- * a step hands on to the next (the same name at the same place) stays as it
- * was, and while a tile loads the names of the one it replaces stay up, so
- * the map isn't emptied of names at each zoom step it passes.
+ * each here), and every label comes and goes in its own time (fades.ts), so
+ * whatever changes which show fades just those that change. A name that a
+ * tile or a step hands on to the next (the same name at the same place)
+ * stays as it was, and while a tile loads the names of the one it replaces
+ * stay up, so the map isn't emptied of names at each zoom step it passes.
  */
 import { type BatchDef, textStride, type TileHeader, type Tone } from "../../lib/baked-tiles";
 import { type Box, BoxGrid } from "./boxes";
