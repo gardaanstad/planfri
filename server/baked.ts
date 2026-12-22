@@ -14,7 +14,7 @@ const root = () => process.env.BAKED_DIR || join(process.cwd(), ".dev", "bake", 
 
 const types: Record<string, string> = {
   json: "application/json",
-  png: "image/png",
+  webp: "image/webp",
   pft: "application/octet-stream",
 };
 

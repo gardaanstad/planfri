@@ -38,6 +38,8 @@ export type VehicleLayerHost = {
   view: () => { zoom: number; center: [lat: number, lng: number]; width: number; height: number; ratio: number };
   attach: (layer: { onAdd: (gl: WebGLRenderingContext | WebGL2RenderingContext) => void; render: (gl: WebGLRenderingContext | WebGL2RenderingContext) => void; onRemove: () => void }) => () => void;
   redraw: () => void;
+  /** How far the fastest vehicle goes between frames, in CSS pixels: the less a frame costs, the finer. */
+  step: number;
   onResize: (listener: () => void) => () => void;
 };
 
@@ -664,11 +666,9 @@ export function vehicleLayer(host: VehicleLayerHost, { onFrame }: { onFrame?: (n
 
   /**
    * How long frames can wait while vehicles glide: until the fastest has
-   * moved a pixel. Each frame draws the whole map, base map and all, so it
-   * is asked for no more often than that. Those placed by their timetables
-   * glide for seconds, a pixel or two a second, and need a frame or two a
-   * second; one come to the end of a leg sets off on the next at the next
-   * frame, a pixel on at most.
+   * moved a `step`. Those placed by their timetables glide for seconds, a
+   * pixel or two a second, and need a few frames a second at most; one come
+   * to the end of a leg sets off on the next at the next frame.
    */
   const pause = (now: number) => {
     let fastest = 0;
@@ -678,22 +678,35 @@ export function vehicleLayer(host: VehicleLayerHost, { onFrame }: { onFrame?: (n
       fastest = Math.max(fastest, along[along.length - 1] / item.glide);
     }
     const speed = fastest * 2 ** view.zoom;
-    return speed > 0 ? Math.min(1000, 1 / speed) : 1000;
+    return speed > 0 ? Math.min(1000, host.step / speed) : 1000;
   };
   // While vehicles glide and the map stands still, the map is asked to draw
-  // again only as often as they need.
+  // again only as often as they need, and the page sleeps in between: a
+  // frame asked for only to see whether to draw is work all the same, sixty
+  // times a second for as long as the layer's on.
+  let sleep: ReturnType<typeof setTimeout> | undefined;
+  const wake = () => {
+    sleep = undefined;
+    frame ||= requestAnimationFrame(tick);
+  };
   const tick = () => {
     frame = 0;
     const now = performance.now();
-    if (now - lastDraw >= Math.max(2, pause(now))) host.redraw();
-    if (now < until) frame = requestAnimationFrame(tick);
+    const every = pause(now);
+    const left = lastDraw + every - now;
+    // What's asked for is drawn on the next frame, so a frame early.
+    const due = left < 20;
+    if (due) host.redraw();
+    if (now < until) schedule(due ? every : left);
   };
-  const schedule = () => {
-    if (!frame) frame = requestAnimationFrame(tick);
+  const schedule = (wait: number) => {
+    clearTimeout(sleep);
+    if (wait > 40) sleep = setTimeout(wake, wait - 12);
+    else wake();
   };
   const redraw = () => {
     host.redraw();
-    schedule();
+    schedule(pause(performance.now()));
   };
 
   const detach = host.attach({
@@ -756,6 +769,7 @@ export function vehicleLayer(host: VehicleLayerHost, { onFrame }: { onFrame?: (n
     },
     remove() {
       cancelAnimationFrame(frame);
+      clearTimeout(sleep);
       tone.disconnect();
       stopResize();
       detach();

@@ -11,6 +11,8 @@
  * it, hidden, at its view; once it has drawn a view whole, at rest, that's
  * the one in use's, and the one in use is still (put on that one's view
  * again if it moved meanwhile), it shows and the other fades away over it.
+ * Where neither can draw (no WebGL at all), that's said over the own one,
+ * which still answers for where the map is.
  * Back to what the own renderer draws, it takes over again the same way.
  * The controls, the docked credits and the legend are the shell's, over
  * either, so they stay put through it; the MapApi goes to the one in use.
@@ -24,11 +26,12 @@ import { type MapView, storedMapView } from "../lib/explore-state";
 import { enturCredit, mapAttribution, osmAttribution } from "../lib/basemap";
 import { cx } from "../lib/cn";
 import { MapControls, MapCredits } from "./map-controls";
+import MapBlocked from "./map-blocked";
 import MapLegend from "./map-legend";
 import type { MapEngine, MapViewChange } from "./map-api";
 import { worldOf } from "./map-view";
 import { takeWarmed } from "./gl-map/engine";
-import { maplibreBuild } from "../lib/renderer-choice";
+import { hasWebGL, maplibreBuild } from "../lib/renderer-choice";
 import type { MapLayer } from "./base-style";
 import type ProjectMap from "./project-map";
 import PlanfriMap from "./planfri-map";
@@ -85,7 +88,9 @@ export default function MapShell(props: Props) {
   const [ownReach, setOwnReach] = useState(19);
   // The own renderer couldn't start here, or isn't used in this build (lib/renderer-choice.ts): MapLibre from then on.
   const [ownFailed, setOwnFailed] = useState(maplibreBuild);
-  const ownCan = !ownFailed && (layer === "osm" || zoom <= ownReach);
+  // Nor can MapLibre: there's no WebGL.
+  const [blocked, setBlocked] = useState(false);
+  const ownCan = blocked || (!ownFailed && (layer === "osm" || zoom <= ownReach));
   const wanted: Engine = ownCan ? "own" : "maplibre";
   const [engines, setEngines] = useState<Engines>(() => ({ active: wanted, incoming: null, fading: null }));
   const enginesRef = useRef(engines);
@@ -310,7 +315,7 @@ export default function MapShell(props: Props) {
           onSnapStatus={props.onSnapStatus}
           onIdle={() => idle("own")}
           onReach={setOwnReach}
-          onFail={() => setOwnFailed(true)}
+          onFail={() => (hasWebGL() ? setOwnFailed(true) : setBlocked(true))}
           standby={roleOf("own") !== "active"}
         />,
       )}
@@ -326,12 +331,14 @@ export default function MapShell(props: Props) {
           onUserMove={userMove}
           layer={layer}
           onIdle={() => idle("maplibre")}
+          onBlocked={() => setBlocked(true)}
           bare
           standby={roleOf("maplibre") !== "active"}
           legend={false}
         />,
       )}
-      {legend && !compact && (
+      {blocked && <MapBlocked docked={docked} />}
+      {legend && !compact && !blocked && (
         <MapLegend offset={legendOffset} uncertain={legendUncertain} transit={legendTransit} tone={theme === "dark" && layer === "standard" ? "dark" : "light"} />
       )}
       {controlsContainer === undefined

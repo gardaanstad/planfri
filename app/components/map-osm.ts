@@ -264,17 +264,20 @@ export function osmCandidates(
         if (draw && options.picked().length) return null;
         const view = surface.view();
         const at = worldAt(view, point);
-        const near = reach / view.scale;
-        for (const [id, { world, box }] of drawn)
-          if (
-            at[0] >= box[0] - near &&
-            at[0] <= box[2] + near &&
-            at[1] >= box[1] - near &&
-            at[1] <= box[3] + near &&
-            world.some((line) => distanceToPath(at, line, false) <= near)
-          )
-            return id;
-        return null;
+        // The nearest within reach: where two run side by side, the first
+        // there is took presses meant for the other.
+        let near = reach / view.scale;
+        let found: string | null = null;
+        for (const [id, { world, box }] of drawn) {
+          if (at[0] < box[0] - near || at[0] > box[2] + near || at[1] < box[1] - near || at[1] > box[3] + near) continue;
+          for (const line of world) {
+            const away = distanceToPath(at, line, false);
+            if (away > near) continue;
+            near = away;
+            found = id;
+          }
+        }
+        return found;
       },
       hover: (id, point) => {
         if (id !== hovered) {

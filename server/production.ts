@@ -3,6 +3,7 @@
  * manifest names them. server/start.ts serves it, with those files.
  */
 import chunks from "virtual:client-manifest";
+import { atlasFile } from "../app/lib/baked-tiles";
 import { bakedBase, basemapBuilt, tileIndexUrl } from "../app/lib/basemap";
 import { maplibreBuild } from "../app/lib/renderer-choice";
 import { previewBuild } from "../app/lib/server/preview-build";
@@ -41,8 +42,8 @@ const laterFetches: Partial<Record<PageName, string[]>> = !basemapBuilt
   : maplibreBuild
     ? { explore: [tileIndexUrl], embed: [tileIndexUrl] }
     : {
-        explore: [`${bakedBase}manifest.json`, `${bakedBase}glyphs.png`],
-        embed: [`${bakedBase}manifest.json`, `${bakedBase}glyphs.png`],
+        explore: [`${bakedBase}manifest.json`, `${bakedBase}${atlasFile}`],
+        embed: [`${bakedBase}manifest.json`, `${bakedBase}${atlasFile}`],
       };
 /**
  * On a project's address the explorer opens on its post, a chunk of its own

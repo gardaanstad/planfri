@@ -8,7 +8,7 @@
  */
 import type { GlMap } from "./gl-map/gl-map";
 import { bandWidth } from "./gl-map/band";
-import type { ProjectStroke } from "./gl-map/renderer";
+import type { ProjectStroke } from "./gl-map/shapes";
 import type { ProjectSink } from "./map-project-layer";
 import { type DotState, type Drawn, type ShapeState, Tier } from "./map-projects";
 import { type Ink, type PaintEntry, projectDraws, type Rgba } from "./project-paint";

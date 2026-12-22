@@ -1,21 +1,22 @@
 /**
  * MapLibre's map as a surface for the map's overlays (map-surface.ts): its
  * own markers, its camera in the app's zoom. One per map, made when first
- * asked for.
+ * asked for: `covered`, given then, is what lies over it.
  */
 import maplibregl from "maplibre-gl";
 import type { MapSurface } from "./map-surface";
-import { glZoom, limitsOf, mapAlive, viewOf, zoomOf } from "./map-view";
+import { type Covered, glZoom, limitsOf, mapAlive, sightOf, viewOf, zoomOf } from "./map-view";
 
 const surfaces = new WeakMap<maplibregl.Map, MapSurface>();
 
-export function maplibreSurface(map: maplibregl.Map): MapSurface {
+export function maplibreSurface(map: maplibregl.Map, covered: () => Covered = () => ({ left: 0, bottom: 0 })): MapSurface {
   let surface = surfaces.get(map);
   if (surface) return surface;
   surface = {
     container: map.getContainer(),
     canvas: map.getCanvas(),
     view: () => viewOf(map),
+    sight: () => sightOf(viewOf(map), covered()),
     zoom: () => zoomOf(map),
     limits: () => limitsOf(map),
     alive: () => mapAlive(map),

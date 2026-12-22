@@ -12,7 +12,7 @@
  * region's corner, so they hold at every zoom), and drawn layer by layer:
  * a few draws a region in view, whatever the network's size.
  */
-import { floatLineStride, LineStrip } from "../../lib/baked-tiles";
+import { LineStrip } from "../../lib/baked-tiles";
 import { ladderAt, oneLineModes, speedModes, type TransitLadder, type TransitMode, transitStrandSpacing, transitStrandWidths } from "../../lib/transit";
 import {
   buildingCasingOpacity,
@@ -34,8 +34,10 @@ import {
   transitSlots,
   type TransitTone,
 } from "../../lib/transit-look";
-import type { Camera } from "./camera";
+import { type Camera, cornerOf } from "./camera";
 import type { GroundDashes } from "./dashes";
+import { describe, drawRange, dropMesh, makeMesh, type Mesh, newTexture, type Program, type Px, bindTexture } from "./gl";
+import { floatLineLayout } from "./shapes";
 
 /** A corridor as the page hands it over (gl-transit.ts). */
 export type TransitEdge = {
@@ -69,16 +71,13 @@ export type TransitLook = {
   speeds?: boolean;
 };
 
-type Program = { program: WebGLProgram; uniforms: Record<string, WebGLUniformLocation | null>; attributes: Record<string, number> };
 type Range = { first: number; count: number };
 type Region = {
   /** Its corner on the world, which its points are from (in `units` a pixel at zoom 0). */
   origin: [number, number];
   /** Its corridors' extent on the world. */
   box: [number, number, number, number];
-  vao: WebGLVertexArrayObject;
-  buffers: WebGLBuffer[];
-  indexType: number;
+  mesh: Mesh | null;
   /** By group (a mode): its casings, and its strands slot by slot. */
   ranges: Map<string, { casing: Range; strands: Range[] }>;
 };
@@ -126,7 +125,7 @@ export class TransitLines {
     private kind: TransitKind = "network",
   ) {
     this.litRows = Math.max(1, Math.ceil((Math.max(0, ...edges.map((edge) => edge.id)) + 1) / litWidth));
-    this.lit = gl.createTexture()!;
+    this.lit = newTexture(gl, false);
     this.uploadLit();
     // Corridors by the region their first point lies in.
     const byRegion = new Map<string, TransitEdge[]>();
@@ -150,27 +149,25 @@ export class TransitLines {
     const strands: number[] = [];
     const colors: number[] = [];
     const box: Region["box"] = [Infinity, Infinity, -Infinity, -Infinity];
-    const shapes = new Map<TransitEdge, { xs: Float64Array; ys: Float64Array }>();
+    const shapes = new Map<TransitEdge, Float64Array>();
     for (const edge of edges) {
-      const count = edge.points.length / 2;
-      const xs = new Float64Array(count);
-      const ys = new Float64Array(count);
-      for (let i = 0; i < count; i++) {
-        const x = edge.points[i * 2];
-        const y = edge.points[i * 2 + 1];
-        xs[i] = (x - origin[0]) * units;
-        ys[i] = (y - origin[1]) * units;
+      const points = new Float64Array(edge.points.length);
+      for (let i = 0; i < points.length; i += 2) {
+        const x = edge.points[i];
+        const y = edge.points[i + 1];
+        points[i] = (x - origin[0]) * units;
+        points[i + 1] = (y - origin[1]) * units;
         box[0] = Math.min(box[0], x);
         box[1] = Math.min(box[1], y);
         box[2] = Math.max(box[2], x);
         box[3] = Math.max(box[3], y);
       }
-      shapes.set(edge, { xs, ys });
+      shapes.set(edge, points);
     }
     const add = (edge: TransitEdge, at: number, color: string, cap: "round" | "butt") => {
       const before = strip.vertexCount;
-      const { xs, ys } = shapes.get(edge)!;
-      strip.add(xs, ys, "round", cap, 2, false);
+      const points = shapes.get(edge)!;
+      strip.add(points, points.length, "round", cap, 2, false);
       const rgb = hexRgb(color);
       for (let v = before; v < strip.vertexCount; v++) {
         strands.push(at, edge.strands.length, edge.id);
@@ -194,41 +191,22 @@ export class TransitLines {
       }
       ranges.set(group.key, { casing, strands: slots });
     }
-    const vao = gl.createVertexArray()!;
-    gl.bindVertexArray(vao);
-    const a = this.program.attributes;
-    const vertexBuffer = gl.createBuffer()!;
-    gl.bindBuffer(gl.ARRAY_BUFFER, vertexBuffer);
-    gl.bufferData(gl.ARRAY_BUFFER, strip.vertices.done(), gl.STATIC_DRAW);
-    gl.enableVertexAttribArray(a.a_pos);
-    gl.vertexAttribPointer(a.a_pos, 2, gl.FLOAT, false, floatLineStride, 0);
-    gl.enableVertexAttribArray(a.a_extrude);
-    gl.vertexAttribPointer(a.a_extrude, 4, gl.BYTE, false, floatLineStride, 8);
-    gl.enableVertexAttribArray(a.a_distance);
-    gl.vertexAttribPointer(a.a_distance, 1, gl.FLOAT, false, floatLineStride, 12);
-    const strandBuffer = gl.createBuffer()!;
-    gl.bindBuffer(gl.ARRAY_BUFFER, strandBuffer);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(strands), gl.STATIC_DRAW);
-    gl.enableVertexAttribArray(a.a_strand);
-    gl.vertexAttribPointer(a.a_strand, 3, gl.FLOAT, false, 12, 0);
-    const colorBuffer = gl.createBuffer()!;
-    gl.bindBuffer(gl.ARRAY_BUFFER, colorBuffer);
-    gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(colors), gl.STATIC_DRAW);
-    gl.enableVertexAttribArray(a.a_color);
-    gl.vertexAttribPointer(a.a_color, 4, gl.UNSIGNED_BYTE, true, 4, 0);
-    const indexBuffer = gl.createBuffer()!;
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer);
-    const wide = strip.vertexCount > 65536;
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, wide ? strip.indices.done() : Uint16Array.from(strip.indices.done()), gl.STATIC_DRAW);
-    gl.bindVertexArray(null);
-    return {
-      origin,
-      box,
-      vao,
-      buffers: [vertexBuffer, strandBuffer, colorBuffer, indexBuffer],
-      indexType: wide ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT,
-      ranges,
-    };
+    const mesh = makeMesh(gl, this.program, floatLineLayout, strip.done());
+    if (mesh) {
+      // Each vertex's strand and colour, in buffers of their own beside it.
+      gl.bindVertexArray(mesh.vao);
+      const beside = (data: Float32Array | Uint8Array, stride: number, attributes: Parameters<typeof describe>[2]["attributes"]) => {
+        const buffer = gl.createBuffer()!;
+        mesh.buffers.push(buffer);
+        gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+        gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+        describe(gl, this.program, { stride, attributes });
+      };
+      beside(new Float32Array(strands), 12, { a_strand: [3, "FLOAT", 0] });
+      beside(new Uint8Array(colors), 4, { a_color: [4, "UNSIGNED_BYTE", 0, true] });
+      gl.bindVertexArray(null);
+    }
+    return { origin, box, mesh, ranges };
   }
 
   setLook(look: TransitLook) {
@@ -244,20 +222,16 @@ export class TransitLines {
     for (const [edge, slots] of this.look.lit) if (edge < data.length) data[edge] = slots;
     gl.bindTexture(gl.TEXTURE_2D, this.lit);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, litWidth, this.litRows, 0, gl.RED, gl.FLOAT, data);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
   }
 
   /** Draws the network in view, over the base map's shapes and under its labels. */
-  draw(camera: Camera, px: [number, number], dpr: number, groundDashes: GroundDashes) {
+  draw(camera: Camera, px: Px, dpr: number, groundDashes: GroundDashes) {
     const { shown, tone, quiet, dimmed } = this.look;
     if (!shown) return;
     const gl = this.gl;
     const { program, uniforms: u } = this.program;
     const zoom = camera.zoom;
-    const scale = 2 ** zoom;
-    const left = camera.x * scale - camera.width / 2;
-    const top = camera.y * scale - camera.height / 2;
+    const { left, top, scale } = cornerOf(camera);
     // What's in view on the world, with room for the widest corridor.
     const margin = 64 / scale;
     const view = [left / scale - margin, top / scale - margin, (left + camera.width) / scale + margin, (top + camera.height) / scale + margin];
@@ -267,24 +241,21 @@ export class TransitLines {
     const paper = paperRgb[tone].map((c) => c / 255);
     const perUnit = scale / units;
     gl.useProgram(program);
-    gl.uniform2fv(u.u_scale, [perUnit * px[0], perUnit * px[1]]);
+    gl.uniform2f(u.u_scale, perUnit * px[0], perUnit * px[1]);
     gl.uniform2fv(u.u_px, px);
     gl.uniform1f(u.u_per_unit, perUnit);
     gl.uniform1f(u.u_half_pixel, 0.5 / dpr);
     gl.uniform1f(u.u_blur, 1 / dpr);
     gl.uniform3fv(u.u_paper, paper);
-    gl.activeTexture(gl.TEXTURE3);
-    gl.bindTexture(gl.TEXTURE_2D, this.lit);
-    gl.uniform1i(u.u_lit, 3);
-    gl.activeTexture(gl.TEXTURE0);
+    bindTexture(gl, 3, this.lit, u.u_lit);
     const each = (pick: (ranges: { casing: Range; strands: Range[] }) => Range | undefined, group: string) => {
       for (const region of regions) {
         const range = region.ranges.get(group);
         const part = range && pick(range);
-        if (!part?.count) continue;
-        gl.bindVertexArray(region.vao);
+        if (!part?.count || !region.mesh) continue;
+        gl.bindVertexArray(region.mesh.vao);
         gl.uniform2f(u.u_offset, (region.origin[0] * scale - left) * px[0] - 1, 1 + (region.origin[1] * scale - top) * px[1]);
-        gl.drawElements(gl.TRIANGLES, part.count, region.indexType, part.first * (region.indexType === gl.UNSIGNED_INT ? 4 : 2));
+        drawRange(gl, region.mesh, part.first, part.count);
       }
     };
     // Dashes (in widths) with the ladder of widths they're measured in.
@@ -364,10 +335,7 @@ export class TransitLines {
 
   destroy() {
     const gl = this.gl;
-    for (const region of this.regions) {
-      gl.deleteVertexArray(region.vao);
-      for (const buffer of region.buffers) gl.deleteBuffer(buffer);
-    }
+    for (const { mesh } of this.regions) dropMesh(gl, mesh);
     this.regions = [];
     gl.deleteTexture(this.lit);
   }

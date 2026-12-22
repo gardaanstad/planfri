@@ -1,58 +1,97 @@
 /**
  * The renderer's programs: polygons, lines, signed-distance text (as
- * MapLibre draws it, its halo and gamma) and the projects' dots. Positions
- * reach clip space by a scale and an offset per tile; extrusions and text
- * offsets by `u_px`, clip units per CSS pixel.
+ * MapLibre draws it, its halo and gamma), the projects' dots, and images.
+ * Positions reach clip space by a scale and an offset per tile; extrusions
+ * and text offsets by `u_px`, clip units per CSS pixel.
  */
+
+/** Looks a row of the texture (looks.ts): 64 rows across, three texels each. */
+const lookGlsl = `
+uniform highp sampler2D u_looks;
+vec4 look(int row, int texel) {
+  return texelFetch(u_looks, ivec2((row & 63) * 3 + texel, row >> 6), 0);
+}`;
+
+/** A place on the world, its whole pixels and the rest apart (gl.ts's `worldParts`), in clip space. */
+const placeGlsl = `
+uniform vec4 u_middle;
+uniform vec2 u_scale;
+vec2 placed(vec4 at) {
+  return ((at.xy - u_middle.xy) + (at.zw - u_middle.zw)) * u_scale;
+}`;
+
+/** How much shows now of what began to show at a time, or will be gone by it (fades.ts): `shown`, 1 or 0, says which. */
+const fadeGlsl = `
+// The time, and how much of a fade passes in one of its units.
+uniform vec2 u_clock;
+float shows(float shown, float at) {
+  float passed = (u_clock.x - at) * u_clock.y;
+  return clamp(shown > 0.5 ? passed : -passed, 0.0, 1.0);
+}`;
+
 export const fillVertex = `#version 300 es
 in vec2 a_pos;
+// Its batch's row, on from u_look; a project's fill has none, its row the whole.
+in float a_batch;
 uniform vec2 u_scale;
 uniform vec2 u_offset;
+uniform int u_look;
+${lookGlsl}
+out vec4 v_color;
 void main() {
   gl_Position = vec4(a_pos * u_scale + u_offset, 0.0, 1.0);
+  v_color = look(int(a_batch) + u_look, 0);
 }`;
 
 export const fillFragment = `#version 300 es
 precision mediump float;
-uniform vec4 u_color;
+in vec4 v_color;
 out vec4 color;
 void main() {
-  color = u_color;
+  color = v_color;
 }`;
 
 export const lineVertex = `#version 300 es
 in vec2 a_pos;
 in vec4 a_extrude;
 in float a_distance;
+in float a_batch;
 uniform vec2 u_scale;
 uniform vec2 u_offset;
 uniform vec2 u_px;
-uniform float u_outset;
 uniform float u_per_unit;
-// MapLibre's line-offset: the line moved this many CSS pixels to its right
-// (mitred lines only, as the districts' bands are).
-uniform float u_line_offset;
+uniform int u_look;
+${lookGlsl}
 // Across the line (its sides ±1) and, at a round cap, along it past its end.
 out vec2 v_normal;
 out float v_distance;
+// Alike all over a triangle. Not flat ones: Metal takes such from another
+// corner than WebGL says, and browsers there remake the indices for it.
+out vec4 v_color;
+out vec4 v_shape;
+out vec4 v_dashes;
 void main() {
+  int row = int(a_batch) + u_look;
+  v_color = look(row, 0);
+  v_shape = look(row, 1);
+  v_dashes = look(row, 2);
   vec2 extrude = a_extrude.xy / 63.0;
-  float side = a_extrude.z;
-  gl_Position = vec4(a_pos * u_scale + u_offset + extrude * (u_outset - side * u_line_offset) * u_px, 0.0, 1.0);
+  // MapLibre's line-offset: the line moved so many CSS pixels to its right
+  // (mitred lines only, as the districts' bands are).
+  float reach = v_shape.x - a_extrude.z * v_shape.w;
+  gl_Position = vec4(a_pos * u_scale + u_offset + extrude * reach * u_px, 0.0, 1.0);
   v_normal = a_extrude.zw;
   v_distance = a_distance * u_per_unit;
 }`;
 
 /**
  * How much of a dashed line covers a point `along` it (CSS pixels from its
- * start) and `across` it (from its middle): `u_dashes` is on and off as
- * dashes.ts lays them, then the pattern fading out, at `u_dash_fade`. Square
- * ends soften over a pixel; round caps, as a round-capped dashed line's in
+ * start) and `across` it (from its middle): `dashes` is on and off as
+ * dashes.ts lays them, then the pattern fading out, at `fade`. Square ends
+ * soften over a pixel; round caps, as a round-capped dashed line's in
  * MapLibre, reach half the line's width (`half_width`) past each dash's end.
  */
 const dashGlsl = `
-uniform vec4 u_dashes;
-uniform float u_dash_fade;
 float dashCovers(vec2 dashes, float along, float across, float half_width, float blur, bool round) {
   float total = dashes.x + dashes.y;
   float t = mod(along, total);
@@ -63,32 +102,34 @@ float dashCovers(vec2 dashes, float along, float across, float half_width, float
   float inside = t < dashes.x ? min(t, dashes.x - t) : -min(t - dashes.x, total - t);
   return clamp(inside + 0.5, 0.0, 1.0);
 }
-float dashCoverage(float along, float across, float half_width, float blur, bool round) {
-  if (u_dashes.y <= 0.0) return 1.0;
-  float covers = dashCovers(u_dashes.xy, along, across, half_width, blur, round);
-  if (u_dash_fade <= 0.0) return covers;
-  return mix(covers, dashCovers(u_dashes.zw, along, across, half_width, blur, round), u_dash_fade);
+float dashCoverage(vec4 dashes, float fade, float along, float across, float half_width, float blur, bool round) {
+  if (dashes.y <= 0.0) return 1.0;
+  float covers = dashCovers(dashes.xy, along, across, half_width, blur, round);
+  if (fade <= 0.0) return covers;
+  return mix(covers, dashCovers(dashes.zw, along, across, half_width, blur, round), fade);
 }`;
 
 // MapLibre's line edge: opaque to half a device pixel past the half-width,
 // fading over a device pixel and the line's blur; dashed as dashCoverage says.
 export const lineFragment = `#version 300 es
 precision highp float;
-uniform vec4 u_color;
-uniform float u_outset;
-uniform float u_blur;
-uniform float u_round;
 in vec2 v_normal;
 in float v_distance;
+in vec4 v_color;
+in vec4 v_shape;
+in vec4 v_dashes;
 out vec4 color;
 ${dashGlsl}
 void main() {
+  // The line's half width and how far its edge fades, below zero for round caps.
+  float outset = v_shape.x;
+  float blur = abs(v_shape.y);
+  bool round = v_shape.y < 0.0;
   // From the middle of the line, or from its end's point at a round cap.
-  float distance = length(v_normal) * u_outset;
-  float alpha = clamp((u_outset - distance) / u_blur, 0.0, 1.0);
-  if (u_round > 0.5) alpha = min(alpha, dashCoverage(v_distance, distance, u_outset - 0.5 * u_blur, u_blur, true));
-  else alpha *= dashCoverage(v_distance, distance, u_outset, u_blur, false);
-  color = u_color * alpha;
+  float distance = length(v_normal) * outset;
+  float alpha = clamp((outset - distance) / blur, 0.0, 1.0);
+  float dash = dashCoverage(v_dashes, v_shape.z, v_distance, distance, round ? outset - 0.5 * blur : outset, blur, round);
+  color = v_color * (round ? min(alpha, dash) : alpha * dash);
 }`;
 
 export const textVertex = `#version 300 es
@@ -96,36 +137,45 @@ in vec2 a_anchor;
 in vec2 a_offset;
 in vec2 a_tex;
 in float a_label;
+in float a_batch;
 uniform vec2 u_scale;
 uniform vec2 u_offset;
 uniform vec2 u_px;
-uniform float u_font_scale;
 uniform vec2 u_atlas_size;
+// 1 for the letters' halos, 0 for the letters.
+uniform int u_halo;
 uniform highp sampler2D u_labels;
+${fadeGlsl}
+${lookGlsl}
 out vec2 v_tex;
-out float v_shown;
+out vec4 v_color;
+// How far from a letter's edge its ink begins, and how softly.
+out vec2 v_edge;
 void main() {
-  // The label shown or not, and moved to another anchor (24px units).
-  vec4 label = texelFetch(u_labels, ivec2(int(a_label), 0), 0);
-  vec2 at = a_anchor * u_scale + u_offset + (a_offset / 8.0 + label.gb) * u_font_scale * u_px;
-  gl_Position = vec4(at, 0.0, 1.0);
+  // The label shown or going, moved to another anchor (24px units), and
+  // when it began to show, or will be gone (label-layer.ts).
+  int id = int(a_label);
+  vec4 label = texelFetch(u_labels, ivec2(id & 1023, id >> 10), 0);
+  int row = int(a_batch);
+  v_color = look(row, u_halo) * shows(label.x, label.w);
+  vec4 type = look(row, 2);
+  v_edge = u_halo == 1 ? type.yz : vec2(0.75, type.w);
   v_tex = a_tex / u_atlas_size;
-  v_shown = label.r;
+  vec2 at = a_anchor * u_scale + u_offset + (a_offset / 8.0 + label.yz) * type.x * u_px;
+  // One unseen draws no pixels.
+  gl_Position = v_color.a > 0.0 ? vec4(at, 0.0, 1.0) : vec4(2.0, 2.0, 0.0, 1.0);
 }`;
 
 export const textFragment = `#version 300 es
 precision mediump float;
 uniform sampler2D u_atlas;
-uniform vec4 u_color;
-uniform float u_buff;
-uniform float u_gamma;
-in vec2 v_tex;
-in float v_shown;
+in highp vec2 v_tex;
+in vec4 v_color;
+in vec2 v_edge;
 out vec4 color;
 void main() {
   float distance = texture(u_atlas, v_tex).r;
-  float alpha = smoothstep(u_buff - u_gamma, u_buff + u_gamma, distance);
-  color = u_color * (alpha * v_shown);
+  color = v_color * smoothstep(v_edge.x - v_edge.y, v_edge.x + v_edge.y, distance);
 }`;
 
 /**
@@ -133,14 +183,13 @@ void main() {
  * colour ringed by its stroke outside the radius, each at its own opacity.
  */
 export const dotVertex = `#version 300 es
-in vec2 a_world;
+in vec4 a_world;
 in vec2 a_corner;
 in vec4 a_color;
 in vec4 a_stroke;
 in vec4 a_style;
-uniform vec2 u_scale;
-uniform vec2 u_offset;
 uniform vec2 u_px;
+${placeGlsl}
 out vec2 v_at;
 out vec4 v_color;
 out vec4 v_stroke;
@@ -148,7 +197,7 @@ out vec2 v_size;
 void main() {
   // Radius, stroke width; colour and stroke opacities.
   float outer = a_style.x + a_style.y + 1.0;
-  gl_Position = vec4(a_world * u_scale + u_offset + a_corner * outer * u_px, 0.0, 1.0);
+  gl_Position = vec4(placed(a_world) + a_corner * outer * u_px, 0.0, 1.0);
   v_at = a_corner * outer;
   v_color = vec4(a_color.rgb, 1.0) * a_color.a * a_style.z;
   v_stroke = vec4(a_stroke.rgb, 1.0) * a_stroke.a * a_style.w;
@@ -171,28 +220,40 @@ void main() {
   color = mix(v_stroke, v_color, v_size.y > 0.0 ? inner : 1.0) * outer;
 }`;
 
-/** Road plates: images from an atlas, each at its place on the world, its size in CSS pixels. */
+/**
+ * Road plates: images from an atlas, each at its place on the world, its
+ * size in CSS pixels. At rest each lies on whole device pixels
+ * (`u_snap`, the view's size in them), so its number is sharp; as the map
+ * moves it goes with the road under it.
+ */
 export const iconVertex = `#version 300 es
-in vec2 a_world;
+in vec4 a_world;
 in vec2 a_corner;
 in vec2 a_tex;
-uniform vec2 u_scale;
-uniform vec2 u_offset;
+in vec2 a_fade;
 uniform vec2 u_px;
 uniform vec2 u_atlas_size;
+uniform vec2 u_snap;
+${placeGlsl}
+${fadeGlsl}
 out vec2 v_tex;
+out float v_opacity;
 void main() {
-  gl_Position = vec4(a_world * u_scale + u_offset + a_corner * u_px, 0.0, 1.0);
+  vec2 at = placed(a_world) + a_corner * u_px;
+  if (u_snap.x > 0.0) at = floor((at * 0.5 + 0.5) * u_snap + 0.5) / u_snap * 2.0 - 1.0;
+  gl_Position = vec4(at, 0.0, 1.0);
   v_tex = a_tex / u_atlas_size;
+  v_opacity = shows(a_fade.x, a_fade.y);
 }`;
 
 export const iconFragment = `#version 300 es
 precision mediump float;
 uniform sampler2D u_icons;
-in vec2 v_tex;
+in highp vec2 v_tex;
+in float v_opacity;
 out vec4 color;
 void main() {
-  color = texture(u_icons, v_tex);
+  color = texture(u_icons, v_tex) * v_opacity;
 }`;
 
 /** A raster tile (OpenStreetMap's own map): a quad over its place, its image or the part of an ancestor's standing in for it. */
@@ -209,7 +270,7 @@ void main() {
 export const rasterFragment = `#version 300 es
 precision mediump float;
 uniform sampler2D u_image;
-in vec2 v_uv;
+in highp vec2 v_uv;
 out vec4 color;
 void main() {
   color = texture(u_image, v_uv);
@@ -277,6 +338,8 @@ void main() {
 export const transitFragment = `#version 300 es
 precision highp float;
 uniform float u_blur;
+uniform vec4 u_dashes;
+uniform float u_dash_fade;
 in vec2 v_normal;
 in float v_distance;
 in float v_outset;
@@ -286,7 +349,7 @@ ${dashGlsl}
 void main() {
   float distance = length(v_normal) * v_outset;
   float alpha = clamp((v_outset - distance) / u_blur, 0.0, 1.0);
-  alpha *= dashCoverage(v_distance, distance, v_outset, u_blur, false);
+  alpha *= dashCoverage(u_dashes, u_dash_fade, v_distance, distance, v_outset, u_blur, false);
   color = v_color * alpha;
 }`;
 
@@ -296,7 +359,7 @@ void main() {
  * at the view's zoom, moved from it and turned with the map.
  */
 export const imageVertex = `#version 300 es
-in vec2 a_world;
+in vec4 a_world;
 // The corner from the image's middle, in pixels at a factor of one; where it lies on the atlas.
 in vec2 a_corner;
 in vec2 a_tex;
@@ -304,11 +367,10 @@ in vec2 a_tex;
 in vec3 a_params;
 // Its middle moved from its place, turned with it (pixels at a factor of one).
 in vec2 a_shift;
-uniform vec2 u_scale;
-uniform vec2 u_offset;
 uniform vec2 u_px;
 uniform vec2 u_atlas_size;
 uniform float u_factors[16];
+${placeGlsl}
 out vec2 v_tex;
 out float v_opacity;
 void main() {
@@ -317,7 +379,7 @@ void main() {
   float c = cos(a_params.x);
   float s = sin(a_params.x);
   vec2 turned = vec2(corner.x * c - corner.y * s, corner.x * s + corner.y * c);
-  gl_Position = vec4(a_world * u_scale + u_offset + turned * u_px, 0.0, 1.0);
+  gl_Position = vec4(placed(a_world) + turned * u_px, 0.0, 1.0);
   v_tex = a_tex / u_atlas_size;
   v_opacity = a_params.z;
 }`;
@@ -325,7 +387,7 @@ void main() {
 export const imageFragment = `#version 300 es
 precision mediump float;
 uniform sampler2D u_atlas;
-in vec2 v_tex;
+in highp vec2 v_tex;
 in float v_opacity;
 out vec4 color;
 void main() {

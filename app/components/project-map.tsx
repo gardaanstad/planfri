@@ -11,6 +11,7 @@ import "./map-groups.css";
 import "./project-map.css";
 import { useTheme } from "./theme-toggle";
 import { Building2, LoaderCircle, X } from "lucide-react";
+import MapBlocked from "./map-blocked";
 import {
   cities,
   type ListProject,
@@ -220,6 +221,8 @@ type Props = DrawingProps & {
   layer?: MapLayer;
   /** The base map has drawn all the view needs and the map is still. */
   onIdle?: () => void;
+  /** The map can't be made here: the browser has no WebGL to give. */
+  onBlocked?: () => void;
   /**
    * Where it opens, asked as it's made: the view of the map it takes over
    * from (map-shell.tsx); null for `initialView`.
@@ -276,6 +279,7 @@ export default function ProjectMap({
   onContextMenu,
   layer: layerProp,
   onIdle,
+  onBlocked,
   openAt,
   bare = false,
   standby = false,
@@ -309,6 +313,7 @@ export default function ProjectMap({
     leftInset?: () => number;
     onContextMenu?: (at: MapContextMenuAt) => void;
     onIdle?: () => void;
+    onBlocked?: () => void;
     openAt?: () => MapView | null;
     draw: boolean;
     commit: (next: Point[], picked?: number[]) => void;
@@ -365,6 +370,8 @@ export default function ProjectMap({
   const [ready, setReady] = useState(false);
   // Its style is in: what's added to it can be.
   const [styled, setStyled] = useState(false);
+  // WebGL won't start here at all: said, with the list still at hand.
+  const [blocked, setBlocked] = useState(false);
   // Counts styles set afresh, so what's added to the map follows each.
   const [styleCount, setStyleCount] = useState(0);
   const [ownLayer, setLayer] = useState<MapLayer>(draw ? "osm" : "standard");
@@ -398,6 +405,7 @@ export default function ProjectMap({
       leftInset,
       onContextMenu,
       onIdle,
+      onBlocked,
       openAt,
       draw,
       commit(next, picked) {
@@ -416,6 +424,7 @@ export default function ProjectMap({
     leftInset,
     onContextMenu,
     onIdle,
+    onBlocked,
     openAt,
     draw,
     onPointsChange,
@@ -543,7 +552,13 @@ export default function ProjectMap({
       pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
       locale: { "Map.Title": label },
     }));
-    if (!map) return;
+    if (!map) {
+      endStill(false, true);
+      setBlocked(true);
+      handlers.current.onBlocked?.();
+      return;
+    }
+    maplibreSurface(map, () => ({ left: handlers.current.leftInset?.() ?? 0, bottom: handlers.current.bottomInset?.() ?? 0 }));
     // Finn's wheel: a notch zooms half a level, and the map rests on its
     // zoom steps (zoomSnap). A trackpad zooms freely, as a pinch does, and
     // settles on the nearest step after (below).
@@ -1345,8 +1360,6 @@ export default function ProjectMap({
       group: groupRef.current,
       highlighted: highlightedRef.current,
       onSelect: (id) => handlers.current.onSelect(id),
-      leftInset: () => handlers.current.leftInset?.() ?? 0,
-      bottomInset: () => handlers.current.bottomInset?.() ?? 0,
       onMarks: (marks) => {
         marksRef.current = marks;
         labelMarks.current?.();
@@ -1584,7 +1597,10 @@ export default function ProjectMap({
           Henter kjøretøy …
         </div>
       )}
-      {!styled && (
+      {blocked && (
+        <MapBlocked docked={controlsContainer !== undefined} />
+      )}
+      {!styled && !blocked && (
         <div
           // The map moves under it already: a drag isn't lost on it.
           className="pointer-events-none absolute inset-0 z-700 flex flex-col items-center justify-center gap-3.75 bg-surface-muted text-xs text-ink"

@@ -65,6 +65,32 @@ export function parseGlyphPbf(data: Uint8Array | ArrayBuffer): Glyph[] {
   }, []);
 }
 
+/** Glyphs as a font's file holds them, for `parseGlyphPbf` to read. */
+export function writeGlyphPbf(glyphs: Iterable<Glyph>): Uint8Array {
+  const out = new Pbf();
+  out.writeMessage(
+    1,
+    (all, stack) => {
+      for (const glyph of all)
+        stack.writeMessage(
+          3,
+          ({ id, bitmap, metrics }: Glyph, one) => {
+            one.writeVarintField(1, id);
+            if (bitmap.data.some((value) => value)) one.writeBytesField(2, bitmap.data);
+            one.writeVarintField(3, metrics.width);
+            one.writeVarintField(4, metrics.height);
+            one.writeSVarintField(5, metrics.left);
+            one.writeSVarintField(6, metrics.top);
+            one.writeVarintField(7, metrics.advance);
+          },
+          glyph,
+        );
+    },
+    glyphs,
+  );
+  return out.finish();
+}
+
 // ---------------------------------------------------------------------------
 // Packing.
 

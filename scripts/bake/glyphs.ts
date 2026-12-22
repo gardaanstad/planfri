@@ -6,7 +6,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Glyph, packGlyphs, parseGlyphPbf } from "../../app/components/gl-map/glyphs";
+import { type Glyph, packGlyphs, parseGlyphPbf, writeGlyphPbf } from "../../app/components/gl-map/glyphs";
 import { bakeRoot } from "./source";
 
 /** Our own copies of the fonts carry the same letters as OpenFreeMap's. */
@@ -40,6 +40,26 @@ export async function loadGlyphs(used: Map<string, Set<number>>): Promise<GlyphM
     map.set(stack, glyphs);
   }
   return map;
+}
+
+/** What Norway's streets and places are named with: Norwegian, its neighbours' and guests' letters, and the Sámi languages'. */
+const written =
+  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789" +
+  " !\"&'()*+,-./:;°«»–—’…" +
+  "ÆØÅæøåÄÖÜäöüßÀÁÂÇÈÉÊËÍÎÏÑÒÓÔÙÚÛÝàáâãçèéêëìíîïñòóôõùúûýÿ" +
+  "ČčĐđŊŋŠšŦŧŽžǤǥǦǧǨǩƷʒǮǯ";
+/** The fonts the street map's names are written in. */
+export const streetFonts = ["Noto Sans Regular", "Noto Sans Bold"];
+
+/**
+ * A font's letters for the street map's names. The tile worker reads these
+ * with the first street tile, rather than OpenFreeMap's files of 256 from
+ * the other side of another connection: 110 kB, in three, for a town's
+ * names. What isn't among them it still asks for there.
+ */
+export async function streetLetters(font: string) {
+  const glyphs = await loadGlyphs(new Map([[font, new Set([...written].map((letter) => letter.codePointAt(0)!))]]));
+  return writeGlyphPbf([...glyphs.get(font)!.values()].sort((a, b) => a.id - b.id));
 }
 
 /** One atlas of every glyph used, and where each lies in it. */

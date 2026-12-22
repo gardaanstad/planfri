@@ -93,11 +93,11 @@ export function exploreSearch(state: ExploreState) {
   if (state.sort !== defaultSort) params.set("sorter", state.sort);
   if (state.year !== undefined) params.set("ar", String(state.year));
   if (state.view) {
-    const [lat, lng] = state.view.center;
-    params.set(
-      "kart",
-      `${lat.toFixed(4)},${lng.toFixed(4)},${Math.round(state.view.zoom * 100) / 100}`,
-    );
+    const { center, zoom } = state.view;
+    // As close in as the place shows: within a pixel at the zoom, so a page
+    // opened again, or a link shared, shows the same view.
+    const digits = zoom <= 13 ? 4 : zoom <= 16.5 ? 5 : 6;
+    params.set("kart", `${center.map((degrees) => degrees.toFixed(digits)).join(",")},${Math.round(zoom * 100) / 100}`);
   }
   const search = params.toString().replaceAll("%2C", ",");
   return search ? `?${search}` : "";

@@ -8,7 +8,7 @@
  */
 import { osmColors } from "../lib/osm-candidates";
 import type { GlMap } from "./gl-map/gl-map";
-import type { ProjectStroke } from "./gl-map/renderer";
+import type { ProjectStroke } from "./gl-map/shapes";
 import {
   type CandidateState,
   osmCasing,

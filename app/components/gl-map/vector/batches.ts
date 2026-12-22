@@ -15,6 +15,9 @@ const paintNames: Record<string, string[]> = {
   symbol: ["text-color", "text-opacity", "text-halo-color", "text-halo-width", "text-halo-blur"],
 };
 
+/** Samples alike at every zoom as one, which reads the same (baked-tiles.ts's `sampleAt`): most are, and the manifest was four fifths them. */
+const shortest = (values: number[] | number[][]) => (values.every((value) => String(value) === String(values[0])) ? (values.slice(0, 1) as typeof values) : values);
+
 /** A property's values at each sample (`samplesPerZoom` a zoom), for a feature where they depend on one. */
 function sampled(layer: CompiledLayer, name: string, feature: EvalFeature | undefined, group: "paint" | "layout" = "paint") {
   const property = layer[group][name];
@@ -34,19 +37,17 @@ export class BatchTable {
   constructor(private styles: Record<Tone, CompiledLayer[]>) {}
 
   /**
-   * Batches found before, by the layer and what of the feature its paint
-   * reads: working a feature's batch out samples its paint at every zoom in
-   * both tones, the tile worker's costliest work, and a tile's roads share a
-   * handful of classes.
+   * What of a feature decides whether a layer draws it, and in which batch:
+   * what its filter, its paint (in either tone) and its order read, or null
+   * where that can't be told. Features alike in it draw alike, so that's
+   * worked out once for them all (tile.ts): it samples the paint at every
+   * zoom in both tones, and a tile's thousands of roads share a handful of
+   * classes.
    */
-  private found = new Map<string, number>();
-  /** Per layer: what of a feature its dependent paint reads, in either tone, or null where that can't be told. */
-  private readsByLayer = new Map<number, string[] | null>();
-
-  private readsOf(layer: CompiledLayer, names: string[]) {
-    if (this.readsByLayer.has(layer.index)) return this.readsByLayer.get(layer.index)!;
-    const reads = new Set<string>();
-    let known = true;
+  readsOf(layer: CompiledLayer) {
+    const reads = new Set<string>(layer.filterReads);
+    let known = layer.filterReads !== null;
+    const names = [...(paintNames[layer.type] ?? []), `${layer.type}-sort-key`];
     for (const tone of ["light", "dark"] as const) {
       const own = this.styles[tone][layer.index];
       for (const name of names) {
@@ -56,9 +57,7 @@ export class BatchTable {
         else for (const read of property.reads) reads.add(read);
       }
     }
-    const result = known ? [...reads].sort() : null;
-    this.readsByLayer.set(layer.index, result);
-    return result;
+    return known ? [...reads].sort() : null;
   }
 
   /** The batch a feature draws in: its layer's, or one of its paint's where that depends on features. */
@@ -71,28 +70,17 @@ export class BatchTable {
     const dependent = feature ? names.filter((name) => (layer.paint[name] ?? layer.layout[name])?.featureDependent) : [];
     const sortProperty = layer.layout[layer.type === "line" ? "line-sort-key" : "fill-sort-key"];
     const sortKey = feature && sortProperty?.featureDependent ? Number(sortProperty.at(layer.minzoom, feature) ?? 0) : 0;
-    const reads = feature && dependent.length ? this.readsOf(layer, names) : null;
-    const quick =
-      feature &&
-      reads &&
-      `${layer.index}|${sortKey}|${JSON.stringify(reads.map((read) => (read === "$type" ? feature.type : read === "$id" ? feature.id : feature.properties[read])))}`;
-    if (quick) {
-      const known = this.found.get(quick);
-      if (known !== undefined) return known;
-    }
     const key = [
       layer.id,
       sortKey,
       ...dependent.flatMap((name) => tones.map((tone) => JSON.stringify(sampled(own(tone), name, feature, groupOf(own(tone), name))))),
     ].join("|");
     let id = this.ids.get(key);
-    if (quick && id !== undefined) this.found.set(quick, id);
     if (id !== undefined) return id;
     id = this.batches.length;
-    if (quick) this.found.set(quick, id);
     this.ids.set(key, id);
     const paint = Object.fromEntries(
-      tones.map((tone) => [tone, Object.fromEntries(names.map((name) => [name, sampled(own(tone), name, feature, groupOf(own(tone), name))]))]),
+      tones.map((tone) => [tone, Object.fromEntries(names.map((name) => [name, shortest(sampled(own(tone), name, feature, groupOf(own(tone), name)))]))]),
     ) as BatchDef["paint"];
     const dashes = layer.type === "line" ? (layer.paint["line-dasharray"]?.at(layer.minzoom) as number[] | undefined) : undefined;
     const lineLayout =

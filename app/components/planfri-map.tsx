@@ -11,7 +11,6 @@
  * (project-map.tsx) for what it doesn't draw yet.
  */
 import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { LoaderCircle } from "lucide-react";
 import "./map-groups.css";
 import "./project-map.css";
 import { useTheme } from "./theme-toggle";
@@ -23,21 +22,23 @@ import { type MapView, parseView, storedMapView, storeMapView } from "../lib/exp
 import { mobileQuery, reducedMotion } from "../lib/media";
 import { endStill, stillFraming, stillGroupsLive, stillOn, stillView } from "../lib/map-still";
 import { bakedBase, basemapEnabled, enturCredit, mapAttribution, osmAttribution } from "../lib/basemap";
-import { glWorkerChosen, maplibreBuild } from "../lib/renderer-choice";
+import { forgoWorker, glWorkerChosen, maplibreBuild } from "../lib/renderer-choice";
 import { boundsZoom, boxOf, framing, pointOf, scaleBar, worldOf, type XY } from "./map-view";
 import { GlMap } from "./gl-map/gl-map";
 import { warm } from "./gl-map/engine";
-import type { Mark } from "./gl-map/renderer";
+import type { Mark } from "./gl-map/label-layer";
 import { createProjectLayer, type ProjectLayer, quietFocus } from "./map-project-layer";
 import { type GlProjectSink, glProjectSink } from "./gl-projects";
-import { type GlCandidates, glCandidates } from "./gl-candidates";
-import { type OsmCandidates, osmCandidates } from "./map-osm";
-import { type DrawingEditor, drawingEditor, followSnapLines, loadedSnapKit, loadSnapKit } from "./map-editor";
+import type { GlCandidates } from "./gl-candidates";
+import type { OsmCandidates } from "./map-osm";
+import type { DrawingEditor, SnapKit } from "./map-editor";
+import { candidatesPart, editorPart, transitPart } from "./map-parts";
+import { useLazyPart } from "./lazy-part";
 import { type Ink, rgbaOf } from "./project-paint";
 import { rootState } from "./root-state";
 import type { DrawingProps, MapContextMenuAt, MapEngine, MapViewChange, OsmLayer } from "./map-api";
 import type { TransitLayer } from "./map-transit";
-import { type GlTransitPointer, useGlTransit } from "./gl-transit-layer";
+import type { GlTransitPointer } from "./gl-transit-layer";
 import type { MapLayer, ProjectMarks } from "./base-style";
 
 type Props = DrawingProps & {
@@ -80,6 +81,9 @@ type Props = DrawingProps & {
   frame?: boolean;
   framePoints?: Point[];
 };
+
+/** The transit layer, where this map draws it (as it comes to: map-shell.tsx). */
+const GlTransit = transitPart.component((part) => part.GlTransit);
 
 const limits = { min: 3, max: 19, snap: 0.5 };
 /** A drawing map's: whole steps, and not out past most of Norway. */
@@ -160,6 +164,30 @@ if (typeof window !== "undefined" && !maplibreBuild) {
   } catch {
     // The map, made later, finds out for itself and hands over (map-shell.tsx).
   }
+}
+
+/** The scale bar, following the view as it zooms: drawn by itself, so the map's own component isn't each frame. */
+function ScaleBar({ map, standby }: { map: GlMap; standby: boolean }) {
+  const [scale, setScale] = useState(() => scaleBar(map.surface.view(), 80));
+  useEffect(() => {
+    const measure = () => {
+      // Not shown on phones (project-map.css).
+      if (window.matchMedia(mobileQuery).matches) return;
+      const next = scaleBar(map.surface.view(), 80);
+      setScale((now) => (now.width === next.width && now.label === next.label ? now : next));
+    };
+    map.on("zoom", measure);
+    map.on("moveend", measure);
+    return () => {
+      map.off("zoom", measure);
+      map.off("moveend", measure);
+    };
+  }, [map]);
+  return (
+    <div className="map-scale" data-map-scale={standby ? undefined : ""} style={{ width: scale.width }} aria-hidden="true">
+      {scale.label}
+    </div>
+  );
 }
 
 export default function PlanfriMap({
@@ -253,9 +281,16 @@ export default function PlanfriMap({
   });
   // The project drawn as hovered (its card in the list), wanted and drawn.
   const highlightedRef = useRef<string | null>(null);
-  const [scale, setScale] = useState<{ width: number; label: string } | null>(null);
+  // The map's own groups are up, so the still's may go; and what's to be
+  // done then, if the map had drawn its view before they were.
+  const groupsUp = useRef<{ up: boolean; then: (() => void) | null }>({ up: false, then: null });
   const selecting = Boolean(selectedId || selectedGroup.length);
 
+  // Made again, at the view it had, where it can't go on: its worker can't
+  // draw here, or the browser took its graphics context (a phone short of
+  // memory, a driver reset). Twice at most for the latter: then MapLibre.
+  const [making, setMaking] = useState(0);
+  const remade = useRef<{ view: MapView | null; lost: number }>({ view: null, lost: 0 });
   // The map, made once, where the explorer's map opens.
   useEffect(() => {
     const element = container.current;
@@ -267,11 +302,13 @@ export default function PlanfriMap({
       framing(view, norwayBox, { topLeft: [16 + leftOf(), norwayTop()], bottomRight: [16, 16 + inset()] }, limits);
     const bounds = drawing ? drawLimits : limits;
     const openingOn = (size: { width: number; height: number }) =>
-      drawing
+      remade.current.view ??
+      (drawing
         ? (handlers.current.openAt?.() ?? drawingView(size, initialPoints.current, startView.current, openedCity.current))
         : framed.current?.length
           ? framing(size, boxOf(framed.current), { topLeft: [32, 32], bottomRight: [32, 32], maxZoom: 15 }, limits)
-          : (handlers.current.openAt?.() ?? startView.current ?? (framed.current ? null : storedMapView()) ?? norway(size));
+          : (handlers.current.openAt?.() ?? startView.current ?? (framed.current ? null : storedMapView()) ?? norway(size)));
+    const worker = glWorkerChosen();
     const opening = openingOn(size);
     const label = "Flytt kartet med piltastene, zoom med + og −";
     const map = new GlMap({
@@ -283,12 +320,13 @@ export default function PlanfriMap({
       zoomSnap: bounds.snap,
       tone: toneRef.current,
       base: baseOf(),
-      worker: glWorkerChosen(),
+      worker,
       // The container is followed below, keeping its corner in place.
       trackResize: false,
       // A drawing map's clicks are its points, however quick.
       doubleClickZoom: !drawing,
       cooperative: framed.current !== null && window.parent !== window,
+      covered: () => ({ left: leftOf(), bottom: inset() }),
     });
     const canvas = map.canvas;
     // What each frame drew, for scripts/perf.ts; only in a browser run by automation.
@@ -316,16 +354,49 @@ export default function PlanfriMap({
     map.on("move", moved);
     // Whether the base map has drawn everything for the view; for tests.
     states.current.attach(root);
+    let stillWait = 0;
     const busy = () => states.current.set("data-basemap", "loading");
     const rest = () => {
       states.current.set("data-basemap", "idle");
-      endStill(true, reducedMotion());
+      if (stillOn()) {
+        const end = () => {
+          window.clearTimeout(stillWait);
+          groupsUp.current.then = null;
+          endStill(true, reducedMotion());
+        };
+        if (groupsUp.current.up) end();
+        else {
+          // Painted first: the still's groups go with it.
+          groupsUp.current.then = () => requestAnimationFrame(end);
+          window.clearTimeout(stillWait);
+          stillWait = window.setTimeout(end, 1000);
+        }
+      }
       handlers.current.onIdle?.();
     };
     busy();
     map.on("movestart", busy);
     map.on("idle", rest);
-    map.on("error", () => {
+    let up = false;
+    let again = false;
+    map.on("load", () => (up = true));
+    const makeAgain = () => {
+      again = true;
+      remade.current.view = { center: map.getCenter(), zoom: map.getZoom() };
+      setMaking((times) => times + 1);
+    };
+    map.on("error", (error?: unknown) => {
+      if (again) return;
+      if (worker && !up) {
+        forgoWorker(!remade.current.lost && String(error).includes("No WebGL2"));
+        return makeAgain();
+      }
+      if (up && remade.current.lost < 2) {
+        remade.current.lost++;
+        // Out of sight, a context may not be had, nor needed.
+        if (!document.hidden) return makeAgain();
+        return document.addEventListener("visibilitychange", makeAgain, { once: true });
+      }
       endStill(false, true);
       handlers.current.onFail?.();
     });
@@ -437,14 +508,6 @@ export default function PlanfriMap({
       element.scrollLeft = 0;
     };
     element.addEventListener("scroll", unscroll);
-    // The scale bar follows the view.
-    const measure = () => {
-      const next = scaleBar(map.surface.view(), 80);
-      setScale((now) => (now?.width === next.width && now.label === next.label ? now : next));
-    };
-    map.on("moveend", measure);
-    measure();
-
     // Opening and closing a project fly this long, so the zoom feels snappy.
     const fly = (center: Point, zoom: number) => {
       map.flyTo({ center, zoom, duration: 500, easing: easeOut });
@@ -560,17 +623,19 @@ export default function PlanfriMap({
     });
     return () => {
       position?.remove();
+      window.clearTimeout(stillWait);
       cancelAnimationFrame(highlightFrame);
       window.clearTimeout(highlightTimer);
       resize.disconnect();
       window.removeEventListener("resize", sync);
       element.removeEventListener("scroll", unscroll);
       element.removeEventListener("touchmove", claimTouch);
-      endStill(false, true);
+      document.removeEventListener("visibilitychange", makeAgain);
+      if (!again) endStill(false, true);
       setMap(null);
       map.remove();
     };
-  }, [drawing]);
+  }, [drawing, making]);
 
   // The projects: the project layer ProjectMap has, drawn by the renderer;
   // none on a drawing map.
@@ -585,8 +650,6 @@ export default function PlanfriMap({
       group: groupRef.current,
       highlighted: highlightedRef.current,
       onSelect: (id) => handlers.current.onSelect(id),
-      leftInset: () => handlers.current.leftInset?.() ?? 0,
-      bottomInset: () => handlers.current.bottomInset?.() ?? 0,
       // The base map's labels keep clear of the dots and groups, and the
       // cities named on groups leave their own labels out.
       onMarks: (marks: ProjectMarks) => {
@@ -601,6 +664,8 @@ export default function PlanfriMap({
         );
         // Its groups are up: the still's give way.
         stillGroupsLive();
+        groupsUp.current.up = true;
+        groupsUp.current.then?.();
       },
     });
     layerRef.current = layer;
@@ -739,9 +804,11 @@ export default function PlanfriMap({
   // OpenStreetMap's candidates, while there are any (their mode), under the
   // projects; drawn by the renderer, answering as on MapLibre's map.
   const osmLines = osm?.lines;
+  const candidatesCode = useLazyPart(candidatesPart, Boolean(osmLines?.length));
   useEffect(() => {
     const element = container.current;
-    if (!map || !element || standby || !osmLines?.length) return;
+    if (!map || !element || standby || !osmLines?.length || !candidatesCode) return;
+    const { glCandidates, osmCandidates } = candidatesCode;
     const drawn = glCandidates(map, osmLines, inkOf(toneRef.current, element).halo);
     const layer = osmCandidates(map.surface, osmLines, {
       state: drawn.state,
@@ -758,7 +825,7 @@ export default function PlanfriMap({
       layer.destroy();
       drawn.remove();
     };
-  }, [map, standby, osmLines, drawing]);
+  }, [map, standby, osmLines, drawing, candidatesCode]);
   // One picked: the others step back.
   const osmSelectedId = osm?.selectedId ?? null;
   useEffect(() => {
@@ -779,12 +846,13 @@ export default function PlanfriMap({
 
   // Snapping loads its lines for the view as the map moves; until its code
   // is in, the drawing goes unsnapped, as while lines load.
-  const [snapKit, setSnapKit] = useState(loadedSnapKit);
+  const editorCode = useLazyPart(editorPart, drawing);
+  const [snapKit, setSnapKit] = useState<SnapKit | null>(null);
   useEffect(() => {
-    if (!drawing || !snap || snapKit) return;
+    if (!editorCode || !snap || snapKit) return;
     let gone = false;
     handlers.current.onSnapStatus?.("loading");
-    loadSnapKit().then(
+    editorCode.loadSnapKit().then(
       (kit) => {
         if (!gone) setSnapKit(kit);
       },
@@ -795,16 +863,16 @@ export default function PlanfriMap({
     return () => {
       gone = true;
     };
-  }, [drawing, snap, snapKit]);
+  }, [editorCode, snap, snapKit]);
   useEffect(() => {
-    if (!map || standby || !drawing || !snap || !snapKit) return;
-    return followSnapLines(map.surface, snapKit, geometryType === "area", (status) => handlers.current.onSnapStatus?.(status));
-  }, [map, standby, drawing, snap, snapKit, geometryType]);
+    if (!map || standby || !editorCode || !snap || !snapKit) return;
+    return editorCode.followSnapLines(map.surface, snapKit, geometryType === "area", (status) => handlers.current.onSnapStatus?.(status));
+  }, [map, standby, editorCode, snap, snapKit, geometryType]);
   // The drawing's editor, made afresh for every change to the drawing;
   // none while MapLibre's map has taken over.
   useEffect(() => {
-    if (!map || standby || !drawing) return;
-    const made = drawingEditor(map.surface, {
+    if (!map || standby || !editorCode) return;
+    const made = editorCode.drawingEditor(map.surface, {
       points,
       area: geometryType === "area",
       extendFrom,
@@ -821,7 +889,7 @@ export default function PlanfriMap({
       editorRef.current = null;
       made.destroy();
     };
-  }, [map, standby, drawing, points, geometryType, extendFrom, snap]);
+  }, [map, standby, editorCode, points, geometryType, extendFrom, snap]);
   // Picked points stand out; their handles stay as they are.
   useEffect(() => {
     editorRef.current?.pick(pickedPoints);
@@ -852,16 +920,8 @@ export default function PlanfriMap({
     map?.setRaster(layer === "osm" && basemapEnabled() ? osmTiles : null);
   }, [map, layer]);
 
-  // The transit layer, where this map draws it (as it comes to: map-shell.tsx).
+  // What answers the pointer over the transit layer, while it's on.
   const transitPointer = useRef<GlTransitPointer | null>(null);
-  const vehiclesLoading = useGlTransit(map, transitPointer, {
-    transit: transitLayer,
-    on: Boolean(transitLayer) && !drawing && !frame,
-    tone: baseTone,
-    // While projects share the map, the network steps back.
-    quiet: projects.length > 0,
-    onNetwork: (state) => states.current.set("data-transit-network", state),
-  });
 
   // Right clicks, only while someone asks for them: listening keeps the
   // browser's own menu off the map. The menu opens as the right button goes
@@ -935,27 +995,24 @@ export default function PlanfriMap({
         role="region"
         aria-label={drawing ? "Tegn prosjektområdet på kartet" : "Prosjektkart"}
         // Once the map is up and takes input; for tests.
-        data-map-view={map && !standby ? "" : undefined}
+        data-map-view={map && !standby && (!drawing || editorCode) ? "" : undefined}
         style={{ contain: "strict" } as CSSProperties}
       />
       {!docked && (
         <p className="map-attribution" data-map-attribution={standby ? undefined : ""} dangerouslySetInnerHTML={{ __html: (layer === "osm" ? osmAttribution : mapAttribution) + (transit ? ` · ${enturCredit}` : "") }} />
       )}
-      {vehiclesLoading && (
-        <div
-          className="pointer-events-none absolute top-18.75 left-1/2 z-650 flex -translate-x-1/2 animate-backdrop-in items-center gap-2 rounded-full border border-border bg-surface py-1.5 pr-3 pl-2.5 text-xs text-muted shadow-popover max-sm:top-16"
-          role="status"
-          data-vehicles-loading=""
-        >
-          <LoaderCircle className="animate-spin" size={14} aria-hidden="true" />
-          Henter kjøretøy …
-        </div>
+      {transitLayer && !drawing && !frame && (
+        <GlTransit
+          map={map}
+          pointerRef={transitPointer}
+          transit={transitLayer}
+          tone={baseTone}
+          // While projects share the map, the network steps back.
+          quiet={projects.length > 0}
+          onNetwork={(state) => states.current.set("data-transit-network", state)}
+        />
       )}
-      {scale && !frame && (
-        <div className="map-scale" data-map-scale={standby ? undefined : ""} style={{ width: scale.width }} aria-hidden="true">
-          {scale.label}
-        </div>
-      )}
+      {map && !frame && <ScaleBar map={map} standby={standby} />}
     </div>
   );
 }

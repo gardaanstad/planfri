@@ -721,6 +721,8 @@ function maplibreVehicleLayer(map: maplibregl.Map, before: () => string): Vehicl
       };
     },
     redraw: () => map.triggerRepaint(),
+    // A frame draws the whole map, base map and all.
+    step: 1,
     onResize(listener) {
       map.on("resize", listener);
       return () => map.off("resize", listener);

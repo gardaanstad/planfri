@@ -5,12 +5,17 @@
  * (`warm`), its tiles fetched and decoded while React works, and be taken
  * up by the map once it's made (gl-map.ts).
  */
-import type { Tone } from "../../lib/baked-tiles";
-import type { Camera } from "./camera";
+import { atlasFile, type Tone } from "../../lib/baked-tiles";
+import { pageFontIn } from "../map-image";
 import { roadSignImage } from "../road-style";
-import type { TransitEdge, TransitKind, TransitLook } from "./transit";
+import type { Camera } from "./camera";
+import type { Command } from "./commands";
 import type { ImagePlacement, MapImage } from "./images";
-import { type Geometry, GlRenderer, type Mark, type PlateImage, type ProjectDot, type ProjectStroke, readBase } from "./renderer";
+import type { Mark } from "./label-layer";
+import type { PlateImage } from "./plates";
+import type { Geometry, ProjectDot, ProjectStroke } from "./shapes";
+import type { Heard, Started } from "./start";
+import type { TransitEdge, TransitKind, TransitLook } from "./transit";
 import type { FromWorker, ToWorker } from "./worker";
 
 /**
@@ -34,17 +39,18 @@ export class Engine {
   /** Device pixels to a CSS pixel, as drawn (`fitRatio`). */
   dpr = 1;
   private maxPixelRatio: number;
-  renderer: GlRenderer | null = null;
   private worker: Worker | null = null;
-  /** Messages for the worker held until it has its canvas. */
-  private waiting: [ToWorker, Transferable[]][] | null = [];
+  /** The renderer, where it draws on this thread: its code comes only then. */
+  private here: Started | null = null;
+  /** How the renderer is told things; until its code is in, they're held. */
+  private tell: (command: Command, transfer: Transferable[]) => void;
   loaded = false;
   removed = false;
   onLoad: () => void = () => {};
   /** The base map couldn't be read (not served here, say), or drawing failed. */
   onError: (error: unknown) => void = (error) => console.error("The map's renderer", error);
-  /** Whether it failed, for a map taking up a warmed engine after. */
-  failed = false;
+  /** Why it failed, if it has, for a map taking up a warmed engine after. */
+  failure: unknown = null;
   /** Whether it draws the street map past the baked overview, once loaded. */
   streets = false;
   onDrawn: (info: DrawnInfo, camera: Camera) => void = () => {};
@@ -59,94 +65,82 @@ export class Engine {
     this.canvas.tabIndex = 0;
     this.maxPixelRatio = options.maxPixelRatio ?? 2;
     this.fitRatio();
-    const { camera } = options;
-    if (options.worker && "transferControlToOffscreen" in this.canvas) {
-      const offscreen = this.canvas.transferControlToOffscreen();
-      const worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
-      this.worker = worker;
-      worker.onmessage = (event: MessageEvent<FromWorker>) => {
-        const message = event.data;
-        if (message.type === "ready") {
-          this.loaded = true;
-          this.onLoad();
-        } else if (message.type === "drawn") this.onDrawn(message, message.camera);
-        else if (message.type === "imagesLost") this.onImagesLost();
-        else if (message.type === "plates")
-          void drawPlates(message.ids).then((images) =>
-            worker.postMessage({ type: "plates", images } satisfies ToWorker, images.map((image) => image.bitmap)),
-          );
-        else this.fail(message.message);
-      };
-      // Its code failing to load (a deploy since the page was), or to run.
-      worker.onerror = (event) => this.fail(event.message || "the map's worker failed");
-      worker.onmessageerror = () => this.fail("a message the map's worker couldn't read");
-      // The manifest and atlas read here, where the page asked for them
-      // early (server/production.ts), and handed over: a worker's own
-      // requests wouldn't find what the page preloaded.
-      const base = options.base;
-      void (base ? readBase(base) : Promise.resolve(null)).then((read) => {
-        if (this.removed) return;
-        const [manifest, atlas] = read ?? [null, null];
-        this.streets = Boolean(manifest?.streets);
-        worker.postMessage(
-          { type: "init", canvas: offscreen, base, tone: options.tone, camera, dpr: this.dpr, manifest, atlas } satisfies ToWorker,
-          atlas ? [offscreen, atlas] : [offscreen],
-        );
-        const waiting = this.waiting ?? [];
-        this.waiting = null;
-        for (const [message, transfer] of waiting) worker.postMessage(message, transfer);
-      }, (error) => this.fail(error));
-    } else {
-      let renderer: GlRenderer;
-      try {
-        renderer = new GlRenderer(this.canvas, options.base);
-      } catch (error) {
-        // No WebGL2: said once whoever made it listens.
-        queueMicrotask(() => this.fail(error));
-        return;
-      }
-      this.renderer = renderer;
-      renderer.setTone(options.tone);
-      renderer.setSize(camera.width, camera.height, this.dpr);
-      renderer.setCamera(camera);
-      renderer.onChange = () => this.onChange();
-      renderer.onPlates = (ids) => void drawPlates(ids).then((images) => renderer.addPlates(images));
-      renderer.onImagesLost = () => this.onImagesLost();
-      renderer.onLost = () => this.fail("WebGL context lost");
-      void renderer.init().then(
-        () => {
-          if (this.removed) return;
-          this.loaded = true;
-          this.streets = renderer.streetsDrawn;
-          // The view's tiles asked for at once, before any frame is drawn.
-          renderer.prefetch();
-          this.onLoad();
-        },
-        (error) => this.fail(error),
-      );
-    }
+    this.tell = options.worker && "transferControlToOffscreen" in this.canvas ? this.drawInWorker(options) : this.drawHere(options);
   }
+
+  private drawInWorker({ base, tone, camera }: EngineOptions) {
+    // Its files, asked for before its code is in: the worker finds them in
+    // the browser's cache, or on their way. It reads them for itself, as
+    // this thread, hydrating the page, would hold them up.
+    if (base) for (const file of ["manifest.json", atlasFile]) fetch(`${base}${file}`).then((response) => response.arrayBuffer()).catch(() => {});
+    const worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
+    this.worker = worker;
+    const post = (message: ToWorker, transfer: Transferable[] = []) => worker.postMessage(message, transfer);
+    worker.onmessage = (event: MessageEvent<FromWorker>) => {
+      const message = event.data;
+      if (message.type === "ready") this.heard.onReady(message.streets);
+      else if (message.type === "drawn") this.onDrawn(message, message.camera);
+      else if (message.type === "imagesLost") this.heard.onImagesLost();
+      else if (message.type === "plates") this.heard.onPlates(message.ids);
+      else this.heard.onError(message.message);
+    };
+    // Its code failing to load (a deploy since the page was), or to run.
+    worker.onerror = (event) => this.fail(event.message || "the map's worker failed");
+    worker.onmessageerror = () => this.fail("a message the map's worker couldn't read");
+    const canvas = this.canvas.transferControlToOffscreen();
+    post({ type: "init", canvas, base: base && new URL(base, location.href).href, tone, camera, dpr: this.dpr }, [canvas]);
+    return post;
+  }
+
+  private drawHere({ base, tone, camera }: EngineOptions) {
+    const { canvas, dpr } = this;
+    let held: Command[] | null = [];
+    import("./start").then(
+      ({ Started }) => {
+        if (this.removed) return;
+        this.here = new Started({ canvas, base, tone, camera, dpr }, this.heard);
+        for (const command of held ?? []) this.here.tell(command);
+        held = null;
+      },
+      (error) => this.fail(error),
+    );
+    return (command: Command) => {
+      if (held) held.push(command);
+      else this.here?.tell(command);
+    };
+  }
+
+  /** What the renderer says, wherever it draws. */
+  private heard: Heard = {
+    onReady: (streets) => {
+      if (this.removed) return;
+      this.loaded = true;
+      this.streets = streets;
+      this.onLoad();
+    },
+    onError: (error) => this.fail(error),
+    onChange: () => this.onChange(),
+    onPlates: (ids) =>
+      void drawPlates(ids).then((images) => {
+        if (!this.removed) this.tell({ type: "plates", images }, images.map((image) => image.bitmap));
+      }),
+    onImagesLost: () => this.onImagesLost(),
+  };
 
   private fail(error: unknown) {
     if (this.removed) return;
-    this.failed = true;
+    this.failure = error;
     this.onError(error);
-  }
-
-  private post(message: ToWorker, transfer: Transferable[] = []) {
-    if (!this.worker) return;
-    if (this.waiting) this.waiting.push([message, transfer]);
-    else this.worker.postMessage(message, transfer);
   }
 
   /** Whether frames are drawn here (else the worker draws them on its own). */
   get local() {
-    return Boolean(this.renderer);
+    return !this.worker;
   }
 
   draw(camera: Camera) {
-    if (!this.renderer?.ready) return;
-    const drawn = this.renderer.draw();
+    const drawn = this.here?.draw();
+    if (!drawn) return;
     this.onDrawn(drawn, camera);
     // Labels fading: another frame.
     if (drawn.animating) this.onChange();
@@ -154,18 +148,16 @@ export class Engine {
 
   /** The map is moving, or still again: plates are placed once it's still. */
   setMoving(moving: boolean) {
-    this.renderer?.setMoving(moving);
-    this.post({ type: "moving", moving });
+    this.tell({ type: "moving", moving }, []);
   }
 
   setReducedMotion(reduced: boolean) {
-    this.renderer?.setReducedMotion(reduced);
-    this.post({ type: "motion", reduced });
+    this.tell({ type: "motion", reduced }, []);
   }
 
-  setCamera(camera: Camera) {
-    this.renderer?.setCamera(camera);
-    this.post({ type: "camera", camera });
+  /** `heading`: the view the map is on its way to, if it knows. */
+  setCamera(camera: Camera, heading: Camera | null) {
+    this.tell({ type: "camera", camera, heading }, []);
   }
 
   /** Whether the screen's pixel ratio is another than it's drawn at (the page zoomed, or on another screen). */
@@ -181,15 +173,12 @@ export class Engine {
   }
 
   setSize(camera: Camera) {
-    this.renderer?.setSize(camera.width, camera.height, this.dpr);
-    this.renderer?.setCamera(camera);
-    this.post({ type: "size", camera, dpr: this.dpr });
+    this.tell({ type: "size", camera, dpr: this.dpr }, []);
   }
 
   /** OpenStreetMap's own raster map at this address (`{z}/{x}/{y}`), or null for the vector map. */
   setRaster(template: string | null) {
-    this.renderer?.setRaster(template);
-    this.post({ type: "raster", template });
+    this.tell({ type: "raster", template }, []);
   }
 
   /** The page's images were let go (their atlas filled): it sends them again. */
@@ -197,53 +186,45 @@ export class Engine {
 
   /** Images the page drew, handed over. */
   addImages(images: MapImage[]) {
-    if (this.renderer) this.renderer.addImages(images);
-    else this.post({ type: "images", images }, images.map((image) => image.bitmap));
+    this.tell({ type: "images", images }, images.map((image) => image.bitmap));
   }
 
   placeImages(placement: ImagePlacement) {
-    this.renderer?.placeImages(placement);
-    this.post({ type: "placeImages", placement });
+    this.tell({ type: "placeImages", placement }, []);
   }
 
   /** The transit network's corridors (or the speed view's), or null for none. */
   setTransit(edges: TransitEdge[] | null, kind: TransitKind = "network") {
-    this.renderer?.setTransit(edges, kind);
-    this.post({ type: "transit", edges, kind });
+    this.tell({ type: "transit", edges, kind }, []);
   }
 
   setTransitLook(look: TransitLook) {
-    this.renderer?.setTransitLook(look);
-    this.post({ type: "transitLook", look });
+    this.tell({ type: "transitLook", look }, []);
   }
 
   setTone(tone: Tone) {
-    this.renderer?.setTone(tone);
-    this.post({ type: "tone", tone });
+    this.tell({ type: "tone", tone }, []);
   }
 
   setGeometries(geometries: Geometry[]) {
-    this.renderer?.setGeometries(geometries);
-    this.post({ type: "geometries", geometries });
+    this.tell({ type: "geometries", geometries }, []);
   }
 
   setProjectDraws(strokes: ProjectStroke[], dots: ProjectDot[]) {
-    this.renderer?.setProjectDraws(strokes, dots);
-    this.post({ type: "draws", strokes, dots });
+    this.tell({ type: "draws", strokes, dots }, []);
   }
 
   setHidden(names: Set<string>, marks: Mark[]) {
-    this.renderer?.setHidden(names, marks);
-    this.post({ type: "hidden", names: [...names], marks });
+    this.tell({ type: "hidden", names, marks }, []);
   }
 
   redraw() {
-    this.post({ type: "redraw" });
+    this.tell({ type: "redraw" }, []);
   }
 
   remove() {
     this.removed = true;
-    this.renderer?.destroy();
+    this.here?.destroy();
     this.worker?.terminate();
     this.canvas.remove();
   }
@@ -251,11 +232,12 @@ export class Engine {
 
 /**
  * Road plates' images, drawn here on the page, which has the fonts
- * (road-style.ts), a few at a time while the page is idle: a view's dozens
- * at once were a long task. Each comes once all those asked for at once
- * are drawn.
+ * (road-style.ts) once they're in, a few at a time while the page is idle:
+ * a view's dozens at once were a long task. Each comes once all those asked
+ * for at once are drawn.
  */
-function drawPlates(ids: string[]): Promise<PlateImage[]> {
+async function drawPlates(ids: string[]): Promise<PlateImage[]> {
+  await pageFontIn();
   return new Promise((resolve) => {
     const queue = [...ids];
     const drawn: { id: string; data: ImageData; ratio: number }[] = [];

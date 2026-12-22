@@ -1,82 +1,95 @@
 /**
  * A vector tile's geometry made ready for the GPU, at bake time and in the
  * tile worker alike: polygons triangulated, lines simplified. All in tile
- * units (the tile `extent` wide).
+ * units (the tile `extent` wide), points as flat lists of numbers (mvt.ts).
  */
 import earcut from "earcut";
+import type { Part } from "./mvt";
 
 export type XY = { x: number; y: number };
 
-const signedArea = (ring: XY[]) => {
+const signedArea = (ring: Part) => {
   let sum = 0;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) sum += (ring[j].x - ring[i].x) * (ring[i].y + ring[j].y);
+  for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) sum += (ring[j] - ring[i]) * (ring[i + 1] + ring[j + 1]);
   return sum;
 };
 
 /**
- * A feature's polygons: vector tiles give each outer ring followed by its
- * holes, outer rings turning the way the first does. Rings with no area
- * left (after simplifying) are left out. Each polygon's rings, open (a ring
- * closes on its first point), and their triangles, indices into the rings'
- * points in turn.
+ * A feature's polygons triangulated into a batch: its rings' points, and
+ * indices into them. Vector tiles give each outer ring followed by its
+ * holes, outer rings turning the way the first does; rings with no area
+ * left (after simplifying) are left out, and a ring's closing point too.
  */
-function polygonsOf(rings: XY[][]): { rings: XY[][]; triangles: number[] }[] {
-  const all = rings.filter((ring) => ring.length >= 3 && Math.abs(signedArea(ring)) > 0.5);
-  if (!all.length) return [];
-  const outerSign = Math.sign(signedArea(all[0]));
-  const polygons: XY[][][] = [];
-  for (const ring of all) {
-    if (Math.sign(signedArea(ring)) === outerSign || !polygons.length) polygons.push([ring]);
-    else polygons[polygons.length - 1].push(ring);
+export function triangulate(buffer: { vertices: number[]; indices: number[] }, rings: Part[]) {
+  const { vertices, indices } = buffer;
+  let outer = 0;
+  let flat: number[] = [];
+  let holes: number[] = [];
+  const flush = () => {
+    if (!flat.length) return;
+    const base = vertices.length / 2;
+    for (const index of earcut(flat, holes, 2)) indices.push(base + index);
+    for (const value of flat) vertices.push(value);
+    flat = [];
+    holes = [];
+  };
+  for (const ring of rings) {
+    if (ring.length < 6) continue;
+    const area = signedArea(ring);
+    if (Math.abs(area) <= 0.5) continue;
+    const sign = Math.sign(area);
+    outer ||= sign;
+    if (sign === outer) flush();
+    else holes.push(flat.length / 2);
+    const end = ring[0] === ring[ring.length - 2] && ring[1] === ring[ring.length - 1] ? ring.length - 2 : ring.length;
+    for (let i = 0; i < end; i++) flat.push(ring[i]);
   }
-  return polygons.map((polygon) => {
-    const open = polygon.map((ring) => {
-      const closed = ring[0].x === ring[ring.length - 1].x && ring[0].y === ring[ring.length - 1].y;
-      return closed ? ring.slice(0, -1) : ring;
-    });
-    const flat: number[] = [];
-    const holes: number[] = [];
-    for (const [index, ring] of open.entries()) {
-      if (index) holes.push(flat.length / 2);
-      for (const point of ring) flat.push(point.x, point.y);
-    }
-    return { rings: open, triangles: earcut(flat, holes, 2) };
-  });
+  flush();
 }
 
-/** A feature's polygons triangulated into a batch (`polygonsOf`). */
-export function triangulate(buffer: { vertices: number[]; indices: number[] }, rings: XY[][]) {
-  for (const polygon of polygonsOf(rings)) {
-    const base = buffer.vertices.length / 2;
-    for (const ring of polygon.rings) for (const point of ring) buffer.vertices.push(point.x, point.y);
-    for (const index of polygon.triangles) buffer.indices.push(base + index);
+/** A part's points `q` times as large and rounded, those repeating the one before left out. */
+export function quantize(part: Part, q: number): Part {
+  const out: Part = [];
+  let lastX = NaN;
+  let lastY = NaN;
+  for (let i = 0; i < part.length; i += 2) {
+    const x = Math.round(part[i] * q);
+    const y = Math.round(part[i + 1] * q);
+    if (x === lastX && y === lastY) continue;
+    out.push(x, y);
+    lastX = x;
+    lastY = y;
   }
+  return out;
 }
 
 /** Douglas–Peucker, keeping the ends: points within `tolerance` of the line between kept ones go. */
-export function simplify(points: XY[], tolerance: number): XY[] {
-  if (points.length < 3 || tolerance <= 0) return points;
-  const keep = new Uint8Array(points.length);
-  keep[0] = keep[points.length - 1] = 1;
-  const stack: [number, number][] = [[0, points.length - 1]];
+export function simplify(part: Part, tolerance: number): Part {
+  const count = part.length / 2;
+  if (count < 3 || tolerance <= 0) return part;
+  const keep = new Uint8Array(count);
+  keep[0] = keep[count - 1] = 1;
+  const stack = [0, count - 1];
   const t2 = tolerance * tolerance;
+  let kept = 2;
   while (stack.length) {
-    const [first, last] = stack.pop()!;
-    const a = points[first];
-    const b = points[last];
-    const dx = b.x - a.x;
-    const dy = b.y - a.y;
+    const last = stack.pop()!;
+    const first = stack.pop()!;
+    const ax = part[first * 2];
+    const ay = part[first * 2 + 1];
+    const dx = part[last * 2] - ax;
+    const dy = part[last * 2 + 1] - ay;
     const length2 = dx * dx + dy * dy;
     let worst = -1;
     let worstD = t2;
     for (let i = first + 1; i < last; i++) {
-      const p = points[i];
-      let d: number;
-      if (length2 === 0) d = (p.x - a.x) ** 2 + (p.y - a.y) ** 2;
-      else {
-        const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / length2));
-        d = (p.x - (a.x + t * dx)) ** 2 + (p.y - (a.y + t * dy)) ** 2;
-      }
+      const px = part[i * 2];
+      const py = part[i * 2 + 1];
+      // From the nearest point of the segment (its start, where it has no length).
+      const t = length2 === 0 ? 0 : Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / length2));
+      const ex = px - (ax + t * dx);
+      const ey = py - (ay + t * dy);
+      const d = ex * ex + ey * ey;
       if (d > worstD) {
         worstD = d;
         worst = i;
@@ -84,8 +97,12 @@ export function simplify(points: XY[], tolerance: number): XY[] {
     }
     if (worst >= 0) {
       keep[worst] = 1;
-      stack.push([first, worst], [worst, last]);
+      kept++;
+      stack.push(first, worst, worst, last);
     }
   }
-  return points.filter((_, i) => keep[i]);
+  if (kept === count) return part;
+  const out: Part = [];
+  for (let i = 0; i < count; i++) if (keep[i]) out.push(part[i * 2], part[i * 2 + 1]);
+  return out;
 }

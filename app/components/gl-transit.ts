@@ -67,6 +67,8 @@ let snapping: Promise<SnapNetwork> | null = null;
 /** The corridors as vehicles are put on their lines (lib/transit-snap.ts), made once. */
 export function transitSnapNetwork() {
   snapping ??= edgeFeatures()
+    // In a task of its own: the network is being drawn in this one.
+    .then((features) => new Promise<EdgeFeature[]>((resolve) => setTimeout(resolve, 0, features)))
     .then((features) => snapNetwork(features as Parameters<typeof snapNetwork>[0]))
     .catch((error: unknown) => {
       snapping = null;
@@ -92,6 +94,28 @@ export function transitLook(options: {
   for (const line of options.highlight ?? [])
     for (const [id, bits] of options.lines?.get(line) ?? []) lit.set(id, (lit.get(id) ?? 0) | bits);
   return { tone: options.tone, shown: options.shown, quiet: options.quiet, dimmed: lit.size > 0, lit: [...lit] };
+}
+
+/** Each corridor's extent on the world (zoom 0's pixels), by its points, worked out once. */
+const extents = new WeakMap<readonly number[], [x0: number, y0: number, x1: number, y1: number]>();
+/**
+ * Whether any of a corridor may lie in a box on the world: asked before its
+ * points are walked, as the network is all of Norway's and the view, or
+ * what's under the pointer, a corner of it.
+ */
+export function mayLieIn({ points }: { points: readonly number[] }, x0: number, y0: number, x1: number, y1: number) {
+  let extent = extents.get(points);
+  if (!extent) {
+    extent = [Infinity, Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < points.length; i += 2) {
+      extent[0] = Math.min(extent[0], points[i]);
+      extent[1] = Math.min(extent[1], points[i + 1]);
+      extent[2] = Math.max(extent[2], points[i]);
+      extent[3] = Math.max(extent[3], points[i + 1]);
+    }
+    extents.set(points, extent);
+  }
+  return extent[0] <= x1 && extent[2] >= x0 && extent[1] <= y1 && extent[3] >= y0;
 }
 
 /** A corridor as the renderer draws it, without what only the page reads. */

@@ -106,6 +106,17 @@
   pointer-events: none;
 }
 
+/* The box a mouse draws with Shift held, for the map to zoom to (gl-map.ts). */
+.map-marquee {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border: 1.5px solid var(--color-accent);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--color-accent) 12%, transparent);
+  pointer-events: none;
+}
+
 /*
  * Colours that follow the base map rather than the page: a halo around
  * shapes and handles in the map's own tone, and the drawing outline. The
@@ -210,10 +221,18 @@
   position: absolute;
   bottom: -12px;
   left: 50%;
-  margin-left: -6px;
+  margin-left: calc(var(--arrow-aside, 0px) - 6px);
   border: 6px solid transparent;
   border-top-color: var(--color-surface);
   pointer-events: none;
+}
+
+/* Under its point, where there's no room over it. */
+[data-project-map] .map-tooltip.is-under::before {
+  top: -12px;
+  bottom: auto;
+  border-top-color: transparent;
+  border-bottom-color: var(--color-surface);
 }
 
 [data-project-map] .project-tooltip {

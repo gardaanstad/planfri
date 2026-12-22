@@ -17,7 +17,6 @@ export type EvalFeature = { type: 1 | 2 | 3; id?: number; properties: Record<str
 export type Property = {
   /** Its value at a zoom, for a feature where it depends on one. */
   at: (zoom: number, feature?: EvalFeature) => unknown;
-  zoomDependent: boolean;
   featureDependent: boolean;
   /**
    * What of a feature it reads: its properties by name, `$type` its kind,
@@ -55,6 +54,21 @@ function readsOf(value: unknown): string[] | null {
   return known ? [...reads] : null;
 }
 
+/**
+ * What of a feature a filter reads. A filter in the style-spec's older form
+ * (`["==", "class", "path"]`) names properties where an expression has
+ * values, so one that may be in it isn't told.
+ */
+function filterReads(filter: unknown): string[] | null {
+  const older = (node: unknown): boolean => {
+    if (!Array.isArray(node)) return false;
+    const [op, first] = node;
+    if (/^(==|!=|<|>|<=|>=|in|!in|!has|none)$/.test(String(op)) && typeof first === "string") return true;
+    return /^(all|any|none|!)$/.test(String(op)) && node.slice(1).some(older);
+  };
+  return older(filter) ? null : readsOf(filter);
+}
+
 export type CompiledLayer = {
   id: string;
   index: number;
@@ -64,6 +78,8 @@ export type CompiledLayer = {
   minzoom: number;
   maxzoom: number;
   filter: (zoom: number, feature: EvalFeature) => boolean;
+  /** What of a feature its filter reads (as `Property.reads`). */
+  filterReads: string[] | null;
   layout: Record<string, Property>;
   paint: Record<string, Property>;
   raw: LayerSpecification;
@@ -76,10 +92,19 @@ function compileProperty(value: unknown, spec: StylePropertySpecification): Prop
     kind: "constant" | "source" | "camera" | "composite";
     evaluate: (globals: { zoom: number }, feature?: unknown) => unknown;
   };
+  const featureDependent = expression.kind === "source" || expression.kind === "composite";
+  // One value a zoom, asked for by thousands of features at the same few.
+  const atZoom = new Map<number, unknown>();
   return {
-    at: (zoom, feature) => expression.evaluate({ zoom }, feature),
-    zoomDependent: expression.kind === "camera" || expression.kind === "composite",
-    featureDependent: expression.kind === "source" || expression.kind === "composite",
+    at: featureDependent
+      ? (zoom, feature) => expression.evaluate({ zoom }, feature)
+      : (zoom) => {
+          const key = expression.kind === "constant" ? 0 : zoom;
+          let known = atZoom.get(key);
+          if (known === undefined) atZoom.set(key, (known = expression.evaluate({ zoom })));
+          return known;
+        },
+    featureDependent,
     reads: readsOf(value),
   };
 }
@@ -108,6 +133,7 @@ export function compileStyle(layers: LayerSpecification[]): CompiledLayer[] {
       minzoom: layer.minzoom ?? 0,
       maxzoom: layer.maxzoom ?? 24,
       filter: filter ? (zoom, feature) => filter.filter({ zoom }, feature as never) : () => true,
+      filterReads: filter && "filter" in layer ? filterReads(layer.filter) : [],
       layout: compileGroup(layer.type, "layout", ("layout" in layer ? layer.layout : {}) as Record<string, unknown>),
       paint: compileGroup(layer.type, "paint", ("paint" in layer ? layer.paint : {}) as Record<string, unknown>),
       raw: layer,

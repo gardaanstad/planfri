@@ -50,10 +50,11 @@
  * bytes: Chromium reports none for it.
  */
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, openSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, openSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Browser, type BrowserContext, chromium, type Page } from "@playwright/test";
+import { bakedAt, bakeOut } from "./bake/build";
 import { baseCheckout, baseCommit, dependenciesDiffer } from "./base";
 import { freePort, refreshDevData, worktree } from "./dev-server";
 import { inSlot } from "./slot";
@@ -715,6 +716,19 @@ async function abServers(ref: string) {
   if (dependenciesDiffer(dir, commit))
     console.error("The base's dependencies (bun.lock) differ from this worktree's; it builds with this worktree's node_modules.");
   const vite = join(dir, "node_modules", ".bin", "vite");
+  // Each draws an overview baked by its own code, as its renderer reads it:
+  // a build without one, or with one it can't read, draws with MapLibre
+  // (vite.config.mts), and the map measured would be another one. The
+  // checkout has none, so it's baked there, from this worktree's source tiles.
+  if (!bakedAt(bakeOut(dir))) console.error("No baked overview here (bun scripts/bake.ts): both draw the map with MapLibre alone.");
+  else if (!bakedAt(bakeOut(checkout.dir))) {
+    const theirs = join(checkout.dir, ".dev", "bake");
+    mkdirSync(theirs, { recursive: true });
+    for (const kept of ["source", "glyphs"]) if (!existsSync(join(theirs, kept))) symlinkSync(join(dir, ".dev", "bake", kept), join(theirs, kept));
+    const result = spawnSync("bun", ["scripts/bake.ts"], { cwd: checkout.dir, stdio: ["ignore", "ignore", "inherit"] });
+    if (result.status !== 0) throw new Error("Baking the base's overview failed.");
+    rmSync(join(checkout.dir, "dist-ab"), { recursive: true, force: true });
+  }
   const build = (cwd: string, out: string, what: string) => {
     const started = Date.now();
     const result = spawnSync(vite, ["build", "--logLevel", "error"], {

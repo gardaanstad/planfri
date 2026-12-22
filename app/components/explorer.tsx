@@ -202,6 +202,7 @@ import {
   storeReading,
 } from "./reading-mode";
 import { lazyPart } from "./lazy-part";
+import { transitPart } from "./map-parts";
 import { cx } from "../lib/cn";
 import { mobileQuery, setInstantMotion, useMediaQuery } from "../lib/media";
 import { openProfileEvent } from "../lib/profile-overlay";
@@ -718,6 +719,7 @@ const panelModules = [
   () => import("./suggestion-list"),
   () => import("./login-prompt"),
   mapMenuPart.load,
+  transitPart.load,
 ];
 let panelsPreloaded = false;
 // Settled once the map is up (`onMapReady`), so the panels' code doesn't

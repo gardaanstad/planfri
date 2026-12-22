@@ -402,7 +402,9 @@ variant); never use `@media (hover)` by hand.
   motion too), beside a `text-sm muted` line ending " …" ("Henter profilen
   …"); centred when it stands for a whole page.
 - **The map** while it loads: a pulsing building icon over `surface-muted`,
-  with "Laster kartet …".
+  with "Laster kartet …". Where the browser can't draw it (no WebGL), an
+  empty state in its place says so ("Kartet kan ikke vises her") and what to
+  try; the list and the rest go on.
 - **A busy button** keeps its place and says what's happening ("Sletter …",
   "Logger ut …").
 

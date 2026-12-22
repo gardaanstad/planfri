@@ -359,6 +359,16 @@ export function areaInSight(points: XY[], view: Box) {
   return polygonArea(clipPolygon(points, view)) / total;
 }
 
+/** What lies over a map's left and bottom edges (the list, a sheet), in pixels. */
+export type Covered = { left: number; bottom: number };
+/** What of a view is in sight, clear of what covers it, in its pixels. */
+export const sightOf = ({ width, height }: { width: number; height: number }, { left, bottom }: Covered): Box => [
+  Math.min(left, width),
+  0,
+  width,
+  Math.max(0, height - bottom),
+];
+
 /** What lies under the pointer, for each kind of thing on the map that answers it. */
 export type Pointer<T> = {
   /** What's under a point of the map's container. */

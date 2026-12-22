@@ -9,6 +9,7 @@
  * and a press picks its stretch between the stations either side. A station
  * picked under what shows it moves out beside it.
  */
+import { LoaderCircle } from "lucide-react";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import type { Point } from "../lib/data";
 import { reducedMotion } from "../lib/media";
@@ -21,7 +22,7 @@ import { loadSections, sectionAt } from "../lib/transit-sections";
 import { transitStrandSpacing, transitStrandWidths } from "../lib/transit";
 import type { GlMap } from "./gl-map/gl-map";
 import { factorAt } from "./gl-map/images";
-import { buildingCorridors, drawnEdge, drawnSpeedEdge, type SpeedCorridor, speedCorridors, type TransitCorridor, transitCorridors, transitLook } from "./gl-transit";
+import { buildingCorridors, drawnEdge, drawnSpeedEdge, mayLieIn, type SpeedCorridor, speedCorridors, type TransitCorridor, transitCorridors, transitLook } from "./gl-transit";
 import { TransitMarks, transitMarkPoints } from "./gl-transit-marks";
 import type { TransitLayer, TransitStation } from "./map-transit";
 import { mapTooltip, type MapTooltip } from "./map-tooltip";
@@ -43,55 +44,39 @@ export type GlTransitPointer = {
 const easeOut = (t: number) => 1 - (1 - t) ** 4;
 const noIds: string[] = [];
 
-export function useGlTransit(
-  map: GlMap | null,
-  /** Filled with what answers the pointer over the layer, while it's on. */
-  pointerRef: RefObject<GlTransitPointer | null>,
-  options: {
-    transit: TransitLayer | undefined;
-    on: boolean;
-    tone: TransitTone;
-    quiet: boolean;
-    /** Whether the network's read and drawn (the root's `data-transit-network`), or null while the layer's off. */
-    onNetwork?: (state: "loading" | "loaded" | null) => void;
-  },
-) {
-  const { transit, on, tone, quiet } = options;
-  const onNetwork = useRef(options.onNetwork);
+export type GlTransitProps = {
+  /** The map it's drawn on, once made. */
+  map: GlMap | null;
+  /** Filled with what answers the pointer over the layer, while it's up. */
+  pointerRef: RefObject<GlTransitPointer | null>;
+  transit: TransitLayer;
+  tone: TransitTone;
+  quiet: boolean;
+  /** Whether the network's read and drawn (the root's `data-transit-network`), or null once the layer's gone. */
+  onNetwork?: (state: "loading" | "loaded" | null) => void;
+};
+
+/** The layer, on the map while this is rendered; over the map, whether its vehicles are on their way. */
+export function GlTransit({ map, pointerRef, transit, tone, quiet, ...props }: GlTransitProps) {
+  const onNetwork = useRef(props.onNetwork);
   useEffect(() => {
-    onNetwork.current = options.onNetwork;
+    onNetwork.current = props.onNetwork;
   });
   const [network, setNetwork] = useState<{ corridors: TransitCorridor[]; marks: TransitMarks; index: TransitNetworkIndex | null } | null>(null);
-  const handlers = useRef({
-    onSelect: transit?.onSelect,
-    cover: transit?.cover,
-    lines: transit?.lines ?? null,
-    selected: transit?.selectedId ?? null,
-    projects: transit?.projects ?? null,
-    onProject: transit?.onProject,
-    tone,
-  });
+  const handlers = useRef({ transit, tone });
   useEffect(() => {
-    handlers.current = {
-      onSelect: transit?.onSelect,
-      cover: transit?.cover,
-      lines: transit?.lines ?? null,
-      selected: transit?.selectedId ?? null,
-      projects: transit?.projects ?? null,
-      onProject: transit?.onProject,
-      tone,
-    };
+    handlers.current = { transit, tone };
   });
   // The railways being built, in either view: in the speed view in their
   // limits' colours, else in their modes'.
-  const speedView = on && Boolean(transit?.speeds);
+  const speedView = Boolean(transit.speeds);
   const [building, setBuilding] = useState<SpeedCorridor[] | null>(null);
   const buildingRef = useRef(building);
   useEffect(() => {
     buildingRef.current = building;
   });
   useEffect(() => {
-    if (!map || !on) return;
+    if (!map) return;
     let gone = false;
     buildingCorridors(tone, speedView).then(
       (corridors) => {
@@ -104,14 +89,14 @@ export function useGlTransit(
     return () => {
       gone = true;
     };
-  }, [map, on, tone, speedView]);
+  }, [map, tone, speedView]);
   useEffect(() => {
-    if (!map || !on) return;
+    if (!map) return;
     return () => {
       map.setTransit(null, "building");
       setBuilding(null);
     };
-  }, [map, on]);
+  }, [map]);
   // The speed view's corridors while it's on, in the tone's colours.
   const [speeds, setSpeeds] = useState<SpeedCorridor[] | null>(null);
   const speedsRef = useRef(speeds);
@@ -147,9 +132,9 @@ export function useGlTransit(
   const vehicleOpen = useRef(false);
   const [vehiclesLoading, setVehiclesLoading] = useState(false);
 
-  // The network, read once it's first on, and kept drawn (hidden) while its lines are off.
+  // The network, read (once a visit) and drawn.
   useEffect(() => {
-    if (!map || !on) return;
+    if (!map) return;
     let gone = false;
     const ended = new AbortController();
     let made: TransitMarks | null = null;
@@ -176,12 +161,12 @@ export function useGlTransit(
       map.setTransit(null);
       onNetwork.current?.(null);
     };
-  }, [map, on]);
+  }, [map]);
 
   // Marks as the layer stands: lines brought out by the panel, else a picked stretch's; the picked and hovered stations.
-  const highlight = transit?.highlight ?? (vehicleLine ? [vehicleLine] : null) ?? transit?.kept ?? null;
+  const highlight = transit.highlight ?? (vehicleLine ? [vehicleLine] : null) ?? transit.kept ?? null;
   const highlightKey = highlight?.join() ?? "";
-  const pickedStops = transit?.picked ?? noIds;
+  const pickedStops = transit.picked ?? noIds;
   const pickedKey = pickedStops.join();
   useEffect(() => {
     if (!map || !network) return;
@@ -206,29 +191,32 @@ export function useGlTransit(
   useEffect(() => {
     highlightKeyRef.current = highlightKey;
   });
-  const lines = transit?.lines ?? null;
-  const vehiclesOn = on && (transit?.vehicles ?? true);
+  const lines = transit.lines ?? null;
+  const vehiclesOn = transit.vehicles ?? true;
   useEffect(() => {
     if (!map || !vehiclesOn || !lines) return;
-    const made = showVehicles(glVehicleHost(map), lines, {
-      // An open vehicle brings its line out, if the layer draws it: a bus's has nothing to show.
-      onPick: (vehicle) => {
-        vehicleOpen.current = Boolean(vehicle);
-        setVehicleLine(vehicle && lines.has(vehicle.line) ? vehicle.line : null);
-      },
-      onLoading: setVehiclesLoading,
+    // In a task after the network's: their canvas and its programs take a while to make.
+    const soon = window.setTimeout(() => {
+      const made = showVehicles(glVehicleHost(map), lines, {
+        // An open vehicle brings its line out, if the layer draws it: a bus's has nothing to show.
+        onPick: (vehicle) => {
+          vehicleOpen.current = Boolean(vehicle);
+          setVehicleLine(vehicle && lines.has(vehicle.line) ? vehicle.line : null);
+        },
+        onLoading: setVehiclesLoading,
+      });
+      vehicles.current = made;
+      made.fade(highlightKeyRef.current ? highlightKeyRef.current.split(",") : null);
     });
-    vehicles.current = made;
-    made.fade(highlightKeyRef.current ? highlightKeyRef.current.split(",") : null);
     return () => {
-      made.stop();
+      window.clearTimeout(soon);
+      vehicles.current?.stop();
       vehicles.current = null;
       vehicleOpen.current = false;
       setVehicleLine(null);
       setVehiclesLoading(false);
     };
   }, [map, vehiclesOn, lines]);
-
 
   // The pointer over the layer.
   useEffect(() => {
@@ -243,7 +231,7 @@ export function useGlTransit(
     // The project each railway being built is, matched once per list of projects.
     let matched: { projects: ListProject[]; lines: Map<number, string> } | null = null;
     const projectOf = (corridor: SpeedCorridor) => {
-      const projects = handlers.current.projects;
+      const { projects } = handlers.current.transit;
       const all = buildingRef.current;
       if (corridor.line == null || !projects || !all) return null;
       if (matched?.projects !== projects)
@@ -263,6 +251,7 @@ export function useGlTransit(
       for (const corridor of all) {
         if (view.zoom < speedMinZoom[corridor.mode]) continue;
         const half = factorAt(speedWidths[corridor.mode], view.zoom) / 2 + reach;
+        if (!mayLieIn(corridor, world[0] - half / view.scale, world[1] - half / view.scale, world[0] + half / view.scale, world[1] + half / view.scale)) continue;
         const line: XY[] = [];
         for (let i = 0; i < corridor.points.length; i += 2) line.push([corridor.points[i], corridor.points[i + 1]]);
         const distance = distanceToPath(world, line, false) * view.scale;
@@ -283,6 +272,7 @@ export function useGlTransit(
         const spacing = factorAt(transitStrandSpacing(corridor.mode), view.zoom);
         const width = factorAt(transitStrandWidths[corridor.mode], view.zoom);
         const half = ((corridor.strands.length - 1) * spacing + width) / 2 + reach;
+        if (!mayLieIn(corridor, world[0] - half / view.scale, world[1] - half / view.scale, world[0] + half / view.scale, world[1] + half / view.scale)) continue;
         const line: XY[] = [];
         for (let i = 0; i < corridor.points.length; i += 2) line.push([corridor.points[i], corridor.points[i + 1]]);
         const distance = distanceToPath(world, line, false) * view.scale;
@@ -392,7 +382,7 @@ export function useGlTransit(
             content: marks.named.has(station.id) ? null : () => stationTooltip(station),
             station: station.id,
           });
-        hoverOn(corridor?.lines.length ? { key: `lines:${corridor.lines.join()}`, at: here, content: () => linesTooltip(corridor.lines, handlers.current.lines) } : null);
+        hoverOn(corridor?.lines.length ? { key: `lines:${corridor.lines.join()}`, at: here, content: () => linesTooltip(corridor.lines, handlers.current.transit.lines ?? null) } : null);
       },
       press(at) {
         const pressed = ++presses;
@@ -400,13 +390,14 @@ export function useGlTransit(
         if (vehicles.current?.press(at)) return;
         const station = stationOf(at);
         picked.current = station?.point ?? null;
-        if (station) return handlers.current.onSelect?.(station);
+        const { transit } = handlers.current;
+        if (station) return transit.onSelect?.(station);
         // In the line view, what runs over what's being built.
         const running = speedsRef.current ? null : corridorAt(at);
         const stretch = running ? null : speedAt(at);
         // A railway being built opens its project.
         const project = stretch?.building ? projectOf(stretch) : null;
-        if (project && handlers.current.onProject) return handlers.current.onProject(project.id);
+        if (project && transit.onProject) return transit.onProject(project.id);
         const corridor = running ?? stretch;
         if (corridor?.section != null) {
           const { section, mode } = corridor;
@@ -417,12 +408,12 @@ export function useGlTransit(
               const stretch = sectionAt(sections, section, mode, point);
               if (!stretch) return;
               picked.current = stretch.point;
-              handlers.current.onSelect?.(stretch);
+              handlers.current.transit.onSelect?.(stretch);
             })
             .catch(() => {});
           return;
         }
-        if (handlers.current.selected) handlers.current.onSelect?.(null);
+        if (transit.selectedId) transit.onSelect?.(null);
       },
       // A press on a project or candidate closes an open vehicle's card.
       pressedOther: () => vehicles.current?.close(),
@@ -463,13 +454,13 @@ export function useGlTransit(
   // A station or stretch picked under what shows it (a sheet, a panel over
   // the map's edge) moves out beside it, or above it where there's no room
   // beside (phones), as the panel comes in.
-  const selectedId = transit?.selectedId ?? null;
+  const selectedId = transit.selectedId ?? null;
   useEffect(() => {
     const point = picked.current;
     picked.current = null;
     if (!map || !point || !selectedId) return;
     const frame = requestAnimationFrame(() => {
-      const box = handlers.current.cover?.();
+      const box = handlers.current.transit.cover?.();
       if (!box) return;
       const view = map.container.getBoundingClientRect();
       const [sx, sy] = map.surface.project(point);
@@ -487,6 +478,17 @@ export function useGlTransit(
     return () => cancelAnimationFrame(frame);
   }, [map, selectedId]);
 
-  return vehiclesLoading;
+  return (
+    vehiclesLoading && (
+      <div
+        className="pointer-events-none absolute top-18.75 left-1/2 z-650 flex -translate-x-1/2 animate-backdrop-in items-center gap-2 rounded-full border border-border bg-surface py-1.5 pr-3 pl-2.5 text-xs text-muted shadow-popover max-sm:top-16"
+        role="status"
+        data-vehicles-loading=""
+      >
+        <LoaderCircle className="animate-spin" size={14} aria-hidden="true" />
+        Henter kjøretøy …
+      </div>
+    )
+  );
 }
 

@@ -1,0 +1,513 @@
+/**
+ * The base map's labels: which show, clear of each other and of what lies
+ * on the map (its groups and dots, the transit layer's marks), and their
+ * coming and going.
+ *
+ * A tile carries its labels laid out at each half zoom step (a `LabelSet`
+ * each here), and every label comes and goes in its own time (fades.ts). So whatever changes which show, a step, a tile in,
+ * a group over a name, fades just those that change. A name that a tile or
+ * a step hands on to the next (the same name at the same place) stays as it
+ * was, and while a tile loads the names of the one it replaces stay up, so
+ * the map isn't emptied of names at each zoom step it passes.
+ */
+import { type BatchDef, textStride, type TileHeader, type Tone } from "../../lib/baked-tiles";
+import { type Box, BoxGrid } from "./boxes";
+import { type Camera, cornerOf, tileTransform } from "./camera";
+import type { Fades } from "./fades";
+import { drawRange, dropMesh, type Layout, makeMesh, type Mesh, newTexture, type Program, type Px, bindTexture } from "./gl";
+import type { BatchLooks } from "./looks";
+import { type Plate, type PlateLayer, platePadding } from "./plates";
+import type { GpuTile, TileSource, TileView } from "./tiles";
+
+/**
+ * Something the base map's labels keep clear of, the map's groups and dots:
+ * where it stands on the world (zoom 0's pixels), and its box round that
+ * point on screen, in CSS pixels.
+ */
+export type Mark = [x: number, y: number, x1: number, y1: number, x2: number, y2: number];
+
+const layout: Layout = {
+  stride: textStride,
+  attributes: {
+    a_anchor: [2, "SHORT", 0],
+    a_offset: [2, "SHORT", 4],
+    a_tex: [2, "UNSIGNED_SHORT", 8],
+    a_label: [1, "UNSIGNED_SHORT", 12],
+    a_batch: [1, "UNSIGNED_SHORT", 14],
+  },
+};
+
+/** A set's texture, its width and height in labels: 1024 across at most (shaders.ts's `textVertex`). */
+const rows = (labels: number) => (labels <= 1024 ? [Math.max(1, labels), 1] : [1024, Math.ceil(labels / 1024)]);
+
+/** A tile's labels at one of its steps. */
+type LabelSet = {
+  tile: GpuTile;
+  step: number;
+  mesh: Mesh | null;
+  /**
+   * Four numbers a label, as the shader reads them: whether it shows (1) or
+   * goes (0), its shift to another of its anchors (x and y, 24px units),
+   * and when it began to show, or will be gone (fades.ts).
+   */
+  values: Float32Array;
+  texture: WebGLTexture;
+  changed: boolean;
+  /** Labels showing, and when the last of its fades ends. */
+  showing: number;
+  until: number;
+};
+/** Labels kept up in the places of tiles still loading: those places, by tile, and each label's on the world (zoom 0's pixels) with its box round it on screen. */
+type Held = { places: Set<string>; labels: { x: number; y: number; box: Box }[] };
+/** What a placing makes of a set's labels: shown or not, and shifted, three numbers a label. */
+type Placing = Map<LabelSet, Float32Array>;
+
+/** The labels the plates are placed after, as the style orders them: over the names of suburbs and villages, under those of towns and cities (road-style.ts's `withRoadSignsOrdered`). */
+const platesUnder = "place_town";
+/** The layers whose names the map's groups may carry themselves. */
+const cityLayers = new Set(["place_city", "place_city_large", "place_town"]);
+/** Labels of one layer with one name this near each other, in pixels, are the same place's: one takes over from the other, or is left out beside it. */
+const sameName = 40;
+/** Between placings while the map zooms and nothing else changes, in milliseconds: the names' places among the marks shift with the zoom. */
+const placedEvery = 100;
+
+/** The deepest of a tile's label steps at or above a zoom (MapLibre's): its own, its half step, and the deepest tiles' on past them. */
+function stepAt({ steps }: TileHeader, zoom: number) {
+  let at = 0;
+  for (const [index, step] of steps.entries()) if (step.zoom <= zoom + 1e-6) at = index;
+  return at;
+}
+
+/** A step's labels laid out: each one's index, and where its entry in `placed` starts (`TileHeader`). */
+function* laidOut(placed: readonly number[]) {
+  for (let at = 0; at < placed.length; at += 6 + placed[at + 5] * 6) yield [placed[at], at] as const;
+}
+
+export class LabelLayer {
+  private sets = new Map<GpuTile, (LabelSet | undefined)[]>();
+  /** Those with a label to be seen. */
+  private live = new Set<LabelSet>();
+  private names = new Set<string>();
+  private marks: Mark[] = [];
+  private marksVersion = 0;
+  /** What labels were last placed for, at what zoom and when. */
+  private placedFor = "";
+  private placedZoom = NaN;
+  private placedAt = -Infinity;
+  /** Whether the view has been drawn whole once: its first labels come at once, with it. */
+  private shownOnce = false;
+
+  constructor(
+    private gl: WebGL2RenderingContext,
+    private program: Program,
+    private plates: PlateLayer,
+    private fades: Fades,
+  ) {}
+
+  /** City labels the map's groups name, and boxes its groups and dots take: labels under them hide. */
+  setHidden(names: Set<string>, marks: Mark[]) {
+    this.names = names;
+    this.marks = marks;
+    this.marksVersion++;
+  }
+
+  /** A tile's labels let go of, as it goes. */
+  drop(tile: GpuTile) {
+    for (const set of this.sets.get(tile) ?? []) {
+      if (!set) continue;
+      dropMesh(this.gl, set.mesh);
+      this.gl.deleteTexture(set.texture);
+      this.live.delete(set);
+    }
+    this.sets.delete(tile);
+  }
+
+  /** A tile's labels at a step, their letters put on the GPU as they're first shown. */
+  private setOf(tile: GpuTile, step: number) {
+    let own = this.sets.get(tile);
+    if (!own) this.sets.set(tile, (own = []));
+    let set = own[step];
+    if (!set) {
+      const part = tile.steps[step];
+      set = {
+        tile,
+        step,
+        mesh: part.letters && makeMesh(this.gl, this.program, layout, part.letters),
+        values: new Float32Array(4 * rows(tile.header.labels.length).reduce((width, height) => width * height)),
+        texture: newTexture(this.gl, false),
+        changed: true,
+        showing: 0,
+        until: 0,
+      };
+      // Gone long ago.
+      for (let i = 3; i < set.values.length; i += 4) set.values[i] = -1e9;
+      part.letters = null;
+      own[step] = set;
+    }
+    return set;
+  }
+
+  /** How much of a label shows at a time, 0 to 1. */
+  private opacity({ values }: LabelSet, label: number, now: number) {
+    return this.fades.opacity(values[label * 4] === 1, values[label * 4 + 3], now);
+  }
+
+  // -------------------------------------------------------------------------
+  // Placing them.
+
+  /**
+   * Places the labels anew where something they depend on has changed: the
+   * tiles or their step, what's still loading, the marks and the plates; and
+   * as the map zooms, the overview's, whose places among the marks shift
+   * (the street map's are placed for the step's size, whatever the zoom
+   * within it).
+   */
+  update(view: TileView, camera: Camera, tone: Tone, streets: { looks: BatchLooks; batches: readonly BatchDef[] }, moving: boolean) {
+    const zoom = camera.zoom - 1;
+    const key = [
+      ...view.drawn.map((tile) => `${tile.name}@${stepAt(tile.header, zoom)}`).sort(),
+      ...[...view.pending].map(([name, above]) => `${name}<${above?.name ?? ""}`).sort(),
+      tone,
+      this.marksVersion,
+      this.plates.version,
+    ].join(" ");
+    const now = this.fades.now();
+    if (key === this.placedFor) {
+      const still = camera.zoom === this.placedZoom || !view.drawn.some((tile) => !tile.header.placeInView);
+      if (still || (moving && now - this.placedAt < placedEvery)) return;
+    }
+    this.placedFor = key;
+    this.placedZoom = camera.zoom;
+    this.placedAt = now;
+
+    const placing: Placing = new Map();
+    const held = this.hold(view, zoom, placing);
+    const plates = this.plates.ready(tone);
+    const deep = view.drawn.filter((tile) => tile.header.placeInView);
+    this.placeBaked(view, camera, placing, held, deep.length ? null : plates);
+    if (deep.length) this.placeStreets(deep, zoom, placing, held, plates, streets);
+    this.commit(placing, now, 2 ** camera.zoom);
+    if (view.complete) this.shownOnce = true;
+  }
+
+  private want(placing: Placing, tile: GpuTile, step: number) {
+    const set = this.setOf(tile, step);
+    let wanted = placing.get(set);
+    if (!wanted) placing.set(set, (wanted = new Float32Array(tile.header.labels.length * 3)));
+    return wanted;
+  }
+
+  /**
+   * The labels up in the places of tiles still loading, kept up: those of
+   * the tiles zoomed in or out from. Not once the view is more than a zoom
+   * out from where they were laid out, where they'd crowd.
+   */
+  private hold({ z, pending }: TileView, zoom: number, placing: Placing): Held {
+    const held: Held = { places: new Set(), labels: [] };
+    if (!pending.size) return held;
+    for (const { tile, step, values, showing } of this.live) {
+      const { header, key } = tile;
+      const { zoom: laidAt, placed } = header.steps[step];
+      if (!showing || laidAt > zoom + 1.25) continue;
+      for (const [label, at] of laidOut(placed)) {
+        if (!values[label * 4]) continue;
+        const { x, y, name, layer } = header.labels[label];
+        // In tiles of its own zoom, then of the view's.
+        const tx = key.x + x / header.extent;
+        const ty = key.y + y / header.extent;
+        const place = `${z}/${Math.floor(tx * 2 ** (z - key.z))}/${Math.floor(ty * 2 ** (z - key.z))}`;
+        if (!pending.has(place) || (cityLayers.has(layer) && this.names.has(name))) continue;
+        const dx = values[label * 4 + 1];
+        const dy = values[label * 4 + 2];
+        this.want(placing, tile, step).set([1, dx, dy], label * 3);
+        held.places.add(place);
+        // Its box at the anchor it's at: its first, or the one it was shifted to.
+        let o = at + 1;
+        for (let k = 1; (dx || dy) && k <= placed[at + 5]; k++) if (Math.fround(placed[at + k * 6]) === dx && Math.fround(placed[at + k * 6 + 1]) === dy) o = at + 2 + k * 6;
+        const world = 256 / 2 ** key.z;
+        held.labels.push({ x: tx * world, y: ty * world, box: [placed[o], placed[o + 1], placed[o + 2], placed[o + 3]] });
+      }
+    }
+    return held;
+  }
+
+  /**
+   * The overview's labels, placed among each other as it was baked: all but
+   * those the map's groups name, and those under its marks unless another of
+   * their anchors is clear of them and of the labels shown, as MapLibre
+   * would move them. Also those of its tiles standing in for one loading
+   * whose place has no names up. Then the plates, if they're the overview's.
+   */
+  private placeBaked({ drawn, pending }: TileView, camera: Camera, placing: Placing, held: Held, plates: Plate[] | null) {
+    const standIns = new Map<GpuTile, Box[]>();
+    for (const [name, above] of pending) {
+      if (!above || above.header.placeInView || held.places.has(name)) continue;
+      const [z, x, y] = name.split("/").map(Number);
+      const size = 2 ** (above.key.z - z) * above.header.extent;
+      const left = x * size - above.key.x * above.header.extent;
+      const top = y * size - above.key.y * above.header.extent;
+      standIns.set(above, [...(standIns.get(above) ?? []), [left, top, left + size, top + size]]);
+    }
+    const baked = drawn.filter((tile) => !tile.header.placeInView);
+    if (!baked.length && !standIns.size && !plates) return;
+    const { left, top, scale } = cornerOf(camera);
+    const marks = new BoxGrid();
+    for (const [x, y, x1, y1, x2, y2] of this.marks) marks.add([x * scale - left + x1, y * scale - top + y1, x * scale - left + x2, y * scale - top + y2]);
+    const shown = new BoxGrid();
+    /** Those under a mark, with others of their anchors to try once the rest are placed. */
+    const crowded: { wanted: Float32Array; label: number; at: number; x: number; y: number; placed: readonly number[] }[] = [];
+    for (const [tile, parts] of [...baked.map((tile) => [tile, null] as const), ...standIns]) {
+      const { header } = tile;
+      const step = stepAt(header, camera.zoom - 1);
+      const { placed } = header.steps[step];
+      const wanted = this.want(placing, tile, step);
+      const t = tileTransform(camera, tile.key, header.extent);
+      for (const [label, at] of laidOut(placed)) {
+        const { name, layer, x: lx, y: ly } = header.labels[label];
+        if (cityLayers.has(layer) && this.names.has(name)) continue;
+        if (parts && !parts.some((part) => lx >= part[0] && ly >= part[1] && lx < part[2] && ly < part[3])) continue;
+        const x = t.x + lx * t.perUnit;
+        const y = t.y + ly * t.perUnit;
+        const box: Box = [x + placed[at + 1], y + placed[at + 2], x + placed[at + 3], y + placed[at + 4]];
+        if (marks.free(box)) {
+          wanted[label * 3] = 1;
+          shown.add(box);
+        } else if (placed[at + 5]) crowded.push({ wanted, label, at, x, y, placed });
+      }
+    }
+    for (const { wanted, label, at, x, y, placed } of crowded)
+      for (let o = at + 6, k = placed[at + 5]; k > 0; o += 6, k--) {
+        const box: Box = [x + placed[o + 2], y + placed[o + 3], x + placed[o + 4], y + placed[o + 5]];
+        if (!marks.free(box) || !shown.free(box)) continue;
+        wanted.set([1, placed[o], placed[o + 1]], label * 3);
+        shown.add(box);
+        break;
+      }
+    if (!plates) return;
+    // After the labels, clear of them and of the marks.
+    this.plates.show(
+      plates.filter((plate) => {
+        const box = plateBox(plate, plate.x * scale - left, plate.y * scale - top);
+        if (!marks.free(box) || !shown.free(box)) return false;
+        shown.add(box);
+        return true;
+      }),
+    );
+  }
+
+  /**
+   * The street map's labels, placed in the view: those of every tile drawn,
+   * at their step, most important first (labels shown before ahead of the
+   * rest), each kept clear of those placed and of the map's groups and
+   * dots; a point label tries its other anchors where its first is taken.
+   * Placed on the world at the step's size, so placing again is only needed
+   * as the step, the tiles or the marks change, not as the map zooms within
+   * a step or pans.
+   */
+  private placeStreets(
+    tiles: GpuTile[],
+    zoom: number,
+    placing: Placing,
+    held: Held,
+    plates: Plate[],
+    { looks, batches }: { looks: BatchLooks; batches: readonly BatchDef[] },
+  ) {
+    // Every tile of a zoom has the same steps.
+    const step = stepAt(tiles[0].header, zoom);
+    const stepZoom = tiles[0].header.steps[step].zoom;
+    const scale = 2 ** (stepZoom + 1);
+    const grid = new BoxGrid();
+    for (const [x, y, x1, y1, x2, y2] of this.marks) grid.add([x * scale + x1, y * scale + y1, x * scale + x2, y * scale + y2]);
+    for (const { x, y, box } of held.labels) grid.add([x * scale + box[0], y * scale + box[1], x * scale + box[2], y * scale + box[3]]);
+    /** `layer`: the style's layer it's placed in, from the top (the plates between two); `kept`: up already. */
+    type Entry = { layer: number; kept: boolean; order: number; id: string; x: number; y: number } & (
+      | { plate: Plate }
+      | { plate?: undefined; name: string; wanted: Float32Array; label: number; at: number; placed: readonly number[] }
+    );
+    const entries: Entry[] = [];
+    // The plates, after the towns' and cities' names, before every other's.
+    const under = batches.find((batch) => batch.layer === platesUnder);
+    const plateLayer = under ? 1000 - Math.floor(under.order / 1000) + 0.5 : -1;
+    for (const plate of plates)
+      entries.push({ layer: plateLayer, kept: false, order: plate.rank, id: `${plate.id}|${plate.x}|${plate.y}`, x: plate.x * scale, y: plate.y * scale, plate });
+    // Labels of layers not shown at this zoom take no room.
+    const unseen = new Set(batches.flatMap((batch, row) => (batch.kind === "text" && !looks.shows(row) ? batch.layer : [])));
+    for (const tile of tiles) {
+      const { header, key, name: tileName } = tile;
+      const { placed } = header.steps[step];
+      const wanted = this.want(placing, tile, step);
+      const unit = (512 * 2 ** (stepZoom - key.z)) / header.extent;
+      const up = (this.sets.get(tile) ?? []).filter((set) => set?.showing);
+      for (const [label, at] of laidOut(placed)) {
+        const { name, layer, x, y, order = 0 } = header.labels[label];
+        if (unseen.has(layer) || (cityLayers.has(layer) && this.names.has(name))) continue;
+        entries.push({
+          layer: Math.floor(order / 1e7),
+          kept: up.some((set) => set!.values[label * 4]),
+          order,
+          id: `${tileName}|${label}`,
+          x: (key.x * header.extent + x) * unit,
+          y: (key.y * header.extent + y) * unit,
+          name: `${layer}|${name}`,
+          wanted,
+          label,
+          at,
+          placed,
+        });
+      }
+    }
+    // Layer by layer; within one, those shown before first, so labels stay
+    // put as tiles come and go.
+    entries.sort((a, b) => a.layer - b.layer || Number(b.kept) - Number(a.kept) || a.order - b.order || (a.id < b.id ? -1 : 1));
+    const shown: Plate[] = [];
+    // Where each name is up already: some places are on OpenStreetMap twice.
+    const named = new Map<string, [x: number, y: number][]>();
+    for (const entry of entries) {
+      const { x, y, plate } = entry;
+      if (plate) {
+        const box = plateBox(plate, x, y);
+        if (!grid.free(box)) continue;
+        grid.add(box);
+        shown.push(plate);
+        continue;
+      }
+      // Its first anchor, then its others, each one's box after its shift.
+      const { name, placed, at, wanted, label } = entry;
+      const alike = named.get(name) ?? [];
+      if (alike.some((other) => Math.hypot(other[0] - x, other[1] - y) < sameName)) continue;
+      for (let k = 0; k <= placed[at + 5]; k++) {
+        const o = k ? at + 2 + k * 6 : at + 1;
+        const box: Box = [x + placed[o], y + placed[o + 1], x + placed[o + 2], y + placed[o + 3]];
+        if (!grid.free(box)) continue;
+        grid.add(box);
+        wanted.set([1, k ? placed[o - 2] : 0, k ? placed[o - 1] : 0], label * 3);
+        named.set(name, [...alike, [x, y]]);
+        break;
+      }
+    }
+    this.plates.show(shown);
+  }
+
+  // -------------------------------------------------------------------------
+  // Their coming and going.
+
+  /** Turns the labels to what a placing wants of them: those going first, then those coming, each taking over from the same name going near it. */
+  private commit(placing: Placing, now: number, scale: number) {
+    /** Names going but still seen, by layer and name: where on the world, and of which set. */
+    const going = new Map<string, { set: LabelSet; label: number; x: number; y: number }[]>();
+    const idOf = ({ tile: { header } }: LabelSet, label: number) => `${header.labels[label].layer}|${header.labels[label].name}`;
+    const worldOf = ({ tile: { key, header } }: LabelSet, label: number) => {
+      const size = 256 / 2 ** key.z;
+      return { x: (key.x + header.labels[label].x / header.extent) * size, y: (key.y + header.labels[label].y / header.extent) * size };
+    };
+    for (const set of this.live) {
+      const wanted = placing.get(set);
+      const { values } = set;
+      for (let label = 0; label < set.tile.header.labels.length; label++) {
+        if (values[label * 4] && !wanted?.[label * 3]) {
+          values[label * 4 + 3] = this.fades.turned(false, this.opacity(set, label, now), now);
+          values[label * 4] = 0;
+          set.showing--;
+          set.changed = true;
+          set.until = Math.max(set.until, values[label * 4 + 3]);
+        }
+        if (values[label * 4] || values[label * 4 + 3] <= now) continue;
+        const id = idOf(set, label);
+        const list = going.get(id);
+        const one = { set, label, ...worldOf(set, label) };
+        if (list) list.push(one);
+        else going.set(id, [one]);
+      }
+    }
+    for (const [set, wanted] of placing) {
+      const { values } = set;
+      for (let label = 0; label * 3 < wanted.length; label++) {
+        if (!wanted[label * 3]) continue;
+        const at = label * 4;
+        const dx = Math.fround(wanted[label * 3 + 1]);
+        const dy = Math.fround(wanted[label * 3 + 2]);
+        if (!values[at]) {
+          let from = this.shownOnce ? this.opacity(set, label, now) : 1;
+          const alike = going.get(idOf(set, label));
+          if (alike) {
+            const { x, y } = worldOf(set, label);
+            for (const other of alike) {
+              if (other.set === set || Math.hypot(other.x - x, other.y - y) * scale > sameName) continue;
+              from = Math.max(from, this.opacity(other.set, other.label, now));
+              other.set.values[other.label * 4 + 3] = now;
+              other.set.changed = true;
+            }
+          }
+          values[at] = 1;
+          values[at + 3] = this.fades.turned(true, from, now);
+          set.showing++;
+          set.until = Math.max(set.until, values[at + 3] + this.fades.length);
+        } else if (values[at + 1] === dx && values[at + 2] === dy) continue;
+        values[at + 1] = dx;
+        values[at + 2] = dy;
+        set.changed = true;
+      }
+      if (set.showing) this.live.add(set);
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Drawing them.
+
+  /** Draws every label to be seen, halos under letters; says whether any is still fading. `keep` is told each tile with some. */
+  draw(camera: Camera, px: Px, sources: Record<TileSource, { looks: BatchLooks; atlas: WebGLTexture | null; size: { width: number; height: number } }>, keep: (tile: GpuTile) => void) {
+    const { gl } = this;
+    const { program, uniforms } = this.program;
+    const now = this.fades.now();
+    let fading = false;
+    let bound: TileSource | null = null;
+    gl.useProgram(program);
+    gl.uniform2fv(uniforms.u_px, px);
+    this.fades.set(gl, uniforms.u_clock, now);
+    gl.uniform1i(uniforms.u_labels, 1);
+    for (const set of this.live) {
+      if (!set.showing && now >= set.until) {
+        this.live.delete(set);
+        continue;
+      }
+      const { tile, mesh } = set;
+      keep(tile);
+      if (now < set.until) fading = true;
+      const { looks, atlas, size } = sources[tile.source];
+      if (!mesh || !atlas) continue;
+      if (bound !== tile.source) {
+        bound = tile.source;
+        bindTexture(gl, 0, atlas, uniforms.u_atlas);
+        gl.uniform2f(uniforms.u_atlas_size, size.width, size.height);
+        looks.looks.use(uniforms);
+      }
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, set.texture);
+      if (set.changed) {
+        set.changed = false;
+        const [width, height] = rows(tile.header.labels.length);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, width, height, 0, gl.RGBA, gl.FLOAT, set.values);
+      }
+      const t = tileTransform(camera, tile.key, tile.header.extent);
+      gl.uniform2f(uniforms.u_scale, t.perUnit * px[0], t.perUnit * px[1]);
+      gl.uniform2f(uniforms.u_offset, t.x * px[0] - 1, 1 + t.y * px[1]);
+      gl.bindVertexArray(mesh.vao);
+      // Its layers' letters lie one after another: drawn as one, those the zoom shows.
+      const { draws } = tile.steps[set.step];
+      for (const halo of [1, 0]) {
+        gl.uniform1i(uniforms.u_halo, halo);
+        for (let i = 0; i < draws.length; ) {
+          let count = 0;
+          let j = i;
+          for (; j < draws.length && looks.shows(draws[j].batch); j++) count += draws[j].count;
+          if (count) drawRange(gl, mesh, draws[i].first, count);
+          i = j + 1;
+        }
+      }
+    }
+    gl.bindVertexArray(null);
+    return fading;
+  }
+}
+
+const plateBox = ({ w, h }: Plate, x: number, y: number): Box => [x - w / 2 - platePadding, y - h / 2 - platePadding, x + w / 2 + platePadding, y + h / 2 + platePadding];

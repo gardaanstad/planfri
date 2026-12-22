@@ -17,15 +17,13 @@
 import { gzipSync } from "node:zlib";
 import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { VectorTile } from "@mapbox/vector-tile";
-import Pbf from "pbf";
 import sharp from "sharp";
-import { type Manifest, streetsFile } from "../app/lib/baked-tiles";
+import { atlasFile, lettersFile, type Manifest, streetsFile } from "../app/lib/baked-tiles";
 import { BatchTable } from "../app/components/gl-map/vector/batches";
 import { type Candidate, type Placed, placeStep, shape, shapingFont } from "../app/components/gl-map/vector/labels";
 import { isVectorLayer } from "../app/components/gl-map/vector/style";
-import { type TileGeometry, tileGeometry, writeTile } from "../app/components/gl-map/vector/tile";
-import { glyphAtlas, loadGlyphs } from "./bake/glyphs";
+import { letterKey, type TileGeometry, tileGeometry, writeTile } from "../app/components/gl-map/vector/tile";
+import { glyphAtlas, loadGlyphs, streetFonts, streetLetters } from "./bake/glyphs";
 import { bakeRoot, fetchSource, maxZoom, minZoom } from "./bake/source";
 import { type CompiledLayer, compileStyle, overviewStyle, type Tone } from "./bake/style";
 
@@ -58,7 +56,7 @@ const geometries: TileGeometry[] = [];
 for (const [index, id] of tiles.entries()) {
   const bytes = sources.get(`${id.z}/${id.x}/${id.y}`)!;
   if (!bytes.length) continue;
-  geometries.push(tileGeometry(id, new VectorTile(new Pbf(bytes)), baked, batches, extentOf(id.z), candidates, index * 100000));
+  geometries.push(tileGeometry(id, bytes, baked, batches, extentOf(id.z), candidates, index * 100000));
 }
 console.log(`geometry baked in ${((Date.now() - started) / 1000).toFixed(1)} s; ${candidates.length} labels to place`);
 
@@ -71,6 +69,14 @@ for (const candidate of candidates) {
 }
 const glyphs = await loadGlyphs(used);
 const atlas = glyphAtlas(glyphs);
+/** Where each letter lies in the atlas, and its number there, which the tiles know it by. */
+const letters: number[] = [];
+const letterNumbers = new Map<string, number>();
+for (const font of atlas.positions.values())
+  for (const { rect } of font.values()) {
+    letterNumbers.set(letterKey(rect), letterNumbers.size);
+    letters.push(rect.x, rect.y, rect.w, rect.h);
+  }
 const shaped = candidates.filter((candidate) =>
   shape(candidate, shapingFont(glyphs.get(candidate.stack), atlas.positions.get(candidate.stack))),
 );
@@ -112,7 +118,7 @@ for (const geometry of geometries) {
     { zoom: z, placed: [] },
     { zoom: z + 0.5, placed: [] },
   ];
-  const bytes = writeTile(geometry, steps, batches);
+  const bytes = writeTile(geometry, steps, batches, letterNumbers);
   const file = join(out, "tiles", `${key}.pft`);
   mkdirSync(join(file, ".."), { recursive: true });
   const gzipped = gzipSync(bytes, { level: 9 });
@@ -122,16 +128,19 @@ for (const geometry of geometries) {
   zipped += gzipped.length;
 }
 await sharp(Buffer.from(atlas.image.data), { raw: { width: atlas.image.width, height: atlas.image.height, channels: 1 } })
-  .png({ compressionLevel: 9 })
-  .toFile(join(out, "glyphs.png"));
+  .webp({ lossless: true, effort: 6 })
+  .toFile(join(out, atlasFile));
+mkdirSync(join(out, "letters"), { recursive: true });
+for (const font of streetFonts) writeFileSync(join(out, lettersFile(font)), gzipSync(await streetLetters(font), { level: 9 }));
 const manifest: Manifest = {
-  version: 2,
+  version: 3,
   source: version,
   minZoom,
   maxZoom,
   tiles: written,
   batches: batches.batches,
-  atlas: { file: "glyphs.png", width: atlas.image.width, height: atlas.image.height },
+  atlas: { file: atlasFile, width: atlas.image.width, height: atlas.image.height },
+  letters,
   streets: streetsFile,
 };
 writeFileSync(join(out, "manifest.json"), JSON.stringify(manifest));

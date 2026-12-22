@@ -12,7 +12,7 @@
  * nothing until it has; on the server, they wait for it. Each keeps the
  * way it first rendered, so the code coming in doesn't remount it.
  */
-import { lazy, Suspense, useState, type ComponentType } from "react";
+import { lazy, Suspense, useEffect, useState, type ComponentType } from "react";
 
 export type LazyPart<M> = {
   /** Loads it, once (again if it failed). */
@@ -56,4 +56,27 @@ export function lazyPart<M>(load: () => Promise<M>): LazyPart<M> {
     },
   };
   return part;
+}
+
+/**
+ * A part's code for a component that calls it rather than renders it: null
+ * until it's in, loaded once it's `wanted`. One that can't be loaded fails
+ * the render, as a component's would (page-errors.ts).
+ */
+export function useLazyPart<M>(part: LazyPart<M>, wanted: boolean): M | null {
+  const [loaded, setLoaded] = useState(() => part.loaded);
+  const [failure, setFailure] = useState<{ error: unknown } | null>(null);
+  useEffect(() => {
+    if (!wanted || loaded) return;
+    let gone = false;
+    part.load().then(
+      (module) => !gone && setLoaded(() => module),
+      (error: unknown) => !gone && setFailure({ error }),
+    );
+    return () => {
+      gone = true;
+    };
+  }, [part, wanted, loaded]);
+  if (failure) throw failure.error;
+  return loaded;
 }

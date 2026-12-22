@@ -26,12 +26,31 @@ scroll: the wheel zooms with Ctrl or ⌘ held (a note in the map's middle says s
 while it turns without, `ZoomHint`), and one finger moved up or down
 scrolls the page, two moving the map. On its own the map takes both.
 
+A press or a tap takes what it's on, the topmost where projects cross;
+beside them, the nearest line or dot within reach, 9px for a mouse and 24px
+for a finger. The zoom buttons and keys keep still the middle of the map in
+sight, beside the list, not the window's. Shift and a drag draws a box to
+zoom to (`map-marquee`: 1.5px in `accent`, washed at 12%; Escape puts it
+away), and two fingers tapped zoom out a step. Groups glide with the map as
+it moves and stand on whole pixels when it's still.
+
+A tooltip on the map (`mapTooltip`) stands over what it names and within
+the map in sight, 8px from its edges, the list's among them: moved aside
+with its arrow still on its point, and under it where there's no room over. Tab
+goes through the projects and groups in sight, no others.
+
 The base map's main roads (`road-style.ts`) stand out from its streets in
 warm greys, never a hue, which would read as a status: motorways and trunk
 roads furthest from the land's tone, primary roads halfway, tunnels an
 outline. Their numbers are on plates as on the road: white on green for
 European roads and riksveier, black on white for fylkesveier, round ends
 for a ring road.
+
+The base map's names and plates come and go one by one, fading over 200ms
+(at once where motion is reduced), never all together: zoomed past a step,
+those up stay until the next tiles are in, and a name on both sides of the
+step doesn't move. Plates keep whole pixels while the map is still, so
+their numbers are sharp.
 
 The transit layer is context, so it stays under the projects and takes no
 accent. While projects share the map the network steps back: its strands'

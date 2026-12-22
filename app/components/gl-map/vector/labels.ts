@@ -6,6 +6,7 @@
  * draws what's placed; the tile worker lays out every one (`stepLabels`),
  * for the map to place in the view it shows.
  */
+import { type Box, BoxGrid } from "../boxes";
 import type { Glyph, GlyphPosition } from "../glyphs";
 import {
   getAnchorAlignment,
@@ -51,13 +52,18 @@ export type Candidate = {
   anchors?: { name: SymbolAnchor; offset: [number, number] }[];
 };
 
-/** A label placed at a step: where its glyphs go and the box it takes. */
+/** Where a letter lies in the atlas. */
+type Tex = GlyphQuad["tex"];
+
+/** A label placed at a step: where its letters go and the box it takes. */
 export type Placed = {
   candidate: Candidate;
   /** Where it's anchored, in tile units: a point label's point, a line label's middle. */
   anchor: XY;
-  /** Glyph quads: their anchor in tile units and four corners in 24px units from it. */
-  glyphs: { anchor: XY; corners: [number, number][]; tex: { x: number; y: number; w: number; h: number } }[];
+  /** A point label's letters lie as they were shaped, moved this far to its anchor (24px units). */
+  shift?: [number, number];
+  /** A line label's, each at a point of its own (tile units), its corners from there (24px units, x and y in turn). */
+  letters?: { anchor: XY; corners: number[]; tex: Tex }[];
   /** Its box on screen at this step, from its anchor, in pixels. */
   box: [number, number, number, number];
   /**
@@ -67,6 +73,21 @@ export type Placed = {
    */
   others?: { shift: [number, number]; box: [number, number, number, number] }[];
 };
+
+/** A placed label's letters, each one's anchor and corners (24px units times `scale`, rounded). */
+export function eachLetter(
+  { candidate, anchor, shift, letters }: Placed,
+  scale: number,
+  letter: (ax: number, ay: number, x0: number, y0: number, x1: number, y1: number, x2: number, y2: number, x3: number, y3: number, tex: Tex) => void,
+) {
+  const r = (value: number) => Math.round(value * scale);
+  if (letters) for (const { anchor: at, corners: c, tex } of letters) letter(at.x, at.y, r(c[0]), r(c[1]), r(c[2]), r(c[3]), r(c[4]), r(c[5]), r(c[6]), r(c[7]), tex);
+  else if (shift) {
+    const [dx, dy] = shift;
+    for (const { tl, tr, bl, br, tex } of candidate.quads!)
+      letter(anchor.x, anchor.y, r(tl.x + dx), r(tl.y + dy), r(tr.x + dx), r(tr.y + dy), r(bl.x + dx), r(bl.y + dy), r(br.x + dx), r(br.y + dy), tex);
+  }
+}
 
 const layoutAt = (layer: CompiledLayer, name: string, zoom: number, feature?: EvalFeature) =>
   layer.layout[name].at(zoom, feature);
@@ -145,34 +166,6 @@ export function shape(candidate: Candidate, font: ShapingFont) {
 // ---------------------------------------------------------------------------
 // Placement.
 
-type Box = [number, number, number, number];
-
-/** Placed boxes, found by the grid cells they cover. */
-export class CollisionGrid {
-  private cells = new Map<number, Box[]>();
-  private size = 128;
-  private keys(box: Box) {
-    const keys: number[] = [];
-    const s = this.size;
-    for (let x = Math.floor(box[0] / s); x <= Math.floor(box[2] / s); x++)
-      for (let y = Math.floor(box[1] / s); y <= Math.floor(box[3] / s); y++) keys.push(x * 1_000_003 + y);
-    return keys;
-  }
-  free(box: Box) {
-    for (const key of this.keys(box))
-      for (const other of this.cells.get(key) ?? [])
-        if (box[0] < other[2] && box[2] > other[0] && box[1] < other[3] && box[3] > other[1]) return false;
-    return true;
-  }
-  add(box: Box) {
-    for (const key of this.keys(box)) {
-      const list = this.cells.get(key);
-      if (list) list.push(box);
-      else this.cells.set(key, [box]);
-    }
-  }
-}
-
 /** Where on the world a tile point lies at a zoom, in pixels. */
 export function worldOf(candidate: Candidate, point: XY, zoom: number) {
   const scale = (tileSize * 2 ** (zoom - candidate.tileZoom)) / candidate.extent;
@@ -189,7 +182,7 @@ const boundsOf = (shaping: Shaping) => ({ left: shaping.left, right: shaping.rig
  * step before first; a line label runs along its line from its middle.
  */
 export function placeStep(candidates: Candidate[], zoom: number, previous: Map<Candidate, string>) {
-  const grid = new CollisionGrid();
+  const grid = new BoxGrid();
   const placed: Placed[] = [];
   const chosen = new Map<Candidate, string>();
   for (const candidate of ordered(candidates)) {
@@ -215,10 +208,9 @@ export function placeStep(candidates: Candidate[], zoom: number, previous: Map<C
     } else if (candidate.line) {
       const along = placeAlongLine(candidate, zoom, scale, padding);
       if (!along) continue;
-      const boxes = along.boxes.map((box) => box);
-      if (!boxes.every((box) => grid.free(box))) continue;
-      for (const box of boxes) grid.add(box);
-      placed.push({ candidate, anchor: along.anchor, box: along.box, glyphs: along.glyphs });
+      if (!along.boxes.every((box) => grid.free(box))) continue;
+      for (const box of along.boxes) grid.add(box);
+      placed.push({ candidate, anchor: along.anchor, box: along.box, letters: along.letters });
     }
   }
   return { placed, chosen };
@@ -275,11 +267,7 @@ function pointPlaced(candidate: Candidate, option: PointOption, all: PointOption
     anchor: candidate.anchor!,
     box: option.box,
     ...(others.length && { others }),
-    glyphs: candidate.quads!.map((quad) => ({
-      anchor: candidate.anchor!,
-      tex: quad.tex,
-      corners: [quad.tl, quad.tr, quad.bl, quad.br].map((p) => [p.x + shift[0], p.y + shift[1]] as [number, number]),
-    })),
+    shift,
   };
 }
 
@@ -311,10 +299,10 @@ export function stepLabels(candidates: Candidate[], zoom: number): Placed[] {
         candidate,
         anchor: along.anchor,
         box: along.box,
-        glyphs: along.glyphs.map((glyph) => {
-          const dx = (glyph.anchor.x - along.anchor.x) / units / scale;
-          const dy = (glyph.anchor.y - along.anchor.y) / units / scale;
-          return { anchor: along.anchor, tex: glyph.tex, corners: glyph.corners.map(([x, y]) => [x + dx, y + dy] as [number, number]) };
+        letters: along.letters.map((letter) => {
+          const dx = (letter.anchor.x - along.anchor.x) / units / scale;
+          const dy = (letter.anchor.y - along.anchor.y) / units / scale;
+          return { anchor: along.anchor, tex: letter.tex, corners: letter.corners.map((value, i) => value + (i % 2 ? dy : dx)) };
         }),
       });
     }
@@ -361,7 +349,7 @@ function placeAlongLine(candidate: Candidate, zoom: number, scale: number, paddi
   };
   const middle = total / 2;
   const maxAngle = ((layer.layout["text-max-angle"].at(zoom, feature) as number) * Math.PI) / 180;
-  const glyphs: Placed["glyphs"] = [];
+  const letters: NonNullable<Placed["letters"]> = [];
   const boxes: Box[] = [];
   let previousAngle: number | null = null;
   const anchorWorld = worldOf(candidate, pointAt(middle), zoom);
@@ -380,20 +368,20 @@ function placeAlongLine(candidate: Candidate, zoom: number, scale: number, paddi
     previousAngle = at.angle;
     const cos = Math.cos(at.angle);
     const sin = Math.sin(at.angle);
-    const corners = [quad.tl, quad.tr, quad.bl, quad.br].map((p) => {
+    const corners: number[] = [];
+    for (const p of [quad.tl, quad.tr, quad.bl, quad.br]) {
       const y = p.y + quad.glyphOffset[1];
-      return [p.x * cos - y * sin, p.x * sin + y * cos] as [number, number];
-    });
-    glyphs.push({ anchor: { x: Math.round(at.x), y: Math.round(at.y) }, tex: quad.tex, corners });
+      corners.push(p.x * cos - y * sin, p.x * sin + y * cos);
+    }
+    letters.push({ anchor: { x: Math.round(at.x), y: Math.round(at.y) }, tex: quad.tex, corners });
     // The glyph's box on the world, at this step's size.
     const world = worldOf(candidate, at, zoom);
-    const xs = corners.map((c) => c[0] * scale);
-    const ys = corners.map((c) => c[1] * scale);
+    const [x0, y0, x1, y1, x2, y2, x3, y3] = corners;
     const box: Box = [
-      world.x + Math.min(...xs) - padding,
-      world.y + Math.min(...ys) - padding,
-      world.x + Math.max(...xs) + padding,
-      world.y + Math.max(...ys) + padding,
+      world.x + Math.min(x0, x1, x2, x3) * scale - padding,
+      world.y + Math.min(y0, y1, y2, y3) * scale - padding,
+      world.x + Math.max(x0, x1, x2, x3) * scale + padding,
+      world.y + Math.max(y0, y1, y2, y3) * scale + padding,
     ];
     boxes.push(box);
     minX = Math.min(minX, box[0] - anchorWorld.x);
@@ -402,6 +390,6 @@ function placeAlongLine(candidate: Candidate, zoom: number, scale: number, paddi
     maxY = Math.max(maxY, box[3] - anchorWorld.y);
   }
   const mid = pointAt(middle);
-  return { glyphs, boxes, box: [minX, minY, maxX, maxY] as Box, anchor: { x: Math.round(mid.x), y: Math.round(mid.y) } };
+  return { letters, boxes, box: [minX, minY, maxX, maxY] as Box, anchor: { x: Math.round(mid.x), y: Math.round(mid.y) } };
 }
 

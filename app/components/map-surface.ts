@@ -7,7 +7,7 @@
  * is one through maplibre-surface.ts; the map's own (gl-map/) is another.
  */
 import type { Point } from "../lib/data";
-import type { View, XY } from "./map-view";
+import type { Box, View, XY } from "./map-view";
 
 /** An element kept at a place on the map as it moves, centred on it. */
 export type SurfaceMarker = {
@@ -26,6 +26,8 @@ export type MapSurface = {
   canvas: HTMLElement;
   /** The view as it stands. */
   view: () => View;
+  /** What of it is in sight, clear of what lies over the map (the list, a sheet), in its pixels. */
+  sight: () => Box;
   /** The app's zoom (map-view.ts). */
   zoom: () => number;
   /** The zoom steps the map rests on, and its bounds, in the app's zoom. */

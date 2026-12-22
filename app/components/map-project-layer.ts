@@ -28,7 +28,6 @@ import {
 import { circleSize, clusterZoom, type Group, groupsAt, pillHeight } from "./map-groups";
 import {
   areaInSight,
-  type Box,
   boundsZoom,
   boxOf,
   lineInSight,
@@ -151,9 +150,6 @@ export function createProjectLayer(
     group: ReadonlySet<string>;
     highlighted: string | null;
     onSelect: (id: string) => void;
-    /** Pixels along the left and the bottom that lie under something over the map. */
-    leftInset: () => number;
-    bottomInset: () => number;
     /** The dots and groups as now placed, for the base map's labels to keep clear of. */
     onMarks: (marks: ProjectMarks) => void;
   },
@@ -364,8 +360,27 @@ export function createProjectLayer(
   const stepAt = () => Math.floor(map.zoom() / step() + 1e-6) * step();
   // The first grouping, waiting for a task of its own (see setProjects).
   let firstGrouping = 0;
-  /** The groups on a zoom step, as the map would draw them there. */
+  /**
+   * The groups at each zoom step, for the projects there are and those
+   * open: kept until either changes, and the steps either side worked out
+   * while the map rests, so crossing one is no wait.
+   */
+  const groupings = new Map<number, Group[]>();
   const groupsOn = (zoom: number): Group[] => {
+    let groups = groupings.get(zoom);
+    if (!groups) groupings.set(zoom, (groups = groupsFor(zoom)));
+    return groups;
+  };
+  const groupAhead = () => {
+    if (typeof requestIdleCallback !== "function") return;
+    for (const next of [stepAt() - step(), stepAt() + step()])
+      if (!groupings.has(next))
+        requestIdleCallback(() => {
+          if (map.alive()) groupsOn(next);
+        });
+  };
+  /** The groups on a zoom step, as the map would draw them there. */
+  const groupsFor = (zoom: number): Group[] => {
     if (zoom >= clusterZoom) return [];
     // The open project's shape stays clear: a group that would sit on it
     // shows its projects one by one instead.
@@ -623,12 +638,13 @@ export function createProjectLayer(
     if (core && points.some((point) => extentContains(core, point)))
       points = points.filter((point) => extentContains(core, point));
     const box = boxOf(points);
-    const topLeft: XY = [48 + options.leftInset(), 48];
-    const bottomRight: XY = [48, 48 + options.bottomInset()];
+    const view = map.view();
+    const [left, top, right, bottom] = map.sight();
+    const topLeft: XY = [48 + left, 48 + top];
+    const bottomRight: XY = [48 + view.width - right, 48 + view.height - bottom];
     const limits = map.limits();
     const snap = step();
     const now = map.zoom();
-    const view = map.view();
     const fits = boundsZoom(view, box, [topLeft[0] + bottomRight[0], topLeft[1] + bottomRight[1]], limits);
     const from = Math.min(Math.max(fits, Math.ceil((now + 1) / snap - 1e-6) * snap), limits.max);
     const open = opening(list, city, from);
@@ -682,6 +698,32 @@ export function createProjectLayer(
       if (other !== button) other.removeAttribute("aria-describedby");
     button?.setAttribute("aria-describedby", hintTip.element.id);
   };
+  // Tab goes only to what's in sight: the map holds every project's
+  // stand-in, most of them out of view, where focus would be lost from
+  // sight for hundreds of presses. Told as the key goes down, so it follows
+  // the panels too, and costs a pointer nothing.
+  const tabStops = (event: KeyboardEvent) => {
+    if (event.key !== "Tab" || !placed) return;
+    const view = map.view();
+    const [x0, y0, x1, y1] = map.sight();
+    const [left, top] = worldAt(view, [x0, y0]);
+    const [right, bottom] = worldAt(view, [x1, y1]);
+    const within = ([x, y]: XY) => x >= left && x <= right && y >= top && y <= bottom;
+    const shows = ({ kind, box, world }: Entry) => {
+      if (!box || box[0] > right || box[2] < left || box[1] > bottom || box[3] < top) return false;
+      return (kind === "line" ? lineInSight(world, [left, top, right, bottom]) : areaInSight(world, [left, top, right, bottom])) > 0;
+    };
+    const take = (element: HTMLElement | null, taken: boolean) => {
+      const index = taken ? 0 : -1;
+      if (element && element.tabIndex !== index) element.tabIndex = index;
+    };
+    for (const entry of drawn.values()) {
+      if (entry.shapeButton && !entry.shapeButton.hidden) take(entry.shapeButton, shows(entry));
+      take(entry.dotButton, within(entry.anchor));
+    }
+    for (const { marker } of groupMarkers.values()) take(marker.element, within(worldOf(marker.at())));
+  };
+  window.addEventListener("keydown", tabStops, true);
   const placeHint = () => {
     const id = highlightedId ?? focusedId;
     const entry = id ? drawn.get(id) : undefined;
@@ -697,12 +739,7 @@ export function createProjectLayer(
     const point = Boolean(marker) || dot;
     const area = !point && !line;
     const view = map.view();
-    const inSight: Box = [
-      Math.min(options.leftInset(), view.width),
-      0,
-      view.width,
-      Math.max(0, view.height - options.bottomInset()),
-    ];
+    const inSight = map.sight();
     const pixels = point ? [] : projectPoints(project).map((at) => screenOf(view, worldOf(at)));
     const groupAt = marker && marker.marker.at();
     const markerAt: XY | null = groupAt ? screenOf(view, worldOf(groupAt)) : null;
@@ -756,6 +793,7 @@ export function createProjectLayer(
     if (stepAt() !== groupedAt) cluster();
     else layout();
     placeHint();
+    groupAhead();
   };
   // In a task of its own once the map comes to rest, not in the frame it
   // does: there, on a phone, it held that frame back by 40–90 ms, the
@@ -807,6 +845,7 @@ export function createProjectLayer(
         drawn.set(entry.project.id, entry);
       });
       if (!changed && before === [...drawn.keys()].join()) return;
+      groupings.clear();
       sink.setDrawn(stackedOf(list));
       // As the map comes up, the projects are grouped in a task after this
       // one, while MapLibre's worker cuts their tiles: two shorter tasks
@@ -819,6 +858,7 @@ export function createProjectLayer(
       const previous = selectedId;
       selectedId = id;
       if (previous === id) return;
+      groupings.clear();
       // The open project leaves its group, and a closed one may rejoin it.
       cluster();
       restyle(previous, id);
@@ -827,6 +867,7 @@ export function createProjectLayer(
       const previous = group;
       group = ids;
       if (!previous.size && !ids.size) return;
+      groupings.clear();
       cluster();
       restyle(...previous, ...ids);
     },
@@ -846,6 +887,7 @@ export function createProjectLayer(
       cancelAnimationFrame(appearFrame);
       window.clearTimeout(firstGrouping);
       modality.disconnect();
+      window.removeEventListener("keydown", tabStops, true);
       pillSizes.disconnect();
       map.off("moveend", settleSoon);
       hoverTip.remove();

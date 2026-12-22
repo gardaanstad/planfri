@@ -12,13 +12,13 @@
  */
 import { speedModes, transitFiles, type TransitMode, transitStrandSpacing, transitStrandWidths } from "../lib/transit";
 import { faded, quietMarks, speedMinZoom, speedWidths, transitCasingMargin, transitMinZoom, transitPalette, type TransitTone } from "../lib/transit-look";
-import type { SpeedCorridor } from "./gl-transit";
+import { mayLieIn, type SpeedCorridor } from "./gl-transit";
 import { readPacked } from "../lib/transit-pack";
 import type { GlMap } from "./gl-map/gl-map";
 import { factorAt, type ImageInstance, type ImageLadder } from "./gl-map/images";
-import type { Mark } from "./gl-map/renderer";
+import type { Mark } from "./gl-map/label-layer";
 import type { TransitEdge } from "./gl-map/transit";
-import { imageContext } from "./map-image";
+import { imageContext, pageFontIn } from "./map-image";
 import { worldOf } from "./map-view";
 import { pillUnit, transitImage, transitImageRatio } from "./transit-images";
 
@@ -127,6 +127,8 @@ const badgeSpacing = 520;
 const symbolStart = 30 + 48;
 const plateSpacing = 420;
 const keepClearSpacing = 12;
+/** How far out of the view marks along a line are still placed, in pixels. */
+const outOfView = 32;
 
 /** The page's own typeface. */
 const pageFont = () => getComputedStyle(document.body).fontFamily || "sans-serif";
@@ -206,24 +208,53 @@ export class TransitMarks {
     this.place();
   }
 
-  /** An image's id drawn and handed to the map, once; its size at a factor of one (null where it can't be drawn). */
+  /** Images the last placing was without, by id, and how each is drawn. */
+  private undrawn = new Map<string, () => ImageData | null>();
+  private drawing = 0;
+
+  /**
+   * An image's size at a factor of one, once it's drawn and handed to the
+   * map; until then none, and it's drawn soon: a city's names and badges
+   * are a hundred images, which drawn as they're placed held the page up
+   * for a quarter of a second on a phone.
+   */
   private image(id: string, draw: () => ImageData | null): [number, number] | null {
-    if (!this.sent.has(id)) {
-      const data = draw();
-      if (!data) return null;
+    if (!this.sent.has(id)) this.undrawn.set(id, draw);
+    return this.sizes.get(id) ?? null;
+  }
+
+  /** Whether the font they're written in is in. */
+  private font = false;
+  /** Draws those wanted, a few in each task, then places them. */
+  private drawSome = () => {
+    if (!this.font)
+      return void pageFontIn().then(() => {
+        this.font = true;
+        this.drawSome();
+      });
+    this.drawing = 0;
+    if (this.removed) return;
+    const until = performance.now() + 8;
+    for (const [id, draw] of this.undrawn) {
+      if (performance.now() > until) break;
+      this.undrawn.delete(id);
       this.sent.add(id);
+      const data = draw();
+      if (!data) continue;
       this.sizes.set(id, [data.width / transitImageRatio, data.height / transitImageRatio]);
       void createImageBitmap(data, { premultiplyAlpha: "premultiply" }).then((bitmap) => {
         if (this.removed) bitmap.close();
         else this.map.addImages([{ id, bitmap, ratio: transitImageRatio }]);
       });
     }
-    return this.sizes.get(id) ?? null;
-  }
+    if (this.undrawn.size) this.drawing = window.setTimeout(this.drawSome);
+    else this.place();
+  };
 
   private place() {
     const state = this.state;
     if (this.removed || !state) return;
+    this.undrawn.clear();
     const map = this.map;
     const camera = map.getCamera();
     const zoom = camera.zoom;
@@ -233,6 +264,11 @@ export class TransitMarks {
     const top = camera.y * scale - camera.height / 2;
     const screen = ([x, y]: [number, number]): [number, number] => [x * scale - left, y * scale - top];
     const inView = ([x, y]: [number, number], margin: number) => x > -margin && y > -margin && x < camera.width + margin && y < camera.height + margin;
+    // The lines with any of them in view, as far out of it as their marks are placed (`along`).
+    const near = <Line extends { points: number[] }>(lines: Line[]) =>
+      lines.filter((line) => mayLieIn(line, (left - outOfView) / scale, (top - outOfView) / scale, (left + camera.width + outOfView) / scale, (top + camera.height + outOfView) / scale));
+    const edges = state.shown ? near(this.edges) : [];
+    const speeds = state.shown && state.speeds ? near(state.speeds) : null;
     const ladders: ImageLadder[] = [[[0, 1]]];
     const ladderOf = new Map<string, number>();
     const ladder = (key: string, make: () => ImageLadder) => {
@@ -327,7 +363,7 @@ export class TransitMarks {
       }
 
       // The speed view's plates along its longer stretches, the fastest first, well apart.
-      for (const corridor of [...(state.speeds ?? [])].filter((each) => each.plate).sort((a, b) => Number(Boolean(a.building)) - Number(Boolean(b.building)) || b.speed - a.speed)) {
+      for (const corridor of (speeds ?? []).filter((each) => each.plate).sort((a, b) => Number(Boolean(a.building)) - Number(Boolean(b.building)) || b.speed - a.speed)) {
         if (zoom < (corridor.mode === "rail" ? 8 : 13) || zoom < speedMinZoom[corridor.mode]) continue;
         // From about half the plate and a little in, as MapLibre starts a line's symbols, then every spacing.
         const anchors = along(corridor.points, screen, plateSpacing, camera, symbolStart);
@@ -349,7 +385,7 @@ export class TransitMarks {
       // The badges along the lines, where there's room.
       const badgeIndex = ladder("badge", () => badgeLadder);
       const badgeFactor = factorAt(badgeLadder, zoom);
-      for (const edge of state.speeds ? [] : this.edges) {
+      for (const edge of speeds ? [] : edges) {
         if (!edge.badges || zoom < badgeFrom(edge.mode)) continue;
         const anchors = along(edge.points, screen, badgeSpacing, camera, symbolStart);
         if (!anchors.length) continue;
@@ -368,8 +404,8 @@ export class TransitMarks {
       }
 
       // The lines themselves, which the base map's labels keep off.
-      for (const edge of state.speeds ?? this.edges) {
-        const speedView = Boolean(state.speeds);
+      for (const edge of speeds ?? edges) {
+        const speedView = Boolean(speeds);
         if (zoom < (speedView ? speedMinZoom[edge.mode] : transitMinZoom[edge.mode])) continue;
         const width = factorAt(speedView ? speedWidths[edge.mode] : transitStrandWidths[edge.mode], zoom);
         const spacing = speedView ? 0 : factorAt(spacingLadder(edge.mode), zoom);
@@ -381,6 +417,7 @@ export class TransitMarks {
     this.named = named;
     map.placeImages({ ladders, instances: [...instances.rings, ...instances.badges, ...instances.names, ...instances.pills] });
     map.setHidden(new Set(), marks, "transit");
+    if (this.undrawn.size) this.drawing ||= window.setTimeout(this.drawSome);
   }
 
   /** The station whose pill is under a point of the map, the nearest within `reach` pixels. */
@@ -397,6 +434,7 @@ export class TransitMarks {
 
   destroy() {
     this.removed = true;
+    window.clearTimeout(this.drawing);
     this.map.off("moveend", this.rest);
     this.map.off("move", this.moved);
     this.map.off("imageslost", this.lost);
@@ -420,10 +458,19 @@ function along(
   for (let i = 2; i < points.length; i += 2) {
     const current = screen([points[i], points[i + 1]]);
     const length = Math.hypot(current[0] - previous[0], current[1] - previous[1]);
+    // A stretch all to one side of the view has none in it.
+    if (
+      Math.max(current[0], previous[0]) <= -outOfView ||
+      Math.max(current[1], previous[1]) <= -outOfView ||
+      Math.min(current[0], previous[0]) >= view.width + outOfView ||
+      Math.min(current[1], previous[1]) >= view.height + outOfView
+    ) {
+      if (next <= travelled + length) next += spacing * (Math.floor((travelled + length - next) / spacing) + 1);
+    }
     while (length && next <= travelled + length) {
       const t = (next - travelled) / length;
       const at: [number, number] = [previous[0] + (current[0] - previous[0]) * t, previous[1] + (current[1] - previous[1]) * t];
-      if (at[0] > -32 && at[1] > -32 && at[0] < view.width + 32 && at[1] < view.height + 32) out.push(at);
+      if (at[0] > -outOfView && at[1] > -outOfView && at[0] < view.width + outOfView && at[1] < view.height + outOfView) out.push(at);
       next += spacing;
     }
     travelled += length;

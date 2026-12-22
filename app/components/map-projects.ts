@@ -659,9 +659,11 @@ const above = (a: number[], b: number[]) => {
 };
 
 /**
- * The project at a world point, topmost first, at a zoom: within `reach`
- * CSS pixels of an alignment's or district's line, inside an area or a
- * district, or on a dot.
+ * The project at a world point, at a zoom: of those the pointer is on (a
+ * dot, a line, inside an area; give or take a third of its `reach` in CSS
+ * pixels), the topmost; else the nearest within its reach of a line or of a
+ * dot's middle; else the district it's inside. A finger reaches 24 pixels,
+ * and the nearest line is the one it meant, however the others stack.
  */
 export function hitAt(
   at: XY,
@@ -670,29 +672,29 @@ export function hitAt(
   reach: number,
 ): Hit | null {
   const scale = 2 ** zoom;
+  const on = reach / 3;
   let best: { hit: Hit; rank: number[] } | null = null;
-  const offer = (hit: Hit, tier: Tier, order: number) => {
-    const next = rank(hit.drawn, hit.part, tier, order);
+  /** `away`: how far outside what's drawn the point is, in CSS pixels. */
+  const offer = (hit: Hit, tier: Tier, order: number, away: number) => {
+    const own = rank(hit.drawn, hit.part, tier, order);
+    const next = hit.part === "inside" ? [0, 0, ...own] : away <= on ? [2, 0, ...own] : [1, -away, ...own];
     if (!best || above(next, best.rank)) best = { hit, rank: next };
   };
   for (const { drawn, shape, dot, grown, order } of candidates) {
     if (dot !== Tier.Hidden) {
       // The circle and its halo.
-      const r = (dotRadius(grown) + 1) / scale;
-      if (Math.hypot(at[0] - drawn.anchor[0], at[1] - drawn.anchor[1]) <= r)
-        offer({ drawn, part: "dot" }, dot, order);
+      const r = dotRadius(grown) + 1;
+      const middle = Math.hypot(at[0] - drawn.anchor[0], at[1] - drawn.anchor[1]) * scale;
+      if (middle <= Math.max(r, reach)) offer({ drawn, part: "dot" }, dot, order, middle - r);
     }
     if (shape === Tier.Hidden || !drawn.box) continue;
-    const near = (drawn.kind === "area" ? 2 : reach) / scale;
+    const near = (drawn.kind === "area" ? on : reach) / scale;
     const box = drawn.box;
     if (at[0] < box[0] - near || at[0] > box[2] + near || at[1] < box[1] - near || at[1] > box[3] + near) continue;
-    if (drawn.kind === "line") {
-      if (distanceToPath(at, drawn.world, false) <= near) offer({ drawn, part: "shape" }, shape, order);
-    } else if (drawn.kind === "area") {
-      if (insideRing(at, drawn.world) || distanceToPath(at, drawn.world, true) <= near)
-        offer({ drawn, part: "shape" }, shape, order);
-    } else if (distanceToPath(at, drawn.world, true) <= near) offer({ drawn, part: "shape" }, shape, order);
-    else if (insideRing(at, drawn.world)) offer({ drawn, part: "inside" }, shape, order);
+    const inside = drawn.kind !== "line" && insideRing(at, drawn.world);
+    const edge = drawn.kind === "area" && inside ? 0 : distanceToPath(at, drawn.world, drawn.kind !== "line");
+    if (edge <= near) offer({ drawn, part: "shape" }, shape, order, edge * scale - bandWeight(drawn.project, false) / 2);
+    else if (inside) offer({ drawn, part: "inside" }, shape, order, 0);
   }
   return (best as { hit: Hit } | null)?.hit ?? null;
 }

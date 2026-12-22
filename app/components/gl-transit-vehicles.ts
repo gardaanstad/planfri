@@ -8,7 +8,7 @@
  */
 import { pointOfWorld } from "./gl-map/camera";
 import type { GlMap } from "./gl-map/gl-map";
-import type { ProjectStroke } from "./gl-map/renderer";
+import type { ProjectStroke } from "./gl-map/shapes";
 import { transitSnapNetwork } from "./gl-transit";
 import { worldOf } from "./map-view";
 import { rgbaOf } from "./project-paint";
@@ -116,6 +116,8 @@ function vehicleCanvas(map: GlMap): VehicleLayerHost {
       };
     },
     redraw: () => request(),
+    // Half a pixel of the screen's: a frame here is the vehicles' alone.
+    step: 0.5 / Math.min(window.devicePixelRatio || 1, 2),
     onResize(listener) {
       map.on("resize", listener);
       return () => map.off("resize", listener);

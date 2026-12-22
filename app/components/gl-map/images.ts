@@ -7,6 +7,7 @@
  * the order given, as one draw.
  */
 import type { Camera } from "./camera";
+import { newAtlas, type Program, type Px, quadCorners, Quads, setPlaces, bindTexture, worldParts } from "./gl";
 
 /** An image the page drew, at its pixel ratio. */
 export type MapImage = { id: string; bitmap: ImageBitmap; ratio: number };
@@ -30,10 +31,9 @@ export type ImageInstance = {
 
 export type ImagePlacement = { ladders: ImageLadder[]; instances: ImageInstance[] };
 
-type Program = { program: WebGLProgram; uniforms: Record<string, WebGLUniformLocation | null>; attributes: Record<string, number> };
-
 const atlasSize = { width: 2048, height: 2048 };
-const floats = 11;
+/** Ladders a placement may have (shaders.ts's `u_factors`). */
+const mostLadders = 16;
 
 export const factorAt = (ladder: ImageLadder, zoom: number) => {
   if (!ladder.length) return 1;
@@ -51,9 +51,8 @@ export class ImageLayer {
   private shelf = { x: 0, y: 0, h: 0 };
   private placed = new Map<string, { x: number; y: number; w: number; h: number; pw: number; ph: number }>();
   private placement: ImagePlacement = { ladders: [], instances: [] };
-  private mesh: { vao: WebGLVertexArrayObject; buffer: WebGLBuffer; count: number } | null = null;
-  /** The instances' places are from this one (the first's), so they hold close in. */
-  private origin: [number, number] = [0, 0];
+  private quads: Quads;
+  private factors = new Float32Array(mostLadders);
   private stale = true;
   /** Images let go when the atlas filled: the page sends them again. */
   onLost: () => void = () => {};
@@ -62,13 +61,11 @@ export class ImageLayer {
     private gl: WebGL2RenderingContext,
     private program: Program,
   ) {
-    this.atlas = gl.createTexture()!;
-    gl.bindTexture(gl.TEXTURE_2D, this.atlas);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, atlasSize.width, atlasSize.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    this.atlas = newAtlas(gl, "colors", atlasSize);
+    this.quads = new Quads(gl, program, {
+      stride: 52,
+      attributes: { a_world: [4, "FLOAT", 0], a_corner: [2, "FLOAT", 16], a_tex: [2, "FLOAT", 24], a_params: [3, "FLOAT", 32], a_shift: [2, "FLOAT", 44] },
+    });
   }
 
   /** Images packed on shelves as tall as their first; a full atlas starts again, and the page is told. */
@@ -110,21 +107,17 @@ export class ImageLayer {
   }
 
   private build() {
-    const gl = this.gl;
     const data: number[] = [];
-    const corners = [-1, -1, 1, -1, -1, 1, 1, -1, 1, 1, -1, 1];
-    const first = this.placement.instances[0];
-    this.origin = first ? [first.x, first.y] : [0, 0];
     for (const instance of this.placement.instances) {
       const image = this.placed.get(instance.image);
       if (!image) continue;
+      const at = worldParts(instance.x, instance.y);
       const rotate = (instance.rotate * Math.PI) / 180;
-      for (let c = 0; c < 6; c++) {
-        const cx = corners[c * 2];
-        const cy = corners[c * 2 + 1];
+      for (let c = 0; c < 12; c += 2) {
+        const cx = quadCorners[c];
+        const cy = quadCorners[c + 1];
         data.push(
-          instance.x - this.origin[0],
-          instance.y - this.origin[1],
+          ...at,
           (cx * image.w) / 2,
           (cy * image.h) / 2,
           image.x + ((cx + 1) / 2) * image.pw,
@@ -137,56 +130,22 @@ export class ImageLayer {
         );
       }
     }
-    if (!this.mesh) {
-      const vao = gl.createVertexArray()!;
-      const buffer = gl.createBuffer()!;
-      gl.bindVertexArray(vao);
-      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-      const a = this.program.attributes;
-      const stride = floats * 4;
-      gl.enableVertexAttribArray(a.a_world);
-      gl.vertexAttribPointer(a.a_world, 2, gl.FLOAT, false, stride, 0);
-      gl.enableVertexAttribArray(a.a_corner);
-      gl.vertexAttribPointer(a.a_corner, 2, gl.FLOAT, false, stride, 8);
-      gl.enableVertexAttribArray(a.a_tex);
-      gl.vertexAttribPointer(a.a_tex, 2, gl.FLOAT, false, stride, 16);
-      gl.enableVertexAttribArray(a.a_params);
-      gl.vertexAttribPointer(a.a_params, 3, gl.FLOAT, false, stride, 24);
-      gl.enableVertexAttribArray(a.a_shift);
-      gl.vertexAttribPointer(a.a_shift, 2, gl.FLOAT, false, stride, 36);
-      gl.bindVertexArray(null);
-      this.mesh = { vao, buffer, count: 0 };
-    }
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.mesh.buffer);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.DYNAMIC_DRAW);
-    this.mesh.count = data.length / floats;
+    this.quads.set(new Float32Array(data));
     this.stale = false;
   }
 
-  draw(camera: Camera, px: [number, number]) {
+  draw(camera: Camera, px: Px) {
     if (!this.placement.instances.length) return;
     if (this.stale) this.build();
-    if (!this.mesh?.count) return;
-    const gl = this.gl;
+    if (!this.quads.count) return;
+    const { gl } = this;
     const { program, uniforms: u } = this.program;
-    const scale = 2 ** camera.zoom;
-    const left = camera.x * scale - camera.width / 2;
-    const top = camera.y * scale - camera.height / 2;
     gl.useProgram(program);
-    gl.uniform2f(u.u_scale, scale * px[0], scale * px[1]);
-    gl.uniform2f(u.u_offset, (this.origin[0] * scale - left) * px[0] - 1, 1 + (this.origin[1] * scale - top) * px[1]);
-    gl.uniform2fv(u.u_px, px);
+    setPlaces(gl, this.program, camera, px);
     gl.uniform2f(u.u_atlas_size, atlasSize.width, atlasSize.height);
-    const factors = new Float32Array(16);
-    this.placement.ladders.slice(0, 16).forEach((ladder, i) => {
-      factors[i] = factorAt(ladder, camera.zoom);
-    });
-    gl.uniform1fv(u["u_factors[0]"] ?? u.u_factors, factors);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, this.atlas);
-    gl.uniform1i(u.u_atlas, 0);
-    gl.bindVertexArray(this.mesh.vao);
-    gl.drawArrays(gl.TRIANGLES, 0, this.mesh.count);
-    gl.bindVertexArray(null);
+    for (const [i, ladder] of this.placement.ladders.slice(0, mostLadders).entries()) this.factors[i] = factorAt(ladder, camera.zoom);
+    gl.uniform1fv(u.u_factors, this.factors);
+    bindTexture(gl, 0, this.atlas, u.u_atlas);
+    this.quads.draw();
   }
 }

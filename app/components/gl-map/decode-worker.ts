@@ -1,15 +1,16 @@
 /**
  * The baked overview's tiles fetched, unzipped and decoded off the thread
- * that draws: decoding one (its lines extruded) takes some 10–20 ms on a
+ * that draws: decoding one (its lines extruded) takes some 5–10 ms on a
  * desktop and several times that on a phone, a frame or more dropped for
- * each tile coming in as the map moves. The renderer decodes the tiles it
- * asks for before this has started itself, those of the first view
- * (renderer.ts).
+ * each tile coming in as the map moves. The tiles asked for before this has
+ * started, those of the first view, are decoded where they're drawn
+ * (tiles.ts).
  */
-import { type BatchDef, decodeTile, type DecodedTile, tileBuffers } from "../../lib/baked-tiles";
+import { decodeTile, type DecodedTile, type Manifest, tileBuffers } from "../../lib/baked-tiles";
+import { fetchBakedTile } from "./sources";
 
-/** The manifest's batches first, then tiles asked for under a number, or let go of. */
-export type ToDecoder = { type: "init"; batches: BatchDef[] } | { type: "tile"; id: number; url: string } | { type: "cancel"; id: number };
+/** What of the manifest says how tiles are read, first; then tiles asked for under a number, or let go of. */
+export type ToDecoder = ({ type: "init" } & Pick<Manifest, "batches" | "letters">) | { type: "tile"; id: number; url: string } | { type: "cancel"; id: number };
 
 /** Ready; or a tile decoded, none there (a 4xx), or failed for now. */
 export type FromDecoder = { type: "ready" } | { type: "tile"; id: number; tile: DecodedTile | null; none?: boolean };
@@ -20,22 +21,13 @@ type WorkerScope = {
 };
 const scope = self as unknown as WorkerScope;
 
-let batches: BatchDef[] = [];
+let manifest: Pick<Manifest, "batches" | "letters"> = { batches: [], letters: [] };
 const fetching = new Map<number, AbortController>();
-
-async function decode(url: string, signal: AbortSignal) {
-  const response = await fetch(url, { signal });
-  if (response.status >= 400 && response.status < 500) return "none" as const;
-  if (!response.ok || !response.body) throw new Error(`${url}: ${response.status}`);
-  const data = await new Response(response.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
-  signal.throwIfAborted();
-  return decodeTile(data, batches);
-}
 
 scope.onmessage = (event) => {
   const message = event.data;
   if (message.type === "init") {
-    batches = message.batches;
+    manifest = message;
     scope.postMessage({ type: "ready" });
     return;
   }
@@ -46,15 +38,11 @@ scope.onmessage = (event) => {
   const { id, url } = message;
   const controller = new AbortController();
   fetching.set(id, controller);
-  void decode(url, controller.signal).then(
-    (tile) => {
-      fetching.delete(id);
-      if (tile === "none") scope.postMessage({ type: "tile", id, tile: null, none: true });
-      else scope.postMessage({ type: "tile", id, tile }, tileBuffers(tile));
-    },
-    () => {
-      fetching.delete(id);
-      scope.postMessage({ type: "tile", id, tile: null });
-    },
-  );
+  void fetchBakedTile(url, controller.signal)
+    .then((data) => data && decodeTile(data, manifest))
+    .then(
+      (tile) => scope.postMessage({ type: "tile", id, tile, ...(!tile && { none: true }) }, tile ? tileBuffers(tile) : []),
+      () => scope.postMessage({ type: "tile", id, tile: null }),
+    )
+    .finally(() => fetching.delete(id));
 };

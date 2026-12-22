@@ -2618,7 +2618,8 @@ const mapParam = (page: Page) => new URL(page.url()).searchParams.get("kart");
     await expect(card(page, project.title)).toBeVisible();
     await expect(card(page, "Nyhavna")).toHaveCount(0);
     await page.getByRole("button", { name: "Zoom ut", exact: true }).click();
-    await expect.poll(() => mapParam(page)).toMatch(/^59\.9\d*,10\.75\d*,12$/);
+    // Around the middle of the map beside the list, so its own middle, further west, moves that way.
+    await expect.poll(() => mapParam(page)).toMatch(/^59\.9\d*,10\.71\d*,12$/);
     // Searching lists every hit, wherever it is, and the map frames them.
     const search = page.getByRole("combobox", {
       name: "Søk etter prosjekt eller sted",
@@ -3686,8 +3687,9 @@ test.describe("the place follows the map", () => {
       // A picked place holds for a while: the clock skips past it.
       await page.clock.install();
       // Finished projects left out, so the places named are as measured.
+      // Oslo in the middle of the map beside the list, where the buttons zoom.
       await page.goto(
-        "/?kart=59.9100,10.8500,9&status=proposed,planned,construction",
+        "/?kart=59.9100,10.1900,9&status=proposed,planned,construction",
       );
       // Zoomed out over Oslo, the view names no place yet.
       await expect(place(page, "Norge")).toHaveText("Norge");
@@ -4261,4 +4263,13 @@ test("a press on the map finds what's drawn on top", () => {
   const off: [number, number] = [point[0] + 12 / 2 ** zoom, point[1]];
   expect(hitAt(off, zoom, [entry(decided, Tier.Base)], 9)).toBeNull();
   expect(hitAt(off, zoom, [entry(decided, Tier.Base)], 24)?.drawn.project.id).toBe("decided");
+  // Of two lines within a finger's reach, the nearer, though the other lies
+  // on top where they meet; a dot too, a little to its side.
+  const beside = { ...decided, world: decided.world.map(([x, y]): [number, number] => [x + 20 / 2 ** zoom, y]), box: decided.box && ([decided.box[0], decided.box[1], decided.box[2] + 20 / 2 ** zoom, decided.box[3]] as typeof decided.box) };
+  expect(hitAt(point, zoom, [entry(beside, Tier.Base), entry(proposed, Tier.Base)], 24)?.drawn.project.id).toBe("proposed");
+  const near = { ...decided, anchor: [point[0] + 16 / 2 ** zoom, point[1]] as [number, number] };
+  expect(hitAt(point, zoom, [entry(near, Tier.Hidden, Tier.Base)], 24)).toMatchObject({ part: "dot" });
+  expect(hitAt(point, zoom, [entry(near, Tier.Hidden, Tier.Base)], 9)).toBeNull();
+  // A line a little off over the district it runs through, a mouse's or a finger's.
+  expect(hitAt([point[0] + 8 / 2 ** zoom, point[1]], zoom, [entry(district, Tier.Base), entry(decided, Tier.Base)], 9)?.drawn.project.id).toBe("decided");
 });
