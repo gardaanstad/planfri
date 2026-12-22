@@ -263,7 +263,9 @@ export function FilterPopover({
       popover.style.maxHeight = `${Math.round(window.innerHeight - top - edge)}px`;
     };
     const onBeforeToggle = (event: Event) => {
-      if ((event as ToggleEvent).newState !== "open") return;
+      // The layer goes as it does: `toggle` comes a while after, and a press
+      // meanwhile would be lost on it.
+      if ((event as ToggleEvent).newState !== "open") return hideShield();
       flushSync(() => setOpened(true));
       place();
     };
@@ -283,7 +285,6 @@ export function FilterPopover({
     };
     const onToggle = (event: Event) => {
       const open = (event as ToggleEvent).newState === "open";
-      if (!open) hideShield();
       changed.current?.(open);
       if (open && openedByKeyboard(anchor.current))
         popover.querySelector<HTMLElement>('[role="option"]')?.focus();

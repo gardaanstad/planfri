@@ -84,7 +84,9 @@ export default function AlertsPopover({
       )}px`;
     };
     const onBeforeToggle = (event: Event) => {
-      if ((event as ToggleEvent).newState !== "open") return;
+      // The layer goes as it does: `toggle` comes a while after, and a press
+      // meanwhile would be lost on it.
+      if ((event as ToggleEvent).newState !== "open") return hideShield();
       // Its rows in this frame, so it shows at their height.
       flushSync(() => opened.current(true));
       place();
@@ -100,10 +102,8 @@ export default function AlertsPopover({
     };
     const onToggle = (event: Event) => {
       const isOpen = (event as ToggleEvent).newState === "open";
-      if (!isOpen) {
-        hideShield();
-        opened.current(false);
-      } else if (openedByKeyboard(anchor))
+      if (!isOpen) opened.current(false);
+      else if (openedByKeyboard(anchor))
         element.querySelector<HTMLElement>("button")?.focus();
     };
     element.addEventListener("beforetoggle", onBeforeToggle);
