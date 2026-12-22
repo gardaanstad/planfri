@@ -171,8 +171,6 @@
   --animate-lightbox-pop: panel-pop 150ms var(--ease-out-soft);
   --animate-sheet-in: sheet-in 320ms var(--ease-out-soft);
   --animate-backdrop-in: lightbox-in 200ms ease-out;
-  /* A choice sheet's scrim, by its own color, so the sheet itself only slides. */
-  --animate-scrim-in: scrim-in 200ms ease-out;
   --animate-highlight: highlight 2.4s ease-out;
   /* A project sidebar sliding out from the left edge, and back. */
   /* A panel taking the sidebar's place: popping in out of a blur. */
@@ -235,11 +233,6 @@
   @keyframes lightbox-in {
     from {
       opacity: 0;
-    }
-  }
-  @keyframes scrim-in {
-    from {
-      --sheet-progress: 1;
     }
   }
   @keyframes sheet-in {
@@ -325,14 +318,14 @@
 @custom-variant focus-visible (:root &:focus-visible:not([data-focus-target="pointer"]));
 
 /*
- * In a header (or anything else) over a top blur (`EdgeBlur`): as images
+ * In a header (`data-blur-header`) over a top blur (`EdgeBlur`): as images
  * scroll under it, what stands over it sits on a busy wash rather than a
  * plain surface, so its icon buttons turn from muted to ink and an avatar
  * lifts with a shadow. Both follow `--over-blur`, which the scroll sets on
  * the header (`setOverBlur`), so they come in step by step with it; a
  * hover sets it on the button itself, at once.
  */
-@custom-variant over-blur (&:where(:has(> [data-edge-blur="top"]) *));
+@custom-variant over-blur (&:where([data-blur-header] *));
 
 @property --over-blur {
   syntax: "<number>";
@@ -550,7 +543,7 @@
 }
 /*
  * How far an `EdgeBlur` has come in, 0 to 1 (see edge-blur.tsx): inherited
- * from the header or sheet that sets it, and eased where a class sets it.
+ * from the header or sheet that sets it.
  */
 @property --edge-in {
   syntax: "<number>";
@@ -578,9 +571,17 @@
  * each frame lays out only those in sight. Each keeps the height it last
  * had (`contain-intrinsic-size: auto`, on the card), so nothing moves as a
  * row leaves sight; one not yet in sight stands at its kind's mean.
+ *
+ * Not the first screenful, which a phone's folded sheet holds below the
+ * screen: Safari draws a row only once the page has seen it in sight, and the
+ * page isn't asked as a sheet slides, so they came in after it, one by one.
  */
 [data-card-id] {
   content-visibility: auto;
+}
+[data-card-id]:nth-child(-n + 12):not([data-density="expanded"]),
+[data-card-id]:nth-child(-n + 4) {
+  content-visibility: visible;
 }
 /* What of a drawer shows, for its `ScrollFade`, which inherits it. */
 @property --drawer-visible-bottom {
@@ -606,8 +607,8 @@
 }
 
 /*
- * Text a floating drawer pinned to its width as it grows (see `pinLines` in
- * drawer.tsx), so its lines break where they did; centered text stays so.
+ * Text a floating drawer pinned to its width as it grows (see `wrapped` in
+ * sheet-shape.ts), so its lines break where they did; centered text stays so.
  */
 [data-sheet-pinned] {
   max-width: var(--sheet-pinned-width);

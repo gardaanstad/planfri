@@ -14,6 +14,8 @@
  * (`glide`). Caught as it slides, it stops where it is (`caught`).
  */
 
+import { fingerSpeed, springTiming } from "../lib/sheet-spring";
+
 export type DrawerSnapPoint = number | string;
 
 export type DrawerChangeDetails = {
@@ -147,6 +149,8 @@ const interactive = 'button,a,input,select,textarea,label,[role="button"]';
 const minSwipe = 10;
 const fastSwipe = 0.5;
 const snapVelocity = 0.5;
+/** How far a finger goes before its first move is told, about (iOS some 10px). */
+const slop = 12;
 /**
  * A touch on a drawer sliding to a point stops it there, over its scroller
  * too, while it has this far still to go (px); closer, the slide is all but
@@ -155,48 +159,13 @@ const snapVelocity = 0.5;
 const catchDistance = 12;
 
 /**
- * Let go, a drawer settles as a critically damped spring would, set off at
- * the finger's speed: position 1 − (1 + (k − u)s)·e^(−ks) over its slide's
- * time s, u its start speed over the slide's average. As a cubic-bézier
- * (fitted offline, within 2%), so the compositor runs it in every browser,
- * as it does the popup's own curve: `cubic-bezier(x1, u·x1, x2, 1)`, by u.
- * Over three quarters of the drawer's own time it is as quick as that curve
- * (90% of the way in 160–190 ms) from any speed, a held finger's too.
+ * Of a drawer's own time to a point, what it takes let go: as quick then as
+ * its own curve (90% of the way in 160–190 ms) from any speed, a held
+ * finger's too.
  */
-const springStiffness = 7;
-const springCurves: readonly (readonly [u: number, x1: number, x2: number])[] = [
-  [0, 0.17, 0.12],
-  [0.5, 0.18, 0.13],
-  [1, 0.19, 0.14],
-  [1.5, 0.2, 0.16],
-  [2, 0.21, 0.19],
-  [2.5, 0.22, 0.23],
-  [3, 0.22, 0.28],
-  [3.5, 0.22, 0.34],
-  [4, 0.2, 0.35],
-  [4.5, 0.19, 0.37],
-  [5, 0.18, 0.38],
-  [5.5, 0.17, 0.38],
-  [6, 0.16, 0.37],
-  [6.5, 0.15, 0.35],
-  [7, 0.15, 0.38],
-];
 const springLength = 0.75;
 
-/** The spring's curve set off at `u` times its average speed (0 to `springStiffness`). */
-function springCurve(u: number) {
-  const step = springCurves[1][0];
-  const at = Math.min(springCurves.length - 1, Math.max(0, u / step));
-  const [, a1, a2] = springCurves[Math.floor(at)];
-  const [, b1, b2] = springCurves[Math.ceil(at)];
-  const share = at - Math.floor(at);
-  const x1 = a1 + (b1 - a1) * share;
-  const x2 = a2 + (b2 - a2) * share;
-  const round = (value: number) => Math.round(value * 1000) / 1000;
-  return `cubic-bezier(${round(x1)},${round(u * x1)},${round(x2)},1)`;
-}
-
-/** The popup's slide to a point, a CSS transition of its transform. */
+/** The popup's slide to a point, a CSS transition of its transform, under way or about to set off. */
 export function slideOf(popup: HTMLElement) {
   return popup
     .getAnimations()
@@ -204,8 +173,27 @@ export function slideOf(popup: HTMLElement) {
       (animation): animation is CSSTransition =>
         animation instanceof CSSTransition &&
         animation.transitionProperty === "transform" &&
-        animation.playState === "running",
+        (animation.playState === "running" || animation.playState === "paused"),
     );
+}
+
+/** What runs with each slide not yet off (`startSlide`). */
+const joined = new WeakMap<Animation, Animation[]>();
+
+/** Runs `own` with `slide`, from the moment that starts, though it stands still yet. */
+export function joinSlide(slide: Animation, own: Animation) {
+  if (slide.startTime !== null) own.startTime = slide.startTime;
+  else if (slide.playState === "paused") {
+    own.pause();
+    own.currentTime = 0;
+    joined.set(slide, [...(joined.get(slide) ?? []), own]);
+  }
+}
+
+/** Sets `slide` off at `time` on the document's timeline, and what runs with it. */
+export function startSlide(slide: Animation, time: number) {
+  for (const animation of [slide, ...(joined.get(slide) ?? [])]) animation.startTime = time;
+  joined.delete(slide);
 }
 
 /** When each popup was last let go to glide, until its slide takes it. */
@@ -281,6 +269,8 @@ type Gesture = {
   time: number | null;
   /** Its origin moves to the first move, which iOS sends late. */
   first: boolean;
+  /** How far that first move had come already, while it's the only one. */
+  late: number;
   direction: "up" | "down" | null;
   dy: number;
   /** How far from its point the drawer was as it began: a slide caught. */
@@ -289,13 +279,12 @@ type Gesture = {
   engaged: boolean;
   /** Begun on the drawer as it slid, stopping it. */
   caught: boolean;
-  sample: { y: number; time: number } | null;
-  velocity: number;
 };
 
 type TouchState = {
   startX: number;
   startY: number;
+  startTime: number;
   lastX: number;
   lastY: number;
   scroller: HTMLElement | null;
@@ -309,6 +298,7 @@ export function createDrawerSwipe(host: SwipeHost) {
   let gesture: Gesture | null = null;
   let pending: { x: number; y: number } | null = null;
   let touch: TouchState | null = null;
+  const speed = fingerSpeed();
   let ignoreTouch = false;
   let lastPointer = "";
   /** Where it rested before a swipe away, to go back to if it stays. */
@@ -371,18 +361,13 @@ export function createDrawerSwipe(host: SwipeHost) {
     const duration = host.slideDuration() * springLength;
     const distance = Math.abs(to - from);
     if (!(duration > 0) || distance < 2) return;
-    // The release's speed towards the point, in px/ms.
-    const toward = velocity * Math.sign(to - from);
-    // As the slide's speed over its average.
-    const start = (toward * duration) / distance;
-    const length =
-      start > springStiffness
-        ? Math.max(duration / 2, (springStiffness * distance) / toward)
-        : duration;
-    popup.style.transitionTimingFunction = springCurve(
-      Math.min(springStiffness, Math.max(0, start)),
+    const { duration: length, easing } = springTiming(
+      distance,
+      velocity * Math.sign(to - from),
+      duration,
     );
-    popup.style.transitionDuration = `${Math.round(length)}ms`;
+    popup.style.transitionTimingFunction = easing;
+    popup.style.transitionDuration = `${length}ms`;
     releases.set(popup, Math.max(time, performance.now() - releaseLag));
     // Its own pace for this slide alone.
     const done = (event: TransitionEvent) => {
@@ -408,15 +393,15 @@ export function createDrawerSwipe(host: SwipeHost) {
       y,
       time,
       first: true,
+      late: 0,
       direction: null,
       dy: 0,
       base: caught(popup, catchDistance),
       engaged: false,
       caught: false,
-      sample: { y: 0, time },
-      velocity: 0,
     };
     gesture = started;
+    speed.start(y, time);
     if (pointerId !== null) {
       try {
         popup.setPointerCapture(pointerId);
@@ -474,11 +459,15 @@ export function createDrawerSwipe(host: SwipeHost) {
     const current = gesture;
     if (!current) return;
     if (current.first) {
+      // The drawer sets off from where it stands, as a native sheet does:
+      // sent at once to where the finger had got to, it jumped.
       current.first = false;
+      current.late = y - current.y;
       current.x = x;
       current.y = y;
       current.time = time;
-    }
+    } else current.late = 0;
+    speed.move(y, time);
     const rawX = x - current.x;
     const rawY = y - current.y;
     if (!current.direction && Math.abs(rawY) > Math.abs(rawX)) {
@@ -492,10 +481,6 @@ export function createDrawerSwipe(host: SwipeHost) {
       if (current.engaged) writeMovement(current.base + dy);
       else engage(current);
     }
-    const sample = current.sample;
-    if (sample && time > sample.time)
-      current.velocity = (dy - sample.y) / Math.max(time - sample.time, 16);
-    current.sample = { y: dy, time };
   }
 
   function restoreTransition() {
@@ -629,6 +614,13 @@ export function createDrawerSwipe(host: SwipeHost) {
     pending = null;
     if (!current) return;
     gesture = null;
+    // Over within one move, as a busy page tells a flick, it is one still.
+    const past = Math.abs(current.late) - slop;
+    if (past > 0 && !current.engaged && snapped()) {
+      current.direction = current.late > 0 ? "down" : "up";
+      current.dy = Math.sign(current.late) * past;
+      engage(current);
+    }
     const popup = host.popup();
     if (popup && current.pointerId !== null) {
       try {
@@ -639,14 +631,7 @@ export function createDrawerSwipe(host: SwipeHost) {
     }
     const duration = current.time !== null && time > current.time ? time - current.time : 0;
     const average = duration > 0 ? current.dy / Math.max(duration, 50) : 0;
-    let released = current.velocity;
-    if (current.sample && time >= current.sample.time) {
-      const age = time - current.sample.time;
-      if (age <= 80) {
-        const sampled = (current.dy - current.sample.y) / Math.max(age, 16);
-        if (sampled !== 0) released = sampled;
-      } else released = 0;
-    }
+    const released = speed.at(time);
     if (current.caught && Math.abs(current.dy) < minSwipe) swallowClick();
     // Where it is drawn as it's let go, from its point as it was.
     const drawn = (host.activeOffset() ?? 0) + movement;
@@ -712,6 +697,7 @@ export function createDrawerSwipe(host: SwipeHost) {
             started.x = from.x;
             started.y = from.y;
             started.first = false;
+            speed.start(from.y, touch?.startTime ?? event.timeStamp);
           }
           pending = null;
         }
@@ -809,6 +795,7 @@ export function createDrawerSwipe(host: SwipeHost) {
       touch = {
         startX: first.clientX,
         startY: first.clientY,
+        startTime: event.timeStamp,
         lastX: first.clientX,
         lastY: first.clientY,
         scroller,

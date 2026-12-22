@@ -33,6 +33,7 @@ import {
   trackProgress,
 } from "../lib/phase-track";
 import { phaseEntryId } from "../lib/project-timeline";
+import { whenSheetRests } from "../lib/sheet-rest";
 import { finishIndex, nowIndex, stepLabels, stepNames } from "../lib/timeline";
 import { statusTone } from "../lib/ui";
 import { useNow } from "./relative-time";
@@ -364,6 +365,9 @@ function measure(list: HTMLElement, limit: boolean): Layout {
   return layout;
 }
 
+/** How much wider a phone's sheet is edge to edge than floating, both its sides' gaps. */
+const sheetWidens = 16;
+
 /** Where a line of a label sets, in px from the label's top left. */
 type Line = { left: number; right: number; top: number; bottom: number };
 
@@ -571,9 +575,11 @@ export default function PhaseTimeline({
   // unseen. Fitted as the line is first laid out and on resize, from the
   // observer, which reads layout the frame has done anyway; then again
   // whenever what it lays out changes, as typing changes their widths.
+  const fittedWidth = useRef(0);
   const fit = useEffectEvent(() => {
     const list = listRef.current;
     if (!list) return;
+    fittedWidth.current = list.offsetWidth;
     const next = measure(list, !edit);
     setLayout((layout) => (layout && sameLayout(layout, next) ? layout : next));
   });
@@ -582,10 +588,25 @@ export default function PhaseTimeline({
     if (!list) return;
     // Before the frame paints, so labels show fitted from the first.
     // Its stretches too: their share of it can change while it doesn't.
-    const observer = new ResizeObserver(() => flushSync(fit));
+    let waiting = () => {};
+    let width = 0;
+    const observer = new ResizeObserver(() => {
+      const last = width;
+      width = list.offsetWidth;
+      // A phone's sheet at its full height is a hair wider than floating:
+      // what fitted there still does, and its dots stay rather than shift a
+      // pixel or two as the sheet comes to rest.
+      const wider = width - fittedWidth.current;
+      if (last !== width && wider > 0 && wider <= sheetWidens && list.closest("[data-sheet-shape]")) return;
+      waiting();
+      waiting = whenSheetRests(list, () => flushSync(fit));
+    });
     observer.observe(list);
     for (const stretch of list.children) observer.observe(stretch);
-    return () => observer.disconnect();
+    return () => {
+      waiting();
+      observer.disconnect();
+    };
   }, [stepIds]);
   const shape = JSON.stringify([
     texts,

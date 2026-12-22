@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import type { ListProject } from "../lib/data";
 import { cx } from "../lib/cn";
+import { whenSheetRests } from "../lib/sheet-rest";
 import { clampRoom, lockedCursor, panelTitle, panelTitleBottom, panelTitleTop, wrapTitle } from "../lib/ui";
 import ActionSheet, { type SheetAction } from "./action-sheet";
 import { readingLabel, useReading } from "./reading-mode";
@@ -31,7 +32,7 @@ import {
   useFloatingHeader,
 } from "./edge-blur";
 import { OverflowMenu } from "./header-overflow";
-import { headerControl } from "./panel";
+import { headerControl, markPhoto } from "./panel";
 import { useProjectEdit } from "./project-edit-context";
 
 const EmbedCode = dynamic(() => import("./embed-code"));
@@ -360,6 +361,8 @@ export default function ProjectPostHeader({
   useClamped(title, edit || below ? "" : project.title);
   // Floating over the photo: whether it has scrolled from under the bar.
   const [solid, setSolid] = useState(false);
+  // The sheet's grip turns white over the photo.
+  useLayoutEffect(() => markPhoto(header.current, "data-over-photo", below && !solid), [below, solid]);
   const barTitle = useRef<HTMLParagraphElement>(null);
   const backdrop = useRef<HTMLDivElement>(null);
 
@@ -381,19 +384,22 @@ export default function ProjectPostHeader({
     let frame = 0;
     const update = () => {
       frame = 0;
+      // Every read, then every write: read between them, the page was laid
+      // out again on each frame of a scroll.
       const box = bar.getBoundingClientRect();
       // From when the photo's bottom enters the backdrop to as far past the
       // bar's bottom.
       const photo = gallery.getBoundingClientRect().bottom;
       const fade = Math.min(1, Math.max(0, (box.bottom + edgeReach - photo) / (2 * edgeReach)));
-      bar.style.setProperty("--bar-in", String(fade));
-      setEdgeIn(backdrop.current, fade);
-      setSolid(photo <= box.bottom);
       const inset = parseFloat(getComputedStyle(docked).paddingTop) || 0;
       // Where the bar's title's text rests.
       const rest = docked.offsetTop + inset;
       const text = source.getBoundingClientRect();
       const alike = Math.abs(text.height - (docked.clientHeight - inset)) < 2;
+      const into = String(fade);
+      if (bar.style.getPropertyValue("--bar-in") !== into) bar.style.setProperty("--bar-in", into);
+      setEdgeIn(backdrop.current, fade);
+      setSolid(photo <= box.bottom);
       if (alike) {
         source.dataset.dock = "";
         source.style.top = `${rest}px`;
@@ -417,10 +423,15 @@ export default function ProjectPostHeader({
     };
     update();
     root.addEventListener("scroll", schedule, { passive: true });
-    const resize = new ResizeObserver(schedule);
+    let waiting = () => {};
+    const resize = new ResizeObserver(() => {
+      waiting();
+      waiting = whenSheetRests(root, schedule);
+    });
     resize.observe(root);
     resize.observe(source);
     return () => {
+      waiting();
       cancelAnimationFrame(frame);
       root.removeEventListener("scroll", schedule);
       resize.disconnect();
@@ -443,9 +454,8 @@ export default function ProjectPostHeader({
           !solid && "pointer-events-none",
         )}
         data-project-header=""
+        data-blur-header=""
         data-solid={solid}
-        // The sheet's grip turns white over the photo; see panel.tsx.
-        data-over-photo={solid ? undefined : ""}
       >
         <EdgeBlur
           ref={backdrop}
@@ -507,6 +517,7 @@ export default function ProjectPostHeader({
         mobile ? "px-4.5 pt-2 pb-1" : "pt-2.5 pr-3 pb-1 pl-6",
       )}
       data-project-header=""
+      data-blur-header=""
     >
       <EdgeBlur
         edge="top"

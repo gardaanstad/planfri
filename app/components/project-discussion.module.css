@@ -75,15 +75,21 @@
     }
   }
 
-  /* Hovering any part of a thread's line darkens all of it. */
-  :global(:root) .thread:has(> .self > .rail:focus-visible:not([data-focus-target="pointer"])) {
-    & > .self > .rail,
-    & > .replies > .clip > .branch > :is(.through, .elbow) {
-      color: color-mix(in srgb, var(--color-ink) 55%, transparent);
+  /*
+   * Hovering any part of a thread's line darkens all of it. Asked only where
+   * the line is drawn: any focus or hover on the page has the browser look
+   * through what asks so (`:has()`).
+   */
+  @media (width >= 48rem) {
+    :global(:root) .thread:has(> .self > .rail:focus-visible:not([data-focus-target="pointer"])) {
+      & > .self > .rail,
+      & > .replies > .clip > .branch > :is(.through, .elbow) {
+        color: color-mix(in srgb, var(--color-ink) 55%, transparent);
+      }
     }
   }
 
-  @media (hover: hover) and (pointer: fine) {
+  @media (hover: hover) and (pointer: fine) and (width >= 48rem) {
     .thread:has(
       > .self > .rail:hover,
       > .replies > .clip > .branch > :is(.through, .elbow):hover

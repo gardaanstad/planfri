@@ -75,10 +75,9 @@ export const sheetBackdrop = `${scrimFade} backdrop:bg-scrim/25 backdrop:opacity
 
 /**
  * The same scrim for a drawer held in a full-screen element rather than a
- * `<dialog>` (`ChoiceSelect`'s popover), drawn under its content. Fading in
- * is up to the holder, by `--sheet-progress` (`animate-scrim-in`).
+ * `<dialog>` (`ChoiceSelect`'s popover), drawn under its content.
  */
-export const sheetScrim = `${scrimFade} before:absolute before:inset-0 before:bg-scrim/25 before:opacity-(--scrim-fade)`;
+export const sheetScrim = `${scrimFade} before:absolute before:inset-0 before:bg-scrim/25 before:opacity-(--scrim-fade) motion-safe:before:animate-backdrop-in`;
 
 /** A drawer's title, under its grip: what is being chosen or acted on. */
 export const sheetTitle = "text-heading text-ink";
@@ -111,24 +110,35 @@ export function SwitchTrack({ on }: { on: boolean }) {
 }
 
 /**
- * Slides a modal sheet down out of its `<dialog>` as its backdrop fades,
- * then calls `done`; at once with reduced motion.
+ * Slides a modal sheet down out of its `<dialog>`, or the full-screen element
+ * holding it, as its scrim fades, then calls `done`; at once with reduced
+ * motion. From where both are drawn: closed as it still comes in, it turns
+ * back rather than jump up first. Returns what plays, for a holder that
+ * stays mounted to let go of.
  */
 export function slideSheetAway(
-  dialog: HTMLDialogElement,
+  holder: HTMLElement,
   panel: HTMLElement,
   done: () => void,
-) {
-  if (reducedMotion()) return done();
+): Animation[] {
+  if (reducedMotion()) {
+    done();
+    return [];
+  }
+  const pseudoElement = holder instanceof HTMLDialogElement ? "::backdrop" : "::before";
+  // What draws the sheet coming in may be within `panel` (the filters').
+  const moving = panel.getAnimations({ subtree: true }).find((animation) => animation instanceof CSSAnimation && animation.animationName === "sheet-in");
+  const target = (moving?.effect as KeyframeEffect | undefined)?.target ?? panel;
+  const drawn = new DOMMatrixReadOnly(getComputedStyle(target).transform).m42;
+  const { opacity } = getComputedStyle(holder, pseudoElement);
+  moving?.cancel();
   const out = panel.animate(
-    [{ transform: "none" }, { transform: "translateY(100%)" }],
+    [{ transform: `translateY(${drawn}px)` }, { transform: "translateY(100%)" }],
     sheetLeave,
   );
-  dialog.animate([{ opacity: 1 }, { opacity: 0 }], {
-    ...sheetLeave,
-    pseudoElement: "::backdrop",
-  });
+  const fade = holder.animate([{ opacity }, { opacity: 0 }], { ...sheetLeave, pseudoElement });
   out.finished.then(done, done);
+  return [out, fade];
 }
 
 const SheetCloseContext = createContext<(then?: () => void) => void>((then) =>

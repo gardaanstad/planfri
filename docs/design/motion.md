@@ -12,6 +12,7 @@
 | Drawer enter, sidebar collapse | 320ms | `ease-out-soft` |
 | Sheets coming back from under a project's | 280ms | `ease-out-soft` |
 | Sheet between heights         | 450ms    | `cubic-bezier(0.22,1,0.36,1)` (drawer.tsx) |
+| Sheet let go, settling / leaving | up to 340 / 90–300ms | a spring's, from the finger's speed / on at it |
 | Page push back / return       | 500 / 520ms | `--push-ease` / `ease-out-soft` |
 | Theme cross-fade              | 360ms    | `ease-out-soft`     |
 | Account view, dock stage (`preview-in`): fade, 7px rise | 180ms | ease-out |
@@ -26,5 +27,30 @@
   Every transition has `motion-reduce:transition-none` or a reduced-motion
   branch (`reducedMotion()`, `sheetMotion()` in `lib/media.ts`).
 - Don't scale pages of text; it shimmers. Fade them.
+- **On a phone, a sheet and what it holds move by `transform`, `opacity` or
+  `backdrop-filter`**, which the compositor runs beside the map; a height, a
+  width or a custom property eased is laid out or drawn by the page on every
+  frame (which a short block folding within a page, as comments, can bear).
+  What grows is laid out where it ends at once and drawn from where it
+  was (`sheet-shape.ts`, `category-fold.ts`). On cubic curves only: Safari's
+  compositor takes no `linear()` of points, and none past 0 to 1.
+- **Little of a sheet moves on its own.** Safari gives a layer to all that is
+  painted after something animated within a moving sheet, out of sight too,
+  and draws it as the slide starts: a rule animated in the first row made
+  layers of the whole list. So what moves alike moves as one, painted last,
+  and rows draw their rules as things of their own (`data-sheet-rule`). A
+  list isn't `isolate`: held as one, it is lifted as one. `scripts/sheets.ts`
+  counts them.
+- **A slide starts as it is drawn**: what a sheet's slide needs laid out is
+  drawn first where it stands, and all that moves with it starts at the same
+  time on the page's timeline (`joinSlide`), none ahead of it.
+- **A sheet let go goes on at the finger's speed** and settles as a spring
+  does (`lib/sheet-spring.ts`), drawers and modal sheets alike. Caught, or
+  closed, on its way, it goes on from where it is drawn, never from an end.
+- What measures where things are drawn waits for a sheet to rest
+  (`whenSheetRests`).
+- A container doesn't ask what it holds with `:has()` in what a phone shows:
+  each focus or press in it restyles all of it. What it holds says so instead
+  (`markPhoto`).
 - Code that waits on an animation must still finish when there is none
   (`finished` of an animation that never ran, no `transitionend`).

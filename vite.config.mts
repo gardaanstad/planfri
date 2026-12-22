@@ -171,7 +171,10 @@ function lucideIcons(): Plugin {
  * - `core`: the rest of what the entry imports (the document, its head);
  * - `shared`: what the explorer and another page both use (the pages'
  *   own, in web/pages/index.ts, load as the page hydrates);
- * - `explore`: the explorer's own;
+ * - `explore`: the explorer's own, and what phones' drawers (phone-drawers.tsx),
+ *   there from the start too, use that a project's page or an entry's does: in
+ *   `post`, two small modules had every phone fetch all of a project's page,
+ *   and wait for its stylesheet, before it painted the map;
  * - `post` and `entries`: a project's page (project-post.tsx), and
  *   entries' and Lesemodus' (entry-parts.ts), which the explorer fetches
  *   ahead, or loads with the page on their addresses; what both use is a
@@ -194,6 +197,7 @@ function chunkGroups(): Rolldown.CodeSplittingGroup[] {
   const parts = { post: file("app/components/project-post.tsx"), entries: file("app/components/entry-parts.ts") };
   // Its own renderer starts as planfri-map.tsx runs: a chunk of its own, so MapLibre's map can load without.
   const map = { shell: file("app/components/map-shell.tsx"), own: file("app/components/planfri-map.tsx") };
+  const drawers = file("app/components/phone-drawers.tsx");
   const waits = file("app/components/explorer.tsx");
   const pages = ["not-found", "personvern", "apne-data", "logg-inn", "konto", "embed"];
   type Name = "core" | "shared" | "explore" | "post" | "entries" | "post-entries" | "map";
@@ -224,6 +228,7 @@ function chunkGroups(): Rolldown.CodeSplittingGroup[] {
     for (const id of waiting) explored.delete(id);
     const post = closure(parts.post);
     const entries = closure(parts.entries);
+    for (const id of closure(drawers)) if ((post.has(id) || entries.has(id)) && !waiting.includes(id)) explored.add(id);
     return {
       core: closure(entry),
       shared: new Set([...explored].filter((id) => others.has(id))),

@@ -104,7 +104,7 @@ import ProjectRelations, {
   ProgrammeSections,
 } from "./project-relations";
 import { programmeBudget, sectionsOf } from "../lib/programmes";
-import { PanelFrameContext, usePanelExpand } from "./panel";
+import { markPhoto, PanelFrameContext, usePanelExpand } from "./panel";
 
 // The editor's fields, only in edit mode and with the composer's photos:
 // loaded then, or ahead while the page is idle (explorer.tsx).
@@ -833,7 +833,9 @@ function ProjectIntro({
     const observer = new ResizeObserver(measure);
     observer.observe(copy);
     return () => observer.disconnect();
-  }, [clamped]);
+    // Again once the whole text is there (`record`): cut at the same height
+    // as the few words that stood in for it, its box doesn't change.
+  }, [clamped, record]);
 
   // While expanded, the toggle sticks to the bottom until its own spot scrolls in.
   useEffect(() => {
@@ -2297,6 +2299,7 @@ function ProjectPost({
   };
   // Phones: the photo leads the post, out to the sheet's top edge.
   const leadPhoto = mobile && Boolean(gallery) && !draft;
+  useLayoutEffect(() => markPhoto(contentRef.current, "data-photo-led", leadPhoto));
   // Bounced past its top, the photo grows to fill the gap over it.
   useOverscrollStretch(contentRef, "[data-lead-gallery]", leadPhoto);
   const yearHistory = yearDrift(project);
@@ -2413,11 +2416,19 @@ function ProjectPost({
             {/* The head marked off from what's written on it by the tabs'
                 own rule. */}
             <nav
-              className="mx-4.5 mt-3 border-b border-border md:mx-gutter-scroll"
+              className="relative mx-4.5 mt-3 border-b border-transparent md:mx-gutter-scroll"
               hidden={Boolean(draft)}
               id="project-sections"
               aria-label="Prosjektinnhold"
             >
+              {/* The rule, a thing of its own, as a list's rows' are: a
+                  phone's sheet lengthens it as it widens (sheet-shape.ts). */}
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 -bottom-px h-px overflow-clip"
+              >
+                <span className="block h-px bg-border" />
+              </span>
               <div className="flex items-center gap-6">
                 {tabs.map(({ id, label, icon: Icon }, index) => (
                   <button

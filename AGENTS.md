@@ -30,6 +30,14 @@ Writing specs:
 
 Use `scripts/browse.ts`, not a Playwright script from scratch: it signs in with the dev accounts, waits for hydration, fonts and the map's tiles, and gets the type and GPU right. `bun scripts/browse.ts /prosjekt/fornebubanen --phone --dark --as moderator` screenshots each path (`--full` for the whole page) into `.dev/shots/` and prints the files and the page's console errors. For clicks, hovers and measurements, write a short script in your scratchpad that imports `browse` from it by its absolute path; its header shows how.
 
+`--webkit` (`browse({ webkit: true })`) draws it with WebKit, the engine of every browser on an iPhone; the first use fetches what it lacks here. When something is choppy, blank or misplaced only on a phone, start there: Chromium is often no witness.
+
+# Phones' sheets
+
+`bun scripts/sheets.ts --ab` (in the background) checks how the sheets move, in WebKit and Chromium, beside the base: what Safari gives layers to at a slide's start and end, whether everything stands in its place, the bottom blur. Run it when you change how a sheet moves or what one holds (`check` says when); its head says what each figure means, and `--explain` whose the layers are. For probes of your own, `scripts/finger.ts` drags and reads the page frame by frame, and `layersOf` in `scripts/webkit.ts` lists WebKit's layers. None of it is an iPhone: say it hasn't been tried on one.
+
+A check that can't fail proves nothing: see that the base fails it, or that what you compare has moved, before you trust that it passes.
+
 # The map's renderer
 
 The map draws with its own WebGL2 renderer (`app/components/gl-map/`) where there's a baked overview, else with MapLibre, the fallback. A worktree has no bake until you run `bun scripts/bake.ts`, so do that before you work on the map, measure it or screenshot it. The specs' builds use the own renderer either way.

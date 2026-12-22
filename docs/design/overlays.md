@@ -63,6 +63,7 @@ A sheet is a non-modal drawer that holds a page and rests at set heights.
   live.
 - Floating at `middle`, a sheet stands 8px clear of the screen edges and
   grows into them on its way to `full`; its text doesn't reflow as it does.
+  Between folded and `middle` it stays the card it is.
 
 ## Drawers: fixed-length menus (phones)
 

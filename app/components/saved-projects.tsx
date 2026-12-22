@@ -91,7 +91,7 @@ export default function SavedProjects({
             description="Trykk på bokmerket ved et prosjekt."
           />
         ) : (
-          <ol aria-label="Lagrede prosjekter">
+          <ol aria-label="Lagrede prosjekter" className="relative" data-sheet-rules="">
             {sorted.map((project) => (
               <ProjectCard
                 key={project.id}

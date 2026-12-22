@@ -19,13 +19,14 @@ plain fade. Headers stay readable over it; what's under them reads as
 - **Coming in**: by strength (`--edge-in`, 0–1), never by opacity, under
   which a blur blurs nothing. It follows the scroll: in full once the reach
   has scrolled under the edge, gone (not drawn) at the end it marks.
-- **A sheet folding** onto its head (a phone's list or project coming down
-  to just its head): its bottom blur is squeezed between the head and the
-  edge as the head comes down, frame for frame with the sheet, so the head
-  is never blurred. The list's keeps its strength on the way, so its rows
-  are blurred all the way across the edge: faded, the blur ran behind the
-  slide, let them pass sharp and blurred the head as it landed. A folded
-  project's goes out, leaving its photo clear under the header.
+- **A phone's sheet moving**: how much of its bottom blur shows follows from
+  where the sheet is and nothing else (`ScrollFade`, `useEdgeFade`), run by
+  the sheet's own slide. It has no fade, time or strength of its own: each it
+  had fell out of step with the sheet, so it strayed over the content, popped
+  in or lagged. Whole at the middle height, it slides out below the edge as
+  the sheet fills the screen, and in again. Folding, it is squeezed between
+  the sheet's head and the edge as the head comes down, a photo that leads a
+  project counting as its head, so neither is ever washed over.
 - **Floating headers** (`useFloatingHeader`, `floatingHeader`): the header
   stays in the flow and gives its height back below it; its scroller
   (`underHeader`) starts its content below the header and lands whatever is

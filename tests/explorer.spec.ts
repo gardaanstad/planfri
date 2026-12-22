@@ -593,6 +593,58 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     await expect(sheet).toBeHidden();
   });
 
+  test("the map's page doesn't wait for a project's code or its stylesheet", async ({ page }) => {
+    // Named by the chunks vite.config.mts makes: a module the phone's drawers
+    // and a project's page share can bring all of `post` into the first load.
+    const html = await (await page.goto("/", { waitUntil: "commit" }))!.text();
+    const first = [...html.matchAll(/<link rel="(?:modulepreload|stylesheet)"[^>]*href="\/assets\/([^"]+)"/g)].map(([, name]) => name);
+    expect(first.some((name) => name.startsWith("phone-drawers-")), first.join(" ")).toBe(true);
+    expect(first.filter((name) => name.startsWith("post"))).toEqual([]);
+  });
+
+  test("Les mer is there once the whole description is, though its box is as tall", async ({ page, request }) => {
+    const moderator = await newModerator();
+    const id = `test-project-les-mer-${crypto.randomUUID().slice(0, 8)}`;
+    await createProject(
+      request,
+      apart(seedProjects[0], {
+        id,
+        title: `Les mer ${id.slice(-8)}`,
+        // Without photos, three lines of it show.
+        image: "",
+        imageCredit: undefined,
+        imageSource: undefined,
+        updates: [],
+        // Its first paragraph, all the list has of it, fills the three lines shown and no more.
+        description: `Banen går gjennom dalen og over elva, og skal kortere og raskere fram til byen ved fjorden.\n\n${"Den bygges i to deler. ".repeat(30).trim()}`,
+      }),
+      moderator,
+    );
+    let come = () => {};
+    const waits = new Promise<void>((resolve) => (come = resolve));
+    await page.route(`**/api/projects/${id}*`, async (route) => {
+      await waits;
+      await route.continue();
+    });
+    await page.goto(`/?q=${encodeURIComponent(id.slice(-8))}`);
+    await settled(page);
+    await page.locator(`[data-card-id="${id}"] [data-card-link]`).first().click();
+    const drawer = page.locator("[data-project-drawer]");
+    const lesMer = drawer.getByRole("button", { name: "Les mer", exact: true });
+    const intro = page.locator(`[id="intro-${id}"]`);
+    const text = () => intro.evaluate((element) => element.textContent!.length);
+    const tall = () => intro.evaluate((element) => Math.round(element.getBoundingClientRect().height));
+    await expect(drawer).toBeVisible();
+    await expectDrawerHeight(page, 0.58, "project");
+    const [length, height] = [await text(), await tall()];
+    await expect(lesMer).toHaveCount(0);
+    come();
+    await expect.poll(text).toBeGreaterThan(length);
+    await expect(lesMer).toBeVisible();
+    // Or its own change of size would have told of it.
+    expect(await tall()).toBe(height);
+  });
+
   test("Les mer takes a project at the middle height to the full height", async ({
     page,
   }) => {
@@ -1242,6 +1294,194 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     await expect(
       filters.getByRole("button", { name: "Sted: Norge", exact: true }),
     ).toBeVisible();
+  });
+
+  test("a sheet sets off with everything where it stood, and slides on curves every compositor takes", async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.goto("/");
+    await expectDrawerHeight(page, 0.58);
+    await settled(page);
+    const drawer = page.locator("[data-explorer-drawer]");
+    // Where the rows' titles, their rules and the place stand, from the card's sides.
+    const stand = () =>
+      drawer.evaluate((element) => {
+        const card = element.parentElement!.getBoundingClientRect();
+        const box = (at: Element | Range) => {
+          const { left, right } = at.getBoundingClientRect();
+          return [left - card.left, card.right - right];
+        };
+        // As it moves, the list's rules are drawn as lines in one box.
+        const ruling = element.querySelector("[data-sheet-ruling]");
+        const rows = [...element.querySelectorAll("[data-card-id]")].slice(0, 3);
+        return rows.flatMap((row, index) => {
+          const title = document.createRange();
+          title.selectNodeContents(row.querySelector("[data-card-link]")!);
+          const own = row.querySelector("[data-sheet-rule]")!;
+          if (ruling && getComputedStyle(own).visibility !== "hidden") throw new Error("a rule drawn twice");
+          const rule = ruling ? ruling.children[index] : own;
+          // Under its row, whichever draws it.
+          const under = rule.getBoundingClientRect().bottom - row.getBoundingClientRect().bottom;
+          return [box(title)[0], ...box(rule), under];
+        }).concat(box(element.querySelector("[data-list-head] [aria-haspopup=listbox]")!)[1]);
+      });
+    const moving = () =>
+      drawer.evaluate((element) =>
+        element.parentElement!
+          .getAnimations({ subtree: true })
+          .filter((animation) => !(animation instanceof CSSTransition || animation instanceof CSSAnimation))
+          .map((animation) => String(animation.effect!.getTiming().easing)),
+      );
+    const rest = await stand();
+    const from = await middleOf(drawer.locator("[data-list-head]"));
+    let held: number[] = [];
+    let moved: string[] = [];
+    await touchMove(page, from, { x: from.x, y: from.y - 150 }, {
+      before: async () => {
+        held = await stand();
+        moved = await moving();
+      },
+    });
+    // Its gutters hold all the way, but for what a pixel's fractions make.
+    held.forEach((place, index) => expect(Math.abs(place - rest[index])).toBeLessThan(1));
+    // What moves alike moves as one: the rows aren't each moved apart.
+    expect(moved.length).toBeGreaterThan(1);
+    expect(moved.length).toBeLessThan(45);
+    // Let go, on a cubic curve: Safari's compositor runs no `linear()`.
+    for (const easing of await moving()) expect(easing).toMatch(/^(linear|cubic-bezier\(.*\))$/);
+    await expectDrawerHeight(page, 1);
+    await expect.poll(moving).toEqual([]);
+    await expect(drawer.locator("[data-sheet-ruling]")).toHaveCount(0);
+  });
+
+  test("a sheet's bottom blur keeps to its edge and off its head, on every frame", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.goto("/");
+    await expectDrawerHeight(page, 0.58);
+    await settled(page);
+    /** The worst of each frame while `run` moves the sheet, in px. */
+    const worst = async (drawer: "explorer" | "project", run: () => Promise<void>) => {
+      await page.evaluate((selector) => {
+        const seen = { off: 0, over: 0, frames: 0, shown: 0, on: true };
+        Object.assign(window, { blurSeen: seen });
+        const look = () => {
+          const popup = document.querySelector(selector);
+          const viewport = popup?.parentElement;
+          const blur = viewport?.querySelector("[data-edge-blur=bottom]");
+          if (popup && viewport && blur?.checkVisibility({ visibilityProperty: true })) {
+            const box = blur.getBoundingClientRect();
+            const edge = Math.min(window.innerHeight, viewport.getBoundingClientRect().bottom);
+            const head = popup.querySelector("[data-list-header], [data-project-header]")!.getBoundingClientRect();
+            if (box.top < edge - 1) {
+              seen.shown++;
+              seen.off = Math.max(seen.off, edge - box.bottom);
+              seen.over = Math.max(seen.over, Math.min(head.bottom, edge) - box.top);
+            }
+          }
+          seen.frames++;
+          if (seen.on) requestAnimationFrame(look);
+        };
+        requestAnimationFrame(look);
+      }, `[data-${drawer}-drawer]`);
+      await run();
+      return page.evaluate(() => {
+        const { blurSeen } = window as unknown as { blurSeen: Record<"off" | "over" | "frames" | "shown", number> & { on: boolean } };
+        blurSeen.on = false;
+        return blurSeen;
+      });
+    };
+    const check = async (drawer: "explorer" | "project", dy: number, height: number | typeof compact) => {
+      const grip = page.locator(`[data-${drawer}-drawer] > :is([aria-hidden], button, div):has(.cursor-grab)`).first();
+      const { off, over, shown } = await worst(drawer, async () => {
+        await drag(page, grip, dy);
+        await expectDrawerHeight(page, height, drawer);
+        // At rest: a touch on a grip still sliding away would miss it.
+        await expect
+          .poll(() => page.locator(`[data-${drawer}-drawer]`).evaluate((popup) => popup.getAnimations().length))
+          .toBe(0);
+      });
+      expect(shown, "it shows on the way").toBeGreaterThan(0);
+      expect(off, "off the sheet's edge").toBeLessThanOrEqual(1);
+      expect(over, "over the sheet's head").toBeLessThanOrEqual(1);
+    };
+    const blur = page.locator("[data-slot=drawer-viewport]:has(> [data-explorer-drawer]) [data-edge-blur=bottom]");
+    await check("explorer", -200, 1);
+    await expect(blur).toBeHidden();
+    await check("explorer", 200, 0.58);
+    await expect(blur).toBeVisible();
+    await check("explorer", 200, compact);
+    await check("explorer", -200, 0.58);
+    // A project's rides on its sheet, which goes at another pace let go.
+    await page.locator("[data-explorer-drawer] [data-card-link]").first().click();
+    await expectDrawerHeight(page, 0.58, "project");
+    await settled(page);
+    await check("project", -200, 1);
+    await check("project", 200, 0.58);
+  });
+
+  test("a menu closed as it opens turns back from where it is", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.goto("/");
+    await expectDrawerHeight(page, 0.58);
+    await page.getByRole("button", { name: "Innstillinger", exact: true }).click();
+    const panel = page.locator("[data-action-sheet] > div");
+    // Held a little way in.
+    const drawn = await panel.evaluate((element) => {
+      const animate = element.animate.bind(element);
+      element.animate = (frames, options) => {
+        document.documentElement.dataset.leaves = String((frames as Keyframe[])[0].transform);
+        return animate(frames, options);
+      };
+      const [coming] = element.getAnimations();
+      coming.pause();
+      coming.currentTime = 60;
+      return new DOMMatrixReadOnly(getComputedStyle(element).transform).m42;
+    });
+    expect(drawn).toBeGreaterThan(20);
+    await page.keyboard.press("Escape");
+    const leaves = page.locator("html");
+    await expect(leaves).toHaveAttribute("data-leaves", /^translateY/);
+    const from = (await leaves.getAttribute("data-leaves"))!.replace("translateY(", "");
+    expect(Number.parseFloat(from)).toBeCloseTo(drawn, 0);
+    await expect(panel).toHaveCount(0);
+  });
+
+  test("a category opens in the filters' sheet without laying it out on the way", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.goto("/");
+    await filtersButton(page).click();
+    const sheet = page.locator("[data-fold-sheet]");
+    await expect(sheet).toBeVisible();
+    await sheet.evaluate((element) =>
+      Promise.all(element.getAnimations({ subtree: true }).map((animation) => animation.finished)),
+    );
+    const group = sheet.locator("[data-category-group]").first();
+    /** Presses the category, and how tall the sheet is laid out at once, by what it moves. */
+    const press = () =>
+      group.evaluate(async (element) => {
+        element.querySelector<HTMLElement>("[role=option]")!.click();
+        // React commits a scripted press once it's over, before the next frame.
+        await null;
+        const box = element.closest<HTMLElement>("[data-fold-sheet]")!;
+        const moves = box.getAnimations({ subtree: true }).filter((animation) => animation.id === "category-fold");
+        const properties = moves.flatMap((animation) =>
+          (animation.effect as KeyframeEffect).getKeyframes().flatMap((frame) => Object.keys(frame)),
+        );
+        return { height: box.offsetHeight, properties: [...new Set(properties)] };
+      });
+    const rest = await sheet.evaluate((element: HTMLElement) => element.offsetHeight);
+    const moved = ["computedOffset", "composite", "easing", "offset", "opacity", "transform"];
+    const opened = await press();
+    expect(opened.height).toBeGreaterThan(rest + 40);
+    expect(moved).toEqual(expect.arrayContaining(opened.properties));
+    expect(opened.properties).toContain("transform");
+    await expect(group.getByRole("option", { name: "Alle", exact: true })).toBeVisible();
+    // Closed again midway, and nothing of the motion left once it's over.
+    const closed = await press();
+    expect(closed.height).toBe(rest);
+    await expect(sheet.locator("[style*=position]")).toHaveCount(0);
+    await expect(group.getByRole("option", { name: "Alle", exact: true })).toBeHidden();
   });
 
   test("a sheet blurs out at its end only while there is more below", async ({

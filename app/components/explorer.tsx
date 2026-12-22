@@ -58,6 +58,7 @@ import {
 } from "lucide-react";
 import {
   hasPhoto,
+  projectPhotos,
   blankProject,
   type Bounds,
   type Category,
@@ -492,7 +493,7 @@ function ListRows({
   return (
     <>
       {/* Kept when empty, so rows filtered out can fade in it. */}
-      <ol className="relative" data-list-motion="">
+      <ol className="relative" data-list-motion="" data-sheet-rules="">
         {cards}
       </ol>
       {rows.length === 0 && empty}
@@ -3972,6 +3973,7 @@ export default memo(function Explorer({
       ref={sidebarHeader}
       className={cx(floatingHeader, "flex shrink-0 flex-col")}
       data-sidebar-header=""
+      data-blur-header=""
       hidden={readingDesktop}
     >
       {!readingDesktop && (
@@ -4063,7 +4065,7 @@ export default memo(function Explorer({
       {header && (
         // Phones: the head stays at the sheet's top, as on desktop, the
         // rows passing under its blur.
-        <div className="sticky top-0 z-20 isolate" data-list-header="">
+        <div className="sticky top-0 z-20 isolate" data-list-header="" data-blur-header="">
           <EdgeBlur
             ref={listTopFade}
             edge="top"
@@ -4955,6 +4957,7 @@ export default memo(function Explorer({
         }
         name={layer}
         title={layerTitles[layer]}
+        photoLed={layer === "project" && !!post && projectPhotos(post).length > 0}
         index={index}
         open={liveLayers.includes(layer) || held.includes(layer)}
         active={layer === topLayer}

@@ -49,14 +49,11 @@
  * network by the service worker's static route counts as a request of 0
  * bytes: Chromium reports none for it.
  */
-import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, openSync, rmSync, symlinkSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Browser, type BrowserContext, chromium, type Page } from "@playwright/test";
-import { bakedAt, bakeOut } from "./bake/build";
-import { baseCheckout, baseCommit, dependenciesDiffer } from "./base";
-import { freePort, refreshDevData, worktree } from "./dev-server";
+import { buildsServed, stopServers } from "./builds";
 import { inSlot } from "./slot";
 
 // Measures in one of the machine's slots for heavy jobs (scripts/slot.ts), so
@@ -64,8 +61,6 @@ import { inSlot } from "./slot";
 if (!process.env.PLANFRI_SLOT)
   process.exit(await inSlot(["bun", ...process.argv.slice(1)], { cwd: process.cwd(), who: `perf ${process.argv.slice(2).join(" ")}` }));
 
-/** Production servers this run started (`--ab`), stopped as it ends. */
-const servers: ChildProcess[] = [];
 const args = process.argv.slice(2);
 const opt = (name: string, d: string) => {
   const i = args.indexOf(`--${name}`);
@@ -74,7 +69,7 @@ const opt = (name: string, d: string) => {
 const ab = args.includes("--ab");
 /** What's measured: one URL, or several compared by turns. */
 const targets: { label: string; url: string }[] = ab
-  ? await abServers(opt("ref", ""))
+  ? await buildsServed({ ref: opt("ref", "") })
   : (() => {
       const urls = args.filter((a) => a.startsWith("http"));
       if (!urls.length) urls.push("http://localhost:3977");
@@ -699,79 +694,3 @@ if (targets.length === 1) {
   if (jsonOut) await Bun.write(jsonOut, JSON.stringify(out, null, 2));
 }
 stopServers();
-
-function stopServers() {
-  for (const server of servers) if (server.exitCode === null) server.kill("SIGTERM");
-}
-
-/**
- * Builds this worktree and its base (another commit with `ref`) and serves
- * both on free ports, on the worktree's local.db: `[base, branch]`.
- */
-async function abServers(ref: string) {
-  const dir = worktree();
-  refreshDevData(dir);
-  const commit = baseCommit(dir, ref || undefined);
-  const checkout = baseCheckout(dir, commit);
-  if (dependenciesDiffer(dir, commit))
-    console.error("The base's dependencies (bun.lock) differ from this worktree's; it builds with this worktree's node_modules.");
-  const vite = join(dir, "node_modules", ".bin", "vite");
-  // Each draws an overview baked by its own code, as its renderer reads it:
-  // a build without one, or with one it can't read, draws with MapLibre
-  // (vite.config.mts), and the map measured would be another one. The
-  // checkout has none, so it's baked there, from this worktree's source tiles.
-  if (!bakedAt(bakeOut(dir))) console.error("No baked overview here (bun scripts/bake.ts): both draw the map with MapLibre alone.");
-  else if (!existsSync(join(bakeOut(checkout.dir), "manifest.json"))) {
-    const theirs = join(checkout.dir, ".dev", "bake");
-    mkdirSync(theirs, { recursive: true });
-    for (const kept of ["source", "glyphs"]) if (!existsSync(join(theirs, kept))) symlinkSync(join(dir, ".dev", "bake", kept), join(theirs, kept));
-    const result = spawnSync("bun", ["scripts/bake.ts"], { cwd: checkout.dir, stdio: ["ignore", "ignore", "inherit"] });
-    if (result.status !== 0) throw new Error("Baking the base's overview failed.");
-    rmSync(join(checkout.dir, "dist-ab"), { recursive: true, force: true });
-  }
-  const build = (cwd: string, out: string, what: string) => {
-    const started = Date.now();
-    const result = spawnSync(vite, ["build", "--logLevel", "error"], {
-      cwd,
-      env: { ...process.env, BUILD_DIR: out },
-      stdio: ["ignore", "inherit", "inherit"],
-    });
-    if (result.status !== 0) throw new Error(`Building ${what} failed.`);
-    console.error(`built ${what} in ${((Date.now() - started) / 1000).toFixed(1)} s`);
-  };
-  // The base's build stays with its checkout, which is made again when the commit changes.
-  const baseOut = join(checkout.dir, "dist-ab");
-  if (!existsSync(join(baseOut, "server", "start.mjs"))) build(checkout.dir, "dist-ab", `the base (${commit.slice(0, 8)})`);
-  const branchOut = join(dir, ".dev", "ab-branch");
-  build(dir, branchOut, "this branch");
-  process.on("exit", stopServers);
-  for (const signal of ["SIGINT", "SIGTERM"] as const)
-    process.on(signal, () => {
-      stopServers();
-      process.exit(1);
-    });
-  const serve = async (out: string, label: string) => {
-    const port = freePort(4900);
-    const log = openSync(join(dir, ".dev", `ab-${label}.log`), "w");
-    // From the worktree, for its .env files; on its local.db, as the dev server.
-    const server = spawn("bun", [join(out, "server", "start.mjs")], {
-      cwd: dir,
-      env: {
-        ...process.env,
-        PORT: String(port),
-        HOSTNAME: "127.0.0.1",
-        DATABASE_URL: `file:${join(dir, "local.db")}`,
-        DATABASE_AUTH_TOKEN: "",
-      },
-      stdio: ["ignore", log, log],
-    });
-    servers.push(server);
-    const url = `http://127.0.0.1:${port}`;
-    for (let i = 0; i < 300 && server.exitCode === null; i++) {
-      if (await fetch(`${url}/favicon.ico`).then((r) => r.ok, () => false)) return { label, url };
-      await Bun.sleep(50);
-    }
-    throw new Error(`The ${label} server didn't come up; see .dev/ab-${label}.log.`);
-  };
-  return [await serve(baseOut, "base"), await serve(branchOut, "branch")];
-}

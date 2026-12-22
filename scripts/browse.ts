@@ -8,7 +8,9 @@
  * From the shell, one screenshot per path:
  *
  *   bun scripts/browse.ts / /prosjekt/fornebubanen [--phone] [--dark]
- *     [--as moderator|member] [--full] [--motion] [--out <dir>]
+ *     [--as moderator|member] [--full] [--motion] [--webkit] [--out <dir>]
+ *
+ * `--webkit` draws them with the engine iPhones have (scripts/webkit.ts).
  *
  * It prints each file it wrote (by default under .dev/shots/) and the page's
  * console errors.
@@ -25,6 +27,7 @@
  *
  * `open` and `b.goto` wait for hydration, as the specs' pages do; after a
  * navigation the page makes itself (a link clicked), call `b.ready()`.
+ * A finger on the page, and what stands where on each frame: scripts/finger.ts.
  * Motion is reduced unless `motion: true`. Signing in uses the dev accounts
  * (scripts' own requests from the page work too: the dev server takes its own
  * origin).
@@ -35,6 +38,7 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { type Browser, type BrowserContext, chromium, devices, type Locator, type Page } from "@playwright/test";
 import { devServer } from "./dev-server";
+import { launchWebKit } from "./webkit";
 
 export type BrowseOptions = {
   /** A phone (390×844, touch) instead of a 1440×900 desktop. */
@@ -50,6 +54,8 @@ export type BrowseOptions = {
   out?: string;
   /** The server to open; this worktree's dev server by default. */
   base?: string;
+  /** In WebKit, an iPhone's engine, rather than Chromium (scripts/webkit.ts). */
+  webkit?: boolean;
 };
 
 export type Browse = {
@@ -82,7 +88,7 @@ export async function browse(options: BrowseOptions = {}): Promise<Browse> {
   // The machine's GPU where WSL has one (as the specs, playwright.config.ts):
   // the map draws on it rather than in software on the CPU.
   const gpu = existsSync("/dev/dxg") ? ["--use-gl=angle", "--use-angle=gl-egl", "--enable-gpu", "--ignore-gpu-blocklist"] : [];
-  const browser = await chromium.launch({ args: ["--font-render-hinting=none", ...gpu] });
+  const browser = options.webkit ? await launchWebKit() : await chromium.launch({ args: ["--font-render-hinting=none", ...gpu] });
   const phone = options.phone ? devices["iPhone 13"] : undefined;
   const context = await browser.newContext({
     ...(phone && { userAgent: phone.userAgent, isMobile: true, hasTouch: true }),
@@ -172,6 +178,7 @@ if (import.meta.main) {
       motion: { type: "boolean" },
       out: { type: "string" },
       base: { type: "string" },
+      webkit: { type: "boolean" },
     },
   });
   if (values.as && values.as !== "moderator" && values.as !== "member") {
@@ -182,7 +189,7 @@ if (import.meta.main) {
   try {
     for (const path of positionals.length ? positionals : ["/"]) {
       await b.open(path);
-      const name = [path.replace(/^\/|\/$/g, "").replace(/[^\w.-]+/g, "-") || "home", values.phone ? "phone" : "desktop", values.dark && "dark"]
+      const name = [path.replace(/^\/|\/$/g, "").replace(/[^\w.-]+/g, "-") || "home", values.phone ? "phone" : "desktop", values.dark && "dark", values.webkit && "webkit"]
         .filter(Boolean)
         .join("-");
       console.log(await b.shot(name, values.full ? { full: true } : undefined));

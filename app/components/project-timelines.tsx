@@ -13,14 +13,10 @@ import { useRevealed } from "./use-project-list";
 const axisBelow = 8;
 
 /**
- * A project's card: the whole of it a link, washed as rows are, the
- * hairline under it its own (its row holds the wash's reach, see below).
+ * A project's card: the whole of it a link, washed as rows are (its row
+ * holds the wash's reach, see below).
  */
-const card = cx(
-  rowWash,
-  "block py-3",
-  "after:absolute after:inset-x-0 after:bottom-0 after:h-px after:bg-border group-last/card:after:hidden",
-);
+const card = cx(rowWash, "block py-3");
 
 /**
  * As far past the cards' text as their wash reaches (`rowWash`), so what
@@ -95,7 +91,10 @@ export default memo(function ProjectTimelines({
           {axis && <div className="border-b border-border pt-2.5 pb-1.5">{axis}</div>}
         </div>
       )}
-      <ol className="isolate" aria-label={label}>
+      {/* Its cards each hold what they paint. Holding them all as one too
+          (`isolate`), Safari gave each a layer as a phone's sheet moved, those
+          out of sight with them (see sheet-shape.ts). */}
+      <ol className="relative" aria-label={label} data-sheet-rules="">
         {shown.map((project, index) => {
           const when = doneWhen(project);
           const place = projectPlace(project);
@@ -135,6 +134,12 @@ export default memo(function ProjectTimelines({
                 {scale.charted && (
                   <PhaseBar timeline={timelines[index]} scale={scale} now={now} className="mt-2.5" />
                 )}
+                {/* The hairline under it, a thing of its own (sheet-shape.ts). */}
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-border group-last-of-type/card:hidden"
+                  data-sheet-rule=""
+                />
               </ProjectLink>
             </li>
           );

@@ -415,7 +415,9 @@ export default memo(function ProjectCard({
       className={cx(
         // The same padding in both densities, so the place and title stay
         // put when switching.
-        "relative isolate border-b border-border py-4 max-md:py-3.5",
+        "relative isolate py-4 max-md:py-3.5",
+        // Room for its rule, drawn on its own (below).
+        "border-b border-transparent",
         !expanded && "flex items-center gap-4 max-md:gap-3",
         // A compact row ending on its sections sits as close to the card's
         // wash at the foot as at the sides: 4px (2px on phones).
@@ -478,6 +480,14 @@ export default memo(function ProjectCard({
         data-card-gap=""
         data-press=""
         onClick={() => onOpen(project.id)}
+      />
+      {/* The rule under it, a thing of its own: a phone's sheet moves the
+          list as one as it widens and lengthens just the rules, where rows
+          drawing their own had each part of them moved (sheet-shape.ts). */}
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 -bottom-px h-px bg-border"
+        data-sheet-rule=""
       />
       {/* Compact rows have no photos. The expanded view's mount the first
           time it shows, so the compact list neither renders nor fetches

@@ -10,6 +10,7 @@ import { photoCredit, type ProjectImage } from "../lib/data";
 import { CreditLine } from "./photo-credit";
 import { cx } from "../lib/cn";
 import { reducedMotion } from "../lib/media";
+import { fingerSpeed, springTiming } from "../lib/sheet-spring";
 import { animatePanelOut } from "./sidebar-panel";
 import { noSelect, Pending, slide, slots, track, useLoaded, useSlides } from "./image-gallery";
 
@@ -109,18 +110,28 @@ export default function Lightbox({
   const pull = useRef<{
     x: number;
     y: number;
-    at: number;
     axis: "x" | "y" | null;
+    /** How far down it was as the finger took it: caught as it sprang back. */
+    from: number;
     by: number;
   } | null>(null);
-  const place = (by: number, settle: boolean) => {
+  const [speed] = useState(fingerSpeed);
+  /** Under the finger, or, let go at `velocity` px/ms, on its way to `by`. */
+  const place = (by: number, velocity?: number) => {
     const element = column.current;
     const shade = dialog.current;
     if (!element || !shade) return;
-    const transition = settle
-      ? "transform 220ms var(--ease-out-soft), opacity 220ms ease-out, background-color 220ms ease-out"
-      : "";
-    element.style.transition = shade.style.transition = transition;
+    const settling = velocity !== undefined && !reducedMotion();
+    if (settling) {
+      const away = by - (pull.current?.by ?? 0);
+      const { duration, easing } = springTiming(
+        Math.max(1, Math.abs(away)),
+        velocity * Math.sign(away),
+        by ? 260 : 300,
+      );
+      element.style.transition = `transform ${duration}ms ${easing}, opacity ${duration}ms ease-out`;
+      shade.style.transition = `background-color ${duration}ms ease-out`;
+    } else element.style.transition = shade.style.transition = "";
     element.style.transform = by ? `translateY(${by}px)` : "";
     shade.style.backgroundColor = by
       ? `rgb(0 0 0 / ${0.9 * Math.max(0, 1 - Math.abs(by) / 400)})`
@@ -130,22 +141,25 @@ export default function Lightbox({
     onTouchStart: (event: React.TouchEvent) => {
       event.stopPropagation();
       const touch = event.touches[0];
-      pull.current =
-        event.touches.length === 1 && touch
-          ? {
-              x: touch.clientX,
-              y: touch.clientY,
-              at: event.timeStamp,
-              axis: null,
-              by: 0,
-            }
-          : null;
+      pull.current = null;
+      if (event.touches.length !== 1 || !touch || closing.current) return;
+      // Springing back, it stops under the finger, where it is.
+      const element = column.current;
+      const from =
+        element?.style.transition && !element.style.transform
+          ? new DOMMatrixReadOnly(getComputedStyle(element).transform).m42
+          : 0;
+      const caught = Math.abs(from) > 1;
+      pull.current = { x: touch.clientX, y: touch.clientY, axis: caught ? "y" : null, from, by: from };
+      speed.start(touch.clientY, event.timeStamp);
+      if (caught) place(from);
     },
     onTouchMove: (event: React.TouchEvent) => {
       event.stopPropagation();
       const state = pull.current;
       const touch = event.touches[0];
       if (!state || !touch || event.touches.length > 1) return;
+      speed.move(touch.clientY, event.timeStamp);
       const dx = touch.clientX - state.x;
       const dy = touch.clientY - state.y;
       if (!state.axis) {
@@ -154,21 +168,23 @@ export default function Lightbox({
       }
       if (state.axis !== "y") return;
       // Up, it only gives a little.
-      state.by = dy > 0 ? dy : dy / 4;
-      place(state.by, false);
+      const to = state.from + dy;
+      state.by = to > 0 ? to : to / 4;
+      place(state.by);
     },
     onTouchEnd: (event: React.TouchEvent) => {
       event.stopPropagation();
       const state = pull.current;
-      pull.current = null;
       if (state?.axis !== "y") return;
-      const speed = state.by / Math.max(1, event.timeStamp - state.at);
-      if (state.by > 110 || (state.by > 40 && speed > 0.5)) {
+      const velocity = speed.at(event.timeStamp);
+      if (velocity > -0.5 && (state.by > 110 || (state.by > 30 && velocity > 0.5))) {
         if (reducedMotion()) return onClose(index);
-        place(state.by + window.innerHeight * 0.35, true);
+        closing.current = true;
+        place(state.by + window.innerHeight * 0.35, velocity);
         if (column.current) column.current.style.opacity = "0";
         window.setTimeout(() => onClose(index), 200);
-      } else place(0, !reducedMotion());
+      } else place(0, velocity);
+      pull.current = null;
     },
   };
   const many = images.length > 1;

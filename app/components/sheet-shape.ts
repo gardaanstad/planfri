@@ -7,30 +7,55 @@
  * stands edge to edge by animations of its transform, which the compositor
  * runs: no layout or paint on any frame of the way.
  *
- * How each element moves is read off the two layouts:
+ * How each element is to be drawn is read off the two layouts (`wantOf`):
  * - The same size in both (text with its lines pinned, buttons, icons,
  *   chips), it only moves: from its place in the card to its place edge to
  *   edge, whichever side it keeps to.
  * - Text in a box that widens is moved by where its text sits (its start,
  *   middle or end), so it moves as above.
- * - A box that widens and draws something (a row's rule, a card's
- *   background, a picture) is stretched, by a hair, and what it holds is
- *   moved within it as above.
+ * - A box that widens and draws something (a card's background, a picture)
+ *   is stretched, by a hair, and what it holds is moved within it as above.
  * - A box that widens and draws nothing is left; what it holds moves.
  * The viewport, whose clip is the card's edge, is narrowed and raised: the
  * card's sides close in, its bottom edge comes up off the screen's, and
  * everything else is drawn against that, so its text is never stretched.
- * Each element's transform is an even share of the way at each point
- * between the shapes (`at`, 0 in the card, 1 edge to edge): exact at both
- * ends, and within a fraction of a pixel between, as the scales are near 1.
+ * Each thing goes evenly from one to the other (`at`, 0 in the card, 1 edge
+ * to edge): exact at both ends and midway, where its transform is worked out
+ * against those over it, and within a tenth of a pixel between.
+ *
+ * What moves alike moves as one (`plan`): most of a page keeps to its left
+ * edge, so the box holding it carries it all, and only what differs (what
+ * keeps to the right, a photo) is moved on its own, as few things as will do
+ * (`cost`). Each costs a style, a layer and a commit on every frame of a
+ * drag; one by one, they took a phone more than the frame. (So a list's row
+ * draws its rule as an element of its own, `data-sheet-rule`: a box that
+ * draws anything is stretched, and each thing in it moved.)
+ *
+ * And nothing else is given a layer for it. Of a thing animated within
+ * another that is (all of them, the popup sliding), Safari can't tell where
+ * it will be, so it gives a layer to everything positioned that is painted
+ * after it, sleeping or out of sight too, and draws all of those as the
+ * slide starts: one rule moved in the list's first row made layers of its
+ * three hundred rows, ninety screens of them, as each drag set off, and
+ * dropped them as the sheet came to rest. That stops at a box that clips
+ * what it holds, and with nothing painted after. So what moves is painted
+ * last while it does (`raised`), and a list's rules, one in every row, are
+ * drawn for the while as one thing over them all (`Ruling`).
+ *
+ * Measuring both layouts takes a phone several frames, so it is done ahead,
+ * while the drawer rests and nothing else goes on (`ready`), and a drag sets
+ * off by what was found then. What has changed since (its places are looked
+ * at again as it sets off, and drawer.tsx hears of its content changing) is
+ * measured then instead.
  */
+
+import { markSheet } from "../lib/sheet-rest";
 
 /** x and y as the transforms above an element draw them: x → ax·x + bx. */
 type Affine = { ax: number; bx: number; ay: number; by: number };
 const identity: Affine = { ax: 1, bx: 0, ay: 1, by: 0 };
 
-/** An element's own transform in the card's look: moved by t, scaled by k about its origin. */
-type Pose = { tx: number; ty: number; kx: number; ky: number };
+type Box = Pick<DOMRect, "left" | "top" | "right" | "bottom" | "width" | "height">;
 
 type Candidate = {
   element: Element;
@@ -40,16 +65,65 @@ type Candidate = {
    * As laid out in the card, and edge to edge; none for `display: contents`.
    * Collected into `card` as it rests, either shape (see `measure`).
    */
-  card: DOMRect | null;
-  full: DOMRect | null;
+  card: Box | null;
+  full: Box | null;
   /** It lays out text, or inline boxes, itself: moved by where its text sits. */
   text: boolean;
+  /** It, or what it holds, has words. */
+  words: boolean;
   /** Moved as one, never looked into: text, pictures, controls, SVG. */
   leaf: boolean;
   children: Candidate[];
+  /** Holds something fixed to the screen, which moving it would hold to it instead. */
+  fixes: boolean;
+  /** A row skipped for being out of sight: moved as one (see `collect`). */
+  unseen: boolean;
+  /** How it is to be drawn in the card, once measured (`wantOf`); null for a box that is left. */
+  want?: Want | null;
 };
 
-type Mover = { element: Element; pose: Pose; individual: boolean; animation: Animation };
+/** How it is to be drawn in the card: by this map of where it stands edge to edge. */
+type Want = Affine & { stretch: boolean };
+
+type Shape = "floating" | "full";
+
+/** Something moved: drawn in the card by `want`, what holds it by `map`, about `origin`. */
+type Move = {
+  element: Element;
+  map: Affine;
+  want: Affine;
+  origin: readonly [x: number, y: number];
+  /** By `translate` and `scale` rather than `transform`; see `movable`. */
+  individual: boolean;
+};
+type Mover = Move & { animation: Animation };
+
+/** Something painted over its neighbours while it moves: by its `z-index`, of a position if it has none. */
+type Raise = { element: HTMLElement; place: boolean };
+
+/**
+ * The rules between a list's rows, drawn while they move as lines in one
+ * box over the list, theirs hidden: `sheet` is that box, made ahead.
+ */
+type Ruling = { list: HTMLElement; sheet: HTMLElement; rules: HTMLElement[] };
+
+/** A box whose text wraps, to keep its lines at the width it has in the card (`data-sheet-pinned`). */
+type Pin = { box: HTMLElement; width: number; align: string };
+
+/** What sets the drawer off from a shape it rests in, measured there. */
+type Plan = {
+  from: Shape;
+  moves: Move[];
+  raised: Raise[];
+  rulings: Ruling[];
+  pins: Pin[];
+  /** Out of sight all the way; see `Scope`. */
+  asleep: HTMLElement[];
+  /** Where what moves stood as it was measured, from the popup's corner, to tell whether it still holds. */
+  stood: { element: Element; left: number; top: number; width: number; height: number }[];
+  /** Rows not laid out then, moved as one: in sight since, what they hold is to be measured too. */
+  unseen: Element[];
+};
 
 export type ShapeTiming = { duration: number; easing: string };
 
@@ -87,16 +161,21 @@ function anchorOf(style: CSSStyleDeclaration) {
 }
 
 /**
- * How it can be moved, and its transform's origin from its box's corner
- * with the translation of its own that ours comes before, to find that
- * origin by. A transform of its own, a translation (the popup's slide):
- * moved by `translate` and `scale`, which come before it. A `translate` of
- * its own (`-translate-x-1/2`): moved by `transform`, which comes after it.
- * Both, or a scale or turn of its own: not moved, as ours would upset theirs.
+ * How it can be moved: its transform's origin from its box's corner, with the translation of its own that ours comes before, to find
+ * that origin by. A transform of its own, a translation (the popup's
+ * slide): moved by `translate` and `scale`, which come before it. A
+ * `translate` of its own (`-translate-x-1/2`): moved by `transform`, which
+ * comes after it. Both, or a scale or turn of its own: not moved, as ours
+ * would upset theirs, unless ours is a translation alone (`still`), which
+ * `translate` puts before whatever it has.
  */
-function movable(style: CSSStyleDeclaration) {
+function movable(style: CSSStyleDeclaration, still: boolean) {
   const own = style.transform;
   const matrix = own === "none" ? null : new DOMMatrixReadOnly(own);
+  const translated = style.translate !== "none";
+  const turned = style.scale !== "none" || style.rotate !== "none";
+  if (still && (matrix || turned))
+    return translated ? null : { individual: true, origin: [0, 0], translation: [0, 0] };
   const translationOnly =
     !matrix ||
     (matrix.is2D &&
@@ -104,13 +183,12 @@ function movable(style: CSSStyleDeclaration) {
       Math.abs(matrix.d - 1) < 1e-6 &&
       Math.abs(matrix.b) < 1e-6 &&
       Math.abs(matrix.c) < 1e-6);
-  const turned = style.scale !== "none" || style.rotate !== "none";
-  if (turned || !translationOnly || (matrix && style.translate !== "none")) return null;
+  if (turned || !translationOnly || (matrix && translated)) return null;
   const [ox, oy] = style.transformOrigin.split(" ").map((value) => Number.parseFloat(value) || 0);
   return {
     individual: !!matrix,
-    origin: [ox, oy] as const,
-    translation: [matrix?.m41 ?? 0, matrix?.m42 ?? 0] as const,
+    origin: [ox, oy],
+    translation: [matrix?.m41 ?? 0, matrix?.m42 ?? 0],
   };
 }
 
@@ -125,24 +203,65 @@ function overlaid(element: Element) {
   }
 }
 
+/** Drawn nothing past its own box: what it holds is cut at its edges. */
+const clips = (style: CSSStyleDeclaration) =>
+  style.overflowX !== "visible" || style.overflowY !== "visible" || style.clipPath !== "none";
+
+/** Its edges are seen: it draws something, or cuts what it holds round, or by a mask. */
+const edged = (style: CSSStyleDeclaration) =>
+  paints(style) ||
+  (style.maskImage !== undefined && style.maskImage !== "none") ||
+  (clips(style) &&
+    (Number.parseFloat(style.borderTopLeftRadius) > 0 || Number.parseFloat(style.borderBottomLeftRadius) > 0));
+
 /**
- * How far down a walk of the drawer looks: what can come into sight as it
- * moves (`limit`), and past that, with a margin (`reach`), what is out of
- * it all the way and remembers its size (`contain-intrinsic-size: auto`, as
- * a list's rows do), to skip its layout meanwhile (`asleep`).
+ * How far a walk of the drawer looks: what can come into sight as it moves
+ * (`limit`, and the screen's `width`), and past that, with a margin
+ * (`reach`), what is out of it all the way and remembers its size
+ * (`contain-intrinsic-size: auto`, as a list's rows do), to skip its layout
+ * meanwhile (`asleep`; the browser skips those farther off itself).
  */
-type Scope = { limit: number; reach: number; asleep: HTMLElement[] };
+type Scope = {
+  limit: number;
+  reach: number;
+  width: number;
+  asleep: HTMLElement[];
+  /** Wrapping text to pin, resting as a card. */
+  pins: Pin[] | null;
+  /** Scrolled sideways, which another width may move. */
+  scrolled: [element: Element, left: number][];
+  /** Within reach, but skipped by the browser for being out of sight. */
+  unseen: Element[];
+};
+
+/** Its content is skipped for being out of sight (`content-visibility`). */
+const skips = (element: Element, style: CSSStyleDeclaration) =>
+  style.contentVisibility === "auto" &&
+  !!element.firstElementChild &&
+  element.firstElementChild.checkVisibility?.({ contentVisibilityAuto: true }) === false;
 
 /**
  * What lies within `limit` of the screen's top and below it, as laid out now
  * (`card`, as it rests: a card or edge to edge): each element's style read
- * once, its box, and what it holds, down to text and pictures.
+ * once, its box, and what it holds, down to text and pictures. "past" for
+ * what lies so far down that the browser itself skips it.
  */
-function collect(element: Element, style: CSSStyleDeclaration, scope: Scope): Candidate | null {
+function collect(element: Element, style: CSSStyleDeclaration, scope: Scope): Candidate | "past" | null {
   if (style.display === "none") return null;
   if (style.display === "contents") {
     const { children } = collectChildren(element, scope);
-    return { element, style, card: null, full: null, text: false, leaf: false, children };
+    return {
+      element,
+      style,
+      card: null,
+      full: null,
+      text: false,
+      words: children.some((child) => child.words),
+      leaf: false,
+      children,
+      fixes: children.some((child) => child.fixes),
+      unseen: false,
+    };
   }
   const card = element.getBoundingClientRect();
   // Out of reach of the screen, now or at full height: as it was.
@@ -151,21 +270,30 @@ function collect(element: Element, style: CSSStyleDeclaration, scope: Scope): Ca
       card.top > scope.reach &&
       element instanceof HTMLElement &&
       style.containIntrinsicHeight.startsWith("auto")
-    )
+    ) {
+      if (skips(element, style)) return "past";
       scope.asleep.push(element);
+    }
     return null;
   }
-  let leaf = replaced.has(element.tagName) || element instanceof SVGElement;
+  // To the side of the screen (a gallery's other photos), or for screen readers alone.
+  if (card.width > 0 && (card.left >= scope.width || card.right <= 0)) return null;
+  if (card.width <= 1 && card.height <= 1 && clips(style)) return null;
+  const fixed = style.position === "fixed";
+  let leaf =
+    replaced.has(element.tagName) ||
+    element instanceof SVGElement ||
+    // Blurs along an edge, as one. (One held to the screen by a `translate`
+    // of its own is squeezed by its `transform`, see `useClearOfHead`: its
+    // layers are moved instead.)
+    (element.hasAttribute("data-edge-blur") && style.translate === "none");
   let text = false;
-  // Its content skipped for being out of sight (`content-visibility`): as
-  // one, as measuring within it would lay it out.
-  if (
-    !leaf &&
-    style.contentVisibility === "auto" &&
-    element.firstElementChild &&
-    !element.firstElementChild.checkVisibility?.({ contentVisibilityAuto: true })
-  )
+  // Skipped for being out of sight: as one, as measuring within it would lay it out.
+  const unseen = !leaf && skips(element, style);
+  if (unseen) {
     leaf = true;
+    scope.unseen.push(element);
+  }
   if (!leaf)
     for (const node of element.childNodes)
       if (node.nodeType === Node.TEXT_NODE && node.nodeValue?.trim()) {
@@ -177,19 +305,38 @@ function collect(element: Element, style: CSSStyleDeclaration, scope: Scope): Ca
     const held = collectChildren(element, scope);
     if (held.inline) text = leaf = true;
     else children = held.children;
+    if ((element as HTMLElement).scrollLeft) scope.scrolled.push([element, element.scrollLeft]);
+    // Nothing of it is seen.
+    if (!text && !children.length && (!card.width || !card.height)) return null;
   }
-  return { element, style, card, full: null, text, leaf, children };
+  if (text && scope.pins) wrapped(element, style, card, scope.pins);
+  return {
+    element,
+    style,
+    card,
+    full: null,
+    text,
+    words: text || replaced.has(element.tagName) || children.some((child) => child.words),
+    leaf,
+    children,
+    fixes: fixed || children.some((child) => child.fixes),
+    unseen,
+  };
 }
 
 /** Its children's candidates, or that it lays out inline boxes itself. */
 function collectChildren(element: Element, scope: Scope) {
   const children: Candidate[] = [];
+  const list = element.tagName === "UL" || element.tagName === "OL";
   for (const child of element.children) {
     if (skipped.has(child.tagName) || overlaid(child)) continue;
     const style = getComputedStyle(child);
     if (style.display === "inline") return { children: [], inline: true };
     const candidate = collect(child, style, scope);
-    if (candidate) children.push(candidate);
+    if (candidate === "past") {
+      // A list's later rows lie farther down still.
+      if (list) break;
+    } else if (candidate) children.push(candidate);
   }
   return { children, inline: false };
 }
@@ -208,134 +355,369 @@ function measure(candidates: Candidate[], into: "card" | "full") {
   }
 }
 
-function settled(pose: Pose) {
+/**
+ * Text in `element` that wraps, to pin at the width it has in the card, so
+ * that as the drawer grows into the screen's sides its lines break where
+ * they did: the drawer, its edges and its pictures widen, its text doesn't
+ * reflow. Text on one line can't rewrap wider, so it is left free.
+ */
+function wrapped(element: Element, style: CSSStyleDeclaration, box: Box, pins: Pin[]) {
+  // No room for a second line, as for most of what is set small.
+  const line = Number.parseFloat(style.lineHeight);
+  if (line && box.height < line * 1.6) return;
+  const runs = new Map<HTMLElement, Text[]>();
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (!node.nodeValue?.trim()) continue;
+    // The nearest box the run wraps within.
+    let within = node.parentElement;
+    while (within && within !== element && /^(inline|contents)$/.test(getComputedStyle(within).display))
+      within = within.parentElement;
+    if (!within || within.hasAttribute("data-sheet-pinned")) continue;
+    const texts = runs.get(within);
+    if (texts) texts.push(node as Text);
+    else runs.set(within, [node as Text]);
+  }
+  const range = document.createRange();
+  for (const [within, texts] of runs) {
+    // Lines are told apart by where their text sits; wrapped, it sits on two.
+    let top: number | undefined;
+    const wraps = texts.some((text) => {
+      range.selectNodeContents(text);
+      return [...range.getClientRects()].some((rect) => {
+        if (!rect.width) return false;
+        top ??= rect.top;
+        return Math.abs(rect.top - top) > rect.height / 2;
+      });
+    });
+    if (wraps)
+      pins.push({
+        box: within,
+        width: within.getBoundingClientRect().width,
+        align: getComputedStyle(within).textAlign,
+      });
+  }
+}
+
+/** The width a floating drawer's text wraps to, pinned while it grows (globals.css). */
+const pinnedWidth = "--sheet-pinned-width";
+
+function pin(pins: Pin[]) {
+  for (const { box, width, align } of pins) {
+    box.setAttribute("data-sheet-pinned", align);
+    box.style.setProperty(pinnedWidth, `${width}px`);
+  }
+}
+
+function unpin(box: HTMLElement) {
+  box.removeAttribute("data-sheet-pinned");
+  box.style.removeProperty(pinnedWidth);
+}
+
+/**
+ * A box that draws nothing itself may still draw by its pseudo-elements, as a
+ * wash behind what it holds; one drawn only while pressed draws nothing now,
+ * and one keeping to its left (an entry's dot) goes with what it holds.
+ */
+const drawsByPseudo = (element: Element, width: number) =>
+  ["::before", "::after"].some((pseudo) => {
+    const style = getComputedStyle(element, pseudo);
+    if (style.content === "none" || style.content === "normal") return false;
+    if (!paints(style) && style.content === '""') return false;
+    return !(
+      style.position === "absolute" &&
+      Number.parseFloat(style.left) + Number.parseFloat(style.width) < width / 2
+    );
+  });
+
+/**
+ * How it is to be drawn in the card: what keeps its size where it stood;
+ * text in a widening box by where it sits; a widening box whose edges are
+ * seen stretched to its size there. Null for one that is left, what it
+ * holds moved instead.
+ */
+function wantOf(candidate: Candidate): Want | null {
+  const { card, full, style } = candidate;
+  if (!card || !full) return null;
+  const moved = (dx: number): Want => ({ ax: 1, bx: dx, ay: 1, by: card.top - full.top, stretch: false });
+  if (Math.abs(card.width - full.width) < 0.5 && Math.abs(card.height - full.height) < 0.5)
+    return moved(card.left - full.left);
+  // Its rule apart (`Ruling`), a row keeps to its left.
+  if (candidate.unseen) return moved(card.left - full.left);
+  const seen =
+    edged(style) || (!candidate.text && !candidate.leaf && drawsByPseudo(candidate.element, full.width));
+  if (candidate.text && !seen) {
+    const anchor = anchorOf(style);
+    if (anchor === "center") return moved(card.left + card.width / 2 - full.left - full.width / 2);
+    return moved(anchor === "end" ? card.right - full.right : card.left - full.left);
+  }
+  if (!seen && !candidate.leaf) return null;
+  const ax = full.width >= 0.5 ? card.width / full.width : 1;
+  const ay = full.height >= 0.5 ? card.height / full.height : 1;
+  return { ax, bx: card.left - ax * full.left, ay, by: card.top - ay * full.top, stretch: true };
+}
+
+/** Largest that a mark without words may be to be drawn a hair small, in px. */
+const markSize = 48;
+
+/**
+ * Whether `map` draws it as `want` does, near enough not to be told apart: a
+ * small mark (a dot, an icon) in its place, if a hair smaller, so a line's
+ * many dots needn't each be moved to keep their size.
+ */
+function suits(map: Affine, { full, words }: Candidate, want: Affine) {
+  const mark = !words && full!.width <= markSize && full!.height <= markSize;
+  const near = (k: number, d: number, from: number, to: number) => {
+    const [a, b] = [k * from + d, k * to + d];
+    return Math.max(Math.abs(a), Math.abs(b)) < 0.1 || (mark && Math.abs(a + b) < 0.2 && Math.abs(a - b) < 2);
+  };
   return (
-    Math.abs(pose.tx) < 0.05 &&
-    Math.abs(pose.ty) < 0.05 &&
-    Math.abs(pose.kx - 1) < 1e-4 &&
-    Math.abs(pose.ky - 1) < 1e-4
+    near(map.ax - want.ax, map.bx - want.bx, full!.left, full!.right) &&
+    near(map.ay - want.ay, map.by - want.by, full!.top, full!.bottom)
   );
 }
 
-/** Its own transform in the card's look, under its parent's `map`, and its children's map. */
-function poseOf(
-  candidate: Candidate,
-  map: Affine,
-  kind: "move" | "anchor" | "stretch",
-  how: NonNullable<ReturnType<typeof movable>>,
-) {
-  const card = candidate.card!;
-  const full = candidate.full!;
+/** How to move it to be drawn by `want` in the card, what holds it drawn by `map`; null if it can't be. */
+function moveOf({ element, style, full }: Candidate, map: Affine, want: Affine): Move | null {
+  const still = Math.abs(want.ax / map.ax - 1) < 1e-4 && Math.abs(want.ay / map.ay - 1) < 1e-4;
+  const how = movable(style, still);
+  if (!how) return null;
   // Its transform's origin, laid out edge to edge, before its own translation.
-  const ox = full.left - how.translation[0] + how.origin[0];
-  const oy = full.top - how.translation[1] + how.origin[1];
-  const stretch = kind === "stretch";
-  const kx = stretch && full.width >= 0.5 ? card.width / (map.ax * full.width) : 1 / map.ax;
-  const ky = stretch && full.height >= 0.5 ? card.height / (map.ay * full.height) : 1 / map.ay;
-  // The points it is moved by: its corner, or where its text sits.
-  let xCard = card.left;
-  let xFull = full.left;
-  const anchor = kind === "anchor" ? anchorOf(candidate.style) : "start";
-  if (anchor === "center") {
-    xCard += card.width / 2;
-    xFull += full.width / 2;
-  } else if (anchor === "end") {
-    xCard = card.right;
-    xFull = full.right;
-  }
-  const pose: Pose = {
-    tx: (xCard - map.bx) / map.ax - ox - kx * (xFull - ox),
-    ty: (card.top - map.by) / map.ay - oy - ky * (full.top - oy),
-    kx,
-    ky,
+  const origin = [
+    full!.left - how.translation[0] + how.origin[0],
+    full!.top - how.translation[1] + how.origin[1],
+  ] as const;
+  return { element, map, want, origin, individual: how.individual };
+}
+
+/** A rule along a row, drawn with the others of its list (`Ruling`). */
+const isRule = ({ element, want }: Candidate) =>
+  !!want && element.hasAttribute("data-sheet-rule") && !!element.closest("[data-sheet-rules]");
+
+/**
+ * The ways its things want to be drawn, those most want first: what a box
+ * can be carried by. Things apart by their size alone (stretched) seldom
+ * share one, so few are enough.
+ */
+function looksOf(candidates: Candidate[]) {
+  const looks: { want: Want; count: number }[] = [];
+  const visit = (candidate: Candidate) => {
+    const { want } = candidate;
+    if (want && !isRule(candidate)) {
+      const same = looks.find((look) => suits(look.want, candidate, want));
+      if (same) same.count++;
+      else if (looks.length < 40) looks.push({ want, count: 1 });
+    }
+    candidate.children.forEach(visit);
   };
-  const within: Affine = {
-    ax: map.ax * kx,
-    bx: map.ax * (ox + pose.tx - kx * ox) + map.bx,
-    ay: map.ay * ky,
-    by: map.ay * (oy + pose.ty - ky * oy) + map.by,
-  };
-  return { pose, within };
+  candidates.forEach(visit);
+  return looks
+    .filter(({ count }) => count > 1)
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 6)
+    .map(({ want }) => want);
 }
 
 /**
- * Who moves how, from the top down: what keeps its size moves whole; text
- * in a widening box by where it sits; a widening box that draws something
- * is stretched, and what it holds moved within it; one that draws nothing
- * is left, and what it holds moved.
+ * Who moves how, from the top down: what already stands right with what
+ * holds it isn't moved; a box that is left carries what it holds, where that
+ * saves moving it apart; a stretched one's is moved within it. By whichever
+ * of the ways most want (`looksOf`) leaves the fewest to move.
  */
-function plan(candidate: Candidate, map: Affine, movers: Omit<Mover, "animation">[]) {
-  const { card, full, style } = candidate;
-  if (!card || !full) {
-    for (const child of candidate.children) plan(child, map, movers);
-    return;
+function planner(candidates: Candidate[]) {
+  const looks = looksOf(candidates);
+  type Choice = { cost: number; carry: Move | null };
+  const chosen = new Map<Candidate, Map<Affine, Choice>>();
+
+  /** How a box that is left is best drawn, what holds it drawn by `map`: carried, or left. */
+  function choose(candidate: Candidate, map: Affine): Choice {
+    let known = chosen.get(candidate);
+    if (!known) chosen.set(candidate, (known = new Map()));
+    const before = known.get(map);
+    if (before) return before;
+    const cost = (within: Affine) =>
+      candidate.children.reduce((sum, child) => sum + costOf(child, within), 0);
+    const choice: Choice = { cost: cost(map), carry: null };
+    const { full, style, fixes } = candidate;
+    // Not where its own edges would be seen to move, or what it holds be held to it.
+    if (choice.cost > 1 && full && !fixes && !clips(style))
+      for (const look of looks) {
+        const carried = 1 + cost(look);
+        if (carried >= choice.cost) continue;
+        const carry = moveOf(candidate, map, look);
+        if (carry) Object.assign(choice, { cost: carried, carry });
+      }
+    known.set(map, choice);
+    return choice;
   }
-  const leaf = candidate.leaf || candidate.children.length === 0;
-  const same = Math.abs(card.width - full.width) < 0.5 && Math.abs(card.height - full.height) < 0.5;
-  const drawn = !same && paints(style);
-  const kind = same
-    ? "move"
-    : candidate.text && !drawn
-      ? "anchor"
-      : drawn || leaf
-        ? "stretch"
-        : null;
-  const how = kind && movable(style);
-  if (!kind || !how) {
-    // Nothing of its own to move, or it can't be: what it holds is moved.
-    if (!leaf) for (const child of candidate.children) plan(child, map, movers);
-    return;
+
+  /** How many things are to be moved for it, what holds it drawn by `map`. */
+  function costOf(candidate: Candidate, map: Affine): number {
+    const { want } = candidate;
+    if (isRule(candidate)) return 0;
+    if (!want) return choose(candidate, map).cost;
+    const right = suits(map, candidate, want);
+    if (!want.stretch || candidate.leaf) return right ? 0 : 1;
+    const within = right ? map : want;
+    return candidate.children.reduce((sum, child) => sum + costOf(child, within), right ? 0 : 1);
   }
-  const { pose, within } = poseOf(candidate, map, kind, how);
-  if (!settled(pose)) movers.push({ element: candidate.element, pose, individual: how.individual });
-  if (kind === "stretch" && !leaf) for (const child of candidate.children) plan(child, within, movers);
+
+  const moves: Move[] = [];
+  const raised = new Map<HTMLElement, Raise>();
+  const lists = new Map<Candidate, Rule[]>();
+
+  /**
+   * It moves: painted after what doesn't, itself and each box over it that
+   * paints what it holds as one (`stacks`), up to the thing it moves within,
+   * or a box that clips it.
+   */
+  function add(move: Move, candidate: Candidate, over: Candidate[]) {
+    moves.push(move);
+    for (const { element, style } of [candidate, ...over.toReversed()]) {
+      if (!(element instanceof HTMLElement)) return;
+      if (element !== candidate.element) {
+        if (clips(style)) return;
+        if (!stacks(style)) continue;
+      }
+      const placed = style.position !== "static";
+      if (!placed || !(Number.parseInt(style.zIndex) > 0))
+        raised.set(element, { element, place: !placed });
+    }
+  }
+
+  /**
+   * `over`: the boxes between it and the thing it moves within, or null at
+   * the drawer's own level, where few things stand, each its own layer.
+   * `list`: the list it is in whose rules are drawn as one.
+   */
+  function plan(candidate: Candidate, map: Affine, over: Candidate[] | null, list: Candidate | null) {
+    const { element, want } = candidate;
+    let within = map;
+    let move: Move | null = null;
+    if (list && (isRule(candidate) || candidate.unseen)) {
+      const held = lists.get(list);
+      if (held) held.push({ candidate, map });
+      else lists.set(list, [{ candidate, map }]);
+      if (isRule(candidate)) return;
+    }
+    if (want) {
+      const inside = want.stretch && !candidate.leaf;
+      if (!suits(map, candidate, want)) {
+        move = moveOf(candidate, map, want);
+        if (move) within = want;
+      }
+      if (move && over) add(move, candidate, over);
+      else if (move) moves.push(move);
+      if (!inside && (move || suits(map, candidate, want))) return;
+    } else {
+      move = choose(candidate, map).carry;
+      if (move) within = move.want;
+      if (move && over) add(move, candidate, over);
+      else if (move) moves.push(move);
+    }
+    const popup = "[data-slot=drawer-popup]";
+    const outer = element.matches(popup) || element.parentElement?.matches(popup);
+    const held = outer ? null : move ? [] : [...(over ?? []), candidate];
+    const ruled = element.hasAttribute("data-sheet-rules") ? candidate : list;
+    for (const child of candidate.children) plan(child, within, held, ruled);
+  }
+
+  return (map: Affine) => {
+    for (const candidate of candidates) plan(candidate, map, null, null);
+    const rulings: Ruling[] = [];
+    for (const [list, rules] of lists) {
+      const ruled = rule(list, rules);
+      moves.push(...ruled.moves);
+      if (ruled.ruling) rulings.push(ruled.ruling);
+    }
+    return { moves, raised: [...raised.values()], rulings };
+  };
 }
 
-/** Its transform at `at` of the way from the card's look (0) to none (1). */
-function frame(mover: Pick<Mover, "pose" | "individual">, at: number): Keyframe {
+/** It paints what it holds as one with itself: nothing comes between them. */
+function stacks(style: CSSStyleDeclaration) {
+  return (
+    (style.zIndex !== "auto" && style.position !== "static") ||
+    style.position === "fixed" ||
+    style.position === "sticky" ||
+    style.isolation === "isolate" ||
+    style.opacity !== "1" ||
+    style.transform !== "none" ||
+    style.translate !== "none" ||
+    style.scale !== "none" ||
+    style.contentVisibility !== "visible" ||
+    /layout|paint|strict|content/.test(style.contain) ||
+    /transform|opacity|translate|scale/.test(style.willChange)
+  );
+}
+
+/** A list's rule, or a row of it skipped for being out of sight, what holds it drawn by `map`. */
+type Rule = { candidate: Candidate; map: Affine };
+
+/**
+ * A list's rules as one thing to move: a box over the list holding a line
+ * where each is, laid out edge to edge, drawn as the first of them is to be.
+ * One that isn't drawn as that is moves on its own.
+ */
+function rule(list: Candidate, held: Rule[]) {
+  const moves: Move[] = [];
+  const rules = held.filter(({ candidate }) => !candidate.unseen);
+  const first = rules[0];
+  if (!first) return { moves, ruling: null };
+  const { map } = first;
+  const want = first.candidate.want!;
+  const { full, style } = first.candidate;
+  const sheet = document.createElement("div");
+  sheet.setAttribute("aria-hidden", "true");
+  sheet.setAttribute("data-sheet-ruling", "");
+  sheet.style.cssText = `position:absolute;z-index:1;pointer-events:none;transform-origin:0 0;height:0;width:${full!.width}px;left:${full!.left - list.full!.left}px;top:${full!.top - list.full!.top}px`;
+  const own: HTMLElement[] = [];
+  const line = (element: HTMLElement, top: number) => {
+    const drawn = document.createElement("div");
+    drawn.style.cssText = `position:absolute;inset-inline:0;top:${top - full!.top}px;height:${full!.height}px;background:${style.backgroundColor}`;
+    sheet.append(drawn);
+    own.push(element);
+  };
+  for (const { candidate, map: within } of held) {
+    const element = candidate.element as HTMLElement;
+    if (candidate.unseen) {
+      // Along its bottom edge; read there, it would lay the row out.
+      const hidden = element.querySelector<HTMLElement>("[data-sheet-rule]");
+      // The last row's may be none.
+      if (hidden && getComputedStyle(hidden).display !== "none") line(hidden, candidate.full!.bottom - full!.height);
+    } else if (within === map && suits(want, candidate, candidate.want!)) line(element, candidate.full!.top);
+    else {
+      const move = suits(within, candidate, candidate.want!) ? null : moveOf(candidate, within, candidate.want!);
+      if (move) moves.push(move);
+    }
+  }
+  moves.push({ element: sheet, map, want, origin: [full!.left, full!.top], individual: false });
+  return { moves, ruling: { list: list.element as HTMLElement, sheet, rules: own } };
+}
+
+/** `map` at `at` of the way from the card's look (0) to none (1). */
+function partly({ ax, bx, ay, by }: Affine, at: number): Affine {
   const rest = 1 - at;
-  const { tx, ty, kx, ky } = mover.pose;
-  const x = tx * rest;
-  const y = ty * rest;
-  const sx = 1 + (kx - 1) * rest;
-  const sy = 1 + (ky - 1) * rest;
-  return mover.individual
-    ? { translate: `${x}px ${y}px`, scale: `${sx} ${sy}` }
-    : { transform: `translate(${x}px, ${y}px) scale(${sx}, ${sy})` };
+  return { ax: 1 + (ax - 1) * rest, bx: bx * rest, ay: 1 + (ay - 1) * rest, by: by * rest };
 }
 
-/** Timing functions' keywords as cubic-béziers. */
-const keywordCurves: Record<string, readonly number[]> = {
-  linear: [0, 0, 1, 1],
-  ease: [0.25, 0.1, 0.25, 1],
-  "ease-in": [0.42, 0, 1, 1],
-  "ease-out": [0, 0, 0.58, 1],
-  "ease-in-out": [0.42, 0, 0.58, 1],
-};
-
-/**
- * The way from `from` to `to` (of `at`) eased by `easing`, a cubic-bézier,
- * as a `linear()` timing function of the slide's time: one curve for every
- * element, as each one's transform is an even share of the way at each
- * `at`, its keyframes those of `at` 0 and 1. Null for another curve.
- */
-function sweep(from: number, to: number, easing: string) {
-  const curve =
-    keywordCurves[easing] ??
-    /^cubic-bezier\(([^)]*)\)$/.exec(easing)?.[1].split(",").map(Number);
-  if (curve?.length !== 4 || !curve.every(Number.isFinite)) return null;
-  const [x1, y1, x2, y2] = curve;
-  const along = (a: number, b: number, t: number) =>
-    3 * a * t * (1 - t) ** 2 + 3 * b * t * t * (1 - t) + t ** 3;
-  const stops: string[] = [];
-  // Even steps along the curve: closest where it turns fastest.
-  for (let step = 0; step <= 24; step++) {
-    const t = step / 24;
-    const at = from + (to - from) * along(y1, y2, t);
-    stops.push(`${Math.round(at * 1e5) / 1e5} ${Math.round(along(x1, x2, t) * 1e4) / 100}%`);
-  }
-  return `linear(${stops.join(", ")})`;
+/** Its transform at `at`, under what holds it as that is drawn then. */
+function frame(move: Move, at: number): Keyframe {
+  const map = partly(move.map, at);
+  const want = partly(move.want, at);
+  const [ox, oy] = move.origin;
+  const round = (value: number, places: number) => Math.round(value * places) / places;
+  const kx = round(want.ax / map.ax, 1e6);
+  const ky = round(want.ay / map.ay, 1e6);
+  const x = round((want.bx - map.bx) / map.ax - ox * (1 - kx), 1e3);
+  const y = round((want.by - map.by) / map.ay - oy * (1 - ky), 1e3);
+  return move.individual
+    ? { translate: `${x}px ${y}px`, scale: `${kx} ${ky}` }
+    : { transform: `translate(${x}px, ${y}px) scale(${kx}, ${ky})` };
 }
+
+const frames = (move: Move, from: number, to: number) =>
+  [from, (from + to) / 2, to].map((at) => frame(move, at));
 
 /**
  * The shape of the floating drawer whose viewport (its clip) is `viewport`,
@@ -351,27 +733,183 @@ function sweep(from: number, to: number, easing: string) {
  */
 export function createSheetShape(viewport: HTMLElement, popup: HTMLElement) {
   let movers: Mover[] = [];
+  /** What it sets off by next, measured while it rests. */
+  let ahead: Plan | null = null;
   /** Out of sight all the way, skipping their layout while it moves, and their own `content-visibility`. */
   let asleep: [HTMLElement, string][] = [];
+  /** Undoes what stands only while it moves: what is raised, the lists' rules as one. */
+  let restore: (() => void)[] = [];
+  /** Keyed from the card's look to edge to edge, for a finger to move. */
   let scrubbing = false;
-  /** Each one's keyframes are its look at `at` 0 and 1, as they are made. */
-  let keyed = true;
   const scrubLength = 1000;
+  /**
+   * As far as a finger takes it: at its very end an animation counts as
+   * over, and Safari drops the layers of all it moves, as a drag went up past
+   * full height, and makes them again as it came back.
+   */
+  const scrubEnd = scrubLength - 0.01;
   const scrubTiming = { duration: scrubLength, easing: "linear" };
-  // Without `linear()` (Safari before 17.2), a slide keys each element anew.
-  const sweeps = CSS.supports("transition-timing-function", "linear(0, 1)");
+
+  const shape = (): Shape => (viewport.getAttribute("data-sheet-shape") === "full" ? "full" : "floating");
+  const lay = (as: Shape) => {
+    if (viewport.getAttribute("data-sheet-shape") !== as) viewport.setAttribute("data-sheet-shape", as);
+  };
+
+  function sleep(elements: HTMLElement[]) {
+    asleep = elements.map((element) => [element, element.style.contentVisibility]);
+    for (const [element] of asleep) element.style.contentVisibility = "hidden";
+  }
+
+  function wake() {
+    for (const [element, own] of asleep) element.style.contentVisibility = own;
+    asleep = [];
+  }
+
+  function set({ raised, rulings, unseen }: Plan) {
+    // Drawn from the start, and left so: Safari would only once it saw them
+    // in sight, well after the sheet had brought them there.
+    for (const row of unseen) if (row instanceof HTMLElement) row.style.contentVisibility = "visible";
+    const write = (element: HTMLElement, name: string, value: string) => {
+      const own = element.style.getPropertyValue(name);
+      element.style.setProperty(name, value);
+      restore.push(() => {
+        if (own) element.style.setProperty(name, own);
+        else element.style.removeProperty(name);
+      });
+    };
+    for (const { element, place } of raised) {
+      write(element, "z-index", "1");
+      if (place) {
+        write(element, "position", "relative");
+        // Those it has for when it is placed (a button that sticks at times).
+        write(element, "inset", "auto");
+      }
+    }
+    for (const { list, sheet, rules } of rulings) {
+      for (const rule of rules) write(rule, "visibility", "hidden");
+      list.append(sheet);
+      restore.push(() => sheet.remove());
+    }
+  }
+
+  function unset() {
+    for (const undo of restore) undo();
+    restore = [];
+  }
+
+  /**
+   * Measures it in the card and edge to edge: walked as it rests, laid out
+   * already, then laid out as the other. What is out of sight all the way
+   * down skips that layout (`content-visibility: hidden`, see `Scope`). It
+   * is left laid out edge to edge, what slept still asleep and its lines
+   * pinned; or `ahead` of time, as it rested.
+   */
+  function survey(ahead: boolean): Plan {
+    const from = shape();
+    const { top, left } = popup.getBoundingClientRect();
+    // What can come into sight as it grows: a screen's height from its top.
+    const limit = top + window.innerHeight;
+    const viewportRest = viewport.getBoundingClientRect();
+    const scope: Scope = {
+      limit,
+      reach: limit + window.innerHeight / 4,
+      width: window.innerWidth,
+      asleep: [],
+      pins: from === "floating" ? [] : null,
+      scrolled: [],
+      unseen: [],
+    };
+    const { children: candidates } = collectChildren(viewport, scope);
+    const pins = scope.pins ?? [];
+    // Written after every read, so the content lays out once.
+    pin(pins);
+    sleep(scope.asleep);
+    lay(from === "floating" ? "full" : "floating");
+    const viewportOther = viewport.getBoundingClientRect();
+    measure(candidates, from === "floating" ? "full" : "card");
+    const [card, full] = from === "floating" ? [viewportRest, viewportOther] : [viewportOther, viewportRest];
+    // The viewport, its clip the card's edge: narrowed about its middle,
+    // its bottom edge raised to the card's.
+    const ax = card.width / full.width;
+    const map: Affine = { ax, bx: card.left - ax * full.left, ay: 1, by: card.bottom - full.bottom };
+    const edge: Move = {
+      element: viewport,
+      map: identity,
+      want: map,
+      origin: [full.left + full.width / 2, full.top],
+      individual: false,
+    };
+    const stood: Plan["stood"] = [];
+    const want = (candidate: Candidate) => {
+      candidate.want = wantOf(candidate);
+      const box = from === "floating" ? candidate.card : candidate.full;
+      // Not the blur along the screen's edge, which a drag moves on its own.
+      if (
+        candidate.want &&
+        box &&
+        popup.contains(candidate.element) &&
+        !candidate.element.closest("[data-edge-blur=bottom]")
+      )
+        stood.push({
+          element: candidate.element,
+          left: box.left - left,
+          top: box.top - top,
+          width: box.width,
+          height: box.height,
+        });
+      candidate.children.forEach(want);
+    };
+    candidates.forEach(want);
+    const { moves, raised, rulings } = planner(candidates)(map);
+    // Laid out again only once all of it is read, as the page is next drawn.
+    lay(ahead ? from : "full");
+    if (ahead) {
+      wake();
+      for (const { box } of pins) unpin(box);
+      if (scope.scrolled.length)
+        requestAnimationFrame(() => {
+          for (const [element, place] of scope.scrolled)
+            if (Math.abs(element.scrollLeft - place) > 0.5) element.scrollLeft = place;
+        });
+    }
+    return {
+      from,
+      moves: [edge, ...moves],
+      raised,
+      rulings,
+      pins,
+      asleep: scope.asleep,
+      stood,
+      unseen: scope.unseen,
+    };
+  }
+
+  /** Whether everything it was measured by stands where it did. */
+  function holds({ from, stood, unseen }: Plan) {
+    if (from !== shape() || unseen.some((row) => !skips(row, getComputedStyle(row)))) return false;
+    const base = popup.getBoundingClientRect();
+    const near = (a: number, b: number) => Math.abs(a - b) < 0.25;
+    return stood.every(({ element, left, top, width, height }) => {
+      const box = element.getBoundingClientRect();
+      return (
+        near(box.left - base.left, left) &&
+        near(box.top - base.top, top) &&
+        near(box.width, width) &&
+        near(box.height, height)
+      );
+    });
+  }
 
   function scrubAll(at: number) {
     for (const mover of movers) {
       if (!scrubbing) {
         const effect = mover.animation.effect as KeyframeEffect;
-        if (!keyed) effect.setKeyframes([frame(mover, 0), frame(mover, 1)]);
+        effect.setKeyframes(frames(mover, 0, 1));
         effect.updateTiming(scrubTiming);
         mover.animation.pause();
       }
-      mover.animation.currentTime = at * scrubLength;
+      mover.animation.currentTime = Math.min(at * scrubLength, scrubEnd);
     }
-    keyed = true;
     scrubbing = true;
   }
 
@@ -379,116 +917,83 @@ export function createSheetShape(viewport: HTMLElement, popup: HTMLElement) {
     get active() {
       return movers.length > 0;
     },
+    /** Measures it ahead, at rest, for the next `begin` to set off by. */
+    ready() {
+      if (!movers.length) ahead = survey(true);
+    },
+    /** What it was measured by has changed. */
+    stale() {
+      ahead = null;
+    },
+    get prepared() {
+      return !!ahead;
+    },
     /**
-     * Measures it in the card and edge to edge, then lays it out edge to
-     * edge, drawn as at `at`. `pin` runs first, resting as a card.
-     *
-     * Walked as it rests, laid out already, it is laid out again only as
-     * the other shape and back: what is out of sight all the way down skips
-     * those layouts (`content-visibility: hidden`, see `Scope`) until it
-     * rests, which in a long list was most of their cost.
+     * Lays it out edge to edge, drawn as at `at`, by what was measured ahead
+     * if that still holds, else measured now.
      */
-    begin(at: number, pin?: () => void) {
-      this.wake();
+    begin(at: number) {
+      wake();
+      unset();
       for (const mover of movers) mover.animation.cancel();
       movers = [];
-      const fromCard = viewport.getAttribute("data-sheet-shape") !== "full";
-      if (fromCard) pin?.();
-      // What can come into sight as it grows: a screen's height from its top.
-      const limit = popup.getBoundingClientRect().top + window.innerHeight;
-      const viewportRest = viewport.getBoundingClientRect();
-      const scope: Scope = { limit, reach: limit + window.innerHeight / 4, asleep: [] };
-      const { children: candidates } = collectChildren(viewport, scope);
-      asleep = scope.asleep.map((element) => [element, element.style.contentVisibility]);
-      for (const [element] of asleep) element.style.contentVisibility = "hidden";
-      let viewportCard = viewportRest;
-      let viewportFull = viewportRest;
-      if (fromCard) {
-        viewport.setAttribute("data-sheet-shape", "full");
-        viewportFull = viewport.getBoundingClientRect();
-        measure(candidates, "full");
-      } else {
-        viewport.setAttribute("data-sheet-shape", "floating");
-        viewportCard = viewport.getBoundingClientRect();
-        measure(candidates, "card");
-        viewport.setAttribute("data-sheet-shape", "full");
-      }
-      // The viewport, its clip the card's edge: narrowed about its middle,
-      // its bottom edge raised to the card's.
-      const middle = viewportFull.left + viewportFull.width / 2;
-      const kx = viewportCard.width / viewportFull.width;
-      const root: Omit<Mover, "animation"> = {
-        element: viewport,
-        pose: {
-          tx: viewportCard.left - middle - kx * (viewportFull.left - middle),
-          ty: viewportCard.bottom - viewportFull.bottom,
-          kx,
-          ky: 1,
-        },
-        individual: false,
-      };
-      const map: Affine = {
-        ...identity,
-        ax: kx,
-        bx: middle + root.pose.tx - kx * middle,
-        by: root.pose.ty,
-      };
-      const planned: Omit<Mover, "animation">[] = [root];
-      for (const candidate of candidates) plan(candidate, map, planned);
-      movers = planned.map((mover) => {
-        const animation = mover.element.animate([frame(mover, 0), frame(mover, 1)], {
-          ...scrubTiming,
-          fill: "both",
-        });
+      let by = ahead;
+      ahead = null;
+      if (by && holds(by)) {
+        pin(by.pins);
+        sleep(by.asleep);
+        lay("full");
+      } else by = survey(false);
+      set(by);
+      movers = by.moves.map((move) => {
+        const animation = move.element.animate(frames(move, 0, 1), { ...scrubTiming, fill: "both" });
         animation.pause();
-        return { ...mover, animation };
+        return { ...move, animation };
       });
-      keyed = true;
       scrubbing = true;
       scrubAll(at);
-      return movers.length;
+      markSheet(viewport, true);
     },
     /** Drawn as at `at`, a finger's. */
     scrub(at: number) {
       scrubAll(at);
     },
     /**
-     * Moved from `from` to `to` with the popup's slide, which starts with
-     * it, at `start` on the document's timeline if given, else now: their
-     * timing changed, their keyframes kept (see `sweep`).
+     * Set to move from `from` to `to` with the popup's slide, by its curve,
+     * standing at `from` until `start`. Never by a `linear()` of points:
+     * Safari (26 still) runs none of those on the compositor, and each thing
+     * moved was drawn by the page, behind the sheet the compositor slid.
      */
-    slide(from: number, to: number, timing: ShapeTiming, start: number | null = null) {
-      const easing = sweeps && keyed ? sweep(from, to, timing.easing) : null;
-      const retimed = { duration: timing.duration, easing: easing ?? timing.easing };
+    slide(from: number, to: number, timing: ShapeTiming) {
       for (const mover of movers) {
         const effect = mover.animation.effect as KeyframeEffect;
-        if (!easing) effect.setKeyframes([frame(mover, from), frame(mover, to)]);
-        effect.updateTiming(retimed);
-        if (start !== null) mover.animation.startTime = start;
-        else {
-          mover.animation.currentTime = 0;
-          mover.animation.play();
-        }
+        effect.setKeyframes(frames(mover, from, to));
+        effect.updateTiming(timing);
+        mover.animation.currentTime = 0;
       }
-      keyed = !!easing;
       scrubbing = false;
+    },
+    /** Off on its slide, begun at `time` on the document's timeline, as the popup's. */
+    start(time: number) {
+      for (const mover of movers) mover.animation.startTime = time;
     },
     /** Laid out at rest: a card, or edge to edge. */
     rest(floating: boolean) {
-      viewport.setAttribute("data-sheet-shape", floating ? "floating" : "full");
+      lay(floating ? "floating" : "full");
     },
-    /** What slept while it moved laid out again. */
-    wake() {
-      for (const [element, own] of asleep) element.style.contentVisibility = own;
-      asleep = [];
-    },
-    /** Its animations gone, laid out at rest. */
+    /** Its animations gone, what slept laid out again, at rest. */
     end(floating: boolean) {
       for (const mover of movers) mover.animation.cancel();
       movers = [];
       scrubbing = false;
-      this.wake();
+      wake();
+      unset();
       this.rest(floating);
+      markSheet(viewport, false);
+    },
+    /** Its text free to break where it fits again. */
+    unpin() {
+      for (const box of popup.querySelectorAll<HTMLElement>("[data-sheet-pinned]")) unpin(box);
     },
   };
 }

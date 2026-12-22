@@ -17,10 +17,10 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { cx } from "../lib/cn";
-import { mobileQuery, reducedMotion, sheetLeave, sheetMotion } from "../lib/media";
+import { mobileQuery, reducedMotion, sheetMotion } from "../lib/media";
 import { useBackgroundPush } from "../lib/background-push";
 import { useSwipeDismiss } from "./use-swipe-dismiss";
-import { SheetGrip, sheetScrim, sheetTitle, sheetTitleGap } from "./action-sheet";
+import { SheetGrip, sheetScrim, sheetTitle, sheetTitleGap, slideSheetAway } from "./action-sheet";
 import { Checkbox, Radio } from "./choice-mark";
 import { useDropdownShield } from "./dropdown-shield";
 import { raiseToasts } from "./toast";
@@ -223,23 +223,13 @@ export default function ChoiceMenu({
       setOpen(false);
       return;
     }
-    const out = panel.animate(
-      [{ transform: "none" }, { transform: "translateY(100%)" }],
-      sheetLeave,
-    );
-    const fade = scrim.animate(
-      [{ "--sheet-progress": 0 }, { "--sheet-progress": 1 }],
-      sheetLeave,
-    );
-    leaving.current = [out, fade];
-    const done = () => {
+    leaving.current = slideSheetAway(scrim, panel, () => {
       // Hidden first, in the same frame, so letting go of the slide can't
       // show it back at rest; it opens again from there.
       flushSync(() => setOpen(false));
       leaving.current?.forEach((animation) => animation.cancel());
       leaving.current = null;
-    };
-    out.finished.then(done, done);
+    });
   }
   // Dragged down like the drawers, from its handle or a list at its top;
   // it has already slid away by then.
@@ -542,7 +532,7 @@ export default function ChoiceMenu({
           "pointer-events-none invisible fixed inset-auto z-900 m-0 flex h-auto min-w-0 flex-col overflow-visible border-0 bg-transparent p-0 text-ink",
           "data-[open=true]:pointer-events-auto data-[open=true]:visible",
           sheet
-            ? ["justify-end overscroll-contain motion-safe:animate-scrim-in", sheetScrim]
+            ? ["justify-end overscroll-contain", sheetScrim]
             : [
                 "max-w-[calc(100vw-28px)] origin-top -translate-y-1.25 scale-[0.98] opacity-0 transition-[opacity,transform,visibility] duration-200 ease-out motion-reduce:transition-none",
                 "data-[open=true]:translate-y-0 data-[open=true]:scale-100 data-[open=true]:opacity-100 data-[side=top]:origin-bottom",

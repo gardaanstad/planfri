@@ -140,7 +140,7 @@ export default function FilterSheet({
     >
       {/* Moves as one with what it holds; the surface under it fills the
           gap below as it springs in or is dragged. */}
-      <div ref={sheet} className="relative isolate">
+      <div ref={sheet} className="relative isolate" data-fold-sheet="">
         {/* Into the sheet's bottom padding by a pixel, so no seam shows
             where the sheet's edge stops between pixels. */}
         <div
@@ -148,6 +148,7 @@ export default function FilterSheet({
           className="absolute inset-x-0 top-[calc(100%-1px)] h-dvh bg-surface"
         />
         <div
+          data-fold-cut=""
           className={cx(
             // Short of the top, over the keyboard too.
             "flex max-h-[min(85dvh,calc(100dvh-var(--keyboard,0px)-24px),640px)] flex-col overflow-hidden rounded-t-sheet border-t border-border bg-surface shadow-bar",
@@ -189,7 +190,7 @@ export default function FilterSheet({
               )}
             </div>
           </div>
-          <div ref={scroller} className="min-h-0 overflow-y-auto overscroll-contain">
+          <div ref={scroller} data-fold-cut="" className="min-h-0 overflow-y-auto overscroll-contain">
             {children}
           </div>
         </div>

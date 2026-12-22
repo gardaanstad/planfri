@@ -53,8 +53,23 @@ export const drawerSurface = cx(
   // photo stretches over it; see `useOverscrollStretch`); below the photo
   // (over 200px tall, 3:2 on the narrowest phone), the surface, past
   // the scroll's end and in the safe area under it.
-  "has-[[data-lead-gallery]]:border-t-0 has-[[data-lead-gallery]]:bg-[linear-gradient(var(--color-scrim)_200px,var(--color-surface)_200px)]",
+  "data-photo-led:border-t-0 data-photo-led:bg-[linear-gradient(var(--color-scrim)_200px,var(--color-surface)_200px)]",
 );
+/**
+ * What a project says of its photo to the sheet it is in (`element` anywhere
+ * in it): `data-photo-led`, that the photo leads it, to its top edge, and
+ * `data-over-photo`, that the photo is under its bar yet. Said on the sheet,
+ * not asked with `:has()`: an element that asks what it has is restyled with
+ * all it holds as anything in it takes focus or a press, each time.
+ */
+export function markPhoto(
+  element: Element | null | undefined,
+  name: "data-photo-led" | "data-over-photo",
+  on: boolean,
+) {
+  const sheet = element?.closest("[data-slot=drawer-popup]");
+  if (sheet && sheet.hasAttribute(name) !== on) sheet.toggleAttribute(name, on);
+}
 export const mobileDrawerClasses = cx("z-[800]", drawerSurface, drawerSheet);
 /** Holds a drawer's `ScrollFade` (phone-drawers.tsx) to the screen's bottom edge. */
 export const visibleBottomClasses =
@@ -205,6 +220,7 @@ export function PanelHeader({
         mobile ? "px-4.5 pt-2 pb-1" : "pt-2.5 pr-3 pb-1 pl-6",
       )}
       data-panel-header=""
+      data-blur-header=""
     >
       <EdgeBlur
         edge="top"

@@ -1,12 +1,13 @@
 "use client";
 import { followPush } from "../lib/background-push";
 import { sheetMotion } from "../lib/media";
+import { fingerSpeed, springTiming } from "../lib/sheet-spring";
 
 import { useEffect, useEffectEvent, type RefObject } from "react";
 
 /*
- * The drawers' swipe rules (Base UI 1.8's DrawerViewport and useSwipeDismiss,
- * which it doesn't export), so sheets of our own close the same way:
+ * The drawers' swipe rules (drawer-swipe.ts), for the modal sheets that
+ * aren't drawers, so they close the same way:
  */
 /** Movement before a press becomes a drag, rather than a tap. */
 const startDistance = 10;
@@ -16,28 +17,32 @@ const closeFraction = 0.5;
 const closeVelocity = 0.5;
 /** Velocity over the whole drag counts at least this long. */
 const minVelocityMs = 50;
-/** The release velocity is read from the last moments of the drag. */
-const releaseWindowMs = 80;
-const minReleaseMs = 16;
-/** A flung sheet leaves in time with its speed, as the drawers do. */
-const minReleaseVelocity = 0.2;
-const maxReleaseVelocity = 4;
-const minLeaveMs = 80;
-const maxLeaveMs = 360;
-const minLeaveScale = 0.1;
-const leaveMs = 400;
-/** Springing back: the drawers' own transition. */
-const settle = "450ms cubic-bezier(0.22, 1, 0.36, 1)";
+/** Let go to close, it leaves at the finger's speed, in no more than this and no less. */
+const maxLeaveMs = 300;
+const minLeaveMs = 90;
+/** Springing back takes as long as a drawer let go does. */
+const settleMs = 340;
 
 const clamp = (value: number, min: number, max: number) =>
   Math.min(max, Math.max(min, value));
+
+/** How a sheet `remaining` px from gone leaves, let go at `velocity`: on at that speed, easing out. */
+function leaveTiming(remaining: number, velocity: number) {
+  const duration = Math.round(clamp((remaining / Math.max(velocity, 0.01)) * 1.3, minLeaveMs, maxLeaveMs));
+  const start = clamp((velocity * duration) / Math.max(remaining, 1), 0, 3);
+  return { duration, easing: `cubic-bezier(0.3,${+(0.3 * start).toFixed(3)},0.7,0.95)` };
+}
 
 /**
  * Drags a bottom sheet down by touch, from anywhere on it. Inside its list a
  * drag waits until the list is at its top, so one gesture can scroll back up
  * and carry on into closing it. Never moves it up; sideways moves and taps
- * pass through. `--sheet-progress` (0 to 1) on `backdrop` follows the drag, for
- * its scrim.
+ * pass through. Caught as it springs back, it stops under the finger.
+ *
+ * Its scrim (`backdrop`: a `<dialog>`'s own, or a full-screen element's
+ * `::before`) follows the finger by `--sheet-progress` (0 to 1). Let go, the
+ * sheet, its scrim and the page behind it (`followPush`) each ease by their
+ * own transform or opacity, which the compositor runs.
  */
 export function useSwipeDismiss({
   enabled,
@@ -57,36 +62,58 @@ export function useSwipeDismiss({
     const panel = sheet.current;
     if (!enabled || !panel) return;
     const scrim = backdrop?.current;
-    let start: { x: number; y: number; t: number } | null = null;
+    let start: { x: number; y: number } | null = null;
     let axis: "x" | "y" | null = null;
+    // The finger's last place, and when it was there.
     let lastY = 0;
-    // Where the finger was when the sheet began to follow it.
-    let origin: { y: number; t: number } | null = null;
+    let lastTime = 0;
+    // Where the finger would be with the sheet at rest, since it follows it,
+    // and how far down the sheet was then (caught as it sprang back).
+    let origin: { y: number; t: number; from: number } | null = null;
     let offset = 0;
-    let samples: { y: number; t: number }[] = [];
+    // Its height, read as a drag sets off: asked on each move, it laid the
+    // page out on each.
+    let height = 0;
+    const speed = fingerSpeed();
     let leaving = false;
+    let settling = 0;
+    let fade: Animation | undefined;
 
-    const place = (value: number, transition = "none") => {
+    const progress = (value: number) => clamp(value / (height || 1), 0, 1);
+    /** Under the finger, or, let go, on its way to `value`. */
+    const place = (value: number, timing?: { duration: number; easing: string }) => {
+      const from = offset;
       offset = value;
-      panel.style.transition = transition === "none" ? "" : `translate ${transition}`;
-      panel.style.translate = value ? `0 ${value}px` : "";
+      const transition = timing && `${timing.duration}ms ${timing.easing}`;
+      panel.style.transition = transition ? `translate ${transition}` : "none";
+      panel.style.translate = value || timing ? `0 ${value}px` : "";
       // The page behind comes forward as the sheet goes.
-      followPush(clamp(value / (panel.offsetHeight || 1), 0, 1), transition);
-      if (scrim) {
-        scrim.style.transition =
-          transition === "none" ? "" : `--sheet-progress ${transition}`;
-        scrim.style.setProperty(
-          "--sheet-progress",
-          String(clamp(value / (panel.offsetHeight || 1), 0, 1)),
-        );
-      }
+      followPush(progress(value), transition);
+      if (!scrim) return;
+      fade?.cancel();
+      fade = undefined;
+      scrim.style.setProperty("--sheet-progress", String(progress(value)));
+      if (timing)
+        fade = scrim.animate([{ opacity: 1 - progress(from) }, { opacity: 1 - progress(value) }], {
+          ...timing,
+          pseudoElement: scrim instanceof HTMLDialogElement ? "::backdrop" : "::before",
+        });
     };
     const reset = () => {
+      window.clearTimeout(settling);
+      settling = 0;
+      fade?.cancel();
+      fade = undefined;
       panel.style.removeProperty("translate");
       panel.style.removeProperty("transition");
       scrim?.style.removeProperty("--sheet-progress");
-      scrim?.style.removeProperty("transition");
       followPush(null);
+    };
+    const springBack = (velocity: number) => {
+      const timing = sheetMotion() && offset > 0 ? springTiming(offset, Math.max(0, -velocity), settleMs) : undefined;
+      place(0, timing);
+      window.clearTimeout(settling);
+      settling = window.setTimeout(reset, (timing?.duration ?? 0) + 50);
     };
 
     const onStart = (event: TouchEvent) => {
@@ -95,12 +122,21 @@ export function useSwipeDismiss({
         return;
       }
       const touch = event.touches[0];
-      start = { x: touch.clientX, y: touch.clientY, t: event.timeStamp };
+      start = { x: touch.clientX, y: touch.clientY };
       axis = null;
       lastY = touch.clientY;
+      lastTime = event.timeStamp;
+      speed.start(touch.clientY, event.timeStamp);
       origin = null;
-      samples = [];
-      if (offset) place(offset);
+      if (!settling) return;
+      // Springing back: held where it is drawn now, and dragged from there.
+      window.clearTimeout(settling);
+      settling = 0;
+      const drawn = Number.parseFloat(getComputedStyle(panel).translate.split(" ")[1]) || 0;
+      if (drawn < 1) return reset();
+      axis = "y";
+      origin = { y: touch.clientY - drawn, t: event.timeStamp, from: drawn };
+      place(drawn);
     };
 
     const onMove = (event: TouchEvent) => {
@@ -108,7 +144,10 @@ export function useSwipeDismiss({
       const touch = event.touches[0];
       const y = touch.clientY;
       const step = y - lastY;
+      const since = lastTime;
       lastY = y;
+      lastTime = event.timeStamp;
+      speed.move(y, event.timeStamp);
       if (!axis) {
         const dx = Math.abs(touch.clientX - start.x);
         const dy = Math.abs(y - start.y);
@@ -126,16 +165,12 @@ export function useSwipeDismiss({
         // Only down, and only once the list under the finger is at its top.
         const atTop = !inList || list.scrollTop <= 0;
         if (step <= 0 || !atTop) return;
-        origin = { y: y - step, t: event.timeStamp };
-        samples = [];
+        origin = { y: y - step, t: since, from: 0 };
+        height = panel.offsetHeight;
       }
       const next = Math.max(0, y - origin.y);
       if (event.cancelable) event.preventDefault();
-      samples.push({ y, t: event.timeStamp });
-      samples = samples.filter(
-        (sample) => event.timeStamp - sample.t <= releaseWindowMs,
-      );
-      place(next);
+      if (next !== offset) place(next);
       // Back at the top and still going up: the list scrolls again.
       if (next === 0 && step < 0) origin = null;
     };
@@ -145,27 +180,18 @@ export function useSwipeDismiss({
       const began = origin;
       start = null;
       origin = null;
-      if (!began || offset <= 0) {
-        if (offset) place(0, !sheetMotion() ? "none" : settle);
-        return;
-      }
-      const height = panel.offsetHeight;
-      const overall =
-        offset / Math.max(event.timeStamp - began.t, minVelocityMs);
-      const first = samples[0];
-      const last = samples[samples.length - 1];
-      const recent =
-        first && last && last.t - first.t >= minReleaseMs
-          ? (last.y - first.y) / (last.t - first.t)
-          : 0;
-      const velocity = recent || overall;
+      // It stopped the sheet, as on a native one, and pressed nothing in it.
+      if (began?.from && Math.abs(offset - began.from) < startDistance && event.cancelable) event.preventDefault();
+      if (offset <= 0) return;
+      const velocity = speed.at(event.timeStamp);
+      if (!began) return springBack(velocity);
+      const overall = (offset - began.from) / Math.max(event.timeStamp - began.t, minVelocityMs);
+      // Flung, or let go more than half gone, but not on its way back up.
       const closes =
-        overall >= closeVelocity ||
-        offset > Math.max(height * closeFraction, startDistance);
-      if (!closes) {
-        place(0, !sheetMotion() ? "none" : settle);
-        return;
-      }
+        velocity >= closeVelocity ||
+        (overall >= closeVelocity && velocity >= 0) ||
+        (offset > Math.max(height * closeFraction, startDistance) && velocity > -closeVelocity);
+      if (!closes) return springBack(velocity);
       leaving = true;
       const finish = () => {
         leaving = false;
@@ -175,16 +201,9 @@ export function useSwipeDismiss({
         requestAnimationFrame(reset);
       };
       if (!sheetMotion()) return finish();
-      const remaining = Math.max(0, height - offset);
-      const speed = clamp(velocity, minReleaseVelocity, maxReleaseVelocity);
-      const duration = clamp(remaining / speed, minLeaveMs, maxLeaveMs);
-      const scale =
-        minLeaveScale +
-        ((duration - minLeaveMs) / (maxLeaveMs - minLeaveMs)) *
-          (1 - minLeaveScale);
-      const ms = Math.round(scale * leaveMs);
-      place(height, `${ms}ms ease-out`);
-      window.setTimeout(finish, ms);
+      const timing = leaveTiming(Math.max(0, height - offset), Math.max(velocity, overall * 0.5));
+      place(height, timing);
+      window.setTimeout(finish, timing.duration);
     };
 
     panel.addEventListener("touchstart", onStart, { passive: true });

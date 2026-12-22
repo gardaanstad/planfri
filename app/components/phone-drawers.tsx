@@ -12,7 +12,7 @@ import {
   DrawerContent,
   DrawerTitle,
   DrawerVirtualKeyboardProvider,
-  useClearOfHead,
+  useEdgeFade,
   useHydrating,
   type DrawerMotion,
   type DrawerSnapPoint,
@@ -41,68 +41,53 @@ export {
  * Below its full height, a drawer runs past the screen's bottom edge; a
  * blur along that edge says there is more of it.
  *
- * `held`: it stands in the drawer's viewport, fixed to the screen, and the
- * popup moves under it (`screenEdge` on DrawerContent). Only for a drawer
- * that never slides in or out, such as the list's, as it would stay behind
- * over the map.
+ * How much of it shows is worked out from where the drawer is, and run by
+ * the drawer's own slide (`useEdgeFade`): it has no strength, time or curve
+ * of its own to fall out of step by. Whole while the drawer stands at its
+ * middle height, it slides out below the edge as the drawer fills the
+ * screen, and is squeezed under the drawer's head (`head`) as it folds.
  *
- * Otherwise it sits on the popup, held to the screen edge against the
- * drawer's offset and drag. The drawer's variables don't inherit, so the popup
- * copies them into one this takes by `inherit`: passed down to all the popup
- * holds, each frame of a drag restyled it all. The offset changes at once
- * while the popup eases to it, so the blur eases back by it in the popup's
- * own time and curve; should the two ever fall out of step, the blur shows
- * up the sheet, well clear of the edge.
+ * `held`: it stands in the drawer's viewport, its bottom on the card's edge,
+ * and the popup moves under it (`screenEdge` on DrawerContent).
  *
- * It comes and goes by its strength (`--edge-in`), not its opacity, under
- * which it would blur nothing: in as the drawer leaves its full height, out
- * as it reaches it. Folding, it is squeezed under the drawer's head (`head`),
- * in step with the drawer (`useClearOfHead`), so the head is never blurred;
- * the list's keeps its strength meanwhile, so the rows crossing the edge on
- * the way are blurred all the way. Faded on the way, it let them pass the
- * edge sharp, and lagging the drawer's slide (a phone's main thread, busy
- * as the map moves) it blurred the head as the drawer came to rest.
+ * Otherwise it sits on the popup, under what stands over the popup's
+ * content (an editor's dock), held to the screen's edge against the
+ * drawer's offset and drag. The drawer's variables don't inherit, so the
+ * popup copies them into one this takes by `inherit`: passed down to all the
+ * popup holds, each frame of a drag restyled it all.
  */
 export function ScrollFade({
   shown,
   held = false,
   head,
 }: {
+  /** The drawer rests where it shows: at its middle height. */
   shown: boolean;
   /** Fixed to the screen in the drawer's viewport (see above). */
   held?: boolean;
   /** A selector for the drawer's head, which it stays clear of. */
-  head?: string;
+  head: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  useClearOfHead(ref, head);
+  useEdgeFade(ref, { head, held });
+  // As the server draws it; then `useEdgeFade` says, and a render doesn't.
+  const [drawn] = useState(shown);
   return (
-    <EdgeBlur
+    // Moved by the drawer's place; the blur in it, by the sheet's shape
+    // (sheet-shape.ts), as it widens and its edge comes up off the screen's.
+    <div
       ref={ref}
-      edge="bottom"
-      shown
       data-scroll-fade={shown ? "" : undefined}
       className={cx(
-        // Held, over its popup (`mobileDrawerClasses`), its sibling, its
-        // bottom on the sheet's visible edge: the screen's, edge to edge,
-        // where the viewport runs past it (`--sheet-bottom` below 0); the
-        // card's, floating, where the viewport clips the popup short of the
-        // screen and would cut off the blur's deepest band.
+        "pointer-events-none absolute inset-x-0 h-16 origin-bottom",
         held
-          ? "[--sheet-bottom:inherit] bottom-[max(0px,calc(-1*var(--sheet-bottom,0px)))] z-[801] h-16"
-          : "bottom-0 z-10 h-16",
-        // Squeezed from the edge up (`useClearOfHead`).
-        "origin-bottom",
-        "ease-[cubic-bezier(0.22,1,0.36,1)] duration-450 motion-reduce:transition-none",
-        held
-          ? "transition-[--edge-in]"
-          : [
-              "[--drawer-visible-bottom:inherit] translate-y-[calc(-1*var(--drawer-visible-bottom))]",
-              "transition-[--edge-in,translate] group-data-swiping/drawer-popup:transition-[--edge-in]",
-            ],
-        shown ? "[--edge-in:1]" : "[--edge-in:0]",
+          ? "bottom-0 z-[801]"
+          : "z-10 [--sheet-bottom:inherit] bottom-(--sheet-bottom) [--drawer-visible-bottom:inherit] translate-y-[calc(-1*var(--drawer-visible-bottom))]",
+        !drawn && "invisible",
       )}
-    />
+    >
+      <EdgeBlur edge="bottom" shown className="inset-y-0 [--edge-in:1]" />
+    </div>
   );
 }
 
@@ -125,8 +110,8 @@ const gripBar = (
       gripStrip,
       // A project led by its photo: the grip is drawn white on the photo
       // until the bar's blur comes in over it.
-      "group-has-[[data-lead-gallery]]/drawer-popup:[&>span>span]:transition-[background-color,box-shadow] group-has-[[data-lead-gallery]]/drawer-popup:[&>span>span]:duration-240 group-has-[[data-lead-gallery]]/drawer-popup:[&>span>span]:ease-out-soft",
-      "group-has-[[data-over-photo]]/drawer-popup:[&>span>span]:bg-white/85 group-has-[[data-over-photo]]/drawer-popup:[&>span>span]:shadow-[0_0_3px_rgb(0_0_0/0.3)]",
+      "group-data-photo-led/drawer-popup:[&>span>span]:transition-[background-color,box-shadow] group-data-photo-led/drawer-popup:[&>span>span]:duration-240 group-data-photo-led/drawer-popup:[&>span>span]:ease-out-soft",
+      "group-data-over-photo/drawer-popup:[&>span>span]:bg-white/85 group-data-over-photo/drawer-popup:[&>span>span]:shadow-[0_0_3px_rgb(0_0_0/0.3)]",
     )}
   >
     <span className={gripTarget}>
@@ -150,6 +135,7 @@ export function PanelDrawer({
   onClosed,
   onEnter,
   snap,
+  photoLed = false,
   edge,
   onMotion,
   children,
@@ -189,6 +175,11 @@ export function PanelDrawer({
     /** All it holds shows at its highest: nothing runs past the edge to fade. */
     whole?: boolean;
   };
+  /**
+   * As it opens, a photo leads what it holds, up to its top edge; from there
+   * what it holds says so itself (`markPhoto`).
+   */
+  photoLed?: boolean;
   /** Rides the drawer's top edge; see `DrawerContent`. */
   edge?: ReactNode;
   onMotion?: (motion: DrawerMotion) => void;
@@ -247,6 +238,8 @@ export function PanelDrawer({
           }}
           data-panel-drawer={name}
           data-project-drawer={name === "project" ? "" : undefined}
+          data-photo-led={photoLed ? "" : undefined}
+          data-over-photo={photoLed ? "" : undefined}
           data-settled={(open && settled) || undefined}
           data-snap={
             snap?.folded ? "folded" : snap && snap.point !== 1 ? "partial" : undefined
@@ -301,12 +294,12 @@ export function PanelDrawer({
           edge={
             <>
               {edge}
-              {snap && (
-                // Folded, what shows under the header (a project's photo) is
-                // left clear: the blur goes out there too.
+              {snap && !snap.whole && (
+                // A photo that leads a project is its head: never washed
+                // over, as it folds or folded.
                 <ScrollFade
-                  shown={snap.point !== 1 && !snap.folded && !snap.whole}
-                  head="[data-project-header], [data-panel-header]"
+                  shown={snap.point !== 1 && !snap.folded}
+                  head="[data-project-header], [data-panel-header], [data-lead-gallery]"
                 />
               )}
             </>

@@ -9,7 +9,9 @@
  * 2. Lists the spec lines that mention text this branch removed or changed:
  *    labels, roles' names, `data-*` attributes. Those specs may need updating;
  *    they are not run here.
- * 3. Prints this worktree's preview address (scripts/preview.ts): the
+ * 3. Says so when the branch touches what moves phones' sheets, which specs
+ *    can't judge (scripts/sheets.ts).
+ * 4. Prints this worktree's preview address (scripts/preview.ts): the
  *    Tailscale one, or this machine's own where there is no Tailscale. Its dev
  *    server started and the map's page compiled meanwhile, so the first look
  *    is quick.
@@ -157,6 +159,9 @@ if (hits.size) {
 } else {
   console.log("✓ no spec mentions text this branch removed or changed");
 }
+
+if (changed.some((file) => /^app\/(components\/(drawer|phone-drawers|sheet-|edge-blur|overscroll-stretch|use-swipe-dismiss)|lib\/sheet-)/.test(file)))
+  console.log("• this branch touches how phones' sheets move: `bun scripts/sheets.ts --ab` checks that, in Safari's engine too");
 
 const remote = remoteUrl(dir);
 console.log(

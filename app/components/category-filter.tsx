@@ -11,10 +11,13 @@ import { categoryTree, type MainCategory } from "../lib/data";
 import { cx } from "../lib/cn";
 import CategoryIcon from "./category-icon";
 import FilterChip, { navigateOptions } from "./filter-chip";
+import { useCategoryFold } from "./category-fold";
 
 type Node = (typeof categoryTree)[number];
 
-// Opening and closing, as the choice menus' groups do.
+// Opening and closing in the popover, as the choice menus' groups do. A
+// phone's sheet, which stands on the screen's bottom, does so by transforms
+// instead (`useCategoryFold`).
 const ease =
   "duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none";
 
@@ -90,6 +93,11 @@ export default memo(function CategoryFilter({
 }) {
   const { root, shown, choose } = useChoice(value, onChange);
   const chosen = new Set(shown);
+  useCategoryFold(
+    root,
+    categoryTree.filter((node) => chosen.has(node.name)).map((node) => node.name).join(),
+    !compact,
+  );
   // One main or more chosen, the others go muted, as a status left out of
   // the quick filters does; under the pointer they're ink again.
   const narrowing = categoryTree.some((node) => chosen.has(node.name));
@@ -138,8 +146,8 @@ export default memo(function CategoryFilter({
               // Outlined while chosen; a plain row, the same size, while not.
               // Each corner round about what it holds: the row's pill at the
               // top, the last chips at the bottom.
-              "flex flex-col border transition-[border-color,margin] motion-reduce:transition-none",
-              ease,
+              "flex flex-col border",
+              compact && cx("transition-[border-color,margin]", ease),
               compact
                 ? // Snug while a row, so they sit as a menu's rows do; a
                   // card stands a little apart from the next.
@@ -184,8 +192,7 @@ export default memo(function CategoryFilter({
                         ? "before:-bottom-[7px]"
                         : "before:-bottom-[9px]",
                     ),
-                "transition-[border-radius] motion-reduce:transition-none",
-                ease,
+                compact && cx("transition-[border-radius]", ease),
                 // Half its height: a pill, as a radius that can ease.
                 open
                   ? compact
@@ -216,11 +223,11 @@ export default memo(function CategoryFilter({
               />
               <span className="min-w-0 truncate">{node.name}</span>
             </button>
-            {/* Rows ease from 0fr to 1fr, so the card opens smoothly. */}
+            {/* Rows ease from 0fr to 1fr, so the popover's card opens smoothly. */}
             <div
               className={cx(
-                "grid transition-[grid-template-rows,opacity,visibility]",
-                ease,
+                "grid",
+                compact && cx("transition-[grid-template-rows,opacity,visibility]", ease),
                 open
                   ? "grid-rows-[1fr] opacity-100"
                   : "invisible grid-rows-[0fr] opacity-0",
