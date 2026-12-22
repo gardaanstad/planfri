@@ -23,6 +23,8 @@ import {
 import { nowIndex, stepLabels } from "../timeline";
 import { shareImageSize, shareImageType, shareStatus, siteName } from "../share";
 import { serverNow } from "./clock";
+import { type SectionLayout, comparedSection, largestChanges } from "../street";
+import { streetPictures } from "./share-street";
 import { readUpload } from "./uploads";
 
 // Read once: the app's own type (IBM Plex Sans) and icon.
@@ -60,21 +62,23 @@ const textBottom = 470;
  * A project's preview: its cover photo, or its outline, under its name and
  * place, a line of facts, and its phases along the bottom as the project
  * page's timeline draws them. X shows the image alone, so it says it all.
- * A programme without a photo shows its sections' outlines together.
+ * A programme without a photo shows its sections' outlines together, and a
+ * street with a cross-section of today and one planned those two.
  */
 export async function projectImage(
   project: Project,
   headers: HeadersInit,
   sections: Project[] = [],
 ) {
+  const street = comparedSection(project);
+  if (street) return streetImage(project, street, headers);
   const photo = hasPhoto(project) ? await coverPhoto(project.image) : undefined;
   const onPhoto = Boolean(photo);
   // One frame for them all, so a programme's sections keep their places.
   const shapes = sections.length ? sections : [project];
   const placed = fit(shapes.flatMap(drawn));
   const map = photo ? undefined : await basemap(placed);
-  const title =
-    project.title.length > 90 ? `${project.title.slice(0, 88).trimEnd()}…` : project.title;
+  const title = shownTitle(project);
   const titleSize = title.length <= 30 ? 68 : title.length <= 60 ? 56 : 46;
   const columnWidth = onPhoto ? 960 : 600;
   return jpeg(
@@ -137,6 +141,48 @@ export async function projectImage(
           <Facts project={project} onPhoto={onPhoto} />
         </div>
         <Timeline project={project} onPhoto={onPhoto} />
+      </div>
+    ),
+    headers,
+  );
+}
+
+const shownTitle = ({ title }: Project) => (title.length > 90 ? `${title.slice(0, 88).trimEnd()}…` : title);
+
+// The street's drawings: the right of the card, each under its name.
+const streetBox = { left: 640, width: 496, top: 52, bottom: 44, label: 44, gap: 20 };
+
+/** A street's today over what's planned for it at one scale, its name and what changes most beside them. */
+async function streetImage(project: Project, { before, after }: { before: SectionLayout; after: SectionLayout }, headers: HeadersInit) {
+  const { left, top, bottom, label, gap } = streetBox;
+  const room = height - top - bottom - 2 * label - gap;
+  const pictures = await streetPictures({ before, after }, { width: streetBox.width, height: room }, colors.canvas);
+  const title = shownTitle(project);
+  // As high in its room as leaves the same over and under.
+  const spare = room - pictures.reduce((sum, picture) => sum + picture.height, 0);
+  return jpeg(
+    (
+      <div style={{ width, height, display: "flex", position: "relative", background: colors.canvas, fontFamily: "Plex", color: colors.ink }}>
+        <Mark light={false} />
+        <div style={{ position: "absolute", left: gutter, bottom: gutter - 8, width: left - gutter - 48, display: "flex", flexDirection: "column" }}>
+          <div style={{ fontSize: title.length <= 40 ? 56 : 46, fontWeight: 600, lineHeight: 1.08, letterSpacing: "-0.02em" }}>{title}</div>
+          <div style={{ marginTop: 14, fontSize: 30, color: colors.muted }}>{projectPlace(project)}</div>
+          <Facts project={project} onPhoto={false} />
+          <div style={{ marginTop: 22, display: "flex", flexDirection: "column", fontSize: 34, fontWeight: 600, lineHeight: 1.3 }}>
+            {largestChanges(before, after).map((change) => (
+              <div key={change}>{change}</div>
+            ))}
+          </div>
+        </div>
+        <div style={{ position: "absolute", left, top: top + spare / 2, width: streetBox.width, display: "flex", flexDirection: "column" }}>
+          {pictures.map((picture, i) => (
+            <div key={i} style={{ display: "flex", flexDirection: "column", alignItems: "center", marginTop: i ? gap : 0 }}>
+              <div style={{ width: streetBox.width, height: label, display: "flex", fontSize: small, fontWeight: 600, color: colors.inkSoft }}>{i ? "Planlagt" : "I dag"}</div>
+              {/* eslint-disable-next-line @next/next/no-img-element -- Satori draws <img> */}
+              <img src={picture.src} width={picture.width} height={picture.height} alt="" />
+            </div>
+          ))}
+        </div>
       </div>
     ),
     headers,

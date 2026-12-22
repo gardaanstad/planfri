@@ -12,17 +12,26 @@
  */
 import { type BatchDef, type DecodedTile, lettersFile, tileBuffers, type Tone } from "../../lib/baked-tiles";
 import { type AtlasUpload, type Glyph, GlyphAtlas, parseGlyphPbf } from "./glyphs";
+import { fetchSoon, NoTile, openFreeMap, readAt, sourceTile } from "./source-tile";
 import { fetchBakedTile, isNone, streetAtlasSize, streetMaxZoom } from "./sources";
 import { BatchTable } from "./vector/batches";
-import { type Candidate, fontStackOf, shape, shapingFont, stepLabels } from "./vector/labels";
+import { alongStreets, type Candidate, fontStackOf, repeatedFrom, repeatedSteps, shape, shapingFont, stepLabels } from "./vector/labels";
 import { type CompiledLayer, compileStyle, type WrittenStyle } from "./vector/style";
 import { buildTile, tileGeometry } from "./vector/tile";
 
 /** The street map's style as the bake writes it for the worker: the layers it draws, in each tone. */
 export type StreetStyle = Record<Tone, WrittenStyle>;
 
-/** A tile asked for under a number of the map's, or let go of (no longer needed) by it. */
-export type ToTiles = { type: "init"; base: string; style: string; version: string } | { type: "make"; id: number; z: number; x: number; y: number } | { type: "cancel"; id: number };
+/**
+ * A tile asked for under a number of the map's, or let go of (no longer
+ * needed) by it; or its labels alone again (`relabel`), with streets' names
+ * repeated along them, which the map asks for once it's close in on a tile
+ * it has: several times the rest's work, so nothing waits for it.
+ */
+export type ToTiles =
+  | { type: "init"; base: string; style: string; version: string }
+  | { type: "make"; id: number; z: number; x: number; y: number; relabel?: boolean }
+  | { type: "cancel"; id: number };
 
 export type FromTiles = {
   type: "tile";
@@ -76,48 +85,6 @@ let sent = 0;
 const atlas = new GlyphAtlas(streetAtlasSize);
 let uploads: AtlasUpload[] = [];
 
-/** A failure for want of a tile: none to make there. */
-class NoTile extends Error {}
-
-/**
- * OpenFreeMap's tiles, at the version the overview was baked from. Of a
- * version it no longer keeps, it answers with its latest, so its index,
- * which names the latest, needn't be read first: a round trip less before
- * the first tile. Should it ever refuse one, the index is asked.
- */
-let template = "";
-let indexRead: Promise<void> | null = null;
-/** The latest tiles' address read, once; whether it's another than was used. */
-async function newerThan(used: string) {
-  indexRead ??= fetchSoon(`${origin}/planet`)
-    .then((response) => (response.ok ? (response.json() as Promise<{ tiles: string[] }>) : null))
-    .then((index) => {
-      if (index) template = index.tiles[0];
-    })
-    .catch(() => {
-      indexRead = null;
-    });
-  await indexRead;
-  return template !== used;
-}
-
-const origin = "https://tiles.openfreemap.org";
-/** How long an answer is waited for before it's a failure, to be asked for again: a connection gone quiet otherwise held a tile up for good. */
-const answerWithin = 12_000;
-/** A fetch given up on if nothing answers in time; what's answered may take as long as it takes. */
-async function fetchSoon(url: string, signal?: AbortSignal) {
-  const controller = new AbortController();
-  const abort = () => controller.abort(signal?.reason);
-  signal?.throwIfAborted();
-  signal?.addEventListener("abort", abort, { once: true });
-  const late = setTimeout(() => controller.abort(new Error(`${url}: no answer`)), answerWithin);
-  try {
-    return await fetch(url, { signal: controller.signal });
-  } finally {
-    clearTimeout(late);
-  }
-}
-
 // Fonts' letters, by font: those the bake has for Norway's names, then any
 // other from OpenFreeMap's files, a range of 256 at a time, each read once.
 const glyphs = new Map<string, Map<number, Glyph>>();
@@ -151,7 +118,7 @@ const loadBaked = (font: string) => {
   return loadLetters(font, url, () => fetchBakedTile(url, new AbortController().signal));
 };
 const loadRange = (font: string, start: number) => {
-  const url = `${origin}/fonts/${encodeURIComponent(font)}/${start}-${start + 255}.pbf`;
+  const url = `${openFreeMap}/fonts/${encodeURIComponent(font)}/${start}-${start + 255}.pbf`;
   return loadLetters(font, url, () =>
     fetchSoon(url).then((response) => {
       if (!response.ok && !isNone(response.status)) throw new Error(`${url}: ${response.status}`);
@@ -178,22 +145,10 @@ function loadFirstLetters() {
 const orderOf = (candidate: Candidate) =>
   (1000 - candidate.layer.index) * 1e7 + (Math.max(-999, Math.min(999, candidate.sortKey)) + 1000) * 1e3 + Math.min(999, candidate.rank);
 
-/** A source tile's bytes, OpenFreeMap's. */
-async function sourceTile(z: number, x: number, y: number, signal: AbortSignal): Promise<Uint8Array> {
-  const used = template;
-  const url = used.replace("{z}", `${z}`).replace("{x}", `${x}`).replace("{y}", `${y}`);
-  const response = await fetchSoon(url, signal);
-  if (isNone(response.status) && (await newerThan(used))) return sourceTile(z, x, y, signal);
-  if (response.status === 204 || isNone(response.status)) throw new NoTile();
-  if (!response.ok) throw new Error(`${url}: ${response.status}`);
-  return new Uint8Array(await response.arrayBuffer());
-}
-
 /**
  * The zooms a tile's labels are laid out at: its own and the half step
  * past it; the deepest tiles', drawn on past their zoom, on to where the
- * style's last labels come in. The same for every tile of a zoom, which
- * the map places together.
+ * style's last labels come in.
  */
 function stepsOf(z: number) {
   const last = z >= streetMaxZoom ? Math.min(deepestStep, Math.max(z + 0.5, ...layers.filter((layer) => layer.type === "symbol").map((layer) => Math.ceil(layer.minzoom * 2) / 2))) : z + 0.5;
@@ -202,7 +157,14 @@ function stepsOf(z: number) {
   return steps;
 }
 
-async function make(z: number, x: number, y: number, signal: AbortSignal): Promise<DecodedTile> {
+const isStreetName = (candidate: Candidate) => candidate.layer.id.startsWith("highway_name") && candidate.line !== undefined;
+
+/** The labels of the deepest tiles made last, shaped, for asking for them again. */
+const shapedLast = new Map<string, Candidate[]>();
+const keptShaped = 16;
+
+/** A tile's shapes, and its labels shaped. */
+async function read(z: number, x: number, y: number, signal: AbortSignal) {
   if (!asked) {
     asked = true;
     loadFirstLetters();
@@ -232,8 +194,25 @@ async function make(z: number, x: number, y: number, signal: AbortSignal): Promi
     uploads.push(...atlas.add(font, [...codes].flatMap((code) => own.get(code) ?? [])));
   }
   const shaped = candidates.filter((candidate) => shape(candidate, shapingFont(glyphs.get(candidate.stack), atlas.font(candidate.stack))));
-  const steps = stepsOf(z).map((zoom) => ({ zoom, placed: stepLabels(shaped, zoom) }));
-  return buildTile(geometry, steps, table, orderOf);
+  if (z >= streetMaxZoom) {
+    shapedLast.set(`${z}/${x}/${y}`, shaped);
+    if (shapedLast.size > keptShaped) shapedLast.delete(shapedLast.keys().next().value!);
+  }
+  return { geometry, shaped };
+}
+
+async function make(z: number, x: number, y: number, signal: AbortSignal): Promise<DecodedTile> {
+  const { geometry, shaped } = await read(z, x, y, signal);
+  return buildTile(geometry, stepsOf(z).map((zoom) => ({ zoom, placed: stepLabels(shaped, zoom) })), batches!, orderOf);
+}
+
+/** A tile's labels as `make` has them, and at the steps close in with streets' names again and again along them; none of its shapes. */
+async function relabel(z: number, x: number, y: number, signal: AbortSignal): Promise<DecodedTile> {
+  const shaped = shapedLast.get(`${z}/${x}/${y}`) ?? (await read(z, x, y, signal)).shaped;
+  // A corridor's name in a house is no street's.
+  const closeIn = [...shaped.filter((candidate) => !isStreetName(candidate)), ...alongStreets(shaped.filter((candidate) => isStreetName(candidate) && candidate.feature.properties.indoor !== 1))];
+  const steps = [...stepsOf(z).filter((zoom) => zoom < repeatedFrom), ...repeatedSteps].map((zoom) => ({ zoom, placed: stepLabels(zoom < repeatedFrom ? shaped : closeIn, zoom) }));
+  return buildTile({ id: { z, x, y }, extent, fills: new Map(), lines: new Map(), roads: [] }, steps, batches!, orderOf);
 }
 
 /** The tiles being made, by the number each was asked for under, to stop those let go of. */
@@ -244,7 +223,7 @@ scope.onmessage = (event) => {
   if (message.type === "init") {
     base = message.base;
     styleUrl = `${base}${message.style}`;
-    template = `${origin}/planet/${message.version}/{z}/{x}/{y}.pbf`;
+    readAt(message.version);
     void readStyle().catch(() => {});
     return;
   }
@@ -257,7 +236,7 @@ scope.onmessage = (event) => {
   making.set(id, controller);
   let retry = false;
   // Answered even when let go of: the answer carries the batches and letters made meanwhile.
-  void make(z, x, y, controller.signal)
+  void (message.relabel ? relabel : make)(z, x, y, controller.signal)
     .catch((error: unknown) => {
       retry = !(error instanceof NoTile);
       return null;

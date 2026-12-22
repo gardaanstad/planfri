@@ -65,6 +65,42 @@
   --color-avatar-clay-ink: #8a4934;
   --color-avatar-blue: #dce5f1;
   --color-avatar-blue-ink: #465f83;
+  /*
+   * A street's cross-section (street-section.tsx): what its strips are made
+   * of, and the people and vehicles on them. The map's streets are drawn
+   * with the same (lib/street-look.ts); change both together.
+   */
+  --color-street-walk: #e0dacd;
+  --color-street-plaza: #e8e1d2;
+  --color-street-edge: #d3cec4;
+  --color-street-green: #bdd3a8;
+  --color-street-median: #d2ccbf;
+  --color-street-track: #c0b9a9;
+  --color-street-cycleway: #d08372;
+  --color-street-shared: #dfc8b8;
+  --color-street-unknown: #dcdedb;
+  --color-street-asphalt: #979d9a;
+  --color-street-raised: #b3b7b2;
+  --color-street-parking: #adb2ae;
+  --color-street-cycle: #c4624f;
+  --color-street-bus: #5d7894;
+  --color-street-kerb: #b9b2a3;
+  --color-street-step: #bdb6a6;
+  --color-street-wall: #8f8a7e;
+  --color-street-earth: #ebe5d8;
+  --color-street-tube: #f8f8f5;
+  --color-street-line: #ffffff;
+  --color-street-centre: #f6c62f;
+  --color-street-rail: #4c514e;
+  --color-street-tree: #7fa469;
+  --color-street-leaf: #98ba82;
+  --color-street-shade: #2c332c;
+  --color-street-trunk: #5f7d4c;
+  --color-street-figure: #8d9590;
+  --color-street-figure-soft: #b7bdb9;
+  --color-street-glass: #dfe5e2;
+  --color-street-tail: #c0473a;
+  --color-street-head: #f7f3dc;
 
   /* Sizes between Tailwind's steps; font size only, no line height. */
   --text-2xs: 0.6875rem;
@@ -364,6 +400,8 @@
       --color-focus: var(--color-accent);
       --color-border: #222826;
       --color-border-strong: #343c38;
+      /* A slider's knob, seen on black. */
+      --slider-knob: var(--color-ink-soft);
       --color-danger: #e5766d;
       --color-danger-strong: #f09a93;
       --color-danger-soft: #2b1513;
@@ -388,6 +426,37 @@
       --color-avatar-clay-ink: #e8ab92;
       --color-avatar-blue: #1b2638;
       --color-avatar-blue-ink: #a5bbdb;
+      --color-street-walk: #3d403c;
+      --color-street-plaza: #474640;
+      --color-street-edge: #383a36;
+      --color-street-green: #2d4526;
+      --color-street-median: #42443d;
+      --color-street-track: #35362f;
+      --color-street-cycleway: #9a4a3a;
+      --color-street-shared: #55443b;
+      --color-street-unknown: #2a2e2c;
+      --color-street-asphalt: #2a2e2d;
+      --color-street-raised: #444a47;
+      --color-street-parking: #363b39;
+      --color-street-cycle: #8f3f32;
+      --color-street-bus: #3f5b78;
+      --color-street-kerb: #5d605a;
+      --color-street-step: #53554f;
+      --color-street-wall: #7d7c72;
+      --color-street-earth: #1f1e1a;
+      --color-street-tube: #0d100f;
+      --color-street-line: #dfe4e1;
+      --color-street-centre: #d4a92a;
+      --color-street-rail: #8f9692;
+      --color-street-tree: #3b6131;
+      --color-street-leaf: #4d7a40;
+      --color-street-shade: #000000;
+      --color-street-trunk: #6d9459;
+      --color-street-figure: #7a837e;
+      --color-street-figure-soft: #4b524e;
+      --color-street-glass: #262c29;
+      --color-street-tail: #d0594b;
+      --color-street-head: #e9e3c4;
 
       /* Shadows barely show on black; borders do most of the lifting. */
       --shadow-control: 0 2px 8px rgb(0 0 0 / 0.5);

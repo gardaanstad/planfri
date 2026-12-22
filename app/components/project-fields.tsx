@@ -18,6 +18,9 @@ import ProjectPicker from "./project-picker";
 import SectionsInput from "./sections-input";
 import RawInput from "./raw-input";
 import TimelineInput from "./timeline-input";
+import dynamic from "next/dynamic";
+import { alongRedrawn } from "../lib/line-redrawn";
+import { takesJunctions, takesSections } from "../lib/street";
 import {
   bareField,
   bareText,
@@ -30,6 +33,10 @@ import {
   useInvalidProps,
   useProjectEdit,
 } from "./project-edit";
+
+// A street's sections and intersections bring the drawings: loaded for streets alone.
+const CrossSectionInput = dynamic(() => import("./cross-section-input"), { ssr: false });
+const JunctionInput = dynamic(() => import("./junction-input"), { ssr: false });
 
 /**
  * A project's name, written as its heading: no box, the title's own type,
@@ -225,6 +232,12 @@ export default function ProjectFields({
   if (!edit) return null;
   const { draft, change } = edit;
   const set = (patch: Partial<Project>) => change(patch);
+  const drawn = (geometry: Point[]) => {
+    // What's placed along the line goes with it, from the draft as it was.
+    change((draft) => alongRedrawn(draft, geometry));
+    if (onGeometry) onGeometry(geometry);
+    else set({ geometry });
+  };
   return (
     <div className="flex flex-col gap-7">
       {rawInput && (
@@ -390,12 +403,11 @@ export default function ProjectFields({
         // Drawn on the explorer's map beside the form, its tools and what's
         // wrong over the map: nothing of it here.
         <DrawingMap
+          project={draft.id}
           city={draft.city.trim() || "Oslo"}
           points={draft.geometry}
           shape={draft.geometryType}
-          onPointsChange={(geometry) =>
-            onGeometry ? onGeometry(geometry) : set({ geometry })
-          }
+          onPointsChange={drawn}
           onShapeChange={(geometryType) => set({ geometryType })}
           view={view}
           error={geometryError}
@@ -404,12 +416,11 @@ export default function ProjectFields({
       ) : (
         <EditField id="geometry" label="Kart">
           <DrawingMap
+            project={draft.id}
             city={draft.city.trim() || "Oslo"}
             points={draft.geometry}
             shape={draft.geometryType}
-            onPointsChange={(geometry) =>
-              onGeometry ? onGeometry(geometry) : set({ geometry })
-            }
+            onPointsChange={drawn}
             onShapeChange={(geometryType) => set({ geometryType })}
             view={view}
           />
@@ -457,6 +468,16 @@ export default function ProjectFields({
           </label>
         </Follows>
       </EditField>
+      {!draft.programme && takesSections(draft) && (
+        <EditField id="crossSections" label="Gatesnitt">
+          <CrossSectionInput draft={draft} change={change} />
+        </EditField>
+      )}
+      {!draft.programme && takesJunctions(draft) && (
+        <EditField id="junctions" label="Kryss">
+          <JunctionInput draft={draft} change={change} />
+        </EditField>
+      )}
       <EditField id="images" label="Bilder">
         <ImagePicker
           cover

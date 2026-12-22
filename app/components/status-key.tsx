@@ -211,13 +211,16 @@ const fadeReach = 28;
  * With room for all, the end sits on its own at the right, no nearer them
  * than when they don't fit.
  */
-function ChipScroller({
+export function ChipScroller({
   children,
+  label,
   className,
   bleed,
   end,
 }: {
   children: ReactNode;
+  /** What another row of its kind is called (a street's new strips); the quick filters' without. */
+  label?: string;
   className?: string;
   /** How far past the row the chips scroll, and their padding there. */
   bleed: string;
@@ -301,12 +304,12 @@ function ChipScroller({
     <div
       ref={rowRef}
       className={cx("group/chips flex items-center", className)}
-      data-status-key-row=""
+      data-status-key-row={label ? undefined : ""}
     >
       <div
         ref={scrollerRef}
         role="group"
-        aria-label="Hurtigfiltre"
+        aria-label={label ?? "Hurtigfiltre"}
         className={cx(
           "flex min-w-0 items-center gap-1 overflow-x-auto overscroll-x-contain text-xs",
           // Out to the sheet's edge, so chips scroll out under it; with
@@ -317,7 +320,7 @@ function ChipScroller({
           "[transition:--fade-start_150ms,--fade-end_150ms] motion-reduce:transition-none",
           "group-data-overflow/chips:[mask-image:linear-gradient(to_right,transparent,#000_var(--fade-start,0px),#000_calc(100%-var(--fade-end,0px)),transparent)]",
         )}
-        data-status-key=""
+        data-status-key={label ? undefined : ""}
       >
         {children}
       </div>

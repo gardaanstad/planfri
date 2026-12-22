@@ -81,7 +81,20 @@ export const allFamilies: ReadonlySet<SnapFamily> = new Set(["rail", "road", "ar
  * of `weld` world units: a vector tile's own grid, so a line split between
  * tiles joins again where both tiles hold it.
  */
+/** A shape on the map a spot lies in: a building's, a park's, water's. */
+export type MapArea = { kind: "building" | "ground" | "water"; /** What sort of ground, as OpenMapTiles has it: `park`, `school`. */ sort?: string; ring: XY[] };
+
+const crossOf = (a: XY, b: XY) => a[0] * b[1] - a[1] * b[0];
+/** Whether a spot lies in a ring (ray casting). */
+function within([x, y]: XY, ring: readonly XY[]) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++)
+    if (ring[i][1] > y !== ring[j][1] > y && x < ((ring[j][0] - ring[i][0]) * (y - ring[i][1])) / (ring[j][1] - ring[i][1]) + ring[i][0]) inside = !inside;
+  return inside;
+}
+
 export class SnapNetwork {
+  private areas: (MapArea & { box: [XY, XY]; size: number })[] = [];
   private xs: number[] = [];
   private ys: number[] = [];
   private keys = new Map<string, number>();
@@ -379,6 +392,247 @@ export class SnapNetwork {
     const path = nodes.map((node) => this.point(node));
     if (to.node === undefined) path.push(to.at);
     return path;
+  }
+
+  /** Adds a shape spots may lie in: a building, a park. */
+  addArea({ kind, sort, ring }: MapArea) {
+    const [xs, ys] = [ring.map(([x]) => x), ring.map(([, y]) => y)];
+    const size = Math.abs(ring.reduce((sum, point, i) => sum + crossOf(point, ring[(i + 1) % ring.length]), 0) / 2);
+    if (ring.length > 2 && size > 0) this.areas.push({ kind, sort, ring, box: [[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]], size });
+  }
+  /** The shapes a spot lies in, the smallest first. */
+  areasAt(at: XY): MapArea[] {
+    return this.areas
+      .filter(({ box: [min, max], ring }) => at[0] >= min[0] && at[0] <= max[0] && at[1] >= min[1] && at[1] <= max[1] && within(at, ring))
+      .sort((a, b) => a.size - b.size);
+  }
+
+  /** The way the nearest line within `radius` runs: what a building there most likely stands along. A footpath has little to say of it. */
+  heading(at: XY, radius: number, families: ReadonlySet<SnapFamily>): XY | null {
+    let best: { way: XY; distance: number } | null = null;
+    this.cells([at[0] - radius, at[1] - radius], [at[0] + radius, at[1] + radius], (key) => {
+      for (const index of this.grid.get(key) ?? []) {
+        const { a, b, family, rank, dead } = this.segments[index];
+        if (dead || !families.has(family)) continue;
+        const [pa, pb] = [this.point(a), this.point(b)];
+        const off = span(at, closest(at, pa, pb).at);
+        const distance = family === "road" && !rank ? off * 4 : off;
+        const length = span(pa, pb);
+        if (off > radius || !length || (best && distance >= best.distance)) continue;
+        best = { way: [(pb[0] - pa[0]) / length, (pb[1] - pa[1]) / length], distance };
+      }
+    });
+    return (best as { way: XY } | null)?.way ?? null;
+  }
+
+  /**
+   * The streets round a place as a plan of their own, where every two that
+   * cross or touch share a corner: a tile leaves some of those out, and what
+   * runs over another on a bridge has none. Kept until lines come in, for
+   * the places near it.
+   */
+  private streetPlan(at: XY, reach: number) {
+    const [cx, cy] = [Math.round(at[0] / reach), Math.round(at[1] / reach)];
+    const key = `${cx},${cy},${reach},${this.segments.length}`;
+    if (this.plan?.key === key) return this.plan;
+    const from: XY = [cx * reach - reach * 1.6, cy * reach - reach * 1.6];
+    const to: XY = [cx * reach + reach * 1.6, cy * reach + reach * 1.6];
+    type Side = { a: number; b: number; rank: number; cuts: { t: number; node: number }[] };
+    const sides: Side[] = [];
+    const cells = new Map<string, number[]>();
+    const seen = new Set<number>();
+    const touch = this.weld * 3;
+    const cellsOf = (a: XY, b: XY, visit: (cell: string) => void) => {
+      const low = (k: 0 | 1) => Math.floor((Math.min(a[k], b[k]) - touch) / this.cell);
+      const high = (k: 0 | 1) => Math.floor((Math.max(a[k], b[k]) + touch) / this.cell);
+      for (let x = low(0); x <= high(0); x++) for (let y = low(1); y <= high(1); y++) visit(`${x},${y}`);
+    };
+    for (let x = Math.floor(from[0] / this.cell); x <= Math.floor(to[0] / this.cell); x++)
+      for (let y = Math.floor(from[1] / this.cell); y <= Math.floor(to[1] / this.cell); y++)
+        for (const index of this.grid.get(`${x},${y}`) ?? []) {
+          const { a, b, family, rank, dead } = this.segments[index];
+          if (dead || seen.has(index) || !((family === "road" && rank >= 1) || (family === "rail" && rank >= 2))) continue;
+          seen.add(index);
+          const at_ = sides.push({ a, b, rank, cuts: [] }) - 1;
+          cellsOf(this.point(a), this.point(b), (cell) => {
+            const list = cells.get(cell);
+            if (list) list.push(at_);
+            else cells.set(cell, [at_]);
+          });
+        }
+    // Corners of the plan's own, past the network's, one to a spot.
+    const points = new Map<number, XY>();
+    const place = (id: number) => points.get(id) ?? this.point(id);
+    const made = new Map<string, number>();
+    const corner = (spot: XY) => {
+      const key_ = `${Math.round(spot[0] / touch)},${Math.round(spot[1] / touch)}`;
+      const id = made.get(key_) ?? -1 - made.size;
+      if (!made.has(key_)) {
+        made.set(key_, id);
+        points.set(id, spot);
+      }
+      return id;
+    };
+    const paired = new Set<string>();
+    for (const list of cells.values())
+      for (const [k, i] of list.entries())
+        for (const j of list.slice(k + 1)) {
+          const pair = i < j ? `${i},${j}` : `${j},${i}`;
+          if (paired.has(pair)) continue;
+          paired.add(pair);
+          const [one, other] = [sides[i], sides[j]];
+          if (one.a === other.a || one.a === other.b || one.b === other.a || one.b === other.b) continue;
+          const [p, q, r, s] = [place(one.a), place(one.b), place(other.a), place(other.b)];
+          // An end of one on the other.
+          let ends = false;
+          for (const [side, a, b, ids, spots] of [[one, p, q, [other.a, other.b], [r, s]], [other, r, s, [one.a, one.b], [p, q]]] as const)
+            spots.forEach((spot, e) => {
+              const { at: foot, t } = closest(spot, a, b);
+              if (span(spot, foot) > touch) return;
+              ends = true;
+              if (t > 0 && t < 1) side.cuts.push({ t, node: ids[e] });
+            });
+          if (ends) continue;
+          const [u, v] = [[q[0] - p[0], q[1] - p[1]] as XY, [s[0] - r[0], s[1] - r[1]] as XY];
+          const across = crossOf(u, v);
+          if (!across) continue;
+          const w: XY = [r[0] - p[0], r[1] - p[1]];
+          const [t, l] = [crossOf(w, v) / across, crossOf(w, u) / across];
+          if (t <= 0 || t >= 1 || l <= 0 || l >= 1) continue;
+          const node = corner([p[0] + u[0] * t, p[1] + u[1] * t]);
+          one.cuts.push({ t, node });
+          other.cuts.push({ t: l, node });
+        }
+    const ways = new Map<number, Map<number, number>>();
+    const link = (a: number, b: number, rank: number) => {
+      if (a === b) return;
+      for (const [x, y] of [[a, b], [b, a]]) {
+        const on = ways.get(x) ?? ways.set(x, new Map()).get(x)!;
+        on.set(y, Math.max(rank, on.get(y) ?? 0));
+      }
+    };
+    const pieces: { a: number; b: number }[] = [];
+    for (const { a, b, rank, cuts } of sides) {
+      let last = a;
+      for (const { node } of [...cuts.sort((x, y) => x.t - y.t), { node: b }]) {
+        if (node !== last) pieces.push({ a: last, b: node });
+        link(last, node, rank);
+        last = node;
+      }
+    }
+    this.plan = { key, ways, pieces, place };
+    return this.plan;
+  }
+  private plan: { key: string; ways: Map<number, Map<number, number>>; pieces: { a: number; b: number }[]; place: (id: number) => XY } | null = null;
+
+  /**
+   * The ground between the streets round a spot, along their middles, and
+   * how major the street on each side is: from the nearest street due east,
+   * round by the street that turns off most to the same side at each
+   * crossing, as one walks round a block. Streets that end in it are left
+   * out. None where the walk doesn't close round the spot within `reach`.
+   */
+  enclosing(at: XY, reach: number): { ring: XY[]; ranks: number[] } | null {
+    const { ways, pieces, place } = this.streetPlan(at, reach);
+    let start: { a: number; b: number; x: number } | null = null;
+    for (const { a, b } of pieces) {
+      const [pa, pb] = [place(a), place(b)];
+      if (pa[1] > at[1] === pb[1] > at[1]) continue;
+      const x = pa[0] + ((at[1] - pa[1]) / (pb[1] - pa[1])) * (pb[0] - pa[0]);
+      if (x <= at[0] || (start && x >= start.x)) continue;
+      // Down the map (y grows down), the spot to its west: on the right hand of one walking.
+      start = pb[1] > pa[1] ? { a, b, x } : { a: b, b: a, x };
+    }
+    if (!start) return null;
+    const ring: { id: number; rank: number }[] = [];
+    let [from, node] = [start.a, start.b];
+    do {
+      ring.push({ id: from, rank: ways.get(from)?.get(node) ?? 1 });
+      const here = place(node);
+      if (span(here, at) > reach || ring.length > 3000) return null;
+      const back = place(from);
+      const incoming = Math.atan2(back[1] - here[1], back[0] - here[0]);
+      let next: { to: number; turn: number } | null = null;
+      for (const to of ways.get(node)?.keys() ?? []) {
+        const there = place(to);
+        // How far round from where it came, keeping the block at hand; back again last.
+        let turn = incoming - Math.atan2(there[1] - here[1], there[0] - here[0]);
+        while (turn <= 1e-9) turn += 2 * Math.PI;
+        if (to === from) turn = 2 * Math.PI;
+        if (!next || turn < next.turn) next = { to, turn };
+      }
+      if (!next) return null;
+      [from, node] = [node, next.to];
+    } while (from !== start.a || node !== start.b);
+    // Streets that end in the block were walked there and back.
+    for (let again = true; again; ) {
+      again = false;
+      for (let i = 0; i < ring.length && ring.length > 3; i++) {
+        const [before, after] = [(i - 1 + ring.length) % ring.length, (i + 1) % ring.length];
+        if (ring[before].id !== ring[after].id) continue;
+        ring[before].rank = ring[after].rank;
+        const gone = new Set([i, after]);
+        ring.splice(0, ring.length, ...ring.filter((_, k) => !gone.has(k)));
+        again = true;
+        break;
+      }
+    }
+    if (ring.length < 3) return null;
+    const line = ring.map(({ id }) => place(id));
+    return within(at, line) ? { ring: line, ranks: ring.map(({ rank }) => rank) } : null;
+  }
+
+  /**
+   * What was traced by hand, in pieces: those that ran along a line for a
+   * way, following it exactly, and the rest as drawn. `reach` is how far off
+   * the line a hand may be.
+   */
+  traced(stroke: readonly XY[], reach: number, families: ReadonlySet<SnapFamily>): { points: XY[]; along: boolean }[] {
+    // A spot every so often, near enough that a line can't be taken for the next.
+    const spots: { at: XY; spot: Spot | null }[] = [];
+    let last: Spot | null = null;
+    let since = Infinity;
+    stroke.forEach((point, i) => {
+      since += i ? span(stroke[i - 1], point) : 0;
+      if (since < reach * 1.5 && i !== stroke.length - 1) return;
+      since = 0;
+      const spot = this.nearest(point, reach, { families, prefer: last, cornerRadius: reach * 0.25 });
+      if (spot) last = spot;
+      spots.push({ at: point, spot });
+    });
+    const pieces: { points: XY[]; along: boolean }[] = [];
+    let free: XY[] = [];
+    for (let i = 0; i < spots.length; ) {
+      // As far along lines as it can be followed, a spot off the way passed over.
+      const path: XY[] = [];
+      let from = spots[i].spot;
+      let [end, kept] = [i, 1];
+      if (from) {
+        path.push(from.at);
+        for (let k = i + 1; k < spots.length && k <= end + 3; k++) {
+          const to = spots[k].spot;
+          if (!to) continue;
+          const straight = span(from.at, to.at);
+          const way: XY[] | null = straight < reach * 0.2 ? [] : this.route(from, to, straight * 1.35 + reach);
+          if (!way) continue;
+          path.push(...way);
+          if (way.length) from = to;
+          end = k;
+          kept++;
+        }
+      }
+      if (kept >= 4) {
+        if (free.length) pieces.push({ points: [...free, path[0]], along: false });
+        pieces.push({ points: path, along: true });
+        free = end < spots.length - 1 ? [path[path.length - 1]] : [];
+        i = end + 1;
+        continue;
+      }
+      free.push(spots[i].at);
+      i++;
+    }
+    if (free.length > 1 || !pieces.length) pieces.push({ points: free, along: false });
+    return pieces;
   }
 }
 

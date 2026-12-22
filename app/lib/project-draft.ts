@@ -28,11 +28,15 @@ import {
 } from "./data";
 import { nowIndex, standing, standingLabel, stepLabels } from "./timeline";
 import { consultationSummary, isDay } from "./consultations";
+import { type Junction, cleanJunction, hasJunctionLayout, junctionsChange, junctionsSummary } from "./junction";
 import { projectPlans } from "./plans";
+import { type CrossSection, cleanSection, hasLayout, sectionsChange, sectionsSummary } from "./street";
 
 export type FieldId =
   | "title"
   | "description"
+  | "crossSections"
+  | "junctions"
   | "images"
   | "timeline"
   | "categories"
@@ -78,6 +82,8 @@ export const fields: Record<
     keys: (keyof Project)[];
     /** `title` names another project by its id, where one is shown. */
     show: (project: Project, title?: (id: string) => string) => string;
+    /** What a change does, in words, where old and new side by side wouldn't tell it. */
+    change?: (before: Project, after: Project) => string;
     error?: (project: Project) => string | undefined;
   }
 > = {
@@ -103,6 +109,35 @@ export const fields: Record<
       !p.descriptionSource || httpsLink(p.descriptionSource)
         ? undefined
         : "Bruk en https-lenke som kilde",
+  },
+  crossSections: {
+    label: "Gatesnitt",
+    keys: ["crossSections"],
+    show: (p) => sectionsSummary(p.crossSections),
+    change: (before, after) => sectionsChange(before.crossSections, after.crossSections) || "Rekkefølgen",
+    error: (p) => {
+      for (const section of p.crossSections ?? []) {
+        if (section.source && !httpsLink(section.source)) return "Bruk en https-lenke som kilde";
+        const levels = [...(section.beforeDecks ?? []), ...(section.afterDecks ?? [])].flatMap(({ tubes }) => tubes.flat());
+        if ([...(section.before ?? []), ...(section.after ?? []), ...levels].some((lane) => !(lane.width >= 0.1)))
+          return "Gi hvert felt en bredde";
+      }
+      return undefined;
+    },
+  },
+  junctions: {
+    label: "Kryss",
+    keys: ["junctions"],
+    show: (p) => junctionsSummary(p.junctions),
+    change: (before, after) => junctionsChange(before.junctions, after.junctions) || "Rekkefølgen",
+    error: (p) => {
+      for (const { source, before, after } of p.junctions ?? []) {
+        if (source && !httpsLink(source)) return "Bruk en https-lenke som kilde";
+        for (const layout of [before, after])
+          if (layout && layout.form !== "interchange" && (layout.arms.length < 2 || layout.arms.some((arm) => !arm.lanes.length))) return "Et kryss trenger minst to armer, hver med felt";
+      }
+      return undefined;
+    },
   },
   images: {
     label: "Bilder",
@@ -502,7 +537,21 @@ export function finalize(project: Project): Project {
     yearEstimates: finishing
       ? finalEstimates(project.yearEstimates, (value) => !value)
       : undefined,
+    crossSections: finalSections(project.crossSections),
+    junctions: finalJunctions(project.junctions),
   };
+}
+
+/** Sections as saved: cleaned, those with no layout gone; none read as none. */
+function finalSections(sections: CrossSection[] | undefined) {
+  const kept = (sections ?? []).map(cleanSection).filter(hasLayout);
+  return kept.length ? kept : undefined;
+}
+
+/** Junctions as saved, as the sections are. */
+function finalJunctions(junctions: Junction[] | undefined) {
+  const kept = (junctions ?? []).map(cleanJunction).filter(hasJunctionLayout);
+  return kept.length ? kept : undefined;
 }
 
 const same = (a: Project, b: Project, id: FieldId) =>

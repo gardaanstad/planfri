@@ -6,7 +6,7 @@
  * candidates, the projects), and what's MapLibre's own of what the two
  * engines have alike (map-engine.ts, map-overlays.ts, map-pointer.ts).
  */
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import maplibregl from "maplibre-gl";
 import "./map-groups.css";
 import "./project-map.css";
@@ -49,8 +49,13 @@ import { mapPointer, watchContextMenu } from "./map-pointer";
 import { type TransitKit, useTransitKit, useTransitLayer } from "./map-transit";
 import { glZoom, watchRemoval, type XY, zoomOf } from "./map-view";
 import { ScaleBar } from "./scale-bar";
+import { lazyPart } from "./lazy-part";
+import type { StreetPointer } from "./street-layer";
 import type { TransitPointer } from "./transit-pointer";
 import { underStill } from "./under-still";
+
+/** Streets drawn to scale, over the base map's shapes and under its labels: loaded with the first to show. */
+const MapStreets = lazyPart(() => import("./map-streets")).component((part) => part.MapStreets);
 
 /** The cities named on groups, in order, whose own labels the overview leaves out. */
 const namedCities = (marks: ProjectMarks) => [...(marks.cities ?? [])].sort();
@@ -87,7 +92,7 @@ const easeOut = (t: number) => 1 - (1 - t) ** 4;
 const afterPaint = () => new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
 
 export default function ProjectMap(props: EngineProps) {
-  const { projects, selectedId, selectedGroup, layer = "standard", osm, pickedPoints, docked = false, standby = false, frame = false } = props;
+  const { projects, selectedId, selectedGroup, layer = "standard", osm, streets, pickedPoints, docked = false, standby = false, frame = false } = props;
   const container = useRef<HTMLDivElement>(null);
   // The map is made, and takes moves and input.
   const [map, setMap] = useState<maplibregl.Map | null>(null);
@@ -119,6 +124,7 @@ export default function ProjectMap(props: EngineProps) {
   const candidates = useRef<OsmCandidates | null>(null);
   const osmData = useRef(emptyCollection());
   const transitPointer = useRef<TransitPointer | null>(null);
+  const streetsPointer = useRef<StreetPointer | null>(null);
   // The projects' dots and groups as last placed, for the base map's labels
   // to keep clear of (see projectMarks), and what sets them on the map.
   const marksRef = useRef<ProjectMarks>({ type: "FeatureCollection", features: [], cities: [] });
@@ -178,7 +184,7 @@ export default function ProjectMap(props: EngineProps) {
   // The projects, drawn once the style is in; under the map's own renderer,
   // once this map takes over from it, so their groups and stand-ins are
   // never on the page twice.
-  const { layer: projectLayer, highlight } = useProjectLayer(map && styled && !standby ? maplibreSurface(map) : null, props, () => {
+  const { layer: projectLayer, highlight, layOut } = useProjectLayer(map && styled && !standby ? maplibreSurface(map) : null, props, () => {
     const made = maplibreProjectSink(map!);
     sink.current = made;
     return {
@@ -190,6 +196,7 @@ export default function ProjectMap(props: EngineProps) {
       },
     };
   });
+  const streetTone = useCallback(() => styleInputs.current.tone, []);
   const editor = useDrawingEditor(map && !standby && drawing ? maplibreSurface(map) : null, mapEditor, props, (at) => candidates.current?.pointer.at(at) ?? null);
 
   useEffect(() => {
@@ -289,6 +296,7 @@ export default function ProjectMap(props: EngineProps) {
         projects: projectLayer.current,
         candidates: candidates.current,
         transit: transitPointer.current,
+        streets: streetsPointer.current,
         ...(drawing && { editor: editor.current }),
       }),
       () => {
@@ -613,6 +621,7 @@ export default function ProjectMap(props: EngineProps) {
       {!docked && (
         <p className="map-attribution" data-map-attribution={standby ? undefined : ""} dangerouslySetInnerHTML={{ __html: (layer === "osm" ? osmAttribution : mapAttribution) + (transit ? ` · ${enturCredit}` : "") }} />
       )}
+      {streets && <MapStreets map={map} styled={styled} pointerRef={streetsPointer} streets={streets} active={!standby} tone={streetTone} layOut={layOut} />}
       {map && !frame && <ScaleBar surface={maplibreSurface(map)} standby={standby} />}
       {mapMessage && (
         <div

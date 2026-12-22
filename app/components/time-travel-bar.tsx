@@ -2,7 +2,7 @@
 import type { ComponentProps } from "react";
 import { X } from "lucide-react";
 import { cx } from "../lib/cn";
-import { cellWash, mapTile, tileCell } from "../lib/ui";
+import { cellWash, mapTile, phoneBar, phoneCellWash, tileCell } from "../lib/ui";
 import YearSlider from "./year-slider";
 
 /**
@@ -25,7 +25,7 @@ export function TimeTravelBar({
       data-time-travel-bar=""
       className={cx(
         phone
-          ? "rounded-sheet border border-border bg-surface pr-1 pl-3 shadow-control"
+          ? cx(phoneBar, "pr-[3px] pl-3")
           : cx(mapTile, "h-[54px] pr-2 pl-3.5"),
         "flex w-full max-w-full items-stretch",
         className,
@@ -47,7 +47,7 @@ export function TimeTravelBar({
         data-tooltip="Slå av tidsreise"
         onClick={onClose}
       >
-        <span className={cellWash}>
+        <span className={phone ? phoneCellWash : cellWash}>
           <X size={18} aria-hidden="true" />
         </span>
       </button>

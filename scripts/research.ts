@@ -2,7 +2,7 @@
  * Tools for the research skill (`.agents/skills/research`), so it reads
  * pages in one step and checks its answer without reading the parser.
  *
- *   bun scripts/research.ts find <words> [--place <county or city>] [--local]
+ *   bun scripts/research.ts find <words> [--place <county or city>] [--without-sections] [--local]
  *   bun scripts/research.ts show <id|address> [--out <file>] [--md] [--local]
  *   bun scripts/research.ts read <url>... [--links] [--grep <word,word>] [--max <chars>]
  *   bun scripts/research.ts osm <words> [--near <place>] [--local]
@@ -10,6 +10,7 @@
  *   bun scripts/research.ts plan <url|file> [--page N] [--crop x0,y0,x1,y1] [--out <png>] | --find <words> | --text [--page N] | --pages --out <png> [--from N]
  *   bun scripts/research.ts map <place|address|lat,lng>... [--km 1] --out <png>
  *   bun scripts/research.ts inks <url|file> x,y... [--page N]
+ *   bun scripts/research.ts street <project id> [--at <place>]... [--out <map.png>] [--local]
  *   bun scripts/research.ts photos <page url> [--out <jpg>]
  *   bun scripts/research.ts logos [<developer>...] [--missing] [--site <url>] [--out <png>] [--local]
  *   bun scripts/research.ts logo <developer>=<number>... | <developer> <url|file> --source <page> [--crop l,t,r,b] [--ground <#hex>] [--ink <#hex>] [--out <png>] | <developer> --remove [--local]
@@ -21,7 +22,9 @@
  *   bun scripts/research.ts approve <suggestion id>... [--local]
  *   bun scripts/research.ts finish
  *
- * `find` lists the projects on Planfri that match, each with its id; `show`
+ * `find` lists the projects on Planfri that match, each with its id
+ * (`--without-sections`: the streets and roads that show no cross-section
+ * yet, all of them without words); `show`
  * prints one as research JSON (`app/lib/research-json.ts`), every value
  * with its page, or writes it to a file (`--out`) for the agent to correct
  * in place and send back; `--md` prints its Markdown page instead.
@@ -47,6 +50,12 @@
  * shows a dozen pages small. `map` shows
  * Kartverket's map around places with a grid in its pixels, for control
  * points and tracing. `inks` lists the colours at spots on a drawing.
+ *
+ * `street` reads a project's street as it lies today along its line
+ * (scripts/research-street.ts): its strips where they change, off
+ * OpenStreetMap, with the widths Statens vegvesen has measured, and the
+ * streets that cross it, to place cross-sections by; with `--out`, the line
+ * on Kartverket's map with its distances marked, to hold a plan's map to.
  *
  * `photos` lists the pictures a page shows (scripts/research-photos.ts):
  * each picture's address, size, alt text, caption and the credit in it, or
@@ -74,7 +83,10 @@
  * in the description, a new photo that isn't one `photos` found on its
  * `source`, without a credit, not free to use or too small (a new cover
  * under 1200 pixels across or not landscape); it draws the photos on one
- * sheet, in order, to look at. It mends in the file what needn't stop anyone (see
+ * sheet, in order, to look at. Cross-sections (`crossSections`) are placed
+ * on the project's line, today's street read there, the planned one's
+ * widths looked for in the text of the page or plan it's from (one that
+ * isn't there is marked `~`, an estimate), and each drawn to look at. It mends in the file what needn't stop anyone (see
  * `mend`). A change to a project (`project` in the file, or `--project`)
  * is checked for what it changes: what Planfri has stands, and a change
  * that changes nothing is refused. An `address` is looked up in
@@ -138,6 +150,7 @@ import {
   findPlace,
   layerFields,
   locateAddress,
+  planfriProjects,
   renderPreview,
   resolveDrawing,
   searchLayers,
@@ -155,7 +168,8 @@ import {
   unfreeLicence,
   uploadable,
 } from "./research-photos";
-import { inksAt, loadPlan, mapView, planPages, planText, planThumbnails, planView } from "./research-plan";
+import { archivedCopy, inksAt, loadPlan, mapView, planPages, planText, planThumbnails, planView } from "./research-plan";
+import { reviewSections, sectionsPreview, seenAsPicture, streetMap, streetReport } from "./research-street";
 
 const pagesDir = join(tmpdir(), "planfri-research");
 const agent = "Mozilla/5.0 (compatible; PlanfriResearch/1.0)";
@@ -234,7 +248,11 @@ const blocks = new Set(
   ),
 );
 
-type Page = { url: string; title: string; text: string; links: string[] };
+type Page = { url: string; title: string; text: string; links: string[]; /** Plans, drawings and case files it links to, on any site. */ documents: string[] };
+/** A link to a plan's document or a case's list of them, by its address or its words. */
+const documentLink = (href: string, words: string) =>
+  /\.(pdf|tiff?)([?#]|$)|showfile|get-?file|casedet\.asp.*caseno|arealplaner\.no|\/(vedlegg|dokument|attachment|download)/i.test(href) ||
+  /plankart|planbeskriv|planforslag|tegning(er|shefte)?\b|tverr(snitt|profil)|normalprofil|gatesnitt|illustrasjonsplan|saksinnsyn$|saksdokument|plandokument|forprosjekt|\bpdf\b/i.test(words);
 
 /** A page's readable text, its main part when it marks one. */
 async function htmlText(html: string, url: string): Promise<Page> {
@@ -245,7 +263,9 @@ async function htmlText(html: string, url: string): Promise<Page> {
   const all: string[] = [];
   const main: string[] = [];
   const links = new Map<string, string>();
-  let link: { href: string; text: string } | undefined;
+  const documents = new Map<string, string>();
+  const content = new Set<string>();
+  let link: { href: string; text: string; own: boolean } | undefined;
   const host = new URL(url).host;
   const push = (text: string) => {
     if (skipDepth) return;
@@ -256,10 +276,17 @@ async function htmlText(html: string, url: string): Promise<Page> {
   // the last handler, for every element, sets the one that undoes the marks.
   let skips = false;
   let isMain = false;
+  let isMenu = false;
+  let menuDepth = 0;
   const rewriter = new HTMLRewriter()
     .on(skipped, {
       element() {
         skips = true;
+      },
+    })
+    .on("nav, header, footer, [role=navigation], [role=banner], [role=contentinfo]", {
+      element() {
+        isMenu = true;
       },
     })
     .on("main, article, [role=main]", {
@@ -269,8 +296,8 @@ async function htmlText(html: string, url: string): Promise<Page> {
     })
     .on("*", {
       element(el) {
-        const [skip, inMain] = [skips, isMain];
-        skips = isMain = false;
+        const [skip, inMain, inMenu] = [skips, isMain, isMenu];
+        skips = isMain = isMenu = false;
         const tag = el.tagName;
         const block = blocks.has(tag);
         if (block) push("\n\n");
@@ -282,22 +309,28 @@ async function htmlText(html: string, url: string): Promise<Page> {
           try {
             const target = new URL(decode(href), url);
             target.hash = "";
-            if (target.host === host && target.href !== url)
-              link = { href: target.href, text: "" };
+            if (/^https?:$/.test(target.protocol) && target.href !== url) link = { href: target.href, text: "", own: target.host === host };
           } catch {}
         if (skip) skipDepth++;
         if (inMain) mainDepth++;
+        if (inMenu) menuDepth++;
         if (/^h\d$/.test(tag)) push("#".repeat(Number(tag[1])) + " ");
         if (tag === "li") push("- ");
         el.onEndTag(() => {
           if (tag === "title") inTitle = false;
           if (tag === "a" && link) {
             const text = decode(link.text).replace(/\s+/g, " ").trim();
-            if (!links.get(link.href)) links.set(link.href, text);
+            if (link.own && !links.get(link.href)) links.set(link.href, text);
+            if (link.own && !menuDepth) content.add(link.href);
+            // Not a menu's or a footer's; one folded away in the page is still its own.
+            // A file listed under several of a case's letters is one.
+            const file = /[?&]fileid=\d+/.exec(link.href)?.[0] ?? link.href;
+            if (!menuDepth && documentLink(link.href, text) && !documents.has(file)) documents.set(file, text ? `${text}: ${link.href}` : link.href);
             link = undefined;
           }
           if (skip) skipDepth--;
           if (inMain) mainDepth--;
+          if (inMenu) menuDepth--;
           if (block) push("\n\n");
         });
       },
@@ -322,9 +355,12 @@ async function htmlText(html: string, url: string): Promise<Page> {
     url,
     title: decode(title).trim(),
     text: mainText.length > 400 ? mainText : allText,
-    // The page's own subpages, or, when it has none, every link on the site.
+    documents: [...documents.values()],
+    // The page's own subpages, or, when it has none, its other links on the
+    // site, a menu's only when there's nothing else.
     links: (() => {
-      const all = [...links].map(([href, text]) => (text ? `${text}: ${href}` : href));
+      const own = [...links].filter(([href]) => content.has(href));
+      const all = (own.length ? own : [...links]).map(([href, text]) => (text ? `${text}: ${href}` : href));
       const under = [...links.keys()].filter((href) =>
         href.startsWith(url.replace(/\/?$/, "/")),
       );
@@ -362,7 +398,20 @@ async function wikipedia(url: URL): Promise<Page | undefined> {
       `\n${"#".repeat(level.length)} ${heading}`,
     ),
     links: [],
+    documents: [],
   };
+}
+
+/** A page's HTML in the charset it says it's in: old case files (Oslo's Saksinnsyn) aren't UTF-8. */
+async function htmlOf(response: Response) {
+  const bytes = await response.arrayBuffer();
+  const head = new TextDecoder("latin1").decode(bytes.slice(0, 2048));
+  const charset = /charset=["']?([\w-]+)/i.exec(response.headers.get("content-type") ?? "")?.[1] ?? /<meta[^>]+charset=["']?([\w-]+)/i.exec(head)?.[1] ?? "utf-8";
+  try {
+    return new TextDecoder(charset as "utf-8").decode(bytes);
+  } catch {
+    return new TextDecoder().decode(bytes);
+  }
 }
 
 async function read(url: string): Promise<Page | { url: string; error: string }> {
@@ -377,13 +426,16 @@ async function read(url: string): Promise<Page | { url: string; error: string }>
       signal: AbortSignal.timeout(20_000),
       redirect: "follow",
     });
-    if (!response.ok) return { url, error: `HTTP ${response.status}` };
+    if (!response.ok) {
+      const copy = [404, 410].includes(response.status) ? await archivedCopy(url) : undefined;
+      return { url, error: `HTTP ${response.status}${copy ? `; the Internet Archive has a copy: ${copy}` : ""}` };
+    }
     const type = response.headers.get("content-type") ?? "";
     if (type.includes("pdf"))
-      return { url, error: "a PDF; open it another way if it's needed" };
+      return { url, error: "a PDF: open it with plan <url> --text (or --find <words>, --page N --out <png>)" };
     if (!type.includes("html") && !type.includes("text"))
       return { url, error: `not a web page (${type})` };
-    const page = await htmlText(await response.text(), response.url || url);
+    const page = await htmlText(await htmlOf(response), response.url || url);
     if (page.text.length < 200)
       return {
         url,
@@ -458,8 +510,19 @@ async function readCommand(args: string[]) {
         ? `${page.text.slice(0, max)}\n\n[… ${page.text.length - max} more characters; --max ${page.text.length} shows all]`
         : page.text,
     );
-    if (withLinks && page.links.length)
-      console.log(`\nLinks:\n${page.links.join("\n")}`);
+    if (!withLinks) continue;
+    // A case has hundreds of letters: with --grep, those whose name holds a word.
+    const picked = (lines: string[]) => {
+      // By its words, or its file's name.
+      const nameOf = (line: string) => `${line.split(": http")[0]} ${line.split(/[?#]/)[0].split("/").at(-1)?.replace(/%[\da-f]{2}/gi, " ")}`.toLocaleLowerCase("nb");
+      const named = lines.filter((line) => words?.some((word) => nameOf(line).includes(word.toLocaleLowerCase("nb"))));
+      return named.length ? named : lines;
+    };
+    const documents = picked(page.documents);
+    if (documents.length)
+      console.log(`\nDocuments and case files (open a file with plan):\n${documents.slice(0, 80).join("\n")}${documents.length > 80 ? `\n[… ${documents.length - 80} more; --grep picks them by name]` : ""}`);
+    const links = picked(page.links.filter((line) => !page.documents.includes(line)));
+    if (links.length) console.log(`\nLinks:\n${links.join("\n")}`);
   }
 }
 
@@ -485,6 +548,7 @@ const keyOrder = [
   "partOf",
   "sections",
   "related",
+  "crossSections",
   "photos",
   "shape",
   "address",
@@ -589,7 +653,14 @@ type Drawn = {
   issues: string[];
   osm: string[];
 };
-type Reviewed = { point?: [number, number]; drawn?: Drawn; project?: string; suggestion?: string };
+type Reviewed = {
+  point?: [number, number];
+  drawn?: Drawn;
+  /** Its cross-sections as Planfri takes them, placed on the line and today's street read. */
+  sections?: Raw[];
+  project?: string;
+  suggestion?: string;
+};
 
 /**
  * A passed check, kept for `suggest` of the same research: it sends what
@@ -684,7 +755,8 @@ async function review(
   { project: given, site, folder }: { project?: string; site: string; folder: string },
 ): Promise<false | Reviewed> {
   const problems: string[] = [];
-  const pasted = JSON.stringify(raw);
+  // Its cross-sections are placed and read below.
+  const pasted = JSON.stringify({ ...raw, crossSections: undefined });
   // A suggestion waiting in Forslag (`show <its id>`), over the project it
   // changes, if any: what stands is what they have.
   const suggestionId = str(raw.suggestion);
@@ -705,7 +777,7 @@ async function review(
   let result = readRawInput(pasted, blank);
   // A drawing alone, for a project without one, fills nothing until it's built below.
   // Nor do photos alone, until `suggest` uploads them.
-  if ("error" in result && (result.error.startsWith("Tegningen er ikke laget") || result.error.startsWith(photoNotUploaded)))
+  if ("error" in result && (raw.crossSections !== undefined || result.error.startsWith("Tegningen er ikke laget") || result.error.startsWith(photoNotUploaded)))
     result = { patch: {}, filled: [], warnings: [] };
   if ("error" in result) {
     console.log(`Planfri can't read it: ${result.error}`);
@@ -926,11 +998,11 @@ async function review(
   }
 
   let drawn: Drawn | undefined;
+  const timeline = (Array.isArray(raw.timeline) ? raw.timeline : Array.isArray(was.timeline) ? was.timeline : []) as Raw[];
+  const now = timeline.find((step) => step?.now === true)?.phase;
   if (raw.drawing !== undefined) {
     if (raw.programme === true || was.programme === true)
       problems.push(`A programme has no drawing of its own: its sections have`);
-    const timeline = (Array.isArray(raw.timeline) ? raw.timeline : Array.isArray(was.timeline) ? was.timeline : []) as Raw[];
-    const now = timeline.find((step) => step?.now === true)?.phase;
     const facts: DrawingFacts = {
       title: result.patch.title ?? str(was.title) ?? "",
       partOf: str(raw.partOf) ?? str(was.partOf),
@@ -995,13 +1067,42 @@ async function review(
     }
   }
 
+  let sections: Raw[] | undefined;
+  if (raw.crossSections !== undefined && !same(raw.crossSections, was.crossSections)) {
+    // Cut across the line Planfri has, or the one drawn just now.
+    const there = projectId ? (await planfriProjects(site)).find((other) => other.id === (current?.raw.project ?? projectId)) : undefined;
+    const title = result.patch.title ?? str(was.title) ?? "";
+    const geometry = drawn?.shape === "line" ? drawn.points : (there?.geometry ?? []);
+    const reviewed = await reviewSections(
+      raw.crossSections,
+      Array.isArray(was.crossSections) ? (was.crossSections as Raw[]) : [],
+      {
+        site,
+        title,
+        city: result.patch.city ?? str(was.city),
+        categories: result.patch.categories ?? (was.categories as string[] | undefined) ?? [],
+        geometry,
+        geometryType: drawn ? (drawn.shape === "line" ? "line" : "area") : (there?.geometryType ?? "line"),
+        completed: now === "completed",
+      },
+      { problems, saidIn: (url) => pageAt(url)?.text },
+    );
+    if (reviewed.changed.length && !problems.length) {
+      const read = readRawInput(JSON.stringify({ planfri: 2, crossSections: reviewed.sections }), blank);
+      for (const warning of "error" in read ? [read.error] : read.warnings) problems.push(`Planfri: ${warning}`);
+      const preview = await sectionsPreview(reviewed.changed, geometry, title).catch((error: Error) => `(no preview: ${error.message})`);
+      console.log(`  Sections drawn (look at them beside the plan: the strips' order, widths and ways, and which side is which): ${preview}`);
+    }
+    sections = reviewed.sections;
+  }
+
   if (raw.photos !== undefined && !same(raw.photos, was.photos))
     await reviewPhotos(raw.photos, Array.isArray(was.photos) ? (was.photos as Raw[]) : [], { problems, folder });
 
   if (problems.length) console.log(problems.map((problem) => `- ${problem}`).join("\n"));
   return problems.length
     ? false
-    : { point, drawn, project: str(current?.raw.project), suggestion: suggestionId };
+    : { point, drawn, sections, project: str(current?.raw.project), suggestion: suggestionId };
 }
 
 const photoKeys = ["url", "source", "credit", "date", "alt"];
@@ -1149,9 +1250,10 @@ async function lookupCommand(command: "find" | "show", args: string[]) {
   const local = args.includes("--local");
   const place = option(args, "--place");
   const out = option(args, "--out");
+  const withoutSections = command === "find" && args.includes("--without-sections");
   const words = args.filter((arg) => !arg.startsWith("--")).join(" ").trim();
-  if (!words && !place) {
-    console.error(command === "find" ? "Usage: find <words> [--place <county or city>]" : "Usage: show <id or address> [--out <file>] [--md]");
+  if (!words && !place && !withoutSections) {
+    console.error(command === "find" ? "Usage: find <words> [--place <county or city>] [--without-sections]" : "Usage: show <id or address> [--out <file>] [--md]");
     process.exit(1);
   }
   const site = await siteFor(local);
@@ -1184,7 +1286,7 @@ async function lookupCommand(command: "find" | "show", args: string[]) {
   const body = await mcp(
     site,
     command === "find" ? "search_projects" : "get_project",
-    command === "find" ? { query: words || undefined, place, limit: 15 } : { id: words },
+    command === "find" ? { query: words || undefined, place, limit: withoutSections ? 200 : 15, ...(withoutSections && { missing: "cross_sections" }) } : { id: words },
   );
   console.log(body.result?.content?.[0]?.text ?? body.error?.message ?? "No answer from Planfri");
   if (body.error || body.result?.isError || !body.result) process.exit(1);
@@ -1206,6 +1308,44 @@ async function osmCommand(args: string[]) {
   }
 }
 
+/**
+ * A plan's page opened, kept for `check` beside the pages `read` fetched:
+ * its address, what its text says, and that it was looked at as a picture,
+ * whose measures no text need say (`seenAsPicture`).
+ */
+function noteOpened(source: string, said: string) {
+  if (!/^https?:\/\//.test(source)) return;
+  const url = source.replace(/#.*$/, "");
+  const file = join(pagesDir, `plan-${createHash("sha1").update(url).digest("hex").slice(0, 12)}.txt`);
+  mkdirSync(pagesDir, { recursive: true });
+  let kept = url;
+  try {
+    if (Date.now() - statSync(file).mtimeMs < 86_400_000) kept = readFileSync(file, "utf8");
+  } catch {}
+  writeFileSync(file, kept.includes(said) ? kept : `${kept}\n${said}`);
+}
+
+/** `street`: the project's street today, where its lanes change (scripts/research-street.ts). */
+async function streetCommand(args: string[]) {
+  const local = args.includes("--local");
+  const at: string[] = [];
+  while (args.includes("--at")) at.push(option(args, "--at")!);
+  const out = option(args, "--out");
+  const [id] = args.filter((arg) => !arg.startsWith("--"));
+  if (!id) {
+    console.error('Usage: street <project id> [--at "0.35 km"|"Helgesens gate|Sannergata"|<place>]... [--out <map.png>]');
+    process.exit(1);
+  }
+  const site = await siteFor(local);
+  const project = (await planfriProjects(site)).find((other) => other.id === id);
+  if (!project || project.geometryType !== "line" || project.geometry.length < 2) {
+    console.log(project ? `«${project.title}» isn't drawn as a line: it has no street to read` : `No drawn project "${id}" on Planfri (an id, from: find <words>)`);
+    process.exit(1);
+  }
+  if (out) console.log(await streetMap(project.title, project.geometry, site, at, out));
+  await streetReport(site, project.title, project.geometry, at);
+}
+
 async function planCommand(args: string[]) {
   const out = option(args, "--out");
   const page = Number(option(args, "--page") ?? 0);
@@ -1223,12 +1363,17 @@ async function planCommand(args: string[]) {
   }
   try {
     if (find) return console.log(await planPages(source, find.split(",").map((word) => word.trim()).filter(Boolean)));
-    if (textOnly) return console.log(await planText(source, page || undefined));
+    if (textOnly) {
+      const said = await planText(source, page || undefined);
+      noteOpened(source, said);
+      return console.log(said);
+    }
     if (thumbs) {
       if (!out) throw new Error("--pages needs --out <sheet.png>");
       return console.log(await planThumbnails(source, from, out));
     }
     const plan = await loadPlan(source, page || undefined);
+    noteOpened(source, `${seenAsPicture}\n${plan.dpi ? await planText(source, plan.page) : ""}`);
     if (plan.pages > 1 && !page && !/#page=/i.test(source))
       console.log(`${plan.pages} pages; page 1 shown. Find the map with --find <words> or --pages, then --page N.`);
     const view = await planView(plan, out ?? join(dirname(plan.png), "view.png"), crop?.split(",").map(Number) as [number, number, number, number] | undefined);
@@ -1604,6 +1749,7 @@ async function suggestCommand(args: string[]) {
       (drawn.shape === "dot"
         ? { point: drawn.points[0] }
         : { shape: drawn.shape, geometry: drawn.points })),
+    ...(located.sections && { crossSections: located.sections }),
   };
   // New photos are copied to Planfri first, and named there.
   if (Array.isArray(sent.photos)) {
@@ -1877,6 +2023,7 @@ else if (command === "find" || command === "show") await lookupCommand(command, 
 else if (command === "osm") await osmCommand(rest);
 else if (command === "layers") await layersCommand(rest);
 else if (command === "plan") await planCommand(rest);
+else if (command === "street") await streetCommand(rest);
 else if (command === "map") await mapCommand(rest);
 else if (command === "inks") await inksCommand(rest);
 else if (command === "photos") await photosCommand(rest);
@@ -1889,7 +2036,7 @@ else if (command === "approve") await approveCommand(rest);
 else if (command === "finish") finishCommand();
 else {
   console.error(
-    "Usage: bun scripts/research.ts find <words> [--place <place>] | show <id|url|suggestion id> [--out <file>] | queue [--kind <kind>] [--undrawn] | review|reject <suggestion id> <text> | approve <suggestion id>... | read <url>... [--links] [--grep <words>] | osm <name> [--near <place>] | layers <words> | plan <url|file> [--page N] [--crop …] [--find <words>] [--pages] | map <place>… --out <png> | inks <url|file> x,y… | photos <page url> [--out <jpg>] | logos [<developer>…] [--missing] [--site <url>] | logo <developer>=<number>… | check [file] | suggest [file] [--note <text>] [--sure] [--replace] | feedback | finish",
+    "Usage: bun scripts/research.ts find <words> [--place <place>] [--without-sections] | show <id|url|suggestion id> [--out <file>] | queue [--kind <kind>] [--undrawn] | review|reject <suggestion id> <text> | approve <suggestion id>... | read <url>... [--links] [--grep <words>] | osm <name> [--near <place>] | layers <words> | plan <url|file> [--page N] [--crop …] [--find <words>] [--pages] | map <place>… --out <png> | street <project id> [--at <place>]… | inks <url|file> x,y… | photos <page url> [--out <jpg>] | logos [<developer>…] [--missing] [--site <url>] | logo <developer>=<number>… | check [file] | suggest [file] [--note <text>] [--sure] [--replace] | feedback | finish",
   );
   process.exit(1);
 }

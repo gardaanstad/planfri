@@ -37,6 +37,8 @@ export const correctionKeys = [
   "sections",
   "budgetEstimates",
   "yearEstimates",
+  "crossSections",
+  "junctions",
   "website",
   "geometry",
   "geometryType",
@@ -259,6 +261,10 @@ export function applyChanges(
     next.budgetEstimates = undefined;
   if ("yearEstimates" in changes && !changes.yearEstimates?.length)
     next.yearEstimates = undefined;
+  if ("crossSections" in changes && !changes.crossSections?.length)
+    next.crossSections = undefined;
+  if ("junctions" in changes && !changes.junctions?.length)
+    next.junctions = undefined;
   if ("descriptionSource" in changes)
     next.descriptionSource = changes.descriptionSource || undefined;
   if ("nowAt" in changes) next.nowAt = changes.nowAt || undefined;

@@ -76,28 +76,48 @@ export const sortChoice = cx(
  * a segmented control, the chosen one a raised pill in a quiet track, set
  * in ink and medium (`aria-pressed` or `aria-checked`).
  */
-export const segmentedFrame = "inline-flex items-stretch gap-0.5 rounded-lg bg-surface-muted p-0.5";
+const segmentedTrack = "inline-flex items-stretch gap-0.5 bg-surface-muted p-0.5";
+export const segmentedFrame = cx(segmentedTrack, "rounded-lg");
+/**
+ * A heading's line that a segmented control stands at the end of, now and
+ * then: as tall without it as with it, on touch too, so what's under it
+ * stays where it is as the control comes and goes.
+ */
+export const segmentedHeadLine = "flex min-h-9 flex-wrap items-center justify-between gap-x-3 gap-y-2 pointer-coarse:min-h-11";
+/**
+ * A text that changes in place and may wrap: with the longest it takes in
+ * `data-room`, unseen under it, it's as tall whichever shows, so what's
+ * under it stays where it is. The text in an element of its own.
+ */
+export const textRoom = "grid *:[grid-area:1/1] after:invisible after:[grid-area:1/1] after:content-[attr(data-room)]";
+/** The longest of some texts, for `textRoom`. */
+export const longest = (texts: readonly (string | undefined)[]) => texts.reduce<string>((most, text) => (text && text.length > most.length ? text : most), "");
 const segmentedCellTone = cx(
-  "relative inline-flex items-center justify-center gap-1.5 rounded-md text-muted",
+  "relative inline-flex items-center justify-center gap-1.5 text-muted",
   "hover:text-ink",
   "aria-pressed:font-medium aria-pressed:bg-surface aria-pressed:text-ink aria-pressed:shadow-xs",
   "aria-checked:bg-surface aria-checked:font-medium aria-checked:text-ink aria-checked:shadow-xs",
 );
-export const segmentedCell = cx(segmentedCellTone, "pointer-coarse:min-h-10");
+export const segmentedCell = cx(segmentedCellTone, "rounded-md pointer-coarse:min-h-10");
 /**
  * A segmented control in a tile, beside its `cellWashLabel` cells (the
  * transit bar's Linjer / Fartsgrenser): its track 36px tall as their washes
  * are, on phones too, its options in the bar's `text-ui`. Pressed on touch,
  * an option not chosen washes as a cell does; focused from the keyboard,
- * the ring stays inside the track.
+ * the ring stays inside the track. In a phone's bar (`phoneBar`), whose
+ * ends are round, the track and its options are too (`phoneSegmentedFrame`,
+ * `phoneSegmentedOption`).
  */
-export const tileSegmentedFrame = cx(segmentedFrame, "h-9 shrink-0 self-center");
-export const tileSegmentedOption = cx(
+const tileSegmentedTone = cx(
   segmentedCellTone,
-  "h-8 px-2.5 text-ui whitespace-nowrap",
+  "h-8 text-ui whitespace-nowrap",
   "pointer-coarse:active:not-aria-checked:bg-ink/[0.05]",
   "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus",
 );
+export const tileSegmentedFrame = cx(segmentedFrame, "h-9 shrink-0 self-center");
+export const tileSegmentedOption = cx(tileSegmentedTone, "rounded-md px-2.5");
+export const phoneSegmentedFrame = cx(segmentedTrack, "h-9 shrink-0 self-center rounded-full");
+export const phoneSegmentedOption = cx(tileSegmentedTone, "rounded-full px-3");
 /** `segmentedCell` at its usual height and padding. */
 export const segmentedOption = cx(segmentedCell, "min-h-8 px-3");
 
@@ -229,11 +249,14 @@ export const quietAction = cx(
 
 /**
  * A dashed chip that puts on what's lacking, a plus before its name: a step
- * on the timeline ("+ Ferdig"), a figure on a project's page ("+ Budsjett").
+ * on the timeline ("+ Ferdig"), a figure on a project's page ("+ Budsjett"),
+ * a lane or a level in a street's section; washed while what it unfolds is open.
  */
 export const addChip = cx(
   "inline-flex min-h-7 items-center gap-1 rounded-full border border-dashed border-border-strong px-2.5 text-2xs font-medium text-muted",
-  "hover:border-ink-soft hover:text-ink",
+  "hover:border-ink-soft hover:text-ink aria-expanded:border-ink-soft aria-expanded:bg-ink/[0.05] aria-expanded:text-ink",
+  "aria-pressed:border-ink-soft aria-pressed:bg-ink/[0.05] aria-pressed:text-ink",
+  "disabled:pointer-events-none disabled:opacity-45",
   // 36px drawn to touch, reaching 44px above and below.
   "relative pointer-coarse:min-h-9",
   "pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-1",
@@ -322,6 +345,8 @@ export const fieldFrame = cx(
   "disabled:cursor-not-allowed disabled:bg-surface-muted disabled:text-muted disabled:opacity-45",
 );
 export const fieldTone = "border-border-strong focus:border-accent/55 focus:ring-accent/12";
+/** Its border while what's in it can't be. */
+export const fieldWrong = "border-danger focus:border-danger focus:ring-danger/12";
 export const fieldSize = "min-h-11 rounded-xl px-3 text-base";
 export const fieldControl = cx(fieldFrame, fieldTone, fieldSize);
 
@@ -423,14 +448,22 @@ export const tileCell = cx(
   "text-muted hover:text-ink data-popup-open:text-ink data-active:text-ink aria-pressed:text-ink",
 );
 const cellWashTone =
-  "inline-flex items-center justify-center rounded-lg group-hover/cell:bg-ink/[0.05] pointer-coarse:group-active/cell:bg-ink/[0.05]";
-export const cellWash = cx(cellWashTone, "size-9");
+  "inline-flex items-center justify-center group-hover/cell:bg-ink/[0.05] pointer-coarse:group-active/cell:bg-ink/[0.05]";
+export const cellWash = cx(cellWashTone, "size-9 rounded-lg");
 /** `cellWash` washed too while its popover is open (`aria-expanded`), as `washChoice` is beside it (the list's filters). */
 export const cellWashHeld = cx(cellWash, "group-aria-expanded/cell:bg-ink/[0.05]");
 /** `cellWash` around a mark and its label, 36px tall and as wide as they are (the transit bar's switches). */
-export const cellWashLabel = cx(cellWashTone, "h-9 gap-2 px-2.5 text-ui");
-/** `cellWashLabel` a little tighter, where a row of them must fit a phone (the transit bar). */
-export const cellWashLabelTight = cx(cellWashTone, "h-9 gap-1.5 px-2 text-ui");
+export const cellWashLabel = cx(cellWashTone, "h-9 gap-2 rounded-lg px-2.5 text-ui");
+/**
+ * A mode's bar over a phone's map (transit's, Gatebilde's, Tidsreise's), as
+ * the bar with the search is: 44px tall, its ends round. What stands at an
+ * end is 4px in all round, and round as the end is: `phoneSegmentedFrame`,
+ * `phoneCellWash`; `phoneCellWashLabel`, a little tighter than
+ * `cellWashLabel` for a row of them to fit.
+ */
+export const phoneBar = "rounded-sheet border border-border bg-surface shadow-control";
+export const phoneCellWash = cx(cellWashTone, "size-9 rounded-full");
+export const phoneCellWashLabel = cx(cellWashTone, "h-9 gap-1.5 rounded-full px-2.5 text-ui");
 /**
  * A tile's control filling its inner height, its wash drawn under what it
  * holds; focused from the keyboard, the ring goes round the wash, inside
@@ -631,7 +664,19 @@ export const figureTable = "w-full border-collapse text-sm leading-5";
 export const nameHead = "py-2 pr-3 text-left text-xs font-normal text-muted";
 export const figureHead = "py-2 pl-3 text-right text-xs font-normal whitespace-nowrap text-muted";
 export const nameCell = "border-t border-border py-2.5 pr-3 text-left align-top";
-export const figureCell = "border-t border-border py-2.5 pl-3 text-right align-top whitespace-nowrap tabular-nums text-ink";
+/** `figureCell` without its colour, for one that isn't the row's main figure. */
+export const figureCellFrame = "border-t border-border py-2.5 pl-3 text-right align-top whitespace-nowrap tabular-nums";
+export const figureCell = cx(figureCellFrame, "text-ink");
+/**
+ * The layout a section's drawing doesn't show, in a bar under it that
+ * changes the two round: its name inks under the pointer, as a tab does,
+ * and while pressed on touch; its hit area 44px tall.
+ */
+export const otherLayout = cx(
+  "relative mt-2.5 block w-full cursor-pointer rounded-xs text-muted",
+  "after:absolute after:inset-x-0 after:-inset-y-2",
+  "hover:text-ink pointer-coarse:active:text-ink",
+);
 
 /**
  * A fact's source, as a footnote's mark after it: a small raised numeral,
@@ -657,3 +702,168 @@ export const hostLinkFrame = cx(
   "hover:underline hover:underline-offset-3",
 );
 export const hostLink = cx(hostLinkFrame, "text-accent hover:text-accent-strong");
+
+/**
+ * A small tool beside a field (a timeline step's place, a lane's move and
+ * copy): a 32px icon square washing under the pointer, 40px to touch;
+ * `smallToolDanger` removes.
+ */
+const smallToolFrame = cx(
+  "inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-muted",
+  "pointer-coarse:size-10 disabled:pointer-events-none disabled:opacity-45",
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
+);
+export const smallTool = cx(smallToolFrame, "hover:bg-ink/[0.05] hover:text-ink aria-expanded:bg-ink/[0.05] aria-expanded:text-ink pointer-coarse:active:bg-ink/[0.05]");
+/** Such a tool at a row's end: its icon on the content's edge, its wash past it. */
+export const edgeTool = "-mr-2 pointer-coarse:-mr-3";
+export const smallToolDanger = cx(smallToolFrame, "hover:bg-danger-soft hover:text-danger pointer-coarse:active:bg-danger-soft");
+
+/**
+ * A street's strip in the section's editor, a button over the drawing as
+ * wide as the strip: washed under the pointer, a firmer wash while picked
+ * (`aria-pressed`), its width's pill then in `ink`. A strip too narrow to
+ * press reaches past itself by `--reach`.
+ */
+export const stripCell = cx(
+  "absolute top-0 touch-pan-y rounded-md",
+  "hover:bg-ink/[0.05] pointer-coarse:active:bg-ink/[0.05] aria-pressed:bg-ink/[0.08]",
+  "after:absolute after:inset-y-0 after:inset-x-[calc(-1*var(--reach,0px))]",
+  "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus",
+);
+/**
+ * A new strip in the row "Nytt felt" unfolds: its figure on its ground, a
+ * 40px swatch (`stripSwatch`), over its name in `text-2xs`. Pressed it's put
+ * in the street, dragged it's carried there. A sideways swipe scrolls the row.
+ */
+export const stripTile = cx(
+  tileCellShape,
+  "w-17 touch-pan-x cursor-grab flex-col gap-1 rounded-lg pt-1.5 pb-1 text-2xs font-medium text-muted select-none active:cursor-grabbing",
+  "hover:bg-ink/[0.05] hover:text-ink pointer-coarse:active:bg-ink/[0.05] pointer-coarse:active:text-ink",
+  "disabled:pointer-events-none disabled:opacity-45",
+  "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-focus",
+);
+export const stripSwatch = "flex size-10 items-center justify-center overflow-hidden rounded-lg bg-surface-subtle ring-1 ring-ink/10 ring-inset";
+/** One that carries on: the kinds less used. */
+export const stripSwatchMore = "flex size-10 items-center justify-center rounded-lg border border-dashed border-border-strong group-hover/cell:border-ink-soft";
+
+/**
+ * What an intersection's arm is picked and turned by, a round knob on it
+ * near the drawing's edge: 28px, reaching 44 to touch; washed under the
+ * pointer, `ink` while picked (`aria-pressed`). `armOpening` stands the
+ * same way where one more could go: a dashed ring with a plus.
+ */
+const knobShape = "absolute z-1 flex size-7 -translate-1/2 items-center justify-center rounded-full border";
+const knobFrame = cx(
+  knobShape,
+  "bg-surface",
+  "after:absolute after:-inset-2",
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
+);
+export const armKnob = cx(
+  knobFrame,
+  "cursor-grab touch-none border-border text-ink-soft shadow-control active:cursor-grabbing",
+  "hover:bg-surface-muted hover:text-ink pointer-coarse:active:bg-surface-muted",
+  "aria-pressed:border-ink aria-pressed:bg-ink aria-pressed:text-surface aria-pressed:hover:bg-ink aria-pressed:hover:text-surface pointer-coarse:aria-pressed:active:bg-ink",
+);
+export const armOpening = cx(
+  knobFrame,
+  "peer cursor-pointer border-dashed border-border-strong text-muted",
+  "hover:border-solid hover:border-accent hover:text-accent pointer-coarse:active:border-solid pointer-coarse:active:border-accent pointer-coarse:active:text-accent",
+);
+/**
+ * Where an arm of the drawing is crossed, or could be: a press paints the
+ * crossing or takes it off. Unpainted, a dashed outline of it on the
+ * asphalt; under the pointer filled a little, painted ones ringed.
+ */
+export const crossingSpot = cx(
+  "absolute -translate-1/2 cursor-pointer rounded-[3px]",
+  "after:absolute after:-inset-1.5",
+  "not-aria-pressed:border not-aria-pressed:border-dashed not-aria-pressed:border-street-line/60 not-aria-pressed:hover:border-street-line not-aria-pressed:hover:bg-street-line/30",
+  "aria-pressed:hover:ring-2 aria-pressed:hover:ring-ink/45 pointer-coarse:active:bg-street-line/30",
+);
+/** A drawing with something picked on it: under the panel's header (the scroll's own padding) while its fields scroll on under it. */
+export const closeDrawing = "sticky top-1 z-3";
+/** The fields under it: what's gone to in them stops clear of it. */
+export const underCloseDrawing = "[&_:is(input,button)]:scroll-mt-50 md:[&_:is(input,button)]:scroll-mt-60";
+/**
+ * An interchange's road over its drawing, pressed to pick it: a wash along it
+ * under the pointer, firmer while picked (`aria-pressed`). `roadHitJoin` is one
+ * a new ramp can leave or meet, in the accent; `roadHitFrom` the one it leaves.
+ */
+const hitFrame = "cursor-pointer fill-none [stroke-linejoin:round] pointer-events-[stroke] outline-none focus-visible:stroke-focus/60";
+export const roadHit = cx(hitFrame, "stroke-transparent hover:stroke-ink/12 pointer-coarse:active:stroke-ink/12 aria-pressed:stroke-ink/25");
+export const roadHitJoin = cx(hitFrame, "stroke-transparent hover:stroke-accent/45 pointer-coarse:active:stroke-accent/45");
+export const roadHitFrom = cx(hitFrame, "stroke-accent/45");
+/**
+ * A picked road's points on an interchange's drawing, dragged: an `ink` dot
+ * on `surface`, filled while picked itself (`aria-pressed`), reaching 32.
+ * Between two, a fainter one that makes a new point there.
+ */
+const pointShape = "absolute -translate-1/2 cursor-move touch-none rounded-full after:absolute after:-inset-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus";
+export const roadPoint = cx(pointShape, "z-2 size-3 border-2 border-ink bg-surface hover:bg-ink/20 aria-pressed:bg-ink");
+export const roadBetween = cx(pointShape, "z-1 size-2 border border-ink/60 bg-surface/80 hover:border-ink hover:bg-surface");
+
+/** What a measure on the drawing is pulled by (a corner's radius, an island's edge): a small `ink` dot, reaching 32, and its value beside it (`drawnMeasure`). */
+export const measureHandle = cx(
+  "absolute z-1 size-2.5 -translate-1/2 touch-none rounded-full bg-ink ring-2 ring-surface",
+  "after:absolute after:-inset-3 hover:scale-125 motion-reduce:hover:scale-100",
+);
+export const drawnMeasure = "pointer-events-none select-none absolute z-1 rounded-md bg-surface/85 px-1 text-2xs leading-4 font-medium whitespace-nowrap text-ink-soft tabular-nums";
+/** The same while it's pulled, or an arm turned: on `ink`. */
+export const drawnMeasureHeld = "pointer-events-none select-none absolute z-2 rounded-md bg-ink px-1.5 text-xs leading-5 font-medium whitespace-nowrap text-surface tabular-nums";
+
+/**
+ * A level of a section on its drawing in the editor, or one of its tubes, a
+ * button over it: washed under the pointer, ringed in `ink` while picked
+ * (`aria-pressed`).
+ */
+export const levelSpot = cx(
+  "absolute cursor-pointer rounded-md",
+  "hover:bg-ink/[0.06] pointer-coarse:active:bg-ink/[0.06] aria-pressed:bg-ink/[0.05] aria-pressed:ring-2 aria-pressed:ring-ink",
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
+);
+/** What a picked level is moved by, up, down and aside: a knob on its roof. */
+export const levelKnob = cx(knobShape, "cursor-move touch-none border-ink bg-ink text-surface shadow-control after:absolute after:-inset-2");
+
+/**
+ * A section's letter over a road's profile (`LongProfile`), as the map marks
+ * it: a 22px round chip, washed under the pointer, in ink while chosen
+ * (`aria-checked`), reaching 40 to touch.
+ */
+export const profileLetter = cx(
+  "absolute z-1 flex size-5.5 -translate-1/2 cursor-pointer items-center justify-center rounded-full border border-border bg-surface text-2xs font-semibold text-muted",
+  "after:absolute after:-inset-1.5 pointer-coarse:after:-inset-y-2.5",
+  "hover:bg-surface-muted hover:text-ink aria-checked:border-ink aria-checked:bg-ink aria-checked:text-surface",
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
+);
+/** Where one section gives over to the next along it, in the editor: a thin bar with a grip, dragged. */
+export const profileEdge = cx(
+  "absolute z-1 flex w-4 -translate-x-1/2 cursor-ew-resize touch-none items-center justify-center rounded-sm pointer-coarse:w-8",
+  "before:absolute before:inset-y-0 before:left-1/2 before:w-px before:-translate-x-1/2 before:bg-ink/35",
+  "after:relative after:h-4 after:w-1.25 after:rounded-full after:bg-ink after:ring-2 after:ring-surface hover:after:h-5",
+  "focus-visible:outline-2 focus-visible:outline-focus",
+);
+
+/**
+ * A way to start, shown as what it gives: a small drawing over its name, in
+ * a card beside others (`startGrid`). `startOwn` is the last, dashed: from
+ * nothing.
+ */
+export const startGrid = "grid grid-cols-[repeat(auto-fill,minmax(6.5rem,1fr))] gap-2";
+const startFrame = cx(
+  "group/start flex min-w-0 cursor-pointer flex-col overflow-hidden rounded-xl border text-left text-ui leading-4.5 text-ink",
+  "disabled:pointer-events-none disabled:opacity-45",
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
+);
+export const startCard = cx(startFrame, "border-border bg-surface hover:border-border-strong hover:bg-surface-muted pointer-coarse:active:bg-surface-muted");
+export const startOwn = cx(startFrame, "border-dashed border-border-strong text-ink-soft hover:border-solid hover:bg-surface-muted hover:text-ink pointer-coarse:active:bg-surface-muted");
+/** One on its way, its picture pulsing: not faded as one that can't be used. */
+export const startWaiting = "flex min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-surface text-left text-ui leading-4.5 text-muted";
+/** The card's drawing, and its name under it. */
+export const startPicture = "flex aspect-4/3 w-full items-center justify-center overflow-hidden border-b border-border bg-surface-subtle text-muted group-hover/start:text-ink";
+export const startName = "line-clamp-2 px-2.5 py-2 wrap-anywhere";
+/** What a picked strip's edge is dragged by, to make it wider or narrower: a short `ink` bar on it. */
+export const stripHandle = cx(
+  "absolute z-1 flex w-4 -translate-x-1/2 cursor-ew-resize touch-none items-end justify-center pointer-coarse:w-7",
+  "before:h-6 before:w-1 before:rounded-full before:bg-ink before:ring-2 before:ring-surface",
+);

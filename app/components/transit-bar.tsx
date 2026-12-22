@@ -4,8 +4,12 @@ import { cx } from "../lib/cn";
 import {
   cellWash,
   cellWashLabel,
-  cellWashLabelTight,
   mapTile,
+  phoneBar,
+  phoneCellWash,
+  phoneCellWashLabel,
+  phoneSegmentedFrame,
+  phoneSegmentedOption,
   tileCell,
   tileSegmentedFrame,
   tileSegmentedOption,
@@ -62,9 +66,7 @@ export function TransitBar({
       aria-label="Kollektivtransport"
       data-transit-bar=""
       className={cx(
-        phone
-          ? "h-11 rounded-sheet border border-border bg-surface px-1 shadow-control"
-          : cx(mapTile, "h-[54px] px-2"),
+        phone ? cx(phoneBar, "h-11 px-[3px]") : cx(mapTile, "h-[54px] px-2"),
         "flex max-w-full items-stretch",
         className,
       )}
@@ -74,7 +76,7 @@ export function TransitBar({
         <div
           role="radiogroup"
           aria-label="Linjenes farger"
-          className={cx(tileSegmentedFrame, phone ? "mx-0.5" : "mr-1.5 ml-0.5")}
+          className={phone ? cx(phoneSegmentedFrame, "mr-0.5") : cx(tileSegmentedFrame, "mr-1.5 ml-0.5")}
           onKeyDown={radioKeys}
           data-transit-view={speeds ? "speeds" : "lines"}
         >
@@ -86,7 +88,7 @@ export function TransitBar({
               aria-checked={view.speeds === speeds}
               aria-label={phone && view.short ? view.label : undefined}
               tabIndex={radioTab(view.speeds === speeds)}
-              className={tileSegmentedOption}
+              className={phone ? phoneSegmentedOption : tileSegmentedOption}
               onClick={() => onSpeeds(view.speeds)}
             >
               {(phone && view.short) || view.label}
@@ -102,7 +104,7 @@ export function TransitBar({
             className={cell}
             onClick={chip.toggle}
           >
-            <span className={phone ? cellWashLabelTight : cellWashLabel}>
+            <span className={phone ? phoneCellWashLabel : cellWashLabel}>
               <CheckBox checked={chip.on} />
               {chip.label}
             </span>
@@ -122,7 +124,7 @@ export function TransitBar({
         data-tooltip="Slå av kollektivtransport"
         onClick={onClose}
       >
-        <span className={cellWash}>
+        <span className={phone ? phoneCellWash : cellWash}>
           <X size={18} aria-hidden="true" />
         </span>
       </button>

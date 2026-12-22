@@ -36,6 +36,8 @@ export type GpuTile = {
   used: number;
   /** Not drawn yet: its first draw uploads its buffers on the GPU. */
   fresh: boolean;
+  /** Its streets' names repeated along them: asked for once the map is close in on it (`relabel`). */
+  names?: "asked" | "in";
 };
 
 /** What stands where: a tile drawn over a place, its own or that of one still loading. */
@@ -171,6 +173,8 @@ export class TileStore {
   onChange: () => void = () => {};
   /** Called as a tile is let go of. */
   onDrop: (tile: GpuTile) => void = () => {};
+  /** Called as one with other labels takes a tile's place, its shapes with it. */
+  onRelabel: (before: GpuTile) => void = () => {};
 
   constructor(
     private gl: WebGL2RenderingContext,
@@ -397,6 +401,29 @@ export class TileStore {
     const { tile, retry } = await this.startMaker().asks.ask((id) => ({ type: "make", id, z, x, y }), signal);
     if (!tile) throw retry ? new Error(`${z}/${x}/${y}: failed`) : new NoTile();
     return tile;
+  }
+
+  /**
+   * The street map's deepest tiles drawn close in, their labels asked for
+   * again with streets' names repeated along them, and put in their place
+   * as they come; those shown go on as they are until then.
+   */
+  relabel(drawn: readonly GpuTile[]) {
+    for (const tile of drawn) {
+      if (tile.names || tile.source !== "streets" || tile.key.z !== streetMaxZoom) continue;
+      tile.names = "asked";
+      const { z, x, y } = tile.key;
+      void this.startMaker()
+        .asks.ask((id) => ({ type: "make", id, z, x, y, relabel: true }), new AbortController().signal)
+        .then(({ tile: made }) => {
+          // Not to be had, or the tile has gone meanwhile.
+          if (!made || this.gone || this.tiles.get(tile.name) !== tile) return;
+          const { labels, steps } = made.header;
+          this.tiles.set(tile.name, { ...tile, names: "in", header: { ...tile.header, labels, steps }, steps: made.steps.map(({ draws, ...letters }) => ({ letters, draws })) });
+          this.onRelabel(tile);
+          this.onChange();
+        });
+    }
   }
 
   private startDecoder() {

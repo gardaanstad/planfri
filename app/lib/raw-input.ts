@@ -97,6 +97,9 @@
  * photos it has that the list leaves out follow, so research only adds
  * photos and orders them (see `readPhotos`).
  *
+ * `crossSections` lists a street's cross-sections, today's and planned,
+ * their strips as short text (`"walk 2.5"`); see `research-sections.ts`.
+ *
  * Every key is optional; what's left out leaves the form as it is. The
  * reading is lenient: text around the object (a code fence, the agent's
  * message) is ignored, Norwegian names work for statuses and phases, and
@@ -128,6 +131,7 @@ import {
 import { isDay, osloDay } from "./consultations";
 import { inNorway } from "./geometry";
 import { projectPlans } from "./plans";
+import { readSections } from "./research-sections";
 import {
   addPhase,
   keepIds,
@@ -256,6 +260,7 @@ export type RawInputField =
   | "partOf"
   | "sections"
   | "related"
+  | "crossSections"
   | "geometry";
 
 export type RawInputResult =
@@ -301,6 +306,7 @@ const known = new Set([
   "sections",
   "related",
   "photos",
+  "crossSections",
 ]);
 
 /**
@@ -327,6 +333,7 @@ export const rawFieldNames: Record<RawInputField, string> = {
   partOf: "program",
   sections: "delstrekninger",
   related: "relaterte prosjekter",
+  crossSections: "gatesnitt",
   geometry: "plassering",
 };
 
@@ -980,6 +987,14 @@ export function readRawInput(
     }
   }
 
+  if (raw.crossSections !== undefined) {
+    const sections = readSections(raw.crossSections, draft.crossSections ?? [], (what) => warnings.push(what));
+    if (sections.length) {
+      patch.crossSections = sections;
+      filled.add("crossSections");
+    }
+  }
+
   if (!filled.size && !patch.programme)
     return { error: warnings[0] ?? "Teksten hadde ingenting å fylle ut" };
   const order: RawInputField[] = [
@@ -996,6 +1011,7 @@ export function readRawInput(
     "partOf",
     "sections",
     "related",
+    "crossSections",
     "geometry",
   ];
   return {

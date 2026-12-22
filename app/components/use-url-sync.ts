@@ -18,23 +18,26 @@ import { isExplorerPath, pathSegments } from "../lib/explore-route";
 export function useUrlSync({
   state,
   view,
+  street,
   paused,
 }: {
   state: Omit<ExploreState, "view">;
   /** The map's current view. */
   view: () => MapView | null;
+  /** What a project's address says of its street, by its path; nothing for another page's. */
+  street: (path: string) => [name: string, value: string][];
   /** Mid-step the entry is changing; the step syncs the URL when it lands. */
   paused: () => boolean;
 }) {
   const current = useRef(state);
   const timer = useRef(0);
-  const latest = useRef({ view, paused });
+  const latest = useRef({ view, street, paused });
   useEffect(() => {
-    latest.current = { view, paused };
+    latest.current = { view, street, paused };
   });
   /** The query string for a path in the explorer. */
   const searchFor = useCallback(
-    () => exploreSearch({ ...current.current, view: latest.current.view() }),
+    (path: string) => exploreSearch({ ...current.current, view: latest.current.view() }, latest.current.street(path)),
     [],
   );
   const syncUrl = useCallback(() => {
@@ -45,7 +48,7 @@ export function useUrlSync({
     // Stepped back out of the explorer (to a place's page, say): the URL is
     // that page's now, not the explorer's to write.
     if (!isExplorerPath(pathSegments(path))) return;
-    const search = searchFor();
+    const search = searchFor(path);
     if (window.location.search !== search) replaceUrl(path + search);
   }, [searchFor]);
   const syncSoon = useCallback(() => {
@@ -89,7 +92,7 @@ export function useUrlSync({
   const withSearch = useCallback(
     (path: string) => {
       syncUrl();
-      return path + searchFor();
+      return path + searchFor(path);
     },
     [searchFor, syncUrl],
   );

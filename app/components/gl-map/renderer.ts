@@ -1,7 +1,7 @@
 /**
  * The map's own renderer: the baked overview (app/lib/baked-tiles.ts) and
- * the street map past it, and over them the transit layer, the images the
- * page places and the projects, drawn with WebGL2 by a handful of small
+ * the street map past it, and over them streets drawn to scale (streets.ts),
+ * the transit layer, the images the page places and the projects, drawn with WebGL2 by a handful of small
  * programs and no style to read. Works on a page's canvas or in a worker's
  * OffscreenCanvas alike.
  *
@@ -25,8 +25,10 @@ import * as shaders from "./shaders";
 import { ShapeLayer } from "./shapes";
 import { streetAtlasSize } from "./sources";
 import type { BaseFiles, Heard } from "./start";
+import { ownPlace, type StreetFrame, type StreetLook, StreetPainter } from "./streets";
 import { type GpuTile, type TileSource, TileStore, type TileView } from "./tiles";
 import { type TransitKind, TransitLines, type TransitLook } from "./transit";
+import { repeatedFrom } from "./vector/labels";
 
 /**
  * What a frame drew: whether all the view needs is in (`complete`); the
@@ -145,6 +147,7 @@ export class GlRenderer {
       this.heard.onChange();
     };
     tiles.onDrop = (tile) => labels.drop(tile);
+    tiles.onRelabel = (before) => labels.retire(before);
     plates.onWanted = this.heard.onPlates;
     return { manifest, tiles, looks: { baked: new BatchLooks(gl), streets: new BatchLooks(gl) }, atlas, labels, plates };
   }
@@ -228,6 +231,16 @@ export class GlRenderer {
           const made = (this.transitSets[kind] = new TransitLines(this.gl, programs.transit, edges, kind));
           if (this.transitLook) made.setLook(this.transitLook);
         });
+      case "streets": {
+        const { group, keys, meshes } = command;
+        if (!keys.length && !this.streets) return;
+        (this.streets ??= new StreetPainter(this.gl)).update(group, keys, meshes);
+        return;
+      }
+      case "streetLook":
+        if (command.look.gone || this.streetLook.gone) this.platesStale = true;
+        this.streetLook = command.look;
+        return;
       case "transitLook":
         this.transitLook = command.look;
         for (const set of Object.values(this.transitSets)) set.setLook(command.look);
@@ -250,6 +263,23 @@ export class GlRenderer {
   private drawTransit(px: Px) {
     this.transitSets.building?.draw(this.camera, px, this.dpr, this.dashes);
     this.transit?.draw(this.camera, px, this.dpr, this.dashes);
+  }
+
+  // -------------------------------------------------------------------------
+  // Streets drawn to scale (streets.ts): Gatebilde's tiles, planned
+  // layouts and the picked way, over the base map's shapes and under the
+  // transit layer and the labels. Nothing at all until some are given.
+
+  private streets: StreetPainter | null = null;
+  private streetLook: StreetLook = { roadsBack: false };
+
+  private drawStreets(ground: boolean) {
+    this.streets?.setTone(this.tone);
+    this.streets?.draw(this.streetFrame(ground));
+  }
+  /** `ground`: whether the ground round the streets shows, over the base map's own alone. */
+  private streetFrame(ground: boolean): StreetFrame {
+    return { zoom: this.camera.zoom, ...ownPlace(this.camera), target: null, ground };
   }
 
   // -------------------------------------------------------------------------
@@ -279,6 +309,7 @@ export class GlRenderer {
       this.clear(raster.on ? rasterGround : plainGround[this.tone]);
       const { complete, drawn: tiles } = raster.draw(camera);
       drawn = { complete, tiles, covered: 1 };
+      this.drawStreets(false);
       this.drawTransit(px);
     }
     images.draw(camera, px);
@@ -296,21 +327,34 @@ export class GlRenderer {
     const { camera, tone, dpr } = this;
     const zoom = camera.zoom - 1;
     const ground = manifest.batches.find((batch) => batch.kind === "background")?.paint[tone];
-    this.clear(ground ? premultiply(colorAt(ground["background-color"] as number[][], zoom), sampleAt(ground["background-opacity"] as number[], zoom)) : [1, 1, 1]);
+    const bare: readonly number[] = ground ? premultiply(colorAt(ground["background-color"] as number[][], zoom), sampleAt(ground["background-opacity"] as number[], zoom)) : [1, 1, 1];
+    // The ground round the streets, its lawns under all of the tiles' shapes.
+    const { streets, streetLook } = this;
+    const grounded = Boolean(streetLook.ground);
+    streets?.setTone(tone);
+    const land = grounded ? streets?.landAt(camera.zoom) : null;
+    this.clear(land ? bare.map((part, i) => part + (land.color[i] - part) * land.share) : bare);
+    if (land) streets!.drawLand(this.streetFrame(true));
     this.clearBeyond(manifest, px);
     const view = tiles.view(camera, this.heading);
     // The base map's own railways step back while the transit layer draws them.
     const railsBack = Boolean(this.transit && this.transitLook);
-    const strength = (layer: string) => (railsBack && layer.includes("rail") ? 0.35 : 1);
-    for (const source of ["baked", "streets"] as const) looks[source].update(tiles.batches[source], { tone, zoom, dpr, dashes: this.dashes, strength });
+    // Its roads step back as streets drawn to scale fade in over them, so
+    // they don't peek out round narrower ones.
+    const onStreets = streetLook.roadsBack && streets ? StreetPainter.strength(camera.zoom) : 0;
+    const roadsBack = 1 - (streetLook.gone ? 1 : 0.75) * onStreets;
+    const strength = (layer: string) => (railsBack && layer.includes("rail") ? 0.35 : layer.startsWith("highway_") ? roadsBack : 1);
+    for (const source of ["baked", "streets"] as const) looks[source].update(tiles.batches[source], { tone, zoom, dpr, dashes: this.dashes, strength, onStreets });
     const covered = this.drawTiles(view, looks, px);
+    this.drawStreets(grounded);
     this.drawTransit(px);
+    if (zoom >= repeatedFrom) tiles.relabel(view.drawn);
     // The roads' plates once the map is still and all its tiles are in.
     if (!this.moving && view.complete && this.platesStale) {
       this.platesStale = false;
-      plates.place(view.drawn, camera);
+      plates.place(view.drawn, camera, StreetPainter.strength(camera.zoom) > 0 ? streetLook.gone : undefined);
     }
-    labels.update(view, camera, tone, { looks: looks.streets, batches: tiles.batches.streets }, this.moving);
+    labels.update(view, camera, tone, { looks: looks.streets, batches: tiles.batches.streets, drawn: streets }, this.moving);
     const labelsFade = labels.draw(
       camera,
       px,

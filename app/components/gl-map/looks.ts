@@ -13,6 +13,7 @@
  * halo's edge and that edge's softness, and its ink's.
  */
 import { type BatchDef, colorAt, sampleAt, type Tone } from "../../lib/baked-tiles";
+import { streetNames } from "../../lib/street-look";
 import type { GroundDashes } from "./dashes";
 import { newTexture, premultiply, type Rgba, bindTexture } from "./gl";
 
@@ -83,6 +84,8 @@ export type BaseLook = {
   dashes: GroundDashes;
   /** How strong a layer's lines are, where others lie over them (1, its own strength). */
   strength: (layer: string) => number;
+  /** How far streets drawn to scale cover the base map's roads (0–1): their names lie on those then. */
+  onStreets: number;
 };
 
 /** A source of tiles' batches as looks, and which of them show at the zoom. */
@@ -97,13 +100,19 @@ export class BatchLooks {
 
   shows = (batch: number) => this.shown[batch];
 
-  update(batches: readonly BatchDef[], { tone, zoom, dpr, dashes, strength }: BaseLook) {
+  update(batches: readonly BatchDef[], { tone, zoom, dpr, dashes, strength, onStreets }: BaseLook) {
     for (const [row, batch] of batches.entries()) {
       const shown = (this.shown[row] = zoom >= batch.minzoom && zoom < batch.maxzoom);
       if (!shown || batch.kind === "background") continue;
       const paint = batch.paint[tone];
       const number = (name: string, at = zoom) => sampleAt(paint[name] as number[], at);
-      const color = (name: string, opacity: number) => premultiply(colorAt(paint[name] as number[][], zoom), opacity);
+      const color = (name: string, opacity: number, on?: readonly number[]) => {
+        const own = colorAt(paint[name] as number[][], zoom);
+        return premultiply(on && over ? own.map((part, i) => part + (on[i] - part) * over) : own, opacity);
+      };
+      // A street's name on its lanes: firmer, to be read there, and a little larger as they grow.
+      const over = batch.layer.startsWith("highway_name") ? onStreets : 0;
+      const names = streetNames[tone];
       if (batch.kind === "fill") this.looks.set(row, color("fill-color", number("fill-opacity")));
       else if (batch.kind === "line") {
         this.looks.set(
@@ -117,13 +126,13 @@ export class BatchLooks {
         );
       } else {
         // MapLibre's signed-distance text: its halo and gamma.
-        const size = number("text-size") / 24;
-        const halo = number("text-halo-width");
+        const size = (number("text-size") / 24) * (1 + 0.2 * over * Math.max(0, Math.min(1, (zoom - 16) / 2)));
+        const halo = number("text-halo-width") * (1 + over);
         const edge = 0.105 / dpr;
         const opacity = number("text-opacity");
         this.looks.set(row, [
-          ...color("text-color", opacity),
-          ...color("text-halo-color", halo > 0 ? opacity : 0),
+          ...color("text-color", opacity, names.ink),
+          ...color("text-halo-color", halo > 0 ? opacity : 0, names.halo),
           size,
           (6 - halo / size) / 8,
           ((number("text-halo-blur") * 1.19) / 8 + edge) / size,

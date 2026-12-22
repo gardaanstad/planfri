@@ -111,6 +111,8 @@ export default defineConfig({
       PLACE_SEARCH: "off",
       // Nor does the server, for the rest (OpenStreetMap, Entur): refused at once.
       HTTPS_PROXY: "http://127.0.0.1:9",
+      // OpenStreetMap's streets (api/gater): only what local.db keeps, none in specs.
+      STREET_LANES: "off",
       // Agents' suggestions (/api/agent).
       AGENT_TOKEN: "test-agent-token",
       MODERATOR_EMAILS: moderatorEmails.join(","),

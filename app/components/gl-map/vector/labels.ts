@@ -45,6 +45,8 @@ export type Candidate = {
   anchor?: XY;
   /** A line label's line, in tile units. */
   line?: XY[];
+  /** Where along it a street's name stands close in (`alongStreets`), in tile units from its start; its middle otherwise. */
+  at?: number;
   // Set once shaped.
   shaping?: Shaping;
   quads?: GlyphQuad[];
@@ -72,6 +74,13 @@ export type Placed = {
    * units) and its box from the anchor (pixels at this step).
    */
   others?: { shift: [number, number]; box: [number, number, number, number] }[];
+  /**
+   * A street's name close in, by the boxes its letters take along the
+   * street rather than the one round them all, which on a slanting street
+   * takes in the blocks beside it: half their side, then their middles
+   * from the anchor, x and y in turn, in whole pixels.
+   */
+  chain?: number[];
 };
 
 /** A placed label's letters, each one's anchor and corners (24px units times `scale`, rounded). */
@@ -283,7 +292,9 @@ export function stepLabels(candidates: Candidate[], zoom: number): Placed[] {
       const options = pointOptions(candidate, zoom);
       out.push(pointPlaced(candidate, options[0], options, scale));
     } else if (candidate.line) {
-      const along = placeAlongLine(candidate, zoom, scale);
+      const padding = layer.layout["text-padding"].at(zoom, feature) as number;
+      if (candidate.at !== undefined && !standsAt(candidate, zoom)) continue;
+      const along = placeAlongLine(candidate, zoom, scale, true);
       if (!along) continue;
       // Tile units per pixel at this step, and each glyph's place from the
       // middle in the glyphs' own units (24px, scaled by the text's size).
@@ -292,9 +303,10 @@ export function stepLabels(candidates: Candidate[], zoom: number): Placed[] {
         candidate,
         anchor: along.anchor,
         box: along.box,
+        ...(candidate.at !== undefined && { chain: chainOf(along, units, (oneEm * scale) / 2 + padding) }),
         letters: along.letters.map((letter) => {
-          const dx = (letter.anchor.x - along.anchor.x) / units / scale;
-          const dy = (letter.anchor.y - along.anchor.y) / units / scale;
+          const dx = (letter.at.x - along.anchor.x) / units / scale;
+          const dy = (letter.at.y - along.anchor.y) / units / scale;
           return { anchor: along.anchor, tex: letter.tex, corners: letter.corners.map((value, i) => value + (i % 2 ? dy : dx)) };
         }),
       });
@@ -303,16 +315,157 @@ export function stepLabels(candidates: Candidate[], zoom: number): Placed[] {
   return out;
 }
 
+/** The boxes of side `2 * half` that cover a name's letters, one after another along the street. */
+function chainOf({ letters, anchor }: NonNullable<ReturnType<typeof placeAlongLine>>, units: number, half: number) {
+  const chain = [Math.ceil(half)];
+  let last: XY | null = null;
+  for (const [i, { at }] of letters.entries()) {
+    const point = { x: (at.x - anchor.x) / units, y: (at.y - anchor.y) / units };
+    if (last && i < letters.length - 1 && Math.hypot(point.x - last.x, point.y - last.y) < half * 1.5) continue;
+    chain.push(Math.round(point.x), Math.round(point.y));
+    last = point;
+  }
+  return chain;
+}
+
+// ---------------------------------------------------------------------------
+// Streets' names close in: again and again along each, so one is in sight
+// wherever the map is on it.
+
+/** The step from which they're repeated (MapLibre's zoom; the app's 16.5), and the steps that lay them out anew, a zoom apart. */
+export const repeatedFrom = 15.5;
+export const repeatedSteps = [repeatedFrom, repeatedFrom + 1, repeatedFrom + 2];
+/** How far apart on screen they stand at a step; twice that as the next takes over. */
+const repeatGap = 330;
+/** The same name nowhere nearer than this, in pixels at a step: of two halves of a street, or two of its ways. */
+export const sameNameGap = 260;
+/** How many places are tried in each gap, step by step: one between two stands where those are taken, or on a zebra, of which further out a gap has several. */
+const placesPerGap = [4, 4, 2];
+const finest = repeatedSteps.length - 1;
+/** The most a street turns where two of its ways are read as one, in radians. */
+const straightOn = Math.PI / 3;
+
+const pixelUnits = (extent: number, tileZoom: number, zoom: number) => extent / (tileSize * 2 ** (zoom - tileZoom));
+/** How far apart the places are that a step (by its number) tries, in tile units: the finest's, or some of them. */
+const placeGap = (extent: number, tileZoom: number, step: number) => (repeatGap / placesPerGap[step]) * pixelUnits(extent, tileZoom, repeatedSteps[step]);
+
+/** Whether one of a street's names is among those tried at a step. */
+function standsAt({ at, line, extent, tileZoom }: Candidate, zoom: number) {
+  const step = repeatedSteps.findLastIndex((step) => step <= zoom + 1e-6);
+  if (step < 0) return false;
+  const off = (at! - lengthOf(line!) / 2) / placeGap(extent, tileZoom, step);
+  return Math.abs(off - Math.round(off)) < 1e-3;
+}
+
+const lengthOf = (line: readonly XY[]) => line.reduce((sum, point, i) => (i ? sum + Math.hypot(point.x - line[i - 1].x, point.y - line[i - 1].y) : 0), 0);
+
+/** Lines that carry on where another ends, one after the other as one, nearly straight on: a street is many ways. */
+function joined(lines: readonly XY[][]): XY[][] {
+  const key = ({ x, y }: XY) => `${x},${y}`;
+  const left = new Set(lines);
+  const ends = new Map<string, XY[][]>();
+  for (const line of lines) for (const end of [line[0], line[line.length - 1]]) ends.set(key(end), [...(ends.get(key(end)) ?? []), line]);
+  const heading = (a: XY, b: XY) => Math.atan2(b.y - a.y, b.x - a.x);
+  /** A line with those past its end put on. */
+  const onward = (line: XY[]) => {
+    for (;;) {
+      const end = line[line.length - 1];
+      const ahead = heading(line[line.length - 2], end);
+      let next: { of: XY[]; line: XY[]; turn: number } | undefined;
+      for (const of of ends.get(key(end)) ?? []) {
+        if (!left.has(of)) continue;
+        const from = key(of[0]) === key(end) ? of : [...of].reverse();
+        const turned = Math.abs(heading(from[0], from[1]) - ahead);
+        const turn = Math.min(turned, 2 * Math.PI - turned);
+        if (turn < straightOn && (!next || turn < next.turn)) next = { of, line: from, turn };
+      }
+      if (!next) return line;
+      left.delete(next.of);
+      line = [...line, ...next.line.slice(1)];
+    }
+  };
+  const out: XY[][] = [];
+  for (const line of lines) {
+    if (!left.delete(line)) continue;
+    out.push(onward(onward(line).reverse()));
+  }
+  return out;
+}
+
+/**
+ * Streets' names for the steps close in, from their candidates once
+ * shaped: each street's middle first, then to both sides of it. Each step's
+ * places are the next one's too, so a name stays where it is as the map
+ * nears it and others come in between.
+ */
+export function alongStreets(names: readonly Candidate[]): Candidate[] {
+  const streets = new Map<string, Candidate[]>();
+  for (const name of names) streets.set(`${name.text}|${name.stack}`, [...(streets.get(`${name.text}|${name.stack}`) ?? []), name]);
+  return [...streets.values()].flatMap((ways) => {
+    const [first] = ways;
+    const { extent, tileZoom } = first;
+    const gap = placeGap(extent, tileZoom, finest);
+    return joined(ways.map((way) => way.line!)).flatMap((line) => {
+      const middle = lengthOf(line) / 2;
+      const places: Candidate[] = [];
+      for (let k = -Math.floor(middle / gap); k * gap <= middle; k++) {
+        const at = middle + k * gap;
+        const point = pointAlong(line, at);
+        // One tile's alone, over its edge.
+        if (point.x < 0 || point.y < 0 || point.x >= extent || point.y >= extent) continue;
+        // The middle, then those of the furthest step out, and so on in.
+        let rank = 0;
+        for (let n = placesPerGap[finest] * 2 ** finest; k % n !== 0; n /= 2) rank++;
+        places.push({ ...first, line, at, rank: k ? rank + 1 : 0 });
+      }
+      return places;
+    });
+  });
+}
+
+/** The most a name turns from any of its letters to another, in radians. */
+const sharpest = Math.PI / 4;
+/** How far a line's direction swings along a stretch of it, bends less than a couple of units long aside. */
+function bendAcross(line: readonly XY[], lengths: readonly number[], from: number, to: number) {
+  let [least, most, before, turned] = [0, 0, NaN, 0];
+  for (let i = 1; i < line.length; i++) {
+    if (lengths[i] <= from || lengths[i - 1] >= to || lengths[i] - lengths[i - 1] < 2) continue;
+    const heading = Math.atan2(line[i].y - line[i - 1].y, line[i].x - line[i - 1].x);
+    if (!Number.isNaN(before)) turned += Math.atan2(Math.sin(heading - before), Math.cos(heading - before));
+    before = heading;
+    least = Math.min(least, turned);
+    most = Math.max(most, turned);
+  }
+  return most - least;
+}
+
+function pointAlong(line: readonly XY[], at: number): XY {
+  let from = 0;
+  for (let i = 1; i < line.length; i++) {
+    const [a, b] = [line[i - 1], line[i]];
+    const span = Math.hypot(b.x - a.x, b.y - a.y);
+    if (from + span >= at || i === line.length - 1) {
+      const share = span ? Math.min(1, (at - from) / span) : 0;
+      return { x: a.x + (b.x - a.x) * share, y: a.y + (b.y - a.y) * share };
+    }
+    from += span;
+  }
+  return line[0];
+}
+
 /** Most important first: each layer from the top of the style down, within one by sort key, rank and the order they came. */
 const ordered = (candidates: Candidate[]) =>
   [...candidates].sort((a, b) => b.layer.index - a.layer.index || a.sortKey - b.sortKey || a.rank - b.rank || a.sequence - b.sequence);
 
 /**
  * A line label at a step: its glyphs along the line from where it's
- * anchored (the middle of the line, where its text fits), each turned to
+ * anchored (the middle of the line, or `at`, where its text fits), each turned to
  * the line under it, upright; none if it doesn't fit or bends too sharply.
+ * `spanned`: turned to the line under it and the letters beside it, not at
+ * its middle alone, where a street drawn as many ways may have a kink a few
+ * centimetres long that sets one letter askew.
  */
-function placeAlongLine(candidate: Candidate, zoom: number, scale: number) {
+function placeAlongLine(candidate: Candidate, zoom: number, scale: number, spanned = false) {
   const { shaping, quads, layer, feature } = candidate;
   let line = candidate.line!;
   if (!shaping || !quads || line.length < 2) return null;
@@ -324,11 +477,15 @@ function placeAlongLine(candidate: Candidate, zoom: number, scale: number) {
     lengths.push(lengths[i - 1] + Math.hypot(line[i].x - line[i - 1].x, line[i].y - line[i - 1].y));
   const total = lengths[lengths.length - 1];
   const textLength = (shaping.right - shaping.left) * scale * units;
-  if (textLength > total) return null;
+  let middle = candidate.at ?? total / 2;
+  if (textLength / 2 > Math.min(middle, total - middle)) return null;
+  // Along a whole street, by the stretch under the name; and none where that bends round a corner.
+  const [start, stop] = candidate.at === undefined ? [line[0], line[line.length - 1]] : [pointAlong(line, middle - textLength / 2), pointAlong(line, middle + textLength / 2)];
+  if (candidate.at !== undefined && bendAcross(line, lengths, middle - textLength / 2, middle + textLength / 2) > sharpest) return null;
+  const turned = stop.x < start.x;
   // Read left to right: a line running leftwards is read from its end.
-  const first = line[0];
-  const last = line[line.length - 1];
-  if (last.x < first.x) {
+  if (turned) {
+    middle = total - middle;
     line = [...line].reverse();
     for (let i = 1; i < line.length; i++) lengths[i] = lengths[i - 1] + Math.hypot(line[i].x - line[i - 1].x, line[i].y - line[i - 1].y);
   }
@@ -341,9 +498,8 @@ function placeAlongLine(candidate: Candidate, zoom: number, scale: number) {
     const t = Math.max(0, Math.min(1, (distance - lengths[i - 1]) / span));
     return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, angle: Math.atan2(b.y - a.y, b.x - a.x) };
   };
-  const middle = total / 2;
   const maxAngle = ((layer.layout["text-max-angle"].at(zoom, feature) as number) * Math.PI) / 180;
-  const letters: NonNullable<Placed["letters"]> = [];
+  const letters: (NonNullable<Placed["letters"]>[number] & { /** Where it stands, not rounded. */ at: XY })[] = [];
   const boxes: Box[] = [];
   let previousAngle: number | null = null;
   const mid = pointAt(middle);
@@ -352,6 +508,11 @@ function placeAlongLine(candidate: Candidate, zoom: number, scale: number) {
   for (const quad of quads) {
     const along = middle + quad.glyphOffset[0] * scale * units;
     const at = pointAt(along);
+    if (spanned) {
+      const half = Math.max(12, quad.tr.x - quad.tl.x) * scale * units;
+      const [a, b] = [pointAt(along - half), pointAt(along + half)];
+      at.angle = Math.atan2(b.y - a.y, b.x - a.x);
+    }
     if (previousAngle !== null) {
       let turn = Math.abs(at.angle - previousAngle);
       if (turn > Math.PI) turn = 2 * Math.PI - turn;
@@ -365,7 +526,7 @@ function placeAlongLine(candidate: Candidate, zoom: number, scale: number) {
       const y = p.y + quad.glyphOffset[1];
       corners.push(p.x * cos - y * sin, p.x * sin + y * cos);
     }
-    letters.push({ anchor: { x: Math.round(at.x), y: Math.round(at.y) }, tex: quad.tex, corners });
+    letters.push({ anchor: { x: Math.round(at.x), y: Math.round(at.y) }, at, tex: quad.tex, corners });
     // The glyph's box on the world, at this step's size.
     const world = worldOf(candidate, at, zoom);
     const [x0, y0, x1, y1, x2, y2, x3, y3] = corners;

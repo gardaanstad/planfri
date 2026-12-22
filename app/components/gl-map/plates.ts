@@ -5,6 +5,7 @@
  * (label-layer.ts).
  */
 import type { Tone } from "../../lib/baked-tiles";
+import { type GoneRoad, isGone } from "../../lib/street-replaced";
 import { type NumberedRoad, type PlacedSign, placeSigns, roadSignId } from "../road-style";
 import { pointOf, worldOf } from "../map-view";
 import { ImageAtlas, type PageImage, pushQuad } from "./atlas";
@@ -46,8 +47,8 @@ export class PlateLayer {
     this.quads = new Quads(gl, program, { stride: 40, attributes: { a_world: [4, "FLOAT", 0], a_corner: [2, "FLOAT", 16], a_tex: [2, "FLOAT", 24], a_fade: [2, "FLOAT", 32] } });
   }
 
-  /** The plates for the roads of the tiles drawn, those up before kept where they are. */
-  place(drawn: readonly GpuTile[], camera: Camera) {
+  /** The plates for the roads of the tiles drawn, those up before kept where they are; none by a road a plan takes the place of (`gone`). */
+  place(drawn: readonly GpuTile[], camera: Camera, gone: readonly GoneRoad[] = []) {
     const roads: NumberedRoad[] = [];
     for (const { key, header } of drawn) {
       const tileWorld = 256 / 2 ** key.z;
@@ -57,13 +58,18 @@ export class PlateLayer {
           ref: road.ref,
           roadClass: road.class,
           network: road.network,
-          lines: road.lines.map((line) => {
-            const out: GeoJSON.Position[] = [];
+          lines: road.lines.flatMap((line) => {
+            const out: GeoJSON.Position[][] = [[]];
             for (let i = 0; i < line.length; i += 2) {
-              const [lat, lng] = pointOf([key.x * tileWorld + line[i] * unit, key.y * tileWorld + line[i + 1] * unit]);
-              out.push([lng, lat]);
+              const at: [number, number] = [key.x * tileWorld + line[i] * unit, key.y * tileWorld + line[i + 1] * unit];
+              if (gone.length && isGone(road.ref, at, gone)) {
+                out.push([]);
+                continue;
+              }
+              const [lat, lng] = pointOf(at);
+              out[out.length - 1].push([lng, lat]);
             }
-            return out;
+            return out.filter((part) => part.length > 1);
           }),
         });
     }

@@ -377,6 +377,87 @@
   stroke-width: 2.5;
 }
 
+/*
+ * Something along the drawing is edited, its street or an intersection: the
+ * line is thin over what's laid out there and its points are gone, till the
+ * pointer is by it.
+ */
+[data-project-map] .is-line-quiet .draw-shape {
+  stroke-width: 1.5;
+  stroke-dasharray: 5 5;
+  stroke-opacity: 0.5;
+  fill-opacity: 0.06;
+}
+
+[data-project-map] .is-line-quiet :is(.draw-vertex, .draw-midpoint, .draw-round) {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* What a tool's shape takes the place of, while it's being made. */
+[data-project-map] .draw-shape.is-behind {
+  stroke-opacity: 0.35;
+  fill-opacity: 0.06;
+}
+
+/* What the drawing would become (Rydd opp pointed at), over it as it is. */
+[data-project-map] .draw-proposed {
+  fill: none;
+  stroke: var(--map-draw);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+[data-project-map] .is-proposing .draw-shape {
+  stroke-opacity: 0.35;
+}
+
+/* The drawing's own lines a point falls in line with. */
+[data-project-map] .draw-guide {
+  fill: none;
+  stroke: var(--map-draw);
+  stroke-width: 1.25;
+  stroke-opacity: 0.8;
+  stroke-dasharray: 2 4;
+}
+
+/* How long or large it is, by the pointer. */
+[data-project-map] .draw-measure {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 4;
+  padding: 2px 7px;
+  border-radius: 7px;
+  background: var(--map-draw);
+  color: var(--map-halo);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+[data-project-map] .is-tool-freehand,
+[data-project-map] .is-tool-freehand .map-canvas-container,
+[data-project-map] .is-tool-freehand .maplibregl-canvas-container,
+[data-project-map] .is-tool-rectangle,
+[data-project-map] .is-tool-rectangle .map-canvas-container,
+[data-project-map] .is-tool-rectangle .maplibregl-canvas-container,
+[data-project-map] .is-tool-circle,
+[data-project-map] .is-tool-circle .map-canvas-container,
+[data-project-map] .is-tool-circle .maplibregl-canvas-container {
+  cursor: crosshair;
+}
+
+[data-project-map] .is-tool-map,
+[data-project-map] .is-tool-map .map-canvas-container,
+[data-project-map] .is-tool-map .maplibregl-canvas-container {
+  cursor: pointer;
+}
+
 [data-project-map] .draw-preview {
   fill: none;
   stroke: var(--map-draw);
@@ -440,6 +521,39 @@
   box-shadow:
     0 0 0 2px var(--map-draw),
     0 1px 4px rgb(20 28 24 / 0.35);
+}
+
+/* Inside a corner picked: pulled further in, it rounds it. */
+[data-project-map] .draw-round {
+  z-index: 2;
+  width: 26px;
+  height: 26px;
+  cursor: grab;
+}
+
+[data-project-map] .draw-round::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--map-draw);
+  box-shadow:
+    0 0 0 2px var(--map-halo),
+    0 1px 3px rgb(20 28 24 / 0.3);
+  transition: transform 120ms ease;
+}
+
+/* Too near another to be pressed: there again further in. */
+[data-project-map] .draw-vertex.is-crowded,
+[data-project-map] .draw-midpoint.is-crowded {
+  display: none;
+}
+
+[data-project-map] .draw-vertex-first {
+  pointer-events: none;
 }
 
 [data-project-map] .is-handle-dragging .draw-vertex::after {

@@ -1,0 +1,136 @@
+/*
+ * The streets layer's marks over the map (street-layer.ts): where a
+ * section is cut, a thin dash-dot line across the street with an arrow at
+ * each end and its letter in a chip; the one shown in ink, others muted; an
+ * intersection's number in a square one beside it, and a plus where one can
+ * be added.
+ */
+.street-cut {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  color: var(--color-ink);
+  pointer-events: none;
+}
+
+.street-cut[hidden] {
+  display: none;
+}
+
+.street-cut[data-current="false"] {
+  color: var(--color-muted);
+}
+
+.street-cut svg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+}
+
+.street-cut-halo {
+  fill: none;
+  stroke: var(--color-surface);
+  stroke-width: 4;
+  stroke-linecap: round;
+  opacity: 0.8;
+}
+
+.street-cut-line {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-dasharray: 9 3 1.5 3;
+}
+
+.street-cut-arrows {
+  fill: currentColor;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
+
+.street-cut-chip {
+  top: 0;
+  left: 0;
+  line-height: 1;
+}
+
+/* Dragged along the line where the street's edited: by its letters or its number, or by the cut's own line. */
+.street-cut-grip {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 16;
+  pointer-events: stroke;
+  touch-action: none;
+  cursor: grab;
+}
+
+@media (pointer: coarse) {
+  .street-cut-grip {
+    stroke-width: 32;
+  }
+}
+
+.street-cut .street-hold {
+  touch-action: none;
+  cursor: grab;
+}
+
+/* Where a section takes over from the one before it, as on its profile: a thin bar across the street, a grip in its middle. */
+.street-takeover {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  height: 16px;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+}
+
+.street-takeover::before {
+  position: absolute;
+  inset: 7px 0;
+  background: var(--color-ink);
+  outline: 1.5px solid color-mix(in srgb, var(--color-surface) 80%, transparent);
+  content: "";
+}
+
+.street-takeover::after {
+  position: relative;
+  width: 18px;
+  height: 6px;
+  border-radius: 9999px;
+  outline: 2px solid var(--color-surface);
+  background: var(--color-ink);
+  content: "";
+}
+
+.street-takeover:hover::after {
+  width: 22px;
+}
+
+@media (pointer: coarse) {
+  .street-takeover {
+    height: 32px;
+  }
+
+  .street-takeover::before {
+    inset: 15px 0;
+  }
+}
+
+.is-mark-dragging :is(.street-cut-grip, .street-hold, .map-canvas-container, .maplibregl-canvas-container) {
+  cursor: grabbing;
+}
+
+/* Over a street in Gatebilde, which a press opens. */
+[data-project-map] .is-over-street :is(.maplibregl-canvas-container, .map-canvas-container) {
+  cursor: pointer;
+}

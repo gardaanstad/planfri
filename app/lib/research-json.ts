@@ -9,10 +9,12 @@
  * as changes to it. Its own photos are listed, the cover first, each by
  * its address on `site` (a path without one), for research to add to and
  * order. Posts (news told in full) aren't research, and are left out, as
- * are the drawing (`drawing` names a new one) and a programme's timeline,
- * read off its sections.
+ * are the drawing (`drawing` names a new one), a programme's timeline, read
+ * off its sections, and intersections (`Project.junctions`), which research
+ * doesn't change.
  */
 import { isConsultation } from "./consultations";
+import { writeSections } from "./research-sections";
 import {
   formatBudget,
   isPost,
@@ -104,6 +106,7 @@ export function projectResearch(
     partOf: project.partOf && title(project.partOf),
     sections: project.sections?.map(title),
     related: project.related?.map(title),
+    crossSections: writeSections(project.crossSections),
     photos: ownPhotos(project).map((photo, index) =>
       defined({
         url: photo.src.startsWith("/") ? `${site}${photo.src}` : photo.src,
@@ -117,15 +120,20 @@ export function projectResearch(
   });
 }
 
+/** A cross-section over several lines, a key a line: its strips are many. */
+const formatSection = (section: object) =>
+  `{\n${Object.entries(section).map(([key, value]) => `      ${JSON.stringify(key)}: ${JSON.stringify(value)}`).join(",\n")}\n    }`;
+
 /**
  * Research as text, short to read and to change: a key a line, and each
  * step, event or other item of a list on a line of its own.
  */
 export function formatResearch(research: ResearchJson) {
   const lines = Object.entries(research).map(([key, value]) => {
+    const format = key === "crossSections" ? formatSection : JSON.stringify;
     const items =
       Array.isArray(value) && value.some((item) => item && typeof item === "object")
-        ? `[\n${value.map((item) => `    ${JSON.stringify(item)}`).join(",\n")}\n  ]`
+        ? `[\n${value.map((item) => `    ${format(item)}`).join(",\n")}\n  ]`
         : JSON.stringify(value);
     return `  ${JSON.stringify(key)}: ${items}`;
   });

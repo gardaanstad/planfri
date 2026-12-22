@@ -26,6 +26,8 @@ const correctionFields = projectFields
     plans: true,
     budgetEstimates: true,
     yearEstimates: true,
+    crossSections: true,
+    junctions: true,
     geometry: true,
     geometryType: true,
     center: true,

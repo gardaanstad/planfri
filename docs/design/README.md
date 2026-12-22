@@ -157,6 +157,7 @@ Tailwind's palette (`text-white` only on photos, over `scrim`).
 | `status-*` / `status-*-ink` | Project status: fills and dots / text      |
 | `avatar-*`                 | Avatar backgrounds and initials                |
 | `diff-*`                   | Suggestion diffs                               |
+| `street-*`                 | A street's ground and what's on it: cross-sections and Gatebilde's lanes (mirrored in `lib/street-look.ts`) |
 
 Status colours are mirrored in `statuses` (`lib/data.ts`) for the map,
 which draws with them and can't read CSS variables; change both together. Use `statusTone` for status dots (`mark`,
@@ -217,7 +218,7 @@ pressing anywhere in the run is on one of them.
 | `pillButton`          | Outlined pill, 36px, `text-ui`: a project's actions, beside filter pills |
 | `iconButton`          | 44px, borderless, muted icon                            |
 | `tileCell`, `cellWash`, `tileButton` | A control in a tile or the sidebar's bar and foot: its hit area its cell, a 36px `rounded-lg` wash under the pointer |
-| `segmentedOption`     | Two or three options side by side (Prosjekt / Program): the chosen one a raised pill in a `surface-muted` track (`segmentedFrame`) |
+| `segmentedOption`     | Two or three options side by side (Prosjekt / Program): the chosen one a raised pill in a `surface-muted` track (`segmentedFrame`); `SegmentedChoice` is the whole control, with the arrows' stepping |
 | `mapControls`         | The map's controls: a 44px-wide `rounded-xl` box, bordered, `shadow-control`, of square `mapControlButton`s (`rounded-lg`), groups split by `mapControlDivider` |
 | `mapTile` | A card over the map (`rounded-[14px]`, `shadow-control`) |
 | `fieldControl`        | Text input: 44px, `rounded-xl`, `border-strong`         |

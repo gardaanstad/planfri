@@ -31,12 +31,13 @@ import { mapEngine } from "./map-engine";
 import { drawLimits, mapLimits, openedOn, openingView } from "./map-opening";
 import type { OsmCandidates } from "./map-osm";
 import { useDrawingEditor, useLatest, useProjectLayer } from "./map-overlays";
-import { candidatesPart, editorPart, transitPart } from "./map-parts";
+import { candidatesPart, editorPart, streetsPart, transitPart } from "./map-parts";
 import { mapPointer, watchContextMenu } from "./map-pointer";
 import { useLazyPart } from "./lazy-part";
 import { type Ink, rgbaOf } from "./project-paint";
 import { rootState } from "./root-state";
 import { ScaleBar } from "./scale-bar";
+import type { StreetPointer } from "./street-layer";
 import type { TransitPointer } from "./transit-pointer";
 import { underStill } from "./under-still";
 import type { EngineProps } from "./map-api";
@@ -51,6 +52,8 @@ type Props = EngineProps & {
 
 /** The transit layer, where this map draws it (as it comes to: map-shell.tsx). */
 const GlTransit = transitPart.component((part) => part.GlTransit);
+/** Streets drawn to scale, over the base map's shapes and under its labels. */
+const GlStreets = streetsPart.component((part) => part.GlStreets);
 
 /** OpenStreetMap's own map's tiles (map-style.ts's `osmStyle`). */
 const osmTiles = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
@@ -79,7 +82,7 @@ if (typeof window !== "undefined" && !maplibreChosen()) {
 }
 
 export default function PlanfriMap(props: Props) {
-  const { projects, selectedId, selectedGroup, layer = "standard", transit, osm, pickedPoints, docked = false, standby = false, frame = false } = props;
+  const { projects, selectedId, selectedGroup, layer = "standard", transit, osm, streets, pickedPoints, docked = false, standby = false, frame = false } = props;
   const container = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<GlMap | null>(null);
   const theme = useTheme();
@@ -101,11 +104,12 @@ export default function PlanfriMap(props: Props) {
   const sink = useRef<GlProjectSink | null>(null);
   const candidates = useRef<{ layer: OsmCandidates; drawn: GlCandidates } | null>(null);
   const transitPointer = useRef<TransitPointer | null>(null);
+  const streetsPointer = useRef<StreetPointer | null>(null);
 
   // The projects; none on a drawing map. Going (`standby`), they stay drawn
   // as they were while the map fades, but their groups and stand-ins go at
   // once, MapLibre's taking over.
-  const { layer: projectLayer, highlight } = useProjectLayer(map && !standby && !drawing ? map.surface : null, props, () => {
+  const { layer: projectLayer, highlight, layOut } = useProjectLayer(map && !standby && !drawing ? map.surface : null, props, () => {
     const made = glProjectSink(map!, inkOf(baseTone, container.current));
     made.setSelecting(selecting);
     sink.current = made;
@@ -235,6 +239,7 @@ export default function PlanfriMap(props: Props) {
       projects: projectLayer.current,
       candidates: candidates.current?.layer ?? null,
       transit: transitPointer.current,
+      streets: streetsPointer.current,
       ...(drawing && { editor: editor.current }),
     });
     const pointer = mapPointer(surface, answering, () => {
@@ -368,6 +373,7 @@ export default function PlanfriMap(props: Props) {
           onNetwork={(state) => states.current.set("data-transit-network", state)}
         />
       )}
+      {map && streets && <GlStreets map={map} pointerRef={streetsPointer} streets={streets} active={!standby} layOut={layOut} />}
       {map && !frame && <ScaleBar surface={map.surface} standby={standby} />}
     </div>
   );

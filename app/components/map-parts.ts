@@ -7,6 +7,8 @@ import { lazyPart } from "./lazy-part";
 
 /** The transit layer. */
 export const transitPart = lazyPart(() => import("./gl-transit-layer"));
+/** Streets drawn to scale (street-layer.ts). */
+export const streetsPart = lazyPart(() => import("./gl-streets"));
 /** A drawing's editor, on a drawing map. */
 export const editorPart = lazyPart(() => import("./map-editor"));
 /** OpenStreetMap's candidates, for moderators. */

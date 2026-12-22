@@ -88,6 +88,8 @@ export type TileHeader = {
      * 24px units) and box.
      */
     placed: number[];
+    /** By its index, the boxes a street's name takes along the street close in (vector/labels.ts's `Placed`). */
+    chains?: Record<number, number[]>;
   }[];
   /**
    * Each label's name, layer and anchor: the map hides those its groups

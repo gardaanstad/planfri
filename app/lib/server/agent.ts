@@ -10,6 +10,7 @@ import { plansOf } from "../plans";
 import { llmsText, projectMarkdown } from "../project-markdown";
 import { formatResearch, projectResearch } from "../research-json";
 import { readOpenProjects } from "./open-data";
+import { lacksSections } from "../street";
 import { serverNow } from "./clock";
 import { projectSnapshot } from "./project-snapshot";
 import { readRouteProject } from "./share";
@@ -82,8 +83,9 @@ export async function readProjectResearch(param: string) {
       : project.geometry.length === 1
         ? "a dot on the map: a `drawing` may replace it"
         : `drawn as ${project.geometryType === "line" ? "a line" : "an area"}`;
+  const sections = lacksSections(project) ? "; no cross-section" : "";
   return {
-    head: `${project.title}, ${siteURL()}/prosjekt/${project.slug ?? project.id} (${drawn})`,
+    head: `${project.title}, ${siteURL()}/prosjekt/${project.slug ?? project.id} (${drawn}${sections})`,
     json: formatResearch(projectResearch(project, snapshot.open(), siteURL())),
   };
 }

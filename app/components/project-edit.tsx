@@ -410,16 +410,20 @@ export function EditBar({
                 {fields[id].label}
               </span>
               <span className="mt-0.5 flex flex-col gap-0.5 text-ui leading-snug wrap-anywhere">
-                <del className="text-muted decoration-muted/50">
-                  {fields[id].show(edit.original, title)}
-                </del>
+                {!fields[id].change && (
+                  <del className="text-muted decoration-muted/50">
+                    {fields[id].show(edit.original, title)}
+                  </del>
+                )}
                 <ins className="flex items-baseline gap-1.5 font-medium text-ink no-underline">
                   <ArrowRight
                     size={12}
                     className="shrink-0 translate-y-px self-center text-accent"
                     aria-label="til"
                   />
-                  <span className="min-w-0">{fields[id].show(finalize(edit.draft), title)}</span>
+                  <span className="min-w-0">
+                    {fields[id].change?.(edit.original, finalize(edit.draft)) ?? fields[id].show(finalize(edit.draft), title)}
+                  </span>
                 </ins>
               </span>
             </button>

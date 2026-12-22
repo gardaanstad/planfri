@@ -28,6 +28,8 @@ export const snapMinZoom = 9;
 const tileZoomFor = (zoom: number) =>
   Math.max(snapMinZoom - 1, Math.min(14, Math.round(zoom) - 1));
 const extent = 4096;
+/** How far past a tile's edge its shapes go before they're cut, in its own units. */
+const tileMargin = 60;
 const retryAfter = 30_000;
 // Specs run without OpenFreeMap (see playwright.config.ts), so the map
 // under a spec's clicks never changes with the world's.
@@ -66,11 +68,13 @@ function transportKind(properties: VectorTileFeature["properties"]): Kind | null
     case "path":
       return subclass === "platform" || subclass === "corridor"
         ? null
-        : { family: "road", rank: 0 };
+        : { family: "road", rank: subclass === "pedestrian" ? 1 : 0 };
   }
   return null;
 }
 const outlineLayers = new Set(["building", "landuse", "park", "water"]);
+/** Ground that's a place of its own to draw, not a district's whole land use. */
+const grounds = new Set(["school", "university", "kindergarten", "college", "hospital", "stadium", "pitch", "playground", "cemetery", "zoo", "military", "quarry", "railway", "track", "theme_park", "bus_station"]);
 
 function plannedKind({ kind, mode }: OsmLine): Kind {
   if (kind === "rail") return { family: "rail", rank: mode === "tram" ? 2 : 3 };
@@ -103,6 +107,13 @@ export function readTile(
       const feature = layer.feature(i);
       if (outline) {
         if (feature.type !== 3) continue;
+        const kind = name === "building" ? "building" : name === "water" ? "water" : name === "park" || grounds.has(String(feature.properties.class)) ? "ground" : null;
+        // Whole, to take as it is; one cut where the tile ends is whole in the next.
+        const past = (value: number) => value <= -tileMargin || value >= layer.extent + tileMargin;
+        if (kind)
+          for (const ring of feature.loadGeometry())
+            if (ring.length > 3 && !ring.some((point) => past(point.x) || past(point.y)))
+              network.addArea({ kind, ...(kind === "ground" && { sort: name === "park" ? "park" : String(feature.properties.class) }), ring: ring.slice(0, -1).map(world) });
         // A shape cut at the tile's edge gains sides along it that aren't
         // there: leave out what lies wholly past the edge, which the next
         // tile holds.

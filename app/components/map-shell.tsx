@@ -328,7 +328,7 @@ export default function MapShell({
       )}
       {blocked && <MapBlocked docked={docked} />}
       {legend && !compact && !blocked && (
-        <MapLegend offset={legendOffset} uncertain={legendUncertain} transit={legendTransit} tone={theme === "dark" && layer === "standard" ? "dark" : "light"} />
+        <MapLegend offset={legendOffset} uncertain={legendUncertain} transit={legendTransit} streets={Boolean(props.streets?.onPress)} tone={theme === "dark" && layer === "standard" ? "dark" : "light"} />
       )}
       {controlsContainer === undefined
         ? controls

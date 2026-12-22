@@ -8,7 +8,7 @@ import {
   useState,
 } from "react";
 import { cx } from "../lib/cn";
-import styles from "./year-slider.module.css";
+import styles from "./slider.module.css";
 
 // How long each year shows while playing.
 const stepTime = 800;

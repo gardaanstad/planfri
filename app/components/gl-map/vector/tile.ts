@@ -244,18 +244,20 @@ function layOut(steps: TileStep[], batches: BatchTable, order?: LabelOrder) {
     const byBatch = grouped(step.placed, (placed) => batches.ofText(placed.candidate.layer));
     const texts = byOrder(byBatch.keys(), batches.batches).map((batch) => ({ batch, placed: byBatch.get(batch)! }));
     const placed: number[] = [];
+    const chains: Record<number, number[]> = {};
     for (const text of texts)
-      for (const { candidate, anchor, box, others = [] } of text.placed) {
+      for (const { candidate, anchor, box, chain, others = [] } of text.placed) {
         let label = labelIndex.get(candidate);
         if (label === undefined) {
           label = labels.length;
           labelIndex.set(candidate, label);
           labels.push({ name: candidate.text, layer: candidate.layer.id, x: anchor.x, y: anchor.y, ...(order && { order: order(candidate) }) });
         }
+        if (chain) chains[label] = chain;
         placed.push(label, tenth(box[0]), tenth(box[1]), tenth(box[2]), tenth(box[3]), others.length);
         for (const { shift, box: other } of others) placed.push(tenth(shift[0]), tenth(shift[1]), tenth(other[0]), tenth(other[1]), tenth(other[2]), tenth(other[3]));
       }
-    return { zoom: step.zoom, texts, placed };
+    return { zoom: step.zoom, texts, placed, ...(Object.keys(chains).length && { chains }) };
   });
   return { labels, labelIndex, steps: laid };
 }
@@ -297,7 +299,7 @@ export function buildTile(geometry: TileGeometry, steps: TileStep[], batches: Ba
         },
       })),
     );
-  return tile.done(headerOf(geometry, { fills: [], lines: [], labels, steps: laid.map(({ zoom, placed }) => ({ zoom, texts: [], placed })) }, order));
+  return tile.done(headerOf(geometry, { fills: [], lines: [], labels, steps: laid.map((step) => ({ ...step, texts: [] })) }, order));
 }
 
 /** A letter by its place in the atlas, for the number it has among them all (`Manifest.letters`). */

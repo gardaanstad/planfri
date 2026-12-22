@@ -15,6 +15,7 @@ export default function MapLegend({
   offset,
   uncertain,
   transit,
+  streets = false,
   tone,
 }: {
   offset?: { top?: number | string; left?: number | string };
@@ -22,6 +23,8 @@ export default function MapLegend({
   uncertain?: boolean;
   /** The transit layer's look: the railways being built; in the speed view, its limits' colours, slow to fast, too. */
   transit?: "lines" | "speeds";
+  /** Gatebilde is on: last, what the streets' ground is. */
+  streets?: boolean;
   tone: BaseTone;
 }) {
   // A sample of a line as the map draws it (see `projectLayers`): a road a
@@ -176,6 +179,7 @@ export default function MapLegend({
       </span>
       {transit === "lines" && <LineKey />}
       {transit === "speeds" && <SpeedKey tone={tone} />}
+      {streets && <StreetKey />}
     </div>
   );
 }
@@ -229,6 +233,36 @@ function SpeedKey({ tone }: { tone: BaseTone }) {
         Ikke registrert
       </span>
       <BuildingRow />
+    </span>
+  );
+}
+
+/** Gatebilde's key: the streets' ground, as the lanes are drawn on it, and a planned street's outline. */
+function StreetKey() {
+  const grounds: [string, string][] = [
+    ["Fortau", "bg-street-walk"],
+    ["Sykkelfelt", "bg-street-cycle"],
+    ["Kollektivfelt", "bg-street-bus"],
+    ["Kjørefelt", "bg-street-asphalt"],
+    ["Parkering", "bg-street-parking"],
+    ["Grønt", "bg-street-green"],
+  ];
+  return (
+    <span className="flex flex-col gap-1.5 border-t border-border px-3 py-2.5" data-legend-streets="">
+      {grounds.map(([label, fill]) => (
+        <span key={label} className="flex items-center gap-2">
+          <span className={cx("h-2.5 w-[26px] shrink-0 rounded-xs ring-1 ring-ink/10 ring-inset", fill)} aria-hidden="true" />
+          {label}
+        </span>
+      ))}
+      <span className="flex items-center gap-2">
+        <span className="h-2.5 w-[26px] shrink-0 border-y border-dashed border-street-wall bg-street-asphalt/15" aria-hidden="true" />
+        Tunnel
+      </span>
+      <span className="flex items-center gap-2">
+        <span className="h-2.5 w-[26px] shrink-0 rounded-xs border-y-2 border-accent bg-street-asphalt/40" aria-hidden="true" />
+        Planlagt gate
+      </span>
     </span>
   );
 }

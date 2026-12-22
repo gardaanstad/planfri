@@ -42,6 +42,8 @@ export const everyonesPrefixes = [
   "/images/",
   "/_image",
   "/delingsbilde",
+  // OpenStreetMap's streets by tile (/api/gater?t=), the same for everyone.
+  "/api/gater",
 ];
 const projectList = "/api/projects";
 

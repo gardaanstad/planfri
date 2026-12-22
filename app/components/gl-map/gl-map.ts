@@ -19,7 +19,9 @@ import type { ImagePlacement } from "./images";
 import type { Mark } from "./label-layer";
 import type { Drawn } from "./renderer";
 import type { Geometry, ProjectDot, ProjectStroke } from "./shapes";
+import type { StreetGroup, StreetLook } from "./streets";
 import type { TransitEdge, TransitKind, TransitLook } from "./transit";
+import type { StreetMesh } from "../../lib/street-draw";
 
 export type GlMapEvent =
   | "movestart"
@@ -539,6 +541,25 @@ export class GlMap {
   /** How the transit network shows: its tone, stepped back, lines brought out. */
   setTransitLook(look: TransitLook) {
     this.show({ type: "transitLook", look });
+  }
+
+  /** A group's streets as last given, by key. */
+  private streetsGiven = new Map<StreetGroup, Map<string, StreetMesh>>();
+  /**
+   * Streets drawn to scale, by group (gl-streets.ts): told only the meshes
+   * new or changed, and the keys of those it keeps, each uploaded once. The
+   * page keeps its own, to give again to a map made afresh.
+   */
+  setStreets(group: StreetGroup, meshes: StreetMesh[]) {
+    const before = this.streetsGiven.get(group) ?? new Map<string, StreetMesh>();
+    const given = new Map(meshes.map((mesh) => [mesh.key, mesh]));
+    const fresh = meshes.filter((mesh) => before.get(mesh.key) !== mesh);
+    this.streetsGiven.set(group, given);
+    if (!fresh.length && given.size === before.size) return;
+    this.show({ type: "streets", group, keys: [...given.keys()], meshes: fresh });
+  }
+  setStreetLook(look: StreetLook) {
+    this.show({ type: "streetLook", look });
   }
 
   /** What each overlay draws over the base map, bottom first: its shapes, and the strokes and dots it draws them with. */

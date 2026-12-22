@@ -7,10 +7,14 @@
 import type { ReactNode } from "react";
 import type { ListProject, Point, ViewBounds } from "../lib/data";
 import type { SectionLine } from "../lib/entur";
+import type { Junction } from "../lib/junction";
+import type { CrossSection } from "../lib/street";
+import type { OpenStreet } from "../lib/street-view";
 import type { MapView } from "../lib/explore-state";
 import type { SnapStatus } from "../lib/osm-snap-source";
 import type { MapLayer } from "./base-style";
 import type { TransitLine, TransitMode } from "../lib/transit";
+import type { DrawTool, FoundShapes } from "./map-draw-tools";
 import type { PointPick } from "./map-editor";
 import type { OsmLine } from "./map-osm";
 
@@ -77,6 +81,52 @@ export type TransitLayer = {
   /** Lines brought out while nothing else brings any out: a picked stretch's. */
   kept?: string[] | null;
 };
+
+/**
+ * Streets drawn to scale (lib/street-geometry.ts): OpenStreetMap's, lane by
+ * lane, in Gatebilde and round an open street project; projects' planned
+ * layouts laid along their lines; and an open project's street, its
+ * sections' cuts marked. Absent, none of it.
+ */
+export type StreetLayer = {
+  /** OpenStreetMap's streets, lane by lane, close in. */
+  lanes: boolean;
+  /** A project's street, as its page or its editor has it: planned or as it is today. */
+  open?: OpenStreet;
+  /** The other projects' planned layouts, laid along their lines over today's streets. */
+  plans: StreetPlan[];
+  /** The street picked (its panel open): its way outlined, and where its section is cut marked. */
+  picked?: StreetPicked | null;
+  /** Projects drawn as lines: those that follow a street laid out step aside with its own. */
+  projects?: readonly { id: string; geometry: Point[]; geometryType: "area" | "line" }[];
+  /** A press on a street, after projects and transit had their turn; without it, streets aren't named under the pointer either. */
+  onPress?: (press: StreetPress) => void;
+  /** How the streets in view are coming along. */
+  onStatus?: (status: StreetStatus) => void;
+  /** The open street's marks can be dragged along its line (`moveMark`): where it's edited. */
+  movable?: boolean;
+  /** Whether any of `plans` lies in view, as the map comes to rest. */
+  onPlansInView?: (some: boolean) => void;
+};
+/** Where a street was picked, and its section there: where on the street's middle line it's cut, the way it's looked along and how far it reaches to each side, in metres. */
+export type StreetPicked = { way: number; at: Point; foot: Point; bearing: number; from: number; to: number };
+/** A project's line, `[lat, lng]`, its sections, each one's planned layout (`after`) laid along the stretch nearest its cut, and its planned intersections over them. */
+export type StreetPlan = {
+  projectId: string;
+  /** Its project's title, that says which road it's about. */
+  title?: string;
+  line: Point[];
+  sections: Pick<CrossSection, "id" | "at" | "bearing" | "from" | "after" | "afterDecks">[];
+  junctions: Pick<Junction, "id" | "at" | "after">[];
+};
+export type StreetPress = {
+  /** The OpenStreetMap way pressed. */
+  way: number;
+  /** Where, `[lat, lng]`. */
+  at: Point;
+};
+/** `far`: zoomed out past where streets are drawn; `error`: OpenStreetMap didn't answer. */
+export type StreetStatus = "far" | "loading" | "ready" | "error";
 
 /** A switchable layer in the layer menu, such as the OSM mode. */
 export type MapOverlay = {
@@ -184,6 +234,8 @@ export type DrawingProps = {
   extendFrom?: number | null;
   /** The drawing's selected points, by index. */
   pickedPoints?: readonly number[];
+  /** The one picked was pressed, not just drawn: a corner has a handle that rounds it. */
+  roundable?: boolean;
   /**
    * A point clicked: alone, with Shift (it and those between it and the
    * last one picked) or with Ctrl or ⌘ (in or out of the selection). Null
@@ -196,6 +248,20 @@ export type DrawingProps = {
    * further along a line follows it there; Alt held draws freely.
    */
   snap?: boolean;
+  /** How it's drawn: point by point, or with a tool that makes a whole shape. */
+  drawTool?: DrawTool;
+  /** Such a tool has made its shape. */
+  onDrawDone?: () => void;
+  /** The map's own shapes where it was pressed, with the tool that takes them. */
+  onMapShapes?: (found: FoundShapes) => void;
+  /** What the drawing would become, shown over it. */
+  proposed?: readonly Point[] | null;
+  /**
+   * Something along the drawing is edited, not the drawing: its line is thin
+   * and its points gone till the pointer is by it; a press on it on touch
+   * asks for it back (`onPointPick` with null).
+   */
+  quiet?: boolean;
   /** Whether what snapping needs for the view is there yet. */
   onSnapStatus?: (status: SnapStatus) => void;
 };
@@ -236,6 +302,8 @@ export type EngineProps = DrawingProps & {
    */
   selectedGroup?: string[];
   onSelect?: (id: string | null) => void;
+  /** Streets drawn to scale: OpenStreetMap's lane by lane, planned layouts, sections' cuts. */
+  streets?: StreetLayer;
   /** A right click on the map: the point under it, and where on screen. */
   onContextMenu?: (at: MapContextMenuAt) => void;
   /** A preview (an embed's, a suggestion's), framed on its projects as it opens; the explorer's view is left alone. */

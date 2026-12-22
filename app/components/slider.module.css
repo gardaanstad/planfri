@@ -1,6 +1,7 @@
 /*
- * Tidsreise's slider: a thin track in the switch's colours (passed years in
- * the accent, the rest as an off switch) and its knob, over a hit area the
+ * A slider (Tidsreise's years, where along a street its section is cut): a
+ * thin track in the switch's colours (what's passed in the accent, up to
+ * `--fill`, the rest as an off switch) and its knob, over a hit area the
  * full 44px of the row. Nothing eases.
  */
 .range {
@@ -47,7 +48,7 @@
   margin-top: -6px;
   border: 1px solid var(--color-border-strong);
   border-radius: 9999px;
-  background: var(--color-surface);
+  background: var(--slider-knob, var(--color-surface));
   box-shadow: var(--shadow-xs);
 }
 
@@ -57,7 +58,7 @@
   height: 1rem;
   border: 1px solid var(--color-border-strong);
   border-radius: 9999px;
-  background: var(--color-surface);
+  background: var(--slider-knob, var(--color-surface));
   box-shadow: var(--shadow-xs);
 }
 

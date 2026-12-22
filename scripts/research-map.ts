@@ -1040,7 +1040,7 @@ async function layerDrawing(url: string, where: string | undefined, facts: Drawi
 
 // ------------------------------------------------------------------ NVDB
 
-const nvdbApi = "https://nvdbapiles.atlas.vegvesen.no";
+export const nvdbApi = "https://nvdbapiles.atlas.vegvesen.no";
 type NvdbObject = {
   id: number;
   egenskaper?: { navn: string; verdi?: unknown }[];
@@ -1051,7 +1051,7 @@ const nvdbProps = (object: NvdbObject) =>
   Object.fromEntries((object.egenskaper ?? []).filter((e) => e.verdi !== undefined).map((e) => [e.navn, e.verdi])) as Record<string, unknown>;
 
 /** WKT's lines or rings, as `[lat, lng]` (NVDB gives latitude first in EPSG:4326). */
-function wktParts(wkt: string): { lines: Point[][]; rings: Point[][] } {
+export function wktParts(wkt: string): { lines: Point[][]; rings: Point[][] } {
   const body = wkt.replace(/^\w+(\s+Z)?\s*/i, "");
   const groups = [...body.matchAll(/\(([^()]+)\)/g)].map((m) =>
     m[1].split(",").map((pair) => pair.trim().split(/\s+/).slice(0, 2).map(Number) as Point),

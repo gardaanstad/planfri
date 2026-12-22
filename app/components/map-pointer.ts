@@ -2,14 +2,16 @@
  * What the pointer does over the map, whichever engine draws it: what lies
  * under it is read once a frame, by what answers it, topmost first: the
  * projects (map-project-layer.ts), OpenStreetMap's candidates (map-osm.ts),
- * then the transit layer (transit-pointer.ts). On a drawing map, its editor
- * takes the presses (map-editor.ts).
+ * then the transit layer (transit-pointer.ts), or without it the streets
+ * (street-layer.ts). On a drawing map, its editor takes the presses
+ * (map-editor.ts).
  */
 import type { DrawingEditor } from "./map-editor";
 import type { OsmCandidates } from "./map-osm";
 import { type ProjectLayer, quietFocus } from "./map-project-layer";
 import type { MapSurface } from "./map-surface";
 import type { XY } from "./map-view";
+import type { StreetPointer } from "./street-layer";
 import type { TransitPointer } from "./transit-pointer";
 
 /** What answers the pointer, each while it's there. */
@@ -17,6 +19,7 @@ export type Answering = {
   projects: ProjectLayer | null;
   candidates: OsmCandidates | null;
   transit: TransitPointer | null;
+  streets: StreetPointer | null;
   /** On a drawing map only: null until its code is in. */
   editor?: DrawingEditor | null;
 };
@@ -36,12 +39,14 @@ export function mapPointer(
   let frame = 0;
   const read = () => {
     frame = 0;
-    const { projects, candidates, transit } = answering();
+    const { projects, candidates, transit, streets } = answering();
     const hit = (pointer && projects?.pointer.at(pointer)) || null;
     const line = (pointer && !hit && candidates?.pointer.at(pointer)) || null;
     projects?.pointer.hover(hit, pointer);
     candidates?.pointer.hover(line, pointer);
     transit?.hover(hit || line ? null : pointer);
+    // The streets under all of them; the transit layer, while it's on, takes what they leave.
+    streets?.hover(hit || line || transit ? null : pointer);
     container.classList.toggle("is-over-project", Boolean(hit || line));
   };
   const local = (event: MouseEvent): XY => {
@@ -74,10 +79,11 @@ export function mapPointer(
     dragStart() {
       dragging = true;
       unread();
-      const { projects, candidates, transit } = answering();
+      const { projects, candidates, transit, streets } = answering();
       projects?.pointer.hover(null, null);
       candidates?.pointer.hover(null, null);
       transit?.hover(null);
+      streets?.hover(null);
     },
     dragEnd() {
       dragging = false;
@@ -97,13 +103,15 @@ export function mapPointer(
     click(at: XY, event: MouseEvent) {
       // Groups, a vehicle's card and the drawing's handles take their own.
       if (event.target !== canvas) return;
-      const { projects, candidates, transit, editor } = answering();
+      const { projects, candidates, transit, streets, editor } = answering();
       // Drawing, a press draws, or takes the line from OpenStreetMap under it.
       if (editor !== undefined) return editor?.click(at, event.altKey);
       const hit = projects?.pointer.at(at);
       const line = hit ? null : candidates?.pointer.at(at);
       if (hit) projects?.pointer.press(hit);
       else if (line) candidates?.pointer.press(line);
+      // A street, while the transit layer's off (on, it takes every press).
+      else if (!transit && streets?.press(at)) return;
       else {
         onMiss();
         return transit?.press(at);

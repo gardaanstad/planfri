@@ -17,6 +17,7 @@ export type Layer =
   | "users"
   | "account"
   | "transit"
+  | "street"
   | "entry"
   | "project"
   | "profile"
@@ -34,6 +35,7 @@ const layerOrder = (entryOverProject: boolean): Layer[] => [
   "users",
   "account",
   "transit",
+  "street",
   ...(entryOverProject ? ["project", "entry"] as const : ["entry", "project"] as const),
   "profile",
   "editor",

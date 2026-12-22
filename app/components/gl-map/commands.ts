@@ -4,11 +4,13 @@
  * own thread (engine.ts).
  */
 import type { Tone } from "../../lib/baked-tiles";
+import type { StreetMesh } from "../../lib/street-draw";
 import type { PageImage } from "./atlas";
 import type { Camera } from "./camera";
 import type { ImagePlacement } from "./images";
 import type { Mark } from "./label-layer";
 import type { Geometry, ProjectDot, ProjectStroke } from "./shapes";
+import type { StreetGroup, StreetLook } from "./streets";
 import type { TransitEdge, TransitKind, TransitLook } from "./transit";
 
 export type Command =
@@ -31,6 +33,10 @@ export type Command =
   | { type: "transit"; edges: TransitEdge[] | null; kind: TransitKind }
   /** How the transit network shows: its tone, stepped back, lines brought out. */
   | { type: "transitLook"; look: TransitLook }
+  /** A group of streets drawn to scale (streets.ts): its meshes kept, by key, and those new or changed. */
+  | { type: "streets"; group: StreetGroup; keys: string[]; meshes: StreetMesh[] }
+  /** How the base map shows under them. */
+  | { type: "streetLook"; look: StreetLook }
   /** Images the page drew for it to place (the transit layer's stations, names and badges), handed over. */
   | { type: "images"; images: PageImage[] }
   /** Where they go: over the base map and its labels, under the projects. */

@@ -269,6 +269,9 @@ const outlinesOf = () =>
     counties: Object.entries(countyShapes).map(([name, shape]) => ({ name, outline: decode(shape) })),
   });
 
+/** Whether a point lies in mainland Norway or its islands, or within `km` of them. */
+export const inOrNear = (point: Point, km: number) => outlinesOf().counties.some(({ outline }) => inside(outline, point) || edgeDistance(outline, point, km) < km);
+
 /**
  * The one a point lies in; where simplified outlines overlap, the one it's
  * furthest inside. Else, given a `reach` in km, the nearest that close.

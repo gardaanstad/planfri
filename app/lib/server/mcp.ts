@@ -4,6 +4,7 @@ import { projectPlace, statusOrder } from "../data";
 import { filterOpenData, parseOpenDataFilters, unknownFilterText } from "../open-data";
 import { markdownHref } from "../project-markdown";
 import { shareFacts } from "../share";
+import { lacksSections } from "../street";
 import { readOpenProjects } from "./open-data";
 import { readProjectMarkdown, readProjectResearch } from "./agent";
 
@@ -38,6 +39,11 @@ const tools = [
         },
         place: { type: "string", description: "A county or city: Oslo, Bergen, Vestland, Trøndelag …" },
         bbox: { type: "string", description: "west,south,east,north in degrees." },
+        missing: {
+          type: "string",
+          enum: ["cross_sections"],
+          description: "Only projects without it: cross_sections, streets and roads that show no cross-section (gatesnitt) yet, those being built or planned first.",
+        },
         limit: { type: "integer", minimum: 1, maximum: 200, default: 25 },
       },
     },
@@ -81,7 +87,11 @@ async function searchProjects(args: Record<string, unknown>) {
   const limit = Math.min(Math.max(Number(args.limit) || 25, 1), 200);
   const filters = parseOpenDataFilters(params);
   if (filters.unknown) return text(unknownFilterText(filters.unknown), true);
-  const found = filterOpenData(await readOpenProjects(), filters);
+  let found = filterOpenData(await readOpenProjects(), filters);
+  if (args.missing === "cross_sections") {
+    const order = ["construction", "planned", "proposed", "completed"];
+    found = found.filter(lacksSections).sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status));
+  }
   const site = siteURL();
   if (!found.length) return text("Ingen prosjekter passer.");
   const lines = found.slice(0, limit).map(

@@ -19,7 +19,7 @@ import {
   withEvents,
 } from "../lib/data";
 import { cx } from "../lib/cn";
-import { addChip } from "../lib/ui";
+import { addChip, smallTool } from "../lib/ui";
 import {
   addPhase,
   appendStep,
@@ -86,13 +86,6 @@ function thisMonth() {
   const now = new Date();
   return `${now.getMonth() + 1}.${now.getFullYear()}`;
 }
-
-/** A step's control in the details: a small icon button. */
-const stepTool = cx(
-  "inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-muted",
-  "hover:bg-ink/[0.05] hover:text-ink disabled:pointer-events-none disabled:opacity-35",
-  "focus-visible:ring-2 focus-visible:ring-accent outline-none pointer-coarse:size-10",
-);
 
 /**
  * A project's timeline, edited as it shows: dates typed where they read,
@@ -413,7 +406,7 @@ export default function TimelineInput({
                   </label>
                   <button
                     type="button"
-                    className={stepTool}
+                    className={smallTool}
                     aria-label={`Flytt ${names[index]} tidligere`}
                     data-tooltip="Tidligere"
                     disabled={index === 0}
@@ -423,7 +416,7 @@ export default function TimelineInput({
                   </button>
                   <button
                     type="button"
-                    className={stepTool}
+                    className={smallTool}
                     aria-label={`Flytt ${names[index]} senere`}
                     data-tooltip="Senere"
                     disabled={index === steps.length - 1}

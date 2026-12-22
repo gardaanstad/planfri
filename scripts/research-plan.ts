@@ -72,6 +72,14 @@ const plansDir = join(cacheDir, "plans");
 
 // ------------------------------------------------------------ fetching
 
+/** The Internet Archive's newest copy of a page or file its site has taken down. */
+export async function archivedCopy(url: string): Promise<string | undefined> {
+  const response = await fetch(`https://archive.org/wayback/available?url=${encodeURIComponent(url.replace(/#.*$/, ""))}`, { headers: { "User-Agent": userAgent }, signal: AbortSignal.timeout(15_000) }).catch(() => undefined);
+  const found = response?.ok ? ((await response.json()) as { archived_snapshots?: { closest?: { available?: boolean; timestamp?: string } } }).archived_snapshots?.closest : undefined;
+  // `id_`: the file itself, without the archive's frame.
+  return found?.available && found.timestamp ? `https://web.archive.org/web/${found.timestamp}id_/${url}` : undefined;
+}
+
 /** A source's file: a URL downloaded once (any size), or a file as it is. */
 async function sourceFile(source: string): Promise<string> {
   if (!/^https?:\/\//.test(source)) {
@@ -83,7 +91,13 @@ async function sourceFile(source: string): Promise<string> {
   const file = join(plansDir, "files", `${hash(source)}${ext}`);
   if (existsSync(file) && statSync(file).size > 0) return file;
   const response = await fetch(source, { headers: { "User-Agent": userAgent }, signal: AbortSignal.timeout(300_000) });
-  if (!response.ok) throw new Error(`${new URL(source).host} answered ${response.status} for ${source}`);
+  // Oslo's case site sends a file to its error or login page: closed to the public, or asked for too many of late.
+  if (response.redirected && /\/(feil|logginn)\.asp/i.test(response.url))
+    throw new Error(`${new URL(source).host} won't give out this file: it isn't public, or the site has had enough of us for now (after a dozen files or so). Go on with what you have, and try it once more in ten minutes`);
+  if (!response.ok) {
+    const copy = [404, 410].includes(response.status) ? await archivedCopy(source) : undefined;
+    throw new Error(`${new URL(source).host} answered ${response.status} for ${source}${copy ? `; the Internet Archive has a copy, which may be opened and be the source: ${copy}` : ""}`);
+  }
   const bytes = Buffer.from(await response.arrayBuffer());
   const type = response.headers.get("content-type") ?? "";
   if (/text\/html/.test(type) || bytes.subarray(0, 64).toString().trimStart().startsWith("<"))
@@ -98,7 +112,11 @@ async function sourceFile(source: string): Promise<string> {
 
 type Mupdf = typeof import("mupdf");
 let mupdfModule: Promise<Mupdf> | undefined;
-const mupdf = () => (mupdfModule ??= import("mupdf"));
+const mupdf = () => {
+  // Its warnings about a drawing's fonts, by the hundred, aren't the agent's.
+  (globalThis as Record<string, unknown>)["$libmupdf_wasm_Module"] ??= { print: () => {}, printErr: () => {} };
+  return (mupdfModule ??= import("mupdf"));
+};
 
 const isPdf = (file: string) => readFileSync(file).subarray(0, 4).toString("latin1") === "%PDF";
 
@@ -224,10 +242,13 @@ export async function planPages(source: string, words: string[] = []): Promise<s
       .map((line) => line.trim())
       .filter(Boolean);
     if (wanted.length) {
-      const hits = lines.filter((line) => wanted.some((word) => line.toLocaleLowerCase("nb").includes(word)));
+      // An average, a paragraph and a detail aren't a section: gjennomsnitt, avsnitt, utsnitt.
+      const said = (line: string) => line.toLocaleLowerCase("nb").replace(/(gjennom|av|ut)snitt\w*/g, "");
+      const hits = lines.filter((line) => wanted.some((word) => said(line).includes(word)));
       if (hits.length) out.push(`  page ${i + 1} (${size}): ${hits.slice(0, 4).map((line) => line.slice(0, 100)).join(" | ")}`);
     } else if (i < 60) out.push(`  page ${i + 1} (${size}): ${lines.slice(0, 2).join(" | ").slice(0, 110) || "(no text: a picture or a map)"}`);
   }
+  if (wanted.length && out.length === 1) out.push("  No page's text holds those words. A drawing's lettering is often outlines, no text: look through the pages with --pages --out <png>");
   return out.join("\n");
 }
 
@@ -243,6 +264,7 @@ export async function planText(source: string, page?: number): Promise<string> {
   const out: string[] = [];
   for (let i = first; i <= last && i <= count; i++)
     out.push(`--- page ${i} of ${count}\n${doc.loadPage(i - 1).toStructuredText("preserve-whitespace").asText().trim()}`);
+  if (last < count && last !== first) out.push(`[pages ${first}–${last} of ${count}; --page N for another, --find <words> for which]`);
   return out.join("\n\n");
 }
 

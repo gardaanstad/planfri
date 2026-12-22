@@ -77,7 +77,7 @@ export function shareImagePath(project: Pick<Project, "id" | "updated">) {
   return `/delingsbilde/${encodeURIComponent(project.id)}?v=${shareVersion(project)}`;
 }
 // Raised when the image is drawn differently, so cached copies are redrawn.
-const drawing = 2;
+const drawing = 3;
 export const shareVersion = (
   project: Pick<Project, "updated">,
   now = new Date(),

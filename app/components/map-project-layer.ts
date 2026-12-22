@@ -46,6 +46,7 @@ import {
 import { mapTooltip } from "./map-tooltip";
 import { placeOverBox, placeStandIn, standInLayer, standInPane } from "./map-stand-ins";
 import type { MapSurface } from "./map-surface";
+import type { LaidOut } from "./street-layer";
 
 /** Focus as a press gives it: no ring shown, nothing scrolled. */
 export const quietFocus = (element: HTMLElement | null | undefined) =>
@@ -112,6 +113,13 @@ export type ProjectLayer = {
   selectGroup: (ids: ReadonlySet<string>) => void;
   /** Drawn as the selected one, e.g. while its list card is hovered. */
   highlight: (id: string | null) => void;
+  /**
+   * Those whose street is laid out on the map (street-layer.ts): their
+   * lines, which would lie over its middle, aren't drawn. They answer the
+   * pointer as before, and the keyboard's focus rings them. Nor are those
+   * that run along such a street, but while one's open or hovered.
+   */
+  layOut: (ids: LaidOut) => void;
   /** Feature state set afresh, after a style that came back new. */
   restate: () => void;
   destroy: () => void;
@@ -128,6 +136,7 @@ export function createProjectLayer(
     selected: string | null;
     group: ReadonlySet<string>;
     highlighted: string | null;
+    laidOut: LaidOut;
     onSelect: (id: string) => void;
     /** The dots and groups as now placed, for the base map's labels to keep clear of. */
     onMarks: (marks: ProjectMarks) => void;
@@ -139,6 +148,7 @@ export function createProjectLayer(
   let selectedId = options.selected;
   let group: ReadonlySet<string> = options.group;
   let highlightedId = options.highlighted;
+  let laidOut: LaidOut = options.laidOut;
   // The alignment or dot under the pointer, drawn as its card's hover draws it.
   let pointedId: string | null = null;
 
@@ -306,7 +316,7 @@ export function createProjectLayer(
   // inside, among those shown.
   const candidates = function* () {
     for (const entry of drawn.values())
-      yield { drawn: entry, shape: entry.shape.tier, dot: entry.dotState.tier, grown: entry.dotState.grown, order: entry.order };
+      yield { drawn: entry, shape: entry.shape.tier || (showsShape(entry) ? Tier.Base : Tier.Hidden), dot: entry.dotState.tier, grown: entry.dotState.grown, order: entry.order };
   };
   let hovered: Hit | null = null;
   // A project opened under the pointer, whose tooltip waits for the
@@ -459,10 +469,12 @@ export function createProjectLayer(
   /** Whether a project is drawn over the rest: open, or hovered unless a proposal. */
   const isUp = (id: string, project: ListProject) =>
     isSelected(id) || (project.status !== "proposed" && (id === highlightedId || id === pointedId));
+  /** Whether a project shows as its shape, if only as the street laid out along it. */
+  const showsShape = (entry: Entry) => Boolean(entry.shapeButton && !entry.shapeButton.hidden);
   /** Sets a project's feature state for whether it shows, and how. */
   const drawAs = (
     entry: Entry,
-    shapeShown = entry.shape.tier !== Tier.Hidden,
+    shapeShown = showsShape(entry),
     dotShown = entry.dotState.tier !== Tier.Hidden,
   ) => {
     const id = entry.project.id;
@@ -470,10 +482,11 @@ export function createProjectLayer(
     const emphasized = selected || id === highlightedId || id === pointedId;
     const up = isUp(id, entry.project);
     const focused = id === focusedId;
+    const aside = !focused && (laidOut.get(id) === "own" || (laidOut.get(id) === "beside" && !emphasized));
     // Hovered, an alignment or dot brightens too; open, it keeps its colour.
     const lit = emphasized && !selected;
     setShape(entry, {
-      tier: !shapeShown ? Tier.Hidden : up ? Tier.Top : emphasized ? Tier.Raised : Tier.Base,
+      tier: !shapeShown || aside ? Tier.Hidden : up ? Tier.Top : emphasized ? Tier.Raised : Tier.Base,
       selected,
       lit,
       emphasized,
@@ -762,6 +775,11 @@ export function createProjectLayer(
       const previous = highlightedId;
       highlightedId = id;
       if (previous !== id) restyle(previous, id);
+    },
+    layOut(ids) {
+      const previous = laidOut;
+      laidOut = ids;
+      for (const id of new Set([...previous.keys(), ...ids.keys()])) if (previous.get(id) !== ids.get(id)) style(id);
     },
     // After a style that came back new, every feature's state again.
     restate() {

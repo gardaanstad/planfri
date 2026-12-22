@@ -14,6 +14,8 @@ import {
   projectPosts,
   unknownDeveloper,
 } from "./data";
+import { armSummary, hasJunctionLayout, junctionName, junctionSummary, roadSummary } from "./junction";
+import { type Lane, deckSummary, hasLayout, kindLabel, layoutOf, sectionLetter, totalText, widthText } from "./street";
 import {
   budgetDrift,
   budgetDriftText,
@@ -191,6 +193,34 @@ export function projectMarkdown(project: Project, context: MarkdownContext) {
   if (project.description.trim()) {
     out.push("", "## Om prosjektet", "", project.description.trim());
     if (project.descriptionSource) out.push("", `Kilde: ${project.descriptionSource}`);
+  }
+
+  // A street's sections: each layout's strips left to right, as seen along it.
+  const cuts = (project.crossSections ?? []).filter(hasLayout);
+  if (cuts.length) {
+    out.push("", "## Gatesnitt");
+    for (const [index, section] of cuts.entries()) {
+      out.push("", `### Snitt ${sectionLetter(index)}${section.name ? `: ${section.name}` : ""}`, "");
+      const strips = (lanes: readonly Lane[]) => lanes.map((lane) => `${kindLabel(lane).toLowerCase()} ${widthText(lane)}`).join(", ");
+      for (const [label, side] of [["I dag", "before"], ["Planlagt", "after"]] as const) {
+        const { lanes = [], decks = [] } = layoutOf(section, side) ?? {};
+        if (lanes.length) out.push(`- ${label} (${totalText(lanes)}, fra venstre): ${strips(lanes)}`);
+        for (const deck of decks) out.push(`- ${label}, ${deckSummary(deck)}: ${deck.tubes.map(strips).join(" | ")}`);
+      }
+      if (section.source) out.push(`- Kilde: ${section.source}`);
+    }
+  }
+
+  // Its intersections: each layout's arms by the compass.
+  const crossings = (project.junctions ?? []).filter(hasJunctionLayout);
+  if (crossings.length) {
+    out.push("", "## Kryss");
+    for (const [index, junction] of crossings.entries()) {
+      out.push("", `### ${junctionName(junction, index)}`, "");
+      for (const [label, layout] of [["I dag", junction.before], ["Planlagt", junction.after]] as const)
+        if (layout) out.push(`- ${label}: ${junctionSummary(layout)}`, ...layout.arms.map((arm) => `  - ${armSummary(arm)}`), ...(layout.roads ?? []).map((road) => `  - ${roadSummary(road)}`));
+      if (junction.source) out.push(`- Kilde: ${junction.source}`);
+    }
   }
 
   // Every dated step and the one it's in, in order: a phase may come more

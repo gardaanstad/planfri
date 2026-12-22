@@ -79,7 +79,7 @@ export function parseExploreState(
 }
 
 /** The query string ("?…", or "" when everything is default) for a state. */
-export function exploreSearch(state: ExploreState) {
+export function exploreSearch(state: ExploreState, street: [name: string, value: string][] = []) {
   const params = new URLSearchParams();
   if (state.query.trim()) params.set("q", state.query.trim());
   // Every status, or none chosen, is no filter.
@@ -99,6 +99,8 @@ export function exploreSearch(state: ExploreState) {
     const digits = zoom <= 13 ? 4 : zoom <= 16.5 ? 5 : 6;
     params.set("kart", `${center.map((degrees) => degrees.toFixed(digits)).join(",")},${Math.round(zoom * 100) / 100}`);
   }
+  // What an open project shows of its street (`lib/street-view.ts`).
+  for (const [name, value] of street) params.set(name, value);
   const search = params.toString().replaceAll("%2C", ",");
   return search ? `?${search}` : "";
 }
@@ -378,6 +380,32 @@ export function subscribeTransit(callback: () => void) {
     window.removeEventListener(transitEvent, callback);
     window.removeEventListener("storage", callback);
   };
+}
+
+const streetsEvent = "planfri-map-streets";
+let streetsOn = false;
+let streetsPlanned = false;
+
+/**
+ * Gatebilde: every street drawn lane by lane from OpenStreetMap, close in,
+ * and street projects' planned layouts where "Planlagt" is chosen. For
+ * this visit only, as the transit layer is; it clears the map as transit
+ * does, keeping how it stood in `storeBeforeTransit` (the two are never on
+ * together).
+ */
+export const storedStreets = () => streetsOn;
+export const storedStreetsPlanned = () => streetsPlanned;
+export function storeStreets(on: boolean) {
+  streetsOn = on;
+  window.dispatchEvent(new Event(streetsEvent));
+}
+export function storeStreetsPlanned(planned: boolean) {
+  streetsPlanned = planned;
+  window.dispatchEvent(new Event(streetsEvent));
+}
+export function subscribeStreets(callback: () => void) {
+  window.addEventListener(streetsEvent, callback);
+  return () => window.removeEventListener(streetsEvent, callback);
 }
 
 const collapsedKey = "planfri-sidebar-collapsed";

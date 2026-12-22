@@ -5,18 +5,10 @@ import { externalCache, osmDismissal } from "../db/schema";
 import { buildOsmCandidates, type OverpassWay } from "../osm-build";
 import type { OsmCandidate, OsmFeed, OsmLine } from "../osm-candidates";
 import { HttpError } from "./http";
+import { overpassServers } from "./overpass";
 
 // Bump when osm-build.ts changes what it makes, so old candidates go.
 const cacheKey = "osm-candidates:v2";
-
-// Public Overpass servers, tried in turn: the main one is often at capacity.
-// OSM_OVERPASS_URL puts another first, such as a self-hosted one.
-const servers = [
-  process.env.OSM_OVERPASS_URL,
-  "https://overpass-api.de/api/interpreter",
-  "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
-  "https://overpass.private.coffee/api/interpreter",
-].filter((url): url is string => Boolean(url));
 
 // Railways and through roads under construction or proposed in Norway, with
 // lifecycle-prefixed tagging too. `body geom` gives node ids and coordinates.
@@ -44,7 +36,7 @@ out body geom;`,
 
 async function readOverpass(query: string): Promise<OverpassWay[]> {
   let failure: unknown;
-  for (const server of servers) {
+  for (const server of overpassServers) {
     try {
       const response = await fetch(server, {
         method: "POST",
