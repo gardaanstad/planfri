@@ -256,6 +256,36 @@ function chunkGroups(): Rolldown.CodeSplittingGroup[] {
   ];
 }
 
+/**
+ * What a worker loads later (`import()`) brings its own copy of the code the
+ * two share, rather than importing it from the worker's file. Safari doesn't
+ * know that file for one it has: imported, it's run again, and the second
+ * run's `onmessage` hears the page in place of the first's. The map stood
+ * still in Safari from the moment its transit layer was turned on, and in
+ * Chromium, which the specs run in, nothing was wrong. So the build fails if
+ * a worker's file is ever imported again.
+ */
+function workerParts(): Plugin {
+  const own = "?own";
+  return {
+    name: "worker-parts",
+    enforce: "pre",
+    apply: "build",
+    async resolveId(source, importer, options) {
+      const kind = (options as { kind?: string }).kind;
+      if (kind !== "dynamic-import" && !importer?.endsWith(own)) return;
+      const found = await this.resolve(source, importer, { ...options, skipSelf: true });
+      return found?.id.endsWith(".ts") ? { ...found, id: found.id + own } : found;
+    },
+    generateBundle(_, bundle) {
+      const chunks = Object.values(bundle).filter((file) => file.type === "chunk");
+      const entries = new Set(chunks.filter((chunk) => chunk.isEntry).map((chunk) => chunk.fileName));
+      for (const { fileName, imports } of chunks)
+        for (const file of imports) if (entries.has(file)) this.error(`${fileName} imports its worker's own file, ${file}, which Safari then runs again.`);
+    },
+  };
+}
+
 export default defineConfig(({ command }) => ({
   plugins: [planfri(), bakedBuild(root), lucideIcons(), react(), tailwindcss()],
   resolve: {
@@ -269,6 +299,9 @@ export default defineConfig(({ command }) => ({
     dedupe: ["react", "react-dom"],
   },
   define: publicEnv,
+  // Workers are modules, so what one draws only once asked (the map's
+  // streets) is a file of its own there too.
+  worker: { format: "es", plugins: () => [workerParts()] },
   // Dev: find the browser's dependencies from its entry up front, rather
   // than on the first visit, which would then reload.
   optimizeDeps: { entries: ["web/entry-client.tsx", "web/pages/*.tsx"] },

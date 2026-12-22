@@ -51,7 +51,7 @@ import { type TransitKit, useTransitKit, useTransitLayer } from "./map-transit";
 import { glZoom, watchRemoval, type XY, zoomOf } from "./map-view";
 import { ScaleBar } from "./scale-bar";
 import { lazyPart } from "./lazy-part";
-import type { StreetPointer } from "./street-layer";
+import type { StreetPointer } from "./street-view-layer";
 import type { TransitPointer } from "./transit-pointer";
 import { underStill } from "./under-still";
 

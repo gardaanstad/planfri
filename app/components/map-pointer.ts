@@ -11,7 +11,7 @@ import type { OsmCandidates } from "./map-osm";
 import { type ProjectLayer, quietFocus } from "./map-project-layer";
 import type { MapSurface } from "./map-surface";
 import type { XY } from "./map-view";
-import type { StreetPointer } from "./street-layer";
+import type { StreetPointer } from "./street-view-layer";
 import type { TransitPointer } from "./transit-pointer";
 
 /** What answers the pointer, each while it's there. */

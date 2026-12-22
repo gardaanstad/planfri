@@ -2,7 +2,7 @@
  * Interchanges read off OpenStreetMap: where a motorway's or a trunk road's
  * ramps are, the roads that meet and cross there, each with its lanes and
  * which goes over which, as an interchange's own (`JunctionRoad`). Pure,
- * over the streets read (components/street-source.ts).
+ * over the streets read (components/street-ways.ts).
  */
 import type { Point } from "./data";
 import { douglasPeucker } from "./geometry";

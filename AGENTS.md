@@ -34,6 +34,8 @@ Use `scripts/browse.ts`, not a Playwright script from scratch: it signs in with 
 
 The map draws with its own WebGL2 renderer (`app/components/gl-map/`) where there's a baked overview, else with MapLibre, the fallback. A worktree has no bake until you run `bun scripts/bake.ts`, so do that before you work on the map, measure it or screenshot it. The specs' builds use the own renderer either way.
 
+Streets drawn to scale come from `~/.cache/planfri/streets/norway.pack`, every worktree's alike; `bun scripts/streets.ts` makes it anew from today's OpenStreetMap. Without it they're asked of Overpass, which often doesn't answer.
+
 # Measuring performance
 
 `bun scripts/perf.ts --ab` compares this branch with its base (`--ref <rev>`: another commit), by turns on your `local.db`, and prints each metric's change beside the base's own noise; a change within the noise is none. Use it rather than servers and loops of your own, and trust bytes and request counts over a single run's times.

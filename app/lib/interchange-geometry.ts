@@ -80,7 +80,7 @@ function drawRoads(ground: Ground, roads: readonly JunctionRoad[], spot: Spot, b
 /** A project's planned interchange on the map, over today's streets. */
 export function interchangeMesh(key: string, at: Point, { roads = [] }: JunctionLayout) {
   const middle = worldOf(at);
-  const mesh = new MeshBuilder(middle);
+  const mesh = new MeshBuilder();
   drawRoads(mesh, roads, { at: middle, perMetre: 1 / metresPerWorld(at[0]), lift: planLayer + 3 }, 1, true);
   return mesh.empty ? undefined : mesh.build(key);
 }

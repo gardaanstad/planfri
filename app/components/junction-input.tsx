@@ -17,7 +17,8 @@ import { type Junction, type JunctionArm, type JunctionForm, type JunctionLayout
 import { interchange, interchangeKinds, kindNames } from "../lib/interchange-edit";
 import { type WayOut, asRoundabout, copyLayout, plainStarts, steppedTo, withSection } from "../lib/junction-edit";
 import { directionOf } from "../lib/junction-geometry";
-import { besideLine, junctionsRedrawn, metresApart, offLine } from "../lib/line-redrawn";
+import { besideLine, junctionsRedrawn, offLine } from "../lib/line-redrawn";
+import { metresApart } from "../lib/mercator";
 import { isRoad } from "../lib/street-levels";
 import { type CrossSection, sectionLetter } from "../lib/street";
 import { type W, bearingOf, bearingsApart, groundLine, heading, lengthOf, nearest, placeAt, sectionStretches, worldOf } from "../lib/street-line";
@@ -197,7 +198,7 @@ function JunctionEditor({
   async function readOsm() {
     setReading({ busy: true });
     try {
-      const [{ streetsAround }, { readJunction }] = await Promise.all([import("./street-source"), import("../lib/junction-read")]);
+      const [{ streetsAround }, { readJunction }] = await Promise.all([import("./street-ways"), import("../lib/junction-read")]);
       const read = readJunction(await streetsAround([junction.at], reachOf(road)), worldOf(junction.at));
       if (!read) return setReading({ busy: false, failed: "Fant ikke noe kryss her" });
       onChange({ at: read.at, before: read.layout, osm: readToday() });
@@ -319,7 +320,7 @@ function Starts({
   useEffect(() => {
     if (other) return;
     let left = false;
-    Promise.all([import("./street-source"), import("../lib/junction-read")])
+    Promise.all([import("./street-ways"), import("../lib/junction-read")])
       .then(async ([{ streetsAround }, { waysOut }]) => waysOut(await streetsAround([at], 60), worldOf(at)))
       .then(
         (ways) => left || setWays({ at, ways }),

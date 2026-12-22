@@ -18,3 +18,9 @@ export function pointOf([x, y]: readonly [x: number, y: number]): Point {
   const n = Math.PI - (2 * Math.PI * y) / 256;
   return [(180 / Math.PI) * Math.atan(Math.sinh(n)), (x / 256) * 360 - 180];
 }
+
+/** How far apart two places are, in metres, where they're close. */
+export function metresApart(a: Point, b: Point) {
+  const [[ax, ay], [bx, by]] = [worldOf(a), worldOf(b)];
+  return (Math.hypot(ax - bx, ay - by) * 40_075_016.686 * Math.cos((a[0] * Math.PI) / 180)) / 256;
+}

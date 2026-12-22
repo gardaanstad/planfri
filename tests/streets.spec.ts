@@ -201,7 +201,7 @@ test("Gatebilde draws the streets close in, and a street pressed opens its secti
   const data = { ways, trees: [] };
   await db
     .insert(externalCache)
-    .values({ key: `streets:v3:15/${x}/${y}`, data, fetchedAt: new Date() })
+    .values({ key: `streets:v4:15/${x}/${y}`, data, fetchedAt: new Date() })
     .onConflictDoUpdate({ target: externalCache.key, set: { data, fetchedAt: new Date() } });
 
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -213,6 +213,7 @@ test("Gatebilde draws the streets close in, and a street pressed opens its secti
   await expect(page.locator('[data-street-hint="far"]')).toBeVisible();
   await page.getByRole("button", { name: "Gå nærmere" }).click();
   await expect(page.locator("[data-street-hint]")).toHaveCount(0);
+  await expect(page.locator("[data-streets-pressable]")).toHaveCount(1);
   // The street runs through the map's middle: pointed at, it's named; pressed, its section opens.
   const map = page.locator("[data-project-map]").first();
   const box = (await map.boundingBox())!;

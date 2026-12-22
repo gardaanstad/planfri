@@ -1,0 +1,44 @@
+# Norway's streets for the map (docs/hosting.md, "Streets"): Geofabrik's
+# extract of OpenStreetMap made into one file, put in the bucket production's
+# server fetches it from. Each Monday night, and by hand.
+#
+# On while the repository secrets R2_STREETS_KEY_ID and R2_STREETS_SECRET
+# exist (Settings → Secrets and variables → Actions): an R2 token with
+# Object Read & Write on `planfri-db`. The server reads the file once
+# STREETS_KEY is set in fly.toml.
+name: Streets
+
+on:
+  schedule:
+    - cron: "17 2 * * 1"
+  workflow_dispatch:
+
+jobs:
+  enabled:
+    runs-on: ubuntu-latest
+    outputs:
+      r2: ${{ steps.token.outputs.set }}
+    steps:
+      - id: token
+        run: echo "set=${{ secrets.R2_STREETS_KEY_ID != '' }}" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: enabled
+    if: needs.enabled.outputs.r2 == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+      - name: Build and upload
+        run: |
+          bun install --frozen-lockfile --production
+          bun scripts/streets.ts --upload
+        env:
+          STREETS_KEY: streets/norway.pack
+          LITESTREAM_BUCKET: planfri-db
+          LITESTREAM_ENDPOINT: https://e2b41f2b94286fda460a475c2e824e5c.r2.cloudflarestorage.com
+          LITESTREAM_ACCESS_KEY_ID: ${{ secrets.R2_STREETS_KEY_ID }}
+          LITESTREAM_SECRET_ACCESS_KEY: ${{ secrets.R2_STREETS_SECRET }}

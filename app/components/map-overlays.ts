@@ -11,7 +11,7 @@ import type { DrawingEditor, SnapKit } from "./map-editor";
 import { placeView } from "./map-opening";
 import { createProjectLayer, type ProjectLayer, type ProjectSink } from "./map-project-layer";
 import type { MapSurface } from "./map-surface";
-import type { LaidOut } from "./street-layer";
+import type { LaidOut } from "./street-view-layer";
 import type { XY } from "./map-view";
 
 const noProjects: ListProject[] = [];

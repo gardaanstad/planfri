@@ -11,7 +11,8 @@ import { roadEdges } from "./interchange-geometry";
 import type { Junction } from "./junction";
 import { type CrossSection, layoutOf } from "./street";
 import { type StreetLine, groundReach, isCrossing, planStretches } from "./street-geometry";
-import { type GroundLine, type Stretch, type W, distinct, groundLine, lengthOf, metresPerWorld, nearest, placeAt, pointOf, worldOf } from "./street-line";
+import { type GoneRoad, hasNumber, onPlan } from "./street-gone";
+import { type GroundLine, type Stretch, distinct, groundLine, lengthOf, metresPerWorld, nearest, placeAt, pointOf, worldOf } from "./street-line";
 
 /** A planned layout as it's laid: its line, how far to each side of it its ground reaches (none where it's all in a tunnel), whether it has paths of its own, and what of today's it's instead of: the road the project is about, or an interchange's roads. */
 export type Laying = { line: readonly Point[]; reach?: readonly [left: number, right: number]; paths: boolean; road?: RoadName; interchange?: boolean };
@@ -73,30 +74,9 @@ export function layings({
     ),
   ];
 }
-/** The number of a road a plan takes the place of, the plan's line in world pixels, and how far off it the road is gone, in them: from where it's no longer the planned one's to where it's another. */
-export type GoneRoad = { number: string; line: readonly W[]; from: number; to: number };
+/** The roads these plans take the place of, by their numbers. */
 export const goneRoads = (plans: readonly Laying[]): GoneRoad[] =>
   laid(plans).flatMap(({ road, ground }) => (road?.number ? [{ number: road.number, line: ground.points, from: onPlan * ground.perMetre, to: numbered * ground.perMetre }] : []));
-/** Whether a road with these numbers is gone at a place. */
-export function isGone(ref: string, [x, y]: W, roads: readonly GoneRoad[]) {
-  let gone = false;
-  for (const { number, line, from, to } of roads) {
-    if (!hasNumber(ref, number)) continue;
-    const off = line.reduce((least, [ax, ay], i) => {
-      const [bx, by] = line[Math.max(0, i - 1)];
-      const [dx, dy] = [bx - ax, by - ay];
-      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
-      return Math.min(least, Math.hypot(ax + dx * t - x, ay + dy * t - y));
-    }, Infinity);
-    if (off < from) return false;
-    gone ||= off < to;
-  }
-  return gone;
-}
-/** How far off the plan's line a plate of its road still stands for it, in metres. */
-const onPlan = 20;
-const hasNumber = (ref: string | undefined, number: string) => (ref ?? "").split(";").some((one) => one.replace(/\s/g, "") === number);
-
 const big = /^(motorway|trunk)(_link)?$|_link$/;
 
 type Laid = Laying & { ground: GroundLine; box: [number, number, number, number] };

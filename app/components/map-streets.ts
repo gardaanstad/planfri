@@ -1,5 +1,5 @@
 /**
- * The streets layer (street-layer.ts) on MapLibre's map: drawn by the same
+ * The streets layer (street-view-layer.ts) on MapLibre's map: drawn by the same
  * painter as on the map's own (gl-map/streets.ts), in MapLibre's context as
  * a custom layer over the base map's shapes and under its labels and the
  * transit layer's lines, the candidates and the projects. Another right
@@ -9,14 +9,13 @@
  * afresh, their meshes uploaded again from what's kept here. A component
  * that draws nothing on the page, as gl-streets.ts is.
  */
-import { type RefObject, useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type maplibregl from "maplibre-gl";
 import type { StreetMesh } from "../lib/street-draw";
 import { mercatorPlace, type StreetFrame, type StreetGroup, StreetPainter } from "./gl-map/streets";
-import type { StreetLayer } from "./map-api";
 import { maplibreSurface } from "./maplibre-surface";
 import { mapAlive, viewOf } from "./map-view";
-import { type StreetLayerOptions, type StreetPointer, type StreetSink, useStreetLayer } from "./street-layer";
+import { type StreetSink, type StreetsOn, useStreetsOn } from "./street-view-layer";
 
 const layerId = "street-lanes";
 const groundId = "street-ground";
@@ -43,17 +42,12 @@ function beneath(map: maplibregl.Map) {
 export function MapStreets({
   map,
   styled,
-  pointerRef,
-  streets,
   tone,
-  ...options
-}: StreetLayerOptions & {
+  ...on
+}: Omit<StreetsOn, "sink" | "surfaceOf"> & {
   map: maplibregl.Map | null;
   /** The style is in. */
   styled: boolean;
-  /** Filled with what answers the pointer over the streets, while the lanes show. */
-  pointerRef: RefObject<StreetPointer | null>;
-  streets: StreetLayer;
   tone: () => "light" | "dark";
 }) {
   const toneRef = useRef(tone);
@@ -61,7 +55,7 @@ export function MapStreets({
     toneRef.current = tone;
   });
   // What draws, while the style is in: the meshes kept here by group, and the layer drawing them.
-  const sinkRef = useRef<StreetSink | null>(null);
+  const [sink, setSink] = useState<StreetSink | null>(null);
   useEffect(() => {
     if (!styled || !map) return;
     const held = new Map<StreetGroup, StreetMesh[]>();
@@ -125,7 +119,7 @@ export function MapStreets({
     };
     // A style set afresh leaves custom layers out.
     map.on("style.load", add);
-    sinkRef.current = {
+    setSink({
       set(group, meshes) {
         held.set(group, meshes);
         if (!mapAlive(map)) return;
@@ -138,9 +132,9 @@ export function MapStreets({
         ground = Boolean(look.ground);
         if (mapAlive(map)) map.triggerRepaint();
       },
-    };
+    });
     return () => {
-      sinkRef.current = null;
+      setSink(null);
       map.off("style.load", add);
       if (mapAlive(map)) remove();
       painter?.destroy();
@@ -148,13 +142,5 @@ export function MapStreets({
     };
   }, [styled, map]);
 
-  useStreetLayer(
-    styled,
-    () => (map && mapAlive(map) ? maplibreSurface(map) : null),
-    () => sinkRef.current,
-    pointerRef,
-    streets,
-    options,
-  );
-  return null;
+  return useStreetsOn({ ...on, sink, surfaceOf: () => (map && mapAlive(map) ? maplibreSurface(map) : null) });
 }

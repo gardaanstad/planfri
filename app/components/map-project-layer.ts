@@ -46,7 +46,7 @@ import {
 import { mapTooltip } from "./map-tooltip";
 import { placeOverBox, placeStandIn, standInLayer, standInPane } from "./map-stand-ins";
 import type { MapSurface } from "./map-surface";
-import type { LaidOut } from "./street-layer";
+import type { LaidOut } from "./street-view-layer";
 
 /** Focus as a press gives it: no ring shown, nothing scrolled. */
 export const quietFocus = (element: HTMLElement | null | undefined) =>

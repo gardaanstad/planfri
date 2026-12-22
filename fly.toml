@@ -34,6 +34,9 @@ swap_size_mb = 512
   LITESTREAM_PATH = "cutover-20261217"
   # The Cloudflare account's R2 endpoint.
   LITESTREAM_ENDPOINT = "https://e2b41f2b94286fda460a475c2e824e5c.r2.cloudflarestorage.com"
+  # Norway's streets for the map, in the same bucket: the server keeps
+  # /data/streets.pack as new as this (docs/hosting.md, "Streets").
+  STREETS_KEY = "streets/norway.pack"
 
 [[mounts]]
   source = "planfri_data"

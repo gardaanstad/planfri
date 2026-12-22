@@ -5,7 +5,7 @@
  * the next drawn as one, its kerbs led smoothly from the one's width to the
  * other's (`course`); and the kerbs near a place, so a sidewalk drawn beside
  * its street reaches it. Over every way read so far
- * (components/street-source.ts), as they come tile by tile, less what a plan
+ * (components/street-ways.ts), as they come tile by tile, less what a plan
  * takes the place of (`hide`). Pure, as street-geometry.ts, which draws from
  * it, is.
  */

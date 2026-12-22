@@ -14,7 +14,7 @@
  *   place, with a project's plan for it beside it where there is one. The
  *   mode's "I dag" / "Planlagt" is the panel's too.
  *
- * The explorer's own code: what reads and cuts streets (street-source.ts,
+ * The explorer's own code: what shows and cuts streets (street-view-layer.ts, street-pick.ts,
  * lib/street-geometry.ts) loads with the first of them.
  */
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";

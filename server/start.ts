@@ -20,6 +20,8 @@
  * - `CLOUDFLARE_ZONE_ID` and `CLOUDFLARE_API_TOKEN`: purges the shared
  *   pages when what they show changes, and once as a new build first
  *   serves (app/lib/server/cdn.ts).
+ * - `STREETS_KEY`: keeps Norway's streets on its disk as new as that file in
+ *   Litestream's bucket (app/lib/server/street-packs.ts).
  *
  * Open pages are told of changes over a live stream wherever it runs
  * (app/lib/server/live.ts), but for `LIVE_UPDATES=0`.
@@ -64,7 +66,7 @@ if (process.env.MIGRATE_ON_START === "1") {
   console.log(`Database migrated in ${Math.round(performance.now() - started)} ms.`);
 }
 
-const [{ createProductionApp }, { diskCache, archiveAssets }, cdn, live, db, changes, snapshot, share] =
+const [{ createProductionApp }, { diskCache, archiveAssets }, cdn, live, db, changes, snapshot, share, streets] =
   await Promise.all([
     import("./production"),
     import("./origin-cache"),
@@ -74,6 +76,7 @@ const [{ createProductionApp }, { diskCache, archiveAssets }, cdn, live, db, cha
     import("../app/lib/server/changes"),
     import("../app/lib/server/project-snapshot"),
     import("../app/lib/share"),
+    import("../app/lib/server/street-packs"),
   ]);
 
 const immutable = "public, max-age=31536000, immutable";
@@ -127,6 +130,7 @@ const app = createProductionApp({
 });
 
 const stopPurging = cdn.purgeOnChange();
+const stopKeepingStreets = streets.keepStreets();
 
 // A project saved has its share image drawn now, kept on disk, rather
 // than while the first link preview waits (a few at a time, one by one).
@@ -206,6 +210,7 @@ async function stop(signal: string) {
   live.closeLiveStreams();
   await closeServer();
   stopPurging();
+  stopKeepingStreets();
   stopWarming();
   await cdn.purgesSent();
   try {

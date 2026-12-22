@@ -9,7 +9,7 @@ import type { Point } from "../lib/data";
 import type { Junction, JunctionLayout } from "../lib/junction";
 import type { FoundJunction } from "../lib/junction-read";
 import { sameWithin } from "../lib/junction-edit";
-import { metresApart } from "../lib/line-redrawn";
+import { metresApart } from "../lib/mercator";
 import { groundLine, lengthOf, placeAt, pointOf, worldOf } from "../lib/street-line";
 import { setOpenStreet, useMarkPressed } from "../lib/street-view";
 import { startGrid } from "../lib/ui";
@@ -41,7 +41,7 @@ export type Street = { line: Point[]; area: Point[]; centre: Point };
 export async function findJunctions({ line, area, centre }: Street, around: number): Promise<Found> {
   const places = placesOver(line, area, centre);
   if (!places.length) return { junctions: [], read: () => undefined };
-  const [{ streetsAround }, { junctionsAlong, junctionsIn, readJunction }] = await Promise.all([import("./street-source"), import("../lib/junction-read")]);
+  const [{ streetsAround }, { junctionsAlong, junctionsIn, readJunction }] = await Promise.all([import("./street-ways"), import("../lib/junction-read")]);
   const lines = await streetsAround(places, around);
   return { junctions: line.length ? junctionsAlong(lines, groundLine(line)) : junctionsIn(lines, area), read: (at) => readJunction(lines, worldOf(at)) };
 }

@@ -11,7 +11,8 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import type { Point } from "./data";
 import type { Junction } from "./junction";
-import { type CrossSection, sectionLetter } from "./street";
+import { sectionLetter } from "./section-letter";
+import type { CrossSection } from "./street";
 
 export type SectionSide = "before" | "after";
 

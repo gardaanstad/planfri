@@ -344,7 +344,7 @@ function carryAcross(ground: Ground, order: number, { legs }: Shaped, index: num
 export function junctionMesh(key: string, at: Point, layout: JunctionLayout) {
   if (layout.form === "interchange") return interchangeMesh(key, at, layout);
   const middle = worldOf(at);
-  const mesh = new MeshBuilder(middle);
+  const mesh = new MeshBuilder();
   drawJunction(mesh, layout, { at: middle, perMetre: 1 / metresPerWorld(at[0]), reach: reachOf(layout), layer: planLayer + 1, outline: true });
   return mesh.empty ? undefined : mesh.build(key);
 }

@@ -11,6 +11,7 @@
  * shapes.ts. This puts them together, frame by frame.
  */
 import { colorAt, type Manifest, sampleAt, type Tone } from "../../lib/baked-tiles";
+import { streetStrength } from "../../lib/street-look";
 import { goesAway, stepsBack } from "../../lib/transit-look";
 import { type Camera, cornerOf, tileTransform } from "./camera";
 import { GroundDashes } from "./dashes";
@@ -26,7 +27,7 @@ import * as shaders from "./shaders";
 import { ShapeLayer } from "./shapes";
 import { streetAtlasSize } from "./sources";
 import type { BaseFiles, Heard } from "./start";
-import { ownPlace, type StreetFrame, type StreetLook, StreetPainter } from "./streets";
+import type { StreetFrame, StreetLook, StreetPainter } from "./streets";
 import { type GpuTile, type TileSource, TileStore, type TileView } from "./tiles";
 import { type TransitKind, TransitLines, type TransitLook } from "./transit";
 import { repeatedFrom } from "./vector/labels";
@@ -242,15 +243,13 @@ export class GlRenderer {
           const made = (this.transitSets[kind] = new TransitLines(this.gl, programs.transit, edges, kind));
           if (this.transitLook) made.setLook(this.transitLook);
         });
-      case "streets": {
-        const { group, keys, meshes } = command;
-        if (!keys.length && !this.streets) return;
-        (this.streets ??= new StreetPainter(this.gl)).update(group, keys, meshes);
-        return;
-      }
+      case "streets":
+        return this.giveStreets(command);
       case "streetLook":
         if (command.look.gone || this.streetLook.gone) this.platesStale = true;
         this.streetLook = command.look;
+        // The page follows the streets: some are on their way.
+        void this.paintStreets();
         return;
       case "transitLook":
         this.transitLook = command.look;
@@ -279,18 +278,51 @@ export class GlRenderer {
   // -------------------------------------------------------------------------
   // Streets drawn to scale (streets.ts): Gatebilde's tiles, planned
   // layouts and the picked way, over the base map's shapes and under the
-  // transit layer and the labels. Nothing at all until some are given.
+  // transit layer and the labels. Nothing at all until some are given, nor
+  // their code before then: a fifth of the renderer's, which the map would
+  // wait for as it comes up.
 
   private streets: StreetPainter | null = null;
+  private streetsCode: typeof import("./streets") | null = null;
+  /** Its code on its way, or failed: then no streets are drawn. */
+  private streetsRead: Promise<void> | null = null;
+  /** What was given before it came. */
+  private streetsDue: Extract<Command, { type: "streets" }>[] = [];
+
+  private paintStreets() {
+    return (this.streetsRead ??= import("./streets").then(
+      (code) => {
+        this.streetsCode = code;
+        const due = this.streetsDue.splice(0);
+        for (const command of due) this.giveStreets(command);
+        if (due.length) this.heard.onChange();
+      },
+      (error: unknown) => console.error(error),
+    ));
+  }
+  private giveStreets(command: Extract<Command, { type: "streets" }>) {
+    const { group, keys, meshes } = command;
+    if (!this.streetsCode) {
+      // Taking away what never came isn't worth it.
+      if (keys.length || this.streetsDue.length) {
+        this.streetsDue.push(command);
+        void this.paintStreets();
+      }
+      return;
+    }
+    if (!keys.length && !this.streets) return;
+    (this.streets ??= new this.streetsCode.StreetPainter(this.gl)).update(group, keys, meshes);
+  }
   private streetLook: StreetLook = { roadsBack: false };
 
   private drawStreets(ground: boolean) {
-    this.streets?.setTone(this.tone);
-    this.streets?.draw(this.streetFrame(ground));
+    if (!this.streets) return;
+    this.streets.setTone(this.tone);
+    this.streets.draw(this.streetFrame(ground));
   }
   /** `ground`: whether the ground round the streets shows, over the base map's own alone. */
   private streetFrame(ground: boolean): StreetFrame {
-    return { zoom: this.camera.zoom, ...ownPlace(this.camera), target: null, ground };
+    return { zoom: this.camera.zoom, ...this.streetsCode!.ownPlace(this.camera), target: null, ground };
   }
 
   // -------------------------------------------------------------------------
@@ -352,7 +384,7 @@ export class GlRenderer {
     const transit = Boolean(this.transit && this.transitLook);
     // Its roads step back as streets drawn to scale fade in over them, so
     // they don't peek out round narrower ones.
-    const onStreets = streetLook.roadsBack && streets ? StreetPainter.strength(camera.zoom) : 0;
+    const onStreets = streetLook.roadsBack && streets ? streetStrength(camera.zoom) : 0;
     const roadsBack = 1 - (streetLook.gone ? 1 : 0.75) * onStreets;
     const strength = (layer: string) => (transit && goesAway(layer) ? 0 : transit && stepsBack(layer) ? 0.35 : isRoad(layer) ? roadsBack : 1);
     for (const source of ["baked", "streets"] as const) looks[source].update(tiles.batches[source], { tone, zoom, dpr, dashes: this.dashes, strength, onStreets });
@@ -363,7 +395,7 @@ export class GlRenderer {
     // The roads' plates once the map is still and all its tiles are in.
     if (!this.moving && view.complete && this.platesStale) {
       this.platesStale = false;
-      plates.place(view.drawn, camera, StreetPainter.strength(camera.zoom) > 0 ? streetLook.gone : undefined);
+      plates.place(view.drawn, camera, streetStrength(camera.zoom) > 0 ? streetLook.gone : undefined);
     }
     labels.update(view, camera, tone, { looks: looks.streets, batches: tiles.batches.streets, name: transit ? "transit" : "", drawn: streets }, this.moving);
     const labelsFade = labels.draw(

@@ -6,7 +6,7 @@
  * (label-layer.ts).
  */
 import type { Tone } from "../../lib/baked-tiles";
-import { type GoneRoad, isGone } from "../../lib/street-replaced";
+import { type GoneRoad, isGone } from "../../lib/street-gone";
 import { type NumberedRoad, type PlacedSign, placeSigns, roadSignId } from "../road-style";
 import { pointOf, worldOf } from "../map-view";
 import { ImageAtlas, type PageImage, pushQuad } from "./atlas";

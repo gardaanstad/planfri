@@ -8,7 +8,7 @@
  */
 import type { Point, Project } from "./data";
 import type { Junction } from "./junction";
-import { type GroundLine, type W, bearingOf, bearingsApart, distinct, groundLine, lengthOf, metresPerWorld, nearest, opposed, placeAt, pointOf, worldOf } from "./street-line";
+import { type GroundLine, type W, bearingOf, bearingsApart, distinct, groundLine, lengthOf, nearest, opposed, placeAt, pointOf, worldOf } from "./street-line";
 
 /** How far off the line something still lies on it, in metres. */
 export const besideLine = 25;
@@ -96,9 +96,4 @@ export function offLine(line: readonly Point[], { at, before, after }: Pick<Junc
   const roads = [before, after].flatMap((layout) => layout?.roads ?? []);
   const reach = Math.max(besideLine, ...roads.flatMap(({ line }) => line.map(([x, y]) => Math.hypot(x, y))));
   return Boolean(ground && nearest(ground, worldOf(at)).distance > reach);
-}
-/** How far apart two places are, in metres. */
-export function metresApart(a: Point, b: Point) {
-  const [[ax, ay], [bx, by]] = [worldOf(a), worldOf(b)];
-  return Math.hypot(ax - bx, ay - by) * metresPerWorld(a[0]);
 }

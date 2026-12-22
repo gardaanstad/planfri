@@ -18,12 +18,13 @@
  * (map-streets.ts), which always draws through the layer, multisampled,
  * MapLibre's own canvas having none.
  */
-import type { StreetMesh } from "../../lib/street-draw";
+import { metresPerWorld, pointOf } from "../../lib/street-line";
+import { cornerBytes, roundBytes, type StreetMesh } from "../../lib/street-mesh";
 import type { StreetTileMesh } from "../../lib/street-store";
 import { groundPaints, groundRgba, underBase } from "../../lib/ground-look";
-import type { GoneRoad } from "../../lib/street-replaced";
+import type { GoneRoad } from "../../lib/street-gone";
 import type { GroundMesh } from "./vector/ground";
-import { paletteRgba, phaseMinZoom, phaseOfOrder, streetPaints, type StreetTone, streetZoom } from "../../lib/street-look";
+import { paletteRgba, phaseMinZoom, phaseOfOrder, streetPaints, streetStrength, type StreetTone, streetZoom } from "../../lib/street-look";
 
 export type StreetGroup = "ground" | "osm" | "plan" | "pick";
 /** Drawn in this order, the last on top; those of a layer together, order by order. */
@@ -48,25 +49,49 @@ export type StreetFrame = {
   zoom: number;
   box: [west: number, north: number, east: number, south: number];
   /** Writes the mesh's matrix (its units to clip space), column by column. */
-  place: (mesh: StreetMesh, out: Float32Array) => void;
+  place: (mesh: Pick<StreetMesh, "origin" | "unit">, out: Float32Array) => void;
   /** Whether the ground round the streets shows. */
   ground?: boolean;
   /** The framebuffer drawn into: the canvas's (null) for both maps. */
   target?: WebGLFramebuffer | null;
 };
 
+// A corner as lib/street-mesh.ts packs it: whole units, then its paint, and
+// the units' 256ths. Read as whole numbers: as floats, such small ones are
+// turned into them by the driver on some GPUs, a frame's time doubled.
 const vertex = `#version 300 es
-layout(location = 0) in vec2 a_pos;
-layout(location = 1) in float a_paint;
+layout(location = 0) in ivec2 a_pos;
+layout(location = 1) in uvec4 a_rest;
 // How far out past its place a house's wall's line reaches, in shares of u_reach (vector/ground.ts).
 layout(location = 2) in vec2 a_out;
 uniform mat4 u_matrix;
 uniform float u_reach;
 flat out int v_paint;
 void main() {
-  v_paint = int(a_paint + 0.5);
-  gl_Position = u_matrix * vec4(a_pos + a_out / 63.0 * u_reach, 0.0, 1.0);
+  v_paint = int(a_rest.x);
+  gl_Position = u_matrix * vec4(vec2(a_pos) + vec2(a_rest.yz) / 256.0 + a_out / 63.0 * u_reach, 0.0, 1.0);
 }`;
+
+/** A round (`packPlaces`), its middle and as many corners round it as u_sides, by the vertex's number; a crown bulges as `crownShape` (lib/street-draw.ts) has it. */
+const roundVertex = `#version 300 es
+layout(location = 0) in ivec2 a_pos;
+layout(location = 1) in uvec4 a_rest;
+layout(location = 3) in float a_reach;
+uniform mat4 u_matrix;
+uniform float u_sides;
+flat out int v_paint;
+void main() {
+  v_paint = int(a_rest.x);
+  vec2 at = vec2(a_pos) + vec2(a_rest.yz) / 256.0;
+  float angle = float(gl_VertexID) / u_sides * 6.283185307;
+  float bulge = a_reach < 0.0 ? 0.04 * sin(angle * 5.0 + float(a_rest.w) / 256.0 * 6.283185307) : 0.0;
+  gl_Position = u_matrix * vec4(at + vec2(cos(angle), sin(angle)) * abs(a_reach) * (1.0 + bulge), 0.0, 1.0);
+}`;
+/** How many corners a round is drawn with, the fewest that look round: each a fan's indices, one after another in one buffer. */
+const roundSides = [12, 16, 24, 32, 48];
+/** The broadest crown there is, in metres from its middle, and how far off quite round one's edge may be, in device pixels. */
+const broadest = 3;
+const roundness = 0.25;
 
 const fragment = `#version 300 es
 precision mediump float;
@@ -97,12 +122,20 @@ void main() {
   color = texture(u_layer, v_uv) * u_opacity;
 }`;
 
+/** What's kept of a mesh once it's on the GPU: where it lies, not what it's made of. */
+type Kept = Pick<StreetTileMesh, "key" | "origin" | "unit" | "box" | "zebras">;
 type Uploaded = {
-  mesh: StreetMesh;
+  mesh: Kept;
+  /** As it was given, where that's compared (`set`). */
+  given?: StreetMesh;
   vao: WebGLVertexArrayObject;
   buffers: WebGLBuffer[];
-  /** Its ranges by draw order. */
-  byOrder: Map<number, { first: number; count: number }>;
+  /** What its indices are: 16 or 32 bits. */
+  type: number;
+  /** Its ranges by draw order, from the byte they start at. */
+  byOrder: Map<number, { from: number; count: number }>;
+  /** What's round in it, by order, each with its own places set. */
+  rounds: Map<number, { vao: WebGLVertexArrayObject; count: number }>;
 };
 
 /** A layer to draw a group into: multisampled, resolved into a texture. */
@@ -122,13 +155,18 @@ const layerUnit = 5;
 export class StreetPainter {
   private meshes = new Map<StreetGroup, Map<string, Uploaded>>();
   private program: WebGLProgram;
-  private u: { matrix: WebGLUniformLocation | null; reach: WebGLUniformLocation | null; palette: WebGLUniformLocation | null; opacity: WebGLUniformLocation | null };
+  private u: Uniforms & { reach: WebGLUniformLocation | null };
+  private roundProgram: WebGLProgram;
+  private ru: Uniforms & { sides: WebGLUniformLocation | null };
+  /** The rounds' indices, by how many sides, and where each starts in it. */
+  private fans: WebGLBuffer;
   private layerProgram: WebGLProgram;
   private lu: { layer: WebGLUniformLocation | null; opacity: WebGLUniformLocation | null };
   private emptyVao: WebGLVertexArrayObject;
   private tone: StreetTone = "light";
   private palette: Float32Array;
-  private paletteDirty = true;
+  /** Programs that haven't been told the palette yet. */
+  private paletteDue = new Set<WebGLProgram>();
   /** Each mesh in view's matrix this frame, kept from frame to frame. */
   private matrices: Float32Array[] = [];
   private layer: Layer | null = null;
@@ -140,16 +178,19 @@ export class StreetPainter {
     private alwaysLayer = false,
   ) {
     this.program = link(gl, vertex, fragment);
-    this.u = {
-      matrix: gl.getUniformLocation(this.program, "u_matrix"),
-      reach: gl.getUniformLocation(this.program, "u_reach"),
-      palette: gl.getUniformLocation(this.program, "u_palette"),
-      opacity: gl.getUniformLocation(this.program, "u_opacity"),
-    };
+    this.u = { ...uniformsOf(gl, this.program), reach: gl.getUniformLocation(this.program, "u_reach") };
+    this.roundProgram = link(gl, roundVertex, fragment);
+    this.ru = { ...uniformsOf(gl, this.roundProgram), sides: gl.getUniformLocation(this.roundProgram, "u_sides") };
+    this.fans = gl.createBuffer()!;
+    gl.bindVertexArray(null);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.fans);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint8Array(roundSides.flatMap((sides) => Array.from({ length: sides - 2 }, (_, i) => [0, i + 1, i + 2]).flat())), gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
     this.layerProgram = link(gl, layerVertex, layerFragment);
     this.lu = { layer: gl.getUniformLocation(this.layerProgram, "u_layer"), opacity: gl.getUniformLocation(this.layerProgram, "u_opacity") };
     this.emptyVao = gl.createVertexArray()!;
     this.palette = this.paletteOf("light");
+    this.paletteDue = new Set([this.program, this.roundProgram]);
   }
 
   /** Whether it has anything to draw. */
@@ -162,7 +203,7 @@ export class StreetPainter {
     if (tone === this.tone) return;
     this.tone = tone;
     this.palette = this.paletteOf(tone);
-    this.paletteDirty = true;
+    this.paletteDue = new Set([this.program, this.roundProgram]);
   }
 
   private paletteOf(tone: StreetTone) {
@@ -175,13 +216,13 @@ export class StreetPainter {
     this.update(
       group,
       meshes.map((mesh) => mesh.key),
-      meshes.filter((mesh) => now?.get(mesh.key)?.mesh !== mesh),
+      meshes.filter((mesh) => now?.get(mesh.key)?.given !== mesh),
     );
+    for (const mesh of meshes) this.meshes.get(group)!.get(mesh.key)!.given = mesh;
   }
 
   /** A group's meshes by key: those not listed go, and `fresh` are uploaded in place of any they replace. */
   update(group: StreetGroup, keys: readonly string[], fresh: readonly StreetMesh[]) {
-    const gl = this.gl;
     this.version++;
     let kept = this.meshes.get(group);
     if (!kept) this.meshes.set(group, (kept = new Map()));
@@ -194,35 +235,69 @@ export class StreetPainter {
     for (const mesh of fresh) {
       const before = kept.get(mesh.key);
       if (before) this.drop(before);
-      const vao = gl.createVertexArray()!;
-      gl.bindVertexArray(vao);
-      const vertices = gl.createBuffer()!;
-      gl.bindBuffer(gl.ARRAY_BUFFER, vertices);
-      gl.bufferData(gl.ARRAY_BUFFER, mesh.vertices, gl.STATIC_DRAW);
-      gl.enableVertexAttribArray(0);
-      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 12, 0);
-      gl.enableVertexAttribArray(1);
-      gl.vertexAttribPointer(1, 1, gl.FLOAT, false, 12, 8);
-      const buffers = [vertices];
-      if ("out" in mesh) {
-        const out = gl.createBuffer()!;
-        gl.bindBuffer(gl.ARRAY_BUFFER, out);
-        gl.bufferData(gl.ARRAY_BUFFER, (mesh as GroundMesh).out, gl.STATIC_DRAW);
-        gl.enableVertexAttribArray(2);
-        gl.vertexAttribPointer(2, 2, gl.BYTE, false, 4, 0);
-        buffers.push(out);
-      }
-      const indices = gl.createBuffer()!;
-      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices);
-      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, mesh.indices, gl.STATIC_DRAW);
-      gl.bindVertexArray(null);
-      gl.bindBuffer(gl.ARRAY_BUFFER, null);
-      kept.set(mesh.key, { mesh, vao, buffers: [...buffers, indices], byOrder: new Map(mesh.ranges.map(({ order, first, count }) => [order, { first, count }])) });
+      kept.set(mesh.key, this.upload(mesh));
     }
+  }
+
+  /** A mesh's buffers made, and how its corners are read from them set. */
+  private upload(mesh: StreetMesh | GroundMesh): Uploaded {
+    const gl = this.gl;
+    const buffers: WebGLBuffer[] = [];
+    const filled = (target: number, data: ArrayBufferView<ArrayBuffer>) => {
+      const buffer = gl.createBuffer()!;
+      buffers.push(buffer);
+      gl.bindBuffer(target, buffer);
+      gl.bufferData(target, data, gl.STATIC_DRAW);
+    };
+    /** A corner's or a round's place and the rest of its first bytes, as lib/street-mesh.ts lays them. */
+    const places = (stride: number, from = 0) => {
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribIPointer(0, 2, gl.SHORT, stride, from);
+      gl.enableVertexAttribArray(1);
+      gl.vertexAttribIPointer(1, 4, gl.UNSIGNED_BYTE, stride, from + 4);
+    };
+    const vao = gl.createVertexArray()!;
+    gl.bindVertexArray(vao);
+    filled(gl.ARRAY_BUFFER, mesh.vertices);
+    places(cornerBytes);
+    if ("out" in mesh) {
+      filled(gl.ARRAY_BUFFER, mesh.out);
+      gl.enableVertexAttribArray(2);
+      gl.vertexAttribPointer(2, 2, gl.BYTE, false, 4, 0);
+    }
+    filled(gl.ELEMENT_ARRAY_BUFFER, mesh.indices);
+    const rounds: Uploaded["rounds"] = new Map();
+    if (mesh.rounds) {
+      gl.bindVertexArray(null);
+      filled(gl.ARRAY_BUFFER, mesh.rounds.bytes);
+      for (const { order, first, count } of mesh.rounds.ranges) {
+        const own = gl.createVertexArray()!;
+        gl.bindVertexArray(own);
+        places(roundBytes, first * roundBytes);
+        gl.enableVertexAttribArray(3);
+        gl.vertexAttribPointer(3, 1, gl.FLOAT, false, roundBytes, first * roundBytes + 8);
+        for (const place of [0, 1, 3]) gl.vertexAttribDivisor(place, 1);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.fans);
+        rounds.set(order, { vao: own, count });
+      }
+    }
+    gl.bindVertexArray(null);
+    gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    const { key, origin, unit, box, zebras } = mesh as StreetTileMesh;
+    const short = mesh.indices.BYTES_PER_ELEMENT === 2;
+    return {
+      mesh: { key, origin, unit, box, zebras },
+      vao,
+      buffers,
+      type: short ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT,
+      byOrder: new Map(mesh.ranges.map(({ order, first, count }) => [order, { from: first * mesh.indices.BYTES_PER_ELEMENT, count }])),
+      rounds,
+    };
   }
 
   private drop(uploaded: Uploaded) {
     this.gl.deleteVertexArray(uploaded.vao);
+    for (const { vao } of uploaded.rounds.values()) this.gl.deleteVertexArray(vao);
     for (const buffer of uploaded.buffers) this.gl.deleteBuffer(buffer);
   }
 
@@ -231,12 +306,7 @@ export class StreetPainter {
   /** The painted crossings of the streets kept, by their lines on the world, at a zoom that shows them. */
   zebras(zoom: number) {
     if (zoom <= phaseMinZoom.detail) return [];
-    return [...(this.meshes.get("osm")?.values() ?? [])].flatMap(({ mesh }) => (mesh as StreetTileMesh).zebras ?? []);
-  }
-
-  /** How strongly a group shows at a zoom. */
-  static strength(zoom: number) {
-    return Math.max(0, Math.min(1, (zoom - streetZoom.from) / (streetZoom.whole - streetZoom.from)));
+    return [...(this.meshes.get("osm")?.values() ?? [])].flatMap(({ mesh }) => mesh.zebras ?? []);
   }
 
   /**
@@ -245,7 +315,7 @@ export class StreetPainter {
    * test off, and no vertex array or framebuffer of its own bound.
    */
   draw(frame: StreetFrame) {
-    const strength = StreetPainter.strength(frame.zoom);
+    const strength = streetStrength(frame.zoom);
     if (strength <= 0 || this.empty) return this.dropLayer();
     const gl = this.gl;
     gl.disable(gl.SCISSOR_TEST);
@@ -282,7 +352,7 @@ export class StreetPainter {
 
   /** The land's own colour while its ground shows, for a map to clear to: how far it's to go from the base map's (0–1), and to what. */
   landAt(zoom: number): { share: number; color: ArrayLike<number> } | null {
-    const share = this.meshes.get("ground")?.size ? StreetPainter.strength(zoom) : 0;
+    const share = this.meshes.get("ground")?.size ? streetStrength(zoom) : 0;
     return share > 0 ? { share, color: this.palette.subarray(streetPaints.length * 4, streetPaints.length * 4 + 4) } : null;
   }
 
@@ -320,40 +390,62 @@ export class StreetPainter {
   /** Meshes' draws, those of the orders asked for. */
   private drawGroup(shown: Uploaded[], frame: StreetFrame, strength: number, drawn: (order: number) => boolean) {
     const gl = this.gl;
-    gl.useProgram(this.program);
-    // Uniforms stay with the program: the palette is set again only as the tone changes.
-    if (this.paletteDirty) {
-      gl.uniform4fv(this.u.palette, this.palette);
-      this.paletteDirty = false;
-    }
     const matrices = shown.map((uploaded, index) => {
       const matrix = (this.matrices[index] ??= new Float32Array(16));
       frame.place(uploaded.mesh, matrix);
       return matrix;
     });
-    const orders = [...new Set(shown.flatMap(({ mesh }) => mesh.ranges.map((range) => range.order)))].filter(drawn).sort((a, b) => a - b);
+    const orders = [...new Set(shown.flatMap(({ byOrder, rounds }) => [...byOrder.keys(), ...rounds.keys()]))].filter(drawn).sort((a, b) => a - b);
     // A mesh without it reaches out nowhere.
     gl.vertexAttrib2f(2, 0, 0);
     const reach = (wallWidth[0] + (wallWidth[1] - wallWidth[0]) * Math.max(0, Math.min(1, (frame.zoom - streetZoom.whole) / 3))) / 2 / 2 ** frame.zoom;
+    const round = this.fanAt(shown[0]?.mesh, frame);
+    /** The program in use, and the strength each has been told. */
+    let program: WebGLProgram | null = null;
+    const told = new Map<WebGLProgram, number>();
+    const ready = (next: WebGLProgram, { palette, opacity }: Uniforms, fade: number) => {
+      if (program !== next) gl.useProgram((program = next));
+      // Uniforms stay with the program: the palette is set again only as the tone changes.
+      if (this.paletteDue.delete(next)) gl.uniform4fv(palette, this.palette);
+      if (told.get(next) !== fade) gl.uniform1f(opacity, fade);
+      told.set(next, fade);
+    };
     let bound = -1;
-    let opacity = -1;
     for (const order of orders) {
       const fade = (underBase(order) ? 1 : Math.max(0, Math.min(1, (frame.zoom - phaseMinZoom[phaseOfOrder(order)]) / phaseFade))) * strength;
       if (fade <= 0) continue;
-      if (fade !== opacity) gl.uniform1f(this.u.opacity, (opacity = fade));
-      for (const [index, uploaded] of shown.entries()) {
-        const range = uploaded.byOrder.get(order);
+      for (const [index, { byOrder, vao, mesh, type }] of shown.entries()) {
+        const range = byOrder.get(order);
         if (!range?.count) continue;
+        ready(this.program, this.u, fade);
         if (bound !== index) {
-          gl.bindVertexArray(uploaded.vao);
+          gl.bindVertexArray(vao);
           gl.uniformMatrix4fv(this.u.matrix, false, matrices[index]);
-          gl.uniform1f(this.u.reach, reach * uploaded.mesh.unit);
+          gl.uniform1f(this.u.reach, reach * mesh.unit);
           bound = index;
         }
-        gl.drawElements(gl.TRIANGLES, range.count, gl.UNSIGNED_INT, range.first * 4);
+        gl.drawElements(gl.TRIANGLES, range.count, type, range.from);
+      }
+      for (const [index, { rounds }] of shown.entries()) {
+        const own = rounds.get(order);
+        if (!own) continue;
+        ready(this.roundProgram, this.ru, fade);
+        gl.bindVertexArray(own.vao);
+        gl.uniformMatrix4fv(this.ru.matrix, false, matrices[index]);
+        gl.uniform1f(this.ru.sides, round.sides);
+        gl.drawElementsInstanced(gl.TRIANGLES, (round.sides - 2) * 3, gl.UNSIGNED_BYTE, round.from, own.count);
+        bound = -1;
       }
     }
     gl.bindVertexArray(null);
+  }
+  /** The rounds' shape at a zoom: as few sides as look round for the broadest. */
+  private fanAt(mesh: Kept | undefined, { zoom, box }: StreetFrame) {
+    const metres = mesh ? metresPerWorld(pointOf(mesh.origin)[0]) : 1;
+    const pixels = (broadest / metres) * 2 ** zoom * (this.gl.drawingBufferWidth / ((box[2] - box[0]) * 2 ** zoom));
+    const enough = pixels > roundness ? Math.PI / Math.acos(1 - roundness / pixels) : 0;
+    const sides = roundSides.find((sides) => sides >= enough) ?? roundSides[roundSides.length - 1];
+    return { sides, from: roundSides.slice(0, roundSides.indexOf(sides)).reduce((sum, sides) => sum + (sides - 2) * 3, 0) };
   }
 
   /** The layer resolved and laid over the target at its strength. */
@@ -428,9 +520,18 @@ export class StreetPainter {
     this.dropLayer();
     this.gl.deleteVertexArray(this.emptyVao);
     this.gl.deleteProgram(this.program);
+    this.gl.deleteProgram(this.roundProgram);
+    this.gl.deleteBuffer(this.fans);
     this.gl.deleteProgram(this.layerProgram);
   }
 }
+
+type Uniforms = Record<"matrix" | "palette" | "opacity", WebGLUniformLocation | null>;
+const uniformsOf = (gl: WebGL2RenderingContext, program: WebGLProgram): Uniforms => ({
+  matrix: gl.getUniformLocation(program, "u_matrix"),
+  palette: gl.getUniformLocation(program, "u_palette"),
+  opacity: gl.getUniformLocation(program, "u_opacity"),
+});
 
 function link(gl: WebGL2RenderingContext, vertexSource: string, fragmentSource: string) {
   const program = gl.createProgram()!;
@@ -458,7 +559,7 @@ export function ownPlace(camera: { x: number; y: number; zoom: number; width: nu
   const px = [2 / camera.width, -2 / camera.height];
   return {
     box: [left / scale, top / scale, (left + camera.width) / scale, (top + camera.height) / scale] as StreetFrame["box"],
-    place(mesh: StreetMesh, out: Float32Array) {
+    place(mesh: Pick<StreetMesh, "origin" | "unit">, out: Float32Array) {
       const perUnit = scale / mesh.unit;
       out.fill(0);
       out[0] = perUnit * px[0];
@@ -476,7 +577,7 @@ export function ownPlace(camera: { x: number; y: number; zoom: number; width: nu
  * layer's `defaultProjectionData.mainMatrix`, in 64 bits) after the mesh's
  * own units to those, worked out in 64 bits and handed over in 32.
  */
-export function mercatorPlace(main: ArrayLike<number>, mesh: StreetMesh, out: Float32Array) {
+export function mercatorPlace(main: ArrayLike<number>, mesh: Pick<StreetMesh, "origin" | "unit">, out: Float32Array) {
   const k = 1 / (mesh.unit * 256);
   const tx = mesh.origin[0] / 256;
   const ty = mesh.origin[1] / 256;

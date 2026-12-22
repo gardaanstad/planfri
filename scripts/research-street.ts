@@ -28,7 +28,7 @@ import { type StreetLine, streetLine } from "../app/lib/street-geometry";
 import { type GroundLine, type W, bearingOf, bearingsApart, groundLine, distinct, heading, lengthOf, nearest, opposed, placeAt, pointOf, rightOf, worldOf } from "../app/lib/street-line";
 import { type Measure, withMeasures } from "../app/lib/street-measured";
 import { crossingShare } from "../app/lib/street-corners";
-import { type StreetTile, streetTileUrl, streetTilesIn } from "../app/lib/street-tiles";
+import { type StreetContent, streetTileUrl, streetTilesIn } from "../app/lib/street-tiles";
 import { readLayout, writeSections, writeStrip } from "../app/lib/research-sections";
 import { baseMap, cacheDir, findPlace, type Frame, frameFor, locateAddress, nvdbApi, pixelIn, svgPng, text, wktParts } from "./research-map";
 
@@ -36,7 +36,7 @@ type Raw = Record<string, unknown>;
 
 // ------------------------------------------------------------- the streets
 
-const tiles = new Map<string, Promise<StreetTile | { error: string }>>();
+const tiles = new Map<string, Promise<StreetContent | { error: string }>>();
 /** How long to wait between tries, in seconds: Planfri reads a few blocks at a time for each address, and a batch of agents shares one. */
 const waits = [5, 10, 15, 20, 30, 30, 30];
 /** A tile of Planfri's streets; it may first have to be read off OpenStreetMap, which takes its time. */
@@ -47,9 +47,9 @@ function tileAt(site: string, x: number, y: number) {
   const read = (async () => {
     for (let attempt = 0; attempt <= waits.length; attempt++) {
       const response = await fetch(`${site}${streetTileUrl(x, y)}`, { signal: AbortSignal.timeout(90_000) }).catch(() => undefined);
-      if (response?.ok) return (await response.json()) as StreetTile;
+      if (response?.ok) return (await response.json()) as StreetContent;
       if (response?.status === 404) return { error: `${site} doesn't serve streets yet (${streetTileUrl(x, y)})` };
-      if (response?.status === 400) return { ways: [], trees: [], read: "" };
+      if (response?.status === 400) return { ways: [], trees: [] };
       if (attempt < waits.length) await Bun.sleep(waits[attempt] * 1000 * (0.7 + Math.random() * 0.6));
     }
     return { error: "OpenStreetMap's servers don't answer just now; try again in a few minutes" };

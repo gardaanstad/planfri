@@ -9,7 +9,7 @@ import { type SectionLayout, type StreetPlans, kindLabel, layoutOf, totalWidth, 
 import { cutAcross } from "../lib/street-cut";
 import { groundLine, nearest, opposed, pointOf, worldOf } from "../lib/street-line";
 import type { StreetPress } from "./map-api";
-import { streetSource } from "./street-source";
+import { streetWays } from "./street-ways";
 import type { StreetPick } from "./use-streets";
 
 /** How far a cut with nothing on the ground is marked to each side, in metres. */
@@ -17,11 +17,11 @@ const bareCut = 8;
 
 /** The street pressed, as its panel shows it: a sidewalk's is the street it lies along. None where it's gone since. */
 export function pickStreet({ way, at }: StreetPress): StreetPick | undefined {
-  const pressed = streetSource.line(way);
-  if (!pressed) return undefined;
   const spot = worldOf(at);
-  const line = streetSource.streetOf(pressed, spot);
-  const cut = cutAcross(streetSource.lines(), line, spot, { paved: true });
+  const pressed = streetWays.lineAt(way, spot);
+  if (!pressed) return undefined;
+  const line = streetWays.streetOf(pressed, spot);
+  const cut = cutAcross(streetWays.linesAt(spot, 60), line, spot, { paved: true });
   if (!cut.lanes.length && !cut.decks.length) return undefined;
   const { name, ref, highway } = line.tags;
   const [from, to] = cut.lanes.length ? [cut.left, cut.left + totalWidth(cut.lanes)] : [-bareCut, bareCut];

@@ -1,14 +1,16 @@
 import "server-only";
-import { and, eq, like, lt } from "drizzle-orm";
+import { and, inArray, like, lt } from "drizzle-orm";
 import { getDb } from "../db/client";
 import { externalCache } from "../db/schema";
 import { keepsTag } from "../osm-lanes";
 import { inOrNear } from "../places";
-import { type StreetContent, type StreetTile, type StreetWay, blockBounds, blockOf, shareOut, streetTileZoom } from "../street-tiles";
+import { type StreetContent, type StreetWay, blockBounds, blockOf, drawnHighways, shareOut, streetTileZoom } from "../street-tiles";
 import { overpassServers } from "./overpass";
+import { filedTile } from "./street-packs";
 
-// Bump when what a tile keeps changes, so old ones are read again.
-const cacheKey = (tile: string) => `streets:v3:${streetTileZoom}/${tile}`;
+// Bump when what a tile keeps changes, so old ones are read again; the one
+// before it is served till then, where what it lacks is only finer detail.
+const cacheKey = (tile: string, version = 4) => `streets:v${version}:${streetTileZoom}/${tile}`;
 /** A tile read this long ago is read again, its old copy served meanwhile. */
 const freshFor = 14 * 24 * 3600_000;
 
@@ -26,9 +28,6 @@ const each = 4;
 const keptFor = 90 * 24 * 3600_000;
 /** How long a page waits for a tile before it's told to ask again; the read goes on. */
 const answerWithin = 45_000;
-
-const highways =
-  "motorway|motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|tertiary_link|unclassified|residential|living_street|service|busway|road|pedestrian|footway|cycleway|path|steps";
 
 type OverpassElement = {
   type: string;
@@ -121,7 +120,7 @@ async function readBlock(block: { x: number; y: number }): Promise<Map<string, S
   const { south, west, north, east } = blockBounds(block.x, block.y);
   const box = [south, west, north, east].map((value) => value.toFixed(6)).join(",");
   const elements = await overpass(`[out:json][timeout:25][bbox:${box}];
-(way["highway"~"^(${highways})$"];way["railway"="tram"];);
+(way["highway"~"^(${drawnHighways.join("|")})$"];way["railway"="tram"];);
 out tags geom;
 node["natural"="tree"];
 out skel;`);
@@ -132,8 +131,13 @@ out skel;`);
 }
 
 async function cached(tile: string) {
-  const [row] = await getDb().select().from(externalCache).where(eq(externalCache.key, cacheKey(tile)));
-  return row ? { content: row.data as StreetContent, fetchedAt: row.fetchedAt } : undefined;
+  const rows = await getDb()
+    .select()
+    .from(externalCache)
+    .where(inArray(externalCache.key, [cacheKey(tile), cacheKey(tile, 3)]));
+  const now = rows.find(({ key }) => key === cacheKey(tile));
+  const row = now ?? rows[0];
+  return row ? { content: row.data as StreetContent, fetchedAt: row.fetchedAt, old: !now } : undefined;
 }
 
 // Each block read once at a time, and two at most at once, sparing the
@@ -202,29 +206,32 @@ function refresh(x: number, y: number, visitor = "") {
 }
 
 /**
- * The streets of a tile as OpenStreetMap last had them: read from Overpass
- * the first time, with the block of tiles round it, then kept
- * (`external_cache`) and read again after two weeks, the old copy served
- * meanwhile. None while OpenStreetMap doesn't answer; empty outside Norway.
- * `STREET_LANES=off` (the specs, which run without the network) serves only
- * what's kept.
+ * The streets of a tile as OpenStreetMap last had them: from the file of
+ * all of Norway's where the server has it (street-packs.ts), packed;
+ * otherwise read from Overpass the first time, with the block of tiles
+ * round it, then kept (`external_cache`) and read again after two weeks,
+ * the old copy served meanwhile. None while OpenStreetMap doesn't answer;
+ * empty outside Norway. `STREET_LANES=off` (the specs, which run without
+ * the network) serves only what's kept.
  */
-export async function readStreetTile(x: number, y: number, visitor?: string): Promise<StreetTile | undefined> {
+export async function readStreetTile(x: number, y: number, visitor?: string): Promise<{ packed: Uint8Array<ArrayBuffer> } | StreetContent | undefined> {
+  const none: StreetContent = { ways: [], trees: [] };
+  const filed = await filedTile(x, y);
+  if (filed) return filed.bytes ? { packed: filed.bytes } : none;
   const tile = `${x}/${y}`;
   const kept = await cached(tile);
   const offline = process.env.STREET_LANES === "off";
   if (kept) {
-    if (!offline && Date.now() - kept.fetchedAt.getTime() > freshFor) refresh(x, y).catch(() => {});
-    return { ...kept.content, read: kept.fetchedAt.toISOString() };
+    if (!offline && (kept.old || Date.now() - kept.fetchedAt.getTime() > freshFor)) refresh(x, y).catch(() => {});
+    return kept.content;
   }
-  if (offline || !norwegian(blockOf(x, y))) return { ways: [], trees: [], read: new Date(0).toISOString() };
+  if (offline || !norwegian(blockOf(x, y))) return none;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const late = new Promise<undefined>((resolve) => {
       timer = setTimeout(() => resolve(undefined), answerWithin);
     });
-    const content = (await Promise.race([refresh(x, y, visitor), late]))?.get(tile);
-    return content && { ...content, read: new Date().toISOString() };
+    return (await Promise.race([refresh(x, y, visitor), late]))?.get(tile);
   } catch {
     return undefined;
   } finally {

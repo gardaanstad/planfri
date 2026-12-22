@@ -1,14 +1,12 @@
 /**
- * The streets layer (map-api.ts's `StreetLayer`) on either map, as far as
- * it's the same on both: OpenStreetMap's streets followed for the view
- * (street-source.ts) and handed to what draws them, a project's planned
- * layouts made into meshes, the picked way outlined, how the view's streets
- * are coming along, the marks where sections are cut, and what answers the
- * pointer: a street under it named in a tooltip, a press on one handed on.
- * What draws is the map's own (gl-streets.ts) or MapLibre's custom layer
- * (map-streets.ts), both through `StreetPainter` (gl-map/streets.ts).
+ * What the streets layer has besides the streets (street-view-layer.ts),
+ * the same on either map: a project's planned layouts made into meshes, the
+ * picked way outlined, the marks where sections are cut, and what answers
+ * the pointer: a street under it named in a tooltip, a press on one handed
+ * on. With all that lays out a street: loaded once there's any of it, or
+ * once the streets are there to be pressed (gl-streets.ts, map-streets.ts).
  */
-import { type RefObject, useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import "./street-marks.css";
 import type { Point } from "../lib/data";
 import { type SectionLayout, kindLabel, lanesText, layoutOf, sectionLetter, turned } from "../lib/street";
@@ -18,54 +16,19 @@ import { directionOf, junctionMesh, reachOf, widestGap } from "../lib/junction-g
 import { type PlanStretch, type PlanTaken, layoutReach, outlineMesh, planCrossings, planMesh, planStretches, type StreetLine } from "../lib/street-geometry";
 import { groundOf, meetsBox, runsAlong } from "../lib/street-along";
 import { offLine } from "../lib/line-redrawn";
-import { type GroundLine, bearingOf, bearingsApart, distinct, groundLine, metresPerWorld, nearest, placeAt, pointOf, sectionStretches, worldOf } from "../lib/street-line";
+import { type GroundLine, type W, bearingOf, bearingsApart, distinct, groundLine, lengthOf, metresPerWorld, nearest, placeAt, pointOf, sectionStretches, worldOf } from "../lib/street-line";
 import { streetZoom } from "../lib/street-look";
 import { layings } from "../lib/street-replaced";
 import { type MarkMove, type OpenStreet, type StreetMark, moveMark, pressMark } from "../lib/street-view";
-import type { StreetLayer, StreetPicked, StreetPlan, StreetStatus } from "./map-api";
+import type { StreetPicked, StreetPlan } from "./map-api";
 import type { MapSurface } from "./map-surface";
 import { mapTooltip } from "./map-tooltip";
 import type { XY } from "./map-view";
-import type { StreetGroup, StreetLook } from "./gl-map/streets";
-import { streetSource, type StreetView } from "./street-source";
-
-/** What draws the streets: a group's meshes, and how the base map's roads show under them. */
-export type StreetSink = {
-  set: (group: StreetGroup, meshes: StreetMesh[]) => void;
-  look?: (look: StreetLook) => void;
-};
-
-/** What the streets answer the pointer with, after projects, candidates and transit. */
-export type StreetPointer = {
-  /** Over a street: named, and the hand shown. */
-  hover: (point: XY | null) => boolean;
-  /** A press on a street, handed on; false where there's none (or no one asked). */
-  press: (point: XY) => boolean;
-};
-
-export type StreetLayerOptions = {
-  /**
-   * Whether this map is the one in use (not coming up under the other or
-   * fading away over it): only then does it report, mark cuts and answer
-   * the pointer, while it draws either way.
-   */
-  active: boolean;
-  /** Projects whose lines step aside for a street laid out on the map. */
-  layOut: (ids: LaidOut) => void;
-};
-/** Whose street it is (`own`), or that its line runs along another's (`beside`): that one still shows while it's hovered or open. */
-export type LaidOut = ReadonlyMap<string, "own" | "beside">;
+import { streetSource } from "./street-source";
+import { type LaidOut, type StreetsOn, viewOn } from "./street-view-layer";
+import { streetWays } from "./street-ways";
 
 const noPlans: StreetPlan[] = [];
-
-/** The view a surface shows, on the world. */
-function viewOn(surface: MapSurface): StreetView {
-  const view = surface.view();
-  return {
-    zoom: view.zoom,
-    box: [view.left / view.scale, view.top / view.scale, (view.left + view.width) / view.scale, (view.top + view.height) / view.scale],
-  };
-}
 
 /** A plan's mesh, made again only as the plan changes, or as more streets that cross it are read. */
 const plansMade = new Map<string, { signature: string; mesh: StreetMesh | undefined }>();
@@ -81,9 +44,16 @@ function made(key: string, of: unknown, make: () => StreetMesh | undefined) {
   if (plansMade.size > 64) plansMade.delete(plansMade.keys().next().value!);
   return mesh;
 }
-function stretchMesh({ key, line, layout, portals, joins }: Stretch, junctions: readonly PlannedJunction[]) {
-  const round = { crossed: planCrossings(line, layout.lanes, streetSource.net), portals, joins, taken: junctionsOn(line, junctions) };
+function stretchMesh({ key, line, layout, portals, joins }: Stretch, places: readonly W[], junctions: readonly PlannedJunction[]) {
+  const round = { crossed: planCrossings(line, layout.lanes, streetWays.netRound(places, placesApart)), portals, joins, taken: junctionsOn(line, junctions) };
   return made(key, [line, layout, round], () => planMesh(`plan:${key}`, line, layout, round));
+}
+/** Places along a line, this many metres apart at most: close enough that no tile of streets it passes is missed, as one knows them some way past its edge, nor any street that crosses it. */
+const placesApart = 120;
+function placesAlong(points: readonly Point[]): W[] {
+  const line = groundLine(distinct(points));
+  const count = Math.max(1, Math.ceil(lengthOf(line) / placesApart));
+  return Array.from({ length: count + 1 }, (_, i) => placeAt(line, (lengthOf(line) * i) / count).at);
 }
 /** The stretches of a planned street its junctions are drawn over, arms and all, with the arm it goes on in at each end. */
 function junctionsOn(points: readonly Point[], junctions: readonly PlannedJunction[]) {
@@ -118,96 +88,26 @@ function streetTooltip(line: StreetLine) {
   return tooltip;
 }
 
-/**
- * The layer on a map. `target` is what it's drawn on (the map, or whether
- * MapLibre's style is in): nothing happens while it's null or false.
- */
-export function useStreetLayer(
-  target: object | boolean | null,
-  surfaceOf: () => MapSurface | null,
-  sinkOf: () => StreetSink | null,
-  pointerRef: RefObject<StreetPointer | null>,
-  streets: StreetLayer | undefined,
-  { active, layOut }: StreetLayerOptions,
-) {
-  const said = { onPress: streets?.onPress, onStatus: streets?.onStatus, onPlansInView: streets?.onPlansInView, projects: streets?.projects, active, layOut };
+/** They're drawn, marked and pressed on a map; on the page there's nothing. */
+export function StreetParts({ sink, surfaceOf, pointerRef, streets, active, layOut }: StreetsOn) {
+  const said = { onPress: streets.onPress, onPlansInView: streets.onPlansInView, projects: streets.projects, active, layOut };
   const handlers = useRef(said);
   useEffect(() => {
     handlers.current = said;
   });
-  const getters = useRef({ surfaceOf, sinkOf });
+  const getSurface = useRef(surfaceOf);
   useEffect(() => {
-    getters.current = { surfaceOf, sinkOf };
+    getSurface.current = surfaceOf;
   });
-  const lanes = Boolean(streets?.lanes);
-
-  // OpenStreetMap's streets, for the view as it moves; once a frame at most.
-  useEffect(() => {
-    const surface = target ? getters.current.surfaceOf() : null;
-    const sink = target ? getters.current.sinkOf() : null;
-    if (!surface || !sink || !lanes) return;
-    const id = Symbol("streets");
-    let frame = 0;
-    let version = -1;
-    let status: StreetStatus | null = null;
-    let back: boolean | null = null;
-    let gone: StreetLook["gone"];
-    let ground = false;
-    const sync = () => {
-      if (streetSource.version !== version) {
-        version = streetSource.version;
-        sink.set("ground", streetSource.surroundings());
-        sink.set("osm", streetSource.meshes());
-      }
-      const view = viewOn(surface);
-      const now = streetSource.statusFor(view);
-      // The base map's roads step back while lanes are drawn in view, not
-      // where OpenStreetMap didn't answer.
-      const roadsBack = now !== "error" && streetSource.drawsIn(view);
-      const nowGone = streetSource.goneIn(view);
-      // The ground round them comes with the first of them, and stays as the
-      // map moves on to where there are none, unless none could be had.
-      const nowGround = now === "ready" || (now !== "far" && streetSource.drawsIn(view)) || (ground && now !== "error");
-      if (roadsBack !== back || nowGone !== gone || nowGround !== ground) sink.look?.({ roadsBack: (back = roadsBack), gone: (gone = nowGone), ground: (ground = nowGround) });
-      if (now !== status && handlers.current.active) handlers.current.onStatus?.(now);
-      status = now;
-    };
-    const follow = () => {
-      frame = 0;
-      streetSource.follow(id, viewOn(surface));
-      sync();
-    };
-    const moved = () => {
-      frame ||= requestAnimationFrame(follow);
-    };
-    surface.on("move", moved);
-    surface.on("moveend", follow);
-    const stop = streetSource.subscribe(sync);
-    follow();
-    return () => {
-      cancelAnimationFrame(frame);
-      surface.off("move", moved);
-      surface.off("moveend", follow);
-      stop();
-      streetSource.leave(id);
-      sink.set("osm", []);
-      sink.set("ground", []);
-      sink.look?.({ roadsBack: false });
-    };
-  }, [target, lanes]);
-  // The map in use again (taking over from the other): it says how the streets stand.
-  useEffect(() => {
-    const surface = target ? getters.current.surfaceOf() : null;
-    if (surface && lanes && active) handlers.current.onStatus?.(streetSource.statusFor(viewOn(surface)));
-  }, [target, lanes, active]);
+  const { lanes } = streets;
 
   // Planned layouts, each laid along its line, and the intersections over
   // them, whenever there are any.
   // Their projects' own lines step aside while they show close in, and the
   // open project's for its street as it is today, once that's there; so do
   // other projects' lines that run along one, which would lie over its lanes.
-  const open = streets?.open;
-  const plans = useMemo(() => [...(open?.side === "after" ? [open] : []), ...(streets?.plans ?? noPlans)], [open, streets?.plans]);
+  const open = streets.open;
+  const plans = useMemo(() => [...(open?.side === "after" ? [open] : []), ...(streets.plans ?? noPlans)], [open, streets.plans]);
   const plansKey = JSON.stringify(
     plans.map(({ projectId, title, line, sections, junctions }) => [
       projectId,
@@ -223,23 +123,33 @@ export function useStreetLayer(
   });
   const own = open?.projectId;
   const ownKey = JSON.stringify(open?.line ?? []);
-  const projects = streets?.projects;
+  const projects = streets.projects;
   useEffect(() => {
-    const surface = target ? getters.current.surfaceOf() : null;
-    const sink = target ? getters.current.sinkOf() : null;
-    if (!surface || !sink || (plansKey === "[]" && !own)) return;
+    const surface = sink ? getSurface.current() : null;
+    if (!sink || !surface || (plansKey === "[]" && !own)) return;
     const stretches = plansRef.current.flatMap(({ projectId, line, sections }) =>
       planStretches(line, sections).map(({ section, ...stretch }): Stretch => ({ ...stretch, key: `${projectId}:${section.id}`, layout: layoutOf(section, "after")! })),
     );
     const junctions = plansRef.current.flatMap(({ projectId, junctions }) =>
       junctions.flatMap(({ id, at, after }): PlannedJunction[] => (after ? [{ key: `${projectId}:${id}`, at, layout: after }] : [])),
     );
-    // Those unchanged keep their meshes, uploaded once.
+    // Those unchanged keep their meshes, uploaded once. A stretch is laid
+    // out again only as streets that may cross it come, and with the lanes
+    // of all of Norway's plans, not before the map is by it.
     let read = -1;
+    const along = stretches.map((stretch) => ({ stretch, places: placesAlong(stretch.line), round: null as string | null, mesh: undefined as StreetMesh | undefined }));
     const lay = () => {
       if (!(stretches.length + junctions.length) || read === streetSource.read) return;
+      let changed = read < 0;
       read = streetSource.read;
-      sink.set("plan", [...stretches.flatMap((one) => stretchMesh(one, junctions) ?? []), ...junctions.flatMap((one) => plannedMesh(one) ?? [])]);
+      for (const one of along) {
+        const round = streetWays.comeRound(one.places);
+        if (round === one.round || (lanes && !round && !one.mesh)) continue;
+        changed = true;
+        one.round = round;
+        one.mesh = stretchMesh(one.stretch, one.places, junctions);
+      }
+      if (changed) sink.set("plan", [...along.flatMap(({ mesh }) => mesh ?? []), ...junctions.flatMap((one) => plannedMesh(one) ?? [])]);
     };
     // A line planned at its junctions alone shows between them.
     const planned = plansRef.current.filter(({ sections }) => sections.some((section) => layoutOf(section, "after"))).map(({ projectId }) => projectId);
@@ -284,13 +194,13 @@ export function useStreetLayer(
       sink.set("plan", []);
       if (aside) handlers.current.layOut(new Map());
     };
-  }, [target, plansKey, own, ownKey, lanes, projects]);
+  }, [sink, plansKey, own, ownKey, lanes, projects]);
 
   // Whether any of the plans shown lies in view, where someone asks.
-  const asked = Boolean(streets?.onPlansInView);
+  const asked = Boolean(streets.onPlansInView);
   useEffect(() => {
-    const surface = target ? getters.current.surfaceOf() : null;
-    if (!surface || !active || !asked) return;
+    const surface = sink ? getSurface.current() : null;
+    if (!sink || !surface || !active || !asked) return;
     const places = plansRef.current.flatMap(({ line, sections, junctions }) => [
       ...planStretches(line, sections).map(({ line }) => groundOf(line).points),
       ...junctions.flatMap(({ at, after }) => (after ? [[worldOf(at)]] : [])),
@@ -306,23 +216,22 @@ export function useStreetLayer(
       surface.off("moveend", look);
       surface.off("resize", look);
     };
-  }, [target, active, asked, plansKey]);
+  }, [sink, active, asked, plansKey]);
 
   // Today's streets without what the plans take the place of, while they show.
   useEffect(() => {
-    if (!target || !lanes || plansKey === "[]") return;
+    if (!sink || !lanes || plansKey === "[]") return;
     const id = Symbol("plans");
-    streetSource.replace(id, plansRef.current.flatMap(layings));
-    return () => streetSource.replace(id, null);
-  }, [target, lanes, plansKey]);
+    streetWays.replace(id, plansRef.current.flatMap(layings));
+    return () => streetWays.replace(id, null);
+  }, [sink, lanes, plansKey]);
 
   // The picked way outlined, a few pixels wide at the zoom the map rests at,
   // or the plan laid out where it was picked.
-  const picked = streets?.picked ?? null;
+  const picked = streets.picked ?? null;
   useEffect(() => {
-    const surface = target ? getters.current.surfaceOf() : null;
-    const sink = target ? getters.current.sinkOf() : null;
-    if (!surface || !sink || !picked) return;
+    const surface = sink ? getSurface.current() : null;
+    if (!sink || !surface || !picked) return;
     const { way, at } = picked;
     let made: { line: Outlined; zoom: number } | null = null;
     const build = () => {
@@ -347,13 +256,13 @@ export function useStreetLayer(
       surface.off("moveend", build);
       sink.set("pick", []);
     };
-  }, [target, picked]);
+  }, [sink, picked]);
 
   // Where sections are cut, intersections lie, and one could be added.
   const marks = useMemo(() => ({ cuts: [...(open ? cutsOf(open) : []), ...(picked ? [pickedCut(picked)] : [])], spots: open ? spotsOf(open) : [], takeovers: open ? takeoversOf(open) : [] }), [open, picked]);
   const marksKey = JSON.stringify(marks);
   // Where it's edited they're dragged along the line, or freely where there's none.
-  const movable = Boolean(streets?.movable);
+  const movable = Boolean(streets.movable);
   const along = useRef(open?.line);
   useEffect(() => {
     along.current = open?.line;
@@ -361,8 +270,8 @@ export function useStreetLayer(
   const put = useRef(new Map<string, StreetMarkDrawn>());
   // Those there already are changed in place: one of them may be in a hand.
   useEffect(() => {
-    const surface = target ? getters.current.surfaceOf() : null;
-    if (!surface || !active) return;
+    const surface = sink ? getSurface.current() : null;
+    if (!sink || !surface || !active) return;
     const { cuts, spots, takeovers } = JSON.parse(marksKey) as { cuts: StreetCut[]; spots: StreetSpot[]; takeovers: StreetTakeover[] };
     const slides: Slides | undefined = movable ? (holds, mark, at) => slideAlong(surface, holds, { mark, at, line: () => along.current ?? [] }) : undefined;
     const next = new Map<string, StreetMarkDrawn>();
@@ -377,25 +286,27 @@ export function useStreetLayer(
     for (const spot of spots) keep(`${spot.mark.kind} ${spot.mark.id}`, spot, spotMark);
     for (const [key, mark] of put.current) if (!next.has(key)) mark.remove();
     put.current = next;
-  }, [target, active, movable, marksKey]);
+  }, [sink, active, movable, marksKey]);
   useEffect(
     () => () => {
       for (const mark of put.current.values()) mark.remove();
       put.current = new Map();
     },
-    [target, active, movable],
+    [sink, active, movable],
   );
 
   // The pointer, where a press on a street does something.
-  const pressed = lanes && Boolean(streets?.onPress);
+  const pressed = lanes && Boolean(streets.onPress);
   useEffect(() => {
-    const surface = target ? getters.current.surfaceOf() : null;
-    if (!surface || !active || !pressed) return;
+    const surface = sink ? getSurface.current() : null;
+    if (!sink || !surface || !active || !pressed) return;
     const coarse = window.matchMedia("(pointer: coarse)").matches;
     const element = surface.container;
     const tip = mapTooltip(surface, { className: "project-tooltip", offset: -10 });
     let moving = false;
     let pressedKey: string | undefined;
+    // They answer from now, their code having come after the streets; for tests.
+    element.dataset.streetsPressable = "";
     const worldAt = ([x, y]: XY): [number, number] => {
       const view = surface.view();
       return [(x + view.left) / view.scale, (y + view.top) / view.scale];
@@ -404,9 +315,9 @@ export function useStreetLayer(
     pointerRef.current = {
       hover(point) {
         const at = point && !moving && !coarse ? worldAt(point) : undefined;
-        const way = at && streetSource.streetAt(at, surface.zoom(), 3);
+        const way = at && streetWays.streetAt(at, surface.zoom(), 3);
         // A sidewalk is its street's.
-        const line = way && streetSource.streetOf(way, at);
+        const line = way && streetWays.streetOf(way, at);
         over(Boolean(line));
         if (!line || !point) {
           tip.hide();
@@ -426,10 +337,10 @@ export function useStreetLayer(
       press(point) {
         const onPress = handlers.current.onPress;
         if (!onPress) return false;
-        const line = streetSource.streetAt(worldAt(point), surface.zoom(), coarse ? 10 : 4);
+        const line = streetWays.streetAt(worldAt(point), surface.zoom(), coarse ? 10 : 4);
         if (!line) return false;
         tip.hide();
-        pressedKey = `street:${streetSource.streetOf(line, worldAt(point)).id}`;
+        pressedKey = `street:${streetWays.streetOf(line, worldAt(point)).id}`;
         onPress({ way: line.id, at: surface.unproject(point) });
         return true;
       },
@@ -449,6 +360,7 @@ export function useStreetLayer(
     // A resize moves the map without ending a move.
     surface.on("resize", rest);
     return () => {
+      delete element.dataset.streetsPressable;
       pointerRef.current = null;
       surface.off("move", move);
       surface.off("moveend", rest);
@@ -456,7 +368,8 @@ export function useStreetLayer(
       tip.remove();
       over(false);
     };
-  }, [target, active, pressed, pointerRef]);
+  }, [sink, active, pressed, pointerRef]);
+  return null;
 }
 
 // ---------------------------------------------------------------------------
@@ -500,9 +413,9 @@ const pickedCut = ({ way, foot, bearing, from, to }: StreetPicked): StreetCut =>
 type Outlined = Parameters<typeof outlineMesh>[1];
 /** What's outlined of a street picked: its way, or where a plan has taken that one's place there, the plan's ground as laid. */
 function outlined(id: number, at: Point): Outlined | undefined {
-  const line = streetSource.line(id);
   const spot = worldOf(at);
-  const plan = line && streetSource.net.hides(line, nearest(line, spot).along) ? streetSource.planAt(spot) : undefined;
+  const line = streetWays.lineAt(id, spot);
+  const plan = line && streetWays.hidesAt(line, nearest(line, spot).along) ? streetWays.planAt(spot) : undefined;
   if (!plan?.reach) return line;
   const known = planOutlines.get(plan);
   if (known) return known;
@@ -531,10 +444,9 @@ export function slideAlong(surface: MapSurface, holds: readonly Element[], { mar
   let held: { pointer: number; from: XY; off: XY; ground?: GroundLine; moved: boolean; last?: Pick<MarkMove, "at" | "bearing"> } | null = null;
   let frame = 0;
   let dragged = false;
-  const local = ({ clientX, clientY }: PointerEvent): XY => {
-    const box = surface.canvas.getBoundingClientRect();
-    return [clientX - box.left, clientY - box.top];
-  };
+  // Where the map lies, asked as it's taken hold of: each move asked again had the page laid out for it.
+  let box = { left: 0, top: 0 };
+  const local = ({ clientX, clientY }: PointerEvent): XY => [clientX - box.left, clientY - box.top];
   const end = (phase: "drop" | "cancel") => {
     const was = held;
     held = null;
@@ -553,6 +465,7 @@ export function slideAlong(surface: MapSurface, holds: readonly Element[], { mar
     const press = event as PointerEvent;
     if (press.button !== 0 || held) return;
     (press.currentTarget as Element).setPointerCapture(press.pointerId);
+    box = surface.canvas.getBoundingClientRect();
     const from = local(press);
     const [x, y] = surface.project(at());
     const drawn = distinct(line());

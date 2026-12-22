@@ -99,6 +99,15 @@ Under `DATA_DIR` (`/data`), by `server/origin-cache.ts`:
 - `cdn-build`: the build Cloudflare last saw, for the once-per-build purge.
 - `tmp/`: the export for `db:pull`.
 
+### Streets
+
+The map's streets (`/api/gater`) come from one file with all of Norway's, `streets.pack` in `DATA_DIR`: 467,000 tiles, 380 MB (December 2026), each stored Brotli-compressed and sent as it lies there. Its index takes 4 MB of memory; a tile is read in 0.04 ms.
+
+- `bun scripts/streets.ts` makes it from Geofabrik's daily extract of OpenStreetMap (1.4 GB): a minute and a half on twelve cores, up to 7 GB of memory. `.github/workflows/streets.yml` does it weekly and puts it in R2 as `streets/norway.pack`, once its two secrets are set.
+- With `STREETS_KEY` naming it there, the server looks for a newer one as it starts and every six hours, with Litestream's own keys, and swaps it in whole (`app/lib/server/street-packs.ts`). During the swap the volume holds both, 760 MB.
+- Without the file the server asks the public Overpass servers, sixteen tiles at a time, and keeps what it gets in the database for two weeks. They often don't answer.
+- Browsers keep a tile a day, Cloudflare a week.
+
 ### Long requests
 
 `POST /api/osm-candidates` (refresh) asks Overpass for up to four minutes. Its headers go out at once and a space every 15 s (`heldJson`), because Cloudflare ends a request that sends nothing for 100 s. A failure comes as `{error, failed: true}`, which `apiRequest` reads as one. Each space also resets the server's idle timeout (75 s, below).
@@ -184,7 +193,7 @@ To copy a database file, use `sqlite3 src.db ".backup dst.db"`.
 | `CLOUDFLARE_ZONE_ID`, `CLOUDFLARE_API_TOKEN` | Purges; the token has Cache Purge only |
 | `LITESTREAM_ACCESS_KEY_ID`, `LITESTREAM_SECRET_ACCESS_KEY` | R2 token with Object Read & Write on `planfri-db` only |
 
-**Environment the server reads.** `fly.toml` sets `BETTER_AUTH_URL`, `LITESTREAM_BUCKET`, `LITESTREAM_PATH` and `LITESTREAM_ENDPOINT`; the `Dockerfile` sets the rest that production uses.
+**Environment the server reads.** `fly.toml` sets `BETTER_AUTH_URL`, `LITESTREAM_BUCKET`, `LITESTREAM_PATH`, `LITESTREAM_ENDPOINT` and `STREETS_KEY`; the `Dockerfile` sets the rest that production uses.
 
 | Variable | Production | What it does |
 |---|---|---|
@@ -200,6 +209,8 @@ To copy a database file, use `sqlite3 src.db ".backup dst.db"`.
 | `LIVE_UPDATES` | unset | `0` turns the live stream off (the specs) |
 | `READ_ONLY` | unset | `1` answers every change with a 503 |
 | `OSM_OVERPASS_URL` | unset | An Overpass server to try first |
+| `STREETS_KEY` | `streets/norway.pack` | Norway's streets in Litestream's bucket, kept on the disk as `streets.pack` (see "Streets") |
+| `STREETS_FILE` | unset | That file somewhere else than in `DATA_DIR` |
 | `PLACE_SEARCH` | unset | `off` turns Kartverket's place search off (the specs) |
 | `CLOUDFLARE_API_URL` | unset | Purges to a stand-in (`scripts/edge.ts`) |
 | `PLANFRI_DB_LOG` | unset | Logs each statement |

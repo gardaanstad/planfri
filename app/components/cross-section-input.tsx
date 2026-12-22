@@ -132,7 +132,7 @@ const still: Reading = { busy: false };
 
 /** Today's layout where a section is cut, off OpenStreetMap; none where it has no street there. */
 async function readCut(at: Point, bearing: number | undefined): Promise<Partial<CrossSection> | undefined> {
-  const { streetsAround } = await import("./street-source");
+  const { streetsAround } = await import("./street-ways");
   const [lines, place] = [await streetsAround([at]), worldOf(at)];
   const main = lines
     .filter((one) => one.road)

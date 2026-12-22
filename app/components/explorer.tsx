@@ -129,7 +129,7 @@ import { useOsmModeStored, useOsmReview } from "./osm-review";
 import { useTransit } from "./use-transit";
 import { TransitBar } from "./transit-bar";
 import { useStreets } from "./use-streets";
-import { metresApart } from "../lib/line-redrawn";
+import { metresApart } from "../lib/mercator";
 import { chooseStreet, onStreetChosen, streetChoice, streetChoiceIn, streetChoiceParams, useOpenStreet } from "../lib/street-view";
 import ProjectCard, { type CardTarget } from "./project-card";
 import { useListMotion } from "./use-list-motion";

@@ -36,41 +36,57 @@ const pocket = 110;
 const size = across + 2 * margin;
 const words = Math.ceil(size / 32);
 
+/** How many bits of a word are set. */
+function bitsIn(word: number) {
+  let v = word - ((word >>> 1) & 0x55555555);
+  v = (v & 0x33333333) + ((v >>> 2) & 0x33333333);
+  return Math.imul((v + (v >>> 4)) & 0x0f0f0f0f, 0x01010101) >>> 24;
+}
+const inFour = Uint8Array.from({ length: 16 }, (_, four) => bitsIn(four));
+/** The lowest set bit of a word that has one. */
+const lowest = (word: number) => 31 - Math.clz32(word & -word);
+
+/** The rows an area crosses, the crossings of each: made once, used shape after shape. */
+const crossings: number[][] = Array.from({ length: size }, () => []);
+
 class Bits {
-  readonly rows = new Uint32Array(words * size);
+  constructor(readonly rows = new Int32Array(words * size)) {}
 
   span(y: number, from: number, to: number) {
     if (y < 0 || y >= size) return;
-    const [a, b] = [Math.max(0, from), Math.min(size - 1, to)];
+    const a = from < 0 ? 0 : from;
+    const b = to >= size ? size - 1 : to;
     if (a > b) return;
-    const [first, last] = [a >> 5, b >> 5];
-    const head = 0xffffffff << (a & 31);
-    const tail = 0xffffffff >>> (31 - (b & 31));
-    const row = y * words;
-    if (first === last) this.rows[row + first] |= head & tail;
+    const { rows } = this;
+    const first = y * words + (a >> 5);
+    const last = y * words + (b >> 5);
+    const head = -1 << (a & 31);
+    const tail = -1 >>> (31 - (b & 31));
+    if (first === last) rows[first] |= head & tail;
     else {
-      this.rows[row + first] |= head;
-      for (let i = first + 1; i < last; i++) this.rows[row + i] = 0xffffffff;
-      this.rows[row + last] |= tail;
+      rows[first] |= head;
+      for (let i = first + 1; i < last; i++) rows[i] = -1;
+      rows[last] |= tail;
     }
   }
 
-  /** A convex shape, by the cells whose middle it covers. */
-  shape(points: readonly (readonly [number, number])[]) {
-    let top = Infinity;
-    let bottom = -Infinity;
-    for (const [, y] of points) {
-      if (y < top) top = y;
-      if (y > bottom) bottom = y;
-    }
-    for (let y = Math.max(0, Math.ceil(top - 0.5)); y <= Math.min(size - 1, Math.floor(bottom - 0.5)); y++) {
+  /** A triangle, by the cells whose middle it covers. */
+  triangle(ax: number, ay: number, bx: number, by: number, cx: number, cy: number) {
+    const top = Math.max(0, Math.ceil(Math.min(ay, by, cy) - 0.5));
+    const bottom = Math.min(size - 1, Math.floor(Math.max(ay, by, cy) - 0.5));
+    for (let y = top; y <= bottom; y++) {
+      const middle = y + 0.5;
+      const [a, b, c] = [ay > middle, by > middle, cy > middle];
       let left = Infinity;
       let right = -Infinity;
-      for (let i = 0; i < points.length; i++) {
-        const a = points[i];
-        const b = points[i + 1 === points.length ? 0 : i + 1];
-        if (a[1] > y + 0.5 === b[1] > y + 0.5) continue;
-        const x = a[0] + ((y + 0.5 - a[1]) * (b[0] - a[0])) / (b[1] - a[1]);
+      if (a !== b) left = right = ax + ((middle - ay) * (bx - ax)) / (by - ay);
+      if (b !== c) {
+        const x = bx + ((middle - by) * (cx - bx)) / (cy - by);
+        if (x < left) left = x;
+        if (x > right) right = x;
+      }
+      if (c !== a) {
+        const x = cx + ((middle - cy) * (ax - cx)) / (ay - cy);
         if (x < left) left = x;
         if (x > right) right = x;
       }
@@ -80,139 +96,235 @@ class Bits {
 
   /** Any shape with its holes, by the cells whose middle it covers. */
   area(rings: readonly (readonly (readonly [number, number])[])[]) {
-    const crossings = new Map<number, number[]>();
+    let [first, last] = [size, -1];
     for (const ring of rings)
       for (let i = 0; i < ring.length; i++) {
-        const [a, b] = [ring[i], ring[(i + 1) % ring.length]];
+        const a = ring[i];
+        const b = ring[i + 1 === ring.length ? 0 : i + 1];
         const [top, low] = a[1] < b[1] ? [a, b] : [b, a];
-        for (let y = Math.max(0, Math.ceil(top[1] - 0.5)); y < Math.min(size, low[1] - 0.5); y++) {
-          const x = top[0] + ((y + 0.5 - top[1]) * (low[0] - top[0])) / (low[1] - top[1]);
-          const row = crossings.get(y);
-          if (row) row.push(x);
-          else crossings.set(y, [x]);
+        const from = Math.max(0, Math.ceil(top[1] - 0.5));
+        const to = Math.min(size, low[1] - 0.5);
+        for (let y = from; y < to; y++) {
+          crossings[y].push(top[0] + ((y + 0.5 - top[1]) * (low[0] - top[0])) / (low[1] - top[1]));
+          if (y < first) first = y;
+          if (y > last) last = y;
         }
       }
-    for (const [y, xs] of crossings) {
-      xs.sort((a, b) => a - b);
+    for (let y = first; y <= last; y++) {
+      const xs = crossings[y];
+      if (xs.length > 2) xs.sort((a, b) => a - b);
+      else if (xs[0] > xs[1]) xs.reverse();
       for (let i = 0; i + 1 < xs.length; i += 2) this.span(y, Math.ceil(xs[i] - 0.5), Math.floor(xs[i + 1] - 0.5));
+      xs.length = 0;
     }
   }
 
   or({ rows }: Bits) {
-    for (let i = 0; i < rows.length; i++) this.rows[i] |= rows[i];
+    const own = this.rows;
+    for (let i = 0; i < own.length; i++) own[i] |= rows[i];
     return this;
   }
   within({ rows }: Bits) {
-    for (let i = 0; i < rows.length; i++) this.rows[i] &= rows[i];
+    const own = this.rows;
+    for (let i = 0; i < own.length; i++) own[i] &= rows[i];
     return this;
   }
   without({ rows }: Bits) {
-    for (let i = 0; i < rows.length; i++) this.rows[i] &= ~rows[i];
+    const own = this.rows;
+    for (let i = 0; i < own.length; i++) own[i] &= ~rows[i];
     return this;
   }
   copy() {
-    const out = new Bits();
-    out.rows.set(this.rows);
-    return out;
-  }
-
-  /** Grown by a cell to every side, by the corners too when `round` is off: turn and turn about, it grows nearly round. */
-  grown(round: boolean) {
-    const out = new Bits();
-    const from = this.rows;
-    const wide = round ? from : new Uint32Array(from.length);
-    for (let y = 0; y < size; y++)
-      for (let i = y * words, end = i + words; i < end; i++) {
-        const now = from[i];
-        const sides = now | (now << 1) | (now >>> 1) | (i > end - words ? from[i - 1] >>> 31 : 0) | (i < end - 1 ? from[i + 1] << 31 : 0);
-        if (!round) wide[i] = sides;
-        out.rows[i] = sides;
-      }
-    for (let i = 0; i < from.length; i++) {
-      if (i >= words) out.rows[i] |= wide[i - words];
-      if (i < from.length - words) out.rows[i] |= wide[i + words];
-    }
-    return out;
-  }
-  spread(cells: number) {
-    let out = this.grown(true);
-    for (let k = 1; k < cells; k++) out = out.grown(k % 2 === 0);
-    return out;
+    return new Bits(this.rows.slice());
   }
   not() {
     const out = new Bits();
-    for (let i = 0; i < this.rows.length; i++) out.rows[i] = ~this.rows[i];
+    const [from, to] = [this.rows, out.rows];
+    for (let i = 0; i < to.length; i++) to[i] = ~from[i];
     return out;
   }
-  has(x: number, y: number) {
-    return (this.rows[y * words + (x >> 5)] >>> (x & 31)) & 1;
+  get empty() {
+    return !this.rows.some(Boolean);
+  }
+
+  /** Grown `by` cells left and right (1 or 2). */
+  private across(by: number) {
+    const out = new Bits();
+    const [from, to] = [this.rows, out.rows];
+    const far = 32 - by;
+    for (let at = 0; at < to.length; at += words) {
+      const end = at + words - 1;
+      let before = 0;
+      let now = from[at];
+      for (let i = at; i < end; i++) {
+        const next = from[i + 1];
+        to[i] = now | (now << by) | (now >>> by) | (before >>> far) | (next << far);
+        before = now;
+        now = next;
+      }
+      to[end] = now | (now << by) | (now >>> by) | (before >>> far);
+    }
+    return out;
+  }
+  /** `base` grown by what's `by` rows over and under each. */
+  private down(by: number, base: Bits = this) {
+    const out = new Bits();
+    const [from, own, to] = [this.rows, base.rows, out.rows];
+    const step = by * words;
+    const last = to.length - step;
+    for (let i = 0; i < step; i++) to[i] = own[i] | from[i + step];
+    for (let i = step; i < last; i++) to[i] = own[i] | from[i - step] | from[i + step];
+    for (let i = last; i < to.length; i++) to[i] = own[i] | from[i - step];
+    return out;
+  }
+  /** Grown by a cell to every side; by the corners too when `round` is off. */
+  grown(round: boolean): Bits {
+    const wide = this.across(1);
+    return round ? this.down(1, wide) : wide.down(1);
+  }
+  /**
+   * Grown nearly round: a cell to the sides alone, then one by the corners
+   * too, turn and turn about. In whatever order they come to the same, so
+   * those by the corners are taken together, twice as far a time.
+   */
+  spread(cells: number): Bits {
+    let corners = cells >> 1;
+    let sides = cells - corners;
+    // The first to the sides alone, which there always is.
+    let out = this.grown(true);
+    sides--;
+    for (let by = 1; corners > 0; by *= 2) {
+      const step = Math.min(by, corners);
+      out = out.across(step).down(step);
+      corners -= step;
+    }
+    // Two to the sides from what's grown by two already is four.
+    for (let done = 1; sides > 0; ) {
+      const step = done >= 2 && sides >= 2 ? 2 : 1;
+      out = out.down(step, out.across(step));
+      done += step;
+      sides -= step;
+    }
+    return out;
   }
 
   /** The runs of set cells in a row, one after another: where each starts and ends. */
   runs(y: number, visit: (from: number, to: number) => void) {
+    const { rows } = this;
     let from = -1;
-    for (let i = 0; i < words; i++) {
-      const word = this.rows[y * words + i];
+    for (let i = 0, at = y * words; i < words; i++, at++) {
+      const word = rows[at];
       // A word all set or all clear carries on what was.
-      if (word === (from >= 0 ? 0xffffffff : 0)) continue;
-      for (let bit = 0; bit < 32; bit++) {
-        const on = (word >>> bit) & 1;
-        if (on && from < 0) from = i * 32 + bit;
-        else if (!on && from >= 0) {
+      if (word === (from >= 0 ? -1 : 0)) continue;
+      // From change to change: the cells that are as the one before no longer.
+      let left = from >= 0 ? ~word : word;
+      let past = 0;
+      while (left) {
+        const bit = lowest(left);
+        if (from < 0) from = i * 32 + bit;
+        else {
           visit(from, i * 32 + bit - 1);
           from = -1;
         }
+        past = bit === 31 ? 0 : -1 << (bit + 1);
+        left = (from >= 0 ? ~word : word) & past;
       }
     }
     if (from >= 0) visit(from, size - 1);
   }
 
-  count(y: number, from: number, to: number) {
+  /** How many of the four by four cells from one on are set. */
+  square(x: number, y: number) {
+    const { rows } = this;
+    const at = x >> 5;
+    const shift = x & 31;
     let sum = 0;
+    for (let row = y * words + at, last = row + 4 * words; row < last; row += words) {
+      let four = rows[row] >>> shift;
+      if (shift > 28) four |= rows[row + 1] << (32 - shift);
+      sum += inFour[four & 15];
+    }
+    return sum;
+  }
+
+  count(y: number, from: number, to: number) {
     if (y < 0 || y >= size) return 0;
-    for (let x = Math.max(0, from); x <= Math.min(size - 1, to); x++) sum += this.has(x, y);
+    const a = from < 0 ? 0 : from;
+    const b = to >= size ? size - 1 : to;
+    if (a > b) return 0;
+    const { rows } = this;
+    const first = y * words + (a >> 5);
+    const last = y * words + (b >> 5);
+    const head = -1 << (a & 31);
+    const tail = -1 >>> (31 - (b & 31));
+    if (first === last) return bitsIn(rows[first] & head & tail);
+    let sum = bitsIn(rows[first] & head) + bitsIn(rows[last] & tail);
+    for (let i = first + 1; i < last; i++) sum += bitsIn(rows[i]);
     return sum;
   }
 }
 
 /** How many cells of a grid lie right by a patch's own. */
-const around = (runs: Patch["runs"], on: Bits) =>
-  runs.reduce((sum, [y, from, to]) => sum + on.count(y - 1, from, to) + on.count(y + 1, from, to) + on.count(y, from - 1, from - 1) + on.count(y, to + 1, to + 1), 0);
+const around = (runs: Patch["runs"], on: Bits) => {
+  let sum = 0;
+  for (const [y, from, to] of runs) sum += on.count(y - 1, from, to) + on.count(y + 1, from, to) + on.count(y, from - 1, from - 1) + on.count(y, to + 1, to + 1);
+  return sum;
+};
+/** Whether any does. */
+const beside = (runs: Patch["runs"], on: Bits) => runs.some(([y, from, to]) => on.count(y - 1, from, to) || on.count(y + 1, from, to) || on.count(y, from - 1, from - 1) || on.count(y, to + 1, to + 1));
 
 type Patch = { runs: [y: number, from: number, to: number][]; area: number; box: [number, number, number, number] };
-/** What hangs together of a grid, side by side. */
-function patches(bits: Bits): Patch[] {
-  const parent: number[] = [];
-  const find = (i: number): number => {
-    while (parent[i] !== i) i = parent[i] = parent[parent[i]];
+/** Runs found, each one's row, ends and patch: made once, longer as needed. */
+let found = new Int32Array(4 * 2 ** 14);
+/** What hangs together of a grid, side by side; those larger than `most` cells left out. */
+function patches(bits: Bits, most = Infinity): Patch[] {
+  let count = 0;
+  const patchOf = (run: number) => {
+    let i = run;
+    while (found[i * 4 + 3] !== i) i = found[i * 4 + 3] = found[found[i * 4 + 3] * 4 + 3];
     return i;
   };
-  const runs: [number, number, number][] = [];
-  let above: number[] = [];
-  for (let y = 0; y < size; y++) {
-    const here: number[] = [];
-    let k = 0;
-    bits.runs(y, (from, to) => {
-      const id = runs.push([y, from, to]) - 1;
-      parent.push(id);
-      here.push(id);
-      while (k < above.length && runs[above[k]][2] < from) k++;
-      for (let j = k; j < above.length && runs[above[j]][1] <= to; j++) parent[find(above[j])] = find(id);
-    });
-    above = here;
+  let y = 0;
+  /** The row above's runs, from the first that may reach the next here, and this row's first. */
+  let above = 0;
+  let first = 0;
+  const take = (from: number, to: number) => {
+    if (count * 4 === found.length) {
+      const more = new Int32Array(found.length * 2);
+      more.set(found);
+      found = more;
+    }
+    const own = count * 4;
+    found[own] = y;
+    found[own + 1] = from;
+    found[own + 2] = to;
+    found[own + 3] = count;
+    while (above < first && found[above * 4 + 2] < from) above++;
+    for (let j = above; j < first && found[j * 4 + 1] <= to; j++) found[patchOf(j) * 4 + 3] = patchOf(count);
+    count++;
+  };
+  for (; y < size; y++) {
+    above = first;
+    first = count;
+    bits.runs(y, take);
   }
+  const areas = new Int32Array(count);
+  for (let i = 0; i < count; i++) areas[patchOf(i)] += found[i * 4 + 2] - found[i * 4 + 1] + 1;
   const out = new Map<number, Patch>();
-  for (const [id, run] of runs.entries()) {
-    const [y, from, to] = run;
-    const root = find(id);
-    let patch = out.get(root);
-    if (!patch) out.set(root, (patch = { runs: [], area: 0, box: [from, y, to, y] }));
-    patch.runs.push(run);
-    patch.area += to - from + 1;
+  for (let i = 0; i < count; i++) {
+    const root = patchOf(i);
+    if (areas[root] > most) continue;
+    const [row, from, to] = [found[i * 4], found[i * 4 + 1], found[i * 4 + 2]];
+    const patch = out.get(root);
+    if (!patch) {
+      out.set(root, { runs: [[row, from, to]], area: areas[root], box: [from, row, to, row] });
+      continue;
+    }
+    patch.runs.push([row, from, to]);
     const { box } = patch;
     if (from < box[0]) box[0] = from;
     if (to > box[2]) box[2] = to;
-    if (y > box[3]) box[3] = y;
+    if (row > box[3]) box[3] = row;
   }
   return [...out.values()];
 }
@@ -257,19 +369,21 @@ export class FillGrid implements Ground {
   strip(_: number, left: readonly W[], right: readonly W[], paint: StreetPaint) {
     const bits = this.bits(paint);
     if (!bits) return;
-    let [a, b] = [this.cell(left[0]), this.cell(right[0])];
+    let [ax, ay] = this.cell(left[0]);
+    let [bx, by] = this.cell(right[0]);
     for (let i = 1; i < left.length; i++) {
-      const [c, d] = [this.cell(left[i]), this.cell(right[i])];
-      bits.shape([a, b, d]);
-      bits.shape([a, d, c]);
-      [a, b] = [c, d];
+      const [cx, cy] = this.cell(left[i]);
+      const [dx, dy] = this.cell(right[i]);
+      bits.triangle(ax, ay, bx, by, dx, dy);
+      bits.triangle(ax, ay, dx, dy, cx, cy);
+      [ax, ay, bx, by] = [cx, cy, dx, dy];
     }
   }
   fan(_: number, points: readonly W[], paint: StreetPaint) {
     const bits = this.bits(paint);
     if (!bits) return;
     const cells = points.map((point) => this.cell(point));
-    for (let i = 2; i < cells.length; i++) bits.shape([cells[0], cells[i - 1], cells[i]]);
+    for (let i = 2; i < cells.length; i++) bits.triangle(...cells[0], ...cells[i - 1], ...cells[i]);
   }
 
   /** Houses, lawns and squares, by their rings: what a sidewalk is paved out to, what it isn't laid over, and what's paved already. */
@@ -284,14 +398,11 @@ export class FillGrid implements Ground {
     const cells = 3;
     const gaps = walks.copy().or(walls).spread(cells).not().spread(cells).not().without(all).without(walls).without(lawns);
     const out = new Bits();
-    for (const { runs } of patches(gaps)) {
-      const by = (on: Bits) => runs.some(([y, from, to]) => on.count(y - 1, from, to) + on.count(y + 1, from, to) + on.count(y, from - 1, from - 1) + on.count(y, to + 1, to + 1));
-      if (by(walls) && by(walks)) for (const [y, from, to] of runs) out.span(y, from, to);
-    }
+    for (const { runs } of patches(gaps)) if (beside(runs, walls) && beside(runs, walks)) for (const [y, from, to] of runs) out.span(y, from, to);
     // And the pockets that leaves between them, where a wall steps back a little.
-    for (const { runs, area, box: [west, north, east, south] } of patches(all.copy().or(out).or(walls).or(lawns).not())) {
-      if (area > pocket || west < 1 || north < 1 || east > size - 2 || south > size - 2) continue;
-      if (runs.some(([y, from, to]) => out.count(y - 1, from, to) + out.count(y + 1, from, to) + out.count(y, from - 1, from - 1) + out.count(y, to + 1, to + 1))) for (const [y, from, to] of runs) out.span(y, from, to);
+    for (const { runs, box: [west, north, east, south] } of patches(all.copy().or(out).or(walls).or(lawns).not(), pocket)) {
+      if (west < 1 || north < 1 || east > size - 2 || south > size - 2) continue;
+      if (beside(runs, out)) for (const [y, from, to] of runs) out.span(y, from, to);
     }
     // Where the two all but meet, paving under both: a gap may be narrower than a cell.
     return out.or(walks.grown(false).within(walls.grown(false)));
@@ -331,10 +442,10 @@ export class FillGrid implements Ground {
       for (const [y, from, to] of runs) out.span(y, from, to);
     };
     const takeHoles = (within: Bits) => {
-      for (const patch of patches(within)) {
+      for (const patch of patches(within, largestIsland)) {
         const [west, north, east, south] = patch.box;
         // A hole over the grid's own edge may be anything.
-        if (patch.area <= largestIsland && east - west < margin && south - north < margin && west > 0 && north > 0 && east < size - 1 && south < size - 1) take(patch, true);
+        if (east - west < margin && south - north < margin && west > 0 && north > 0 && east < size - 1 && south < size - 1) take(patch, true);
       }
     };
     takeHoles(free);
@@ -351,8 +462,7 @@ export class FillGrid implements Ground {
     for (const { runs } of bends) for (const [y, from, to] of runs) bent.span(y, from, to);
     takeHoles(free.without(paved).without(grass).without(island).without(bent));
     for (const { runs } of bends)
-      if (runs.some(([y, from, to]) => island.count(y - 1, from, to) + island.count(y + 1, from, to) + island.count(y, from - 1, from - 1) + island.count(y, to + 1, to + 1)))
-        for (const [y, from, to] of runs) island.span(y, from, to);
+      if (beside(runs, island)) for (const [y, from, to] of runs) island.span(y, from, to);
     // A lawn the base map draws is grass already.
     grass.without(this.lawns);
     paved.or(this.toTheWalls(all.copy().or(paved).or(grass).or(island), walks.copy().or(paved)));
@@ -361,9 +471,9 @@ export class FillGrid implements Ground {
     const broad = island.not().grown(true).not().spread(2).within(island);
     const sliver = new Bits();
     for (const { runs, area } of patches(island.copy().without(broad))) {
-      const beside = around(runs, carriageways);
+      const long = around(runs, carriageways);
       // Carriageways on both its long sides: as many cells of theirs as it has, and few of any other's.
-      if (area > 3 && beside >= area && (around(runs, walks) + around(runs, paths) + around(runs, this.tracks)) * 5 < beside) for (const [y, from, to] of runs) sliver.span(y, from, to);
+      if (area > 3 && long >= area && (around(runs, walks) + around(runs, paths) + around(runs, this.tracks)) * 5 < long) for (const [y, from, to] of runs) sliver.span(y, from, to);
     }
     broad.or(island).without(sliver);
     const under = all.or(paved).or(grass).or(island).or(driven).or(this.walls);
@@ -374,16 +484,24 @@ export class FillGrid implements Ground {
     this.draw(ground, paved, under, "walk");
   }
 
+  private bared: { under: Bits; bare: Bits; beside: Bits } | undefined;
+  /** What nothing covers, and that and two cells more. */
+  private bareRound(under: Bits) {
+    if (this.bared?.under === under) return this.bared;
+    const bare = under.not();
+    return (this.bared = { under, bare, beside: bare.spread(2) });
+  }
   /**
    * Cells drawn row upon row, grown in under what covers their edge; where
    * nothing does, their steps drawn as the smooth line they stand for.
    */
   private draw(ground: Ground, cells: Bits, under: Bits, paint: StreetPaint, order = orderOf(0, "ground")) {
-    const bare = under.not();
-    const beside = bare.spread(2);
+    if (cells.empty) return;
+    const { bare, beside } = this.bareRound(under);
+    const wide = cells.spread(2);
     const edge = beside.copy().within(cells);
-    const past = cells.spread(2).within(bare);
-    const whole = cells.spread(2).within(under).without(beside).or(cells).without(edge);
+    const past = wide.copy().within(bare);
+    const whole = wide.copy().within(under).without(beside).or(cells).without(edge);
     const unit = (this.box[2] - this.box[0]) / across;
     const place = (x: number, y: number): W => [this.box[0] + (x - margin) * unit, this.box[1] + (y - margin) * unit];
     // A cell over the tile's edge, so no seam shows between it and the next.
@@ -434,16 +552,17 @@ export class FillGrid implements Ground {
       for (const stack of open) put(stack);
       open = next;
     }
-    // How much round a cell's corner is covered, 0 to 16.
-    const cover = (x: number, y: number) => under.count(y - 2, x - 2, x + 1) + under.count(y - 1, x - 2, x + 1) + under.count(y, x - 2, x + 1) + under.count(y + 1, x - 2, x + 1);
-    const step = (x: number, y: number) => {
+    // How much more than half of what's round a cell's corner is covered, -8 to 8, at its cell's top and bottom.
+    const cover = (x: number, y: number) => under.square(x - 2, y - 2) - 8;
+    /** A cell's covered part, by its corners' covers from the top left round; whether it's all of it, which is left to be drawn with the next. */
+    const step = (x: number, y: number, covers: readonly [number, number, number, number]) => {
+      if (covers.every((one) => one >= 0)) return true;
       const corners = [
         [x, y],
         [x + 1, y],
         [x + 1, y + 1],
         [x, y + 1],
       ] as const;
-      const covers = corners.map(([cx, cy]) => cover(cx, cy) - 8);
       const shape: W[] = [];
       for (const [i, [cx, cy]] of corners.entries()) {
         const j = (i + 1) % 4;
@@ -453,13 +572,29 @@ export class FillGrid implements Ground {
         shape.push(place(cx + (corners[j][0] - cx) * share, cy + (corners[j][1] - cy) * share));
       }
       if (shape.length > 2) ground.fan(order, shape, paint);
+      return false;
     };
     // Along a street's own edge too, which runs through its cells: no notch where the two meet.
-    const joint = cells.spread(2).within(beside).within(under);
+    const joint = wide.within(beside).within(under);
     const steps = edge.or(past).or(joint);
     for (let y = first; y <= last; y++)
       steps.runs(y, (from, to) => {
-        for (let x = Math.max(from, first); x <= Math.min(to, last); x++) step(x, y);
+        const end = Math.min(to, last);
+        let x = Math.max(from, first);
+        let [top, bottom] = [cover(x, y), cover(x, y + 1)];
+        // Those side by side that are covered whole are drawn as one.
+        let start = -1;
+        for (; x <= end; x++) {
+          const [nextTop, nextBottom] = [cover(x + 1, y), cover(x + 1, y + 1)];
+          const whole = step(x, y, [top, nextTop, nextBottom, bottom]);
+          [top, bottom] = [nextTop, nextBottom];
+          if (whole && start < 0) start = x;
+          if (start >= 0 && (!whole || x === end)) {
+            const past = whole ? x + 1 : x;
+            ground.fan(order, [place(start, y), place(past, y), place(past, y + 1), place(start, y + 1)], paint);
+            start = -1;
+          }
+        }
       });
   }
 }

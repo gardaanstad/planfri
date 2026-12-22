@@ -12,10 +12,11 @@ import { layoutChanges } from "../../app/lib/street-changes";
 import { cutAcross } from "../../app/lib/street-cut";
 import { needsArrow } from "../../app/lib/street-draw";
 import { planCrossings, planMesh, planStretches, streetLine, streetTileMesh } from "../../app/lib/street-geometry";
-import type { StreetMesh } from "../../app/lib/street-draw";
+import { cornerOf, type StreetMesh } from "../../app/lib/street-mesh";
 import { type W, groundLine, lengthOf, nearest, pointOf, sectionStretches, worldOf } from "../../app/lib/street-line";
 import { sectionPalette, streetPaints, streetPalette } from "../../app/lib/street-look";
-import { goneRoads, isGone, laid, layings, replacedOn } from "../../app/lib/street-replaced";
+import { isGone } from "../../app/lib/street-gone";
+import { goneRoads, laid, layings, replacedOn } from "../../app/lib/street-replaced";
 import { slotsOf } from "../../app/lib/street-slots";
 import { meetsBox, runsAlong } from "../../app/lib/street-along";
 import { streetChoiceIn, streetChoiceParams } from "../../app/lib/street-view";
@@ -216,7 +217,14 @@ test("streets are laid out to scale, their marks kept clear of the streets they 
   for (const corner of corners) expect(corner.kerb).toHaveLength(9);
   const mesh = streetTileMesh("t", box, [north, across], net, { trees: [lat + 0.0002, lng + 0.0002] })!;
   expect(mesh.indices.length % 3).toBe(0);
-  expect([...mesh.vertices].every(Number.isFinite)).toBe(true);
+  // Packed small, its corners lie where they were drawn: all of them in its box, and that by the tile's.
+  for (const index of mesh.indices) {
+    const [east, south] = cornerOf(mesh, index).at;
+    expect(east >= mesh.box[0] - 1e-9 && east <= mesh.box[2] + 1e-9 && south >= mesh.box[1] - 1e-9 && south <= mesh.box[3] + 1e-9).toBe(true);
+  }
+  expect(mesh.box[2] - mesh.box[0]).toBeLessThan(0.03);
+  // The tree, its shadow and its lit side, each one round.
+  expect(mesh.rounds?.ranges.map(({ count }) => count)).toEqual([1, 1, 1]);
   expect(mesh.ranges.map((range) => range.order)).toEqual([...mesh.ranges.map((range) => range.order)].sort((a, b) => a - b));
 
   // A plan's own strips stop for the street that crosses it, a metre clear of it, in two parts then.
@@ -236,14 +244,14 @@ test("streets are laid out to scale, their marks kept clear of the streets they 
 });
 
 /** What a mesh is painted at a place, the topmost. */
-function paintAt({ origin, unit, vertices, indices }: StreetMesh, point: [number, number]) {
-  const at = worldOf(point);
-  const [x, y] = [(at[0] - origin[0]) * unit, (at[1] - origin[1]) * unit];
+function paintAt(mesh: StreetMesh, point: [number, number]) {
+  const [x, y] = worldOf(point);
+  const { indices } = mesh;
   for (let i = indices.length - 3; i >= 0; i -= 3) {
-    const [a, b, c] = [indices[i], indices[i + 1], indices[i + 2]].map((k): W => [vertices[k * 3], vertices[k * 3 + 1]]);
+    const [a, b, c] = [indices[i], indices[i + 1], indices[i + 2]].map((k): W => cornerOf(mesh, k).at);
     const side = (p: W, q: W) => (q[0] - p[0]) * (y - p[1]) - (q[1] - p[1]) * (x - p[0]);
     const sides = [side(a, b), side(b, c), side(c, a)];
-    if (sides.every((one) => one >= 0) || sides.every((one) => one <= 0)) return streetPaints[vertices[indices[i] * 3 + 2]];
+    if (sides.every((one) => one >= 0) || sides.every((one) => one <= 0)) return streetPaints[cornerOf(mesh, indices[i]).paint];
   }
   return undefined;
 }

@@ -82,6 +82,8 @@ export const phaseOfOrder = (order: number): StreetPhase => (order % 1 === 0.125
 
 /** The zooms (the app's) streets show from, fading in, and where they cover the base map's roads whole. */
 export const streetZoom = { from: 15.5, whole: 16 };
+/** How strongly they show at a zoom. */
+export const streetStrength = (zoom: number) => Math.max(0, Math.min(1, (zoom - streetZoom.from) / (streetZoom.whole - streetZoom.from)));
 
 export const streetPalette: Record<StreetTone, Record<StreetPaint, string>> = {
   light: {

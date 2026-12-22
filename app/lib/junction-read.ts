@@ -4,7 +4,7 @@
  * by the compass, each cut across a little way out (street-cut.ts), its
  * crossings, arrows and lights, a roundabout by its ring. What the tags
  * leave out is what such a street usually has. Pure, over the streets read
- * (components/street-source.ts).
+ * (components/street-ways.ts).
  */
 import type { Point } from "./data";
 import { insidePolygon } from "./geometry";

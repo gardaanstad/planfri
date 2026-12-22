@@ -11,13 +11,14 @@ import type { GroundShape } from "../../../lib/street-geometry";
 import { type GroundPaint, groundOrder, groundPaints, groundZoom } from "../../../lib/ground-look";
 import { metresPerWorld, pointOf, type W } from "../../../lib/street-line";
 import { streetPaints } from "../../../lib/street-look";
+import { packPlaces } from "../../../lib/street-mesh";
 import { simplify, type XY } from "./geometry";
 import { type Part, partsOf, readVectorTile } from "./mvt";
 
 const tileSpan = 256 / 2 ** groundZoom;
 
 /** A streets' mesh whose vertices may reach out past where they stand, by as much at every zoom: `out`, x and y in 63rds, then two of padding. */
-export type GroundMesh = StreetMesh & { out: Int8Array };
+export type GroundMesh = StreetMesh & { out: Int8Array<ArrayBuffer> };
 export type BoxedShape = { box: Box; rings: GroundShape };
 export type TileGround = { meshes: GroundMesh[]; walls: BoxedShape[]; lawns: BoxedShape[] };
 
@@ -114,19 +115,15 @@ type Polygon = ReturnType<typeof polygonsOf>[number];
 /** A quarter of the tile's meshes as they're made, so a view close in draws no more of the tile than it need. */
 class GroundBuilder {
   private vertices: number[] = [];
+  private paints: number[] = [];
   private out: number[] = [];
   private parts = new Map<number, number[]>();
-  private box: Box = [Infinity, Infinity, -Infinity, -Infinity];
 
   vertex(x: number, y: number, paint: GroundPaint, outX = 0, outY = 0) {
-    this.vertices.push(x, y, streetPaints.length + groundPaints.indexOf(paint));
+    this.vertices.push(x, y);
+    this.paints.push(streetPaints.length + groundPaints.indexOf(paint));
     this.out.push(outX, outY, 0, 0);
-    const { box } = this;
-    if (x < box[0]) box[0] = x;
-    if (y < box[1]) box[1] = y;
-    if (x > box[2]) box[2] = x;
-    if (y > box[3]) box[3] = y;
-    return this.vertices.length / 3 - 1;
+    return this.paints.length - 1;
   }
   part(paint: Exclude<GroundPaint, "land">) {
     const order = groundOrder[paint];
@@ -137,7 +134,7 @@ class GroundBuilder {
 
   /** A polygon filled, its points moved as `at` says. */
   fill(polygon: Polygon, paint: Exclude<GroundPaint, "land">, at: (point: XY) => W = ({ x, y }) => [x, y]) {
-    const first = this.vertices.length / 3;
+    const first = this.paints.length;
     for (const ring of polygon.rings) for (const point of ring) this.vertex(...at(point), paint);
     const part = this.part(paint);
     for (const index of polygon.triangles) part.push(first + index);
@@ -173,7 +170,7 @@ class GroundBuilder {
   }
 
   build(key: string, origin: W, extent: number): GroundMesh | undefined {
-    if (!this.vertices.length) return undefined;
+    if (!this.paints.length) return undefined;
     const orders = [...this.parts.keys()].sort((a, b) => a - b);
     const ranges: GroundMesh["ranges"] = [];
     let first = 0;
@@ -182,20 +179,10 @@ class GroundBuilder {
       ranges.push({ order, first, count: length });
       first += length;
     }
-    const indices = new Uint32Array(first);
+    const indices = this.paints.length <= 2 ** 16 ? new Uint16Array(first) : new Uint32Array(first);
     for (const { order, first } of ranges) indices.set(this.parts.get(order)!, first);
-    const perUnit = tileSpan / extent;
-    const [west, north, east, south] = this.box;
-    return {
-      key,
-      origin,
-      unit: 1 / perUnit,
-      vertices: new Float32Array(this.vertices),
-      out: new Int8Array(this.out),
-      indices,
-      ranges,
-      box: [origin[0] + west * perUnit, origin[1] + north * perUnit, origin[0] + east * perUnit, origin[1] + south * perUnit],
-    };
+    const { places } = packPlaces({ at: this.vertices, count: this.paints.length, origin, unit: extent / tileSpan, paints: this.paints });
+    return { key, ...places, out: new Int8Array(this.out), indices, ranges };
   }
 }
 

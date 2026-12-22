@@ -234,7 +234,7 @@ way, so it is as wide on the map as on the ground at every zoom. In order:
   their treads, a tram's bed where it isn't in a street for 15 m or more).
   A sidewalk drawn as a way of its own reaches the kerb beside it where
   that's within 3 m, since OpenStreetMap gives its middle and seldom its
-  width. A path that follows no kerb is gravel (`path`), under the
+  width, going in under a cycleway that lies between them. A path that follows no kerb is gravel (`path`), under the
   sidewalks; one that ends on a driveway stops at its edge. Squares are
   their outline: `plaza` with a name, else as a sidewalk.
 - **The carriageway's asphalt**, a kerb showing along its edges where it

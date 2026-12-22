@@ -14,7 +14,7 @@ export function cornersOf(line: readonly Point[]): Promise<Point[]> {
   const known = asked.get(key);
   if (known) return known;
   const places = placesOver(line, [], line[0]);
-  const read = Promise.all([import("./street-source"), import("../lib/junction-read")]).then(async ([{ streetsAround }, { junctionsAlong }]) =>
+  const read = Promise.all([import("./street-ways"), import("../lib/junction-read")]).then(async ([{ streetsAround }, { junctionsAlong }]) =>
     places.length ? junctionsAlong(await streetsAround(places), groundLine(line)).map(({ at }) => at) : [],
   );
   asked.clear();

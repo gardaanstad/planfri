@@ -38,7 +38,7 @@ import { useLazyPart } from "./lazy-part";
 import { type Ink, rgbaOf } from "./project-paint";
 import { rootState } from "./root-state";
 import { ScaleBar } from "./scale-bar";
-import type { StreetPointer } from "./street-layer";
+import type { StreetPointer } from "./street-view-layer";
 import type { TransitPointer } from "./transit-pointer";
 import { underStill } from "./under-still";
 import type { EngineProps } from "./map-api";

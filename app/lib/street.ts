@@ -12,6 +12,7 @@
  * `bearing`) or `backward` (towards them). Traffic keeps right, so on an
  * ordinary two-way street the backward lanes are on the left.
  */
+import { sectionLetter } from "./section-letter";
 import type { Point } from "./data";
 import type { JunctionLayout } from "./junction";
 
@@ -463,8 +464,7 @@ export const turnedLayout = ({ lanes, decks }: SectionLayout): SectionLayout => 
   decks: decks.map((deck) => ({ ...deck, tubes: deck.tubes.map(turned).reverse(), ...(deck.offset && { offset: -deck.offset }) })),
 });
 
-/** A section's letter as plans name them: A, B, C … */
-export const sectionLetter = (index: number) => String.fromCharCode(65 + (index % 26));
+export { sectionLetter };
 
 /** A project's sections in a line, each by what its layouts hold. */
 export function sectionsSummary(sections: readonly CrossSection[] | undefined) {

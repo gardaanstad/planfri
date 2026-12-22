@@ -290,7 +290,7 @@ export function streetTileMesh(
   net: StreetNet,
   { squares = [], trees = [], plans = [], walls = [], lawns = [] }: TileSurroundings = {},
 ) {
-  const mesh = new MeshBuilder([box[0], box[1]]);
+  const mesh = new MeshBuilder();
   const grid = new FillGrid(box);
   const wide = FillGrid.around(box);
   laySurfaces(grid, wide, lines, net);
@@ -461,8 +461,9 @@ function bedsOf(line: StreetLine, net: StreetNet): Stretch[] {
 export function layStreets(mesh: Ground, box: Box, lines: Iterable<StreetLine>, net: StreetNet, bold = 1) {
   const all = [...lines];
   // Squares, then driveways with their corners, lie under the sidewalks,
-  // which run on over them as they do on the ground.
-  const lowness = (line: StreetLine) => (line.minor ? 1 : line.tags.highway === "pedestrian" ? 2 : isPath(line, net) ? 3 : 0);
+  // which run on over them as they do on the ground; and a cycleway over the
+  // sidewalk by it, which reaches in under it to the kerb.
+  const lowness = (line: StreetLine) => (line.minor ? 1 : line.tags.highway === "pedestrian" ? 2 : isPath(line, net) ? 3 : line.tags.highway === "cycleway" ? -1 : 0);
   all.sort((a, b) => lowness(b) - lowness(a));
   const tracks = all.filter((line) => line.tags.railway === "tram");
   const tunnels = all.filter((line) => line.tunnel);
@@ -473,7 +474,7 @@ export function layStreets(mesh: Ground, box: Box, lines: Iterable<StreetLine>, 
     for (const { asphalt } of net.corners(all.filter((line) => line.minor && !line.tunnel), box, true)) mesh.fan(orderOf(0, "ground"), asphalt, "drive");
   };
   for (const line of all) {
-    if (!corners && !lowness(line)) layCorners();
+    if (!corners && lowness(line) <= 0) layCorners();
     const { runs, course } = drawnParts(line, box, net);
     if (!runs.length) continue;
     const order = (phase: StreetPhase) => orderOf(line.layer, phase);
@@ -640,7 +641,7 @@ function layStopLines(mesh: Ground, crossing: StreetLine, over: readonly { roads
 
 /** A line on either side of a way's strips, `width` metres wide: how a street picked is outlined. */
 export function outlineMesh(key: string, line: Pick<StreetLine, keyof GroundLine | "lanes" | "centre">, width: number): StreetMesh {
-  const mesh = new MeshBuilder(line.points[0]);
+  const mesh = new MeshBuilder();
   outline(mesh, line, line.perMetre, laneOffsets(line.lanes, line.centre), width);
   return mesh.build(key);
 }
@@ -712,7 +713,7 @@ export function planMesh(key: string, points: readonly Point[], layout: SectionL
   const line = groundLine(distinct(points));
   const { lanes, decks } = layout;
   if (line.points.length < 2 || !(lanes.length || decks.length)) return undefined;
-  const mesh = new MeshBuilder(line.points[0]);
+  const mesh = new MeshBuilder();
   const middle = groundMiddle(layout);
   const length = lengthOf(line);
   if (lanes.length) {

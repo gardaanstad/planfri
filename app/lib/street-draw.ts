@@ -8,36 +8,19 @@
  * (street-geometry.ts), projects' plans and intersections
  * (junction-geometry.ts) are all drawn with it. Pure: specs and the page
  * share it.
- *
- * A mesh keeps its vertices from an origin, `unit` to a world pixel
- * (street-line.ts), so 32-bit floats keep them to a fraction of a
- * millimetre.
  */
+import { Indices } from "./line-strip";
 import type { Turns } from "./osm-lanes";
 import { type Lane, type LaneDirection, kindInfo, laneOffsets, lineBetween } from "./street";
 import { type Run, type Stretch, type W, lengthOf, normals, outside, placeAt, rightOf, slice } from "./street-line";
 import { type StreetPaint, type StreetPhase, orderOf, streetPaints } from "./street-look";
+import { type Box, packPlaces, type StreetMesh } from "./street-mesh";
 import type { Gaps, SideGaps } from "./street-net";
 
 /** How broad a kerb is drawn, in metres. */
 export const kerbWidth = 0.2;
+export type { Box, StreetMesh };
 const paintId = Object.fromEntries(streetPaints.map((paint, index) => [paint, index])) as Record<StreetPaint, number>;
-
-export type StreetMesh = {
-  key: string;
-  /** Where its vertices are measured from, in world pixels. */
-  origin: W;
-  /** Mesh units to a world pixel. */
-  unit: number;
-  /** x, y and paint for each vertex. */
-  vertices: Float32Array;
-  indices: Uint32Array;
-  /** The indices each layer and phase draws, by `orderOf`, lowest first. */
-  ranges: { order: number; first: number; count: number }[];
-  /** The mesh's extent in world pixels: west, north, east, south. */
-  box: Box;
-};
-export type Box = [west: number, north: number, east: number, south: number];
 
 // ---------------------------------------------------------------------------
 // Building meshes
@@ -52,81 +35,107 @@ export type Ground = {
   strip: (order: number, left: readonly W[], right: readonly W[], paint: StreetPaint) => void;
   /** A shape every point of which is in sight of its first. */
   fan: (order: number, points: readonly W[], paint: StreetPaint) => void;
+  /** A tree's crown, or its shadow, quite round (`crownShape`): where it isn't told of them itself, a fan. */
+  round?: (order: number, at: W, reach: number, crown: { turn: number } | undefined, paint: StreetPaint) => void;
 };
 
-export class MeshBuilder implements Ground {
-  private vertices: number[] = [];
-  /** Indices by draw order. */
-  private parts = new Map<number, number[]>();
-  private west = Infinity;
-  private north = Infinity;
-  private east = -Infinity;
-  private south = -Infinity;
-  constructor(
-    readonly origin: W,
-    readonly unit = 2 ** 16,
-  ) {}
+/** Numbers as they come, in a buffer that grows. */
+class Floats {
+  array = new Float64Array(512);
+  length = 0;
+  push(a: number, b: number) {
+    if (this.length + 2 > this.array.length) {
+      const next = new Float64Array(this.array.length * 2);
+      next.set(this.array);
+      this.array = next;
+    }
+    this.array[this.length++] = a;
+    this.array[this.length++] = b;
+  }
+}
 
-  private vertex([x, y]: W, paint: StreetPaint) {
-    this.vertices.push((x - this.origin[0]) * this.unit, (y - this.origin[1]) * this.unit, paintId[paint]);
-    if (x < this.west) this.west = x;
-    if (x > this.east) this.east = x;
-    if (y < this.north) this.north = y;
-    if (y > this.south) this.south = y;
-    return this.vertices.length / 3 - 1;
+export class MeshBuilder implements Ground {
+  /** Each corner's place, from the first's, in units: 64-bit, packed as the mesh is built. */
+  private places = new Floats();
+  private paints: number[] = [];
+  /** Indices by draw order. */
+  private parts = new Map<number, Indices>();
+  private crowns: { order: number; x: number; y: number; reach: number; turn: number; paint: number }[] = [];
+  private origin: W | undefined;
+  private unit = 2 ** 16;
+
+  private vertex(x: number, y: number, paint: number) {
+    const [x0, y0] = (this.origin ??= [x, y]);
+    this.places.push((x - x0) * this.unit, (y - y0) * this.unit);
+    return this.paints.push(paint) - 1;
   }
 
   private part(order: number) {
     let part = this.parts.get(order);
-    if (!part) this.parts.set(order, (part = []));
+    if (!part) this.parts.set(order, (part = new Indices(256)));
     return part;
   }
 
   strip(order: number, left: readonly W[], right: readonly W[], paint: StreetPaint) {
     const part = this.part(order);
+    const id = paintId[paint];
     let before = -1;
-    for (const [i, point] of left.entries()) {
-      const a = this.vertex(point, paint);
-      this.vertex(right[i], paint);
-      if (before >= 0) part.push(before, before + 1, a, a, before + 1, a + 1);
+    for (let i = 0; i < left.length; i++) {
+      const a = this.vertex(left[i][0], left[i][1], id);
+      this.vertex(right[i][0], right[i][1], id);
+      if (before >= 0) {
+        part.triangle(before, before + 1, a);
+        part.triangle(a, before + 1, a + 1);
+      }
       before = a;
     }
   }
 
   fan(order: number, points: readonly W[], paint: StreetPaint) {
     const part = this.part(order);
-    const first = this.vertex(points[0], paint);
-    for (let i = 1; i < points.length; i++) {
-      const now = this.vertex(points[i], paint);
-      if (i > 1) part.push(first, now - 1, now);
+    const id = paintId[paint];
+    let first = 0;
+    for (let i = 0; i < points.length; i++) {
+      const now = this.vertex(points[i][0], points[i][1], id);
+      if (!i) first = now;
+      else if (i > 1) part.triangle(first, now - 1, now);
     }
+  }
+
+  round(order: number, [x, y]: W, reach: number, crown: { turn: number } | undefined, paint: StreetPaint) {
+    const [x0, y0] = (this.origin ??= [x, y]);
+    this.crowns.push({ order, x: (x - x0) * this.unit, y: (y - y0) * this.unit, reach: reach * this.unit * (crown ? -1 : 1), turn: crown?.turn ?? 0, paint: paintId[paint] });
   }
 
   get empty() {
-    return this.vertices.length === 0;
+    return !this.origin;
   }
 
   build(key: string): StreetMesh {
+    const { origin = [0, 0], unit, paints } = this;
+    const count = paints.length;
     const ranges: StreetMesh["ranges"] = [];
-    const orders = [...this.parts.keys()].sort((a, b) => a - b);
-    const total = orders.reduce((sum, order) => sum + this.parts.get(order)!.length, 0);
-    const indices = new Uint32Array(total);
     let first = 0;
-    for (const order of orders) {
-      const part = this.parts.get(order)!;
-      indices.set(part, first);
-      ranges.push({ order, first, count: part.length });
-      first += part.length;
+    const orders = [...this.parts].sort(([a], [b]) => a - b);
+    for (const [order, { length }] of orders) {
+      ranges.push({ order, first, count: length });
+      first += length;
     }
-    return {
-      key,
-      origin: this.origin,
-      unit: this.unit,
-      vertices: new Float32Array(this.vertices),
-      indices,
-      ranges,
-      box: [this.west, this.north, this.east, this.south],
-    };
+    const indices = count <= 2 ** 16 ? new Uint16Array(first) : new Uint32Array(first);
+    for (const [i, [, part]] of orders.entries()) indices.set(part.array.subarray(0, part.length), ranges[i].first);
+
+    const crowns = this.crowns.sort((a, b) => a.order - b.order);
+    const roundRanges: StreetMesh["ranges"] = [];
+    for (const [i, { order }] of crowns.entries()) {
+      const last = roundRanges.at(-1);
+      if (last?.order === order) last.count++;
+      else roundRanges.push({ order, first: i, count: 1 });
+    }
+    const { places, rounds } = packPlaces(
+      { at: this.places.array, count, origin, unit, paints },
+      { at: crowns.flatMap(({ x, y }) => [x, y]), count: crowns.length, origin, unit, paints: crowns.map(({ paint }) => paint), reaches: crowns.map(({ reach }) => reach), turns: crowns.map(({ turn }) => turn) },
+    );
+    return { key, ...places, indices, ranges, ...(rounds && { rounds: { bytes: rounds, ranges: roundRanges } }) };
   }
 }
 
@@ -368,7 +377,7 @@ export function disc(ground: Ground, order: number, [x, y]: W, perMetre: number,
   );
 }
 const crowns = [2, 2.7, 2.2, 3, 2.4, 2.8, 2.1];
-/** A crown seen from above: nearly round, as its boughs are, and turned its own way. */
+/** A crown seen from above: nearly round, as its boughs are, and turned its own way. The map draws the same in its shader (gl-map/streets.ts). */
 function crownShape([x, y]: W, reach: number, sides: number, turn: number): W[] {
   return Array.from({ length: sides }, (_, i): W => {
     const angle = (i / sides) * Math.PI * 2;
@@ -376,15 +385,21 @@ function crownShape([x, y]: W, reach: number, sides: number, turn: number): W[] 
     return [x + Math.cos(angle) * out, y + Math.sin(angle) * out];
   });
 }
+function layCrown(ground: Ground, order: number, at: W, reach: number, sides: number, turn: number, paint: StreetPaint) {
+  if (ground.round) ground.round(order, at, reach, { turn }, paint);
+  else ground.fan(order, crownShape(at, reach, sides, turn), paint);
+}
 export function plant(ground: Ground, layer: number, at: W, perMetre: number, seed: number, grown = 1) {
   const spun = Math.abs(Math.round(seed));
   const crown = crowns[spun % crowns.length] * grown;
   // Lit from the north-west, as a map's hills are: its shadow on the ground beyond, under every crown.
   const cast = crown * 0.42 * perMetre;
-  disc(ground, orderOf(layer, "shade"), [at[0] + cast, at[1] + cast], perMetre, crown, 14, "shade");
-  ground.fan(orderOf(layer, "trees"), crownShape(at, crown * perMetre, 24, spun), "tree");
+  const shaded: W = [at[0] + cast, at[1] + cast];
+  if (ground.round) ground.round(orderOf(layer, "shade"), shaded, crown * perMetre, undefined, "shade");
+  else disc(ground, orderOf(layer, "shade"), shaded, perMetre, crown, 14, "shade");
+  layCrown(ground, orderOf(layer, "trees"), at, crown * perMetre, 24, spun, "tree");
   const off = crown * 0.2 * perMetre;
-  ground.fan(orderOf(layer, "leaves"), crownShape([at[0] - off, at[1] - off], crown * 0.62 * perMetre, 18, spun + 2), "leaf");
+  layCrown(ground, orderOf(layer, "leaves"), [at[0] - off, at[1] - off], crown * 0.62 * perMetre, 18, spun + 2, "leaf");
 }
 
 const raisedPaint: Partial<Record<Lane["kind"], StreetPaint>> = {

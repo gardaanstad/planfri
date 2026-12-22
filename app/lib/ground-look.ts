@@ -7,9 +7,15 @@
  * (street-look.ts), and where in the streets' order it's drawn.
  */
 import { orderOf, type StreetTone } from "./street-look";
+import { streetTileZoom } from "./street-tiles";
 
 /** The zoom (MapLibre's) of the base map's tiles it's read from: OpenFreeMap's deepest, which a map draws wherever streets show. */
 export const groundZoom = 14;
+/** The one a tile of streets lies in. */
+export const groundKeyOf = ({ x, y }: { x: number; y: number }) => {
+  const down = streetTileZoom - groundZoom;
+  return `${groundZoom}/${x >> down}/${y >> down}`;
+};
 
 export const groundPaints = ["land", "lawn", "wood", "pitch", "bed", "shadow", "house", "wall"] as const;
 export type GroundPaint = (typeof groundPaints)[number];
