@@ -52,16 +52,16 @@ export const roadSignId = (tone: RoadTone, abroad: boolean, ref: string) => `${s
 export function addRoadSign(map: maplibregl.Map, id: string) {
   if (!id.startsWith(`${signPrefix}:`)) return false;
   if (map.hasImage(id)) return true;
-  const image = roadSignImage(id);
-  if (image) map.addImage(id, image.data, { pixelRatio: image.ratio });
+  const image = roadSignImage(id, 2);
+  if (image) map.addImage(id, image, { pixelRatio: 2 });
   return true;
 }
 
 /**
- * A plate's image as `roadSignId` names it, at twice its size in CSS pixels
- * (`ratio`); null for a name that isn't a plate's, or with no canvas.
+ * A plate's image as `roadSignId` names it, at `ratio` pixels a CSS pixel;
+ * null for a name that isn't a plate's, or with no canvas.
  */
-export function roadSignImage(id: string): { data: ImageData; ratio: number } | null {
+export function roadSignImage(id: string, ratio: number): ImageData | null {
   const [prefix, tone, where, ...rest] = id.split(":");
   if (prefix !== signPrefix || (tone !== "light" && tone !== "dark")) return null;
   const numbers = [...new Set(rest.join(":").split(";").map((part) => part.trim()))].filter(Boolean);
@@ -79,11 +79,10 @@ export function roadSignImage(id: string): { data: ImageData; ratio: number } | 
     return { kind, text, width: Math.max(height, Math.ceil(context.measureText(text).width) + pad * 2) };
   });
   const width = plates.reduce((sum, plate) => sum + plate.width, 0) + gap * (plates.length - 1);
-  const ratio = 2;
-  // Sizing the canvas clears what was set on it.
-  context.canvas.width = width * ratio;
-  context.canvas.height = height * ratio;
-  context.scale(ratio, ratio);
+  // Sizing the canvas clears what was set on it. The plate fills it, to a whole pixel.
+  context.canvas.width = Math.round(width * ratio);
+  context.canvas.height = Math.round(height * ratio);
+  context.scale(context.canvas.width / width, context.canvas.height / height);
   context.font = font;
   context.textAlign = "center";
   context.textBaseline = "alphabetic";
@@ -107,7 +106,7 @@ export function roadSignImage(id: string): { data: ImageData; ratio: number } | 
     context.fillText(text, x + plateWidth / 2, (height + actualBoundingBoxAscent) / 2);
     x += plateWidth + gap;
   }
-  return { data: context.getImageData(0, 0, context.canvas.width, context.canvas.height), ratio };
+  return context.getImageData(0, 0, context.canvas.width, context.canvas.height);
 }
 
 /** A road's network, where it's another country's own ("SE:RV"); E roads have none. */

@@ -12,12 +12,18 @@ vec4 look(int row, int texel) {
   return texelFetch(u_looks, ivec2((row & 63) * 3 + texel, row >> 6), 0);
 }`;
 
-/** A place on the world, its whole pixels and the rest apart (gl.ts's `worldParts`), in clip space. */
+/**
+ * A place on the world, its whole pixels and the rest apart (gl.ts's
+ * `worldParts`), in clip space. The whole ones are subtracted as integers: a
+ * GPU's compiler may put sums of floats in another order (Apple's does by
+ * default), each place's parts together first, and what's drawn then goes in
+ * steps as the map glides, 2 pixels at zoom 17 and 8 at 19.
+ */
 const placeGlsl = `
 uniform vec4 u_middle;
 uniform vec2 u_scale;
 vec2 placed(vec4 at) {
-  return ((at.xy - u_middle.xy) + (at.zw - u_middle.zw)) * u_scale;
+  return (vec2(ivec2(at.xy) - ivec2(u_middle.xy)) + (at.zw - u_middle.zw)) * u_scale;
 }`;
 
 /** How much shows now of what began to show at a time, or will be gone by it (fades.ts): `shown`, 1 or 0, says which. */
@@ -222,9 +228,8 @@ void main() {
 
 /**
  * Road plates: images from an atlas, each at its place on the world, its
- * size in CSS pixels. At rest each lies on whole device pixels
- * (`u_snap`, the view's size in them), so its number is sharp; as the map
- * moves it goes with the road under it.
+ * size in CSS pixels. At rest each lies on whole device pixels, so its
+ * number is sharp; as the map moves it goes with the road under it.
  */
 export const iconVertex = `#version 300 es
 in vec4 a_world;
@@ -233,15 +238,18 @@ in vec2 a_tex;
 in vec2 a_fade;
 uniform vec2 u_px;
 uniform vec2 u_atlas_size;
-uniform vec2 u_snap;
+// The view's size in device pixels, and how far onto whole ones a plate is moved, 0 to 1.
+uniform vec3 u_snap;
 ${placeGlsl}
 ${fadeGlsl}
 out vec2 v_tex;
 out float v_opacity;
 void main() {
-  vec2 at = placed(a_world) + a_corner * u_px;
-  if (u_snap.x > 0.0) at = floor((at * 0.5 + 0.5) * u_snap + 0.5) / u_snap * 2.0 - 1.0;
-  gl_Position = vec4(at, 0.0, 1.0);
+  vec2 middle = placed(a_world);
+  // By one of its corners, the same for all of them, so it keeps its size.
+  vec2 corner = ((middle - abs(a_corner * u_px)) * 0.5 + 0.5) * u_snap.xy;
+  vec2 onto = (floor(corner + 0.5) - corner) * u_snap.z / u_snap.xy * 2.0;
+  gl_Position = vec4(middle + a_corner * u_px + onto, 0.0, 1.0);
   v_tex = a_tex / u_atlas_size;
   v_opacity = shows(a_fade.x, a_fade.y);
 }`;

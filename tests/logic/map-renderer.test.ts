@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import earcut from "earcut";
 import type { TileHeader } from "../../app/lib/baked-tiles";
 import { extrusionScale, floatLineStride, LineStrip, type MeshData } from "../../app/lib/line-strip";
+import { ImageAtlas, pushQuad } from "../../app/components/gl-map/atlas";
 import { Fades } from "../../app/components/gl-map/fades";
 import { LabelLayer } from "../../app/components/gl-map/label-layer";
 import { shapeUnits } from "../../app/components/gl-map/shapes";
@@ -207,4 +208,32 @@ test("triangles written small come back the same ones, turned the same way", () 
   trip([0, 1, 2]);
   // Three on an edge, and one whose rim edge has another beyond it.
   trip([0, 5, 9, 0, 9, 3, 0, 9, 7, 1, 2, 8, 2, 1, 6]);
+});
+
+test("an image on the map is drawn with a clear pixel round it, and no other image's near", () => {
+  const atlas = new ImageAtlas(blankGl, { width: 100, height: 60 });
+  const image = (id: string, width: number, height: number) => ({ id, ratio: 2, bitmap: { width, height, close() {} } as ImageBitmap });
+  /** Where an image is drawn from on the atlas, and how large, in CSS pixels. */
+  const drawnOf = (id: string) => {
+    const data: number[] = [];
+    pushQuad(data, [0, 0, 0, 0], atlas.get(id)!, []);
+    const corners = Array.from({ length: 6 }, (_, i) => data.slice(i * 8 + 4, i * 8 + 8));
+    const span = (at: number) => [Math.min(...corners.map((corner) => corner[at])), Math.max(...corners.map((corner) => corner[at]))];
+    return { x: span(0), y: span(1), u: span(2), v: span(3) };
+  };
+  expect(atlas.add([image("E 6", 40, 20), image("E 18", 40, 20), image("22", 30, 20)])).toBe(false);
+  // Its 40 by 20 pixels are 20 by 10 on screen, and a pixel more, half of one there, on every side.
+  const { x, y, u, v } = drawnOf("E 6");
+  expect([x, y]).toEqual([[-10.5, 10.5], [-5.5, 5.5]]);
+  expect([u[1] - u[0], v[1] - v[0]]).toEqual([42, 22]);
+  const all = ["E 6", "E 18", "22"].map(drawnOf);
+  for (const one of all) {
+    expect(Math.min(one.u[0], one.v[0])).toBeGreaterThanOrEqual(1);
+    for (const other of all)
+      if (other !== one) expect(Math.max(other.u[0] - one.u[1], one.u[0] - other.u[1], other.v[0] - one.v[1], one.v[0] - other.v[1])).toBeGreaterThanOrEqual(1);
+  }
+  // No room for a third row: it lets go of them all, and starts again with those after it.
+  expect(atlas.add([image("E 39", 60, 20), image("150", 40, 20), image("4", 30, 20)])).toBe(true);
+  expect(["E 6", "E 39", "150"].map((id) => atlas.get(id))).toEqual([undefined, undefined, undefined]);
+  expect(drawnOf("4").u[0]).toBeGreaterThanOrEqual(1);
 });

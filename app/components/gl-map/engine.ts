@@ -114,7 +114,7 @@ export class Engine {
     onError: (error) => this.fail(error),
     onChange: () => this.onChange(),
     onPlates: (ids) =>
-      void drawPlates(ids).then((images) => {
+      void drawPlates(ids, this.dpr).then((images) => {
         if (!this.removed) this.tell({ type: "plates", images }, images.map((image) => image.bitmap));
       }),
     onImagesLost: () => this.onImagesLost(),
@@ -163,25 +163,25 @@ export class Engine {
  * Road plates' images, drawn here on the page, which has the fonts
  * (road-style.ts) once they're in, a few at a time while the page is idle:
  * a view's dozens at once were a long task. Each comes once all those asked
- * for at once are drawn.
+ * for at once are drawn. `ratio`: the screen's pixels to a CSS pixel.
  */
-async function drawPlates(ids: string[]): Promise<PageImage[]> {
+async function drawPlates(ids: string[], ratio: number): Promise<PageImage[]> {
   await pageFontIn();
   return new Promise((resolve) => {
     const queue = [...ids];
-    const drawn: { id: string; data: ImageData; ratio: number }[] = [];
+    const drawn: { id: string; data: ImageData }[] = [];
     const slice = (deadline?: IdleDeadline) => {
       const until = performance.now() + 8;
       // One at least: called for having waited long enough, not for the page
       // being idle, there's no time left at all, and none was ever drawn.
       do {
         const id = queue.shift()!;
-        const image = roadSignImage(id);
-        if (image) drawn.push({ id, data: image.data, ratio: image.ratio });
+        const data = roadSignImage(id, ratio);
+        if (data) drawn.push({ id, data });
       } while (queue.length && (deadline && !deadline.didTimeout ? deadline.timeRemaining() > 1 : performance.now() < until));
       if (queue.length) return later(slice);
       void Promise.all(
-        drawn.map(async ({ id, data, ratio }) => ({ id, ratio, bitmap: await createImageBitmap(data, { premultiplyAlpha: "premultiply" }) })),
+        drawn.map(async ({ id, data }) => ({ id, ratio, bitmap: await createImageBitmap(data, { premultiplyAlpha: "premultiply" }) })),
       ).then(resolve);
     };
     later(slice);

@@ -1,7 +1,8 @@
 /**
  * Road plates: placed on the roads in view once the map is still (as
  * road-style.ts places them for MapLibre), their images drawn by the page
- * as they're asked for. The labels have their say on which show
+ * as they're asked for, at the screen's own pixels: shrunk from others, a
+ * number wavered as the map moved. The labels have their say on which show
  * (label-layer.ts).
  */
 import type { Tone } from "../../lib/baked-tiles";
@@ -33,6 +34,8 @@ export class PlateLayer {
   private seen = new Map<string, { plate: Plate; shown: boolean; at: number }>();
   /** When the last of their fades ends. */
   private until = 0;
+  /** When the map came to rest, NaN while it moves: the plates ease onto whole pixels from then. */
+  private restedAt = -Infinity;
   /** Counts up as what could show changes. */
   version = 0;
   /** Asks the page for plates' images (`add` brings them). */
@@ -42,6 +45,8 @@ export class PlateLayer {
     private gl: WebGL2RenderingContext,
     private program: Program,
     private fades: Fades,
+    /** Device pixels to a CSS pixel, which their images are drawn at. */
+    private ratio: number,
   ) {
     this.atlas = new ImageAtlas(gl, { width: 1024, height: 512 });
     this.quads = new Quads(gl, program, { stride: 40, attributes: { a_world: [4, "FLOAT", 0], a_corner: [2, "FLOAT", 16], a_tex: [2, "FLOAT", 24], a_fade: [2, "FLOAT", 32] } });
@@ -97,7 +102,17 @@ export class PlateLayer {
 
   /** Images the page drew; those let go of to make room are asked for again. */
   add(images: PageImage[]) {
-    if (this.atlas.add(images)) this.wanted.clear();
+    // Not one on its way as the screen's ratio changed: it's asked for again.
+    if (this.atlas.add(images.filter(({ ratio }) => ratio === this.ratio))) this.wanted.clear();
+    this.version++;
+  }
+
+  /** The screen has another pixel ratio (the page zoomed, or on another screen): their images are asked for again, for that. */
+  setRatio(ratio: number) {
+    if (ratio === this.ratio) return;
+    this.ratio = ratio;
+    this.atlas.clear();
+    this.wanted.clear();
     this.version++;
   }
 
@@ -133,18 +148,21 @@ export class PlateLayer {
     this.quads.set(new Float32Array(data));
   }
 
-  /** `resting`: the map is still, so plates lie on whole device pixels. Says whether any is still fading. */
+  /** `resting`: the map is still, so plates come to lie on whole device pixels. Says whether any is still fading, or on its way there. */
   draw(camera: Camera, px: Px, resting: boolean) {
-    if (!this.quads.count) return false;
     const now = this.fades.now();
+    if (!resting) this.restedAt = NaN;
+    else if (Number.isNaN(this.restedAt)) this.restedAt = now;
+    if (!this.quads.count) return false;
+    const onto = resting ? this.fades.opacity(true, this.restedAt, now) : 0;
     const { gl } = this;
     const { program, uniforms } = this.program;
     gl.useProgram(program);
     setPlaces(gl, this.program, camera, px);
     this.atlas.use(this.program);
-    gl.uniform2f(uniforms.u_snap, resting ? gl.drawingBufferWidth : 0, gl.drawingBufferHeight);
+    gl.uniform3f(uniforms.u_snap, gl.drawingBufferWidth, gl.drawingBufferHeight, onto);
     this.fades.set(gl, uniforms.u_clock, now);
     this.quads.draw();
-    return now < this.until;
+    return now < this.until || (resting && onto < 1);
   }
 }

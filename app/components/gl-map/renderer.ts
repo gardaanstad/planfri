@@ -144,7 +144,7 @@ export class GlRenderer {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, gl.RED, gl.UNSIGNED_BYTE, bitmap);
     bitmap.close();
     const tiles = new TileStore(gl, programs, base, manifest, opening);
-    const plates = new PlateLayer(gl, programs.icon, this.fades);
+    const plates = new PlateLayer(gl, programs.icon, this.fades, this.dpr);
     const labels = new LabelLayer(gl, programs.text, plates, this.fades);
     tiles.onChange = () => {
       this.platesStale = true;
@@ -192,6 +192,7 @@ export class GlRenderer {
       case "size": {
         const { camera, dpr } = command;
         this.dpr = dpr;
+        this.layers?.base?.plates.setRatio(dpr);
         const width = Math.max(1, Math.round(camera.width * dpr));
         const height = Math.max(1, Math.round(camera.height * dpr));
         if (this.canvas.width !== width) this.canvas.width = width;

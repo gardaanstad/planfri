@@ -108,7 +108,8 @@ The base map's names and plates come and go one by one, fading over 200ms
 (at once where motion is reduced), never all together: zoomed past a step,
 those up stay until the next tiles are in, and a name on both sides of the
 step doesn't move. Plates keep whole pixels while the map is still, so
-their numbers are sharp.
+their numbers are sharp; while it moves they glide with their road, and ease
+onto whole pixels as it stops.
 
 ## The transit layer
 
