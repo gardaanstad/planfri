@@ -11,16 +11,18 @@
  * places hold.
  */
 import { type BatchDef, type DecodedTile, lettersFile, tileBuffers, type Tone } from "../../lib/baked-tiles";
+import { fontInstead } from "../../lib/map-fonts";
 import { type AtlasUpload, type Glyph, GlyphAtlas, parseGlyphPbf } from "./glyphs";
 import { fetchSoon, NoTile, openFreeMap, readAt, sourceTile } from "./source-tile";
 import { fetchBakedTile, isNone, streetAtlasSize, streetMaxZoom } from "./sources";
 import { BatchTable } from "./vector/batches";
 import { alongStreets, type Candidate, fontStackOf, repeatedFrom, repeatedSteps, shape, shapingFont, stepLabels } from "./vector/labels";
+import type { Norway } from "./vector/norway";
 import { type CompiledLayer, compileStyle, type WrittenStyle } from "./vector/style";
 import { buildTile, tileGeometry } from "./vector/tile";
 
-/** The street map's style as the bake writes it for the worker: the layers it draws, in each tone. */
-export type StreetStyle = Record<Tone, WrittenStyle>;
+/** The street map's style as the bake writes it for the worker: the layers it draws, in each tone, and what its tiles don't say of Norway. */
+export type StreetStyle = Record<Tone, WrittenStyle> & { norway: Norway };
 
 /**
  * A tile asked for under a number of the map's, or let go of (no longer
@@ -60,6 +62,7 @@ const scope = self as unknown as WorkerScope;
 
 let layers: CompiledLayer[] = [];
 let batches: BatchTable | null = null;
+let norway: Norway | null = null;
 // The street style, read as the worker starts (`init`, its first message),
 // and again by the next tile if that failed.
 let styleUrl = "";
@@ -71,6 +74,7 @@ const readStyle = () =>
     .then((response) => (response.ok ? (response.json() as Promise<StreetStyle>) : Promise.reject(new Error(`${styleUrl}: ${response.status}`))))
     .then((style) => {
       layers = compileStyle(style.light);
+      norway = style.norway;
       batches = new BatchTable({ light: layers, dark: compileStyle(style.dark) });
       // Every tile has names, and nearly all in these letters: asked for
       // along with the first tile, not once it's in and read.
@@ -93,8 +97,6 @@ const lettersOf = (font: string) => {
   if (!own) glyphs.set(font, (own = new Map()));
   return own;
 };
-/** The font a label is written in: our own copies of them (MapLibre's, map-style.ts) carry OpenFreeMap's letters, so they're the same ones. */
-const fontOf = (stack: string) => stack.split(",")[0].replace(/^Planfri /, "");
 const files = new Map<string, Promise<void>>();
 function loadLetters(font: string, url: string, read: () => Promise<ArrayBuffer | null>) {
   let loading = files.get(url);
@@ -118,7 +120,7 @@ const loadBaked = (font: string) => {
   return loadLetters(font, url, () => fetchBakedTile(url, new AbortController().signal));
 };
 const loadRange = (font: string, start: number) => {
-  const url = `${openFreeMap}/fonts/${encodeURIComponent(font)}/${start}-${start + 255}.pbf`;
+  const url = `${openFreeMap}/fonts/${encodeURIComponent(fontInstead(font))}/${start}-${start + 255}.pbf`;
   return loadLetters(font, url, () =>
     fetchSoon(url).then((response) => {
       if (!response.ok && !isNone(response.status)) throw new Error(`${url}: ${response.status}`);
@@ -138,7 +140,7 @@ async function loadWritten(font: string, codes: ReadonlySet<number>) {
 let asked = false;
 /** The letters of the fonts the names are written in. */
 function loadFirstLetters() {
-  for (const layer of layers) if (layer.type === "symbol") void loadBaked(fontOf(fontStackOf(layer, streetMaxZoom, { type: 1, properties: {} })));
+  for (const layer of layers) if (layer.type === "symbol") void loadBaked(fontStackOf(layer, streetMaxZoom, { type: 1, properties: {} }));
 }
 
 /** The order labels are placed in, most important first (lower first): each layer from the top of the style down, then by sort key and rank. */
@@ -176,13 +178,12 @@ async function read(z: number, x: number, y: number, signal: AbortSignal) {
   const candidates: Candidate[] = [];
   // The deepest tiles are drawn on past their zoom: their layers that only
   // show deeper still come in them too, as MapLibre draws them.
-  const geometry = tileGeometry({ z, x, y }, bytes, layers, table, extent, candidates, 0, z >= streetMaxZoom);
+  const geometry = tileGeometry({ z, x, y }, bytes, layers, table, extent, candidates, 0, norway!, z >= streetMaxZoom);
   // The letters the labels are written in, by font, then their shapes. Only
   // those go in the atlas: a font's whole ranges, three fonts over, would
   // fill it with letters no name here has.
   const written = new Map<string, Set<number>>();
   for (const candidate of candidates) {
-    candidate.stack = fontOf(candidate.stack);
     let codes = written.get(candidate.stack);
     if (!codes) written.set(candidate.stack, (codes = new Set()));
     for (const char of candidate.text) codes.add(char.codePointAt(0)!);

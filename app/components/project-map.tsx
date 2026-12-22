@@ -17,6 +17,7 @@ import { reducedMotion } from "../lib/media";
 import { endStill } from "../lib/map-still";
 import { iconButton } from "../lib/ui";
 import { rootState } from "./root-state";
+import { palettes } from "./map-palette";
 import { addRoadSign, placeRoadSigns, roadSignSource } from "./road-style";
 import { warmMapPrograms } from "./map-warmup";
 import { reportError } from "../lib/page-errors";
@@ -61,7 +62,7 @@ const MapStreets = lazyPart(() => import("./map-streets")).component((part) => p
 const namedCities = (marks: ProjectMarks) => [...(marks.cities ?? [])].sort();
 
 /** The halo round shapes and dots, in the base map's tone (see project-map.css). */
-const haloOf = (tone: BaseTone) => (tone === "dark" ? "rgb(12,12,12)" : "#ffffff");
+const haloOf = (tone: BaseTone) => (tone === "dark" ? palettes.dark.land : "#ffffff");
 
 // MapLibre's workers start as its code comes in, while the page renders,
 // rather than once the map is made, which holds up the projects' first draw.
@@ -490,7 +491,7 @@ export default function ProjectMap(props: EngineProps) {
       // only for groups placed since.
       const names = namedCities(next);
       const overview = styleInputs.current.layer === "standard" ? baseJson.current : null;
-      for (const [id, filter] of cityLabelFilters(overview)) {
+      for (const [id, filter] of overview ? cityLabelFilters() : []) {
         if (!map.getLayer(id)) continue;
         const wanted = withoutCities(filter, names);
         if (JSON.stringify(map.getFilter(id)) !== JSON.stringify(wanted))

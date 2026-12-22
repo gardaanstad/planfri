@@ -16,6 +16,8 @@ export type SourceFeature = {
   properties: Record<string, unknown>;
   /** Where its geometry lies in the tile's bytes (`partsOf`); below 0, it has none. */
   geometry: number;
+  /** Its geometry itself, where it isn't the tile's own (norway.ts). */
+  parts?: Part[];
 };
 export type SourceLayer = { extent: number; bytes: Uint8Array; features: SourceFeature[] };
 
@@ -163,6 +165,7 @@ export function readVectorTile(bytes: Uint8Array, wanted: ReadonlySet<string>) {
 
 /** A feature's geometry, its points as the tile has them. */
 export function partsOf(layer: SourceLayer, feature: SourceFeature): Part[] {
+  if (feature.parts) return feature.parts;
   const cursor: Cursor = { bytes: layer.bytes, at: feature.geometry };
   const end = varint(cursor) + cursor.at;
   const parts: Part[] = [];

@@ -82,7 +82,7 @@ export type BaseLook = {
   zoom: number;
   dpr: number;
   dashes: GroundDashes;
-  /** How strong a layer's lines are, where others lie over them (1, its own strength). */
+  /** How strong a layer's lines are, where others lie over them (1, its own strength); a layer at 0 doesn't show. */
   strength: (layer: string) => number;
   /** How far streets drawn to scale cover the base map's roads (0–1): their names lie on those then. */
   onStreets: number;
@@ -102,7 +102,7 @@ export class BatchLooks {
 
   update(batches: readonly BatchDef[], { tone, zoom, dpr, dashes, strength, onStreets }: BaseLook) {
     for (const [row, batch] of batches.entries()) {
-      const shown = (this.shown[row] = zoom >= batch.minzoom && zoom < batch.maxzoom);
+      const shown = (this.shown[row] = zoom >= batch.minzoom && zoom < batch.maxzoom && strength(batch.layer) > 0);
       if (!shown || batch.kind === "background") continue;
       const paint = batch.paint[tone];
       const number = (name: string, at = zoom) => sampleAt(paint[name] as number[], at);

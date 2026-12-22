@@ -1,24 +1,19 @@
 /**
- * The base map's styles: OpenFreeMap's vector maps (the overview recoloured
- * for each tone, its place names in tiers, Norwegian names throughout) and
- * OpenStreetMap's own raster map, and the invisible marks that keep the
- * base map's labels clear of the projects' dots and groups.
+ * The base maps' styles as MapLibre is given them: the overview
+ * (overview-style.ts, from OpenFreeMap's vector tiles) and OpenStreetMap's
+ * own raster map.
  */
 import maplibregl from "maplibre-gl";
 import { basemapEnabled, osmAttribution, tileIndexUrl } from "../lib/basemap";
+import { fontInstead } from "../lib/map-fonts";
 export { basemapEnabled, enturCredit, mapAttribution, osmAttribution } from "../lib/basemap";
-import darkStyle from "./basemap/dark.json";
 import ownTiles from "./basemap/tiles.json";
-import { imageContext } from "./map-image";
-import { type MapLayer, markImageSize, ownFontPrefix, ownFonts, projectMarks } from "./base-style";
+import { type MapLayer, markImageSize, overviewBase, projectMarks } from "./base-style";
 export { type BaseTone, cityLabelFilters, localize, type MapLayer, projectMarks, type ProjectMarks, withoutCities } from "./base-style";
 
-// Vector maps from OpenFreeMap: free, without keys or limits, and drawn
+// OpenFreeMap's vector tiles are free, without keys or limits, and drawn
 // by the browser, so labels and lines are sharp at any pixel density and at
-// half zoom steps. The overview is OpenFreeMap's Dark, a quiet base for the
-// projects, recoloured in light mode (see lightOverview). Its style is a
-// copy of OpenFreeMap's (scripts/basemap.ts) that comes with the map's
-// code, so the map is made with it and asks for its tiles at once.
+// half zoom steps.
 // OpenStreetMap's own map is raster, but it draws what the vector styles
 // leave out, such as lines under construction, so it's the default when
 // drawing a project.
@@ -38,37 +33,11 @@ const osmStyle: maplibregl.StyleSpecification = {
   // changes the style in place.
   glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
 };
-const overviewStyle = darkStyle as unknown as maplibregl.StyleSpecification;
-/**
- * The one-way arrow along the overview's streets, close in, as Dark's
- * sprite draws it: grey, pointing up (the style turns it along the
- * street), 21 pixels square.
- */
-function addOneway(gl: maplibregl.Map) {
-  const ratio = 2;
-  const side = 21 * ratio;
-  const context = imageContext();
-  if (!context) return;
-  context.canvas.width = side;
-  context.canvas.height = side;
-  context.scale(ratio, ratio);
-  context.fillStyle = "rgb(112,106,106)";
-  context.beginPath();
-  context.moveTo(10.5, 0.25);
-  context.lineTo(15.5, 5.75);
-  context.lineTo(5.5, 5.75);
-  context.closePath();
-  context.fill();
-  context.fillRect(9.75, 5.5, 1.5, 15.5);
-  gl.addImage("oneway", context.getImageData(0, 0, side, side), { pixelRatio: ratio });
-}
 /** An image the base map asks for that's drawn here: whether it was one. */
 export function addBaseImage(gl: maplibregl.Map, id: string) {
-  if (id === projectMarks) {
-    const side = markImageSize;
-    gl.addImage(projectMarks, { width: side, height: side, data: new Uint8Array(side * side * 4) });
-  } else if (id === "oneway") addOneway(gl);
-  else return false;
+  if (id !== projectMarks) return false;
+  const side = markImageSize;
+  gl.addImage(projectMarks, { width: side, height: side, data: new Uint8Array(side * side * 4) });
   return true;
 }
 // ---------------------------------------------------------------------------
@@ -114,7 +83,7 @@ function withTiles(style: maplibregl.StyleSpecification, index: TileIndex) {
   return { ...style, sources };
 }
 /** The base maps' styles as they come, and as handed to the map (see baseStyleNow). */
-const styleOf: Record<MapLayer, maplibregl.StyleSpecification> = { standard: overviewStyle, osm: osmStyle };
+const styleOf: Record<MapLayer, maplibregl.StyleSpecification> = { standard: overviewBase, osm: osmStyle };
 const handedOut = new Map<MapLayer, maplibregl.StyleSpecification>();
 /**
  * A base map's style, handed out in one form for the visit: with its
@@ -154,19 +123,12 @@ export async function readBaseStyle(layer: MapLayer): Promise<maplibregl.StyleSp
 const ownRanges: Record<string, number[]> = ownTiles.ranges;
 const openFreeMapTile = /^https:\/\/tiles\.openfreemap\.org\/planet\/[^/]+\/(\d+)\/(\d+)\/(\d+)\.pbf$/;
 const openFreeMapLetters = /^(https:\/\/tiles\.openfreemap\.org\/fonts\/)([^/]+)\/(\d+-\d+)\.pbf$/;
-/** Where a range of an own font's letters is kept on this site. */
-const ownLettersUrl = (font: string, range: string) =>
-  `${location.origin}/basemap/${ownTiles.version}/fonts/${font.toLowerCase().replaceAll(" ", "-")}/${range}.pbf.gz`;
 export const transformBasemapRequest: maplibregl.RequestTransformFunction = (url, type) => {
   if (type === "Glyphs") {
+    // The map's own letters are its own renderer's (scripts/letters.ts):
+    // here, where MapLibre stands in for it, they're OpenFreeMap's nearest.
     const match = openFreeMapLetters.exec(url);
-    const stack = match ? decodeURIComponent(match[2]) : "";
-    if (!stack.startsWith(ownFontPrefix)) return undefined;
-    // The font's own file at OpenFreeMap, with every letter in the range.
-    const font = stack.slice(ownFontPrefix.length);
-    const theirs = `${match![1]}${encodeURIComponent(font)}/${match![3]}.pbf`;
-    if (typeof DecompressionStream === "undefined" || !ownFonts[font]?.includes(match![3])) return { url: theirs };
-    return { url: `basemap://${ownLettersUrl(font, match![3])}#${theirs}` };
+    return match ? { url: `${match[1]}${encodeURIComponent(fontInstead(decodeURIComponent(match[2])))}/${match[3]}.pbf` } : undefined;
   }
   if (type !== "Tile" || typeof DecompressionStream === "undefined") return undefined;
   const match = openFreeMapTile.exec(url);
@@ -177,7 +139,7 @@ export const transformBasemapRequest: maplibregl.RequestTransformFunction = (url
   return { url: `basemap://${location.origin}/basemap/${ownTiles.version}/${z}/${x}/${y}.pbf.gz#${url}` };
 };
 /**
- * Reads a tile, or a range of letters, kept here. They're stored gzipped,
+ * Reads a tile kept here. They're stored gzipped,
  * and any host serves them as they are, so they're unpacked here; unless
  * something on the way has unpacked them already. Self-contained:
  * MapLibre's workers are given its source (below).
@@ -209,22 +171,10 @@ function addBasemapProtocol() {
     .catch(() => {});
 }
 
-/**
- * Asked for as the map's code comes in, before the map is made: the tile
- * index, if the page's head hasn't brought it already, and the letters of
- * the overview's own tiles' labels (all of Norway's view, and the rest of
- * Europe's), which MapLibre would otherwise only ask for once the first
- * tiles were read. The browser keeps them for the map to find.
- */
-function warmBasemap() {
-  void readTileIndex();
-  if (typeof DecompressionStream === "undefined") return;
-  for (const [font, ranges] of Object.entries(ownFonts))
-    for (const range of ranges) void fetch(ownLettersUrl(font, range)).catch(() => {});
-}
 if (typeof window !== "undefined") {
   addBasemapProtocol();
-  // In a task of its own, out of the one evaluating MapLibre's code, long
-  // already: each ask takes a few milliseconds of a slow phone's time.
-  if (basemapEnabled()) setTimeout(warmBasemap);
+  // The tile index, if the page's head hasn't brought it already: asked for
+  // as the map's code comes in, before the map is made, in a task of its
+  // own, out of the one evaluating MapLibre's code, long already.
+  if (basemapEnabled()) setTimeout(() => void readTileIndex());
 }

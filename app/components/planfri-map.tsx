@@ -26,6 +26,7 @@ import { likelyCamera } from "./gl-map/ahead";
 import { warm } from "./gl-map/engine";
 import type { Mark } from "./gl-map/label-layer";
 import { type GlProjectSink, glProjectSink } from "./gl-projects";
+import { palettes } from "./map-palette";
 import type { GlCandidates } from "./gl-candidates";
 import { mapEngine } from "./map-engine";
 import { drawLimits, mapLimits, openedOn, openingView } from "./map-opening";
@@ -64,7 +65,7 @@ const baseOf = () => (basemapEnabled() ? bakedBase : null);
 /** The halo round shapes and dots in the base map's tone, and the keyboard's ring (see project-map.css). */
 function inkOf(tone: BaseTone, element: Element | null): Ink {
   const accent = (element && getComputedStyle(element).getPropertyValue("--color-accent").trim()) || "#1f5a43";
-  return { halo: tone === "dark" ? [12 / 255, 12 / 255, 12 / 255, 1] : [1, 1, 1, 1], accent: rgbaOf(accent) };
+  return { halo: tone === "dark" ? rgbaOf(palettes.dark.land) : [1, 1, 1, 1], accent: rgbaOf(accent) };
 }
 
 // As this code loads, while the page hydrates: the drawing starts on the

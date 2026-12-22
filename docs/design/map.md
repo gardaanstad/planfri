@@ -39,18 +39,78 @@ the map in sight, 8px from its edges, the list's among them: moved aside
 with its arrow still on its point, and under it where there's no room over. Tab
 goes through the projects and groups in sight, no others.
 
-The base map's main roads (`road-style.ts`) stand out from its streets in
-warm greys, never a hue, which would read as a status: motorways and trunk
-roads furthest from the land's tone, primary roads halfway, tunnels an
-outline. Their numbers are on plates as on the road: white on green for
-European roads and riksveier, black on white for fylkesveier, round ends
-for a ring road.
+## The base map
+
+The overview is Planfri's own map (`overview-style.ts`, its colours in
+`map-palette.ts`), a quiet ground for the projects. It says three things:
+where the land is, what it is, and what's built there already.
+
+**Clear of the statuses.** Land and water are pale and of little colour.
+Greens are yellower than Ferdigstilt's, water greener than Planlegges, and
+nothing is as warm as Under bygging. What's built is in greys. Try a colour
+under a project of each status, in both tones, before changing one.
+
+**The land** is plain and flat: one pale tone from far off, with the glaciers
+faint on it, forest, fields and parks coming in from the app's zoom 9 to 11,
+each its own tone. No slopes, no sea depths, nothing standing up in 3D: they
+were tried and dropped. Norway stands out by its neighbours being fainter:
+beyond the border roads and towns are half as strong, and every name is one
+quiet grey. Towns are a warm grey, firmer the further off they're seen; close
+in, the ground under their streets. Buildings come in from zoom 14, the taller
+the firmer.
+
+**What's built** is drawn in the projects' own signs, in grey, so a project
+reads as the same thing in its status colour: a road two lines with a light
+core (one line from far off, opening into two where the core has room), a
+railway a band with light dashes in it. The greater the road, the wider and
+the firmer its lines. In a tunnel a road's lines and a railway are dashed. A
+bridge runs over what it crosses. Sidings, yards and tramways are a thin
+line each. Ferries are dashed lines on the water: a road goes on over it.
+Road numbers are on plates as on the road: white on green for European
+roads and riksveier, black on white for fylkesveier, round ends for a ring
+road.
+
+**Names** are in IBM Plex Sans, as the site is, in sentence case; water's
+in italics. Weight and ink rank them, more than size: cities semibold,
+towns and the parts of a city medium, villages, neighbourhoods, islands and
+streets regular and quieter. Only a country's and a county's name are in
+spaced capitals: a country's until the country no longer fits, a county's
+from zoom 6 to 9.
+
+The land's own names lie along what they name, spread out: a fjord's down
+its middle, a valley's beside its road, a mountain's, a glacier's or an
+island's in a soft bend over it. The tiles have none of these, so they're
+Planfri's own list (`scripts/names.py`), where a name is added with its ends
+and the zoom it comes in at.
+
+A place with a sign has it on the spot: a triangle for a peak, its name under
+it; a ring for a station, a cross for a hospital, an aeroplane for an
+airport, their names on whichever side is clear. The signs are letters of the map's own font.
+Universities, museums, theatres, libraries, town halls and stadiums are named
+from zoom 15 with no sign. The transit layer names the stations itself, so
+the map's go while it's on. The letters are made from the font by
+`scripts/letters.ts`; one they lack (a Cyrillic name with no other) is in
+Noto Sans.
+
+**Names keep clear of the projects**: of dots, groups and lines alike. One in
+the way moves to another side of its place or goes; only a city's or a town's
+stays, under the line, if no side is clear. A name is written once where a
+part of town shares it with its station, and a street's again only 300px on.
+
+Borders are drawn on land only: a country's a line down a soft band, a
+county's dashed.
+
+After changing any of this, bake (`bun scripts/bake.ts`) to see it, and draw
+the still again (`bun scripts/map-still.ts`, some ten minutes; leave the
+app's code alone meanwhile, as the dev server reloads the page it draws).
 
 The base map's names and plates come and go one by one, fading over 200ms
 (at once where motion is reduced), never all together: zoomed past a step,
 those up stay until the next tiles are in, and a name on both sides of the
 step doesn't move. Plates keep whole pixels while the map is still, so
 their numbers are sharp.
+
+## The transit layer
 
 The transit layer is context, so it stays under the projects and takes no
 accent. While projects share the map the network steps back: its strands'
@@ -103,6 +163,9 @@ the tile's edge. On phones the tile's ends are round (`phoneBar`), so the
 track, its options and the washes are too (`phoneSegmentedFrame`,
 `phoneSegmentedOption`, `phoneCellWash`), 4px in all round, the hairline 4px
 and 2px from its neighbours.
+
+The base map's own railways and ferries step back to a third while the layer
+is on.
 
 Railways being built draw in either view, under what runs: one dashed line
 each on a fainter casing, in the line view in Under bygging's colour (as

@@ -26,7 +26,7 @@ export const layerOptions: ReadonlyArray<{
     value: "standard",
     label: "Oversiktskart",
     swatch:
-      "bg-[linear-gradient(32deg,#e0e9d4_0_35%,white_35%_45%,#e9e4d8_45%_65%,#d4e4e0_65%)] saturate-[0.3] dark:bg-[linear-gradient(32deg,#1d201e_0_35%,#3b3e3c_35%_45%,#252826_45%_65%,#161a1c_65%)]",
+      "bg-[linear-gradient(32deg,#dde6d5_0_34%,#a5a196_34%_37%,white_37%_45%,#a5a196_45%_48%,#edeae3_48%_66%,#cadce3_66%)] dark:bg-[linear-gradient(32deg,#131b17_0_34%,#6a6d66_34%_37%,#2c302d_37%_45%,#6a6d66_45%_48%,#232624_48%_66%,#0b1318_66%)]",
   },
   {
     value: "osm",

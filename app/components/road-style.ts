@@ -1,144 +1,12 @@
 /**
- * The overview map's roads: main roads stand out from streets, and carry
- * their numbers on plates like Norway's road signs.
+ * The overview map's roads' numbers, on plates like Norway's road signs.
  *
  * Zooms here are the base map's, one less than the explorer's (256-pixel tiles).
  */
 import type maplibregl from "maplibre-gl";
 import { imageContext } from "./map-image";
 
-type Expression = maplibregl.ExpressionSpecification;
-type Layer = maplibregl.LayerSpecification;
 type RoadTone = "light" | "dark";
-
-const roadClass: Expression = ["get", "class"];
-/** A value by the road's class, among those the style draws as major. */
-const byClass = (trunk: unknown, primary: unknown, other: unknown) =>
-  ["match", roadClass, "trunk", trunk, "primary", primary, other] as Expression;
-
-/**
- * A road's fill and the edge around it. Motorways and trunk roads (most
- * European roads and riksveier) are the furthest from the land's tone,
- * primary roads halfway there, and the rest as quiet as streets. Warm greys:
- * a hue would read as a project, whose colours are their statuses. In a
- * tunnel they're an outline, near the land's tone.
- */
-type RoadColours = { fill: string; edge: string };
-const colours: Record<RoadTone, Record<"main" | "primary" | "tunnel" | "other", RoadColours>> = {
-  light: {
-    main: { fill: "#c8c3ba", edge: "#ada79d" },
-    primary: { fill: "#e2ded7", edge: "#c9c4bb" },
-    tunnel: { fill: "#e3e1db", edge: "#cbc7bf" },
-    other: { fill: "#ffffff", edge: "#d3d3ce" },
-  },
-  dark: {
-    main: { fill: "#4d4943", edge: "#0c0c0c" },
-    primary: { fill: "#33312d", edge: "#0c0c0c" },
-    tunnel: { fill: "#24221f", edge: "#3b3833" },
-    other: { fill: "#121212", edge: "rgba(60,60,60,0.8)" },
-  },
-};
-/**
- * Zoomed out, roads are plain lines: the lesser of them this, and main ones
- * fainter the more of them there are in view.
- */
-const far: Record<RoadTone, { main: string; other: string }> = {
-  light: { main: "#d0ccc4", other: "#dcdcd7" },
-  dark: { main: "#3c3934", other: "#2a2a2a" },
-};
-
-/** Ramps are narrower than the road they leave. */
-const ramp = (width: unknown): Expression =>
-  ["*", width, ["case", ["==", ["get", "ramp"], 1], 0.6, 1]] as Expression;
-/** Values by zoom, growing by `base` between them (1 evenly). */
-const byZoom = (base: number, ...stops: [number, unknown][]): Expression =>
-  ["interpolate", ["exponential", base], ["zoom"], ...stops.flat()] as Expression;
-
-const inTunnel: Expression = ["==", ["get", "brunnel"], "tunnel"];
-/** A colour, or another in a tunnel. */
-const orTunnel = (tunnel: string, colour: unknown): Expression =>
-  ["case", inTunnel, tunnel, colour] as Expression;
-/** Greater roads over lesser where they cross, and tunnels under them all. */
-const order = { "line-sort-key": ["case", inTunnel, -1, byClass(2, 1, 0)] };
-
-function roadLayer(id: string, tone: RoadTone) {
-  const { main, primary, tunnel, other } = colours[tone];
-  // Tunnels on lesser roads look as their roads do.
-  const major = (part: keyof RoadColours) =>
-    byClass(orTunnel(tunnel[part], main[part]), orTunnel(tunnel[part], primary[part]), other[part]);
-  switch (id) {
-    case "highway_major_subtle":
-      return {
-        layout: order,
-        paint: {
-          "line-color": byZoom(
-            1,
-            [6, byClass(far[tone].main, primary.fill, far[tone].other)],
-            [9, byClass(main.fill, primary.fill, far[tone].other)],
-          ),
-          "line-width": byZoom(
-            1,
-            [6, byClass(0.8, 0.4, 0)],
-            [8, byClass(1.7, 1.3, 1)],
-            [11, byClass(2.8, 2.2, 1.6)],
-          ),
-        },
-      };
-    case "highway_major_casing":
-      return {
-        layout: order,
-        paint: {
-          "line-color": major("edge"),
-          "line-width": byZoom(
-            1.3,
-            [11, ramp(byClass(4.6, 3.8, 3.2))],
-            [20, ramp(byClass(26, 24, 23))],
-          ),
-        },
-      };
-    case "highway_major_inner":
-      return {
-        layout: order,
-        paint: {
-          "line-color": major("fill"),
-          "line-width": byZoom(
-            1.3,
-            [11, ramp(byClass(3.4, 2.6, 2.1))],
-            [20, ramp(byClass(22, 21, 20))],
-          ),
-        },
-      };
-    case "highway_motorway_subtle":
-      return { paint: { "line-color": far[tone].main } };
-    case "highway_motorway_casing":
-      return {
-        layout: order,
-        paint: {
-          "line-color": byZoom(
-            1,
-            [6, orTunnel(tunnel.edge, far[tone].main)],
-            [9, orTunnel(tunnel.edge, main.edge)],
-          ),
-          "line-width": byZoom(1.4, [5.8, 0], [6, ramp(2.6)], [20, ramp(36)]),
-        },
-      };
-    case "highway_motorway_inner":
-      return {
-        layout: order,
-        paint: {
-          "line-color": byZoom(
-            1,
-            [6, orTunnel(tunnel.fill, far[tone].main)],
-            [9, orTunnel(tunnel.fill, main.fill)],
-          ),
-          "line-width": byZoom(1.4, [4, ramp(2)], [6, ramp(1.8)], [20, ramp(30)]),
-        },
-      };
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Road numbers.
 
 /**
  * The numbers signed as riksveier, white on green as European roads are;
@@ -263,7 +131,7 @@ function isAbroad(network: unknown) {
 export const roadSignSource = "planfri-road-signs";
 const roadSource = "openmaptiles";
 const roadNames = "transportation_name";
-const spacing = 240;
+const spacing = 320;
 type Point = [number, number];
 type Sign = {
   ref: string;
@@ -479,9 +347,10 @@ export const roadSignSources: Record<string, maplibregl.SourceSpecification> = {
   [roadSignSource]: { type: "geojson", data: { type: "FeatureCollection", features: [] } },
 };
 
-function signLayer(layer: maplibregl.SymbolLayerSpecification, tone: RoadTone) {
+/** The plates' layer in the overview (overview-style.ts). */
+export function roadSignLayer(tone: RoadTone) {
   return {
-    id: layer.id,
+    id: "highway_name_motorway",
     type: "symbol",
     source: roadSignSource,
     layout: {
@@ -493,29 +362,3 @@ function signLayer(layer: maplibregl.SymbolLayerSpecification, tone: RoadTone) {
     },
   } as maplibregl.SymbolLayerSpecification;
 }
-
-/** An overview layer with its roads' look; any other as it is. */
-export function withRoads(layer: Layer, tone: RoadTone): Layer {
-  if (layer.id === "highway_name_motorway" && layer.type === "symbol") return signLayer(layer, tone);
-  const road = roadLayer(layer.id, tone);
-  if (!road) return layer;
-  return {
-    ...layer,
-    layout: { ...layer.layout, ...road.layout },
-    paint: { ...layer.paint, ...road.paint },
-  } as Layer;
-}
-/**
- * The plates over the names of suburbs and villages, which would otherwise
- * hide most of them, and under those of towns and cities.
- */
-export function withRoadSignsOrdered(layers: Layer[]): Layer[] {
-  const signs = layers.find(isRoadSigns);
-  const towns = layers.findIndex((layer) => layer.id === "place_town");
-  if (!signs || towns < 0) return layers;
-  const rest = layers.filter((layer) => layer !== signs);
-  rest.splice(rest.indexOf(layers[towns]), 0, signs);
-  return rest;
-}
-/** Whether a layer is the road numbers' plates, drawn at full strength. */
-export const isRoadSigns = (layer: Layer) => layer.id === "highway_name_motorway";

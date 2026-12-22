@@ -32,6 +32,8 @@ export type ProjectStroke = {
   cap: "round" | "butt";
   /** A district's band: its width and its offset inward follow the zoom. */
   band?: Band;
+  /** The base map's names keep clear of it (`linesUp`). */
+  clear?: boolean;
 };
 
 /** A project's dot, as MapLibre's circles: a disc ringed by its stroke, at its place on the world. */
@@ -56,8 +58,10 @@ type Shape = {
   strips: Map<string, Mesh | null>;
   fill: Mesh | null;
 };
+/** A line drawn now, for the base map's names to keep clear of (label-layer.ts): its points as its shape has them, and half its width in CSS pixels. */
+export type LineUp = Pick<Shape, "origin" | "box" | "points"> & { half: number };
 /** A shape's units: 65536ths of zoom 0's pixel. */
-const shapeUnits = 65536;
+export const shapeUnits = 65536;
 /** How long a district's band may run past a sharp corner, in half its widths; past it, the corner's cut off. */
 const longestMiter = 4;
 
@@ -155,6 +159,20 @@ export class ShapeLayer {
       }
     }
     this.dots.set(data);
+  }
+
+  /** The lines drawn that names keep clear of, and a name for them all, the same while they are. */
+  linesUp(): { lines: LineUp[]; name: string } {
+    const halves = new Map<Shape, number>();
+    const keys: string[] = [];
+    for (const { key, clear, width } of this.strokes) {
+      const shape = clear && this.shapes.get(key);
+      if (!shape) continue;
+      if (!halves.has(shape)) keys.push(key);
+      // Its casing too.
+      halves.set(shape, Math.max(halves.get(shape) ?? 0, width / 2 + 2));
+    }
+    return { lines: [...halves].map(([{ origin, box, points }, half]) => ({ origin, box, points, half })), name: keys.sort().join(" ") };
   }
 
   draw(camera: Camera, px: Px, dpr: number, dashes: GroundDashes) {

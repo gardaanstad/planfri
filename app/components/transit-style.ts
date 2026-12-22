@@ -39,6 +39,8 @@ import {
   speedMinZoom,
   speedWidths,
   type TransitTone,
+  goesAway,
+  stepsBack,
 } from "../lib/transit-look";
 import { statuses } from "../lib/data";
 import { pillUnit, transitImage, transitImageRatio } from "./transit-images";
@@ -656,12 +658,14 @@ export function withTransit(
     (layer) => layer.type !== "symbol" && !layer.id.startsWith("boundary"),
   );
   const at = lastShape + 1;
-  // The base map's own railways step back: the layer draws them, and what
-  // it leaves out (sidings, freight) stays as a hint.
+  // The base map's own railways and ferries step back: the layer draws
+  // them, and what it leaves out (sidings, freight) stays as a hint.
   const base = style.layers.map((layer) =>
-    layer.type === "line" && /rail/.test(layer.id)
+    layer.type === "line" && stepsBack(layer.id)
       ? ({ ...layer, paint: { ...layer.paint, "line-opacity": 0.35 } } as Layer)
-      : layer,
+      : layer.type === "symbol" && goesAway(layer.id)
+        ? ({ ...layer, layout: { ...layer.layout, visibility: "none" } } as Layer)
+        : layer,
   );
   return {
     ...style,

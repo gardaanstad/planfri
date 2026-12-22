@@ -13,10 +13,8 @@ import {
   normalizePropertyExpression,
   featureFilter,
   type StylePropertySpecification,
-  type StyleSpecification,
 } from "@maplibre/maplibre-gl-style-spec";
-import { localize } from "../../app/components/base-style";
-import darkStyle from "../../app/components/basemap/dark.json";
+import { localize, overviewBase } from "../../app/components/base-style";
 import type { Written, WrittenLayer, WrittenStyle } from "../../app/components/gl-map/vector/style";
 
 export { type CompiledLayer, compileStyle, type EvalFeature, rgba } from "../../app/components/gl-map/vector/style";
@@ -24,7 +22,7 @@ export type { Tone } from "../../app/lib/baked-tiles";
 
 /** The overview's style for a tone, as the map makes it, without the projects' marks' cities. */
 export function overviewStyle(tone: "light" | "dark") {
-  return localize(darkStyle as unknown as StyleSpecification, tone, []);
+  return localize(overviewBase, tone);
 }
 
 /** The properties the renderer reads (gl-map/vector/), by layer type. */
@@ -97,10 +95,15 @@ function written(node: unknown, spec: Spec): Written {
       if (kind !== "linear" && kind !== "exponential") throw new Error(`An interpolation the renderer doesn't read: ${kind}`);
       return [op, kind === "linear" ? 1 : base, plain(input), ...stops.map((arg, i) => (i % 2 ? given(arg) : (arg as Written)))];
     }
+    case "step":
+      return [op, plain(args[0]), given(args[1]), ...args.slice(2).map((arg, i) => (i % 2 ? given(arg) : (arg as Written)))];
     case "*":
       return [op, ...args.map(given)];
     case "get":
       if (spec.type === "number") return ["number", node as Written];
+      break;
+    case "concat":
+      if (spec.type === "formatted") return node as Written;
       break;
     case "coalesce":
       // Each may be missing; the text's then empty.

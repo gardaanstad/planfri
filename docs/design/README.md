@@ -32,7 +32,7 @@ wording. Then read the file for the part you work on:
 - [phones.md](phones.md): the phone explorer: the map, the bar over it, the list's sheet and head, gutters and safe areas.
 - [overlays.md](overlays.md): which overlay to use, phone sheets and drawers, desktop menus (the map's context menu too), dialogs, toasts and tooltips, the filter sheet and popover.
 - [entries.md](entries.md): entries beside the map (developers, plans, places, categories, the lists, Tall), Lesemodus, an entry's panel and the projects' timelines.
-- [map.md](map.md): what the map draws: projects by status and kind, the base map's roads, the transit layer, its bar, vehicles and station and line panels.
+- [map.md](map.md): what the map draws: projects by status and kind, the base map (its land, roads and names), the transit layer, its bar, vehicles and station and line panels.
 - [lists.md](lists.md): the count row, list rows and cards, a programme in the list.
 - [project.md](project.md): a project's page: its plate, phase timeline, galleries, "Les mer" and the photo viewer.
 - [editor.md](editor.md): editing or adding a project: fields, the rail, the dock, drawing, "Nå" and the timeline's steps.

@@ -130,7 +130,7 @@
 }
 
 [data-project-map][data-base-tone="dark"] {
-  --map-halo: rgb(12 12 12);
+  --map-halo: #1a1f1c;
   --map-draw: #5fb38c;
 }
 

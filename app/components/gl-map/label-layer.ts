@@ -1,7 +1,7 @@
 /**
  * The base map's labels: which show, clear of each other and of what lies
- * on the map (its groups and dots, the transit layer's marks), and their
- * coming and going.
+ * on the map (its groups and dots, the projects' lines, the transit layer's
+ * marks), and their coming and going.
  *
  * A tile carries its labels laid out at each half zoom step (a `LabelSet`
  * each here), and every label comes and goes in its own time (fades.ts), so
@@ -18,6 +18,7 @@ import { drawRange, dropMesh, type Layout, makeMesh, type Mesh, newTexture, type
 import type { BatchLooks } from "./looks";
 import { type Plate, type PlateLayer, platePadding } from "./plates";
 import type { StreetPainter } from "./streets";
+import { type LineUp, shapeUnits } from "./shapes";
 import type { GpuTile, TileSource, TileView } from "./tiles";
 import { repeatedFrom, sameNameGap } from "./vector/labels";
 import { pointOf } from "../map-view";
@@ -72,11 +73,17 @@ const platesUnder = "place_town";
 const cityLayers = new Set(["place_city", "place_city_large", "place_town"]);
 /** Labels of one layer with one name this near each other, in pixels, are the same place's: one takes over from the other, or is left out beside it. */
 const sameName = 40;
+/** A street is named again this far on. */
+const sameStreet = 300;
+/** A part of town and the station in it often share a name: it's written once, by the one placed first. */
+const samePlace = 160;
+const reachOf = (layer: string): [kind: string, reach: number] =>
+  layer.startsWith("highway_name") ? [layer, sameStreet] : /^(poi_(station|subway)|place_(suburb|other|village))$/.test(layer) ? ["place", samePlace] : [layer, sameName];
 /** Between placings while the map zooms and nothing else changes, in milliseconds: the names' places among the marks shift with the zoom. */
 const placedEvery = 100;
 
 /** What the street map's labels are placed by: its layers as they look, and the streets drawn to scale over it. */
-type Streets = { looks: BatchLooks; batches: readonly BatchDef[]; drawn: StreetPainter | null };
+type Streets = { looks: BatchLooks; batches: readonly BatchDef[]; name?: string; drawn: StreetPainter | null };
 
 /** The deepest of a tile's label steps at or above a zoom (MapLibre's): its own, its half step, and the deepest tiles' on past them. */
 function stepAt({ steps }: TileHeader, zoom: number) {
@@ -84,6 +91,52 @@ function stepAt({ steps }: TileHeader, zoom: number) {
   for (const [index, step] of steps.entries()) if (step.zoom <= zoom + 1e-6) at = index;
   return at;
 }
+
+/** Between the boxes along a line. */
+const lineStep = 8;
+/** Boxes along the lines within `frame`, for names to keep clear of: the world's pixels times `scale`, from `left` and `top`. */
+function boxLines(grid: BoxGrid, lines: readonly LineUp[], scale: number, left: number, top: number, frame: Box) {
+  for (const { origin, box, points, half } of lines) {
+    if (box[0] * scale - left > frame[2] || box[2] * scale - left < frame[0] || box[1] * scale - top > frame[3] || box[3] * scale - top < frame[1]) continue;
+    const at = (i: number) => (origin[i & 1] + points[i] / shapeUnits) * scale - (i & 1 ? top : left);
+    let [x0, y0] = [at(0), at(1)];
+    // How far along to the next box.
+    let next = 0;
+    for (let i = 2; i < points.length; i += 2) {
+      const [x1, y1] = [at(i), at(i + 1)];
+      const length = Math.hypot(x1 - x0, y1 - y0);
+      // The part of it in the frame.
+      let [from, to] = [0, 1];
+      for (const [start, by, low, high] of [[x0, x1 - x0, frame[0], frame[2]], [y0, y1 - y0, frame[1], frame[3]]]) {
+        if (!by) {
+          if (start < low || start > high) to = -1;
+          continue;
+        }
+        const [a, b] = [(low - start) / by, (high - start) / by];
+        from = Math.max(from, Math.min(a, b));
+        to = Math.min(to, Math.max(a, b));
+      }
+      let along = Math.max(next, Math.ceil((from * length - next) / lineStep) * lineStep + next);
+      for (; along <= to * length; along += lineStep) {
+        const x = x0 + ((x1 - x0) * along) / length;
+        const y = y0 + ((y1 - y0) * along) / length;
+        grid.add([x - half, y - half, x + half, y + half]);
+      }
+      next = (((next - length) % lineStep) + lineStep) % lineStep;
+      [x0, y0] = [x1, y1];
+    }
+  }
+}
+
+/** What some tiles take up together, as the boxes placed among their names are measured. */
+const frameOf = (tiles: readonly GpuTile[], scale: number, left: number, top: number): Box =>
+  tiles.reduce<Box>(
+    ([x0, y0, x1, y1], { key: { z, x, y } }) => {
+      const size = (256 / 2 ** z) * scale;
+      return [Math.min(x0, x * size - left), Math.min(y0, y * size - top), Math.max(x1, (x + 1) * size - left), Math.max(y1, (y + 1) * size - top)];
+    },
+    [Infinity, Infinity, -Infinity, -Infinity],
+  );
 
 /** A step's labels laid out: each one's index, and where its entry in `placed` starts (`TileHeader`). */
 function* laidOut(placed: readonly number[]) {
@@ -99,6 +152,8 @@ export class LabelLayer {
   private names = new Set<string>();
   private marks: Mark[] = [];
   private marksVersion = 0;
+  private lines: LineUp[] = [];
+  private linesName = "";
   /** What labels were last placed for, at what zoom and when. */
   private placedFor = "";
   private placedZoom = NaN;
@@ -123,6 +178,14 @@ export class LabelLayer {
     if (this.marked) return;
     this.marked = true;
     this.shownOnce = false;
+  }
+
+  /** The projects' lines, which names and plates lie clear of rather than under: placed anew as others are drawn, not as one grows under the pointer. */
+  setLines({ lines, name }: { lines: LineUp[]; name: string }) {
+    this.lines = lines;
+    if (name === this.linesName) return;
+    this.linesName = name;
+    this.marksVersion++;
   }
 
   /** A tile's labels let go of, as it goes. */
@@ -192,6 +255,8 @@ export class LabelLayer {
       zebras.length ? `zebras${streets.drawn!.version}` : "",
       ...[...view.pending].map(([name, above]) => `${name}<${above?.name ?? ""}`).sort(),
       tone,
+      // What decides which layers show, besides the zoom.
+      streets.name,
       this.marksVersion,
       this.plates.version,
     ].join(" ");
@@ -277,9 +342,11 @@ export class LabelLayer {
     const { left, top, scale } = cornerOf(camera);
     const marks = new BoxGrid();
     for (const [x, y, x1, y1, x2, y2] of this.marks) marks.add([x * scale - left + x1, y * scale - top + y1, x * scale - left + x2, y * scale - top + y2]);
+    const lines = new BoxGrid();
+    boxLines(lines, this.lines, scale, left, top, frameOf([...baked, ...standIns.keys()], scale, left, top));
     const shown = new BoxGrid();
     /** Those under a mark, with others of their anchors to try once the rest are placed. */
-    const crowded: { wanted: Float32Array; label: number; at: number; x: number; y: number; placed: readonly number[] }[] = [];
+    const crowded: { wanted: Float32Array; label: number; at: number; x: number; y: number; placed: readonly number[]; city: boolean }[] = [];
     for (const [tile, parts] of [...baked.map((tile) => [tile, null] as const), ...standIns]) {
       const { header } = tile;
       const step = stepAt(header, camera.zoom - 1);
@@ -293,26 +360,34 @@ export class LabelLayer {
         const x = t.x + lx * t.perUnit;
         const y = t.y + ly * t.perUnit;
         const box: Box = [x + placed[at + 1], y + placed[at + 2], x + placed[at + 3], y + placed[at + 4]];
-        if (marks.free(box)) {
+        if (marks.free(box) && lines.free(box)) {
           wanted[label * 3] = 1;
           shown.add(box);
-        } else if (placed[at + 5]) crowded.push({ wanted, label, at, x, y, placed });
+        } else if (placed[at + 5]) crowded.push({ wanted, label, at, x, y, placed, city: cityLayers.has(layer) });
       }
     }
-    for (const { wanted, label, at, x, y, placed } of crowded)
-      for (let o = at + 6, k = placed[at + 5]; k > 0; o += 6, k--) {
-        const box: Box = [x + placed[o + 2], y + placed[o + 3], x + placed[o + 4], y + placed[o + 5]];
-        if (!marks.free(box) || !shown.free(box)) continue;
-        wanted.set([1, placed[o], placed[o + 1]], label * 3);
+    for (const { wanted, label, at, x, y, placed, city } of crowded) {
+      // A city's or a town's goes under a line rather than away: at its first anchor, or another clear of the rest.
+      const tries = placed[at + 5];
+      for (let k = 1; k <= tries * (city ? 2 : 1) + (city ? 1 : 0); k++) {
+        const under = k > tries;
+        const o = under ? at + (k - tries - 1) * 6 : at + k * 6;
+        const first = o === at;
+        const box: Box = first
+          ? [x + placed[at + 1], y + placed[at + 2], x + placed[at + 3], y + placed[at + 4]]
+          : [x + placed[o + 2], y + placed[o + 3], x + placed[o + 4], y + placed[o + 5]];
+        if (!marks.free(box) || !shown.free(box) || (!under && !lines.free(box))) continue;
+        wanted.set(first ? [1, 0, 0] : [1, placed[o], placed[o + 1]], label * 3);
         shown.add(box);
         break;
       }
+    }
     if (!plates) return;
     // After the labels, clear of them and of the marks.
     this.plates.show(
       plates.filter((plate) => {
         const box = plateBox(plate, plate.x * scale - left, plate.y * scale - top);
-        if (!marks.free(box) || !shown.free(box)) return false;
+        if (!marks.free(box) || !lines.free(box) || !shown.free(box)) return false;
         shown.add(box);
         return true;
       }),
@@ -344,6 +419,8 @@ export class LabelLayer {
     const scale = 2 ** (stepZoom + 1);
     const grid = new BoxGrid();
     for (const [x, y, x1, y1, x2, y2] of this.marks) grid.add([x * scale + x1, y * scale + y1, x * scale + x2, y * scale + y2]);
+    const lines = new BoxGrid();
+    boxLines(lines, this.lines, scale, 0, 0, frameOf(tiles, scale, 0, 0));
     for (const { x, y, box } of held.labels) grid.add([x * scale + box[0], y * scale + box[1], x * scale + box[2], y * scale + box[3]]);
     const crossings = new BoxGrid();
     for (const line of zebras)
@@ -362,7 +439,7 @@ export class LabelLayer {
     /** `layer`: the style's layer it's placed in, from the top (the plates between two); `kept`: up already. */
     type Entry = { layer: number; kept: boolean; order: number; id: string; x: number; y: number } & (
       | { plate: Plate }
-      | { plate?: undefined; name: string; wanted: Float32Array; label: number; at: number; placed: readonly number[]; chain?: readonly number[] }
+      | { plate?: undefined; name: string; reach: number; city: boolean; wanted: Float32Array; label: number; at: number; placed: readonly number[]; chain?: readonly number[] }
     );
     const entries: Entry[] = [];
     // The plates, after the towns' and cities' names, before every other's.
@@ -382,6 +459,7 @@ export class LabelLayer {
       for (const [label, at] of laidOut(placed)) {
         const { name, layer, x, y, order = 0 } = header.labels[label];
         if (unseen.has(layer) || (cityLayers.has(layer) && this.names.has(name))) continue;
+        const [kind, reach] = reachOf(layer);
         entries.push({
           layer: Math.floor(order / 1e7),
           kept: up.some((set) => set!.values[label * 4]),
@@ -389,7 +467,9 @@ export class LabelLayer {
           id: `${tileName}|${label}`,
           x: (key.x * header.extent + x) * unit,
           y: (key.y * header.extent + y) * unit,
-          name: `${layer}|${name}`,
+          name: `${kind}|${name}`,
+          reach,
+          city: cityLayers.has(layer),
           wanted,
           label,
           at,
@@ -408,13 +488,13 @@ export class LabelLayer {
       const { x, y, plate } = entry;
       if (plate) {
         const box = plateBox(plate, x, y);
-        if (!grid.free(box)) continue;
+        if (!grid.free(box) || !lines.free(box)) continue;
         grid.add(box);
         shown.push(plate);
         continue;
       }
       // Its first anchor, then its others, each one's box after its shift.
-      const { name, placed, at, wanted, label, chain } = entry;
+      const { name, reach, city, placed, at, wanted, label, chain } = entry;
       if (chain) {
         const [half] = chain;
         const boxes: Box[] = [];
@@ -432,11 +512,14 @@ export class LabelLayer {
         continue;
       }
       const alike = named.get(name) ?? [];
-      if (alike.some((other) => Math.hypot(other[0] - x, other[1] - y) < sameName)) continue;
-      for (let k = 0; k <= placed[at + 5]; k++) {
+      if (alike.some((other) => Math.hypot(other[0] - x, other[1] - y) < reach)) continue;
+      // A city's or a town's goes under a line rather than away.
+      const tries = placed[at + 5] + 1;
+      for (let turn = 0; turn < tries * (city ? 2 : 1); turn++) {
+        const k = turn % tries;
         const o = k ? at + 2 + k * 6 : at + 1;
         const box: Box = [x + placed[o], y + placed[o + 1], x + placed[o + 2], y + placed[o + 3]];
-        if (!grid.free(box)) continue;
+        if (!grid.free(box) || (turn < tries && !lines.free(box))) continue;
         grid.add(box);
         wanted.set([1, k ? placed[o - 2] : 0, k ? placed[o - 1] : 0], label * 3);
         named.set(name, [...alike, [x, y]]);

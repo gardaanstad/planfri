@@ -9,10 +9,9 @@ import { gunzipSync } from "node:zlib";
 
 /**
  * The specs' bake (`BAKE_FOR_SPECS=1`, scripts/test-build.ts): from the
- * tiles and letters the repository keeps for MapLibre (public/basemap/), a
- * few zooms, so it takes a second and nothing is fetched.
+ * tiles the repository keeps for MapLibre (public/basemap/), a few zooms, so it takes a second and nothing is fetched.
  */
-const forSpecs = process.env.BAKE_FOR_SPECS === "1";
+export const forSpecs = process.env.BAKE_FOR_SPECS === "1";
 const root = join(import.meta.dir, "..", "..");
 export const bakeRoot = join(root, ".dev", forSpecs ? "bake-specs" : "bake");
 const kept = join(root, "public", "basemap");
@@ -22,8 +21,6 @@ const readKept = (...path: string[]) => {
   const file = `${join(kept, keptVersion(), ...path)}.gz`;
   return existsSync(file) ? new Uint8Array(gunzipSync(readFileSync(file))) : null;
 };
-/** A font's letters as the repository keeps them, for the specs' bake. */
-export const keptLetters = (font: string, range: string) => (forSpecs ? readKept("fonts", font.toLowerCase().replaceAll(" ", "-"), `${range}.pbf`) : null);
 
 /** The region baked, in degrees: Norway and all the overview shows around it. */
 export const region = { west: -12, south: 53, east: 42, north: 72 };

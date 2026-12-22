@@ -4,6 +4,7 @@ import type { TileHeader } from "../../app/lib/baked-tiles";
 import { extrusionScale, floatLineStride, LineStrip, type MeshData } from "../../app/lib/line-strip";
 import { Fades } from "../../app/components/gl-map/fades";
 import { LabelLayer } from "../../app/components/gl-map/label-layer";
+import { shapeUnits } from "../../app/components/gl-map/shapes";
 import type { GpuTile, TileView } from "../../app/components/gl-map/tiles";
 import { defaultStatus, exploreSearch, parseView } from "../../app/lib/explore-state";
 import { readTriangles, writeTriangles } from "../../app/lib/triangles";
@@ -149,6 +150,32 @@ test("a name under the map's first groups goes at once as they come, and later o
   place();
   expect(shows(0)).toBeGreaterThan(0.5);
   expect(shows(1)).toBe(0);
+});
+
+test("a name clears a project's line, and a town's stays though one lies over it", () => {
+  const plates = { version: 0, ready: () => [], show: () => {} };
+  const fades = new Fades();
+  const layer = new LabelLayer(blankGl, blankProgram, plates as never, fades);
+  const tile = tileOf(11, 1024, 1024, { Lillestrøm: [0.5, 0.5], Kjeller: [0.2, 0.7], Skedsmo: [0.8, 0.2] });
+  tile.header.labels[1].layer = tile.header.labels[2].layer = "place_suburb";
+  const place = () =>
+    layer.update({ z: 11, drawn: [tile], pending: new Map(), visits: [], complete: true }, { x: 128, y: 128, zoom: 12, width: 800, height: 600 }, "light", { looks: { shows: () => true }, batches: [] } as never, false);
+  const shown = () => {
+    const inside = layer as unknown as { live: Set<{ values: Float32Array }> };
+    return [0, 1, 2].map((label) => [...inside.live][0].values[label * 4] === 1);
+  };
+  place();
+  expect(shown()).toEqual([true, true, true]);
+  // A road through the town and the first suburb.
+  const world = (u: number, v: number) => [((1024 + u) * 256) / 2048, ((1024 + v) * 256) / 2048];
+  const [from, by, to] = [world(0.2, 0.7), world(0.5, 0.5), world(0.6, 0.5)];
+  const points = new Float64Array([from, by, to].flatMap(([x, y]) => [(x - from[0]) * shapeUnits, (y - from[1]) * shapeUnits]));
+  layer.setLines({ name: "road", lines: [{ origin: from as [number, number], box: [from[0], by[1], to[0], from[1]], points, half: 3 }] });
+  place();
+  expect(shown()).toEqual([true, false, true]);
+  layer.setLines({ name: "", lines: [] });
+  place();
+  expect(shown()).toEqual([true, true, true]);
 });
 
 test("triangles written small come back the same ones, turned the same way", () => {

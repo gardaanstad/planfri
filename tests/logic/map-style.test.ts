@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
-import { featureFilter, latest, normalizePropertyExpression } from "@maplibre/maplibre-gl-style-spec";
+import { featureFilter, latest, normalizePropertyExpression, validateStyleMin } from "@maplibre/maplibre-gl-style-spec";
+import { localize, overviewBase } from "../../app/components/base-style";
+import { mapFonts } from "../../app/lib/map-fonts";
 import { compileStyle, type EvalFeature, overviewStyle, readProperties, rgba, writtenStyle } from "../../scripts/bake/style";
 
 // The renderer evaluates the base map's style with code of its own
@@ -7,12 +9,18 @@ import { compileStyle, type EvalFeature, overviewStyle, readProperties, rgba, wr
 // come to what the style-spec does, for whatever the tiles hold.
 
 const values = {
-  class: ["motorway", "trunk", "primary", "secondary", "minor", "service", "track", "path", "rail", "transit", "pier", "city", "town", "village", "suburb", "hamlet", "country", "state", "runway", "taxiway", "residential", "park", 7, undefined],
-  subclass: ["glacier", "ice_shelf", undefined],
+  class: ["motorway", "trunk", "primary", "secondary", "minor", "service", "track", "path", "rail", "transit", "pier", "city", "town", "village", "suburb", "hamlet", "country", "state", "runway", "taxiway", "residential", "park", "peak", "ferry", "river", "lake", "sea", "wood", "farmland", "aerodrome", 7, undefined],
+  subclass: ["glacier", "ice_shelf", "park", undefined],
   brunnel: ["tunnel", "bridge", undefined],
   ramp: [1, 0, "1", undefined],
   rank: [1, 2, 4, "3", undefined],
   admin_level: [2, 4, undefined],
+  maritime: [1, 0, undefined],
+  disputed: [1, 0, undefined],
+  ele: [2469, 700, 90, undefined],
+  render_height: [6, 18, 90, undefined],
+  iata: ["OSL", undefined],
+  abroad: [1, undefined, undefined],
   service: ["siding", undefined],
   iso_a2: ["NO", undefined],
   claimed_by: ["X", undefined],
@@ -88,8 +96,17 @@ test("the base map's style reads as MapLibre's own code reads it", () => {
 
 test("a style the renderer can't read is refused as it's baked", () => {
   const layer = { id: "roads", type: "line", source: "openmaptiles", "source-layer": "transportation" } as const;
-  expect(() => writtenStyle([{ ...layer, paint: { "line-width": ["step", ["zoom"], 1, 8, 2] } }])).toThrow(/isn't one the renderer reads/);
+  expect(() => writtenStyle([{ ...layer, paint: { "line-width": ["max", ["get", "lanes"], 2] } }])).toThrow(/isn't one the renderer reads/);
   expect(() => compileStyle(writtenStyle([{ ...layer, filter: ["in", "a", ["get", "class"]] }]))).toThrow(/isn't one the map's own renderer reads/);
   // The style-spec's older form of a filter.
   expect(() => writtenStyle([{ ...layer, filter: ["==", "class", "path"] }])).toThrow(/An older filter/);
+});
+
+test("the overview's style is one MapLibre draws too, its names in the map's letters", () => {
+  for (const tone of ["light", "dark"] as const) {
+    const style = localize(overviewBase, tone, ["Oslo"]);
+    expect(validateStyleMin(style)).toEqual([]);
+    const fonts = style.layers.flatMap((layer) => (layer.type === "symbol" && (layer.layout?.["text-font"] as string[])) || []);
+    for (const font of fonts) expect(Object.keys(mapFonts)).toContain(font);
+  }
 });

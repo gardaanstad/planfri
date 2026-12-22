@@ -47,7 +47,7 @@ export type BatchDef = {
 };
 
 /** What the files are written as: raised as that changes, so code doesn't read a bake made for another. */
-export const bakeVersion = 4;
+export const bakeVersion = 5;
 
 export type Manifest = {
   version: number;

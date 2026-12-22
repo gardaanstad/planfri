@@ -1,8 +1,8 @@
 {
-  "inputs": "6ecb6bea84f1e653",
+  "inputs": "94b67dbe82f997ad",
   "ground": {
-    "light": "#f2f2ef",
-    "dark": "rgb(12,12,12)"
+    "light": "#f5f4ef",
+    "dark": "#1a1f1c"
   },
   "variants": [
     {
@@ -14,12 +14,12 @@
       "height": 552,
       "files": {
         "light": {
-          "1": "/map-still/desktop-5-light@1x.d6802d0359.avif",
-          "2": "/map-still/desktop-5-light@2x.bd1c873535.avif"
+          "1": "/map-still/desktop-5-light@1x.86a474b6ea.avif",
+          "2": "/map-still/desktop-5-light@2x.cd0b0af775.avif"
         },
         "dark": {
-          "1": "/map-still/desktop-5-dark@1x.733648a13c.avif",
-          "2": "/map-still/desktop-5-dark@2x.fb77078d2f.avif"
+          "1": "/map-still/desktop-5-dark@1x.cedbfb5995.avif",
+          "2": "/map-still/desktop-5-dark@2x.d258d20256.avif"
         }
       }
     },
@@ -32,12 +32,12 @@
       "height": 768,
       "files": {
         "light": {
-          "1": "/map-still/desktop-5.5-light@1x.2929e2a3c2.avif",
-          "2": "/map-still/desktop-5.5-light@2x.c6bf155d96.avif"
+          "1": "/map-still/desktop-5.5-light@1x.2c38cdde54.avif",
+          "2": "/map-still/desktop-5.5-light@2x.a72459c276.avif"
         },
         "dark": {
-          "1": "/map-still/desktop-5.5-dark@1x.a4c5092d91.avif",
-          "2": "/map-still/desktop-5.5-dark@2x.a1f0453a67.avif"
+          "1": "/map-still/desktop-5.5-dark@1x.9e8b88df49.avif",
+          "2": "/map-still/desktop-5.5-dark@2x.d81a30ef74.avif"
         }
       }
     },
@@ -50,12 +50,12 @@
       "height": 1072,
       "files": {
         "light": {
-          "1": "/map-still/desktop-6-light@1x.e38d0ea75d.avif",
-          "2": "/map-still/desktop-6-light@2x.9971799a56.avif"
+          "1": "/map-still/desktop-6-light@1x.c4b8b64434.avif",
+          "2": "/map-still/desktop-6-light@2x.7597d984b1.avif"
         },
         "dark": {
-          "1": "/map-still/desktop-6-dark@1x.b617a25e9a.avif",
-          "2": "/map-still/desktop-6-dark@2x.74a5f8a69f.avif"
+          "1": "/map-still/desktop-6-dark@1x.14fdbb8485.avif",
+          "2": "/map-still/desktop-6-dark@2x.8e4f55f031.avif"
         }
       }
     },
@@ -68,12 +68,12 @@
       "height": 1500,
       "files": {
         "light": {
-          "1": "/map-still/desktop-6.5-light@1x.0601038c34.avif",
-          "2": "/map-still/desktop-6.5-light@2x.2a89339ee6.avif"
+          "1": "/map-still/desktop-6.5-light@1x.6d0fe9c8e2.avif",
+          "2": "/map-still/desktop-6.5-light@2x.914385fc4d.avif"
         },
         "dark": {
-          "1": "/map-still/desktop-6.5-dark@1x.804e56c894.avif",
-          "2": "/map-still/desktop-6.5-dark@2x.7e99ec004b.avif"
+          "1": "/map-still/desktop-6.5-dark@1x.eec7005684.avif",
+          "2": "/map-still/desktop-6.5-dark@2x.9be415f8a3.avif"
         }
       }
     },
@@ -86,10 +86,10 @@
       "height": 304,
       "files": {
         "light": {
-          "2": "/map-still/phone-3.5-light@2x.c60ad9c089.avif"
+          "2": "/map-still/phone-3.5-light@2x.813660bc43.avif"
         },
         "dark": {
-          "2": "/map-still/phone-3.5-dark@2x.a2e258c00f.avif"
+          "2": "/map-still/phone-3.5-dark@2x.60a328b776.avif"
         }
       }
     },
@@ -102,10 +102,10 @@
       "height": 380,
       "files": {
         "light": {
-          "2": "/map-still/phone-4-light@2x.b61bce91d7.avif"
+          "2": "/map-still/phone-4-light@2x.935d0cd06a.avif"
         },
         "dark": {
-          "2": "/map-still/phone-4-dark@2x.40411ef25e.avif"
+          "2": "/map-still/phone-4-dark@2x.7ff1bc710f.avif"
         }
       }
     },
@@ -118,10 +118,10 @@
       "height": 460,
       "files": {
         "light": {
-          "2": "/map-still/phone-4.5-light@2x.e23be09c7f.avif"
+          "2": "/map-still/phone-4.5-light@2x.bbdca2f1e0.avif"
         },
         "dark": {
-          "2": "/map-still/phone-4.5-dark@2x.5ce5502bbd.avif"
+          "2": "/map-still/phone-4.5-dark@2x.a6366ee1b7.avif"
         }
       }
     }

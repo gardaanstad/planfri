@@ -1,21 +1,31 @@
 /**
- * The letters labels are written in: OpenFreeMap's signed-distance glyphs
- * (24px, the ones MapLibre draws today), read and packed into one atlas as
- * MapLibre packs them (app/components/gl-map/glyphs.ts), so labels shape
- * and look as they do now.
+ * The letters labels are written in: signed-distance glyphs at 24px, the
+ * map's own (scripts/letters.ts), packed into one atlas as MapLibre packs
+ * them (app/components/gl-map/glyphs.ts).
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { gunzipSync } from "node:zlib";
 import { type Glyph, packGlyphs, parseGlyphPbf, writeGlyphPbf } from "../../app/components/gl-map/glyphs";
-import { bakeRoot, keptLetters } from "./source";
+import { fontFile, fontInstead, mapSigns } from "../../app/lib/map-fonts";
+import { bakeRoot, forSpecs } from "./source";
 
-/** Our own copies of the fonts carry the same letters as OpenFreeMap's. */
-export const fontOf = (stack: string) => stack.replace(/^Planfri /, "");
+/** The map's own letters, whole fonts of them. */
+const own = new Map<string, Map<number, Glyph>>();
+function lettersOf(font: string) {
+  let letters = own.get(font);
+  if (!letters) {
+    const bytes = gunzipSync(readFileSync(join(import.meta.dir, "..", "..", "assets", "letters", fontFile(font))));
+    own.set(font, (letters = new Map(parseGlyphPbf(bytes).map((glyph) => [glyph.id, glyph]))));
+  }
+  return letters;
+}
 
+/** A range of one of OpenFreeMap's fonts. */
 async function range(font: string, start: number) {
   const name = `${start}-${start + 255}`;
-  const own = keptLetters(font, name);
-  if (own) return own;
+  // The specs' bake fetches nothing, and does without them.
+  if (forSpecs) return new Uint8Array(0);
   const file = join(bakeRoot, "glyphs", font, `${name}.pbf`);
   if (existsSync(file)) return readFileSync(file);
   const url = `https://tiles.openfreemap.org/fonts/${encodeURIComponent(font)}/${name}.pbf`;
@@ -27,19 +37,19 @@ async function range(font: string, start: number) {
   return bytes;
 }
 
-/** Glyphs by font stack, then code point. */
+/** Glyphs by font, then code point. */
 export type GlyphMap = Map<string, Map<number, Glyph>>;
 
-/** The glyphs of the letters used, by font stack (one font each here). */
+/** The glyphs of the letters used, by font: the map's own, else OpenFreeMap's (a name written in no Latin letters). */
 export async function loadGlyphs(used: Map<string, Set<number>>): Promise<GlyphMap> {
   const map: GlyphMap = new Map();
-  for (const [stack, codes] of used) {
-    const font = fontOf(stack);
-    const glyphs = new Map<number, Glyph>();
-    const starts = new Set([...codes].map((code) => Math.floor(code / 256) * 256));
-    for (const start of starts)
-      for (const glyph of parseGlyphPbf(await range(font, start))) if (codes.has(glyph.id)) glyphs.set(glyph.id, glyph);
-    map.set(stack, glyphs);
+  for (const [font, codes] of used) {
+    const letters = lettersOf(font);
+    const glyphs = new Map([...codes].flatMap((code) => (letters.has(code) ? [[code, letters.get(code)!]] : [])));
+    const missing = [...codes].filter((code) => !letters.has(code));
+    for (const start of new Set(missing.map((code) => Math.floor(code / 256) * 256)))
+      for (const glyph of parseGlyphPbf(await range(fontInstead(font), start))) if (missing.includes(glyph.id)) glyphs.set(glyph.id, glyph);
+    map.set(font, glyphs);
   }
   return map;
 }
@@ -49,7 +59,8 @@ const written =
   "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789" +
   " !\"&'()*+,-./:;°«»–—’…" +
   "ÆØÅæøåÄÖÜäöüßÀÁÂÇÈÉÊËÍÎÏÑÒÓÔÙÚÛÝàáâãçèéêëìíîïñòóôõùúûýÿ" +
-  "ČčĐđŊŋŠšŦŧŽžǤǥǦǧǨǩƷʒǮǯ";
+  "ČčĐđŊŋŠšŦŧŽžǤǥǦǧǨǩƷʒǮǯ" +
+  Object.values(mapSigns).join("");
 
 /**
  * A font's letters for the street map's names. The tile worker reads these

@@ -12,6 +12,7 @@ import type { BatchTable } from "./batches";
 import { quantize, simplify, triangulate, type XY } from "./geometry";
 import { type Candidate, eachLetter, fontStackOf, labelText, type Placed } from "./labels";
 import { type Part, partsOf, readVectorTile, type SourceFeature, type SourceLayer } from "./mvt";
+import { knownOfNorway, type Norway } from "./norway";
 import type { CompiledLayer } from "./style";
 
 export type TileId = { z: number; x: number; y: number };
@@ -121,6 +122,7 @@ class Source {
  * it came in). A label belongs to the tile its anchor is in (a line's, its
  * middle): the tiles around carry it too, past their edges. The `deepest`
  * tiles, drawn on past their zoom, take the layers showing only deeper too.
+ * `norway`: what the tiles don't say of it (norway.ts), added to them.
  */
 export function tileGeometry(
   id: TileId,
@@ -130,6 +132,7 @@ export function tileGeometry(
   extent: number,
   candidates: Candidate[],
   sequenceBase: number,
+  norway: Norway,
   deepest = false,
 ): TileGeometry {
   const fills: TileGeometry["fills"] = new Map();
@@ -139,6 +142,7 @@ export function tileGeometry(
     (layer) => layer.sourceLayer!,
   );
   const tile = readVectorTile(bytes, new Set([...bySource.keys(), roadNames]));
+  knownOfNorway(tile, id, norway);
   const sources = new Map<string, Source>();
   for (const [name, drawing] of bySource) {
     const layer = tile.get(name);

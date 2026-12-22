@@ -64,7 +64,8 @@ export function glProjectSink(map: GlMap, initialInk: Ink): GlProjectSink {
     const { strokes, dots } = projectDraws(order.map(entryOf), selecting, ink);
     map.setDraws(
       "projects",
-      strokes.map(({ id, draw }) => ({ key: keyOf(entries.get(id)!.drawn), ...draw })),
+      // Names keep clear of a status's line, solid; a proposal's light dashes let them through.
+      strokes.map(({ layer, id, draw }) => ({ key: keyOf(entries.get(id)!.drawn), ...draw, ...(layer.endsWith("-line") && { clear: true }) })),
       dots.map(({ draw }) => draw),
     );
   };

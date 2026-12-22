@@ -84,7 +84,7 @@ One connection, from `@libsql/client` (`app/lib/db/client.ts`): WAL, `synchronou
 
 ### The baked overview
 
-The image bakes the map's overview as it builds (`bun scripts/bake.ts`): 458 of OpenFreeMap's current tiles in (7 MB, 5–7 s, 820 MB peak memory), about 461 files and 9.4 MB out. A Vite plugin (`scripts/bake/build.ts`) copies it into the client's files as `assets/baked-<hash>/` and inlines that path (`bakedBase` in `app/lib/basemap.ts`). It is served immutable and kept once by Cloudflare for all device types. The hash comes from the files, so the same OpenFreeMap version and the same baking code give the same name, and caches survive deploys.
+The image bakes the map's overview as it builds (`bun scripts/bake.ts`): 458 of OpenFreeMap's current tiles in (7 MB, 5–7 s, 820 MB peak memory), and the letters and names of our own kept in `assets/`; about 465 files and 7 MB out. A Vite plugin (`scripts/bake/build.ts`) copies it into the client's files as `assets/baked-<hash>/` and inlines that path (`bakedBase` in `app/lib/basemap.ts`). It is served immutable and kept once by Cloudflare for all device types. The hash comes from the files, so the same OpenFreeMap version and the same baking code give the same name, and caches survive deploys.
 
 If the bake fails (OpenFreeMap down), the build draws with MapLibre alone and the post-deploy check fails on "the map draws its own overview". Deploy again once OpenFreeMap answers.
 

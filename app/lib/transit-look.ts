@@ -95,3 +95,8 @@ export const speedQuietStrength = 0.8;
 /** Railways being built are dashed (in line widths), on a fainter casing. */
 export const buildingDashes: [number, number] = [2.2, 1.3];
 export const buildingCasingOpacity = 0.85;
+
+/** Whether a base map layer draws what the transit layer does, its railways and ferries: it steps back while that's on. */
+export const stepsBack = (layer: string) => /rail|ferry/.test(layer);
+/** Whether it names the stations, which the transit layer names itself: it goes meanwhile. */
+export const goesAway = (layer: string) => /^poi_(station|subway)/.test(layer);

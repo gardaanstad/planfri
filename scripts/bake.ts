@@ -15,12 +15,13 @@
  * built (Dockerfile). The same source and code bake the same bytes.
  */
 import { gzipSync } from "node:zlib";
-import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import sharp from "sharp";
 import { atlasFile, bakeVersion, lettersFile, type Manifest, streetFonts, streetsFile } from "../app/lib/baked-tiles";
 import { BatchTable } from "../app/components/gl-map/vector/batches";
 import { type Candidate, type Placed, placeStep, shape, shapingFont } from "../app/components/gl-map/vector/labels";
+import type { Norway } from "../app/components/gl-map/vector/norway";
 import { letterKey, type TileGeometry, tileGeometry, writeTile } from "../app/components/gl-map/vector/tile";
 import { glyphAtlas, loadGlyphs, streetLetters } from "./bake/glyphs";
 import { bakeRoot, fetchSource, maxZoom, minZoom } from "./bake/source";
@@ -52,12 +53,14 @@ console.log(`${tiles.length} source tiles (${version})`);
 // The background: its own batch, drawn first.
 batches.of(baked[0], undefined);
 
+/** What the tiles don't say of Norway (scripts/names.py). */
+const norway = JSON.parse(readFileSync(join(import.meta.dir, "..", "assets", "norway.json"), "utf8")) as Norway;
 const candidates: Candidate[] = [];
 const geometries: TileGeometry[] = [];
 for (const [index, id] of tiles.entries()) {
   const bytes = sources.get(`${id.z}/${id.x}/${id.y}`)!;
   if (!bytes.length) continue;
-  geometries.push(tileGeometry(id, bytes, baked, batches, extentOf(id.z), candidates, index * 100000));
+  geometries.push(tileGeometry(id, bytes, baked, batches, extentOf(id.z), candidates, index * 100000, norway));
 }
 console.log(`geometry baked in ${((Date.now() - started) / 1000).toFixed(1)} s; ${candidates.length} labels to place`);
 
@@ -148,10 +151,11 @@ writeFileSync(join(out, "manifest.json"), JSON.stringify(manifest));
 // The street map's style, for the tile worker to make the deeper zooms'
 // tiles from OpenFreeMap's as they're needed: the layers drawn there, in
 // each tone, as the map makes them (map-style.ts, which the worker can't run).
-const streets = Object.fromEntries(
+const streets = {
   // Numbered anew, as each layer's place among them.
-  tones.map((tone) => [tone, { ...read[tone], layers: read[tone].layers.filter((layer) => layer.vector && layer.maxzoom > maxZoom + 1).map((layer, index) => ({ ...layer, index })) }]),
-) as StreetStyle;
+  ...Object.fromEntries(tones.map((tone) => [tone, { ...read[tone], layers: read[tone].layers.filter((layer) => layer.vector && layer.maxzoom > maxZoom + 1).map((layer, index) => ({ ...layer, index })) }])),
+  norway,
+} as StreetStyle;
 writeFileSync(join(out, streetsFile), JSON.stringify(streets));
 rmSync(done, { recursive: true, force: true });
 renameSync(out, done);

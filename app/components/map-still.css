@@ -68,7 +68,7 @@
 }
 
 :root[data-still-tone="dark"] {
-  --still-halo: rgb(12 12 12);
+  --still-halo: #1a1f1c;
 }
 
 /*

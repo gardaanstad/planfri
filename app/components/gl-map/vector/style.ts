@@ -123,6 +123,10 @@ function ready(node: Written, reads: Set<string>): Evaluate {
       const [of] = each(args);
       return () => String(of() ?? "");
     }
+    case "concat": {
+      const all = each(args);
+      return () => all.map((of) => String(of() ?? "")).join("");
+    }
     case "!": {
       const [of] = each(args);
       return () => !of();
@@ -180,6 +184,18 @@ function ready(node: Written, reads: Set<string>): Evaluate {
       }
       const [otherwise] = each(args.slice(-1));
       return () => (outputs.get(input()) ?? otherwise)();
+    }
+    case "step": {
+      const [input, first] = each(args.slice(0, 2)) as [() => number, Evaluate];
+      const steps = args.slice(2);
+      const at = steps.filter((_, i) => i % 2 === 0) as number[];
+      const outputs = each(steps.filter((_, i) => i % 2 === 1));
+      return () => {
+        const value = input();
+        let i = at.length - 1;
+        while (i >= 0 && value < at[i]) i--;
+        return (outputs[i] ?? first)();
+      };
     }
     case "interpolate": {
       const [base, , ...stops] = args as [number, Written, ...Written[]];
