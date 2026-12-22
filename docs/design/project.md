@@ -19,7 +19,8 @@
   alone, each named on hover and pressed for its entry in Oppdateringer. A
   phase can come again, named for it ("Lagt på is", "Ny planstart", "Ny
   byggestart", "Foreslått på nytt"); one set aside ends the line, fading
-  out. Stretches from a proposal (its first, or one on the shelf) are drawn
+  out. A Ferdig alone stands at the line's end like any other, the line
+  fading in on its way up to it with what came before. Stretches from a proposal (its first, or one on the shelf) are drawn
   short unless events fall on them. The share image shows four steps at
   most: the one it's in and those ahead first.
 - **Galleries**: ‹ and › on soft discs halfway down the photo's sides,

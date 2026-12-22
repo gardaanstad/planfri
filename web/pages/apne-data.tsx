@@ -4,7 +4,7 @@ import { Fragment, type ReactNode } from "react";
 import AuthShell from "../../app/components/auth-shell";
 import { categoryTree, statusOrder, statuses } from "../../app/lib/data";
 import { openDataFields, openDataFormats, openDataLicence } from "../../app/lib/open-data";
-import { textLink } from "../../app/lib/ui";
+import { loneTextLink, textLink } from "../../app/lib/ui";
 import { datasetGraph } from "../../app/lib/structured-data";
 import { JsonLd } from "../../app/components/json-ld";
 
@@ -60,11 +60,12 @@ export default function OpenDataPage({ site }: { site: string }) {
         er de samme som vises på kartet, og oppdateres hver gang et prosjekt
         endres.
       </p>
-      <p className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm">
-        <a href={openDataFormats.geojson.path} download={openDataFormats.geojson.file} className={textLink}>
+      {/* Wrapped, a finger's reach apart. */}
+      <p className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm pointer-coarse:gap-y-6">
+        <a href={openDataFormats.geojson.path} download={openDataFormats.geojson.file} className={loneTextLink}>
           Last ned alt som GeoJSON
         </a>
-        <a href={openDataFormats.csv.path} download={openDataFormats.csv.file} className={textLink}>
+        <a href={openDataFormats.csv.path} download={openDataFormats.csv.file} className={loneTextLink}>
           Last ned alt som CSV
         </a>
       </p>
@@ -198,7 +199,7 @@ export default function OpenDataPage({ site }: { site: string }) {
       </Section>
 
       <p className="mt-7 text-xs text-muted">
-        <Link href="/personvern" className={textLink}>
+        <Link href="/personvern" className={loneTextLink}>
           Personvern
         </Link>
       </p>

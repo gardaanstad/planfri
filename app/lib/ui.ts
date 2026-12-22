@@ -243,6 +243,18 @@ export const addChip = cx(
 export const textLink =
   "underline decoration-ink/35 underline-offset-3 transition-[text-decoration-color] duration-150 hover:decoration-current motion-reduce:transition-none";
 
+/**
+ * A reach for a finger over something small on one line (a name, a link):
+ * 44px tall, centred on it, or as tall as `--reach` where neighbours lie
+ * closer. How far it goes to the sides is the user's: `after:inset-x-0`, or
+ * half the gap to what's beside it.
+ */
+export const touchReach =
+  "relative pointer-coarse:after:absolute pointer-coarse:after:top-1/2 pointer-coarse:after:h-(--reach,44px) pointer-coarse:after:-translate-y-1/2";
+
+/** A `textLink` standing alone, not in running text. */
+export const loneTextLink = cx(textLink, touchReach, "pointer-coarse:after:-inset-x-2");
+
 export const accountView =
   "motion-safe:animate-preview-in";
 

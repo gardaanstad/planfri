@@ -1449,6 +1449,20 @@ test.describe(`mobile explorer at ${viewport.width}px`, () => {
     await expect(results.getByRole("option", { name: /^Nær meg/ })).toBeVisible();
     await expect(results.getByRole("option", { name: /^Oslo/ })).toBeVisible();
     await shot(page, "mobile-search-open");
+    // More than fits, with no keyboard up: down to the folded list, the
+    // map's controls and credits out of the way.
+    await search.fill("os");
+    const card = page.locator("[data-search-card]");
+    await expect
+      .poll(() => card.evaluate((element) => element.scrollHeight - element.clientHeight))
+      .toBeGreaterThan(0);
+    const [found, list] = await Promise.all([
+      card.boundingBox(),
+      page.locator("[data-explorer-drawer]").boundingBox(),
+    ]);
+    expect(Math.round(found!.y + found!.height)).toBe(Math.round(list!.y) - 8);
+    await expect(page.locator("[data-explorer-drawer] [data-map-controls]")).toBeHidden();
+    await expect(page.locator("[data-explorer-drawer] [data-map-credits]")).toBeHidden();
     await search.fill("Ingen slike prosjekter");
     await expect(results.getByRole("option")).toHaveCount(0);
     await expect(results).toContainText("Ingen treff");

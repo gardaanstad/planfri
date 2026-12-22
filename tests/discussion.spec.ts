@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
-import type { Comment } from "../app/lib/data";
+import { type Comment, statusOrder } from "../app/lib/data";
+import { upgradeProject } from "../app/lib/timeline";
 import { seedProjects } from "../scripts/seed-data";
 import {
   addressOf,
@@ -700,6 +701,73 @@ test("on a crowded timeline, what has happened stays before a phase not yet reac
   await expect(
     phases.locator('[data-tooltip^="Møte nummer"]').first(),
   ).toBeAttached();
+});
+
+test("a step alone on the line keeps its name inside the panel, and a line leads up to a Ferdig alone, with what came before it", async ({
+  page,
+  context,
+  request,
+}) => {
+  const moderator = await newModerator();
+  const ids = Object.fromEntries(
+    statusOrder.map((phase) => [phase, `test-project-${randomUUID()}`]),
+  );
+  for (const phase of statusOrder) {
+    const lone = upgradeProject({
+      ...apart(project),
+      id: ids[phase],
+      title: `Bare ett steg: ${phase}`,
+      timeline: [{ id: "s1", phase, date: "2025-10", now: true }],
+      updates: [{ id: "grunnstein", title: "Grunnstein lagt", date: "2024-06" }],
+    });
+    await createProject(request, lone, moderator);
+  }
+  const strip = page.locator("[data-project-post] [data-phase-strip]");
+  for (const size of [
+    { width: 1440, height: 900 },
+    { width: 390, height: 844 },
+  ]) {
+    await page.setViewportSize(size);
+    for (const phase of statusOrder) {
+      await page.goto(await addressOf(ids[phase]));
+      await expect(strip.locator("[data-step-label]")).toContainText("okt. 2025");
+      await expect(strip.locator("[data-milestone-dot]")).toHaveCount(1);
+      // How far what's on the line reaches past its ends, once it's fitted.
+      const past = () =>
+        strip.evaluate((list) => {
+          const line = list.getBoundingClientRect();
+          return Math.max(
+            ...[...list.querySelectorAll("[data-step-label], [data-phase-dot] i, [data-milestone-dot] i")]
+              .map((element) => element.getBoundingClientRect())
+              .flatMap((box) => [line.left - box.left, box.right - line.right]),
+          );
+        });
+      await expect.poll(past, `${phase} at ${size.width}px`).toBeLessThanOrEqual(0.5);
+    }
+  }
+  // Ferdig last, at the line's end, what came before it on the way there.
+  const x = (target: Locator) =>
+    target.evaluate((element) => element.getBoundingClientRect().x);
+  await expect(strip.locator("[data-phase-lead]")).toBeVisible();
+  expect(await x(strip.locator("[data-milestone-dot]"))).toBeLessThan(
+    await x(strip.locator("[data-phase-dot]")),
+  );
+  // Edited, an event put on it can be named there, but isn't where the
+  // project is: no step says what it was in.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await signIn(context, moderator);
+  await page.goto(await addressOf(ids.completed));
+  await projectAction(page, "Rediger prosjekt");
+  const timeline = page.locator('[data-field="timeline"]');
+  await expect(timeline.getByRole("textbox", { name: "Hendelse", exact: true })).toHaveValue(
+    "Grunnstein lagt",
+  );
+  await timeline.getByRole("button", { name: "Legg til hendelse" }).click();
+  await page.keyboard.type("Åpning");
+  await expect(
+    timeline.getByRole("textbox", { name: "Dato for Åpning" }),
+  ).toBeVisible();
+  await expect(timeline.getByRole("radio")).toHaveCount(1);
 });
 
 test("Oppdateringer tells the timeline's events and the phases reached, the next one first, and the line opens each", async ({

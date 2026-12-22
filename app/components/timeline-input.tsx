@@ -305,7 +305,8 @@ export default function TimelineInput({
           focus: added,
         }}
       />
-      <div className="mt-3 flex flex-wrap items-center gap-1.5">
+      {/* Clear of the dates' reach for a finger, over the chips' own. */}
+      <div className="mt-3 flex flex-wrap items-center gap-1.5 pointer-coarse:mt-4">
         {missing.map((phase) => (
           <button
             key={phase}

@@ -81,13 +81,17 @@ export { searchOptionId };
 
 /**
  * Phones: the card the results show in, under the search's bar, as far down
- * as the keyboard leaves room for, scrolling past that.
+ * as the keyboard, or without it the folded list, leaves room for, scrolling
+ * past that.
  */
 export function SearchCard({
   children,
+  below = 0,
   over = false,
 }: {
   children: ReactNode;
+  /** What the folded list takes of the screen's bottom, in px. */
+  below?: number;
   /** Over panels too (Lesemodus, where the bar stays over them). */
   over?: boolean;
 }) {
@@ -97,7 +101,9 @@ export function SearchCard({
     const viewport = window.visualViewport;
     if (!card) return;
     const fit = () => {
-      const bottom = viewport ? viewport.offsetTop + viewport.height : window.innerHeight;
+      // The page's own height, which a keyboard over it doesn't change.
+      const list = document.documentElement.clientHeight - below;
+      const bottom = viewport ? Math.min(viewport.offsetTop + viewport.height, list) : list;
       const room = bottom - card.getBoundingClientRect().top - 8;
       card.style.maxHeight = `${Math.max(120, Math.round(room))}px`;
     };
@@ -110,7 +116,7 @@ export function SearchCard({
       viewport?.removeEventListener("scroll", fit);
       window.removeEventListener("resize", fit);
     };
-  }, []);
+  }, [below]);
   const card = (
     <div
       ref={ref}

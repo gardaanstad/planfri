@@ -14,8 +14,9 @@
   bar: the gear's 4px in, the avatar's a circle 2px out from it,
   concentric with the bar's end. In the search, the list folds down and its results
   show in a card under the bar (8px below it, as wide and as round),
-  reaching down to the keyboard and scrolling past it, scrolling putting
-  the keyboard away. Empty, it offers Nær meg and the
+  reaching down to the keyboard, or without it to 8px over the folded list,
+  and scrolling past it, scrolling putting the keyboard away; the map's
+  controls and credits are gone while it shows. Empty, it offers Nær meg and the
   main cities. Every hit raises the list to the middle height; a place, or
   ✕ (named "Lukk søk" while the field is empty), puts it back as it was; a
   project opens over the map. Panning the map leaves the results open. Enter shows

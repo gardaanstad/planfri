@@ -36,6 +36,24 @@ const photoless = seedProjects.find(
   (item) => projectPhotos(item).length === 0,
 )!;
 const photolessPath = seedPath(photoless);
+/** How tall the area is that takes a press for `target`, through its middle. */
+const pressHeight = async (target: Locator) => {
+  await target.scrollIntoViewIfNeeded();
+  return target.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    const x = box.left + box.width / 2;
+    const middle = box.top + box.height / 2;
+    // On it, or on a label that hands it the press.
+    const takes = (y: number) => {
+      const hit = document.elementFromPoint(x, y);
+      return element.contains(hit) || Boolean(hit?.closest("label")?.contains(element));
+    };
+    let [top, bottom] = [middle, middle];
+    while (takes(top - 1)) top--;
+    while (takes(bottom + 1)) bottom++;
+    return bottom - top + 1;
+  });
+};
 /** Where a heading's capitals and first letter are on the page. */
 const capitals = (heading: Locator) =>
   heading.evaluate((element) => {
@@ -524,6 +542,39 @@ test.describe("mobile panels", () => {
     expect(short.lines).toBe(1);
     expect(long.lines).toBeGreaterThan(1);
     expect(long.gap).toBe(short.gap);
+  });
+
+  test("names, links and dates in small type take a press 44px tall", async ({
+    page,
+    context,
+  }) => {
+    await page.goto("/apne-data");
+    for (const format of ["GeoJSON", "CSV"])
+      expect(
+        await pressHeight(page.getByRole("link", { name: `Last ned alt som ${format}` })),
+      ).toBeGreaterThanOrEqual(43);
+    // A comment's author and their reply's, and a date in the editor.
+    await signIn(context, await member({ username: uniqueName("finger") }));
+    await page.goto(projectPath);
+    await openDiscussion(page);
+    for (const id of ["c1", "c2"])
+      expect(
+        await pressHeight(
+          page.locator(`[data-comment-id="${id}"] [data-identity-row] > a`).first(),
+        ),
+      ).toBeGreaterThanOrEqual(43);
+    await page.getByRole("button", { name: "Handlinger" }).click();
+    await page
+      .getByRole("dialog", { name: "Handlinger" })
+      .getByRole("button", { name: "Foreslå endring", exact: true })
+      .click();
+    const timeline = page.locator('[data-field="timeline"]');
+    const date = timeline.getByRole("textbox", { name: "Foreslått dato" });
+    expect(await pressHeight(date)).toBeGreaterThanOrEqual(43);
+    // Its name takes the press too, past the dot that removes the step.
+    const box = (await date.boundingBox())!;
+    await page.touchscreen.tap(box.x + 10, box.y - 6);
+    await expect(date).toBeFocused();
   });
 
   test("a project's header floats over its sheet, under its grip, as every panel's", async ({

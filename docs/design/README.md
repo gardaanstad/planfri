@@ -181,6 +181,8 @@ out, and under Visning in Innstillinger.
   44px on a coarse pointer (`pointer-coarse:min-h-11`).
 - Smaller visible controls (32px composer buttons, 28px chips) get a reach
   (`after:` inset) or a `pointer-coarse:` size so the target is still 44px.
+  A name or a link on a line of its own takes `touchReach` (`loneTextLink`),
+  which is there on touch alone.
 
 ### Gaps between targets
 

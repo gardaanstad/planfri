@@ -409,11 +409,20 @@ const sameLayout = (a: Layout, b: Layout) =>
  */
 // Pulled out by its padding (`-mx-1`) unless centred, as its users say.
 const inlineInput = cx(
-  "block rounded-sm bg-transparent px-1 tabular-nums outline-none",
+  "relative block rounded-sm bg-transparent px-1 tabular-nums outline-none",
   "placeholder:text-muted/70 hover:bg-ink/[0.05]",
   "focus:bg-surface focus:ring-2 focus:ring-accent/35",
   "aria-invalid:text-danger aria-invalid:underline aria-invalid:decoration-dotted",
 );
+
+/**
+ * Round a date's inline field, its reach for a finger, under the field so
+ * its text can still be pressed: a step's 44px tall, over its name and down
+ * to the chips under the line (or to an event's label, which lies over it);
+ * an event's, whose name is a field too, from the date down.
+ */
+const dateReach = "relative block pointer-coarse:after:absolute";
+const stepReach = cx(dateReach, "pointer-coarse:after:-top-4 pointer-coarse:after:-bottom-3");
 
 /**
  * The steps a project takes, on a line across the panel: those behind it
@@ -524,6 +533,8 @@ export default function PhaseTimeline({
   const track = noted ? notedTrack : plainTrack;
   const minimum = sum(track.minimums);
   const stretches = track.open ? steps : steps.slice(0, last);
+  // Ferdig alone: the line leads up to it, from a start nobody knows.
+  const alone = !stretches.length;
   // "Nå" set by hand: on an event or post, or the phase's own start.
   const pinIndex =
     project.nowAt && project.nowAt !== "phase"
@@ -543,7 +554,8 @@ export default function PhaseTimeline({
   const places: (TrackPlace | undefined)[] = times.map((time) =>
     time === undefined ? undefined : trackPlace(held, time),
   );
-  // Nothing dated to go by: they share the stretch under way, in order.
+  // Nothing dated to go by: they share the stretch under way, in order (or
+  // the line up to a Ferdig alone).
   const unplaced = places.flatMap((place, index) => (place ? [] : [index]));
   unplaced.forEach((index, order) => {
     places[index] = {
@@ -847,7 +859,7 @@ export default function PhaseTimeline({
 
   const step = (item: ListStep, index: number) => {
     const edge =
-      index === 0 ? "start" : index === last && !track.open ? "end" : "middle";
+      index === last && !track.open ? "end" : index === 0 ? "start" : "middle";
     const radius = index === current ? 5 : 3;
     const align =
       edge === "start"
@@ -898,7 +910,8 @@ export default function PhaseTimeline({
         {dot(
           index === current ? "current" : index < current ? "passed" : "ahead",
           {
-            left: edge === "start" ? radius : edge === "end" ? -radius : 0,
+            left:
+              edge === "start" ? radius : edge === "end" ? `calc(100% - ${radius}px)` : 0,
           },
           edit
             ? steps.length > 1
@@ -913,7 +926,12 @@ export default function PhaseTimeline({
         ) : hanging(
           phaseEntryId(item),
           {
-            className: cx("absolute top-4 whitespace-nowrap", align),
+            className: cx(
+              "absolute top-4 whitespace-nowrap",
+              align,
+              // Over its dot's reach, which goes down into the name.
+              edit && "z-1",
+            ),
             "data-step-label": "",
           },
           <>
@@ -934,31 +952,45 @@ export default function PhaseTimeline({
             )}
             {edit
               ? !undatable && (
-                  <input
-                    id={id || undefined}
+                  <label
                     className={cx(
-                      inlineInput,
-                      "text-muted",
+                      stepReach,
+                      // Out into the gutter at the line's ends, and half
+                      // the least room between two labels elsewhere.
                       edge === "start"
-                        ? "-mx-1 text-left"
-                        : edge === "end"
-                          ? "-mx-1 ml-auto text-right"
-                          : "mx-auto text-center",
+                        ? "pointer-coarse:after:-left-2"
+                        : "pointer-coarse:after:-left-1",
+                      edge === "end"
+                        ? "pointer-coarse:after:-right-2"
+                        : "pointer-coarse:after:-right-1",
                     )}
-                    aria-label={fieldNames[index]}
-                    data-step-date={item.phase}
-                    aria-invalid={edit.invalid(item.id) || undefined}
-                    inputMode="decimal"
-                    maxLength={7}
-                    size={Math.max(edit.value(item.id).length, 4)}
-                    placeholder={item.phase === "completed" ? "år" : "dato"}
-                    autoComplete="off"
-                    autoFocus={edit.focusStep === item.id}
-                    value={edit.value(item.id)}
-                    onChange={(event) =>
-                      edit.setValue(item.id, event.target.value)
-                    }
-                  />
+                  >
+                    <input
+                      id={id || undefined}
+                      className={cx(
+                        inlineInput,
+                        "text-muted",
+                        edge === "start"
+                          ? "-mx-1 text-left"
+                          : edge === "end"
+                            ? "-mx-1 ml-auto text-right"
+                            : "mx-auto text-center",
+                      )}
+                      aria-label={fieldNames[index]}
+                      data-step-date={item.phase}
+                      aria-invalid={edit.invalid(item.id) || undefined}
+                      inputMode="decimal"
+                      maxLength={7}
+                      size={Math.max(edit.value(item.id).length, 4)}
+                      placeholder={item.phase === "completed" ? "år" : "dato"}
+                      autoComplete="off"
+                      autoFocus={edit.focusStep === item.id}
+                      value={edit.value(item.id)}
+                      onChange={(event) =>
+                        edit.setValue(item.id, event.target.value)
+                      }
+                    />
+                  </label>
                 )
               : texts[index].date && (
                   <span className="block text-muted tabular-nums">
@@ -998,7 +1030,8 @@ export default function PhaseTimeline({
     left: string,
     name: string,
   ) => {
-    if (!edit) return null;
+    // Before a Ferdig alone, there's no phase for the project to be in.
+    if (!edit || place.index < 0) return null;
     const checked = reach?.id === milestone.id;
     const radio = (
       <input
@@ -1049,6 +1082,7 @@ export default function PhaseTimeline({
   const milestone = (milestone: ListUpdate, index: number) => {
     const place = places[index]!;
     const fitted = layout?.labels[milestone.id];
+    const lowest = !layout || fitted?.row === layout.rowTops.length - 1;
     const passed = passedMilestone(index);
     // Where its date falls, moved aside from any too close to tell apart.
     const nudge = layout?.nudges[milestone.id] ?? 0;
@@ -1156,8 +1190,9 @@ export default function PhaseTimeline({
               milestone.id,
               {
                 className: cx(
-                  "absolute z-1 text-center",
-                  edit ? "whitespace-nowrap" : "w-max max-w-[12em]",
+                  "absolute text-center",
+                  // Editing, over the steps' dates' reach.
+                  edit ? "z-2 whitespace-nowrap" : "z-1 w-max max-w-[12em]",
                   // Unseen until it's been fitted in.
                   !fitted && "opacity-0",
                 ),
@@ -1194,28 +1229,39 @@ export default function PhaseTimeline({
                       })
                     }
                   />
-                  <input
+                  <label
                     className={cx(
-                      inlineInput,
-                      "mx-auto text-center text-muted",
+                      dateReach,
+                      "pointer-coarse:after:top-0 pointer-coarse:after:-inset-x-1",
+                      // To the chips, or half the gap to a row below.
+                      lowest
+                        ? "pointer-coarse:after:-bottom-3"
+                        : "pointer-coarse:after:-bottom-0.75",
                     )}
-                    aria-label={`Dato for ${name}`}
-                    aria-invalid={
-                      editor.milestoneInvalid(milestone) || undefined
-                    }
-                    inputMode="decimal"
-                    // A consultation opens on a day: `15.1.2027`.
-                    maxLength={milestone.consultation ? 10 : 7}
-                    size={Math.max(milestone.date.length, 4)}
-                    placeholder="dato"
-                    autoComplete="off"
-                    value={milestone.date}
-                    onChange={(event) =>
-                      editor.changeMilestone(milestone.id, {
-                        date: event.target.value,
-                      })
-                    }
-                  />
+                  >
+                    <input
+                      className={cx(
+                        inlineInput,
+                        "mx-auto text-center text-muted",
+                      )}
+                      aria-label={`Dato for ${name}`}
+                      aria-invalid={
+                        editor.milestoneInvalid(milestone) || undefined
+                      }
+                      inputMode="decimal"
+                      // A consultation opens on a day: `15.1.2027`.
+                      maxLength={milestone.consultation ? 10 : 7}
+                      size={Math.max(milestone.date.length, 4)}
+                      placeholder="dato"
+                      autoComplete="off"
+                      value={milestone.date}
+                      onChange={(event) =>
+                        editor.changeMilestone(milestone.id, {
+                          date: event.target.value,
+                        })
+                      }
+                    />
+                  </label>
                 </>
               ) : (
                 <>
@@ -1259,6 +1305,42 @@ export default function PhaseTimeline({
   const milestonesOn = (index: number) =>
     milestones.flatMap((item, order) =>
       places[order]!.index === index ? [milestone(item, order)] : [],
+    );
+
+  /** Editing, pressing the line puts a milestone where it's pressed. */
+  const pressLine = (phase: Status, span?: { start: number; end: number }) =>
+    edit && (
+      <button
+        type="button"
+        tabIndex={-1}
+        aria-hidden="true"
+        className="group/add absolute inset-x-0 top-0 h-3 cursor-pointer outline-none pointer-coarse:h-4"
+        data-tooltip="Legg til hendelse her"
+        data-tooltip-follow=""
+        data-add-milestone={phase}
+        onPointerMove={(event) => {
+          const box = event.currentTarget.getBoundingClientRect();
+          event.currentTarget.style.setProperty(
+            "--at",
+            `${event.clientX - box.left}px`,
+          );
+        }}
+        onClick={(event) => {
+          const box = event.currentTarget.getBoundingClientRect();
+          const fraction = Math.min(
+            1,
+            Math.max(0, (event.clientX - box.left) / (box.width || 1)),
+          );
+          edit.addMilestone(
+            span &&
+              typedMonth(span.start + fraction * (span.end - span.start)),
+          );
+        }}
+      >
+        <i
+          className="absolute top-1.25 left-(--at,50%) block size-1.5 -translate-1/2 rounded-full border border-border-strong bg-surface opacity-0 group-hover/add:opacity-100"
+        />
+      </button>
     );
 
   const strip = (
@@ -1344,52 +1426,32 @@ export default function PhaseTimeline({
               data-stretch-tip=""
             />
           )}
-          {edit && (
-            // Pressing the line puts a milestone where it's pressed.
-            <button
-              type="button"
-              tabIndex={-1}
-              aria-hidden="true"
-              className="group/add absolute inset-x-0 top-0 h-3 cursor-pointer outline-none pointer-coarse:h-4"
-              data-tooltip="Legg til hendelse her"
-              data-tooltip-follow=""
-              data-add-milestone={item.phase}
-              onPointerMove={(event) => {
-                const box = event.currentTarget.getBoundingClientRect();
-                event.currentTarget.style.setProperty(
-                  "--at",
-                  `${event.clientX - box.left}px`,
-                );
-              }}
-              onClick={(event) => {
-                const box = event.currentTarget.getBoundingClientRect();
-                const fraction = Math.min(
-                  1,
-                  Math.max(0, (event.clientX - box.left) / (box.width || 1)),
-                );
-                const span = held.spans[index];
-                edit.addMilestone(
-                  span &&
-                    typedMonth(span.start + fraction * (span.end - span.start)),
-                );
-              }}
-            >
-              <i
-                className="absolute top-1.25 left-(--at,50%) block size-1.5 -translate-1/2 rounded-full border border-border-strong bg-surface opacity-0 group-hover/add:opacity-100"
-              />
-            </button>
-          )}
+          {pressLine(item.phase, held.spans[index])}
           {step(item, index)}
           {milestonesOn(index)}
         </li>
       ))}
       {!track.open && (
         <li
-          className="absolute top-0 right-0 h-full"
+          className={cx(
+            "absolute top-0 right-0 h-full",
+            alone && "group/stretch left-0",
+          )}
           aria-current={current === last ? "step" : undefined}
           data-phase={steps[last].phase}
           data-step={steps[last].id}
         >
+          {alone && (
+            <>
+              <span
+                aria-hidden="true"
+                className="absolute inset-x-0 top-1.25 h-0.5 -translate-y-1/2 rounded-r-full bg-ink-soft/55 mask-[linear-gradient(to_right,transparent,black_50%)]"
+                data-phase-lead=""
+              />
+              {pressLine("completed", track.lead)}
+              {milestonesOn(-1)}
+            </>
+          )}
           {step(steps[last], last)}
         </li>
       )}

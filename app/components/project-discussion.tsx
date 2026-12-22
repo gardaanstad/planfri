@@ -376,6 +376,8 @@ export default function ProjectDiscussion({
           className={cx(
             styles.self,
             "relative min-w-0",
+            // Folded, the next name is closer than a finger's reach.
+            shut && "[--reach:34px]",
             comment.id === initialCommentId &&
               "rounded-sm animate-highlight motion-reduce:animate-none",
           )}
@@ -424,7 +426,8 @@ export default function ProjectDiscussion({
                               href={part}
                               target="_blank"
                               rel="noreferrer"
-                              className={textLink}
+                              // Over the author's reach, just above it.
+                              className={cx(textLink, "relative")}
                             >
                               {part}
                             </a>

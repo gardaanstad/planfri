@@ -11,7 +11,7 @@ import {
 } from "react";
 import { MapPin } from "lucide-react";
 import { cx } from "../lib/cn";
-import { keyboardFocused } from "../lib/ui";
+import { keyboardFocused, touchReach } from "../lib/ui";
 import {
   getProfile,
   getSeedProfile,
@@ -155,7 +155,8 @@ export default function UserIdentity({
         href={profileHref(username)}
         tabIndex={-1}
         aria-hidden="true"
-        className="shrink-0 rounded-full"
+        // To the name, which goes to the same place.
+        className={cx(touchReach, "shrink-0 rounded-full pointer-coarse:after:right-0 pointer-coarse:after:-left-2")}
         data-press=""
         onClick={go}
         {...hover}
@@ -180,6 +181,9 @@ export default function UserIdentity({
             href={profileHref(username)}
             className={cx(
               "min-w-0 shrink-0 rounded-sm text-left text-ui leading-[18px] font-medium text-ink [overflow-wrap:anywhere]",
+              // Over the gap to the avatar, and half the one to the date.
+              touchReach,
+              "pointer-coarse:after:-right-0.75 pointer-coarse:after:-left-2 max-md:pointer-coarse:after:-left-1.5",
               "underline-offset-[3px] hover:underline focus-visible:underline aria-expanded:underline",
             )}
             aria-describedby={open ? id : undefined}

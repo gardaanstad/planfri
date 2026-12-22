@@ -5207,7 +5207,12 @@ export default memo(function Explorer({
                 </div>
               </div>
             )}
-            {isMobile && resultsShown && <SearchCard over={reading}>{searchResults}</SearchCard>}
+            {isMobile && resultsShown && (
+              // Down to the folded list; Lesemodus has none.
+              <SearchCard over={reading} below={reading ? 0 : compactMapInset}>
+                {searchResults}
+              </SearchCard>
+            )}
             {(mapMenu || mapMenuPart.loaded) && (
             <MapContextMenu
               at={mapMenu}
@@ -5347,7 +5352,8 @@ export default memo(function Explorer({
                       className={cx(
                         controlsSlotClasses,
                         "peer",
-                        // A panel covers the map, all but a sliver.
+                        // A panel covers the map, all but a sliver, and
+                        // the search's results as far as the list.
                         "group-data-map-covered/drawer-popup:invisible group-data-map-covered/drawer-popup:opacity-0",
                       )}
                     />
@@ -5396,7 +5402,7 @@ export default memo(function Explorer({
                 }
                 data-explorer-drawer=""
                 data-panel-open={liveLayers.length > 0 || undefined}
-                data-map-covered={liveLayers.length > 0 || undefined}
+                data-map-covered={liveLayers.length > 0 || resultsShown || undefined}
                 motion={snapInstantly ? "instant" : meetQuickly ? "quick" : undefined}
                 className={cx(
                   explorerDrawerClasses,

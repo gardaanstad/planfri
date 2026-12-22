@@ -35,9 +35,17 @@ export type PhaseTrack = {
    * or estimated from its neighbours'. Milestones are placed by it.
    */
   spans: ({ start: number; end: number } | undefined)[];
+  /**
+   * Ferdig alone, dated: the run of time that leads up to it, for the
+   * events before it. There's no stretch, as no step says what it was in.
+   */
+  lead?: { start: number; end: number };
 };
 
-/** A milestone's place: on which stretch, and how far along it. */
+/**
+ * A milestone's place: on which stretch, and how far along it. On the line
+ * that leads up to a Ferdig alone, before any stretch, -1.
+ */
 export type TrackPlace = { index: number; fraction: number };
 
 // IBM Plex Sans at the timeline's size averages about half an em per character;
@@ -136,7 +144,16 @@ export function phaseTrack(
     active,
     open,
     spans: estimated,
+    lead: stretches.length ? undefined : leadUp(steps[last]?.date, milestones),
   };
+}
+
+/** The year up to a Ferdig alone, or from a little before its first event. */
+function leadUp(date: string | undefined, milestones: number[]) {
+  if (!date) return undefined;
+  const end = dateTime(date);
+  const first = Math.min(end - year, ...milestones);
+  return { start: first - (end - first) / 4, end };
 }
 
 /**
@@ -204,7 +221,8 @@ export function trackPlace(
   track: PhaseTrack,
   time: number,
 ): TrackPlace | undefined {
-  const spans = track.spans;
+  const { spans, lead } = track;
+  if (lead) return { index: -1, fraction: trackProgress(lead, time) };
   if (!spans.some(Boolean)) return undefined;
   const index = spans.findIndex(
     (span) => span && time >= span.start && time < span.end,
@@ -233,15 +251,12 @@ export function trackPlace(
   return { index: nearest, fraction: 0 };
 }
 
-/** How far along the stretch under way is at `now`, from 0 to 1. */
+/** How far along a stretch, such as the one under way, a time is, from 0 to 1. */
 export function trackProgress(
-  active: { start: number; end: number },
-  now: number,
+  { start, end }: { start: number; end: number },
+  time: number,
 ) {
-  return Math.min(
-    1,
-    Math.max(0, (now - active.start) / (active.end - active.start)),
-  );
+  return Math.min(1, Math.max(0, (time - start) / (end - start)));
 }
 
 /**
