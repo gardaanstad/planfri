@@ -79,7 +79,8 @@
 }
 
 .maplibregl-marker,
-.map-marker {
+.map-marker,
+.map-marker-pane {
   position: absolute;
   top: 0;
   left: 0;

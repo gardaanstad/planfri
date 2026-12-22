@@ -175,7 +175,10 @@ function lucideIcons(): Plugin {
  * - `post` and `entries`: a project's page (project-post.tsx), and
  *   entries' and Lesemodus' (entry-parts.ts), which the explorer fetches
  *   ahead, or loads with the page on their addresses; what both use is a
- *   chunk of its own, `post-entries`.
+ *   chunk of its own, `post-entries`;
+ * - `map`: what the map's shell and its own renderer's page side use, which
+ *   the transit layer, the drawing editor or MapLibre's map use some of too:
+ *   eleven files, one of two hundred bytes, each a request and packed alone.
  *
  * What only other lazy code reaches is left to the bundler. The entry,
  * the explorer's page and the lazy parts' own modules stay chunks of their
@@ -189,9 +192,11 @@ function chunkGroups(): Rolldown.CodeSplittingGroup[] {
   const entry = file("web/entry-client.tsx");
   const explore = file("web/pages/explore.tsx");
   const parts = { post: file("app/components/project-post.tsx"), entries: file("app/components/entry-parts.ts") };
+  // Its own renderer starts as planfri-map.tsx runs: a chunk of its own, so MapLibre's map can load without.
+  const map = { shell: file("app/components/map-shell.tsx"), own: file("app/components/planfri-map.tsx") };
   const waits = file("app/components/explorer.tsx");
   const pages = ["not-found", "personvern", "apne-data", "logg-inn", "konto", "embed"];
-  type Name = "core" | "shared" | "explore" | "post" | "entries" | "post-entries";
+  type Name = "core" | "shared" | "explore" | "post" | "entries" | "post-entries" | "map";
   type Reach = Record<Name, Set<string>>;
   // Worked out once, on the first module named: a build splits once.
   let reach: Reach | null = null;
@@ -226,9 +231,10 @@ function chunkGroups(): Rolldown.CodeSplittingGroup[] {
       "post-entries": new Set([...post].filter((id) => entries.has(id))),
       post,
       entries,
+      map: closure(map.shell),
     };
   };
-  const roots = new Set([entry, explore, parts.post, parts.entries]);
+  const roots = new Set([entry, explore, parts.post, parts.entries, map.shell, map.own]);
   const group = (name: Name, priority: number): Rolldown.CodeSplittingGroup => ({
     // Named for the bundler's timing report, which otherwise warns on every build.
     debugName: name,
@@ -239,13 +245,14 @@ function chunkGroups(): Rolldown.CodeSplittingGroup[] {
     priority,
   });
   return [
-    { name: "react", test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/, priority: 7 },
-    group("core", 6),
-    group("shared", 5),
-    group("explore", 4),
-    group("post-entries", 3),
-    group("post", 2),
-    group("entries", 1),
+    { name: "react", test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/, priority: 8 },
+    group("core", 7),
+    group("shared", 6),
+    group("explore", 5),
+    group("post-entries", 4),
+    group("post", 3),
+    group("entries", 2),
+    group("map", 1),
   ];
 }
 

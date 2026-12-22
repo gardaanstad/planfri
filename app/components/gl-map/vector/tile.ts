@@ -35,17 +35,14 @@ const tolerance = 0.45;
  * of features alike in it (by the layer and the zoom): the batch each layer
  * draws them in, or -1 where its filter leaves them out.
  */
-type Verdicts = { reads: string[] | null; byKey: Map<string, number>; drawn: Map<string, number[]> };
+type Verdicts = { reads: string[]; byKey: Map<string, number>; drawn: Map<string, number[]> };
 const verdictsOf = new WeakMap<BatchTable, Map<string, Verdicts>>();
 
 function verdictsFor(batches: BatchTable, name: string, layers: readonly CompiledLayer[]) {
   let known = verdictsOf.get(batches);
   if (!known) verdictsOf.set(batches, (known = new Map()));
   let own = known.get(name);
-  if (!own) {
-    const reads = layers.map((layer) => batches.readsOf(layer));
-    known.set(name, (own = { reads: reads.every((read) => read) ? [...new Set(["$type", ...(reads.flat() as string[])])] : null, byKey: new Map(), drawn: new Map() }));
-  }
+  if (!own) known.set(name, (own = { reads: [...new Set(["$type", ...layers.flatMap((layer) => batches.readsOf(layer))])], byKey: new Map(), drawn: new Map() }));
   return own;
 }
 
@@ -75,18 +72,17 @@ class Source {
   ) {
     this.q = extent / layer.extent;
     const { reads, byKey } = verdicts;
-    if (reads)
-      for (const feature of layer.features) {
-        let key = "";
-        for (const read of reads) {
-          const value = read === "$type" ? feature.type : read === "$id" ? feature.id : feature.properties[read];
-          // A number and its digits as text read alike otherwise.
-          key += value === undefined ? "|" : typeof value === "string" ? `|"${value}` : `|${String(value)}`;
-        }
-        let kind = byKey.get(key);
-        if (kind === undefined) byKey.set(key, (kind = byKey.size));
-        this.kinds.push(kind);
+    for (const feature of layer.features) {
+      let key = "";
+      for (const read of reads) {
+        const value = read === "$type" ? feature.type : feature.properties[read];
+        // A number and its digits as text read alike otherwise.
+        key += value === undefined ? "|" : typeof value === "string" ? `|"${value}` : `|${String(value)}`;
       }
+      let kind = byKey.get(key);
+      if (kind === undefined) byKey.set(key, (kind = byKey.size));
+      this.kinds.push(kind);
+    }
   }
 
   /** The batch a layer draws each feature in (0 for its labels, which have the layer's), or -1. */
@@ -97,7 +93,6 @@ class Source {
       if (!layer.filter(this.zoom, feature)) return -1;
       return layer.type === "symbol" ? 0 : this.batches.of(layer, feature);
     };
-    if (!this.verdicts.reads) return (index) => work(this.layer.features[index]);
     const key = `${layer.index}|${this.zoom}`;
     let drawn = this.verdicts.drawn.get(key);
     if (!drawn) this.verdicts.drawn.set(key, (drawn = []));

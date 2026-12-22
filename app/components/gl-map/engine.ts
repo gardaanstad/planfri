@@ -5,9 +5,10 @@
  * (`warm`), its tiles fetched and decoded while React works, and be taken
  * up by the map once it's made (gl-map.ts).
  */
-import { atlasFile, type Tone } from "../../lib/baked-tiles";
+import type { Tone } from "../../lib/baked-tiles";
 import { pageFontIn } from "../map-image";
 import { roadSignImage } from "../road-style";
+import { askFiles, takeWorker } from "./ahead";
 import type { Camera } from "./camera";
 import type { Command } from "./commands";
 import type { ImagePlacement, MapImage } from "./images";
@@ -72,8 +73,8 @@ export class Engine {
     // Its files, asked for before its code is in: the worker finds them in
     // the browser's cache, or on their way. It reads them for itself, as
     // this thread, hydrating the page, would hold them up.
-    if (base) for (const file of ["manifest.json", atlasFile]) fetch(`${base}${file}`).then((response) => response.arrayBuffer()).catch(() => {});
-    const worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
+    if (base) void askFiles(base);
+    const worker = takeWorker();
     this.worker = worker;
     const post = (message: ToWorker, transfer: Transferable[] = []) => worker.postMessage(message, transfer);
     worker.onmessage = (event: MessageEvent<FromWorker>) => {
@@ -243,11 +244,13 @@ async function drawPlates(ids: string[]): Promise<PlateImage[]> {
     const drawn: { id: string; data: ImageData; ratio: number }[] = [];
     const slice = (deadline?: IdleDeadline) => {
       const until = performance.now() + 8;
-      while (queue.length && (deadline ? deadline.timeRemaining() > 1 : performance.now() < until)) {
+      // One at least: called for having waited long enough, not for the page
+      // being idle, there's no time left at all, and none was ever drawn.
+      do {
         const id = queue.shift()!;
         const image = roadSignImage(id);
         if (image) drawn.push({ id, data: image.data, ratio: image.ratio });
-      }
+      } while (queue.length && (deadline && !deadline.didTimeout ? deadline.timeRemaining() > 1 : performance.now() < until));
       if (queue.length) return later(slice);
       void Promise.all(
         drawn.map(async ({ id, data, ratio }) => ({ id, ratio, bitmap: await createImageBitmap(data, { premultiplyAlpha: "premultiply" }) })),
@@ -257,9 +260,9 @@ async function drawPlates(ids: string[]): Promise<PlateImage[]> {
   });
 }
 
-/** A task when the page is idle, or within a second. */
+/** A task when the page is idle, or soon: the map stands without its plates until then. */
 function later(task: (deadline?: IdleDeadline) => void) {
-  if (typeof requestIdleCallback === "function") requestIdleCallback(task, { timeout: 1000 });
+  if (typeof requestIdleCallback === "function") requestIdleCallback(task, { timeout: 200 });
   else setTimeout(task, 50);
 }
 

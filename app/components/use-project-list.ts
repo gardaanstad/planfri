@@ -74,15 +74,13 @@ export function useProjectList({
     [category, projects, status],
   );
   const needle = query.trim();
-  // Read once per list, so each search is quick to run as it's typed.
-  const index = useMemo(() => searchIndex(projects), [projects]);
   // A search made (Enter, or a project picked from its results) narrows
   // the list and the map alike, so the map shows where what was found
   // lies; the list holds every hit, in the view or not.
   const searchHits = useMemo(() => {
-    const ids = needle ? searchIds(index, needle) : null;
+    const ids = needle ? searchIds(searchIndex(projects), needle) : null;
     return ids ? matching.filter((project) => ids.has(project.id)) : matching;
-  }, [index, matching, needle]);
+  }, [matching, needle, projects]);
   // Programmes aren't drawn: their sections are, a programme found by
   // name as the sections of it that match. An open programme's sections
   // stay on the map with it, as an open project does.
@@ -172,8 +170,6 @@ export function useProjectList({
   }, [activity, inArea, rowOf, searchHits, sectionLists, sort]);
   return {
     placesOf,
-    /** Every project, ready to search (see `lib/search.ts`). */
-    index,
     matching,
     mapProjects,
     needle,

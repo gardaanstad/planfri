@@ -253,7 +253,7 @@ async function main() {
     await purgeAll();
   };
   const home = await (await fetch(`${site}/`, { headers: { "user-agent": desktop } })).text();
-  const listUrl = home.match(/\/api\/projects\?v=[\w-]+/)?.[0] ?? "/api/projects";
+  const listUrl = home.match(/\/api\/projects\?v=[\w.-]+/)?.[0] ?? "/api/projects";
   const pages: [string, string, Record<string, string>][] = [
     ["/ (desktop)", "/", { "user-agent": desktop }],
     ["/ (phone)", "/", { "user-agent": phone }],

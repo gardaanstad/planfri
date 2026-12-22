@@ -93,6 +93,8 @@ import {
   type ListDensity,
   type MapView,
 } from "../lib/explore-state";
+import { dataIn } from "../lib/page-data";
+import { askAhead } from "./gl-map/ahead";
 import type { MapApi, MapContextMenuAt, MapViewChange } from "./map-api";
 import {
   extentPoints,
@@ -100,6 +102,7 @@ import {
   mainCities,
   placeExtent,
   placeInView,
+  byPlaceName,
   places,
   placesAt,
 } from "../lib/places";
@@ -154,7 +157,7 @@ import {
   Panel,
 } from "./panel";
 import { takeLoginIntent } from "../lib/login-intent";
-import { fold, searchNames, searchOptionId, searchProjects } from "../lib/search";
+import { fold, searchIndex, searchNames, searchOptionId, searchProjects } from "../lib/search";
 import { reloadForCode } from "../lib/page-errors";
 import { farPlaceNote, type FarPlace } from "../lib/far-places";
 import type { SearchOption } from "./search-results";
@@ -185,6 +188,7 @@ import {
   developersPath,
   type Entry,
   entryHeadline,
+  type EntryName,
   entryNames,
   entryOfPath,
   figuresPath,
@@ -615,7 +619,7 @@ const mobileDrawerInnerClasses = [
   "min-h-[57px] flex-none overflow-hidden",
   "h-[calc(100%_-_var(--drawer-rest-offset)_-_var(--sheet-gap,0px))]",
   // As the page opens, for the offset it opens at.
-  "in-data-unmeasured:[--drawer-rest-offset:var(--drawer-initial-offset)]",
+  "in-data-unmeasured:[--drawer-rest-offset:calc(42dvh_-_60px_-_env(safe-area-inset-top))]",
   "pb-[env(safe-area-inset-bottom)]",
 ].join(" ");
 
@@ -715,6 +719,8 @@ const panelModules = [
   mapMenuPart.load,
   transitPart.load,
 ];
+/** What the search reads, for the projects there are: made after the panels' code. */
+let searchAhead: (() => unknown)[] = [];
 let panelsPreloaded = false;
 // Settled once the map is up (`onMapReady`), so the panels' code doesn't
 // compete with the map's for the network and the main thread.
@@ -737,16 +743,33 @@ function usePreloadPanels() {
       "requestIdleCallback" in window
         ? requestIdleCallback(run, { timeout: 2000 })
         : setTimeout(run, 50);
-    const queue = [...panelModules];
+    const queue: (() => Promise<unknown>)[] = [...panelModules, async () => searchAhead[0]?.(), async () => searchAhead[1]?.()];
+    // Not while the map is in hand, nor as it slides to a stop, nor while
+    // anything scrolls or zooms: a file read between two frames of a drag
+    // held the next one up.
+    let inHand = false;
+    let movedAt = -Infinity;
+    const onHand = (event: Event) => {
+      if (event.type === "pointerdown") inHand = event.target instanceof Element && event.target.closest("[data-map-view]") !== null;
+      else if (event.type === "wheel" || event.type === "scroll") movedAt = performance.now();
+      else if (inHand) {
+        inHand = false;
+        movedAt = performance.now();
+      }
+    };
+    const hands = ["pointerdown", "pointerup", "pointercancel", "wheel", "scroll"] as const;
+    for (const type of hands) window.addEventListener(type, onHand, { passive: true, capture: true });
     const next = () => {
-      const load = queue.shift();
-      if (load)
-        idle(
-          () =>
-            void load()
-              .catch(() => {})
-              .then(next),
-        );
+      if (!queue.length) {
+        for (const type of hands) window.removeEventListener(type, onHand, { capture: true });
+        return;
+      }
+      idle(() => {
+        if (inHand || performance.now() - movedAt < 800) return void setTimeout(next, 400);
+        void queue.shift()!()
+          .catch(() => {})
+          .then(next);
+      });
     };
     // Or at once on the first input, which may be on its way to a panel.
     const intents = ["pointermove", "pointerdown", "keydown"] as const;
@@ -797,7 +820,11 @@ const loadMap = () =>
 // for. Lesemodus is instant from its first render (see `setInstantMotion`).
 if (typeof window !== "undefined") {
   if (readingStored()) setInstantMotion(true);
-  else void loadMap();
+  else {
+    void loadMap();
+    // What the map draws with, once the page's own data is in.
+    void dataIn.then(askAhead);
+  }
 }
 const ProjectMap = dynamic(() => loadMap(), {
   ssr: false,
@@ -1560,7 +1587,6 @@ export default memo(function Explorer({
   const searching = query.trim() !== "";
   const {
     placesOf,
-    index: searchIndex,
     matching,
     mapProjects,
     needle,
@@ -2715,9 +2741,14 @@ export default memo(function Explorer({
         for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
     return counts;
   }, [placesOf, projects]);
-  // Developers, plans and categories by name, and the lists of them, to
-  // open as entries beside the map.
-  const entryIndex = useMemo(() => entryNames(projects), [projects]);
+  // What the search reads is made once per list, when it's first asked for:
+  // made as the page hydrated, it held the page and its map back by a
+  // twentieth of a second on a phone, for a search nobody had begun. Made
+  // ahead with the panels' code, so the first search doesn't wait either.
+  const searched = timeTravel.projects;
+  useEffect(() => {
+    searchAhead = [() => entryNames(projects), () => searchIndex(searched)];
+  }, [projects, searched]);
   // The lists of entries, for the search: what each is called and holds,
   // Planer once any project names a plan.
   const entryLists = useMemo(() => {
@@ -2762,6 +2793,8 @@ export default memo(function Explorer({
     };
   }, [searchOpen, typedSearch]);
   const searchOptions = useMemo((): SearchOption[] => {
+    // Not begun: nothing's offered.
+    if (!searchOpen && !typedSearch) return [];
     const placeOption = (name: string): SearchOption & { kind: "place" } => {
       const found = findPlace(name);
       return {
@@ -2796,7 +2829,7 @@ export default memo(function Explorer({
         .filter((item) => item.path !== entryPath)
         .slice(0, 3)
         .map((item): SearchOption => {
-          const named = entryIndex.find((other) => other.path === item.path);
+          const named = entryNames(projects).find((other) => other.path === item.path);
           return {
             kind: "entry",
             key: `recent:${item.path}`,
@@ -2826,7 +2859,7 @@ export default memo(function Explorer({
         .sort((a, b) => b[1] - a[1])
         .slice(0, 3)
         .map(([name]): SearchOption => ({ ...placeOption(name), group: "Flest prosjekter" }));
-      const developers = entryIndex
+      const developers = entryNames(projects)
         .filter((item) => item.kind === "developer" && !offered.has(item.path))
         .sort((a, b) => b.count - a.count)
         .slice(0, 3)
@@ -2853,7 +2886,7 @@ export default memo(function Explorer({
       ...places
         .map(({ name }) => name)
         .filter((name) => !mainCities.includes(name))
-        .sort((a, b) => a.localeCompare(b, "nb")),
+        .sort(byPlaceName),
     ];
     const ownPlaces = searchNames(["Nær meg", "Norge", ...names], typedSearch)
       .slice(0, 4)
@@ -2884,10 +2917,10 @@ export default memo(function Explorer({
             )
         : [];
     const foundPlaces = [...ownPlaces, ...farOnes];
-    // Entries by their names, as places are, then the lists by what
-    // they're called and what they hold.
-    const named = new Map<string, (typeof entryIndex)[number]>();
-    for (const item of entryIndex)
+    // Entries (developers, plans and categories) by their names, as places
+    // are, then the lists by what they're called and what they hold.
+    const named = new Map<string, EntryName>();
+    for (const item of entryNames(projects))
       if (!named.has(item.name)) named.set(item.name, item);
     // The best four, each kind under its heading: developers, plans, then categories.
     const kindOrder = ["developer", "plan", "category"];
@@ -2911,7 +2944,7 @@ export default memo(function Explorer({
     const foundLists = searchNames(entryLists.map((list) => list.words), typedSearch)
       .slice(0, 2)
       .map((words) => listOption(entryLists.find((item) => item.words === words)!));
-    const hits = searchProjects(searchIndex, typedSearch) ?? [];
+    const hits = searchProjects(searchIndex(searched), typedSearch) ?? [];
     // What the list will hold: the hits its filters let through.
     const shown = new Set(matching.map((project) => project.id));
     const all = hits.filter(({ item }) => shown.has(item.id)).length;
@@ -2927,7 +2960,7 @@ export default memo(function Explorer({
         ? [{ kind: "all", key: "all", count: all } satisfies SearchOption]
         : []),
     ];
-  }, [typedSearch, isMobile, placeCounts, searchIndex, matching, entryIndex, entryLists, recentEntries, entryPath, farFound]);
+  }, [searchOpen, typedSearch, isMobile, placeCounts, projects, searched, matching, entryLists, recentEntries, entryPath, farFound]);
   // Over the list (desktop) or the map (phones), while nothing else is:
   // with something typed, if only to say nothing matches it.
   const resultsShown =
@@ -3278,7 +3311,7 @@ export default memo(function Explorer({
         .filter((item) => item.kind === kind && listed.has(item.name))
         .map(({ name }) => name)
         .filter((name) => !mainCities.includes(name))
-        .sort((a, b) => a.localeCompare(b, "nb"));
+        .sort(byPlaceName);
     return [
       ...(placeZoomedIn
         ? [

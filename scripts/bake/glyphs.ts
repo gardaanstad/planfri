@@ -48,8 +48,6 @@ const written =
   " !\"&'()*+,-./:;°«»–—’…" +
   "ÆØÅæøåÄÖÜäöüßÀÁÂÇÈÉÊËÍÎÏÑÒÓÔÙÚÛÝàáâãçèéêëìíîïñòóôõùúûýÿ" +
   "ČčĐđŊŋŠšŦŧŽžǤǥǦǧǨǩƷʒǮǯ";
-/** The fonts the street map's names are written in. */
-export const streetFonts = ["Noto Sans Regular", "Noto Sans Bold"];
 
 /**
  * A font's letters for the street map's names. The tile worker reads these

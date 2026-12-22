@@ -513,6 +513,16 @@
   inherits: false;
   initial-value: 0px;
 }
+/*
+ * Where a drawer the server drew stands until it's measured (`useMeasured`
+ * in drawer.tsx): its own alone. Inherited, everything in the drawer was
+ * styled and laid out again as it went, a tenth of a slow phone's hydration.
+ * With no value of its own, so what asks for it falls back.
+ */
+@property --drawer-initial-offset {
+  syntax: "*";
+  inherits: false;
+}
 /* The snap offset a drawer's content is sized for, set once it settles. */
 @property --drawer-rest-offset {
   syntax: "<length>";

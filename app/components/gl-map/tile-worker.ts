@@ -10,17 +10,16 @@
  * map hasn't had yet: one worker makes them all, so their numbers and
  * places hold.
  */
-import { type BatchDef, type DecodedTile, lettersFile, tileBuffers } from "../../lib/baked-tiles";
+import { type BatchDef, type DecodedTile, lettersFile, tileBuffers, type Tone } from "../../lib/baked-tiles";
 import { type AtlasUpload, type Glyph, GlyphAtlas, parseGlyphPbf } from "./glyphs";
 import { fetchBakedTile, isNone, streetAtlasSize, streetMaxZoom } from "./sources";
 import { BatchTable } from "./vector/batches";
 import { type Candidate, fontStackOf, shape, shapingFont, stepLabels } from "./vector/labels";
-import { type CompiledLayer, compileStyle, isVectorLayer } from "./vector/style";
+import { type CompiledLayer, compileStyle, type WrittenStyle } from "./vector/style";
 import { buildTile, tileGeometry } from "./vector/tile";
-import type { LayerSpecification } from "@maplibre/maplibre-gl-style-spec";
 
 /** The street map's style as the bake writes it for the worker: the layers it draws, in each tone. */
-export type StreetStyle = { light: LayerSpecification[]; dark: LayerSpecification[] };
+export type StreetStyle = Record<Tone, WrittenStyle>;
 
 /** A tile asked for under a number of the map's, or let go of (no longer needed) by it. */
 export type ToTiles = { type: "init"; base: string; style: string; version: string } | { type: "make"; id: number; z: number; x: number; y: number } | { type: "cancel"; id: number };
@@ -62,9 +61,8 @@ const readStyle = () =>
   (ready ??= fetch(styleUrl)
     .then((response) => (response.ok ? (response.json() as Promise<StreetStyle>) : Promise.reject(new Error(`${styleUrl}: ${response.status}`))))
     .then((style) => {
-      const light = compileStyle(style.light);
-      layers = light.filter(isVectorLayer);
-      batches = new BatchTable({ light, dark: compileStyle(style.dark) });
+      layers = compileStyle(style.light);
+      batches = new BatchTable({ light: layers, dark: compileStyle(style.dark) });
       // Every tile has names, and nearly all in these letters: asked for
       // along with the first tile, not once it's in and read.
       if (asked) loadFirstLetters();

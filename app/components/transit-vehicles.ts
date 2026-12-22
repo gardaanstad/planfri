@@ -65,7 +65,9 @@ const leap = 2000;
 /** Moved this far, in metres, a vehicle that says no heading is taken to face the way it went. */
 const going = 25;
 /** Norway's time, wherever it's read. */
-const clock = new Intl.DateTimeFormat("nb-NO", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Oslo" });
+// Made when first asked for, as this loads ahead: 30 ms of a slow phone's.
+let clock: Intl.DateTimeFormat | undefined;
+const clockTime = (time: number | Date) => (clock ??= new Intl.DateTimeFormat("nb-NO", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Oslo" })).format(time);
 /** How often those not heard from are looked for, should nothing more come. */
 const pruneEvery = 10_000;
 
@@ -158,7 +160,7 @@ function fillCard(card: HTMLElement, vehicle: Vehicle, line: TransitLine | undef
     vehicle.estimated
       ? "posisjon beregnet fra rutetiden"
       : vehicle.updated
-        ? `posisjon kl. ${clock.format(vehicle.updated)}`
+        ? `posisjon kl. ${clockTime(vehicle.updated)}`
         : "",
   ]
     .filter(Boolean)

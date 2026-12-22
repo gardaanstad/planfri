@@ -96,6 +96,8 @@ export class LabelLayer {
   private placedAt = -Infinity;
   /** Whether the view has been drawn whole once: its first labels come at once, with it. */
   private shownOnce = false;
+  /** Whether what they keep clear of has been told: those under the map's first groups go at once too, as those come. */
+  private marked = false;
 
   constructor(
     private gl: WebGL2RenderingContext,
@@ -109,6 +111,9 @@ export class LabelLayer {
     this.names = names;
     this.marks = marks;
     this.marksVersion++;
+    if (this.marked) return;
+    this.marked = true;
+    this.shownOnce = false;
   }
 
   /** A tile's labels let go of, as it goes. */
@@ -405,7 +410,7 @@ export class LabelLayer {
       const { values } = set;
       for (let label = 0; label < set.tile.header.labels.length; label++) {
         if (values[label * 4] && !wanted?.[label * 3]) {
-          values[label * 4 + 3] = this.fades.turned(false, this.opacity(set, label, now), now);
+          values[label * 4 + 3] = this.shownOnce ? this.fades.turned(false, this.opacity(set, label, now), now) : now;
           values[label * 4] = 0;
           set.showing--;
           set.changed = true;

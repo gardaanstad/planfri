@@ -38,26 +38,22 @@ export class BatchTable {
 
   /**
    * What of a feature decides whether a layer draws it, and in which batch:
-   * what its filter, its paint (in either tone) and its order read, or null
-   * where that can't be told. Features alike in it draw alike, so that's
+   * what its filter, its paint (in either tone) and its order read. Features alike in it draw alike, so that's
    * worked out once for them all (tile.ts): it samples the paint at every
    * zoom in both tones, and a tile's thousands of roads share a handful of
    * classes.
    */
   readsOf(layer: CompiledLayer) {
     const reads = new Set<string>(layer.filterReads);
-    let known = layer.filterReads !== null;
     const names = [...(paintNames[layer.type] ?? []), `${layer.type}-sort-key`];
     for (const tone of ["light", "dark"] as const) {
       const own = this.styles[tone][layer.index];
       for (const name of names) {
         const property = own.paint[name] ?? own.layout[name];
-        if (!property?.featureDependent) continue;
-        if (!property.reads) known = false;
-        else for (const read of property.reads) reads.add(read);
+        for (const read of property?.reads ?? []) reads.add(read);
       }
     }
-    return known ? [...reads].sort() : null;
+    return [...reads].sort();
   }
 
   /** The batch a feature draws in: its layer's, or one of its paint's where that depends on features. */

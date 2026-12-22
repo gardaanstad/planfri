@@ -9,6 +9,7 @@ import { fontPreloadHeader } from "../web/head";
 import { loadPage, type PageName } from "../web/pages";
 import { entryOfPath } from "../app/lib/entries";
 import { jsonLdText } from "../app/lib/structured-data";
+import { earlyScript } from "../app/lib/early";
 import { requestContext } from "./context";
 import { metadataTags } from "./metadata";
 import { rootMetadata, type PageResult } from "./pages";
@@ -33,8 +34,8 @@ export type Assets = {
    * project's post too, which the explorer waits for before it hydrates.
    */
   modules: (page: PageName, context: PageContext) => string[];
-  /** Code the page loads once it runs (the map): its scripts and stylesheets, fetched early. */
-  later: (page: PageName, context: PageContext) => { scripts: string[]; styles: string[]; fetches?: string[] };
+  /** Code the page loads once it runs (the map): its scripts and stylesheets, fetched early, and what it reads first (`fetches`, app/lib/early.ts; from another site, `preloads`). */
+  later: (page: PageName, context: PageContext) => { scripts: string[]; styles: string[]; fetches?: string[]; preloads?: string[] };
 };
 
 /**
@@ -181,6 +182,7 @@ export async function renderPage(result: PageResult, root: RootProps, assets: As
     root,
     ...(external && { external }),
   };
+  const later = assets.later(result.page, context);
   let failed: unknown;
   const stream = await renderToReadableStream(
     <Document
@@ -188,8 +190,7 @@ export async function renderPage(result: PageResult, root: RootProps, assets: As
       resources={{
         styles: assets.styles(result.page, context),
         modules: assets.modules(result.page, context),
-        later: assets.later(result.page, context),
-        data: external && Object.values(external),
+        later,
       }}
     >
       <Page {...result.props} />
@@ -222,7 +223,9 @@ export async function renderPage(result: PageResult, root: RootProps, assets: As
     `<script type="application/json" id="page-data">${serializeData(data)}</script>` +
     assets.bootstrap.map((src) => `<script type="module" src="${src}" async=""></script>`).join("");
   const body = stream.pipeThrough(beforeTail(new TextEncoder().encode(scripts)));
-  return new Response(result.headScript ? body.pipeThrough(afterViewport(new TextEncoder().encode(`<script>${result.headScript}</script>`))) : body, {
+  const [now, after] = [Object.values(external ?? {}), later.fetches ?? []];
+  const head = [now.length + after.length > 0 && earlyScript(now, after), result.headScript].filter(Boolean).map((script) => `<script>${script}</script>`).join("");
+  return new Response(head ? body.pipeThrough(afterViewport(new TextEncoder().encode(head))) : body, {
     status: result.status ?? 200,
     headers: pageHeaders(result),
   });

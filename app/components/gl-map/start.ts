@@ -3,7 +3,8 @@
  * page's own thread (engine.ts): what it needs read, in the order that has
  * the map up soonest, and what it's told meanwhile held for it.
  */
-import { atlasFile, type Manifest, type Tone } from "../../lib/baked-tiles";
+import { atlasFile, bakeVersion, type Manifest, type Tone } from "../../lib/baked-tiles";
+import { early } from "../../lib/early";
 import { type Camera, keyOf } from "./camera";
 import { carryOut, type Command } from "./commands";
 import { type Drawn, GlRenderer } from "./renderer";
@@ -16,7 +17,8 @@ import { tilesOf } from "./tiles";
  */
 async function read<T>(url: string, body: (response: Response) => Promise<T>, tries = 3): Promise<T> {
   try {
-    const response = await fetch(url, tries < 3 ? { cache: "no-cache" } : undefined);
+    // On the page's thread, what its head asked for already.
+    const response = await (tries < 3 ? fetch(url, { cache: "no-cache" }) : early(url));
     if (!response.ok) throw new Error(`${url}: ${response.status}`);
     return await body(response);
   } catch (error) {
@@ -41,6 +43,8 @@ async function openBase(base: string, camera: Camera): Promise<BaseFiles> {
   // Failing is heard of where it's waited for.
   atlas.catch(() => {});
   const manifest = await read(`${base}manifest.json`, (response) => response.json() as Promise<Manifest>);
+  // A worktree's, from before the code was changed.
+  if (manifest.version !== bakeVersion) throw new Error("The overview was baked by other code: bun scripts/bake.ts");
   const baked = new Set(manifest.tiles);
   const { first } = tilesOf(manifest, camera);
   const names = first.map(keyOf).filter((name) => baked.has(name));

@@ -32,19 +32,14 @@ const later: Partial<Record<PageName, string[]>> = {
   embed: [maplibreBuild ? "app/components/project-map.tsx" : "app/components/map-shell.tsx"],
 };
 /**
- * What the map asks for first, from another site, fetched as the page
- * loads: the base map's tile index, which names its tiles' addresses.
- * Asking early also opens the connection the map's tiles and fonts come
- * through.
+ * What the map asks for first, fetched as the page loads: the baked
+ * overview's manifest and letters (app/lib/early.ts), after what the page
+ * itself needs; for MapLibre, the base map's tile index, from another site,
+ * which names its tiles' addresses and opens the connection they and the
+ * fonts come through.
  */
-const laterFetches: Partial<Record<PageName, string[]>> = !basemapBuilt
-  ? {}
-  : maplibreBuild
-    ? { explore: [tileIndexUrl], embed: [tileIndexUrl] }
-    : {
-        explore: [`${bakedBase}manifest.json`, `${bakedBase}${atlasFile}`],
-        embed: [`${bakedBase}manifest.json`, `${bakedBase}${atlasFile}`],
-      };
+const draws = (page: PageName) => basemapBuilt && (page === "explore" || page === "embed");
+const mapFetches = maplibreBuild ? { preloads: [tileIndexUrl] } : { fetches: [`${bakedBase}manifest.json`, `${bakedBase}${atlasFile}`] };
 /**
  * On a project's address the explorer opens on its post, a chunk of its own
  * elsewhere: the server draws it open, so its stylesheet is the page's, and
@@ -99,7 +94,7 @@ export const assets: Assets = {
     return {
       scripts: explorer && !context.phone ? [] : urls(keys.map((key) => chunks[key].file)),
       styles: explorer ? [] : urls(cssOf(keys).filter((file) => !styles.has(file))),
-      fetches: laterFetches[page] ?? [],
+      ...(draws(page) && mapFetches),
     };
   },
 };

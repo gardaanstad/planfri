@@ -166,6 +166,17 @@ export const places: Place[] = [
   ),
 ];
 const byName = new Map(places.map((place) => [place.name, place]));
+
+/**
+ * Two places' names A–Å, as `localeCompare(…, "nb")` orders them (none has
+ * the "aa" it reads as "å"). By hand: the browser's first comparison in a
+ * language takes some 7 ms to get ready for, 40 of a slow phone's, and the
+ * place menu's names are ordered as the page hydrates.
+ */
+export function byPlaceName(a: string, b: string) {
+  const [x, y] = [a, b].map((name) => name.toLowerCase().replace(/[æøå]/g, (letter) => ({ æ: "{", ø: "|", å: "}" })[letter]!));
+  return x < y ? -1 : x > y ? 1 : 0;
+}
 /** A place by name. */
 export const findPlace = (name: string) => byName.get(name);
 
@@ -187,22 +198,24 @@ const contains = ([south, west, north, east]: Extent, [lat, lng]: Point) =>
 // ---------------------------------------------------------------------------
 // Outlines
 
-type Outline = { ring: Point[]; box: Extent };
+/** An outline's points, lat and lng in turn, and their extent. */
+type Outline = { ring: number[]; box: Extent };
 
 /** An outline from `place-shapes.ts`: lat and lng in hundredths of a degree, each pair after the first a step from the one before. */
 function decode(shape: string): Outline {
-  const numbers = shape.split(" ").map(Number);
-  const ring: Point[] = [];
+  const ring = shape.split(" ") as unknown[] as number[];
   let lat = 0;
   let lng = 0;
-  for (let i = 0; i < numbers.length; i += 2) {
-    lat += numbers[i];
-    lng += numbers[i + 1];
-    ring.push([lat / 100, lng / 100]);
+  const box: Extent = [Infinity, Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < ring.length; i += 2) {
+    ring[i] = (lat += +ring[i]) / 100;
+    ring[i + 1] = (lng += +ring[i + 1]) / 100;
+    if (ring[i] < box[0]) box[0] = ring[i];
+    if (ring[i + 1] < box[1]) box[1] = ring[i + 1];
+    if (ring[i] > box[2]) box[2] = ring[i];
+    if (ring[i + 1] > box[3]) box[3] = ring[i + 1];
   }
-  const lats = ring.map((point) => point[0]);
-  const lngs = ring.map((point) => point[1]);
-  return { ring, box: [Math.min(...lats), Math.min(...lngs), Math.max(...lats), Math.max(...lngs)] };
+  return { ring, box };
 }
 
 const kmPerDegree = 111.2;
@@ -212,10 +225,10 @@ function inside({ ring, box }: Outline, point: Point): boolean {
   if (!contains(box, point)) return false;
   const [lat, lng] = point;
   let within = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const [aLat, aLng] = ring[j];
-    const [bLat, bLng] = ring[i];
-    if (bLat > lat !== aLat > lat && lng < ((aLng - bLng) * (lat - bLat)) / (aLat - bLat) + bLng) within = !within;
+  for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
+    const aLat = ring[j];
+    const bLat = ring[i];
+    if (bLat > lat !== aLat > lat && lng < ((ring[j + 1] - ring[i + 1]) * (lat - bLat)) / (aLat - bLat) + ring[i + 1]) within = !within;
   }
   return within;
 }
@@ -231,12 +244,12 @@ function edgeDistance({ ring, box }: Outline, [lat, lng]: Point, limit = Infinit
   );
   if (outBy > limit) return limit;
   let nearest = limit;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+  for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
     // On a plane around the point.
-    const ax = (ring[j][1] - lng) * kx;
-    const ay = (ring[j][0] - lat) * kmPerDegree;
-    const dx = (ring[i][1] - ring[j][1]) * kx;
-    const dy = (ring[i][0] - ring[j][0]) * kmPerDegree;
+    const ax = (ring[j + 1] - lng) * kx;
+    const ay = (ring[j] - lat) * kmPerDegree;
+    const dx = (ring[i + 1] - ring[j + 1]) * kx;
+    const dy = (ring[i] - ring[j]) * kmPerDegree;
     const length = dx * dx + dy * dy;
     const t = length ? Math.min(1, Math.max(0, -(ax * dx + ay * dy) / length)) : 0;
     nearest = Math.min(nearest, Math.hypot(ax + t * dx, ay + t * dy));
@@ -261,7 +274,14 @@ const outlinesOf = () =>
  * furthest inside. Else, given a `reach` in km, the nearest that close.
  */
 function lying<T extends Outlined>(items: T[], point: Point, reach = 0): T | undefined {
-  const hits = items.filter((item) => inside(item.outline, point));
+  // By their extents first, in place: each project's point against each of
+  // some 370 outlines, as the page hydrates.
+  const hits: T[] = [];
+  const [lat, lng] = point;
+  for (const item of items) {
+    const { box } = item.outline;
+    if (lat >= box[0] && lat <= box[2] && lng >= box[1] && lng <= box[3] && inside(item.outline, point)) hits.push(item);
+  }
   const ranked = hits.length ? hits : reach ? items : [];
   if (ranked.length < 2) return ranked[0];
   const distance = (item: T) => edgeDistance(item.outline, point, hits.length ? Infinity : reach);
@@ -274,9 +294,13 @@ function lying<T extends Outlined>(items: T[], point: Point, reach = 0): T | und
 const countyReach = 30;
 
 /** The kommune (of those outlined) and county a point lies in. */
-const located = new Map<string, { kommune?: string; county?: string }>();
-function locate(point: Point): { kommune?: string; county?: string } {
-  const key = `${point[0]},${point[1]}`;
+export type Located = { kommune?: string; county?: string };
+const located = new Map<string, Located>();
+const keyOf = (point: Point) => `${point[0]},${point[1]}`;
+/** Where a point lies, as another has worked out: the server, of each project's in the list it sends (project-wire.ts). */
+export const knowLocated = (point: Point, at: Located) => void located.set(keyOf(point), at);
+export function locate(point: Point): Located {
+  const key = keyOf(point);
   let found = located.get(key);
   if (!found) {
     const { kommuner, counties } = outlinesOf();

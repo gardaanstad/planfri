@@ -86,7 +86,8 @@ and the dev server draws the map in about 2 s instead of about 10 s.
   panel's and the browser hydrates them; one open as it mounts stands where
   it is. A drawer is placed at its snap point by measuring it, so until it
   has, the list's sits at the offset its first snap point gives
-  (`--drawer-initial-offset`).
+  (`--drawer-initial-offset`), a property that isn't inherited: inherited,
+  the drawer's whole content was styled and laid out again as it went.
 - **Preloads**: the page's stylesheets as `preinit` (they block its paint);
   its modules as `modulepreload`; the code it loads once it runs (`later`
   in server/production.ts: the map on the explorer and embeds, MapLibre
@@ -109,6 +110,12 @@ and the dev server draws the map in about 2 s instead of about 10 s.
   `data-hydrated` on `<html>` once it has hydrated (web/document.tsx), and
   `test` from tests/support.ts makes `goto`, `reload`, `goBack` and
   `goForward` return once it's there.
+- **Fetched early, not preloaded**: the data a page hydrates with (the
+  projects' list) and what the map opens on (the baked overview's manifest
+  and letters) are fetched by a script in the head (`app/lib/early.ts`),
+  its answers kept for the code that wants them. Safari doesn't give a
+  `fetch` what a preload still on its way is bringing: it read those files
+  twice, and on a phone's line the page waited for the second copy.
 - **Caching.** Pages are `private, no-cache`: browsers check before showing
   one again, shared caches keep none, and the back/forward cache still
   works (`no-store` turned it off); shared pages, the same for everyone

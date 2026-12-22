@@ -45,6 +45,9 @@ function worldOf(lat: number, lng: number) {
   return { x, y };
 }
 
+/** An element at a place on the world, and where it was last put on screen. */
+type Marker = { element: HTMLElement; x: number; y: number; at: string };
+
 type Animation = {
   from: { x: number; y: number; zoom: number };
   to: { x: number; y: number; zoom: number };
@@ -197,7 +200,8 @@ export class GlMap {
     if (options.cooperative) this.canvas.style.touchAction = "pan-y";
     this.canvasContainer = document.createElement("div");
     this.canvasContainer.className = "map-canvas-container";
-    this.canvasContainer.append(this.canvas);
+    this.markerPane.className = "map-marker-pane";
+    this.canvasContainer.append(this.canvas, this.markerPane);
     this.container.append(this.canvasContainer);
     this.surface = this.makeSurface();
     this.engine.setTone(options.tone);
@@ -709,25 +713,48 @@ export class GlMap {
   // -------------------------------------------------------------------------
   // Markers: elements kept at a place on the map, as MapLibre's markers are.
 
-  private markers = new Set<{ element: HTMLElement; x: number; y: number }>();
+  private markers = new Set<Marker>();
+  /**
+   * What holds them, and the view they're placed in: as the map pans, it
+   * moves and they stay where they are in it, one style written a frame
+   * rather than one for each. They're placed afresh as the map zooms and as
+   * it comes to rest.
+   */
+  private markerPane = document.createElement("div");
+  private markersIn: Camera | null = null;
+  /** Where the pane was last put: read back off its style, it's written out anew each time. */
+  private paneAt = "";
 
   private placeMarkers() {
+    const { camera, markersIn: placed } = this;
+    const shift = (x: number, y: number) => {
+      const transform = x || y ? `translate(${Math.round(x * 100) / 100}px, ${Math.round(y * 100) / 100}px)` : "";
+      if (this.paneAt !== transform) this.markerPane.style.transform = this.paneAt = transform;
+    };
+    if (this.moving && placed?.zoom === camera.zoom) {
+      const from = cornerOf(placed);
+      const to = cornerOf(camera);
+      // Not so far that they're out of the page's reach.
+      if (Math.abs(from.left - to.left) < 4096 && Math.abs(from.top - to.top) < 4096) return shift(from.left - to.left, from.top - to.top);
+    }
+    this.markersIn = camera;
+    shift(0, 0);
     for (const marker of this.markers) this.placeMarker(marker);
   }
 
-  private placeMarker(marker: { element: HTMLElement; x: number; y: number }) {
-    const at = screenOf(this.camera, marker.x, marker.y);
+  private placeMarker(marker: Marker) {
+    const at = screenOf((this.markersIn ??= this.camera), marker.x, marker.y);
     // On whole pixels at rest, as MapLibre places its markers; as the map
     // moves, right where it is: stepping a pixel at a time, a group's pill
     // jittered over the map gliding under it.
     const place = (value: number) => (this.moving ? Math.round(value * 100) / 100 : Math.round(value));
     const transform = `translate(-50%, -50%) translate(${place(at.x)}px, ${place(at.y)}px)`;
-    if (marker.element.style.transform !== transform) marker.element.style.transform = transform;
+    if (marker.at !== transform) marker.element.style.transform = marker.at = transform;
   }
 
   marker(element: HTMLElement): SurfaceMarker {
     element.classList.add("map-marker");
-    const marker = { element, x: 0, y: 0 };
+    const marker: Marker = { element, x: 0, y: 0, at: "" };
     let point: [number, number] = [0, 0];
     return {
       element,
@@ -741,7 +768,7 @@ export class GlMap {
         this.placeMarker(marker);
         if (!this.markers.has(marker)) {
           this.markers.add(marker);
-          this.canvasContainer.append(element);
+          this.markerPane.append(element);
         }
       },
       remove: () => {

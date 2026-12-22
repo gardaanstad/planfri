@@ -131,7 +131,8 @@ export function setOverBlur(
   // The first image drawn, past the header's own (a logo) and those not
   // shown (a card's hidden photos).
   let gap = 0;
-  for (const image of scroller.querySelectorAll("img")) {
+  // A live collection, which the browser keeps: this runs on every scroll.
+  for (const image of scroller.getElementsByTagName("img")) {
     if (header.contains(image)) continue;
     const box = image.getBoundingClientRect();
     if (box.height === 0) continue;

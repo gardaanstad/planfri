@@ -46,8 +46,11 @@ export type BatchDef = {
   maxzoom: number;
 };
 
+/** What the files are written as: raised as that changes, so code doesn't read a bake made for another. */
+export const bakeVersion = 4;
+
 export type Manifest = {
-  version: 3;
+  version: number;
   /** The source tiles' version, which the street map's deeper ones are read at too (tile-worker.ts). */
   source: string;
   minZoom: number;
@@ -62,12 +65,7 @@ export type Manifest = {
   streets?: string;
 };
 
-/** The letters' atlas, as an image without loss: half the bytes it takes as a PNG. */
-export const atlasFile = "glyphs.webp";
-/** A font's letters for the street map's names (scripts/bake/glyphs.ts's `streetLetters`), gzipped as the tiles are. */
-export const lettersFile = (font: string) => `letters/${font.toLowerCase().replaceAll(" ", "-")}.pft`;
-/** Where the bake writes the street map's style. */
-export const streetsFile = "streets.json";
+export { atlasFile, lettersFile, streetFonts, streetsFile } from "./baked-files";
 
 export type StreamRef = { batch: number; at: number; length: number };
 

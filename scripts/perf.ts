@@ -721,7 +721,7 @@ async function abServers(ref: string) {
   // (vite.config.mts), and the map measured would be another one. The
   // checkout has none, so it's baked there, from this worktree's source tiles.
   if (!bakedAt(bakeOut(dir))) console.error("No baked overview here (bun scripts/bake.ts): both draw the map with MapLibre alone.");
-  else if (!bakedAt(bakeOut(checkout.dir))) {
+  else if (!existsSync(join(bakeOut(checkout.dir), "manifest.json"))) {
     const theirs = join(checkout.dir, ".dev", "bake");
     mkdirSync(theirs, { recursive: true });
     for (const kept of ["source", "glyphs"]) if (!existsSync(join(theirs, kept))) symlinkSync(join(dir, ".dev", "bake", kept), join(theirs, kept));

@@ -240,7 +240,7 @@ export function createProjectLayer(
     options.onSelect(entry.project.id);
   };
   const label = (project: ListProject) => `${project.title}, ${statuses[project.status].label}`;
-  const standIn = (entry: Entry, part: "dot" | "shape") => {
+  const standIn = (entry: Entry, part: "dot" | "shape", before: Element | null = null) => {
     const button = document.createElement("button");
     button.type = "button";
     button.hidden = part === "shape";
@@ -257,8 +257,31 @@ export function createProjectLayer(
     // pointer over it would; a press's focus shows neither.
     button.addEventListener("focus", ringFocus);
     button.addEventListener("blur", ringFocus);
-    standIns.append(button);
+    standIns.insertBefore(button, before);
     return button;
+  };
+  /**
+   * The shapes' stand-ins not made yet, once the map is up and the page
+   * idle, in the projects' order: zoomed out, hardly a shape shows, and
+   * some hundreds of hidden buttons held the map's first view back.
+   */
+  let standInsLater = 0;
+  const idle = typeof requestIdleCallback === "function";
+  const makeStandIns = (deadline?: IdleDeadline) => {
+    standInsLater = 0;
+    if (!map.alive()) return;
+    let next: Element | null = null;
+    for (const entry of [...drawn.values()].reverse()) {
+      if (entry.kind && !entry.shapeButton) {
+        if (deadline && deadline.timeRemaining() < 1) return laterStandIns();
+        entry.shapeButton = standIn(entry, "shape", next);
+        entry.shapeButton.classList.toggle("is-selected", isSelected(entry.project.id));
+      }
+      next = entry.shapeButton ?? next;
+    }
+  };
+  const laterStandIns = () => {
+    standInsLater ||= idle ? requestIdleCallback(makeStandIns) : window.setTimeout(makeStandIns, 500);
   };
   // Whether the focused stand-in is the keyboard's, ringed and named;
   // read again as focus moves and as the keyboard comes into use.
@@ -290,7 +313,7 @@ export function createProjectLayer(
       shape: { tier: Tier.Hidden, selected: false, lit: false, emphasized: false, hovered: false, focused: false },
       dotState: { tier: Tier.Hidden, selected: false, lit: false, grown: false, focused: false },
     };
-    if (entry.kind) entry.shapeButton = standIn(entry, "shape");
+    if (entry.kind && placed) entry.shapeButton = standIn(entry, "shape");
     return entry;
   };
   const remove = (entry: Entry) => {
@@ -446,6 +469,7 @@ export function createProjectLayer(
       // A project shows as its shape or its dot, never both.
       const shapeShown = ungrouped && !small && entry.kind !== null;
       const dotShown = ungrouped && small;
+      if (shapeShown) entry.shapeButton ??= standIn(entry, "shape");
       if (entry.shapeButton) entry.shapeButton.hidden = !shapeShown;
       if (dotShown && !entry.dotButton) entry.dotButton = standIn(entry, "dot");
       else if (!dotShown && entry.dotButton) {
@@ -469,6 +493,7 @@ export function createProjectLayer(
           .find(Boolean) ?? map.canvas;
       next.focus({ preventScroll: true });
     }
+    if (!placed) laterStandIns();
     placed = true;
     // New pills' marks wait for the page to lay them out (see pillSizes).
     if (![...groupMarkers.values()].some((group) => group.city && !group.box)) options.onMarks(marks());
@@ -886,6 +911,8 @@ export function createProjectLayer(
     destroy() {
       cancelAnimationFrame(appearFrame);
       window.clearTimeout(firstGrouping);
+      if (idle) cancelIdleCallback(standInsLater);
+      else window.clearTimeout(standInsLater);
       modality.disconnect();
       window.removeEventListener("keydown", tabStops, true);
       pillSizes.disconnect();

@@ -18,20 +18,21 @@ import { gzipSync } from "node:zlib";
 import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import sharp from "sharp";
-import { atlasFile, lettersFile, type Manifest, streetsFile } from "../app/lib/baked-tiles";
+import { atlasFile, bakeVersion, lettersFile, type Manifest, streetFonts, streetsFile } from "../app/lib/baked-tiles";
 import { BatchTable } from "../app/components/gl-map/vector/batches";
 import { type Candidate, type Placed, placeStep, shape, shapingFont } from "../app/components/gl-map/vector/labels";
-import { isVectorLayer } from "../app/components/gl-map/vector/style";
 import { letterKey, type TileGeometry, tileGeometry, writeTile } from "../app/components/gl-map/vector/tile";
-import { glyphAtlas, loadGlyphs, streetFonts, streetLetters } from "./bake/glyphs";
+import { glyphAtlas, loadGlyphs, streetLetters } from "./bake/glyphs";
 import { bakeRoot, fetchSource, maxZoom, minZoom } from "./bake/source";
-import { type CompiledLayer, compileStyle, overviewStyle, type Tone } from "./bake/style";
+import type { StreetStyle } from "../app/components/gl-map/tile-worker";
+import type { WrittenStyle } from "../app/components/gl-map/vector/style";
+import { type CompiledLayer, compileStyle, overviewStyle, type Tone, writtenStyle } from "./bake/style";
 
 const tones: Tone[] = ["light", "dark"];
-const styleLayers = Object.fromEntries(tones.map((tone) => [tone, overviewStyle(tone).layers])) as Record<Tone, ReturnType<typeof overviewStyle>["layers"]>;
-const styles = Object.fromEntries(tones.map((tone) => [tone, compileStyle(styleLayers[tone] as never)])) as Record<Tone, CompiledLayer[]>;
+const read = Object.fromEntries(tones.map((tone) => [tone, writtenStyle(overviewStyle(tone).layers)])) as Record<Tone, WrittenStyle>;
+const styles = Object.fromEntries(tones.map((tone) => [tone, compileStyle(read[tone])])) as Record<Tone, CompiledLayer[]>;
 /** The layers baked: the base map's own (not the map's road signs or project marks), text but no icons. */
-const baked = styles.light.filter(isVectorLayer);
+const baked = styles.light.filter((layer) => layer.vector);
 const batches = new BatchTable(styles);
 
 /**
@@ -133,7 +134,7 @@ await sharp(Buffer.from(atlas.image.data), { raw: { width: atlas.image.width, he
 mkdirSync(join(out, "letters"), { recursive: true });
 for (const font of streetFonts) writeFileSync(join(out, lettersFile(font)), gzipSync(await streetLetters(font), { level: 9 }));
 const manifest: Manifest = {
-  version: 3,
+  version: bakeVersion,
   source: version,
   minZoom,
   maxZoom,
@@ -148,8 +149,9 @@ writeFileSync(join(out, "manifest.json"), JSON.stringify(manifest));
 // tiles from OpenFreeMap's as they're needed: the layers drawn there, in
 // each tone, as the map makes them (map-style.ts, which the worker can't run).
 const streets = Object.fromEntries(
-  tones.map((tone) => [tone, styleLayers[tone].filter((layer, index) => isVectorLayer(styles.light[index]) && (layer.maxzoom ?? 24) > maxZoom + 1)]),
-);
+  // Numbered anew, as each layer's place among them.
+  tones.map((tone) => [tone, { ...read[tone], layers: read[tone].layers.filter((layer) => layer.vector && layer.maxzoom > maxZoom + 1).map((layer, index) => ({ ...layer, index })) }]),
+) as StreetStyle;
 writeFileSync(join(out, streetsFile), JSON.stringify(streets));
 rmSync(done, { recursive: true, force: true });
 renameSync(out, done);

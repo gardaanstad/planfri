@@ -18,13 +18,14 @@ import { cities, type ListProject, norwayBounds, type Point, type ViewBounds } f
 import { extentPoints, placeExtent } from "../lib/places";
 import { cx } from "../lib/cn";
 import { flightEnded, flightStarted } from "../lib/map-flight";
-import { type MapView, parseView, storedMapView, storeMapView } from "../lib/explore-state";
+import { type MapView, storedMapView, storeMapView } from "../lib/explore-state";
 import { mobileQuery, reducedMotion } from "../lib/media";
-import { endStill, stillFraming, stillGroupsLive, stillOn, stillView } from "../lib/map-still";
+import { endStill, stillGroupsLive, stillOn, stillView } from "../lib/map-still";
 import { bakedBase, basemapEnabled, enturCredit, mapAttribution, osmAttribution } from "../lib/basemap";
 import { forgoWorker, glWorkerChosen, maplibreBuild } from "../lib/renderer-choice";
 import { boundsZoom, boxOf, framing, pointOf, scaleBar, worldOf, type XY } from "./map-view";
 import { GlMap } from "./gl-map/gl-map";
+import { likelyCamera } from "./gl-map/ahead";
 import { warm } from "./gl-map/engine";
 import type { Mark } from "./gl-map/label-layer";
 import { createProjectLayer, type ProjectLayer, quietFocus } from "./map-project-layer";
@@ -125,31 +126,6 @@ const baseOf = () => (basemapEnabled() ? bakedBase : null);
 function inkOf(tone: "light" | "dark", element: Element | null): Ink {
   const accent = (element && getComputedStyle(element).getPropertyValue("--color-accent").trim()) || "#1f5a43";
   return { halo: tone === "dark" ? [12 / 255, 12 / 255, 12 / 255, 1] : [1, 1, 1, 1], accent: rgbaOf(accent) };
-}
-
-/**
- * The view the map will most likely open on: the address's (`?kart=`), the
- * last one left, or Norway framed as the still frames it (lib/map-still.ts).
- */
-function likelyCamera() {
-  const width = innerWidth;
-  const height = innerHeight;
-  const view = parseView(new URLSearchParams(location.search).get("kart")) ?? storedMapView();
-  if (view) {
-    const [x, y] = worldOf(view.center);
-    return { x, y, zoom: view.zoom, width, height };
-  }
-  const phone = matchMedia(mobileQuery).matches;
-  const panel = Math.round(Math.min(Math.max(width * 0.32, 452), 480));
-  const { zoom, x, y } = stillFraming(norwayBox, width, height, phone, panel);
-  const scale = 2 ** zoom;
-  return {
-    x: (norwayBox[0] + norwayBox[2]) / 2 + (width / 2 - x) / scale,
-    y: (norwayBox[1] + norwayBox[3]) / 2 + (height / 2 - y) / scale,
-    zoom,
-    width,
-    height,
-  };
 }
 
 // As this code loads, while the page hydrates: the drawing starts on the

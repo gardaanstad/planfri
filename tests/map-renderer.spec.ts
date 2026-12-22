@@ -425,6 +425,30 @@ test("names stay up as the map zooms from one tile's to the next's, and are hand
   expect(seen()).toMatchObject({ "10 Lillestrøm": 1, "10 Jessheim": 1, "11 Kjeller": 0 });
 });
 
+test("a name under the map's first groups goes at once as they come, and later ones fade", () => {
+  const plates = { version: 0, ready: () => [], show: () => {} };
+  const fades = new Fades();
+  const layer = new LabelLayer(blankGl, blankProgram, plates as never, fades);
+  const tile = tileOf(11, 1024, 1024, { Lillestrøm: [0.5, 0.5], Kjeller: [0.2, 0.7] });
+  const place = () =>
+    layer.update({ z: 11, drawn: [tile], pending: new Map(), visits: [], complete: true }, { x: 128, y: 128, zoom: 12, width: 800, height: 600 }, "light", { looks: { shows: () => true }, batches: [] } as never, false);
+  const shows = (label: number) => {
+    const inside = layer as unknown as { live: Set<object>; opacity(set: object, label: number, now: number): number };
+    return inside.opacity([...inside.live][0], label, fades.now());
+  };
+  /** A group's mark over the place at these shares of the tile. */
+  const over = (x: number, y: number): [number, number, number, number, number, number] => [((1024 + x) * 256) / 2048, ((1024 + y) * 256) / 2048, -10, -10, 10, 10];
+  place();
+  expect([shows(0), shows(1)]).toEqual([1, 1]);
+  layer.setHidden(new Set(), [over(0.2, 0.7)]);
+  place();
+  expect([shows(0), shows(1)]).toEqual([1, 0]);
+  layer.setHidden(new Set(), [over(0.2, 0.7), over(0.5, 0.5)]);
+  place();
+  expect(shows(0)).toBeGreaterThan(0.5);
+  expect(shows(1)).toBe(0);
+});
+
 test("triangles written small come back the same ones, turned the same way", () => {
   const trip = (indices: number[]) => {
     const written: number[] = [];

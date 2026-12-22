@@ -46,7 +46,7 @@ export type PageData = {
   root: RootProps;
   /**
    * Props read from addresses of their own, by name, before the page
-   * hydrates: left out of `props` (server/render.tsx), preloaded from the head.
+   * hydrates: left out of `props` (server/render.tsx), asked for from the head (app/lib/early.ts).
    */
   external?: Record<string, string>;
 };
@@ -57,10 +57,8 @@ export type Resources = {
   styles: string[];
   /** Its own modules, the entry first. */
   modules: string[];
-  /** Code it loads once it runs, that code's stylesheets, and data it fetches first. */
-  later: { scripts: string[]; styles: string[]; fetches?: string[] };
-  /** Data it hydrates with, from addresses of its own (`PageData.external`). */
-  data?: string[];
+  /** Code it loads once it runs, that code's stylesheets, and what it reads first from another site. */
+  later: { scripts: string[]; styles: string[]; preloads?: string[] };
 };
 
 /**
@@ -68,11 +66,9 @@ export type Resources = {
  * them). On the server only: the tags are in the HTML by the time the page
  * hydrates, and they render nothing in the tree itself.
  */
-function Preloads({ styles, modules, later, data = [] }: Resources) {
+function Preloads({ styles, modules, later }: Resources) {
   for (const href of styles) preinit(href, { as: "style", precedence: "default" });
   for (const href of modules) preloadModule(href);
-  // Fetched as the entry fetches it (web/entry-client.tsx), with its code.
-  for (const href of data) preload(href, { as: "fetch", crossOrigin: "anonymous", fetchPriority: "high" });
   // What it loads later is fetched, not compiled: a modulepreload is
   // compiled as it comes in, which held up hydration (the map's MapLibre
   // is large), so the page wasn't live by its load event. Anonymous, as
@@ -83,15 +79,9 @@ function Preloads({ styles, modules, later, data = [] }: Resources) {
   const options = { crossOrigin: "anonymous", fetchPriority: "low" } as const;
   for (const href of later.scripts) preload(href, { as: "script", ...options });
   for (const href of later.styles) preload(href, { as: "style", ...options });
-  // Data the map reads first. Its own (the baked overview's manifest and
-  // glyphs) at low priority: it's read once the map's code runs, and at
-  // the usual priority it would go before the map's still's picture
-  // (lib/map-still.ts), asked for only once the head's script runs, after
-  // every preload here. From another site (MapLibre's tile index), at the
-  // usual priority, so the connection is open by the time the map asks
-  // for more there.
-  for (const href of later.fetches ?? [])
-    preload(href, { as: "fetch", crossOrigin: "anonymous", fetchPriority: href.startsWith("/") ? "low" : undefined });
+  // MapLibre's tile index, at the usual priority, so the connection is open
+  // by the time the map asks for more there.
+  for (const href of later.preloads ?? []) preload(href, { as: "fetch", crossOrigin: "anonymous" });
   return null;
 }
 

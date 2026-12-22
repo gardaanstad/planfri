@@ -123,7 +123,6 @@ function useDrawerMotion(
   React.useEffect(() => {
     const popup = content?.closest<HTMLElement>("[data-slot=drawer-popup]");
     if (!content || !popup || !tracking) return;
-    let height = popup.offsetHeight;
     let rest = -1;
     let pending = -1;
     let timer = 0;
@@ -134,6 +133,12 @@ function useDrawerMotion(
       rest = offset;
       content.style.setProperty("--drawer-rest-offset", `${offset}px`);
     };
+    // Sized for where it rests before the page is laid out to read its
+    // height: hydrating, it was laid out at full height first, for nothing,
+    // a tenth of a slow phone's hydration.
+    if (restOffset && !popup.hasAttribute("data-unmeasured") && !popup.hasAttribute("data-swiping"))
+      settle(Math.max(0, drawerMotion(popup).offset));
+    let height = popup.offsetHeight;
     const read = () => {
       // Hydrating, it isn't placed yet; see `data-unmeasured`.
       if (popup.hasAttribute("data-unmeasured")) return;

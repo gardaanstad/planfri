@@ -12,13 +12,14 @@ import { DropdownPopup } from "./dropdown";
  * copies the spot's coordinates, or opens Google Maps at the same place and
  * zoom.
  */
-const decimal = new Intl.NumberFormat("nb-NO", {
-  minimumFractionDigits: 4,
-  maximumFractionDigits: 4,
-});
+// Made when first asked for: this loads ahead, as the page is first
+// touched, and making a format took a slow phone 60 ms of its first drag.
+let decimal: Intl.NumberFormat | undefined;
+const degrees = (value: number) =>
+  (decimal ??= new Intl.NumberFormat("nb-NO", { minimumFractionDigits: 4, maximumFractionDigits: 4 })).format(Math.abs(value));
 /** A point as the map once showed the pointer's: `59,9139° N  10,7522° Ø`. */
 export const formatCoordinates = ([lat, lng]: Point) =>
-  `${decimal.format(Math.abs(lat))}° ${lat < 0 ? "S" : "N"}  ${decimal.format(Math.abs(lng))}° ${lng < 0 ? "V" : "Ø"}`;
+  `${degrees(lat)}° ${lat < 0 ? "S" : "N"}  ${degrees(lng)}° ${lng < 0 ? "V" : "Ø"}`;
 
 export default function MapContextMenu({
   at,

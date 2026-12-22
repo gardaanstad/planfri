@@ -17,12 +17,15 @@ export type ConsultationState = "upcoming" | "open" | "closed";
 let osloFormat: Intl.DateTimeFormat | undefined;
 
 /**
- * The day it is in Norway at `time`: `2026-12-01`. The last answer is kept:
- * every row of the list asks for the same minute (`useNow`), and formatting
- * in a time zone is slow.
+ * The day it is in Norway at `time`: `2026-12-01`. Norway is an hour ahead
+ * of UTC, or two in summer, so only between 22 and 23 UTC does the day hang
+ * on which, and only then is the time zone's format asked: made as a page
+ * hydrates, for the list's dates, it was some 20 ms of a phone's. The last
+ * answer is kept, as every row of the list asks for the same minute (`useNow`).
  */
 let lastDay = { time: NaN, day: "" };
 export function osloDay(time: number) {
+  if (new Date(time).getUTCHours() !== 22) return new Date(time + 3_600_000).toISOString().slice(0, 10);
   if (time !== lastDay.time) {
     osloFormat ??= new Intl.DateTimeFormat("en-CA", {
       timeZone: "Europe/Oslo",

@@ -480,11 +480,19 @@ export function projectPlace(project: Pick<Project, "district" | "city">) {
 /** Stored when a project has no known developer; shown as empty. */
 export const unknownDeveloper = "Ikke oppgitt";
 
-// One format for each number of digits: `toLocaleString` with options makes
-// a new one every call.
-const formats: Intl.NumberFormat[] = [];
-const number = (value: number, digits: number) =>
-  (formats[digits] ??= new Intl.NumberFormat("nb-NO", { maximumFractionDigits: digits })).format(value);
+/**
+ * Whole kroner in a unit, as `Intl.NumberFormat("nb-NO")` writes them with
+ * at most so many digits after the comma. By hand: the browser's first
+ * number format takes some 10 ms to make, 60 of a slow phone's, and the
+ * list's budgets asked for one as the page hydrated.
+ */
+function number(kroner: number, unit: number, digits: number) {
+  const parts = 10 ** digits;
+  const rounded = Math.round(kroner / (unit / parts));
+  const whole = String(Math.floor(rounded / parts)).replace(/\B(?=(\d{3})+$)/g, "\u00a0");
+  const rest = digits ? String(rounded % parts).padStart(digits, "0").replace(/0+$/, "") : "";
+  return rest ? `${whole},${rest}` : whole;
+}
 
 /**
  * A budget as it reads on the page, rounded to what's worth saying:
@@ -494,10 +502,10 @@ const number = (value: number, digits: number) =>
 export function formatBudget(kroner: number, exact = false) {
   const unit = exact ? "" : " kr";
   if (kroner >= 1e9)
-    return `${number(kroner / 1e9, exact ? 3 : kroner < 1e11 ? 1 : 0)} mrd.${unit}`;
+    return `${number(kroner, 1e9, exact ? 3 : kroner < 1e11 ? 1 : 0)} mrd.${unit}`;
   if (kroner >= 1e6)
-    return `${number(kroner / 1e6, exact ? 3 : kroner < 1e7 ? 1 : 0)} mill.${unit}`;
-  return `${number(kroner, 0)}${exact ? "" : " kr"}`;
+    return `${number(kroner, 1e6, exact ? 3 : kroner < 1e7 ? 1 : 0)} mill.${unit}`;
+  return `${number(kroner, 1, 0)}${exact ? "" : " kr"}`;
 }
 
 /** Below this, a budget is surely in millions or billions with the unit left off. */
@@ -596,9 +604,7 @@ export function dotZoomOf(project: ListProject) {
   // A dot on an address stays one, however close.
   if (isDot(project)) return Infinity;
   const line = project.geometryType === "line";
-  const { size } = projectedShape(project);
-  // Zoom 0 draws the world 256 pixels wide, each zoom step twice that.
-  const pixels = (size * 256) / (2 * Math.PI);
+  const { pixels } = projectedShape(project);
   const fits = pixels > 0
     ? Math.log2((line ? lineDotLength : areaDotExtent) / pixels)
     : maxDotZoom;
@@ -615,16 +621,15 @@ export function lineMidpoint(points: Point[]): Point {
   if (points.length < 2) return points[0];
   // Longitude shrinks with latitude; this keeps lengths roughly true.
   const scale = Math.cos((points[0][0] * Math.PI) / 180);
-  const lengths = points
-    .slice(1)
-    .map(([lat, lng], index) =>
-      Math.hypot(lat - points[index][0], (lng - points[index][1]) * scale),
-    );
-  let remaining = lengths.reduce((sum, length) => sum + length, 0) / 2;
-  for (const [index, length] of lengths.entries()) {
+  const legTo = (next: number) => Math.hypot(points[next][0] - points[next - 1][0], (points[next][1] - points[next - 1][1]) * scale);
+  let total = 0;
+  for (let next = 1; next < points.length; next++) total += legTo(next);
+  let remaining = total / 2;
+  for (let next = 1; next < points.length; next++) {
+    const length = legTo(next);
     if (remaining <= length && length > 0) {
-      const [lat, lng] = points[index];
-      const [nextLat, nextLng] = points[index + 1];
+      const [lat, lng] = points[next - 1];
+      const [nextLat, nextLng] = points[next];
       const t = remaining / length;
       return [lat + (nextLat - lat) * t, lng + (nextLng - lng) * t];
     }
@@ -637,58 +642,77 @@ const mercator = ([lat, lng]: Point): Point => [
   lng,
   Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)),
 ];
-// Projected once per project: the list checks every project on each frame
-// the map moves.
-const projected = new WeakMap<
-  ListProject,
-  {
-    points: Point[];
-    min: Point;
-    max: Point;
-    dot: Point;
-    center: Point;
-    /** A line's length or an area's widest side, in Mercator radians. */
-    size: number;
+/**
+ * A project's shape in Mercator, each part worked out once it's asked for:
+ * the page asks which projects its first view holds, all but a few told by
+ * their extents or their dots alone, and every point projected for it held
+ * the opening map back.
+ */
+class ProjectedShape {
+  constructor(private project: ListProject) {}
+  private heldExtent?: { min: Point; max: Point };
+  /** Its lowest corner and its highest. */
+  get extent() {
+    return (this.heldExtent ??= this.reach());
   }
->();
+  private reach(): { min: Point; max: Point } {
+    if (!this.project.geometry.length) return { min: [Infinity, Infinity], max: [-Infinity, -Infinity] };
+    // Mercator keeps the order of what it's given: the corners are the points' own.
+    let south = Infinity;
+    let west = Infinity;
+    let north = -Infinity;
+    let east = -Infinity;
+    for (const point of this.project.geometry) {
+      const lat = point[0];
+      const lng = point[1];
+      if (lat < south) south = lat;
+      if (lng < west) west = lng;
+      if (lat > north) north = lat;
+      if (lng > east) east = lng;
+    }
+    return { min: mercator([south, west]), max: mercator([north, east]) };
+  }
+  private heldPoints?: Point[];
+  get points() {
+    return (this.heldPoints ??= this.project.geometry.map(mercator));
+  }
+  private heldDot?: Point;
+  get dot() {
+    const { geometry, center } = this.project;
+    return (this.heldDot ??= mercator(geometry.length ? lineMidpoint(geometry) : center));
+  }
+  private heldCenter?: Point;
+  get center() {
+    return (this.heldCenter ??= mercator(this.project.center));
+  }
+  private heldPixels?: number;
+  /** A line's length or an area's widest side, in pixels at zoom 0, which draws the world 256 wide (each zoom step twice that). */
+  get pixels() {
+    return (this.heldPixels ??= (this.measure() * 256) / (2 * Math.PI));
+  }
+  /** The same in Mercator radians (x here is in degrees, y in radians). */
+  private measure() {
+    const radians = Math.PI / 180;
+    const { geometry, geometryType } = this.project;
+    if (geometryType !== "line") {
+      const { min, max } = this.extent;
+      return geometry.length ? Math.max((max[0] - min[0]) * radians, max[1] - min[1]) : 0;
+    }
+    let sum = 0;
+    let before: Point | null = null;
+    for (const point of geometry) {
+      const at = mercator(point);
+      if (before) sum += Math.hypot((at[0] - before[0]) * radians, at[1] - before[1]);
+      before = at;
+    }
+    return sum;
+  }
+}
+// Once per project: the list checks every project on each frame the map moves.
+const projected = new WeakMap<ListProject, ProjectedShape>();
 function projectedShape(project: ListProject) {
   let shape = projected.get(project);
-  if (shape) return shape;
-  const points = project.geometry.map(mercator);
-  const min: Point = [Infinity, Infinity];
-  const max: Point = [-Infinity, -Infinity];
-  for (const [x, y] of points) {
-    min[0] = Math.min(min[0], x);
-    min[1] = Math.min(min[1], y);
-    max[0] = Math.max(max[0], x);
-    max[1] = Math.max(max[1], y);
-  }
-  // Mercator x here is in degrees, y in radians.
-  const radians = Math.PI / 180;
-  const size =
-    project.geometryType === "line"
-      ? points
-          .slice(1)
-          .reduce(
-            (sum, [x, y], index) =>
-              sum +
-              Math.hypot((x - points[index][0]) * radians, y - points[index][1]),
-            0,
-          )
-      : points.length
-        ? Math.max((max[0] - min[0]) * radians, max[1] - min[1])
-        : 0;
-  shape = {
-    points,
-    min,
-    max,
-    dot: mercator(
-      project.geometry.length ? lineMidpoint(project.geometry) : project.center,
-    ),
-    center: mercator(project.center),
-    size,
-  };
-  projected.set(project, shape);
+  if (!shape) projected.set(project, (shape = new ProjectedShape(project)));
   return shape;
 }
 /**
@@ -704,17 +728,21 @@ export function projectInBounds(project: ListProject, bounds: ViewBounds) {
     x >= west && x <= east && y >= south && y <= north;
   const line = project.geometryType === "line";
   const dotted =
-    line && bounds.zoom !== undefined && bounds.zoom < dotZoomOf(project);
+    line &&
+    bounds.zoom !== undefined &&
+    // No line shows as itself before the first of these: its length needn't be known.
+    (bounds.zoom < lineDotZoom || bounds.zoom < dotZoomOf(project));
   const shape = projectedShape(project);
   if (!project.geometry.length || dotted) return inside(shape.dot);
   // Zoomed out, an area's dot sits on its centre.
   if (!line && inside(shape.center)) return true;
-  const { points, min, max } = shape;
+  const { min, max } = shape.extent;
   // Nowhere near the view, or all of it inside: no need to look closer.
   if (min[0] > east || max[0] < west || min[1] > north || max[1] < south)
     return false;
   if (min[0] >= west && max[0] <= east && min[1] >= south && max[1] <= north)
     return true;
+  const { points } = shape;
   if (points.some(inside)) return true;
   // Liang–Barsky: whether the side from a to b crosses the view.
   const crosses = ([ax, ay]: Point, [bx, by]: Point) => {

@@ -6,6 +6,8 @@ import "@vitejs/plugin-react/preamble";
 import { hydrateRoot } from "react-dom/client";
 import { Document, type PageData } from "./document";
 import { loadPage } from "./pages";
+import { early } from "../app/lib/early";
+import { dataArrived } from "../app/lib/page-data";
 import { reportError, watchCodeLoads, type ErrorKind } from "../app/lib/page-errors";
 
 // A page left open across a deploy asks for code that is gone, and a
@@ -33,12 +35,12 @@ function userDates(user: PageData["root"]["user"]) {
 
 /**
  * The props the page reads from addresses of their own (`PageData.external`),
- * laid into its props: fetched as the head's preloads asked for them, while
- * its code loads. Once more if the first try fails.
+ * laid into its props: the head asked for them, while its code loads. Once
+ * more if the first try fails.
  */
 async function readExternal(data: PageData) {
   const read = async (url: string) => {
-    const response = await fetch(url);
+    const response = await early(url);
     if (!response.ok) throw new Error(`${url}: ${response.status}`);
     return response.json();
   };
@@ -50,7 +52,7 @@ async function readExternal(data: PageData) {
 }
 
 const data = pageData();
-const [Page] = await Promise.all([loadPage(data.page), readExternal(data)]);
+const [Page] = await Promise.all([loadPage(data.page), readExternal(data).then(dataArrived)]);
 
 /** Logs an error React met as it would, and tells the server (production). */
 const report = (kind: ErrorKind) => (error: unknown, info: { componentStack?: string }) => {
