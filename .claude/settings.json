@@ -1,0 +1,19 @@
+{
+  "permissions": {
+    "deny": [
+      "Bash(git push *)",
+      "Bash(git reset --hard *)",
+      "Bash(git clean *)",
+      "Bash(git checkout .)",
+      "Bash(git checkout -- .)",
+      "Bash(git restore .)",
+      "Bash(git stash pop *)",
+      "Bash(git stash clear *)",
+      "Bash(fly volumes destroy *)",
+      "Bash(fly apps destroy *)",
+      "Bash(fly machine destroy *)",
+      "Read(.env.local)",
+      "Read(~/.config/planfri/**)"
+    ]
+  }
+}

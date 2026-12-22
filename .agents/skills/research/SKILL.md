@@ -76,10 +76,12 @@ draws sure.
 ## One project
 
 Done by you for a single project, or by a subagent. A subagent starts no
-subagents and reads nothing else in the repository. Keep files in a
-folder of the scratchpad named for this project alone (its suggestion or
-project id, else its title's slug): subagents share one scratchpad, and a
-plain `e39.json` is another's file overwritten.
+subagents and reads nothing else in the repository, but
+[plan-drawing.md](plan-drawing.md) or [queue.md](queue.md) when its project
+calls for it. Keep files in a folder of the scratchpad named for this
+project alone (its suggestion or project id, else its title's slug):
+subagents share one scratchpad, and a plain `e39.json` is another's file
+overwritten.
 
 1. `find` it on Planfri. If it's there, `show <id> --out <file>`: that
    file is what Planfri has. Research only what's missing, outdated or
@@ -126,33 +128,10 @@ changes or commits of its own. Run nothing after it.
 
 ## The queue
 
-What waits in Forslag can be worked on as a moderator would, but for
-approving (save an agent's own change to a project, below): `queue` lists it, `show <suggestion id> --out <file>` writes one
-to correct like a project's file (`suggestion` names it), and `check` and
-`suggest` of that file update the suggestion rather than send another.
-
-- **An agent's own** (`agent project`, `agent change`): research and draw
-  it as in "One project". With a sure drawing, `suggest --sure` publishes
-  it, as it could have been at first. `queue --undrawn --kind agent` lists
-  those without a map: one subagent each, as in "Many projects", with
-  the prompt `… for the suggestion <id> in Forslag: draw it and correct
-  what's wrong.`
-- **An agent's change to a project** (`agent change`), sent before
-  changes went up at once or held by a check since passed: when asked to,
-  `approve` publishes it as it stands, after you've read what it changes
-  against `show <project id>`; only additions and corrections, never one
-  that drops what the project has for less. The site's checks still hold
-  back what they would, and its drawing keeps waiting for a moderator.
-- **A member's new project** (`project`): fill in what's missing or wrong,
-  sourced as always; it waits for a moderator however sure the drawing.
-- **A member's correction or tip** (`correction`, `update`): not yours to
-  change. Check it against its sources and `review` it: what holds, what
-  doesn't, with the pages, in Norwegian, at most three lines.
-
-`review` every member's suggestion you've looked at. `reject` only what is
-plainly not for Planfri: already on Planfri (name it), not a project, no
-source and none to be found, spam. The member reads why, so say it
-kindly, in Norwegian. In doubt, `review` and leave it.
+Working on what waits in Forslag (`queue`, `review`, `reject`, `approve`,
+or `suggest` on a suggestion's own file): read [queue.md](queue.md) first.
+What you may change, publish or only comment on depends on whose suggestion
+it is.
 
 ## Drawing
 
@@ -189,7 +168,7 @@ part of a larger property or spans several.
 | `{ "follow": "road", "via": ["Lysaker", "Ramstadsletta"], "ref": "E18" }` | Along the network through places in order, keeping to ways of `ref` (road number) or `name`. For a stretch of a longer line, or a line OSM has no name for. Name the title's ends in `via`. |
 | `{ "layer": "<…/FeatureServer/0>", "where": "parsell = 'E16 Skaret-Høgkastet'" }` | A map layer's features, as `layers` lists them; `where` picks the project's (`layers --fields <layer>` shows the fields). |
 | `{ "nvdb": 1017729339 }` | A road project in NVDB, as `layers` lists it. |
-| `{ "plan": "<url>", … }` | Traced on a plan drawing put on the map; see below. |
+| `{ "plan": "<url>", … }` | Traced on a plan drawing put on the map; see [plan-drawing.md](plan-drawing.md). |
 | `{ "map": "<png>", "line": [[x, y], …] }` | Traced on a `map` picture (`"area"` for corners). |
 | `{ "building": "<address>" }` | The building on an address (OSM). |
 | `{ "plot": "<address or number>" }` | The property (Kartverket): a site not yet built. By address, or by number from the plan's documents (`"4067/15, Larvik"`, `"3909-4067/15"`); a list joins several. |
@@ -201,47 +180,9 @@ it's several (`"Ski, Nordre Follo"`), or give `[lat, lng]` from a source.
 An address comes from a source, with postcode or place (`"Kirkegata 3,
 1530 Moss"`); `check` looks it up in Kartverket's register.
 
-### From a plan drawing
-
-The plan documents are on the developer's project page (`Plandokumenter`,
-`Reguleringsplan`) or the municipality's; a planbeskrivelse has overview
-maps among its figures. Download nothing yourself and don't Read big PDFs:
-
-1. `plan <url> --find kart,plankart,oversikt` lists the pages that mention
-   them; `plan <url> --pages --out <png>` shows a dozen pages small. Then
-   `plan <url> --page N --out <png>` shows the page with a grid in its
-   pixels; `--crop x0,y0,x1,y1` (in those pixels) shows part of it larger.
-   Read spots off the grid's labels, not the picture's own pixels.
-2. If `plan` says the drawing prints its coordinates (a plankart's frame),
-   it places itself: go to 4.
-3. Else give `control`: three or four spots on it, spread out, each paired
-   with where it is: a station or church by name (`place`), an `address`,
-   a `point` (`[lat, lng]` a source gives), or the same spot on a `map`
-   picture (`map`, `px`). Names are rough (a
-   few hundred metres); that is enough when you also give `match`: an ink
-   on the drawing that shows what OpenStreetMap has (`rail` for today's
-   railway, `road`, `main-road`, `water` for shores and lakes, `building`),
-   which pulls the drawing onto it. Find inks' colours with `inks`. A page
-   with text or other figures beside the map: `crop` to the map.
-4. Trace it in the drawing's pixels: `line` (spots along it; with `ink`, it
-   follows that colour between them, so a few spots do, across dotted
-   tunnel stretches too), `area` (corners), or `fill` (spots inside an area
-   filled in `ink`: its outline).
-5. `check` prints how well it fits and the drawing laid over the map: its
-   roads, tracks and shores must lie on the map's. A line in several
-   drawings: `"pieces": [{ "plan": … }, { "plan": … }]`, in order.
-
-```json
-"drawing": {
-  "plan": "https://www.banenor.no/…/kart.jpg",
-  "control": [{ "at": [755, 80], "place": "Stokke stasjon" }, { "at": [435, 651], "place": "Sandefjord stasjon" }, { "at": [480, 418], "map": "m1.png", "px": [512, 300] }],
-  "match": [{ "ink": "#b49650", "osm": "rail" }],
-  "line": [[755, 80], [634, 163], [559, 368], [435, 651]],
-  "ink": "#a80000"
-}
-```
-
-Plan drawings and traces are graded `likely`: a moderator looks them over.
+Before tracing a plan drawing, read [plan-drawing.md](plan-drawing.md):
+finding its page, placing it on the map and tracing it. Plan drawings and
+traces are graded `likely`: a moderator looks them over.
 
 `check` prints what it found (each place as it read it, the
 municipalities), a **grade** and what keeps it from `sure`:
@@ -332,34 +273,10 @@ mean, a cancellation. Usually none.
 
 ## Logos
 
-Planfri marks each developer with its logo, else its initials, on a square
-of 20 to 36 pixels: in the search, the list of developers and its own page.
-Agents add them; they show at once, with no moderator.
-
-1. `logos --missing` lists the developers without one. `logos <developer>…`
-   (a dozen at a time) looks on each one's site and on Wikimedia Commons (by
-   Wikidata) and draws what it finds as Planfri would show it. Read the
-   sheet.
-2. Pick for each what still says who it is at the small sizes: the symbol
-   (the site's app icon, the mark before the letters, a municipality's or
-   county's coat of arms), not a line of letters. A short name in letters
-   will do when it has no symbol. Skip what isn't the developer's: check
-   what `Wikidata took it for`, and leave out a site's standard icon
-   (WordPress, Umbraco), a partner's or a project's logo, an old one, and
-   any that's blurred when another isn't.
-3. `logo <developer>=<number> …`, all in one call.
-
-Nothing good among the finds: `logos <developer> --site <its own site>`, or
-name the picture yourself: `logo <developer> <url> --source <page>`, with
-`--crop left,top,right,bottom` in percent to take the symbol alone, and
-`--ground <#hex>` for a pale logo made for a dark ground (the colour its own
-site has under it), `--ink <#hex>` for one drawn black because its page
-gives it its colour (that colour). Add `--out <png>` to look before sending. Take them only
-from the developer's own pages or Wikimedia Commons, never a logo
-collection, and never draw, recolour or put one together. With none to be
-had, the initials stand: a company set up for one project often has no logo
-of its own, and its owner's isn't its (a municipality's agency or KF does
-go by the municipality's). `logo <developer> --remove` takes one away.
+Planfri marks each developer with its logo, else its initials. Agents add
+them, and they show at once, with no moderator. `logos --missing` lists the
+developers without one; before finding or picking any, read
+[logos.md](logos.md).
 
 ## Fields
 

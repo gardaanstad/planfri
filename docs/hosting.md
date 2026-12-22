@@ -255,7 +255,6 @@ Snapshots are free under 10 GB, shared IPv4 is free, Fly's egress is $0.02/GB (m
 
 ## Open follow-ups
 
-- DNSSEC: on in Cloudflare, waiting for the DS record to reach `.no`; Domeneshop may need it entered by hand.
 - Delete the Fly org token used to set the app up, if not done yet; deploys use their own deploy token.
 - With the baked overview the desktop map appears later than with MapLibre (792 → 1140 ms) though it finishes drawing much sooner; being looked into.
 - Street-level tiles, if they are ever baked, run to gigabytes: they belong in an R2 bucket on their own hostname, one immutable folder per bake, as separate files (Cloudflare caches a file up to 512 MB on Free, counting the whole file even for a range request).
