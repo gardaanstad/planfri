@@ -76,7 +76,7 @@ test("a motorway's shoulders and lines are as Norway has them", () => {
   // Broad on the driver's right, narrow on the left, and none where it's tagged so.
   expect(strips(osmLanes({ highway: "motorway", lanes: "3" })!.lanes)).toBe("shoulder0.75 car↑3.5 car↑3.5 car↑3.5 shoulder2.5");
   expect(strips(osmLanes({ highway: "motorway", lanes: "2", shoulder: "right", "shoulder:right:width": "3" })!.lanes)).toBe("car↑3.5 car↑3.5 shoulder3");
-  expect(strips(osmLanes({ highway: "motorway_link" })!.lanes).startsWith("shoulder0.75 car↑3.5")).toBe(true);
+  expect(strips(osmLanes({ highway: "motorway_link", lanes: "1" })!.lanes)).toBe("shoulder0.5 car↑3.5 shoulder1.5");
   // A trunk road through town, with sidewalks, is a street.
   expect(strips(osmLanes({ highway: "trunk", lanes: "2", oneway: "yes", sidewalk: "both" })!.lanes)).toBe("walk:2 car↑3.5 car↑3.5 walk:2".replaceAll(":", ""));
   // Yellow on a driver's left, white on the right and between lanes the same way.

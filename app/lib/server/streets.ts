@@ -111,7 +111,7 @@ function compact({ id, geometry, tags }: OverpassElement): StreetWay | undefined
   if (!geometry || geometry.length < 2 || !tags) return undefined;
   return {
     id,
-    tags: Object.fromEntries(Object.entries(tags).filter(([key]) => keepsTag(key))),
+    tags: Object.fromEntries(Object.entries(tags).filter(([key, value]) => keepsTag(key, value))),
     line: geometry.flatMap(({ lat, lon }) => [round(lat), round(lon)]),
   };
 }

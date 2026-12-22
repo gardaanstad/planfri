@@ -12,10 +12,10 @@
 import { Indices } from "./line-strip";
 import type { Turns } from "./osm-lanes";
 import { type Lane, type LaneDirection, kindInfo, laneOffsets, lineBetween } from "./street";
-import { type Run, type Stretch, type W, lengthOf, normals, outside, placeAt, rightOf, slice } from "./street-line";
+import { type Run, type Stretch, type W, denser, lengthOf, normals, outside, placeAt, rightOf, slice } from "./street-line";
 import { type StreetPaint, type StreetPhase, orderOf, streetPaints } from "./street-look";
 import { type Box, packPlaces, type StreetMesh } from "./street-mesh";
-import type { Gaps, SideGaps } from "./street-net";
+import type { Gaps, LaneMark, SideGaps } from "./street-net";
 
 /** How broad a kerb is drawn, in metres. */
 export const kerbWidth = 0.2;
@@ -469,20 +469,29 @@ export type Laid = {
   low?: boolean;
   /** Its rails are drawn already, as tracks of their own. */
   tracked?: boolean;
+  /** Driven fast: its dashes are longer and farther apart, its arrows larger, and its shoulders told from its lanes. */
+  fast?: boolean;
   /** How much broader its lines are than painted, in a drawing too small for them. */
   bold?: number;
 };
 
+/** Over how many metres a shoulder comes in to its kerb where it stops. */
+const shoulderEnd = 6;
+/** Half a guard rail's width as it's drawn, in metres: broader than it is, to be seen. */
+export const guardHalf = 0.17;
+type EdgeCut = NonNullable<Gaps["cuts"]>["left"];
 /** The parts of a run outside its gaps, too short ones left out. */
 export const parts = (run: Run, gaps: readonly Stretch[]) =>
   outside(run, gaps).flatMap(([from, to]) => (to - from > 0.3 ? (slice(run, from, to) ?? []) : []));
 
 /** The least of a lane's paint left between two junctions, or from one to where the way ends, in metres: less is a scrap. */
 const [scrap, stub, busStub] = [8, 4, 15];
+/** The same for an edge line past a crossing. */
+const edgeStub = 14;
 /** `parts` without scraps: what's left of the whole street between two gaps, too short to tell what it is. */
-const painted = (run: Run, gaps: readonly Stretch[], length: number) =>
+const painted = (run: Run, gaps: readonly Stretch[], length: number, shortest?: number) =>
   outside({ points: [], at: [0, length] }, gaps).flatMap(([from, to]): Painted[] => {
-    const least = from > 0 && to < length ? scrap : from > 0 || to < length ? stub : 0.3;
+    const least = shortest ?? (from > 0 && to < length ? scrap : from > 0 || to < length ? stub : 0.3);
     const piece = to - from >= least && slice(run, from, to);
     return piece ? [{ ...piece, whole: [from, to] }] : [];
   });
@@ -490,9 +499,11 @@ const painted = (run: Run, gaps: readonly Stretch[], length: number) =>
 type Painted = Run & { whole: Stretch };
 
 /** Lays a street's strips along a run, with all that's on them. */
-export function layStreet(ground: Ground, { layer, run, perMetre, lanes, centre, gaps, kerbed, painted: marked, turns, length, toJunction, course, low, tracked, bold = 1 }: Laid) {
+export function layStreet(ground: Ground, { layer, run, perMetre, lanes, centre, gaps, kerbed, painted: marked, turns, length, toJunction, course, low, tracked, fast, bold = 1 }: Laid) {
   if (!lanes.length) return;
   const strips = laneOffsets(lanes, centre);
+  /** A motorway's edge lines are broader than a ramp's or a two-way road's. */
+  const broad = lanes.some((lane) => lane.kind === "shoulder" && lane.width >= 1.75);
   const order = (phase: StreetPhase) => orderOf(layer, phase);
   const lay = (phase: StreetPhase, piece: Run, from: number, to: number, paint: StreetPaint) => band(ground, order(phase), piece, perMetre, from, to, paint, course);
   const dashed = (phase: StreetPhase, piece: Painted, at: number, half: number, pattern: readonly [number, number], paint: StreetPaint) =>
@@ -502,12 +513,16 @@ export function layStreet(ground: Ground, { layer, run, perMetre, lanes, centre,
   // whole; those within it, a median, over its asphalt, a kerb round them.
   const whole = gaps.ground.length ? parts(run, gaps.ground) : [run];
   const carriage = strips.filter(({ lane }) => !raised(lane));
-  const clear = painted(run, gaps.paint, length);
+  const { cuts, marks } = gaps;
+  const clear = painted(run, cuts ? [...gaps.paint, ...cuts.merged] : gaps.paint, length);
+  /** What's left of its middle: on its right, or on its left. */
+  const across = carriage.length ? (carriage[0].from + carriage[carriage.length - 1].to) / 2 : 0;
   for (const { lane, from, to } of strips) {
     const paint = raisedPaintOf(lane);
     if (!paint) continue;
     const within = carriage.length > 0 && from >= carriage[0].from && to <= carriage[carriage.length - 1].to;
-    for (const piece of within ? clear : whole) {
+    const own = gaps.feet && !within ? parts(run, [...gaps.ground, ...((from + to) / 2 < across ? gaps.feet.left : gaps.feet.right)]) : whole;
+    for (const piece of within ? clear : own) {
       if (within) lay("paint", piece, from, to, "kerb");
       const inset = within ? Math.min(kerbWidth, (to - from) / 4) : 0;
       lay(within ? "paint" : "ground", piece, from + inset, to - inset, paint);
@@ -515,46 +530,56 @@ export function layStreet(ground: Ground, { layer, run, perMetre, lanes, centre,
   }
   if (carriage.length) {
     const [from, to] = [carriage[0].from, carriage[carriage.length - 1].to];
-    if (kerbed) for (const piece of whole) lay("kerb", piece, from - kerbWidth, to + kerbWidth, "kerb");
+    if (kerbed && gaps.feet) {
+      for (const piece of parts(run, gaps.feet.left)) lay("kerb", piece, from - kerbWidth, across, "kerb");
+      for (const piece of parts(run, gaps.feet.right)) lay("kerb", piece, across, to + kerbWidth, "kerb");
+    } else if (kerbed) for (const piece of whole) lay("kerb", piece, from - kerbWidth, to + kerbWidth, "kerb");
     lay(low ? "ground" : "asphalt", run, from, to, low ? "drive" : "asphalt");
   }
 
   // What each side's strips stop for, where a street comes in on one alone;
   // a street of buses alone is one colour, and stops whole.
   const busesAlone = carriage.length > 0 && carriage.every(({ lane }) => lane.kind === "bus" || lane.kind === "tram" || raised(lane));
-  const sideOf = (side: SideGaps | undefined) => ({
+  /** An edge line isn't painted on past a crossing for the few metres to the junction it's at. */
+  const pastCrossing = ({ whole: [from, to] }: Painted) => to - from < edgeStub && (gaps.zebras ?? []).some((zebra) => Math.abs(zebra[1] - from) < 0.6 || Math.abs(zebra[0] - to) < 0.6);
+  const sideOf = (side: SideGaps | undefined, cut?: EdgeCut) => ({
     halts: side?.strips ?? gaps.paint,
-    strips: side ? painted(run, busesAlone ? [...(gaps.left?.strips ?? []), ...(gaps.right?.strips ?? [])] : side.strips, length) : clear,
+    strips: cuts?.merged.length ? painted(run, [...(side?.strips ?? []), ...cuts.merged], length) : side ? painted(run, busesAlone ? [...(gaps.left?.strips ?? []), ...(gaps.right?.strips ?? [])] : side.strips, length) : clear,
     lines: side ? painted(run, side.lines, length) : clear,
     bays: painted(run, side?.bays ?? gaps.bays, length),
     // On past a side street, but not over a crossing's stripes.
     broken: side ? painted(run, [...side.strips, ...(gaps.zebras ?? [])], length) : [],
     // Its edge line, and where a slip road joins over it, dashed.
-    edge: side?.joins.length ? parts(run, [...gaps.paint, ...side.joins]) : clear,
-    joins: (side?.joins ?? []).flatMap(([from, to]) => slice(run, from, to) ?? []),
+    edge: (side?.joins.length || cuts ? painted(run, [...gaps.paint, ...(side?.joins ?? []), ...(cut?.none ?? []), ...(cut?.dashed ?? [])], length, 0.3) : clear).filter((piece) => !pastCrossing(piece)),
+    joins: [...(side?.joins ?? []), ...(cut?.dashed ?? [])].flatMap(([from, to]) => slice(run, from, to) ?? []),
+    /** Where its shoulder is one, not another road's lanes. */
+    shoulder: (cuts ? painted(run, [...gaps.paint, ...(cut?.plain ?? [])], length, 0.3) : clear).filter((piece) => !pastCrossing(piece)),
   });
-  const [left, right] = [sideOf(gaps.left), sideOf(gaps.right)];
+  const [left, right] = [sideOf(gaps.left, cuts?.left), sideOf(gaps.right, cuts?.right)];
   const arrowed = needsArrow(lanes);
   /** A cycle lane against a one-way street's traffic keeps its arrow; one along it has the bicycle alone. */
   const against = (one: Lane) => !lanes.some((lane) => motor.has(lane.kind) && (lane.dir === one.dir || lane.dir === "both"));
   for (const [index, { lane, from, to }] of strips.entries()) {
     const middle = (from + to) / 2;
-    const side = middle < 0 ? left : right;
+    const side = middle < across ? left : right;
     const paint = carriagePaint[lane.kind];
     const halts = gaps.stops?.get(index);
-    if (paint)
-      for (const piece of lane.kind === "parking" ? side.bays : halts ? painted(run, [...side.halts, ...halts], length) : side.strips)
-        if (lane.kind !== "bus" || piece.whole[1] - piece.whole[0] >= busStub || length < busStub) lay("paint", piece, from, to, paint);
+    /** Where it's painted in its colour. */
+    const coloured = paint ? (lane.kind === "parking" ? side.bays : halts ? painted(run, [...side.halts, ...halts], length) : side.strips).filter((piece) => lane.kind !== "bus" || fast || piece.whole[1] - piece.whole[0] >= busStub || length < busStub) : [];
+    if (paint) for (const piece of coloured) lay("paint", piece, from, to, paint);
+
+    if (lane.kind === "shoulder") for (const piece of side.shoulder) layShoulder(piece, from, to, middle < across);
 
     // A guard rail down a median.
-    if (lane.barrier) for (const piece of clear) lay("lines", piece, middle - 0.18 * bold, middle + 0.18 * bold, "wall");
+    if (lane.barrier) for (const piece of clear) lay("lines", piece, middle - guardHalf * bold, middle + guardHalf * bold, "guard");
 
     const next = strips[index + 1];
     // A motorway's lanes end at a solid line, yellow on the driver's left.
     const edge = next && marked && (lane.kind === "shoulder" || next.lane.kind === "shoulder") ? lineBetween(lane, next.lane) : undefined;
     if (edge) {
-      const along = to < 0 ? left : right;
-      for (const piece of along.edge) lay("lines", piece, to - 0.13 * bold, to + 0.13 * bold, edge === "yellow" ? "centre" : "line");
+      const along = to < across ? left : right;
+      const half = (broad ? 0.13 : 0.09) * bold;
+      for (const piece of along.edge) lay("lines", piece, to - half, to + half, edge === "yellow" ? "centre" : "line");
       for (const piece of along.joins) dashes(ground, order("lines"), piece, perMetre, [to - 0.13 * bold, to + 0.13 * bold], [1, 1], "line", course);
     }
     // Lines between lanes: yellow between the two ways (as Norway marks
@@ -563,7 +588,7 @@ export function layStreet(ground: Ground, { layer, run, perMetre, lanes, centre,
     if (next && traffic.has(lane.kind) && traffic.has(next.lane.kind)) {
       const beside = (kind: Lane["kind"]) => lane.kind === kind || next.lane.kind === kind;
       const opposite = lane.dir && next.lane.dir && lane.dir !== "both" && next.lane.dir !== "both" && lane.dir !== next.lane.dir;
-      const along = to < 0 ? left : right;
+      const along = to < across ? left : right;
       // One by a lane that ends there ends with it.
       const ending = [...(gaps.stops?.get(index) ?? []), ...(gaps.stops?.get(index + 1) ?? [])];
       const till = (pieces: readonly Painted[]) => (ending.length ? pieces.flatMap((piece) => parts(piece, ending).map((part): Painted => ({ ...part, whole: piece.whole }))) : pieces);
@@ -572,9 +597,11 @@ export function layStreet(ground: Ground, { layer, run, perMetre, lanes, centre,
         for (const piece of till(along.broken)) dashed("lines", piece, to, 0.1, [1, 1], "line");
       } else if (!marked) {
         // Nothing painted between them.
-      } else if (opposite) for (const piece of clear) dashed("lines", piece, to, 0.11 * bold, [3 * bold, 3 * bold], "centre");
+      } else if (opposite) for (const piece of clear) dashed("lines", piece, to, 0.11 * bold, fast ? [3 * bold, 9 * bold] : [3 * bold, 3 * bold], "centre");
+      else if (marks?.get(index)) markLane(marks.get(index)!, to);
+      else if (fast && beside("bus") && lane.kind !== next.lane.kind) for (const piece of till(along.lines)) dashed("lines", piece, to, 0.13, [2, 2], "line");
       else if (beside("bus") && lane.kind !== next.lane.kind) for (const piece of till(along.lines)) lay("lines", piece, to - 0.15, to + 0.15, "line");
-      else if (motor.has(lane.kind) && motor.has(next.lane.kind)) for (const piece of clear) dashed("lines", piece, to, 0.09 * bold, [3 * bold, 6 * bold], "line");
+      else if (motor.has(lane.kind) && motor.has(next.lane.kind)) for (const piece of clear) dashed("lines", piece, to, 0.09 * bold, [3 * bold, (fast ? 9 : 6) * bold], "line");
     }
     // A two-way cycleway's middle line.
     if (lane.kind === "cycleway" && lane.dir === "both" && !lane.shared && to - from >= 2.2) for (const piece of clear) dashed("lines", piece, middle, 0.05, [1, 1], "line");
@@ -599,7 +626,7 @@ export function layStreet(ground: Ground, { layer, run, perMetre, lanes, centre,
     if ((lane.kind === "cycle" || (lane.kind === "bus" && !lane.rails)) && to - from >= (lane.kind === "bus" ? 2.75 : 1))
       for (const piece of side.lines)
         for (let d = Math.ceil((piece.at[0] - 32) / 40) * 40 + (lane.dir === "backward" ? 15 : 35); d < lengthOf(piece) - 3; d += 40) {
-          if (d < piece.at[0] + 3 || !open(d, from, to)) continue;
+          if (d < piece.at[0] + 3 || !open(d, from, to) || !coloured.some((one) => d > one.at[0] && d < lengthOf(one))) continue;
           put(piece, d, middle, lane.dir === "backward" ? "backward" : "forward", lane.kind === "bus" ? bus : bicycle, "marks");
         }
     // The tram's rails, in its own track or a lane it shares.
@@ -627,17 +654,42 @@ export function layStreet(ground: Ground, { layer, run, perMetre, lanes, centre,
       .at(way === "forward" ? -1 : 0);
     if (!stop) continue;
     const past = toJunction?.[way] ?? 0;
-    for (const back of [5, 25, 60]) {
+    for (const back of fast ? [30, 90, 150] : [5, 25, 60]) {
       // From where it stops for the junction, or as far short of it past the way's end as another stops.
-      const before = past ? back + 8 - past : back;
+      const before = past ? back + (fast ? 0 : 8) - past : back;
       if (before < 0) continue;
       const d = way === "forward" ? stop[1] - before : stop[0] + before;
       if (d < run.at[0] || d >= lengthOf(run) || d < stop[0] + 3 || d > stop[1] - 3) continue;
       for (const [i, { from, to }] of lanesThatWay.entries())
-        if (told[i] && told[i] !== "none" && open(d, from, to)) put(run, d, (from + to) / 2, way, arrowOf(told[i]));
+        if (told[i] && told[i] !== "none" && open(d, from, to)) put(run, d, (from + to) / 2, way, fast ? scaled(arrowOf(told[i]), 1.5) : arrowOf(told[i]));
     }
   }
 
+  /** A shoulder, drawn in to its kerb where it stops for a junction or another road, rather than cut across. */
+  function layShoulder(piece: Run, from: number, to: number, left: boolean) {
+    const [start, end] = [piece.at[0], lengthOf(piece)];
+    const [cutAtStart, cutAtEnd] = [start > run.at[0] + 0.01, end < lengthOf(run) - 0.01];
+    if (!cutAtStart && !cutAtEnd) return lay("paint", piece, from, to, "shoulder");
+    // Between a junction and the next close by, all of it coming in: none.
+    if (end - start < shoulderEnd * 2) return;
+    const over = Math.min(shoulderEnd, (end - start) / 2);
+    const whole = denser(piece, [...(cutAtStart ? [start + over] : []), ...(cutAtEnd ? [end - over] : [])]);
+    const share = (at: number) => Math.min(1, cutAtStart ? (at - start) / over : 1, cutAtEnd ? (end - at) / over : 1);
+    const edges = (i: number): [number, number] => {
+      const at = whole.at[i];
+      const [a, b] = [aside(at, from), aside(at, to)];
+      const by = (b - a) * (1 - share(at));
+      return left ? [a, b - by] : [a + by, b];
+    };
+    ribbon(ground, order("paint"), whole, perMetre, edges, "shoulder", course);
+  }
+  /** The line that parts a lane for leaving a fast road, or coming in on it, from the others: whole by where they part, broad and dashed before that. */
+  function markLane({ solid, broad: dashedAt }: LaneMark, at: number) {
+    for (const [from, to] of solid) for (const piece of parts(run, [...gaps.paint, [-Infinity, from], [to, Infinity]])) lay("lines", piece, at - 0.13 * bold, at + 0.13 * bold, "line");
+    const taken = [...solid, ...dashedAt];
+    for (const [from, to] of dashedAt) for (const piece of painted(run, [...gaps.paint, [-Infinity, from], [to, Infinity]], length)) dashed("lines", piece, at, 0.13 * bold, [2 * bold, 2 * bold], "line");
+    for (const piece of painted(run, [...gaps.paint, ...taken], length)) dashed("lines", piece, at, 0.09 * bold, [3 * bold, 9 * bold], "line");
+  }
   /** Whether a lane's as good as whole there, not still opening or closing. */
   function open(d: number, from: number, to: number) {
     return aside(d, to) - aside(d, from) > (to - from) * 0.75;
@@ -683,5 +735,74 @@ export function layTunnel(
   for (const at of portals) {
     const spot = placeAt(run, at);
     shape(ground, edges, spot.at, spot.dir, perMetre, bar([0, from - 1], [0, to + 1], 0.7), "wall");
+  }
+}
+
+/** How far out of a tunnel's mouth it darkens, layer by layer, and how far the walls to each side of it reach, in metres. */
+const [darkness, wings] = [[14, 11.5, 9.3, 7.4, 5.8, 4.4, 3.2, 2.1, 1.1], 16];
+/** A tunnel's mouth, on the road out of it (`at`: where along that it is, `ahead`: the way out, `before`: how far it is to a junction's corners): the road grows dark in towards it between two walls, a lintel across it over all. */
+export function layMouth(ground: Ground, order: (phase: StreetPhase) => number, road: { run: Run; perMetre: number; kerbs: readonly [number, number]; course?: Course }, at: number, ahead: 1 | -1, open: (at: W) => boolean, before = Infinity) {
+  const { run, perMetre, kerbs, course } = road;
+  const out = (far: number) => slice(run, ahead === 1 ? at : at - far, ahead === 1 ? at + far : at);
+  // A short way in under a lid, right by a junction, has less room for it.
+  const room = Math.min(1, lengthOf(run) / 30, before / darkness[0]);
+  for (const far of darkness) {
+    const piece = out(far * room);
+    if (piece) band(ground, order("detail"), piece, perMetre, kerbs[0], kerbs[1], "mouth", course);
+  }
+  for (const [i, side] of kerbs.entries()) {
+    const by = i ? 1 : -1;
+    // As far as there's no other road beside it.
+    let far = 0;
+    for (; far < Math.min(wings, before); far += 2) {
+      const { at: here, dir } = placeAt(run, at + ahead * far);
+      const right = rightOf(dir);
+      const past = ((course?.shift ? course.shift(at + ahead * far, side) : side) + by * 0.7) * perMetre;
+      if (!open([here[0] + right[0] * past, here[1] + right[1] * past])) break;
+    }
+    const wall = out(Math.min(far, before));
+    if (!wall || far < 3) continue;
+    /** Thinner the farther out, as they step down with the ground. */
+    const thick = (along: number) => 0.7 - (0.4 * Math.abs(along - at)) / wings;
+    const edge = (along: number) => (course?.shift ? course.shift(along, side) : side);
+    ribbon(ground, order("detail"), wall, perMetre, (k) => [edge(wall.at[k]) + Math.min(0, by * thick(wall.at[k])), edge(wall.at[k]) + Math.max(0, by * thick(wall.at[k]))], "wall", course);
+  }
+}
+
+/** The teeth across the lanes that come to a place where they give way, pointing at them: how broad and long each is, and how far apart, in metres. */
+const [tooth, toothLong, toothGap] = [0.5, 0.65, 0.3];
+export function layTeeth(ground: Ground, order: number, at: W, dir: W, perMetre: number, [from, to]: readonly [number, number]) {
+  const count = Math.floor((to - from - 0.2 + toothGap) / (tooth + toothGap));
+  const first = (from + to) / 2 - (count * (tooth + toothGap) - toothGap) / 2;
+  shape(
+    ground,
+    order,
+    at,
+    dir,
+    perMetre,
+    Array.from({ length: Math.max(0, count) }, (_, k): Shape => {
+      const v = first + k * (tooth + toothGap);
+      return [[0, v], [0, v + tooth], [-toothLong, v + tooth / 2]];
+    }),
+    "line",
+  );
+}
+
+/** How far a bridge's shadow falls to the south-east for each layer it's up, in metres, how far from its ends it's all of that, and how its edge fades: each layer's share of the way. */
+const [fall, rise, soft] = [2, 14, [0.4, 0.75, 1.1, 1.45]];
+/** The shadow a bridge casts on all that's under it, as a tree's falls: softer farther out, and none where it comes down to the ground (`ends`). */
+export function layCast(ground: Ground, order: number, whole: Run, perMetre: number, [from, to]: readonly [number, number], height: number, ends: { start: boolean; end: boolean; length: number }, course?: Course) {
+  // A short one gets as high in the way there is.
+  const climb = Math.min(rise, ends.length / 3);
+  const steps = [climb * 0.5, climb];
+  const run = denser(whole, [...(ends.start ? steps : []), ...(ends.end ? steps.map((far) => ends.length - far) : [])]);
+  const up = (at: number) => Math.max(0, Math.min(1, ends.start ? at / climb : 1, ends.end ? (ends.length - at) / climb : 1));
+  // In under the bridge itself where that comes down: no edge of it beside a parapet that leaves off there.
+  const under = (at: number) => 0.8 * (1 - up(at));
+  const edges = edgesAlong(run, perMetre, (i) => { const at = run.at[i]; const [a, b] = course?.shift ? [course.shift(at, from), course.shift(at, to)] : [from, to]; return [a + under(at), b - under(at)]; }, course);
+  for (const share of soft) {
+    const by = run.at.map((at) => up(at) * height * fall * share * Math.SQRT1_2 * perMetre);
+    const [left, right] = edges.map((edge) => edge.map(([x, y], i): W => [x + by[i], y + by[i]]));
+    ground.strip(order, left, right, "cast");
   }
 }

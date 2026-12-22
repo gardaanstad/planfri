@@ -79,7 +79,9 @@
   --color-street-cycleway: #d08372;
   --color-street-shared: #dfc8b8;
   --color-street-unknown: #dcdedb;
+  --color-street-verge: #cfdfbf;
   --color-street-asphalt: #979d9a;
+  --color-street-shoulder: #a2a8a4;
   --color-street-raised: #b3b7b2;
   --color-street-parking: #adb2ae;
   --color-street-cycle: #c4624f;
@@ -87,6 +89,7 @@
   --color-street-kerb: #b9b2a3;
   --color-street-step: #bdb6a6;
   --color-street-wall: #8f8a7e;
+  --color-street-guard: #6d7571;
   --color-street-earth: #ebe5d8;
   --color-street-tube: #f8f8f5;
   --color-street-line: #ffffff;
@@ -435,7 +438,9 @@
       --color-street-cycleway: #9a4a3a;
       --color-street-shared: #55443b;
       --color-street-unknown: #2a2e2c;
+      --color-street-verge: #1f2d1b;
       --color-street-asphalt: #2a2e2d;
+      --color-street-shoulder: #323735;
       --color-street-raised: #444a47;
       --color-street-parking: #363b39;
       --color-street-cycle: #8f3f32;
@@ -443,6 +448,7 @@
       --color-street-kerb: #5d605a;
       --color-street-step: #53554f;
       --color-street-wall: #7d7c72;
+      --color-street-guard: #8a928e;
       --color-street-earth: #1f1e1a;
       --color-street-tube: #0d100f;
       --color-street-line: #dfe4e1;

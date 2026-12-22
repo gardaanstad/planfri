@@ -116,8 +116,8 @@ function stringsOf(block: Uint8Array) {
   return { groups, text: (index: number) => (known[index] ??= decoder.decode(block.subarray(places[index * 2], places[index * 2 + 1]))) };
 }
 
-/** The ways whose tags `wanted` takes, with the tags `kept` keeps. */
-export function readWays({ bytes, blocks }: Extract, wanted: (tags: Record<string, string>) => boolean, kept: (key: string) => boolean): RawWays {
+/** The ways whose tags `wanted` takes, with the tags `kept` keeps, by their key and value. */
+export function readWays({ bytes, blocks }: Extract, wanted: (tags: Record<string, string>) => boolean, kept: (key: string, value: string) => boolean): RawWays {
   const out: Omit<RawWays, "nodes"> = { ids: [], tags: [], ends: [] };
   let nodes = new Float64Array(2 ** 20);
   let count = 0;
@@ -164,9 +164,10 @@ export function readWays({ bytes, blocks }: Extract, wanted: (tags: Record<strin
           continue;
         }
         if (id <= (out.ids.at(-1) ?? 0)) throw new Error("The extract's ways aren't in the order of their ids");
-        const pairs = Object.entries(all).filter(([key]) => {
-          let keep = keeps.get(key);
-          if (keep === undefined) keeps.set(key, (keep = kept(key)));
+        const pairs = Object.entries(all).filter(([key, value]) => {
+          const pair = `${key}=${value}`;
+          let keep = keeps.get(pair);
+          if (keep === undefined) keeps.set(pair, (keep = kept(key, value)));
           return keep;
         });
         const same = pairs.map((pair) => pair.join("=")).join("\n");

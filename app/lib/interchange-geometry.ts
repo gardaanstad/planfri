@@ -43,7 +43,12 @@ function linesOf(roads: readonly JunctionRoad[], { at, perMetre, lift = 0 }: Spo
     const carriage = strips.filter(({ lane }) => !raised(lane));
     const edges = carriage.length ? carriage : strips;
     const points = road.line.map(([east, north]): W => [at[0] + east * perMetre, at[1] - north * perMetre]);
-    const tags: Tags = { highway: road.ramp ? "motorway_link" : "primary", ...(road.level > 0 && { bridge: "yes" }) };
+    const ways = new Set(road.lanes.flatMap((lane) => ((lane.kind === "car" || lane.kind === "bus") && lane.dir ? [lane.dir] : [])));
+    const oneway = ways.size !== 1 || ways.has("both") ? undefined : ways.has("forward") ? "yes" : "-1";
+    const [first, last] = [road.line[0], road.line[road.line.length - 1]];
+    const round = Boolean(oneway && first[0] === last[0] && first[1] === last[1]);
+    const fast = !round && !road.lanes.some((lane) => lane.kind === "walk");
+    const tags: Tags = { ...(round && { junction: "roundabout" }), highway: road.ramp ? "motorway_link" : "primary", ...(oneway && { oneway }), ...(road.level > 0 && { bridge: "yes" }) };
     return [
       {
         id,
@@ -57,12 +62,15 @@ function linesOf(roads: readonly JunctionRoad[], { at, perMetre, lift = 0 }: Spo
         lanes: road.lanes,
         centre,
         layer: road.level + lift,
+        level: road.level,
         ...(road.tunnel && { tunnel: "bore" as const }),
         road: carriage.length > 0,
         minor: false,
         kerbs: [edges[0].from, edges[edges.length - 1].to],
         kerbed: road.lanes.some((lane) => lane.kind === "walk"),
         painted: true,
+        fast,
+        ...(fast && road.level === 0 && !road.tunnel && { green: true as const }),
       },
     ];
   });

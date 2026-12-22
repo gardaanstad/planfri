@@ -27,6 +27,8 @@ const paintFill: Record<StreetPaint, string> = {
   shared: "fill-street-shared",
   unknown: "fill-street-unknown",
   asphalt: "fill-street-asphalt",
+  verge: "fill-street-verge",
+  shoulder: "fill-street-shoulder",
   raised: "fill-street-raised",
   drive: "fill-street-asphalt",
   driveover: "fill-street-asphalt/45",
@@ -45,6 +47,9 @@ const paintFill: Record<StreetPaint, string> = {
   wall: "fill-street-wall",
   tunnel: "fill-street-asphalt/15",
   portal: "fill-street-wall",
+  guard: "fill-street-guard",
+  cast: "fill-street-shade/8",
+  mouth: "fill-street-shade/8",
   outline: "fill-accent",
 };
 

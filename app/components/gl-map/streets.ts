@@ -326,6 +326,8 @@ export class StreetPainter {
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     const target = frame.target ?? null;
     const now = performance.now();
+    // The grass along fast roads lies with what grows, where that shows.
+    const bare = !frame.ground || !this.landAt(frame.zoom);
     for (const groups of layers) {
       const shown = groups.flatMap((group) => (group === "ground" && !frame.ground ? [] : this.inView(group, frame)));
       if (!shown.length) continue;
@@ -338,7 +340,7 @@ export class StreetPainter {
         gl.clearColor(0, 0, 0, 0);
         gl.clear(gl.COLOR_BUFFER_BIT);
       }
-      this.drawGroup(shown, frame, layer ? 1 : strength, (order) => !underBase(order));
+      this.drawGroup(shown, frame, layer ? 1 : strength, (order) => bare || !underBase(order));
       if (layer) this.lay(layer, target, strength);
     }
     // A layer no longer drawn through for a while goes.
@@ -357,14 +359,15 @@ export class StreetPainter {
   }
 
   /**
-   * What grows, over the bare land and under all of the base map's shapes.
+   * What grows, the grass along fast roads with it, over the bare land and
+   * under all of the base map's shapes.
    * Always layered (MapLibre's), the land's own colour goes under it.
    */
   drawLand(frame: StreetFrame) {
     const land = this.landAt(frame.zoom);
     if (!land) return;
     const gl = this.gl;
-    const shown = this.inView("ground", frame);
+    const shown = (["ground", "osm", "plan"] as const).flatMap((group) => this.inView(group, frame));
     const layer = this.alwaysLayer ? this.layerFor(gl.drawingBufferWidth, gl.drawingBufferHeight) : null;
     gl.disable(gl.SCISSOR_TEST);
     if (layer) {

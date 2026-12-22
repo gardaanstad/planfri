@@ -19,7 +19,7 @@ const laneWidth: Record<string, number> = {
   motorway: 3.5,
   motorway_link: 3.5,
   trunk: 3.5,
-  trunk_link: 3.25,
+  trunk_link: 3.5,
   primary: 3.25,
   primary_link: 3.25,
   secondary: 3.25,
@@ -209,8 +209,10 @@ function roadLanes(highway: string, tags: Tags) {
     for (const key of ["bus:lanes", "psv:lanes"]) {
       const list =
         readList(tags[`${key}:${direction}`], count) ?? (oneway && direction === "forward" ? readList(tags[key], count) : undefined);
+      // Buses may drive in every lane, or in one that's told apart, or in one more than those: it's the last that's theirs.
+      const own = list?.includes("designated") ? ["designated"] : list?.every((value) => value === "yes") && count > 1 ? [] : ["yes"];
       list?.forEach((value, index) => {
-        if (value === "designated" || value === "yes") kinds[index] = "bus";
+        if (own?.includes(value)) kinds[index] = "bus";
       });
     }
     return kinds;
@@ -291,31 +293,49 @@ function roadLanes(highway: string, tags: Tags) {
       carriage = carriage.map((one) => ({ ...one, width: round((one.width * room) / now), about: guessed || undefined }));
   }
 
-  const lanes = [...[...sides.left.outer].reverse(), ...[...sides.left.inner].reverse(), ...carriage, ...sides.right.inner, ...sides.right.outer];
-  const centre = carriageCentre(lanes);
-  // A motorway's shoulders, past the lanes its line runs down the middle of.
+  // A road's shoulders, past the lanes its line runs down the middle of.
   const walked = [...sides.left.outer, ...sides.right.outer].length > 0;
-  const [inner, outer] = walked ? [noShoulder, noShoulder] : oneway ? shoulders(highway, tags) : tubeEdges(highway, tags);
+  const [inner, outer] = walked ? [noShoulder, noShoulder] : oneway ? shoulders(highway, tags, carriage.length) : edges(highway, tags, carriage.length);
+  // A width of a whole road's asphalt has its shoulders in it.
+  const spare = width && !forwardRun.widths && !backwardRun.widths && !oneway && inner.width + outer.width;
+  if (spare && fastSpeed(tags)) carriage = carriage.map((one) => ({ ...one, width: round(Math.max(3, one.width - spare / carriage.length)) }));
+  const strips = [...[...sides.left.outer].reverse(), ...[...sides.left.inner].reverse(), ...carriage, ...sides.right.inner, ...sides.right.outer];
+  const centre = placed(tags, oneway, strips, carriage) ?? carriageCentre(strips);
   const shoulder = (across: Pick<Lane, "width" | "about">): Lane[] => (across.width ? [{ kind: "shoulder", ...across }] : []);
-  return { lanes: [...shoulder(inner), ...lanes, ...shoulder(outer)], centre: centre + inner.width };
+  return { lanes: [...shoulder(inner), ...strips, ...shoulder(outer)], centre: centre + inner.width };
 }
 
-/** How wide the shoulders of a motorway or a trunk road's carriageway usually are, on its drivers' left and right, where not tagged: a motorway's broad to stop on. */
-const noShoulder = { width: 0 };
-/** A tunnel with both ways in one tube has room along its walls: what N500's T9,5 leaves two lanes of 3.5 m. */
-const tubeEdges = (highway: string, tags: Tags): [Pick<Lane, "width" | "about">, Pick<Lane, "width" | "about">] =>
-  tags.tunnel === "yes" && /^(trunk|primary|secondary)$/.test(highway) ? [{ width: 1.25, about: true }, { width: 1.25, about: true }] : [noShoulder, noShoulder];
-function shoulders(highway: string, tags: Tags): [left: Pick<Lane, "width" | "about">, right: Pick<Lane, "width" | "about">] {
-  const link = highway.endsWith("_link");
-  const motorway = highway.startsWith("motorway") || (yes(tags.motorroad) && highway.startsWith("trunk"));
-  const trunk = highway === "trunk" && (readCount(tags.lanes) ?? 0) >= 2;
-  if (!motorway && !trunk) return [noShoulder, noShoulder];
+/**
+ * Where a one-way road's line lies on its lanes, from the strips' left edge,
+ * where it's told (`placement=right_of:1`): along the lanes that go on, past
+ * one that begins or ends beside them. None where it isn't, or where it's
+ * on its way from one to another.
+ */
+function placed(tags: Tags, oneway: 1 | -1 | 0, strips: readonly Lane[], carriage: readonly Lane[]): number | undefined {
+  const told = /^(left_of|middle_of|right_of):(\d+)$/.exec((oneway && tags.placement) || "");
+  const lane = told && carriage[Number(told[2]) - 1];
+  if (!lane) return undefined;
+  const from = strips.slice(0, strips.indexOf(lane)).reduce((sum, one) => sum + one.width, 0);
+  return from + lane.width * { left_of: 0, middle_of: 0.5, right_of: 1 }[told[1] as "left_of" | "middle_of" | "right_of"];
+}
+
+/** How wide the shoulders of a road's carriageway usually are, on its drivers' left and right, where not tagged (N100): a motorway's broad to stop on, a ramp's less so. */
+type Across = Pick<Lane, "width" | "about">;
+const noShoulder: Across = { width: 0 };
+/** Those of a road with both ways side by side, outside a town: past the white line along each edge. In a tunnel there's room along its walls: what N500's T9,5 leaves two lanes of 3.5 m. */
+const edges = (highway: string, tags: Tags, count: number): [Across, Across] => {
+  const speed = fastSpeed(tags);
+  const usual = tags.tunnel === "yes" && /^(trunk|primary|secondary)$/.test(highway) ? 1.25 : speed && count > 1 && lanesPainted(tags) && tags.shoulder !== "no" ? (speed >= 80 && /^(trunk|primary)$/.test(highway) ? 1 : 0.75) : 0;
+  return usual ? [{ width: usual, about: true }, { width: usual, about: true }] : [noShoulder, noShoulder];
+};
+function shoulders(highway: string, tags: Tags, count: number): [left: Across, right: Across] {
+  if (!fastRoad(tags) && !(highway === "trunk" && count >= 2)) return [noShoulder, noShoulder];
+  const [ramp, fast] = [highway.endsWith("_link"), fastSpeed(tags)];
+  const motorway = highway.startsWith("motorway") || yes(tags.motorroad);
   const none = (side: Side) => tags[`shoulder:${side}`] === "no" || tags.shoulder === "no" || (tags.shoulder !== undefined && tags.shoulder !== "both" && !yes(tags.shoulder) && tags.shoulder !== side);
   const width = (side: Side) => readMetres(tags[`shoulder:${side}:width`] ?? tags["shoulder:width"]);
-  return [
-    none("left") ? noShoulder : widthOr(width("left"), motorway ? 0.75 : 0.5),
-    none("right") ? noShoulder : widthOr(width("right"), link ? 1.5 : tags.tunnel ? 1.75 : motorway ? 2.5 : 1),
-  ];
+  const [left, right] = ramp ? [0.5, count > 1 ? 1 : 1.5] : motorway ? [0.75, tags.tunnel ? 1.75 : 2.5] : [0.5, fast && fast >= 80 ? 1.5 : 1];
+  return [none("left") ? noShoulder : widthOr(width("left"), left), none("right") ? noShoulder : widthOr(width("right"), right)];
 }
 
 const round = (metres: number) => Math.round(metres * 100) / 100;
@@ -386,6 +406,25 @@ function parkingOf(tags: Tags, side: Side): Lane | undefined {
   return undefined;
 }
 
+/** The speed a road's drawn for the traffic of from, where it says: a town's streets are slower, and marked otherwise. */
+const fastFrom = 60;
+/** The speed a road is signed for, where that's one a town's streets aren't. */
+export const fastSpeed = (tags: Tags) => {
+  const speed = Number(tags.maxspeed);
+  return speed >= fastFrom ? speed : undefined;
+};
+
+/** A name a town's street has, however broad it is. */
+const streetName = /(gate|gata|gaten|gt\.?|plass|torg|allé|alléen|brygge)$/i;
+/** Whether a road is one for traffic alone, driven fast and marked for it (N302): a motorway or its ramps, signed for more than a town's streets are, or a trunk road mapped as its two ways where no one walks, or off the ground. */
+export function fastRoad(tags: Tags) {
+  const { highway = "" } = tags;
+  if (!(highway in laneWidth) || tags.junction === "roundabout" || tags.junction === "circular") return false;
+  if (/^motorway|^trunk_link$/.test(highway) || yes(tags.motorroad) || fastSpeed(tags) !== undefined) return true;
+  const raised = Boolean(tags.layer && tags.layer !== "0") || Boolean(tags.bridge && tags.bridge !== "no");
+  return highway === "trunk" && onewayOf(tags) !== 0 && (tags.foot === "no" || raised) && !streetName.test(tags.name ?? "") && !Object.entries(tags).some(([key, value]) => key.startsWith("cycleway") && value === "lane");
+}
+
 /** The tags read here or in `lib/street-geometry.ts`; the server keeps only these. */
 const laneTagKeys = [
   /^highway$/,
@@ -419,5 +458,8 @@ const laneTagKeys = [
   /^bridge$/,
   /^tunnel$/,
   /^turn:lanes(:.*)?$/,
+  /^change:lanes$/,
+  /^placement$/,
 ];
-export const keepsTag = (key: string) => laneTagKeys.some((pattern) => pattern.test(key));
+/** Whether the server keeps a tag; the speed only of roads faster than a street, as most ways have one. */
+export const keepsTag = (key: string, value: string) => (key === "maxspeed" ? fastSpeed({ maxspeed: value }) !== undefined : laneTagKeys.some((pattern) => pattern.test(key)));

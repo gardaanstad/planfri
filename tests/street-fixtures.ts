@@ -7,6 +7,9 @@ import type { JunctionArm, JunctionLayout } from "../app/lib/junction";
 import type { CrossSection, Deck, Lane } from "../app/lib/street";
 import { streetLine } from "../app/lib/street-geometry";
 import { oneWay } from "../app/lib/street-levels";
+import { type W, worldOf } from "../app/lib/street-line";
+import { streetPaints } from "../app/lib/street-look";
+import { type StreetMesh, cornerOf, roundBytes } from "../app/lib/street-mesh";
 
 export const walk = (width = 2.5): Lane => ({ kind: "walk", width });
 export const car = (dir: "forward" | "backward", width = 3): Lane => ({ kind: "car", width, dir });
@@ -87,3 +90,24 @@ export const roads = [
   e99.way({ ...motorway, tunnel: "yes", layer: "-1", "tunnel:name": "Prøvetunnelen" }, [-7, 900], [-7, 400]),
   e99.way({ highway: "residential", name: "Oververien", lanes: "2", sidewalk: "both" }, [2, 450], [2, 850]),
 ];
+
+/** What a mesh is painted at a place, the topmost, under its trees. */
+export function paintAt(mesh: StreetMesh, point: [number, number]) {
+  const [x, y] = worldOf(point);
+  const { indices } = mesh;
+  for (let i = indices.length - 3; i >= 0; i -= 3) {
+    const [a, b, c] = [indices[i], indices[i + 1], indices[i + 2]].map((k): W => cornerOf(mesh, k).at);
+    const side = (p: W, q: W) => (q[0] - p[0]) * (y - p[1]) - (q[1] - p[1]) * (x - p[0]);
+    const sides = [side(a, b), side(b, c), side(c, a)];
+    if (sides.every((one) => one >= 0) || sides.every((one) => one <= 0)) return streetPaints[cornerOf(mesh, indices[i]).paint];
+  }
+  return undefined;
+}
+
+/** Where a mesh's trees stand, in world pixels. */
+export function treesIn({ origin, unit, rounds }: StreetMesh): W[] {
+  if (!rounds) return [];
+  const view = new DataView(rounds.bytes.buffer, rounds.bytes.byteOffset);
+  const places = Array.from({ length: rounds.bytes.length / roundBytes }, (_, i) => i * roundBytes);
+  return places.flatMap((at): W[] => (streetPaints[view.getUint8(at + 4)] === "tree" ? [[origin[0] + (view.getInt16(at, true) + view.getUint8(at + 5) / 256) / unit, origin[1] + (view.getInt16(at + 2, true) + view.getUint8(at + 6) / 256) / unit]] : []));
+}

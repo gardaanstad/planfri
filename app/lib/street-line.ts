@@ -43,7 +43,8 @@ export const lengthOf = (run: Run) => run.at[run.at.length - 1] ?? 0;
 export function heading(a: W, b: W): W {
   const dx = b[0] - a[0];
   const dy = b[1] - a[1];
-  const length = Math.hypot(dx, dy) || 1;
+  // Not Math.hypot, some ten times slower, here where most of it's asked.
+  const length = Math.sqrt(dx * dx + dy * dy) || 1;
   return [dx / length, dy / length];
 }
 /** The direction to the right of `dir` (y grows downward). */
@@ -93,7 +94,8 @@ export function nearest(line: GroundLine, at: W): Nearest {
     const span = dx * dx + dy * dy;
     const along = span ? ((at[0] - a[0]) * dx + (at[1] - a[1]) * dy) / span : 0;
     const t = along < 0 ? 0 : along > 1 ? 1 : along;
-    const distance = Math.hypot(at[0] - a[0] - dx * t, at[1] - a[1] - dy * t);
+    const [x, y] = [at[0] - a[0] - dx * t, at[1] - a[1] - dy * t];
+    const distance = Math.sqrt(x * x + y * y);
     if (distance < best) {
       best = distance;
       index = i;
@@ -147,6 +149,23 @@ export function slice(run: Run, from: number, to: number): Run | undefined {
   return out.length >= 2 ? { points: out, at: outAt } : undefined;
 }
 
+/** A run with a place put in at each of some distances along it. */
+export function denser(run: Run, places: readonly number[]): Run {
+  const out: Run = { points: [run.points[0]], at: [run.at[0]] };
+  const stops = [...places].sort((a, b) => a - b);
+  for (let i = 1; i < run.points.length; i++) {
+    for (const stop of stops) {
+      // Nor twice at one place: a line's way there is told by the two beside it.
+      if (stop <= Math.max(run.at[i - 1], out.at[out.at.length - 1]) + 0.1 || stop >= run.at[i] - 0.1) continue;
+      out.points.push(placeAt(run, stop).at);
+      out.at.push(stop);
+    }
+    out.points.push(run.points[i]);
+    out.at.push(run.at[i]);
+  }
+  return out;
+}
+
 /** A stretch along a run, from one distance to another. */
 export type Stretch = [from: number, to: number];
 
@@ -166,12 +185,11 @@ export function outside(run: Run, gaps: readonly Stretch[]): Stretch[] {
 
 /**
  * A line with its bends rounded, no further than `most` metres off where
- * they turn; those of its points that are `kept` stay as they are. Points
- * lie closer in `zones`, where what's laid along it is led aside, `fine`
- * metres apart. Distances
- * along it are the given line's own, whatever a bend's rounding saves.
+ * they turn, over `longest` to each side; those of its points that are
+ * `kept` stay as they are. Points lie closer in `zones`, where what's laid
+ * along it is led aside, `fine` metres apart. Distances along it are the given line's own, whatever a bend's rounding saves.
  */
-export function smoothed(line: GroundLine, most: number, kept: (index: number) => boolean = () => false, zones: readonly Stretch[] = [], fine = 1.5): Run {
+export function smoothed(line: GroundLine, most: number, kept: (index: number) => boolean = () => false, zones: readonly Stretch[] = [], fine = 1.5, longest = 16): Run {
   const points: W[] = [line.points[0]];
   const at = [line.at[0]];
   const last = line.points.length - 1;
@@ -186,7 +204,7 @@ export function smoothed(line: GroundLine, most: number, kept: (index: number) =
       continue;
     }
     const half = Math.sqrt((1 - straight) / 2);
-    const reach = Math.min((line.at[i] - line.at[i - 1]) * 0.48, (line.at[i + 1] - line.at[i]) * 0.48, (2 * most) / half, 16);
+    const reach = Math.min((line.at[i] - line.at[i - 1]) * 0.48, (line.at[i + 1] - line.at[i]) * 0.48, (2 * most) / half, longest);
     const steps = Math.max(2, Math.min(8, Math.ceil(Math.acos(Math.max(-1, straight)) / 0.16)));
     const by = reach * line.perMetre;
     for (let k = 0; k <= steps; k++) {
@@ -256,9 +274,10 @@ export function normals(points: readonly W[]): { n: W; scale: number }[] {
     const before = i > 0 ? rightOf(heading(points[i - 1], point)) : undefined;
     const after = i < points.length - 1 ? rightOf(heading(point, points[i + 1])) : undefined;
     if (!before || !after) return { n: before ?? after ?? [0, 0], scale: 1 };
-    const sum = Math.hypot(before[0] + after[0], before[1] + after[1]);
+    const [x, y] = [before[0] + after[0], before[1] + after[1]];
+    const sum = Math.sqrt(x * x + y * y);
     if (sum < 1e-6) return { n: after, scale: 1 };
-    const n: W = [(before[0] + after[0]) / sum, (before[1] + after[1]) / sum];
+    const n: W = [x / sum, y / sum];
     return { n, scale: Math.min(2.5, 1 / Math.max(n[0] * after[0] + n[1] * after[1], 1e-3)) };
   });
 }

@@ -12,9 +12,9 @@ import { layoutChanges } from "../../app/lib/street-changes";
 import { cutAcross } from "../../app/lib/street-cut";
 import { needsArrow } from "../../app/lib/street-draw";
 import { planCrossings, planMesh, planStretches, streetLine, streetTileMesh } from "../../app/lib/street-geometry";
-import { cornerOf, type StreetMesh } from "../../app/lib/street-mesh";
-import { type W, groundLine, lengthOf, nearest, pointOf, sectionStretches, worldOf } from "../../app/lib/street-line";
-import { sectionPalette, streetPaints, streetPalette } from "../../app/lib/street-look";
+import { cornerOf } from "../../app/lib/street-mesh";
+import { groundLine, lengthOf, nearest, pointOf, sectionStretches, worldOf } from "../../app/lib/street-line";
+import { sectionPalette, streetPalette } from "../../app/lib/street-look";
 import { isGone } from "../../app/lib/street-gone";
 import { goneRoads, laid, layings, replacedOn } from "../../app/lib/street-replaced";
 import { slotsOf } from "../../app/lib/street-slots";
@@ -22,6 +22,7 @@ import { meetsBox, runsAlong } from "../../app/lib/street-along";
 import { streetChoiceIn, streetChoiceParams } from "../../app/lib/street-view";
 import { StreetNet } from "../../app/lib/street-net";
 import { blockOf, shareOut, streetTileOf } from "../../app/lib/street-tiles";
+import { paintAt } from "../street-fixtures";
 
 /** Strips as a line, left to right: `walk:2 cycle↓1.8 car↑3.25`. */
 const strips = (lanes: readonly Lane[]) =>
@@ -243,19 +244,6 @@ test("streets are laid out to scale, their marks kept clear of the streets they 
   expect(planMesh("p", plan, all, { crossed })!.vertices.length).toBeGreaterThan(planMesh("p", plan, all)!.vertices.length);
 });
 
-/** What a mesh is painted at a place, the topmost. */
-function paintAt(mesh: StreetMesh, point: [number, number]) {
-  const [x, y] = worldOf(point);
-  const { indices } = mesh;
-  for (let i = indices.length - 3; i >= 0; i -= 3) {
-    const [a, b, c] = [indices[i], indices[i + 1], indices[i + 2]].map((k): W => cornerOf(mesh, k).at);
-    const side = (p: W, q: W) => (q[0] - p[0]) * (y - p[1]) - (q[1] - p[1]) * (x - p[0]);
-    const sides = [side(a, b), side(b, c), side(c, a)];
-    if (sides.every((one) => one >= 0) || sides.every((one) => one <= 0)) return streetPaints[cornerOf(mesh, indices[i]).paint];
-  }
-  return undefined;
-}
-
 test("a street mapped as several ways is drawn as one, and the ground between streets filled", () => {
   const [lat, lng] = [60, 10];
   /** A place some metres east and north. */
@@ -290,7 +278,9 @@ test("a street mapped as several ways is drawn as one, and the ground between st
   expect(paintAt(mesh, spot(80, 6))).toBe("walk");
   expect(paintAt(mesh, spot(80, -25))).toBeUndefined();
   expect(paintAt(mesh, spot(80, 20))).toBeUndefined();
-  expect(paintAt(mesh, spot(-80, 60))).toBe("median");
+  // A roundabout's island is grass, paved along its edge.
+  expect(paintAt(mesh, spot(-80, 60))).toBe("green");
+  expect(paintAt(mesh, spot(-80, 68))).toBe("median");
 });
 
 test("a street's lanes are led from way to way, one that begins opening from nothing", () => {

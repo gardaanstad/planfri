@@ -311,16 +311,26 @@ way, so it is as wide on the map as on the ground at every zoom. In order:
   between a street and what runs along it, and small holes, are filled, so
   a street has no empty patches at its corners and refuges. By a sidewalk
   it's paving, as the sidewalk; by a cycleway along a road without
-  sidewalks, grass; between carriageways, an island (`median`), but
-  asphalt where they're a metre apart or less, a double yellow line down
-  it. Between a sidewalk and a house less than some 4 m off, paving to the
+  sidewalks, grass; between carriageways, asphalt where they're a metre
+  apart or less, a double yellow line down it, else an island. Between a sidewalk and a house less than some 4 m off, paving to the
   wall, never over a lawn. Blocks, parks, car parks between their rows,
   wider ground and the bend of a corner without sidewalks stay the map's
   own.
+- **Traffic islands** (`street-island.ts`), over the asphalt, which goes on
+  under and round them: their sides follow the lanes, their corners are
+  rounded, and where the lanes run together in a tip they end in a round
+  nose of 0.65 m, asphalt past it. None narrower than 1.5 m, a long strip
+  1 m, or smaller than 4 m². Paved (`median`) within a kerb; grass where
+  trees stand in one, from each to the next of a row along a long one, on a
+  lawn or round a cycleway; along a fast road its grass, without a kerb where it's larger than 250 m². A
+  crossing goes through one at the height of the street, the kerb cut down
+  for it, and a driveway across is the street's asphalt.
 - **Driveways** (`drive`), a quieter grey than a street's asphalt, under the
   sidewalks, which run on over them, both showing (`driveover`).
 - **Raised strips** (sidewalks, cycleways, green, medians, steps with
-  their treads, a tram's bed where it isn't in a street for 15 m or more).
+  their treads, a tram's bed where it isn't in a street for 15 m or more),
+  a cycleway of its own over the sidewalk by it. A bridge's stop for the
+  street it comes down to.
   A sidewalk drawn as a way of its own reaches the kerb beside it where
   that's within 3 m, since OpenStreetMap gives its middle and seldom its
   width, going in under a cycleway that lies between them. A path that follows no kerb is gravel (`path`), under the
@@ -335,10 +345,22 @@ way, so it is as wide on the map as on the ground at every zoom. In order:
   that begins or ends opens or closes over some metres, the kerbs swinging
   with them, but where streets come in on both sides each keeps its own
   width. One that parts in two, or two one-way streets that run together,
-  go straight on in their halves. Where a slip road parts from a road, the
-  asphalt fills in to a nose a metre broad. Bends are rounded, and a
-  roundabout is round. A street ends with a kerb at a pedestrian street's
-  edge. Through a house it's faint, its edges dashed.
+  go straight on in their halves, their coloured lanes with them, and the
+  kerbs flare out to either side with no corner (`flareOf`). Where a slip
+  road parts from a road, the asphalt fills in to a nose a metre broad. No
+  street's square end shows: it's cut along the one it ends in, one that's
+  broader than what it goes on in has its kerb swung in to that one's, and
+  arms of two junctions a few metres apart have a corner between them.
+  Bends are rounded along the whole street, not way by way
+  (`street-spine.ts`: evened out over 3 m to each side, a driveway 1.6, a
+  fast road 9), so it runs on through the points where its ways meet, and
+  what ends in it ends where it's drawn; a
+  roundabout is round, its island grass with a paved edge, over the asphalt
+  but under a road that goes through it. A tram's rails always lie on
+  asphalt, laid out past them where the street's mapped too narrow, or in
+  their own bed. A street ends
+  with a kerb at a pedestrian street's edge. Through a house it's faint, its
+  edges dashed.
 - **Its coloured lanes**: Oslo's red for cycle lanes, slate blue for bus
   lanes, a lighter grey for parking, which stops 5 m short of a junction. A
   street that comes in on one side breaks only that side's; past a lesser
@@ -358,21 +380,54 @@ way, so it is as wide on the map as on the ground at every zoom. In order:
   white squares, tram rails, the arrows OpenStreetMap has painted before a
   junction (`turn:lanes`), 5, 25 and 60 m from it. Other arrows only where
   the side of the street doesn't tell the way: in one-way streets, and in a
-  lane that runs against its side. From 18.25 a bicycle in cycle lanes and
-  "BUSS" in bus lanes, every 40 m.
+  lane that runs against its side. Teeth where what comes to a roundabout
+  gives way, and where a ramp ends in a road. From 18.25 a bicycle in cycle
+  lanes and "BUSS" in bus lanes, every 40 m.
 - **Trees** over all (from 16.25), each where OpenStreetMap has it but one
   just inside a kerb we guess at, which stands on the sidewalk; crowns of
   seven sizes, lit from the north-west (`leaf`), their shadow on the ground
-  (`shade`). A row standing in the asphalt stands in a planted strip with
-  round ends.
+  (`shade`). A row standing in the asphalt with room for a lane to both
+  sides stands in a planted strip with round ends; nearer the kerb than that,
+  or one by itself, they stand past it.
 
-Bridges lie over what they cross, a thin rail along each edge. A road in a
-tunnel shows through the ground: its width faintly (`tunnel`), its edges
-dashed (`portal`), a wall across its mouth, under everything on the ground, and pressed only where
-nothing lies over it. A motorway has its shoulders, a solid line at their
-edge, white on its drivers' right and yellow on their left, and no arrows.
-Widths
-OpenStreetMap doesn't give are what such a strip usually is on such a
+**A fast road** (`fastRoad` in `lib/osm-lanes.ts`: a motorway, its ramps,
+one signed for 60 or more, a trunk road mapped as its two ways where no one
+walks) is drawn as Statens vegvesen builds and marks one (N100, N302), not
+as a street:
+
+- **Shoulders** (`shoulder`, a touch paler than the asphalt) past a solid
+  edge line, white on its drivers' right and yellow on their left; no
+  arrows but those before an exit, larger and farther apart (30, 90 and
+  150 m), and dashes of 3 m, 9 m apart.
+- **Lanes** open and close over some 60 m, and lie where OpenStreetMap says
+  they do on the line (`placement`).
+- **Its two ways** (`street-median.ts`) are moved out up to 2.2 m each where
+  they'd touch, for a median of 1.2 m at least: paved with a guard rail
+  (`guard`) down it, or from 2.4 m grass, its ends round, with one rail in
+  its middle that parts in two, one along each side, from some 3 m. A rail
+  ends 7 m before a junction. Where the two part from one road, their lines begin once
+  they've come apart.
+- **Ramps** (`street-ramps.ts`): a ramp's lane is the road's outermost,
+  bending out of it. The line that parts it from the others is broad and
+  dashed (2 m), whole the last 30 m; from where the two have parted the
+  ground between is painted off (`Gore`), filled at its tip, then chevrons
+  that point to it, out to a round nose where the asphalt ends. The same
+  turned round where one comes in.
+- **Grass** along it (`verge`), 5 m to each side and between it and its
+  ramps, on the ground under the base map's water and rails; none on a
+  bridge, nor along one with sidewalks.
+
+Depth is told from straight above, by order, edges and shade, never by
+relief or tilt. A bridge lies over what it crosses, a parapet along each
+edge (none across a street that comes in on it), and casts a shadow to the south-east on all that's under it (`cast`),
+farther the more layers up it is, none where it comes down to the ground. A
+road in a tunnel shows through the ground: its width faintly (`tunnel`),
+its edges dashed (`portal`), under everything on the ground, and pressed
+only where nothing lies over it; the road grows dark in towards its mouth
+(`mouth`), between two walls, a lintel across it. A planned road and
+interchange are drawn the same, on the map and on the page.
+
+Widths OpenStreetMap doesn't give are what such a strip usually is on such a
 street, and what it doesn't tag isn't drawn. The colours are the ground's,
 not a status's (`lib/street-look.ts`, mirrored as `street-*` in
 globals.css): in both tones a sidewalk is paler than the asphalt. The base
